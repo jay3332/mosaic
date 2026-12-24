@@ -58,6 +58,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri xvfb xdotool imagemagick openbox x11-utils x11-xserver-utils sway swaybg grim
           cargo test -p mosaic_gpu -p mosaic_compute --no-fail-fast -- --nocapture
+          # And with OpenGL that isn't ES, whose shaders for kernels begin in another way.
+          MESA_GLES_VERSION_OVERRIDE=2.0 cargo test -p mosaic_compute --no-fail-fast -- --nocapture
+          MESA_GLES_VERSION_OVERRIDE=2.0 cargo test -p mosaic_gpu --test device --test programs --no-fail-fast -- --nocapture
           cargo build -p mosaic_shell --features gpu --example probe
           cargo test -p mosaic_shell --features gpu --test gpu --no-fail-fast -- --nocapture --test-threads=1
 
