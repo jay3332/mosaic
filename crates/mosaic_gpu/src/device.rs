@@ -189,9 +189,9 @@ pub enum Depth {
     Test,
 }
 
-/// Both parts of a shader in the languages of the devices, which use the one they know. Vulkan, Metal and Direct3D will
-/// add theirs here.
-#[derive(Clone, Copy, Debug)]
+/// Both parts of a shader in the languages of the devices, which use the one they know. Vulkan and Direct3D will add theirs
+/// here.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Shader<'a> {
     /// GLSL ES 3.00 that is also GLSL 3.30, without the line with the version: for vertices, and for pixels.
     ///
@@ -202,6 +202,17 @@ pub struct Shader<'a> {
     /// - `uniform vec4 u[16]`, the numbers in [`Draw::uniforms`].
     /// - `uniform sampler2D t0`, `t1` and so on, up to `t4`, for [`Draw::textures`].
     pub glsl: [&'a str; 2],
+    /// Metal's language, in pieces that follow each other, with the functions `vertex_main` and `fragment_main`.
+    ///
+    /// The device puts `struct Numbers` before it, which both functions get as `constant Numbers& n [[buffer(0)]]`:
+    /// - `float4 place(float2 pixel)` gives the position for a pixel, counted from the top left corner. Shaders that
+    ///   compute positions themselves have y going up, and z from 0 to w. The position that `fragment_main` gets is the
+    ///   pixel being painted.
+    /// - `float4 u[16]` are the numbers in [`Draw::uniforms`], and `float4 target` has the size of the target in `zw`.
+    ///
+    /// Attributes come as `[[stage_in]]` with their number as `[[attribute(0)]]` and so on, those of type
+    /// [`Attribute::Short`] as `short`. [`Draw::textures`] are at `[[texture(0)]]` with their `[[sampler(0)]]`, and so on.
+    pub metal: &'a [&'a str],
 }
 
 /// A pipeline to make.
@@ -250,7 +261,7 @@ pub enum Load {
 pub struct Pass {
     /// Where colors go.
     pub target: Target,
-    /// A texture for distances, of the same size.
+    /// A texture for distances, of the same size. Shaders can look at them afterwards, unless they have several samples.
     pub depth: Option<Texture>,
     /// A texture that receives the average of all samples at the end.
     pub resolve: Option<Texture>,
@@ -313,10 +324,10 @@ pub trait Device {
     /// Makes a texture whose pixels are undefined.
     fn texture(&mut self, info: &TextureInfo) -> Texture;
 
-    /// Fills part of a texture. `data` has its rows without gaps, and `level` is 0 for the largest version.
+    /// Fills part of a texture, outside of a pass. `data` has its rows without gaps, and `level` is 0 for the largest version.
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]);
 
-    /// Computes the smaller versions from the largest.
+    /// Computes the smaller versions from the largest, outside of a pass.
     fn make_mipmaps(&mut self, texture: Texture);
 
     /// Frees a texture.
@@ -340,12 +351,18 @@ pub trait Device {
     /// Ends a pass.
     fn end(&mut self);
 
-    /// Copies pixels between targets that aren't the same, outside of a pass. `at` is where the upper left corner goes.
+    /// Copies pixels between targets that aren't the same, outside of a pass. `at` is where the upper left corner goes. Both
+    /// have to have all of these pixels, and the same format.
     fn copy(&mut self, from: Target, area: IRect, to: Target, at: (i32, i32));
 
-    /// Reads pixels, `0xAABBGGRR`, row by row. This waits for everything before it.
+    /// Reads pixels of a target with [`Format::Rgba8`] or [`Format::R8`], `0xAABBGGRR`, row by row. This waits for everything
+    /// before it.
     fn read(&mut self, from: Target, area: IRect) -> Vec<u32>;
 
     /// Sends everything on its way. Showing a window does that too.
     fn submit(&mut self);
+
+    /// Nothing will be painted for a while: frees what is only needed for that, and makes sure that what was sent gets done
+    /// even if the system stops the program.
+    fn rest(&mut self) {}
 }
