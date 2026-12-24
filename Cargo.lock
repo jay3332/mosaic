@@ -412,6 +412,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_compute"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_shader",
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
+]
+
+[[package]]
 name = "mosaic_fuzz"
 version = "0.1.0"
 dependencies = [

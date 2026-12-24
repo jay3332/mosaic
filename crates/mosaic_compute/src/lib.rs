@@ -1,0 +1,587 @@
+//! Runs a function for every item of lists: on a graphics card where that is faster, and otherwise on the processor.
+//!
+//! ```
+//! use mosaic_compute::{Arg, Column, Compute, Error, Kernel, Shader};
+//!
+//! // `mosaic_shader::Kernel` writes shaders. Without one, everything runs on the processor.
+//! let double = Kernel::new(Shader::none(1), |items, columns, out| {
+//!     let [Column::Each(x)] = columns else { return Ok(()) };
+//!     items.zip(out).for_each(|(i, out)| *out = x[i] * 2);
+//!     Ok(())
+//! });
+//! let mut compute = Compute::new();
+//! let numbers = compute.list(1, vec![1, 2, 3]);
+//! let doubled = compute.over(&double, vec![Arg::Each(numbers)])?;
+//! let doubled = compute.wait(doubled)?;
+//! assert_eq!(compute.read(&doubled)?[..], [2, 4, 6]);
+//! # Ok::<(), Error>(())
+//! ```
+//!
+//! - **What is right.** The function for the processor defines the result. Kernels of integers give the same on a card, and stop for the same item: the
+//!   first one that does. If one stops there, the processor computes this item again and says why. Kernels with floating-point numbers run on a card
+//!   only after [`Kernel::nearly`], because there `float` has 32 bits.
+//! - **Where.** The first items of a new kernel show what it costs on the processor. If it could be worth it, the rest goes to the card, which
+//!   shows the cost there, and from then on the faster one is taken. That depends on the number of items, and on where the lists are.
+//!   [`Compute::memory`] is for remembering it until the program runs again.
+//! - **Data** goes to the card once, and results stay there until somebody reads them.
+//! - **Time.** Work is cut into pieces of a few milliseconds, because a card that computes doesn't paint. [`Compute::poll`] does one and returns.
+//! - **A card that is lost** is no error. What was only there is made again, on the card if it comes back, and otherwise on the processor.
+//!
+//! Values are words with 32 bits, as `mosaic_shader::Kernel` says: an integer, color or number of a case is one, `bool` is 0 or 1, and `float` is a
+//! number with 32 bits. The fields of a structure follow each other.
+
+mod card;
+mod costs;
+mod data;
+mod job;
+#[cfg(target_vendor = "apple")]
+mod metal;
+mod processor;
+
+use std::borrow::Cow;
+use std::fmt;
+use std::ops::Range;
+use std::rc::Rc;
+
+use card::{Buffer, Card, Program, Trouble};
+use costs::Costs;
+use data::{Node, State, Trash, Waste};
+
+pub use data::Data;
+pub use job::Job;
+pub use processor::{Column, Reference};
+
+/// A kernel for graphics cards: what `mosaic_shader::Kernel` has. Only the text for the system on which the program runs is needed.
+#[derive(Clone, Debug, Default)]
+pub struct Shader {
+    /// For macOS and iOS.
+    pub metal: Cow<'static, str>,
+    /// For OpenGL with compute shaders.
+    pub compute: Cow<'static, str>,
+    /// For WebGPU.
+    pub wgsl: Cow<'static, str>,
+    /// For WebGL 2.
+    pub pixels: Cow<'static, str>,
+    /// How many words a result has.
+    pub result: usize,
+    /// How many words an item has, for each parameter that is a list.
+    pub lists: Cow<'static, [usize]>,
+    /// Whether results are the same as on the processor, to the last bit.
+    pub exact: bool,
+}
+
+impl Shader {
+    /// None at all, for a kernel that only the processor can run. Results have so many words.
+    pub const fn none(result: usize) -> Self {
+        Self {
+            metal: Cow::Borrowed(""),
+            compute: Cow::Borrowed(""),
+            wgsl: Cow::Borrowed(""),
+            pixels: Cow::Borrowed(""),
+            result,
+            lists: Cow::Borrowed(&[]),
+            exact: false,
+        }
+    }
+
+    /// Whether there is a text for this system.
+    fn is_there(&self) -> bool {
+        if cfg!(target_vendor = "apple") {
+            !self.metal.is_empty()
+        } else if cfg!(target_arch = "wasm32") {
+            !self.wgsl.is_empty() || !self.pixels.is_empty()
+        } else {
+            !self.compute.is_empty()
+        }
+    }
+}
+
+/// A function that can run for every item of lists.
+pub struct Kernel {
+    shader: Shader,
+    reference: Box<Reference>,
+    nearly: bool,
+    /// Stands for it in what is remembered.
+    key: u64,
+}
+
+impl Kernel {
+    /// Puts together the versions for cards and for the processor.
+    pub fn new(
+        shader: Shader,
+        reference: impl Fn(Range<usize>, &[Column], &mut [u32]) -> Result<(), (usize, u32)>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Rc<Self> {
+        Rc::new(Self::make(shader, Box::new(reference), false))
+    }
+
+    /// The same for a kernel whose results may be slightly different on a card, because it has floating-point numbers.
+    pub fn nearly(
+        shader: Shader,
+        reference: impl Fn(Range<usize>, &[Column], &mut [u32]) -> Result<(), (usize, u32)>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Rc<Self> {
+        Rc::new(Self::make(shader, Box::new(reference), true))
+    }
+
+    fn make(shader: Shader, reference: Box<Reference>, nearly: bool) -> Self {
+        let key = costs::key(&[&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels]);
+        Self {
+            shader,
+            reference,
+            nearly,
+            key,
+        }
+    }
+
+    fn may_use_card(&self) -> bool {
+        self.shader.is_there() && (self.shader.exact || self.nearly)
+    }
+}
+
+impl fmt::Debug for Kernel {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("Kernel")
+            .field("lists", &self.shader.lists)
+            .field("result", &self.shader.result)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An argument of a kernel.
+#[derive(Clone, Debug)]
+pub enum Arg {
+    /// A value for each item.
+    Each(Data),
+    /// The words of one value for all items.
+    Same(Rc<[u32]>),
+}
+
+/// Something that computes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    /// The processor, with all its threads.
+    Processor,
+    /// The graphics card.
+    Card,
+}
+
+/// Why there is no result.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Error {
+    /// Two lists have different counts: `kernel.counts`.
+    Counts(usize, usize),
+    /// The kernel stopped, and this is the first item for which it does.
+    Stopped {
+        /// Its position.
+        at: usize,
+        /// Why: what the function for the processor gave, or what `mosaic_shader::Kernel::stop` explains if only the card stopped.
+        code: u32,
+        /// Who says so. It is only the card if the processor would go on: its loops have no limit, and it may round in another way.
+        place: Place,
+    },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Counts(a, b) => {
+                write!(f, "the lists have different counts: {a} and {b}")
+            }
+            Self::Stopped { at, .. } => write!(f, "the kernel stopped for item {at}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+type Connect = Box<dyn FnMut() -> Result<Box<dyn Card>, String>>;
+
+/// Runs kernels, and knows where they are fast.
+pub struct Compute {
+    connect: Connect,
+    card: Option<Box<dyn Card>>,
+    /// How often there will be another try to find one.
+    tries: u32,
+    /// Number of the card, and of the next one after it was lost.
+    generation: u64,
+    /// Kernels on the card, and those that it doesn't take.
+    programs: Vec<(u64, Result<Program, Trouble>)>,
+    costs: Costs,
+    /// Costs that were remembered, and for which card.
+    remembered: Option<(String, Costs)>,
+    threads: usize,
+    only: Option<Place>,
+    reports: Vec<String>,
+    trash: Trash,
+}
+
+impl Default for Compute {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// How often a card may be lost until it isn't looked for any more.
+const MOST_LOSSES: u32 = 3;
+
+impl Compute {
+    /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it.
+    ///
+    /// For OpenGL there is [`Compute::with_opengl`], since that needs a context.
+    pub fn new() -> Self {
+        Self::with(Box::new(|| {
+            #[cfg(target_vendor = "apple")]
+            return Ok(Box::new(metal::Metal::new()?));
+            #[cfg(not(target_vendor = "apple"))]
+            Err("there is no way to a graphics card".into())
+        }))
+    }
+
+    fn with(connect: Connect) -> Self {
+        Self {
+            connect,
+            card: None,
+            tries: MOST_LOSSES,
+            generation: 0,
+            programs: Vec::new(),
+            costs: Costs::default(),
+            remembered: None,
+            threads: processor::threads(),
+            only: None,
+            reports: Vec::new(),
+            trash: Trash::default(),
+        }
+    }
+
+    /// Computes everything in one place, whatever is faster. What can't run on a card still runs on the processor. For tests.
+    pub fn only(&mut self, place: Option<Place>) {
+        self.only = place;
+    }
+
+    /// Uses so many threads of the processor.
+    pub fn threads(&mut self, count: usize) {
+        self.threads = count.max(1);
+    }
+
+    /// What is worth keeping until the program runs again: how fast which kernels are.
+    pub fn memory(&self) -> String {
+        match (&self.card, &self.remembered) {
+            (Some(card), _) => [card.name(), "\n", &self.costs.write()].concat(),
+            // This time nothing needed the card.
+            (None, Some((name, _))) => [name, "\n", &self.costs.write()].concat(),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// Takes what [`memory`](Self::memory) gave when the program ran before. What it says is measured again as kernels run, and it doesn't count if
+    /// there is another card now.
+    pub fn remember(&mut self, memory: &str) {
+        let (name, costs) = memory.split_once('\n').unwrap_or_default();
+        let costs = Costs::read(costs);
+        self.costs = costs.clone();
+        self.remembered = Some((name.into(), costs));
+    }
+
+    /// Everything that went wrong with the card since this was asked last, for a log. Nothing here is an error for the program.
+    pub fn reports(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.reports)
+    }
+
+    /// The name of the graphics card, if there is one.
+    pub fn card_name(&mut self) -> Option<String> {
+        self.latency()?;
+        Some(self.card.as_ref()?.name().into())
+    }
+
+    /// From now on, everything on the card is gone, as if its driver had been updated: for trying what a program does then.
+    pub fn lose(&mut self) {
+        self.trouble(Trouble::Lost("somebody wanted that".into()));
+    }
+
+    /// A list of values that have so many words each.
+    ///
+    /// # Panics
+    /// If the last value isn't complete.
+    pub fn list(&self, words: usize, all: impl Into<Rc<[u32]>>) -> Data {
+        let all: Rc<[u32]> = all.into();
+        assert_eq!(all.len() % words.max(1), 0, "a value isn't complete");
+        let state = State {
+            here: Some(all.clone()),
+            ..State::default()
+        };
+        Data::new(words, all.len() / words.max(1), state, &self.trash)
+    }
+
+    /// Starts a kernel for the items of lists. All of them have the same count.
+    ///
+    /// # Errors
+    /// If they haven't.
+    ///
+    /// # Panics
+    /// If the arguments don't fit the kernel, or none of them is a list.
+    pub fn over(&mut self, kernel: &Rc<Kernel>, args: Vec<Arg>) -> Result<Job, Error> {
+        let mut items = None;
+        let mut widths = Vec::new();
+        for arg in &args {
+            if let Arg::Each(data) = arg {
+                widths.push(data.words());
+                let first = *items.get_or_insert(data.len());
+                if first != data.len() {
+                    return Err(Error::Counts(first, data.len()));
+                }
+            }
+        }
+        if kernel.shader.is_there() {
+            assert_eq!(widths, *kernel.shader.lists, "words of the lists");
+        }
+        let items = items.expect("one of the arguments is a list");
+        Ok(Job::new(kernel.clone(), args, items, &self.trash))
+    }
+
+    /// Goes on with a job for a few milliseconds. The result, or nothing if there is more to do. After that it gives nothing.
+    ///
+    /// # Errors
+    /// If the kernel stopped.
+    pub fn poll(&mut self, job: &mut Job) -> Result<Option<Data>, Error> {
+        self.clean();
+        job.step(self, false)
+    }
+
+    /// Goes on with a job until it is done. Not in browsers, where nothing on the card gets done as long as the program doesn't return.
+    ///
+    /// # Errors
+    /// If the kernel stopped.
+    pub fn wait(&mut self, mut job: Job) -> Result<Data, Error> {
+        self.clean();
+        loop {
+            if let Some(data) = job.step(self, true)? {
+                return Ok(data);
+            }
+        }
+    }
+
+    /// The words of a list, or nothing if they are still on their way.
+    ///
+    /// # Errors
+    /// If the list had to be made again because the card was lost, and the kernel stopped. That happens only for kernels that round in another way on
+    /// the processor.
+    pub fn poll_read(&mut self, data: &Data) -> Result<Option<Rc<[u32]>>, Error> {
+        self.clean();
+        let is_here = self.bring(data.node(), false)?;
+        Ok(data.here().filter(|_| is_here))
+    }
+
+    /// The words of a list. Waits until they are here, and so can't be used in browsers.
+    ///
+    /// # Errors
+    /// As [`poll_read`](Self::poll_read).
+    pub fn read(&mut self, data: &Data) -> Result<Rc<[u32]>, Error> {
+        self.clean();
+        loop {
+            if self.bring(data.node(), true)?
+                && let Some(words) = data.here()
+            {
+                return Ok(words);
+            }
+        }
+    }
+
+    /// Frees what nobody needs any more.
+    fn clean(&mut self) {
+        let trash = std::mem::take(&mut *self.trash.borrow_mut());
+        let Some(card) = &mut self.card else { return };
+        for (generation, waste) in trash {
+            if generation != self.generation {
+                continue;
+            }
+            match waste {
+                Waste::Memory(buffer) => card.free(buffer),
+                Waste::Answer(ticket) => card.forget(ticket),
+            }
+        }
+    }
+
+    /// The card, or a loss if there is none.
+    fn card(&mut self) -> Result<&mut (dyn Card + 'static), Trouble> {
+        self.card
+            .as_deref_mut()
+            .ok_or_else(|| Trouble::Lost("there is no card".into()))
+    }
+
+    /// The latency of the card, which is looked for if that hasn't been done. Nothing if there is none.
+    fn latency(&mut self) -> Option<f64> {
+        if self.card.is_none() && self.tries > 0 {
+            match (self.connect)() {
+                Ok(card) => {
+                    if let Some((name, _)) = self.remembered.take()
+                        && name != card.name()
+                    {
+                        self.costs = Costs::default();
+                    }
+                    self.card = Some(card);
+                }
+                Err(reason) => {
+                    self.tries = 0;
+                    self.reports.push(reason);
+                }
+            }
+        }
+        Some(self.card.as_ref()?.latency())
+    }
+
+    /// Something didn't work. After a loss, nothing on the card counts any more.
+    fn trouble(&mut self, trouble: Trouble) {
+        let (Trouble::Lost(text) | Trouble::Refused(text)) = &trouble;
+        if self.reports.len() < 100 && !self.reports.contains(text) {
+            self.reports.push(text.clone());
+        }
+        if matches!(trouble, Trouble::Lost(_)) && self.card.is_some() {
+            self.card = None;
+            self.generation += 1;
+            self.programs.clear();
+            self.tries = self.tries.saturating_sub(1);
+        }
+    }
+
+    /// The kernel on the card, which prepares it if that hasn't been done.
+    fn program(&mut self, kernel: &Kernel) -> Result<Program, Trouble> {
+        if let Some((_, known)) = self.programs.iter().find(|(key, _)| *key == kernel.key) {
+            return known.clone();
+        }
+        let made = self.card()?.program(&kernel.shader);
+        if !matches!(made, Err(Trouble::Lost(_))) {
+            self.programs.push((kernel.key, made.clone()));
+        }
+        made
+    }
+
+    /// Memory on the card.
+    fn room(&mut self, items: usize, words: usize) -> Result<(u64, Buffer), Trouble> {
+        let generation = self.generation;
+        Ok((generation, self.card()?.buffer(words, items)?))
+    }
+
+    /// Where a list is on the card. Brings it there if it is only here.
+    fn send(&mut self, node: &Rc<Node>) -> Result<Buffer, Trouble> {
+        let (here, there) = {
+            let state = node.state.borrow();
+            (state.here.clone(), state.there)
+        };
+        if let Some((_, buffer)) = there.filter(|(card, _)| *card == self.generation) {
+            return Ok(buffer);
+        }
+        let here = here.ok_or_else(|| Trouble::Refused("a list was nowhere".into()))?;
+        let there = self.room(node.items, node.words)?;
+        self.card()?.write(there.1, &here);
+        node.state.borrow_mut().there = Some(there);
+        Ok(there.1)
+    }
+
+    /// Makes sure that a list is here or on the card, although the card may have been lost. `false` if that isn't done yet.
+    fn settle(&mut self, node: &Rc<Node>, wait: bool) -> Result<bool, Error> {
+        loop {
+            let mut state = node.state.borrow_mut();
+            if state.there.is_some_and(|(card, _)| card != self.generation) {
+                state.there = None;
+                state.reading = None;
+            }
+            if state.here.is_some() || state.there.is_some() {
+                return Ok(true);
+            }
+            let job = state.making.take().or_else(|| {
+                let recipe = state.recipe.as_ref()?;
+                let job = Job::new(
+                    recipe.kernel.clone(),
+                    recipe.args(),
+                    node.items,
+                    &self.trash,
+                );
+                Some(Box::new(job))
+            });
+            drop(state);
+            // Whatever isn't here has a recipe.
+            let Some(mut job) = job else { return Ok(false) };
+            let made = job.step(self, wait)?;
+            match made {
+                Some(made) => {
+                    let mut from = made.node().state.borrow_mut();
+                    match from.here.clone() {
+                        Some(words) => node.arrive(words),
+                        None => node.state.borrow_mut().there = from.there.take(),
+                    }
+                }
+                None => {
+                    node.state.borrow_mut().making = Some(job);
+                    if !wait {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Makes sure that a list is here. `false` if that isn't done yet.
+    fn bring(&mut self, node: &Rc<Node>, wait: bool) -> Result<bool, Error> {
+        loop {
+            if node.state.borrow().here.is_some() {
+                return Ok(true);
+            }
+            if !self.settle(node, wait)? {
+                return Ok(false);
+            }
+            let (reading, there) = {
+                let state = node.state.borrow();
+                (state.reading, state.there)
+            };
+            let Some((generation, buffer)) = there else {
+                continue;
+            };
+            let answer = match reading {
+                Some((_, ticket)) => self.card().and_then(|card| card.answer(ticket, wait)),
+                None => {
+                    let started = self.card().and_then(|card| card.read(buffer));
+                    match started {
+                        Ok(ticket) => {
+                            node.state.borrow_mut().reading = Some((generation, ticket));
+                            continue;
+                        }
+                        Err(trouble) => Err(trouble),
+                    }
+                }
+            };
+            match answer {
+                Ok(Some(answer)) => {
+                    node.state.borrow_mut().reading = None;
+                    node.arrive(answer.words.into());
+                }
+                Ok(None) => {
+                    if !wait {
+                        return Ok(false);
+                    }
+                }
+                Err(trouble) => {
+                    // It has to be made again, and not there if there is no way back.
+                    node.state.borrow_mut().reading = None;
+                    self.trouble(match trouble {
+                        Trouble::Refused(text) => Trouble::Lost(text),
+                        lost => lost,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Nanoseconds since some moment.
+#[cfg(not(target_arch = "wasm32"))]
+fn clock() -> f64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_nanos() as f64
+}

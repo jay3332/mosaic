@@ -1,0 +1,35 @@
+[package]
+name = "mosaic_compute"
+description = "Runs functions for every item of lists on graphics cards, or on the processor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The versions of `mosaic_gpu`, so that they aren't there twice.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = { version = "0.5", features = ["relax-sign-encoding"] }
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSError", "NSString"] }
+objc2-metal = { version = "0.2", features = [
+    "MTLBuffer",
+    "MTLCommandBuffer",
+    "MTLCommandEncoder",
+    "MTLCommandQueue",
+    "MTLComputeCommandEncoder",
+    "MTLComputePipeline",
+    "MTLDevice",
+    "MTLLibrary",
+    "MTLResource",
+    "MTLTypes",
+] }
+
+[dev-dependencies]
+mosaic_base.workspace = true
+mosaic_check.workspace = true
+mosaic_interp = { path = "../mosaic_interp" }
+mosaic_ir.workspace = true
+mosaic_shader = { path = "../mosaic_shader" }
+
+[lints]
+workspace = true

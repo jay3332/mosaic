@@ -494,6 +494,33 @@ impl Judge {
         }
     }
 
+    /// Compares only results: the words of some runs, none of which stops.
+    pub fn compare_words(&mut self, case: &Case, runs: &[usize], result: &Type, words: &[u32]) {
+        let kinds = kinds(result);
+        assert_eq!(words.len(), kinds.len() * runs.len(), "{}", case.name);
+        for (words, run) in words.chunks(kinds.len()).zip(runs) {
+            self.runs += 1;
+            let End::Words(expected) = &case.expected[*run] else {
+                panic!("it stops");
+            };
+            if !self.strict && unpromised(case, &case.inputs[*run], &kinds) {
+                self.unpromised += 1;
+                continue;
+            }
+            let parts = expected.iter().zip(words).zip(&kinds);
+            for ((expected, found), kind) in parts {
+                let off = self.off(*expected, *found, kind, case.alike);
+                if off != 0.0 && off > self.limit(*expected, kind, case) {
+                    self.problems.push(format!(
+                        "{}: {:x?} gives {found:#x} and not {expected:#x}",
+                        case.name, case.inputs[*run]
+                    ));
+                    return;
+                }
+            }
+        }
+    }
+
     /// How far off a value may be: in units in the last place, or in this part of 1 if the value is small.
     fn limit(&self, expected: u32, kind: &Type, case: &Case) -> f64 {
         match (kind, case.alike) {
