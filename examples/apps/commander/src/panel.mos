@@ -67,6 +67,7 @@ export component Panel {
   state top = 0
   computed lines = max((self.height / cell).floor() - 3, 1)
   computed files = entries.filter(e => !e.is_folder)
+  computed folders = entries.filter(e => e.is_folder && e.name != "..")
 
   watch (place.cursor, place.folder, entries.count, lines) {
     top = first_line(place.cursor, lines: lines, count: entries.count, before: top)
@@ -104,10 +105,7 @@ export component Panel {
     }
     Row(height: cell, pad_x: space.sm, color: color.text_muted) {
       if place.marked.is_empty {
-        Text(
-          "${files.count} files, ${entries.count_where(e => e.is_folder && e.name != "..")} folders",
-          fill: true,
-        )
+        Text("${files.count.of("file", "files")}, ${folders.count.of("folder", "folders")}", fill: true)
       } else {
         Text("${place.marked.count} marked", color: color.text_accent, fill: true)
       }

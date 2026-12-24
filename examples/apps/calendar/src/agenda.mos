@@ -169,6 +169,11 @@ const first = Date(2026, 3, 2)
 func at(start: int, end: int) -> Event =
   Event(id: "$start-$end", title: "x", day: first, start: start, end: end)
 
+/// `3.of("card", "cards")` is `3 cards`.
+export extend int {
+  func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
+}
+
 test "events at the same time share the width" {
   let placed = arranged([at(600, 700), at(600, 660), at(660, 720), at(800, 900)])
   expect placed.map(p => p.lane) == [0, 1, 1, 0]

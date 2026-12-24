@@ -87,7 +87,7 @@ component DayCell {
 
   Column(
     role: .cell,
-    label: "${day.long}, ${events.count} events",
+    label: "${day.long}, ${events.count.of("event", "events")}",
     focusable: true,
     selected: chosen,
     pad: space.xs,

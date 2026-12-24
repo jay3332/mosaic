@@ -194,7 +194,7 @@ component StageColumn {
     background: if goal != none { color.accent_soft } else { color.surface_sunken },
     animate: motion.quick,
     role: .group,
-    label: "${stage.title}, ${tasks.count} cards",
+    label: "${stage.title}, ${tasks.count.of("card", "cards")}",
   ) {
     Row(gap: space.sm, height: control.height, pad_start: space.sm) {
       Heading(stage.title, level: 2, font: font.label)

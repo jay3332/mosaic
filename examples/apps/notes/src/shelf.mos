@@ -163,6 +163,11 @@ func welcome(now: Instant) -> List<Note> = [
   ),
 ]
 
+/// `3.of("card", "cards")` is `3 cards`.
+export extend int {
+  func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
+}
+
 test "a title is the first line" {
   let note = Note(id: "1", text: "\n# Rye bread\nFor two #kitchen #Kitchen", changed: Instant(0.0))
   expect note.title == "Rye bread"

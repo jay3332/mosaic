@@ -172,6 +172,11 @@ const sample: Map<string, string> = [
   "/tmp/": "",
 ]
 
+/// `3.of("card", "cards")` is `3 cards`.
+export extend int {
+  func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
+}
+
 test "paths" {
   expect join("/", "home") == "/home"
   expect join("/home", "ana") == "/home/ana"

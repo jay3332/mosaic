@@ -175,7 +175,7 @@ component NoteList {
           Button(
             use Tag(tag == name),
             use Small,
-            label: "$name, $count notes",
+            label: "$name, ${count.of("note", "notes")}",
             on click => tag_change(if tag == name { none } else { name }),
           ) { "#$name" }
         }
@@ -312,7 +312,7 @@ component EditorPane {
         }
       }
       Text(
-        "${current.word_count} words",
+        current.word_count.of("word", "words"),
         font: font.caption.numeric,
         color: color.text_muted,
         pad: space.sm,
@@ -370,7 +370,7 @@ test "writes a note and saves it a moment later" {
   clock.advance(1s)
   expect view.text.contains("Saved")
   expect files.written.values == ["Milk #shop"]
-  expect view.has(.button, "shop, 1 notes")
+  expect view.has(.button, "shop, 1 note")
 }
 
 test "says when it can't save" {

@@ -173,6 +173,11 @@ const samples = [
   Task(id: "d2", title: "Pictures for the store", stage: .done, area: .launch, owner: "Chloé Martin"),
 ]
 
+/// `3.of("card", "cards")` is `3 cards`.
+export extend int {
+  func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
+}
+
 test "a card goes between two others" {
   let list = [Task(id: "1", title: "One"), Task(id: "2", title: "Two"), Task(id: "3", title: "Three")]
   let after = placed(list, list[2], .ideas, 1)
