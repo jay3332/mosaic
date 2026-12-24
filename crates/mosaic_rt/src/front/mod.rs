@@ -93,6 +93,8 @@ fn new_scene() -> Scene {
     } else {
         mosaic_text::FontDb::system()
     };
+    #[cfg(any(unix, windows))]
+    fonts.set_loader(crate::fonts::load);
     let (is_small, language) = with(|rt| (rt.app.optimize == MEMORY, rt.language.clone()));
     fonts.set_locale(&language);
     if is_small {
