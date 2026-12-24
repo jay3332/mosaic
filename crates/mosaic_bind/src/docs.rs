@@ -1,0 +1,131 @@
+//! Documentation of a library, made shorter.
+//!
+//! In the [model](crate::model), a text has one line for each paragraph and each item of a list, however long. The writer
+//! breaks long lines. An empty line separates paragraphs.
+
+/// How much documentation goes into the file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Docs {
+    /// None.
+    None,
+    /// The first paragraph, up to about 300 characters. The library has the rest.
+    #[default]
+    Short,
+    /// All of it.
+    Full,
+}
+
+/// The longest text for [`Docs::Short`], in characters, if a sentence ends before.
+const SHORT: usize = 300;
+
+/// Gives a comment, without the signs that make it one, the form of the model.
+pub fn tidy(text: &str, how: Docs) -> String {
+    let all = match how {
+        Docs::None => return String::new(),
+        Docs::Short => shorten(&paragraphs(text)),
+        Docs::Full => paragraphs(text).join("\n"),
+    };
+    all.trim_matches('\n').to_owned()
+}
+
+/// Joins the lines of each paragraph. What is further to the right than the line before, a list or code, stays as it is.
+fn paragraphs(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut goes_on = false;
+    let mut is_code = false;
+    for line in text.lines() {
+        let line = line.trim_end();
+        let words = line.trim_start();
+        if words.starts_with("```") {
+            is_code = !is_code;
+            goes_on = false;
+            out.push(words.to_owned());
+        } else if is_code {
+            out.push(line.to_owned());
+        } else if words.is_empty() {
+            if out.last().is_some_and(|last| !last.is_empty()) {
+                out.push(String::new());
+            }
+            goes_on = false;
+        } else if goes_on && !starts_item(words) {
+            if let Some(last) = out.last_mut() {
+                last.push(' ');
+                last.push_str(words);
+            }
+        } else {
+            out.push(words.to_owned());
+            goes_on = true;
+        }
+    }
+    out
+}
+
+/// Whether a line begins an item of a list, a heading or a row of a table.
+fn starts_item(line: &str) -> bool {
+    let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    line.starts_with(['-', '*', '|', '#', '+'])
+        || rest.len() < line.len() && rest.starts_with(['.', ')'])
+}
+
+/// The first paragraph, and of a long one the sentences that fit.
+fn shorten(all: &[String]) -> String {
+    let Some(first) = all.iter().find(|line| !line.is_empty()) else {
+        return String::new();
+    };
+    if first.chars().count() <= SHORT {
+        return first.clone();
+    }
+    let limit = first
+        .char_indices()
+        .nth(SHORT)
+        .map_or(first.len(), |(i, _)| i);
+    let mut end = None;
+    for (i, c) in first[..limit].char_indices() {
+        let is_end =
+            matches!(c, '.' | '!' | '?' | ':') && first[i + c.len_utf8()..].starts_with(' ');
+        // `e.g. this`
+        let before = first[..i].rsplit(' ').next().unwrap_or("");
+        if is_end && !before.contains('.') && before.chars().count() > 1 {
+            end = Some(i + c.len_utf8());
+        }
+    }
+    match end {
+        Some(end) => first[..end].trim_end_matches(':').to_owned(),
+        None => {
+            let end = first[..limit].rfind(' ').unwrap_or(limit);
+            format!("{}…", first[..end].trim_end_matches(','))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_line_for_each_paragraph() {
+        let text = "\n  Opens a file,\n  and more.\n\n\n  Modes:\n  - `r` to\n    read\n  - `w`\n\n1. One\n2) Two\n```\na\n  b\n```\n";
+        let full = tidy(text, Docs::Full);
+        let wanted = "Opens a file, and more.\n\nModes:\n- `r` to read\n- `w`\n\n1. One\n2) Two\n```\na\n  b\n```";
+        assert_eq!(full, wanted);
+        assert_eq!(tidy(text, Docs::Short), "Opens a file, and more.");
+        assert_eq!(tidy(text, Docs::None), "");
+        assert_eq!(tidy("\n \n", Docs::Short), "");
+    }
+
+    #[test]
+    fn long_ones_end_with_a_sentence() {
+        let sentence = "This is a sentence, e.g. a short one.";
+        let long = vec![sentence; 20].join(" ");
+        let short = tidy(&long, Docs::Short);
+        assert!(
+            short.chars().count() <= SHORT && short.ends_with("short one."),
+            "{short}"
+        );
+        let endless = vec!["word,"; 200].join(" ");
+        let short = tidy(&endless, Docs::Short);
+        assert!(short.ends_with("word…"), "{short}");
+        let wide = "é".repeat(1000);
+        assert_eq!(tidy(&wide, Docs::Short).chars().count(), SHORT + 1);
+    }
+}
