@@ -771,6 +771,12 @@ fn describe(
                 ))
                 .note("If the change is wanted, remove the entry from `mosaic.lock`.")
         }
+        Problem::NoPlace => error(format!(
+            "`{name}` comes from a repository, and there is no place for its files"
+        ))
+        .note(
+            "The system doesn't say where the folder of the user is. `MOSAIC_CACHE` can name another one.",
+        ),
         Problem::Cache(place, message) => error(format!(
             "the files of `{name}` can't be kept in `{}`: {message}",
             place.display()

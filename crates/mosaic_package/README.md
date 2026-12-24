@@ -30,6 +30,8 @@ resolver.remove(folder, &["charts"], &mut sources)?;
   lock                           held for a moment by who writes a `mosaic.toml` or `mosaic.lock`
 ```
 
+Whoever can write into this folder decides what is built, also when `mosaic.lock` has a hash: files aren't read again while they look as they did. So it belongs to one user, or to people who trust each other. Without a folder of the user, as in some services, nothing is kept in `/tmp`; there is a message instead that names `MOSAIC_CACHE`.
+
 - **Nothing to do is cheap.** The stamp is made of the names, sizes and times of all files. While it fits, no file is read. Otherwise they are hashed, and fetched again only if the hash is another one.
 - **A folder never changes.** Files are written in `work/` and moved to their place when all are there; then comes the note, without which the folder doesn't count. If somebody has changed files, the right ones get another folder, because a process may be reading the old one, which goes away after a day.
 - **Stopping is fine at any moment.** What a killed process leaves in `work/` is removed by the next one that is alone there.

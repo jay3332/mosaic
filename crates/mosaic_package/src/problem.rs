@@ -25,6 +25,8 @@ pub enum Problem {
     CommitGone(String),
     /// The files don't have the hash in `mosaic.lock`, but this one.
     Changed(String),
+    /// The system has no folder for the cache, and nobody has named one.
+    NoPlace,
     /// The cache can't be used.
     Cache(PathBuf, String),
 }
@@ -61,6 +63,10 @@ impl fmt::Display for Problem {
             Self::Refused(why) => write!(f, "it can't be used: {why}"),
             Self::CommitGone(commit) => write!(f, "it doesn't have the commit {commit} any more"),
             Self::Changed(found) => write!(f, "its files have the hash {found} now"),
+            Self::NoPlace => write!(
+                f,
+                "there is no place for its files, and `MOSAIC_CACHE` can name one"
+            ),
             Self::Cache(place, message) => {
                 write!(f, "`{}` can't be used: {message}", place.display())
             }

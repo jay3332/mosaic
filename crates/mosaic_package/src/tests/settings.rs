@@ -12,7 +12,7 @@ use mosaic_base::{FileId, SourceMap};
 use super::stores::Folder;
 use crate::git::{first_error, run, without_password};
 use crate::process::Limits;
-use crate::{LockedVersion, Packages, Problem, Resolver, Sources, Store, Version};
+use crate::{LockedVersion, Packages, Problem, Resolver, Sources, Store, Version, default_cache};
 
 /// Runs a test of this module as a process of its own.
 fn again(test: &str, variables: &[(&str, &Path)]) -> Output {
@@ -427,6 +427,68 @@ fn a_moment_without_a_network() {
         let calls = fs::read_to_string(folder.at("calls")).unwrap();
         assert_eq!(calls, format!("{fails}\n"));
         fs::remove_file(folder.at("calls")).unwrap();
+    }
+}
+
+/// Whoever can write into the cache decides what is built, so it is never a folder that belongs to everybody. And it is the
+/// same one wherever this is started.
+#[test]
+#[cfg(all(unix, not(target_os = "macos")))]
+fn places_of_the_cache() {
+    if is_child() {
+        env::set_current_dir(variable("AT")).unwrap();
+        println!("cache={}", default_cache().display());
+        let store = Store {
+            cache: default_cache(),
+            offline: false,
+        };
+        let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), None)]);
+        match &files[0] {
+            Ok(files) => println!("folder={}", files.folder.display()),
+            Err(problem) => println!("problem={problem}"),
+        }
+        return;
+    }
+    let folder = Folder::new("places");
+    folder.write("charts/a.txt", "");
+    folder.commit("charts", &["1.0.0"]);
+    folder.write("settings", "");
+    let nothing = "there is no place for its files, and `MOSAIC_CACHE` can name one";
+    let at = folder.at("").display().to_string();
+    let at = at.trim_end_matches('/');
+    for (cache, xdg, home, expected) in [
+        ("/m", "/x", "/h", format!("{at}/m")),
+        ("", "/x", "/h", format!("{at}/x/mosaic")),
+        ("", "", "/h", format!("{at}/h/.cache/mosaic")),
+        // The standard for this variable says that one from here doesn't count.
+        ("", "x", "/h", format!("{at}/h/.cache/mosaic")),
+        ("", "", "", String::new()),
+        ("", "", "h", String::new()),
+        // From where it is started, which is the most that can be done with it.
+        ("-m", "", "", format!("{at}/-m")),
+    ] {
+        let full = |path: &str| path.replace('/', &format!("{at}/"));
+        let [cache, xdg, home] = [cache, xdg, home].map(full);
+        let output = again(
+            "places_of_the_cache",
+            &[
+                ("AT", &folder.at("")),
+                ("URL", Path::new(&folder.url("charts"))),
+                ("GIT_CONFIG_GLOBAL", &folder.at("settings")),
+                ("MOSAIC_CACHE", Path::new(&cache)),
+                ("XDG_CACHE_HOME", Path::new(&xdg)),
+                ("HOME", Path::new(&home)),
+            ],
+        );
+        assert_fine(&output);
+        let output = String::from_utf8(output.stdout).unwrap();
+        let line = |name: &str| output.lines().find_map(|line| line.strip_prefix(name));
+        assert_eq!(line("cache="), Some(&*expected));
+        if expected.is_empty() {
+            assert_eq!(line("problem="), Some(nothing));
+        } else {
+            assert!(line("folder=").unwrap().starts_with(&expected), "{output}");
+        }
     }
 }
 

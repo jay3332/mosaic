@@ -16,7 +16,7 @@
 //! names it. If somebody has changed files, the right ones get another folder, and then the note names that one. Those who
 //! write into the folder of a repository wait for each other, so nothing is fetched twice.
 
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 use std::{env, fs, io};
@@ -86,7 +86,7 @@ impl Default for Room {
 /// A folder with versions.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Store {
-    /// The folder.
+    /// The folder. If this is empty, there is none, and no version can be used.
     pub cache: PathBuf,
     /// Never use the network. What isn't in the folder is a [`Problem::Offline`].
     pub offline: bool,
@@ -187,6 +187,10 @@ impl Store {
         needed: &[Needed],
         room: &Room,
     ) -> Vec<Option<Get<Files>>> {
+        // It would mean the current folder, where anything can be.
+        if self.cache.as_os_str().is_empty() {
+            return vec![Some(Err(Problem::NoPlace)); needed.len()];
+        }
         let place = self.place(url);
         let needed = needed.iter();
         needed
@@ -205,6 +209,9 @@ impl Store {
     /// Waits until no other command changes a `mosaic.toml` or `mosaic.lock`, which takes only a moment. If this doesn't
     /// work, they are changed all the same.
     pub(crate) fn alone(&self) -> Option<fs::File> {
+        if self.cache.as_os_str().is_empty() {
+            return None;
+        }
         fs::create_dir_all(&self.cache).ok()?;
         hold(&self.cache.join("lock")).ok()
     }
@@ -500,16 +507,19 @@ fn hold(place: &Path) -> Get<fs::File> {
     Ok(file)
 }
 
-/// Where the cache is unless something else is wanted: `$MOSAIC_CACHE`, or the place that the system has for this.
+/// Where the cache is unless something else is wanted: `$MOSAIC_CACHE`, or the place that the system has for this. Without
+/// one, the path is empty: in a folder for everybody, such as `/tmp`, others could put files into the place of packages.
 pub fn default_cache() -> PathBuf {
-    let folder = |name: &str| {
-        env::var_os(name)
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-    };
+    let folder = |name: &str| env::var_os(name).filter(|path| !path.is_empty());
     if let Some(cache) = folder("MOSAIC_CACHE") {
-        return cache;
+        return path::absolute(cache).unwrap_or_default();
     }
+    // One that depends on where this is started would be another one each time.
+    let folder = |name: &str| {
+        folder(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
     let base = if cfg!(windows) {
         folder("LOCALAPPDATA")
     } else if cfg!(target_os = "macos") {
@@ -517,7 +527,7 @@ pub fn default_cache() -> PathBuf {
     } else {
         folder("XDG_CACHE_HOME").or_else(|| folder("HOME").map(|home| home.join(".cache")))
     };
-    base.unwrap_or_else(env::temp_dir).join("mosaic")
+    base.map(|base| base.join("mosaic")).unwrap_or_default()
 }
 
 /// The same for two ways to write the same address.
