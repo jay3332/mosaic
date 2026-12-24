@@ -1,0 +1,383 @@
+//! Linux and the BSDs, with Wayland or X11.
+//!
+//! One thread waits in `poll` for the display server, the desktop's message bus, the program's other threads and the next timer. When
+//! nothing happens there is nothing to wait for but these, so an idle program doesn't run at all.
+
+mod bus;
+mod dl;
+mod locale;
+mod memory;
+mod portal;
+mod uri;
+mod wake;
+#[cfg(feature = "wayland")]
+mod wayland;
+#[cfg(feature = "x11")]
+#[allow(non_upper_case_globals, non_snake_case)] // The names of C and of the server.
+mod x11;
+#[cfg(feature = "wayland")]
+mod xkb;
+
+#[cfg(feature = "accessibility")]
+mod access;
+
+use std::collections::VecDeque;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::app::{App, PixelFormat, Target};
+use crate::event::{Appearance, Event, Notice};
+use crate::geometry::Damage;
+use crate::options::{Options, WindowId};
+use crate::shell::{Backend, Error, Shell};
+use memory::Memory;
+use portal::Portal;
+pub(crate) use wake::Wake;
+
+/// X11 or Wayland, chosen when the program starts.
+pub(crate) type Native = dyn Desktop;
+
+/// Milliseconds on the system's monotonic clock, which event times use too.
+pub(crate) fn now() -> f64 {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `t` is valid for writing.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut t) };
+    t.tv_sec as f64 * 1000.0 + t.tv_nsec as f64 / 1e6
+}
+
+/// The full time for the low 32 bits of milliseconds that display servers send. They use the same clock in practice; when the result would be
+/// unlikely (another machine's server) it is the current time.
+fn event_time(low: u32) -> f64 {
+    restore_time(low, now())
+}
+
+fn restore_time(low: u32, now: f64) -> f64 {
+    let age = (now as u64 as u32).wrapping_sub(low) as i32;
+    if (-5..=10_000).contains(&age) {
+        (now.floor() - f64::from(age)).min(now)
+    } else {
+        now
+    }
+}
+
+/// What the loop has to tell the program.
+pub(crate) enum Item {
+    Event(WindowId, Event),
+    Notice(Notice),
+    /// An assistive program needs the tree of a window.
+    #[cfg(feature = "accessibility")]
+    Tree(WindowId),
+}
+
+/// What X11 and Wayland share.
+pub(crate) struct Common {
+    options: Options,
+    queue: VecDeque<Item>,
+    wake: Arc<Wake>,
+    wake_at: Option<f64>,
+    quit: bool,
+    next_window: u32,
+    appearance: Appearance,
+    portal: Portal,
+    #[cfg(feature = "accessibility")]
+    access: access::Access,
+}
+
+impl Common {
+    fn new(options: Options) -> Result<Self, Error> {
+        let mut appearance = Appearance {
+            language: locale::language(),
+            ..Appearance::default()
+        };
+        let wake = Arc::new(Wake::new()?);
+        let portal = Portal::connect(wake.clone(), &mut appearance);
+        Ok(Self {
+            #[cfg(feature = "accessibility")]
+            access: access::Access::new(&options),
+            options,
+            queue: VecDeque::new(),
+            wake,
+            wake_at: None,
+            quit: false,
+            next_window: 0,
+            appearance,
+            portal,
+        })
+    }
+
+    fn window_id(&mut self) -> WindowId {
+        self.next_window += 1;
+        WindowId(self.next_window)
+    }
+
+    fn event(&mut self, window: WindowId, event: Event) {
+        self.queue.push_back(Item::Event(window, event));
+    }
+
+    /// Reads what arrived from the message buses.
+    fn pump(&mut self) {
+        self.portal.pump(&mut self.appearance, &mut self.queue);
+        #[cfg(feature = "accessibility")]
+        {
+            if let Some(address) = self.portal.accessibility.take() {
+                self.access.switch(address);
+            }
+            self.access.pump(&mut self.queue);
+        }
+    }
+
+    /// Whether [`App::wake`] is due. Asking resets it.
+    fn take_wake(&mut self) -> bool {
+        let mut due = self.wake.take();
+        if self.wake_at.is_some_and(|t| t <= now()) {
+            self.wake_at = None;
+            due = true;
+        }
+        due
+    }
+}
+
+/// A buffer to draw a frame into, and what is needed to show it.
+pub(crate) struct Canvas {
+    /// None when the program draws with a GPU.
+    memory: Option<Rc<Memory>>,
+    previous: Option<Rc<Memory>>,
+    width: u32,
+    height: u32,
+    stride: u32,
+    scale: f32,
+    age: u32,
+    stale: Damage,
+    time: f64,
+}
+
+impl Canvas {
+    fn target(&mut self) -> Target<'_> {
+        let len = self.stride as usize * self.height as usize;
+        // SAFETY: `memory` is large enough by construction and stays alive as long as this borrow of the canvas. Nothing in this
+        // process reads or writes it while a frame is drawn, and the display server only reads buffers that were given to it, which this
+        // one isn't at the moment.
+        let pixels = match &self.memory {
+            Some(memory) => unsafe { std::slice::from_raw_parts_mut(memory.pixels(len), len) },
+            None => &mut [],
+        };
+        let previous = self.previous.as_ref().map(|memory| {
+            // SAFETY: as above. It is another buffer than `memory`, and only read.
+            unsafe { std::slice::from_raw_parts(memory.pixels(len).cast_const(), len) }
+        });
+        Target {
+            pixels,
+            width: self.width,
+            height: self.height,
+            stride: self.stride,
+            format: PixelFormat::Bgra,
+            scale: self.scale,
+            age: self.age,
+            stale: self.stale,
+            time: self.time,
+            previous,
+        }
+    }
+}
+
+/// What the loop needs from X11 or Wayland besides what programs ask for.
+pub(crate) trait Desktop: Backend {
+    fn common(&mut self) -> &mut Common;
+
+    /// The connection to the display server.
+    fn descriptor(&self) -> i32;
+
+    /// Reads events that arrived, without waiting. Fails when the server is gone.
+    fn pump(&mut self) -> Result<(), Error>;
+
+    /// Sends what was requested. True when events are already waiting in memory, so that `poll` wouldn't notice them.
+    fn flush(&mut self) -> bool;
+
+    /// Pipes to other programs that text goes through.
+    fn transfers(&self) -> Vec<libc::pollfd> {
+        Vec::new()
+    }
+
+    /// Does what is due and says when to come back.
+    fn timers(&mut self, now: f64) -> Option<f64>;
+
+    /// A window that wants a frame and can have one now.
+    fn ready(&mut self, now: f64) -> Option<WindowId>;
+
+    /// Finds a buffer for the next frame.
+    fn begin_frame(&mut self, window: WindowId) -> Option<Canvas>;
+
+    /// Shows a frame.
+    fn end_frame(&mut self, window: WindowId, canvas: Canvas, damage: Damage);
+
+    /// Draws parts of a window that the program doesn't, with its help for the title.
+    fn decorate(&mut self, _app: &mut dyn App) {}
+
+    /// The last thing before the program ends.
+    fn finish(&mut self) {}
+}
+
+/// Runs the program until its last window is closed.
+pub(crate) fn run(options: Options, mut app: Box<dyn App>) -> Result<(), Error> {
+    let mut shell = Shell::new(connect(options)?);
+    app.start(&mut shell);
+    let result = turn_until_done(&mut shell, &mut *app);
+    if result.is_ok() {
+        shell.backend.finish();
+    }
+    result
+}
+
+fn connect(options: Options) -> Result<Box<Native>, Error> {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let forced = std::env::var("MOSAIC_DISPLAY").unwrap_or_default();
+    let mut problem = Error::new("no display server: neither WAYLAND_DISPLAY nor DISPLAY is set");
+    #[cfg(feature = "wayland")]
+    if forced != "x11" && (set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET") || forced == "wayland") {
+        match wayland::Wayland::connect(options.clone()) {
+            Ok(backend) => return Ok(Box::new(backend)),
+            Err(error) => problem = error,
+        }
+    }
+    #[cfg(feature = "x11")]
+    if forced != "wayland" && (set("DISPLAY") || forced == "x11") {
+        match x11::X11::connect(options) {
+            Ok(backend) => return Ok(Box::new(backend)),
+            Err(error) => problem = error,
+        }
+    }
+    Err(problem)
+}
+
+fn turn_until_done(shell: &mut Shell, app: &mut dyn App) -> Result<(), Error> {
+    loop {
+        shell.backend.pump()?;
+        shell.backend.common().pump();
+        while let Some(item) = shell.backend.common().queue.pop_front() {
+            deliver(shell, app, item);
+        }
+        if shell.backend.common().take_wake() {
+            app.wake(shell);
+        }
+        #[cfg(feature = "accessibility")]
+        if shell.backend.common().access.is_on() {
+            let open = shell.backend.windows();
+            let common = shell.backend.common();
+            common.access.sync(&open, &mut common.queue);
+        }
+        shell.backend.decorate(app);
+        while let Some(window) = shell.backend.ready(now()) {
+            if let Some(mut canvas) = shell.backend.begin_frame(window) {
+                let damage = app.frame(shell, window, canvas.target());
+                shell.backend.end_frame(window, canvas, damage);
+            }
+        }
+        let common = shell.backend.common();
+        let (quit, keep) = (common.quit, common.options.keep_running);
+        if quit || (!keep && shell.backend.windows().is_empty()) {
+            return Ok(());
+        }
+        wait(&mut *shell.backend)?;
+    }
+}
+
+fn deliver(shell: &mut Shell, app: &mut dyn App, item: Item) {
+    match item {
+        // Events of a window that was closed meanwhile.
+        Item::Event(window, _) if shell.backend.metrics(window).is_none() => {}
+        Item::Event(window, event) => {
+            #[cfg(feature = "accessibility")]
+            {
+                let scale = shell.metrics(window).scale;
+                shell.backend.common().access.notice(window, &event, scale);
+            }
+            app.event(shell, window, event);
+        }
+        Item::Notice(notice) => app.notice(shell, notice),
+        #[cfg(feature = "accessibility")]
+        Item::Tree(window) => {
+            if shell.backend.metrics(window).is_some()
+                && let Some(update) = app.accessibility(shell, window)
+            {
+                shell.backend.update_accessibility(window, update);
+            }
+        }
+    }
+}
+
+/// Waits until there is something to do.
+fn wait(backend: &mut Native) -> Result<(), Error> {
+    let now = now();
+    let mut deadline = backend.timers(now);
+    let display = backend.descriptor();
+    let mut fds = backend.transfers();
+    let common = backend.common();
+    let mut soonest = |time: Option<f64>| {
+        if let Some(t) = time {
+            deadline = Some(deadline.map_or(t, |d: f64| d.min(t)));
+        }
+    };
+    soonest(common.wake_at);
+    let ours = [
+        display,
+        common.wake.descriptor(),
+        common.portal.descriptor(),
+        -1,
+    ];
+    fds.splice(0..0, ours.map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    }));
+    if common.portal.wants_to_write() {
+        fds[2].events |= libc::POLLOUT;
+    }
+    #[cfg(feature = "accessibility")]
+    {
+        fds[3].fd = common.access.descriptor();
+        if common.access.wants_to_write() {
+            fds[3].events |= libc::POLLOUT;
+        }
+    }
+    let busy = !common.queue.is_empty();
+    // Last, because everything above may have sent something, and waiting for answers may have read events.
+    if backend.flush() || busy {
+        return Ok(());
+    }
+    let timeout = match deadline {
+        // Rounded up: waking early would only mean waiting again.
+        Some(t) => (t - now).ceil().clamp(0.0, 3_600_000.0) as i32,
+        None => -1,
+    };
+    // SAFETY: `fds` is valid for its length. Entries with negative descriptors are ignored.
+    let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+    if n < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(Error::new(format!("poll: {error}")));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_of_events_are_completed() {
+        let now = 5_000_000_123.75;
+        let low = (now as u64 as u32).wrapping_sub(20);
+        assert_eq!(restore_time(low, now), 5_000_000_103.0);
+        // Another clock, and one that wrapped around just now.
+        assert_eq!(restore_time(low.wrapping_sub(1 << 30), now), now);
+        let now = 4_294_967_300.5; // 2^32 + 4.5
+        assert_eq!(restore_time(u32::MAX, now), 4_294_967_295.0);
+        // Never later than now.
+        assert_eq!(restore_time(4, 4.5), 4.0);
+        assert_eq!(restore_time(6, 4.5), 4.5);
+    }
+}

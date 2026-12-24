@@ -1,0 +1,284 @@
+//! What a program asks for.
+
+use std::ops::Range;
+use std::path::PathBuf;
+
+use crate::geometry::{Point, Rect, Size};
+
+/// How the program runs.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// Identifies the program to the system, such as `org.example.Notes`: the class of X11 windows, the app id of Wayland and the
+    /// AppUserModelID of Windows. It should be the name of the `.desktop` file.
+    pub id: String,
+    /// Its name for people. Assistive technology says it.
+    pub name: String,
+    /// Keep running without windows. Otherwise closing the last one ends the program.
+    pub keep_running: bool,
+}
+
+/// How a window's pixels get onto the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Presentation {
+    /// [`App::frame`](crate::App::frame) gets a buffer, and the shell shows it.
+    #[default]
+    Pixels,
+    /// The program draws with a GPU into the handle from [`Shell::raw_window`](crate::Shell::raw_window). It still gets paced calls to
+    /// [`App::frame`](crate::App::frame), with an empty buffer.
+    External,
+}
+
+/// A picture for the title bar and the task switcher.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Icon {
+    /// Pixels per row.
+    pub width: u32,
+    /// Rows.
+    pub height: u32,
+    /// R, G, B, A bytes, not premultiplied.
+    pub rgba: Vec<u8>,
+}
+
+impl Icon {
+    /// Whether the number of bytes fits the size.
+    pub fn is_valid(&self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.width <= 1024
+            && self.height <= 1024
+            && self.rgba.len() == self.width as usize * self.height as usize * 4
+    }
+}
+
+/// A window to open. Phones have one window as large as the screen and use only `title` and `presentation`.
+#[derive(Clone, Debug)]
+pub struct WindowOptions {
+    /// The title.
+    pub title: String,
+    /// Size of the content.
+    pub size: Size,
+    /// The content never gets smaller.
+    pub min_size: Option<Size>,
+    /// Nor larger.
+    pub max_size: Option<Size>,
+    /// Where to put the content on the desktop. Usually left to the system, and Wayland doesn't allow it.
+    pub position: Option<Point>,
+    /// Whether the user can change the size.
+    pub resizable: bool,
+    /// Title bar and borders. Without them the program draws its own, with [`Shell::start_move`](crate::Shell::start_move) and
+    /// [`Shell::start_resize`](crate::Shell::start_resize).
+    pub decorations: bool,
+    /// What is behind shows through pixels that aren't opaque.
+    pub transparent: bool,
+    /// The picture for the task switcher. macOS and Wayland take it from the installed program instead.
+    pub icon: Option<Icon>,
+    /// Start as large as the desktop allows.
+    pub maximized: bool,
+    /// Start in full screen.
+    pub fullscreen: bool,
+    /// Stay above this window, as a dialog.
+    pub parent: Option<WindowId>,
+    /// Who draws.
+    pub presentation: Presentation,
+}
+
+impl Default for WindowOptions {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            size: Size::new(960.0, 640.0),
+            min_size: None,
+            max_size: None,
+            position: None,
+            resizable: true,
+            decorations: true,
+            transparent: false,
+            icon: None,
+            maximized: false,
+            fullscreen: false,
+            parent: None,
+            presentation: Presentation::Pixels,
+        }
+    }
+}
+
+/// Names a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WindowId(pub u32);
+
+/// An edge or corner of a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(missing_docs)]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Pointer shapes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Cursor {
+    /// Arrow.
+    #[default]
+    Arrow,
+    /// Hand.
+    Pointer,
+    /// Text caret.
+    Text,
+    /// Open hand.
+    Grab,
+    /// Closed hand.
+    Grabbing,
+    /// Crosshair.
+    Crosshair,
+    /// Move in any direction.
+    Move,
+    /// Resize sideways.
+    ResizeHorizontal,
+    /// Resize up and down.
+    ResizeVertical,
+    /// Resize from the top left or bottom right corner.
+    ResizeFalling,
+    /// Resize from the top right or bottom left corner.
+    ResizeRising,
+    /// Not possible.
+    NotAllowed,
+    /// Busy.
+    Wait,
+    /// None.
+    Hidden,
+}
+
+impl Edge {
+    /// The pointer shape over it.
+    pub fn cursor(self) -> Cursor {
+        match self {
+            Self::Top | Self::Bottom => Cursor::ResizeVertical,
+            Self::Left | Self::Right => Cursor::ResizeHorizontal,
+            Self::TopLeft | Self::BottomRight => Cursor::ResizeFalling,
+            Self::TopRight | Self::BottomLeft => Cursor::ResizeRising,
+        }
+    }
+}
+
+/// What a text field is for. It chooses the on-screen keyboard and what may be remembered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Purpose {
+    /// Anything.
+    #[default]
+    Text,
+    /// Mail address.
+    Email,
+    /// Web address.
+    Url,
+    /// Phone number.
+    Phone,
+    /// Whole number.
+    Number,
+    /// Number with a fraction.
+    Decimal,
+    /// Something to look for.
+    Search,
+    /// Password. Never suggested or learned.
+    Password,
+    /// Code that was sent to the user.
+    OneTimeCode,
+    /// Name of a person.
+    Name,
+}
+
+/// The text field that has the focus, for input methods and on-screen keyboards.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextInput {
+    /// Where the caret is. Candidate windows open next to it.
+    pub caret: Rect,
+    /// What the field is for.
+    pub purpose: Purpose,
+    /// Whether Enter starts a new line.
+    pub multiline: bool,
+    /// The content around the caret, without the composition: the field's text or, when that is long, the paragraph. Phones need it for
+    /// suggestions and autocorrection.
+    pub text: String,
+    /// The selected part of `text` in bytes, from where it was started to where the caret is.
+    pub selection: (usize, usize),
+}
+
+impl TextInput {
+    /// The selection as a range that lies inside the text, on character boundaries.
+    #[cfg_attr(not(any(target_vendor = "apple", target_os = "android", test, feature = "wayland")), allow(dead_code))]
+    pub(crate) fn selected(&self) -> Range<usize> {
+        let floor = |mut i: usize| {
+            i = i.min(self.text.len());
+            while !self.text.is_char_boundary(i) {
+                i -= 1;
+            }
+            i
+        };
+        let (a, b) = (floor(self.selection.0), floor(self.selection.1));
+        a.min(b)..a.max(b)
+    }
+}
+
+/// What a file dialog is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum DialogKind {
+    /// Choose one file.
+    #[default]
+    Open,
+    /// Choose several.
+    OpenMany,
+    /// Choose a folder.
+    Folder,
+    /// Choose where to save.
+    Save,
+}
+
+/// A dialog in which the user chooses files.
+#[derive(Clone, Debug, Default)]
+pub struct Dialog {
+    /// What for.
+    pub kind: DialogKind,
+    /// The title. The system's own when empty.
+    pub title: String,
+    /// Names of kinds of files with their extensions without dots: `("Pictures", ["png", "jpg"])`. All files when empty.
+    pub filters: Vec<(String, Vec<String>)>,
+    /// The folder to start in.
+    pub folder: Option<PathBuf>,
+    /// The suggested name when saving.
+    pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selections_stay_inside_the_text() {
+        let mut input = TextInput {
+            text: "aäb".into(),
+            selection: (99, 2),
+            ..TextInput::default()
+        };
+        assert_eq!(input.selected(), 1..4);
+        input.selection = (3, 3);
+        assert_eq!(input.selected(), 3..3);
+    }
+
+    #[test]
+    fn icons_need_the_right_number_of_bytes() {
+        let icon = |width, height, n| Icon {
+            width,
+            height,
+            rgba: vec![0; n],
+        };
+        assert!(icon(2, 3, 24).is_valid());
+        assert!(!icon(2, 3, 23).is_valid());
+        assert!(!icon(0, 3, 0).is_valid());
+        assert!(!icon(65536, 65536, 0).is_valid());
+    }
+}

@@ -1,0 +1,492 @@
+//! The clipboard, and files dragged in from other programs.
+
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::{ErrorKind, Read as _, Write as _};
+use std::os::fd::{AsRawFd as _, FromRawFd as _};
+use std::rc::Rc;
+
+use super::Wayland;
+use super::ffi::{Arg, Connection, Incoming, Proxy};
+use super::protocol::*;
+use crate::event::{Drop, Event, Notice, RequestId};
+use crate::geometry::Point;
+use crate::options::WindowId;
+use crate::platform::{Item, now, uri};
+
+/// Names for text, the best first.
+const TEXT: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"];
+const FILES: &str = "text/uri-list";
+/// How long another program may be silent, in milliseconds.
+const PATIENCE: f64 = 5000.0;
+/// More than anybody means to paste.
+const MAX_BYTES: usize = 256 << 20;
+
+struct Offer {
+    proxy: Proxy,
+    types: Vec<String>,
+}
+
+/// Something being dragged over a window.
+struct Drag {
+    window: WindowId,
+    offer: Option<Proxy>,
+    position: Point,
+}
+
+enum Purpose {
+    Clipboard(RequestId),
+    Drop {
+        window: WindowId,
+        position: Point,
+        offer: Proxy,
+        files: bool,
+    },
+}
+
+struct Read {
+    pipe: File,
+    bytes: Vec<u8>,
+    purpose: Purpose,
+    deadline: f64,
+}
+
+struct Write {
+    pipe: File,
+    text: Rc<str>,
+    done: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Data {
+    device: Option<Proxy>,
+    offers: Vec<Offer>,
+    selection: Option<Proxy>,
+    drag: Option<Drag>,
+    /// What we have put on the clipboard, while it is there.
+    source: Option<(Proxy, Rc<str>)>,
+    /// The server only takes it as the answer to a key or a button, and there was none yet.
+    waiting: Option<Rc<str>>,
+    reads: Vec<Read>,
+    writes: Vec<Write>,
+}
+
+impl Data {
+    pub(super) fn connect(&mut self, c: &Connection, manager: Proxy, seat: Proxy) {
+        if self.device.is_none() {
+            let args = [Arg::New, Arg::Object(seat)];
+            let opcode = wl_data_device_manager::GET_DATA_DEVICE;
+            self.device = Some(c.create(manager, opcode, &WL_DATA_DEVICE, &args));
+        }
+    }
+
+    pub(super) fn destroy(&mut self, c: &Connection) {
+        for offer in self.offers.drain(..) {
+            c.end(offer.proxy, wl_data_offer::DESTROY);
+        }
+        if let Some((source, _)) = self.source.take() {
+            c.end(source, wl_data_source::DESTROY);
+        }
+        if let Some(device) = self.device.take() {
+            if c.version(device) >= 2 {
+                c.end(device, wl_data_device::RELEASE);
+            } else {
+                c.destroy(device);
+            }
+        }
+        *self = Self::default();
+    }
+
+    fn types(&self, offer: Option<Proxy>) -> &[String] {
+        let known = self.offers.iter().find(|o| Some(o.proxy) == offer);
+        known.map_or(&[], |o| &o.types)
+    }
+
+    /// The best name for text that is offered.
+    fn text_type(&self, offer: Option<Proxy>) -> Option<&'static str> {
+        let types = self.types(offer);
+        TEXT.into_iter().find(|t| types.iter().any(|o| o == t))
+    }
+
+    /// Destroys an offer, unless something is still read from it.
+    fn forget_offer(&mut self, c: &Connection, proxy: Option<Proxy>) {
+        if let Some(i) = self.offers.iter().position(|o| Some(o.proxy) == proxy) {
+            c.end(self.offers.remove(i).proxy, wl_data_offer::DESTROY);
+        }
+    }
+
+    fn receive(&mut self, c: &Connection, offer: Proxy, kind: &str, purpose: Purpose) -> bool {
+        let Some((pipe, theirs)) = pipe() else {
+            return false;
+        };
+        let kind = super::window::text(kind);
+        let args = [Arg::Text(&kind), Arg::Int(theirs.as_raw_fd())];
+        c.call(offer, wl_data_offer::RECEIVE, &args);
+        self.reads.push(Read {
+            pipe,
+            bytes: Vec::new(),
+            purpose,
+            deadline: now() + PATIENCE,
+        });
+        true
+    }
+
+    pub(super) fn read_clipboard(&mut self, c: &Connection, request: RequestId, queue: &mut VecDeque<Item>) {
+        let own = self.waiting.as_ref().or(self.source.as_ref().map(|s| &s.1));
+        if let Some(text) = own {
+            queue.push_back(Item::Notice(Notice::Clipboard(request, Some(text.to_string()))));
+            return;
+        }
+        let asked = match (self.selection, self.text_type(self.selection)) {
+            (Some(offer), Some(kind)) => self.receive(c, offer, kind, Purpose::Clipboard(request)),
+            _ => false,
+        };
+        if !asked {
+            queue.push_back(Item::Notice(Notice::Clipboard(request, None)));
+        }
+    }
+
+    pub(super) fn transfers(&self) -> Vec<libc::pollfd> {
+        let reads = self.reads.iter().map(|r| (r.pipe.as_raw_fd(), libc::POLLIN));
+        let writes = self.writes.iter().map(|w| (w.pipe.as_raw_fd(), libc::POLLOUT));
+        reads
+            .chain(writes)
+            .map(|(fd, events)| libc::pollfd {
+                fd,
+                events,
+                revents: 0,
+            })
+            .collect()
+    }
+
+    pub(super) fn deadline(&self) -> Option<f64> {
+        self.reads.iter().map(|r| r.deadline).reduce(f64::min)
+    }
+
+    /// Moves what can be moved through the pipes.
+    pub(super) fn pump(&mut self, c: &Connection, queue: &mut VecDeque<Item>) {
+        self.writes.retain_mut(|w| !w.finished());
+        let mut i = 0;
+        while i < self.reads.len() {
+            let Some(complete) = self.reads[i].progress() else {
+                i += 1;
+                continue;
+            };
+            let read = self.reads.remove(i);
+            let bytes = if complete { read.bytes } else { Vec::new() };
+            match read.purpose {
+                Purpose::Clipboard(request) => {
+                    let text = complete.then(|| decode(bytes));
+                    queue.push_back(Item::Notice(Notice::Clipboard(request, text)));
+                }
+                Purpose::Drop {
+                    window,
+                    position,
+                    offer,
+                    files,
+                } => {
+                    if complete && c.version(offer) >= 3 {
+                        c.call(offer, wl_data_offer::FINISH, &[]);
+                    }
+                    self.forget_offer(c, Some(offer));
+                    let paths = if files { uri::files(&bytes) } else { Vec::new() };
+                    let text = (!files && complete).then(|| decode(bytes));
+                    let drop = if paths.is_empty() && text.is_none() {
+                        Drop::Left
+                    } else {
+                        Drop::Dropped {
+                            position,
+                            files: paths,
+                            text,
+                        }
+                    };
+                    queue.push_back(Item::Event(window, Event::Drop(drop)));
+                }
+            }
+        }
+    }
+}
+
+impl Read {
+    /// Reads what is there. True when that was all, false when it failed, none when there will be more.
+    fn progress(&mut self) -> Option<bool> {
+        let mut chunk = [0; 16384];
+        loop {
+            match self.pipe.read(&mut chunk) {
+                Ok(0) => return Some(true),
+                Ok(n) if self.bytes.len() + n <= MAX_BYTES => {
+                    self.bytes.extend_from_slice(&chunk[..n]);
+                    self.deadline = now() + PATIENCE;
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    return (now() >= self.deadline).then_some(false);
+                }
+                _ => return Some(false),
+            }
+        }
+    }
+}
+
+impl Write {
+    fn finished(&mut self) -> bool {
+        loop {
+            let rest = &self.text.as_bytes()[self.done..];
+            if rest.is_empty() {
+                return true;
+            }
+            match self.pipe.write(rest) {
+                Ok(0) => return true,
+                Ok(n) => self.done += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                // Anything else means that nobody reads any more.
+                Err(e) => return e.kind() != ErrorKind::WouldBlock,
+            }
+        }
+    }
+}
+
+/// A pipe from another program: our end, which doesn't block, and theirs.
+fn pipe() -> Option<(File, File)> {
+    let mut fds = [0; 2];
+    // SAFETY: `fds` has room for two. Both are new and belong to nobody else.
+    unsafe {
+        if libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+            return None;
+        }
+        let ends = (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1]));
+        set_nonblocking(fds[0]);
+        Some(ends)
+    }
+}
+
+fn set_nonblocking(fd: i32) {
+    // SAFETY: changing the flags of a descriptor that is open.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+    }
+}
+
+/// Text from another program. Some end it with a zero.
+fn decode(mut bytes: Vec<u8>) -> String {
+    while bytes.last() == Some(&0) {
+        bytes.pop();
+    }
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
+impl Wayland {
+    pub(super) fn write_text(&mut self, text: &str) {
+        let serial = self.seat.as_ref().map_or(0, |s| s.serial);
+        let (Some(manager), Some(device)) = (self.globals.data, self.data.device) else {
+            return;
+        };
+        let text: Rc<str> = text.into();
+        if serial == 0 {
+            self.data.waiting = Some(text);
+            return;
+        }
+        self.data.waiting = None;
+        let c = &self.c;
+        let opcode = wl_data_device_manager::CREATE_DATA_SOURCE;
+        let source = c.create(manager, opcode, &WL_DATA_SOURCE, &[Arg::New]);
+        for kind in TEXT {
+            c.call(source, wl_data_source::OFFER, &[Arg::Text(&super::window::text(kind))]);
+        }
+        let args = [Arg::Object(source), Arg::Uint(serial)];
+        c.call(device, wl_data_device::SET_SELECTION, &args);
+        if let Some((old, _)) = self.data.source.replace((source, text)) {
+            c.end(old, wl_data_source::DESTROY);
+        }
+    }
+
+    /// There was a key or a button at last.
+    pub(super) fn offer_waiting_copy(&mut self) {
+        if let Some(text) = self.data.waiting.take() {
+            self.write_text(&text);
+        }
+    }
+
+    pub(super) fn on_data_source(&mut self, e: &Incoming) {
+        match e.opcode {
+            wl_data_source::ON_SEND => {
+                // SAFETY: the descriptor came with the event and is ours.
+                let pipe = unsafe { File::from_raw_fd(e.int(1)) };
+                set_nonblocking(e.int(1));
+                if let Some((source, text)) = &self.data.source
+                    && *source == e.object
+                {
+                    self.data.writes.push(Write {
+                        pipe,
+                        text: text.clone(),
+                        done: 0,
+                    });
+                }
+            }
+            wl_data_source::ON_CANCELLED => {
+                // Something else was copied.
+                if self.data.source.as_ref().is_some_and(|s| s.0 == e.object) {
+                    self.data.source = None;
+                    self.c.end(e.object, wl_data_source::DESTROY);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn on_data_offer(&mut self, e: &Incoming) {
+        if e.opcode == wl_data_offer::ON_OFFER
+            && let Some(offer) = self.data.offers.iter_mut().find(|o| o.proxy == e.object)
+            && offer.types.len() < 256
+        {
+            offer.types.extend(e.text(0).map(str::to_owned));
+        }
+    }
+
+    pub(super) fn on_data_device(&mut self, e: &Incoming) {
+        let (c, data) = (&self.c, &mut self.data);
+        if data.device != Some(e.object) {
+            return;
+        }
+        match e.opcode {
+            wl_data_device::ON_DATA_OFFER => {
+                data.offers.extend(e.object(0).map(|proxy| Offer {
+                    proxy,
+                    types: Vec::new(),
+                }));
+            }
+            wl_data_device::ON_SELECTION => {
+                let old = std::mem::replace(&mut data.selection, e.object(0));
+                if old != data.selection {
+                    data.forget_offer(c, old);
+                }
+            }
+            wl_data_device::ON_ENTER => {
+                let offer = e.object(4);
+                let Some(w) = self.windows.iter().find(|w| Some(w.surface) == e.object(1)) else {
+                    // Over a title bar, or gone.
+                    data.forget_offer(c, offer);
+                    return;
+                };
+                let position = Point::new(e.fixed(2), e.fixed(3));
+                if let Some(offer) = offer {
+                    let files = data.types(Some(offer)).iter().any(|t| t == FILES);
+                    let kind = if files { Some(FILES) } else { data.text_type(Some(offer)) };
+                    let kind = kind.map(super::window::text);
+                    let kind = kind.as_ref().map_or(Arg::Null, |k| Arg::Text(k));
+                    c.call(offer, wl_data_offer::ACCEPT, &[Arg::Uint(e.uint(0)), kind]);
+                    if c.version(offer) >= 3 {
+                        const COPY: u32 = 1;
+                        c.call(offer, wl_data_offer::SET_ACTIONS, &[Arg::Uint(COPY); 2]);
+                    }
+                }
+                self.common.event(w.id, Event::Drop(Drop::Over(position)));
+                data.drag = Some(Drag {
+                    window: w.id,
+                    offer,
+                    position,
+                });
+            }
+            wl_data_device::ON_MOTION => {
+                if let Some(drag) = &mut data.drag {
+                    drag.position = Point::new(e.fixed(1), e.fixed(2));
+                    let over = Drop::Over(drag.position);
+                    self.common.event(drag.window, Event::Drop(over));
+                }
+            }
+            wl_data_device::ON_LEAVE => {
+                if let Some(drag) = data.drag.take() {
+                    data.forget_offer(c, drag.offer);
+                    self.common.event(drag.window, Event::Drop(Drop::Left));
+                }
+            }
+            wl_data_device::ON_DROP => {
+                let Some(drag) = data.drag.take() else { return };
+                let files = data.types(drag.offer).iter().any(|t| t == FILES);
+                let kind = if files { Some(FILES) } else { data.text_type(drag.offer) };
+                let asked = match (drag.offer, kind) {
+                    (Some(offer), Some(kind)) => {
+                        let purpose = Purpose::Drop {
+                            window: drag.window,
+                            position: drag.position,
+                            offer,
+                            files,
+                        };
+                        data.receive(c, offer, kind, purpose)
+                    }
+                    _ => false,
+                };
+                if !asked {
+                    data.forget_offer(c, drag.offer);
+                    self.common.event(drag.window, Event::Drop(Drop::Left));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(pipe: File) -> Read {
+        Read {
+            pipe,
+            bytes: Vec::new(),
+            purpose: Purpose::Clipboard(RequestId(1)),
+            deadline: now() + 50.0,
+        }
+    }
+
+    #[test]
+    fn text_larger_than_a_pipe_arrives_whole() {
+        let text: Rc<str> = "0123456789".repeat(50_000).into();
+        let (ours, theirs) = pipe().unwrap();
+        set_nonblocking(theirs.as_raw_fd());
+        let mut read = read(ours);
+        let mut write = Some(Write {
+            pipe: theirs,
+            text: text.clone(),
+            done: 0,
+        });
+        loop {
+            if write.as_mut().is_some_and(Write::finished) {
+                write = None;
+            }
+            match read.progress() {
+                Some(complete) => break assert!(complete),
+                None => assert!(write.is_some() || !read.bytes.is_empty()),
+            }
+        }
+        assert_eq!(decode(read.bytes), &*text);
+    }
+
+    #[test]
+    fn silent_programs_are_given_up() {
+        let (ours, _theirs) = pipe().unwrap();
+        let mut read = read(ours);
+        assert_eq!(read.progress(), None);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        assert_eq!(read.progress(), Some(false));
+    }
+
+    #[test]
+    fn a_reader_that_went_away_ends_the_transfer() {
+        let (ours, theirs) = pipe().unwrap();
+        drop(ours);
+        let mut write = Write {
+            pipe: theirs,
+            text: "x".into(),
+            done: 0,
+        };
+        assert!(write.finished());
+    }
+
+    #[test]
+    fn bad_bytes_and_final_zeros() {
+        assert_eq!(decode(b"a\0b\0\0".to_vec()), "a\0b");
+        assert_eq!(decode(vec![0xff, b'a']), "\u{fffd}a");
+    }
+}

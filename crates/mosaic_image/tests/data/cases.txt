@@ -1,0 +1,126 @@
+png-0-1-13x9.png expected-000.png 0 0.0
+png-0-1t-13x9.png expected-001.png 0 0.0
+png-0-1i-13x9.png expected-000.png 0 0.0
+png-0-1it-13x9.png expected-001.png 0 0.0
+png-0-2-13x9.png expected-002.png 0 0.0
+png-0-2t-13x9.png expected-003.png 0 0.0
+png-0-2i-13x9.png expected-002.png 0 0.0
+png-0-2it-13x9.png expected-003.png 0 0.0
+png-0-4-13x9.png expected-004.png 0 0.0
+png-0-4t-13x9.png expected-005.png 0 0.0
+png-0-4i-13x9.png expected-004.png 0 0.0
+png-0-4it-13x9.png expected-005.png 0 0.0
+png-0-8-13x9.png expected-006.png 0 0.0
+png-0-8t-13x9.png expected-007.png 0 0.0
+png-0-8i-13x9.png expected-006.png 0 0.0
+png-0-8it-13x9.png expected-007.png 0 0.0
+png-0-16-13x9.png expected-008.png 0 0.0
+png-0-16t-13x9.png expected-009.png 0 0.0
+png-0-16i-13x9.png expected-008.png 0 0.0
+png-0-16it-13x9.png expected-009.png 0 0.0
+png-2-8-13x9.png expected-010.png 0 0.0
+png-2-8t-13x9.png expected-011.png 0 0.0
+png-2-8i-13x9.png expected-010.png 0 0.0
+png-2-8it-13x9.png expected-011.png 0 0.0
+png-2-16-13x9.png expected-012.png 0 0.0
+png-2-16t-13x9.png expected-013.png 0 0.0
+png-2-16i-13x9.png expected-012.png 0 0.0
+png-2-16it-13x9.png expected-013.png 0 0.0
+png-3-1-13x9.png expected-014.png 0 0.0
+png-3-1t-13x9.png expected-015.png 0 0.0
+png-3-1i-13x9.png expected-014.png 0 0.0
+png-3-1it-13x9.png expected-015.png 0 0.0
+png-3-2-13x9.png expected-016.png 0 0.0
+png-3-2t-13x9.png expected-017.png 0 0.0
+png-3-2i-13x9.png expected-016.png 0 0.0
+png-3-2it-13x9.png expected-017.png 0 0.0
+png-3-4-13x9.png expected-018.png 0 0.0
+png-3-4t-13x9.png expected-019.png 0 0.0
+png-3-4i-13x9.png expected-018.png 0 0.0
+png-3-4it-13x9.png expected-019.png 0 0.0
+png-3-8-13x9.png expected-020.png 0 0.0
+png-3-8t-13x9.png expected-021.png 0 0.0
+png-3-8i-13x9.png expected-020.png 0 0.0
+png-3-8it-13x9.png expected-021.png 0 0.0
+png-4-8-13x9.png expected-022.png 0 0.0
+png-4-8i-13x9.png expected-022.png 0 0.0
+png-4-16-13x9.png expected-023.png 0 0.0
+png-4-16i-13x9.png expected-023.png 0 0.0
+png-6-8-13x9.png expected-024.png 0 0.0
+png-6-8i-13x9.png expected-024.png 0 0.0
+png-6-16-13x9.png expected-025.png 0 0.0
+png-6-16i-13x9.png expected-025.png 0 0.0
+png-p3.png expected-026.png 2 0.3
+jpeg-p3.jpg expected-027.png 3 0.4
+webp-p3.webp expected-028.png 2 0.3
+png-adobe.png expected-029.png 2 0.3
+jpeg-adobe.jpg expected-030.png 3 0.4
+webp-adobe.webp expected-031.png 2 0.3
+png-cicp.png expected-028.png 2 0.3
+jpeg-turned-1.jpg expected-032.png 1 0.2
+jpeg-turned-2.jpg expected-033.png 1 0.2
+jpeg-turned-3.jpg expected-034.png 1 0.2
+jpeg-turned-4.jpg expected-035.png 1 0.2
+jpeg-turned-5.jpg expected-036.png 1 0.2
+jpeg-turned-6.jpg expected-037.png 1 0.2
+jpeg-turned-7.jpg expected-038.png 1 0.2
+jpeg-turned-8.jpg expected-039.png 1 0.2
+png-turned.png expected-040.png 0 0.0
+webp-turned.webp expected-041.png 0 0.0
+apng-keep.png expected-042.png 0 0.0 100,50,60,70,80
+apng-over.png expected-043.png 0 0.0 100,50,60,70,80
+apng-clear.png expected-042.png 0 0.0 100,50,60,70,80
+apng-mixed.png expected-044.png 0 0.0 100,50,60,70,80
+apng-other-default.png expected-045.png 0 0.0 20,20
+apng-layers.png expected-046.png 4 0.7 70,33,300,40,70,33,300,40,70,33,300,40
+jpeg-444-43x37.jpg expected-047.png 1 0.1
+jpeg-444p-43x37.jpg expected-048.png 1 0.1
+jpeg-422-43x37.jpg expected-049.png 1 0.1
+jpeg-422p-43x37.jpg expected-050.png 1 0.1
+jpeg-420-43x37.jpg expected-051.png 1 0.1
+jpeg-420p-43x37.jpg expected-052.png 1 0.1
+jpeg-411-43x37.jpg expected-051.png 1 0.1
+jpeg-411p-43x37.jpg expected-052.png 1 0.1
+jpeg-gray-43x37.jpg expected-053.png 1 0.1
+jpeg-cmyk-43x37.jpg expected-054.png 2 0.6
+jpeg-ycck-43x37.jpg expected-055.png 2 0.6
+jpeg-grayp-43x37.jpg expected-053.png 1 0.1
+jpeg-cmykp-43x37.jpg expected-054.png 2 0.6
+jpeg-ycckp-43x37.jpg expected-055.png 2 0.6
+jpeg-rgb-43x37.jpg expected-054.png 1 0.1
+jpeg-restart-43x37.jpg expected-056.png 1 0.1
+jpeg-restartp-43x37.jpg expected-056.png 1 0.1
+jpeg-1x2-43x37.jpg expected-057.png 1 0.1
+jpeg-scans-43x37.jpg expected-058.png 1 0.1
+jpeg-scans2-43x37.jpg expected-059.png 1 0.1
+jpeg-mixed-43x37.jpg expected-060.png 1 0.1
+webp-lossy-0-39x34.webp expected-061.png 1 0.1
+webp-alpha-0-39x34.webp expected-062.png 1 0.1
+webp-lossless-0-39x34.webp expected-063.png 0 0
+webp-lossy-3-39x34.webp expected-064.png 1 0.1
+webp-alpha-3-39x34.webp expected-065.png 1 0.1
+webp-lossless-3-39x34.webp expected-066.png 0 0
+webp-lossy-6-39x34.webp expected-067.png 1 0.1
+webp-alpha-6-39x34.webp expected-068.png 1 0.1
+webp-lossless-6-39x34.webp expected-066.png 0 0
+webp-palette-39x34.webp expected-069.png 0 0
+webp-palette2-39x34.webp expected-070.png 0 0
+webp-simple-39x34.webp expected-071.png 1 0.1
+webp-sharp-39x34.webp expected-072.png 1 0.1
+webp-parts-39x34.webp expected-073.png 1 0.1
+webp-raw-39x34.webp expected-074.png 1 0.1
+webp-lines-39x34.webp expected-075.png 1 0.1
+webp-moving-lossy.webp expected-076.png 2 0.2 40,70,100,130,500
+webp-moving-lossless.webp expected-077.png 2 0.2 40,70,100,130,500
+webp-moving-mixed.webp expected-078.png 2 0.2 40,70,100,130,500
+gif-2-31x26.gif expected-079.png 0 0.0 100
+gif-16-31x26.gif expected-080.png 0 0.0 100
+gif-256-31x26.gif expected-081.png 0 0.0 100
+gif-2i-31x26.gif expected-079.png 0 0.0 100
+gif-16i-31x26.gif expected-080.png 0 0.0 100
+gif-256i-31x26.gif expected-081.png 0 0.0 100
+gif-moving-none-31x26.gif expected-082.png 0 0.0 30,70,110,150,190
+gif-moving-clear-31x26.gif expected-082.png 0 0.0 30,70,110,150,190
+gif-moving-restore-31x26.gif expected-082.png 0 0.0 30,70,110,150,190
+gif-moving-optimized-31x26.gif expected-083.png 0 0.0 30,70,110,150,190
+gif-moving-plus-31x26.gif expected-084.png 0 0.0 100,30,100,70,110,150,190

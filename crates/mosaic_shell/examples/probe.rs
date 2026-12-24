@@ -1,0 +1,524 @@
+//! Shows what the shell does, and says what it hears: a gradient, a pattern, the pointer, and a log of all events on standard output.
+//!
+//! It is also what the tests drive. These environment variables make it run by itself:
+//!
+//! - `PROBE_SECONDS=2`, `PROBE_FRAMES=60`: end after that long, or after that many frames.
+//! - `PROBE_ANIMATE=1`: ask for a new frame all the time.
+//! - `PROBE_SAVE=shot.ppm`: write what was presented last when it ends. `PROBE_SAVE=shot.png` writes a PNG.
+//! - `PROBE_WINDOWS=2`: open that many windows.
+//! - `PROBE_SIZE=400x300`, `PROBE_FIXED=1`, `PROBE_BARE=1`, `PROBE_CLEAR=1`, `PROBE_FULL=1`, `PROBE_MAX=1`: size, not resizable, no title bar,
+//!   transparent, full screen, maximized.
+//! - `PROBE_TEXT=1`: act as if a text field had the focus.
+//! - `PROBE_COPY=text`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
+//! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
+//!
+//! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
+//! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held.
+
+use std::io::Write as _;
+
+use mosaic_shell::*;
+
+const TILE: u32 = 16;
+
+#[derive(Default)]
+struct Probe {
+    windows: Vec<Window>,
+    frames: u32,
+    start: f64,
+    end: Option<f64>,
+    text: String,
+    input: bool,
+    #[cfg(feature = "accessibility")]
+    checked: bool,
+}
+
+struct Window {
+    id: WindowId,
+    pointer: Option<Point>,
+    down: bool,
+    drawn: Option<PxRect>,
+    shown: Vec<u32>,
+    size: (u32, u32),
+    format: PixelFormat,
+    cursor: Cursor,
+}
+
+fn flag(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|v| v != "0")
+}
+
+fn number(name: &str) -> Option<f64> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
+macro_rules! log {
+    ($($t:tt)*) => {{
+        let mut out = std::io::stdout().lock();
+        // Nobody may be listening.
+        let _ = writeln!(out, $($t)*);
+        let _ = out.flush();
+    }};
+}
+
+/// The color at a place: a gradient with a checked pattern, exact so that tests can compare it.
+fn color(x: u32, y: u32, width: u32, height: u32) -> [u8; 3] {
+    let level = |v: u32, n: u32| (v * 255 / n.max(1)) as u8;
+    let checked = (x / TILE + y / TILE).is_multiple_of(2);
+    [level(x, width), level(y, height), if checked { 200 } else { 120 }]
+}
+
+fn pack([r, g, b]: [u8; 3], alpha: u8, format: PixelFormat) -> u32 {
+    let part = |c: u8| (u32::from(c) * u32::from(alpha) + 127) / 255;
+    let (r, g, b, a) = (part(r), part(g), part(b), u32::from(alpha));
+    match format {
+        PixelFormat::Bgra => a << 24 | r << 16 | g << 8 | b,
+        PixelFormat::Rgba => a << 24 | b << 16 | g << 8 | r,
+    }
+}
+
+impl Probe {
+    fn open(&mut self, cx: &mut Shell) {
+        let size = std::env::var("PROBE_SIZE").ok();
+        let size = size.as_deref().and_then(|s| s.split_once('x'));
+        let size = size.and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
+        let result = cx.open_window(WindowOptions {
+            title: format!("Probe {}", self.windows.len() + 1),
+            size: size.unwrap_or(Size::new(480.0, 320.0)),
+            min_size: Some(Size::new(120.0, 80.0)),
+            resizable: !flag("PROBE_FIXED"),
+            decorations: !flag("PROBE_BARE"),
+            transparent: flag("PROBE_CLEAR"),
+            fullscreen: flag("PROBE_FULL"),
+            maximized: flag("PROBE_MAX"),
+            icon: Some(Icon {
+                width: 32,
+                height: 32,
+                rgba: (0..32 * 32)
+                    .flat_map(|i| {
+                        let [r, g, b] = color(i % 32, i / 32, 32, 32);
+                        [r, g, b, 255]
+                    })
+                    .collect(),
+            }),
+            presentation: if flag("PROBE_EXTERNAL") {
+                Presentation::External
+            } else {
+                Presentation::Pixels
+            },
+            ..WindowOptions::default()
+        });
+        match result {
+            Ok(id) => {
+                log!("open {} {:?}", id.0, cx.metrics(id));
+                self.windows.push(Window {
+                    id,
+                    pointer: None,
+                    down: false,
+                    drawn: None,
+                    shown: Vec::new(),
+                    size: (0, 0),
+                    format: PixelFormat::Bgra,
+                    cursor: Cursor::Arrow,
+                });
+                cx.request_frame(id);
+                if self.input {
+                    self.field(cx, id);
+                }
+            }
+            Err(error) => log!("error {error}"),
+        }
+    }
+
+    fn field(&self, cx: &mut Shell, id: WindowId) {
+        let end = self.text.len();
+        let input = TextInput {
+            caret: Rect::new(20.0, 30.0, 1.0, 18.0),
+            text: self.text.clone(),
+            selection: (end, end),
+            ..TextInput::default()
+        };
+        cx.set_text_input(id, self.input.then_some(input));
+        self.describe(cx, id);
+    }
+
+    /// Tells assistive programs what is new.
+    #[cfg(feature = "accessibility")]
+    fn describe(&self, cx: &mut Shell, id: WindowId) {
+        let metrics = cx.metrics(id);
+        cx.update_accessibility(id, || tree(metrics, self.checked, &self.text));
+    }
+
+    #[cfg(not(feature = "accessibility"))]
+    fn describe(&self, _: &mut Shell, _: WindowId) {}
+
+    #[cfg(feature = "accessibility")]
+    fn act(&mut self, cx: &mut Shell, id: WindowId, request: &accesskit::ActionRequest) {
+        match (request.action, request.target_node.0, &request.data) {
+            (accesskit::Action::Click, 3, _) => self.checked = !self.checked,
+            (accesskit::Action::SetValue, 4, Some(accesskit::ActionData::Value(text))) => self.text = text.to_string(),
+            _ => {}
+        }
+        self.describe(cx, id);
+    }
+
+    fn shortcut(&mut self, cx: &mut Shell, id: WindowId, key: &str) {
+        let state = cx.window_state(id);
+        let dialog = |kind| Dialog {
+            kind,
+            title: "Probe".into(),
+            filters: vec![("Pictures".into(), vec!["png".into(), "ppm".into()])],
+            name: "probe.png".into(),
+            ..Dialog::default()
+        };
+        match key {
+            "c" => cx.write_clipboard(&format!("copied {}", self.text)),
+            "v" => log!("paste {:?}", cx.read_clipboard()),
+            "n" => self.open(cx),
+            "o" => log!("dialog {:?}", cx.open_dialog(Some(id), dialog(DialogKind::OpenMany))),
+            "s" => log!("dialog {:?}", cx.open_dialog(Some(id), dialog(DialogKind::Save))),
+            "f" => cx.set_fullscreen(id, !state.fullscreen),
+            "m" => cx.set_maximized(id, !state.maximized),
+            "h" => cx.minimize(id),
+            "t" => cx.set_title(id, "Probe with another title"),
+            "r" => cx.set_size(id, Size::new(300.0, 200.0)),
+            "w" => self.close(cx, id),
+            "u" => log!("url {}", cx.open_url("https://example.org/")),
+            "d" => cx.start_move(id),
+            "e" => cx.start_resize(id, Edge::BottomRight),
+            "i" => {
+                self.input = !self.input;
+                self.field(cx, id);
+            }
+            "q" => self.quit(cx),
+            _ => {}
+        }
+    }
+
+    fn close(&mut self, cx: &mut Shell, id: WindowId) {
+        cx.close_window(id);
+        log!("closed {}", id.0);
+        if self.windows.len() > 1 {
+            self.windows.retain(|w| w.id != id);
+        }
+    }
+
+    fn quit(&mut self, cx: &mut Shell) {
+        let seconds = (cx.now() - self.start) / 1000.0;
+        log!("end frames={} seconds={seconds:.3}", self.frames);
+        if let (Ok(path), Some(w)) = (std::env::var("PROBE_SAVE"), self.windows.first()) {
+            let result = save(&path, w);
+            log!("saved {path} {}x{} {result:?}", w.size.0, w.size.1);
+        }
+        cx.quit();
+    }
+}
+
+impl App for Probe {
+    fn start(&mut self, cx: &mut Shell) {
+        self.start = cx.now();
+        self.input = flag("PROBE_TEXT");
+        log!("start {:?}", cx.appearance());
+        for _ in 0..number("PROBE_WINDOWS").unwrap_or(1.0) as u32 {
+            self.open(cx);
+        }
+        if let Some(seconds) = number("PROBE_SECONDS") {
+            self.end = Some(self.start + seconds * 1000.0);
+            cx.wake_at(self.end);
+        }
+        if let Ok(text) = std::env::var("PROBE_COPY") {
+            cx.write_clipboard(&text);
+        }
+        if flag("PROBE_PASTE") {
+            log!("paste {:?}", cx.read_clipboard());
+        }
+        if let Some(ms) = number("PROBE_THREAD") {
+            let waker = cx.waker();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+                waker.wake();
+            });
+        }
+    }
+
+    fn event(&mut self, cx: &mut Shell, id: WindowId, event: Event) {
+        log!("event {} {event:?}", id.0);
+        let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
+            return;
+        };
+        match event {
+            Event::CloseRequested => self.close(cx, id),
+            Event::Pointer(p) => {
+                w.pointer = (p.phase != PointerPhase::Leave).then_some(p.position);
+                w.down = p.buttons.any();
+                let size = cx.metrics(id).size;
+                let cursor = match p.position {
+                    p if p.x > size.width - 12.0 && p.y > size.height - 12.0 => Cursor::ResizeFalling,
+                    p if p.x < size.width / 2.0 => Cursor::Arrow,
+                    _ => Cursor::Pointer,
+                };
+                if cursor != w.cursor {
+                    w.cursor = cursor;
+                    cx.set_cursor(id, cursor);
+                }
+                cx.request_frame(id);
+            }
+            Event::Key(k) if k.pressed && k.shortcut => {
+                let key = k.character.clone();
+                self.shortcut(cx, id, &key);
+            }
+            Event::Key(k) if k.pressed && self.input => {
+                match k.named {
+                    NamedKey::Backspace => drop(self.text.pop()),
+                    NamedKey::Enter => self.text.push('\n'),
+                    _ => self.text.push_str(&k.text),
+                }
+                log!("text {:?}", self.text);
+                self.field(cx, id);
+            }
+            Event::Ime(Ime::Commit { text, replace }) => {
+                let range = replace.unwrap_or(self.text.len()..self.text.len());
+                self.text.replace_range(range, &text);
+                log!("text {:?}", self.text);
+                self.field(cx, id);
+            }
+            #[cfg(feature = "accessibility")]
+            Event::Accessibility(request) => self.act(cx, id, &request),
+            Event::Resized(_) => self.describe(cx, id),
+            _ => {}
+        }
+    }
+
+    fn frame(&mut self, cx: &mut Shell, id: WindowId, mut target: Target<'_>) -> Damage {
+        self.frames += 1;
+        let frames = number("PROBE_FRAMES");
+        if frames.is_some_and(|n| f64::from(self.frames) >= n) {
+            // After this frame has been shown.
+            self.end = Some(cx.now());
+            cx.wake_at(self.end);
+        } else if flag("PROBE_ANIMATE") {
+            cx.request_frame(id);
+        }
+        let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
+            return Damage::NONE;
+        };
+        let (width, height) = (target.width, target.height);
+        if self.frames <= 3 || flag("PROBE_LOG_FRAMES") {
+            log!(
+                "frame {} {width}x{height} stride={} age={} scale={} now={:.3} time={:.3}",
+                id.0,
+                target.stride,
+                target.age,
+                target.scale,
+                cx.now() - self.start,
+                target.time - self.start
+            );
+        }
+        if target.pixels.is_empty() {
+            log!("raw {:?}", cx.raw_window(id));
+            return Damage::NONE;
+        }
+        // Where the pointer was and is.
+        let radius = (8.0 * target.scale) as i32;
+        let dot = w.pointer.map(|p| {
+            let (x, y) = ((p.x * target.scale) as i32, (p.y * target.scale) as i32);
+            PxRect::new(x - radius, y - radius, 2 * radius + 1, 2 * radius + 1)
+        });
+        let up_to_date = target.catch_up() && w.size == (width, height);
+        let mut damage = if up_to_date {
+            let mut damage = w.drawn.map_or(Damage::NONE, Damage::rect);
+            dot.iter().for_each(|&r| damage.add(r));
+            damage
+        } else {
+            Damage::ALL
+        };
+        if flag("PROBE_ANIMATE") {
+            // A bar at the top that changes with every frame.
+            damage.add(PxRect::new(0, 0, width as i32, 4));
+        }
+        let alpha = if flag("PROBE_CLEAR") { 128 } else { 255 };
+        let format = target.format;
+        for r in damage.clipped(width, height).rects() {
+            for y in r.y..r.y + r.height {
+                let row = target.row(y as u32);
+                for x in r.x..r.x + r.width {
+                    let inside = dot.is_some_and(|d| {
+                        let (dx, dy) = (x - d.x - radius, y - d.y - radius);
+                        dx * dx + dy * dy <= radius * radius
+                    });
+                    let bar = flag("PROBE_ANIMATE") && y < 4;
+                    row[x as usize] = if bar {
+                        pack([self.frames as u8; 3], 255, format)
+                    } else if inside {
+                        pack(if w.down { [255, 0, 0] } else { [255, 255, 255] }, 255, format)
+                    } else {
+                        pack(color(x as u32, y as u32, width, height), alpha, format)
+                    };
+                }
+            }
+        }
+        w.drawn = dot;
+        w.size = (width, height);
+        w.format = format;
+        if std::env::var_os("PROBE_SAVE").is_some() {
+            w.shown.clear();
+            for y in 0..height {
+                w.shown.extend_from_slice(target.row(y));
+            }
+        }
+        damage
+    }
+
+    fn wake(&mut self, cx: &mut Shell) {
+        log!("wake {:.1}", cx.now() - self.start);
+        if self.end.is_some_and(|end| end <= cx.now()) {
+            self.quit(cx);
+        }
+    }
+
+    fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        log!("notice {notice:?}");
+        if notice == Notice::Appearance {
+            log!("appearance {:?}", cx.appearance());
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&mut self, cx: &mut Shell, id: WindowId) -> Option<accesskit::TreeUpdate> {
+        log!("accessibility {}", id.0);
+        Some(tree(cx.metrics(id), self.checked, &self.text))
+    }
+}
+
+/// What assistive programs see: a button, a box to check, and a text field with what was typed.
+#[cfg(feature = "accessibility")]
+fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
+    use accesskit::{Action, Node, NodeId, Rect, Role, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate};
+    let mut root = Node::new(Role::Window);
+    root.set_label("Probe");
+    root.set_children([NodeId(2), NodeId(3), NodeId(4)]);
+    root.set_bounds(Rect::new(0.0, 0.0, metrics.width.into(), metrics.height.into()));
+    let mut button = Node::new(Role::Button);
+    button.set_label("Press me");
+    button.set_bounds(Rect::new(10.0, 10.0, 110.0, 40.0));
+    button.add_action(Action::Click);
+    button.add_action(Action::Focus);
+    let mut check = Node::new(Role::CheckBox);
+    check.set_label("Check me");
+    check.set_toggled(checked.into());
+    check.set_bounds(Rect::new(10.0, 50.0, 110.0, 80.0));
+    check.add_action(Action::Click);
+    let mut field = Node::new(Role::TextInput);
+    field.set_label("Text");
+    field.set_value(text);
+    field.set_children([NodeId(5)]);
+    field.set_bounds(Rect::new(10.0, 90.0, 310.0, 110.0));
+    field.add_action(Action::Focus);
+    field.add_action(Action::SetValue);
+    field.add_action(Action::SetTextSelection);
+    let caret = TextPosition {
+        node: NodeId(5),
+        character_index: text.chars().count(),
+    };
+    field.set_text_selection(TextSelection {
+        anchor: caret,
+        focus: caret,
+    });
+    // Every character is 10 wide.
+    let mut run = Node::new(Role::TextRun);
+    let count = text.chars().count();
+    run.set_value(text);
+    run.set_character_lengths(text.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+    run.set_character_positions((0..count).map(|i| i as f32 * 10.0).collect::<Vec<_>>());
+    run.set_character_widths(vec![10.0; count]);
+    let mut space = true;
+    let starts = text.chars().enumerate().filter_map(|(i, c)| {
+        let start = space && c != ' ';
+        space = c == ' ';
+        start.then_some(i as u8)
+    });
+    run.set_word_starts(starts.collect::<Vec<_>>());
+    run.set_bounds(Rect::new(10.0, 90.0, 10.0 + 10.0 * count as f64, 110.0));
+    run.set_text_direction(accesskit::TextDirection::LeftToRight);
+    TreeUpdate {
+        nodes: vec![(NodeId(1), root), (NodeId(2), button), (NodeId(3), check), (NodeId(4), field), (NodeId(5), run)],
+        tree: Some(TreeInfo::new(NodeId(1))),
+        tree_id: TreeId::ROOT,
+        focus: NodeId(if text.is_empty() { 2 } else { 4 }),
+    }
+}
+
+fn save(path: &str, w: &Window) -> std::io::Result<()> {
+    let rgb = w.shown.iter().flat_map(|&p| {
+        let [a, b, c, _] = p.to_le_bytes();
+        match w.format {
+            PixelFormat::Bgra => [c, b, a],
+            PixelFormat::Rgba => [a, b, c],
+        }
+    });
+    let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let (width, height) = w.size;
+    if path.ends_with(".png") {
+        write_png(&mut file, width, height, &rgb.collect::<Vec<u8>>())?;
+    } else {
+        write!(file, "P6 {width} {height} 255\n")?;
+        file.write_all(&rgb.collect::<Vec<u8>>())?;
+    }
+    file.flush()
+}
+
+/// A PNG without compression.
+fn write_png(out: &mut impl std::io::Write, width: u32, height: u32, rgb: &[u8]) -> std::io::Result<()> {
+    let mut chunk = |name: &[u8; 4], data: &[u8]| -> std::io::Result<()> {
+        out.write_all(&(data.len() as u32).to_be_bytes())?;
+        let mut crc = !0u32;
+        for &b in name.iter().chain(data) {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+            }
+        }
+        out.write_all(name)?;
+        out.write_all(data)?;
+        out.write_all(&(!crc).to_be_bytes())
+    };
+    let mut raw = Vec::new();
+    for row in rgb.chunks(width.max(1) as usize * 3) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &v in &raw {
+        a = (a + u32::from(v)) % 65521;
+        b = (b + a) % 65521;
+    }
+    let mut data = vec![0x78, 1];
+    let count = raw.chunks(65535).count();
+    for (i, part) in raw.chunks(65535).enumerate() {
+        data.push(u8::from(i + 1 == count));
+        data.extend_from_slice(&(part.len() as u16).to_le_bytes());
+        data.extend_from_slice(&(!(part.len() as u16)).to_le_bytes());
+        data.extend_from_slice(part);
+    }
+    data.extend_from_slice(&(b << 16 | a).to_be_bytes());
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk(b"IHDR", &header)?;
+    chunk(b"IDAT", &data)?;
+    chunk(b"IEND", &[])?;
+    Ok(())
+}
+
+fn main() {
+    let options = Options {
+        id: "org.mosaic.Probe".into(),
+        name: "Probe".into(),
+        ..Options::default()
+    };
+    if let Err(error) = run(options, Probe::default()) {
+        log!("error {error}");
+        std::process::exit(1);
+    }
+}

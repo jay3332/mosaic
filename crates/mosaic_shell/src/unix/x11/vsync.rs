@@ -1,0 +1,207 @@
+//! Frames in step with the display, through the Present extension.
+//!
+//! The server is asked to tell when the display has shown another picture, and only when a frame is wanted. Without the extension a timer
+//! does it.
+
+use std::ffi::c_void;
+use std::rc::Rc;
+
+use super::connection::Connection;
+use super::ffi::*;
+
+/// What is needed to ask the server.
+pub(super) struct Present {
+    xcb: Xcb,
+    present: XcbPresent,
+    connection: *mut c_void,
+}
+
+impl Present {
+    pub(super) fn load(c: &Connection) -> Option<Rc<Self>> {
+        let bridge = XlibXcb::load()?;
+        let (xcb, present) = (Xcb::load()?, XcbPresent::load()?);
+        // SAFETY: the display is open. The description of the extension is a static of the library. The answer, whose second word starts with
+        // the number and presence of the extension, belongs to the library.
+        unsafe {
+            let connection = (bridge.XGetXCBConnection)(c.display);
+            let info = (xcb.xcb_get_extension_data)(connection, present.xcb_present_id);
+            // xcb_query_extension_reply_t: type, padding, sequence (2), length (4), present, …
+            if info.is_null() || (*info)[8] == 0 {
+                return None;
+            }
+            Some(Rc::new(Self {
+                xcb,
+                present,
+                connection,
+            }))
+        }
+    }
+}
+
+/// `xcb_present_complete_notify_event_t`, which is packed.
+#[repr(C, packed)]
+struct Complete {
+    head: [u8; 8],
+    event_type: u16,
+    kind: u8,
+    mode: u8,
+    event: u32,
+    window: u32,
+    serial: u32,
+    ust: u64,
+    full_sequence: u32,
+    msc: u64,
+}
+
+/// After this many milliseconds without an answer a frame is drawn anyway.
+const TIMEOUT: f64 = 1000.0;
+
+/// Whether the display is ready for another frame.
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    /// Nobody asked. The time of the last frame decides.
+    Unknown,
+    /// Asked at this time.
+    Asked(f64),
+    /// The answer was yes.
+    Ready,
+}
+
+/// When one window may draw.
+pub(super) struct Clock {
+    present: Option<Rc<Present>>,
+    window: u32,
+    queue: *mut c_void,
+    serial: u32,
+    state: State,
+    /// Pictures the display has shown, and when it showed the last known one, in milliseconds.
+    count: u64,
+    shown: f64,
+    /// Milliseconds per picture.
+    interval: f64,
+    last_frame: f64,
+}
+
+impl Clock {
+    pub(super) fn new(present: Option<Rc<Present>>, window: Window) -> Self {
+        let window = window as u32;
+        let mut queue = std::ptr::null_mut();
+        if let Some(p) = &present {
+            const COMPLETE_NOTIFY_MASK: u32 = 2;
+            // SAFETY: the connection is open and the window exists. Special events are taken out of the queue that Xlib reads.
+            unsafe {
+                let id = (p.xcb.xcb_generate_id)(p.connection);
+                (p.present.xcb_present_select_input)(p.connection, id, window, COMPLETE_NOTIFY_MASK);
+                queue = (p.xcb.xcb_register_for_special_xge)(
+                    p.connection,
+                    p.present.xcb_present_id,
+                    id,
+                    std::ptr::null_mut(),
+                );
+            }
+        }
+        let mut clock = Self {
+            present: present.filter(|_| !queue.is_null()),
+            window,
+            queue,
+            serial: 0,
+            state: State::Unknown,
+            count: 0,
+            shown: 0.0,
+            interval: 1000.0 / 60.0,
+            last_frame: f64::NEG_INFINITY,
+        };
+        // Where the display is now. The answer is there before the first animation needs it.
+        clock.ask(0);
+        clock
+    }
+
+    fn ask(&mut self, count: u64) {
+        if let Some(p) = &self.present {
+            self.serial = self.serial.wrapping_add(1);
+            // SAFETY: as in `new`.
+            unsafe {
+                (p.present.xcb_present_notify_msc)(p.connection, self.window, self.serial, count, 0, 0);
+            }
+        }
+    }
+
+    /// Reads answers. Xlib has already taken them from the connection.
+    pub(super) fn pump(&mut self) {
+        let Some(p) = &self.present else { return };
+        loop {
+            // SAFETY: the queue is registered. An event is allocated with `malloc` for us, and as large as the server says; the one selected is this
+            // one.
+            let event = unsafe {
+                let event = (p.xcb.xcb_poll_for_special_event)(p.connection, self.queue);
+                if event.is_null() {
+                    return;
+                }
+                let copy = event.cast::<Complete>().read_unaligned();
+                libc::free(event);
+                copy
+            };
+            let (count, shown, serial) = (event.msc, event.ust as f64 / 1000.0, event.serial);
+            if count > self.count && self.count > 0 {
+                let interval = (shown - self.shown) / (count - self.count) as f64;
+                // Another display after the window was moved gives nonsense.
+                if (2.0..=100.0).contains(&interval) {
+                    self.interval = interval;
+                }
+            }
+            (self.count, self.shown) = (count, shown);
+            if serial == self.serial && matches!(self.state, State::Asked(_)) {
+                self.state = State::Ready;
+            }
+        }
+    }
+
+    /// Whether a frame can be drawn now. If not, the answer changes after an event or at the time that `deadline` says.
+    pub(super) fn ready(&mut self, now: f64) -> bool {
+        match self.state {
+            State::Ready => true,
+            State::Asked(since) => now >= since + TIMEOUT,
+            State::Unknown if now >= self.last_frame + self.interval => true,
+            State::Unknown => {
+                if self.present.is_some() {
+                    let passed = ((now - self.shown) / self.interval).max(0.0) as u64;
+                    self.state = State::Asked(now);
+                    self.ask(self.count + passed + 1);
+                }
+                false
+            }
+        }
+    }
+
+    /// When to look again although no event arrived.
+    pub(super) fn deadline(&self) -> f64 {
+        match self.state {
+            State::Asked(since) => since + TIMEOUT,
+            _ => self.last_frame + self.interval,
+        }
+    }
+
+    pub(super) fn frame_drawn(&mut self, now: f64) {
+        self.last_frame = now;
+        // An answer that is still on its way belongs to the past.
+        self.state = State::Unknown;
+    }
+
+    /// When a frame drawn now will be seen.
+    pub(super) fn next_picture(&self, now: f64) -> f64 {
+        if self.count == 0 {
+            return now + self.interval;
+        }
+        let passed = ((now - self.shown) / self.interval).floor().max(0.0);
+        self.shown + (passed + 1.0) * self.interval
+    }
+}
+
+impl Drop for Clock {
+    fn drop(&mut self) {
+        if let Some(p) = &self.present {
+            // SAFETY: the queue was registered and is not used again.
+            unsafe { (p.xcb.xcb_unregister_for_special_event)(p.connection, self.queue) };
+        }
+    }
+}

@@ -1,0 +1,232 @@
+//! Damaged and hostile files: whatever is in them, decoding comes back soon, without panic, and without using much memory.
+//!
+//! Changes the files of the test data at random. `MOSAIC_IMAGE_CASES` sets how many variants are tried, and
+//! `MOSAIC_IMAGE_SEED` which ones.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use mosaic_image::{Animation, Format, Options, decode, probe};
+
+const MAX_PIXELS: u64 = 1 << 18;
+const FRAMES: usize = 12;
+
+/// Counts what each thread has allocated.
+struct Counting;
+
+thread_local! {
+    static CURRENT: Cell<usize> = const { Cell::new(0) };
+    static PEAK: Cell<usize> = const { Cell::new(0) };
+}
+
+fn count(added: usize, removed: usize) {
+    let now = CURRENT.get().wrapping_add(added).wrapping_sub(removed);
+    CURRENT.set(now);
+    // Freeing what another thread has allocated makes the number negative.
+    if now as isize > PEAK.get() as isize {
+        PEAK.set(now);
+    }
+}
+
+// SAFETY: Everything is passed on to the allocator of the system. Counting does not allocate, as the thread-local
+// numbers are constants at the start and need no destructor.
+#[allow(unsafe_code)]
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count(layout.size(), 0);
+        // SAFETY: The caller promises what `System` needs.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        count(0, layout.size());
+        // SAFETY: The caller promises what `System` needs, and `at` came from it.
+        unsafe { System.dealloc(at, layout) }
+    }
+
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        count(size, layout.size());
+        // SAFETY: The caller promises what `System` needs, and `at` came from it.
+        unsafe { System.realloc(at, layout, size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// Runs `f` and returns the most memory it had at once.
+fn peak(f: impl FnOnce()) -> usize {
+    let before = CURRENT.get();
+    PEAK.set(before);
+    f();
+    PEAK.get().wrapping_sub(before)
+}
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u32 {
+        // SplitMix64, which also makes good numbers from neighboring seeds.
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z >> 32) as u32
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        self.next() as usize % n.max(1)
+    }
+}
+
+type Files = Vec<(String, Vec<u8>)>;
+
+fn files() -> Files {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
+    let mut files: Files = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| !path.to_string_lossy().contains("expected"))
+        .map(|path| (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(path).unwrap()))
+        .filter(|(_, bytes)| probe(bytes).is_some())
+        .collect();
+    files.sort();
+    files
+}
+
+/// Changes a file at a few places.
+fn damage(bytes: &mut Vec<u8>, files: &Files, random: &mut Random) {
+    for _ in 0..1 + random.below(4) {
+        // Headers are small but matter most.
+        let len = if random.below(3) == 0 { bytes.len().min(64) } else { bytes.len() };
+        if len == 0 {
+            return;
+        }
+        let at = random.below(len);
+        let run = 1 + random.below(16);
+        let end = (at + run).min(bytes.len());
+        match random.below(10) {
+            0..=2 => bytes[at] ^= 1 << random.below(8),
+            3 => bytes[at] = random.next() as u8,
+            4 => bytes[at] = [0, 1, 0x7f, 0x80, 0xff][random.below(5)],
+            5 => bytes[at..end].fill([0, 0xff][random.below(2)]),
+            6 => drop(bytes.drain(at..end)),
+            7 => {
+                let copy: Vec<u8> = bytes[at..end].to_vec();
+                bytes.splice(at..at, copy.iter().cycle().take(copy.len() * (1 + random.below(8))).copied());
+            }
+            8 => {
+                // A part of another file.
+                let (_, other) = &files[random.below(files.len())];
+                let from = random.below(other.len());
+                let part = &other[from..(from + run * 8).min(other.len())];
+                let end = (at + part.len()).min(bytes.len());
+                bytes.splice(at..end, part.iter().copied());
+            }
+            _ => {
+                if random.below(4) == 0 {
+                    bytes.truncate(at);
+                } else {
+                    let v = random.next().to_be_bytes();
+                    let n = end - at;
+                    bytes[at..at + n.min(4)].copy_from_slice(&v[..n.min(4)]);
+                }
+            }
+        }
+    }
+}
+
+/// Tries everything there is with a file, and returns how much of it worked.
+fn try_all(bytes: &[u8], random: &mut Random) -> usize {
+    let info = probe(bytes);
+    let mut options = Options { max_pixels: MAX_PIXELS, ..Options::default() };
+    let full = decode(bytes, options);
+    let mut worked = 0;
+    if let Ok(pixels) = &full {
+        let info = info.expect("a file that can be decoded has a header");
+        assert_eq!((pixels.width, pixels.height), (info.width, info.height));
+        assert!(u64::from(info.width) * u64::from(info.height) <= MAX_PIXELS);
+        assert_eq!(pixels.data.len(), (pixels.width * pixels.height * 4) as usize);
+        assert!(pixels.data.as_chunks::<4>().0.iter().all(|[r, g, b, a]| r <= a && g <= a && b <= a));
+        // The others can be wrong about it.
+        if !info.has_alpha && matches!(info.format, Format::Png | Format::Jpeg) {
+            assert!(pixels.is_opaque());
+        }
+        worked += 1;
+    }
+    options.target = Some((1 + random.below(20) as u32, 1 + random.below(20) as u32));
+    options.frame = random.below(3) as u32;
+    if let Ok(pixels) = decode(bytes, options) {
+        let (w, h) = options.target.unwrap();
+        assert!((1..=w).contains(&pixels.width) && (1..=h).contains(&pixels.height));
+        worked += 1;
+    }
+    options.target = None;
+    if let Ok(mut animation) = Animation::new(bytes, options) {
+        for _ in 0..2 {
+            worked += animation.by_ref().take(FRAMES).filter(Result::is_ok).count();
+            animation.rewind();
+        }
+    }
+    worked
+}
+
+fn number(name: &str, default: usize) -> usize {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+#[test]
+fn damaged_files_do_no_harm() {
+    let files = files();
+    let cases = number("MOSAIC_IMAGE_CASES", 30_000);
+    let first = number("MOSAIC_IMAGE_SEED", 0);
+    let next = AtomicUsize::new(0);
+    let worked = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut slowest = (Duration::ZERO, 0);
+    let mut largest = (0, 0);
+    std::thread::scope(|scope| {
+        let run = || {
+            let mut slowest = (Duration::ZERO, 0);
+            let mut largest = (0, 0);
+            loop {
+                let case = next.fetch_add(1, Ordering::Relaxed);
+                if case >= cases {
+                    return (slowest, largest);
+                }
+                let seed = first + case;
+                let mut random = Random(seed as u64);
+                let (name, bytes) = &files[seed % files.len()];
+                let mut bytes = bytes.clone();
+                damage(&mut bytes, &files, &mut random);
+                let start = Instant::now();
+                let mut memory = 0;
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    memory = peak(|| {
+                        worked.fetch_add(try_all(&bytes, &mut random), Ordering::Relaxed);
+                    });
+                }));
+                assert!(result.is_ok(), "{name} with seed {seed}");
+                let limit = (64 * MAX_PIXELS as usize + 200 * bytes.len()).max(20 << 20);
+                assert!(memory < limit, "{name} with seed {seed} takes {memory} bytes");
+                assert!(start.elapsed().as_secs() < 20, "{name} with seed {seed} takes {:?}", start.elapsed());
+                slowest = slowest.max((start.elapsed(), seed));
+                largest = largest.max((memory, seed));
+            }
+        };
+        let threads: Vec<_> = (0..threads).map(|_| scope.spawn(run)).collect();
+        for thread in threads {
+            let (slow, large) = thread.join().unwrap();
+            slowest = slowest.max(slow);
+            largest = largest.max(large);
+        }
+    });
+    let name = |seed: usize| &files[seed % files.len()].0;
+    println!("{cases} cases, {} pictures decoded", worked.load(Ordering::Relaxed));
+    println!("slowest: {:?} for {} with seed {}", slowest.0, name(slowest.1), slowest.1);
+    println!("most memory: {} for {} with seed {}", largest.0, name(largest.1), largest.1);
+    // Otherwise the changes are too rough to test anything behind the headers.
+    assert!(worked.load(Ordering::Relaxed) > cases / 2);
+}

@@ -1,0 +1,24 @@
+[package]
+name = "mosaic_image"
+description = "Image decoding, resampling and PNG encoding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[features]
+default = ["png", "jpeg", "webp", "gif"]
+# PNG and animated PNG, and the PNG encoder.
+png = []
+# Baseline and progressive JPEG.
+jpeg = []
+# Lossy, lossless and animated WebP.
+webp = []
+# GIF, still and animated.
+gif = []
+# The part of SVG that icons and illustrations use: shapes, strokes, gradients, clipping. No text.
+svg = []
+
+[lints]
+workspace = true
