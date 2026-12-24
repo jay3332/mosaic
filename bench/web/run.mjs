@@ -17,7 +17,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 const usage = `node run.mjs [options]
 
-  --variants a,b    which to compare (default: all that are there). "vanilla", the hand-written one, is always measured
+  --variants a,b    which to compare (default: all that are there). The hand-written one is always measured, twice
   --programs a,b    hello, counter, rows, todo (default: all)
   --only a,b        size, check, start, speed, memory (default: all)
   --samples n       pages opened per variant and program for start and speed (default 10)
@@ -47,23 +47,24 @@ function choose(name, all, chosen = options[name]?.split(',') ?? all) {
   for (const one of chosen) if (!all.includes(one)) fail(`--${name}: there is no "${one}". There are ${all.join(', ')}.`);
   return all.filter(one => chosen.includes(one));
 }
-const known = ['vanilla', 'mosaic', 'solid', 'solid2', 'svelte', 'vue-vapor', 'preact', 'react'];
+// "control" is the hand-written pages once more. It has to come out as 1×, so it shows how much of the rest is noise.
+const known = ['vanilla', 'control', 'mosaic', 'solid', 'solid2', 'svelte', 'vue-vapor', 'preact', 'react'];
 const samples = Number(options.samples), repeats = Number(options.repeats), { clock } = options;
 if (!(samples >= 1 && repeats >= 1)) fail('--samples and --repeats are numbers from 1');
 if (!['cpu', 'wall'].includes(clock)) fail('--clock is cpu or wall');
 const programs = choose('programs', Object.keys(steps));
 const parts = choose('only', ['size', 'check', 'start', 'speed', 'memory']);
 const wanted = choose('variants', known);
-if (!wanted.includes('vanilla')) wanted.unshift('vanilla');
+for (const name of ['control', 'vanilla']) if (!wanted.includes(name)) wanted.unshift(name);
 
 if (!options['no-build']) {
-  const { status } = spawnSync(process.execPath, [join(here, 'build.mjs'), '--variants', wanted.filter(name => name !== 'mosaic').join(',')], { stdio: 'inherit' });
+  const { status } = spawnSync(process.execPath, [join(here, 'build.mjs'), '--variants', wanted.filter(name => name !== 'mosaic' && name !== 'control').join(',')], { stdio: 'inherit' });
   if (status) process.exit(status);
 }
 
 // ---- Pages
 
-const folder = (variant, program) => variant === 'mosaic' ? join(here, 'apps/mosaic', program) : join(here, 'dist', variant, program);
+const folder = (variant, program) => variant === 'mosaic' ? join(here, 'apps/mosaic', program) : join(here, 'dist', variant === 'control' ? 'vanilla' : variant, program);
 const has = (variant, program) => existsSync(join(folder(variant, program), 'index.html'));
 const variants = wanted.filter(variant => programs.some(program => has(variant, program)));
 for (const variant of wanted) if (!variants.includes(variant)) console.log(`No pages of ${variant}, so it is left out`);
@@ -85,28 +86,42 @@ const browser = await chromium.launch();
 let finished = false;
 browser.on('disconnected', () => { if (!finished) fail('\nThe browser is gone, so nothing was written'); });
 
-/** Opens a page in a process of its own, calls `use`, and closes it. */
-async function withPage(variant, program, use) {
+/** Opens a page in a process of its own. */
+async function openPage(variant, program) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // On a busy machine, things can take very long without being wrong.
+  context.setDefaultTimeout(180000);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(String(error)));
   page.on('console', message => { if (message.type() === 'error' && !/favicon/.test(message.location().url)) errors.push(message.text()); });
-  const tools = {
+  return {
     page, errors,
+    close: () => context.close(),
     async open() {
       await page.goto(address(variant, program));
       await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0);
       await page.evaluate(install, [program, selectorsOf(variant, program)]);
     },
+    /** Says in errors where they come from. */
+    async guard(action) {
+      try {
+        return await action();
+      } catch (error) {
+        error.message = `${variant}/${program}: ${error.message}${errors.length ? `\nThe page reported: ${errors.join('\n')}` : ''}`;
+        throw error;
+      }
+    },
   };
+}
+
+/** Opens a page, calls `use`, and closes it. */
+async function withPage(variant, program, use) {
+  const page = await openPage(variant, program);
   try {
-    return await use(tools);
-  } catch (error) {
-    error.message = `${variant}/${program}: ${error.message}${errors.length ? `\nThe page reported: ${errors.join('\n')}` : ''}`;
-    throw error;
+    return await page.guard(() => use(page));
   } finally {
-    await context.close();
+    await page.close();
   }
 }
 
@@ -203,35 +218,48 @@ async function start(variant, program, wait = 300) {
   return result ?? start(variant, program, wait * 3);
 }
 
-const speed = (variant, program) => withPage(variant, program, async ({ page, open }) => {
-  const session = await page.context().newCDPSession(page), list = operations[program];
-  const click = (target, index) => page.evaluate(([target, index]) => bench.click(target, index), [target, index]);
-  const run = ({ name, click: target, index }, timed) => target ? page.evaluate(args => bench.click(...args), [target, index, timed && name])
-    : page.evaluate(args => bench.act(...args), [name, timed]);
-  const prepare = async operation => { for (const target of operation.prepare ?? []) await click(target); };
-  await open();
-  for (let i = 0; i < 5; i++) for (const operation of list) {
-    if (operation.once) continue;
-    await prepare(operation);
-    await run(operation, false);
-  }
-  const events = await record(browser, async () => {
-    for (let i = 0; i < repeats; i++) for (const operation of list) {
-      if (operation.once && i < repeats - 1) continue;
-      await prepare(operation);
-      await session.send('HeapProfiler.collectGarbage');
-      if (operation.untimed) {
-        await click(operation.click);
-        continue;
-      }
-      await run(operation, true);
-      if (operation.rows === undefined) continue;
-      const rows = await page.evaluate(() => bench.count());
-      if (rows !== operation.rows) throw new Error(`${rows} rows after "${operation.name}", not ${operation.rows}`);
+/**
+ * One round of all operations. The pages of all variants are open, and take turns at every single operation, so that the
+ * times that are compared are only a second or so apart. Returns lists of times by variant and operation.
+ */
+async function speed(chosen, program) {
+  const pages = {}, list = operations[program];
+  try {
+    for (const variant of chosen) {
+      const { page, open, guard } = pages[variant] = await openPage(variant, program);
+      const click = (target, index, mark) => page.evaluate(args => bench.click(...args), [target, index, mark]);
+      const run = ({ name, click: target, index }, mark) => target ? click(target, index, mark) : page.evaluate(args => bench.act(...args), [name, mark]);
+      const prepare = async operation => { for (const target of operation.prepare ?? []) await click(target); };
+      const session = await page.context().newCDPSession(page);
+      pages[variant].time = operation => guard(async () => {
+        await prepare(operation);
+        await session.send('HeapProfiler.collectGarbage');
+        await run(operation, operation.untimed ? undefined : `${variant} ${operation.name}`);
+        const rows = operation.rows === undefined ? undefined : await page.evaluate(() => bench.count());
+        if (rows !== operation.rows) throw new Error(`${rows} rows after "${operation.name}", not ${operation.rows}`);
+      });
+      await guard(async () => {
+        await open();
+        for (let i = 0; i < 5; i++) for (const operation of list) {
+          if (operation.once) continue;
+          await prepare(operation);
+          await run(operation);
+        }
+      });
     }
-  });
-  return readOperations(events);
-});
+    const events = await record(browser, async () => {
+      for (let i = 0; i < repeats; i++) for (const operation of list) {
+        if (operation.once && i < repeats - 1) continue;
+        for (const variant of shuffle(chosen)) await pages[variant].time(operation);
+      }
+    });
+    const times = Object.fromEntries(chosen.map(variant => [variant, {}]));
+    for (const [variant, name, time] of readOperations(events)) (times[variant][name] ??= []).push(time);
+    return times;
+  } finally {
+    for (const { close } of Object.values(pages)) await close();
+  }
+}
 
 const memory = variant => withPage(variant, 'rows', async ({ open, page }) => {
   const session = await page.context().newCDPSession(page);
@@ -264,10 +292,17 @@ function quantile(values, q) {
 const median = values => quantile(values, .5);
 const round = value => Math.round(value * 1000) / 1000;
 
-/** Turns a list of equally shaped objects of numbers into one of { median, q1, q3, min, n }. */
-function summarize(list) {
-  if (typeof list[0] === 'number') return { median: round(median(list)), q1: round(quantile(list, .25)), q3: round(quantile(list, .75)), min: round(Math.min(...list)), n: list.length };
-  return Object.fromEntries(Object.keys(list[0]).map(key => [key, summarize(list.map(one => one[key]))]));
+/**
+ * Turns a list of equally shaped objects of numbers into one of { median, q1, q3, min, n, ratio, ratioQ1, ratioQ3 }.
+ * `base` are the ones of the hand-written variant, measured right before or after those of the same place in `list`. Ratios
+ * are taken of these pairs, and then the median of the ratios, so that a load that comes and goes disturbs them less.
+ */
+function summarize(list, base) {
+  if (typeof list[0] !== 'number') return Object.fromEntries(Object.keys(list[0]).map(key => [key, summarize(list.map(one => one[key]), base.map(one => one[key]))]));
+  const ratios = list.map((value, i) => value / base[i]).filter(Number.isFinite);
+  const result = { median: median(list), q1: quantile(list, .25), q3: quantile(list, .75), min: Math.min(...list), n: list.length };
+  if (ratios.length) Object.assign(result, { ratio: median(ratios), ratioQ1: quantile(ratios, .25), ratioQ3: quantile(ratios, .75) });
+  return Object.fromEntries(Object.entries(result).map(([key, value]) => [key, round(value)]));
 }
 
 function shuffle(list) {
@@ -307,10 +342,11 @@ try {
   for (const program of programs) {
     const chosen = variants.filter(variant => has(variant, program));
     const into = results.programs[program] = Object.fromEntries(chosen.map(variant => [variant, {}]));
-    if (parts.includes('size')) for (const variant of chosen) into[variant].size = size(variant, program);
+    const tools = chosen.filter(variant => variant !== 'control');
+    if (parts.includes('size')) for (const variant of tools) into[variant].size = size(variant, program);
     if (parts.includes('check')) {
       const wanted = await walk('vanilla', program);
-      for (const variant of chosen) {
+      for (const variant of tools) {
         const check = into[variant].check = compare(variant === 'vanilla' ? wanted : await walk(variant, program), wanted);
         console.log(`${program}/${variant}: ${check.exact ? 'same page' : check.content ? 'same content, other elements' : `WRONG after "${check.difference.step}"`}${check.keyed === false ? ', not keyed' : ''}`);
         if (check.difference) console.log(`  is     ${check.difference.is.replaceAll('\n', '\n         ')}\n  should ${check.difference.should.replaceAll('\n', '\n         ')}`);
@@ -321,19 +357,26 @@ try {
     const right = chosen.filter(variant => into[variant].check?.content !== false);
     if (parts.includes('start')) {
       const all = await interleave(`${program}, start`, right, samples, variant => start(variant, program));
-      for (const variant of right) into[variant].start = summarize(all[variant]);
+      for (const variant of right) into[variant].start = summarize(all[variant], all.vanilla);
     }
     if (parts.includes('speed') && operations[program].length) {
-      const all = await interleave(`${program}, speed`, right, samples, variant => speed(variant, program));
+      const rounds = [];
+      for (let i = 1; i <= samples; i++) {
+        process.stderr.write(`\r${program}, speed: ${i} of ${samples}   `);
+        rounds.push(await speed(shuffle(right), program));
+        loads.push(loadavg()[0]);
+      }
+      process.stderr.write('\n');
       for (const variant of right) {
-        const byName = {};
-        for (const [name, time] of all[variant].flat()) (byName[name] ??= []).push(time);
-        into[variant].speed = Object.fromEntries(Object.entries(byName).map(([name, times]) => [name, summarize(times)]));
+        into[variant].speed = {};
+        for (const { name, untimed } of operations[program]) {
+          if (!untimed) into[variant].speed[name] = summarize(...[variant, 'vanilla'].map(of => rounds.flatMap(round => round[of][name])));
+        }
       }
     }
     if (parts.includes('memory') && program === 'rows') {
       const all = await interleave('memory', right, Math.min(samples, 5), memory);
-      for (const variant of right) into[variant].memory = summarize(all[variant]);
+      for (const variant of right) into[variant].memory = summarize(all[variant], all.vanilla);
     }
   }
 } finally {

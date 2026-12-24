@@ -20,7 +20,8 @@ export const source = (name, used) => {
 };
 /** Gives properties short names, the most used first. */
 export const shorten = code => {
-  const count = new Map, name = /(?<![\w$])[_$][a-zA-Z]\w*/g;
+  const count = new Map, name = /(?<![\w$])[_$][a-zA-Z]\w*/g, variable = /(?<![\w$.`'"])[_$][a-zA-Z]\w*(?=\s*[,})=])/.exec(code);
+  if (variable) throw Error(`${variable[0]} is a variable, and names like this are for properties: ${code.slice(variable.index - 60, variable.index + 60)}`);
   for (const [n] of code.matchAll(name)) if (shortened.test(n)) count.set(n, (count.get(n) || 0) + 1);
   const letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', short = new Map;
   let i = 0;
@@ -62,8 +63,8 @@ export const example = async (name, small = true) => {
   const folder = join(here, 'examples', name), read = file => existsSync(join(folder, file)) ? readFileSync(join(folder, file), 'utf8') : '';
   const files = { 'index.html': read('index.html') }, css = small ? smallCss(read('app.css')) : read('app.css');
   if (read('app.js')) files['app.js'] = await bundle(join(folder, 'app.js'), JSON.parse(read('parts.json')), { small });
-  files['index.html'] = files['index.html'].replace('/*css*/', () => css);
-  if (small) files['index.html'] = files['index.html'].replace(/>\s+</g, '><').trim();
+  // Spaces between elements would be nodes, and nodes are found by their place.
+  files['index.html'] = files['index.html'].replace(/>\s+</g, '><').trim().replace('/*css*/', () => css);
   return files;
 };
 if (process.argv[1] === fileURLToPath(import.meta.url)) for (const name of readdirSync(join(here, 'examples'))) {

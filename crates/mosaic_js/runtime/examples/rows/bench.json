@@ -1,0 +1,1 @@
+{ "selectors": { "label": ":scope > :nth-child(2)", "remove": ":scope > :nth-child(3)" } }

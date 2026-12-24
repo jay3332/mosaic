@@ -2,6 +2,7 @@
 //
 // A motion is `{ _ease, _ms, _wait, _spring }`: a CSS easing, times in ms, and `[stiffness, damping, mass]` for springs.
 // A transition is `{ _look, _motion, _collapse, _deep }`: CSS properties where it starts or ends, and whether it also runs together with its surroundings.
+import { unit } from './color.js';
 import { lastOf, parentOf, removeNodes, adopting } from './block.js';
 
 export const elementsOf = b => {
@@ -84,8 +85,8 @@ export const takeOut = (el, { width, height }) => {
 
 /** Where views with `animate` were among their siblings before the first change in this turn. */
 export const places = { _parents: new Set, _at: new Map };
-export const placeIn = el => {
-  const own = el.getBoundingClientRect(), outer = el.parentNode.getBoundingClientRect();
+export const placeIn = (el, outer) => {
+  const own = el.getBoundingClientRect();
   return [own.x - outer.x, own.y - outer.y];
 };
 /** Called before blocks come, go or move. */
@@ -93,21 +94,25 @@ export const beforeMoves = r => {
   const parent = parentOf(r);
   if (places._parents.has(parent) || !parent.isConnected || adopting._nodes) return;
   places._parents.add(parent);
-  for (const el of parent.children) if (el._motion) places._at.set(el, placeIn(el));
+  let outer;
+  for (const el of parent.children) if (el._motion) places._at.set(el, placeIn(el, outer ||= parent.getBoundingClientRect()));
 };
 /** Called at the end of the turn: what is somewhere else now moves there from where it was. */
 export const playMoves = () => {
   const list = [...places._at].filter(([el]) => el.isConnected && !el.inert);
   places._parents.clear();
   places._at.clear();
-  list.forEach(([el]) => el._move?._animation.cancel());
+  list.forEach(([el]) => el._gliding?._animation.cancel());
+  const outer = new Map;
   list.map(([el, [x, y]]) => {
-    const [toX, toY] = placeIn(el);
+    const parent = el.parentNode;
+    if (!outer.has(parent)) outer.set(parent, parent.getBoundingClientRect());
+    const [toX, toY] = placeIn(el, outer.get(parent));
     return [el, x - toX, y - toY];
   }).forEach(([el, x, y]) => {
-    const old = el._move;
-    el._move = undefined;
-    if (x || y) el._move = glide(el, [x, y], m => play(el, [{ transform: `translate(${x}px,${y}px)` }, {}], m, { composite: 'add' }), old);
+    const old = el._gliding;
+    el._gliding = undefined;
+    if (x || y) el._gliding = glide(el, [x, y], m => play(el, [{ transform: `translate(${x}px,${y}px)` }, {}], m, { composite: 'add' }), old);
   });
 };
 /** Starts a movement from `from`, a vector relative to where it ends. A spring goes on with the speed that `old` has now. */
@@ -139,10 +144,14 @@ export const easingOf = f => {
   for (let i = 0; i < n; i++) points.push(+f(end * i / n).toFixed(4));
   return { _ease: `linear(${points},1)`, _ms: Math.round(end * 1000) };
 };
-/** Turns a `Motion` that the program computed into the form above. */
-export const motionOf = m => m._tag === 2
-  ? { ...easingOf(spring([m._0, m._1, m._2], 0)), _wait: m._3, _spring: [m._0, m._1, m._2] }
-  : { _ease: m._tag ? `cubic-bezier(${[m._1, m._2, m._3, m._4]})` : 'linear', _ms: m._tag ? m._0 : 0, _wait: m._5 || 0, _spring: undefined };
+/** Turns a `Motion` that the program computed into the form above. One that makes no sense is `.instant`. */
+export const motionOf = m => {
+  const values = [m._0, m._1, m._2], wait = Math.max(m._tag === 2 ? m._3 : m._5, 0) || 0, usable = x => x > 0 && x < Infinity;
+  if (m._tag === 2 && values.every(usable)) return { ...easingOf(spring(values, 0)), _wait: wait, _spring: values };
+  return m._tag === 1 && usable(m._0) && [m._1, m._2, m._3, m._4].every(x => x * 0 === 0)
+    ? { _ease: `cubic-bezier(${unit(m._1)},${m._2},${unit(m._3)},${m._4})`, _ms: m._0, _wait: wait, _spring: undefined }
+    : { _ease: 'linear', _ms: 0, _wait: wait, _spring: undefined };
+};
 /** Turns a `Transition` that the program computed into the form above. `usual` is the theme's motion. */
 export const transitionOf = (t, usual) => {
   const m = t.$motion ? motionOf(t.$motion) : usual;
@@ -164,8 +173,8 @@ export const onTransition = e => {
     [from, to] = animation.effect.getKeyframes().map(k => (k[name].match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number)), old = runs[name];
   const f = spring(m._spring, old && from.length === to.length ? speedAlong(old, to.map((x, i) => x - from[i])) : 0);
   if (old) {
-    const { _ease, _ms } = easingOf(f);
-    animation.effect.updateTiming({ easing: _ease, duration: _ms });
+    const to = easingOf(f);
+    animation.effect.updateTiming({ easing: to._ease, duration: to._ms });
   }
   runs[name] = { _from: from, _to: to, _f: f, _start: (animation.startTime ?? document.timeline.currentTime) + m._wait };
 };
@@ -185,8 +194,13 @@ export const shareView = (el, name) => {
 /** Called at the end of the turn: a new view takes the place of one with its name that is gone, and moves from there. */
 export const playShared = () => {
   shared._new.splice(0).forEach(([el, name]) => {
-    const [old, from] = shared._was.get(name) || [], to = el.getBoundingClientRect();
-    if (old && old !== el && el.isConnected && to.width && to.height) play(el, [
+    const [old, from] = shared._was.get(name) || [];
+    if (!old || old === el || !el.isConnected) return;
+    // Neither of the two enters or exits.
+    el.getAnimations().forEach(a => a.cancel());
+    old.inert && old._exit ? old.remove() : old.style.visibility = 'hidden';
+    const to = el.getBoundingClientRect();
+    if (to.width && to.height) play(el, [
       { transformOrigin: '0 0', transform: `translate(${from.x - to.x}px,${from.y - to.y}px) scale(${from.width / to.width},${from.height / to.height})` },
       { transformOrigin: '0 0', transform: 'none' },
     ], el._motion);

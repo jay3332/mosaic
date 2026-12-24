@@ -2,7 +2,7 @@
 import { now, turn, gone } from './tree.js';
 import { spot, choose } from './block.js';
 import { after } from './task.js';
-import { chain, isHere, isMirrored } from './event.js';
+import { chain, isHere, isMirrored, press } from './event.js';
 import { play } from './motion.js';
 
 /** The layers that are shown, the last in front. */
@@ -15,7 +15,7 @@ export const openLayer = (o, el, at) => {
   let back;
   el._layer = at;
   at._point = pointed._at;
-  now._first.push(() => {
+  now._first.push([0, () => {
     if (!el.isConnected) return;
     back = document.activeElement;
     at._modal ? el.showModal() : el.showPopover();
@@ -27,7 +27,7 @@ export const openLayer = (o, el, at) => {
     layers.push(el);
     placeLayer(el);
     if (at._modal && el._enter) play(el, [{ opacity: 0 }, {}], el._enter._motion, { pseudoElement: '::backdrop' });
-  });
+  }]);
   gone(o, () => {
     const i = layers.indexOf(el), focus = document.activeElement;
     if (i < 0) return;
@@ -58,6 +58,7 @@ export const onPointed = e => {
 /** For `click` on the document, in the capture phase: closes layers that the press and the click were outside of. What a layer is attached to counts as inside. */
 export const onClickOutside = e => {
   if (!e.pointerType) return;
+  if (press._over) return;                                      //?PRESS
   let closed = false;
   for (const el of layers.slice().reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, inside = target => modal ? within(el, target, e) : el.parentNode.contains(target);
@@ -114,8 +115,8 @@ export const placeLayer = el => {
 
 // `hover_only`: a block that is there only while the pointer rests on what it is attached to, or that has the keyboard focus.
 export const hints = { _on: undefined, _stop: undefined };
-/** `make` makes the layer, a child of `anchor`. Gives the place, for updates with `choose(r, r._v, d)`. */
-export const hint = (up, anchor, at, make, uses) => anchor._hint = spot(up, at, undefined, [make], uses);
+/** `make` makes the layer, the last child of `anchor`. Gives the place, for updates with `choose(r, r._v, d)`. */
+export const hint = (up, anchor, make) => anchor._hint = spot(up, undefined, anchor, [make]);
 /** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document. */
 export const onHint = e => {
   const inside = e.type === 'pointerover' && e.pointerType !== 'touch' || e.type === 'focusin' && e.target.matches(':focus-visible'),

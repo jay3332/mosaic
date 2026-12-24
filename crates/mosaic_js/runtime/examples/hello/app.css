@@ -1,0 +1,12 @@
+html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: break-word; color: var(--b); background: var(--a); }
+:root { color-scheme: light dark; --a: #fdfdff; --b: #151a20; }
+@media (prefers-color-scheme: dark) { :root { --a: #0f1216; --b: #eceff3; } }
+.m { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; flex: none; }
+.C { display: flex; flex-direction: column; align-items: stretch; }
+.B { display: grid; grid-template: 100% / 100%; align-items: stretch; justify-items: stretch; }
+.C > .fl { flex: 1 1 0%; }
+/* Box(align: .center) */
+.a { align-items: center; justify-items: center; }
+/* font.title */
+.b { font: 650 28px/34px system-ui, sans-serif; letter-spacing: -.5px; }

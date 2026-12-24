@@ -42,17 +42,19 @@ export const followHistory = (o, read, write) => {
 };
 /** An address of this site, which the router can show. */
 export const isInternal = href => /^\/(?!\/)/.test(href);
-/** Gives a function that tests a path against a pattern such as `/notes/:id`: the parameters in order, or `undefined`. */
-export const pattern = text => {
-  const test = RegExp('^' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/:\w+/g, '([^/?#]+)').replace(/\/$/, '') + '/?(?:[?#].*)?$');
-  return path => {
-    const found = test.exec(path);
+/**
+ * The first of some patterns such as `/notes/:id` and `/files/*rest` that matches a place, as `[number, values of its names]`. A rest that is empty may come
+ * without its slash.
+ */
+export const route = (patterns, place) => {
+  const parts = place.replace(/[?#].*/s, '').replace(/(.)\/$/, '$1').split('/');
+  for (let i = 0; i < patterns.length; i++) {
+    const wanted = patterns[i].split('/'), missing = wanted.length - parts.length, values = [];
     try {
-      return found && found.slice(1).map(decodeURIComponent) || undefined;
+      if ((wanted.at(-1)[0] === '*' ? missing < 2 : !missing) && wanted.every((name, i) => {
+        const kind = name[0], part = decodeURIComponent(kind === '*' ? parts.slice(i).join('/') : parts[i]);
+        return kind === '*' || kind === ':' && part ? values.push(part) : part === name;
+      })) return [i, values];
     } catch {}
-  };
-};
-/** The first of some routes that matches, as `[number, parameters]`. */
-export const route = (tests, path) => {
-  for (let i = 0, found; i < tests.length; i++) if (found = tests[i](path)) return [i, found];
+  }
 };

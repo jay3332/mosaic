@@ -201,29 +201,29 @@ function install([program, selectors]) {
   };
 
   /** Does something at the start of a frame, and waits until that frame is painted. Marks tell the two moments. */
-  const inFrame = (action, name) => new Promise((resolve, reject) => requestAnimationFrame(async () => {
+  const inFrame = (action, mark) => new Promise((resolve, reject) => requestAnimationFrame(async () => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = () => {
-      if (name) performance.mark('bench end');
+      if (mark) performance.mark('bench end');
       port1.close();
       resolve();
     };
     port2.postMessage(0);
-    if (name) performance.mark(`bench ${name}`);
+    if (mark) performance.mark(`bench ${mark}`);
     try { await action(); } catch (error) { reject(error); }
   }));
 
   let marks = [];
   window.bench = {
     snapshot: () => ({ exact: normal(document.querySelector('#main') ?? document.body, 0), content: JSON.stringify(contents[program]()) }),
-    act(name, timed) {
-      checking = !timed;
-      return inFrame(actions[name], timed && name);
+    act(name, mark) {
+      checking = !mark;
+      return inFrame(actions[name], mark);
     },
-    click(target, index, name) {
+    click(target, index, mark) {
       const element = find(target, index);
       if (!element) throw new Error(`There is no "${target}" (${selectors[target]})`);
-      return inFrame(() => element.click(), name);
+      return inFrame(() => element.click(), mark);
     },
     count: () => all('row').length,
     find,

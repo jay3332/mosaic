@@ -1,0 +1,42 @@
+/* Makes the browser's elements look like nothing. The generator writes the rules for elements that the program has; `@part` names what a rule belongs to. */
+
+/* @part always. The body has the class `C`: the outermost view is laid out as in a Column that is as large as the window. */
+html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+
+/* @part h1-h6 */
+h1, h2, h3, h4, h5, h6 { font: inherit; }
+
+/* @part ul, ol */
+ul, ol { list-style: none; }
+
+/* @part a */
+a { color: inherit; text-decoration: inherit; }
+
+/* @part button, input, textarea */
+button, input, textarea { appearance: none; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; }
+button { cursor: inherit; user-select: none; }
+
+/* @part input, textarea. They are in an element with the class `cut`, whose width they have: so they can become narrower than 160px. */
+input, textarea { width: 160px; min-width: 100%; max-width: 100%; resize: none; caret-color: var(--caret, auto); }
+textarea { field-sizing: content; overflow-wrap: break-word; }
+::placeholder { color: var(--hint, inherit); opacity: 1; }
+::selection { background: var(--picked, Highlight); }
+input::-webkit-search-cancel-button, input::-webkit-inner-spin-button { appearance: none; }
+
+/* @part fieldset */
+fieldset { min-width: auto; }
+
+/* @part img, canvas, svg */
+img, canvas, svg { display: block; }
+
+/* @part popover, dialog */
+[popover], dialog { color: inherit; background: none; overflow: visible; inset: auto; width: auto; height: auto; }
+::backdrop { background: var(--scrim, transparent); }
+
+/* @part hidden text for assistive technology */
+.away { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* @part press and drag */
+.drag { touch-action: none; user-select: none; -webkit-user-select: none; }

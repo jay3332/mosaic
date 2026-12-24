@@ -7,8 +7,14 @@ import { cancel, start } from './task.js';
  * To be called when the instance is complete, because the value it has then doesn't start anything.
  */
 export const watch = (o, read, run, same = Object.is) => {
-  (o._watches ||= []).push({ _read: read, _run: run, _same: same, _last: read(), _task: undefined });
+  const w = { _read: read, _run: run, _same: same, _last: read(), _task: undefined };
+  (o._watches ||= []).push(w);
+  return w;
 };
+/** What `read` of a `watch` and `inputs` of an `async computed` give when they need the size of the instance, and it is unknown. */
+export const unknown = {};
+/** To be called for a watch that needs the size, when that has been set. */
+export const remember = w => { if (w._last === unknown) w._last = w._read() };
 export const runWatches = o => o._watches?.forEach(w => {
   const value = w._read();
   if (!w._same(w._last, value)) {
@@ -21,14 +27,19 @@ export const runWatches = o => o._watches?.forEach(w => {
 
 /**
  * An `async computed`. `inputs` gives the cells that `call` depends on, as a list or as one value, for `same`. `_v` is the `Load`, `_last` the last ready value.
- * `bit` is the cell's own, `fallible` tells that the function gives a `Result`.
+ * `bit` is the cell's own, `fallible` tells that the function gives a `Result`. It starts with `startLoads(o)`, when all of the instance are there, since one
+ * can read another.
  */
 export const load = (o, bit, fallible, inputs, call, same = Object.is) => {
   const a = { _v: loading, _last: undefined, _inputs: inputs, _call: call, _same: same, _seen: undefined, _task: undefined, _bit: bit, _fallible: fallible, _again: false };
   (o._asyncs ||= []).push(a);
-  runLoad(o, a);
   return a;
 };
+export const startLoads = o => o._asyncs.forEach(a => {
+  a._seen = unknown;                              //?SIZE
+  if (a._inputs() !== unknown)                    //?SIZE
+  runLoad(o, a);
+});
 export const loading = { _tag: 0 };
 export const runLoad = (o, a) => {
   a._seen = a._inputs();
@@ -39,10 +50,15 @@ export const runLoad = (o, a) => {
   }());
 };
 export const runAsyncs = o => o._asyncs?.forEach(a => {
-  if (a._again || !a._same(a._seen, a._inputs())) {
+  const inputs = a._inputs();
+  if (inputs === unknown) return;                 //?SIZE
+  if (a._again
+    || a._seen === unknown                        //?SIZE
+    || !a._same(a._seen, inputs)
+  ) {
     a._again = false;
     now._starts++;
-    cancel(a._task);
+    a._task && cancel(a._task);
     a._v = loading;
     mark(o, a._bit);
     runLoad(o, a);

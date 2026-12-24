@@ -16,7 +16,9 @@ export const unitAt = (s, n) => {
 export const slice = (s, start, end = 2147483647) => {
   if (start < 0) start = 0;
   if (end <= start) return '';
-  return wide(s) ? s.slice(start = unitAt(s, start), start + unitAt(s.slice(start), end - start)) : s.slice(start, end);
+  if (!wide(s)) return s.slice(start, end);
+  const rest = s.slice(unitAt(s, start));
+  return rest.slice(0, unitAt(rest, end - start));
 };
 export const indexOf = (s, part, from = 0) => {
   if (from < 0) from = 0;

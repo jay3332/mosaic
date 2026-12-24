@@ -1,0 +1,79 @@
+// All tests of the runtime: `node run.mjs [part of a file name] [part of a test name]`.
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parts } from '../names.js';
+import { bundle } from '../build.mjs';
+import { runTests, tests } from './check.js';
+
+const here = dirname(fileURLToPath(import.meta.url)), [file = '', name = ''] = process.argv.slice(2), files = readdirSync(here).filter(f => f.includes(file));
+let failures = 0;
+const report = (where, { n, failed }) => {
+  console.log(`${failed.length ? 'FAILED' : 'ok'}  ${where}: ${n - failed.length} of ${n}`);
+  failed.forEach(f => console.log('  ' + f));
+  failures += failed.length;
+};
+
+for (const f of files.filter(f => f.endsWith('.node.mjs'))) {
+  tests.length = 0;
+  await import(join(here, f));
+  report(f, await runTests(name));
+}
+
+// Browser tests start with a line that says how to build them: readable or small, and without which parts.
+const inBrowser = files.filter(f => f.endsWith('.page.js'));
+if (inBrowser.length) {
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const css = readFileSync(join(here, '../reset.css'), 'utf8'), pages = new Map, folder = join(here, '../../../../spec/model/scenarios');
+  // What the specification's scenarios have to print.
+  const scenarios = Object.fromEntries(readdirSync(folder).map(f => [f.slice(0, -4), /\/\* log\n(.*?)\*\//s.exec(readFileSync(join(folder, f), 'utf8'))[1].trimEnd().split('\n')]));
+  const server = createServer((request, answer) => {
+    const [, page, rest] = request.url.split('/');
+    if (page === 'echo') {
+      // For tests of `http`.
+      let body = '';
+      request.on('data', part => body += part).on('end', () => {
+        const status = +rest || 200, wait = rest === 'slow' ? 5000 : 0;
+        setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method }).end(request.headers['x-test'] + ':' + body), wait);
+      });
+    } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  const browser = await chromium.launch();
+  for (const f of inBrowser) for (const small of [false, true]) {
+    const without = /without ([A-Z, ]+)/.exec(readFileSync(join(here, f), 'utf8').split('\n')[0])?.[1].split(/, */) || ['DEV'];
+    const code = await bundle('start', Object.keys(parts).filter(p => !without.includes(p)), {
+      small, contents: `import ${JSON.stringify(join(here, f))}; import { runTests } from ${JSON.stringify(join(here, 'check.js'))}; globalThis.runTests = runTests;`,
+    });
+    const id = f.replace(/\W/g, '-') + small;
+    pages.set(id, `<!doctype html><meta charset=utf-8><style>${css} #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset-block-start: 0; inset-inline-start: 0; max-width: 100%; max-height: 100% }</style><body><script>scenarios = ${JSON.stringify(scenarios)}</script><script type=module>${code.replaceAll('</script', '<\\/script')}</script>`);
+    const context = await browser.newContext({ viewport: { width: 800, height: 600 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(), errors = [];
+    page.on('pageerror', e => errors.push(`${e.name}: ${e.message}\n${e.stack}`));
+    let touching;
+    // Real input: `await input('press', 'Tab')`.
+    const input = async (kind, ...values) => {
+      if (kind === 'press') await page.keyboard.press(...values);
+      else if (kind === 'type') await page.keyboard.type(...values);
+      else if (kind === 'compose') await (await context.newCDPSession(page)).send(...values);
+      else if (kind === 'media') await page.emulateMedia(...values);
+      else if (kind === 'touch') {
+        // `touch('Start', x, y)`, `touch('Move', x, y)`, `touch('End')`
+        touching ||= await context.newCDPSession(page);
+        const [type, x, y] = values;
+        await touching.send('Input.dispatchTouchEvent', { type: 'touch' + type, touchPoints: type === 'End' ? [] : [{ x, y }] });
+      } else await page.mouse[kind](...values);
+    };
+    await page.exposeFunction('input', input);
+    await page.goto(`http://127.0.0.1:${server.address().port}/${id}/`);
+    const result = await page.evaluate(name => globalThis.runTests ? runTests(name) : { n: 1, failed: ['the script did not start'] }, name).catch(e => ({ n: 1, failed: [String(e)] }));
+    const expected = await page.evaluate(() => globalThis.expectedErrors || 0).catch(() => 0);
+    if (errors.length !== expected) result.failed.push(`${errors.length} errors, ${expected} expected: ${errors.join('\n')}`);
+    report(f + (small ? ', small' : ''), result);
+    await context.close();
+  }
+  await browser.close();
+  server.close();
+}
+process.exitCode = failures ? 1 : 0;

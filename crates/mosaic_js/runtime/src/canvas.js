@@ -24,7 +24,8 @@ export const drawing = (el, paint) => {
     run();
   }).observe(el);
   document.fonts.addEventListener('loadingdone', again);
-  return again;
+  // For pictures that are loaded later.
+  return el._again = again;
 };
 
 export const colorOf = c => '#' + (c + 0x100000000).toString(16).slice(1);

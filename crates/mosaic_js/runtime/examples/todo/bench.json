@@ -1,0 +1,7 @@
+{
+  "selectors": {
+    "draft": "input", "add": "button", "all": "[role=radio]", "open": "[role=radio]:nth-child(2)", "done": "[role=radio]:nth-child(3)", "left": "h1 + p", "empty": "h3",
+    "clear": "[role=radiogroup] + * + * > button", "item": "li:not([inert])", "toggle": "[role=checkbox]", "text": "[role=checkbox] > :last-child", "edit": "[role=checkbox] + button",
+    "remove": "[role=checkbox] + button + button", "editor": "li input"
+  }
+}

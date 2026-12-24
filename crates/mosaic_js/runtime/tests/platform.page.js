@@ -1,0 +1,197 @@
+// The router, `draw`, `layout`, services, and a first screen that is in the HTML.
+import * as m from 'mosaic';
+import { same, test } from './check.js';
+import { frames, listen, page, pause, program, until } from './page.js';
+
+const { mark, turn, child, start } = m;
+let log = [];
+const taken = () => { const l = log; log = []; return l };
+
+test('router patterns', () => {
+  const at = (p, path) => m.route([p], path)?.[1] ?? null;
+  same([at('/', '/'), at('/', '/a'), at('/notes', '/notes/'), at('/notes', '/notes?x=1#y'), at('/notes', '/notesx')], [[], null, [], [], null]);
+  same([at('/notes/:id', '/notes/a%20b'), at('/notes/:id', '/notes/'), at('/a.b/:x/c/:y', '/a.b/1/c/2?q'), at('/a.b', '/axb'), at('/:x', '/%zz')], [['a b'], null, ['1', '2'], null, null]);
+  same([m.route(['/a', '/:x'], '/b'), m.route([], '/') ?? null], [[1, ['b']], null]);
+  same([at('/über/uns', '/%C3%BCber/uns'), at('/A', '/a'), at('/a', '/a/b'), at('/a/:x', '/a')], [[], null, null, null]);
+  same([at('/*rest', '/'), at('/*rest', '/a/b%2Fc?q'), at('/f/:id/*rest', '/f/1/a/b/'), at('/f/*rest', '/f'), at('/f/*rest', '/g/a'), at('/f/:id/*rest', '/f')], [[''], ['a/b/c'], ['1', 'a/b'], [''], null, null]);
+});
+test('the history of the browser follows the list of the service, and the other way round', async () => {
+  const from = location.href, first = m.currentPlace();
+  let list, o;
+  history.replaceState(null, '');
+  program(up => { o = child(up), o._n = document.createElement('div'), list = m.visited(), m.followHistory(o, () => list, v => { list = v, mark(o, 1) }); return o });
+  const go = l => turn(() => { list = l, mark(o, 1) }), length = history.length;
+  go([first, '/a']), same([location.pathname, history.length], ['/a', length + 1]);
+  go([first, '/a', '/b']), go([first, '/a', '/c']), same([location.pathname, history.length, history.state], ['/c', length + 2, [first, '/a', '/c']]);
+  history.back(), await until(() => location.pathname === '/a'), await until(() => list.length === 2), same(list, [first, '/a']);
+  history.forward(), await until(() => list.length === 3), same(list, [first, '/a', '/c']);
+  go([first]), await until(() => location.pathname + location.search === first), await pause(50), same([list, history.state], [[first], [first]]);
+  // Twice in a row, the second while the browser is still going back.
+  go([first, '/x', '/y']), go([first]), go([first, '/z']), await until(() => location.pathname === '/z'), await pause(50), same([history.state, list], [[first, '/z'], [first, '/z']]);
+  go([first]), await until(() => location.href === from);
+});
+test('links inside the app do not load a page', async () => {
+  listen();
+  page('<div><a id=in href="/notes/1">in</a><a id=hash href="https://example.com/">out</a></div>', (o, find) => { find('#in')._go = href => log.push(href) });
+  same([m.isInternal('/a'), m.isInternal('//a.b'), m.isInternal('https://a.b')], [true, false, false]);
+  await input('click', ...(r => [r.x + 2, r.y + 5])(document.querySelector('#in').getBoundingClientRect())), await frames(), same(taken(), ['/notes/1']);
+});
+
+const color = hex => m.parseColor(hex);
+/** A canvas of 100 by 100, and the color at a place in it. */
+const drawn = async paint => {
+  let again;
+  const stage = page('<div><canvas style="width:100px;height:100px;display:block"></canvas></div>', o => { again = m.drawing(o._n.firstChild, paint) }), c = stage.querySelector('canvas');
+  await frames(3);
+  return { again, c, at: (x, y) => '#' + Array.from(c.getContext('2d').getImageData(x * devicePixelRatio, y * devicePixelRatio, 1, 1).data, x => x.toString(16).padStart(2, '0')).join('') };
+};
+const box = (x, y, w, h) => ({ $x: x, $y: y, $width: w, $height: h }), p = (x, y) => ({ $x: x, $y: y }), solid = hex => ({ _tag: 0, _0: color(hex) }), stroke = (width, hex) => ({ $width: width, $color: color(hex), $cap: 0, $dash: [] });
+test('draw: shapes, strokes, position', async () => {
+  const { at } = await drawn((c, size) => {
+    same(size, { $width: 100, $height: 100 });
+    m.fillRect(c, box(0, 0, 50, 50), solid('#ff0000'), 0), m.fillCircle(c, p(75, 25), 20, solid('#00ff00')), m.strokeLine(c, p(0, 75), p(50, 75), stroke(10, '#0000ff'));
+    c.save(), m.moveBy(c, p(50, 50)), m.scaleBy(c, 2), m.turnBy(c, 90), m.fillRect(c, box(0, -20, 10, 10), solid('#123456'), 0), c.restore();
+    m.strokeArc(c, p(20, 20), 10, -90, 90, stroke(4, '#ffffff'));
+  });
+  same([at(10, 40), at(75, 25), at(93, 7), at(25, 75), at(25, 85), at(80, 60), at(27, 13), at(13, 13)], ['#ff0000ff', '#00ff00ff', '#00000000', '#0000ffff', '#00000000', '#123456ff', '#ffffffff', '#ff0000ff']);
+});
+test('draw: paths, gradients, layers, clips', async () => {
+  const stops = [{ $color: color('#000000'), $at: 0 }, { $color: color('#ffffff'), $at: 1 }], { at } = await drawn(c => {
+    m.fillPath(c, { $commands: [{ _tag: 0, _0: p(0, 0) }, { _tag: 1, _0: p(40, 0) }, { _tag: 1, _0: p(0, 40) }, { _tag: 4 }] }, solid('#ff0000'));
+    m.fillRect(c, box(50, 0, 50, 50), { _tag: 1, _0: 90, _1: stops }, 0);
+    m.fillRect(c, box(0, 50, 50, 50), { _tag: 4, _0: [{ _tag: 1, _0: 180, _1: [{ $color: 0, $at: 0 }, { $color: 0, $at: 1 }] }, solid('#00ff00')] }, 0);
+    c.save(), m.clipTo(c, box(50, 50, 20, 50), 0), m.fillRect(c, box(50, 50, 50, 50), { _tag: 3, _0: .5, _1: .5, _2: 0, _3: stops }, 0), c.restore();
+  });
+  same([at(10, 10), at(30, 30), at(25, 75), at(90, 90)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000']);
+  const grey = x => parseInt(at(x, 25).slice(1, 3), 16);
+  if (!(grey(52) < 20 && grey(98) > 235 && Math.abs(grey(75) - 128) < 8)) throw Error('gradient ' + [grey(52), grey(75), grey(98)]);
+});
+test('draw: text, and pictures that load later', async () => {
+  const picture = document.createElement('canvas');
+  picture.width = picture.height = 4, picture.getContext('2d').fillStyle = '#ff00ff', picture.getContext('2d').fillRect(0, 0, 4, 4);
+  const address = picture.toDataURL(), font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $line_height: 1.4 };
+  let width, times = 0;
+  const { at, again, c } = await drawn(c => { times++, width = m.measureText(c, 'mm', font), m.drawText(c, 'mm', p(0, 20), font, color('#000000'), 0), m.drawImage(c, address, box(50, 50, 40, 40)) });
+  await until(() => at(70, 70) === '#ff00ffff'), same(width > 20 && width < 50, true);
+  const n = times;
+  again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
+});
+
+// What the generator writes for a `layout` and its children.
+const placed = 'position:relative;display:grid', inside = 'position:absolute;grid-area:1/1';
+const placeOf = n => [n.offsetLeft, n.offsetTop, n.offsetWidth, n.offsetHeight];
+test('layout: places children, and again when something changes', async () => {
+  let again, gap = 10, o, limits;
+  const stage = page(`<div style="width:300px"><div style="${placed};padding:5px"><p style="${inside}">first words</p><p style="${inside}">second</p></div></div>`, p => {
+    o = p;
+    again = m.arranging(o._n.firstChild, 1, (children, l) => {
+      let y = 0;
+      limits = l;
+      for (const c of children) c.$place(gap, y, 100), y += c.$height + gap;
+      return { $width: 120, $height: y - gap };
+    }), o._u = again;
+  }), el = stage.firstChild.firstChild;
+  const [a, b] = el.children, line = a.offsetHeight;
+  same([placeOf(a), placeOf(b), placeOf(el).slice(2)], [[15, 5, 100, line], [15, line + 15, 100, line], [300, 2 * line + 20]]);
+  same(limits, { $width: 290, $height: 1000000000 });
+  turn(() => { gap = 20, mark(o, 1) }), same(placeOf(b), [25, line + 25, 100, line]);
+  a.textContent = 'much longer words that need more lines than one', await 0, same([b.offsetTop, a.offsetHeight > line], [a.offsetHeight + 25, true]);
+  const c = document.createElement('p');
+  c.style = inside, el.append(c), await 0, same([c.offsetTop, el.offsetHeight], [b.offsetTop + line + 20, c.offsetTop + 5]);
+  stage.firstChild.style.width = '200px', await frames(3), same(limits.$width, 190);
+});
+test('layout: how wide it is among others, and how high', () => {
+  const runs = [], at = (outer, own, arrange) => {
+    runs.length = 0;
+    const stage = page(`<div style="display:flex;${outer}"><div style="${placed};${own}"><b style="${inside};min-width:40px">w w</b><b style="${inside};display:block;width:60px;min-width:60px"></b></div><i style="flex:none;width:100px;height:50px"></i></div>`,
+      o => m.arranging(o._n.firstChild, 0, (children, l) => (runs.push([l.$width, l.$height]), arrange(children, l))));
+    return placeOf(stage.firstChild.firstChild).slice(2);
+  }, all = m.UNLIMITED, rows = (children, l) => ({ $width: Math.min(l.$width, 200), $height: 20 });
+  // As wide as it wants to be with all the room, narrower where there is less, never narrower than what its widest child needs.
+  same([at('width:500px;align-items:start', '', rows), runs], [[200, 20], [[all, all], [200, all]]]);
+  same([at('width:250px;align-items:start', '', rows), runs], [[150, 20], [[all, all], [150, all]]]);
+  same(at('width:120px;align-items:start', '', rows), [60, 20]);
+  // What takes all the room that there is: as wide as the widest child.
+  same(at('width:500px;align-items:start', '', (children, l) => ({ $width: l.$width, $height: 20 })), [60, 20]);
+  // A height from outside: once more with that.
+  same([at('width:500px;align-items:stretch', 'padding:1px', rows), runs], [[202, 50], [[all, all], [200, all], [200, 48]]]);
+});
+test('layout: a child that is not placed is hidden, and one without a place is at 0', () => {
+  const stage = page(`<div style="${placed}"><p style="${inside}">a</p><p style="${inside}">b</p></div>`, o => m.arranging(o._n, 1, ([a]) => { a.$place(NaN, 3, 50); return { $width: 0, $height: a.$height + 3 } })), [a, b] = stage.firstChild.children;
+  same([placeOf(a).slice(0, 3), getComputedStyle(a).visibility, getComputedStyle(b).visibility], [[0, 3, 50], 'visible', 'hidden']);
+});
+test('layout: natural sizes', () => {
+  let found;
+  page(`<div style="width:300px"><div style="${placed}"><p style="${inside}">some words that are longer</p></div></div>`, o => m.arranging(o._n.firstChild, 1, ([c]) => { const w = c.$natural_width; found = [w > 100, c.$measure(w / 2).$height / c.$measure().$height, (c.$place(0, 0), c.$width) - w]; return { $width: 1, $height: 1 } }));
+  same([found[0], found[1] > 1, Math.abs(found[2]) < 1], [true, true, true]);
+});
+
+/** Runs an async function to its end. */
+const result = make => new Promise(done => {
+  let o;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  turn(() => start(o, function* () { done(yield* make()) }()));
+});
+const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, ...more });
+test('http', async () => {
+  const ok = await result(() => m.send(request('200', { $method: 1, $body: 'hello' })));
+  same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, 'h:hello', 'POST']);
+  same((await result(() => m.send(request('404'))))._0, { _tag: 2, _0: 404, _1: 'h:' });
+  same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
+  same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
+});
+test('http: cancelling aborts', async () => {
+  let o;
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, options) => { options.signal.addEventListener('abort', () => log.push('aborted')); return real(url, options) };
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), globalThis.fetch = real, same(taken(), ['aborted']);
+});
+test('storage', () => {
+  m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing')], ['v', undefined]), m.removeKept('k'), same(m.getKept('k'), undefined);
+  const real = Storage.prototype.setItem;
+  Storage.prototype.setItem = () => { throw Error('full') };
+  m.setKept('k', 'w'), Storage.prototype.setItem = real, same(m.getKept('k'), 'w'), m.removeKept('k'), same(m.getKept('k'), undefined);
+});
+test('files', async () => {
+  same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
+  await result(() => m.writeFile('dir/a.txt', 'häßlich')), await result(() => m.writeFile('dir/b', [255, 0]));
+  same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
+  same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
+  await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
+});
+test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
+test('small things of the system', () => {
+  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
+  m.setTitle('A title'), same(document.title, 'A title'), same(m.imageFrom([137, 80]).startsWith('blob:'), true);
+});
+
+test('a first screen in the HTML is used, and goes on from there', () => {
+  // The same program makes the HTML and adopts it.
+  const Item = m.template('<li> </li>'), Shell = m.template('<div><h1> </h1><ul></ul><!><b>end</b><!></div>'), Leaf = m.template('<i> </i>');
+  let items = ['a', 'b'], shown = true, title = 'T', made;
+  const App = up => {
+    const o = child(up), n = o._n = Shell(), n1 = n.firstChild, n2 = n1.nextSibling;
+    n1.firstChild.data = title;
+    const r1 = m.spot(o, undefined, n2, (b, v) => { b._n = Item(), b._n.firstChild.data = v, b._u = (d, w) => b._n.firstChild.data = w }, 0, v => v);
+    m.eachKeyed(r1, items, 0);
+    const r2 = m.spot(o, n2.nextSibling, undefined, [b => { b._n = Leaf(), b._n.firstChild.data = 'shown' }]);
+    m.choose(r2, shown ? 0 : 1, 0);
+    const n3 = r2._at.nextSibling, r3 = m.spot(o, n3.nextSibling, undefined, [b => { b._n = Leaf(), b._n.firstChild.data = 'last' }]);
+    m.choose(r3, shown ? 0 : 1, 0);
+    n1._click = () => { title += '!', mark(o, 1) };
+    o._u = d => { if (d & 1) n1.firstChild.data = title; if (d & 2) m.eachKeyed(r1, items, d); if (d & 4) m.choose(r2, shown ? 0 : 1, d), m.choose(r3, shown ? 0 : 1, d) };
+    return made = o;
+  };
+  const clean = html => html.replace(/ _=""/g, ''), stage = program(App), html = stage.innerHTML;
+  stage.root = undefined, m.kill(made), m.top._in = [];
+  // What the interpreter would write: the first node of each template is marked.
+  stage.innerHTML = html.replace('<div>', '<div _>').replaceAll('<li>', '<li _>').replaceAll('<i>', '<i _>');
+  const before = [...stage.querySelectorAll('*')];
+  m.now._busy = 0;
+  turn(() => m.withAdopted(() => { const o = App(m.top); m.placeNodes(o, stage, null) }));
+  same([...stage.querySelectorAll('*')].every((n, i) => n === before[i]) && before.length === stage.querySelectorAll('*').length, true, 'other nodes'), same(clean(stage.innerHTML), html);
+  turn(() => { title = 'U', items = ['b', 'c', 'a'], shown = false, mark(made, 7) });
+  same(clean(stage.innerHTML), '<div><h1>U</h1><ul><li>b</li><li>c</li><li>a</li></ul><!----><b>end</b><!----></div>');
+  turn(() => { shown = true, mark(made, 4) }), same(clean(stage.innerHTML), '<div><h1>U</h1><ul><li>b</li><li>c</li><li>a</li></ul><i>shown</i><!----><b>end</b><i>last</i><!----></div>');
+});

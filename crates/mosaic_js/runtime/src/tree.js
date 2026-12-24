@@ -15,6 +15,8 @@ export const WATCHES = 2;
 export const ASYNCS = 4;
 /** The generator puts the sum of those that the program has here. */
 export const ALL = 7;
+/** Together with VIEWS: something inside of the instance has to be updated, and not only the instance itself. */
+export const BELOW = 8;
 
 /** An instance, a block instance, a service, or a place where blocks appear. `_v` is the value it was made for. */
 export const owner = (up, v) => ({
@@ -34,9 +36,11 @@ export const owner = (up, v) => ({
   _asyncs: undefined,   //?ASYNC
   _gone: undefined,     //?GONE
   _parked: undefined,   //?PARK
+  _memos: undefined,    //?MEMO
   _of: undefined,       //?SLOT
   _next: undefined,     //?KEYS
   _was: 0,              //?KEYS
+  _id: undefined,       //?EXIT
 });
 /** Makes one that is always there as long as `up` is. */
 export const child = (up, v) => adopt(up, owner(up, v));
@@ -48,6 +52,8 @@ export const top = {
   _path: 0,
   _dirty: 0,
   _scope: {},           //?SCOPE
+  _made: {},            //?SCOPE
+  _services: 0,         //?SCOPE
 };
 
 /** Tells those that follow a service, a context or the surroundings. */
@@ -60,7 +66,10 @@ export const mark = (o, bits) => {
 };
 /** The path to the root is flagged up to the first one that is already. A removed owner has every flag. */
 export const flag = (o, what) => {
-  for (; o && (o._path & what) !== what; o = o._up) o._path |= what;
+  for (; o && (o._path & what) !== what; o = o._up) {
+    o._path |= what;
+    if (what & VIEWS) what |= BELOW;                  //?ORDER
+  }
 };
 /** Visits what is flagged, parents first, and takes the flag away. */
 export const walk = (o, bit, visit) => {
@@ -72,11 +81,41 @@ export const walk = (o, bit, visit) => {
   }
 };
 export const update = o => {
-  const d = o._dirty;
+  const d = o._dirty, outer = now._inner;
+  now._inner = o;                                     //?ORDER
   if (d) {
     o._dirty = 0;
+    o._memos?.forEach(m => { if (d & m._bits) m._ok = false });   //?MEMO
     o._u?.(d, o._v);
   }
+  o._path &= ~BELOW;                                  //?ORDER
+  now._inner = outer;                                 //?ORDER
+};
+/**
+ * Brings up to date what comes before `x` in the instance that is being updated, because `x` is about to be updated, or to make or remove something.
+ * `d` is -1 while `x` is new.
+ */
+export const upTo = (x, d) => { if (d !== -1 && now._inner?._path & BELOW) updateBefore(x) };
+export const updateBefore = x => {
+  if (x === now._inner) return;
+  updateBefore(x._up);
+  for (const o of x._up._in) {
+    if (o === x) break;
+    walk(o, VIEWS, update);
+  }
+};
+/** A `computed` that is worth remembering: gives a function for its value, which runs `f` again after one of the cells `bits` has changed. */
+export const memo = (o, bits, f) => {
+  const m = { _bits: bits, _ok: false, _v: undefined };
+  (o._memos ||= []).push(m);
+  return () => {
+    // While the cells are marked, they may change again.
+    if (!m._ok || o._dirty & bits) {
+      m._v = f();
+      m._ok = !(o._dirty & bits);
+    }
+    return m._v;
+  };
 };
 /** Properties of an instance were set by its parent, which is being updated. */
 export const changed = (o, bits) => {
@@ -84,9 +123,15 @@ export const changed = (o, bits) => {
     o._dirty |= bits;
     notify(o, bits);    //?SCOPE
     flag(o, ALL - VIEWS); //?SETTLE
+    upTo(o);            //?ORDER
+    o._path |= VIEWS;   //?ORDER
+    walk(o, VIEWS, update); //?ORDER
     update(o);
   }
 };
+
+/** Sends an event of a component to whoever uses it. One that was removed is not heard anymore. */
+export const emit = (o, f, ...args) => o._path < 0 || f?.(...args);
 
 /** Contents last to first and before the thing itself. Leaves nodes alone. */
 export const kill = o => {
@@ -106,28 +151,32 @@ export const now = {
   _starts: 0,           //?SETTLE
   _busy: 0,
   _later: [],
-  _mounts: [],          //?MOUNT
-  _first: [],           //?FIRST
+  _mounts: [],          //?AFTER
+  _first: [],           //?AFTER
+  _inner: undefined,    //?ORDER
   _focus: undefined,    //?FOCUS
+  _time: -Infinity,     //?TIME
+  _timed: false,        //?TIME
 };
-/** Section 3 of runtime.md. */
+/** Section 3 of runtime.md. When nothing but events changes cells, one look at the views is enough. */
 export const settle = () => {
-  for (let round = 0; top._path || ready.length;) {
-    if (round++ === 100) stop('turn.endless: watches keep changing what other watches look at');
-    const starts = now._starts;                      //?SETTLE
-    while (ready.length) resume(...ready.shift());   //?TASKS
-    walk(top, WATCHES, runWatches);                  //?WATCH
-    walk(top, ASYNCS, runAsyncs);                    //?ASYNC
-    if (starts !== now._starts) continue;            //?SETTLE
-    measureShared();                                 //?SHARED
+  for (let round = 0; top._path || ready.length;) {   //?LOOP
+    if (round++ === 100) stop('turn.endless', 'watches keep changing what other watches look at');   //?LOOP
+    const starts = now._starts;                       //?SETTLE
+    while (ready.length) resume(...ready.shift());    //?TASKS
+    walk(top, WATCHES, runWatches);                   //?WATCH
+    walk(top, ASYNCS, runAsyncs);                     //?ASYNC
+    if (starts !== now._starts) continue;             //?SETTLE
+    measureShared();                                  //?SHARED
     walk(top, VIEWS, update);
-  }
+  }                                                   //?LOOP
 };
 /** Runs a turn, now, or after the current one: a view that is removed loses the focus at once, for example, which is an event in the middle of an update. */
 export const turn = (cause, ...args) => {
   if (now._busy) return void now._later.push([cause, ...args]);
   // Stays set after an exception, so nothing runs anymore in a program that stopped.
   now._busy = 1;
+  now._timed = false;                                //?TIME
   const result = cause(...args);
   settle();
   afterLayout();                                     //?AFTER
@@ -135,15 +184,24 @@ export const turn = (cause, ...args) => {
   if (now._later.length) turn(...now._later.shift());
   return result;
 };
-/** What needs the new nodes to be in the page, then `mount`s and `appear`. */
+/**
+ * What needs the new nodes to be in the page, by rank: 0 changes how they are laid out, 1 is `self.width` and `self.height`, 2 is `resize`. Then `mount`s and
+ * `appear`.
+ */
 export const afterLayout = () => {
-  while (now._mounts.length || now._first.length) {
-    now._first.splice(0).forEach(f => f());               //?FIRST
-    settle();                                             //?SIZE
-    // The order of the document is that of the tree. For the same node the outer component comes first, which was the first to be added.
-    now._mounts.splice(0).sort((a, b) => nodeOf(a) === nodeOf(b) ? 0 : nodeOf(a).compareDocumentPosition(nodeOf(b)) & 4 ? -1 : 1)
-      .forEach(([o, f]) => o._path < 0 || f());
-    settle();
+  for (let round = 0; now._mounts.length || now._first.length;) {
+    if (round++ === 100) stop('turn.endless', 'each layout or `mount` makes more to lay out');
+    if (now._first.length) {                              //?FIRST
+      now._first.splice(0).sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());   //?FIRST
+      settle();                                           //?FIRST
+      continue;                                           //?FIRST
+    }                                                     //?FIRST
+    const list = now._mounts.splice(0), act = ([o, f]) => o._path < 0 || f();   //?MOUNT
+    // Services have no node. They come first.
+    list.filter(m => !nodeOf(m)).forEach(act);            //?MOUNT
+    // For the same node the outer component comes first, which was the first to be added.
+    list.filter(nodeOf).sort((a, b) => inOrder(nodeOf(a), nodeOf(b))).forEach(act);   //?MOUNT
+    settle();                                             //?MOUNT
   }
   playShared();                                           //?SHARED
   playMoves();                                            //?PLACES
@@ -156,7 +214,9 @@ export const afterLayout = () => {
   checkFocus();                                           //?FOCUS
 };
 export const nodeOf = ([o, , node]) => node || o._n;
-/** Runs `f` after layout, unless `o` was removed by then: for the `mount` of an instance, before its views are made, and for `appear` of a node. */
+/** For sorting nodes. The order of the document is that of the tree. */
+export const inOrder = (a, b) => a === b ? 0 : a.compareDocumentPosition(b) & 4 ? -1 : 1;
+/** Runs `f` after layout, unless `o` was removed by then: for `mount`, to be called before the instance makes its views, and for `appear` of a node. */
 export const mount = (o, f, node) => { now._mounts.push([o, f, node]) };
 
 /** Starts the program: `make` makes the root instance. */

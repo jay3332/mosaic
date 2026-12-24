@@ -1,22 +1,21 @@
 // Nodes and blocks: templates, `if`, `match`, `for`, slots.
-import { stop } from './stop.js';
-import { owner, adopt, kill } from './tree.js';
+import { owner, adopt, kill, flag, upTo, VIEWS } from './tree.js';
 import { leave, exits, enter, beforeMoves } from './motion.js';
 
-/** Gives a function that makes the nodes: an element, or a fragment when there are several. */
-export const template = html => {
+/** Gives a function that makes the node in `html`, or with `many` a fragment with all of them. */
+export const template = (html, many) => {
   let node;
   return () => {
     if (adopting._nodes) return nextAdopted();   //?ADOPT
-    return (node ||= parse(html)).cloneNode(true);
+    return (node ||= parse(html, many)).cloneNode(true);
   };
 };
-export const parse = html => {
+export const parse = (html, many) => {
   const t = document.createElement('template');
   t.innerHTML = html;
   // Nodes that belong to the document are cloned into it, and need not be moved there when they are inserted.
   const nodes = document.adoptNode(t.content);
-  return nodes.firstChild === nodes.lastChild ? nodes.firstChild : nodes;
+  return many ? nodes : nodes.firstChild;
 };
 
 // The first screen, which is in the HTML already. In the order in which the program makes them, the first node of each template has an attribute `_`, or is a
@@ -91,6 +90,7 @@ export const spot = (up, at, parent, make, uses, key) => {
     _make: make,
     _uses: uses,          // cells that the contents of its blocks depend on
     _key: key,            //?KEYS
+    _leaving: undefined,  //?EXIT
   };
   if (up) adopt(up, r);
   return r;
@@ -103,14 +103,14 @@ export const insertBlock = (r, b, before) => {
 /** The marker comes after what was found in the page. */
 export const settleMarker = r => { if (adopting._nodes && r._at && r._in.length) r._at = lastOf(r._in.at(-1)).nextSibling };
 
-/** Removes blocks, the last one first. */
+/** Removes all blocks of a place, the last one first, and empties the list. */
 export const dropAll = (r, blocks) => {
   if (r._parent
-    && !blocks.some(exits)                                     //?EXIT
+    && !r._leaving?.size && !blocks.some(exits)                //?EXIT
   ) {
-    for (let i = blocks.length; i--;) kill(blocks[i]);
+    while (blocks.length) kill(blocks.pop());
     r._parent.textContent = '';
-  } else for (let i = blocks.length; i--;) drop(blocks[i]);
+  } else while (blocks.length) drop(blocks.pop());
 };
 
 /** `if` and `match`. `which` is the number of the block to show; there are none for the numbers behind the last. `v` is what it binds. */
@@ -120,11 +120,13 @@ export const choose = (r, which, d, v) => {
     if (b) b._v = v, b._u?.(d, v);
     return;
   }
+  upTo(r, d);                                                  //?ORDER
   r._v = which;
   r._in = [];
   if (b) drop(b);
   if (r._make[which]) {
     r._in = [b = owner(r, v)];
+    b._id = which;                                             //?EXIT
     r._make[which](b, v);
     insertBlock(r, b, r._at);
     settleMarker(r);                                           //?ADOPT
@@ -134,13 +136,16 @@ export const choose = (r, which, d, v) => {
 /** A `for` without keys: the position is the identity. */
 export const each = (r, items, d) => {
   const blocks = r._in, kept = Math.min(blocks.length, items.length);
-  if (blocks.length > kept) dropAll(r, blocks.splice(kept));
+  if (blocks.length !== items.length) upTo(r, d);              //?ORDER
+  if (!kept) dropAll(r, blocks);
+  while (blocks.length > kept) drop(blocks.pop());
   for (let i = kept; i < items.length; i++) makeItem(r, items[i], i, r._at);
   settleMarker(r);                                             //?ADOPT
   for (let i = 0; i < kept; i++) renew(r, blocks[i], items[i], i, d);
 };
 export const makeItem = (r, v, i, before) => {
   const b = r._in[i] = owner(r, v);
+  b._id = i;                                                   //?EXIT
   r._make(b, v, i);
   insertBlock(r, b, before);
 };
@@ -148,65 +153,84 @@ export const makeItem = (r, v, i, before) => {
 export const renew = (r, b, v, i, d) => {
   if (b._v !== v || d & r._uses) b._u?.(d, b._v = v, i);
 };
+/** For cells that change nothing about the items themselves. */
+export const eachBlock = (r, d) => { for (const b of r._in) b._u(d, b._v) };
 
 /** A `for` with keys. The n-th item with a key is matched to the n-th block that has it. */
 export const eachKeyed = (r, items, d) => {
-  const key = r._key, old = r._in, n = items.length, m = old.length, blocks = r._in = Array(n), same = (b, v) => b._v === v || key(b._v) === key(v);
-  let start = 0, end = n, oldEnd = m, i, j, b, k, found, matched = 0, last = -1, moved = false;
-  if (new Set(items.map(key)).size < n) stop('two items of a `for` have the same key');   //?DEV
-  while (start < n && start < m && same(old[start], items[start])) blocks[start] = old[start++];
-  while (end > start && oldEnd > start && same(old[oldEnd - 1], items[end - 1])) blocks[--end] = old[--oldEnd];
-  if (start < end || start < oldEnd) {
-    beforeMoves(r);                                            //?PLACES
-    for (;;) {
-      found = new Map;
+  const key = r._key, old = r._in, n = items.length, m = old.length;
+  let start = 0, from = d & r._uses ? 0 : n, b, v;
+  if (new Set(items.map(key)).size < n) console.warn('view.duplicate_key: two items of a `for` have equal keys');   //?DEV
+  for (; start < n && start < m; start++) if ((v = items[start]) !== (b = old[start])._v) {
+    if (key(v) !== key(b._v)) break;
+    if (start < from) from = start;
+  }
+  if (start < n || start < m) {
+    upTo(r, d);                                                //?ORDER
+    from = Math.min(from, rearrange(r, items, start));
+  }
+  for (; from < n; from++) {
+    b = r._in[from];
+    if (b._was === -2) b._was = 0;
+    else renew(r, b, items[from], from, d);
+  }
+};
+/** Removes, makes and moves blocks, behind the first `start` that stay. Gives the number of the first one that may have to be updated. */
+export const rearrange = (r, items, start) => {
+  const key = r._key, old = r._in, n = items.length, m = old.length;
+  let end = n, oldEnd = m, i, j, b, k, found, matched = 0, last = -1, moved = false;
+  while (end > start && oldEnd > start && ((b = old[oldEnd - 1])._v === items[end - 1] || key(b._v) === key(items[end - 1]))) end--, oldEnd--;
+  beforeMoves(r);                                              //?PLACES
+  for (;;) {
+    found = new Map;
+    // An equal start changes nothing about which blocks belong together. An equal end does when a key occurs in it and before.
+    if (end < n || start < end && start < oldEnd) {
       for (i = start; i < end; i++) found.set(key(items[i]), undefined);
       for (i = oldEnd; i-- > start; found.set(k, b)) {
         b = old[i], k = key(b._v);
         b._next = found.get(k);
         b._was = ~i;
       }
-      // An equal start changes nothing about which blocks belong together. An equal end does when a key occurs in it and before.
-      for (i = end; i < n && !found.has(key(items[i]));) i++;
-      if (i >= n) break;
-      end = n, oldEnd = m;
     }
-    for (i = start; i < end; i++) {
-      b = blocks[i] = found.get(k = key(items[i]));
-      if (b) {
-        found.set(k, b._next);
-        matched++;
-        b._was = ~b._was;
-        if (b._was < last) moved = true;
-        last = b._was;
-      }
+    for (i = end; i < n && !found.has(key(items[i]));) i++;
+    if (i >= n) break;
+    end = n, oldEnd = m;
+  }
+  const blocks = r._in = Array(n);
+  for (i = 0; i < start; i++) blocks[i] = old[i];
+  for (i = end; i < n; i++) blocks[i] = old[i - n + m];
+  if (found.size) for (i = start; i < end; i++) {
+    b = blocks[i] = found.get(k = key(items[i]));
+    if (b) {
+      found.set(k, b._next);
+      matched++;
+      b._was = ~b._was;
+      if (b._was < last) moved = true;
+      last = b._was;
     }
-    if (m && !matched && !start && oldEnd === m) dropAll(r, old);
-    else for (i = oldEnd; i-- > start;) if (old[i]._was < 0) drop(old[i]);
+  }
+  if (m && !matched && !start && oldEnd === m) dropAll(r, old);
+  else for (i = oldEnd; i-- > start;) if (!found.size || old[i]._was < 0) drop(old[i]);
 
-    const after = end < n ? blocks[end]._n : r._at;
-    for (i = j = start; i < end; i++) if (!blocks[i]) {
-      if (j < i) j = i;
-      while (j < end && !blocks[j]) j++;
-      b = blocks[i] = owner(r, items[i]);
-      b._was = -2;
-      r._make(b, items[i], i);
-      if (!moved) insertBlock(r, b, j < end ? blocks[j]._n : after);
-    }
-    if (moved) {
-      keepLongest(blocks.slice(start, end).filter(b => b._was >= 0));
-      for (i = end, k = after; i-- > start; k = b._n) {
-        b = blocks[i];
-        b._was === -2 ? insertBlock(r, b, k) : b._was === -1 || placeNodes(b, parentOf(r), k);
-      }
-    }
-    settleMarker(r);                                           //?ADOPT
+  const after = end < n ? blocks[end]._n : r._at;
+  for (i = j = start; i < end; i++) if (!blocks[i]) {
+    if (j < i) j = i;
+    while (j < end && !blocks[j]) j++;
+    b = blocks[i] = owner(r, items[i]);
+    b._was = -2;
+    b._id = key(items[i]);                                     //?EXIT
+    r._make(b, items[i], i);
+    if (!moved) insertBlock(r, b, j < end ? blocks[j]._n : after);
   }
-  for (i = 0; i < n; i++) {
-    b = blocks[i];
-    if (b._was === -2) b._was = 0;
-    else renew(r, b, items[i], i, d);
+  if (moved) {
+    keepLongest(blocks.slice(start, end).filter(b => b._was >= 0));
+    for (i = end, k = after; i-- > start; k = b._n) {
+      b = blocks[i];
+      b._was === -2 ? insertBlock(r, b, k) : b._was === -1 || placeNodes(b, parentOf(r), k);
+    }
   }
+  settleMarker(r);                                             //?ADOPT
+  return start;
 };
 /** Finds a longest run of blocks that are in the old order: they stay, with `_was` -1, and the others move around them. */
 export const keepLongest = blocks => {
@@ -237,16 +261,21 @@ export const show = (r, v, d) => {
     if (b._v !== v._args) b._u?.(0, b._v = v._args);
     return;
   }
+  upTo(r, d);                                                  //?ORDER
   r._in = [];
   if (b) drop(b);
   if (v) {
     r._in = [b = owner(r, v._args)];
     b._of = v._view;
+    b._id = v._view;                                           //?EXIT
     b._of._live.add(b);
     b._of._make(b, b._v);
     insertBlock(r, b, r._at);
     settleMarker(r);                                           //?ADOPT
   }
 };
-/** Cells that the block of a `View` value depends on have changed. */
-export const refresh = (v, d) => v._live.forEach(b => b._u?.(d, b._v));
+/** Cells that the block of a `View` value depends on have changed. It is updated where it is shown, and only if it still is then. */
+export const refresh = (v, d) => v._live.forEach(b => {
+  b._dirty |= d;
+  flag(b, VIEWS);
+});

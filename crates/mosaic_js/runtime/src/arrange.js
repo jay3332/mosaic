@@ -1,78 +1,88 @@
-// `layout`: children are placed by the program. The element is `position: relative`, and its children are `position: absolute`.
+// `layout`: children are placed by the program. The element is a grid with `position: relative`, and its children have `position: absolute; grid-area: 1/1`,
+// which puts them relative to its content box.
 import { now, turn } from './tree.js';
 
 /** The size that `px.unlimited` is. */
 export const UNLIMITED = 1000000000;
-export const childOf = (el, sizes) => {
-  const style = el.style, natural = () => {
-    let s = sizes.get(el);
-    if (!s) {
-      style.width = 'max-content';
-      style.height = '';
-      sizes.set(el, s = [el.offsetWidth ? parseFloat(getComputedStyle(el).width) : 0]);
-    }
-    return s[0];
+export const childOf = el => {
+  const style = el.style, wants = {}, by = word => {
+    if (wants[word] === undefined) style.width = word, style.height = '', wants[word] = parseFloat(getComputedStyle(el).width) || 0;
+    return wants[word];
   };
   const measure = width => {
+    style.width = (width === undefined ? by('max-content') : Math.max(width, 0)) + 'px';
     style.height = '';
-    style.width = width === undefined ? natural() + 'px' : Math.max(width, 0) + 'px';
     const { width: w, height: h } = getComputedStyle(el);
     return { $width: parseFloat(w) || 0, $height: parseFloat(h) || 0 };
   };
   const child = {
-    _el: el,
     $width: 0,
     $height: 0,
     $place(x, y, width, height) {
       const size = measure(width);
       if (height !== undefined) style.height = (size.$height = Math.max(height, 0)) + 'px';
-      // `width` and `height` in the style count as fixed, unless the child has limits of its own.
-      style.insetInlineStart = x + 'px';
-      style.top = y + 'px';
-      style.visibility = '';
+      // NaN is no place.
+      style.insetInlineStart = (x || 0) + 'px';
+      style.top = (y || 0) + 'px';
       child.$width = size.$width;
       child.$height = size.$height;
       child._placed = true;
     },
     $measure: measure,
-    get $natural_width() { return natural() },
+    get $natural_width() { return by('max-content') },
+    get _least() { return by('min-content') },
+    _el: el,
     _placed: false,
   };
   return child;
 };
 /**
- * Runs `arrange(children, limits)` when it has to: when the width that there is changes, when a child wants another size, and when the function that this
- * gives is called, because something that the program reads has changed. `fixed` says whether width and height come from outside: 1, 2, or 3 for both.
+ * Runs `arrange(children, limits)` when it has to: when the space that there is changes, when something in a child does, and when the function that this
+ * gives is called, because something that the program reads has changed. `fixed` is 1 when nothing around it asks how wide the content is, 2 when the height comes from outside, 3 for both.
  */
 export const arranging = (el, fixed, arrange) => {
-  let width = -1, height = -1, wanted = new Map;
+  let width, height, heights = new Map;
   const run = () => {
     if (!el.isConnected) return;
-    if (!(fixed & 1)) el.style.width = '';
-    if (!(fixed & 2)) el.style.height = '';
-    const style = getComputedStyle(el), space = names => names.reduce((sum, name) => sum + parseFloat(style[name]), 0),
-      aside = space(['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']), above = space(['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']);
-    width = parseFloat(style.width) - aside || el.parentNode.clientWidth - aside;
-    height = parseFloat(style.height);
-    const limits = { $width: Math.max(width, 0), $height: fixed & 2 ? height - above : UNLIMITED };
-    const children = Array.from(el.children, child => childOf(child, new Map)), size = arrange(children, limits);
-    children.forEach(c => {
-      if (!c._placed) c._el.style.visibility = 'hidden';
-      wanted.set(c._el, [c.$width, c.$height]);
-    });
-    if (!(fixed & 1)) el.style.width = size.$width + aside + 'px';
-    if (!(fixed & 2)) el.style.height = size.$height + above + 'px';
+    const style = el.style, all = Array.from(el.children, childOf), widest = f => Math.max(0, ...all.map(f));
+    const go = (w, h) => {
+      for (const c of all) c._placed = false, c.$width = c.$height = 0;
+      return arrange(all, { $width: w, $height: h });
+    };
+    // The content box.
+    const room = () => {
+      const s = getComputedStyle(el), without = names => names.reduce((sum, name) => sum - parseFloat(s[name]), 0);
+      width = Math.max(0, parseFloat(s.width) + without(['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']));
+      height = Math.max(0, parseFloat(s.height) + without(['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']));
+    };
+    if (!(fixed & 1)) {
+      const wide = go(UNLIMITED, UNLIMITED).$width, least = widest(c => c._least);
+      style.gridTemplateColumns = `minmax(${least}px,${wide < UNLIMITED / 2 ? Math.max(wide, least) : widest(c => c.$natural_width)}px)`;
+    }
+    style.gridTemplateRows = '0';
+    room();
+    let own;
+    if (!(fixed & 2)) {
+      own = Math.max(0, go(width, UNLIMITED).$height);
+      style.gridTemplateRows = own + 'px';
+      room();
+    }
+    if (own === undefined || Math.abs(own - height) > .1) go(width, height);
+    for (const c of all) {
+      c._el.style.visibility = c._placed ? '' : 'hidden';
+      heights.set(c._el, c.$height);
+    }
     width = el.offsetWidth;
     height = el.offsetHeight;
   };
-  const observer = new ResizeObserver(entries => {
-    if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || fixed & 2 && el.offsetHeight !== height : wanted.get(target)?.[1] !== parseFloat(getComputedStyle(target).height))) turn(run);
+  const sizes = new ResizeObserver(entries => {
+    if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || el.offsetHeight !== height : Math.abs(heights.get(target) - parseFloat(getComputedStyle(target).height)) > .1)) turn(run);
   });
-  const again = () => now._first.push(() => {
-    run();
-    for (const child of el.children) observer.observe(child);
-  });
-  observer.observe(el);
+  const observe = () => { for (const child of el.children) sizes.observe(child) };
+  sizes.observe(el);
+  new MutationObserver(() => { turn(run), observe() }).observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ['class'] });
+  const again = () => now._first.push([0, run]);
   again();
+  now._first.push([0, observe]);
   return again;
 };

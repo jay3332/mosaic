@@ -1,0 +1,70 @@
+// Programs in a page, for tests.
+import * as m from 'mosaic';
+
+/** Runs `make(root)` as a program in an empty page and gives its element. */
+export const program = make => {
+  const { top } = m;
+  top._in.slice().reverse().forEach(m.kill);
+  top._in = [], top._path = 0, top._dirty = 0, top._scope = {}, top._made = {}, top._services = 0;
+  m.now._busy = 0, m.now._inner = undefined, m.now._later.length = 0, m.now._mounts.length = 0, m.ready.length = 0;
+  Object.assign(m.now, { _starts: 0, _focus: undefined });
+  if (m.now._first) m.now._first.length = 0;
+  document.querySelector('#stage')?.remove();
+  const stage = document.body.appendChild(document.createElement('div'));
+  stage.id = 'stage';
+  let o;
+  m.turn(() => {
+    o = make(m.top);
+    m.placeNodes(o, stage, null);
+  });
+  return Object.assign(stage, { root: o });
+};
+const { clock, timers } = m, real = { ...clock };
+/** A clock that only moves when it is told to: what `TestClock` does. */
+export const testClock = () => {
+  let time = 0, due;
+  timers._list.length = 0, timers._id = undefined;
+  Object.assign(clock, { _now: () => time, _date: () => time, _set: (f, ms) => { due = [time + ms, f]; return 1 }, _clear: () => { due = undefined } });
+  return {
+    advance(ms) {
+      const end = time + ms;
+      let turns = 0;
+      while (due && due[0] <= end) {
+        const [at, f] = due;
+        turns = at > time ? 0 : turns + 1;
+        if (turns > 100) m.stop('turn.endless', 'timers without time in between');
+        due = undefined, time = at, f();
+      }
+      time = end;
+    },
+    waits: () => !!due,
+  };
+};
+export const realClock = () => { Object.assign(clock, real), timers._list.length = 0, timers._id = undefined };
+/** Listens to everything, once. */
+export const listen = () => {
+  if (listen.done) return;
+  listen.done = true;
+  const { on } = m;
+  Object.entries({
+    click: m.onClick, dblclick: m.onDoubleClick, contextmenu: m.onContextMenu, pointerdown: m.onPointerDown, pointermove: m.onPointerMove, pointerup: m.onPointerUp,
+    pointercancel: m.onPointerCancel, mousedown: m.onMouseDown, pointerover: m.onPointerOver, pointerout: m.onPointerOut, keydown: m.onKeyDown,
+    focusin: m.onFocusIn, focusout: m.onFocusOut, input: m.onInput, compositionend: m.onComposed,
+  }).forEach(([type, f]) => on(type, f));
+  document.addEventListener('click', m.onClickOutside, true);
+  document.addEventListener('pointerdown', m.onPointed, true);
+};
+/** A program that is one component with this HTML. `use(o, find)` sets the rest up. */
+export const page = (html, use) => program(up => {
+  const o = m.child(up);
+  o._n = m.template(html)();
+  use?.(o, s => o._n.matches(s) ? o._n : o._n.querySelector(s));
+  return o;
+});
+export const pause = ms => new Promise(done => setTimeout(done, ms));
+export const frames = async (n = 2) => { while (n--) await new Promise(requestAnimationFrame) };
+/** Waits until something is so, for at most three seconds. */
+export const until = async f => {
+  for (let i = 0; i < 150 && !f(); i++) await pause(20);
+  if (!f()) throw Error('still not so: ' + f);
+};

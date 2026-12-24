@@ -7,7 +7,7 @@ npm install
 node run.mjs
 ```
 
-This builds everything into `dist/`, measures for about 20 minutes, and writes `results.json` and `RESULTS.md`. It needs Node 22 and [Playwright](https://playwright.dev) with Chromium, which must be installed already: it is not in `package.json`.
+This builds everything into `dist/`, measures for about 20 minutes when the machine is free and an hour when it is not, and writes `results.json` and `RESULTS.md`. It needs Node 22 and [Playwright](https://playwright.dev) with Chromium, which must be installed already: it is not in `package.json`.
 
 ```sh
 node run.mjs --only size,check                       # half a minute, no timing
@@ -16,6 +16,8 @@ node run.mjs --samples 30 --repeats 5                # more certainty
 node run.mjs --clock wall                            # wall time instead of CPU time in the tables
 node run.mjs --help
 ```
+
+Every run without `--no-build` writes `dist/` anew, so don't start one while another is measuring.
 
 ## Programs
 
@@ -33,6 +35,7 @@ node run.mjs --help
 | | | |
 |---|---|---|
 | `vanilla` | Hand-written | The start of the page is in its HTML. Rows are clones of a `<template>`, one listener on the table handles all rows, and lists are changed by a small keyed reconciler. It has no abstraction to pay for, so it is the 1× of every table |
+| `control` | Hand-written again | The same pages measured a second time as if they were another tool. This has to come out as 1×, so it shows how much of the other ratios can be noise |
 | `mosaic` | Mosaic | Whatever is in `apps/mosaic` |
 | `solid` | Solid 1.9 | A signal per label, `createSelector` for the selected row |
 | `solid2` | Solid 2.0 | The same, but each row compares its id with the selected one. `createProjection`, which takes the place of `createSelector`, would make selecting 1 ms faster and the script half as large again |
@@ -53,7 +56,7 @@ Each is written the way its authors do it in js-framework-benchmark. Exact versi
 - **Memory**: the JavaScript heap after collecting garbage: at the start, with 1,000 rows, and after creating and clearing them 5 times. Ten more cycles show whether something is kept each time.
 - **Correctness**: real mouse and keyboard input, and a comparison with the hand-written page after each step. Comments, empty texts, white space between elements and scope classes are ignored. In `rows`, elements must also stay with their data. A wrong variant isn't timed, and the exit code is 1.
 
-Variants take turns in random order, in pages of their own, so that a disturbance hits all of them alike. Tables show medians, with half the distance between the quartiles as ±.
+The pages of all variants are open at the same time and take turns in random order at every single operation. Ratios are taken of the samples that were measured right after each other, and tables show the median of those, with half the distance between the quartiles as ±. Taking whole pages in turns and dividing medians is not enough on a busy machine: the hand-written page then once took 10% longer than others for the same layout of the same elements.
 
 ## Differences from js-framework-benchmark
 

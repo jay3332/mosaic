@@ -1,5 +1,5 @@
 // Facts about the surroundings, as cells that components follow, and the theme.
-import { notify, top, turn } from './tree.js';
+import { child, notify, top, turn } from './tree.js';
 
 /** Follows cells of a service, a context or the surroundings: when those in `mask` change, `bit` of `o` is marked. */
 export const follow = (o, from, mask, bit) => {
@@ -20,8 +20,26 @@ export const setContext = (holder, value) => {
     notify(holder, 1);
   }
 };
-/** A service in the scope of `o`, or the default one, which is made when it is first needed. */
-export const service = (o, name, make) => o._scope[name] || (top._scope[name] ||= make(top));
+/**
+ * `provide s = Impl(…) { … }`, and with `top` what `app` gives. `makes` has a function for each service, which gets the owner. An implementation is made when it
+ * is first needed, in the owner of the block, before its views. It sees the others in `makes`, and for the service that it implements the one outside.
+ */
+export const serve = (at, makes) => {
+  const level = at._scope = { __proto__: at._scope };
+  Object.keys(makes).forEach(name => {
+    const up = child(at);
+    let made;
+    up._scope = { __proto__: level, [name]: level[name] };
+    level[name] = () => made ||= makes[name](up);
+  });
+};
+/** A service in the scope of `o`, or the default one. Those come first in the tree, in the order in which they are made. */
+export const service = (o, name, make) => (o._scope[name] || (top._made[name] ||= keepService(make)))();
+export const keepService = make => {
+  const made = make(top);
+  top._in.splice(top._services++, 0, top._in.pop());
+  return () => made;
+};
 
 /** Bits of the cells: 1 `window.width`, 2 `window.height`, 4 `dark`, 8 `reduced_motion`, 16 `direction`. */
 export const around = { _on: false, _subs: undefined, _width: 0, _height: 0, _dark: false, _less: false, _mirrored: false };

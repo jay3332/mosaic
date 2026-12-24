@@ -4,26 +4,30 @@ import { turn, now } from './tree.js';
 /** Tasks to go on with, as `[task, value]`. */
 export const ready = [];
 
-/** Runs an async function up to its first wait, for the task of an owner. */
+/** Runs an async function up to its first wait, as a task of an owner. */
 export const start = (o, steps) => {
-  const t = begin(o, steps);
-  if (!t._over) (o._tasks ||= []).push(t);
+  const t = task(o, steps);
+  // Before it runs: what it starts is newer.
+  (o._tasks ||= []).push(t);
+  resume(t);
   return t;
 };
 /** The same without adding it to the owner's tasks: for the parts of a tuple, which belong to the task that waits for them. */
 export const begin = (o, steps) => {
-  const t = {
-    _owner: o,
-    _steps: steps,
-    _drop: undefined,     // stops what it waits for
-    _then: [],            // tasks that wait for it
-    _over: 0,             // 1 when finished, 2 when cancelled
-    _value: undefined,
-  };
+  const t = task(o, steps);
   resume(t);
   return t;
 };
+export const task = (o, steps) => ({
+  _owner: o,
+  _steps: steps,
+  _drop: undefined,     // stops what it waits for
+  _then: [],            // tasks that wait for it
+  _over: 0,             // 1 when finished, 2 when cancelled
+  _value: undefined,
+});
 export const resume = (t, value) => {
+  if (t._over) return;
   t._drop = undefined;
   const r = t._steps.next(value);
   if (r.done) {
@@ -76,6 +80,19 @@ export function* all(tasks) {
   };
   return tasks.map(t => t._value);
 }
+/** `items.map_async(change, at_once)`: as many tasks as may run at once, each of which takes the next item until there are none. */
+export function* mapAsync(o, items, change, atOnce) {
+  const results = [];
+  let next = 0;
+  const work = function* () {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = yield* call(change(items[i]));
+    }
+  };
+  yield* all(Array.from({ length: Math.min(Math.max(atOnce, 1), items.length) }, () => begin(o, work())));
+  return results;
+}
 /**
  * `await f()` in a program that waits for stored tasks, where several may go on at once: whoever waits for a call that has waited goes to the end of
  * the queue. In other programs `yield* f()` is the same.
@@ -106,6 +123,11 @@ export const clock = {
   _date: () => Date.now(),
   _set: (f, ms) => setTimeout(f, ms),
   _clear: id => clearTimeout(id),
+};
+/** `clock.now()`, in ms since 1970: stays the same for a whole turn, and is never earlier than in the turn before. */
+export const turnTime = () => {
+  if (!now._timed) now._timed = true, now._time = Math.max(now._time, clock._date());
+  return now._time;
 };
 /** Timers in the order in which they fire: when they are due, then when they were made. */
 export const timers = { _list: [], _id: undefined };
@@ -138,7 +160,7 @@ export const fire = () => {
 };
 /** `clock.sleep` */
 export function* sleep(ms) {
-  yield t => after(ms, () => t._over || resume(t));
+  yield t => after(ms, () => resume(t));
 }
 /** `clock.frame`: the time since the frame that is on the screen. */
 export function* frame() {

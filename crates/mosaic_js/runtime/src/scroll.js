@@ -1,5 +1,5 @@
 // `Scroll`, sizes, and lists that only make what is near the visible part.
-import { turn, now } from './tree.js';
+import { inOrder, turn, now } from './tree.js';
 import { eachKeyed, each } from './block.js';
 import { isMirrored } from './event.js';
 
@@ -25,27 +25,24 @@ export const sizeOf = el => {
   const { width, height } = getComputedStyle(el);
   return [parseFloat(width) || 0, parseFloat(height) || 0];
 };
-export const observers = new WeakMap;
-export const observed = { _sizes: undefined };
-/** Runs `f(width, height)` as a turn when the size of an element has changed, and for its first size. */
-export const watchSize = (el, f) => {
-  observed._sizes ||= new ResizeObserver(entries => entries.forEach(({ target }) => observers.get(target)?.forEach(f => f())));
+export const observed = { _sizes: undefined, _of: new WeakMap };
+/**
+ * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and as a turn when it has changed. `rank` is 1 for `self.width`
+ * and `self.height`, which are cells that `f` sets, and 2 for `resize`.
+ */
+export const watchSize = (o, el, f, rank) => {
+  const of = observed._of;
   let old = [];
-  const check = () => {
+  const check = [rank, () => {
     const size = sizeOf(el);
-    if (size[0] !== old[0] || size[1] !== old[1]) turn(f, ...old = size);
-  };
-  if (!observers.has(el)) observers.set(el, []);
-  observers.get(el).push(check);
-  observed._sizes.observe(el);
-  return check;
-};
-/** `self.width` and `self.height`: also known before `mount` runs. `set(width, height)` writes the cells. */
-export const selfSize = (el, set) => {
-  let old = [0, 0];
-  const put = (w, h) => { if (w !== old[0] || h !== old[1]) set(...old = [w, h]) };
-  watchSize(el, put);
-  now._first.push(() => { if (el.isConnected) put(...sizeOf(el)) });
+    if (o._path >= 0 && el.isConnected && (size[0] !== old[0] || size[1] !== old[1])) f(...old = size);
+  }, el];
+  observed._sizes ||= new ResizeObserver(entries => turn(() =>
+    entries.flatMap(e => of.get(e.target)).sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]())));
+  if (!of.has(el)) of.set(el, []);
+  of.get(el).push(check);
+  observed._sizes.observe(el, { box: 'border-box' });
+  now._first.push(check);
 };
 
 /**
@@ -66,7 +63,7 @@ export const eachLazy = (r, items, d) => {
       _bottom: 0,
       _gap: 0,
     };
-    now._first.push(() => {
+    now._first.push([0, () => {
       const scroller = r._lazy._scroller = scrollerOf(el);
       r._lazy._top = parseFloat(style.paddingTop);
       r._lazy._bottom = parseFloat(style.paddingBottom);
@@ -77,7 +74,7 @@ export const eachLazy = (r, items, d) => {
       observer.observe(el);
       observer.observe(scroller);
       fillLazy(r, 0);
-    });
+    }]);
   }
   r._lazy._items = items;
   if (r._lazy._scroller) fillLazy(r, d);
@@ -93,10 +90,17 @@ export const fillLazy = (r, d) => {
   r._in.forEach((b, i) => heights.set(key(b._v, l._from + i), b._n.offsetHeight + step));
   let known = 0;
   heights.forEach(h => known += h);
-  const usual = heights.size ? known / heights.size : 40 + step, height = i => heights.get(key(items[i], i)) ?? usual;
-  const view = l._scroller === document.scrollingElement ? { top: 0, height: innerHeight } : l._scroller.getBoundingClientRect(), offset = view.top - el.getBoundingClientRect().top - l._top;
-  // The first block that shows keeps its place when guesses above it turn out wrong.
-  const anchor = r._in.find(b => b._n.getBoundingClientRect().bottom > view.top), before = anchor?._n.getBoundingClientRect().top;
+  const usual = heights.size ? known / heights.size : 40 + step, height = i => heights.get(key(items[i], i)) ?? usual, sum = (i, end) => {
+    let total = 0;
+    while (i < end) total += height(i++);
+    return total;
+  };
+  const view = l._scroller === document.scrollingElement ? { top: 0, height: innerHeight } : l._scroller.getBoundingClientRect(), topOf = b => b._n.getBoundingClientRect().top;
+  // The first block that shows keeps its place when guesses above it turn out wrong, so everything is counted from it.
+  const anchor = r._in.find(b => b._n.getBoundingClientRect().bottom > view.top && topOf(b) < view.top + view.height), before = anchor && topOf(anchor);
+  let at = anchor ? l._from + r._in.indexOf(anchor) : -1;
+  if (anchor && items[at] !== anchor._v) at = items.findIndex((v, i) => key(v, i) === key(anchor._v, at));
+  const offset = at < 0 ? view.top - el.getBoundingClientRect().top - l._top : sum(0, at) + view.top - before;
   const range = room => {
     let from = 0, at = 0, to;
     while (from < items.length && at + height(from) < offset - room) at += height(from++);
@@ -109,15 +113,10 @@ export const fillLazy = (r, d) => {
   if (l._to > to && l._to <= most) to = Math.min(l._to, items.length);
   l._from = from, l._to = to;
   (r._key ? eachKeyed : each)(r, items.slice(from, to), d);
-  const sum = (i, end) => {
-    let total = 0;
-    while (i < end) total += height(i++);
-    return total;
-  };
   el.style.paddingTop = l._top + sum(0, from) + 'px';
   el.style.paddingBottom = l._bottom + sum(to, items.length) + 'px';
   if (anchor && anchor._path >= 0) {
-    const moved = anchor._n.getBoundingClientRect().top - before;
+    const moved = topOf(anchor) - before;
     if (moved && !d) l._scroller.scrollTop += moved;
   }
 };

@@ -1,0 +1,20 @@
+html { height: 100%; }
+body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; color: #1b1e23; background: #fff; }
+button { font: inherit; color: inherit; background: none; text-align: inherit; }
+.m { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; flex: none; }
+.R { display: flex; align-items: center; }
+.C { display: flex; flex-direction: column; }
+.B { display: grid; grid-template: 100% / 100%; }
+.flow { flex-wrap: wrap; }
+.Sy { overflow: hidden auto; }
+.C > .fl { flex: 1 1 0%; }
+.a { padding: 16px; gap: 16px; }
+.b { font-size: 28px; line-height: 34px; font-weight: 650; }
+.c { gap: 8px; }
+.d { height: 36px; padding: 0 12px; align-items: center; border-radius: 6px; background: #2b5fd9; color: #fff; font: 500 14px/20px system-ui, sans-serif; cursor: pointer; }
+.f { border-top: 1px solid #d9dce1; }
+.f[aria-selected=true] { background: #fbe3e3; }
+.g { width: 80px; padding: 8px; }
+.R > .h { flex: 1 1 0%; padding: 8px; color: #2b5fd9; cursor: pointer; }
+.R > .g { flex: none; }
+.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }

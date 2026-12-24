@@ -1,8 +1,8 @@
 // Numbers. `int` and smaller are JS numbers without -0, `int64` and `uint64` are BigInt, `float` and dimensions are JS numbers.
 import { stop } from './stop.js';
 
-export const overflow = () => stop('the result is too large for its type');
-export const divByZero = () => stop('division by zero');
+export const overflow = () => stop('int.overflow', 'the result is too large for its type');
+export const divByZero = () => stop('int.divide_by_zero', 'division by 0');
 
 // int. The generated code leaves a check out where ranges show that the result fits.
 export const add = (a, b) => (a += b) === (b = a | 0) ? b : overflow();
@@ -14,7 +14,7 @@ export const neg = a => a === -2147483648 ? overflow() : 0 - a;
 export const shl = (a, b) => a << bits(b, 32);
 export const shr = (a, b) => a >> bits(b, 32);
 /** An amount to shift by, for a type of `n` bits. */
-export const bits = (b, n) => b >= 0 && b < n ? b : stop('shift by a negative amount or by more bits than there are');
+export const bits = (b, n) => b >= 0 && b < n ? b : stop('int.shift', 'a shift by a negative amount, or by more bits than there are');
 /** The result of an operation on a small integer type. `+ 0` turns -0 into 0. */
 export const fit = (a, least, greatest) => a >= least && a <= greatest ? a + 0 : overflow();
 /** Keeps the low bits that fit: for `<<` and `!` of small integer types. `s` is 24 for 8 bits, 16 for 16. Unsigned types use `& 255`, `& 65535` and `>>> 0`. */
@@ -34,7 +34,7 @@ export const toInt = a => a >= -2147483648n && a <= 2147483647n ? Number(a) : un
 export const scaleBytes = a => (a = roundAway(a)) >= -(2 ** 63) && a < 2 ** 63 ? BigInt(a) : overflow();
 
 // float to int. Each stops when the result is out of range or not a number.
-export const toInt32 = a => a >= -2147483648 && a <= 2147483647 ? a | 0 : overflow();
+export const toInt32 = a => a >= -2147483648 && a <= 2147483647 ? a | 0 : stop('float.to_int', a + ' is not in the range of int');
 export const roundAway = a => { const t = Math.trunc(a); return Math.abs(a - t) >= .5 ? t + Math.sign(a) : t };
 export const round = a => toInt32(roundAway(a));
 export const floor = a => toInt32(Math.floor(a));
@@ -62,7 +62,7 @@ export const placeDigits = (digits, at) => {
 };
 /** `float.fixed` */
 export const fixed = (a, digits) => {
-  if (!(digits >= 0 && digits <= 100)) stop('fixed() takes 0 to 100 digits');
+  if (!(digits >= 0 && digits <= 100)) stop('float.digits', 'fixed() takes 0 to 100 digits');
   // toFixed gives up at 1e21, from where every number is whole.
   const text = Math.abs(a) < 1e21 ? a.toFixed(digits) : a * 0 === 0 ? BigInt(a) + (digits ? '.' + '0'.repeat(digits) : '') : '' + a;
   return /[1-9N]|I/.test(text) ? text : text.replace('-', '');

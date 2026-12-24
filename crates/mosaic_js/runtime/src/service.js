@@ -8,8 +8,11 @@ export function* settled(promise) {
   return ok ? { _tag: 0, _0: value } : { _tag: 1, _0: value };
 }
 
-/** `random.float` */
-export const randomFloat = () => Math.random();
+/** `random.float`, from a source that nobody can predict, because identifiers are made of it. */
+export const randomFloat = () => {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return (high * 2097152 + (low >>> 11)) / 2 ** 53;
+};
 
 /** `http.send`, with cases of the std's `HttpError`: 0 offline, 1 timeout, 2 status, 3 failed */
 export function* send(request) {
@@ -116,7 +119,7 @@ export function* readClipboard() {
 export const writeClipboard = text => { navigator.clipboard?.writeText(text).catch(() => {}) };
 
 /** Shows a notification of the system, after asking for permission. Gives whether it was shown. */
-export function* notify(title, body) {
+export function* showNotice(title, body) {
   const allowed = yield* settled((async () => Notification.requestPermission())());
   if (allowed._0 !== 'granted') return false;
   new Notification(title, { body });
@@ -134,10 +137,10 @@ export const print = message => console.log(message);
 export const language = () => navigator.language;
 export const platform = () => 'web';
 /** `clock.utc_offset`, in ms, for a moment in ms since 1970. */
-export const utcOffset = ms => new Date(ms).getTimezoneOffset() * -60000;
+export const utcOffset = ms => 0 - new Date(ms).getTimezoneOffset() * 60000;
 /** `window` */
 export const setTitle = title => { document.title = title };
-export const openUrl = url => { open(url, '_blank', 'noopener') };
+export const openUrl = url => { if (/^(https?|mailto|tel):/i.test(url)) open(url, '_blank', 'noopener') };
 export const closeWindow = () => close();
 /** `image.bytes`: an address for a picture. The first bytes tell what it is; only SVG needs its name. */
 export const imageFrom = bytes => URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: bytes[0] === 60 ? 'image/svg+xml' : '' }));

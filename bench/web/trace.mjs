@@ -52,17 +52,20 @@ function split(events, from, to) {
   return result;
 }
 
-/** The times of each operation: what happened between two marks in the page, "bench <name>" and "bench end". */
+/** The times of each operation, in order, as [variant, name, time]: what happened between two marks in a page, "bench <variant> <name>" and "bench end". */
 export function readOperations(events) {
-  const first = events.find(({ name }) => name.startsWith('bench ')), main = thread(events, first), results = [];
-  let from;
-  for (const event of main) {
-    if (!event.name.startsWith('bench ')) continue;
-    if (event.name !== 'bench end') from = event;
-    else {
-      const time = split(main, from, event);
-      for (const [clock, [start]] of Object.entries(clocks)) time[clock].total = (event[start] - from[start]) / 1000;
-      results.push([from.name.slice(6), time]);
+  const pages = new Map(events.filter(({ name }) => name.startsWith('bench ')).map(event => [`${event.pid} ${event.tid}`, event])), results = [];
+  for (const one of pages.values()) {
+    const main = thread(events, one);
+    let from;
+    for (const event of main) {
+      if (!event.name.startsWith('bench ')) continue;
+      if (event.name !== 'bench end') from = event;
+      else {
+        const time = split(main, from, event);
+        for (const [clock, [start]] of Object.entries(clocks)) time[clock].total = (event[start] - from[start]) / 1000;
+        results.push([...from.name.split(' ').slice(1), time]);
+      }
     }
   }
   return results;
