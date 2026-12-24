@@ -6,7 +6,7 @@ use mosaic_ir::{Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::infer::Given;
-use super::{Body, Want};
+use super::{Body, Ret, Want};
 use crate::decl::MemberKind;
 use crate::effects::EffectKind;
 use crate::members::Candidate;
@@ -17,6 +17,14 @@ impl<'a> Body<'_, 'a> {
         self.frames
             .last()
             .is_some_and(|f| f.is_async && !f.in_defer)
+    }
+
+    /// Whether `await` could stand here, also if nothing waits so far: a handler is only `async` if something in it waits.
+    pub(super) fn could_wait(&self) -> bool {
+        let is_handler = |f: &super::Frame| {
+            f.handler.is_some() && !f.in_defer && matches!(f.ret, Ret::Known(TypeTable::VOID))
+        };
+        self.can_wait() || self.frames.last().is_some_and(is_handler)
     }
 
     /// The call of an async function gives a task.

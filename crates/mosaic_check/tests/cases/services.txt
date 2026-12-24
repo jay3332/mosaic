@@ -79,6 +79,9 @@ component Pay {
     provide payments = FakePayments() { "d" }
   }
 }
+>> warning statement.lost_error 23:68 `payments.charge(3)`: this gives a `Result<string, PayError>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 23:68 `` -> `if let .error(e) = await `, 23:86 `` -> ` { … }`
 >> call.arguments 24:37 `)`: `ShopPayments` also needs `key: string`
 >>   8:12 `key`: declared here
 >> call.unknown_name 25:37 `key`: `FakePayments` has no parameter `key`

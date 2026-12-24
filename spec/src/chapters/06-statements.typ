@@ -24,6 +24,7 @@ A name can hide one from a block or declaration further out. Two names in the sa
 *Expressions as statements.* An expression can stand as a statement. It is evaluated, and its value is dropped.
 
 #error-rule("statement.unused", severity: "warning")[An expression whose value is dropped has no effect: it calls no function with effects, no mutating function and no `print`, and its type isn't `void` or `never`.]
+#error-rule("statement.lost_error", severity: "warning")[An expression whose value is dropped has effects, and is a `Result<T, E>` where `E` isn't `never`, so nothing looks at whether it has failed. The same goes for a call that only starts a task with such a result (#sec("async-calls")), if `await` could stand there. `let _ = e` says that it doesn't matter.]
 
 *The value of a block.* The blocks of an `if` with `else`, and of the arms of a `match`, have a value: that of the last statement if it is an expression, which includes `if` and `match`, and otherwise the value of `void`. The bodies of functions and lambdas, and all other blocks, have none. They need `return`.
 

@@ -287,6 +287,29 @@ func f(n: int) -> int {
 "#,
     ),
     warning(
+        "statement.lost_error",
+        "An error is lost",
+        "What is called here can fail, and it says so in its result. Nothing looks at that, so the program goes on as if it had worked. Say what happens then: `if let .error(e) = … { … }` is enough. Pass the error on with `?`, or write `let _ = …` if it really doesn't matter.",
+        r#"
+component Save {
+  property text: string
+  consume files
+  Button(on click => await files.write("note.txt", text)) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  property text: string
+  consume files
+  state problem = ""
+  Button(on click {
+    if let .error(e) = await files.write("note.txt", text) { problem = "Not saved: ${e.message}" }
+  }) { "Save" }
+  if problem != "" { Text(problem) }
+}
+"#,
+    ),
+    warning(
         "statement.unused",
         "The value isn't used",
         "This line computes something, and nobody gets the result. Bind it with `let`, return it, or remove the line. Functions such as `sorted` and `trim` give a new value and leave the old one as it is.",

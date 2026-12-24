@@ -423,12 +423,19 @@ impl<'a> Body<'_, 'a> {
         if is_block {
             return value;
         }
-        if let Ty::Task(_) = self.c.kind(value.ty) {
+        if let Ty::Task(result) = *self.c.kind(value.ty) {
             if matches!(value.kind, ExprKind::Spawn(_)) {
                 return value;
             }
             if !matches!(value.kind, ExprKind::Local(_)) {
-                return self.start(value);
+                let started = self.start(value);
+                if started.ty != TypeTable::ERROR
+                    && self.could_wait()
+                    && let Some(lost) = self.lost_error(inner, result, true)
+                {
+                    self.report(lost);
+                }
+                return started;
             }
         }
         self.must_be_used(inner, &value, mark);
