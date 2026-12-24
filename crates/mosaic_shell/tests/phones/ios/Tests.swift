@@ -252,11 +252,7 @@ final class Tests: XCTestCase {
             if name == "Open" {
                 // It shows the files that were used last, and this one may not be among them.
                 let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'probe'")).firstMatch
-                for _ in 0..<5 where !file.waitForExistence(timeout: 3) {
-                    let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
-                    app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
-                }
-                guard file.exists else {
+                guard reach(file) else {
                     picture("nothing")
                     print(app.debugDescription)
                     return XCTFail("the file isn't there")
@@ -283,10 +279,21 @@ final class Tests: XCTestCase {
         XCTFail("no dialog")
     }
 
+    /// Goes to the files of this device until the dialog has this. The dialog belongs to another program, which takes up to half a minute to
+    /// start the first time, and may begin with the list of places, where nothing can be saved.
+    private func reach(_ element: XCUIElement) -> Bool {
+        for _ in 0..<20 {
+            if element.waitForExistence(timeout: 3) { return true }
+            let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
+            app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        }
+        return false
+    }
+
     /// A button of a dialog, after a picture of it.
     private func press(_ name: String, _ picture: String) {
         let button = app.buttons[name].firstMatch
-        let there = button.waitForExistence(timeout: 20)
+        let there = reach(button)
         Thread.sleep(forTimeInterval: 1)
         self.picture(picture)
         if there {
