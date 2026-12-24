@@ -9,6 +9,7 @@ use std::ffi::c_void;
 use std::fmt::Write;
 use std::ptr::NonNull;
 
+use common::pictures::{HEIGHT, WIDTH, picture};
 use common::{Case, Judge};
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
@@ -16,9 +17,12 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder, MTLCommandQueue,
-    MTLCompileOptions, MTLComputeCommandEncoder, MTLCreateSystemDefaultDevice, MTLDevice,
-    MTLLibrary, MTLResourceOptions, MTLSize,
+    MTLBuffer, MTLClearColor, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
+    MTLCommandQueue, MTLCompileOptions, MTLComputeCommandEncoder, MTLCreateSystemDefaultDevice,
+    MTLDevice, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion,
+    MTLRenderCommandEncoder, MTLRenderPassDescriptor, MTLRenderPipelineDescriptor,
+    MTLResourceOptions, MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor,
+    MTLTextureUsage,
 };
 
 // `MTLCreateSystemDefaultDevice` needs it.
@@ -150,5 +154,109 @@ fn fast_math_changes_no_integers() {
     });
     if let Some(judge) = compare(&program, &cases, true) {
         judge.finish();
+    }
+}
+
+/// The text that `mosaic_gpu` puts before shaders.
+const COMMON: &str = "#include <metal_stdlib>
+using namespace metal;
+struct Numbers{float4 target;float4 u[16];float4 place(float2 p)constant{return float4(p.x*target.x-1.,1.-p.y*target.y,0.,1.);}};
+";
+
+#[test]
+fn a_function_paints_a_rectangle() {
+    let picture = picture();
+    let Some(device) = device() else {
+        println!("there is no graphics card");
+        return;
+    };
+    let text = COMMON.to_owned() + &picture.pixel.metal;
+    let options = MTLCompileOptions::new();
+    #[allow(deprecated)]
+    options.setFastMathEnabled(false);
+    let library = device
+        .newLibraryWithSource_options_error(&NSString::from_str(&text), Some(&options))
+        .unwrap_or_else(|error| panic!("{}\n{text}", error.localizedDescription()));
+    let function = |name| library.newFunctionWithName(&NSString::from_str(name));
+    let descriptor = MTLRenderPipelineDescriptor::new();
+    descriptor.setVertexFunction(function("vertex_main").as_deref());
+    descriptor.setFragmentFunction(function("fragment_main").as_deref());
+    // SAFETY: every pipeline has the first attachment.
+    let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
+    color.setPixelFormat(MTLPixelFormat::RGBA8Unorm);
+    let pipeline = device
+        .newRenderPipelineStateWithDescriptor_error(&descriptor)
+        .unwrap_or_else(|error| panic!("{}", error.localizedDescription()));
+    let queue = device.newCommandQueue().expect("a queue");
+    for (i, draw) in picture.draws.iter().enumerate() {
+        // SAFETY: a size of more than 0 for a format that can be painted on.
+        let texture = unsafe {
+            let info =
+                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                    MTLPixelFormat::RGBA8Unorm,
+                    WIDTH,
+                    HEIGHT,
+                    false,
+                );
+            info.setUsage(MTLTextureUsage::RenderTarget);
+            info.setStorageMode(MTLStorageMode::Shared);
+            device
+                .newTextureWithDescriptor(&info)
+                .expect("there is memory")
+        };
+        // SAFETY: it has no requirements.
+        let pass = unsafe { MTLRenderPassDescriptor::new() };
+        // SAFETY: every pass has the first attachment.
+        let target = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
+        target.setTexture(Some(&texture));
+        target.setLoadAction(MTLLoadAction::Clear);
+        target.setClearColor(MTLClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 0.0,
+        });
+        target.setStoreAction(MTLStoreAction::Store);
+        let (width, height) = (WIDTH as f32, HEIGHT as f32);
+        let mut numbers = vec![[2.0 / width, 2.0 / height, width, height]];
+        numbers.extend(&draw.numbers);
+        numbers.resize(17, [0.0; 4]);
+        let words: Vec<_> = numbers.as_flattened().iter().map(|x| x.to_bits()).collect();
+        let numbers = buffer(&device, &words);
+        let commands = queue.commandBuffer().expect("a command buffer");
+        let encoder = commands
+            .renderCommandEncoderWithDescriptor(&pass)
+            .expect("an encoder");
+        encoder.setRenderPipelineState(&pipeline);
+        // SAFETY: the shaders read `Numbers` from this buffer, which is that large, and make four vertices themselves.
+        unsafe {
+            encoder.setVertexBuffer_offset_atIndex(Some(&numbers), 0, 0);
+            encoder.setFragmentBuffer_offset_atIndex(Some(&numbers), 0, 0);
+            encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
+        }
+        encoder.endEncoding();
+        commands.commit();
+        // SAFETY: it was committed.
+        unsafe { commands.waitUntilCompleted() };
+        assert_eq!(commands.status(), MTLCommandBufferStatus::Completed);
+        let mut found = vec![0u8; WIDTH * HEIGHT * 4];
+        let region = MTLRegion {
+            origin: MTLOrigin { x: 0, y: 0, z: 0 },
+            size: MTLSize {
+                width: WIDTH,
+                height: HEIGHT,
+                depth: 1,
+            },
+        };
+        // SAFETY: there is room for every row of the region.
+        unsafe {
+            texture.getBytes_bytesPerRow_fromRegion_mipmapLevel(
+                NonNull::from(found.as_mut_slice()).cast(),
+                WIDTH * 4,
+                region,
+                0,
+            );
+        }
+        draw.compare(&format!("Metal, picture {i}"), &found);
     }
 }

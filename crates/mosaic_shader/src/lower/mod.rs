@@ -55,6 +55,12 @@ struct Origin<'a> {
     changes_self: bool,
 }
 
+/// Something can't be on a graphics card. `what` names it, and `why` is a sentence.
+pub(crate) fn unsupported(span: Span, what: &str, why: &str) -> Diagnostic {
+    let message = format!("{what} can't be used on a graphics card");
+    Diagnostic::error("gpu.unsupported", span, message).note(why)
+}
+
 pub(crate) struct Lower<'a> {
     pub(super) program: &'a Program,
     pub(super) shapes: Shapes,
@@ -91,11 +97,10 @@ impl<'a> Lower<'a> {
 
     /// Reports that something can't be on a graphics card. `what` names it, and `why` is a sentence.
     pub(super) fn problem(&mut self, span: Span, what: &str, why: &str) {
-        let message = format!("{what} can't be used on a graphics card");
-        if !self.reported.insert((span, message.clone())) {
+        let mut diagnostic = unsupported(span, what, why);
+        if !self.reported.insert((span, diagnostic.message.to_string())) {
             return;
         }
-        let mut diagnostic = Diagnostic::error("gpu.unsupported", span, message).note(why);
         for (_, call) in self.active.iter().skip(1).rev() {
             if *call != span {
                 diagnostic = diagnostic.label(*call, "called from here");

@@ -22,7 +22,10 @@
 //! - `float32` is what the language says, as far as the graphics card computes like that. `+ - *` and `%` do on all that follow IEEE 754,
 //!   but many of them take numbers below about 1.2e-38 for 0, and `/` and roots may differ in the last digits, because GLSL, WGSL and HLSL
 //!   allow it.
-//! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one.
+//! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
+//!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
+//! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
+//!   many digits before the point can be anything from -1 to 1.
 //! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds. Otherwise it could hang the graphics card,
 //!   and the screen with it.
 #![forbid(unsafe_code)]
@@ -30,13 +33,14 @@
 mod dialect;
 mod library;
 mod lower;
-
+mod pixel;
 mod shape;
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
 
 pub use dialect::Language;
+pub use pixel::{Frame, Number, Pixel};
 
 /// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
 pub const MOST_ROUNDS: u32 = 65_536;

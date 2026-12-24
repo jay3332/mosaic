@@ -1,6 +1,8 @@
 //! Functions with arguments, and what the interpreter gives for them.
 #![allow(dead_code)]
 
+pub mod pictures;
+
 use std::rc::Rc;
 
 use mosaic_base::Span;
