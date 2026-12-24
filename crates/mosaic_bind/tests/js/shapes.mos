@@ -112,4 +112,4 @@ export extern js "shapes" version "1" {
 // Left out:
 // - has a type from a package that isn't installed: `load(options)`, `other`
 // - takes or gives one of several types: `several`
-// - has a name that Mosaic has something else for: `Look.for`
+// - has a name that can't be written in Mosaic: `Look.for`

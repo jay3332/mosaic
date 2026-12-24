@@ -95,6 +95,11 @@ pub(super) struct World<'a> {
     /// Whether something wasn't read because there is too much.
     pub is_full: Cell<bool>,
     steps: Cell<u32>,
+    /// How often something had too many steps, which isn't kept.
+    cuts: Cell<u32>,
+    /// What names were found to mean, and files, until another file is read.
+    meanings: RefCell<HashMap<(Scope, &'a str), Option<Entity<'a>>>>,
+    modules: RefCell<HashMap<(usize, String), Option<Scope>>>,
 }
 
 impl<'a> World<'a> {
@@ -109,7 +114,15 @@ impl<'a> World<'a> {
             scopes: RefCell::new(vec![Names::default()]),
             is_full: Cell::new(false),
             steps: Cell::new(0),
+            cuts: Cell::new(0),
+            meanings: RefCell::default(),
+            modules: RefCell::default(),
         }
+    }
+
+    /// How many files there are. What was found out with fewer may not hold any more.
+    pub fn files(&self) -> usize {
+        self.count.get()
     }
 
     /// Reads a file, if it wasn't yet.
@@ -124,6 +137,8 @@ impl<'a> World<'a> {
         }
         let text = read(&place.path)?;
         self.count.set(index + 1);
+        self.meanings.borrow_mut().clear();
+        self.modules.borrow_mut().clear();
         self.bytes.set(self.bytes.get() + text.len());
         let (_, text) = self.room.texts[index].get_or_init(|| (place.clone(), text));
         let file = self.room.files[index].get_or_init(|| parse(text));
@@ -214,11 +229,6 @@ impl<'a> World<'a> {
             .unwrap_or_default()
     }
 
-    /// The path of the file that a scope is in, for people.
-    pub fn file(&self, scope: Scope) -> &'a Place {
-        self.place(self.scopes.borrow()[scope].file)
-    }
-
     /// The names in a namespace, which can be declared in parts.
     pub fn space(&self, symbol: Symbol<'a>) -> Option<Scope> {
         if let Some(known) = self.scopes.borrow()[symbol.scope].spaces.get(symbol.name) {
@@ -250,6 +260,7 @@ impl<'a> World<'a> {
     fn step<T>(&self, next: impl FnOnce() -> Option<T>) -> Option<T> {
         let steps = self.steps.get();
         if steps == STEPS {
+            self.cuts.set(self.cuts.get().wrapping_add(1));
             return None;
         }
         self.steps.set(steps + 1);
@@ -272,6 +283,18 @@ impl<'a> World<'a> {
 
     /// What a name means that a scope itself has.
     fn own(&self, scope: Scope, name: &'a str) -> Option<Entity<'a>> {
+        if let Some(known) = self.meanings.borrow().get(&(scope, name)) {
+            return *known;
+        }
+        let state = (self.cuts.get(), self.files());
+        let found = self.own_now(scope, name);
+        if state == (self.cuts.get(), self.files()) {
+            self.meanings.borrow_mut().insert((scope, name), found);
+        }
+        found
+    }
+
+    fn own_now(&self, scope: Scope, name: &'a str) -> Option<Entity<'a>> {
         let (has, import) = {
             let names = &self.scopes.borrow()[scope];
             (
@@ -322,11 +345,17 @@ impl<'a> World<'a> {
 
     /// The module that `from "file"` means in a scope.
     pub fn other(&self, scope: Scope, file: &str) -> Option<Scope> {
-        let place = self.file(scope);
         if let Some(known) = self.declared.borrow().get(file) {
             return Some(*known);
         }
-        self.load(&self.finder.resolve(place, file)?)
+        let key = (self.scopes.borrow()[scope].file, file.to_owned());
+        if let Some(known) = self.modules.borrow().get(&key) {
+            return *known;
+        }
+        let place = self.finder.resolve(self.place(key.0), file);
+        let found = place.and_then(|place| self.load(&place));
+        self.modules.borrow_mut().insert(key, found);
+        found
     }
 
     /// The module of a package, whose file is already known.

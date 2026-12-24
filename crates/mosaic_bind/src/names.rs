@@ -175,6 +175,12 @@ impl Names {
         self.free(name)
     }
 
+    /// Whether a type can have a name as it is.
+    pub fn is_free(&self, foreign: &str) -> bool {
+        let name = upper_camel(foreign);
+        !LIBRARY.contains(&name.as_str()) && !self.taken.contains(&name)
+    }
+
     /// The first of `name`, `name_`, `name2`, … that is free.
     fn free(&mut self, name: String) -> String {
         first_free(&mut self.taken, name)
