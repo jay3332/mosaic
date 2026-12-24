@@ -23,6 +23,8 @@ uint mo_size(int x) {
   return uint(x);
 }
 
+// Nothing is ever divided by 0, not even where the result doesn't count: compilers may do a division before the check that guards it, and
+// then conclude that the check isn't needed.
 // `a / b`, in a way that Metal's compiler gets right on macOS 26.3 with an M1, also for WebGL.
 // - If it knows that both have 16 bits, it computes with 16, and takes the wrong half of `x` in `(x >> 16u) / 10u`. Adding `b` 65536 times
 //   takes more bits and makes the result larger by that.
@@ -131,19 +133,21 @@ uint mo_mul_uint(RUN, uint x, uint y, uint site) {
 }
 
 uint mo_div_uint(RUN, uint a, uint b, uint site) {
-  if (b == 0u) {
+  uint y = b;
+  if (y == 0u) {
     mo_stop(RUN, site + 2u);
-    return 0u;
+    y = 1u;
   }
-  return mo_quotient(a, b);
+  return mo_quotient(a, y);
 }
 
 uint mo_rem_uint(RUN, uint a, uint b, uint site) {
-  if (b == 0u) {
+  uint y = b;
+  if (y == 0u) {
     mo_stop(RUN, site + 2u);
-    return 0u;
+    y = 1u;
   }
-  return mo_left(a, b);
+  return mo_left(a, y);
 }
 
 // Smaller types are computed with 32 bits. What doesn't fit those doesn't fit the smaller type either.

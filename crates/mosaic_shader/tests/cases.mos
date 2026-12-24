@@ -53,6 +53,20 @@ export func divides_most_in_a_loop(a: uint32, b: int) -> uint32 {
   for i in 0..<(b & 3) { x = x ^ (i + 1) }
   return if x == 0 { 0 } else { most_bits % a }
 }
+// Compilers may do a division before the check for 0 that guards it, and then drop the check.
+export func divides_by_result(a: uint32) -> uint32 {
+  let w = 0 / a
+  return 5 / w
+}
+export func divides_by_result_again(a: uint32, b: int) -> (uint32, int) {
+  var w = a
+  var x = b
+  for i in 0..<3 {
+    w = 1 % w
+    x = 1 / x
+  }
+  return (w, x)
+}
 // Metal's compiler gets `%` by a constant wrong for an upper half if it is written as such.
 export func rem_of_upper_half(a: uint32) -> uint32 = (a >> 16) % 10
 export func upper_half_is_divisible(a: uint32) -> bool = (a >> 16) % 3 == 0

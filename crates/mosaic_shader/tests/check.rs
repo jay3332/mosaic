@@ -37,12 +37,12 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("export func it(a: int?) -> int = a ?? 1", "an optional", ""),
     (
         "export func it(a: List<int>) -> int = a.count",
-        "a list of unknown length",
+        "a list",
         "",
     ),
     (
         "export func it(a: int) -> int = List.filled(a, 1).count",
-        "a list of unknown length",
+        "a list",
         "",
     ),
     (
