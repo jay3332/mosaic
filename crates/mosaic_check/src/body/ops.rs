@@ -114,10 +114,13 @@ impl<'a> Body<'_, 'a> {
                 match self.c.kind(ty) {
                     Ty::Error | Ty::Never => value,
                     Ty::Bool | Ty::Int(_) => {
+                        self.not_the_view(operand);
                         Expr::new(ExprKind::Unary(UnaryOp::Not, Box::new(value)), ty, span)
                     }
                     _ => {
-                        self.not_a_bool(ty, operand.span, span);
+                        if !self.own_in_rule(operand, ty) {
+                            self.not_a_bool(ty, operand.span, span);
+                        }
                         Expr::new(ExprKind::Error, TypeTable::BOOL, span)
                     }
                 }
@@ -162,7 +165,11 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let value = self.value(e, Some(TypeTable::BOOL));
         if self.fits(value.ty, TypeTable::BOOL) {
+            self.not_the_view(e);
             return self.convert(value, TypeTable::BOOL, e.span);
+        }
+        if self.own_in_rule(e, value.ty) {
+            return Expr::new(ExprKind::Error, TypeTable::BOOL, e.span);
         }
         let shown = self.show(value.ty);
         let mut diagnostic = Diagnostic::error(

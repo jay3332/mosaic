@@ -279,6 +279,51 @@ component A {
   Row(when disabled { set opacity = 50% }, when selected { set opacity = 60% }, when self.disabled { set scale = 2.0 }) { "x" }
 }
 
+## names of the component where rules ask the view
+component A {
+  state hovered = false
+  Column(when !hovered { set opacity = 50% }, on click => hovered = true) {
+    Text("a", when dark && (hovered) { set color = color.text_accent })
+  }
+}
+component Names {
+  property names: List<string>
+  property focused: int = 0
+  property selected_at: string = ""
+  state selected: int? = none
+  Column {
+    for (i, name) in names.enumerated() {
+      let pressed = i == 2
+      Text(name, when selected { set color = color.text_accent }, on click => selected = i)
+      Text(name, when !selected { set color = color.text_accent })
+      Text(name, when selected == i { set color = color.text_accent })
+      Text(name, when focused || pressed { set color = color.text_accent })
+      Text(name, when focused == i { set color = color.text_accent })
+    }
+  }
+}
+component Row2 {
+  property selected: bool = false
+  state checked = false
+  Text("a", when selected || checked { set color = color.text_accent }, on click => checked = true)
+}
+template Quiet for Row2 { when selected && hovered { set opacity = 50% } }
+>> warning style.own_name 3:16 `hovered`: `hovered` is a state of `A` here, and not whether the pointer is on this view
+>>   note: if it has another name, such as `is_hovered`, `when hovered` asks the view
+>> warning style.own_name 4:28 `(hovered)`: `hovered` is a state of `A` here, and not whether the pointer is on this view
+>>   note: if it has another name, such as `is_hovered`, `when hovered` asks the view
+>> type.mismatch 15:23 `selected`: `selected` is a state of `Names` here, an `int?`, and not whether this view is selected
+>>   note: compare it with what this view shows, such as `when selected == i`
+>>   note: if it has another name, `when selected` asks the view
+>> type.mismatch 16:24 `selected`: `selected` is a state of `Names` here, an `int?`, and not whether this view is selected
+>>   note: compare it with what this view shows, such as `when selected == i`
+>>   note: if it has another name, `when selected` asks the view
+>> type.mismatch 18:23 `focused`: `focused` is a property of `Names` here, an `int`, and not whether this view has the focus
+>>   note: compare it with what this view shows, such as `when focused == i`
+>>   note: if it has another name, `when focused` asks the view
+>> warning style.own_name 18:34 `pressed`: `pressed` is a value of the code around here, and not whether this view is pressed
+>>   note: if it has another name, such as `is_pressed`, `when pressed` asks the view
+
 ## labels
 component A {
   property note: string = ""
