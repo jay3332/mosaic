@@ -46,3 +46,22 @@ func c(n: int) -> never = panic(n)
 >>   fix (certain): put it into a text: 1:24 `n` -> `"$n"`
 >> type.mismatch 3:33 `n`: this is an `int`, and a `string` is expected
 >>   fix (certain): put it into a text: 3:33 `n` -> `"$n"`
+
+## a dollar sign in a text
+func shell(home: string) -> string {
+  let paths = "$PATH:${HOME}/bin"
+  return "$paths $hom $USD $price \$home $5 ${price * 2}"
+}
+>> name.unknown 2:17 `PATH`: there is no name `PATH` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>>   fix (likely): keep it as text: 2:16 `` -> `\`
+>> name.unknown 2:24 `HOME`: there is no name `HOME` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>>   fix (likely): keep it as text: 2:22 `` -> `\`
+>> name.unknown 3:19 `hom`: there is no name `hom` here
+>>   fix (likely): use `home`: 3:19 `hom` -> `home`
+>> name.unknown 3:24 `USD`: there is no name `USD` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>>   fix (likely): keep it as text: 3:23 `` -> `\`
+>> name.unknown 3:29 `price`: there is no name `price` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`

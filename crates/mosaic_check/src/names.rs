@@ -39,6 +39,9 @@ struct Exported {
     module: ModuleId,
 }
 
+/// For a name in a text that nothing has.
+const SIGN: &str = "`$` puts a value into a text, and the character itself is written `\\$`";
+
 impl<'a> Checker<'a> {
     /// Reports a name that isn't known in a module. `locals` are names that are known at this place besides those of the
     /// module.
@@ -141,6 +144,18 @@ impl<'a> Checker<'a> {
             return;
         }
 
+        let file = &self.project.sources.file(name.span.file).text;
+        let before = &file[..name.span.start as usize];
+        let is_in_text = before.ends_with('$') || before.ends_with("${");
+        if is_in_text && text.len() > 1 && !text.contains(char::is_lowercase) {
+            // `"echo $HOME"`: nothing in Mosaic is written like this.
+            let sign = before.trim_end_matches('{').len() as u32 - 1;
+            let at = Span::new(name.span.file, sign, sign);
+            diagnostic = diagnostic.fix(FixStatus::Likely, "keep it as text", at, "\\");
+            self.report(diagnostic.note(SIGN));
+            return;
+        }
+
         let accepted = |names: &Map<Symbol, Entry>| {
             let names = names.iter().filter(|(_, e)| wanted.accepts(e.def));
             names.map(|(n, _)| n.as_str()).collect::<Vec<_>>()
@@ -161,6 +176,8 @@ impl<'a> Checker<'a> {
                 name.span,
                 better,
             );
+        } else if is_in_text {
+            diagnostic = diagnostic.note(SIGN);
         }
         self.report(diagnostic);
     }
