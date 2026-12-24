@@ -15,6 +15,11 @@ mosaic_base = { path = "crates/mosaic_base" }
 mosaic_abi = { path = "crates/mosaic_abi" }
 mosaic_syntax = { path = "crates/mosaic_syntax" }
 mosaic_ir = { path = "crates/mosaic_ir" }
+mosaic_paint = { path = "crates/mosaic_paint" }
+mosaic_text = { path = "crates/mosaic_text" }
+mosaic_layout = { path = "crates/mosaic_layout" }
+mosaic_solver = { path = "crates/mosaic_solver" }
+mosaic_check = { path = "crates/mosaic_check" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

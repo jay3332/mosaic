@@ -1,0 +1,17 @@
+[package]
+name = "mosaic_check"
+description = "Name resolution, type checking and lowering to the Mosaic IR"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_base.workspace = true
+mosaic_abi.workspace = true
+mosaic_syntax.workspace = true
+mosaic_ir.workspace = true
+
+[lints]
+workspace = true

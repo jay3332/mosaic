@@ -1,0 +1,13 @@
+[package]
+name = "mosaic_solver"
+description = "Decision procedure for linear arithmetic, with models and checkable proofs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

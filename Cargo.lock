@@ -11,6 +11,16 @@ name = "mosaic_base"
 version = "0.1.0"
 
 [[package]]
+name = "mosaic_check"
+version = "0.1.0"
+dependencies = [
+ "mosaic_abi",
+ "mosaic_base",
+ "mosaic_ir",
+ "mosaic_syntax",
+]
+
+[[package]]
 name = "mosaic_ir"
 version = "0.1.0"
 dependencies = [
@@ -19,8 +29,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_layout"
+version = "0.1.0"
+dependencies = [
+ "mosaic_abi",
+]
+
+[[package]]
+name = "mosaic_paint"
+version = "0.1.0"
+
+[[package]]
+name = "mosaic_solver"
+version = "0.1.0"
+
+[[package]]
 name = "mosaic_syntax"
 version = "0.1.0"
 dependencies = [
  "mosaic_base",
 ]
+
+[[package]]
+name = "mosaic_text"
+version = "0.1.0"
