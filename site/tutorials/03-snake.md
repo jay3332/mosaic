@@ -11,7 +11,7 @@ mosaic new snake
 cd snake
 ```
 
-There is a `mosaic.toml` with the name, and a small program in `src/main.mos`. Beside that we put a second file, `src/game.mos`, for the rules. It knows where the snake lies and when a game is over. It never learns what a snake looks like, which key was pressed or what time it is. All of that belongs in `src/main.mos`.
+There is a `mosaic.toml` with the name, and a small program in `src/main.mos`. We add a second file, `src/game.mos`, for the rules. It knows where the snake lies and when a game is over. It never learns what a snake looks like, which key was pressed or what time it is. All of that belongs in `src/main.mos`.
 
 Why so strict? Rules that know nothing about a screen are short, and they can be tested without one. This is what a game is:
 
@@ -284,7 +284,7 @@ While you are there, let the snake turn gray when it has lost. This takes the pl
 
 ## Test the rules
 
-The rules lack only two numbers, which we need soon: the points and the pace. And at the end of `src/game.mos` come the first tests. They need no screen: they make a game, take steps and look at it. Here is the whole program so far:
+The rules lack only two numbers, which we need soon: the points and the pace. At the end of `src/game.mos` come the first tests. They need no screen: they make a game, take steps and look at it. Here is the whole program so far:
 
 ```toml mosaic.toml
 name = "snake"
@@ -664,10 +664,10 @@ The last thing is a button for a pause, at the end of the row with the numbers:
 
 ```mos
       Spacer()
-      IconButton(icon: .pause, label: "Pause", disabled: !is_running, on click => is_running = false)
+      IconButton(.pause, label: "Pause", size: 44px, disabled: !is_running, on click => is_running = false)
 ```
 
-"Paused" and "Go on" are in `Notice` already, for a game that is `going` while nothing runs.
+44 pixels are enough for a finger. "Paused" and "Go on" are in `Notice` already, for a game that is `going` while nothing runs.
 
 ## Dress it, and play it in a test
 
@@ -858,7 +858,7 @@ export component App {
       figure("Points", game.points)
       figure("Best", best)
       Spacer()
-      IconButton(icon: .pause, label: "Pause", disabled: !is_running, on click => is_running = false)
+      IconButton(.pause, label: "Pause", size: 44px, disabled: !is_running, on click => is_running = false)
     }
     Box(fill: true, align: .top) {
       Box(
@@ -994,5 +994,5 @@ In these tests, time passes only when they say so ([Tests](../../docs/guide/14-t
 ## Go on
 
 1. **A field without walls.** Who leaves on the right comes in on the left. You only need to change `Cell.next`, with `%` from [Values and functions](../../docs/guide/04-values.md#kinds-of-values). Take care on the left: `-1 % 16` is -1, so add `cells` first. A test fails afterwards, and rightly. What should it say now?
-2. **A golden apple** that counts three points and rots after thirty steps. It is a rule, so it belongs in `Game`, and it counts steps and not seconds. The length no longer says how many points there are, so `points` becomes a value of its own. In `Field` it needs a color and a form of its own, as in [Drawing](../../docs/guide/16-drawing.md).
+2. **A golden apple** that counts three points and rots after thirty steps. It is a rule, so it belongs in `Game`, and counts steps, not seconds. The length no longer says how many points there are, so `points` becomes a value of its own. In `Field` it needs a color and a form of its own, as in [Drawing](../../docs/guide/16-drawing.md).
 3. **The ten best games**, each with its date. Make a `struct` for one, keep a list of them in `storage` with `json.encode`, as in [Shared state](../../docs/guide/10-shared-state.md#keep-it-for-the-next-time), and show it in `Notice`.

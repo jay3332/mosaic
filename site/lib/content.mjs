@@ -8,7 +8,7 @@
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, posix, relative } from 'node:path';
 import { landing } from './landing.mjs';
-import { inlines, parse, plain, slug, walk } from './markdown.mjs';
+import { inlines, parse, plain, slug, walk, walkInlines } from './markdown.mjs';
 import { mosaic, parallel } from './mosaic.mjs';
 
 export const REPOSITORY = 'https://github.com/jay3332/mosaic';
@@ -32,6 +32,24 @@ export function shorten(value, most) {
   const sentence = flat.slice(0, most + 1).match(/^.*[.!?](?=\s)/);
   if (sentence && sentence[0].length > 50) return sentence[0];
   return flat.slice(0, most).replace(/[\s,;:]+\S*$/, '') + ' …';
+}
+
+/** Which commands the text uses that `mosaic` doesn't have. */
+export function missing(blocks, commands) {
+  const used = new Set();
+  const look = (source, pattern) => [...source.matchAll(pattern)].forEach(([, name]) => used.add(name));
+  walk(blocks, b => b.type === 'code' && ['sh', 'console'].includes(b.language) && look(b.text, /^(?:\$ )?mosaic ([a-z]+)/gm));
+  walkInlines(blocks, i => i.type === 'code' && look(i.text, /^mosaic ([a-z]+)/g));
+  return [...used].filter(name => !commands.includes(name));
+}
+
+/** Says before the first heading which commands of a page aren't there yet. It goes away by itself when they are. */
+function admit(blocks, commands) {
+  const names = missing(blocks, commands).map(name => `\`mosaic ${name}\``);
+  if (!names.length || blocks.some(b => b.type === 'paragraph' && /being written/.test(plain(b.inline)))) return;
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are` : `${names[0]} is`;
+  const first = blocks.findIndex(b => b.type === 'heading');
+  blocks.splice(first < 0 ? blocks.length : first, 0, { type: 'quote', blocks: [paragraph(`Not everything here works yet: ${list} [being written](/status).`)] });
 }
 
 /** Reads what the site is made of. */
@@ -65,6 +83,8 @@ export async function content({ root, command, cache }) {
     const all = section.groups.flatMap(g => g.pages);
     all.forEach((page, i) => Object.assign(page, { section, before: all[i - 1], after: all[i + 1] }));
   }
+  const { commands } = site.pages.get('reference/command');
+  for (const page of site.pages.values()) if (/^(guide|tutorials|agents)\//.test(page.path)) admit(page.blocks, commands.map(c => c.name));
   return site;
 
   // --- The guide and the tutorials

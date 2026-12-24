@@ -5,6 +5,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { missing } from '../lib/content.mjs';
 import { highlighter } from '../lib/highlight.mjs';
 import { inlines, parse, plain } from '../lib/markdown.mjs';
 import { html, markdown } from '../lib/render.mjs';
@@ -34,6 +35,11 @@ test('tables with bars in code', () => {
   const [table] = parse('| a | b |\n| --- | ---: |\n| `x \\|\\| y` | 2 |').blocks;
   assert.deepEqual(table.rows[0].map(plain), ['x || y', '2']);
   assert.deepEqual(table.align, ['', 'end']);
+});
+
+test('commands that a page uses and `mosaic` does not have', () => {
+  const { blocks } = parse('Try `mosaic run` or `mosaic check`.\n\n```sh\nmosaic new a\n$ mosaic test --watch\n```\n\n```text\nmosaic lost\n```\n');
+  assert.deepEqual(missing(blocks, ['check', 'new']).sort(), ['run', 'test']);
 });
 
 test('two headings with one name have two addresses', () => {
