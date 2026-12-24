@@ -22,17 +22,17 @@ pub type Reference = fn(Point, Rect, &Backdrop) -> Color;
 impl Function {
     pub fn paint(&self, p: &mut dyn Painter, rect: Rect) {
         let [vertex, fragment] = &self.glsl;
-        p.computed(&Computed {
-            rect,
-            shader: Some(PixelShader {
-                key: self.key,
-                glsl: [vertex, fragment],
-                metal: &self.metal,
-            }),
-            values: &self.values,
-            reference: &|at, behind| (self.reference)(at, rect, behind),
-            is_effect: self.is_effect,
+        let reference = |at: Point, behind: &Backdrop| (self.reference)(at, rect, behind);
+        let mut computed = Computed::new(rect, &reference);
+        computed.shader = Some(PixelShader {
+            key: self.key,
+            glsl: [vertex, fragment],
+            metal: &self.metal,
+            runner: &mosaic_gpu::SHADERS,
         });
+        computed.values = &self.values;
+        computed.is_effect = self.is_effect;
+        p.computed(&computed);
     }
 }
 

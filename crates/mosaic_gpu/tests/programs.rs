@@ -10,7 +10,8 @@ mod shader;
 use common::{Difference, compare};
 use mosaic_gpu::Gpu;
 use mosaic_paint::{
-    Affine, Color, Computed, IRect, Painter, PixelShader, Pixmap, Point, Rect, Renderer, png,
+    Affine, Backdrop, Color, Computed, IRect, Painter, PixelShader, Pixmap, Point, Rect, Renderer,
+    png,
 };
 use mosaic_shader::{Number, OnStop, Pixel, Stop};
 use programs::{BLUE, FUNCTIONS, Function, HEIGHT, WIDTH, background};
@@ -160,21 +161,20 @@ fn without_a_shader_the_picture_is_the_same() {
             key: 99,
             glsl: ["nonsense"; 2],
             metal: "nonsense",
+            runner: &mosaic_gpu::SHADERS,
         }),
     ] {
         let draw = |p: &mut dyn Painter| {
             background(p);
             p.transform(&Affine::rotate(30.0).around(Point::new(160.0, 120.0)));
             let rect = Rect::new(50.0, 60.0, 180.0, 130.0);
-            for is_effect in [false, true] {
-                p.computed(&Computed {
-                    rect,
-                    shader,
-                    values: &places.values,
-                    reference: &|at, behind| (places.reference)(at, rect, behind),
-                    is_effect,
-                });
-            }
+            let reference = |at: Point, behind: &Backdrop| (places.reference)(at, rect, behind);
+            let mut computed = Computed::new(rect, &reference);
+            computed.shader = shader;
+            computed.values = &places.values;
+            p.computed(&computed);
+            computed.is_effect = true;
+            p.computed(&computed);
         };
         let mut right = Pixmap::new(WIDTH, HEIGHT);
         let all = right.bounds();

@@ -2,14 +2,14 @@
 
 use mosaic_paint::{
     Affine, Blend, BlurredBox, Border, Color, Computed, Coverage, FillRule, Fingerprint,
-    GradientShape, IRect, Image, ImagePaint, Layer, LineStyle, Paint, Painter, Path, Pixmap,
+    GradientShape, IRect, ImagePaint, Layer, LineStyle, Paint, Painter, Path, PixelShader,
     PlacedGlyph, Point, RRect, Rect, Shadow, Span, Stroke,
 };
 
 use crate::blur;
 use crate::device::{Device, Mix};
 use crate::map::Map;
-use crate::programs::Run;
+use crate::programs::{Programs, Run, Shaders};
 use crate::record::{Clip, Combine, Extra, MaskClip, Quad, Recorder, Uses, ink, kind};
 use crate::tiles;
 
@@ -292,7 +292,9 @@ impl Canvas<'_> {
             // Nothing painted so far can be seen any more.
             self.r.layers[0].clear();
             self.r.used = 1;
-            self.r.programs.clear();
+            if let Some(programs) = &mut self.r.programs {
+                programs.forget();
+            }
             self.r.background = Some(ink.color);
         }
         self.r.top().push(quad, uses, combine);
@@ -573,23 +575,69 @@ impl Canvas<'_> {
         self.cover(shape, visible)
     }
 
-    /// Lets the processor compute some pixels, and sends them as a picture.
-    fn computed_here(&mut self, computed: &Computed, visible: IRect) -> Option<Ink> {
+    /// What [`Painter::computed`] does with a shader.
+    pub(crate) fn run(
+        &mut self,
+        programs: &mut Programs,
+        computed: &Computed,
+        shader: &PixelShader,
+    ) {
+        let visible = self.visible(&computed.rect);
+        if visible.is_empty() {
+            return;
+        }
         let m = self.r.state.m;
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let mut pixels = Vec::new();
-        computed.pixels(&m, visible, None, threads, &mut pixels);
-        let (width, height) = (visible.width() as u32, visible.height() as u32);
-        let image = Image::new(Pixmap::from_pixels(width, height, pixels)?);
-        let paint = ImagePaint {
-            image: &image,
-            rect: visible.into(),
-            opacity: 1.0,
+        let corner = Affine::translate(computed.rect.left, computed.rect.top);
+        let to_picture = m.then_inner(&corner);
+        let Some(to_view) = to_picture.invert() else {
+            return;
         };
-        self.r.state.m = Affine::IDENTITY;
-        let ink = self.image_ink(&paint, &visible);
-        self.r.state.m = m;
-        ink
+        let is_effect = computed.is_effect;
+        let pipeline = if Run::fits(computed.values.len(), is_effect) {
+            programs.get(shader, self.device)
+        } else {
+            None
+        };
+        let Some(pipeline) = pipeline else {
+            return computed.as_image(self);
+        };
+        let shape = computed.rect.into();
+        let outer = self.r.state;
+        let record = self.r.add(&[[0.0; 4]; 4]);
+        let number = programs.runs.len() as u32;
+        let mut combine = Combine::Fixed(Mix::Over);
+        if is_effect {
+            let area = self.behind(&computed.rect);
+            let layer = self.r.top();
+            let capture = layer.capture(area, 0.0, record);
+            layer.captures[capture as usize].run = Some(number);
+            combine = Combine::Behind(capture);
+        }
+        let first = programs.values.len() as u32;
+        programs.values.extend_from_slice(computed.values);
+        programs.runs.push(Run {
+            key: shader.key,
+            pipeline,
+            area: visible,
+            to_view,
+            size: [computed.rect.width(), computed.rect.height()],
+            values: (first, computed.values.len() as u32),
+            to_picture: is_effect.then_some(to_picture),
+            record,
+            place: Default::default(),
+            probe: Default::default(),
+        });
+        if let Some(cover) = self.cover_or_clip(&shape, &visible) {
+            let ink = Ink {
+                kind: ink::EXTRA,
+                record,
+                extra: Extra::Run(number),
+                ..Ink::color(u32::MAX)
+            };
+            let clip = self.r.state.clip.at(&visible);
+            self.quad_with(visible, &cover, &ink, clip, 0, combine);
+        }
+        self.r.state = outer;
     }
 
     /// Computes the coverage of something in `region`, and leaves it in `scratch`.
@@ -1353,69 +1401,17 @@ impl Painter for Canvas<'_> {
 
     /// If the device refuses the shader of an effect, nothing changes what is behind it.
     fn computed(&mut self, computed: &Computed) {
-        let visible = self.visible(&computed.rect);
-        if visible.is_empty() {
-            return;
-        }
-        let m = self.r.state.m;
-        let corner = Affine::translate(computed.rect.left, computed.rect.top);
-        let to_picture = m.then_inner(&corner);
-        let Some(to_view) = to_picture.invert() else {
-            return;
-        };
-        let is_effect = computed.is_effect;
-        let shader = computed
-            .shader
-            .filter(|_| Run::fits(computed.values.len(), is_effect));
-        let pipeline = shader.and_then(|s| Some((s.key, self.r.programs.get(&s, self.device)?)));
-        let shape = computed.rect.into();
-        let outer = self.r.state;
-        let Some((key, pipeline)) = pipeline else {
-            if !is_effect
-                && let Some(ink) = self.computed_here(computed, visible)
-                && let Some(cover) = self.cover_or_clip(&shape, &visible)
-            {
-                self.quad(visible, &cover, &ink);
+        let shader = computed.shader.as_ref();
+        let runner = shader.and_then(|s| s.runner.downcast_ref::<Shaders>());
+        match shader.zip(runner) {
+            Some((shader, runner)) => {
+                let programs = self.r.programs.take();
+                let mut programs = programs.unwrap_or_else(runner.start);
+                programs.computed(self, computed, shader);
+                self.r.programs = Some(programs);
             }
-            self.r.state = outer;
-            return;
-        };
-        let record = self.r.add(&[[0.0; 4]; 4]);
-        let number = self.r.programs.runs.len() as u32;
-        let mut combine = Combine::Fixed(Mix::Over);
-        if is_effect {
-            let area = self.behind(&computed.rect);
-            let layer = self.r.top();
-            let capture = layer.capture(area, 0.0, record);
-            layer.captures[capture as usize].run = Some(number);
-            combine = Combine::Behind(capture);
+            None => computed.as_image(self),
         }
-        let programs = &mut self.r.programs;
-        let first = programs.values.len() as u32;
-        programs.values.extend_from_slice(computed.values);
-        programs.runs.push(Run {
-            key,
-            pipeline,
-            area: visible,
-            to_view,
-            size: [computed.rect.width(), computed.rect.height()],
-            values: (first, computed.values.len() as u32),
-            to_picture: is_effect.then_some(to_picture),
-            record,
-            place: Default::default(),
-            probe: Default::default(),
-        });
-        if let Some(cover) = self.cover_or_clip(&shape, &visible) {
-            let ink = Ink {
-                kind: ink::EXTRA,
-                record,
-                extra: Extra::Run(number),
-                ..Ink::color(u32::MAX)
-            };
-            let clip = self.r.state.clip.at(&visible);
-            self.quad_with(visible, &cover, &ink, clip, 0, combine);
-        }
-        self.r.state = outer;
     }
 
     fn push_layer(&mut self, layer: &Layer) {

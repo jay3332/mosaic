@@ -4,7 +4,7 @@ use mosaic_paint::{Affine, Blend, Coverage, IRect, Image};
 
 use crate::atlas::Atlas;
 use crate::device::{Device, Format, Mix, Texture, TextureInfo};
-use crate::programs::Programs;
+use crate::programs::Runner;
 use crate::sheet::Place;
 
 /// How a quad computes the part of a pixel that is covered. Numbers are those in `quad.frag`.
@@ -84,7 +84,7 @@ pub(crate) enum Extra {
     Layer(u32),
     /// What was behind something, blurred: a layer, and one of its captures.
     Behind(u32, u32),
-    /// What a shader of the program painted, by its number in [`Programs`].
+    /// What a shader of the program painted, by its number in [`Programs`](crate::programs::Programs).
     Run(u32),
 }
 
@@ -478,7 +478,8 @@ pub(crate) struct Recorder {
     pub masks: Atlas,
     pub colors: Atlas,
     pub pictures: Pictures,
-    pub programs: Programs,
+    /// Shaders of the program, once there was one.
+    pub programs: Option<Box<dyn Runner>>,
     pub coverage: Coverage,
     pub scratch: Vec<u8>,
     pub parts: Vec<IRect>,
@@ -503,7 +504,7 @@ impl Recorder {
             masks: Atlas::new(Format::R8, limit),
             colors: Atlas::new(Format::Rgba8, limit),
             pictures: Pictures::default(),
-            programs: Programs::default(),
+            programs: None,
             coverage: Coverage::new(),
             scratch: Vec::new(),
             parts: Vec::new(),
@@ -523,7 +524,9 @@ impl Recorder {
         self.data.push([0.0; 4]);
         self.background = None;
         self.backdrops.clear();
-        self.programs.clear();
+        if let Some(programs) = &mut self.programs {
+            programs.forget();
+        }
         self.state = State::new(area);
         self.state.clip.whole = picture;
         self.open_layer(area);

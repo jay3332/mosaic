@@ -200,6 +200,31 @@ impl Canvas<'_> {
         area.intersect(&self.state.clip.bounds)
     }
 
+    /// What [`Painter::computed`] does.
+    pub(crate) fn paint_computed(&mut self, computed: &Computed) {
+        let visible = self.visible(&computed.rect);
+        if visible.is_empty() {
+            return;
+        }
+        let m = self.state.m;
+        let mut pixels = std::mem::take(&mut self.r.computed);
+        let threads = self.r.threads;
+        if computed.is_effect {
+            let area = self.behind(&computed.rect);
+            let behind = Some((&self.r.blur.pixels[..], area));
+            computed.pixels(&m, visible, behind, threads, &mut pixels);
+        } else {
+            computed.pixels(&m, visible, None, threads, &mut pixels);
+        }
+        let ink = Ink::Pixels {
+            pixels: &pixels,
+            bounds: visible,
+            replace: computed.is_effect,
+        };
+        self.fill_shape(&computed.rect.into(), &ink);
+        self.r.computed = pixels;
+    }
+
     /// Copies what has been painted behind a rectangle to the pixels in `self.r.blur`, and gives the part of the picture that they are. It doesn't
     /// depend on the part that is painted.
     fn behind(&mut self, rect: &Rect) -> IRect {
@@ -724,27 +749,7 @@ impl Painter for Canvas<'_> {
     }
 
     fn computed(&mut self, computed: &Computed) {
-        let visible = self.visible(&computed.rect);
-        if visible.is_empty() {
-            return;
-        }
-        let m = self.state.m;
-        let mut pixels = std::mem::take(&mut self.r.computed);
-        let threads = self.r.threads;
-        if computed.is_effect {
-            let area = self.behind(&computed.rect);
-            let behind = Some((&self.r.blur.pixels[..], area));
-            computed.pixels(&m, visible, behind, threads, &mut pixels);
-        } else {
-            computed.pixels(&m, visible, None, threads, &mut pixels);
-        }
-        let ink = Ink::Pixels {
-            pixels: &pixels,
-            bounds: visible,
-            replace: computed.is_effect,
-        };
-        self.fill_shape(&computed.rect.into(), &ink);
-        self.r.computed = pixels;
+        computed.paint(self);
     }
 
     fn push_layer(&mut self, layer: &Layer) {

@@ -1,14 +1,23 @@
 //! Pictures that a function computes.
 
+use std::any::Any;
+use std::fmt;
 use std::sync::{Mutex, PoisonError};
 
+use crate::canvas::Canvas;
 use crate::color::Color;
 use crate::geom::{Affine, IRect, Point, Rect};
+use crate::image::Image;
+use crate::painter::Painter;
+use crate::pixmap::Pixmap;
 
 /// Fewer pixels than this aren't worth another thread.
 const MIN_PIXELS: usize = 4096;
 
 /// A rectangle with a color for every pixel from a function: a `draw` with `pixel`, or an `effect`.
+///
+/// Every renderer has a function that paints one, and so every program does. So that those that never make one don't get larger, all the
+/// code for it is only reached through what is in here.
 #[derive(Clone, Copy)]
 pub struct Computed<'a> {
     /// The view that is painted.
@@ -18,14 +27,24 @@ pub struct Computed<'a> {
     /// What the shader reads besides the position: 32-bit words in the order that it wants them.
     pub values: &'a [f32],
     /// The function itself, for the middle of a pixel as a position in the view. If it stops, this gives the color for that.
-    pub reference: &'a (dyn Fn(Point, &Backdrop) -> Color + Sync),
+    pub reference: Reference<'a>,
     /// Whether it is an effect. Its colors take the place of what is behind it, and it sees that in its [`Backdrop`], as
     /// [`backdrop_blur`](crate::Painter::backdrop_blur) does.
     pub is_effect: bool,
+    code: &'static Code,
+}
+
+/// Gives the color for a position.
+pub type Reference<'a> = &'a (dyn Fn(Point, &Backdrop) -> Color + Sync);
+
+/// What only programs with a [`Computed`] need.
+struct Code {
+    paint: fn(&mut Canvas, &Computed),
+    as_image: fn(&Computed, &mut dyn Painter),
 }
 
 /// The texts of a shader, as `mosaic_shader::Pixel` makes them.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct PixelShader<'a> {
     /// A number that no shader with other texts has.
     pub key: u64,
@@ -33,6 +52,14 @@ pub struct PixelShader<'a> {
     pub glsl: [&'a str; 2],
     /// With `vertex_main` and `fragment_main`.
     pub metal: &'a str,
+    /// What runs it: `mosaic_gpu::SHADERS`.
+    pub runner: &'static (dyn Any + Send + Sync),
+}
+
+impl fmt::Debug for PixelShader<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("PixelShader").field(&self.key).finish()
+    }
 }
 
 /// What was painted behind an effect before it.
@@ -91,10 +118,55 @@ impl Backdrop<'_> {
     }
 }
 
-impl Computed<'_> {
+impl<'a> Computed<'a> {
+    /// One without a shader that isn't an effect.
+    pub fn new(rect: Rect, reference: Reference<'a>) -> Self {
+        Self {
+            rect,
+            shader: None,
+            values: &[],
+            reference,
+            is_effect: false,
+            code: &Code {
+                paint: |canvas, computed| canvas.paint_computed(computed),
+                as_image: |computed, p| computed.paint_as_image(p),
+            },
+        }
+    }
+
+    /// Paints it with the software renderer.
+    pub(crate) fn paint(&self, canvas: &mut Canvas) {
+        (self.code.paint)(canvas, self);
+    }
+
+    /// Lets the processor compute the pixels, and paints them as a picture. An effect paints nothing, because it is unknown what is behind it.
+    pub fn as_image(&self, p: &mut dyn Painter) {
+        (self.code.as_image)(self, p);
+    }
+
+    fn paint_as_image(&self, p: &mut dyn Painter) {
+        let m = p.current_transform();
+        let area = m.pixels(&self.rect).intersect(&p.clip_bounds());
+        let Some(back) = m.invert().filter(|_| !self.is_effect && !area.is_empty()) else {
+            return;
+        };
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let mut pixels = Vec::new();
+        self.pixels(&m, area, None, threads, &mut pixels);
+        let (width, height) = (area.width() as u32, area.height() as u32);
+        let Some(pixmap) = Pixmap::from_pixels(width, height, pixels) else {
+            return;
+        };
+        p.save();
+        p.clip_rrect(&self.rect.into());
+        p.transform(&back);
+        p.image(&Image::new(pixmap), area.into(), 1.0);
+        p.restore();
+    }
+
     /// Computes the pixels of `area` with at most so many threads, premultiplied and without gaps. `m` goes from the coordinates of
     /// [`rect`](Self::rect) to pixels, and `behind` has the pixels of a part of the picture for an effect.
-    pub fn pixels(
+    pub(crate) fn pixels(
         &self,
         m: &Affine,
         area: IRect,

@@ -33,5 +33,6 @@ pub use device::{Device, Info, Load, Target};
 #[cfg(not(target_vendor = "apple"))]
 pub use gl::Gl;
 pub use mosaic_paint;
+pub use programs::{SHADERS, Shaders};
 pub use renderer::{Renderer, Stats};
 pub use window::{Gpu, Lost, Window};

@@ -2,7 +2,7 @@
 
 use mosaic_paint::{
     Affine, Backdrop, Color, Computed, IRect, Layer, Painter, ParallelRenderer, Pixmap, Point,
-    RRect, Rect, Renderer,
+    RRect, Rect, Reference, Renderer,
 };
 
 const SIZE: u32 = 200;
@@ -25,18 +25,10 @@ fn background(p: &mut dyn Painter) {
     }
 }
 
-fn computed<'a>(
-    rect: Rect,
-    is_effect: bool,
-    reference: &'a (dyn Fn(Point, &Backdrop) -> Color + Sync),
-) -> Computed<'a> {
-    Computed {
-        rect,
-        shader: None,
-        values: &[],
-        reference,
-        is_effect,
-    }
+fn computed<'a>(rect: Rect, is_effect: bool, reference: Reference<'a>) -> Computed<'a> {
+    let mut computed = Computed::new(rect, reference);
+    computed.is_effect = is_effect;
+    computed
 }
 
 /// Where a pixel is, as a color.

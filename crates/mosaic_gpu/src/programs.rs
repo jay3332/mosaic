@@ -3,7 +3,9 @@
 //! Each paints into a place of its own on a sheet, and from there it goes into the picture like a layer. So everything that is done with
 //! quads works for it too.
 
-use mosaic_paint::{Affine, IRect, PixelShader};
+use mosaic_paint::{Affine, Computed, IRect, PixelShader};
+
+use crate::canvas::Canvas;
 
 use crate::device::{
     Cull, Depth, Device, Draw, Load, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive,
@@ -22,6 +24,51 @@ const STEP: usize = 8;
 
 /// Frames after which a shader that isn't used is freed.
 const PATIENCE: u64 = 1000;
+
+/// Makes what runs shaders of programs. That is only reached through [`PixelShader::runner`], so programs without such shaders don't have the
+/// code for it.
+pub struct Shaders {
+    pub(crate) start: fn() -> Box<dyn Runner>,
+}
+
+/// For [`PixelShader::runner`].
+pub static SHADERS: Shaders = Shaders {
+    start: || Box::new(Programs::default()),
+};
+
+/// What the canvas and the renderer need of [`Programs`], which aren't there before the first shader.
+pub(crate) trait Runner {
+    /// Paints on a canvas, which doesn't have this at that time.
+    fn computed(&mut self, canvas: &mut Canvas, computed: &Computed, shader: &PixelShader);
+    /// Forgets the picture.
+    fn forget(&mut self);
+    /// Decides where everything goes, and tells the shader for quads. The size is the width of the picture and the largest one of a texture.
+    /// `watches` says whether somebody wants to know the stops.
+    fn plan(
+        &mut self,
+        data: &mut [[f32; 4]],
+        size: (u32, u32),
+        watches: bool,
+        device: &mut dyn Device,
+    );
+    /// Computes the pixels of the effects that need some captures, or of everything that isn't an effect.
+    fn paint(
+        &mut self,
+        captures: Option<(&[Capture], &Sheet)>,
+        device: &mut dyn Device,
+        stats: &mut Stats,
+    );
+    /// Where a result is.
+    fn texture(&self, run: u32) -> Option<Texture>;
+    /// Reads which stops there were.
+    fn stops(&mut self, device: &mut dyn Device) -> Vec<(u64, u32)>;
+    /// What the device said about the first shader that it refused, once.
+    fn refused(&mut self) -> Option<String>;
+    /// Ends a frame.
+    fn next(&mut self, device: &mut dyn Device);
+    /// Frees textures.
+    fn clear(&mut self, device: &mut dyn Device);
+}
 
 /// One rectangle in a picture.
 #[derive(Clone, Copy, Debug)]
@@ -125,15 +172,20 @@ struct Known {
     used: u64,
 }
 
-/// What a picture needs of them, and the shaders of all pictures.
+/// What a picture needs, and what is kept from one to the next.
 #[derive(Default)]
 pub(crate) struct Programs {
     known: Vec<Known>,
     now: u64,
     pub runs: Vec<Run>,
     pub values: Vec<f32>,
-    /// What the device said about the first one that it refused.
-    pub problem: Option<String>,
+    problem: Option<String>,
+    results: Sheet,
+    /// The stops, if somebody watches.
+    probes: Sheet,
+    watches: bool,
+    /// What there is to look at: keys, pages and pixels.
+    found: Vec<(u64, u32, IRect)>,
 }
 
 impl Programs {
@@ -171,84 +223,21 @@ impl Programs {
         pipeline
     }
 
-    /// Forgets the picture.
-    pub fn clear(&mut self) {
-        self.runs.clear();
-        self.values.clear();
-    }
-
-    /// Ends a frame.
-    pub fn next(&mut self, device: &mut dyn Device) {
-        let now = self.now;
-        self.known.retain(|known| {
-            let keep = now - known.used < PATIENCE;
-            if !keep && let Some(pipeline) = known.pipeline {
-                device.free_pipeline(pipeline);
-            }
-            keep
-        });
-        self.now += 1;
-    }
-}
-
-/// Where the results are.
-#[derive(Default)]
-pub(crate) struct Results {
-    sheet: Sheet,
-    /// The stops, if [`watches`](Self::watches).
-    probes: Sheet,
-    pub watches: bool,
-    /// What there is to look at: keys, pages and pixels.
-    found: Vec<(u64, u32, IRect)>,
-}
-
-impl Results {
-    /// Decides where everything goes, and tells the shader for quads.
-    pub fn plan(
-        &mut self,
-        runs: &mut [Run],
-        data: &mut [[f32; 4]],
-        (width, limit): (u32, u32),
-        device: &mut dyn Device,
-    ) {
-        self.sheet.begin(width, limit);
-        self.probes.begin(width, limit);
-        self.found.clear();
-        for run in runs {
-            run.place = self.sheet.place(run.area.width(), run.area.height());
-            let place = run.target(1);
-            data[run.record as usize..][..3].copy_from_slice(&[
-                [1.0, 0.0, 0.0, 1.0],
-                [
-                    (place.left - run.area.left) as f32,
-                    (place.top - run.area.top) as f32,
-                    0.0,
-                    0.0,
-                ],
-                crate::blur::limits(&place),
-            ]);
-            if self.watches {
-                let size = |v: usize| v.div_ceil(STEP);
-                run.probe = self
-                    .probes
-                    .place(size(run.area.width()), size(run.area.height()));
-            }
-        }
-        self.sheet.prepare(device.info().window, device);
-        self.probes.prepare(Default::default(), device);
-    }
-
     /// Computes the pixels of some runs. For effects, there is a copy of what is behind each.
-    pub fn paint<'a>(
-        &mut self,
+    fn run<'a>(
+        &self,
+        found: &mut Vec<(u64, u32, IRect)>,
         runs: impl Iterator<Item = (&'a Run, Option<(&'a Capture, Option<Texture>)>)> + Clone,
-        values: &[f32],
         device: &mut dyn Device,
         stats: &mut Stats,
     ) {
         let steps = if self.watches { &[1, STEP][..] } else { &[1] };
         for &step in steps {
-            let sheet = if step > 1 { &self.probes } else { &self.sheet };
+            let sheet = if step > 1 {
+                &self.probes
+            } else {
+                &self.results
+            };
             let page = |run: &Run| {
                 if step > 1 {
                     run.probe.page
@@ -275,7 +264,7 @@ impl Results {
                     let clip = run.target(step);
                     device.draw(&Draw {
                         pipeline: run.pipeline,
-                        uniforms: &run.numbers(step, behind.map(|(c, _)| c), values),
+                        uniforms: &run.numbers(step, behind.map(|(c, _)| c), &self.values),
                         textures: &[behind.and_then(|(_, texture)| texture)],
                         buffers: &[],
                         indices: None,
@@ -285,20 +274,88 @@ impl Results {
                     });
                     stats.draws += 1;
                     if step > 1 {
-                        self.found.push((run.key, number, clip));
+                        found.push((run.key, number, clip));
                     }
                 }
                 device.end();
             }
         }
     }
+}
 
-    pub fn texture(&self, run: &Run) -> Option<Texture> {
-        self.sheet.texture(run.place.page)
+impl Runner for Programs {
+    fn computed(&mut self, canvas: &mut Canvas, computed: &Computed, shader: &PixelShader) {
+        canvas.run(self, computed, shader);
     }
 
-    /// Reads which stops there were.
-    pub fn stops(&mut self, device: &mut dyn Device) -> Vec<(u64, u32)> {
+    fn forget(&mut self) {
+        self.runs.clear();
+        self.values.clear();
+    }
+
+    fn plan(
+        &mut self,
+        data: &mut [[f32; 4]],
+        (width, limit): (u32, u32),
+        watches: bool,
+        device: &mut dyn Device,
+    ) {
+        self.watches = watches;
+        self.results.begin(width, limit);
+        self.probes.begin(width, limit);
+        self.found.clear();
+        for run in &mut self.runs {
+            run.place = self.results.place(run.area.width(), run.area.height());
+            let place = run.target(1);
+            data[run.record as usize..][..3].copy_from_slice(&[
+                [1.0, 0.0, 0.0, 1.0],
+                [
+                    (place.left - run.area.left) as f32,
+                    (place.top - run.area.top) as f32,
+                    0.0,
+                    0.0,
+                ],
+                crate::blur::limits(&place),
+            ]);
+            if self.watches {
+                let size = |v: usize| v.div_ceil(STEP);
+                run.probe = self
+                    .probes
+                    .place(size(run.area.width()), size(run.area.height()));
+            }
+        }
+        self.results.prepare(device.info().window, device);
+        self.probes.prepare(Default::default(), device);
+    }
+
+    fn paint(
+        &mut self,
+        captures: Option<(&[Capture], &Sheet)>,
+        device: &mut dyn Device,
+        stats: &mut Stats,
+    ) {
+        let mut found = std::mem::take(&mut self.found);
+        match captures {
+            None => {
+                let runs = self.runs.iter().filter(|r| r.to_picture.is_none());
+                self.run(&mut found, runs.map(|r| (r, None)), device, stats);
+            }
+            Some((captures, behind)) => {
+                let runs = captures.iter().filter_map(|c| {
+                    let run = &self.runs[c.run? as usize];
+                    Some((run, Some((c, behind.texture(c.place.page)))))
+                });
+                self.run(&mut found, runs, device, stats);
+            }
+        }
+        self.found = found;
+    }
+
+    fn texture(&self, run: u32) -> Option<Texture> {
+        self.results.texture(self.runs[run as usize].place.page)
+    }
+
+    fn stops(&mut self, device: &mut dyn Device) -> Vec<(u64, u32)> {
         let mut out = Vec::new();
         for (key, page, area) in self.found.drain(..) {
             let Some(target) = self.probes.target(page) else {
@@ -314,21 +371,25 @@ impl Results {
         out
     }
 
-    pub fn clear(&mut self, device: &mut dyn Device) {
-        self.sheet.clear(device);
+    fn refused(&mut self) -> Option<String> {
+        self.problem.take()
+    }
+
+    fn next(&mut self, device: &mut dyn Device) {
+        let now = self.now;
+        self.known.retain(|known| {
+            let keep = now - known.used < PATIENCE;
+            if !keep && let Some(pipeline) = known.pipeline {
+                device.free_pipeline(pipeline);
+            }
+            keep
+        });
+        self.now += 1;
+    }
+
+    fn clear(&mut self, device: &mut dyn Device) {
+        self.results.clear(device);
         self.probes.clear(device);
         self.found.clear();
     }
-}
-
-/// The effects that need some captures.
-pub(crate) fn effects<'a>(
-    runs: &'a [Run],
-    captures: &'a [Capture],
-    behind: &'a Sheet,
-) -> impl Iterator<Item = (&'a Run, Option<(&'a Capture, Option<Texture>)>)> + Clone {
-    captures.iter().filter_map(move |c| {
-        let run = &runs[c.run? as usize];
-        Some((run, Some((c, behind.texture(c.place.page)))))
-    })
 }
