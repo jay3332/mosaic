@@ -130,6 +130,7 @@ impl<'f> Decide<'f> {
                 for items in [attempt.items, constants, funcs] {
                     library.groups.push(Group { title: None, items });
                 }
+                library.drop_unused_types();
                 return (library, self.warnings());
             }
             let refused = attempt.refused;
@@ -192,8 +193,8 @@ impl<'f> Attempt<'_, 'f> {
         let lines = text
             .lines()
             .take_while(|line| !line.trim_start().starts_with('@'));
-        let text = lines.collect::<Vec<_>>().join("\n").replace("{@link ", "{");
-        tidy(&text, self.all.options.wanted.docs)
+        let text = lines.collect::<Vec<_>>().join("\n");
+        tidy(&unlinked(&text), self.all.options.wanted.docs)
     }
 
     /// Everything that is exported: functions with those of classes, and constants.
@@ -560,12 +561,23 @@ impl<'f> Attempt<'_, 'f> {
         let is_nothing = |ty: &&Ty| matches!(ty, Ty::Name(name, _) if matches!(name.as_str(), "null" | "undefined" | "void"));
         let rest: Vec<&Ty> = parts.iter().filter(|ty| !is_nothing(ty)).collect();
         let can_be_none = rest.len() < parts.len();
-        let mut found: Vec<Type> = Vec::new();
+        let mut found: Vec<(u8, Type)> = Vec::new();
         let mut why = None;
         for part in &rest {
             match self.ty(part, way, place, doubts) {
-                Ok(ty) if !found.contains(&ty) => found.push(ty),
-                Ok(_) => {}
+                Ok(ty) if found.iter().any(|(_, it)| *it == ty) => {}
+                Ok(ty) => {
+                    // A program has no element of the page, but it has the name of one.
+                    let is_foreign = matches!(part, Ty::Name(name, _) if !self.all.decls.contains_key(name.as_str()));
+                    let rank = match ty {
+                        Type::Named(_) if !is_foreign => 0,
+                        Type::Func(..) => 1,
+                        Type::String => 2,
+                        Type::Named(_) | Type::List(_) | Type::Tuple(_) => 3,
+                        _ => 4,
+                    };
+                    found.push((rank, ty));
+                }
                 Err(reason) => _ = why.get_or_insert(reason),
             }
         }
@@ -573,14 +585,8 @@ impl<'f> Attempt<'_, 'f> {
         if way == Way::Out && (found.len() > 1 || why.is_some()) {
             return Err(why.unwrap_or(SEVERAL));
         }
-        let best = found.into_iter().min_by_key(|ty| match ty {
-            Type::Named(_) => 0,
-            Type::Func(..) => 1,
-            Type::String => 2,
-            Type::List(_) | Type::Tuple(_) => 3,
-            _ => 4,
-        });
-        let ty = best.ok_or(why.unwrap_or(ANY))?;
+        let best = found.into_iter().min_by_key(|(rank, _)| *rank);
+        let (_, ty) = best.ok_or(why.unwrap_or(ANY))?;
         Ok(if can_be_none { ty.optional() } else { ty })
     }
 
@@ -770,6 +776,33 @@ impl<'f> Attempt<'_, 'f> {
         self.items.push(kind.item().docs(docs));
         Ok(Type::Named(name))
     }
+}
+
+/// "`Map`" for `{@link Map}`, and "the map" for `{@link Map | the map}`.
+fn unlinked(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, link)) = rest.split_once("{@link") {
+        let Some((inside, after)) = link.split_once('}') else {
+            break;
+        };
+        out.push_str(before);
+        // `{@linkcode Map}`
+        let inside = inside
+            .trim_start_matches(|c: char| c.is_ascii_lowercase())
+            .trim();
+        match inside.split_once(['|', ' ']) {
+            Some((_, words)) => out.push_str(words.trim_start_matches('|').trim()),
+            None => {
+                out.push('`');
+                out.push_str(inside);
+                out.push('`');
+            }
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A function that is almost there.

@@ -23,8 +23,6 @@ pub(super) fn parse<'a>(read: &Tokens<'a>) -> Header<'a> {
         read,
         at: 0,
         depth: 0,
-        // Visual Studio's compiler doesn't say it, and `long` has 32 bits there.
-        long: size("__SIZEOF_LONG__").unwrap_or(32),
         long_double: size("__SIZEOF_LONG_DOUBLE__").unwrap_or(64),
         records: HashMap::new(),
         enums: HashMap::new(),
@@ -32,6 +30,8 @@ pub(super) fn parse<'a>(read: &Tokens<'a>) -> Header<'a> {
         out: Header {
             macros: read.macros.clone(),
             files: read.files.clone(),
+            // Visual Studio's compiler doesn't say it, and `long` has 32 bits there.
+            long: size("__SIZEOF_LONG__").unwrap_or(32),
             int64_is_long: defined("__INT64_TYPE__").is_some_and(|ty| !ty.contains("long long")),
             ..Header::default()
         },
@@ -45,7 +45,6 @@ struct Parser<'t, 'a> {
     at: usize,
     /// Types inside of each other. A header can't have many, but a file that isn't one could.
     depth: u32,
-    long: u32,
     long_double: u32,
     /// Places in the header, by tag.
     records: HashMap<String, usize>,
@@ -397,7 +396,7 @@ impl<'a> Parser<'_, 'a> {
                         is_signed,
                     },
                     (0, 1) => Kind::Long {
-                        bits: self.long,
+                        bits: self.out.long,
                         is_signed,
                     },
                     (0, _) => Kind::Int {

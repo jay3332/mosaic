@@ -39,8 +39,11 @@ export extern js "shapes" version "1" {
   /// The area of a shape.
   pure func area(points: List<ShapesPoint>) -> float
 
-  /// Draws.
+  /// Draws a `Shape`, with a look.
   func draw(target: Shape, look: Look? = none, mode: string? = none)
+
+  /// A program has the name of an element, but no element.
+  func show(target: Shape, into: string)
 
   func find(name: string) -> Shape?
 

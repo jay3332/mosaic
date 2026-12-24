@@ -136,6 +136,8 @@ pub(super) struct Header<'a> {
     pub files: Vec<String>,
     /// Values of all constants of enums.
     pub values: HashMap<String, i128>,
+    /// The bits of `long`.
+    pub long: u32,
     /// Whether `int64_t` is `long`, as on Linux, and not `long long`, as on macOS and Windows.
     pub int64_is_long: bool,
     /// What couldn't be read, by its first line.

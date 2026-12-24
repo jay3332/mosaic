@@ -3,6 +3,8 @@
 //! It has the parts that chapter 18 of the specification has for C and JavaScript. Much of what the chapter forbids can't
 //! be said here. [`rules`](crate::rules) looks for the rest.
 
+use std::collections::BTreeSet;
+
 /// The language of a library.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
@@ -87,6 +89,46 @@ impl Library {
     /// True if nothing is declared.
     pub fn is_empty(&self) -> bool {
         self.enums.is_empty() && self.items().next().is_none()
+    }
+
+    /// Takes away types that no function and no constant needs. The sides meet them on the way to something that they leave
+    /// out then.
+    pub fn drop_unused_types(&mut self) {
+        let mut used = BTreeSet::new();
+        for item in self.items() {
+            match &item.kind {
+                ItemKind::Const(it) => it.ty.names(&mut used),
+                ItemKind::Func(it) => {
+                    let params = it.params.iter().map(|param| &param.ty);
+                    params
+                        .chain([&it.result])
+                        .for_each(|ty| ty.names(&mut used));
+                }
+                ItemKind::Handle(_) | ItemKind::Struct(_) => {}
+            }
+        }
+        // What the fields of a struct need, until there is nothing new.
+        loop {
+            let before = used.len();
+            for item in self.items() {
+                if let ItemKind::Struct(it) = &item.kind
+                    && used.contains(&it.name)
+                {
+                    it.fields.iter().for_each(|field| field.ty.names(&mut used));
+                }
+            }
+            if used.len() == before {
+                break;
+            }
+        }
+        self.enums.retain(|it| used.contains(&it.name));
+        for group in &mut self.groups {
+            let is_type =
+                |item: &Item| matches!(item.kind, ItemKind::Handle(_) | ItemKind::Struct(_));
+            group
+                .items
+                .retain(|item| !is_type(item) || used.contains(item.kind.name()));
+        }
     }
 }
 
@@ -303,6 +345,24 @@ pub enum Type {
 }
 
 impl Type {
+    /// Adds the names of the library's own types in it.
+    fn names(&self, out: &mut BTreeSet<String>) {
+        match self {
+            Self::Named(name) => _ = out.insert(name.clone()),
+            Self::List(of) | Self::Set(of) | Self::Optional(of) | Self::Result(of) => of.names(out),
+            Self::Map(key, value) => {
+                key.names(out);
+                value.names(out);
+            }
+            Self::Tuple(parts) => parts.iter().for_each(|part| part.names(out)),
+            Self::Func(params, result) => params
+                .iter()
+                .chain([&**result])
+                .for_each(|part| part.names(out)),
+            _ => {}
+        }
+    }
+
     /// `T?`, which it stays if it is one already.
     #[must_use]
     pub fn optional(self) -> Self {
@@ -436,4 +496,58 @@ pub struct LeftOut {
     pub name: String,
     /// Why, as the title of a list with all that have the same reason: "takes a function, which can't be passed to C".
     pub reason: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unused_types_go() {
+        let handle = |name: &str| {
+            ItemKind::Handle(Handle {
+                name: name.into(),
+                foreign: name.into(),
+                close: None,
+            })
+            .item()
+        };
+        let field = |ty: Type| Field {
+            name: "a".into(),
+            ty,
+            can_leave_out: false,
+            docs: String::new(),
+        };
+        let data = |name: &str, ty: Type| {
+            ItemKind::Struct(Struct {
+                name: name.into(),
+                fields: vec![field(ty)],
+            })
+            .item()
+        };
+        let named = |name: &str| Type::Named(name.into());
+        let mut library = Library::new(Origin::Js {
+            package: "a".into(),
+            version: None,
+        });
+        let func = Func {
+            name: "f".into(),
+            foreign: None,
+            params: Vec::new(),
+            result: named("A").list(),
+            effect: Effect::UNKNOWN,
+        };
+        let items = vec![
+            handle("C"),
+            data("B", named("C").optional()),
+            data("A", named("B")),
+            data("D", named("E")),
+            handle("E"),
+            ItemKind::Func(func).item(),
+        ];
+        library.groups.push(Group { title: None, items });
+        library.drop_unused_types();
+        let left: Vec<&str> = library.items().map(|item| item.kind.name()).collect();
+        assert_eq!(left, ["C", "B", "A", "f"]);
+    }
 }

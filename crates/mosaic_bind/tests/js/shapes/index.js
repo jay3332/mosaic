@@ -10,6 +10,7 @@ export class Shape {
 }
 export const area = points => points.length;
 export const draw = () => {};
+export const show = () => {};
 export const find = () => undefined;
 export const parse = () => origin;
 export const largest = (...values) => Math.max(...values);

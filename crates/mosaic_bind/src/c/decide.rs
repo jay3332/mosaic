@@ -224,10 +224,18 @@ impl<'h> Decide<'h> {
             } else {
                 String::new()
             };
-            library.doubts.push(Doubt::new(
-                "Is this for Windows too?",
-                format!("`long` has 32 bits there: `int64` and `uint64` have to be `int` and `uint32` in {}{more}.", shown.join(", ")),
-            ));
+            let shown = format!("{}{more}", shown.join(", "));
+            library.doubts.push(if tree.long == 64 {
+                Doubt::new(
+                    "Is this for Windows too?",
+                    format!("`long` has 32 bits there: `int64` and `uint64` have to be `int` and `uint32` in {shown}."),
+                )
+            } else {
+                Doubt::new(
+                    "Is this for other systems too?",
+                    format!("`long` has 64 bits on most: `int` and `uint32` have to be `int64` and `uint64` in {shown}."),
+                )
+            });
         }
         library.docs = format!("Declarations for `{}`.", self.header);
         library.groups.push(Group {

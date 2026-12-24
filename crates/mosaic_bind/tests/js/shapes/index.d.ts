@@ -45,8 +45,10 @@ export declare const origin: Point, count: 3;
  * @param points The corners.
  */
 export declare function area(points: Point[]): number;
-/** Draws. */
+/** Draws a {@link Shape}, with {@link Look | a look}. */
 export declare function draw(target: Shape, look?: Look | null, mode?: Mode): void;
+/** A program has the name of an element, but no element. */
+export declare function show(target: Shape, into: HTMLElement | string): void;
 export declare function find(name: string): Shape | undefined;
 /** Two forms, of which the second one works. */
 export declare function parse(text: string, options: { async: true }): Promise<unknown>;
