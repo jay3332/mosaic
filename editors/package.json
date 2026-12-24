@@ -4,8 +4,8 @@
   "type": "module",
   "workspaces": ["tree-sitter-mosaic", "vscode"],
   "scripts": {
-    "build": "node textmate/build.mjs && node tree-sitter-mosaic/scripts/port-queries.mjs && npm run build --workspace vscode",
-    "test": "npm test --workspaces && node --test textmate/test sublime/test highlightjs prism neovim/test"
+    "build": "node textmate/build.mjs && node sublime/build.mjs && node tree-sitter-mosaic/scripts/port-queries.mjs && npm run build --workspace vscode",
+    "test": "npm test --workspaces && node --test \"{textmate,sublime,highlightjs,prism,neovim}/**/*.test.mjs\""
   },
   "devDependencies": {
     "highlight.js": "^11.11.1",

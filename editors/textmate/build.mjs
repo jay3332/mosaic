@@ -7,7 +7,6 @@
 // follows it on its line, the same way the tree-sitter scanner decides.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const re = String.raw;
@@ -35,7 +34,7 @@ const CALL_AHEAD = re`(?=(?:${TYPE_ARGUMENTS})?\()`;
 const COMPONENT_AHEAD = re`(?=(?:${TYPE_ARGUMENTS})?(?:\(|[ \t]*\{))`;
 
 /** Code in `${…}` up to its closing brace, with strings that may hold code in turn. */
-const INTERPOLATED = [
+export const INTERPOLATED = [
   re`(?<code>(?:[^"(){}\[\]]`, re`"(?:[^"\\$]|\\.|\$(?!\{)|\$\{\g<code>\})*"`, re`\{\g<code>\}`, re`\(\g<code>\)`,
   re`\[\g<code>\])*)`,
 ].join('|');
@@ -44,7 +43,7 @@ const INTERPOLATED = [
  * A declaration at the very beginning of a line. It ends whatever is open, so that a bracket somebody is about to close
  * can't change the colors of the rest of the file.
  */
-const TOP = [
+export const TOP = [
   re`^(?=(?:(?:export|async|pure|intrinsic)[ \t]+)*(?:`,
   [
     re`(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct`,
@@ -536,7 +535,7 @@ const repository = {
         [re`${START}expect(?:(?=\()|${VALUE_AHEAD})`, 'keyword.other.expect'],
         [re`${START}(?:forall|exists)${NAME_AHEAD}`, 'keyword.control.quantifier'],
         [re`${START}(?:render|provide|on)${NAME_AHEAD}`, 'keyword.other'],
-        [re`${START}(?:given|assert|budget|vary|across|judge|verify|within)${VALUE_AHEAD}`, 'keyword.other'],
+        [re`${START}(?:given|assert|budget|vary|across|judge|verify)${VALUE_AHEAD}`, 'keyword.other'],
         [re`${START}(?:key|where)${VALUE_AHEAD}`, 'keyword.other'],
         [re`${START}keep(?=[ \t]+if\b)`, 'keyword.other'],
         [re`${START}needs${BRACE_AHEAD}`, 'keyword.other'],
@@ -655,12 +654,12 @@ function interpolation(/** @type {string} */ begin) {
   };
 }
 
-const grammar = {
+export const grammar = {
   $schema: 'https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json',
   information_for_contributors: ['Written by build.mjs. Change that file, not this one.'],
   name: 'Mosaic',
   scopeName: 'source.mosaic',
-  fileTypes: ['mos'],
+  fileTypes: ['mos', 'mosaic'],
   patterns: include(
     '#comments', '#strings', '#expressions', '#declarations', '#members', '#keywords', '#literals', '#names',
     '#braces', '#parens', '#brackets', '#operators',
@@ -668,13 +667,16 @@ const grammar = {
   repository,
 };
 
-const path = join(dirname(fileURLToPath(import.meta.url)), 'mosaic.tmLanguage.json');
-const text = `${JSON.stringify(grammar, null, 2)}\n`;
-if (process.argv.includes('--check')) {
-  if (!existsSync(path) || readFileSync(path, 'utf8') !== text) {
-    console.error('mosaic.tmLanguage.json is out of date; run node build.mjs');
+/** Writes a file, or with `--check` complains when it isn't up to date. */
+export function write(/** @type {string} */ path, /** @type {string} */ text) {
+  if (!process.argv.includes('--check')) {
+    writeFileSync(path, text);
+  } else if (!existsSync(path) || readFileSync(path, 'utf8') !== text) {
+    console.error(`${path} is out of date; run node ${process.argv[1]}`);
     process.exitCode = 1;
   }
-} else {
-  writeFileSync(path, text);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  write(fileURLToPath(new URL('mosaic.tmLanguage.json', import.meta.url)), `${JSON.stringify(grammar, null, 2)}\n`);
 }

@@ -172,10 +172,10 @@
       {
         "name": "mosaic",
         "label": "Mosaic problems",
-        "owner": "mosaic",
+        "owner": "mosaic-check",
         "source": "mosaic",
         "fileLocation": [
-          "autoDetect",
+          "relative",
           "${workspaceFolder}"
         ],
         "pattern": [

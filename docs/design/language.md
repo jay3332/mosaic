@@ -660,7 +660,6 @@ type Weight = int where self >= 0 && self <= 256
 kernel fade(a: uint8, b: uint8, t: Weight) -> uint8 {
   reference = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
   impl simd {
-    let from = a.to_int16()
     let from = a.to_int()
     let change = b.to_int().wrapping_sub(from).wrapping_mul(t)
     return from.shift_left(8).wrapping_add(change).wrapping_add(.all(128)).shift_right(8).to_uint8_clamped()

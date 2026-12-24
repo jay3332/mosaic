@@ -7,7 +7,7 @@
       "title": "Mosaic",
       "scope": "source.mosaic",
       "path": ".",
-      "file-types": ["mos"],
+      "file-types": ["mos", "mosaic"],
       "injection-regex": "^(mosaic|mos)$",
       "highlights": "queries/highlights.scm",
       "locals": "queries/locals.scm",

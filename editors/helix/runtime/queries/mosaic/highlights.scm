@@ -272,7 +272,6 @@
   "where"
   "window"
   "with"
-  "within"
 ] @keyword
 
 [

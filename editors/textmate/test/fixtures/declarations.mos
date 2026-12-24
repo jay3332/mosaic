@@ -2,13 +2,14 @@ import ui
 import ui.icons
 import app.models.{User, Post as Entry}
 
-export const Gap: px = 4px
+export const gap: px = 4px
 context depth: int = 0
 
 struct Point<T: Number> {
   /// Across
   x: T = 0
-  y: T, z: List<(int, string)>? = none
+  y: T
+  z: List<(int, string)>? = none
   computed length: float = sqrt(x * x)
   static func new(x: int) -> Point<int> = Point(x: x)
   mutating func move(by: float) { x += by }
@@ -63,7 +64,7 @@ component Counter<T: Show> {
   watch (n, seen) needs { net } { sync() }
   mount { start() }
   semantics(role: .button, label: "Count $n")
-  provide theme = Dark { ui.Row(gap: Gap) { content(n) } }
+  provide theme = Dark { ui.Row(gap: gap) { content(n) } }
   spec {
     given n in 0..10
     assert forall size in sizes where size > 0 { fits(size) }
@@ -79,8 +80,8 @@ template Primary(tint: Color = blue) for Button {
 
 theme Dark: Light {
   color {
-    text = #fff
-    muted: Color = if dim { #888 } else { #999 }
+    text = #ffffff
+    muted: Color = if dim { #888888 } else { #999999 }
   }
   space = 4px
   use Primary for Button
@@ -103,8 +104,8 @@ extern c "sqlite3.h" link "sqlite3" {
 
 kernel blend(a: uint8, b: uint8) -> uint8 {
   reference = a + b
-  impl avx2 "blend.c"
-  verify samples(1000) within 0.5
+  impl avx2 { a.wrapping_add(b) }
+  verify sampled(1000)
   keep if self.speedup >= 1.5x
 }
 

@@ -26,6 +26,10 @@
   (while_statement)
 ] @local.scope
 
+; The name of an event is known around it, its parameters are not.
+(event_declaration
+  (parameters) @local.scope)
+
 ; Definitions
 
 (import_declaration

@@ -45,7 +45,12 @@ test('problems are found in the output of mosaic check', () => {
     'warning[name.unused]: `a` is never used: [x]',
     ' --> C:\\ui\\a b.mos:3:1',
   ];
-  const [{ pattern: [head, place] }] = contributes.problemMatchers;
+  const [{ owner, fileLocation, pattern: [head, place] }] = contributes.problemMatchers;
+  // `autoDetect` looks at the disk first, and the editor forgets a problem that is still being looked up when the
+  // program ends.
+  assert.equal(fileLocation[0], 'relative');
+  // With the name of the language client, a task would erase the problems from the server.
+  assert.notEqual(owner, 'mosaic');
   const found = [];
   for (let i = 0; i + 1 < output.length; i++) {
     const [first, second] = [new RegExp(head.regexp).exec(output[i]), new RegExp(place.regexp).exec(output[i + 1])];

@@ -20,10 +20,10 @@ import app.models.{User, Post as Entry}
     Entry  entity.name.type
     }  punctuation.section.imports.end
 
-export const Gap: px = 4px
+export const gap: px = 4px
     export  storage.modifier
     const  storage.type.const
-    Gap  variable.other.constant
+    gap  variable.other.constant
     :  punctuation.separator.type
     px  support.type.primitive
     =  keyword.operator.assignment
@@ -55,11 +55,11 @@ struct Point<T: Number> {
     T  entity.name.type
     =  keyword.operator.assignment
     0  constant.numeric.decimal
-  y: T, z: List<(int, string)>? = none
+  y: T
     y  variable.other.property
     :  punctuation.separator.type
     T  entity.name.type
-    ,  punctuation.separator
+  z: List<(int, string)>? = none
     z  variable.other.property
     :  punctuation.separator.type
     List  entity.name.type
@@ -601,7 +601,7 @@ component Counter<T: Show> {
     n  string.quoted.double variable.other.readwrite
     "  string.quoted.double punctuation.definition.string.end
     )  punctuation.section.parens.end
-  provide theme = Dark { ui.Row(gap: Gap) { content(n) } }
+  provide theme = Dark { ui.Row(gap: gap) { content(n) } }
     provide  keyword.other
     theme  variable.other.readwrite
     =  keyword.operator.assignment
@@ -613,7 +613,7 @@ component Counter<T: Show> {
     (  punctuation.section.parens.begin
     gap  entity.other.attribute-name
     :  punctuation.separator.key-value
-    Gap  entity.name.type
+    gap  variable.other.readwrite
     )  punctuation.section.parens.end
     {  punctuation.section.block.begin
     content  entity.name.function
@@ -716,11 +716,11 @@ theme Dark: Light {
   color {
     color  support.type.property-name
     {  punctuation.section.block.begin
-    text = #fff
+    text = #ffffff
     text  support.type.property-name
     =  keyword.operator.assignment
-    #fff  constant.other.color.rgb-value.hex
-    muted: Color = if dim { #888 } else { #999 }
+    #ffffff  constant.other.color.rgb-value.hex
+    muted: Color = if dim { #888888 } else { #999999 }
     muted  support.type.property-name
     :  punctuation.separator.type
     Color  entity.name.type
@@ -728,11 +728,11 @@ theme Dark: Light {
     if  keyword.control.conditional
     dim  variable.other.readwrite
     {  punctuation.section.block.begin
-    #888  constant.other.color.rgb-value.hex
+    #888888  constant.other.color.rgb-value.hex
     }  punctuation.section.block.end
     else  keyword.control.conditional
     {  punctuation.section.block.begin
-    #999  constant.other.color.rgb-value.hex
+    #999999  constant.other.color.rgb-value.hex
     }  punctuation.section.block.end
   }
     }  punctuation.section.block.end
@@ -891,20 +891,23 @@ kernel blend(a: uint8, b: uint8) -> uint8 {
     a  variable.other.readwrite
     +  keyword.operator.arithmetic
     b  variable.other.readwrite
-  impl avx2 "blend.c"
+  impl avx2 { a.wrapping_add(b) }
     impl  keyword.other.impl
     avx2  entity.name.namespace
-    "  string.quoted.double punctuation.definition.string.begin
-    blend.c  string.quoted.double
-    "  string.quoted.double punctuation.definition.string.end
-  verify samples(1000) within 0.5
+    {  punctuation.section.block.begin
+    a  variable.other.readwrite
+    .  punctuation.accessor
+    wrapping_add  entity.name.function.member
+    (  punctuation.section.parens.begin
+    b  variable.other.readwrite
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+  verify sampled(1000)
     verify  keyword.other
-    samples  entity.name.function
+    sampled  entity.name.function
     (  punctuation.section.parens.begin
     1000  constant.numeric.decimal
     )  punctuation.section.parens.end
-    within  keyword.other
-    0.5  constant.numeric.decimal
   keep if self.speedup >= 1.5x
     keep  keyword.other
     if  keyword.control.conditional

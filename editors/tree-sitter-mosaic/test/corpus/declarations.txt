@@ -9,7 +9,7 @@ import app.models.{
   User,
   Post,
 }
-import ui.Button
+import ui.button
 
 --------------------------------------------------------------------------------
 
@@ -37,7 +37,7 @@ import ui.Button
         (type_identifier))))
   (import_declaration
     (identifier)
-    (type_identifier)))
+    (identifier)))
 
 ================================================================================
 Constants and contexts
@@ -291,7 +291,7 @@ enum Load<T> {
   computed done: bool = self is .ready(_)
   func reset() -> Load<T> = .idle
 }
-enum Side { case left, case right }
+enum Side { case left; case right }
 enum Way { case up  case down }
 
 --------------------------------------------------------------------------------
@@ -498,3 +498,30 @@ test "adds" {
             (identifier)
             (integer))
           (integer))))))
+
+================================================================================
+Tests with services
+================================================================================
+
+test "loads" with { http: FakeHttp(), clock } {
+  load()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (test_declaration
+    (string
+      (string_content))
+    (with_clause
+      (with_entry
+        (identifier)
+        (call_expression
+          (type_identifier)
+          (arguments)))
+      (with_entry
+        (identifier)))
+    (block
+      (call_expression
+        (identifier)
+        (arguments)))))

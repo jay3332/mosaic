@@ -1,0 +1,4 @@
+# Made by Zed when it installs the extension from this folder.
+extension.wasm
+grammars/
+target/

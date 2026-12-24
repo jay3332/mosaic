@@ -259,7 +259,7 @@ const numbers = [0, 1_000, 0xFF_FF, 0b1010, 1.5, 1e9, 1.5e-3]
     ,  punctuation.separator
     1.5e-3  constant.numeric.decimal
     ]  punctuation.section.brackets.end
-const units = [16px, 1.5em, 50%, 200ms, 90deg, 1fr, 1.05x, -4px]
+const units = [16px, 1.5h, 50%, 200ms, 90deg, 1fr, 1.05x, -4px]
     const  storage.type.const
     units  variable.other.constant
     =  keyword.operator.assignment
@@ -268,7 +268,7 @@ const units = [16px, 1.5em, 50%, 200ms, 90deg, 1fr, 1.05x, -4px]
     px  keyword.other.unit
     ,  punctuation.separator
     1.5  constant.numeric.decimal
-    em  keyword.other.unit
+    h  keyword.other.unit
     ,  punctuation.separator
     50  constant.numeric.decimal
     %  keyword.other.unit
@@ -310,12 +310,12 @@ const half_open = 0..<n
     0  constant.numeric.decimal
     ..<  keyword.operator.range
     n  variable.other.readwrite
-const colors = [#fff, #1a73e8, #1a73e880]
+const colors = [#ffffff, #1a73e8, #1a73e880]
     const  storage.type.const
     colors  variable.other.constant
     =  keyword.operator.assignment
     [  punctuation.section.brackets.begin
-    #fff  constant.other.color.rgb-value.hex
+    #ffffff  constant.other.color.rgb-value.hex
     ,  punctuation.separator
     #1a73e8  constant.other.color.rgb-value.hex
     ,  punctuation.separator

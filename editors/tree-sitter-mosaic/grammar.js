@@ -263,7 +263,7 @@ export default grammar({
       optional($._initializer),
     ),
 
-    test_declaration: $ => seq('test', field('name', $.string), field('body', $.block)),
+    test_declaration: $ => seq('test', field('name', $.string), optional($.with_clause), field('body', $.block)),
 
     // Components and what is like them
 
@@ -466,14 +466,9 @@ export default grammar({
     kernel_impl: $ => seq(
       'impl',
       field('target', $._lower_name),
-      optional(field('source', $.string)),
-      optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
+      choice(seq('=', field('body', $.expression)), field('body', $.block)),
     ),
-    kernel_verify: $ => seq(
-      'verify',
-      field('method', $._operand),
-      optional(seq('within', field('tolerance', $._operand))),
-    ),
+    kernel_verify: $ => seq('verify', field('method', $._operand)),
     kernel_keep: $ => seq('keep', 'if', field('condition', $.expression)),
 
     // Exploration and apps

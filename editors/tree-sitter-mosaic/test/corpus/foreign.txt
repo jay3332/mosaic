@@ -79,10 +79,9 @@ Kernels
 export kernel blend(a: uint8, b: uint8) -> uint8 {
   reference { return a + b }
   impl portable = a + b
-  impl avx2 "blend.c"
   impl neon { a + b }
   verify exhaustive
-  verify samples(1000) within 0.5
+  verify sampled(1000)
   keep if self.speedup >= 1.5x
 }
 kernel id(a: int) -> int { reference = a }
@@ -114,10 +113,6 @@ kernel id(a: int) -> int { reference = a }
         (identifier)))
     (kernel_impl
       (identifier)
-      (string
-        (string_content)))
-    (kernel_impl
-      (identifier)
       (block
         (binary_expression
           (identifier)
@@ -128,8 +123,7 @@ kernel id(a: int) -> int { reference = a }
       (call_expression
         (identifier)
         (arguments
-          (integer)))
-      (float))
+          (integer))))
     (kernel_keep
       (binary_expression
         (member_expression

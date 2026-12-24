@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +36,17 @@ function captured(file, text, only) {
   return found;
 }
 
+test('src/parser.c is what grammar.js says', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mosaic-parser-'));
+  try {
+    execFileSync('tree-sitter', ['generate', '--output', folder], { cwd: grammar });
+    const same = readFileSync(join(folder, 'parser.c')).equals(readFileSync(join(grammar, 'src/parser.c')));
+    assert.ok(same, 'run npm run generate');
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
 test('every query fits the grammar', async t => {
   const files = globSync(['tree-sitter-mosaic/queries/*.scm', '{neovim,helix,zed}/**/*.scm'], { cwd: editors }).sort();
   assert.ok(files.length >= 17, `only ${files.length} files`);
@@ -42,7 +54,7 @@ test('every query fits the grammar', async t => {
 });
 
 test('the editors have the current queries', () => {
-  execFileSync('node', [join(grammar, 'scripts/port-queries.mjs'), '--check'], { stdio: 'inherit' });
+  execFileSync(process.execPath, [join(grammar, 'scripts/port-queries.mjs'), '--check'], { stdio: 'inherit' });
 });
 
 const COMPONENT = `

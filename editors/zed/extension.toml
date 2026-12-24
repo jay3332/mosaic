@@ -1,0 +1,17 @@
+id = "mosaic"
+name = "Mosaic"
+description = "Mosaic, a language for user interfaces."
+version = "0.1.0"
+schema_version = 1
+authors = ["jay3332"]
+repository = "https://github.com/jay3332/mosaic"
+
+[grammars.mosaic]
+repository = "https://github.com/jay3332/mosaic"
+# The registry of extensions wants the hash of a commit here.
+rev = "main"
+path = "editors/tree-sitter-mosaic"
+
+[language_servers.mosaic]
+name = "Mosaic"
+languages = ["Mosaic"]

@@ -1,0 +1,28 @@
+# Add this to ~/.config/helix/languages.toml, and copy runtime/ into ~/.config/helix/. Then build the grammar with
+# `hx --grammar fetch && hx --grammar build`. `hx --health mosaic` tells whether everything is found.
+
+[language-server.mosaic]
+command = "mosaic"
+args = ["lsp"]
+
+[[language]]
+name = "mosaic"
+scope = "source.mosaic"
+injection-regex = "^(mosaic|mos)$"
+file-types = ["mos", "mosaic"]
+roots = ["mosaic.toml"]
+comment-tokens = ["//", "///", "//!"]
+block-comment-tokens = { start = "/*", end = "*/" }
+indent = { tab-width = 2, unit = "  " }
+language-servers = ["mosaic"]
+
+[language.auto-pairs]
+"(" = ")"
+"{" = "}"
+"[" = "]"
+'"' = '"'
+"'" = "'"
+
+[[grammar]]
+name = "mosaic"
+source = { git = "https://github.com/jay3332/mosaic", rev = "main", subpath = "editors/tree-sitter-mosaic" }

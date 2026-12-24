@@ -6,7 +6,8 @@
   "name": "Mosaic",
   "scopeName": "source.mosaic",
   "fileTypes": [
-    "mos"
+    "mos",
+    "mosaic"
   ],
   "patterns": [
     {
@@ -1657,7 +1658,7 @@
           "name": "keyword.other.mosaic"
         },
         {
-          "match": "(?<![\\w.$])(?:given|assert|budget|vary|across|judge|verify|within)(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))",
+          "match": "(?<![\\w.$])(?:given|assert|budget|vary|across|judge|verify)(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))",
           "name": "keyword.other.mosaic"
         },
         {
