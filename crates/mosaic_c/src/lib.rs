@@ -39,7 +39,9 @@ pub struct Output {
 
 /// Translates the functions in [`Options::exports`], and everything that they need.
 pub fn generate(program: &Program, sources: &SourceMap, options: &Options) -> Output {
-    generate_with(program, sources, options, &NoHost, |_| (options.exports.clone(), Vec::new()))
+    generate_with(program, sources, options, &NoHost, |_| {
+        (options.exports.clone(), Vec::new())
+    })
 }
 
 /// The same for programs with views, which `host` translates. `roots` gives the functions that are called from outside, and other pieces that have to

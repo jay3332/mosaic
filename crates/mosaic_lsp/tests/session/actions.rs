@@ -75,7 +75,10 @@ fn imports_are_sorted() {
                  func f() -> int = one() + two() + three()\n";
     let mut session = Session::with(&[
         ("a.mos", "export func one() -> int = 1\n"),
-        ("b.mos", "export func two() -> int = 2\nexport func three() -> int = 3\nexport func nobody() {}\n"),
+        (
+            "b.mos",
+            "export func two() -> int = 2\nexport func three() -> int = 3\nexport func nobody() {}\n",
+        ),
         ("main.mos", start),
     ]);
     assert_eq!(session.codes(), ["import.unused"]);
@@ -91,14 +94,20 @@ fn imports_are_sorted() {
     let new = new.clone();
     session.replace(&new);
     assert_eq!(session.codes(), [""; 0]);
-    assert_eq!(actions(&mut session, &new, Some("source.organizeImports")), []);
+    assert_eq!(
+        actions(&mut session, &new, Some("source.organizeImports")),
+        []
+    );
 }
 
 #[test]
 fn all_certain_fixes_at_once() {
     let start = "import a.{one, two, three}\nfunc f() -> int = one()\n";
     let mut session = Session::with(&[
-        ("a.mos", "export func one() -> int = 1\nexport func two() {}\nexport func three() {}\n"),
+        (
+            "a.mos",
+            "export func one() -> int = 1\nexport func two() {}\nexport func three() {}\n",
+        ),
         ("main.mos", start),
     ]);
     session.codes();
@@ -119,7 +128,9 @@ fn all_certain_fixes_at_once() {
 
 #[test]
 fn types_can_be_written_down() {
-    let start = "func f(all: List<int>) {\n  let 🌱 = 1\n  let most = all.first\n  log(\"$most\")\n}\n".replace("🌱", "a");
+    let start =
+        "func f(all: List<int>) {\n  let 🌱 = 1\n  let most = all.first\n  log(\"$most\")\n}\n"
+            .replace("🌱", "a");
     let mut session = Session::new(&start);
     let found = actions(&mut session, "let mo‸st", Some("refactor"));
     assert_eq!(found[0].0, "Write the type of `most`");
@@ -139,7 +150,10 @@ fn views_get_containers_and_lose_them() {
         found.unwrap_or_else(|| panic!("no {title}")).1.clone()
     };
     let wrapped = of("Put `Column` into a `Row`");
-    assert!(wrapped.contains("    Row {\n      Column(gap: space.md) {\n"), "{wrapped}");
+    assert!(
+        wrapped.contains("    Row {\n      Column(gap: space.md) {\n"),
+        "{wrapped}"
+    );
     let bare = of("Take away `Column` around its children");
     assert!(bare.contains("  Page {\n    Text(\"\"\"\n"), "{bare}");
     assert!(bare.contains("\n    Text(\"two\")\n  }"), "{bare}");
@@ -151,6 +165,9 @@ fn views_get_containers_and_lose_them() {
         session.replace(&new);
         assert_eq!(session.codes(), mistakes, "{new}");
         let answer = session.about("formatting");
-        assert!(answer == Json::Null || list(&answer, "").is_empty(), "{new}\n{answer}");
+        assert!(
+            answer == Json::Null || list(&answer, "").is_empty(),
+            "{new}\n{answer}"
+        );
     }
 }

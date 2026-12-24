@@ -183,7 +183,14 @@ pub struct Fun<'c, 'p> {
 }
 
 impl<'c, 'p> Fun<'c, 'p> {
-    fn new(cx: &'c Cx<'p>, host: &'c dyn Host, uses: &'c Uses<'c>, locals: &'p IndexVec<LocalId, Local>, body: &Expr, ret: TyId) -> Self {
+    fn new(
+        cx: &'c Cx<'p>,
+        host: &'c dyn Host,
+        uses: &'c Uses<'c>,
+        locals: &'p IndexVec<LocalId, Local>,
+        body: &Expr,
+        ret: TyId,
+    ) -> Self {
         let flow = Flow::of(body);
         let has_defer = flow.get(body) & flow::DEFERS != 0;
         Self {
@@ -221,7 +228,8 @@ impl<'c, 'p> Fun<'c, 'p> {
     /// Forgets everything that was written, to start again with what was learned. False when nothing new was learned.
     fn again(&mut self) -> bool {
         let learned = std::mem::take(&mut self.learned);
-        let is_new = !learned.no_move.is_subset(&self.choices.no_move) || !learned.no_borrow.is_subset(&self.choices.no_borrow);
+        let is_new = !learned.no_move.is_subset(&self.choices.no_move)
+            || !learned.no_borrow.is_subset(&self.choices.no_borrow);
         if !is_new && learned.framed.is_subset(&self.choices.framed) {
             return false;
         }
@@ -257,7 +265,10 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// Reports something that can't be translated.
     pub fn problem(&mut self, span: Span, text: impl Into<String>) {
-        self.problems.push(Problem { span, text: text.into() });
+        self.problems.push(Problem {
+            span,
+            text: text.into(),
+        });
     }
 
     /// Writes one line.
@@ -332,7 +343,9 @@ impl<'c, 'p> Fun<'c, 'p> {
             return;
         }
         match body.single() {
-            Some(line) if head.len() + line.len() + 2 * self.indent < 140 => self.line(&format!("{head} {line}")),
+            Some(line) if head.len() + line.len() + 2 * self.indent < 140 => {
+                self.line(&format!("{head} {line}"))
+            }
             _ => {
                 let space = if head.is_empty() { "" } else { " " };
                 self.line(&format!("{head}{space}{{"));
@@ -383,7 +396,13 @@ impl<'c, 'p> Fun<'c, 'p> {
     /// Makes something that has to be released at the end of the innermost scope.
     pub(crate) fn add_slot(&mut self, ty: TyId, place: String, key: Key, is_live: bool) -> usize {
         let id = self.slots.len();
-        self.slots.push(Slot { ty, place, key, born: self.waits, is_live });
+        self.slots.push(Slot {
+            ty,
+            place,
+            key,
+            born: self.waits,
+            is_live,
+        });
         if let Some(scope) = self.scopes.last_mut() {
             scope.ends.push(End::Slot(id));
         }
@@ -407,7 +426,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         }
         // What a lent value points to can still change.
         let fx = match val.own {
-            Own::Lent | Own::Slot(_) => Fx { reads: val.fx.reads, sees: val.fx.sees, ..Fx::NONE },
+            Own::Lent | Own::Slot(_) => Fx {
+                reads: val.fx.reads,
+                sees: val.fx.sees,
+                ..Fx::NONE
+            },
             _ => Fx::NONE,
         };
         let points = val.own == Own::Lent && layout.is_aggregate() && val.is_place;
@@ -419,7 +442,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         }
         let (place, head) = self.declare(&name, key, &c_type);
         self.stmt(&format!("{head}{place} = {}", val.text), val.fx);
-        let own = if let Own::Slot(_) = val.own { Own::Lent } else { val.own };
+        let own = if let Own::Slot(_) = val.own {
+            Own::Lent
+        } else {
+            val.own
+        };
         Val::place(place, own, fx)
     }
 
@@ -433,7 +460,10 @@ impl<'c, 'p> Fun<'c, 'p> {
                 return val;
             }
             let slot = self.add_slot(ty, val.text.clone(), key, true);
-            return Val { own: Own::Slot(slot), ..val };
+            return Val {
+                own: Own::Slot(slot),
+                ..val
+            };
         }
         let (name, key) = self.temp();
         if waits {
@@ -456,7 +486,11 @@ impl<'c, 'p> Fun<'c, 'p> {
             return None;
         }
         let framed = val.text.strip_prefix("f->");
-        let number = framed.unwrap_or(&val.text).strip_prefix('t')?.parse().ok()?;
+        let number = framed
+            .unwrap_or(&val.text)
+            .strip_prefix('t')?
+            .parse()
+            .ok()?;
         (framed.is_some() || !waits).then_some(Key::Temp(number))
     }
 
@@ -468,10 +502,17 @@ impl<'c, 'p> Fun<'c, 'p> {
             Own::Plain | Own::Static | Own::Given => val,
             Own::Slot(id) if self.can_move(id) => {
                 self.slots[id].is_live = false;
-                Val { own: Own::Given, ..val }
+                Val {
+                    own: Own::Given,
+                    ..val
+                }
             }
             Own::Slot(_) | Own::Lent => {
-                let val = if self.cx.layouts.get(ty).is_aggregate() && !val.is_place { self.spill(val, ty) } else { val };
+                let val = if self.cx.layouts.get(ty).is_aggregate() && !val.is_place {
+                    self.spill(val, ty)
+                } else {
+                    val
+                };
                 let text = self.cx.copy(&mut self.needs, ty, &val.text);
                 Val::given(text, val.fx)
             }
@@ -488,9 +529,15 @@ impl<'c, 'p> Fun<'c, 'p> {
         match val.own {
             Own::Given => {
                 let val = self.hold(val, ty, false);
-                Val { own: Own::Lent, ..val }
+                Val {
+                    own: Own::Lent,
+                    ..val
+                }
             }
-            Own::Slot(_) => Val { own: Own::Lent, ..val },
+            Own::Slot(_) => Val {
+                own: Own::Lent,
+                ..val
+            },
             _ => val,
         }
     }
@@ -498,7 +545,11 @@ impl<'c, 'p> Fun<'c, 'p> {
     /// Makes sure that the value has an address.
     pub(crate) fn placed(&mut self, val: Val, ty: TyId) -> Val {
         let val = self.lent(val, ty);
-        if val.is_place { val } else { self.spill(val, ty) }
+        if val.is_place {
+            val
+        } else {
+            self.spill(val, ty)
+        }
     }
 
     // Scopes -------------------------------------------------------------------------------------------------------------
@@ -509,7 +560,9 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// Ends the innermost scope: writes what has to happen then.
     pub(crate) fn leave(&mut self) {
-        let Some(scope) = self.scopes.pop() else { return };
+        let Some(scope) = self.scopes.pop() else {
+            return;
+        };
         if !self.is_dead {
             self.end(&scope.ends);
         }
@@ -522,7 +575,9 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// Whether the innermost scope has anything to do at its end.
     pub(crate) fn has_ends(&self) -> bool {
-        self.scopes.last().is_some_and(|scope| self.is_needed(&scope.ends))
+        self.scopes
+            .last()
+            .is_some_and(|scope| self.is_needed(&scope.ends))
     }
 
     fn is_needed(&self, ends: &[End]) -> bool {
@@ -553,7 +608,11 @@ impl<'c, 'p> Fun<'c, 'p> {
     }
 
     fn run_defer(&mut self, body: &'p Expr) {
-        let before = (self.slots.clone(), std::mem::replace(&mut self.ending, true), std::mem::take(&mut self.scopes));
+        let before = (
+            self.slots.clone(),
+            std::mem::replace(&mut self.ending, true),
+            std::mem::take(&mut self.scopes),
+        );
         let ((), aside) = self.inside(|f| f.eval_to(body, &Dest::None));
         self.ending = before.1;
         self.scopes = before.2;
@@ -578,7 +637,9 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// Whether anything has to happen before the function is left.
     pub(crate) fn needs_end(&self, depth: usize) -> bool {
-        self.scopes[depth..].iter().any(|scope| self.is_needed(&scope.ends))
+        self.scopes[depth..]
+            .iter()
+            .any(|scope| self.is_needed(&scope.ends))
     }
 
     /// Evaluates something whose temporaries end right behind it, unless the result needs them, which then gets a variable of its own.
@@ -591,7 +652,14 @@ impl<'c, 'p> Fun<'c, 'p> {
     /// Whether a value is the same after the scopes from `depth` on have ended.
     pub(crate) fn survives(&self, val: &Val, depth: usize) -> bool {
         // Numbers in variables stay when what others own is released, but a `defer` can change them.
-        let is_kept = || val.own == Own::Plain && !val.fx.is_active() && !val.fx.sees && !self.scopes[depth..].iter().any(|s| s.ends.iter().any(|e| matches!(e, End::Defer(_))));
+        let is_kept = || {
+            val.own == Own::Plain
+                && !val.fx.is_active()
+                && !val.fx.sees
+                && !self.scopes[depth..]
+                    .iter()
+                    .any(|s| s.ends.iter().any(|e| matches!(e, End::Defer(_))))
+        };
         !val.reads_memory() && (val.is_fixed() || is_kept())
     }
 
@@ -601,7 +669,11 @@ impl<'c, 'p> Fun<'c, 'p> {
             self.leave();
             return val;
         }
-        let mine = |f: &Self, id: usize| f.scopes.last().is_some_and(|s| s.ends.iter().any(|e| matches!(e, End::Slot(s) if *s == id)));
+        let mine = |f: &Self, id: usize| {
+            f.scopes
+                .last()
+                .is_some_and(|s| s.ends.iter().any(|e| matches!(e, End::Slot(s) if *s == id)))
+        };
         let val = match val.own {
             Own::Slot(id) if mine(self, id) => self.owned(val, ty),
             _ => val,
@@ -666,7 +738,9 @@ impl<'c, 'p> Fun<'c, 'p> {
         if self.is_dead {
             return;
         }
-        let Some(before) = self.scopes.iter().rev().find_map(|s| s.loops.as_ref()) else { return };
+        let Some(before) = self.scopes.iter().rev().find_map(|s| s.loops.as_ref()) else {
+            return;
+        };
         for (slot, was_live) in self.slots.iter().zip(before) {
             if slot.is_live != *was_live
                 && let Key::Local(id) = slot.key
@@ -681,7 +755,11 @@ impl<'c, 'p> Fun<'c, 'p> {
     /// A name for a local that no other variable of this body has.
     pub(crate) fn local_name(&mut self, id: LocalId) -> String {
         let name = self.locals[id].name.as_str();
-        let name = if name.is_empty() { "it".into() } else { names::local(name) };
+        let name = if name.is_empty() {
+            "it".into()
+        } else {
+            names::local(name)
+        };
         self.names.unique(name)
     }
 
@@ -694,8 +772,17 @@ impl<'c, 'p> Fun<'c, 'p> {
                 var
             }
             None => {
-                self.problem(self.span, format!("local {} is used before it is set", id.index()));
-                Var { place: "0".into(), slot: None, born: self.waits, is_pointer: false, is_static: false }
+                self.problem(
+                    self.span,
+                    format!("local {} is used before it is set", id.index()),
+                );
+                Var {
+                    place: "0".into(),
+                    slot: None,
+                    born: self.waits,
+                    is_pointer: false,
+                    is_static: false,
+                }
             }
         }
     }
@@ -716,7 +803,10 @@ impl<'c, 'p> Fun<'c, 'p> {
     pub(crate) fn read_local(&mut self, id: LocalId, e: &Expr) -> Val {
         let var = self.var(id);
         let ty = self.locals[id].ty;
-        let fx = Fx { reads: bit(id), ..Fx::NONE };
+        let fx = Fx {
+            reads: bit(id),
+            ..Fx::NONE
+        };
         let own = match var.slot {
             _ if !self.cx.layouts.get(ty).counted => Own::Plain,
             _ if var.is_static => Own::Static,
@@ -755,12 +845,16 @@ impl Aside {
         }
         let mut lines = self.text.lines().filter(|line| !line.starts_with('\u{1}'));
         let line = lines.next()?.trim_start();
-        let is_simple = !["if ", "for ", "while ", "case ", "else", "MOS_", "{"].iter().any(|start| line.starts_with(start));
+        let is_simple = !["if ", "for ", "while ", "case ", "else", "MOS_", "{"]
+            .iter()
+            .any(|start| line.starts_with(start));
         (lines.next().is_none() && is_simple).then_some(line)
     }
 }
 
 /// Takes one level of space away from each line.
 fn outdent(text: &str) -> String {
-    text.split_inclusive('\n').map(|line| line.strip_prefix("  ").unwrap_or(line)).collect()
+    text.split_inclusive('\n')
+        .map(|line| line.strip_prefix("  ").unwrap_or(line))
+        .collect()
 }

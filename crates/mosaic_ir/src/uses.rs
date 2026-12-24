@@ -13,56 +13,58 @@
 //! # assert!(!uses.local(LocalId(0)).is_changed);
 //! ```
 //!
-//! Codes of views have locals of their own and are bodies like functions: [`Body::Code`]. Handlers, `watch`es and `mount`s are functions.
-//! Expressions are looked up by their address in the program.
+//! Codes of views have locals of their own and are bodies like functions: [`Body::Code`]. Handlers, `watch`es and `mount`s are
+//! functions. Expressions are looked up by their address in the program.
 //!
 //! # Rules
 //!
-//! These say exactly what an answer means. Whatever isn't certain gets the answer that costs more and is always right, given first.
+//! These say exactly what an answer means. Whatever isn't certain gets the answer that costs more and is always right, given
+//! first.
 //!
 //! **Reads.** A local is read by [`ExprKind::Local`], and by every change of a part of it: a place with a path, `place += e` and
 //! [`ExprKind::CallMut`]. A function value reads what it captures when it is made. The codes in a [`ExprKind::MakeView`] may read
 //! at any time later. The last value of a parameter that is changed in place ([`crate::Func::inout_self`]) is read when the
 //! function ends in any way. A `defer` reads when its block is left, which includes cancelling the task at an `await`.
 //!
-//! **[`Uses::is_last`]** `false`, or `true`: on every path from here, the value that the local has now isn't needed any more once the
-//! operation that uses this read is done, and until then nobody else needs it:
+//! **[`Uses::is_last`]** `false`, or `true`: on every path from here, the value that the local has now isn't needed any more
+//! once the operation that uses this read is done, and until then nobody else needs it:
 //! - the local isn't read again before it gets another value or its scope ends, in later rounds of loops neither;
 //! - no other local that [borrows](LocalUse::borrows) from it is read again;
-//! - no operand that comes before it, of the same operation or of one around it, reads the local, as the first `x` in `f(x, x)` and in
-//!   `f(x.count, g(x))` does. So a backend may evaluate operands late, or in any order. What a `for` around it goes through counts too.
-//!   Numbers and the like have no owner, and this isn't said about them.
+//! - no operand that comes before it, of the same operation or of one around it, reads the local, as the first `x` in `f(x, x)`
+//!   and in `f(x.count, g(x))` does. So a backend may evaluate operands late, or in any order. What a `for` around it goes
+//!   through counts too. Numbers and the like have no owner, and this isn't said about them.
 //!
-//! So a backend may hand on the value together with its owner, if the local has one. It has none when the backend made it a borrower,
-//! nor when it is a parameter that the caller keeps. A capture belongs to the function value, which can be called again: never `true`.
-//! In a `defer` it is never `true` either. When a local that borrows is set from it, as in `let y = x.name` or `match x { … }`, the value
-//! stays where it is for that local, also if `x` isn't used again.
+//! So a backend may hand on the value together with its owner, if the local has one. It has none when the backend made it a
+//! borrower, nor when it is a parameter that the caller keeps. A capture belongs to the function value, which can be called
+//! again: never `true`. In a `defer` it is never `true` either. When a local that borrows is set from it, as in
+//! `let y = x.name` or `match x { … }`, the value stays where it is for that local, also if `x` isn't used again.
 //!
-//! **[`LocalUse::borrows`]** `false`, or `true`: the local can point into the place where its value comes from, without an owner of its own.
-//! From where it is set until its last read, and until the operation with that read and those around it have all their operands and are
-//! done, nothing changes that place or anything that the place is a part of, and the owner isn't given away. When the value is a new one, there is no such place, and the answer is `false`; but the names of a
-//! `for` point into what it goes through, which the loop has to keep until it ends, also when that is new.
+//! **[`LocalUse::borrows`]** `false`, or `true`: the local can point into the place where its value comes from, without an
+//! owner of its own. From where it is set until its last read, and until the operation with that read and those around it have
+//! all their operands and are done, nothing changes that place or anything that the place is a part of, and the owner isn't
+//! given away. When the value is a new one, there is no such place, and the answer is `false`; but the names of a `for` point
+//! into what it goes through, which the loop has to keep until it ends, also when that is new.
 //!
-//! When it is `false`, the value has to be taken from its place where the local is set, also when it is a number: the place can have
-//! another value when the local is read. This holds for the names in patterns too.
+//! When it is `false`, the value has to be taken from its place where the local is set, also when it is a number: the place can
+//! have another value when the local is read. This holds for the names in patterns too.
 //!
-//! **[`Uses::outlives`]** `true`, or `false`: this function value is gone when the operation it is made for is done, because it is only
-//! called, or passed to functions that [don't keep](Calls::keeps) it.
+//! **[`Uses::outlives`]** `true`, or `false`: this function value is gone when the operation it is made for is done, because it
+//! is only called, or passed to functions that [don't keep](Calls::keeps) it.
 //!
-//! **[`Uses::changes`]** and **[`Uses::changes_of_call`]**: all that evaluating an expression, or its last step alone, may change. What
-//! follows from a change is in it as well: with a `state`, the `computed` cells that read it, directly or through others. A `let` in the
-//! expression isn't a change, as nobody could read the local before. These are the rules:
+//! **[`Uses::changes`]** and **[`Uses::changes_of_call`]**: all that evaluating an expression, or its last step alone, may
+//! change. What follows from a change is in it as well: with a `state`, the `computed` cells that read it, directly or through
+//! others. A `let` in the expression isn't a change, as nobody could read the local before. These are the rules:
 //!
 //! - A function changes what its code changes, and what the functions that it calls change. A function of another instance changes
 //!   the service that this instance implements.
 //! - A call of a function of a service does what any implementation in the program does.
-//! - Calling an action (a function value that gives nothing or is async) can change every cell, unless it is known which function it is.
-//!   Other function values change nothing, with one exception in the language: a lambda that is written as an argument of a pure
-//!   function. So such a call changes what the lambda changes, and inside of the function that gets it, calling the parameter can
-//!   change every cell.
+//! - Calling an action (a function value that gives nothing or is async) can change every cell, unless it is known which
+//!   function it is. Other function values change nothing, with one exception in the language: a lambda that is written as an
+//!   argument of a pure function. So such a call changes what the lambda changes, and inside of the function that gets it,
+//!   calling the parameter can change every cell.
 //! - An event, a foreign function that isn't pure, and making a service can change every cell of every instance.
-//! - Properties, items, and what the scene and the platform set only change between turns, so only where something waits. Contexts can
-//!   change with any service.
+//! - Properties, items, and what the scene and the platform set only change between turns, so only where something waits.
+//!   Contexts can change with any service.
 //! - Calling an async function runs it up to its first wait. Only `await` waits.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -102,17 +104,18 @@ impl<'p> Calls<'p> {
         }
     }
 
-    /// Whether a function may keep a function value or a view that it gets, or something with one in it, after it returned: store it,
-    /// return it, or give it to something that does. `param` counts from the first parameter after the captures. Of values that can't
-    /// hold any, this says nothing.
+    /// Whether a function may keep a function value or a view that it gets, or something with one in it, after it returned:
+    /// store it, return it, or give it to something that does. `param` counts from the first parameter after the captures. Of
+    /// values that can't hold any, this says nothing.
     pub fn keeps(&self, func: FuncId, param: u32) -> bool {
         let f = &self.table.program.funcs[func];
         let keep = self.table.keeps[func.index()].get((f.captures + param) as usize);
         f.is_async || keep.is_none_or(|k| k.stores || k.returns || k.in_self)
     }
 
-    /// What calling a function may change, whoever calls it with whatever function values. The cells are those of the component that
-    /// the function belongs to, and an instance of any other sees `everything`. [`Uses::changes_of_call`] knows more about one call.
+    /// What calling a function may change, whoever calls it with whatever function values. The cells are those of the component
+    /// that the function belongs to, and an instance of any other sees `everything`. [`Uses::changes_of_call`] knows more about
+    /// one call.
     pub fn changes(&self, func: FuncId) -> Changes {
         let program = self.table.program;
         let owner = program.funcs[func].owner.map(|(comp, _)| comp);
@@ -280,8 +283,8 @@ impl<'a> Uses<'a> {
         self.locals[id]
     }
 
-    /// Whether this [`ExprKind::Closure`](crate::ExprKind::Closure) or [`ExprKind::ViewBlock`](crate::ExprKind::ViewBlock) may live longer
-    /// than the operation that it is made for.
+    /// Whether this [`ExprKind::Closure`](crate::ExprKind::Closure) or [`ExprKind::ViewBlock`](crate::ExprKind::ViewBlock) may
+    /// live longer than the operation that it is made for.
     pub fn outlives(&self, value: &Expr) -> bool {
         !self.gone.contains(&std::ptr::from_ref(value))
     }
@@ -291,7 +294,8 @@ impl<'a> Uses<'a> {
         self.look(|look| look.expr(e))
     }
 
-    /// What a call, or another operation, may change itself, once its operands are there. With what the function values do that it gets.
+    /// What a call, or another operation, may change itself, once its operands are there. With what the function values do that
+    /// it gets.
     pub fn changes_of_call(&self, e: &Expr) -> Changes {
         self.look(|look| look.node(e))
     }

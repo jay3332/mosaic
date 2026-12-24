@@ -21,7 +21,10 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
             continue;
         };
         let mut parts = path.split('.');
-        if !before.iter().all(|part| parts.next() == Some(part.as_str())) {
+        if !before
+            .iter()
+            .all(|part| parts.next() == Some(part.as_str()))
+        {
             continue;
         }
         let Some(next) = parts.next() else {
@@ -36,7 +39,11 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
         found.entry("json".into()).or_insert((true, None));
     }
     let entries = found.into_iter().map(|(name, (is_module, file))| {
-        let kind = if is_module { Kind::Module } else { Kind::Folder };
+        let kind = if is_module {
+            Kind::Module
+        } else {
+            Kind::Folder
+        };
         let mut entry = Entry::new(name, kind, 0);
         let docs = file.and_then(|file| project.parsed(file).module.docs.clone());
         entry.docs = docs.map(|docs| docs.trim().to_owned());
@@ -105,7 +112,10 @@ impl Wanted {
     fn accepts(self, item: &Item) -> bool {
         let is_view = matches!(
             item.kind,
-            ItemKind::Component(_) | ItemKind::Layout(_) | ItemKind::Draw(_) | ItemKind::Platform(_)
+            ItemKind::Component(_)
+                | ItemKind::Layout(_)
+                | ItemKind::Draw(_)
+                | ItemKind::Platform(_)
         );
         let is_type = matches!(
             item.kind,
@@ -120,7 +130,10 @@ impl Wanted {
                     || is_type
                     || matches!(
                         item.kind,
-                        ItemKind::Func(_) | ItemKind::Const(_) | ItemKind::Kernel(_) | ItemKind::Theme(_)
+                        ItemKind::Func(_)
+                            | ItemKind::Const(_)
+                            | ItemKind::Kernel(_)
+                            | ItemKind::Theme(_)
                     )
             }
             Self::Type => is_type,
@@ -186,7 +199,13 @@ pub fn with_import(document: &Parsed, text: &str, found: &Found, file: FileId) -
 }
 
 /// The change of a document that imports a name.
-pub fn import(document: &Parsed, text: &str, path: &str, name: &str, file: FileId) -> (Span, String) {
+pub fn import(
+    document: &Parsed,
+    text: &str,
+    path: &str,
+    name: &str,
+    file: FileId,
+) -> (Span, String) {
     let items = &document.module.items;
     let mut last = None;
     for item in items {

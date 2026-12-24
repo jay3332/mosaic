@@ -27,7 +27,11 @@ pub(super) fn unread(text: &str) -> Cow<'_, str> {
             }
             open = !is_end;
         } else if let Some(name) = declares(line.trim_start()) {
-            declared.push(Declared { name, at, space: &line[..line.len() - line.trim_start().len()] });
+            declared.push(Declared {
+                name,
+                at,
+                space: &line[..line.len() - line.trim_start().len()],
+            });
             open = !is_end;
         }
     }
@@ -66,7 +70,10 @@ pub(super) fn labels(text: &str) -> String {
         let is_statement = |next: &&str| {
             let next = next.trim_start();
             let word = next.bytes().take_while(|b| is_word(*b)).count();
-            next.starts_with("f->") || next.starts_with("return ") || next.starts_with("if (") || next.starts_with("mos_") && next[word..].starts_with('(')
+            next.starts_with("f->")
+                || next.starts_with("return ")
+                || next.starts_with("if (")
+                || next.starts_with("mos_") && next[word..].starts_with('(')
         };
         if is_label && lines.peek().is_some_and(is_statement) {
             out.push_str(&line[..line.len() - 2]);
@@ -87,13 +94,16 @@ fn declares(line: &str) -> Option<&str> {
     if let Some(rest) = line.strip_prefix("static MOS_") {
         return rest.split_once('(')?.1.split(',').next();
     }
-    let head = line.split_once(" = ").map_or_else(|| line.trim_end().strip_suffix(';'), |(head, _)| Some(head))?;
+    let head = line
+        .split_once(" = ")
+        .map_or_else(|| line.trim_end().strip_suffix(';'), |(head, _)| Some(head))?;
     if !head.bytes().all(|b| is_word(b) || b == b' ' || b == b'*') {
         return None;
     }
     let start = head.rfind([' ', '*'])? + 1;
     let first = head.split(' ').next()?;
-    (start < head.len() && !matches!(first, "return" | "goto" | "case" | "else")).then(|| &head[start..])
+    (start < head.len() && !matches!(first, "return" | "goto" | "case" | "else"))
+        .then(|| &head[start..])
 }
 
 /// Calls `read` for each name in a line that is there for its value. It may be a name of something else too.
@@ -119,11 +129,22 @@ fn reads<'a>(line: &'a str, mut read: impl FnMut(&'a str)) {
                 while i < bytes.len() && is_word(bytes[i]) {
                     i += 1;
                 }
-                let is_member = start > 0 && (bytes[start - 1] == b'.' || (start > 1 && &bytes[start - 2..start] == b"->"));
-                let is_pointed_to = start > 0 && bytes[start - 1] == b'*' && line[..start - 1].trim_end().bytes().all(|b| !is_word(b));
+                let is_member = start > 0
+                    && (bytes[start - 1] == b'.'
+                        || (start > 1 && &bytes[start - 2..start] == b"->"));
+                let is_pointed_to = start > 0
+                    && bytes[start - 1] == b'*'
+                    && line[..start - 1].trim_end().bytes().all(|b| !is_word(b));
                 let rest = &line[i..];
-                let is_written = depth == 0 && !is_pointed_to && [" = ", " += ", " -= ", " *= ", " |= ", " &= ", " ^= ", "++;", "--;"].iter().any(|op| rest.starts_with(op));
-                let is_declared = rest == ";" && !line.contains(" = ") && declares(line.trim_start()).is_some();
+                let is_written = depth == 0
+                    && !is_pointed_to
+                    && [
+                        " = ", " += ", " -= ", " *= ", " |= ", " &= ", " ^= ", "++;", "--;",
+                    ]
+                    .iter()
+                    .any(|op| rest.starts_with(op));
+                let is_declared =
+                    rest == ";" && !line.contains(" = ") && declares(line.trim_start()).is_some();
                 if !is_member && !is_written && !is_declared {
                     read(&line[start..i]);
                 }
@@ -144,13 +165,20 @@ mod tests {
         let text = "  int32_t a = f(b);\n  int32_t c;\n  c = 2;\n  const T *t1 = &x->a;\n  if (y) {\n    T d = {\n      \"a c\", 1,\n    };\n  }\n  static MOS_LIST_LITERAL(t3, int32_t, 1) = MOS_ITEMS(1, 'c');\n  c += 1;\n";
         let made = unread(text);
         assert!(made.contains("  int32_t a = f(b);\n  (void)a;\n  int32_t c;\n  (void)c;\n  c = 2;\n  const T *t1 = &x->a;\n  (void)t1;\n"), "{made}");
-        assert!(made.contains("    };\n    (void)d;\n") && made.contains("'c');\n  (void)t3;\n"), "{made}");
+        assert!(
+            made.contains("    };\n    (void)d;\n") && made.contains("'c');\n  (void)t3;\n"),
+            "{made}"
+        );
     }
 
     #[test]
     fn labels_stand_in_front_of_statements() {
-        let text = "case 0:;\n  mos_wait_start(task, 1);\n case 1:;\n  T a = 1;\ncase 2:;\n  f->a = 1;\n";
-        assert_eq!(labels(text), "case 0:\n  mos_wait_start(task, 1);\n case 1:;\n  T a = 1;\ncase 2:\n  f->a = 1;\n");
+        let text =
+            "case 0:;\n  mos_wait_start(task, 1);\n case 1:;\n  T a = 1;\ncase 2:;\n  f->a = 1;\n";
+        assert_eq!(
+            labels(text),
+            "case 0:\n  mos_wait_start(task, 1);\n case 1:;\n  T a = 1;\ncase 2:\n  f->a = 1;\n"
+        );
     }
 
     #[test]

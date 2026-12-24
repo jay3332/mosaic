@@ -17,14 +17,19 @@ impl Compiler {
     fn can_link_whole(&self) -> bool {
         match self.kind {
             Kind::Gcc | Kind::Msvc => true,
-            Kind::Clang => self.has_lld || matches!(self.target.system, System::MacOs | System::Ios { .. }),
+            Kind::Clang => {
+                self.has_lld || matches!(self.target.system, System::MacOs | System::Ios { .. })
+            }
             // Its linker for Windows and macOS can't.
             Kind::Zig => matches!(self.target.system, System::Linux { .. } | System::Wasm),
         }
     }
 
     fn is_whole(&self, options: &Options) -> bool {
-        !options.develop && !options.sanitize && matches!(options.optimize, Optimize::Speed | Optimize::Size) && self.can_link_whole()
+        !options.develop
+            && !options.sanitize
+            && matches!(options.optimize, Optimize::Speed | Optimize::Size)
+            && self.can_link_whole()
     }
 
     /// For every file. `core` is the folder with the headers.
@@ -32,7 +37,15 @@ impl Compiler {
         let include = core.join("include").to_string_lossy().into_owned();
         let mut flags;
         if self.is_msvc() {
-            flags = texts(&["/nologo", "/std:c11", "/utf-8", "/fp:precise", "/Gy", "/Gw", "/W3"]);
+            flags = texts(&[
+                "/nologo",
+                "/std:c11",
+                "/utf-8",
+                "/fp:precise",
+                "/Gy",
+                "/Gw",
+                "/W3",
+            ]);
             flags.push(format!("/I{include}"));
             flags.push(match (options.develop, options.optimize) {
                 (true, _) => "/Od".into(),
@@ -43,7 +56,14 @@ impl Compiler {
                 flags.push("/GL".into());
             }
         } else {
-            flags = texts(&["-std=c11", "-ffp-contract=off", "-fno-math-errno", "-fno-trapping-math", "-Wall", "-Wextra"]);
+            flags = texts(&[
+                "-std=c11",
+                "-ffp-contract=off",
+                "-fno-math-errno",
+                "-fno-trapping-math",
+                "-Wall",
+                "-Wextra",
+            ]);
             flags.push(format!("-I{include}"));
             let level = match options.optimize {
                 _ if options.sanitize || options.develop => "-O0",
@@ -63,7 +83,11 @@ impl Compiler {
                 flags.extend(texts(&["-ffunction-sections", "-fdata-sections"]));
             }
             if options.sanitize {
-                flags.extend(texts(&["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]));
+                flags.extend(texts(&[
+                    "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=all",
+                    "-fno-omit-frame-pointer",
+                ]));
             } else if self.kind == Kind::Zig {
                 // It turns some of them on by itself.
                 flags.push("-fno-sanitize=all".into());
@@ -91,23 +115,48 @@ impl Compiler {
             return texts(&["-O1"]);
         }
         // Nobody looks into it while writing a program, so it is always fast.
-        if options.develop { texts(if self.is_msvc() { &["/O2"] } else { &["-O2", "-g0"] }) } else { Vec::new() }
+        if options.develop {
+            texts(if self.is_msvc() {
+                &["/O2"]
+            } else {
+                &["-O2", "-g0"]
+            })
+        } else {
+            Vec::new()
+        }
     }
 
     fn gcc_version(&self) -> u32 {
         // `gcc (Ubuntu 13.3.0-6ubuntu2) 13.3.0`
         let first = self.version.lines().next().unwrap_or("");
-        first.rsplit(' ').next().and_then(|v| v.split('.').next()).and_then(|v| v.parse().ok()).unwrap_or(0)
+        first
+            .rsplit(' ')
+            .next()
+            .and_then(|v| v.split('.').next())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
     }
 
     pub(super) fn compile_to(&self, object: &Path) -> Vec<String> {
         let object = object.to_string_lossy();
-        if self.is_msvc() { vec!["/c".into(), format!("/Fo{object}")] } else { vec!["-c".into(), "-o".into(), object.into_owned()] }
+        if self.is_msvc() {
+            vec!["/c".into(), format!("/Fo{object}")]
+        } else {
+            vec!["-c".into(), "-o".into(), object.into_owned()]
+        }
     }
 
     /// Asks which headers a file includes.
     pub(super) fn dependencies(&self, to: &Path) -> Vec<String> {
-        if self.is_msvc() { Vec::new() } else { vec!["-MD".into(), "-MF".into(), to.to_string_lossy().into_owned()] }
+        if self.is_msvc() {
+            Vec::new()
+        } else {
+            vec![
+                "-MD".into(),
+                "-MF".into(),
+                to.to_string_lossy().into_owned(),
+            ]
+        }
     }
 
     pub(super) fn object_suffix(&self) -> &'static str {
@@ -115,26 +164,46 @@ impl Compiler {
     }
 
     pub(super) fn include(&self, folder: &Path) -> String {
-        format!("{}{}", if self.is_msvc() { "/I" } else { "-I" }, folder.display())
+        format!(
+            "{}{}",
+            if self.is_msvc() { "/I" } else { "-I" },
+            folder.display()
+        )
     }
 
     pub(super) fn link_folder(&self, folder: &Path) -> String {
-        format!("{}{}", if self.is_msvc() { "/LIBPATH:" } else { "-L" }, folder.display())
+        format!(
+            "{}{}",
+            if self.is_msvc() { "/LIBPATH:" } else { "-L" },
+            folder.display()
+        )
     }
 
     pub(super) fn link_library(&self, name: &str) -> String {
-        if self.is_msvc() { format!("{name}.lib") } else { format!("-l{name}") }
+        if self.is_msvc() {
+            format!("{name}.lib")
+        } else {
+            format!("-l{name}")
+        }
     }
 
     pub(super) fn link_to(&self, program: &Path) -> Vec<String> {
         let program = program.to_string_lossy();
-        if self.is_msvc() { vec![format!("/Fe{program}")] } else { vec!["-o".into(), program.into_owned()] }
+        if self.is_msvc() {
+            vec![format!("/Fe{program}")]
+        } else {
+            vec!["-o".into(), program.into_owned()]
+        }
     }
 
     /// For the linker, which is called through the compiler.
     pub(super) fn link_flags(&self, options: &Options) -> Vec<String> {
         if self.is_msvc() {
-            return texts(if options.develop { &["/nologo", "/link"] } else { &["/nologo", "/link", "/OPT:REF", "/OPT:ICF"] });
+            return texts(if options.develop {
+                &["/nologo", "/link"]
+            } else {
+                &["/nologo", "/link", "/OPT:REF", "/OPT:ICF"]
+            });
         }
         let mut flags = Vec::new();
         if options.sanitize {
@@ -166,7 +235,11 @@ impl Compiler {
                 if !options.sanitize {
                     flags.push("-s".into());
                 }
-                if is_whole && options.optimize == Optimize::Size && self.kind == Kind::Clang && self.has_lld {
+                if is_whole
+                    && options.optimize == Optimize::Size
+                    && self.kind == Kind::Clang
+                    && self.has_lld
+                {
                     flags.push("-Wl,--icf=all".into());
                 }
                 if matches!(self.target.system, System::Linux { .. } | System::Android) {

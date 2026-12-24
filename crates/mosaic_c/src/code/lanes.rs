@@ -23,7 +23,11 @@ impl<'p> Fun<'_, 'p> {
         if self.is_dead {
             return Val::constant("0", Own::Plain);
         }
-        let of = if matches!(name, "all" | "select") { self.lane(e.ty) } else { self.lane(args[0].ty) };
+        let of = if matches!(name, "all" | "select") {
+            self.lane(e.ty)
+        } else {
+            self.lane(args[0].ty)
+        };
         let mut fx = vals.iter().fold(Fx::NONE, |fx, v| fx.and(v.fx));
         let mut texts: Vec<String> = vals.iter().map(|v| v.text.clone()).collect();
         if name.starts_with("shift_") {
@@ -32,7 +36,11 @@ impl<'p> Fun<'_, 'p> {
                 fx = fx.and(Fx::RELIES);
             } else {
                 fx = fx.and(STOPS);
-                texts[1] = format!("mos_lanes_shift({}, {bits}, {})", texts[1], self.cx.at(e.span));
+                texts[1] = format!(
+                    "mos_lanes_shift({}, {bits}, {})",
+                    texts[1],
+                    self.cx.at(e.span)
+                );
             }
         }
         let name = match name {

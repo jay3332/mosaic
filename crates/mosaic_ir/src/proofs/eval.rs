@@ -16,7 +16,8 @@ use crate::{
 /// A way through some code: what is different at its end, and the value there.
 pub(super) type Outcome = (Delta, Val);
 
-/// The ways through an expression, each from the state as it is now, which can be different from what it was before the expression.
+/// The ways through an expression, each from the state as it is now, which can be different from what it was before the
+/// expression.
 #[derive(Default)]
 pub(super) struct Ways {
     pub list: Vec<Outcome>,
@@ -685,7 +686,8 @@ impl<'p> Walker<'p> {
         }
     }
 
-    /// Code that runs some time later, any number of times: with variables that never change as they are, and nothing known about others.
+    /// Code that runs some time later, any number of times: with variables that never change as they are, and nothing known
+    /// about others.
     pub fn later(&mut self, run: impl FnOnce(&mut Self)) {
         let mark = self.state.mark();
         self.forget_cells();

@@ -13,11 +13,15 @@ fn help_and_version() {
         "check",
         "fix",
         "fmt",
+        "add",
+        "remove",
+        "update",
         "outline",
         "docs",
         "icons",
         "explain",
         "doctor",
+        "lsp",
         "completions",
     ] {
         assert!(

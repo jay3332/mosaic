@@ -25,7 +25,10 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
 pub fn of_type(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     let offset = question.offset()?;
     let mut name = Span::new(question.file(), offset, offset);
-    let mut ty = analysis.index().type_at(question.file(), offset).map(|(_, ty)| ty);
+    let mut ty = analysis
+        .index()
+        .type_at(question.file(), offset)
+        .map(|(_, ty)| ty);
     if let Some((span, id)) = name_at(analysis, question, offset) {
         name = span;
         ty = analysis.type_of(id).or(type_ending(analysis, span));
@@ -50,28 +53,34 @@ fn named(analysis: &Analysis, ty: TyId, found: &mut Vec<DefinitionId>) {
         Ty::Map(key, value) => vec![*key, *value],
         Ty::Tuple(parts) => parts.clone(),
         kind => {
-            let is_same = |other: TyId| match (kind, types.get(other)) {
-                (Ty::Struct(a, _), Ty::Struct(b, _)) => a == b,
-                (Ty::Enum(a, _), Ty::Enum(b, _)) => a == b,
-                (Ty::Refined(a), Ty::Refined(b)) => a == b,
-                (Ty::Opaque(a), Ty::Opaque(b)) => a == b,
-                (a, b) => a == b,
+            let program = &analysis.checked.program;
+            let (name, declared) = match kind {
+                Ty::Struct(id, _) => (program.structs[*id].name, Some(program.structs[*id].span)),
+                Ty::Enum(id, _) => (program.enums[*id].name, Some(program.enums[*id].span)),
+                Ty::Refined(id) => (program.refined[*id].name, Some(program.refined[*id].span)),
+                Ty::Opaque(id) => (program.opaques[*id].name, None),
+                _ => return,
             };
             let mut all = analysis.index().definitions.iter_enumerated();
-            let of = all.find(|(id, definition)| {
+            let of = all.find(|(_, definition)| {
                 matches!(
                     definition.kind,
                     DefinitionKind::Struct
                         | DefinitionKind::Enum
                         | DefinitionKind::Refinement
                         | DefinitionKind::Opaque
-                ) && analysis.type_of(*id).is_some_and(is_same)
+                ) && definition.name == name
+                    && declared.is_none_or(|span| {
+                        span.file == definition.span.file && span.touches(definition.span.start)
+                    })
             });
             found.extend(of.map(|(id, _)| id));
             return;
         }
     };
-    parts.into_iter().for_each(|part| named(analysis, part, found));
+    parts
+        .into_iter()
+        .for_each(|part| named(analysis, part, found));
 }
 
 fn place(question: &Question, name: Span, found: &[Span]) -> Json {

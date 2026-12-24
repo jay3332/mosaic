@@ -4,10 +4,10 @@ use std::fmt::Write;
 
 use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, KernelId, Optimize, TyId};
 
+use super::Fun;
 use super::args::Want;
 use super::intrinsic::STOPS;
 use super::value::{Fx, Own, Val};
-use super::Fun;
 use crate::context::{Cx, Param};
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
@@ -27,8 +27,14 @@ struct Versions {
 impl Cx<'_> {
     /// Whether a function has values on lanes in it. Such functions are written once for each number of lanes.
     pub fn has_lanes(&self, func: FuncId) -> bool {
-        self.program.funcs[func].locals.iter().any(|l| matches!(self.layouts.get(l.ty).repr, Repr::Lanes(_)))
-            || matches!(self.layouts.get(self.program.funcs[func].ret).repr, Repr::Lanes(_))
+        self.program.funcs[func]
+            .locals
+            .iter()
+            .any(|l| matches!(self.layouts.get(l.ty).repr, Repr::Lanes(_)))
+            || matches!(
+                self.layouts.get(self.program.funcs[func].ret).repr,
+                Repr::Lanes(_)
+            )
     }
 
     /// The text of a function on 16 lanes for 32.
@@ -38,7 +44,9 @@ impl Cx<'_> {
         while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
             out.push_str(&rest[..start]);
             rest = &rest[start..];
-            let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .unwrap_or(rest.len());
             let word = &rest[..end];
             if let Some(name) = word.strip_prefix("mos_lanes16_") {
                 _ = write!(out, "mos_lanes32_{name}");
@@ -59,7 +67,15 @@ impl Cx<'_> {
         let kernel = &self.program.kernels[kernel];
         let find = |names: &[&str]| {
             let is_wanted = |func: &FuncId| !self.options.without.contains(func);
-            names.iter().find_map(|name| kernel.impls.iter().find(|(of, func)| of.as_str() == *name && is_wanted(func))).map(|(_, func)| *func)
+            names
+                .iter()
+                .find_map(|name| {
+                    kernel
+                        .impls
+                        .iter()
+                        .find(|(of, func)| of.as_str() == *name && is_wanted(func))
+                })
+                .map(|(_, func)| *func)
         };
         let is_x64 = self.options.target.arch == Arch::X64;
         let lanes = match self.options.target.arch {
@@ -68,8 +84,14 @@ impl Cx<'_> {
             Arch::Wasm32 => find(&["wasm_simd", "simd"]),
             Arch::Arm | Arch::Riscv64 => None,
         };
-        let one = find(&["portable"]).filter(|f| !self.analysis.stops[*f]).unwrap_or(kernel.reference);
-        let wide = if is_x64 && self.options.optimize != Optimize::Size { find(&["avx2", "simd"]) } else { None };
+        let one = find(&["portable"])
+            .filter(|f| !self.analysis.stops[*f])
+            .unwrap_or(kernel.reference);
+        let wide = if is_x64 && self.options.optimize != Optimize::Size {
+            find(&["avx2", "simd"])
+        } else {
+            None
+        };
         Versions { one, lanes, wide }
     }
 
@@ -77,7 +99,11 @@ impl Cx<'_> {
         let kernel = &self.program.kernels[kernel];
         let count = self.program.funcs[kernel.func].params;
         let name = &self.funcs[kernel.func];
-        if lists == (1u32 << count) - 1 { format!("{name}_over") } else { format!("{name}_over_{lists}") }
+        if lists == (1u32 << count) - 1 {
+            format!("{name}_over")
+        } else {
+            format!("{name}_over_{lists}")
+        }
     }
 
     /// Makes `fade_over`, which runs a kernel for each set of items of lists.
@@ -86,11 +112,16 @@ impl Cx<'_> {
         let func = &self.program.funcs[kernel.func];
         let name = self.over_name(id, lists);
         let versions = self.versions(id);
-        let types: Vec<TyId> = (0..func.params).map(|p| func.locals[mosaic_ir::LocalId(p)].ty).collect();
+        let types: Vec<TyId> = (0..func.params)
+            .map(|p| func.locals[mosaic_ir::LocalId(p)].ty)
+            .collect();
         let is_list = |p: usize| lists >> p & 1 == 1;
         let mut needs = Needs::default();
         let ret = self.ty(&mut needs, func.ret).to_owned();
-        let c_types: Vec<String> = types.iter().map(|ty| self.ty(&mut needs, *ty).to_owned()).collect();
+        let c_types: Vec<String> = types
+            .iter()
+            .map(|ty| self.ty(&mut needs, *ty).to_owned())
+            .collect();
         // What each version gets: pointers to the items, single values, and the count.
         let params: Vec<String> = (0..types.len())
             .map(|p| match is_list(p) {
@@ -100,22 +131,48 @@ impl Cx<'_> {
             .collect();
         let params = format!("{ret} *out, {}, uint32_t count", params.join(", "));
         let mut text = String::new();
-        self.write_plain_loop(&mut needs, &mut text, versions.one, &name, &params, &types, lists);
+        self.write_plain_loop(
+            &mut needs,
+            &mut text,
+            versions.one,
+            &name,
+            &params,
+            &types,
+            lists,
+        );
         let mut start = String::new();
-        let args = format!("(out->at, {}, count)", (0..types.len()).map(|p| if is_list(p) { format!("x{p}->at") } else { format!("x{p}") }).collect::<Vec<_>>().join(", "));
+        let args = format!(
+            "(out->at, {}, count)",
+            (0..types.len())
+                .map(|p| if is_list(p) {
+                    format!("x{p}->at")
+                } else {
+                    format!("x{p}")
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         if let Some(wide) = versions.wide {
             needs.add(Item::Wide(wide));
             let loop_text = self.lane_loop(wide, &name, &params, &types, func.ret, lists);
-            _ = write!(text, "#if defined(MOS_WIDE)\n{}#endif\n", self.wider(&loop_text).replace(&format!("{name}_lanes("), &format!("{name}_lanes_wide(")));
-            _ = write!(start, "#if defined(MOS_WIDE)\n  if (mos_has_avx2()) {{\n    {name}_lanes_wide{args};\n    return out;\n  }}\n#endif\n");
+            _ = write!(
+                text,
+                "#if defined(MOS_WIDE)\n{}#endif\n",
+                self.wider(&loop_text)
+                    .replace(&format!("{name}_lanes("), &format!("{name}_lanes_wide("))
+            );
+            _ = write!(
+                start,
+                "#if defined(MOS_WIDE)\n  if (mos_has_avx2()) {{\n    {name}_lanes_wide{args};\n    return out;\n  }}\n#endif\n"
+            );
         }
         match versions.lanes {
             Some(lanes) => {
                 needs.add(Item::Func(lanes));
                 text.push_str(&self.lane_loop(lanes, &name, &params, &types, func.ret, lists));
-                _ = write!(start, "  {name}_lanes{args};\n");
+                _ = writeln!(start, "  {name}_lanes{args};");
             }
-            None => _ = write!(start, "  {name}_each{args};\n"),
+            None => _ = writeln!(start, "  {name}_each{args};"),
         }
         if versions.lanes.is_some() {
             // The compiler leaves it out when nothing calls it.
@@ -126,27 +183,52 @@ impl Cx<'_> {
         let mut heads = Vec::new();
         for (p, ty) in types.iter().enumerate() {
             heads.push(match is_list(p) {
-                true => format!("{} x{p}", { let list = self.list_of(*ty); self.ty(&mut needs, list).to_owned() }),
+                true => format!("{} x{p}", {
+                    let list = self.list_of(*ty);
+                    self.ty(&mut needs, list).to_owned()
+                }),
                 false => format!("{}x{p}", self.param_ty(&mut needs, *ty)),
             });
         }
         let first = lists.trailing_zeros();
-        _ = write!(text, "static {result} {name}({}, mos_at at) {{\n  uint32_t count = x{first}->head.count;\n", heads.join(", "));
+        _ = write!(
+            text,
+            "static {result} {name}({}, mos_at at) {{\n  uint32_t count = x{first}->head.count;\n",
+            heads.join(", ")
+        );
         for p in (first as usize + 1..types.len()).filter(|p| is_list(*p)) {
-            _ = writeln!(text, "  if (MOS_UNLIKELY(x{p}->head.count != count)) mos_stop_counts(count, x{p}->head.count, at);");
+            _ = writeln!(
+                text,
+                "  if (MOS_UNLIKELY(x{p}->head.count != count)) mos_stop_counts(count, x{p}->head.count, at);"
+            );
         }
         if lists.count_ones() == 1 {
             text.push_str("  MOS_UNUSED(at);\n");
         }
         // Empty lists are all the same one, which isn't written to.
-        _ = write!(text, "  {result} out = {result}_new(count);\n  if (count == 0) return out;\n  out->head.count = count;\n{start}  return out;\n}}\n");
+        _ = write!(
+            text,
+            "  {result} out = {result}_new(count);\n  if (count == 0) return out;\n  out->head.count = count;\n{start}  return out;\n}}\n"
+        );
         out.need_all(self, &needs);
         out.push_function(&text);
     }
 
     /// The loop over a function for one set of values.
-    #[expect(clippy::too_many_arguments, reason = "all of it is decided in one place")]
-    fn write_plain_loop(&self, needs: &mut Needs, text: &mut String, one: FuncId, name: &str, params: &str, types: &[TyId], lists: u32) {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "all of it is decided in one place"
+    )]
+    fn write_plain_loop(
+        &self,
+        needs: &mut Needs,
+        text: &mut String,
+        one: FuncId,
+        name: &str,
+        params: &str,
+        types: &[TyId],
+        lists: u32,
+    ) {
         needs.add(Item::Func(one));
         let mut args = Vec::new();
         for (p, ty) in types.iter().enumerate() {
@@ -163,29 +245,65 @@ impl Cx<'_> {
                 _ => place,
             });
         }
-        _ = write!(text, "static void {name}_each({params}) {{\n  for (uint32_t i = 0; i < count; i++) out[i] = {}({});\n}}\n", self.funcs[one], args.join(", "));
+        _ = write!(
+            text,
+            "static void {name}_each({params}) {{\n  for (uint32_t i = 0; i < count; i++) out[i] = {}({});\n}}\n",
+            self.funcs[one],
+            args.join(", ")
+        );
     }
 
     /// The loop over a function on lanes. What is left at the end is copied to a place that has room for all lanes.
-    fn lane_loop(&self, lanes: FuncId, name: &str, params: &str, types: &[TyId], ret: TyId, lists: u32) -> String {
+    fn lane_loop(
+        &self,
+        lanes: FuncId,
+        name: &str,
+        params: &str,
+        types: &[TyId],
+        ret: TyId,
+        lists: u32,
+    ) -> String {
         let suffix = |ty: TyId| lane_suffix(&self.layouts.get(ty).repr);
         let is_list = |p: usize| lists >> p & 1 == 1;
-        let mut text = format!("MOS_LANES_LOOP void {name}_lanes({params}) {{\n  uint32_t i = 0;\n");
+        let mut text =
+            format!("MOS_LANES_LOOP void {name}_lanes({params}) {{\n  uint32_t i = 0;\n");
         for (p, ty) in types.iter().enumerate().filter(|(p, _)| !is_list(*p)) {
-            _ = writeln!(text, "  mos_lanes16_{0} all{p} = mos_lanes16_all_{0}(x{p});", suffix(*ty));
+            _ = writeln!(
+                text,
+                "  mos_lanes16_{0} all{p} = mos_lanes16_all_{0}(x{p});",
+                suffix(*ty)
+            );
         }
         let args = |at: &dyn Fn(usize) -> String| {
-            let each = types.iter().enumerate().map(|(p, ty)| if is_list(p) { format!("mos_lanes16_load_{}({})", suffix(*ty), at(p)) } else { format!("all{p}") });
+            let each = types.iter().enumerate().map(|(p, ty)| {
+                if is_list(p) {
+                    format!("mos_lanes16_load_{}({})", suffix(*ty), at(p))
+                } else {
+                    format!("all{p}")
+                }
+            });
             each.collect::<Vec<_>>().join(", ")
         };
         let (r, call) = (suffix(ret), &self.funcs[lanes]);
-        _ = writeln!(text, "  for (; count - i >= mos_lanes16_count; i += mos_lanes16_count) mos_lanes16_store_{r}(out + i, {call}({}));", args(&|p| format!("x{p} + i")));
+        _ = writeln!(
+            text,
+            "  for (; count - i >= mos_lanes16_count; i += mos_lanes16_count) mos_lanes16_store_{r}(out + i, {call}({}));",
+            args(&|p| format!("x{p} + i"))
+        );
         text.push_str("  if (i == count) return;\n  size_t left = count - i;\n");
         for (p, ty) in types.iter().enumerate().filter(|(p, _)| is_list(*p)) {
             let c_type = self.layouts.name(*ty);
-            _ = writeln!(text, "  {c_type} rest{p}[mos_lanes16_count] = {{0}};\n  memcpy(rest{p}, x{p} + i, left * sizeof(rest{p}[0]));");
+            _ = writeln!(
+                text,
+                "  {c_type} rest{p}[mos_lanes16_count] = {{0}};\n  memcpy(rest{p}, x{p} + i, left * sizeof(rest{p}[0]));"
+            );
         }
-        _ = writeln!(text, "  {} rest[mos_lanes16_count];\n  mos_lanes16_store_{r}(rest, {call}({}));\n  memcpy(out + i, rest, left * sizeof(rest[0]));\n}}", self.layouts.name(ret), args(&|p| format!("rest{p}")));
+        _ = writeln!(
+            text,
+            "  {} rest[mos_lanes16_count];\n  mos_lanes16_store_{r}(rest, {call}({}));\n  memcpy(out + i, rest, left * sizeof(rest[0]));\n}}",
+            self.layouts.name(ret),
+            args(&|p| format!("rest{p}"))
+        );
         text
     }
 
@@ -193,7 +311,12 @@ impl Cx<'_> {
     fn list_of(&self, item: TyId) -> TyId {
         let base = self.layouts.base(item);
         let is_it = |id: TyId| matches!(self.layouts.get(id).repr, Repr::List(of) if self.layouts.base(of) == base);
-        self.program.types.iter().map(|(id, _)| id).find(|id| is_it(*id)).map_or(item, |id| self.layouts.base(id))
+        self.program
+            .types
+            .iter()
+            .map(|(id, _)| id)
+            .find(|id| is_it(*id))
+            .map_or(item, |id| self.layouts.base(id))
     }
 }
 
@@ -220,12 +343,21 @@ impl<'p> Fun<'_, 'p> {
         }
         let mut lists = 0;
         for (p, arg) in args.iter().enumerate() {
-            if self.cx.layouts.base(arg.ty) != self.cx.layouts.base(kernel.locals[mosaic_ir::LocalId(p as u32)].ty) {
+            if self.cx.layouts.base(arg.ty)
+                != self
+                    .cx
+                    .layouts
+                    .base(kernel.locals[mosaic_ir::LocalId(p as u32)].ty)
+            {
                 lists |= 1 << p;
             }
         }
         self.need(Item::Kernel(id, lists));
-        let mut texts: Vec<String> = vals.iter().zip(args).map(|(v, a)| self.passed(v, a.ty)).collect();
+        let mut texts: Vec<String> = vals
+            .iter()
+            .zip(args)
+            .map(|(v, a)| self.passed(v, a.ty))
+            .collect();
         texts.push(self.cx.at(e.span));
         let fx = vals.iter().fold(Fx::NONE, |fx, v| fx.and(v.fx)).and(STOPS);
         let name = self.cx.over_name(id, lists);

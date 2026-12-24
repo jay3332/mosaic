@@ -343,6 +343,8 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
         P::Fill | P::Aspect | P::MaxLines => Kinds::Positive,
         P::ColumnSpan => Kinds::Many,
         P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight | P::LineGap => Kinds::Optional,
+        // Without one it is that of the view around, which a custom property that isn't valid wouldn't be.
+        P::FocusRing => Kinds::Optional,
         P::Data => Kinds::Stroke,
         _ => return None,
     })
@@ -391,6 +393,7 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
         return Some(Test::None);
     }
     let is_constant = mosaic_ir::style::Constant::new(inner).is_some();
+    let is_number = |e: &Expr| matches!(e.kind, ExprKind::Const(mosaic_ir::Const::Float(_)));
     let positive = |test: bool| if test { Test::Positive } else { Test::Zero };
     Some(match kinds {
         Kinds::Extent => match &inner.kind {
@@ -426,7 +429,7 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
         Kinds::Positive => positive(float(inner) > 0.0),
         Kinds::Many if value::int(inner) > 1 => Test::Many,
         Kinds::Many => Test::One,
-        Kinds::Optional if float(inner).is_nan() => Test::None,
+        Kinds::Optional if is_number(inner) && float(inner).is_nan() => Test::None,
         Kinds::Optional => Test::Some,
         Kinds::Stroke => {
             if float(Part::IconStroke.of(inner)) > 0.0 {

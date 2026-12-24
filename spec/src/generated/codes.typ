@@ -21,6 +21,7 @@
   ("gpu.unsupported", false, []),
   ("image.broken", false, []),
   ("image.missing", false, []),
+  ("language.plain", false, [Only in the design, in #raw("languages.md"), for something that this text doesn't cover.]),
   ("layout.measured", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("layout.offset_sticky", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("main.mos", false, []),

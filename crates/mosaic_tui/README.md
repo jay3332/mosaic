@@ -52,8 +52,8 @@ One cell is 8 × 16 px. The scene lays out in whole cells; this crate decides wh
 | Text | One look per cell: 600 and more is bold. Sizes, fonts and letter spacing are ignored. Wide and combining characters and emoji take the cells that the terminal gives them; a terminal that doesn't join emoji gets the first of each sequence, and letters for flags. |
 | Right to left | Put in order and joined here, since most terminals do neither. |
 | Links | OSC 8. Only addresses of the web, mail and phones are opened when a program asks for it. |
-| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. Next to a background, the border is as if it was inside of the box. |
-| One line high with a border | `▏ ▕` at the sides, as for text fields. A button in the color of what is behind it gets the color of its border as background. |
+| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. What fills a box ends at the middle of its border, so in whole cells inside of it; menus and dialogs fill the cells of their borders too. |
+| One line high with a border | `▏ ▕` at the sides, as for text fields. A box with a hairline that hardly differs from what is behind it, such as a button, is filled with the color of the hairline. |
 | Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
 | Gradients | A color per cell. |
 | Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |

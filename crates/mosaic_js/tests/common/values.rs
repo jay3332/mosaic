@@ -75,7 +75,11 @@ impl Writer<'_> {
 
     fn all(&mut self, open: &str, items: E, give: E, close: &str) -> E {
         let list = E::method(E::global("Array"), "from", vec![items, give]);
-        add(vec![E::str(open), E::method(list, "join", vec![E::str(",")]), E::str(close)])
+        add(vec![
+            E::str(open),
+            E::method(list, "join", vec![E::str(",")]),
+            E::str(close),
+        ])
     }
 
     fn parts(&mut self, open: &str, parts: Vec<(TyId, E)>, close: &str) -> E {
@@ -105,7 +109,9 @@ impl Writer<'_> {
             }
             Ty::Tuple(parts) => {
                 let parts = (0..).zip(parts);
-                let parts = parts.map(|(i, ty)| (*ty, x.clone().index(E::int(i)))).collect();
+                let parts = parts
+                    .map(|(i, ty)| (*ty, x.clone().index(E::int(i))))
+                    .collect();
                 self.parts("(", parts, ")")
             }
             Ty::Struct(id, _) => {
@@ -116,7 +122,9 @@ impl Writer<'_> {
                 });
                 self.parts("(", parts.collect(), ")")
             }
-            Ty::Enum(id, _) if is_plain(program, *id) => add(vec![E::str("."), checked("checkInt", x), E::str("()")]),
+            Ty::Enum(id, _) if is_plain(program, *id) => {
+                add(vec![E::str("."), checked("checkInt", x), E::str("()")])
+            }
             Ty::Enum(id, _) => {
                 let tag = x.clone().member("_tag");
                 let mut all = E::str("no such case");

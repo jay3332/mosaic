@@ -45,14 +45,17 @@ pub fn on_type(question: &Question) -> Reply {
     match format_range(question.text(), closing.start..closing.end) {
         Ok(Some(edit)) => {
             let line = question.source().line_index(closing.start);
-            let last = question.source().line_start(line) + question.source().line_text(line).len() as u32;
+            let last =
+                question.source().line_start(line) + question.source().line_text(line).len() as u32;
             let open = opening(question, closing.start).unwrap_or(closing.start);
-            let first = question.source().line_start(question.source().line_index(open));
+            let first = question
+                .source()
+                .line_start(question.source().line_index(open));
             let all = one(question, Some(edit));
             let keep = |json: &Json| {
-                let span = json.get("range").map(|range| {
-                    crate::protocol::read_range(range, question.source(), FileId(0))
-                });
+                let span = json
+                    .get("range")
+                    .map(|range| crate::protocol::read_range(range, question.source(), FileId(0)));
                 span.is_some_and(|span| span.is_ok_and(|s| first <= s.start && s.end <= last))
             };
             Ok(match all {
@@ -67,7 +70,9 @@ pub fn on_type(question: &Question) -> Reply {
 /// Where the brace is that one at a position closes.
 fn opening(question: &Question, closing: u32) -> Option<u32> {
     let tokens = question.parsed().tokens.iter();
-    let before: Vec<_> = tokens.take_while(|token| token.span.start < closing).collect();
+    let before: Vec<_> = tokens
+        .take_while(|token| token.span.start < closing)
+        .collect();
     let mut depth = 0;
     for token in before.iter().rev() {
         match token.kind {
@@ -163,7 +168,11 @@ fn shortest(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
         let mut k = -d;
         while k <= d {
             let is_down = k == -d || (k != d && far[at(k - 1)] < far[at(k + 1)]);
-            let mut x = if is_down { far[at(k + 1)] } else { far[at(k - 1)] + 1 };
+            let mut x = if is_down {
+                far[at(k + 1)]
+            } else {
+                far[at(k - 1)] + 1
+            };
             while x < n && x - k < m && a[x as usize] == b[(x - k) as usize] {
                 x += 1;
             }
@@ -223,9 +232,8 @@ mod tests {
         let new = "a\nb(1)\nc\n\nd\n";
         let found = changes(old, new);
         assert_eq!(apply(old, &found), new);
-        let wanted = [(2, 6, "b(".to_owned()), (13, 15, String::new())];
-        assert_eq!(found[1], wanted[1]);
-        assert_eq!(found.len(), 2);
+        let wanted = [(2, 7, "b(".to_owned()), (12, 14, String::new())];
+        assert_eq!(found, wanted);
     }
 
     #[test]
@@ -233,7 +241,9 @@ mod tests {
         // A small generator, because the same texts have to come up every time.
         let mut seed = 7u64;
         let mut random = |n: u64| {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (seed >> 33) % n
         };
         for _ in 0..2000 {

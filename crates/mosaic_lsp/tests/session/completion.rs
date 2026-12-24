@@ -92,7 +92,10 @@ fn text_of<'a>(item: &'a Json, key: &str) -> &'a str {
 
 impl List {
     fn labels(&self) -> Vec<&str> {
-        self.items.iter().map(|item| text_of(item, "label")).collect()
+        self.items
+            .iter()
+            .map(|item| text_of(item, "label"))
+            .collect()
     }
 
     fn first(&self) -> &str {
@@ -139,16 +142,31 @@ fn first_is(cases: &[(&str, &str)]) {
 fn the_first_member_is_the_right_one() {
     first_is(&[
         ("func f(items: List<string>) -> int = items.cou‸", "count"),
-        ("func f(items: List<string>) -> List<int> = items.ma‸", "map"),
+        (
+            "func f(items: List<string>) -> List<int> = items.ma‸",
+            "map",
+        ),
         ("func f(name: string) -> string = name.tr‸", "trim"),
         ("func f(name: string) -> bool = name.is_e‸", "is_empty"),
-        ("struct P { x: int  y: int }\nfunc f(p: P) -> int = p.‸", "x"),
+        (
+            "struct P { x: int  y: int }\nfunc f(p: P) -> int = p.‸",
+            "x",
+        ),
         // The rest of the file doesn't parse.
-        ("struct P { x: int  y: int }\nfunc f(p: P) { let a = p.‸\n  let b = (\n}", "x"),
-        ("func f(items: List<string>) {\n  let n = items.co‸\n  let m = 1\n}", "count"),
+        (
+            "struct P { x: int  y: int }\nfunc f(p: P) { let a = p.‸\n  let b = (\n}",
+            "x",
+        ),
+        (
+            "func f(items: List<string>) {\n  let n = items.co‸\n  let m = 1\n}",
+            "count",
+        ),
         ("func f(a: string?) -> string = a.o‸", "or"),
         // A whole number is wanted, and only one of the members is one.
-        ("struct P { name: string  size: int }\nfunc f(p: P) -> int { return p.‸ }", "size"),
+        (
+            "struct P { name: string  size: int }\nfunc f(p: P) -> int { return p.‸ }",
+            "size",
+        ),
     ]);
 }
 
@@ -156,14 +174,32 @@ fn the_first_member_is_the_right_one() {
 fn the_first_value_fits() {
     first_is(&[
         ("func f(count: int, name: string) -> string = ‸", "name"),
-        ("func f(count: int, name: string) -> int { return ‸ }", "count"),
-        ("func f(is_on: bool) { let a: int = 1\n  if ‸ { } }", "is_on"),
+        (
+            "func f(count: int, name: string) -> int { return ‸ }",
+            "count",
+        ),
+        (
+            "func f(is_on: bool) { let a: int = 1\n  if ‸ { } }",
+            "is_on",
+        ),
         ("func f() { let total = 1\n  let b = to‸ }", "total"),
         ("func f() { let total = 1\n  tot‸\n}", "total"),
-        ("enum Size { case small  case large }\nfunc f() -> Size = .‸", "small"),
-        ("enum Size { case small  case large }\nfunc f() -> Size = .l‸", "large"),
-        ("enum Size { case small  case large }\nfunc f(s: Size) -> bool = s == .‸", "small"),
-        ("enum Size { case small  case large }\nfunc g(size: Size) {}\nfunc f() { g(.‸) }", "small"),
+        (
+            "enum Size { case small  case large }\nfunc f() -> Size = .‸",
+            "small",
+        ),
+        (
+            "enum Size { case small  case large }\nfunc f() -> Size = .l‸",
+            "large",
+        ),
+        (
+            "enum Size { case small  case large }\nfunc f(s: Size) -> bool = s == .‸",
+            "small",
+        ),
+        (
+            "enum Size { case small  case large }\nfunc g(size: Size) {}\nfunc f() { g(.‸) }",
+            "small",
+        ),
         ("func f(on: bool) {}\nfunc g() { f(on: tr‸) }", "true"),
     ]);
 }
@@ -185,7 +221,15 @@ fn words_come_where_they_fit() {
         assert!(!list.has(word), "`{word}` after a dot");
     }
     let list = editor.complete("‸");
-    for word in ["component", "func", "struct", "enum", "import", "app", "theme"] {
+    for word in [
+        "component",
+        "func",
+        "struct",
+        "enum",
+        "import",
+        "app",
+        "theme",
+    ] {
         assert!(list.has(word), "no `{word}` at the start");
     }
     assert!(!list.has("return") && !list.has("count"));
@@ -201,37 +245,67 @@ fn views_know_their_arguments() {
         ("component A { Row { Te‸ } }", "Text"),
         ("component A { Row(ga‸) { } }", "gap"),
         ("component A { Row(gap: ‸) { } }", "space.xxs"),
-        ("component A { Row(gap: ‸, padding: space.lg) { } }", "space.lg"),
+        ("component A { Row(gap: ‸, pad: space.lg) { } }", "space.lg"),
         ("component A { Row(gap: s‸) { } }", "space.xs"),
         ("component A { Row(align: .‸) { } }", "start"),
         ("component A { Button(on ‸) { \"a\" } }", "click"),
         ("component A { Button(on cl‸) { \"a\" } }", "click"),
-        ("import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }", "plant"),
+        (
+            "import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }",
+            "plant",
+        ),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("component A { Row(gap: space.sm, ‸) { } }");
     assert!(!list.has("gap"), "it is given already");
-    assert!(list.has("align") && list.has("padding"));
+    assert!(list.has("align") && list.has("pad"));
     let text = "import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }";
     let list = editor.complete(text);
     let labels = list.labels();
     assert_eq!(labels[..3], ["plant", "is_big", "on open"], "{labels:?}");
     let accepted = list.accept("on open");
-    assert!(accepted.contains("PlantCard(on open(name) => $0)"), "{accepted}");
+    assert!(
+        accepted.contains("PlantCard(on open(name) => $0)"),
+        "{accepted}"
+    );
 }
 
 #[test]
 fn accepting_writes_what_is_needed() {
     let mut editor = Editor::new();
     let cases = [
-        ("func g(a: int) {}\nfunc f() { g‸ }", "g", "func g(a: int) {}\nfunc f() { g($0) }"),
-        ("func go() {}\nfunc f() { g‸ }", "go", "func go() {}\nfunc f() { go() }"),
+        (
+            "func g(a: int) {}\nfunc f() { g‸ }",
+            "g",
+            "func g(a: int) {}\nfunc f() { g($0) }",
+        ),
+        (
+            "func go() {}\nfunc f() { g‸ }",
+            "go",
+            "func go() {}\nfunc f() { go() }",
+        ),
         // Parentheses that are there stay.
-        ("func go() {}\nfunc f() { g‸() }", "go", "func go() {}\nfunc f() { go() }"),
-        ("component A { Ro‸ }", "Row", "component A { Row {\n  $0\n} }"),
+        (
+            "func go() {}\nfunc f() { g‸() }",
+            "go",
+            "func go() {}\nfunc f() { go() }",
+        ),
+        (
+            "component A { Ro‸ }",
+            "Row",
+            "component A { Row {\n  $0\n} }",
+        ),
         // The rest of a word is replaced.
-        ("func f(total: int) = to‸taal", "total", "func f(total: int) = total"),
-        ("func f(name: string) {}\nfunc g() { f(‸) }", "name", "func f(name: string) {}\nfunc g() { f(name: ) }"),
+        (
+            "func f(total: int) = to‸taal",
+            "total",
+            "func f(total: int) = total",
+        ),
+        (
+            "func f(name: string) {}\nfunc g() { f(‸) }",
+            "name",
+            "func f(name: string) {}\nfunc g() { f(name: ) }",
+        ),
     ];
     for (text, label, wanted) in cases {
         let list = editor.complete(text);
@@ -318,7 +392,11 @@ fn templates_and_settings_are_known() {
     assert!(list.has("Primary"), "{:?}", list.labels());
     assert!(list.accept("Hushed").starts_with("import garden.{Hushed}"));
     let list = editor.complete("template Loud for Button { set ‸ }");
-    assert!(list.has("radius") && list.has("background"), "{:?}", list.labels());
+    assert!(
+        list.has("radius") && list.has("background"),
+        "{:?}",
+        list.labels()
+    );
     let list = editor.complete("component A { Text(\"a\") }\napp Small { ‸ }");
     assert!(list.has("title") && list.has("icon"), "{:?}", list.labels());
 }
@@ -327,7 +405,11 @@ fn templates_and_settings_are_known() {
 fn a_trigger_asks_only_where_little_fits() {
     let mut editor = Editor::new();
     let list = editor.complete_after("func f() { let a = ‸ }", Some(" "));
-    assert!(list.items.is_empty(), "anything fits here: {:?}", list.labels());
+    assert!(
+        list.items.is_empty(),
+        "anything fits here: {:?}",
+        list.labels()
+    );
     let list = editor.complete_after("component A { Row(gap: ‸) { } }", Some(" "));
     assert_eq!(list.first(), "space.xxs");
     let list = editor.complete_after("component A { Button(on ‸) { \"a\" } }", Some(" "));

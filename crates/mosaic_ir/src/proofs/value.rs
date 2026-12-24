@@ -33,8 +33,8 @@ pub(super) enum Val {
 /// For every case that is possible, its parts.
 pub(super) type Cases = Rc<[Option<Rc<[Loose]>>]>;
 
-/// What is known about something that isn't one value at hand: every item of a list, or what is in an optional if there is something.
-/// Numbers in it have no symbols of their own, since there may be none or many.
+/// What is known about something that isn't one value at hand: every item of a list, or what is in an optional if there is
+/// something. Numbers in it have no symbols of their own, since there may be none or many.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum Loose {
     /// There is no such value.
@@ -260,7 +260,8 @@ impl State {
         }
     }
 
-    /// Whether a value is one of those that `Loose` stands for at least by its bounds, and the same for all inside. Without symbols.
+    /// Whether a value is one of those that `Loose` stands for at least by its bounds, and the same for all inside. Without
+    /// symbols.
     pub fn is_within(value: &Loose, limit: &Loose) -> bool {
         let inside = |a: &Bounds, b: &Bounds| {
             b.lo <= a.lo && a.hi <= b.hi && b.not.is_none_or(|not| a.excludes(not))
