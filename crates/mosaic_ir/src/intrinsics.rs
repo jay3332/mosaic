@@ -3,7 +3,7 @@
 //! [`crate::FuncBody::Intrinsic`] names one as `type.function` with the type's name as in source, `list.push` and `List.push` being the
 //! same, or just `function` outside of a type.
 //!
-//! Two of them aren't in the standard library:
+//! [`crate::locale::CURRENT`] is gone after [`crate::mono`], so nobody implements it. Two aren't in the standard library:
 //! - `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing. The component `Router` is a slot with
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
@@ -20,6 +20,7 @@ pub struct IntrinsicInfo {
 
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
+    "ago_text",
     "char.code",
     "char.from_code",
     "char.is_letter",
@@ -37,12 +38,20 @@ const TOTAL: &[&str] = &[
     "color.mix",
     "color.parse",
     "color.red",
+    "compact_text",
+    "date_text",
+    "dates_text",
+    "days_ago_text",
+    "decimal",
     "decode",
+    "duration_text",
     "encode",
+    "first_weekday",
     "float.floored",
     "float.parse",
     "float.sqrt",
     "float.to_float32",
+    "has_24_hours",
     "image.bytes",
     "image.url",
     "int.from",
@@ -53,6 +62,7 @@ const TOTAL: &[&str] = &[
     "int64.to_float",
     "int64.to_int",
     "int8.from",
+    "is_weekend",
     "json.decode",
     "json.encode",
     "lanes.abs",
@@ -92,12 +102,24 @@ const TOTAL: &[&str] = &[
     "list.join",
     "list.push",
     "list.slice",
+    "list_text",
+    "locale.current",
+    "locale_name",
+    "locale_tag",
     "map.count",
     "map.get",
     "map.keys",
     "map.remove",
     "map.values",
+    "moment_text",
+    "money_digits",
+    "money_text",
+    "month_text",
+    "number_text",
     "oklch",
+    "percent_text",
+    "read_number",
+    "right_to_left",
     "router.view",
     "saturating_add",
     "saturating_sub",
@@ -122,12 +144,16 @@ const TOTAL: &[&str] = &[
     "string.upper",
     "theme.dark",
     "theme.light",
+    "time_text",
+    "times_text",
     "uint16.from",
     "uint32.from",
     "uint64.from",
     "uint64.to_int64",
     "uint8.clamped",
     "uint8.from",
+    "unit_text",
+    "weekday_text",
     "wrapping_add",
     "wrapping_mul",
     "wrapping_sub",

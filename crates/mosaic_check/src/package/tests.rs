@@ -215,6 +215,35 @@ fn a_package_from_every_path_into_it() {
 }
 
 #[test]
+fn both_endings_mean_the_same() {
+    let folder = Folder::new("endings");
+    folder.write("hello.mosaic", "app Hello { }\n");
+    let loaded = folder.load("hello.mosaic");
+    assert_eq!(modules(&loaded.project), ["hello.mosaic"]);
+    assert!(loaded.diagnostics.is_empty());
+
+    folder.write("mail/mosaic.toml", "name = \"mail\"\nversion = \"0.1.0\"\n");
+    folder.write("mail/src/mail.mos", "");
+    folder.write("mail/src/cards/row.mosaic", "");
+    folder.write("mail/src/Wrong.mosaic", "");
+    folder.write("mail/src/notes.mosaics", "");
+    let loaded = folder.load("mail");
+    assert_eq!(
+        modules(&loaded.project),
+        ["Wrong.mosaic", "cards/row.mosaic", "mail.mos"]
+    );
+    let [error] = &loaded.diagnostics[..] else {
+        panic!("{:?}", loaded.diagnostics);
+    };
+    assert!(
+        error
+            .notes
+            .iter()
+            .any(|note| note.contains("Rename `Wrong.mosaic`, for example to `wrong.mosaic`"))
+    );
+}
+
+#[test]
 fn paths_that_lead_nowhere() {
     let folder = Folder::new("nowhere");
     folder.write("examples/a.mos", "");

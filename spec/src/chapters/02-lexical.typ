@@ -9,7 +9,7 @@ Only #sec("grammar") uses the tokens; nothing in this chapter depends on what a 
 
 == Source text <lexical-source>
 
-A program is written in files whose names end in `.mos`. Each file is one #term[module].
+A program is written in files whose names end in `.mos` or `.mosaic`, which mean the same. Each file is one #term[module].
 
 A file is a sequence of bytes that must be valid UTF-8.
 It is read as a sequence of #term("character")[characters]. In this text a character is always a Unicode scalar value: a number from 0 to 10FFFF in base 16, without D800 to DFFF.

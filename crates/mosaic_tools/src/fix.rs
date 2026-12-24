@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::json::Json;
+use mosaic_base::source::is_code;
 use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, Span, obj};
 use mosaic_check::package::read_manifest;
 
@@ -81,7 +82,7 @@ pub fn fix(workspace: &mut Workspace, likely: bool) -> Result<Fixes, Failure> {
             save(changed)?;
         }
         all.applied.extend(fixes.applied);
-        let is_manifest = |changed: &Changed| !changed.path.ends_with(".mos");
+        let is_manifest = |changed: &Changed| !is_code(&changed.path);
         let again = fixes.changed.iter().any(is_manifest);
         for new in fixes.changed {
             match all.changed.iter_mut().find(|old| old.place == new.place) {
@@ -255,7 +256,7 @@ impl State {
             }
             let before = workspace.sources().file(file).text.clone();
             self.changed.entry(file).or_insert(before);
-            if !workspace.sources().file(file).path.ends_with(".mos") {
+            if !is_code(&workspace.sources().file(file).path) {
                 self.manifests.insert(file);
             }
             workspace.change(file, text);
@@ -337,7 +338,7 @@ impl State {
             }
             after.push_str(before.get(at..)?);
             let mut unformatted = None;
-            if source.path.ends_with(".mos") {
+            if is_code(&source.path) {
                 let parsed = workspace.project().parsed(file);
                 if parsed.is_ok() {
                     let new = mosaic_syntax::parse(file, &after);

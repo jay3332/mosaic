@@ -27,7 +27,7 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 ## 2 Lexical structure
 
-Files are UTF-8 with extension `.mos`. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
+Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).
@@ -242,7 +242,7 @@ Names are looked up among built-in types, locals, token groups, members, the mod
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 
-**Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single `.mos` file is a package. Sources are in `src` unless `source` says otherwise.
+**Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
 ```toml
 name = "mail"
