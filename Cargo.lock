@@ -280,6 +280,7 @@ dependencies = [
  "mosaic_abi",
  "mosaic_base",
  "mosaic_ir",
+ "mosaic_package",
  "mosaic_solver",
  "mosaic_syntax",
 ]
@@ -360,6 +361,14 @@ name = "mosaic_layout"
 version = "0.1.0"
 dependencies = [
  "mosaic_abi",
+]
+
+[[package]]
+name = "mosaic_package"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_syntax",
 ]
 
 [[package]]

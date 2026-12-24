@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use super::super::*;
+use super::*;
 use crate::Project;
 
 /// A folder that is removed at the end.
@@ -728,7 +728,7 @@ fn the_examples_load() {
 #[test]
 fn the_whole_library_is_in_the_compiler() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std");
-    let files = super::super::files::find(&root).unwrap();
+    let files = super::files::find(&root).unwrap();
     assert!(!files.is_empty());
     let project = Project::new();
     let inside: Vec<_> = project.files().collect();

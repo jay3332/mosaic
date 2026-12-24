@@ -5,14 +5,14 @@ use std::path::{Component, Path, PathBuf};
 use std::{env, fs, io};
 
 use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
+use mosaic_package::git::{Files, Problem, Store, default_cache, same_repository};
+use mosaic_package::resolve::{Choice, Wanted, choose};
+use mosaic_package::toml::{CODE, quote};
+use mosaic_package::{
+    Dependency, Link, Lock, LockedVersion, Manifest, Source, Version, read_manifest,
+};
 
 use super::files;
-use super::git::{Files, Problem, Store, default_cache, same_repository};
-use super::lock::{Lock, LockedVersion};
-use super::manifest::{Dependency, Link, Manifest, Source, read_manifest};
-use super::resolve::{Choice, Wanted, choose};
-use super::toml::{CODE, quote};
-use super::version::Version;
 use crate::project::{PackageId, Project};
 
 /// Loads the package that a file or folder belongs to. See [`Loader::load`].

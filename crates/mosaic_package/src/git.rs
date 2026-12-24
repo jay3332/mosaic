@@ -23,7 +23,7 @@ use super::version::Version;
 
 /// The files of a version.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) struct Files {
+pub struct Files {
     pub folder: PathBuf,
     pub commit: String,
     pub hash: String,
@@ -31,7 +31,7 @@ pub(super) struct Files {
 
 /// Why there are no files.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) enum Problem {
+pub enum Problem {
     /// The repository has only these versions.
     NoTag(Vec<Version>),
     /// Two tags for the version name different commits.
@@ -52,7 +52,7 @@ pub(super) enum Problem {
 
 type Get<T> = Result<T, Problem>;
 
-pub(super) struct Store {
+pub struct Store {
     pub cache: PathBuf,
     pub offline: bool,
 }
@@ -169,7 +169,7 @@ impl Store {
 }
 
 /// Where the cache is unless something else is wanted: `$MOSAIC_CACHE`, or the place that the system has for this.
-pub(super) fn default_cache() -> PathBuf {
+pub fn default_cache() -> PathBuf {
     let folder = |name: &str| {
         env::var_os(name)
             .filter(|path| !path.is_empty())
@@ -189,7 +189,7 @@ pub(super) fn default_cache() -> PathBuf {
 }
 
 /// The same for two ways to write the same address.
-pub(super) fn same_repository(url: &str) -> String {
+pub fn same_repository(url: &str) -> String {
     let url = url.trim_end_matches('/');
     let url = url.strip_suffix(".git").unwrap_or(url);
     // Hosts don't care about upper and lower case, paths can.
@@ -228,7 +228,7 @@ fn cache_problem(place: &Path, error: &io::Error) -> Problem {
 // The files.
 
 /// The hash of all files in a folder: of a list with the hash and path of each, sorted by path.
-pub(super) fn hash_files(folder: &Path) -> io::Result<String> {
+pub fn hash_files(folder: &Path) -> io::Result<String> {
     fn collect(
         folder: &Path,
         prefix: &str,

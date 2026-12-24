@@ -1,7 +1,5 @@
 //! The parts by themselves: the reader for TOML, manifests, versions, choosing, the lock, and hashes.
 
-mod loading;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
@@ -10,7 +8,7 @@ use mosaic_base::{Diagnostic, FileId};
 use super::manifest::{Source, read_manifest};
 use super::resolve::{Wanted, choose};
 use super::toml::{Kind, Value};
-use super::{files, git, lock, sha256, toml, version::Version};
+use super::{git, lock, names, sha256, toml, version::Version};
 
 const FILE: FileId = FileId(0);
 
@@ -424,7 +422,7 @@ fn versions_and_tags() {
 #[test]
 fn names_of_modules() {
     for name in ["main", "track_row", "a1", "component", "theme"] {
-        assert!(files::is_module_name(name), "{name}");
+        assert!(names::is_module_name(name), "{name}");
     }
     for name in [
         "Main",
@@ -438,7 +436,7 @@ fn names_of_modules() {
         "a.b",
         "Überall",
     ] {
-        assert!(!files::is_module_name(name), "{name}");
+        assert!(!names::is_module_name(name), "{name}");
     }
 }
 
