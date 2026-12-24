@@ -33,6 +33,22 @@ impl Languages {
         }
     }
 
+    /// Takes one text with rules and tables apart, as `data::Packed` writes it.
+    pub fn read(text: &'static str) -> Languages {
+        let start = |text: &str| {
+            let begins = text.starts_with('=').then_some(0);
+            begins.or_else(|| text.find("\n=").map(|at| at + 1))
+        };
+        let (rules, mut rest) = text.split_at(start(text).unwrap_or(text.len()));
+        let mut tables = Vec::new();
+        while let Some((tag, table)) = rest.strip_prefix('=').and_then(|r| r.split_once('\n')) {
+            let (table, next) = table.split_at(start(table).unwrap_or(table.len()));
+            tables.push((tag.into(), table));
+            rest = next;
+        }
+        Languages::new(rules, tables)
+    }
+
     /// The tag of the nearest locale that the program has, for languages in the order of somebody's preference.
     pub fn choose(&self, wanted: &[&str]) -> String {
         self.nearest(wanted).0

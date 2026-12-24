@@ -231,6 +231,17 @@ pub struct Packed {
     pub tables: Vec<(String, String)>,
 }
 
+impl Packed {
+    /// Everything as one text, which [`Languages::read`] takes apart: the rules, then `=de` before each table.
+    pub fn text(&self) -> String {
+        let mut text = self.rules.clone();
+        for (tag, table) in &self.tables {
+            text += &["=", tag, "\n", table].concat();
+        }
+        text
+    }
+}
+
 /// Packs what a program needs. `functions` are those of the standard library that it calls, by their names there. The units that it
 /// uses are among `words`, which may have any other text too. A language without a table is left out, and with none it is English.
 pub fn packed(languages: &[&str], functions: &[&str], words: &[&str]) -> Packed {
@@ -387,6 +398,28 @@ mod tests {
             }
         }
         assert!(pack("tlh", &[]).is_none());
+    }
+
+    #[test]
+    fn a_program_can_have_everything_in_one_text() {
+        for tags in [&["en"][..], &["de", "en", "zh-Hant"], &["no language"]] {
+            let packed = packed(tags, &["date_text", "locale_name"], &[]);
+            let tables = packed.tables.iter().map(|(tag, table)| {
+                let table: &str = Box::leak(table.clone().into_boxed_str());
+                (tag.clone().into(), table)
+            });
+            let apart = Languages::new(packed.rules.clone(), tables.collect());
+            let read = Languages::read(Box::leak(packed.text().into_boxed_str()));
+            for tag in ["en-GB", "de-AT", "zh-TW", "fr"] {
+                assert_eq!(read.choose(&[tag]), apart.choose(&[tag]));
+                assert_eq!(read.name(tag), apart.name(tag));
+                let text = |languages: &Languages| languages.date_text(2026, 12, 24, 3, tag);
+                assert_eq!(text(&read), text(&apart));
+                assert!(text(&read).len() > 10, "{}", text(&read));
+            }
+        }
+        // Something that isn't such a text gives a program without marks and names, as one without a table.
+        assert_eq!(Languages::read("").number_text("1234", "en"), "1234");
     }
 
     #[test]
