@@ -293,7 +293,8 @@ impl Place<'_> {
     }
 }
 
-struct Has(Var, bool);
+/// Whether something mentions a variable.
+pub(super) struct Has(pub Var, pub bool);
 
 impl Visit for Has {
     fn expr(&mut self, e: &Expr) {

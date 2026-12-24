@@ -4,7 +4,7 @@ use mosaic_interp::value as interp;
 use mosaic_ir::{IntTy, Program, Ty, TyId};
 use mosaic_solver::{Model, Rational};
 
-use crate::answer::Shown;
+use crate::answer::{Input, Shown};
 use crate::exec::{Leaf, Leaves, Machine, optional_name};
 use crate::value::{List, Value};
 
@@ -364,6 +364,15 @@ impl Fixed {
                 Shown::Case(name, all(parts, types_of_case(program, base, *tag)))
             }
             (Self::Case(..), _) => Shown::Nothing,
+            (Self::Parts(parts), Ty::Struct(id, _)) => {
+                let decl = &program.structs[*id];
+                let fields = decl.fields.iter().zip(parts);
+                let fields = fields.map(|(field, part)| Input {
+                    path: field.name.to_string(),
+                    value: part.shown(program, field.ty),
+                });
+                Shown::Struct(decl.name.to_string(), fields.collect())
+            }
             (Self::Parts(parts), _) => Shown::Parts(all(parts, types_of_parts(program, base))),
             (Self::List(items), _) => {
                 let item = item_of(base).unwrap_or(ty);

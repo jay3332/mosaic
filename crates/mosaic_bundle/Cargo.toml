@@ -1,0 +1,18 @@
+[package]
+name = "mosaic_bundle"
+description = "Packages for every system: .app, .dmg, .exe, .msi, .deb, AppImage, .apk, .aab and projects for Xcode"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_image = { workspace = true, features = ["svg"] }
+# Compression. Both are small, and only the tool has them, never a program that Mosaic makes.
+miniz_oxide = { version = "0.8", features = ["with-alloc"], default-features = false }
+# Random numbers for the key of a test package.
+getrandom = "0.3"
+
+[lints]
+workspace = true

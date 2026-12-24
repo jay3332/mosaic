@@ -1,0 +1,139 @@
+//! A whole month. Arrow keys go from day to day.
+
+import agenda.{Event, agenda, time_text}
+
+/// How many events a day shows before it counts the rest.
+const shown = 3
+
+/// The Monday on or before the first day of the month.
+func first_cell(day: Date) -> Date {
+  let first = day.first_of_month
+  return first.plus_days(-first.weekday.number)
+}
+
+export component MonthView {
+  property day: Date
+  property today: Date
+  event open(event: Event)
+  event create(event: Event)
+  event choose(day: Date)
+  consume focus
+
+  computed start = first_cell(day)
+  computed weeks = (day.first_of_month.plus_months(1).days_since(start) + 6) / 7
+
+  func go(days: int) {
+    let next = day.plus_days(days)
+    choose(next)
+    focus.to(next.iso)
+  }
+
+  Column(width: .fill, height: .fill) {
+    Grid(columns: 7, border_bottom: color.line) {
+      for name in Weekday.cases {
+        Text(
+          if self.width < 700px { name.title.slice(0, 3) } else { name.title },
+          font: font.caption,
+          color: color.text_muted,
+          pad: space.sm,
+        )
+      }
+    }
+    Grid(
+      columns: 7,
+      fill: true,
+      label: "${day.month_name} ${day.year}",
+      role: .table,
+      on key(k) {
+        match k.named {
+          case left => go(-1)
+          case right => go(1)
+          case up => go(-7)
+          case down => go(7)
+          case page_up => choose(day.plus_months(-1))
+          case page_down => choose(day.plus_months(1))
+          case _ => return false
+        }
+        return true
+      },
+    ) {
+      for i in 0..<weeks * 7 {
+        DayCell(
+          id: start.plus_days(i).iso,
+          day: start.plus_days(i),
+          outside: start.plus_days(i).month != day.month,
+          chosen: start.plus_days(i) == day,
+          today: start.plus_days(i) == today,
+          on choose(d) => choose(d),
+          on open(e) => open(e),
+          on create(e) => create(e),
+        )
+      }
+    }
+  }
+}
+
+component DayCell {
+  property day: Date
+  property outside: bool
+  property chosen: bool
+  property today: bool
+  event choose(day: Date)
+  event open(event: Event)
+  event create(event: Event)
+  consume agenda
+
+  computed events = agenda.on_day(day)
+
+  Column(
+    role: .cell,
+    label: "${day.long}, ${events.count.of("event", "events")}",
+    focusable: true,
+    selected: chosen,
+    pad: space.xs,
+    gap: space.xxs,
+    width: .fill,
+    min_height: 72px,
+    clip: true,
+    background: if chosen { color.accent_soft } else if outside { color.surface_sunken } else { .clear },
+    border_bottom: color.line,
+    border_end: color.line,
+    on click => choose(day),
+    on double_click => create(Event(id: "", title: "", day: day, start: 540, end: 600)),
+  ) {
+    Text(
+      "${day.day}",
+      font: if today { font.small.numeric.bold } else { font.small.numeric },
+      color: if today { color.text_accent } else if outside { color.text_muted } else { color.text },
+    )
+    if self.width < 80px {
+      if !events.is_empty { Dot(tone: .accent) }
+    } else {
+      for event in events.take(shown) key event.id {
+        Row(
+          role: .button,
+          label: "${event.title}, ${event.hours}",
+          gap: space.xs,
+          pad_x: space.xs,
+          radius: radius.xs,
+          font: font.caption,
+          background: event.kind.fill,
+          color: event.kind.ink,
+          cursor: .pointer,
+          on click => open(event),
+        ) {
+          Text(event.title, overflow: .ellipsis, fill: true)
+          Text(time_text(event.start), font: font.caption.numeric)
+        }
+      }
+      if events.count > shown {
+        Text("${events.count - shown} more", font: font.caption, color: color.text_muted, pad_x: space.xs)
+      }
+    }
+  }
+}
+
+test "a month begins on a Monday" {
+  expect first_cell(Date(2026, 3, 17)).iso == "2026-02-23"
+  expect first_cell(Date(2026, 6, 30)).iso == "2026-06-01"
+}

@@ -4,7 +4,7 @@ use mosaic_scene::{Input, Scene};
 use mosaic_tui::{App, Event, Notice, Options, RequestId, Shell, Target};
 
 use super::with;
-use crate::abi::{self, c_text};
+use crate::abi;
 use crate::ops::{self, Answer};
 use crate::runtime::at_work;
 use crate::services::{self, Wish};
@@ -194,10 +194,8 @@ impl App for Program {
 }
 
 pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
-    // SAFETY: the program has C strings there.
-    let title = unsafe { c_text(app.title) };
     let options = Options {
-        title: title.to_owned(),
+        title: super::title_of(app).to_owned(),
         ..Options::default()
     };
     let mut program = Program {

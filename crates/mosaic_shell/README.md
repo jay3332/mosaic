@@ -21,7 +21,8 @@ impl App for Program {
 - **GPU**: with `Presentation::External` the frame has no pixels, and `cx.raw_window(id)` gives the handles of `raw-window-handle`. The rhythm of
   frames is the same.
 - **Our own GPU renderer**: with the feature `gpu`, `gpu::Graphics` decides whether `mosaic_gpu` can paint a window, does so, and lets it go on with pixels
-  when it can't. The environment variable `MOSAIC_RENDERER` forces `cpu` or `gpu`. Linux, BSD and Windows only.
+  when it can't. The environment variable `MOSAIC_RENDERER` forces `cpu` or `gpu`. Metal on macOS and
+  iOS, OpenGL on Linux, BSD and Windows.
 - **Text input**: tell `set_text_input` about the focused field. Text then arrives as `Ime` events or as the `text` of keys, never as both.
 - **Waiting costs nothing**: a window without events doesn't wake the processor. The tests count that.
 

@@ -181,7 +181,9 @@ extern "C" fn fake_reset() {
     // SAFETY: only one thread.
     unsafe { mos_blocks += OWN_BLOCKS.replace(0) };
     let app = with(|rt| rt.app);
-    SHEET.replace(Some(with(|rt| std::mem::replace(&mut rt.sheet, Sheet::new(app)))));
+    SHEET.replace(Some(with(|rt| {
+        std::mem::replace(&mut rt.sheet, Sheet::new(app))
+    })));
     runtime::end();
     VALUES.borrow_mut().clear();
     WANTED.borrow_mut().clear();
@@ -225,7 +227,9 @@ fn children(node: Number) -> Vec<Number> {
             return Vec::new();
         };
         let ids: Vec<NodeId> = scene.children(id).collect();
-        ids.into_iter().filter_map(|id| rt.nodes.number(window, id)).collect()
+        ids.into_iter()
+            .filter_map(|id| rt.nodes.number(window, id))
+            .collect()
     })
 }
 
@@ -250,7 +254,9 @@ extern "C" fn fake_tree(root: Number, _: bool) {
             _ => String::new(),
         };
         println!("{:1$}{2:?}{text}", "", depth * 2, kind);
-        children(node).into_iter().for_each(|child| show(child, depth + 1));
+        children(node)
+            .into_iter()
+            .for_each(|child| show(child, depth + 1));
     }
     children(root).into_iter().for_each(|child| show(child, 0));
 }
@@ -314,7 +320,9 @@ unsafe extern "C" fn fake_send(node: Number, event: u32, data: *const c_void) ->
         let (disabled, listens, parent) = with(|rt| {
             let more = rt.nodes.get(node).and_then(|entry| entry.more.as_ref());
             let listens = more.is_some_and(|more| {
-                more.listeners.iter().any(|l| events_of(l).any(|other| other == event))
+                more.listeners
+                    .iter()
+                    .any(|l| events_of(l).any(|other| other == event))
             });
             let window = rt.nodes.get(node).map_or(0, |entry| entry.window);
             let found = rt.at(node);
@@ -419,5 +427,8 @@ extern "C" fn fake_scroll(node: Number, from: u32, to: u32) {
 #[unsafe(no_mangle)]
 extern "C" fn fake_total(node: Number) -> u32 {
     let totals = TOTALS.borrow();
-    totals.iter().find(|(other, _)| *other == node).map_or(0, |(_, total)| *total)
+    totals
+        .iter()
+        .find(|(other, _)| *other == node)
+        .map_or(0, |(_, total)| *total)
 }

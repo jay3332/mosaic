@@ -1,0 +1,93 @@
+//! What the game looks like: the well with everything in it, and small pictures of single pieces.
+
+import game.{Game, Piece, Shape, columns, rows}
+
+func tint(shape: Shape) -> Color = match shape {
+  case i => color.data_1
+  case o => color.data_2
+  case t => color.data_3
+  case s => color.data_4
+  case z => color.data_5
+  case j => color.data_6
+  case l => color.accent
+}
+
+/// One square with a lighter upper edge, so that neighbors of one color can be told apart.
+func square(canvas: Canvas, x: int, y: int, unit: px, paint: Color) {
+  let rect = Rect(unit * x, unit * y, unit, unit).inset(max(unit * 0.04, 0.5px))
+  canvas.fill_rect(rect, paint, radius: unit * 0.12)
+  canvas.fill_rect(Rect(rect.x, rect.y, rect.width, unit * 0.16), paint.lighter(0.12), radius: unit * 0.08)
+}
+
+export draw Well(game: Game, line: Color = color.line, dim: bool = false) {
+  func paint(canvas: Canvas, size: Size) {
+    let unit = size.width / columns
+    for column in 1..<columns {
+      canvas.line(Point(unit * column, 0px), Point(unit * column, size.height), Stroke(1px, line))
+    }
+    for (y, row) in game.well.enumerated() {
+      for (x, shape) in row.enumerated() {
+        if let found = shape { square(canvas, x, y, unit, tint(found)) }
+      }
+    }
+    if !game.over {
+      for (x, y) in game.ghost.squares {
+        let rect = Rect(unit * x, unit * y, unit, unit).inset(1px)
+        canvas.stroke_rect(rect, Stroke(2px, tint(game.piece.shape).faded(50%)), radius: unit * 0.12)
+      }
+      for (x, y) in game.piece.squares { square(canvas, x, y, unit, tint(game.piece.shape)) }
+    }
+    if dim {
+      canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.scrim)
+    }
+  }
+}
+
+draw Small(shape: Shape) {
+  func paint(canvas: Canvas, size: Size) {
+    let unit = size.width / 4.0
+    let start = (size.width - unit * shape.size) / 2.0
+    canvas.translate(Point(start, unit * 0.5))
+    for (x, y) in shape.squares { square(canvas, x, y, unit, tint(shape)) }
+  }
+}
+
+/// A piece beside the well, with its name above.
+export component Preview {
+  property title: string
+  property shape: Shape?
+
+  Column(gap: space.xs, align: .start) {
+    Text(title, font: font.small, color: color.text_muted)
+    Box(width: 80px, height: 56px) {
+      if let found = shape {
+        Small(shape: found, role: .image, label: "$title: ${name(found)}")
+      }
+    }
+  }
+}
+
+/// What the letter looks like, for those who can't see it.
+export func name(shape: Shape) -> string = match shape {
+  case i => "long bar"
+  case o => "square"
+  case t => "T"
+  case s => "S"
+  case z => "Z"
+  case j => "J"
+  case l => "L"
+}
+
+/// In words, how high it is in each column from the left.
+export func heights(game: Game) -> string = (0..<columns)
+  .map(x => {
+    let top = game.well.find_index(row => row[x] != none) ?? rows
+    return "${rows - top}"
+  })
+  .join(" ")
+
+test "tells the heights" {
+  var game = Game(piece: Piece(shape: .o, x: 0), next: .o)
+  game.drop([.o, .t])
+  expect heights(game) == "2 2 0 0 0 0 0 0 0 0"
+}

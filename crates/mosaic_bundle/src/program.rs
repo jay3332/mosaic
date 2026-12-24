@@ -1,0 +1,332 @@
+//! Finished programs, and what their headers say about them.
+
+use crate::Error;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+/// A system that programs are made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(missing_docs)]
+pub enum System {
+    MacOs,
+    Windows,
+    Linux,
+    Android,
+    Ios,
+    /// The simulators of Xcode, whose programs are different ones.
+    IosSimulator,
+}
+
+impl fmt::Display for System {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            System::MacOs => "macOS",
+            System::Windows => "Windows",
+            System::Linux => "Linux",
+            System::Android => "Android",
+            System::Ios => "iOS",
+            System::IosSimulator => "the simulators of iOS",
+        })
+    }
+}
+
+/// A kind of processor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[allow(missing_docs)]
+pub enum Arch {
+    X86,
+    X86_64,
+    Arm,
+    Arm64,
+}
+
+/// A program for one system and one kind of processor. On Android, a library with the program in it.
+#[derive(Clone, Debug)]
+pub struct Program {
+    /// The file.
+    pub path: PathBuf,
+    /// What it runs on.
+    pub system: System,
+    /// What it runs on.
+    pub arch: Arch,
+    /// The oldest version of macOS or iOS on which it starts.
+    pub(crate) oldest: Option<(u32, u32)>,
+    pub(crate) data: Vec<u8>,
+}
+
+impl Program {
+    /// Reads a program and finds out from its header what it is for.
+    pub fn read(path: &Path) -> Result<Program, Error> {
+        let data = std::fs::read(path).map_err(|e| Error::file(path, e))?;
+        let wrong = |why: &str| Error::program(path, why);
+        let (system, arch, oldest) = match data.get(..4) {
+            Some([0xcf, 0xfa, 0xed, 0xfe]) => mach_o(&data),
+            Some([0xca, 0xfe, 0xba, 0xbe | 0xbf]) => {
+                let why = "holds programs for several processors. Give each of them as a file of its own: they are put together here";
+                return Err(wrong(why));
+            }
+            Some([0x7f, b'E', b'L', b'F']) => elf(&data).map(|(s, a)| (s, a, None)),
+            Some([b'M', b'Z', ..]) => pe(&data).map(|a| (System::Windows, a, None)),
+            _ => return Err(wrong("isn't a program that I know")),
+        }
+        .ok_or_else(|| wrong("is a kind of program or library that can't be packed"))?;
+        Ok(Program {
+            path: path.to_owned(),
+            system,
+            arch,
+            oldest,
+            data,
+        })
+    }
+}
+
+/// The programs for a system in a fixed order. For iOS, those for its simulators come with them.
+pub(crate) fn choose(programs: &[Program], system: System) -> Result<Vec<&Program>, Error> {
+    let fits = |p: &&Program| {
+        p.system == system || system == System::Ios && p.system == System::IosSimulator
+    };
+    let mut chosen: Vec<&Program> = programs.iter().filter(fits).collect();
+    if chosen.is_empty() {
+        return Err(Error::NoProgram(system));
+    }
+    chosen.sort_by_key(|p| (p.system == System::IosSimulator, p.arch));
+    if let Some(two) = chosen
+        .windows(2)
+        .find(|two| (two[0].system, two[0].arch) == (two[1].system, two[1].arch))
+    {
+        let why = format!(
+            "is for the same system and processor as {}",
+            two[0].path.display()
+        );
+        return Err(Error::program(&two[1].path, why));
+    }
+    Ok(chosen)
+}
+
+pub(crate) fn u16_at(data: &[u8], at: usize) -> Option<u16> {
+    let bytes = data.get(at..at.checked_add(2)?)?;
+    Some(u16::from_le_bytes(bytes.try_into().ok()?))
+}
+
+pub(crate) fn u32_at(data: &[u8], at: usize) -> Option<u32> {
+    let bytes = data.get(at..at.checked_add(4)?)?;
+    Some(u32::from_le_bytes(bytes.try_into().ok()?))
+}
+
+pub(crate) fn u64_at(data: &[u8], at: usize) -> Option<u64> {
+    let bytes = data.get(at..at.checked_add(8)?)?;
+    Some(u64::from_le_bytes(bytes.try_into().ok()?))
+}
+
+type Oldest = Option<(u32, u32)>;
+
+fn mach_o(data: &[u8]) -> Option<(System, Arch, Oldest)> {
+    let arch = match u32_at(data, 4)? {
+        0x0100_0007 => Arch::X86_64,
+        0x0100_000c => Arch::Arm64,
+        _ => return None,
+    };
+    // Only programs, no libraries.
+    if u32_at(data, 12)? != 2 {
+        return None;
+    }
+    let mut at = 32;
+    for _ in 0..u32_at(data, 16)? {
+        let (platform, version) = match u32_at(data, at)? {
+            0x32 => (u32_at(data, at + 8)?, u32_at(data, at + 12)?),
+            // Older ways to say it.
+            0x24 => (1, u32_at(data, at + 8)?),
+            0x25 if arch == Arch::X86_64 => (7, u32_at(data, at + 8)?),
+            0x25 => (2, u32_at(data, at + 8)?),
+            _ => {
+                at = at.checked_add(u32_at(data, at + 4)? as usize)?;
+                continue;
+            }
+        };
+        let system = match platform {
+            1 => System::MacOs,
+            2 => System::Ios,
+            7 => System::IosSimulator,
+            _ => return None,
+        };
+        return Some((system, arch, Some((version >> 16, version >> 8 & 255))));
+    }
+    Some((System::MacOs, arch, None))
+}
+
+fn pe(data: &[u8]) -> Option<Arch> {
+    let at = u32_at(data, 0x3c)? as usize;
+    if data.get(at..at + 4)? != b"PE\0\0" || u16_at(data, at + 22)? & 0x2000 != 0 {
+        return None;
+    }
+    match u16_at(data, at + 4)? {
+        0x14c => Some(Arch::X86),
+        0x8664 => Some(Arch::X86_64),
+        0xaa64 => Some(Arch::Arm64),
+        _ => None,
+    }
+}
+
+fn elf(data: &[u8]) -> Option<(System, Arch)> {
+    let elf = Elf::new(data)?;
+    let arch = elf.arch?;
+    let is_library = u16_at(data, 16)? == 3;
+    let starter = elf.segments.iter().find(|s| s.kind == 3);
+    let is_android = elf.segments.iter().any(|s| {
+        s.kind == 4
+            && elf
+                .bytes(s)
+                .is_some_and(|b| b.windows(8).any(|w| w == b"Android\0"))
+    });
+    if is_android {
+        // A program for its command line can't be an app.
+        return (is_library && starter.is_none()).then_some((System::Android, arch));
+    }
+    // Static programs have no starter either, but they do have a place where they begin.
+    let is_program = !is_library || starter.is_some() || elf.entry != 0;
+    is_program.then_some((System::Linux, arch))
+}
+
+/// The parts of an ELF file that matter for packages.
+pub(crate) struct Elf<'a> {
+    data: &'a [u8],
+    is_64: bool,
+    arch: Option<Arch>,
+    entry: u64,
+    segments: Vec<Segment>,
+    /// The size up to the end of the table of sections, which is the last thing in the file.
+    pub size: u64,
+}
+
+struct Segment {
+    kind: u32,
+    offset: u64,
+    address: u64,
+    size: u64,
+    align: u64,
+}
+
+/// What a program for Linux needs from the system.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Needs {
+    /// The names of its libraries.
+    pub libraries: Vec<String>,
+    /// The newest version of glibc from which it uses something.
+    pub glibc: Option<(u32, u32)>,
+}
+
+impl<'a> Elf<'a> {
+    pub fn new(data: &'a [u8]) -> Option<Elf<'a>> {
+        // Only the byte order that all of these processors use.
+        if data.get(..4)? != b"\x7fELF" || data[5..].first()? != &1 {
+            return None;
+        }
+        let is_64 = data[4] == 2;
+        let arch = match u16_at(data, 18)? {
+            3 => Some(Arch::X86),
+            40 => Some(Arch::Arm),
+            62 => Some(Arch::X86_64),
+            183 => Some(Arch::Arm64),
+            _ => None,
+        };
+        let word = |at64: usize, at32: usize| match is_64 {
+            true => u64_at(data, at64),
+            false => u32_at(data, at32).map(u64::from),
+        };
+        let half = |at64: usize, at32: usize| u16_at(data, if is_64 { at64 } else { at32 });
+        let start = usize::try_from(word(32, 28)?).ok()?;
+        let step = usize::from(half(54, 42)?);
+        let mut segments = Vec::new();
+        for i in 0..usize::from(half(56, 44)?) {
+            let at = start.checked_add(i * step)?;
+            let word = |at64: usize, at32: usize| match is_64 {
+                true => u64_at(data, at + at64),
+                false => u32_at(data, at + at32).map(u64::from),
+            };
+            segments.push(Segment {
+                kind: u32_at(data, at)?,
+                offset: word(8, 4)?,
+                address: word(16, 8)?,
+                size: word(32, 16)?,
+                align: word(48, 28)?,
+            });
+        }
+        let sections = u64::from(half(58, 46)?) * u64::from(half(60, 48)?);
+        Some(Elf {
+            data,
+            is_64,
+            arch,
+            entry: word(24, 24)?,
+            segments,
+            size: word(40, 32)?.checked_add(sections)?,
+        })
+    }
+
+    fn bytes(&self, segment: &Segment) -> Option<&'a [u8]> {
+        let start = usize::try_from(segment.offset).ok()?;
+        self.data
+            .get(start..start.checked_add(usize::try_from(segment.size).ok()?)?)
+    }
+
+    /// The largest size of a page of memory with which the file can be loaded.
+    pub fn page(&self) -> u64 {
+        let loaded = self.segments.iter().filter(|s| s.kind == 1);
+        loaded.map(|s| s.align).min().unwrap_or(1)
+    }
+
+    /// What the dynamic section and the versions of symbols say. Nothing for a static program.
+    pub fn needs(&self) -> Option<Needs> {
+        let mut needs = Needs::default();
+        let Some(dynamic) = self.segments.iter().find(|s| s.kind == 2) else {
+            return Some(needs);
+        };
+        let dynamic = self.bytes(dynamic)?;
+        let step = if self.is_64 { 16 } else { 8 };
+        let entries: Vec<(u64, u64)> = dynamic
+            .chunks_exact(step)
+            .map_while(|e| match self.is_64 {
+                true => Some((u64_at(e, 0)?, u64_at(e, 8)?)),
+                false => Some((u32_at(e, 0)?.into(), u32_at(e, 4)?.into())),
+            })
+            .take_while(|(tag, _)| *tag != 0)
+            .collect();
+        let value = |wanted| entries.iter().find(|(tag, _)| *tag == wanted).map(|e| e.1);
+        let Some(names) = value(5).and_then(|a| self.place(a)) else {
+            return Some(needs);
+        };
+        let name = |offset: u64| {
+            let rest = self.data.get(names.checked_add(offset as usize)?..)?;
+            let end = rest.iter().position(|b| *b == 0)?;
+            str::from_utf8(&rest[..end]).ok()
+        };
+        for (_, offset) in entries.iter().filter(|(tag, _)| *tag == 1) {
+            needs.libraries.push(name(*offset)?.to_owned());
+        }
+        // The table of versions that it needs from others.
+        if let (Some(at), Some(count)) = (value(0x6fff_fffe), value(0x6fff_ffff)) {
+            let mut at = self.place(at)?;
+            for _ in 0..count {
+                let mut one = at + u32_at(self.data, at + 8)? as usize;
+                for _ in 0..u16_at(self.data, at + 2)? {
+                    let version = name(u32_at(self.data, one + 8)?.into())?;
+                    if let Some(version) = version.strip_prefix("GLIBC_") {
+                        let mut numbers = version.split('.').map_while(|n| n.parse().ok());
+                        let version = numbers.next().zip(numbers.next());
+                        needs.glibc = needs.glibc.max(version);
+                    }
+                    one += u32_at(self.data, one + 12)? as usize;
+                }
+                at += u32_at(self.data, at + 12)? as usize;
+            }
+        }
+        Some(needs)
+    }
+
+    /// Where in the file an address is.
+    fn place(&self, address: u64) -> Option<usize> {
+        let inside =
+            |s: &&Segment| s.kind == 1 && address >= s.address && address - s.address < s.size;
+        let segment = self.segments.iter().find(inside)?;
+        usize::try_from(address - segment.address + segment.offset).ok()
+    }
+}

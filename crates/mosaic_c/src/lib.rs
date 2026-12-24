@@ -11,6 +11,7 @@ mod file;
 pub mod host;
 pub mod items;
 mod names;
+pub mod services;
 pub mod target;
 pub mod types;
 

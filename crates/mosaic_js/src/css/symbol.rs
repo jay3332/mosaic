@@ -1,7 +1,7 @@
 //! Names that are found last, when it is known which are needed. Until then a text has marks in their place.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use super::rules::Classes;
 use super::slot::Reading;
@@ -34,7 +34,7 @@ pub(crate) enum Symbol {
     /// A class that one view has and no other, but those that calls make of it.
     View(ViewId),
     /// A custom property for tokens with these texts, one for each mode, and the name of the first of them.
-    Token(Vec<Option<String>>, String),
+    Token(Vec<String>, String),
     /// The name of `@keyframes` with this in them.
     Keyframes(String),
     /// The elements that are the root of this component.
@@ -48,6 +48,7 @@ pub(crate) const CLOSE: char = '\u{e003}';
 #[derive(Default)]
 pub(crate) struct Symbols {
     all: RefCell<Vec<Symbol>>,
+    numbers: RefCell<HashMap<Symbol, usize>>,
     /// Classes of the layout style sheet that selectors ask for.
     asked: RefCell<BTreeSet<Classes>>,
 }
@@ -55,16 +56,17 @@ pub(crate) struct Symbols {
 impl Symbols {
     /// The text that stands for a symbol.
     pub fn mark(&self, symbol: Symbol) -> String {
-        let mut all = self.all.borrow_mut();
         // Tokens with the same texts are one.
-        let is_same = |other: &Symbol| match (other, &symbol) {
-            (Symbol::Token(a, _), Symbol::Token(b, _)) => a == b,
-            (a, b) => a == b,
+        let key = match &symbol {
+            Symbol::Token(texts, _) => Symbol::Token(texts.clone(), String::new()),
+            other => other.clone(),
         };
-        let number = all.iter().position(is_same).unwrap_or(all.len());
-        if number == all.len() {
+        let mut numbers = self.numbers.borrow_mut();
+        let number = *numbers.entry(key).or_insert_with(|| {
+            let mut all = self.all.borrow_mut();
             all.push(symbol);
-        }
+            all.len() - 1
+        });
         format!("{OPEN}{number}{CLOSE}")
     }
 

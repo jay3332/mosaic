@@ -1,0 +1,47 @@
+storage before: none
+storage: first 🌱
+storage removed: none
+random: 0.236456 0.369271
+clock: 1700000000000, offset 3600000, time 0
+upper: STRASSE
+> finish
+write: ok
+write bytes: ok
+read: Grüße
+read bytes: 3, last but one 255
+read what isn't text: failed
+read missing: not found
+read outside: not found
+list: b.bin notes
+list notes: a.txt
+remove: ok
+remove again: not found
+clipboard: copied
+notification: 1
+share: 1
+chosen: 0
+> wait 40
+frame: 1
+> finish
+get: 200
+  header: yes, no
+  body: Grüße
+post: 201
+  header: text/plain
+  body: POST /echo HTTP/1.1 bär by services/1.2.3: boçdy
+missing: status 404: not here
+slow: timeout
+moved: 200
+  header: yes, no
+  body: Grüße
+nobody there: offline
+no web: failed: The address must begin with http:// or https://
+> done
+  title: A title
+  opens https://example.org/
+  clipboard: copied
+  notification: Title: Text
+  shares look, https://example.org/
+  asks for files: 
+> wait 40
+end

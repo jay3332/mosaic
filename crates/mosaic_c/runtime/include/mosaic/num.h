@@ -5,11 +5,15 @@
 #include "base.h"
 
 #if defined(MOS_BUILTINS)
+#define MOS_NAN __builtin_nan("")
+#define MOS_INFINITY __builtin_inf()
 #define mos_fmod __builtin_fmod
 #define mos_floor __builtin_floor
 #define mos_sqrt __builtin_sqrt
 #else
 #include <math.h>
+#define MOS_NAN ((double)NAN)
+#define MOS_INFINITY ((double)INFINITY)
 #define mos_fmod fmod
 #define mos_floor floor
 #define mos_sqrt sqrt
@@ -227,9 +231,6 @@ MOS_INLINE bool mos_same_f64(double a, double b) {
 
 // The order of numbers in tuples and the like: -1, 0 or 1, and 2 when one is NaN, which is neither before nor after.
 MOS_INLINE int mos_order_f64(double a, double b) { return a < b ? -1 : a > b ? 1 : a == b ? 0 : 2; }
-
-#define MOS_NAN ((double)NAN)
-#define MOS_INFINITY ((double)INFINITY)
 
 // `Color` is 0xRRGGBBAA. Perceptual functions are in mosaic.h.
 MOS_INLINE int32_t mos_color_red(uint32_t c) { return (int32_t)(c >> 24); }

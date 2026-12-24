@@ -15,6 +15,8 @@ Everything here was tried in Chromium: `tests/css.page.js`, `tests/layer.page.js
 
 ## The sheet
 
+The module `css` of the crate `mosaic_js` writes it, and says which classes, attributes and values each view needs. Its documentation says how to use it. The examples are written by hand and have the same.
+
 In this order, each part only if the program needs it:
 
 1. `@layer{…}` with the parts of `reset.css` for elements that occur, and then the rules of css-mapping.md that apply to something in the program.
@@ -115,7 +117,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 |---|---|
 | `background: .solid` | `background: #abc`. Colors are written as `#rrggbb` or `#rrggbbaa`, shorter where possible |
 | `.linear` | `linear-gradient(<angle>, <color> <at>, …)`. Angles mean the same |
-| `.radial` | `radial-gradient(<r> at <x> <y>, …)`. `<r>` is a part of the longer side. If the size of the box is constant, it is a length. If not, the gradient gets an element of its own: the view has `position: relative; isolation: isolate` and a first child `<i class=g>` with `.g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}` and `.g::before{content:"";position:absolute;inset:0;background:radial-gradient(50cqmax at 50% 50%,…)}` |
+| `.radial` | `<r>` is a part of the longer side. If the center is equally far from the sides in both directions, as it is in the middle, `radial-gradient(circle farthest-side at <x> <y>, …)`, with the stops moved: `<r>` is 100% times `<r>` divided by how far the center is from the farthest side. Otherwise `radial-gradient(<r> at <x> <y>, …)`: if the size of the box is constant, `<r>` is a length. If not, the gradient gets an element of its own (an `Image` or `Icon` can't have one: there `farthest-side` is a guess): the view has `position: relative; isolation: isolate` and a first child `<i class=g>` with `.g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}` and `.g::before{content:"";position:absolute;inset:0;background:radial-gradient(50cqmax at 50% 50%,…)}` |
 | `.conic` | `conic-gradient(from <angle> at <x> <y>, …)` |
 | `.layers` | several backgrounds, the first in front. A color that isn't the last is `linear-gradient(<color> 0 0)` |
 | `.picture` | `url(…) center/cover` |
@@ -184,6 +186,8 @@ A program that never changes such an attribute writes it into the HTML. If it do
 - `.d:hover:not(:has(.L:hover))`, `.d:active:not(:has(.L:active))`, `.d:focus-within:not(:has(.L:focus-within))`,
 
 and what it passes on to its layers is set back on the layer: `cursor`, `text-align`, `user-select`, and `font` and `color` if they come from its element (`<button>`) and not from a property.
+
+*Conditions of a view that change the classes of the one around it* are asked for with `:has()`, as in `.p:has(>.d:hover)`. `:has()` can't be in itself. So what must not be inside of `.d` is said again from the outside: `.p:has(>.d:hover):not(:has(>.d:hover .L:hover))`.
 
 *A press that something has claimed* counts for that view alone. If the program has `drag`, or a gesture that calls `claim`, the rules of `pressed` for views in and around it are `.d:active:not([data-held] *,:has([data-held]))`. The view with `drag` has the class `drag`.
 

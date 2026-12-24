@@ -16,7 +16,9 @@ use crate::ops::{Dropped, HttpProblem};
 /// Systems before 2023 only take addresses in ASCII.
 fn in_ascii(url: &str) -> String {
     let after_host = url.find("://").map_or(0, |at| at + 3);
-    let path = url[after_host..].find('/').map_or(url.len(), |at| after_host + at);
+    let path = url[after_host..]
+        .find('/')
+        .map_or(url.len(), |at| after_host + at);
     let mut out = url[..path].to_owned();
     for byte in url[path..].bytes() {
         if byte.is_ascii_graphic() {
@@ -53,7 +55,10 @@ unsafe fn read(
             return Err(problem(error));
         }
         let nothing = || HttpProblem::Failed("There was no answer".to_owned());
-        let response = response.cast::<NSHTTPURLResponse>().as_ref().ok_or_else(nothing)?;
+        let response = response
+            .cast::<NSHTTPURLResponse>()
+            .as_ref()
+            .ok_or_else(nothing)?;
         let all = response.allHeaderFields();
         let (names, values) = all.to_vecs();
         let text = |object: &objc2::runtime::AnyObject| {
@@ -63,8 +68,12 @@ unsafe fn read(
         let headers = names.into_iter().zip(values);
         Ok(Reply {
             status: response.statusCode() as i32,
-            headers: headers.map(|(name, value)| (text(name), text(value))).collect(),
-            body: data.as_ref().map_or_else(Vec::new, |data| data.bytes().to_vec()),
+            headers: headers
+                .map(|(name, value)| (text(name), text(value)))
+                .collect(),
+            body: data
+                .as_ref()
+                .map_or_else(Vec::new, |data| data.bytes().to_vec()),
         })
     }
 }

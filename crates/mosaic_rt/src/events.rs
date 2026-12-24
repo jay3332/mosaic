@@ -320,4 +320,3 @@ pub(crate) fn has_press(node: Number, listener: Cx) -> bool {
         more.is_some_and(|more| more.presses.iter().any(mine))
     })
 }
-

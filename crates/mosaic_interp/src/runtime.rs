@@ -139,7 +139,8 @@ pub struct Runtime {
     just_sized: Vec<Rc<Scope>>,
 
     // Tests
-    is_test: bool,
+    /// The next task is the body of a test.
+    is_body: bool,
     /// What tests have in place of the implementations of the library.
     stand_ins: Vec<(ServiceId, CompId)>,
     clock_service: Option<ServiceId>,
@@ -295,7 +296,7 @@ impl Runtime {
             frame_rounds: 0,
             is_sizing: false,
             just_sized: Vec::new(),
-            is_test: false,
+            is_body: false,
             stand_ins: Vec::new(),
             clock_service,
             test_clock_comp,

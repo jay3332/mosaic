@@ -14,9 +14,26 @@ pub use specs::comp;
 
 /// Compiles a source. Panics if it has a mistake or uses something that isn't supported.
 pub fn compile(source: &str) -> Program {
-    let mut program = common::lower(source);
-    specs::add(&mut program, &parse(source));
+    let module = parse(source);
+    let mut program = common::lower(&without_facts(source, &module));
+    specs::add(&mut program, &module);
     program
+}
+
+/// Leaves out functions about components: only a `spec` can call them. Everything else stays in its place.
+fn without_facts(source: &str, module: &ast::Module) -> String {
+    let mut source = source.to_owned();
+    for item in &module.items {
+        let range = |span: mosaic_base::Span| span.start as usize..span.end as usize;
+        if let ast::ItemKind::Func(func) = &item.kind
+            && let Some(ty) = func.params.first().and_then(|param| param.ty.as_ref())
+            && &source[range(ty.span)] == "Component"
+        {
+            let blank = " ".repeat(range(item.span).len());
+            source.replace_range(range(item.span), &blank);
+        }
+    }
+    source
 }
 
 fn parse(source: &str) -> ast::Module {

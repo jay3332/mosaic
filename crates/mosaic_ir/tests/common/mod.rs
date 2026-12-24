@@ -7,6 +7,7 @@ use mosaic_ir::{builder::*, *};
 
 pub mod generate;
 pub mod numbers;
+pub mod owners;
 pub mod reference;
 
 type T = TypeTable;

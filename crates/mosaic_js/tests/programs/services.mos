@@ -1,0 +1,138 @@
+//! Services with state, their functions and effects, and what the built-in ones do in tests.
+
+service cart {
+  state items: List<(string, int)> = []
+  computed total = items.fold(0, (sum, item) => sum + item.1)
+  computed count = items.count
+  consume log
+  watch count { log.info("now $count") }
+
+  func add(name: string, price: int) {
+    items.push((name, price))
+    if count > 2 { log.info("many") }
+  }
+  func clear() -> int {
+    let all = total
+    items = []
+    return all
+  }
+  async func add_later(name: string, price: int) needs { clock } {
+    defer { log.info("no longer waits for $name") }
+    await clock.sleep(10ms)
+    add(name, price)
+  }
+}
+
+service search {
+  state query: string = ""
+  state found: List<string> = []
+  consume files
+  watch query needs { log } {
+    let asked = query
+    defer { log.info("done with $asked") }
+    let names = await files.list(asked)
+    log.info("looked for $asked")
+    if let .ok(all) = names { found = all }
+    let _ = await files.list(asked)
+  }
+  func look(name: string) { query = name }
+}
+
+service greeting {
+  func hello(name: string) -> string
+}
+
+service Polite for greeting {
+  property title: string = "dear"
+  state said: int = 0
+  func hello(name: string) -> string {
+    said += 1
+    return "Good day $said, $title $name."
+  }
+  func count() -> int = said
+}
+
+func buy(names: List<string>) -> int needs { cart } {
+  for name in names { cart.add(name, name.count) }
+  return cart.total
+}
+
+func dice() -> int needs { random } = random.int(1, 6)
+
+test "the state of a service" {
+  expect cart.total == 0
+  expect buy(["tea", "milk"]) == 7
+  cart.add("salt", 3)
+  expect cart.items == [("tea", 3), ("milk", 4), ("salt", 3)]
+  expect cart.clear() == 10 && cart.count == 0
+}
+
+test "every test begins anew" {
+  expect cart.items.is_empty
+  expect storage.get("name") == none
+}
+
+test "a service that waits" {
+  let task = spawn cart.add_later("tea", 5)
+  expect cart.count == 0
+  await task
+  print("${cart.total}")
+}
+
+test "an implementation in the hand" {
+  let polite = Polite(title: "Mr.")
+  print(polite.hello("A"))
+  print(polite.hello("B"))
+  expect polite.count() == 2
+}
+
+test "a watch that is still busy" {
+  let _ = await files.write("a/one", "1")
+  let _ = await files.write("b/two", "2")
+  search.look("a")
+  let _ = await files.list("")
+  print(search.found.join(","))
+  search.look("b")
+  search.look("c")
+  let _ = await files.list("")
+  search.look("b")
+  let _ = await files.list("")
+  print(search.found.join(","))
+  search.look("a")
+}
+
+test "random numbers are always the same" {
+  print("${dice()} ${dice()} ${dice()} ${dice()} ${random.float()}")
+}
+
+test "storage and files" {
+  storage.set("name", "value")
+  print("${storage.get("name") ?? "none"} ${storage.get("other") ?? "none"}")
+  storage.remove("name")
+  expect storage.get("name") == none
+  match await files.write("notes/a.txt", "one") {
+    case .ok => print("written")
+    case .error(e) => print("not written")
+  }
+  for path in ["notes/a.txt", "notes", "b"] {
+    match await files.read(path) {
+      case .ok(text) => print(text)
+      case .error(.not_found) => print("no $path")
+      case .error(e) => print("other")
+    }
+  }
+  clipboard.write_text("copied")
+  print("${await clipboard.read_text() ?? "none"} ${system.platform()} ${system.language()}")
+}
+
+test "the network isn't there" {
+  let answer = await http.get("https://mosaic.example/data")
+  print("never")
+}
+
+test "time stands still" {
+  let start = clock.now()
+  print("${start.ms}")
+  await clock.sleep(5ms)
+  print("never, or is it?")
+}

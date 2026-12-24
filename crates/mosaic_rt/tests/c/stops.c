@@ -21,7 +21,11 @@ static bool App_watch(mos_inst *self) {
   mos_due(MOS_AT(0, 8));
   return mos_changed(self, 1, 0), true;
 }
-static bool App_click(void *cx, const void *data) { return MOS_UNUSED(cx), MOS_UNUSED(data), deep(0), true; }
+static bool App_click(void *cx, const void *data) {
+  MOS_UNUSED(data);
+  if (strcmp(getenv("WHY"), "depth") == 0) deep(0);
+  return mos_changed(cx, 1, 0), true;
+}
 static const mos_handler on[] = {{MOS_ON_CLICK, App_click}};
 static void App_update(mos_frame *f, uint32_t dirty) { MOS_UNUSED(f), MOS_UNUSED(dirty); }
 static const mos_kind App_kind = {.name = "App", .size = sizeof(App), .update = App_update, .watch = App_watch};

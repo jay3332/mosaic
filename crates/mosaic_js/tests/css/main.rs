@@ -3,7 +3,9 @@
 mod boxes;
 mod browser;
 mod expected;
+mod played;
 mod program;
+mod sheet;
 mod shown;
 mod source;
 mod states;

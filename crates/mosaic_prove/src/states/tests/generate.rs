@@ -58,7 +58,7 @@ pub fn component(random: &mut Random) -> String {
     w.out.push_str("  state s: Step = .idle\n  state o: int? = none\n");
     let has_load = w.random.one_in(4);
     if has_load {
-        w.out.push_str("  async func load(n: int) -> int => await api.get(n)\n");
+        w.out.push_str("  async func load(n: int) -> int = await api.get(n)\n");
         w.out.push_str("  async computed l = load(n)\n");
     }
     for name in ["h", "g", "f"] {
@@ -170,7 +170,7 @@ impl Writer<'_> {
                         if self.random.one_in(2) {
                             "none".into()
                         } else {
-                            format!("some({})", self.number(0))
+                            self.number(0)
                         }
                     }
                 };
@@ -209,7 +209,9 @@ impl Writer<'_> {
                     (true, false) => "spawn ",
                     _ => "",
                 };
-                write!(self.out, "{start}{name}()").unwrap();
+                // The last value of a block counts, and that of `spawn` is a task.
+                let end = if start == "spawn " { "; o = o" } else { "" };
+                write!(self.out, "{start}{name}(){end}").unwrap();
             }
             8 if self.random.one_in(3) => self.out.push_str("return"),
             9 => {
@@ -249,7 +251,7 @@ impl Writer<'_> {
             0 => "a".into(),
             1 => "!b".into(),
             2 => "s is idle".into(),
-            3 => "s is busy".into(),
+            3 => "s is busy(_)".into(),
             4 => "(o == none)".into(),
             5 => {
                 let op = *self.random.pick(&["<", ">=", "=="]);
@@ -265,7 +267,7 @@ impl Writer<'_> {
             0 => ".idle".into(),
             1 => format!(".busy({})", self.number(0)),
             2 => ".done(none)".into(),
-            _ => format!(".done(some({}))", self.number(0)),
+            _ => format!(".done({})", self.number(0)),
         }
     }
 }

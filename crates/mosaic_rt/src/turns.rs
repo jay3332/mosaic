@@ -1,13 +1,12 @@
 //! What every front does with the program: opening windows, input, frames, time and results that arrive, always in the same order.
 
-use mosaic_scene::{Frame, Input, Scene, Size, System};
 #[cfg(any(feature = "desktop", target_family = "wasm"))]
 use mosaic_scene::{DropItem, Str};
+use mosaic_scene::{Frame, Input, Scene, Size, System};
 
 use crate::abi::{self, Surroundings};
 use crate::core::{
-    mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at,
-    mos_window_open, turn,
+    mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_open, turn,
 };
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival};
@@ -36,11 +35,12 @@ const SYSTEM: System = if cfg!(target_vendor = "apple") {
 };
 
 /// The language is written from right to left.
+#[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
 pub(crate) fn is_rtl(language: &str) -> bool {
     let first = language.split(['-', '_', '.']).next().unwrap_or("");
     let rtl = [
-        "ar", "arc", "ckb", "dv", "fa", "ha", "he", "iw", "khw", "ks", "ku", "ps", "sd", "syr", "ug",
-        "ur", "yi",
+        "ar", "arc", "ckb", "dv", "fa", "ha", "he", "iw", "khw", "ks", "ku", "ps", "sd", "syr",
+        "ug", "ur", "yi",
     ];
     // Kurdish is only written with Arabic letters in some places, and Hausa hardly ever.
     let latin = matches!(first, "ku" | "ha") && !language.contains("Arab");
@@ -57,10 +57,7 @@ pub(crate) struct Appearance {
 
 /// Opens a window of the app, whose content has this size. Gives its place in the list of windows.
 pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
-    let Input::Resize {
-        size: content, ..
-    } = size
-    else {
+    let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
     };
     scene.set_system(SYSTEM);

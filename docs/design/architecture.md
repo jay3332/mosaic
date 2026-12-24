@@ -35,6 +35,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_interp` | Runs IR on a scene | ir, scene |
 | `mosaic_tui` | Scene → terminal cells, terminal input | scene |
 | `mosaic_shell` | Windows, input, clipboard, GPU presentation per platform | scene |
+| `mosaic_bundle` | Packages for every system. Contains the Java files of `mosaic_shell/android` | image |
 | `mosaic_rt` | C ABI over scene and shell, strings, lists, tasks, services | scene, shell, tui |
 | `mosaic_c` | IR → C, building with the system compiler | ir |
 | `mosaic_js` | IR → JavaScript, HTML, CSS | ir |

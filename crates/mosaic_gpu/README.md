@@ -34,14 +34,15 @@ Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics
 
 `Device` is what lies underneath: buffers, textures, pipelines and passes, with depth, multisampling, mipmaps, indices and large numbers for shaders and
 3D views. `gl` implements it for OpenGL ES 3.0, OpenGL 3.3 and WebGL 2 with one set of shaders. It loads its 67 functions by name and needs no extension,
-but uses those for resets and for painting on 16-bit numbers.
+but uses those for resets and for painting on 16-bit numbers. `metal` implements it for macOS and iOS. `build.rs` translates the same shaders for it, so there is
+only one version of them to change, and the system compiles them when they are first used.
 
 | System | Context | Where |
 | --- | --- | --- |
 | Linux, BSD | EGL: OpenGL ES 3.0, else OpenGL 3.3, for X11 and Wayland | `window/egl.rs` |
 | Windows | ANGLE if the program brings `libEGL.dll`, else WGL with OpenGL 3.3 | `window/wgl.rs` |
 | Browsers | WebGL 2, with `web/gl.js` in the page | `window/web.rs` |
-| macOS, iOS | None yet. `window/metal.rs` says what a device for Metal has to do | |
+| macOS, iOS | Metal, in a `CAMetalLayer` inside the layer of the view | `window/metal.rs` |
 | Android | The code for EGL compiles, but nobody has tried it | |
 
 Another device implements the trait, adds its language to `Shader`, and is chosen in `window/mod.rs`.
@@ -63,6 +64,23 @@ busy core.
 | All blurred by 6 pixels | 5 | 5 | 5,585 | 0 | 2.34 | 0.75 | 0.13 ms |
 | All blurred by 30 pixels | 5 | 5 | 5,585 | 0 | 2.34 | 0.05 | 0.12 ms |
 
+With Metal on an M1 Max, the same frames take 0.10, 0.04, 0.04, 0.04, 0.11, 0.13 and 0.13 ms of the processor, from *the same again* on, of which this crate
+needs 0.09, 0.03, 0.03, 0.03, 0.10, 0.09 and 0.09 ms. That was the same in three runs, while other programs were busy.
+
+Whole frames there, until the graphics processor is done, next to `mosaic_paint`. Medians in milliseconds of the second of two runs, which hardly differed, on
+a computer that was busy with other things. At 3840 by 2160 there are four such windows side by side:
+
+| Frame | 1920 x 1080, Metal | `mosaic_paint` | 3840 x 2160, Metal | `mosaic_paint` |
+| --- | ---: | ---: | ---: | ---: |
+| Everything | 0.69 | 2.41 | 1.73 | 11.53 |
+| A list scrolls | 0.33 | 0.11 | 0.50 | 0.30 |
+| A box moves | 0.31 | 0.09 | 0.41 | 0.18 |
+| All at half opacity | 0.85 | 4.15 | 2.00 | 16.27 |
+| All blurred by 30 pixels | 0.99 | 9.72 | 3.27 | 42.22 |
+
+The first use of a graphics processor takes about 30 ms on that computer, nearly all of it in the system's search for one. The very first time that a
+program runs, compiling the shaders adds about 170 ms, and 270 ms at the first blur; then the system keeps them.
+
 With a part of a frame's name as an argument, the example paints that frame a thousand times without a driver, for profilers.
 
 What it adds to a program with the software renderer, at `opt-level = "z"`, with fat LTO, one codegen unit, `panic = "abort"`, stripped, with everything of
@@ -71,12 +89,18 @@ What it adds to a program with the software renderer, at `opt-level = "z"`, with
 | | Without | With | Difference |
 | --- | ---: | ---: | ---: |
 | Linux x86-64 | 407,792 | 534,248 | 126,456 |
+| macOS arm64 | 402,608 | 520,448 | 117,840 |
 | WebAssembly | 93,922 | 222,529 | 128,607, compressed 57,679 |
 
 ## Tests
 
 `cargo test -p mosaic_gpu` needs a driver for OpenGL, which may be Mesa's software (`apt-get install libegl1 libgl1-mesa-dri`); without one, tests say
-`skipped`. For Windows they run in Wine, in an X server with GLX.
+`skipped`. For Windows they run in Wine, in an X server with GLX. On a Mac they use Metal, and `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1` lets the system check
+every call and every access of a shader. For iOS they run in a simulator that has been started:
+
+```sh
+CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" cargo test -p mosaic_gpu --target aarch64-apple-ios-sim --lib --tests
+```
 
 | Test | What it does |
 | --- | --- |
@@ -102,11 +126,13 @@ RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p mosaic_gpu --exa
 node crates/mosaic_gpu/tests/web.cjs target/wasm32-unknown-unknown/release/examples/web.wasm 1000
 ```
 
-The mean difference over the random pictures is 0.006 of 255. These differences remain:
+The mean difference over the random pictures is 0.006 of 255 with Mesa, and 0.027 with Metal. These differences remain:
 
+- Graphics processors blend colors that aren't rounded yet, so that one channel in 40 is off by 1. Mesa rounds them before, as the software renderer does.
 - A line exactly between two pixels may fall on the other one.
 - Corners of shapes hardly larger than a pixel differ by up to 25 of 255.
 - Blurs differ by up to 5 of 255, and by more where a strong one mixes very different colors: both renderers approximate it.
 
-No real graphics processor has run this yet, only llvmpipe and SwiftShader. Look at one from every vendor first: gaps between neighboring shapes, text while it
+The only real graphics processor that has run this is that of an M1 Max. The others were llvmpipe, SwiftShader and the simulator of iOS. Look at one from every
+vendor first: gaps between neighboring shapes, text while it
 moves, resizing, sleep and wake (the context may be lost), two displays, and the energy it takes.

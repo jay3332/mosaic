@@ -63,7 +63,7 @@ fn a_checkout_without_another_try() {
     let found = refuted(&[(button, "")], 0);
     assert_eq!(
         found.steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.declined)"]
+        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
     );
 }
 
@@ -72,7 +72,7 @@ fn a_checkout_that_waits_for_ever_after_an_error() {
     let found = refuted(&[("step = .failed(e)", "step = .paying")], 0);
     assert_eq!(
         found.steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.declined)"]
+        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
     );
 }
 
@@ -85,7 +85,7 @@ fn a_checkout_that_charges_from_the_wrong_state() {
         found.steps,
         [
             "click button \"Pay\"",
-            "payments.charge answers .ok(Order(\"\"))",
+            "payments.charge answers .ok(Order(number: \"a\"))",
             "click button \"Once more\"",
         ]
     );
@@ -94,11 +94,9 @@ fn a_checkout_that_charges_from_the_wrong_state() {
 /// The button stays while the bank is asked.
 #[test]
 fn a_checkout_that_charges_twice() {
-    let source = [
-        ("case review {", "case review | paying {"),
-        ("      case paying => Row { \"Talking to your bank\" }\n", ""),
-    ];
-    let found = refuted(&source, 1);
+    let button = "Button(on click => pay()) { \"Pay\" }";
+    let row = "Row { \"Talking to your bank\" }";
+    let found = refuted(&[(row, button)], 1);
     assert_eq!(found.steps, ["click button \"Pay\"", "click button \"Pay\""]);
 }
 
@@ -119,7 +117,7 @@ fn a_checkout_that_charges_twice_before_it_says_so() {
         ("    step = .paying\n", ""),
     ];
     let found = refuted(&late, 2);
-    assert_eq!(found.steps, ["click button \"Pay\""]);
+    assert_eq!(found.steps, ["click button \"Pay\"", "click button \"Pay\""]);
 }
 
 /// The line of a statement, and the answer that is written behind it.

@@ -55,7 +55,7 @@ impl<'p> Fun<'_, 'p> {
         match val.own {
             Own::Given => self.hold(val, ty, waits),
             _ if val.is_place && !val.fx.is_active() && !val.text.contains('(') => val,
-            _ if val.is_fixed() && !self.cx.layouts.get(ty).is_aggregate() => val,
+            _ if val.is_apart() && !self.cx.layouts.get(ty).is_aggregate() => val,
             _ => self.spill_as(val, ty, waits),
         }
     }

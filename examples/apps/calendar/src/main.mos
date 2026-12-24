@@ -1,0 +1,161 @@
+//! Fieldbook, a calendar for one person: a week with hours, a month, and a form.
+
+import agenda.{Event, agenda}
+import editor.{Editor}
+import month.{MonthView}
+import week.{WeekView}
+
+theme Paper {
+  look {
+    hue = 70.0
+    accent_hue = 40.0
+    vividness = 0.8
+    tint = 1.6
+    roundness = 0.8
+    density = 0.95
+    depth = 0.3
+    title_font = "system_serif"
+  }
+}
+
+app Fieldbook {
+  id = "com.example.fieldbook"
+  title = "Fieldbook"
+  theme = Paper
+  window Main(width: 1180px, height: 820px, min_width: 360px) { Main() }
+}
+
+enum Range {
+  case week
+  case month
+
+  computed title: string = match self {
+    case week => "Week"
+    case month => "Month"
+  }
+}
+
+export component Main {
+  consume agenda
+  consume toasts
+
+  state range: Range = .week
+  state day: Date = agenda.today
+  state editing: Event? = none
+
+  computed monday = day.plus_days(-day.weekday.number)
+  computed title: string = match range {
+    case month => "${day.month_name} ${day.year}"
+    case week if monday.month == monday.plus_days(6).month => "${monday.month_name} ${monday.year}"
+    case week => "${monday.short} to ${monday.plus_days(6).short}"
+  }
+
+  func go(by: int) {
+    day = match range {
+      case week => day.plus_days(7 * by)
+      case month => day.plus_months(by)
+    }
+  }
+
+  func add() {
+    editing = Event(id: "", title: "", day: day, start: 540, end: 600)
+  }
+
+  func save(event: Event) {
+    agenda.save(event)
+    day = event.day
+    editing = none
+  }
+
+  func remove(event: Event) {
+    agenda.remove(event.id)
+    editing = none
+    toasts.show("“${event.title}” is gone", action: "Undo", run: () => agenda.save(event.with(id: "")))
+  }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    on key(k) {
+      if k.text == "n" {
+        add()
+      } else if k.text == "t" {
+        day = agenda.today
+      } else if k.text == "w" {
+        range = .week
+      } else if k.text == "m" {
+        range = .month
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Column(width: .fill, height: .fill) {
+      Flow(role: .banner, pad: space.md, gap: space.sm, border_bottom: color.line) {
+        Heading(title, level: 1, font: font.title, live: .polite)
+        IconButton(
+          icon: .chevron_left,
+          label: if range == .week { "Week before" } else { "Month before" },
+          on click => go(-1),
+        )
+        IconButton(
+          icon: .chevron_right,
+          label: if range == .week { "Next week" } else { "Next month" },
+          on click => go(1),
+        )
+        Button(on click => day = agenda.today) { "Today" }
+        Segments(label: "Show", options: Range.cases, name: r => r.title, value: bind range)
+        Button(use Primary, icon: .plus, on click => add()) {
+          "New event"
+          Tooltip("Add an event", keys: "N")
+        }
+      }
+      match range {
+        case week => WeekView(
+          start: monday,
+          today: agenda.today,
+          fill: true,
+          on open(e) => editing = e,
+          on create(e) => editing = e,
+          on choose(d) {
+            day = d
+            range = .month
+          },
+        )
+        case month => MonthView(
+          day: day,
+          today: agenda.today,
+          fill: true,
+          on open(e) => editing = e,
+          on create(e) => editing = e,
+          on choose(d) => day = d,
+        )
+      }
+    }
+    if let event = editing {
+      Editor(event: event, on save(e) => save(e), on remove => remove(event), on close => editing = none)
+    }
+    Toasts()
+  }
+}
+
+test "goes from week to week and back to today" {
+  let clock = TestClock(at: Date(2026, 3, 4).start())
+  let view = render Main() with { clock }
+  expect view.text.contains("March 2026")
+  for _ in 1..4 { view.find(.button, "Next week").click() }
+  expect view.text.contains("30 Mar to 5 Apr")
+  view.find(.button, "Today").click()
+  expect view.text.contains("March 2026")
+}
+
+test "adds an event with the keyboard" {
+  let clock = TestClock(at: Date(2026, 3, 4).start())
+  let view = render Main() at (1180px, 820px) with { clock }
+  view.type("n")
+  view.find(.text_field, "Title").type("Choir")
+  view.press(.enter)
+  expect !view.has(.dialog)
+  expect view.has(.button, "Choir, 9:00 to 10:00")
+}

@@ -21,7 +21,7 @@ accessibility = [
 # Linux and BSD: at least one of these.
 wayland = []
 x11 = []
-# Painting windows with OpenGL where there is a graphics processor: the module `gpu`.
+# Painting windows with OpenGL or Metal where there is a graphics processor: the module `gpu`.
 gpu = ["dep:mosaic_gpu"]
 
 [dependencies]

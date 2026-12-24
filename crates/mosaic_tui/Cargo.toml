@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# For tests that write screens as pictures, which takes the letters of fonts.
+pictures = ["mosaic_text/fonts"]
+
 [dependencies]
 mosaic_abi.workspace = true
 mosaic_paint.workspace = true

@@ -209,6 +209,7 @@ impl Lower<'_> {
             let ty = a.ty;
             (a, self.expr(b, Some(ty)))
         };
+        let number = a.ty;
         let (a, b, ty) = (Box::new(a), Box::new(b), T::BOOL);
         let op = match op {
             B::And => return (ExprKind::And(a, b), ty),
@@ -219,6 +220,9 @@ impl Lower<'_> {
             B::Le => BinaryOp::Le,
             B::Gt => BinaryOp::Gt,
             B::Ge => BinaryOp::Ge,
+            B::Add => return (ExprKind::Binary(BinaryOp::Add, a, b), number),
+            B::Sub => return (ExprKind::Binary(BinaryOp::Sub, a, b), number),
+            B::Mul => return (ExprKind::Binary(BinaryOp::Mul, a, b), number),
             other => panic!("not known here: {other:?}"),
         };
         (ExprKind::Binary(op, a, b), ty)
@@ -297,15 +301,19 @@ impl Lower<'_> {
 
     fn member(&mut self, object: &ast::Expr, name: Symbol) -> (ExprKind, TyId) {
         if let ast::ExprKind::SelfValue = object.kind {
-            let item = match name.as_str() {
-                "states" => Ty::StateRef(self.comp),
-                "transitions" => Ty::TransitionRef(self.comp),
+            let types = &mut self.program.types;
+            let mut list = |item| {
+                let item = types.intern(item);
+                types.intern(Ty::List(item))
+            };
+            let ty = match name.as_str() {
+                "states" => list(Ty::StateRef(self.comp)),
+                "transitions" => list(Ty::TransitionRef(self.comp)),
+                "width" | "height" => T::PX,
                 _ => panic!("not known here: self.{name}"),
             };
-            let item = self.program.types.intern(item);
-            let list = self.program.types.intern(Ty::List(item));
             let own = make(ExprKind::SpecSelf, T::VIEW_REF);
-            return (ExprKind::SpecAttr(Box::new(own), name), list);
+            return (ExprKind::SpecAttr(Box::new(own), name), ty);
         }
         let object = self.expr(object, None);
         let ty = match (self.program.types.get(object.ty), name.as_str()) {
