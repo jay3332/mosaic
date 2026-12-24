@@ -1,0 +1,319 @@
+//! The tests of `test/tests/basic.spec.ts`, with their names. They press the buttons of the demo page.
+//!
+//! The clock of a test stands still until it is told how far to go. A toast comes into the window, and begins to count,
+//! after one frame, which takes 16ms here. So what presses a toast lets one frame pass first.
+
+import samples.{Buttons, Changes, Contents, Kinds, Promises, Times}
+import state.{toast}
+import toast.{Position, Side}
+import toaster.{Toaster}
+
+export const frame = 16ms
+
+export component Page {
+  property position: Position = .bottom_end
+  property sides: List<Side>? = none
+  property close_button: bool = false
+  property label: string = "Notifications"
+  property close_label: string = "Close toast"
+  consume toast
+  state called: List<string> = []
+
+  Toaster(
+    position: position,
+    sides: sides,
+    close_button: close_button,
+    label: label,
+    close_label: close_label,
+  ) {
+    Column(pad: space.lg, gap: space.lg) {
+      Kinds()
+      Buttons(on call(name) => called.push(name))
+      Promises(on call(name) => called.push(name))
+      Changes()
+      Times(on call(name) => called.push(name))
+      Contents()
+      Text("Called: ${called.join(", ")}")
+      Text("${toast.history.count} in the history")
+    }
+    Toaster(name: "second", position: .top_start, hotkey: none, label: "More notifications")
+  }
+}
+
+test "toast is rendered and disappears after the default timeout" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Default").click()
+  expect view.text.contains("My Toast")
+  clock.advance(4s)
+  expect view.find_all(.list_item).count == 1
+  clock.advance(frame)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "various toast types are rendered correctly" {
+  let view = render Page()
+  view.find(.button, "Success").click()
+  expect view.text.contains("My Success Toast")
+  view.find(.button, "Error").click()
+  expect view.text.contains("My Error Toast")
+  view.find(.button, "Action").click()
+  expect view.text.contains("My Message")
+  expect view.find_all(.list_item).count == 3
+}
+
+test "show correct toast content based on promise state" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Promise").click()
+  expect view.text.contains("Loading...")
+  clock.advance(2s)
+  expect view.text.contains("Loaded") && !view.text.contains("Loading...")
+  expect view.text.contains("Called: The promise has ended")
+}
+
+test "promise toast with extended configuration" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "With more to say").click()
+  expect view.text.contains("Global description")
+  clock.advance(2s)
+  expect view.text.contains("Sonner toast has been added")
+  expect view.text.contains("Custom description for the Success state")
+}
+
+test "promise toast with extended error configuration" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "One that fails").click()
+  clock.advance(2s)
+  expect view.text.contains("An error occurred") && !view.text.contains("Global description")
+  view.find(.button, "Retry").click()
+  expect view.text.contains("Called: Retry") && view.text.contains("An error occurred")
+}
+
+test "render custom jsx in toast" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Custom").click()
+  expect view.text.contains("Would you like to join?")
+  clock.advance(frame)
+  view.find(.button, "Dismiss").click()
+  clock.advance(frame)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "toast is removed after swiping down" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Default").click()
+  clock.advance(frame)
+  view.find(.list_item).drag(Point(0px, 300px))
+  expect view.find_all(.list_item).is_empty
+}
+
+test "dismissible toast is not removed when dragged" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Can't be dismissed").click()
+  clock.advance(frame)
+  view.find(.list_item).drag(Point(0px, 300px))
+  expect view.find_all(.list_item).count == 1
+}
+
+test "toast is removed after swiping up" {
+  let clock = TestClock()
+  let view = render Page(position: .top_center) with { clock }
+  view.find(.button, "Default").click()
+  clock.advance(frame)
+  view.find(.list_item).drag(Point(0px, -300px))
+  expect view.find_all(.list_item).is_empty
+}
+
+test "toast is not removed when hovered" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Default").click()
+  clock.advance(3s)
+  view.find(.list_item).hover()
+  clock.advance(1min)
+  expect view.find_all(.list_item).count == 1
+  // It goes on with the time that was left.
+  view.find(.button, "Default").hover()
+  clock.advance(1s)
+  expect view.find_all(.list_item).count == 1
+  clock.advance(frame)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "toast is not removed if duration is set to infinity" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Stays for ever").click()
+  clock.advance(24h)
+  expect view.find_all(.list_item).count == 1
+}
+
+test "toast is not removed when event prevented in action" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Action that keeps it open").click()
+  clock.advance(frame)
+  view.find_all(.button).filter(b => b.text == "Action")[1].click()
+  expect view.text.contains("Called: Action, and the toast is still there")
+  expect view.find_all(.list_item).count == 1
+}
+
+test "toast's auto close callback gets executed correctly" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "A word when its time is over").click()
+  clock.advance(5s)
+  expect view.text.contains("Called: Its time was over")
+}
+
+test "toast's dismiss callback gets executed correctly" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "A word when it is dismissed").click()
+  clock.advance(frame)
+  view.find(.list_item).drag(Point(0px, 300px))
+  expect view.text.contains("Called: It was dismissed")
+}
+
+test "show correct toast content when updating" {
+  let view = render Page()
+  view.find(.button, "Updated at once").click()
+  expect view.text.contains("My Updated Toast") && !view.text.contains("My Unupdated Toast")
+}
+
+test "should update toast content and duration after 3 seconds" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Updated after 3 seconds").click()
+  expect view.text.contains("My Unupdated Toast, Updated After 3 Seconds")
+  clock.advance(3s)
+  expect view.text.contains("My Updated Toast, Close After 1 Second")
+  clock.advance(1s)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "string description is rendered" {
+  let view = render Page()
+  view.find(.button, "Description").click()
+  expect view.text.contains("Custom Description") && view.text.contains("string description")
+}
+
+test "ReactNode description is rendered" {
+  let view = render Page()
+  view.find(.button, "A view as description").click()
+  expect view.text.contains("A description with a word that stands out.")
+}
+
+test "aria labels are custom" {
+  let view = render Page(label: "Notices", close_label: "Yeet the notice", close_button: true)
+  view.find(.button, "Default").click()
+  expect view.has(.region, "Notices alt+T")
+  expect view.has(.button, "Yeet the notice")
+}
+
+test "toast with toasterId only appears in the correct Toaster" {
+  let view = render Page()
+  view.find(.button, "In a second toaster").click()
+  expect view.find(.region, "More notifications").text.contains("Secondary Toaster Toast")
+  expect !view.find(.region, "Notifications alt+T").text.contains("Secondary Toaster Toast")
+}
+
+test "toast without toasterId only appears in the global Toaster" {
+  let view = render Page()
+  view.find(.button, "Default").click()
+  expect view.find(.region, "Notifications alt+T").text.contains("My Toast")
+  expect view.find(.region, "More notifications").text == ""
+}
+
+test "icons are hidden from assistive technology" {
+  let view = render Page()
+  view.find(.button, "Success").click()
+  expect view.find_all(.image).is_empty
+}
+
+component Early {
+  consume toast
+  Toaster()
+  mount { toast.show("Toast rendered on mount") }
+}
+
+test "toast created before the Toaster mounts is still shown" {
+  let view = render Early()
+  expect view.text.contains("Toast rendered on mount")
+}
+
+test "a new toast reusing the id of a dismissed toast does not inherit its props" {
+  let view = render Page()
+  view.find(.button, "Reused id").click()
+  expect view.text.contains("Nothing is left of the old one")
+  expect !view.has(.button, "Retry")
+}
+
+test "dismissed toasts do not pile up in the history on the screen" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "120 at once").click()
+  clock.advance(frame)
+  expect view.text.contains("100 in the history")
+  expect view.find_all(.list_item).is_empty
+}
+
+test "toast is not dismissed by a fast swipe in a direction that is not allowed" {
+  let clock = TestClock()
+  let view = render Page(position: .top_center, sides: [.top, .end]) with { clock }
+  view.find(.button, "Default").click()
+  clock.advance(frame)
+  view.find(.list_item).drag(Point(-200px, 0px))
+  expect view.find_all(.list_item).count == 1
+}
+
+test "toast is dismissed by a fast swipe in an allowed direction" {
+  let clock = TestClock()
+  let view = render Page(position: .top_center, sides: [.top, .end]) with { clock }
+  view.find(.button, "Default").click()
+  clock.advance(frame)
+  view.find(.list_item).drag(Point(200px, 0px))
+  expect view.find_all(.list_item).is_empty
+}
+
+test "toast() clears the loading state of a toast with the same id" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Loading").click()
+  clock.advance(1h)
+  view.find(.button, "From loading to default").click()
+  expect view.find_all(.list_item).count == 1
+  expect view.text.contains("Not loading any more")
+  clock.advance(4s)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "toast recreated right after being dismissed stays on screen" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Dismissed and shown again").click()
+  clock.advance(1s)
+  view.find(.button, "Dismissed and shown again").click()
+  clock.advance(1s)
+  expect view.find_all(.list_item).count == 1
+}
+
+test "action button stays right aligned" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Close button").click()
+  clock.advance(frame)
+  let toast = view.find(.list_item).bounds
+  expect toast.width == 356px
+  view.find(.button, "Action that keeps it open").click()
+  clock.advance(frame)
+  let button = view.find_all(.button).filter(b => b.text == "Action")[1].bounds
+  // 16px of space and a line of 1px are between the button and the edge.
+  expect button.x + button.width == toast.x + toast.width - 17px
+}

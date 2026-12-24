@@ -96,6 +96,14 @@ jobs:
       # The licenses of everything that ends up in a program.
       - run: cargo fetch && python3 crates/mosaic_rt/tools/notices.py --check
 
+  runtime-mac:
+    name: Runtime library on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mosaic_rt --features test-host --no-fail-fast
+
   js-runtime:
     name: Browser runtime
     runs-on: ubuntu-latest

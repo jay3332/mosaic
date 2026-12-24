@@ -83,6 +83,8 @@ component Notice {
 - `animate:` moves changes of this view's own size, place and look, `enter:` and `exit:` views that come and go: `.fade .slide_up .slide_down .grow .expand`.
 - `motion.quick` for answers to the pointer, `motion.settle`, a spring, for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
 - `Transition(…, repeats: .forever)` runs without any code. People who prefer less motion automatically get none.
+- What follows the pointer has `animate: if dragging { .instant } else { motion.settle }`, and glides when the finger lets go.
+- `animate`, `enter` and `exit` have one motion for everything. Two speeds need two views, one in the other, and the inner one says `with_parent: true` in its `exit`.
 
 ## Drawing
 

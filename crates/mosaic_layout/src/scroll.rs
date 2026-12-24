@@ -2,7 +2,10 @@
 
 use mosaic_abi::{Axis, NodeKind, Sticky};
 
-use crate::{Point, Rect, Size, Tree, tree::Flags};
+use crate::{
+    Point, Rect, Size, Tree,
+    tree::{Flags, length},
+};
 
 /// Size of what a `Scroll` shows when scrolled all the way: its children and padding, and at least its own box without the border.
 ///
@@ -11,10 +14,10 @@ pub fn content_size<T: Tree>(tree: &T, scroll: T::Id) -> Size {
     let style = tree.style(scroll);
     let rect = tree.cache(scroll).rect();
     let border = style.border;
-    let (start_border, end_border) = (border.start.max(0.0), border.end.max(0.0));
+    let (start_border, end_border) = (length(border.start), length(border.end));
     let mut size = Size {
         width: (rect.width - start_border - end_border).max(0.0),
-        height: (rect.height - border.top.max(0.0) - border.bottom.max(0.0)).max(0.0),
+        height: (rect.height - length(border.top) - length(border.bottom)).max(0.0),
     };
     let (mut left, mut right, mut bottom) = (f32::MAX, f32::MIN, f32::MIN);
     for &child in tree.children(scroll) {
@@ -32,14 +35,14 @@ pub fn content_size<T: Tree>(tree: &T, scroll: T::Id) -> Size {
             rect.width - start_border - left
         } else {
             right - start_border
-        } + style.pad.end.max(0.0);
+        } + length(style.pad.end);
         if style.axis != Axis::Vertical {
             size.width = size.width.max(width);
         }
         if style.axis != Axis::Horizontal {
             size.height = size
                 .height
-                .max(bottom - border.top.max(0.0) + style.pad.bottom.max(0.0));
+                .max(bottom - length(border.top) + length(style.pad.bottom));
         }
     }
     size
@@ -114,13 +117,13 @@ pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) ->
             if style.axis != Axis::Both && (style.axis == Axis::Vertical) != along_y {
                 return Point::default();
             }
-            let (start, end) = (style.border.start.max(0.0), style.border.end.max(0.0));
+            let (start, end) = (length(style.border.start), length(style.border.end));
             let left = if rtl { end } else { start };
             let visible = Rect {
                 x: left + position.x,
-                y: style.border.top.max(0.0) + position.y,
+                y: length(style.border.top) + position.y,
                 width: rect.width - start - end,
-                height: rect.height - style.border.top.max(0.0) - style.border.bottom.max(0.0),
+                height: rect.height - length(style.border.top) - length(style.border.bottom),
             };
             if at == parent {
                 // Directly in the scroll, it may go wherever content goes.
@@ -131,15 +134,15 @@ pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) ->
                     0.0
                 };
                 let (pad_left, pad_right) = if rtl {
-                    (style.pad.end.max(0.0), style.pad.start.max(0.0))
+                    (length(style.pad.end), length(style.pad.start))
                 } else {
-                    (style.pad.start.max(0.0), style.pad.end.max(0.0))
+                    (length(style.pad.start), length(style.pad.end))
                 };
                 limits = Rect {
                     x: left + first + pad_left,
-                    y: style.border.top.max(0.0) + style.pad.top.max(0.0),
+                    y: length(style.border.top) + length(style.pad.top),
                     width: content.width - pad_left - pad_right,
-                    height: content.height - style.pad.top.max(0.0) - style.pad.bottom.max(0.0),
+                    height: content.height - length(style.pad.top) - length(style.pad.bottom),
                 };
             }
             return stick(edge, view, limits, visible, rtl);

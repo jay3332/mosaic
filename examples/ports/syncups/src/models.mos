@@ -1,0 +1,199 @@
+//! What the app knows: sync-ups, who comes, what was said, and sixteen themes.
+
+/// The name of one `T`. An `Id<SyncUp>` can't be compared with an `Id<Attendee>`, although both are texts.
+export struct Id<T> {
+  text: string
+}
+
+/// A meeting that takes place again and again.
+export struct SyncUp {
+  id: Id<SyncUp>
+  attendees: List<Attendee> = []
+  duration: Duration = 5min
+  /// The newest first.
+  meetings: List<Meeting> = []
+  theme: SyncUpTheme = .bubblegum
+  title: string = ""
+
+  computed shown_title: string = if title.trim().is_empty { "Untitled" } else { title }
+
+  /// With one empty attendee when there is none, so that a form has a field to begin with.
+  func with_somebody(spare: Id<Attendee>) -> SyncUp =
+    if attendees.is_empty { self.with(attendees: [Attendee(id: spare)]) } else { self }
+
+  /// Without the attendees that nobody has named.
+  func tidied(spare: Id<Attendee>) -> SyncUp =
+    self.with(attendees: attendees.filter(a => !a.is_unnamed)).with_somebody(spare)
+
+  /// Takes out an attendee, and says who should be edited next. `spare` comes in when nobody is left.
+  mutating func remove_attendee(at: int, spare: Id<Attendee>) -> Id<Attendee> {
+    attendees.remove(at)
+    self = with_somebody(spare)
+    return attendees[min(at, attendees.count - 1)].id
+  }
+}
+
+/// Somebody who comes to a sync-up.
+export struct Attendee {
+  id: Id<Attendee>
+  name: string = ""
+
+  computed is_unnamed: bool = name.trim().is_empty
+  computed shown_name: string = if is_unnamed { "Someone" } else { name }
+}
+
+/// A sync-up that has taken place.
+export struct Meeting {
+  id: Id<Meeting>
+  date: Instant
+  transcript: string
+}
+
+/// The color of a sync-up. It is data and not a theme of the app, because people choose it for each sync-up.
+export enum SyncUpTheme {
+  case indigo
+  case magenta
+  case orange
+  case purple
+  case teal
+  case yellow
+  case bubblegum
+  case buttercup
+  case lavender
+  case navy
+  case oxblood
+  case periwinkle
+  case poppy
+  case seafoam
+  case sky
+  case tan
+
+  computed title: string = name.capitalized()
+
+  /// The same in light and dark, so that people know their sync-up by it.
+  computed main: Color = match self {
+    case indigo => #360071
+    case magenta => #a51377
+    case orange => #ff8b42
+    case purple => #914bf2
+    case teal => #228f9e
+    case yellow => #ffdf4d
+    case bubblegum => #ee80d1
+    case buttercup => #fff196
+    case lavender => #cfceff
+    case navy => #001441
+    case oxblood => #4a070b
+    case periwinkle => #8682ff
+    case poppy => #ff5e5e
+    case seafoam => #cbeae5
+    case sky => #6e92ff
+    case tan => #c29b7e
+  }
+
+  /// Text and marks on `main`: white or nearly black, whichever can be read.
+  computed accent: Color = main.readable()
+}
+
+/// Three sync-ups to try the app with.
+export func sample_sync_ups(now: Instant) -> List<SyncUp> =
+  [SyncUp.mock(now), .engineering_mock, .design_mock]
+
+export extend SyncUp {
+  /// One minute for six people, and one meeting a week before `now`.
+  static func mock(now: Instant) -> SyncUp = SyncUp(
+    id: Id("design"),
+    attendees: people(["Blob", "Blob Jr", "Blob Sr", "Blob Esq", "Blob III", "Blob I"]),
+    duration: 60s,
+    meetings: [Meeting(id: Id("first"), date: now.plus(-1h * 24 * 7), transcript: lorem_ipsum)],
+    theme: .orange,
+    title: "Design",
+  )
+
+  const engineering_mock: SyncUp = SyncUp(
+    id: Id("engineering"),
+    attendees: people(["Blob", "Blob Jr"]),
+    duration: 10min,
+    theme: .periwinkle,
+    title: "Engineering",
+  )
+
+  const design_mock: SyncUp = SyncUp(
+    id: Id("product"),
+    attendees: people(["Blob Sr", "Blob Jr"]),
+    duration: 30min,
+    theme: .poppy,
+    title: "Product",
+  )
+}
+
+func people(names: List<string>) -> List<Attendee> =
+  names.enumerated().map(n => Attendee(id: Id("${n.0}"), name: n.1))
+
+/// What was said in the sample meeting, and what `speech` hears.
+export const lorem_ipsum: string =
+  "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut "
+  + "labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco "
+  + "laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in "
+  + "voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat "
+  + "cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
+
+test "every theme can be read" {
+  expect SyncUpTheme.cases.all(t => t.accent.contrast(t.main) >= 4.5)
+}
+
+test "the dark themes have white text, the others have dark text" {
+  let white = SyncUpTheme.cases.filter(t => t.accent == Color.white)
+  expect white == [.indigo, .magenta, .purple, .navy, .oxblood]
+}
+
+test "names of themes" {
+  expect SyncUpTheme.cases.count == 16
+  expect SyncUpTheme.indigo.title == "Indigo"
+  expect SyncUpTheme.bubblegum.title == "Bubblegum"
+}
+
+test "a sync-up can be written and read back" {
+  let all = sample_sync_ups(Instant(1234567890000.0))
+  expect json.decode<List<SyncUp>>(json.encode(all)).value == all
+}
+
+test "a sync-up without a title has a name to show" {
+  expect SyncUp(id: Id("1")).shown_title == "Untitled"
+  expect SyncUp(id: Id("1"), title: "  ").shown_title == "Untitled"
+  expect SyncUp(id: Id("1"), title: " Daily ").shown_title == " Daily "
+}
+
+test "with_somebody adds an attendee only when there is none" {
+  let empty = SyncUp(id: Id("1"), title: "Engineering")
+  let one = empty.with_somebody(Id("0"))
+  expect one.attendees == [Attendee(id: Id("0"))]
+  expect one.with_somebody(Id("2")) == one
+}
+
+test "tidied keeps people with a name, in their order" {
+  let sync_up = SyncUp(
+    id: Id("1"),
+    attendees: [
+      Attendee(Id("a"), "Blob"),
+      Attendee(Id("b"), ""),
+      Attendee(Id("c"), " Blob Jr. "),
+      Attendee(Id("d"), " \t\n"),
+      Attendee(Id("e"), "\u{A0}\u{3000}"),
+    ],
+  )
+  expect sync_up.tidied(Id("0")).attendees == [sync_up.attendees[0], sync_up.attendees[2]]
+}
+
+test "tidied leaves one empty attendee when nobody has a name" {
+  let sync_up = SyncUp(id: Id("1"), attendees: [Attendee(Id("a")), Attendee(Id("b"), "    ")])
+  expect sync_up.tidied(Id("0")).attendees == [Attendee(Id("0"), "")]
+}
+
+test "after taking out an attendee, the one in its place is next" {
+  var sync_up = SyncUp(id: Id("1"), attendees: ["0", "1", "2", "3"].map(n => Attendee(Id(n))))
+  expect sync_up.remove_attendee(at: 0, spare: Id("4")).text == "1"
+  expect sync_up.remove_attendee(at: 1, spare: Id("4")).text == "3"
+  expect sync_up.remove_attendee(at: 1, spare: Id("4")).text == "1"
+  expect sync_up.remove_attendee(at: 0, spare: Id("4")).text == "4"
+  expect sync_up.attendees == [Attendee(Id("4"))]
+}

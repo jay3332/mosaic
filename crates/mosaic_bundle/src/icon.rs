@@ -1,7 +1,7 @@
 //! The icon of an app in the sizes and formats of all systems.
 
 use crate::Error;
-use mosaic_image::{Format, Options, Pixels, decode, encode_png, probe, resample};
+use mosaic_image::{Format, Options, Pixels, decode, encode_png, left_out, probe, resample};
 
 /// An icon that can be drawn in every size.
 pub(crate) struct Icon<'a> {
@@ -22,21 +22,58 @@ impl<'a> Icon<'a> {
         };
         let info = match probe(source) {
             Some(info) if matches!(info.format, Format::Svg | Format::Png) => info,
+            _ if source.starts_with(b"\x89PNG") => {
+                return Err(Error::invalid("icon", "is a damaged PNG"));
+            }
             _ => return Err(Error::invalid("icon", "is neither SVG nor PNG")),
         };
         if info.width != info.height {
             let why = format!("has to be square, but is {} x {}", info.width, info.height);
             return Err(Error::invalid("icon", why));
         }
+        if info.format == Format::Svg
+            && let Some(name) = left_out(source).map_err(wrong)?.first()
+        {
+            let why = format!(
+                "has <{name}>, which isn't drawn here. Turn it into paths, or give a PNG with 1024 x 1024 pixels"
+            );
+            return Err(Error::invalid("icon", why));
+        }
         let pixels = match info.format {
             Format::Svg => None,
             _ => Some(decode(source, Options::default()).map_err(wrong)?),
         };
-        Ok(Some(Icon {
+        let icon = Icon {
             source,
             pixels,
             background: app.icon_background,
-        }))
+        };
+        if icon
+            .draw(48)?
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[3] == 0)
+        {
+            return Err(Error::invalid("icon", "has nothing in it that can be seen"));
+        }
+        Ok(Some(icon))
+    }
+
+    /// What isn't an error and may still look wrong.
+    pub fn warnings(&self) -> Vec<String> {
+        if let Some(Pixels { width, .. }) = self.pixels.as_ref().filter(|p| p.width < 512) {
+            return vec![format!(
+                "The icon has {width} x {width} pixels and is blurred in larger sizes. 1024 x 1024 are enough for all"
+            )];
+        }
+        let text = String::from_utf8_lossy(self.source);
+        let mut names = vec!["filter", "pattern", "marker"];
+        names.retain(|n| self.pixels.is_none() && text.contains(&format!("<{n}")));
+        let warning =
+            |n| format!("The icon has a <{n}>, which isn't drawn here, so look at the result");
+        names.into_iter().map(warning).collect()
     }
 
     /// The source, if it is a drawing.
@@ -148,8 +185,8 @@ impl<'a> Icon<'a> {
     }
 }
 
-/// The directory in front of the pictures of an `.ico` file. In a program, each entry ends with a number instead of an offset.
-pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], in_program: bool) -> Vec<u8> {
+/// The directory in front of the pictures of an `.ico` file. In a program, each entry ends with the number of its picture instead of an offset.
+pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], numbers: Option<&[u16]>) -> Vec<u8> {
     let mut out = vec![0, 0, 1, 0];
     out.extend((pictures.len() as u16).to_le_bytes());
     let mut offset = 6 + 16 * pictures.len() as u32;
@@ -157,9 +194,9 @@ pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], in_program: bool) -> Vec<u8
         // 256 is written as 0. No palette, one plane, 32 bits.
         out.extend([*size as u8, *size as u8, 0, 0, 1, 0, 32, 0]);
         out.extend((data.len() as u32).to_le_bytes());
-        match in_program {
-            true => out.extend((i as u16 + 1).to_le_bytes()),
-            false => out.extend(offset.to_le_bytes()),
+        match numbers {
+            Some(numbers) => out.extend(numbers[i].to_le_bytes()),
+            None => out.extend(offset.to_le_bytes()),
         }
         offset += data.len() as u32;
     }
@@ -167,7 +204,7 @@ pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], in_program: bool) -> Vec<u8
 }
 
 pub(crate) fn ico(pictures: &[(u32, Vec<u8>)]) -> Vec<u8> {
-    let mut out = directory(pictures, false);
+    let mut out = directory(pictures, None);
     pictures.iter().for_each(|(_, data)| out.extend(data));
     out
 }
@@ -309,6 +346,68 @@ mod tests {
         assert_eq!(out.len(), 1024);
         assert!(out[..256].iter().all(|a| *a == 255));
         assert!((0..256).all(|i| out[256 + i] == (i % 7) as u8 && out[768 + i] == 9));
+    }
+
+    #[test]
+    fn what_may_look_wrong_is_a_warning() {
+        let warnings = |icon: &[u8]| {
+            let app = App {
+                icon: Some(icon.to_vec()),
+                ..app("")
+            };
+            Icon::new(&app).unwrap().unwrap().warnings()
+        };
+        assert!(warnings(SVG.as_bytes()).is_empty());
+        let shadow = SVG.replace("<circle", r#"<filter id="a"/><circle filter="url(#a)""#);
+        assert!(warnings(shadow.as_bytes())[0].contains("<filter>"));
+        let source = app(SVG);
+        let icon = Icon::new(&source).unwrap().unwrap();
+        assert!(warnings(&icon.png(512).unwrap()).is_empty());
+        assert!(warnings(&icon.png(511).unwrap())[0].contains("511 x 511"));
+    }
+
+    #[test]
+    fn what_would_be_missing_is_an_error() {
+        let make = |inside: &str| {
+            let icon = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">{inside}</svg>"#
+            );
+            Icon::new(&app(&icon))
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        };
+        let square = r#"<rect width="8" height="8"/>"#;
+        for (inside, name) in [
+            ("<text>A</text>", "<text>"),
+            (r#"<image href="data:image/png;base64,AA"/>"#, "<image>"),
+            (r#"<use href="a.svg#b"/>"#, "<use>"),
+            ("<foreignObject/>", "<foreignObject>"),
+        ] {
+            for inside in [inside.to_owned(), square.to_owned() + inside] {
+                let why = make(&inside).unwrap_err();
+                assert!(why.contains(name), "{why}");
+            }
+        }
+        assert!(make("").unwrap_err().contains("nothing"));
+        let unused = "<title>A</title><metadata/><defs><text>A</text></defs>";
+        make(&(square.to_owned() + unused)).unwrap();
+
+        let empty = Pixels {
+            width: 64,
+            height: 64,
+            data: vec![0; 64 * 64 * 4],
+        };
+        let png = encode_png(&empty).unwrap();
+        for (png, why) in [(&png[..], "nothing"), (&png[..12], "damaged")] {
+            let app = App {
+                icon: Some(png.to_vec()),
+                ..app("")
+            };
+            let error = Icon::new(&app).err().unwrap().to_string();
+            assert!(error.contains(why), "{error}");
+        }
+        let logo = include_str!("../../../branding/logo.svg");
+        assert!(Icon::new(&app(logo)).unwrap().is_some());
     }
 
     #[test]
