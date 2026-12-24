@@ -43,6 +43,8 @@ type Object<T> = Retained<ProtocolObject<T>>;
 const MAX_LAYOUTS: usize = 8;
 /// Bytes of memory for sending pixels that are kept to be used again.
 const STAGE: usize = 1 << 18;
+/// How many of them are kept although nothing uses them.
+const SPARE_STAGES: usize = 4;
 /// How many bytes of pixels may wait before they are sent.
 const MOST_WAITING: usize = 1 << 25;
 
@@ -56,6 +58,8 @@ pub(crate) struct Metal {
     info: Info,
     /// Whether passes can leave out what is to the right of their area and below it.
     trims: bool,
+    /// Whether samples can be averaged and kept at the same time.
+    resolves: bool,
     /// Where windows are.
     screen: Rc<Screen>,
     /// The picture that will be shown.
@@ -82,6 +86,8 @@ pub(crate) struct Metal {
     first: Load,
     /// Parts to be cleared before anything is drawn.
     clears: Vec<(IRect, [f32; 4])>,
+    /// Takes the average of all samples when only a part of it is wanted.
+    average: Option<Object<dyn MTLTexture>>,
 }
 
 /// Memory that both processors see.
@@ -254,6 +260,7 @@ impl Metal {
         });
         Ok(Self {
             trims: has(MTLGPUFamily::Apple4),
+            resolves: has(MTLGPUFamily::Apple3) || has(MTLGPUFamily::Mac2),
             pipelines: Pipelines::new(&device),
             device,
             queue,
@@ -276,6 +283,7 @@ impl Metal {
             open: false,
             first: Load::Keep,
             clears: Vec::new(),
+            average: None,
         })
     }
 
@@ -303,6 +311,20 @@ impl Metal {
         self.count - self.sent.len() as u64
     }
 
+    /// Frees memory for pixels on their way that nothing uses any more, except some for the next ones.
+    fn tidy(&mut self, spare: usize) {
+        let done = self.done();
+        // The last one may still have room.
+        let mut others = self.stages.len();
+        let mut free = 0;
+        self.stages.retain(|stage| {
+            others -= 1;
+            let is_free = others > 0 && stage.used <= done;
+            free += usize::from(is_free);
+            !is_free || free <= spare
+        });
+    }
+
     /// The number of the command buffer that is being filled.
     fn now(&self) -> u64 {
         self.count + 1
@@ -311,7 +333,10 @@ impl Metal {
     fn memory(&mut self, size: usize) -> Memory {
         // The processor writes, and hardly ever reads.
         let options = MTLResourceOptions::MTLResourceStorageModeShared;
-        let buffer = self.device.newBufferWithLength_options(size, options);
+        // There are none without any bytes.
+        let buffer = self
+            .device
+            .newBufferWithLength_options(size.max(1), options);
         if buffer.is_none() {
             self.fail("there is no memory for a buffer");
         }
@@ -342,7 +367,7 @@ impl Metal {
             self.count += 1;
             self.waiting = 0;
         }
-        self.done();
+        self.tidy(SPARE_STAGES);
     }
 
     /// Waits until everything that was sent is done.
@@ -391,15 +416,13 @@ impl Metal {
             }
             Target::Window(..) => {
                 if self.drawable.is_none() {
+                    // If there is none, the screen remembers that this frame wasn't shown.
                     self.drawable = self.screen.next();
                 }
                 // SAFETY: a plain query.
                 let texture = autoreleasepool(|_| unsafe {
                     self.drawable.as_ref().map(|drawable| drawable.texture())
                 });
-                if texture.is_none() {
-                    self.fail("the window has no picture to paint on");
-                }
                 Some((texture?, Format::Rgba8, 1))
             }
         }
@@ -449,13 +472,19 @@ impl Metal {
     fn start(&mut self) -> Option<Painting> {
         let pass = self.pass?;
         let (texture, format, samples) = self.target(pass.target)?;
-        let mut other = |t: Option<Texture>| self.textures.get(t?.0)?.texture.clone();
-        let (depth, resolve) = (other(pass.depth), other(pass.resolve));
         let size = (texture.width() as u32, texture.height() as u32);
-        let clears = self.clears.iter();
-        let extent = clears.fold(pass.area, |all, (area, _)| all.union(area));
-        let commands = self.commands()?;
+        let resolve = pass.resolve.filter(|_| self.resolves_at_once(&pass, size));
+        let mut other = |t: Option<Texture>| self.textures.get(t?.0)?.texture.clone();
+        let (depth, resolve) = (other(pass.depth), other(resolve));
         let first = self.first;
+        let extent = if matches!(first, Load::Clear(_)) {
+            // An earlier pass wants all of it to be cleared.
+            all(size)
+        } else {
+            let clears = self.clears.iter();
+            clears.fold(pass.area, |all, (area, _)| all.union(area))
+        };
+        let commands = self.commands()?;
         let trims = self.trims && is_plain(&pass);
         let encoder = autoreleasepool(|_| {
             let descriptor = MTLRenderPassDescriptor::renderPassDescriptor();
@@ -478,7 +507,6 @@ impl Metal {
             }
             color.setStoreAction(MTLStoreAction::Store);
             if let Some(resolve) = &resolve {
-                // All of it, not only the area: what is around it hasn't changed.
                 color.setResolveTexture(Some(resolve));
                 color.setStoreAction(MTLStoreAction::StoreAndMultisampleResolve);
             }
@@ -487,7 +515,12 @@ impl Metal {
                 attachment.setTexture(Some(depth));
                 attachment.setLoadAction(MTLLoadAction::Clear);
                 attachment.setClearDepth(1.0);
-                attachment.setStoreAction(MTLStoreAction::DontCare);
+                // Shaders can only look at those with one sample.
+                attachment.setStoreAction(if samples == 1 {
+                    MTLStoreAction::Store
+                } else {
+                    MTLStoreAction::DontCare
+                });
             }
             if trims {
                 // The rest isn't loaded, nor stored.
@@ -522,11 +555,142 @@ impl Metal {
         })
     }
 
+    /// Whether samples can be averaged at the end of the pass. That writes the whole texture, and old graphics processors
+    /// can't also keep the samples then.
+    fn resolves_at_once(&self, pass: &Pass, size: (u32, u32)) -> bool {
+        self.resolves && pass.area == all(size)
+    }
+
+    /// Averages the samples of the area of a pass that has ended.
+    fn resolve(&mut self, pass: &Pass) -> Option<()> {
+        let (from, format, _) = self.target(pass.target)?;
+        let size = (from.width() as u32, from.height() as u32);
+        let to = self.textures.get(pass.resolve?.0)?.texture.clone()?;
+        if self.resolves_at_once(pass, size) || pass.area.is_empty() {
+            return Some(());
+        }
+        let is_whole = pass.area == all(size);
+        let average = if is_whole {
+            to.clone()
+        } else {
+            let fits = |t: &Object<dyn MTLTexture>| {
+                (t.width() as u32, t.height() as u32) == size
+                    && t.pixelFormat() == pixel_format(format)
+            };
+            match self.average.take().filter(fits) {
+                Some(average) => average,
+                None => self.make_texture(&TextureInfo::new(size.0, size.1, format))?,
+            }
+        };
+        let commands = self.commands()?;
+        let action = if self.resolves {
+            MTLStoreAction::StoreAndMultisampleResolve
+        } else {
+            MTLStoreAction::MultisampleResolve
+        };
+        autoreleasepool(|_| {
+            let descriptor = MTLRenderPassDescriptor::renderPassDescriptor();
+            // SAFETY: there are 8 of them.
+            let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
+            color.setTexture(Some(&from));
+            color.setLoadAction(MTLLoadAction::Load);
+            color.setResolveTexture(Some(&average));
+            color.setStoreAction(action);
+            commands.renderCommandEncoderWithDescriptor(&descriptor)
+        })?
+        .endEncoding();
+        if !is_whole {
+            let area = &pass.area;
+            self.copy_pixels(&average, area, &to, (area.left, area.top));
+            self.average = Some(average);
+        }
+        Some(())
+    }
+
+    /// Copies pixels that both textures have.
+    fn copy_pixels(
+        &mut self,
+        from: &ProtocolObject<dyn MTLTexture>,
+        area: &IRect,
+        to: &ProtocolObject<dyn MTLTexture>,
+        at: (i32, i32),
+    ) {
+        let Some(copier) = self.copier() else { return };
+        // SAFETY: the callers have checked that both have them.
+        unsafe {
+            copier.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                from,
+                0,
+                0,
+                origin(area.left, area.top),
+                size(area),
+                to,
+                0,
+                0,
+                origin(at.0, at.1),
+            );
+        }
+    }
+
+    /// Something was asked for that isn't possible, and is left out.
+    fn refuse(&mut self, problem: &str) {
+        self.problem.get_or_insert_with(|| problem.into());
+    }
+
+    /// Whether there can be such a texture. Metal ends the program if one is made that can't be.
+    fn is_possible(&self, info: &TextureInfo) -> bool {
+        let sides = 1..=self.info.max_texture;
+        let longest = info.width.max(info.height);
+        sides.contains(&info.width)
+            && sides.contains(&info.height)
+            && info.levels <= longest.ilog2() + 1
+            && (info.samples <= 1
+                || info.levels <= 1
+                    && self
+                        .device
+                        .supportsTextureSampleCount(info.samples as usize))
+    }
+
+    /// Makes a texture that is possible.
+    fn make_texture(&mut self, info: &TextureInfo) -> Option<Object<dyn MTLTexture>> {
+        let texture = autoreleasepool(|_| {
+            // SAFETY: a plain constructor.
+            let descriptor = unsafe {
+                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                    pixel_format(info.format),
+                    info.width as usize,
+                    info.height as usize,
+                    false,
+                )
+            };
+            descriptor.setStorageMode(MTLStorageMode::Private);
+            let mut usage = MTLTextureUsage::ShaderRead;
+            if info.format != Format::Rgba32f {
+                usage |= MTLTextureUsage::RenderTarget;
+            }
+            // SAFETY: `is_possible` has looked at these numbers.
+            unsafe {
+                descriptor.setMipmapLevelCount(info.levels.max(1) as usize);
+                if info.samples > 1 {
+                    descriptor.setTextureType(MTLTextureType::MTLTextureType2DMultisample);
+                    descriptor.setSampleCount(info.samples as usize);
+                    usage = MTLTextureUsage::RenderTarget;
+                }
+            }
+            descriptor.setUsage(usage);
+            self.device.newTextureWithDescriptor(&descriptor)
+        });
+        if texture.is_none() {
+            self.fail("there is no memory for a texture");
+        }
+        texture
+    }
+
     /// Finds memory for pixels on their way, and returns where it starts.
     fn stage(&mut self, size: usize) -> Option<(Object<dyn MTLBuffer>, usize)> {
         let now = self.now();
-        self.waiting += size;
         if size > STAGE {
+            self.waiting += size;
             // Only for this. The command buffer keeps it until it is done.
             return Some((self.memory(size).buffer?, 0));
         }
@@ -539,6 +703,7 @@ impl Metal {
             self.staged = start + size;
             return Some((last.buffer.clone()?, start));
         }
+        self.waiting += STAGE;
         let done = self.done();
         let stage = match self.stages.iter().position(|s| s.used <= done) {
             Some(i) => self.stages.remove(i),
@@ -668,36 +833,12 @@ impl Device for Metal {
     }
 
     fn texture(&mut self, info: &TextureInfo) -> Texture {
-        let texture = autoreleasepool(|_| {
-            // SAFETY: a plain constructor.
-            let descriptor = unsafe {
-                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-                    pixel_format(info.format),
-                    info.width as usize,
-                    info.height as usize,
-                    false,
-                )
-            };
-            descriptor.setStorageMode(MTLStorageMode::Private);
-            let mut usage = MTLTextureUsage::ShaderRead;
-            if info.format != Format::Rgba32f {
-                usage |= MTLTextureUsage::RenderTarget;
-            }
-            // SAFETY: what is wrong here makes the texture fail.
-            unsafe {
-                descriptor.setMipmapLevelCount(info.levels.max(1) as usize);
-                if info.samples > 1 {
-                    descriptor.setTextureType(MTLTextureType::MTLTextureType2DMultisample);
-                    descriptor.setSampleCount(info.samples as usize);
-                    usage = MTLTextureUsage::RenderTarget;
-                }
-            }
-            descriptor.setUsage(usage);
-            self.device.newTextureWithDescriptor(&descriptor)
-        });
-        if texture.is_none() {
-            self.fail("there is no memory for a texture");
-        }
+        let texture = if self.is_possible(info) {
+            self.make_texture(info)
+        } else {
+            self.refuse("a texture that is empty or too large, or has too many levels or samples");
+            None
+        };
         let sampler = self.sampler(info.filter, info.repeat);
         Texture(self.textures.add(Picture {
             texture,
@@ -707,6 +848,9 @@ impl Device for Metal {
     }
 
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]) {
+        if self.open {
+            return self.refuse("a texture written during a pass");
+        }
         let Some(t) = self.textures.get(texture.0) else {
             return;
         };
@@ -751,6 +895,9 @@ impl Device for Metal {
     }
 
     fn make_mipmaps(&mut self, texture: Texture) {
+        if self.open {
+            return self.refuse("smaller versions made during a pass");
+        }
         let Some(t) = self.textures.get(texture.0) else {
             return;
         };
@@ -938,12 +1085,18 @@ impl Device for Metal {
             // Even if nothing was drawn.
             self.paint();
             self.finish();
+            if pass.resolve.is_some() {
+                self.resolve(&pass);
+            }
         }
     }
 
     fn copy(&mut self, from: Target, area: IRect, to: Target, at: (i32, i32)) {
         if area.is_empty() {
             return;
+        }
+        if self.open {
+            return self.refuse("a copy during a pass");
         }
         // What has been painted so far is what counts.
         self.finish();
@@ -955,25 +1108,9 @@ impl Device for Metal {
             all((t.width() as u32, t.height() as u32)).contains(area)
         };
         if from.1 != to.1 || !has(&from.0, &area) || !has(&to.0, &there) {
-            self.problem
-                .get_or_insert_with(|| "a copy between targets that don't fit".into());
-            return;
+            return self.refuse("a copy between targets that don't fit");
         }
-        let Some(copier) = self.copier() else { return };
-        // SAFETY: both have these pixels, as checked above.
-        unsafe {
-            copier.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
-                &from.0,
-                0,
-                0,
-                origin(area.left, area.top),
-                size(&area),
-                &to.0,
-                0,
-                0,
-                origin(at.0, at.1),
-            );
-        }
+        self.copy_pixels(&from.0, &area, &to.0, at);
     }
 
     fn read(&mut self, from: Target, area: IRect) -> Vec<u32> {
@@ -984,10 +1121,17 @@ impl Device for Metal {
             return out;
         };
         let room = all((texture.width() as u32, texture.height() as u32));
-        if pixels == 0 || format != Format::Rgba8 || samples > 1 || !room.contains(&area) {
+        if pixels == 0 {
             return out;
         }
-        let (Some(buffer), Some(copier)) = (self.memory(4 * pixels).buffer, self.copier()) else {
+        let is_known = matches!(format, Format::Rgba8 | Format::R8);
+        if !is_known || samples > 1 || !room.contains(&area) {
+            self.refuse("pixels that can't be read");
+            return out;
+        }
+        let row = pixel_size(format) * area.width();
+        let bytes = row * area.height();
+        let (Some(buffer), Some(copier)) = (self.memory(bytes).buffer, self.copier()) else {
             return out;
         };
         // SAFETY: the texture has these pixels, and the buffer has room for them.
@@ -1000,14 +1144,20 @@ impl Device for Metal {
                 size(&area),
                 &buffer,
                 0,
-                4 * area.width(),
-                4 * pixels,
+                row,
+                bytes,
             );
         }
         self.send();
         self.wait();
         // SAFETY: it has so many bytes, and everything that uses it is done.
-        let bytes = unsafe { &*contents(&buffer, 0, 4 * pixels) };
+        let bytes = unsafe { &*contents(&buffer, 0, bytes) };
+        if format == Format::R8 {
+            for (out, &red) in out.iter_mut().zip(bytes) {
+                *out = u32::from_le_bytes([red, 0, 0, 255]);
+            }
+            return out;
+        }
         for (out, &[b, g, r, a]) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
             *out = u32::from_le_bytes([r, g, b, a]);
         }
@@ -1033,6 +1183,15 @@ impl Device for Metal {
             }
             self.send();
         }
+    }
+
+    fn rest(&mut self) {
+        self.send();
+        if let Some(last) = self.sent.back() {
+            last.waitUntilScheduled();
+        }
+        self.average = None;
+        self.tidy(0);
     }
 }
 

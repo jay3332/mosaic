@@ -261,7 +261,7 @@ pub enum Load {
 pub struct Pass {
     /// Where colors go.
     pub target: Target,
-    /// A texture for distances, of the same size.
+    /// A texture for distances, of the same size. Shaders can look at them afterwards, unless they have several samples.
     pub depth: Option<Texture>,
     /// A texture that receives the average of all samples at the end.
     pub resolve: Option<Texture>,
@@ -324,10 +324,10 @@ pub trait Device {
     /// Makes a texture whose pixels are undefined.
     fn texture(&mut self, info: &TextureInfo) -> Texture;
 
-    /// Fills part of a texture. `data` has its rows without gaps, and `level` is 0 for the largest version.
+    /// Fills part of a texture, outside of a pass. `data` has its rows without gaps, and `level` is 0 for the largest version.
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]);
 
-    /// Computes the smaller versions from the largest.
+    /// Computes the smaller versions from the largest, outside of a pass.
     fn make_mipmaps(&mut self, texture: Texture);
 
     /// Frees a texture.
@@ -351,12 +351,18 @@ pub trait Device {
     /// Ends a pass.
     fn end(&mut self);
 
-    /// Copies pixels between targets that aren't the same, outside of a pass. `at` is where the upper left corner goes.
+    /// Copies pixels between targets that aren't the same, outside of a pass. `at` is where the upper left corner goes. Both
+    /// have to have all of these pixels, and the same format.
     fn copy(&mut self, from: Target, area: IRect, to: Target, at: (i32, i32));
 
-    /// Reads pixels, `0xAABBGGRR`, row by row. This waits for everything before it.
+    /// Reads pixels of a target with [`Format::Rgba8`] or [`Format::R8`], `0xAABBGGRR`, row by row. This waits for everything
+    /// before it.
     fn read(&mut self, from: Target, area: IRect) -> Vec<u32>;
 
     /// Sends everything on its way. Showing a window does that too.
     fn submit(&mut self);
+
+    /// Nothing will be painted for a while: frees what is only needed for that, and makes sure that what was sent gets done
+    /// even if the system stops the program.
+    fn rest(&mut self) {}
 }

@@ -43,14 +43,22 @@ pub(crate) struct Screen {
     layer: RefCell<Option<Retained<CAMetalLayer>>>,
     /// Whether its size changes with this frame.
     resizing: Cell<bool>,
+    /// Whether there was no picture for this frame, because all of them are still in use.
+    missed: Cell<bool>,
 }
 
 impl Screen {
     /// The next picture to paint on. Waits if the last ones haven't been seen yet, but not for long.
     pub fn next(&self) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
+        if self.missed.get() {
+            // Once is long enough.
+            return None;
+        }
         let layer = self.layer.borrow();
         // SAFETY: a valid layer.
-        autoreleasepool(|_| unsafe { layer.as_ref()?.nextDrawable() })
+        let next = autoreleasepool(|_| unsafe { layer.as_ref()?.nextDrawable() });
+        self.missed.set(next.is_none());
+        next
     }
 
     /// Whether the picture has to appear together with other changes of the window.
@@ -72,6 +80,9 @@ pub(crate) struct Surface {
     layer: Retained<CAMetalLayer>,
     /// In pixels.
     size: (u32, u32),
+    /// Pixels per point.
+    scale: f64,
+    screen: Rc<Screen>,
     /// Whether that is new since the last frame.
     resized: Cell<bool>,
 }
@@ -162,6 +173,8 @@ impl Context {
             view,
             layer,
             size: (0, 0),
+            scale: 1.0,
+            screen: self.screen.clone(),
             resized: Cell::new(true),
         };
         surface.resize(size.0, size.1);
@@ -175,16 +188,16 @@ impl Context {
         self.screen
             .resizing
             .set(surface.is_some_and(|surface| surface.resized.get()));
+        self.screen.missed.set(false);
         true
     }
 }
 
 impl Surface {
-    pub fn resize(&mut self, width: u32, height: u32) {
-        self.size = (width, height);
-        self.resized.set(true);
+    /// Pixels per point of the display that the window is on now.
+    fn scale(&self) -> f64 {
         // SAFETY: whoever made this promised that the view exists. All methods have these types.
-        let scale: f64 = unsafe {
+        unsafe {
             let view = self.view.as_ref();
             if cfg!(target_os = "macos") {
                 let window: Option<Retained<AnyObject>> = msg_send_id![view, window];
@@ -192,7 +205,19 @@ impl Surface {
             } else {
                 msg_send![view, contentScaleFactor]
             }
-        };
+        }
+    }
+
+    /// Whether the window needs [`resize`](Self::resize) although it has as many pixels as before.
+    pub fn is_rescaled(&self) -> bool {
+        self.scale() != self.scale
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) {
+        let scale = self.scale();
+        self.size = (width, height);
+        self.scale = scale;
+        self.resized.set(true);
         let points = CGSize::new(f64::from(width) / scale, f64::from(height) / scale);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
@@ -222,9 +247,14 @@ impl Surface {
 
     pub fn limit(&self, _: &[IRect], _: u32) {}
 
-    /// The device has shown it.
+    /// Whether the last frame wasn't shown.
+    pub fn has_missed(&self) -> bool {
+        self.screen.missed.get()
+    }
+
+    /// The device has shown it, if there was a picture.
     pub fn show(&self, _: &[IRect], _: u32) -> bool {
-        if self.resized.replace(false) {
+        if !self.has_missed() && self.resized.replace(false) {
             // SAFETY: a valid layer.
             unsafe { self.layer.setPresentsWithTransaction(false) };
         }

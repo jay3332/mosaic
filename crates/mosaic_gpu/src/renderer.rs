@@ -339,6 +339,7 @@ impl Renderer {
         for sheet in [a, b, c, d, &mut self.behind] {
             sheet.clear(device);
         }
+        device.rest();
     }
 
     fn pipeline(&mut self, program: Program) -> Option<Pipeline> {
