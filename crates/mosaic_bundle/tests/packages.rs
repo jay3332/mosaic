@@ -360,15 +360,19 @@ fn signatures_of_others_are_not_lost_silently() {
     let program = made[0].path.join("Contents/MacOS").join(&app.command);
     let mut data = std::fs::read(program).unwrap();
     make(&data, Kind::Dmg).unwrap();
+    let is_refused = |data: &[u8], kind, name: &str| match make(data, kind) {
+        Err(Error::Program { why, .. }) => assert!(why.contains(name), "{why}"),
+        other => panic!("{other:?}"),
+    };
+    let more = [&data[..], &[1; 100]].concat();
+    for kind in [Kind::MacApp, Kind::Dmg] {
+        is_refused(&more, kind, "behind its signature");
+    }
     // The flag that there is no identity.
     let start = [0xfa, 0xde, 0x0c, 0x02];
     let at = data.windows(4).position(|w| w == start).unwrap();
     assert_eq!(data[at + 12..at + 16], [0, 0, 0, 2]);
     data[at + 15] = 0;
-    let is_refused = |data: &[u8], kind, name: &str| match make(data, kind) {
-        Err(Error::Program { why, .. }) => assert!(why.contains(name), "{why}"),
-        other => panic!("{other:?}"),
-    };
     for kind in [Kind::MacApp, Kind::Dmg] {
         is_refused(&data, kind, "MOSAIC_MACOS_IDENTITY");
     }

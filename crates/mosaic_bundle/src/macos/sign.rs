@@ -99,13 +99,20 @@ pub(crate) fn program(
     resources: &[u8],
     is_signed_later: bool,
 ) -> Result<Vec<u8>, &'static str> {
-    let start = signature(data).and_then(|at| u32_at(data, at + 8));
-    let old = start.and_then(|start| data.get(start as usize..));
-    if old.is_some_and(has_identity) && !is_signed_later {
-        return Err(
-            "is signed by somebody, and in a package it needs another signature. Name the certificate in MOSAIC_MACOS_IDENTITY, or `-` for \
+    let place =
+        signature(data).and_then(|at| Some((u32_at(data, at + 8)?, u32_at(data, at + 12)?)));
+    if let Some((start, size)) = place {
+        // It has to be the last thing in the file, and everything from there on is replaced.
+        let old = data.get(start as usize..).unwrap_or_default();
+        if old.len() > size as usize {
+            return Err("has data behind its signature, which would be lost");
+        }
+        if has_identity(old) && !is_signed_later {
+            return Err(
+                "is signed by somebody, and in a package it needs another signature. Name the certificate in MOSAIC_MACOS_IDENTITY, or `-` for \
              none",
-        );
+            );
+        }
     }
     signed(data, id, info, resources)
         .ok_or("has no room for a signature. Link it with `-headerpad 0x100`")
@@ -142,7 +149,6 @@ fn signed(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> Option<Vec<u8
     }
     let link = link?;
     let command = match signature {
-        // It is always the last thing in the file.
         Some(at) => {
             data.truncate(u32_at(&data, at + 8)? as usize);
             at
