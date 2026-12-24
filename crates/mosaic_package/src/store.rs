@@ -98,6 +98,8 @@ pub struct Store {
 /// A version that is needed, and what `mosaic.lock` says about it.
 pub type Needed<'a> = (Version, Option<&'a LockedVersion>);
 
+/// How long nobody asks again what a tag names. Commands look for packages several times.
+const MOMENT: Duration = Duration::from_secs(60);
 /// How long to wait for somebody else who fetches from the same repository. Nobody needs as long as this for one version.
 const LONGEST_WAIT: Duration = Duration::from_secs(20 * 60);
 
@@ -176,8 +178,19 @@ impl Store {
         if results.iter().any(Option::is_none)
             && let Err(problem) = self.fetch(url, needed, room, &mut results)
         {
-            for result in results.iter_mut().filter(|result| result.is_none()) {
-                *result = Some(Err(problem.clone()));
+            // Without a network, or in a cache that can only be read, what a tag named last is better than nothing.
+            let offline = Self {
+                offline: true,
+                ..self.clone()
+            };
+            let last = offline.known(url, needed, room);
+            for (result, last) in results.iter_mut().zip(last) {
+                if result.is_none() {
+                    *result = Some(match last {
+                        Some(Ok(files)) => Ok(files),
+                        _ => Err(problem.clone()),
+                    });
+                }
             }
         }
         results
@@ -235,12 +248,15 @@ impl Store {
         room: &Room,
     ) -> Get<Option<Files>> {
         let commit = match locked {
-            Some(locked) => Some(locked.commit.clone()),
-            None => fs::read_to_string(place.join(version.to_string()))
+            Some(locked) => Some(locked.commit.clone()).filter(|commit| is_object_name(commit)),
+            // The tag may have moved. Without an entry in the lock, others would get another commit than who has it here.
+            None if !self.offline && is_older(&tag_note(place, version), MOMENT) => None,
+            None => fs::read_to_string(tag_note(place, version))
                 .ok()
-                .map(|text| text.trim().to_owned()),
+                .map(|text| text.trim().to_owned())
+                .filter(|commit| is_object_name(commit)),
         };
-        let known = match commit.filter(|commit| is_object_name(commit)) {
+        let known = match commit {
             Some(commit) => match find(place, version, &commit) {
                 // A file that can't be read is as good as none, as long as there is another place to get it from.
                 Err(_) if !self.offline => Known::Missing(None),
@@ -291,22 +307,24 @@ impl Store {
         let mut like = String::new();
         if open.iter().any(|at| needed[*at].1.is_none()) {
             let all = Tags::of(url)?;
-            open.retain(|&at| {
+            for &at in &open {
                 let (version, None) = needed[at] else {
-                    return true;
+                    continue;
                 };
                 match all.find(version) {
-                    Ok((tag, object)) => {
-                        tags.push((at, tag.to_owned()));
-                        object.clone_into(&mut like);
-                        true
+                    Ok((tag, commit)) => {
+                        if let Ok(Known::Here(files)) = find(place, version, commit) {
+                            let _ = replace(&tag_note(place, version), commit.as_bytes());
+                            results[at] = Some(room.take(files.size).map(|()| files));
+                        } else {
+                            tags.push((at, tag.to_owned()));
+                            commit.clone_into(&mut like);
+                        }
                     }
-                    Err(problem) => {
-                        results[at] = Some(Err(problem));
-                        false
-                    }
+                    Err(problem) => results[at] = Some(Err(problem)),
                 }
-            });
+            }
+            open.retain(|at| results[*at].is_none());
         }
         let locked: Vec<(usize, &str)> = open
             .iter()
@@ -346,7 +364,7 @@ impl Store {
                 && let Ok(files) = &files
             {
                 // Without it, the tag is looked up again next time.
-                let _ = replace(&place.join(version.to_string()), files.commit.as_bytes());
+                let _ = replace(&tag_note(place, version), files.commit.as_bytes());
             }
             results[at] = Some(match (files, locked) {
                 (Ok(files), Some(locked)) if files.hash != locked.hash => {
@@ -606,6 +624,11 @@ fn folder_name(url: &str) -> String {
     let is_plain = |c: &char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
     let name: String = name.chars().filter(is_plain).take(20).collect();
     format!("{name}-{}", &sha256::hex(url.as_bytes())[..32])
+}
+
+/// The file with the commit that a tag named when somebody last asked.
+fn tag_note(place: &Path, version: Version) -> PathBuf {
+    place.join(version.to_string())
 }
 
 fn checkout_name(version: Version, commit: &str) -> String {

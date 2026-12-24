@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use std::{fs, thread};
 
 use super::stores::Folder;
+use crate::lock::LockedVersion;
 use crate::store::{hold, move_to};
 use crate::{Files, Problem, Store, Version};
 
@@ -217,4 +218,48 @@ fn a_process_that_never_lets_go() {
     assert_eq!(*message, expected);
     drop(first);
     hold(&place, Duration::from_millis(50)).unwrap();
+}
+
+/// Without an entry in `mosaic.lock`, two people have to get the same, whatever each has in the cache.
+#[test]
+fn a_tag_that_has_moved() {
+    let (folder, first) = Folder::with_charts("tag");
+    let tag = first.folder.with_file_name("1.0.0");
+    let locked = LockedVersion {
+        git: folder.url("charts"),
+        version: Version::new(1, 0, 0),
+        commit: first.commit.clone(),
+        hash: first.hash.clone(),
+    };
+    // Nothing has changed, so the files are the ones that are there.
+    make_old(&tag);
+    assert_eq!(folder.get("charts", "1"), Ok(first.clone()));
+    assert!(
+        tag.metadata()
+            .unwrap()
+            .modified()
+            .unwrap()
+            .elapsed()
+            .unwrap()
+            < Duration::from_secs(60 * 60)
+    );
+
+    folder.write("charts/a.txt", "other");
+    folder.commit("charts", &["1.0.0"]);
+    // It was asked a moment ago, as when a command looks for packages twice.
+    assert_eq!(folder.get("charts", "1"), Ok(first.clone()));
+    make_old(&tag);
+    assert_eq!(folder.look_offline(), Ok(first.clone()));
+    let second = folder.get("charts", "1").unwrap();
+    assert_ne!(second.commit, first.commit);
+    assert_eq!(folder.look_offline(), Ok(second.clone()));
+    // An entry in `mosaic.lock` says which one it is, and nobody is asked.
+    let needed = [(Version::new(1, 0, 0), Some(&locked))];
+    let found = folder.store().get(&folder.url("charts"), &needed);
+    assert_eq!(found, [Ok(first)]);
+
+    // Without a network, or without the repository, what was there last is better than nothing.
+    make_old(&tag);
+    fs::rename(folder.at("charts"), folder.at("gone")).unwrap();
+    assert_eq!(folder.get("charts", "1"), Ok(second));
 }
