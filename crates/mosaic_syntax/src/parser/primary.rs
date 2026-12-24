@@ -463,17 +463,75 @@ impl Parser<'_> {
         if first == T::RBrace || (self.nth(2) == T::Colon && (first.is_name() || first == T::Str)) {
             return self.brace_map();
         }
-        self.report(
-            Diagnostic::error(
-                "syntax.block_value",
-                open,
-                "a block is not a value here",
-            )
-            .note("A value that needs several statements is `run(() => { … })`; `if` and `match` give values too."),
+        let message = "a block is not a value here";
+        let diagnostic = Diagnostic::error("syntax.block_value", open, message);
+        self.block_instead(diagnostic, "")
+    }
+
+    /// `computed total: int { return a + b }`, at the brace. `word` is `computed` with its backticks.
+    #[cold]
+    pub(super) fn block_after(&mut self, name: Ident, word: &str) -> Expr {
+        let message = format!(
+            "{word} takes a value, `{} = …`, and this is a block",
+            name.name
         );
+        let diagnostic = Diagnostic::error("syntax.block_value", self.tok.span, message);
+        self.block_instead(diagnostic, "= ")
+    }
+
+    /// Reads a block where a value belongs. `before` is what is missing before the value, such as `= `.
+    #[cold]
+    pub(super) fn block_instead(&mut self, diagnostic: Diagnostic, before: &str) -> Expr {
         let block = self.beside(Self::block);
+        let span = block.span;
+        // The last value, and whether it is given by a `return`. Without one, only an `if` alone can stay as it is.
+        let is_alone = block.stmts.len() == 1;
+        let last = block
+            .stmts
+            .last()
+            .filter(|_| self.slice(span).ends_with('}'));
+        let value = last.and_then(|last| match &last.kind {
+            StmtKind::Return(Some(e)) => Some((e, !is_alone)),
+            StmtKind::Expr(e) => match &e.kind {
+                ExprKind::Block(_) | ExprKind::Error => None,
+                ExprKind::If(_) | ExprKind::Match(_) if self.slice(e.span).contains("return") => {
+                    Some((e, true))
+                }
+                ExprKind::If(i) => (is_alone && i.or_else.is_some()).then_some((e, false)),
+                ExprKind::Match(_) => is_alone.then_some((e, false)),
+                _ => Some((e, false)),
+            },
+            _ => None,
+        });
+        let diagnostic = match value {
+            Some((e, false)) if is_alone => {
+                let new = format!("{before}{}", self.slice(e.span));
+                diagnostic.fix(
+                    FixStatus::Likely,
+                    "write the value without braces",
+                    span,
+                    new,
+                )
+            }
+            found => {
+                let diagnostic = diagnostic.note("A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.");
+                match found {
+                    Some((e, has_return)) => {
+                        let mut edits =
+                            vec![self.edit(span.start, span.start, format!("{before}run(() => "))];
+                        if !has_return {
+                            edits.push(self.edit(e.span.start, e.span.start, "return "));
+                        }
+                        edits.push(self.edit(span.end, span.end, ")"));
+                        diagnostic.fix_edits(FixStatus::Likely, "put the block into `run`", edits)
+                    }
+                    None => diagnostic,
+                }
+            }
+        };
+        self.report(diagnostic);
         Expr {
-            span: block.span,
+            span,
             kind: ExprKind::Block(block),
         }
     }

@@ -536,6 +536,8 @@ impl Parser<'_> {
         };
         let value = if self.eat(T::Eq) {
             self.beside(|p| p.expr_after("`=`"))
+        } else if self.at(T::LBrace) && !name.name.is_empty() {
+            self.block_after(name, word)
         } else {
             self.structural(|p| {
                 Diagnostic::error(

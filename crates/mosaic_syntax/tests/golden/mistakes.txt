@@ -1644,7 +1644,9 @@ func f() {}
 func f() { let x = { a() } }
 ---
 1:20 error syntax.block_value at `{`: a block is not a value here
-    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): write the value without braces
+---
+func f() { let x = a() }
 
 === object literal
 func f() { g({ name: "a", size: 1 }) }
@@ -3119,3 +3121,54 @@ const c: float = 1E9
 ---
 1:18 error syntax.number at `1e999`: `1e999` is too large for any number type
 2:18 error syntax.number at `1E999`: `1E999` is too large for any number type
+
+=== blocks as values
+struct Name {
+  text: string
+  computed short: string = {
+    let parts = text.split(" ")
+    return parts.first ?? ""
+  }
+  computed long: string { return text }
+  computed count: int { let n = text.count; n * 2 }
+  computed size: int { if text == "" { 0 } else { 1 } }
+  computed sign: int { if text == "" { return 0 }  return 1 }
+  computed kind: int { if text == "" { return 0 } else { return 1 } }
+  computed other = { text }
+}
+component A {
+  state open { false }
+  "$open"
+}
+func f() -> int {
+  let a = { let b = 2; b + 1 }
+  let c = { for x in xs { g(x) } }
+  return a
+}
+---
+3:28 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+7:25 error syntax.block_value at `{`: `computed` takes a value, `long = …`, and this is a block
+    fix (Likely): write the value without braces
+8:23 error syntax.block_value at `{`: `computed` takes a value, `count = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+9:22 error syntax.block_value at `{`: `computed` takes a value, `size = …`, and this is a block
+    fix (Likely): write the value without braces
+10:22 error syntax.block_value at `{`: `computed` takes a value, `sign = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+11:22 error syntax.block_value at `{`: `computed` takes a value, `kind = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+12:12 error syntax.missing_type at `other`: a computed value of a type needs its type: `other: T`
+12:20 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+15:14 error syntax.block_value at `{`: `state` takes a value, `open = …`, and this is a block
+    fix (Likely): write the value without braces
+19:11 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+20:11 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.

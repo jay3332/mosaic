@@ -117,6 +117,7 @@ type C = int where { print("a"); self > 0 }
 >>   note: only functions with `needs`, components and services can use it
 >> syntax.block_value 3:20 `{`: a block is not a value here
 >>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+>>   fix (likely): put the block into `run`: 3:20 `` -> `run(() => `, 3:34 `` -> `return `, 3:44 `` -> `)`
 
 ## matching a value with a refinement type
 type Percent = int where self >= 0 && self <= 100

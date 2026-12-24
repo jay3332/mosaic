@@ -681,3 +681,39 @@ component Page {
 >>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
 >> type.unknown_member 14:48 `count`: `Load<int, FileError>` has no member `count`
 >>   note: it is loading, loaded or failed: `match names.map(n => n.count) { case loading => …; case ready(value) => …; case failed(e) => … }` handles each of them
+
+## blocks as values
+struct Name {
+  text: string
+  computed short: string = {
+    let parts = text.split(" ")
+    return parts.first ?? ""
+  }
+  computed long: string { return text }
+  computed count: int { let n = text.count; n * 2 }
+  computed size: int { if text == "" { 0 } else { 1 } }
+  computed sign: int { if text == "" { return 0 } else { return 1 } }
+}
+component A {
+  state is_open: bool { false }
+  computed twice: string { let n = Name("a"); return n.long + n.short }
+  "$is_open $twice"
+}
+>> syntax.block_value 3:28 `{`: a block is not a value here
+>>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+>>   fix (likely): put the block into `run`: 3:28 `` -> `run(() => `, 6:4 `` -> `)`
+>> syntax.block_value 7:25 `{`: `computed` takes a value, `long = …`, and this is a block
+>>   fix (likely): write the value without braces: 7:25 `{ return text }` -> `= text`
+>> syntax.block_value 8:23 `{`: `computed` takes a value, `count = …`, and this is a block
+>>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+>>   fix (likely): put the block into `run`: 8:23 `` -> `= run(() => `, 8:45 `` -> `return `, 8:52 `` -> `)`
+>> syntax.block_value 9:22 `{`: `computed` takes a value, `size = …`, and this is a block
+>>   fix (likely): write the value without braces: 9:22 `{ if text == "" { 0 } else { 1 } }` -> `= if text == "" { 0 } else { 1 }`
+>> syntax.block_value 10:22 `{`: `computed` takes a value, `sign = …`, and this is a block
+>>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+>>   fix (likely): put the block into `run`: 10:22 `` -> `= run(() => `, 10:70 `` -> `)`
+>> syntax.block_value 13:23 `{`: `state` takes a value, `is_open = …`, and this is a block
+>>   fix (likely): write the value without braces: 13:23 `{ false }` -> `= false`
+>> syntax.block_value 14:26 `{`: `computed` takes a value, `twice = …`, and this is a block
+>>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+>>   fix (likely): put the block into `run`: 14:26 `` -> `= run(() => `, 14:72 `` -> `)`

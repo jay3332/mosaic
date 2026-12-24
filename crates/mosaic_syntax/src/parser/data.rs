@@ -129,6 +129,8 @@ impl Parser<'_> {
                         self.intrinsic_value();
                     }
                     None
+                } else if self.at(T::LBrace) && !name.name.is_empty() {
+                    Some(self.block_after(name, "`computed`"))
                 } else if self.expect(T::Eq) {
                     Some(self.beside(|p| p.expr_after("`=`")))
                 } else {
