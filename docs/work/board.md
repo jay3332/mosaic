@@ -12,7 +12,7 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | `corrections`, `compute`, `rest-mac`, `punctuation`, `core`, all at once | `every-state` beside them from now on. `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | `corrections`, `compute`, `rest-mac`, `punctuation`, `one-picture`, all at once | `every-state` beside them from now on, then `core`. `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `languages` | `agents`, which nothing keeps from starting now, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground`, `seeing` | `second-look`. `seeing` matters most, because every agent and every person will use it all day |
@@ -41,6 +41,7 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
 | [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
 | [`core`](#core) | Nothing | `std/core`, with tests in `crates/mosaic_check/tests/library`; small commits |
+| [`one-picture`](#one-picture) | Nothing, but on a Mac it is seen best | `mosaic_paint`: the order of the colors; `mosaic_shell`: how a painted window is shown; `mosaic_rt` between them |
 | [`every-state`](#every-state) | A Mac that has cores to spare | The report only, and corrections where nobody works |
 | [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
@@ -72,6 +73,7 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `local/runtime-apple` | `04c89c8` | merged | Very good: 234 MB to 37 MB for one emoji. 1. Do it, on `local/runtime-apple-2`, with `motion.settle` too: `mos_app` gets `surface_token` and `settle_token` at its end, as the number of the token **plus 1**, so that a program without them has 0, which means none. Library, `mosaic.h` and the examples in C by you, the generator by us. 2. Yes, `text/plain;charset=UTF-8` everywhere, with a sentence where the specification has `http`; the interpreter does the same. The two pictures of a window are the task [`one-picture`](#one-picture) now, and yours if you want it |
 | `local/ports` | `a95e5c4` | merged | The most useful report so far, and five beautiful programs. All 71 have an answer: the language in [additions 17](../design/additions.md#17-what-five-translated-programs-asked-for), the rest as parts of [`look`](#look), [`messages`](#messages), [`corrections`](#corrections) and [`core`](#core). 1. 20: functions without a value always have effects. 25: `Key.base` beside `text`, and a shortcut compares with both. 27: the engine is right. 58: yes, `clip` lets a box get lower. The ports can stay as they are until that is built. 2. Not into `tools/`: [`seeing`](#seeing) makes the real ones now, and may begin with yours from `site/shots/`. Go on with the next four. Old branches may stay, they do no harm |
 | `local/frames-144` | `3975479` | merged | That macOS calls every link on the main thread at the pace of the main display is written nowhere, and now it is measured and solved with one small thread. The 30 ms with Metal at 144 Hz can wait: note it in the README of `mosaic_shell`, so that nobody has to find it again |
 | `local/hunt-arm64` | `4bb0d18` | merged | Remarkable: mistakes with the smallest example, the reason and a correction that was tried. So please make them yourself, as the new task [`corrections`](#corrections); you may change those crates for it. 1. 0, whatever was before: a hidden child has the box (0, 0, 0, 0), and so has everything inside of it. Chapter 11 will say the second half too. 2. The checker is right: types are joined without converting (chapter 4, "Joining types"), so the random programs must not expect it. 3. The parser. After a dot every word is a name, also in the path of a component, and the grammar has to say so. 4. Yes, name the horizontal `Scroll` in that rule: engine, model and chapter 11 |
@@ -146,6 +148,10 @@ A loop for the background, for as long as the project goes on. In a worktree of 
 3. Until there is a newer state: the commands of [`hunt`](#hunt), on all cores, with numbers from 100,000,000 on, so that no other machine tries the same.
 
 The container in the cloud needs an hour and more for step 1, and can't do it for each state. So this is what finds mistakes on the day on which they are made.
+
+### one-picture
+
+A window that the processor paints holds two pictures of itself: one that `mosaic_paint` fills in the order red, green, blue, and one with blue first, into which it is copied for the display. With 960 × 640 points and 2 pixels per point that is 9.8 MB for nothing, in each window and on each system but Android. The painter gets the order of the colors as a part of its target and paints straight into the picture that is shown, on macOS, Windows, Wayland and X11. What is painted is the same, pixel by pixel: the tests of `mosaic_paint` run with both orders. It mustn't get slower, so the order is chosen once for a frame and not for each pixel. Where the system gives another picture each time (buffers that take turns), only what has changed since that one was painted is painted again, or copied from the one before, whichever is less. Results: memory of `hello.c` with a window on macOS and Linux, before and after.
 
 ### core
 
