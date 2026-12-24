@@ -92,7 +92,14 @@ fn put(path: &Path, new: &Path, check: impl Fn(&Path) -> Result<(), Error>) -> R
             remove(&old);
         }
         match done {
-            Err(_) if tries < 100 && path.exists() && new.exists() => {}
+            // Another run was faster. Its result can be gone again by now.
+            Err(e)
+                if tries < 100
+                    && (path.exists()
+                        || matches!(
+                            e.kind(),
+                            ErrorKind::AlreadyExists | ErrorKind::DirectoryNotEmpty
+                        )) => {}
             done => return done.map_err(|e| Error::file(path, e)),
         }
     }
