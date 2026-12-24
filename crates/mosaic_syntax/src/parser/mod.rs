@@ -26,6 +26,7 @@ mod types;
 
 use mosaic_base::{Diagnostic, FileId, Severity, Span, Symbol};
 
+pub use self::args::handler_like_property;
 use crate::ast::{Block, Expr, ExprKind, Ident, Module, Type, TypeKind};
 use crate::lexer::{BraceInString, Lexed, lex};
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};

@@ -551,7 +551,7 @@ ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
 
-#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`.]
+#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
 #error-rule("syntax.mode")[`raw` or `bind` stands inside a value, as in `if a { raw 1px } else { 2px }`. It goes directly after the name of the argument or the `=` of `set`: `pad: raw if a { 1px } else { 2px }`.]
 #error-rule("syntax.missing_comma")[Two arguments, parameters or elements have no comma between them.]
 

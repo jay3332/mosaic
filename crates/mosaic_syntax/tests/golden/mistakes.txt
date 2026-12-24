@@ -582,7 +582,7 @@ component A { Button(onClick: () => save()) { "a" } }
 component A { Button(on click => save()) { "a" } }
 
 === on_click
-component A { Button(on_click: save, label: "a") }
+component A { Button(on_click = save, label: "a") }
 ---
 1:22 error syntax.handler at `on_click`: a handler is written `on click => …`
     fix (Likely): write `on click`

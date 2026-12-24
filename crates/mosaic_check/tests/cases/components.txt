@@ -601,3 +601,46 @@ component A { Bars(levels: [1.0], gap: 3px) }
 >> syntax.misplaced 2:3 `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
 >>   3:3 `property`: and this
 >>   fix (certain): move it there: 1:10 `` -> `(levels: List<float>, gap: px = 2px)`, 2:1 `  property levels: List<float>…` -> ``, 3:1 `  property gap: px = 2px…` -> ``
+
+## a handler written like a property, and fields of other things that are called like one
+struct Note { text: string, on_dismiss: () -> void = () => {} }
+
+func loud(note: Note) -> Note = note.with(on_dismiss: () => print("gone"))
+func plain(text: string) -> Note = Note(text, on_dismiss: () => {})
+func later(on_change: (string) -> void) needs {} { on_change("a") }
+
+component Save {
+  property on_submit: () -> void
+  event save()
+  state text = ""
+  Column {
+    Button(on_click: save) { "Save" }
+    Button(on_click: () => save()) { "Save" }
+    Button(on_press: { save() }) { "Save" }
+    TextField("Name", value: bind text, on_change: value => { later(on_change: _ => print(value)) })
+    TextField("Name", value: bind text, on_change: save())
+    TextField("Name", value: bind text, on_change: seve())
+    Row(on_air: 5) { "a" }
+    Button(on click => on_submit()) { "Send" }
+  }
+}
+
+component Page {
+  Save(on_submit: () => print("sent"), on save { print("saved") })
+}
+>> syntax.handler 12:12 `on_click`: a handler is written `on click => …`
+>>   fix (likely): write `on click`: 12:12 `on_click: ` -> `on click => `, 12:26 `` -> `()`
+>> syntax.handler 13:12 `on_click`: a handler is written `on click => …`
+>>   fix (certain): write `on click`: 13:12 `on_click: () => ` -> `on click => `
+>> syntax.handler 14:12 `on_press`: a handler is written `on click => …`
+>>   fix (certain): write `on click`: 14:12 `on_press: ` -> `on click `
+>> syntax.handler 15:41 `on_change`: a handler is written `on change => …`
+>>   fix (certain): write `on change`: 15:41 `on_change: value => ` -> `on change(value) `
+>> syntax.handler 16:41 `on_change`: a handler is written `on change => …`
+>>   fix (certain): write `on change`: 16:41 `on_change: ` -> `on change => `
+>> syntax.handler 17:41 `on_change`: a handler is written `on change => …`
+>>   fix (certain): write `on change`: 17:41 `on_change: ` -> `on change => `
+>> name.unknown 17:52 `seve`: there is no name `seve` here
+>>   fix (likely): use `save`: 17:52 `seve` -> `save`
+>> component.unknown_argument 18:9 `on_air`: `Row` has no property `on_air`
+>>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`

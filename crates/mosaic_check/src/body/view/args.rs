@@ -130,6 +130,14 @@ impl<'a> Body<'_, 'a> {
                     let is_universal = own.is_none();
                     let Some(prop) = own.or_else(|| call.every.prop(name.name)) else {
                         call.is_wrong = true;
+                        if let Some(handler) = mosaic_syntax::handler_like_property(name, value) {
+                            self.report(handler);
+                            // It runs when the event happens, so it may have effects.
+                            let quiet = std::mem::replace(&mut self.quiet, true);
+                            self.code(|b| b.quietly_expr(value));
+                            self.quiet = quiet;
+                            continue;
+                        }
                         self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
                         if name.name != Symbol::EMPTY {
                             self.unknown_property(&call.sig.clone(), name, given.args);

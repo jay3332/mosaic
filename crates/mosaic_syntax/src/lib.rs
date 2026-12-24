@@ -14,4 +14,4 @@ pub mod tree;
 
 pub use format::{format, format_parsed, format_range};
 pub use lexer::{decode, lex};
-pub use parser::{MAX_DEPTH, Parsed, parse, parse_expr, parse_type};
+pub use parser::{MAX_DEPTH, Parsed, handler_like_property, parse, parse_expr, parse_type};
