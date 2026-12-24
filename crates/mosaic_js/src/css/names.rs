@@ -14,8 +14,8 @@ use super::when::What;
 const CLASSES_OF_RUNTIME: [&str; 6] = ["away", "drag", "g", "e", "leaves", "ad"];
 
 /// Custom properties with a meaning of their own.
-const PROPERTIES: [&str; 28] = [
-    "ring", "caret", "hint", "picked", "scrim", "dir", "paint", "fx", "fy", "fl", "ax", "ay", "ratio", "icon", "span", "in", "col", "n", "gx",
+const PROPERTIES: [&str; 31] = [
+    "ring", "caret", "hint", "picked", "scrim", "dir", "paint", "edge-x", "edge-y", "fade", "fx", "fy", "fl", "ax", "ay", "ratio", "icon", "span", "in", "col", "n", "gx",
     "gy", "aw", "ah", "kt", "kb", "ks", "ke", "x", "y",
 ];
 

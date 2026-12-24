@@ -1,0 +1,548 @@
+//! What kind of thing belongs in the place where somebody types.
+//!
+//! The word at the cursor is replaced by a name that nothing has, so it doesn't matter whether the word is half of a keyword, or
+//! not there yet. The tree of this text says where the name stands, and the tokens do when the code around it is too broken for a tree.
+
+use std::sync::Arc;
+
+use mosaic_base::{Span, Symbol};
+use mosaic_check::Project;
+use mosaic_syntax::Parsed;
+use mosaic_syntax::ast::{ExprKind, Func, ItemKind, MemberKind, StmtKind, ThemeEntry, TypeKind};
+use mosaic_syntax::token::{Token, TokenKind};
+
+use crate::question::Question;
+use crate::walk::{Node, path_to};
+
+/// A place, and what is known about it from the source alone.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Place {
+    /// At the top of a module.
+    Item {
+        /// `export` stands before it.
+        is_exported: bool,
+    },
+    /// Directly in a declaration.
+    Member(Inside),
+    /// The beginning of a statement.
+    Statement {
+        /// The statements make views.
+        in_view: bool,
+    },
+    /// A value.
+    Value,
+    /// An argument without a name so far.
+    Argument,
+    /// The name of an argument that has its value already.
+    ArgumentName,
+    /// After a dot, or a dot alone.
+    Dot,
+    /// A type.
+    Type,
+    /// A trait or service that something implements.
+    Implemented,
+    /// An event after `on`.
+    Event,
+    /// A property after `set`.
+    Set {
+        /// The component that a template is for.
+        of: Option<Symbol>,
+    },
+    /// A template after `use`.
+    Template {
+        /// The component that it has to be for.
+        of: Option<Symbol>,
+    },
+    /// A part of the path of an import, after these.
+    ImportPath(Vec<Symbol>),
+    /// Something that is imported from this module.
+    ImportName(Vec<Symbol>),
+    /// A pattern that tells cases apart.
+    Pattern,
+    /// The beginning of an arm of a `match`.
+    Arm,
+    /// A service or context.
+    Service,
+    /// A group of a theme.
+    Group,
+    /// A token in a group of a theme.
+    Token(Symbol),
+    /// A setting of an app.
+    Setting,
+    /// Something of which there is no list, such as a name that is being invented.
+    Nothing,
+}
+
+/// The declaration around a member.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Inside {
+    Component,
+    Service,
+    Struct,
+    Enum,
+    Extend,
+    Trait,
+    Template,
+    Theme,
+    App,
+    Gesture,
+    Primitive,
+    Kernel,
+}
+
+/// The document with a name at the cursor that nothing has.
+pub struct Probe {
+    /// The files with this text.
+    pub project: Arc<Project>,
+    /// The name.
+    pub name: Span,
+    /// The word in the document that it stands for.
+    pub word: Span,
+    /// What of the word stands before the cursor.
+    pub typed: String,
+    /// The tokens around the name.
+    pub around: Around,
+}
+
+/// What stands next to a word.
+#[derive(Clone, Copy, Debug)]
+pub struct Around {
+    /// The token before it.
+    pub before: Option<Token>,
+    /// The token after it, if that is on the same line.
+    pub after: Option<Token>,
+    /// It is the first on its line.
+    pub starts_line: bool,
+}
+
+impl Probe {
+    /// `None` in comments, texts and numbers, where nothing can be offered.
+    pub fn new(question: &Question, offset: u32) -> Option<Self> {
+        let parsed = question.parsed();
+        let is_inside = |span: Span| span.start < offset && offset < span.end;
+        let is_comment = parsed.comments.iter().any(|comment| {
+            // A comment to the end of the line goes on when something is added to it.
+            let text = question.project.sources().slice(comment.span);
+            is_inside(comment.span) || (comment.span.end == offset && !text.ends_with("*/"))
+        });
+        if is_comment {
+            return None;
+        }
+        let word = word_at(question, offset)?;
+        let typed = question.text()[word.start as usize..offset as usize].to_owned();
+        // The first letter says a lot to the parser.
+        let marker = match question.text()[word.start as usize..].starts_with(char::is_uppercase)
+            && !word.is_empty()
+        {
+            true => "Mosaic_here",
+            false => "mosaic_here",
+        };
+        let old = question.text();
+        let mut text = String::with_capacity(old.len() + marker.len());
+        text.push_str(&old[..word.start as usize]);
+        text.push_str(marker);
+        text.push_str(&old[word.end as usize..]);
+        let mut project = (*question.project).clone();
+        project.set_file(question.file(), text);
+        let name = Span::new(word.file, word.start, word.start + marker.len() as u32);
+        let around = around(project.parsed(question.file()), name);
+        Some(Self {
+            project: Arc::new(project),
+            name,
+            word,
+            typed,
+            around,
+        })
+    }
+
+    fn parsed(&self) -> &Parsed {
+        self.project.parsed(self.name.file)
+    }
+
+    /// Where the name stands.
+    pub fn place(&self) -> Place {
+        let path = path_to(&self.parsed().module, self.name);
+        let place = path.and_then(|path| self.in_tree(&path));
+        place.unwrap_or_else(|| self.in_tokens())
+    }
+
+    fn in_tree(&self, path: &[Node]) -> Option<Place> {
+        let (name, above) = path.split_last()?;
+        let parent = above.last()?;
+        Some(match (name, parent) {
+            (Node::Pattern(_), _) => {
+                let mut around = above.iter().rev();
+                let is_test = around.find_map(|node| match node {
+                    Node::Arm(_) => Some(true),
+                    Node::Expr(e) => Some(matches!(e.kind, ExprKind::Is(..))),
+                    Node::Stmt(_) => Some(false),
+                    _ => None,
+                });
+                match is_test {
+                    Some(true) => Place::Pattern,
+                    _ => Place::Nothing,
+                }
+            }
+            (Node::Expr(_), _) => self.value(path),
+            (Node::Ident(_), Node::Expr(e)) => match &e.kind {
+                ExprKind::Member { .. } | ExprKind::Implied(_) => Place::Dot,
+                _ => Place::Nothing,
+            },
+            (Node::Ident(_), Node::Pattern(_)) => Place::Dot,
+            (Node::Ident(_), Node::Arg(_)) => Place::ArgumentName,
+            (Node::Ident(ident), Node::Handler(handler)) if handler.event.span == ident.span => {
+                Place::Event
+            }
+            (Node::Ident(_), Node::Style(_)) => Place::Set {
+                of: target(above).or_else(|| callee(above)),
+            },
+            (Node::Ident(_), Node::Path(_)) => self.in_path(above)?,
+            (Node::Ident(ident), Node::Item(item)) => match &item.kind {
+                ItemKind::Import(import) => {
+                    let names: Vec<Symbol> = import.path.iter().map(|part| part.name).collect();
+                    match import.path.iter().position(|part| part.span == ident.span) {
+                        Some(at) => Place::ImportPath(names[..at].to_vec()),
+                        None => {
+                            let names_of = import.names.iter().flatten();
+                            let mut names_of = names_of.map(|name| name.name.span);
+                            match names_of.any(|span| span == ident.span) {
+                                true => Place::ImportName(names),
+                                false => Place::Nothing,
+                            }
+                        }
+                    }
+                }
+                // `struct A { count }`: a field without its type can be anything.
+                ItemKind::Struct(it) if it.name.span != ident.span => Place::Member(Inside::Struct),
+                ItemKind::Enum(it) if it.name.span != ident.span => Place::Nothing,
+                ItemKind::App(it) if it.name.span != ident.span => Place::Nothing,
+                _ => Place::Nothing,
+            },
+            (Node::Ident(_), Node::Member(member)) => match &member.kind {
+                MemberKind::Consume(_) | MemberKind::Mount { .. } | MemberKind::Watch { .. } => {
+                    Place::Service
+                }
+                _ => Place::Nothing,
+            },
+            (Node::Ident(ident), Node::Func(func)) => match is_need(func, ident.span) {
+                true => Place::Service,
+                false => Place::Nothing,
+            },
+            (Node::Ident(_), Node::ThemeEntry(entry)) => match entry {
+                ThemeEntry::Token(_) => match above.iter().nth_back(1) {
+                    Some(Node::ThemeEntry(ThemeEntry::Group(group, _))) => Place::Token(group.name),
+                    _ => Place::Member(Inside::Theme),
+                },
+                _ => Place::Group,
+            },
+            (Node::Ident(_), Node::Setting(..)) => Place::Setting,
+            _ => Place::Nothing,
+        })
+    }
+
+    /// The place of something that the parser took for an expression.
+    fn value(&self, path: &[Node]) -> Place {
+        // `name(…)` stands where the name does.
+        let mut path = path;
+        while let [above @ .., Node::Expr(call), Node::Expr(callee)] = path
+            && let ExprKind::Call(it) = &call.kind
+            && it.callee.span == callee.span
+        {
+            path = &path[..above.len() + 1];
+        }
+        let above = &path[..path.len() - 1];
+        match above.last() {
+            Some(Node::Arg(arg)) => match &arg.kind {
+                mosaic_syntax::ast::ArgKind::Value { name: None, .. } => Place::Argument,
+                _ => Place::Value,
+            },
+            Some(Node::Stmt(stmt)) => {
+                if !matches!(stmt.kind, StmtKind::Expr(_)) || !self.starts_statement() {
+                    return Place::Value;
+                }
+                match above.iter().nth_back(1) {
+                    Some(Node::Member(_)) => Place::Member(self.item(above)),
+                    _ => Place::Statement {
+                        in_view: is_view(above),
+                    },
+                }
+            }
+            _ => Place::Value,
+        }
+    }
+
+    /// Whether nothing of the statement stands before the name. In `on click => na` it does.
+    fn starts_statement(&self) -> bool {
+        let before = self.around.before.map(|token| token.kind);
+        self.around.starts_line
+            || matches!(
+                before,
+                None | Some(
+                    TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semi | TokenKind::FatArrow
+                )
+            )
+    }
+
+    fn item(&self, path: &[Node]) -> Inside {
+        match path.first() {
+            Some(Node::Item(item)) => match &item.kind {
+                ItemKind::Service(_) => Inside::Service,
+                ItemKind::Gesture(_) => Inside::Gesture,
+                _ => Inside::Component,
+            },
+            _ => Inside::Component,
+        }
+    }
+
+    fn in_path(&self, above: &[Node]) -> Option<Place> {
+        let is_first = above.last().is_some_and(|node| match node {
+            Node::Path(path) => path.parts.first().is_some_and(|p| p.span == self.name),
+            _ => false,
+        });
+        Some(match above.iter().nth_back(1)? {
+            Node::Use(_) => Place::Template {
+                of: target(above).or_else(|| callee(above)),
+            },
+            _ if !is_first => Place::Dot,
+            Node::Type(ty) => match above.iter().nth_back(2) {
+                Some(Node::Item(item)) => match &item.kind {
+                    ItemKind::Extend(extend)
+                        if extend.implements.as_ref().is_some_and(|i| i.span == ty.span) =>
+                    {
+                        Place::Implemented
+                    }
+                    _ => Place::Type,
+                },
+                _ => Place::Type,
+            },
+            Node::Item(item) => match &item.kind {
+                ItemKind::Service(_) => Place::Implemented,
+                _ => Place::Value,
+            },
+            Node::Stmt(_) => Place::Service,
+            _ => Place::Dot,
+        })
+    }
+
+    /// The same from the tokens alone.
+    fn in_tokens(&self) -> Place {
+        let tokens = &self.parsed().tokens;
+        let at = tokens.partition_point(|token| token.span.start < self.name.start);
+        let before = &tokens[..at];
+        let last = before.last().map(|token| token.kind);
+        let text = |token: &Token| Symbol::new(self.project.sources().slice(token.span));
+        match last {
+            Some(TokenKind::On) => return Place::Event,
+            Some(TokenKind::Use) => return Place::Template { of: None },
+            Some(TokenKind::Set) => return Place::Set { of: None },
+            Some(TokenKind::Consume | TokenKind::Needs) => return Place::Service,
+            Some(TokenKind::Import) => return Place::ImportPath(Vec::new()),
+            Some(TokenKind::Dot | TokenKind::QuestionDot) => {
+                // `import a.` at the end of a file.
+                let line: Vec<&Token> = before.iter().rev().take(16).collect();
+                let import = line.iter().position(|t| t.kind == TokenKind::Import);
+                let is_path = |t: &&&Token| t.kind.is_word() || t.kind == TokenKind::Dot;
+                return match import {
+                    Some(at) if line[..at].iter().all(|t| is_path(&t)) => {
+                        let names = line[..at].iter().rev();
+                        let names = names.filter(|t| t.kind.is_word());
+                        Place::ImportPath(names.map(|t| text(t)).collect())
+                    }
+                    _ => Place::Dot,
+                };
+            }
+            _ => {}
+        }
+        // What opened the braces around the name says what is in them.
+        let mut depth = 0;
+        let mut open = None;
+        for (i, token) in before.iter().enumerate().rev() {
+            match token.kind {
+                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => depth += 1,
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket if depth > 0 => {
+                    depth -= 1;
+                }
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => {
+                    open = Some(i);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let Some(open) = open else {
+            return match (self.around.starts_line, last) {
+                (_, Some(TokenKind::Export)) => Place::Item { is_exported: true },
+                (_, None) | (true, _) => Place::Item { is_exported: false },
+                _ => Place::Nothing,
+            };
+        };
+        if tokens[open].kind != TokenKind::LBrace || !self.starts_statement() {
+            return Place::Nothing;
+        }
+        // `component A<T> {`: the word that the line begins with, or one after `export`.
+        let mut start = open;
+        while start > 0 && !tokens[start].newline_before {
+            start -= 1;
+        }
+        let words = tokens[start..open].iter();
+        let mut words = words.skip_while(|token| {
+            matches!(token.kind, TokenKind::Export | TokenKind::Intrinsic)
+        });
+        let inside = match words.next().map(|token| token.kind) {
+            Some(TokenKind::Component | TokenKind::Platform) => Inside::Component,
+            Some(TokenKind::Service) => Inside::Service,
+            Some(TokenKind::Struct) => Inside::Struct,
+            Some(TokenKind::Enum) => Inside::Enum,
+            Some(TokenKind::Extend) => Inside::Extend,
+            Some(TokenKind::Trait) => Inside::Trait,
+            Some(TokenKind::Template) => Inside::Template,
+            Some(TokenKind::Theme) => Inside::Theme,
+            Some(TokenKind::App) => Inside::App,
+            Some(TokenKind::Gesture) => Inside::Gesture,
+            Some(TokenKind::Layout | TokenKind::Draw) => Inside::Primitive,
+            Some(TokenKind::Kernel) => Inside::Kernel,
+            Some(TokenKind::Import) => {
+                let words = tokens[start..open].iter().filter(|t| t.kind.is_word()).skip(1);
+                return Place::ImportName(words.map(text).collect());
+            }
+            Some(TokenKind::Ident) if self.is_in_theme(&tokens[..start]) => {
+                return Place::Token(text(&tokens[start]));
+            }
+            _ if tokens[start..open].iter().any(|t| t.kind == TokenKind::Match) => {
+                return Place::Arm;
+            }
+            _ => return Place::Statement { in_view: false },
+        };
+        Place::Member(inside)
+    }
+
+    /// Whether the innermost braces that are open belong to a theme.
+    fn is_in_theme(&self, before: &[Token]) -> bool {
+        let mut depth = 0;
+        for (i, token) in before.iter().enumerate().rev() {
+            match token.kind {
+                TokenKind::RBrace => depth += 1,
+                TokenKind::LBrace if depth > 0 => depth -= 1,
+                TokenKind::LBrace => {
+                    let line = before[..i].iter().rev();
+                    let mut line = line.take(6);
+                    return line.any(|token| token.kind == TokenKind::Theme);
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+}
+
+fn is_need(func: &Func, name: Span) -> bool {
+    func.needs.iter().any(|need| need.span == name)
+}
+
+/// The component that the template around a place is for.
+fn target(path: &[Node]) -> Option<Symbol> {
+    path.iter().find_map(|node| match node {
+        Node::Item(item) => match &item.kind {
+            ItemKind::Template(template) => match &template.target.kind {
+                TypeKind::Named(path, _) => path.parts.last().map(|name| name.name),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The component that is used around a place.
+fn callee(path: &[Node]) -> Option<Symbol> {
+    path.iter().rev().find_map(|node| match node {
+        Node::Expr(e) => match &e.kind {
+            ExprKind::Call(call) => match &call.callee.kind {
+                ExprKind::Name(name) => Some(*name),
+                ExprKind::Member { name, .. } => Some(name.name),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Whether statements in a place make views.
+fn is_view(path: &[Node]) -> bool {
+    for (i, node) in path.iter().enumerate().rev() {
+        match node {
+            Node::Handler(_) | Node::Const(_) | Node::Setting(..) | Node::Param(_) => return false,
+            Node::Member(member) => return matches!(member.kind, MemberKind::View(_)),
+            Node::Func(func) => {
+                let ret = func.ret.as_ref().map(|ty| &ty.kind);
+                return matches!(ret, Some(TypeKind::Named(path, _))
+                    if path.parts.last().is_some_and(|name| name.name == "View"));
+            }
+            // Windows of apps have views directly.
+            Node::Item(item) => return matches!(item.kind, ItemKind::App(_)),
+            Node::Expr(e) => match &e.kind {
+                // Braces after a call are children, and an argument can be anything.
+                ExprKind::Call(_) => {
+                    return matches!(path.get(i + 1), Some(Node::Block(_)));
+                }
+                ExprKind::If(_) | ExprKind::Match(_) | ExprKind::Block(_) => {}
+                _ => return false,
+            },
+            _ => {}
+        }
+    }
+    false
+}
+
+fn around(parsed: &Parsed, name: Span) -> Around {
+    let tokens = &parsed.tokens;
+    let at = tokens.partition_point(|token| token.span.start < name.start);
+    let own = tokens.get(at);
+    let after = tokens.get(at + 1);
+    Around {
+        before: at.checked_sub(1).map(|i| tokens[i]),
+        after: after
+            .filter(|token| !token.newline_before && token.kind != TokenKind::Eof)
+            .copied(),
+        starts_line: own.is_none_or(|own| own.newline_before) || at == 0,
+    }
+}
+
+/// The word that a position is in, or an empty place.
+fn word_at(question: &Question, offset: u32) -> Option<Span> {
+    let empty = Span::new(question.file(), offset, offset);
+    let text = question.text();
+    let mut found = empty;
+    for token in &question.parsed().tokens {
+        let span = token.span;
+        if span.start > offset {
+            break;
+        }
+        if !span.touches(offset) {
+            continue;
+        }
+        let is_inside = span.start < offset && offset < span.end;
+        match token.kind {
+            TokenKind::StrName if span.start < offset => {
+                found = Span::new(span.file, span.start + 1, span.end);
+            }
+            TokenKind::Str | TokenKind::StrStart | TokenKind::StrText | TokenKind::StrEnd
+                if is_inside || (token.broken && span.end == offset) || token.kind == TokenKind::StrText =>
+            {
+                // A `$` that nothing follows yet is text.
+                let before = &text[..offset as usize];
+                if !before.ends_with('$') || before.ends_with("\\$") {
+                    return None;
+                }
+            }
+            TokenKind::Number | TokenKind::Color | TokenKind::Char if span.start < offset => {
+                return None;
+            }
+            TokenKind::Error if span.start < offset => return None,
+            kind if kind.is_word() || kind == TokenKind::Underscore => found = span,
+            _ => {}
+        }
+    }
+    Some(found)
+}

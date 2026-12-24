@@ -1,0 +1,184 @@
+//! All notes, as files in a folder. Whatever is typed is saved a moment later.
+
+export struct Note {
+  id: string
+  text: string
+  changed: Instant
+  pinned: bool = false
+
+  /// The first line, without the marks of a heading.
+  computed title: string = text.lines().find(l => !l.trim().is_empty)?.trim_prefix("# ").trim() ?? "New note"
+
+  /// Something from the rest, to recognize it by.
+  computed excerpt: string = text.lines().filter(l => !l.trim().is_empty).drop(1).take(2).join(" ")
+
+  /// `#travel` anywhere in the text.
+  computed tags: List<string> = text
+    .words()
+    .filter(w => w.count > 1 && w.starts_with("#") && w.chars()[1].is_letter())
+    .map(w => w.trim_prefix("#").lower())
+    .unique()
+
+  computed word_count: int = text.words().count
+}
+
+/// What is kept about a note besides its text.
+struct Entry {
+  id: string
+  changed: float
+  pinned: bool
+}
+
+export enum Saving {
+  case saved
+  case waiting
+  case failed(string)
+}
+
+export service shelf {
+  consume files
+  consume storage
+  consume clock
+  consume random
+
+  state notes: List<Note> = []
+  state loaded = false
+  state saving: Saving = .saved
+  /// The notes that have changed since they were saved.
+  state unsaved: Set<string> = []
+  /// Counts changes. Saving makes `unsaved` smaller, so watching that would stop the saving.
+  state edits = 0
+
+  computed tags: List<(string, int)> =
+    notes.flat_map(n => n.tags).grouped(t => t).entries.map(e => (e.0, e.1.count)).sorted(e => e.0)
+
+  mount { await load() }
+
+  watch edits {
+    saving = .waiting
+    await clock.sleep(600ms)
+    await save()
+  }
+
+  async func load() {
+    let entries = json.decode<List<Entry>>(storage.get("notes") ?? "[]").value ?? []
+    let found = await entries.map_async(async e => {
+      let text = (await files.read(path(e.id))).value ?? ""
+      return Note(id: e.id, text: text, changed: Instant(e.changed), pinned: e.pinned)
+    })
+    notes = if found.is_empty { welcome(clock.now()) } else { found }
+    loaded = true
+  }
+
+  async func save() {
+    for id in unsaved.to_list() {
+      let note = find(id) else { continue }
+      if let .error(e) = await files.write(path(id), note.text) {
+        saving = .failed(match e {
+          case denied => "There is no permission to write in the folder"
+          case not_found => "The folder is gone"
+          case failed(message) => message
+        })
+        return
+      }
+      unsaved.remove(id)
+    }
+    storage.set(
+      "notes",
+      json.encode(notes.map(n => Entry(id: n.id, changed: n.changed.ms, pinned: n.pinned))),
+    )
+    saving = .saved
+  }
+
+  func touch(id: string) {
+    unsaved.insert(id)
+    edits += 1
+  }
+
+  func path(id: string) -> string = "notes/$id.md"
+
+  func find(id: string) -> Note? = notes.find(n => n.id == id)
+
+  func add() -> string {
+    let id = random.id()
+    notes.insert(Note(id: id, text: "", changed: clock.now()), at: 0)
+    touch(id)
+    return id
+  }
+
+  func write(id: string, text: string) {
+    let i = notes.find_index(n => n.id == id) else { return }
+    notes[i].text = text
+    notes[i].changed = clock.now()
+    touch(id)
+  }
+
+  func pin(id: string) {
+    let i = notes.find_index(n => n.id == id) else { return }
+    notes[i].pinned = !notes[i].pinned
+    touch(id)
+  }
+
+  /// Takes a note away, and gives it back so that it can be restored.
+  func remove(id: string) -> Note? {
+    let i = notes.find_index(n => n.id == id) else { return none }
+    let note = notes.remove(at: i)
+    unsaved.remove(id)
+    return note
+  }
+
+  func restore(note: Note) {
+    notes.push(note)
+    touch(note.id)
+  }
+}
+
+/// The notes with all words of the query, the pinned ones first, then the newest.
+export func matching(notes: List<Note>, query: string, tag: string?) -> List<Note> {
+  let words = query.lower().words()
+  return notes
+    .filter(n => (tag == none || n.tags.contains(tag ?? "")) && words.all(w => n.text.lower().contains(w)))
+    .sorted_with((a, b) => pin_order(a, b).then(b.changed.ms.compare(a.changed.ms)))
+}
+
+func pin_order(a: Note, b: Note) -> Order =
+  if a.pinned == b.pinned { .equal } else if a.pinned { .less } else { .greater }
+
+func welcome(now: Instant) -> List<Note> = [
+  Note(
+    id: "welcome",
+    text: "# How this works\n\nWrite on the left, read on the right. A word with `#` in front of it is a tag, like #help.\n\n- **Two stars** make words strong\n- *One star* slants them\n- [ ] A task can be checked off on the right\n\n> Everything is saved while you write.",
+    changed: now,
+    pinned: true,
+  ),
+  Note(
+    id: "bread",
+    text: "# Rye bread\n\nFor two loaves. #kitchen\n\n- [x] 800 g rye flour\n- [x] 700 ml water\n- [ ] 20 g salt\n\nMix in the evening, bake at 230 degrees for *50 minutes*.",
+    changed: now.plus(-3h),
+  ),
+  Note(
+    id: "porto",
+    text: "# Porto in May\n\nInês knows a place near the bridge. #travel\n\n- Train on the 14th, 9:40\n- Ask Kofi about the tent",
+    changed: now.plus(-50h),
+  ),
+]
+
+/// `3.of("card", "cards")` is `3 cards`.
+export extend int {
+  func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
+}
+
+test "a title is the first line" {
+  let note = Note(id: "1", text: "\n# Rye bread\nFor two #kitchen #Kitchen", changed: Instant(0.0))
+  expect note.title == "Rye bread"
+  expect note.excerpt == "For two #kitchen #Kitchen"
+  expect note.tags == ["kitchen"]
+  expect note.with(text: "").title == "New note"
+}
+
+test "finds notes with all words, pinned ones first" {
+  let notes = welcome(Instant(1e12))
+  expect matching(notes, query: "", tag: none).map(n => n.id) == ["welcome", "bread", "porto"]
+  expect matching(notes, query: "TRAIN bridge", tag: none).map(n => n.id) == ["porto"]
+  expect matching(notes, query: "", tag: "kitchen").map(n => n.id) == ["bread"]
+}

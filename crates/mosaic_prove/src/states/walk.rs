@@ -449,6 +449,8 @@ impl<'a, 'p> Walk<'a, 'p> {
                 chosen = self.explored.choose(turn, &model)?;
                 // It happens, since it was made to.
                 chosen.extend(self.explored.happens(turn));
+                // Nothing around the component changes in a run.
+                chosen.push(!&self.explored.turns.all[turn].changes_outside);
             }
         }
         let has_next = spot.next.as_ref().and_then(|next| {

@@ -183,6 +183,13 @@ impl<'p> Fun<'_, 'p> {
         if waits {
             self.waits += 1;
         }
+        let opened = self.open(&[cond, body], waits);
+        self.while_opened(cond, body, tests, is_plain, waits);
+        self.close(opened);
+        self.is_dead = endless;
+    }
+
+    fn while_opened(&mut self, cond: &'p Expr, body: &'p Expr, tests: Vec<Test<'p>>, is_plain: bool, waits: bool) {
         if is_plain && !waits {
             let alive = self.alive();
             let (test, aside) = self.inside(|f| f.complete(TypeTable::BOOL, |f| f.wanted(cond, Want::Lent)));
@@ -191,7 +198,6 @@ impl<'p> Fun<'_, 'p> {
                 let body = self.loop_body(false, |_| {}, |f| f.eval_to(body, &Dest::None));
                 self.fx = self.fx.and(test.fx).and(body.fx);
                 self.braces_of_loop(&format!("while ({})", test.text), &body);
-                self.is_dead = endless;
                 return;
             }
             self.set_alive(&alive);
@@ -219,7 +225,6 @@ impl<'p> Fun<'_, 'p> {
             self.waits += 1;
         }
         self.braces_of_loop("while (true)", &super::Aside { is_dead: false, ..aside });
-        self.is_dead = endless;
     }
 
     fn braces_of_loop(&mut self, head: &str, body: &super::Aside) {
@@ -262,6 +267,7 @@ impl<'p> Fun<'_, 'p> {
         if waits {
             self.learned.framed.extend([key, limit.1]);
         }
+        let opened = self.open(&[body], waits);
         if exclusive || greatest < int.range().1 {
             let (place, head) = self.declare(&name, key, c_type);
             let (end, start) = self.limit(&limit, c_type, to, is_fixed);
@@ -303,6 +309,7 @@ impl<'p> Fun<'_, 'p> {
             let head = if more.starts_with("f->") { "" } else { "bool " };
             self.braces_of_loop(&format!("for ({head}{more} = {place} <= {end}; {more}; {more} = {place} < {end}, {place} += {more})"), &aside);
         }
+        self.close(opened);
         self.leave();
     }
 
@@ -336,6 +343,7 @@ impl<'p> Fun<'_, 'p> {
         let keeps = waits || self.can_change(&val, of, body);
         let source = self.source(val, of.ty, keeps, waits);
         let layout = self.cx.layouts.get(of.ty);
+        let opened = self.open(&[body], waits);
         let (names, run) = (Names::Of(pattern), |f: &mut Self| f.eval_to(body, &Dest::None));
         match layout.repr {
             Repr::List(item) => self.each_item(names, &source, item, run, waits),
@@ -344,6 +352,7 @@ impl<'p> Fun<'_, 'p> {
             Repr::Map(key, value) => self.each_entry(names, &source, of, (key, Some(value)), run, waits),
             _ => self.problem(of.span, "a loop over something else than a collection"),
         }
+        self.close(opened);
         self.leave();
     }
 

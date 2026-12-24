@@ -659,7 +659,8 @@ fn initial(name: &str) -> &'static str {
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
         "color" | "font" | "text-align" | "letter-spacing" | "font-variant-numeric" | "--ring"
-        | "--caret" | "--hint" | "--picked" | "--paint" | "--scrim" | "--edge-x" | "--edge-y" | "white-space" => "inherit",
+        | "--caret" | "--hint" | "--picked" | "--paint" | "--scrim" | "--edge-x" | "--edge-y"
+        | "--fade" | "white-space" => "inherit",
         "mix-blend-mode" | "align-items" | "justify-items" | "align-content" | "justify-content"
         | "word-break" => "normal",
         "transform-origin" => "50%",

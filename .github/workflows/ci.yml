@@ -46,6 +46,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Warnings are for the job above, so that code on its way is tested too.
       - run: cargo test $PARTS -p mosaic_interp --no-fail-fast
+      # Without a graphics processor these tests are skipped, and GitHub's Macs have one.
+      - if: runner.os == 'macOS'
+        run: cargo test -p mosaic_gpu --no-fail-fast
 
   c-runtime:
     name: C runtime on ${{ matrix.os }}

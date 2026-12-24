@@ -501,12 +501,13 @@ impl App for Program {
             Notice::Appearance => turns::appearance(appearance_of(cx)),
             Notice::Clipboard(request, text) => self.answered(request, text, Vec::new()),
             Notice::Dialog(request, paths) => self.answered(request, None, paths),
-            Notice::LowMemory => {
+            // Phones forbid painting in the background, so everything has to be on its way before.
+            Notice::LowMemory | Notice::Suspended => {
                 self.surface.trim();
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
-            Notice::Open(_) | Notice::Suspended | Notice::Resumed => {}
+            Notice::Open(_) | Notice::Resumed => {}
         }
         if let Some(window) = self.window {
             cx.request_frame(window);
