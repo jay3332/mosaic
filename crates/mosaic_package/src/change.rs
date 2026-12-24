@@ -177,6 +177,15 @@ impl Resolver {
         };
         self.change(folder, sources, |text, manifest| {
             let name = self::name(manifest, name, &own_name, &source)?;
+            // Only the version changes for a package that is there, and not how somebody has written its address.
+            let mut source = source.clone();
+            if let Source::Git { url, .. } = &mut source
+                && let Ok(old) = find(manifest, &name)
+                && let Source::Git { url: old, .. } = &old.source
+                && same_repository(old) == same_repository(url)
+            {
+                url.clone_from(old);
+            }
             let text = set(text, &name, &source, &written).ok_or_else(by_hand)?;
             Ok((text, vec![(name, None)]))
         })

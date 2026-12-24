@@ -190,6 +190,25 @@ fn places() {
     assert!(!is_address("https:///x"));
 }
 
+/// The version is what changes, and not how somebody has written the rest.
+#[test]
+fn another_spelling_of_the_same_address() {
+    let folder = Folder::new("spelling");
+    for version in ["1.0.0", "1.1.0"] {
+        folder.release("charts", version, "");
+    }
+    let url = folder.url("charts");
+    let section = |version: &str| {
+        format!(
+            "[dependencies.charts]\n# our fork, see 12\ngit = \"{url}/\"\nversion = \"{version}\" # tried\n\n[link.x]\n"
+        )
+    };
+    folder.write("app/mosaic.toml", &format!("{APP}{}", section("1.0")));
+    folder.add(&format!("{url}@1.1"), None).unwrap();
+    let text = fs::read_to_string(folder.at("app/mosaic.toml")).unwrap();
+    assert_eq!(text, format!("{APP}{}", section("1.1")));
+}
+
 /// Both files are for everybody who gets the sources, and messages end up in logs.
 #[test]
 fn addresses_with_passwords() {
