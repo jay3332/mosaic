@@ -50,7 +50,7 @@ float general(vec2 p, int i) {
   vec4 rx = data(i + 3), ry = data(i + 4);
   for (int j = 0; j < 4; j++) {
     vec2 k = vec2(rx[j], ry[j]);
-    if (k.x <= 0.) continue;
+    if (min(k.x, k.y) <= 0.) continue;
     // Away from the box, and from the center of the corner.
     vec2 to = vec2(j == 1 || j == 2 ? 1. : -1., j > 1 ? 1. : -1.);
     vec2 v = (q - vec2(to.x < 0. ? r.x : r.z, to.y < 0. ? r.y : r.w)) * to + k;
@@ -91,7 +91,8 @@ float shape(vec2 p) {
 
 float clipped(vec2 p) {
   float c = 1.;
-  for (int i = int(vRefs.z); i != 0;) {
+  // Canvas makes sure that there are fewer. Without a limit, a driver that has lost its data might never finish.
+  for (int i = int(vRefs.z), n = 0; i != 0 && n < 16; n++) {
     vec4 h = data(i), r = data(i + 1);
     float k = h.x < 1. ? rounded(p, r, h.z)
       : h.x < 2. ? general(p, int(h.z))
@@ -143,9 +144,9 @@ void main() {
   // Together with what is behind it, a copy of which is in t2.
   int mode = int(vRefs.x >> 8u);
   vec4 d = texelFetch(t2, ivec2(floor(p + data(i + 3).xy)), 0), s = color * c;
-  float over = 1. - s.a;
   if (mode == 0) {
-    result = c >= 1. ? color : s + d * over;
+    // It takes the place of what is there, even where it isn't opaque.
+    result = s + d * (1. - c);
     return;
   }
   vec3 both = s.rgb + d.rgb, x = s.rgb * d.a, y = d.rgb * s.a, m = s.rgb * d.rgb;
@@ -154,7 +155,7 @@ void main() {
     : mode == 4 ? both - max(x, y)
     : mode == 5 ? both - min(x, y)
     : both - 2. * min(x, y);
-  float a = s.a + d.a * over;
+  float a = s.a + d.a * (1. - s.a);
   result = vec4(clamp(rgb, 0., a), a);
 #else
   result = color * c;

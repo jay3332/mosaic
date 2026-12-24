@@ -1,12 +1,18 @@
-// `Layer`: an element with `popover`, or a `<dialog popover>` for modal ones, where it is written. The browser shows both above everything else.
+// `Layer`: an element with `popover=manual`, or a `<dialog>` for modal ones, where it is written. The browser shows both above everything else.
 import { now, turn, gone } from './tree.js';
 import { spot, choose } from './block.js';
 import { after } from './task.js';
 import { chain, isHere, isMirrored, press } from './event.js';
 import { play } from './motion.js';
+import { sizeOf } from './scroll.js';
 
 /** The layers that are shown, the last in front. */
 export const layers = [];
+/** What makes layers follow their own size, and views that they are beside, however those move. */
+export const placing = { _sizes: undefined, _runs: false };
+export const placeAll = () => {
+  if (placing._runs = layers.some(el => el._layer._anchor > 6)) placeLayers(), requestAnimationFrame(placeAll);
+};
 /**
  * Shows a new layer. `at` is `{ _anchor, _gap, _modal, _dismiss }`: numbers of the std's `Anchor` and px. The program changes it when they change.
  * `o` is the owner that is removed together with it.
@@ -19,23 +25,34 @@ export const openLayer = (o, el, at) => {
     if (!el.isConnected) return;
     back = document.activeElement;
     at._modal ? el.showModal() : el.showPopover();
-    el.addEventListener('cancel', e => {
-      if (e.target !== el) return;
-      e.preventDefault();
-      if (layers.at(-1) === el) dismissTop();
-    });
+    if (at._modal) {
+      el.addEventListener('cancel', e => {
+        if (e.target !== el) return;
+        e.preventDefault();
+        if (layers.at(-1) === el) dismissTop();
+      });
+      // A browser that is asked to go back twice doesn't ask any more, but the program still decides.
+      el.addEventListener('close', () => {
+        if (layers.includes(el) && at._dismiss) turn(at._dismiss);
+        if (layers.includes(el)) el.showModal();
+      });
+    }
     layers.push(el);
     placeLayer(el);
+    (placing._sizes ||= new ResizeObserver(placeLayers)).observe(el);
+    if (!placing._runs) placeAll();
     if (at._modal && el._enter) play(el, [{ opacity: 0 }, {}], el._enter._motion, { pseudoElement: '::backdrop' });
   }]);
   gone(o, () => {
     const i = layers.indexOf(el), focus = document.activeElement;
     if (i < 0) return;
     layers.splice(i, 1);
+    placing._sizes.unobserve(el);
     if (at._modal) {
       el.close();
       if (el._exit) {
         // While it goes away it is shown without blocking the page.
+        el.popover = 'manual';
         el.showPopover();
         play(el, [{}, { opacity: 0 }], el._exit._motion, { pseudoElement: '::backdrop', fill: 'forwards' });
       }
@@ -57,59 +74,47 @@ export const onPointed = e => {
 };
 /** For `click` on the document, in the capture phase: closes layers that the press and the click were outside of. What a layer is attached to counts as inside. */
 export const onClickOutside = e => {
-  if (!e.pointerType) return;
+  if (!e.detail) return;
   if (press._over) return;                                      //?PRESS
   let closed = false;
   for (const el of layers.slice().reverse()) {
-    const { _dismiss: dismiss, _modal: modal } = el._layer, inside = target => modal ? within(el, target, e) : el.parentNode.contains(target);
-    if (inside(e.target) || inside(pointed._target) || modal && closed) break;
+    const { _dismiss: dismiss, _modal: modal } = el._layer, home = modal ? el : el.parentNode;
+    if (within(home, e.target, e.clientX, e.clientY) || within(home, pointed._target, pointed._at.x, pointed._at.y) || modal && closed) break;
     if (dismiss) turn(dismiss), closed = true;
     if (modal) break;
   }
 };
 /** A click on the scrim has the dialog itself as its target. */
-export const within = (el, target, { clientX, clientY }) => {
+export const within = (el, target, x, y) => {
   const r = el.getBoundingClientRect();
-  return el.contains(target) && (target !== el || clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom);
+  return el.contains(target) && (target !== el || el.localName !== 'dialog' || x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
 };
 
-/** Puts layers where they belong: at the end of a turn, when something scrolls and when the window changes. */
+/** Puts layers where they belong: at the end of a turn, when the window or their size changes, and before each frame if they are beside something. */
 export const placeLayers = () => layers.forEach(placeLayer);
 export const placeLayer = el => {
-  const { _anchor: anchor, _gap: gap, _point: point } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, mirror = isMirrored(), set = (name, value) => {
+  const { _anchor: anchor, _gap: gap, _point: point } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, set = (name, value) => {
     if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
   };
-  let { left, right, top, bottom, width, height } = el.parentNode.getBoundingClientRect(), x = point.x;
-  set('--aw', (anchor < 7 ? w : width) + 'px');
-  set('--ah', (anchor < 7 ? h : height) + 'px');
-  if (mirror) [left, right, x] = [w - right, w - left, w - x];
-  const wide = el.offsetWidth, tall = el.offsetHeight;
-  let flipped = false;
-  const beside = (after, from, to, length, limit) => {
-    const before = from - gap, behind = limit - to - gap, room = after ? behind : before, other = after ? before : behind;
-    flipped = length > room && other > room;
-    return after !== flipped ? to + gap : before - length;
-  };
-  const middle = [(w - wide) / 2, (h - tall) / 2], end = [w - wide - gap, h - tall - gap], below = after => beside(after, top, bottom, tall, h), center = left + (width - wide) / 2;
-  const [toX, toY] = [
-    () => middle,
-    () => [middle[0], gap],
-    () => [middle[0], end[1]],
-    () => [gap, middle[1]],
-    () => [end[0], middle[1]],
-    () => end,
-    () => [end[0], gap],
-    () => [left, below(true)],
-    () => [right - wide, below(true)],
-    () => [center, below(true)],
-    () => [left, below(false)],
-    () => [center, below(false)],
-    () => [beside(true, left, right, wide, w), top],
-    () => [beside(false, left, right, wide, w), top],
-    () => [beside(true, x, x, wide, w), point.y],
-  ][anchor]();
-  set('inset-inline-start', Math.max(Math.min(toX, w - wide), 0) + 'px');
-  set('top', Math.max(Math.min(toY, h - tall), 0) + 'px');
+  let { left, right, top, bottom, width, height } = el.parentNode.getBoundingClientRect(), flipped = false;
+  // Percentages are of the parent, or else of what the style sheet says.
+  set('--aw', anchor > 6 && anchor < 14 ? width + 'px' : '');
+  set('--ah', anchor > 6 && anchor < 14 ? height + 'px' : '');
+  const [wide, tall] = sizeOf(el);
+  if (anchor === 14) left = right = point.x, top = bottom = point.y;
+  if (isMirrored()) [left, right] = [w - right, w - left];
+  // Along an axis, `from` and `to` are the edges of the parent. In the window: middle, start, end. With the parent: start, end, center. Beside it: after, before.
+  const place = (how, from, to, length, limit) => {
+    const before = from - gap, behind = limit - to - gap, after = how === 'a', room = after ? behind : before;
+    let at = { m: (limit - length) / 2, s: gap, e: limit - length - gap, S: from, E: to - length, C: (from + to - length) / 2 }[how];
+    if (at === undefined) {
+      flipped = length > room && (after ? before : behind) > room;
+      at = after !== flipped ? to + gap : before - length;
+    }
+    return Math.max(Math.min(at, limit - length), 0) + 'px';
+  }, [x, y] = 'mm,ms,me,sm,em,ee,es,Sa,Ea,Ca,Sb,Cb,aS,bS,aS'.split(',')[anchor];
+  set('inset-inline-start', place(x, left, right, wide, w));
+  set('top', place(y, top, bottom, tall, h));
   el.toggleAttribute('data-flipped', flipped);
 };
 

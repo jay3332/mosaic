@@ -12,8 +12,8 @@ use std::time::Instant;
 use mosaic_abi::{Anchor, EventId, Extent, Interaction, NodeKind, PropId};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, Checks, Cond, EventData, Host, Input, Modifiers, Motion, NodeId, Point,
-    PointerAction, Scene, Size, StyleDef, StyleId, StyleRule, StyleValue, Value,
+    ArrangeCx, Canvas, Checks, Cond, EventData, Host, Input, Key, Modifiers, Motion, NamedKey,
+    NodeId, Point, PointerAction, Scene, Size, StyleDef, StyleId, StyleRule, StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
@@ -258,9 +258,13 @@ impl Window {
     }
 
     fn point_at(&mut self, x: f32, y: f32) {
+        self.point(PointerAction::Move, x, y);
+    }
+
+    fn point(&mut self, action: PointerAction, x: f32, y: f32) {
         let input = Input::Pointer {
             time: self.now,
-            action: PointerAction::Move,
+            action,
             position: Point::new(x, y),
             kind: mosaic_scene::PointerKind::Mouse,
             id: 0,
@@ -458,8 +462,51 @@ fn main() {
         nodes.iter().for_each(|&node| w.scene.remove(node));
         w.frame();
     });
+    pointing();
     moving();
     typing();
+}
+
+/// A list of 2,000 rows that can be clicked, 10,000 nodes in all.
+fn pointing() {
+    let mut w = Window::new(1.0);
+    let (_, _, rows) = w.list(2000);
+    for &row in &rows {
+        w.scene.listen(row, EventId::Click);
+        w.scene.listen(row, EventId::Hover);
+    }
+    w.frame();
+    measure("move the mouse over 10,000 nodes", 1000, |n| {
+        w.point_at(300.0 + (n % 2) as f32, 100.0);
+        w.frame();
+    });
+    measure("click a row", 300, |n| {
+        let y = 20.0 + (n % 12) as f32 * 60.0;
+        w.point(PointerAction::Down, 300.0, y);
+        w.frame();
+        w.point(PointerAction::Up, 300.0, y);
+        w.frame();
+    });
+    measure("Tab among 2,000 rows", 300, |_| {
+        let key = Key {
+            named: NamedKey::Tab,
+            ..Key::default()
+        };
+        w.scene
+            .input(Input::Key { time: w.now, key }, &mut w.program);
+        w.frame();
+    });
+    measure("scroll by 20 px with a touchpad", 300, |_| {
+        let wheel = Input::Wheel {
+            time: w.now,
+            position: Point::new(300.0, 100.0),
+            delta: Point::new(0.0, 20.0),
+            precise: true,
+            modifiers: Modifiers::default(),
+        };
+        w.scene.input(wheel, &mut w.program);
+        w.frame();
+    });
 }
 
 /// Views that move, a long way so that they still do in the end. Each number is for one frame.

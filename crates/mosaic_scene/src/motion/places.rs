@@ -70,12 +70,19 @@ impl Scene {
         if node.has(Flags::REORDERED) {
             if by != 0.0 {
                 let id = self.nodes.id(ix);
-                let noted = self.motion.parents.iter_mut().find(|(other, _)| *other == id);
+                let noted = self
+                    .motion
+                    .parents
+                    .iter_mut()
+                    .find(|(other, _)| *other == id);
                 if let Some((_, sum)) = noted {
                     *sum += by;
                 }
             }
-        } else if by == 0.0 && node.has(Flags::ATTACHED) && !node.has(Flags::FRESH) && !self.motion.quiet
+        } else if by == 0.0
+            && node.has(Flags::ATTACHED)
+            && !node.has(Flags::FRESH)
+            && !self.motion.quiet
         {
             node.set(Flags::REORDERED);
             let id = self.nodes.id(ix);

@@ -37,6 +37,7 @@ impl Machine<'_> {
             self.stop_if(stops, &format!("`{}`", func.name));
         }
         if !info.pure {
+            self.services_change();
             let effects = self.effects.clone();
             effects.other(self, func.name.as_str());
         }
@@ -102,12 +103,12 @@ impl Machine<'_> {
             "color.mix" => number(c::mix(color(0)?, color(1)?, float(2)?).into()),
             "color.contrast" => real(c::contrast(color(0)?, color(1)?))?,
             "color.parse" => optional(c::parse_color(text(0)?).map(|v| number(v.into()))),
-            "char.is_space" => {
-                Value::truth(c::is_space(char::from_u32(color(0)?).filter(char::is_ascii)?))
-            }
-            "char.is_letter" => {
-                Value::truth(c::is_letter(char::from_u32(color(0)?).filter(char::is_ascii)?))
-            }
+            "char.is_space" => Value::truth(c::is_space(
+                char::from_u32(color(0)?).filter(char::is_ascii)?,
+            )),
+            "char.is_letter" => Value::truth(c::is_letter(
+                char::from_u32(color(0)?).filter(char::is_ascii)?,
+            )),
             "string.chars" => Value::list(text(0)?.chars().map(|ch| number(ch as i64)).collect()),
             "string.slice" => Value::string(c::slice(text(0)?, short(1)?, short(2)?)),
             "string.index_of" => {
@@ -132,8 +133,8 @@ impl Machine<'_> {
         let narrow = |m: &mut Self, ty: IntTy| {
             let value = m.num(&args[0]);
             let (least, most) = ty.range();
-            let inside = m.g.cx.le(&whole(least).into(), &value)
-                & m.g.cx.le(&value, &whole(most).into());
+            let inside =
+                m.g.cx.le(&whole(least).into(), &value) & m.g.cx.le(&value, &whole(most).into());
             Value::some_if(inside, Value::Num(value))
         };
         Some(match name {
@@ -161,17 +162,17 @@ impl Machine<'_> {
             }
             "saturating_add" | "saturating_sub" => {
                 let (a, b) = (self.num(&args[0]), self.num(&args[1]));
-                let exact = if name == "saturating_add" { a + b } else { a - b };
+                let exact = if name == "saturating_add" {
+                    a + b
+                } else {
+                    a - b
+                };
                 let (least, most) = (int32.lo.map(Term::from), int32.hi.map(Term::from));
                 Value::Num(self.g.cx.clamp(exact, least, most))
             }
             "uint8.clamped" => {
                 let value = self.num(&args[0]);
-                Value::Num(
-                    self.g
-                        .cx
-                        .clamp(value, Some(Term::zero()), Some(255.into())),
-                )
+                Value::Num(self.g.cx.clamp(value, Some(Term::zero()), Some(255.into())))
             }
             "int8.from" => narrow(self, IntTy::I8),
             "int16.from" => narrow(self, IntTy::I16),
@@ -215,13 +216,14 @@ impl Machine<'_> {
             }
             "float.sqrt" => {
                 let x = self.num(&args[0]);
-                self.outside_if(self.g.cx.lt(&x, &Term::zero()), "the root of a negative number");
+                self.outside_if(
+                    self.g.cx.lt(&x, &Term::zero()),
+                    "the root of a negative number",
+                );
                 let why = self.g.cx.note("a square root");
                 let root = self.g.cx.loose_real(why, Range::from(0));
                 // Between the number and 1, whichever is the smaller one.
-                self.g
-                    .cx
-                    .fact(x.ge(1).implies(root.ge(1) & root.le(&x)));
+                self.g.cx.fact(x.ge(1).implies(root.ge(1) & root.le(&x)));
                 self.g
                     .cx
                     .fact((x.ge(0) & x.le(1)).implies(root.ge(&x) & root.le(1)));
@@ -240,11 +242,17 @@ impl Machine<'_> {
                 Value::Num(part - above * 256)
             }
             "color.contrast" => {
-                let why = self.g.cx.note("the contrast of colors that aren't constant");
+                let why = self
+                    .g
+                    .cx
+                    .note("the contrast of colors that aren't constant");
                 Value::Num(self.g.cx.loose_real(why, Range::new(1, 21)))
             }
             "color.lightness" => {
-                let why = self.g.cx.note("the lightness of a color that isn't constant");
+                let why = self
+                    .g
+                    .cx
+                    .note("the lightness of a color that isn't constant");
                 Value::Num(self.g.cx.loose_real(why, Range::new(0, 2)))
             }
             "color.hex" => {
@@ -298,11 +306,7 @@ impl Machine<'_> {
     }
 
     /// Another string, of which something is known about the length.
-    fn some_text(
-        &mut self,
-        ty: TyId,
-        fact: impl FnOnce(&mut Self, Term) -> Formula,
-    ) -> Value {
+    fn some_text(&mut self, ty: TyId, fact: impl FnOnce(&mut Self, Term) -> Formula) -> Value {
         let value = self.any("a string made from one that isn't known", ty);
         let text = self.text(&value);
         let count = self.texts.count(&mut self.g.cx, &text);
@@ -517,7 +521,10 @@ impl Machine<'_> {
     fn some_set(&mut self, most: i64) -> Value {
         let what = "a set of values that aren't known";
         let why = self.g.cx.note(what);
-        let count = self.g.cx.loose_int(why, Range::new(i64::from(most > 0), most));
+        let count = self
+            .g
+            .cx
+            .loose_int(why, Range::new(i64::from(most > 0), most));
         let item = mosaic_ir::TypeTable::ERROR;
         self.unknown_list(what, item, Formula::TRUE, Some(why), Some(count))
     }

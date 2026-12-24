@@ -487,7 +487,7 @@ static void step(void) {
       val v, all = {0};
       Item x = new_item(&v);
       int32_t n = (int32_t)below(10);
-      Items_set(&w->items, (Items)mos_list_repeat(&x, n, &Item_type, 0));
+      Items_set(&w->items, (Items)mos_list_repeat(&x, n, &Item_type));
       Item_drop(&x);
       for (int32_t k = 0; k < n; k++) push(&all, copy(&v));
       drop(&v), assign(items, all);

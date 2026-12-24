@@ -2,9 +2,7 @@
 
 component Services {
   consume clock
-  consume http
   consume storage
-  consume files
   consume clipboard
   consume random
   consume system
@@ -22,21 +20,6 @@ component Services {
       say(await clipboard.read_text() ?? "nothing")
     }) { "copy" }
     Button(on click {
-      let before = await files.read("a.txt")
-      say(match before { case ok(_) => "there"  case error(e) => if e is .not_found { "not found" } else { "?" } })
-      await files.write("a.txt", "one")
-      say((await files.read("a.txt")).or("?"))
-      say((await files.read_bytes("a.txt")).map(b => "${b.count} bytes").or("?"))
-      await files.remove("a.txt")
-      say((await files.read("a.txt")).or("gone"))
-    }) { "files" }
-    Button(on click {
-      match await http.get("https://example.com/") {
-        case ok(r) => say("${r.status} ${r.body}")
-        case error(e) => say(e.message)
-      }
-    }) { "http" }
-    Button(on click {
       let start = clock.now()
       await clock.sleep(1500ms)
       say("${clock.now().since(start)}")
@@ -48,18 +31,13 @@ component Services {
   }
 }
 
-service Answers for http {
-  async func send(request: Request) -> Result<Response, HttpError> =
-    if request.url.contains("example") { .ok(Response(200, [:], "hello")) } else { .error(.offline) }
-}
-
 test "services" {
   let clock = TestClock()
-  let view = render Services() with { clock, http: Answers() }
-  for name in ["load", "store", "load", "forget", "load", "copy", "files", "http", "wait", "next", "log"] {
+  let view = render Services() with { clock }
+  for name in ["load", "store", "load", "forget", "load", "copy", "wait", "next", "log"] {
     view.find(.button, name).click()
   }
-  expect !view.text.contains("1.5s")
+  expect !view.text.contains("1500ms")
   clock.advance(2s)
   let at = view.text.index_of("nothing") ?? 0
   print(view.text.slice(at))

@@ -2,7 +2,10 @@
 
 use mosaic_base::Symbol;
 use mosaic_ir::builder::make;
-use mosaic_ir::{App, BlockId, Code, CompId, CompKind, Expr, ExprKind, FuncId, Provided, Theme, Token, Ty, TyId, TypeTable as T, View, Window};
+use mosaic_ir::{
+    App, BlockId, Code, CompId, CompKind, Expr, ExprKind, FuncId, Provided, Theme, Token, Ty, TyId,
+    TypeTable as T, View, Window,
+};
 use mosaic_syntax::ast::{self, ArgKind, ItemKind, StmtKind, ThemeEntry, TypeKind, TypeMember};
 
 use super::lower::{Env, Lower};
@@ -21,22 +24,43 @@ impl Lower {
     /// Remembers what a module adds to types.
     pub fn learn(&mut self, module: &ast::Module) {
         for item in &module.items {
-            let ItemKind::Extend(extend) = &item.kind else { continue };
-            let TypeKind::Named(path, _) = &extend.ty.kind else { continue };
+            let ItemKind::Extend(extend) = &item.kind else {
+                continue;
+            };
+            let TypeKind::Named(path, _) = &extend.ty.kind else {
+                continue;
+            };
             let of = path.parts[0].name;
             for member in &extend.members {
                 let (name, made) = match member {
-                    TypeMember::Computed { is_intrinsic: true, name, ty, .. } => {
-                        (name.name, BuiltIn { name: String::new(), params: Vec::new(), ret: Some(ty.clone()), is_mutating: false })
-                    }
+                    TypeMember::Computed {
+                        is_intrinsic: true,
+                        name,
+                        ty,
+                        ..
+                    } => (
+                        name.name,
+                        BuiltIn {
+                            name: String::new(),
+                            params: Vec::new(),
+                            ret: Some(ty.clone()),
+                            is_mutating: false,
+                        },
+                    ),
                     TypeMember::Func(f) if f.is_intrinsic && !f.is_static => {
-                        let made = BuiltIn { name: String::new(), params: f.params.clone(), ret: f.ret.clone(), is_mutating: f.is_mutating };
+                        let made = BuiltIn {
+                            name: String::new(),
+                            params: f.params.clone(),
+                            ret: f.ret.clone(),
+                            is_mutating: f.is_mutating,
+                        };
                         (f.name.name, made)
                     }
                     _ => continue,
                 };
                 let full = format!("{}.{name}", of.as_str().to_lowercase());
-                self.built_ins.insert((of, name), BuiltIn { name: full, ..made });
+                self.built_ins
+                    .insert((of, name), BuiltIn { name: full, ..made });
             }
         }
     }
@@ -49,23 +73,41 @@ impl Lower {
             Ty::Rendered(_) => "TestView".into(),
             Ty::Struct(id, _) => program.structs[*id].name,
             Ty::Enum(id, _) => program.enums[*id].name,
-            _ => *self.types.iter().find(|(name, known)| **known == ty && name.as_str() != "Bytes")?.0,
+            _ => {
+                *self
+                    .types
+                    .iter()
+                    .find(|(name, known)| **known == ty && name.as_str() != "Bytes")?
+                    .0
+            }
         };
         self.built_ins.get(&(of, name)).cloned()
     }
 
     /// Calls one, with the value that it belongs to.
-    pub fn call_built_in(&mut self, env: &mut Env, of: &BuiltIn, value: Expr, args: &[(Option<Symbol>, &ast::Expr)]) -> Expr {
+    pub fn call_built_in(
+        &mut self,
+        env: &mut Env,
+        of: &BuiltIn,
+        value: Expr,
+        args: &[(Option<Symbol>, &ast::Expr)],
+    ) -> Expr {
         let ret = of.ret.as_ref().map_or(T::VOID, |ty| self.ty(ty));
         let mut types = vec![value.ty];
         let mut values = vec![value];
         for (i, param) in of.params.iter().enumerate() {
             let ty = self.ty(param.ty.as_ref().expect("a type"));
             let given = args.iter().find(|(name, _)| *name == Some(param.name.name));
-            let given = given.or_else(|| args.get(i).filter(|(name, _)| name.is_none())).map(|(_, e)| *e);
+            let given = given
+                .or_else(|| args.get(i).filter(|(name, _)| name.is_none()))
+                .map(|(_, e)| *e);
             let value = match given {
                 Some(e) => self.expr(env, e, Some(ty)),
-                None => self.expr(&mut Env::new(None, T::VOID), param.default.as_ref().expect("an argument"), Some(ty)),
+                None => self.expr(
+                    &mut Env::new(None, T::VOID),
+                    param.default.as_ref().expect("an argument"),
+                    Some(ty),
+                ),
             };
             types.push(ty);
             values.push(value);
@@ -91,25 +133,47 @@ impl Lower {
     pub fn theme(&mut self, theme: &ast::Theme, span: mosaic_base::Span) {
         let base = theme.base.as_ref().map(|base| {
             let themes = &self.b.program.themes;
-            themes.iter().find(|other| other.name == base.parts[0].name).expect("the other theme").clone()
+            themes
+                .iter()
+                .find(|other| other.name == base.parts[0].name)
+                .expect("the other theme")
+                .clone()
         });
         let is_first = self.b.program.themes.is_empty();
-        let mut made = base.unwrap_or_else(|| Theme { name: theme.name.name, values: Default::default(), spans: Default::default(), span });
+        let mut made = base.unwrap_or_else(|| Theme {
+            name: theme.name.name,
+            values: Default::default(),
+            spans: Default::default(),
+            span,
+        });
         made.name = theme.name.name;
         for entry in &theme.entries {
-            let ThemeEntry::Group(group, entries) = entry else { panic!("only groups") };
+            let ThemeEntry::Group(group, entries) = entry else {
+                panic!("only groups")
+            };
             for entry in entries {
-                let ThemeEntry::Token(token) = entry else { panic!("only tokens") };
+                let ThemeEntry::Token(token) = entry else {
+                    panic!("only tokens")
+                };
                 let name = Symbol::from(format!("{}.{}", group.name, token.name.name).as_str());
                 let ty = token.ty.as_ref().map(|ty| self.ty(ty));
-                let known = self.b.program.tokens.iter().position(|token| token.name == name);
+                let known = self
+                    .b
+                    .program
+                    .tokens
+                    .iter()
+                    .position(|token| token.name == name);
                 let ty = ty.or(known.map(|at| self.b.program.tokens.raw[at].ty));
                 let value = self.expr(&mut Env::new(None, T::VOID), &token.value, ty);
                 match known {
                     Some(at) => made.values.raw[at] = value,
                     None => {
                         assert!(is_first, "{name} isn't in the first theme");
-                        self.b.program.tokens.push(Token { name, ty: value.ty, derived: None });
+                        self.b.program.tokens.push(Token {
+                            name,
+                            ty: value.ty,
+                            derived: None,
+                        });
                         made.values.push(value);
                         made.spans.push(span);
                     }
@@ -122,45 +186,82 @@ impl Lower {
     /// `color.accent`
     pub fn token(&self, group: Symbol, name: Symbol) -> Option<Expr> {
         let name = Symbol::from(format!("{group}.{name}").as_str());
-        let (id, token) = self.b.program.tokens.iter_enumerated().find(|(_, token)| token.name == name)?;
+        let (id, token) = self
+            .b
+            .program
+            .tokens
+            .iter_enumerated()
+            .find(|(_, token)| token.name == name)?;
         Some(make(ExprKind::Token(id), token.ty))
     }
 
     /// Windows, routes and services. The first theme is that of the app, and the last its dark one.
     pub fn app(&mut self, app: &ast::App, span: mosaic_base::Span) {
         if self.b.program.themes.is_empty() {
-            let theme = Theme { name: "Plain".into(), values: Default::default(), spans: Default::default(), span };
+            let theme = Theme {
+                name: "Plain".into(),
+                values: Default::default(),
+                spans: Default::default(),
+                span,
+            };
             self.b.program.themes.push(theme);
         }
         let mut provides = Vec::new();
         for (name, value) in &app.provides {
             let mut env = Env::new(None, T::VOID);
-            let ExprKind::MakeService(comp, props) = self.expr(&mut env, value, None).kind else { panic!("a call makes a service") };
-            let props = props.into_iter().map(|(cell, value)| (cell, Code::constant(value))).collect();
+            let ExprKind::MakeService(comp, props) = self.expr(&mut env, value, None).kind else {
+                panic!("a call makes a service")
+            };
+            let props = props
+                .into_iter()
+                .map(|(cell, value)| (cell, Code::constant(value)))
+                .collect();
             provides.push((self.services[&name.parts[0].name], Provided { comp, props }));
         }
         let mut routes = Vec::new();
         for (pattern, value) in &app.routes {
-            let params: Vec<&str> = pattern.value.split('/').filter_map(|part| part.strip_prefix([':', '*'])).collect();
-            let comp = self.wrapper(&format!("route {}", pattern.value), &params, std::slice::from_ref(value));
+            let params: Vec<&str> = pattern
+                .value
+                .split('/')
+                .filter_map(|part| part.strip_prefix([':', '*']))
+                .collect();
+            let comp = self.wrapper(
+                &format!("route {}", pattern.value),
+                &params,
+                std::slice::from_ref(value),
+            );
             routes.push((pattern.value.clone(), comp));
         }
         let mut windows = Vec::new();
         for window in &app.windows {
             let args = window.args.iter().map(|arg| {
-                let ArgKind::Value { name, value, .. } = &arg.kind else { panic!("a value") };
+                let ArgKind::Value { name, value, .. } = &arg.kind else {
+                    panic!("a value")
+                };
                 let value = self.expr(&mut Env::new(None, T::VOID), value, None);
                 (name.expect("a name").name, value)
             });
             let args = args.collect();
-            let views: Vec<ast::Expr> = window.body.stmts.iter().map(|stmt| match &stmt.kind {
-                StmtKind::Expr(e) => e.clone(),
-                other => panic!("not a view: {other:?}"),
-            }).collect();
+            let views: Vec<ast::Expr> = window
+                .body
+                .stmts
+                .iter()
+                .map(|stmt| match &stmt.kind {
+                    StmtKind::Expr(e) => e.clone(),
+                    other => panic!("not a view: {other:?}"),
+                })
+                .collect();
             let comp = self.wrapper(window.name.name.as_str(), &[], &views);
-            windows.push(Window { name: window.name.name, comp, args });
+            windows.push(Window {
+                name: window.name.name,
+                comp,
+                args,
+            });
         }
-        let (theme, dark_theme) = (mosaic_ir::ThemeId(0), mosaic_ir::ThemeId(self.b.program.themes.len() as u32 - 1));
+        let (theme, dark_theme) = (
+            mosaic_ir::ThemeId(0),
+            mosaic_ir::ThemeId(self.b.program.themes.len() as u32 - 1),
+        );
         self.b.program.app = Some(App {
             name: app.name.name,
             id: "org.example.app".into(),
@@ -185,10 +286,21 @@ impl Lower {
         let id = self.component(name.into());
         for param in params {
             let cell = self.b.cell(id, param, T::STR, mosaic_ir::CellKind::Prop);
-            self.comp(id).props.push(mosaic_ir::Prop { cell, default: None });
-            self.infos[id].cells.insert(format!("route.{param}").as_str().into(), cell);
+            self.comp(id).props.push(mosaic_ir::Prop {
+                cell,
+                default: None,
+            });
+            self.infos[id]
+                .cells
+                .insert(format!("route.{param}").as_str().into(), cell);
         }
-        let stmts: Vec<ast::Stmt> = views.iter().map(|e| ast::Stmt { kind: StmtKind::Expr(e.clone()), span: e.span }).collect();
+        let stmts: Vec<ast::Stmt> = views
+            .iter()
+            .map(|e| ast::Stmt {
+                kind: StmtKind::Expr(e.clone()),
+                span: e.span,
+            })
+            .collect();
         let views: Vec<View> = self.views(&Env::new(Some(id), T::VOID), &stmts);
         self.comp(id).blocks[BlockId(0)].views = views;
         id
@@ -201,13 +313,20 @@ impl Lower {
         }
         let id = self.component("Router".into());
         let service = self.services[&"router".into()];
-        let path = self.b.cell(id, "path", T::STR, mosaic_ir::CellKind::Service(service, 0));
+        let path = self
+            .b
+            .cell(id, "path", T::STR, mosaic_ir::CellKind::Service(service, 0));
         self.comp(id).consumes.push(service);
-        let view = self.b.optional(T::VIEW);
-        let find: FuncId = self.library("router.view", &[T::STR], view);
-        let value = make(ExprKind::Call(find, vec![], vec![make(ExprKind::Cell(path), T::STR)]), view);
+        let find: FuncId = self.library("router.view", &[T::STR], T::VIEW);
+        let value = make(
+            ExprKind::Call(find, vec![], vec![make(ExprKind::Cell(path), T::STR)]),
+            T::VIEW,
+        );
         let value = Code::constant(value);
-        self.comp(id).blocks[BlockId(0)].views = vec![View::Slot { value, span: Default::default() }];
+        self.comp(id).blocks[BlockId(0)].views = vec![View::Slot {
+            value,
+            span: Default::default(),
+        }];
         id
     }
 }

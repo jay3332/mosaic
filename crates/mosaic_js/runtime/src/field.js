@@ -8,13 +8,14 @@ export const setField = (el, value) => {
   syncField(el);
 };
 export const syncField = el => {
-  const value = el._value;
-  if (el._composing || el.value === value) return;
+  const old = el.value;
+  if (el._composing || old === el._value) return;
   // The caret stays where it is, seen from the end, so that it is behind what was typed when the program changed that.
-  const fromEnd = el.value.length - (el.selectionEnd ?? 0), active = document.activeElement === el;
-  el.value = value;
-  if (active && el.selectionEnd !== null) {
-    const at = Math.max(value.length - fromEnd, 0);
+  const fromEnd = old.length - (el.selectionEnd ?? 0), active = document.activeElement === el;
+  el.value = el._value;
+  // The field may show it with other line breaks, or without.
+  if (active && el.value !== old && el.selectionEnd !== null) {
+    const at = Math.max(el.value.length - fromEnd, 0);
     el.setSelectionRange(at, at);
   }
 };
@@ -22,21 +23,18 @@ export const syncField = el => {
 export const onInput = e => {
   const el = e.target;
   if (el._value === undefined) return;
+  // What an input method composes is one edit, of which the program hears each text once.
+  if (!el._composing) el._old = el._value, el._told = undefined;
   el._composing = e.isComposing;
-  if (el._limit && !el._composing) limitField(el);
-  if (el.value !== el._value) turn(el._change, el.value, el);
+  if (el._limit && !el._composing) limitField(el);              //?LIMIT
+  if (el.value !== el._value && el.value !== el._told) turn(el._change, el._told = el.value, el);
   syncField(el);
 };
 /** For `compositionend` on the document: what was put off is done now. */
-export const onComposed = e => {
-  const el = e.target;
-  if (el._value === undefined) return;
-  el._composing = false;
-  onInput({ target: el, isComposing: false });
-};
+export const onComposed = e => onInput({ target: e.target, isComposing: false });
 /** `max_length`, in characters: what is too much is taken from the end of what was added. */
 export const limitField = el => {
-  const text = el.value, old = el._value, end = el.selectionEnd ?? text.length, latest = end - Math.max(text.length - old.length, 0);
+  const text = el.value, old = el._old, end = el.selectionEnd ?? text.length, latest = end - Math.max(text.length - old.length, 0);
   let over = count(text) - el._limit, from = 0;
   if (over <= 0) return;
   while (from < latest && text[from] === old[from]) from++;

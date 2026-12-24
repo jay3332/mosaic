@@ -19,7 +19,7 @@ static MOS_COLD void *from_chunk(size_t size) {
       s->next = spares[left / STEP], spares[left / STEP] = s;
     }
     chunk = malloc(chunk_size);
-    if (!chunk) no_memory();
+    if (!chunk) mos_stop_memory();
     chunk_end = chunk + chunk_size;
     if (chunk_size < LARGEST_CHUNK) chunk_size *= 2;
   }
@@ -36,7 +36,7 @@ void *mos_alloc(size_t size) {
     return s;
   }
   void *block = malloc(size);
-  if (MOS_UNLIKELY(!block)) no_memory();
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
   return block;
 }
 
@@ -58,6 +58,6 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
     return to;
   }
   block = realloc(block, size);
-  if (MOS_UNLIKELY(!block)) no_memory();
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
   return block;
 }

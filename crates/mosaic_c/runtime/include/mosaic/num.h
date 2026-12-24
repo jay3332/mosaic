@@ -87,7 +87,7 @@ MOS_CHECKED(i16, int16_t, int32_t)
 MOS_CHECKED(i32, int32_t, int64_t)
 MOS_CHECKED(u8, uint8_t, int32_t)
 MOS_CHECKED(u16, uint16_t, int64_t)
-MOS_CHECKED(u32, uint32_t, int64_t)
+MOS_CHECKED(u32, uint32_t, uint64_t)
 
 // `-a`, `/`, `%`, `<<`, `>>`. Division truncates; the least value `/ -1` stops, and `% -1` gives 0.
 #define MOS_SIGNED(S, T, U, Least, Bits) \
@@ -203,8 +203,9 @@ MOS_NARROW(mos_u64_to_i64, mos_opt_i64, int64_t, uint64_t, x <= INT64_MAX)
 // `min` and `max` of other types are written out: `b < a ? b : a` and `a < b ? b : a`, each evaluated once.
 MOS_INLINE int32_t mos_min_i32(int32_t a, int32_t b) { return b < a ? b : a; }
 MOS_INLINE int32_t mos_max_i32(int32_t a, int32_t b) { return a < b ? b : a; }
-MOS_INLINE double mos_min_f64(double a, double b) { return b < a ? b : a; }
-MOS_INLINE double mos_max_f64(double a, double b) { return a < b ? b : a; }
+// They go by `compare`, for which NaN is greater than everything else.
+MOS_INLINE double mos_min_f64(double a, double b) { return b < a || a != a ? b : a; }
+MOS_INLINE double mos_max_f64(double a, double b) { return a < b || b != b ? b : a; }
 
 // `ByteSize` times or divided by a number: nearest whole byte, halves away from zero.
 int64_t mos_bytes_scale(int64_t bytes, double by, bool divide, mos_at at);
@@ -213,6 +214,9 @@ int64_t mos_bytes_scale(int64_t bytes, double by, bool divide, mos_at at);
 MOS_INLINE int mos_compare_f64(double a, double b) {
   return a < b ? -1 : a > b ? 1 : a == b ? 0 : (a != a) - (b != b);
 }
+
+// Whether two keys of a map or set are the same: equal, or both NaN.
+MOS_INLINE bool mos_same_key_f64(double a, double b) { return a == b || (a != a && b != b); }
 
 // Whether a cell has the same value as before, which isn't `==`: NaN is the same as NaN, and 0.0 is not the same as -0.0.
 MOS_INLINE bool mos_same_f64(double a, double b) {

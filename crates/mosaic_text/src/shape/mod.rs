@@ -3,6 +3,10 @@
 mod cells;
 #[cfg(feature = "shaping")]
 mod complex;
+#[cfg(feature = "shaping")]
+mod letters;
+#[cfg(feature = "shaping")]
+mod pairs;
 #[cfg(any(not(feature = "shaping"), test))]
 mod simple;
 #[cfg(feature = "shaping")]
@@ -95,6 +99,7 @@ pub(crate) struct Request<'a> {
 
 impl Request<'_> {
     /// Extra space after each cluster. Connected scripts don't get any: it would tear words apart.
+    #[inline]
     fn tracking(&self) -> f32 {
         if self.style.tracking != 0.0 && !self.script.is_cursive() {
             self.style.tracking

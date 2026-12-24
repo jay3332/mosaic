@@ -1,0 +1,161 @@
+//! What tests can do with views and services, in programs that [`common::lower`] can compile. The files in `tests/library` have more of it,
+//! for the checker.
+
+mod common;
+
+use std::rc::Rc;
+
+use mosaic_interp::Runtime;
+use mosaic_interp::platform::Memory;
+
+/// Services of the library, as they are there.
+fn services(names: &[&str]) -> String {
+    let all = include_str!("../../../std/core/services.mos");
+    let find = |name: &&str| {
+        let start = all.find(&format!("export service {name} "));
+        let text = &all[start.expect("the library has it")..];
+        &text[..text.find("\n}\n").expect("its end") + 3]
+    };
+    names.iter().map(find).collect()
+}
+
+/// Runs every test of a program, and compares what they print.
+#[track_caller]
+fn check(source: &str, wanted: &str) {
+    let program = common::lower(source);
+    assert_eq!(program.tests.len(), source.matches("\ntest \"").count());
+    let mut printed = Vec::new();
+    for (i, test) in program.tests.iter().enumerate() {
+        let program = Rc::new(program.clone());
+        let platform = Box::new(Memory::default());
+        let mut runtime = Runtime::new(program, platform, common::options());
+        let result = runtime.run_test(i);
+        printed.extend(common::printed(&mut runtime));
+        assert!(
+            result.is_ok(),
+            "{:?}: {}\n{printed:#?}",
+            test.name,
+            result.unwrap_err()
+        );
+    }
+    assert_eq!(printed.join("\n"), wanted);
+}
+
+const FORM: &str = r#"
+component Form {
+  state name = ""
+  state is_sure = false
+  state clicks = 0
+  Column {
+    Text("A form", role: .heading, level: 1)
+    TextInput(label: "Name", value: name, on change(v) => name = v, on submit => print("submitted $name"))
+    Box(role: .checkbox, label: "Sure", width: 20px, height: 20px, selected: is_sure, focusable: true, on click => is_sure = !is_sure)
+    Button(disabled: !is_sure, on click => print("saved $name")) { "Save" }
+    Box(
+      id: "handle", width: 40px, height: 20px,
+      on drag(d) { if d.phase is .ended { print("moved ${d.offset.x} ${d.offset.y}") } },
+      on double_click => clicks += 2,
+    )
+    Text("clicks: $clicks")
+    Box(role: .dialog, label: "Never", hidden: true)
+  }
+}
+
+test "a form is filled in" {
+  let view = render Form()
+  let save = view.find(.button, "Save")
+  let name = view.find(.text_field, "Name")
+  expect save.disabled
+  save.click()
+  name.type("Ada")
+  expect name.value == "Ada" && name.focused
+  view.type("!")
+  view.press(.enter)
+  let sure = view.find(.checkbox, "Sure")
+  expect !sure.selected
+  sure.click()
+  expect sure.selected && !save.disabled
+  expect sure.focused && !name.focused
+  save.click()
+  expect view.has(.heading, "A form") && !view.has(.dialog)
+  for line in view.spoken { print(line) }
+  name.type("Bo")
+  expect name.value == "Bo"
+  view.shortcut("a")
+  view.type("Cy")
+  expect name.value == "Cy"
+}
+
+test "the mouse" {
+  let view = render Form() at (300, 200)
+  let handle = view.by_id("handle")
+  handle.drag(Point(30px, 10px))
+  handle.double_click()
+  expect view.text.contains("clicks: 2")
+  expect handle.bounds.width == 40px
+  view.resize(400px, 300px)
+  handle.hover()
+}
+"#;
+
+#[test]
+fn views() {
+    let printed = "submitted Ada!
+saved Ada!
+A form, heading level 1
+Name, text field, Ada!
+Sure, checkbox, selected
+Save, button
+clicks: 0
+moved 30px 10px
+moved 0px 0px
+moved 0px 0px";
+    check(FORM, printed);
+}
+
+const SERVICES: &str = r#"
+component Services {
+  consume clock
+  consume storage
+  consume clipboard
+  consume system
+  consume log
+  consume window
+  state line = "nothing yet"
+  Column {
+    Button(on click => storage.set("key", "value")) { "store" }
+    Button(on click => line = storage.get("key") ?? "nothing") { "load" }
+    Button(on click => storage.remove("key")) { "forget" }
+    Button(on click {
+      clipboard.write_text("copied")
+      line = await clipboard.read_text() ?? "nothing"
+    }) { "copy" }
+    Button(on click {
+      await clock.sleep(1500ms)
+      line = "waited"
+    }) { "wait" }
+    Button(on click => log.info("noted by ${system.platform()}")) { "log" }
+    Text(line, id: "line")
+  }
+}
+
+test "services" {
+  let clock = TestClock()
+  let view = render Services() with { clock }
+  for name in ["load", "store", "load", "forget", "load", "copy", "log", "wait"] {
+    view.find(.button, name).click()
+    print("$name: ${view.by_id("line").text}")
+  }
+  clock.advance(1400ms)
+  expect !view.text.contains("waited")
+  clock.advance(100ms)
+  expect view.text.contains("waited")
+}
+"#;
+
+#[test]
+fn services_that_a_program_uses() {
+    let names = ["storage", "clipboard", "system", "log", "window"];
+    let printed = "load: nothing\nstore: nothing\nload: value\nforget: value\nload: nothing\ncopy: copied\nnoted by web\nlog: copied\nwait: copied";
+    check(&format!("{}\n{SERVICES}", services(&names)), printed);
+}

@@ -40,7 +40,11 @@ fn slowing_down() {
     near(motion::aim(&world.scene, ix).y, goal as f32, 1e-3);
     while world.step().is_some() {
         let t = (world.now - start) / 1000.0;
-        near(place(&world, ix).0, (goal * (1.0 - (-k * t).exp())) as f32, 1e-3);
+        near(
+            place(&world, ix).0,
+            (goal * (1.0 - (-k * t).exp())) as f32,
+            1e-3,
+        );
         assert_eq!(place(&world, ix).1, 0.0);
     }
     near(place(&world, ix).0, goal as f32, 1e-3);
@@ -263,7 +267,10 @@ fn moving_ends() {
                 let after = place(&world, ix);
                 let by = (after.0 + after.1) - (before.0 + before.1);
                 let fastest = 16.0 * 30.0;
-                assert!(by.abs() < fastest + shorter, "seed {seed}: {before:?} to {after:?}");
+                assert!(
+                    by.abs() < fastest + shorter,
+                    "seed {seed}: {before:?} to {after:?}"
+                );
                 assert!(after.0 >= 0.0 && after.0 <= end(&world) + 1e-3);
                 // What was added just now is behind it for one more frame, or for as long as someone holds it.
                 let last = end(&world).min(old_end);

@@ -416,6 +416,29 @@ fn a_blurred_backdrop_keeps_its_average() {
 }
 
 #[test]
+fn a_blurred_backdrop_can_be_seen_through() {
+    // Blurring one color changes nothing, also where a pixel is covered only in part.
+    let glass = |blurs: bool| {
+        let mut p = Pixmap::new(40, 40);
+        let all = p.bounds();
+        let mut renderer = Renderer::new();
+        let mut canvas = renderer.paint(&mut p, all);
+        canvas.fill_rect(EVERYTHING, Color::rgba(200, 100, 0, 100));
+        if blurs {
+            canvas.clip_rrect(&RRect::uniform(Rect::new(3.5, 2.0, 32.0, 35.3), 9.0));
+            let shape = RRect::uniform(Rect::new(5.0, 5.3, 28.5, 30.0), 12.0);
+            canvas.backdrop_blur(&shape, 2.0);
+        }
+        drop(canvas);
+        p
+    };
+    let (before, after) = (glass(false), glass(true));
+    for (a, b) in before.bytes().iter().zip(after.bytes()) {
+        assert!(a.abs_diff(*b) <= 1, "{a} {b}");
+    }
+}
+
+#[test]
 fn a_blurred_backdrop_is_the_same_in_a_part() {
     // Below the first row, the clip is narrower than its rectangle, and so is what is seen of the box.
     let draw = |p: &mut dyn Painter| {

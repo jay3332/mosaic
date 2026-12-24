@@ -9,6 +9,7 @@ before it runs. `random_programs.rs` compares what the interpreter prints.
 
 import random
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "spec" / "model"))
@@ -23,6 +24,25 @@ class Model(Machine):
 
     def needs_size(self, i, code, seen=()):
         return getattr(code, "sized", False)
+
+    def find(self, frame, name):
+        return frame.inst.width if name == "width" else super().find(frame, name)
+
+    # The model tells every node that it disappears. By the text of chapter 14, one that was removed before it could appear isn't told.
+
+    def frame(self, time=None):
+        super().frame(time)
+        self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
+
+    def mount(self):
+        self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
+        super().mount()
+
+    def remove(self, x):
+        for n in self.nodes_in(x):
+            if n not in self.appeared:
+                n.decl = replace(n.decl, on={event: code for event, code in n.decl.on.items() if event != "disappear"})
+        super().remove(x)
 
 
 # Expressions: ("n", 3), ("cell", "a"), ("sum", "a", "b", 1). Conditions: ("more", "a", 1).
@@ -388,7 +408,7 @@ class Component:
             self.now(x, s)
 
     def to_source(self):
-        lines = [f"component {self.name} {{", "  property p: int", "  property children: View", "  event told(v: int)", "  consume clock, shared"]
+        lines = [f"component {self.name} {{", "  property p: int", "  property children: View", "  event told?(v: int)", "  consume clock, shared"]
         lines += [f"  state {name} = {n}" for name, n in self.state.items()]
         lines += [f"  computed {name} = {expr_source(e)}" for name, e in self.computed.items()]
         lines += [f"  async computed load = fetch({self.load[1]})"]
@@ -397,14 +417,14 @@ class Component:
         for body in self.mounts:
             lines += ["  mount {", *self.source(body, "    "), "  }"]
         bye = [", on disappear {", *self.source(self.bye, "    "), "  }"] if self.bye else [""]
-        lines += [f"  Column(width: 100%, pad: {expr_source(self.pad)} * 1px{bye[0]}", *bye[1:-1]]
+        lines += [f"  Column(width: 100%, pad: 1px * {expr_source(self.pad)}{bye[0]}", *bye[1:-1]]
         lines[-1] += ") {" if len(bye) == 1 else ""
         if len(bye) > 1:
             lines.append("  }) {")
         lines += [*self.view_source(self.view, "    "), "  }"]
         for i, (is_async, body) in enumerate(self.funcs):
             lines += [f"  {'async ' if is_async else ''}func f{i}() {{", *self.source(body, "    "), "  }"]
-        lines += ["  async func fetch(n: int) -> int {", f"    await f{self.load[0]}()", "    return n", "  }"]
+        lines += ["  async func fetch(n: int) -> int {", f"    await f{self.load[0]}()", "    return n + 1", "  }"]
         lines += ["  async func rest(name: string, time: Duration) {", "    await clock.sleep(time)", "    print(name)", "  }", "}"]
         return "\n".join(lines)
 
@@ -412,6 +432,8 @@ class Component:
         if hasattr(self, "made"):
             return self.made
         reads, writes = self.facts([("spawn", self.load[0])])
+        if "c" in reads:
+            reads += cells_of(self.computed["c"])
         inputs = dict.fromkeys([self.load[1], *(c for c in reads if c not in writes)])
         if self.load[1] in writes:
             del inputs[self.load[1]]
@@ -422,20 +444,17 @@ class Component:
 
             def run():
                 yield Call(self.later(x, self.funcs[self.load[0]][1]))
-                return n
+                return n + 1
 
             return run()
 
-        # The size isn't one of its cells for the model.
-        needs = self.needs_width(inputs)
-        inputs = tuple(c for c in inputs if c != "width")
         self.made = Comp(
             self.name,
             uses=("clock", "shared"),
             props={"p": 0, "children": []},
             state=self.state,
             computed=computed,
-            loads={"load": Load(inputs, self.sized(fetch, ["width"] if needs else []))},
+            loads={"load": Load(tuple(inputs), self.sized(fetch, inputs))},
             watches=[(self.sized(lambda x, e=e: value(x, e), cells_of(e)), self.code(body)) for e, body in self.watches],
             mounts=[self.code(body, is_mount=True) for body in self.mounts],
             view=[Node("box", {"pad": lambda x: value(x, self.pad)}, self.view_model(self.view), {"disappear": self.code(self.bye)} if self.bye else {})],
@@ -443,17 +462,8 @@ class Component:
         return self.made
 
 
-class Number(int):
-    """A number that isn't `False` when it is 0, as Python has it."""
-
-    def __eq__(self, other):
-        return not isinstance(other, bool) and int(self) == other
-
-    __hash__ = int.__hash__
-
-
 class Held:
-    """`load.value`, which binds a name."""
+    """`load.value`, which binds a name. It is never 0, because that is `False` in Python."""
 
     sized = False
 
@@ -461,8 +471,7 @@ class Held:
         self.name = name
 
     def __call__(self, x):
-        held = getattr(x, "load.value")
-        return None if held is None else Number(held)
+        return getattr(x, "load.value")
 
 
 class Maker:
@@ -483,8 +492,8 @@ class Maker:
         while comp:
             comps.append(comp.to_source())
             comp = comp.inner
-        lines = [LIBRARY, *comps, 'test "random" {', "  let clock = TestClock()"]
-        lines += [f"  let view = render {self.top.name}(p: 0) with {{ clock }} at (1280px, 100000px)", "  print(view.text)"]
+        lines = [LIBRARY, *comps, f"component App {{ {self.top.name}(p: 0) }}", 'test "random" {', "  let clock = TestClock()"]
+        lines += [f"  let view = render App() with {{ clock }} at (1280px, 100000px)", "  print(view.text)"]
         for what, n in self.steps:
             lines.append(f"  click(view.find_all(.button), {n})" if what == "click" else f"  clock.advance({n}ms)")
             lines += ['  print("--")', "  print(view.text)"]
@@ -492,7 +501,8 @@ class Maker:
 
     def log(self):
         m = Model({"shared": self.shared})
-        m.open(self.top.model(), {"p": 0}, on={}, provide={"clock": m.clock.impl()})
+        m.appeared = set()
+        m.open(Comp("App", view=[Use(self.top.model(), {"p": 0})]), provide={"clock": m.clock.impl()})
         m.run()
 
         def nodes():
@@ -539,8 +549,8 @@ func numbers(from: int, count: int) -> List<int> {
   return all
 }
 func show(load: Load<int, never>) -> string = match load {
-  .ready(n) => "ready $n"
-  _ => "loading"
+  case .ready(n) => "ready $n"
+  case _ => "loading"
 }
 func click(found: List<Found>, at: int) {
   if found.count > 0 { found[at % found.count].click() }

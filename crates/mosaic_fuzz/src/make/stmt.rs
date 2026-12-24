@@ -68,6 +68,7 @@ impl Gen {
             n(self.effects && self.trace.is_some(), 5),
             n(has.structs || has.enums, 4),
             n(self.loops > 0 || self.result.is_some(), 3),
+            n(self.effects && self.around.is_some() && self.lambdas == 0, 10),
         ]);
         match way {
             1 => self.assign(d).into_iter().collect(),
@@ -108,10 +109,11 @@ impl Gen {
             9 => {
                 let trace = self.trace.expect("there is one");
                 let text = self.expr(&Type::Str, inner);
-                vec![Stmt::Expr(self.service_call(trace.part, trace.note, vec![text], Type::Void))]
+                vec![Stmt::Expr(self.trace_call(trace, trace.note, vec![text], Type::Void))]
             }
             10 => self.mutate_own(d).into_iter().collect(),
             11 => self.leave(d).into_iter().collect(),
+            12 => self.part_stmt(d),
             _ => vec![self.let_stmt(d)],
         }
     }
@@ -129,7 +131,11 @@ impl Gen {
             let ty = self.near_type(1);
             let (on, mut binds) = (ty.clone().optional(), Vec::new());
             let value = self.alone_of(&on, d);
-            let pat = self.pat(&ty, 1, true, &mut Some(&mut binds));
+            let mut pat = self.pat(&ty, 1, super::expr::At::Opened, &mut Some(&mut binds));
+            if matches!(pat, Pat::Any) {
+                // `_` also stands for `none`.
+                pat = self.name_pat(&ty, &mut binds);
+            }
             let other = self.scoped(|g| {
                 let mut block = if g.effects && g.chance(40) { vec![g.print_stmt(inner)] } else { Vec::new() };
                 block.push(g.leaving(inner));

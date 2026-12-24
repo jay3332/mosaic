@@ -75,4 +75,12 @@ stopped: program.out_of_memory: out of memory in turn 1
 # 37
 stopped: list.too_long: a list has too many items in turn 1
 # 38
+stopped: turn.endless: watches keep changing what other watches look at, at stops.mos:77 in turn 1
+# 39
 stopped: turn.endless: watches keep changing what other watches look at in turn 1
+# 40
+101 runs
+# 41
+2000 brackets
+# 42
+stopped: program.too_deep: a value that is nested more than 1000 deep can't be written as JSON in turn 1

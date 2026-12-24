@@ -50,7 +50,11 @@ const LIBRARY: [&str; 9] = [
 
 /// Runs the first test of a program, and gives what it prints. If it stops, the last line says so with the code.
 pub fn run(program: &Program) -> (Vec<String>, Result<(), Trap>) {
-    let mut runtime = Runtime::new(Rc::new(program.clone()), Box::new(Memory::default()), options());
+    let mut runtime = Runtime::new(
+        Rc::new(program.clone()),
+        Box::new(Memory::default()),
+        options(),
+    );
     let result = runtime.run_test(0);
     (printed(&mut runtime), result)
 }
@@ -68,7 +72,10 @@ pub fn memory(runtime: &mut Runtime) -> &mut Memory {
 
 /// Never runs for ever.
 pub fn options() -> Options {
-    Options { step_limit: Some(200_000_000), ..Options::default() }
+    Options {
+        step_limit: Some(200_000_000),
+        ..Options::default()
+    }
 }
 
 /// What a program prints, as the comment at its end says.
@@ -91,14 +98,26 @@ pub fn check(name: &str, source: &str) {
         }
         let lines = lines.join("\n").replace('\n', "\n  ");
         let wanted = wanted.join("\n  ");
-        assert!(lines == wanted, "{name}, optimized for {level:?}, prints\n  {lines}\ninstead of\n  {wanted}\n{result:?}");
+        assert!(
+            lines == wanted,
+            "{name}, optimized for {level:?}, prints\n  {lines}\ninstead of\n  {wanted}\n{result:?}"
+        );
     }
 }
 
 /// The same program after the optimizer, which the validator checks again.
 pub fn optimized(program: &Program, level: OptLevel) -> Program {
-    let program = opt(program.clone(), &OptOptions { level, ..OptOptions::default() });
+    let program = opt(
+        program.clone(),
+        &OptOptions {
+            level,
+            ..OptOptions::default()
+        },
+    );
     let errors = validate(&program, Stage::Mono);
-    assert!(errors.is_empty(), "after optimizing for {level:?}: {errors:#?}");
+    assert!(
+        errors.is_empty(),
+        "after optimizing for {level:?}: {errors:#?}"
+    );
     program
 }

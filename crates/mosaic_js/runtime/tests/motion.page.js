@@ -1,7 +1,7 @@
 // Enter, exit, places among siblings, springs, shared views.
 import * as m from 'mosaic';
-import { same, test } from './check.js';
-import { frames, page, until } from './page.js';
+import { dice, same, test } from './check.js';
+import { frames, listen, page, until } from './page.js';
 
 const { mark, turn } = m;
 const near = (a, b, by, note) => { if (!(Math.abs(a - b) <= by)) throw Error(`${note || ''}: ${a}, not ${b}`) };
@@ -64,6 +64,229 @@ test('less motion: only the opacity', async () => {
   await input('media', { reducedMotion: 'no-preference' });
 });
 
+const box = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(x => Math.round(x * 10) / 10) };
+test('exit: painted where it was, whatever its parent does', () => {
+  // Centered, in a grid, in a block, in a scroll, from right to left, with margins and limits of size.
+  for (const style of [
+    'display:flex;flex-direction:column;justify-content:center;height:300px', 'display:flex;gap:10px;justify-content:center;flex-direction:row', 'display:grid;grid-template-columns:repeat(2,1fr);gap:5px', 'display:block',
+    'display:grid;place-items:center', 'height:50px;overflow:auto;direction:rtl', 'position:absolute;top:30px;left:20px;border:7px solid;padding:3px 9px', 'display:flex;flex-direction:row;direction:rtl;gap:3px', 'zoom:2',
+  ]) {
+    const { stage, set, of } = column(n => { n.style.width = '30.5px', n.style.maxWidth = '100px', n.style.margin = style === 'display:block' ? 0 : '4px 2px', n._exit = fade }, style), parent = stage.firstChild;
+    parent.scrollTop = 20;
+    const [b] = of('b'), before = parent.scrollTop, [px, py] = box(parent), [x, y, w, h] = box(b);
+    set(['c']);
+    const [qx, qy] = box(parent), [u, v, w2, h2] = box(b);
+    same([Math.abs(u - qx - x + px) <= .5, Math.abs(v - qy + parent.scrollTop - y + py - before) <= .5, w2, h2], [true, true, w, h], `${style}: ${[x - px, y - py]}, now ${[u - qx, v - qy]}`), finish();
+  }
+});
+test('exit: from the look of the moment, also when it was still entering', () => {
+  const from = { _look: { opacity: 0, transform: 'translate(100px)' }, _motion: slow }, { set, of } = column(n => { n._enter = from, n._exit = { _look: { opacity: 0, transform: 'scale(.5)' }, _motion: slow } });
+  set(['a', 'x', 'b', 'c']);
+  const [x] = of('x');
+  seek(400), set(['a', 'b', 'c']);
+  // The one that enters goes on underneath and must not be seen.
+  const own = x.getAnimations().at(-1);
+  own.pause(), own.currentTime = 0, near(+getComputedStyle(x).opacity, .4, .01), near(new DOMMatrix(getComputedStyle(x).transform).e, 60, .5);
+  x.getAnimations()[0].finish(), near(+getComputedStyle(x).opacity, .4, .01), finish();
+});
+test('exit: what is made and removed before anybody sees it does not exit', () => {
+  const { set, of } = column(n => n._exit = fade);
+  let o;
+  turn(() => {}), set(['a', 'b', 'c', 'x']), same(of('x').length, 1);
+  // Two passes in one turn.
+  const stage = page('<div><!></div>', p => {
+    o = p;
+    let n = 0;
+    const r = m.spot(o, o._n.firstChild, undefined, [b => { b._n = document.createElement('p'), b._n._exit = fade }]);
+    o._u = d => { m.choose(r, n === 1 ? 0 : 1, d) }, m.watch(o, () => n, () => { if (n) n++, mark(o, 1) }), o._go = () => { n = 1, mark(o, 3) };
+    o._u(-1);
+  });
+  same(stage.querySelectorAll('p').length, 0);
+});
+test('exit: several nodes, of which some stay, and one that comes back takes over the one it was', async () => {
+  let o, shown = true;
+  const stage = page('<div style="display:flex;flex-direction:column"><!></div>', p => {
+    o = p;
+    const r = m.spot(o, o._n.firstChild, undefined, [b => {
+      const n = m.template('<p id=a>a</p><p id=b>b</p><p id=c>c</p>', true)();
+      b._n = n.firstChild, b._e = n.lastChild, b._u = () => {};
+      for (const el of n.children) el._enter = fade, el.id === 'a' || (el._exit = fade);
+      b._e._exit = { ...fade, _collapse: true };
+    }]);
+    m.choose(r, 0, 0), o._u = d => m.choose(r, shown ? 0 : 1, d);
+  }), show = v => turn(() => { shown = v, mark(o, 1) }), ids = () => [...stage.querySelectorAll('p')].map(p => p.id).join('');
+  show(false), same(ids(), 'bc'), seek(400), show(true), same(ids(), 'abc');
+  const opacity = ['a', 'b', 'c'].map(id => +getComputedStyle(stage.querySelector('#' + id)).opacity);
+  near(opacity[0], 0, .05), near(opacity[1], .6, .05), near(opacity[2], .6, .05), finish(), await frames(), same([ids(), stage.querySelector('#c').getBoundingClientRect().height > 10], ['abc', true]);
+});
+test('nothing enters when a program starts with nodes that are in the page', async () => {
+  const stage = page('<p></p>');
+  await frames();
+  const App = up => {
+    const o = m.child(up), n = o._n = m.template('<div><!></div>')();
+    const r = m.spot(o, n.firstChild, undefined, [b => { b._n = m.template('<i></i>')(), b._n._enter = fade }]);
+    m.withoutAdopted(() => m.choose(r, 0, -1));
+    o._u = d => m.choose(r, d & 2 ? 0 : 1, d);
+    return o;
+  };
+  const count = () => stage.querySelector('i').getAnimations().length;
+  m.top._in.length = 0, stage.innerHTML = '<div _><!----></div>', await frames(), m.runAdopted(App, stage);
+  same([stage.querySelectorAll('i').length, count()], [1, 0]);
+  const [o] = m.top._in, set = d => turn(() => m.mark(o, d));
+  await frames(3), set(1), set(2), same(count(), 1);
+});
+test('changes at two levels in one turn: each level enters, exits and moves by itself', () => {
+  let outer = ['a', 'b'], inner = ['x', 'y'], o, more;
+  const row = m.template('<div style="position:relative;height:40px"></div>'), leaf = m.template('<i style="display:block;height:10px"></i>');
+  const stage = page('<section></section>', p => {
+    o = p;
+    const r = m.spot(o, undefined, o._n, (b, v) => {
+      const n = b._n = row(), r1 = m.spot(b, undefined, n, (b, w) => { b._n = leaf(), b._n.id = v + w, b._n._exit = fade, b._n._motion = slow }, 0, w => w);
+      n.id = v, n._motion = slow, more?.(n), m.eachKeyed(r1, inner, -1), b._u = d => m.eachKeyed(r1, inner, d);
+    }, 1, v => v);
+    m.eachKeyed(r, outer, -1), o._u = d => m.eachKeyed(r, outer, d);
+  });
+  const set = (a, b) => { finish(), turn(() => { outer = a, inner = b, mark(o, 1) }) }, playing = id => [...stage.querySelectorAll('#' + id)].flatMap(n => n.getAnimations().map(a => a.effect.getKeyframes().some(k => 'opacity' in k) ? 'fades' : 'moves'));
+  set(['b', 'a'], ['y', 'x']), same(['a', 'b', 'ax', 'ay', 'bx', 'by'].map(playing), Array(6).fill(['moves']));
+  set(['b', 'a'], ['y']), same(['a', 'ax', 'ay'].map(playing), [[], ['fades'], []]);
+  // The inside changes before what is around it goes.
+  more = n => { n._exit = fade }, set([], ['x']), set(['a', 'b', 'c'], ['x', 'y']), set(['b', 'c'], ['x']), same(['a', 'by', 'cy'].map(playing), [['fades'], ['fades'], ['fades']]);
+  finish();
+});
+test('something that has no exit goes in the turn in which its inside has changed', () => {
+  let o, open = true, inside = true;
+  const stage = page('<section></section>', p => {
+    o = p;
+    const r = m.spot(o, undefined, o._n, [b => {
+      const n = b._n = m.template('<div><!></div>')(), r1 = m.spot(b, n.firstChild, undefined, [b => { b._n = m.template('<i></i>')() }]);
+      (b._u = d => m.choose(r1, inside ? 0 : 1, d))(-1);
+    }]);
+    (o._u = d => { m.choose(r, 0, d), m.choose(r, open ? 0 : 1, d) })(-1);
+  });
+  turn(() => { open = inside = false, mark(o, 1) }), same(stage.firstChild.childElementCount, 0);
+});
+test('random changes at two levels while transitions run: the right views are there, and nothing stays behind', async () => {
+  const row = m.template('<div><b></b><!></div>'), leaf = m.template('<i></i>');
+  for (let seed = 1; seed < 40; seed++) {
+    const { below, pick, chance } = dice(seed), styles = { _enter: fade, _exit: pick([fade, folding]), _motion: slow }, places = [];
+    const dress = n => { for (const name in styles) if (chance(.5)) n[name] = styles[name]; if (n._exit && chance(.3)) n.dataset.leave = ''; return n };
+    const random = names => names.filter(() => chance(.6)).sort(() => below(3) - 1);
+    let o, outer = random(['a', 'b', 'c', 'd']), inner = {}, open = true;
+    const change = () => { for (const a of 'abcd') if (!inner[a] || chance(.4)) inner[a] = random(['w', 'x', 'y', 'z']) };
+    change();
+    const stage = page('<section><!><u></u></section>', p => {
+      o = p;
+      const r = m.spot(o, o._n.firstChild, undefined, (b, v) => {
+        const n = b._n = dress(row()), r0 = m.spot(b, n.lastChild, undefined, [b => { b._n = dress(leaf()), b._n.id = v + 'if' }]);
+        const r1 = m.spot(b, undefined, n.firstChild, (b, w) => { b._n = dress(leaf()), b._n.id = v + w }, 0, w => w);
+        n.id = v, places.push(r0, r1), (b._u = d => { m.eachKeyed(r1, inner[v], d), m.choose(r0, open ? 0 : 1, d) })(-1);
+      }, 1, v => v);
+      // What is inside may change before what is around it, and the other way round.
+      places.push(r), (o._u = d => { if (chance(.5)) m.eachBlock(r, d); m.eachKeyed(r, outer, d) })(-1);
+    }), section = stage.firstChild;
+    const there = n => [...n.children].filter(n => !n._leaves).map(n => n.id || n.localName);
+    for (let step = 0; step < 12; step++) {
+      if (chance(.3)) await frames(1);
+      if (chance(.2)) finish(), await frames(1);
+      turn(() => { if (chance(.7)) outer = random(['a', 'b', 'c', 'd']); change(), open = chance(.5), mark(o, 1) });
+      same(there(section), [...outer, 'u'], `seed ${seed}, step ${step}`);
+      for (const n of section.children) if (!n._leaves && n.id) same([there(n.firstChild), there(n).slice(1)], [inner[n.id].map(w => n.id + w), open ? [n.id + 'if'] : []], `seed ${seed}, step ${step}, ${n.id}`);
+      same([m.leavers.size, m.places.size], [0, 0]);
+    }
+    for (let i = 0; i < 3; i++) finish(), await frames(1);
+    same([section.querySelectorAll('[inert]').length, places.filter(r => r._path >= 0 && r._leaving?.size).length, section.children.length], [0, 0, outer.length + 1], `seed ${seed}`);
+  }
+});
+test('one that comes back while only something in it was leaving', async () => {
+  const { set, of } = column(n => { n._enter = fade, n.append(Object.assign(document.createElement('i'), { _exit: fade })), n.lastChild.dataset.leave = '' });
+  set(['a', 'c']), same(of('b').length, 1), set(['a', 'b', 'c']), same([of('b').length, of('b')[0].inert], [1, false]), finish();
+});
+test('one that comes back without `enter` is there at once', async () => {
+  const { set, of } = column(n => n._exit = fade);
+  set(['a', 'c']), seek(400), set(['a', 'b', 'c']), same([of('b').length, getComputedStyle(of('b')[0]).opacity], [1, '1']);
+});
+test('enter: not when the view around it is just as new', async () => {
+  const times = [];
+  let o, a = false, b = false;
+  const stage = page('<div><!></div>', p => {
+    o = p;
+    const inner = b => { b._n = document.createElement('p'), b._n._enter = fade };
+    const r = m.spot(o, o._n.firstChild, undefined, [x => {
+      const n = x._n = m.template('<section><!></section>')(), s = m.spot(x, n.firstChild, undefined, [inner], 2);
+      n._enter = fade, (x._u = d => m.choose(s, b ? 0 : 1, d))(-1);
+    }], 2);
+    o._u = d => m.choose(r, a ? 0 : 1, d);
+  }), playing = () => document.getAnimations().filter(a => !a.finished.done).map(a => a.effect.target.localName), set = (x, y) => turn(() => { a = x, b = y, mark(o, 3) });
+  await frames(), set(true, true), same(playing(), ['section']), set(false, false);
+  // Both in one frame, though in two turns.
+  await frames(), set(true, false), set(true, true), same(playing(), ['section']), set(true, false), await frames(), set(true, true), same(playing(), ['section', 'p']), finish();
+});
+test('enter: not on the first screen, also what `mount` adds to it', async () => {
+  document.querySelector('#stage')?.remove();
+  const stage = document.body.appendChild(document.createElement('div'));
+  stage.id = 'stage';
+  let shown = false, o, r;
+  m.top._in.slice().forEach(m.kill), m.top._in = [];
+  m.run(up => {
+    o = m.child(up), o._n = m.template('<div><!></div>')();
+    r = m.spot(o, o._n.firstChild, undefined, [b => { b._n = document.createElement('p'), b._n._enter = fade }]);
+    m.mount(o, () => { shown = true, mark(o, 1) }), (o._u = d => m.choose(r, shown ? 0 : 1, d))(-1);
+    return o;
+  }, stage);
+  same([stage.querySelectorAll('p').length, document.getAnimations().length], [1, 0]);
+  await frames(), turn(() => { shown = false, mark(o, 1) }), turn(() => { shown = true, mark(o, 1) }), same(document.getAnimations().length, 1), finish();
+});
+test('collapse: padding, borders, limits and weights, in a column and in a row', () => {
+  for (const row of [false, true]) for (const more of ['', 'padding:8px;border:2px solid', row ? 'min-width:40px' : 'min-height:40px', 'flex:1 1 0', 'margin:0']) {
+    const { stage, set, of } = column(n => { n.style.cssText = `width:20px;height:20px;box-sizing:border-box;margin:0;flex:none;${more}`, n._enter = n._exit = folding, n.textContent = n.textContent && ''; n.textContent = '' }, row ? 'flex-direction:row;width:300px' : 'height:300px');
+    const items = () => [...stage.querySelectorAll('p')], at = () => box(items().at(-1))[row ? 0 : 1] - box(items()[0])[row ? 0 : 1];
+    const far = at();
+    set(['a', 'x', 'b', 'c']), finish();
+    const further = at(), way = [];
+    set(['a', 'b', 'c']);
+    for (const t of [0, 250, 500, 750, 999.9]) seek(t), way.push(at());
+    const steps = way.map((x, i) => Math.abs(x - (further + (far - further) * [0, .25, .5, .75, 1][i])));
+    // Browsers draw no border thinner than a pixel.
+    same(steps.every(x => x < (more.includes('flex') ? 40 : more.includes('border') ? 2.1 : 1)), true, `exit, ${row}, ${more}: ${way}, from ${further} to ${far}`);
+    finish(), document.getAnimations().length;
+  }
+});
+test('the focus and the pointer leave what goes away', async () => {
+  listen();
+  const { set, of } = column(n => { n.tabIndex = 0, n._exit = fade });
+  of('b')[0].focus(), same(document.activeElement.textContent, 'b'), set(['a', 'c']), same([document.activeElement === document.body, m.isHere(of('b')[0])], [true, false]), finish();
+});
+test('exit: a layer inside does not stay behind', async () => {
+  let o, shown = true, layer;
+  const stage = page('<div><!></div>', p => {
+    o = p;
+    const r = m.spot(o, o._n.firstChild, undefined, [b => {
+      const n = b._n = m.template('<section><div popover=manual style="display:flex">a</div><div popover=manual data-leave style="display:flex">b</div></section>')();
+      n._exit = fade, n.lastChild._exit = fade;
+      for (const l of n.children) m.openLayer(b, l, { _anchor: 7, _gap: 0, _modal: false });
+    }]);
+    m.choose(r, 0, 0), o._u = d => m.choose(r, shown ? 0 : 1, d);
+  });
+  same([...stage.querySelectorAll('[popover]')].map(l => l.matches(':popover-open')), [true, true]);
+  turn(() => { shown = false, mark(o, 1) }), same([[...stage.querySelectorAll('[popover]')].map(l => l.matches(':popover-open')), m.layers.length], [[false, true], 0]), finish(), await until(() => !stage.querySelector('section'));
+});
+test('enter and exit: many at once lay out the page a few times, not once for each', async () => {
+  const items = Array.from({ length: 200 }, (_, i) => 'r' + i), { set } = column(n => { n._enter = n._exit = folding, n._motion = slow }, '', items);
+  await frames(3);
+  // Out, back while that runs, out again, and in.
+  for (const list of [[], items, items.slice(50), [], items]) {
+    const before = await input('layouts');
+    set(list), near(await input('layouts') - before, 4, 4, 'layouts');
+  }
+  finish();
+});
+test('less motion: all but the opacity is at its end at once', async () => {
+  await input('media', { reducedMotion: 'reduce' });
+  const out = { _look: { opacity: 0, transform: 'translate(50px)' }, _motion: slow }, slide = { _look: { transform: 'translate(50px)' }, _motion: slow };
+  const { set, of } = column((n, v) => n._exit = v === 'a' ? slide : out), [a] = of('a'), [b] = of('b');
+  set(['c']), await frames(), same([a.isConnected, new DOMMatrix(getComputedStyle(b).transform).e], [false, 50]), seek(500), near(+getComputedStyle(b).opacity, .5, .01), finish();
+  await input('media', { reducedMotion: 'no-preference' });
+});
 test('animate: moving among siblings', () => {
   const { set, top } = column(n => n._motion = slow);
   set(['c', 'a', 'b']), seek(0), same([top('c'), top('a'), top('b')], [60, 0, 30]), seek(500), same([top('c'), top('a'), top('b')], [30, 15, 45]);
@@ -113,17 +336,62 @@ test('shared: a view moves between places with the same name', () => {
     o = p;
     const place = (left, size) => b => {
       const n = b._n = m.template(`<i style="position:absolute;left:${left}px;top:0;width:${size}px;height:${size}px"></i>`)();
-      n._motion = slow, m.gone(b, m.shareView(n, 'photo'));
+      m.gone(b, m.shareView(n, 'photo', slow));
     }, r = m.spot(o, undefined, o._n, [place(0, 50), place(200, 100)]);
     m.choose(r, 0, 0), o._u = d => m.choose(r, where, d);
   }), box = () => { const r = stage.querySelector('i').getBoundingClientRect(); return [r.x, r.width] };
   turn(() => { where = 1, mark(o, 1) }), same(document.getAnimations().length, 1), seek(0), same(box(), [0, 50]), seek(500), same(box(), [100, 75]), finish(), same(box(), [200, 100]);
   turn(() => { mark(o, 1) }), same([document.getAnimations().length, m.shared._live.size, m.shared._was.size], [0, 1, 0]);
 });
+/** Two places, and in each a photo or none, with a name. */
+const photos = (names, more) => {
+  let shows = [0, undefined], o;
+  const stage = page('<div style="position:relative;height:300px"><!><!></div>', p => {
+    o = p;
+    const place = left => b => {
+      const n = b._n = m.template(`<i style="position:absolute;left:${left}px;top:0;width:50px;height:50px"></i>`)(), name = shows[left / 100];
+      more?.(n), m.gone(b, m.shareView(n, name, slow));
+    }, at = [o._n.firstChild, o._n.lastChild].map((at, i) => m.spot(o, at, undefined, [place(i * 100), place(i * 100), place(i * 100)]));
+    (o._u = d => at.forEach((r, i) => m.choose(r, shows[i] === undefined ? 9 : names.indexOf(shows[i]), d)))(-1);
+  });
+  return { stage, set: (...v) => turn(() => { shows = v, mark(o, 1) }), xs: () => [...stage.querySelectorAll('i')].map(n => Math.round(n.getBoundingClientRect().x) - (getComputedStyle(n).visibility === 'hidden' ? 1000 : 0)) };
+};
+test('shared: only one that is removed is linked', async () => {
+  // A second one with the name of one that stays.
+  const { set, xs } = photos(['s', 't', '']);
+  set('s', undefined), await frames(), set('s', 's'), same([xs(), document.getAnimations().length], [[0, 100], 0]), set('s', undefined), same(xs(), [0]);
+  // Two without a name.
+  await frames(), set('', undefined), await frames(), set(undefined, ''), same([xs(), document.getAnimations().length], [[100], 0]);
+  await frames(), set('s', undefined), await frames(), set(undefined, 's'), seek(0), same(xs(), [0]), finish(), same([xs(), m.shared._live.size], [[100], 1]);
+  // Another name isn't linked.
+  await frames(), set('t', undefined), same(document.getAnimations().length, 0);
+});
+test('shared: neither of the two enters or exits', async () => {
+  const { set, xs, stage } = photos(['s', 't', ''], n => { n._enter = n._exit = fade });
+  set('s', undefined), finish(), await frames(3), same(xs(), [0]), set(undefined, 's'), same([stage.querySelectorAll('i').length, document.getAnimations().length], [1, 1]), seek(0), same([xs(), getComputedStyle(stage.querySelector('i')).opacity], [[0], '1']), finish();
+  // Without the name it does both.
+  await frames(), set('t', undefined), same(stage.querySelectorAll('i').length, 2), finish(), await until(() => stage.querySelectorAll('i').length === 1);
+});
+test('shared: a new name for a view that stays', async () => {
+  let o, name = 's', stop;
+  page('<i style="display:block"></i>', p => { o = p, m.gone(o, () => stop()), stop = m.shareView(o._n, name, slow), o._u = () => { stop(), stop = m.shareView(o._n, name, slow) } });
+  await frames(), turn(() => { name = 't', mark(o, 1) }), same([document.getAnimations().length, [...m.shared._live.values()]], [0, ['t']]);
+});
+test('from right to left: a view that stays on the screen does not seem to move', () => {
+  document.dir = 'rtl';
+  let items = ['a', 'b'], o;
+  const stage = page('<div style="display:inline-flex;gap:10px"></div>', p => {
+    o = p;
+    const r = m.spot(o, undefined, o._n, (b, v) => { const n = b._n = document.createElement('p'); n.style.cssText = 'width:30px;height:20px;flex:none', n._motion = slow, n.id = v, b._u = () => {} }, 0, v => v);
+    m.eachKeyed(r, items, 0), o._u = d => m.eachKeyed(r, items, d);
+  });
+  turn(() => { items = ['a', 'b', 'c'], mark(o, 1) }), same(document.getAnimations().length, 0);
+  turn(() => { items = ['c', 'a', 'b'], mark(o, 1) }), same(document.getAnimations().length, 3), finish(), document.dir = '';
+});
 test('motions and transitions that the program computes', () => {
   same(m.motionOf({ _tag: 0 }), { _ease: 'linear', _ms: 0, _wait: 0, _spring: undefined });
   const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: 4, $offset_y: 0, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
-  same([t._look.opacity, t._motion._wait, t._deep], [0, 50, true]);
+  same([t._look.opacity, t._motion._wait, t._collapse], [0, 50, false]);
   const el = document.body.appendChild(document.createElement('i'));
   el.style.display = 'block', el.animate([t._look, {}], 1000).pause(), same(getComputedStyle(el).transform, 'matrix(0.9, 0, 0, 0.9, 4, 0)'), el.remove();
 });

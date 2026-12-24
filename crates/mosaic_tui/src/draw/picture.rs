@@ -5,6 +5,7 @@ use mosaic_scene::CellsPicture;
 
 use super::{Drawer, common};
 use crate::caps::Graphics;
+use crate::{CELL_HEIGHT, CELL_WIDTH};
 use crate::color::{OWN, mix};
 use crate::grid::{Cell, Grid, attr, text};
 
@@ -13,8 +14,8 @@ const MOST: i32 = 297;
 
 /// What a cell with a part of a picture refers to.
 pub(crate) struct Shown {
-    /// The picture, and where all of it goes relative to its first cell, in 1/8 px.
-    key: (u64, [i32; 4]),
+    /// The picture, and where all of it goes relative to its first cell and how round it is, in 1/8 px.
+    key: (u64, [i32; 8]),
     pub columns: i32,
     pub rows: i32,
     /// Its pixels on the screen.
@@ -63,7 +64,8 @@ impl Pictures {
             place.width(),
             place.height(),
         );
-        let near = [place.left, place.top, place.width(), place.height()];
+        let [a, b, c, d] = picture.radii;
+        let near = [place.left, place.top, place.width(), place.height(), a, b, c, d];
         let key = (picture.picture.image.id(), near.map(|v| (v * 8.0).round() as i32));
         let is_same = |s: &Shown| s.key == key && s.columns == columns && s.rows == rows;
         if let Some(at) = self.shown.iter().position(is_same) {
@@ -75,6 +77,8 @@ impl Pictures {
         renderer
             .paint(&mut pixels, bounds)
             .image(&picture.picture.image, place, 1.0);
+        let unit = (CELL_WIDTH / width as f32, CELL_HEIGHT / height as f32);
+        round_off(&mut pixels, (0, 0), (columns * width, rows * height), picture.radii, unit);
         let shown = Shown {
             key,
             columns,
@@ -107,6 +111,46 @@ pub(super) fn straight(pixel: u32) -> (u32, u32) {
     }
     let channel = |shift: u32| ((pixel >> shift & 0xff) * 255 / a).min(255);
     (channel(0) << 24 | channel(8) << 16 | channel(16) << 8 | 0xff, a)
+}
+
+/// Cuts off the corners of a picture of which `pixels` have the part that starts at `from`. Pixels are `unit` px large.
+fn round_off(pixels: &mut Pixmap, from: (i32, i32), size: (i32, i32), radii: [f32; 4], unit: (f32, f32)) {
+    let (width, height) = (size.0 as f32 * unit.0, size.1 as f32 * unit.1);
+    let most = (width / 2.0).min(height / 2.0);
+    let radii = radii.map(|r| r.min(most));
+    if radii.iter().all(|r| *r < 1.0) {
+        return;
+    }
+    let is_inside = |x: f32, y: f32| {
+        let (right, bottom) = (x > width / 2.0, y > height / 2.0);
+        let r = radii[match (right, bottom) {
+            (false, false) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+            (false, true) => 3,
+        }];
+        let dx = r - if right { width - x } else { x };
+        let dy = r - if bottom { height - y } else { y };
+        dx <= 0.0 || dy <= 0.0 || dx * dx + dy * dy <= r * r
+    };
+    /// Points in each direction that are looked at in every pixel.
+    const POINTS: i32 = 4;
+    let columns = pixels.width().max(1) as usize;
+    for (y, row) in (from.1..).zip(pixels.pixels_mut().chunks_mut(columns)) {
+        for (x, pixel) in (from.0..).zip(row) {
+            let point = |n: i32| (n as f32 + 0.5) / POINTS as f32;
+            let seen = (0..POINTS * POINTS)
+                .filter(|n| {
+                    let (dx, dy) = (point(n % POINTS), point(n / POINTS));
+                    is_inside((x as f32 + dx) * unit.0, (y as f32 + dy) * unit.1)
+                })
+                .count() as u32;
+            if seen < (POINTS * POINTS) as u32 {
+                let part = |shift: u32| (*pixel >> shift & 0xff) * seen / (POINTS * POINTS) as u32;
+                *pixel = part(0) | part(8) << 8 | part(16) << 16 | part(24) << 24;
+            }
+        }
+    }
 }
 
 impl Drawer<'_> {
@@ -144,6 +188,10 @@ impl Drawer<'_> {
         renderer
             .paint(&mut pixels, bounds)
             .image(&picture.picture.image, place, picture.opacity);
+        let area = picture.area;
+        let from = (part.left - area.left, (part.top - area.top) * 2);
+        let size = (area.right - area.left, (area.bottom - area.top) * 2);
+        round_off(&mut pixels, from, size, picture.radii, (CELL_WIDTH, CELL_HEIGHT / 2.0));
         self.put_halves(part, &pixels);
     }
 

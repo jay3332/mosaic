@@ -1,0 +1,777 @@
+//! Too much of everything, sizes that are hard to paint, and losing the context at the worst time.
+
+#[allow(dead_code)]
+#[path = "common/calls.rs"]
+mod calls;
+#[allow(dead_code)]
+#[path = "common/checked.rs"]
+mod checked;
+#[allow(dead_code)]
+mod common;
+
+use calls::{Manner, Random, play};
+use checked::checked;
+use common::compare;
+use mosaic_gpu::device::{Format, TextureInfo};
+use mosaic_gpu::{Canvas, Gpu, Load, Lost, Stats, Target};
+use mosaic_paint::{
+    Affine, Blend, Border, Color, FillRule, GlyphMask, Gradient, IRect, Image, ImagePaint, Layer,
+    Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow, Stop, Stroke,
+};
+
+const WHITE: Color = Color::WHITE;
+const RED: Color = Color::rgb(200, 30, 40);
+
+fn software(width: u32, height: u32, draw: &dyn Fn(&mut dyn Painter)) -> Pixmap {
+    let mut out = Pixmap::new(width, height);
+    let all = out.bounds();
+    draw(&mut Renderer::new().paint(&mut out, all));
+    out
+}
+
+/// Compares a picture with that of the software renderer.
+#[track_caller]
+fn same(gpu: &Gpu, width: u32, height: u32, draw: &dyn Fn(&mut dyn Painter)) {
+    let right = software(width, height, draw);
+    let is = gpu.picture(width, height, |p| draw(p)).unwrap();
+    let d = compare(&right, &is);
+    // Hardly any pixels say little together.
+    let mean = if width * height < 100 { 4.0 } else { 0.4 };
+    if (d.mean >= mean || d.flat > 6)
+        && let Ok(folder) = std::env::var("MOSAIC_PICTURES")
+    {
+        for (name, picture) in [("right", &right), ("is", &is)] {
+            let path = format!("{folder}/limits_{name}.png");
+            std::fs::write(path, mosaic_paint::png::encode(picture)).unwrap();
+        }
+    }
+    assert!(d.mean < mean && d.flat <= 6, "{width} by {height}: {d:?}");
+}
+
+fn target(gpu: &Gpu, width: u32, height: u32) -> Target {
+    let info = TextureInfo::new(width, height, Format::Rgba8);
+    Target::Texture(gpu.with_renderer(|r| r.device().texture(&info)).unwrap())
+}
+
+fn read(gpu: &Gpu, target: Target, width: u32, height: u32) -> Pixmap {
+    let all = IRect::new(0, 0, width as i32, height as i32);
+    let pixels = gpu.with_renderer(|r| r.device().read(target, all)).unwrap();
+    Pixmap::from_pixels(width, height, pixels).unwrap()
+}
+
+/// Paints parts of a picture.
+fn paint(
+    gpu: &Gpu,
+    (target, width, height): (Target, u32, u32),
+    parts: &mut Vec<IRect>,
+    draw: &mut dyn FnMut(&mut Canvas),
+) -> Stats {
+    gpu.with_renderer(|r| {
+        r.record(width, height, parts, draw);
+        r.finish(target, parts, Load::Clear([0.0; 4]))
+    })
+    .unwrap()
+}
+
+/// A shape that no other number makes, about as large as `size`.
+fn blob(i: usize, size: f32) -> Path {
+    let mut path = Path::new();
+    path.move_to(Point::new(0.0, 0.0));
+    path.cubic_to(
+        Point::new(size, i as f32 * 0.07 % size),
+        Point::new(size * 0.9, size),
+        Point::new(size * 0.5, size * 0.95),
+    );
+    path.line_to(Point::new(1.0 + i as f32 * 0.013 % 9.0, size * 0.8));
+    path.close();
+    path
+}
+
+#[test]
+fn more_masks_than_fit_on_a_page() {
+    // In one frame, so that nothing may be thrown away.
+    for limit in [1024, 2048, 16384] {
+        let Some((gpu, seen)) = checked(limit) else {
+            return;
+        };
+        let draw = |frame: usize, p: &mut dyn Painter| {
+            p.fill_rect(Rect::new(0.0, 0.0, 400.0, 400.0), WHITE);
+            for i in 0..400 {
+                let size = 20.0 + (i * 7 % 150) as f32;
+                p.save();
+                p.transform(&Affine::translate(
+                    (i % 20 * 19) as f32,
+                    (i / 20 * 19) as f32,
+                ));
+                let color = Color::rgb((i % 256) as u8, (i * 3 % 256) as u8, 90);
+                p.fill_path(
+                    &blob(i + 400 * frame, size),
+                    FillRule::NonZero,
+                    &color.into(),
+                );
+                p.restore();
+            }
+        };
+        for frame in 0..4 {
+            same(&gpu, 400, 400, &|p| draw(frame, p));
+        }
+        let most = seen.borrow().most;
+        // The masks of a frame are 5 MB.
+        assert!(most < 24 << 20, "{limit}: {most}");
+    }
+}
+
+#[test]
+fn masks_that_are_larger_than_pages() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    let wave = |width: f32, frame: usize| {
+        let mut path = Path::new();
+        path.move_to(Point::new(0.0, 30.0));
+        for i in 0..200 {
+            let y = (i * 37 + frame * 11) % 50;
+            path.line_to(Point::new(width * i as f32 / 200.0, y as f32));
+        }
+        path.close();
+        path
+    };
+    let draw = |p: &mut dyn Painter, width: f32, frame: usize| {
+        for i in 0..2 {
+            p.save();
+            p.clip_path(&wave(width, frame + i), FillRule::EvenOdd);
+            p.fill_rect(Rect::new(0.0, 0.0, width, 50.0), RED);
+            p.restore();
+        }
+    };
+    for frame in 0..30 {
+        let width = 9000 + 100 * (frame as u32 / 5);
+        same(&gpu, width, 50, &|p| draw(p, width as f32, frame));
+    }
+    let bytes = seen.borrow().most;
+    assert!(bytes < 32 << 20, "{bytes}");
+    // Much larger ones go when others come.
+    for frame in 0..4 {
+        let draw = |p: &mut dyn Painter| {
+            p.transform(&Affine::scale(1.0, 60.0 - frame as f32));
+            draw(p, 5000.0, frame);
+        };
+        gpu.picture(5000, 3000, |p| draw(p)).unwrap();
+        same(&gpu, 5000, 60, &draw);
+    }
+    let bytes = seen.borrow().bytes();
+    assert!(bytes < 160 << 20, "{bytes}");
+}
+
+#[test]
+fn things_make_room_in_the_middle_of_a_frame() {
+    let Some((gpu, seen)) = checked(1024) else {
+        return;
+    };
+    let image = |i: u32| {
+        let color = 0xff00_0000 | (i * 6151 % (1 << 24));
+        Image::new(Pixmap::from_pixels(100, 100, vec![color; 10_000]).unwrap())
+    };
+    let kept: Vec<Image> = (0..30).map(image).collect();
+    let mut most = 0;
+    for frame in 0..40_usize {
+        let new: Vec<Image> = (0..60)
+            .map(|i| image(1000 + frame as u32 * 60 + i))
+            .collect();
+        same(&gpu, 500, 300, &|p| {
+            // Old and new things by turns.
+            for i in 0..60 {
+                let (x, y) = ((i % 10 * 50) as f32, (i / 10 * 50) as f32);
+                p.image(&new[i], Rect::new(x, y, 100.0, 100.0), 1.0);
+                p.image(
+                    &kept[(i + frame) % 30],
+                    Rect::new(x + 5.0, y + 5.0, 100.0, 100.0),
+                    0.5,
+                );
+                p.save();
+                p.transform(&Affine::translate(x, y));
+                p.fill_path(&blob(i, 60.0), FillRule::NonZero, &WHITE.into());
+                p.fill_path(&blob(frame * 100 + i, 45.0), FillRule::NonZero, &RED.into());
+                p.restore();
+            }
+        });
+        if frame == 9 {
+            most = seen.borrow().bytes();
+        }
+    }
+    let end = seen.borrow().bytes();
+    assert!(end <= most, "{most} grew to {end}");
+}
+
+#[test]
+fn thousands_of_clips() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    // One in another. The last ones are much smaller.
+    same(&gpu, 300, 300, &|p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 300.0, 300.0), RED);
+        for i in 0..3000 {
+            p.save();
+            let by = i as f32 * 0.04;
+            p.clip_rrect(&RRect::uniform(
+                Rect::new(by, by, 300.0 - 2.0 * by, 299.3 - 2.0 * by),
+                30.0,
+            ));
+            if i % 100 == 0 {
+                let color = Color::rgb((i / 12) as u8, 255 - (i / 12) as u8, 80);
+                p.fill_rect(Rect::new(0.0, 0.0, 300.0, 300.0), color);
+            }
+        }
+        for _ in 0..3000 {
+            p.restore();
+        }
+        p.fill_rect(Rect::new(0.0, 0.0, 9.0, 9.0), WHITE);
+    });
+    // Next to each other.
+    same(&gpu, 400, 300, &|p| {
+        for i in 0..5000 {
+            p.save();
+            let (x, y) = ((i % 100 * 4) as f32, (i / 100 * 6) as f32);
+            p.clip_rrect(&RRect::uniform(Rect::new(x, y, 7.5, 7.5), 3.0));
+            p.fill_rect(Rect::new(x, y, 5.0, 9.0), RED);
+            p.restore();
+        }
+    });
+    // Only states, some of which are never given back.
+    same(&gpu, 50, 50, &|p| {
+        for i in 0..100_000 {
+            p.save();
+            p.transform(&Affine::translate(0.01, 0.0));
+            if i % 3 == 0 {
+                p.restore();
+            }
+        }
+        p.fill_rect(Rect::new(-600.0, 5.0, 20.0, 20.0), RED);
+        for _ in 0..200_000 {
+            p.restore();
+        }
+        p.fill_rect(Rect::new(5.0, 5.0, 20.0, 20.0), RED);
+    });
+}
+
+#[test]
+fn thousands_of_layers() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    let layer = |opacity, blend, blur| Layer {
+        bounds: Rect::new(2.0, 2.0, 60.0, 60.0),
+        opacity,
+        blend,
+        blur,
+    };
+    // One in another, which can't be left out.
+    same(&gpu, 64, 64, &|p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 64.0, 64.0), WHITE);
+        for i in 0..1500 {
+            p.push_layer(&layer(0.999, Blend::Normal, 0.0));
+            let at = Point::new(10.0 + (i % 40) as f32, 30.0);
+            p.fill_rrect(&RRect::circle(at, 6.3), &RED.into());
+            p.fill_rect(Rect::new(20.0, 20.0, 9.0, 30.0), Color::rgba(0, 0, 255, 20));
+        }
+        for _ in 0..1500 {
+            p.pop_layer();
+        }
+    });
+    // Those that are painted directly, and those that have nothing in them.
+    same(&gpu, 64, 64, &|p| {
+        for _ in 0..20_000 {
+            p.push_layer(&layer(1.0, Blend::Normal, 0.0));
+        }
+        p.fill_rect(Rect::new(20.0, 20.0, 9.0, 30.0), RED);
+        for _ in 0..10_000 {
+            p.pop_layer();
+        }
+        p.fill_rect(Rect::new(10.0, 10.0, 9.0, 30.0), RED);
+        // The others are never popped.
+    });
+    // Next to each other and one over the other, of all kinds.
+    same(&gpu, 200, 200, &|p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 200.0, 200.0), WHITE);
+        for i in 0..1200_usize {
+            p.save();
+            p.transform(&Affine::translate((i % 40 * 4) as f32, (i / 40 * 5) as f32));
+            let blend = Blend::ALL[i % Blend::ALL.len()];
+            let blur = if i % 50 == 0 { 3.0 } else { 0.0 };
+            p.push_layer(&layer(0.8, blend, blur));
+            p.fill_rrect(&RRect::circle(Point::new(20.0, 20.0), 9.3), &RED.into());
+            p.fill_rect(Rect::new(20.0, 20.0, 9.0, 9.0), Color::rgb(0, 90, 200));
+            p.pop_layer();
+            p.restore();
+        }
+    });
+}
+
+#[test]
+fn thousands_of_backdrops() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    same(&gpu, 120, 120, &|p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 60.0, 120.0), WHITE);
+        p.fill_rect(Rect::new(60.0, 0.0, 60.0, 120.0), RED);
+        for i in 0..600 {
+            let at = Rect::new((i % 25 * 4) as f32, (i / 25 * 4) as f32, 22.0, 21.0);
+            p.backdrop_blur(&RRect::uniform(at, 5.0), 1.0 + (i % 4) as f32 * 0.5);
+        }
+    });
+}
+
+#[test]
+fn a_hundred_thousand_letters() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    let mask = GlyphMask::new(
+        0,
+        0,
+        3,
+        4,
+        &[255, 90, 0, 40, 255, 7, 0, 0, 80, 100, 100, 100],
+    );
+    let mask = mask.unwrap();
+    same(&gpu, 600, 400, &|p| {
+        for i in 0..200 {
+            let glyphs: Vec<PlacedGlyph> = (0..500)
+                .map(|j| PlacedGlyph {
+                    mask: &mask,
+                    x: j * 11 % 600,
+                    y: (i * 7 + j) % 400,
+                })
+                .collect();
+            p.glyphs(&glyphs, &Color::rgba(200, 50, (i % 200) as u8, 150).into());
+        }
+    });
+    // Different ones, more than a small texture has room for.
+    let noise = |i: usize| -> Vec<u8> { (0..900).map(|j| (i * 31 + j * j) as u8).collect() };
+    let masks: Vec<GlyphMask> = (0..3000)
+        .map(|i| GlyphMask::new(0, 0, 30, 30, &noise(i)).unwrap())
+        .collect();
+    let Some((small, _)) = checked(1024) else {
+        return;
+    };
+    same(&small, 600, 400, &|p| {
+        for (i, mask) in masks.iter().enumerate() {
+            let glyph = PlacedGlyph {
+                mask,
+                x: i as i32 * 37 % 600,
+                y: i as i32 * 5 % 400,
+            };
+            p.glyphs(&[glyph], &RED.into());
+        }
+    });
+}
+
+/// Something of everything on the whole picture.
+fn everything(width: f32, height: f32, p: &mut dyn Painter) {
+    let all = Rect::new(0.0, 0.0, width, height);
+    p.fill_rect(all, WHITE);
+    let gradient = Gradient::linear(
+        all,
+        30.0,
+        vec![
+            Stop::new(0.0, Color::hex(0x6366f1ff)),
+            Stop::new(1.0, Color::hex(0xf59e0b80)),
+        ],
+    );
+    let most = width.min(height);
+    let card = RRect::uniform(
+        all.inset(most * 0.1, most * 0.1, most * 0.1, most * 0.1),
+        most * 0.2,
+    );
+    p.shadow(
+        &card,
+        &Shadow {
+            offset: Point::new(0.0, 2.0),
+            blur: 9.0,
+            color: Color::BLACK,
+            ..Shadow::default()
+        },
+    );
+    p.fill_rrect(&card, &Paint::Gradient(&gradient));
+    p.border(&card, &Border::solid(1.5), &RED.into());
+    p.push_layer(&Layer {
+        opacity: 0.5,
+        blend: Blend::Multiply,
+        blur: 2.0,
+        ..Layer::new(all)
+    });
+    let mut path = Path::new();
+    path.move_to(Point::new(0.0, 0.0));
+    path.line_to(Point::new(width, height));
+    path.line_to(Point::new(width, height * 0.6));
+    path.close();
+    p.fill_path(&path, FillRule::NonZero, &RED.into());
+    p.pop_layer();
+    p.clip_path(&path, FillRule::NonZero);
+    p.stroke_path(&path, &Stroke::new(2.5), &Color::BLACK.into());
+    p.backdrop_blur(&card, 2.0);
+}
+
+#[test]
+fn all_sizes() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    for (width, height) in [
+        (1, 1),
+        (2, 1),
+        (1, 3),
+        (7, 5),
+        (1, 1000),
+        (3000, 1),
+        (16384, 3),
+        (2, 16384),
+        (2049, 1025),
+    ] {
+        same(&gpu, width, height, &|p| {
+            everything(width as f32, height as f32, p)
+        });
+    }
+    // What doesn't fit on a texture is empty.
+    let Some((small, _)) = checked(1024) else {
+        return;
+    };
+    for (width, height) in [(1030, 3), (3, 1030), (1100, 1100)] {
+        let draw = |p: &mut dyn Painter| p.fill_rect(Rect::new(0.0, 0.0, 1024.0, 1024.0), RED);
+        let is = small.picture(width, height, |p| {
+            p.fill_rect(Rect::new(0.0, 0.0, 5000.0, 5000.0), RED);
+        });
+        assert_eq!(
+            software(width, height, &draw).pixels(),
+            is.unwrap().pixels()
+        );
+    }
+    // Nothing at all.
+    for (width, height) in [(0, 0), (0, 5), (5, 0)] {
+        let empty = gpu
+            .picture(width, height, |p| everything(9.0, 9.0, p))
+            .unwrap();
+        assert!(empty.pixels().is_empty());
+    }
+}
+
+#[test]
+fn textures_that_are_too_small() {
+    // The picture just fits, but what is around it for blurs doesn't.
+    let Some((gpu, _)) = checked(1024) else {
+        return;
+    };
+    for size in [900, 1023, 1024] {
+        same(&gpu, size, size, &|p| {
+            everything(size as f32, size as f32, p)
+        });
+        let layer = |p: &mut dyn Painter, blur: f32| {
+            p.fill_rect(Rect::new(0.0, 0.0, 1200.0, 1200.0), WHITE);
+            p.push_layer(&Layer {
+                blur,
+                ..Layer::new(Rect::new(-1000.0, -1000.0, 3000.0, 3000.0))
+            });
+            p.fill_rect(Rect::new(100.0, 100.0, 300.0, 200.0), RED);
+            p.pop_layer();
+        };
+        same(&gpu, size, size, &|p| layer(p, 3.0));
+        same(&gpu, size, size, &|p| layer(p, 9.0));
+        // What is missing around this can't be seen well.
+        let is = gpu.picture(size, size, |p| layer(p, 90.0)).unwrap();
+        let d = compare(&software(size, size, &|p| layer(p, 90.0)), &is);
+        assert!(d.mean < 1.5 && d.worst < 12, "{d:?}");
+    }
+    // Images are taken smaller.
+    let pixels = (0..3000 * 700)
+        .map(|i| 0xff00_0000 | (i / 3000 / 3 % 256))
+        .collect();
+    let image = Image::new(Pixmap::from_pixels(3000, 700, pixels).unwrap());
+    let draw = |p: &mut dyn Painter| p.image(&image, Rect::new(3.0, 3.0, 490.0, 380.0), 1.0);
+    let is = gpu.picture(500, 400, |p| draw(p)).unwrap();
+    let d = compare(&software(500, 400, &draw), &is);
+    assert!(d.mean < 0.5, "{d:?}");
+    // More than the largest texture isn't possible, but no reason to fail.
+    let large = |r: &mut mosaic_gpu::Renderer| {
+        let info = TextureInfo::new(1024, 1024, Format::Rgba8);
+        let target = Target::Texture(r.device().texture(&info));
+        let all = IRect::new(0, 0, 3000, 2000);
+        everything(3000.0, 2000.0, &mut r.paint(3000, 2000, all));
+        r.finish(target, &[all], Load::Clear([0.0; 4]))
+    };
+    assert!(!gpu.with_renderer(large).unwrap().is_empty());
+}
+
+#[test]
+fn far_away_and_huge() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    let side = |left: f32, top: f32, right: f32, bottom: f32| Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let draw = |m: &Affine, size: f32, p: &mut dyn Painter| {
+        p.transform(m);
+        // Its lower right part, and one that has no end.
+        let corner = side(-size, -size, 50.0, 40.0);
+        p.fill_rect(corner, RED);
+        let inner = corner.inset(3.0, 5.0, 9.0, 8.0);
+        p.fill_rrect(&RRect::uniform(inner, 20.0), &WHITE.into());
+        let all = side(-size, 55.0, size, 60.5);
+        p.fill_rrect(&RRect::uniform(all, 2.0), &RED.into());
+        p.clip_rrect(&RRect::uniform(side(60.0, -size, size, size), 3.0));
+        p.fill_rect(Rect::new(-9.0, 10.0, 99.0, 9.5), Color::rgb(0, 80, 160));
+    };
+    for m in [
+        Affine::IDENTITY,
+        Affine::rotate(30.0),
+        Affine::new(1.0, 0.0, 0.3, 1.0, 0.0, 0.0),
+    ] {
+        // The software renderer turns lines that are longer than a million pixels a little.
+        let right = software(90, 80, &|p| draw(&m, 1e5, p));
+        for size in [1e3, 2e4, 4e5, 3e6, 1e9, 1e20, 1e30, f32::MAX] {
+            let is = gpu.picture(90, 80, |p| draw(&m, size, p)).unwrap();
+            let d = compare(&right, &is);
+            assert!(d.mean < 0.4 && d.flat <= 5, "{size} {m:?}: {d:?}");
+        }
+    }
+    for size in [1e3_f32, 2e4, 4e5] {
+        // Everything moved there and back, in steps that numbers can still tell apart.
+        {
+            same(&gpu, 64, 64, &|p| {
+                p.transform(&Affine::translate(-size, 0.0));
+                p.transform(&Affine::scale(1.0, 0.5));
+                p.fill_rrect(
+                    &RRect::uniform(Rect::new(size + 10.0, 12.0, 30.0, 60.0), 8.0),
+                    &RED.into(),
+                );
+                p.fill_path(
+                    &{
+                        let mut path = Path::new();
+                        path.circle(Point::new(size + 40.0, 60.0), 16.0);
+                        path
+                    },
+                    FillRule::NonZero,
+                    &Color::rgba(0, 0, 255, 99).into(),
+                );
+            });
+        }
+    }
+    // Images and gradients seen from very near and very far.
+    let image = &calls::THINGS.images[2];
+    for scale in [1e-3_f32, 0.02, 30.0, 4000.0] {
+        same(&gpu, 80, 80, &|p| {
+            p.transform(&Affine::scale(scale, scale));
+            let side = 100.0 / scale;
+            let rect = Rect::new(-side * 0.2, -side * 0.3, side, side);
+            let paint = ImagePaint {
+                image,
+                rect,
+                opacity: 1.0,
+            };
+            p.fill_rrect(&RRect::uniform(rect, side * 0.3), &Paint::Image(paint));
+        });
+    }
+}
+
+#[test]
+fn frames_that_are_not_finished() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    let small = target(&gpu, 100, 80);
+    let large = target(&gpu, 300, 200);
+    let all = |w: i32, h: i32| IRect::new(0, 0, w, h);
+    gpu.with_renderer(|r| {
+        // The size changes while a picture is painted, so it is never shown, or begun again.
+        everything(100.0, 80.0, &mut r.paint(100, 80, all(100, 80)));
+        everything(300.0, 200.0, &mut r.paint(300, 200, all(300, 200)));
+        r.finish(large, &[all(300, 200)], Load::Clear([0.0; 4]));
+        // Only what fits.
+        everything(300.0, 200.0, &mut r.paint(300, 200, all(300, 200)));
+        everything(100.0, 80.0, &mut r.paint(100, 80, all(300, 200)));
+        r.finish(small, &[all(300, 200)], Load::Clear([0.0; 4]));
+        // Nothing changes a second time.
+        r.finish(small, &[all(100, 80)], Load::Clear([0.0; 4]));
+        // Nothing to paint.
+        r.finish(small, &[], Load::Clear([0.0; 4]));
+        r.finish(small, &[IRect::new(200, 200, 9, 9)], Load::Clear([0.0; 4]));
+        // An unbalanced one, and one in which memory is freed.
+        r.paint(100, 80, all(100, 80))
+            .push_layer(&Layer::new(Rect::new(0.0, 0.0, 9.0, 9.0)));
+        r.trim();
+    })
+    .unwrap();
+    for (target, width, height) in [(small, 100, 80), (large, 300, 200)] {
+        let right = software(width, height, &|p| {
+            everything(width as f32, height as f32, p)
+        });
+        let d = compare(&right, &read(&gpu, target, width, height));
+        assert!(d.mean < 0.4 && d.flat <= 5, "{d:?}");
+    }
+    // A frame that begins before memory is freed, and ends after that.
+    gpu.with_renderer(|r| {
+        everything(100.0, 80.0, &mut r.paint(100, 80, all(100, 80)));
+        r.trim();
+        r.finish(small, &[all(100, 80)], Load::Clear([0.0; 4]));
+        everything(100.0, 80.0, &mut r.paint(100, 80, all(100, 80)));
+        r.finish(small, &[all(100, 80)], Load::Clear([0.0; 4]));
+    })
+    .unwrap();
+    let right = software(100, 80, &|p| everything(100.0, 80.0, p));
+    let d = compare(&right, &read(&gpu, small, 100, 80));
+    assert!(d.mean < 0.4 && d.flat <= 5, "{d:?}");
+}
+
+#[test]
+fn random_parts_of_random_pictures() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    let count = std::env::var("MOSAIC_RANDOM").map_or(300, |n| n.parse().unwrap());
+    let first: u64 = std::env::var("MOSAIC_FIRST").map_or(0, |n| n.parse().unwrap());
+    let (width, height) = (110, 90);
+    let place = target(&gpu, width, height);
+    for seed in first..first + count {
+        let r = &mut Random::seed(seed);
+        let manner = Manner {
+            size: 110.0,
+            wild: r.below(4) == 0,
+            whole: r.below(2) == 0,
+            calls: 2 + r.below(25),
+        };
+        let old = r.calls(&manner);
+        let mut new = old.clone();
+        let at = r.below(new.len());
+        new[at] = r.call(&manner);
+        let all = IRect::new(0, 0, width as i32, height as i32);
+        paint(&gpu, (place, width, height), &mut vec![all], &mut |p| {
+            play(&new, p)
+        });
+        let right = read(&gpu, place, width, height);
+        paint(&gpu, (place, width, height), &mut vec![all], &mut |p| {
+            play(&old, p)
+        });
+        let before = read(&gpu, place, width, height);
+        let mut parts: Vec<IRect> = (0..1 + r.below(4))
+            .map(|_| {
+                let (x, y) = (r.below(120) as i32 - 10, r.below(100) as i32 - 10);
+                IRect::new(x, y, 1 + r.below(50) as i32, 1 + r.below(40) as i32)
+            })
+            .collect();
+        paint(&gpu, (place, width, height), &mut parts, &mut |p| {
+            play(&new, p)
+        });
+        let now = read(&gpu, place, width, height);
+        let mut far = (0, (0, 0));
+        for y in 0..height as i32 {
+            for x in 0..width as i32 {
+                let inside = |r: &IRect| r.contains(&IRect::new(x, y, 1, 1));
+                let expected = if parts.iter().any(inside) {
+                    &right
+                } else {
+                    &before
+                };
+                let pairs = now.get(x, y).to_le_bytes().into_iter();
+                let pairs = pairs.zip(expected.get(x, y).to_le_bytes());
+                let d = pairs.map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+                far = far.max((d, (x, y)));
+            }
+        }
+        assert!(far.0 <= 3, "{seed}: {far:?} in {parts:?}\n{new:#?}");
+    }
+}
+
+#[test]
+fn the_context_goes_away_at_any_time() {
+    let mut at = 5;
+    for round in 0..60 {
+        let Some((gpu, seen)) = checked(16384) else {
+            return;
+        };
+        let start = seen.borrow().calls;
+        seen.borrow_mut().lost_at = Some(start + at);
+        // Until it is noticed.
+        let mut frames = 0;
+        let end = loop {
+            let r = gpu.picture(200, 150, |p| {
+                p.transform(&Affine::translate(0.3 * frames as f32, 0.0));
+                everything(200.0, 150.0, p);
+            });
+            if r.is_err() {
+                break r;
+            }
+            frames += 1;
+            assert!(frames < 100);
+        };
+        assert_eq!(end.err(), Some(Lost));
+        assert_eq!(gpu.with_renderer(|_| ()), Err(Lost));
+        gpu.trim();
+        at += 1 + round / 6;
+    }
+}
+
+/// Memory of this process, in kilobytes.
+#[cfg(target_os = "linux")]
+fn resident() -> usize {
+    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let line = text.lines().find_map(|l| l.strip_prefix("VmRSS:"));
+    let number = line.and_then(|l| l.split_whitespace().next()?.parse().ok());
+    number.unwrap_or_default()
+}
+
+#[test]
+fn nothing_is_left_after_thousands_of_frames() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    seen.borrow_mut().gentle = true;
+    let count = std::env::var("MOSAIC_FRAMES").map_or(1300, |n| n.parse().unwrap());
+    let mut marks = Vec::new();
+    for i in 0..count {
+        // An animation, with a new image and a new path in every frame, in a window that changes its size at times.
+        let step = i / 100 % 7;
+        let (width, height) = (80 + 30 * step, 60 + 10 * (6 - step));
+        let color = 0xff00_0000 | (i * 77 % (1 << 24));
+        let image = Image::new(Pixmap::from_pixels(140, 40, vec![color; 5600]).unwrap());
+        gpu.picture(width, height, |p| {
+            everything(width as f32, height as f32, p);
+            p.image(&image, Rect::new(5.0, 5.0, 50.0, 30.0), 1.0);
+            p.fill_path(&blob(i as usize, 40.0), FillRule::NonZero, &RED.into());
+            let radius = (i % 300) as f32 * 0.1;
+            let dot = RRect::circle(Point::new(50.0, 50.0), radius);
+            p.shadow(
+                &dot,
+                &Shadow {
+                    blur: (i % 170) as f32 * 0.2,
+                    ..Shadow::default()
+                },
+            );
+        })
+        .unwrap();
+        if i > 1000 && i % 100 == 99 {
+            let seen = seen.borrow();
+            #[cfg(target_os = "linux")]
+            let memory = resident();
+            #[cfg(not(target_os = "linux"))]
+            let memory = 0;
+            marks.push((
+                seen.textures.len(),
+                seen.buffers.len(),
+                seen.bytes(),
+                memory,
+            ));
+        }
+    }
+    println!("textures, buffers, their bytes, kilobytes of the process: {marks:?}");
+    let (first, last) = (marks[0], marks[marks.len() - 1]);
+    assert!(last.0 <= first.0 + 2 && last.1 <= 3, "{marks:?}");
+    assert!(last.2 <= first.2 * 2, "{marks:?}");
+    drop(gpu);
+    let seen = seen.borrow();
+    assert!(seen.pipelines <= 5);
+}

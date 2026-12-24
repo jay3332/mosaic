@@ -17,24 +17,27 @@ static uint32_t hash_at(const mos_map *m, uint32_t index, uint32_t entry_size) {
   return *(const uint32_t *)(const void *)entry_at(m, index, entry_size);
 }
 
-mos_map *mos_map_new(uint32_t room, const mos_type *type) {
-  if (room == 0) return (mos_map *)(uintptr_t)&mos_no_entries;
+static mos_map *with_room(uint32_t room, const mos_type *type) {
   uint32_t mask = 0;
   if (room <= SMALL) {
     room = room <= SMALL / 2 ? SMALL / 2 : SMALL;
   } else {
     uint32_t slots = 32;
     while (slots / 4 * 3 < room) {
-      if (slots >= UINT32_C(1) << 30) mos_stop_text("list.too_long", "a map has too many entries", 0);
+      if (slots >= UINT32_C(1) << 30) mos_stop_memory(); // positions need the bits of a hash
       slots *= 2;
     }
     room = slots / 4 * 3, mask = slots - 1;
   }
-  if (room > (SIZE_MAX / 4 - sizeof(mos_map)) / (type->size + 8)) mos_stop_text("list.too_long", "a map has too many entries", 0);
+  if (room > (SIZE_MAX / 4 - sizeof(mos_map)) / (type->size + 8)) mos_stop_memory();
   mos_map *m = mos_alloc(block_size(room, mask, type->size));
   *m = (mos_map){1, 0, 0, room, mask, 0};
   if (mask) memset(mos_map_table(m, type->size), 0, ((size_t)mask + 1) * 4);
   return m;
+}
+
+mos_map *mos_map_new(uint32_t room, const mos_type *type) {
+  return room ? with_room(room, type) : (mos_map *)(uintptr_t)&mos_no_entries;
 }
 
 static void free_entries(void *block, const void *how) {
@@ -61,7 +64,7 @@ mos_map *mos_map_own(mos_map *m, uint32_t more, const mos_type *type) {
   // Twice as large, unless much of it is gaps.
   if (more && m->count + more > room - room / 4) room = m->room * 2;
   if (room < m->count + more) room = m->count + more;
-  mos_map *copy = mos_map_new(room, type);
+  mos_map *copy = with_room(room, type);
   char *to = entry_at(copy, 0, size);
   if (m->count == m->used || !more) { // without `more` every entry keeps its position
     memcpy(to, entry_at(m, 0, size), (size_t)m->used * size);

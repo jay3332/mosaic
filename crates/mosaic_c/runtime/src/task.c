@@ -89,22 +89,17 @@ static void finish(mos_task *t) {
   mos_free(t, kind->size);
 }
 
-// Ends a task that is in no list any more.
-static void end(mos_task *t) {
-  while (t->calls) {
-    mos_task *call = t->calls;
-    unlink_task(call);
-    end(call);
+void mos_task_cancel(mos_task *task) {
+  if (task->flags & MOS_TASK_RUN) ((mos_run *)(void *)task->awaiter)->task = NULL;
+  // From the inside out. Calls can be deeper than the stack allows, because each level can have started in a turn of its own.
+  for (mos_task *t = task, *awaiter = NULL; t; t = awaiter) {
+    while (t->calls) t = t->calls;
+    awaiter = t == task ? NULL : t->awaiter;
+    unlink_task(t);
+    unready(t);
+    if (t->kind->cancel) t->kind->cancel(t);
+    mos_free(t, t->kind->size);
   }
-  unready(t);
-  if (t->kind->cancel) t->kind->cancel(t);
-  mos_free(t, t->kind->size);
-}
-
-void mos_task_cancel(mos_task *t) {
-  unlink_task(t);
-  if (t->flags & MOS_TASK_RUN) ((mos_run *)(void *)t->awaiter)->task = NULL;
-  end(t);
 }
 
 void mos_tasks_run(void) {
@@ -196,13 +191,18 @@ mos_task *mos_handle_wait(mos_handle h, void *out) {
   return t;
 }
 
+static void free_result(void *block, const void *how) {
+  const mos_type *type = how;
+  type->drop(handle_result(block), 1);
+  mos_free(block, aligned(sizeof(struct mos_handle_data)) + type->size);
+}
 void mos_handle_free(mos_handle h) {
   if (h->run.task) {
     h->run.task->flags &= (uint8_t)~MOS_TASK_RUN;
     h->run.task->awaiter = NULL;
   }
-  if (h->done && h->type && h->type->drop) h->type->drop(handle_result(h), 1);
-  mos_free(h, aligned(sizeof *h) + (h->type ? h->type->size : 0));
+  if (h->done && h->type && h->type->drop) mos_free_deep(h, h->type, free_result);
+  else mos_free(h, aligned(sizeof *h) + (h->type ? h->type->size : 0));
 }
 
 // Many calls ----------------------------------------------------------------------------------------------------------
@@ -273,13 +273,14 @@ static void many_dropped(void *result) {
   if (mos_left(m->results)) mos_list_free(m->results, m->kind->result);
 }
 
-mos_task *mos_map_async(const mos_map_kind *kind, mos_list *items, mos_fn *change, int32_t at_once, mos_list **out) {
+mos_task *mos_map_async(const mos_map_kind *kind, mos_list *items, mos_fn *change, int32_t at_once, void *out) {
   static const mos_task_kind many_kind = {sizeof(many), offsetof(many, results), sizeof(mos_list *), many_run, many_cancel, many_dropped};
   uint32_t count = items->count, tasks = at_once < 1 ? 1 : (uint32_t)at_once;
   if (count == 0) {
     if (mos_left(items)) mos_list_free(items, kind->item);
     if (mos_left(change)) mos_fn_free(change);
-    *out = mos_list_new(0, kind->result->size);
+    mos_list *none = mos_list_new(0, kind->result->size);
+    memcpy(out, &none, sizeof none);
     return NULL;
   }
   many *m = (many *)mos_op_new(&many_kind);
@@ -296,7 +297,7 @@ mos_task *mos_map_async(const mos_map_kind *kind, mos_list *items, mos_fn *chang
   }
   if (m->task.waiting) return &m->task;
   many_run(&m->task);
-  *out = m->results;
+  memcpy(out, &m->results, sizeof m->results);
   mos_free(m, sizeof *m);
   return NULL;
 }
@@ -378,6 +379,9 @@ mos_task *mos_op_new(const mos_task_kind *kind) {
 }
 
 void mos_finished(mos_op *op, void *result) {
+#if defined(MOS_COUNT_BLOCKS)
+  if (!op->from) mos_stop_text("runtime.turn", "an operation finished in the call that started it", 0);
+#endif
   if (op->kind->result_size) memcpy(result_of(op), result, op->kind->result_size);
   finish(op);
   mos_settle();

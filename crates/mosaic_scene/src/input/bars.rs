@@ -77,7 +77,9 @@ struct Held {
 #[derive(Clone, Copy, PartialEq)]
 struct Painted {
     bar: Which,
-    /// In device pixels of the window.
+    /// In device pixels, also what is cut off, because the ends are round.
+    shape: IRect,
+    /// What it covers in the window.
     area: IRect,
     opacity: f32,
 }
@@ -398,6 +400,7 @@ pub(crate) fn update_bars(scene: &mut Scene) {
                     scroll: id,
                     sideways,
                 },
+                shape: rail.bar,
                 area: found.in_window(area),
                 opacity,
             });

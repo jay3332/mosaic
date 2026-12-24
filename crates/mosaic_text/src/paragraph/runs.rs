@@ -180,19 +180,32 @@ impl Paragraph {
                 run.width = f.width;
                 ink = if f.start < line.ink { f.width } else { 0.0 };
             } else {
-                for c in (Clusters {
+                let clusters = Clusters {
                     glyphs: now,
                     rtl: f.rtl,
+                    simple: f.simple,
                     end: f.end,
-                }) {
-                    let mut advance = c.advance;
-                    if justified && stretches(&block.chars, c.start, line.ink) {
-                        advance += line.stretch;
+                };
+                let end = if f.kind == Kind::Mark {
+                    u32::MAX
+                } else {
+                    line.ink
+                };
+                if justified {
+                    for c in clusters {
+                        let mut advance = c.advance;
+                        if stretches(&block.chars, c.start, line.ink) {
+                            advance += line.stretch;
+                        }
+                        run.width += advance;
+                        if c.start < end {
+                            ink += advance;
+                        }
                     }
-                    run.width += advance;
-                    if c.start < line.ink || f.kind == Kind::Mark {
-                        ink += advance;
-                    }
+                } else {
+                    let (width, before) = clusters.sum(0.0, end);
+                    run.width = width;
+                    ink = before.unwrap_or(0.0);
                 }
             }
             run.ink = (if f.rtl { x + run.width - ink } else { x }, ink);

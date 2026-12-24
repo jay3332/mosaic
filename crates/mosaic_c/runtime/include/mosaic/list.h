@@ -42,7 +42,8 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
 #define MOS_LIST_OF(Name, literal) ((Name) & (literal))
 #define MOS_ITEMS(n, ...) {{MOS_STATIC, n, n, 0}, {__VA_ARGS__}}
 
-// Name is a pointer to the block. `at` is a `mos_at` for the message when an index is out of range.
+// Name is a pointer to the block. `at` is a `mos_at` for the message when an index is out of range. Shared code gets the block as `(mos_list *)xs` and not
+// as `&xs->head`, which would only be good for the header: GCC warns about what is done with the items then.
 #define MOS_LIST(Name, T, Type) \
   typedef struct Name##_data { \
     mos_list head; \
@@ -53,7 +54,7 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
     return xs; \
   } \
   MOS_INLINE void Name##_drop(Name xs) { \
-    if (mos_left(xs)) mos_list_free(&xs->head, &Type); \
+    if (mos_left(xs)) mos_list_free((mos_list *)xs, &Type); \
   } \
   MOS_INLINE void Name##_set(Name *slot, Name value) { \
     Name old = *slot; \
@@ -63,7 +64,7 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   MOS_INLINE Name Name##_new(uint32_t room) { return (Name)mos_list_new(room, sizeof(T)); } \
   /* The items, after making the slot their only owner. */ \
   MOS_INLINE T *Name##_own(Name *slot) { \
-    if (MOS_UNLIKELY((*slot)->head.owners != 1)) *slot = (Name)mos_list_own(&(*slot)->head, 0, &Type); \
+    if (MOS_UNLIKELY((*slot)->head.owners != 1)) *slot = (Name)mos_list_own((mos_list *)*slot, 0, &Type); \
     return (*slot)->at; \
   } \
   /* The item at an index, to look at. */ \
@@ -78,36 +79,39 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   } \
   MOS_INLINE void Name##_push(Name *slot, T given) { \
     Name xs = *slot; \
-    if (MOS_UNLIKELY(xs->head.owners != 1 || xs->head.count == xs->head.room)) *slot = xs = (Name)mos_list_own(&xs->head, 1, &Type); \
+    if (MOS_UNLIKELY(xs->head.owners != 1 || xs->head.count == xs->head.room)) *slot = xs = (Name)mos_list_own((mos_list *)xs, 1, &Type); \
     xs->at[xs->head.count++] = given; \
   } \
   MOS_INLINE void Name##_insert(Name *slot, T given, int32_t index, mos_at at) { \
-    mos_list *xs = &(*slot)->head; \
+    mos_list *xs = (mos_list *)*slot; \
     T *gap = (T *)mos_list_open(&xs, index, &Type, at); \
     *slot = (Name)xs; \
     *gap = given; \
   } \
   MOS_INLINE T Name##_remove(Name *slot, int32_t index, mos_at at) { \
     T item = *Name##_change(slot, index, at); \
-    mos_list_close(&(*slot)->head, (uint32_t)index, sizeof(T)); \
+    mos_list_close((mos_list *)*slot, (uint32_t)index, sizeof(T)); \
     return item; \
   } \
   /* After moving the items that stay to the front of an owned list, and dropping the others: how many stay. */ \
   MOS_INLINE void Name##_cut(Name xs, uint32_t count) { \
     if (xs->head.count != count) xs->head.count = count; \
   } \
-  MOS_INLINE Name Name##_concat(Name given, Name other) { return (Name)mos_list_concat(&given->head, &other->head, &Type); } \
-  MOS_INLINE Name Name##_slice(Name given, int32_t start, int32_t end) { return (Name)mos_list_slice(&given->head, start, end, &Type); }
+  MOS_INLINE Name Name##_concat(Name given, Name other) { return (Name)mos_list_concat((mos_list *)given, (mos_list *)other, &Type); } \
+  MOS_INLINE Name Name##_slice(Name given, int32_t start, int32_t end) { return (Name)mos_list_slice((mos_list *)given, start, end, &Type); }
 
 // `for x in xs`, borrowing: `MOS_EACH(Todo, t, xs) { … *t … }`. When the body can change where `xs` came from, keep `xs` first.
 #define MOS_EACH(T, item, xs) \
   for (const T *item = (xs)->at, *item##_end = item + (xs)->head.count; item < item##_end; item++)
 
-// `==`, with SAME(a, b) for two pointers to items, as Name_eq. MOS_LIST_COMPARE gives it another name, such as Name_same when they compare with -0.0.
+// `==`, with SAME(a, b) for two pointers to items, as Name_eq. When there is a `float` in the items it is MOS_LIST_EQ_FLOAT, because a list with NaN
+// isn't equal to itself. MOS_LIST_COMPARE is for other comparisons, such as Name_same for whether a cell changed.
 #define MOS_LIST_EQ(Name, SAME) MOS_LIST_COMPARE(Name##_eq, Name, SAME)
-#define MOS_LIST_COMPARE(function, Name, SAME) \
+#define MOS_LIST_EQ_FLOAT(Name, SAME) MOS_LIST_COMPARE_WITH(Name##_eq, Name, SAME, false)
+#define MOS_LIST_COMPARE(function, Name, SAME) MOS_LIST_COMPARE_WITH(function, Name, SAME, a == b)
+#define MOS_LIST_COMPARE_WITH(function, Name, SAME, KNOWN) \
   MOS_LOCAL bool function(Name a, Name b) { \
-    if (a == b) return true; \
+    if (KNOWN) return true; \
     if (a->head.count != b->head.count) return false; \
     for (uint32_t i = 0; i < a->head.count; i++) \
       if (!SAME(&a->at[i], &b->at[i])) return false; \

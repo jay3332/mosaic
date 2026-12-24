@@ -166,7 +166,15 @@ impl<'p> Printer<'p> {
             }
             Stmt::Expr(e) => match &e.kind {
                 Kind::If(choice) => self.if_(choice, false),
-                _ => self.expr(e, 0),
+                _ => {
+                    let from = self.out.len();
+                    self.expr(e, 0);
+                    // A `.` at the start of a line goes on with the statement before it.
+                    if self.out[from..].starts_with('.') && !self.out[..from].trim_end().ends_with(['{', ';']) {
+                        self.out.insert(from, '(');
+                        self.put(")");
+                    }
+                }
             },
             Stmt::Print(e) => {
                 self.put("print(");

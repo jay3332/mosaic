@@ -20,7 +20,7 @@ What it has to do is written in `docs/design/runtime.md` (sections 3 to 7) and, 
 | `geometry.rs`, `place.rs` | Where nodes are on the screen, now and when last painted; rounding to device pixels |
 | `present.rs`, `damage.rs` | What has to be painted again, and which pixels can be moved instead |
 | `paint.rs`, `fill.rs`, `glyphs.rs`, `emoji.rs` | Painting |
-| `input.rs`, `edit/`, `motion/`, `access/`, `dump/` | Parts with their own state, see [below](#parts) |
+| `input/`, `edit/`, `motion/`, `access/`, `dump/` | Parts with their own state, see [below](#parts) |
 
 ## From a change to pixels
 
@@ -45,9 +45,9 @@ A flag of the node says whether it is in a list, so a list never has a node twic
    1. `arrange`: styles, paragraphs, layout, heights of lazy items, scrolls, `Host::items`, sticky views, layers, until nothing is noted anymore. Layout calls `Host::arrange`.
    2. Sizes that the program doesn't know yet: `Host::resized` for all, the `resize` events in tree order, `Host::settle`. If there were any, start again. After its first size, a node is told one other in a frame.
    3. `Host::mounted`. If it changed something, start again.
-   4. `input::after_layout`, since other things may be under the pointer now, and `scroll` events. If they changed something, start again.
+   4. `input::after_layout`, since other things may be under the pointer now and new layers take the focus, and `scroll` events. If they changed something, start again.
 3. `motion::after_layout`, and `arrange` once more for what it changed.
-4. `draw_canvases` calls `Host::draw`.
+4. `draw_canvases` calls `Host::draw`. `input::update_bars` decides how scroll bars look.
 5. `present` compares with the last picture and gives back moves and damage.
 
 `input` changes state at once and calls the program for each event. Everything else waits for the next frame.
@@ -70,21 +70,37 @@ A node is 176 bytes (a test makes sure). Before adding a field to `Node`, look w
 
 ## Parts
 
-These modules contain only what the rest needs to work. Each has comments saying what is missing. Their functions are called from the right places already, so filling them in should not need changes elsewhere.
+### `input/`
 
-### `input.rs`
+What pointers and keys do, by the rules in chapter 13 of the specification. `mod.rs` lists the modules.
 
 | Called | From | Purpose |
 | --- | --- | --- |
-| `Scene::input` | host | All input. Ends with `deliver` |
-| `detached(ix)` | `scene.rs`, for each node with state that leaves the tree | Forget it. Its id still works |
-| `after_layout()` | `frame`, step 2.4, up to 3 times | Hover and gestures may have to change without input |
-| `next()` | end of `frame` | When something happens without input: long presses, tooltips |
-| `layer_is_open(ix)` | `layer.rs`, while layers are placed | Whether a `hover_only` layer is shown. Others are, if what they are in is. Set `layers_stale` when the answer may have changed |
+| `Scene::input` | host | All input. True if something was done with it: only a key that nobody used types something |
+| `Scene::focus`, `focused`, `claim` | host | `focus.to`, and `claim()` of gestures |
+| `detached(ix)` | `scene.rs`, for each node with state that leaves the tree | Its state goes, but presses and the focus wait to see whether it comes back in the same turn |
+| `after_layout()` | `frame`, step 2.4, up to 3 times | Hover, the focus and `pressed` may have to change without input, and long presses are due |
+| `next()` | end of `frame` | When something happens without input: long presses, hints, bars that fade |
+| `wants_focus(ix)` | `restyle.rs`, for a new view with `autofocus` | `after_layout` gives it the focus if nobody else asked for it |
+| `held_children(ix)` | `lazy.rs` | Items that stay though they are out of sight, since they are pressed or have the focus |
+| `layer_is_open(ix)` | `layer.rs`, while layers are placed | Whether a `hover_only` layer is shown. `layers_stale` is set when the answer changes |
+| `update_bars()` | `frame`, before `present` | How bars look now, and what has to be painted for that |
 | `over_scroll(ix, out)` | `present.rs`, before pixels of a scroll are moved | Areas that `paint_over` paints and that must not move along |
-| `paint_over(walk, node, edges)` | `paint.rs`, after the content of a scroll | Scroll bars |
+| `paint_over(walk, node, edges)`, `bars_in_cells` | `paint.rs`, `cells.rs`, after the content of a scroll | Scroll bars |
 
-Use `hit` for the node at a point, `set_state` for `hovered`, `pressed`, `focused` and `focus_visible`, `raise` for events that need no answer, and `Host::event` directly when `true` matters (`key`). `set_offset` scrolls and says whether anything moved, `set_pull` shows a scroll beyond its end. `Scene::asks` is for the platform: cursors, links, the keyboard.
+**Nothing that is remembered can be trusted.** Everything is known by its `NodeId`, never by an index, and each step between two calls of the program looks again: `there(id)` for whether it is still in the window, `is_path_off` for whether something around it was disabled. A list of presses doesn't change while an event of a press is offered, apart from who has claimed it.
+
+**A press** (`press.rs`) has the chain of views that was hit when it began, and how many of them have heard of that. Later events go to those that are still there, wherever they are now. `Claim` says who has it: a gesture, a drag, a scroll, a text field, or nobody in the tree (`Taken`: the system, or a bar). Events that tell of a claim are raised, so they come after the turn in which it was claimed. `Scene::claim` tells the claiming view too, once, for its other gestures and its own handlers. The program leaves out the gesture that has claimed the press.
+
+**`pressed`, `hovered` and `focused`** are found again from the presses, the pointer and the focus whenever something may be different. `set_state` does nothing if the state is the same. Hover stays as it is while a press is claimed.
+
+**The focus** (`focus.rs`) is a chain too. `known` has the layers that were there when it was last looked, and `entered` what had the focus before it went into which layer. When the view with the focus goes away, `Place` keeps where in the tree it was, so that Tab goes on from there. With a finger, the focus moves when it is lifted or held, not when it touches, since the keyboard of a phone would come up whenever someone scrolls a form.
+
+**Scrolling** (`wheel.rs`) offers a movement to the innermost scroll that can still move that way, and what it leaves over to the next around it. A finger pulls a scroll beyond its end; `motion::fling` takes it from there. Bars are drawn over the content, 4 px thick in the color of the text, or 8 px while the pointer is at that edge.
+
+`hit` finds the view at a point, without a list of boxes: it takes the layers from the front to the back, goes through each in the order in which it is painted, and leaves out what `Node::over` says is elsewhere.
+
+`tests/input/random.rs` compares hits with the pixels, plays random input to handlers that change the tree, and checks that what each view hears makes sense: no `pointer_up` without `pointer_down`, no drag without an end, `hover` and `focus` in turn.
 
 ### `edit/`
 
@@ -202,6 +218,8 @@ cargo test -p mosaic_scene
 MOSAIC_PICTURES=/tmp/pictures cargo test -p mosaic_scene pictures     # writes whole windows as PNG
 MOSAIC_THOROUGH=30 cargo test -p mosaic_scene edits_end               # 30 times as many random edits
 MOSAIC_SEED=17 cargo test -p mosaic_scene one_seed                    # one of them again, with a log and pictures
+MOSAIC_THOROUGH=30 cargo test -p mosaic_scene input::random           # more windows, input and handlers
+MOSAIC_SEED=17 cargo test -p mosaic_scene input::random::one_seed     # one of them again; MOSAIC_LOG=1 has the tree, too
 cargo run --release -p mosaic_scene --example bench [words] [times]
 ```
 

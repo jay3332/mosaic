@@ -153,26 +153,52 @@ impl Visitor for Scan<'_> {
     fn func(&mut self, _: &mosaic_ir::Func) {}
 }
 
-/// The cells of the component that code can write, directly or in functions that it calls.
+/// The cells of the component that code can write, directly or in functions that it calls. Unlike for [`mosaic_ir::Func::writes`], asking an
+/// `async computed` to reload doesn't write it, since this changes nothing at once.
 pub(super) fn writes(program: &Program, expr: &Expr) -> BitSet {
-    struct Writes<'p>(&'p Program, BitSet);
-    impl Visitor for Writes<'_> {
-        fn expr(&mut self, e: &Expr) {
-            match &e.kind {
-                ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) => {
-                    self.1.union_with(&self.0.funcs[*func].writes);
-                }
-                _ => {}
-            }
-            if let ExprKind::CallMut(_, _, place, _) = &e.kind
-                && let PlaceRoot::Cell(cell) = place.root
-            {
-                self.1.insert(cell.index());
-            }
-            read::walk_expr(self, e);
+    let mut writes = Writes { program, funcs: HashSet::new(), found: BitSet::new() };
+    writes.expr(expr);
+    writes.found
+}
+
+struct Writes<'p> {
+    program: &'p Program,
+    funcs: HashSet<FuncId>,
+    found: BitSet,
+}
+
+impl Writes<'_> {
+    fn place(&mut self, place: &Place) {
+        if let PlaceRoot::Cell(cell) = place.root {
+            self.found.insert(cell.index());
         }
     }
-    let mut writes = Writes(program, BitSet::new());
-    writes.expr(expr);
-    writes.1
+}
+
+impl Visitor for Writes<'_> {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) => {
+                if self.funcs.insert(*func)
+                    && let FuncBody::Expr(body) = &self.program.funcs[*func].body
+                {
+                    self.expr(body);
+                }
+            }
+            _ => {}
+        }
+        if let ExprKind::CallMut(_, _, place, _) = &e.kind {
+            self.place(place);
+        }
+        read::walk_expr(self, e);
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        if let StmtKind::Assign(place, _) | StmtKind::AssignOp(_, place, _) = &s.kind {
+            self.place(place);
+        }
+        read::walk_stmt(self, s);
+    }
+
+    fn func(&mut self, _: &mosaic_ir::Func) {}
 }

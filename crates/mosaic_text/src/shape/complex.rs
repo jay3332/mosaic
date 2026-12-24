@@ -5,12 +5,20 @@
 //! forms that depend on the next word. The shaper tells how far it looked while it applied them: a word is shaped
 //! with two spaces next to it, and if nothing looked at the outer one, nothing further away can matter. If something
 //! did, the word is shaped together with the one next to it, and in the last resort the whole run is shaped at once.
+//!
+//! Most text doesn't even need that. Where a font's rules only kern, glyphs are put next to each other; see
+//! [`Letters`].
 
 use super::{
     Glyph, Request, track,
+    letters::Letters,
+    pairs::Pairs,
     words::{CUT, Key, LONGEST, OPEN_LEFT, OPEN_RIGHT, Place, Words},
 };
-use crate::{font::Font, paragraph::Char};
+use crate::{
+    font::{Font, FontId},
+    paragraph::Char,
+};
 use harfrust::{
     Buffer, BufferFlags, ClusterLevel, Direction, Feature, FontFuncs, GlyphId, GlyphInfo,
     GlyphPosition, Language, ShapeOptions, ShapePlan, ShaperFont, Tag, shape,
@@ -24,16 +32,37 @@ const RTL: u8 = 4;
 /// Stands for characters that aren't drawn. No font has as many glyphs.
 const INVISIBLE: u32 = 0xFF_FFFF;
 
-/// Bytes for shaped words, unless an app says otherwise.
-const WORDS: usize = 256 << 10;
+/// Bytes for what is known about text, unless an app says otherwise.
+const MEMORY: usize = 256 << 10;
 
 /// A font at a size, with its rules for a script, a direction and a set of features.
 struct Voice {
     key: u64,
     /// Number of its plan.
     plan: usize,
-    /// What a space becomes. None if the rules for it look at what is next to it, so that no word stands alone.
-    space: Option<Glyph>,
+    /// What a space becomes, once it is known. None if the rules for it look at what is next to it, so that no word
+    /// stands alone.
+    space: Option<Option<Glyph>>,
+    /// Those of ASCII characters, or none if there is no character that only kerning changes.
+    letters: Box<[Letter]>,
+}
+
+/// The glyph of a character that only kerning changes, and its advance.
+#[derive(Clone, Copy, Default)]
+struct Letter {
+    /// 0 as long as it isn't known.
+    glyph: u32,
+    advance: f32,
+    /// Has a bit for each character that changes nothing when it comes next. The others that are known are in
+    /// [`Pairs`].
+    alone: [u64; 2],
+}
+
+impl Letter {
+    /// Only right for ASCII characters.
+    const fn is_alone(&self, next: u32) -> bool {
+        self.alone[(next >> 6 & 1) as usize] >> (next & 63) & 1 != 0
+    }
 }
 
 /// Which lookups of a font apply to a script, a direction and a set of features.
@@ -41,14 +70,20 @@ struct Plan {
     /// The part of a voice's key without the size.
     key: u32,
     plan: ShapePlan,
+    /// Number of what is known about the letters of its font, if those may need no more than kerning.
+    letters: Option<usize>,
 }
 
 /// Keeps what is expensive to make.
 pub(crate) struct Shaper {
     buffer: Buffer,
     plans: Vec<Plan>,
+    letters: Vec<(FontId, Letters)>,
     voices: Vec<Voice>,
+    /// Most voices that are kept.
+    most: usize,
     words: Words,
+    pairs: Pairs,
     advances: Advances,
     locale: Box<str>,
     language: Option<Language>,
@@ -59,28 +94,37 @@ pub(crate) struct Shaper {
 
 impl Default for Shaper {
     fn default() -> Self {
-        Self {
+        let mut out = Self {
             buffer: Buffer::new(),
             plans: Vec::new(),
+            letters: Vec::new(),
             voices: Vec::new(),
-            words: Words::new(WORDS),
+            most: 0,
+            words: Words::new(0),
+            pairs: Pairs::new(0),
             advances: Advances::default(),
             locale: "".into(),
             language: None,
             codes: Vec::new(),
             glyphs: Vec::new(),
-        }
+        };
+        out.set_limit(MEMORY);
+        out
     }
 }
 
 impl Shaper {
-    /// Limits the memory for shaped words, and empties it.
+    /// Limits the memory for what is known about text, and empties it.
     pub fn set_limit(&mut self, bytes: usize) {
-        self.words = Words::new(bytes);
+        self.forget();
+        self.words = Words::new(bytes / 2);
+        self.pairs = Pairs::new(bytes / 8);
+        self.most = (bytes / 8 * 3 / (128 * size_of::<Letter>())).clamp(4, 256);
     }
 
-    /// Adds the glyphs of a run to `out`, from left to right.
-    pub fn shape(&mut self, request: &Request<'_>, out: &mut Vec<Glyph>) {
+    /// Adds the glyphs of a run to `out`, from left to right. Returns true if there is one for each character, in the
+    /// same order.
+    pub fn shape(&mut self, request: &Request<'_>, out: &mut Vec<Glyph>) -> bool {
         let first = out.len();
         let (size, rtl) = (request.style.size, request.rtl);
         if request.font.model.is_none() {
@@ -90,7 +134,8 @@ impl Shaper {
             if rtl {
                 out[first..].reverse();
             }
-            return track(&mut out[first..], request.tracking(), rtl);
+            track(&mut out[first..], request.tracking(), rtl);
+            return false;
         }
         if *self.locale != *request.locale {
             self.locale = request.locale.into();
@@ -99,16 +144,25 @@ impl Shaper {
             self.forget();
         }
         let voice = self.voice(request);
-        if !stands_alone(request) || !self.pieces(request, voice, out) {
+        let simple = self.letters(request, voice, out);
+        if !simple {
             out.truncate(first);
-            self.whole(request, voice, out);
+            if !stands_alone(request) || !self.pieces(request, voice, out) {
+                out.truncate(first);
+                self.whole(request, voice, out);
+            }
         }
-        track(&mut out[first..], request.tracking(), rtl);
+        let tracking = request.tracking();
+        if tracking != 0.0 {
+            track(&mut out[first..], tracking, rtl);
+        }
+        simple
     }
 
     fn forget(&mut self) {
         self.voices.clear();
         self.words.clear();
+        self.pairs.clear();
         self.advances = Advances::default();
     }
 
@@ -134,7 +188,7 @@ impl Shaper {
         }
 
         // An app has a few text styles. This many only come from sizes that are animated.
-        if self.voices.len() >= 256 {
+        if self.voices.len() >= self.most {
             self.forget();
         }
         let plan = match self.plans.iter().position(|p| p.key == rules) {
@@ -149,35 +203,166 @@ impl Shaper {
                         self.language.as_ref(),
                         &features[..count],
                     );
-                    self.plans.push(Plan { key: rules, plan });
+                    let simple = !request.rtl && matches!(&request.script.tag(), b"Latn" | b"Zyyy");
+                    let letters = simple.then(|| {
+                        let known = self.letters.iter().position(|l| l.0 == request.id);
+                        known.unwrap_or_else(|| {
+                            self.letters.push((request.id, Letters::of(model)));
+                            self.letters.len() - 1
+                        })
+                    });
+                    self.plans.push(Plan {
+                        key: rules,
+                        plan,
+                        letters,
+                    });
                 }
                 self.plans.len() - 1
             }
+        };
+        let letters = self.plans[plan].letters.map(|n| &self.letters[n].1);
+        let count = if letters.is_some_and(|l| l.plain != 0) {
+            128
+        } else {
+            0
         };
         self.voices.push(Voice {
             key,
             plan,
             space: None,
+            letters: vec![Letter::default(); count].into(),
         });
-        let voice = self.voices.len() - 1;
+        self.voices.len() - 1
+    }
+
+    /// Puts a run together from glyphs next to each other. Returns false if it has characters that need more than
+    /// kerning.
+    fn letters(&mut self, request: &Request<'_>, voice: usize, out: &mut Vec<Glyph>) -> bool {
+        let first = out.len();
+        let Some(new) = self.put_letters(request, voice, out) else {
+            return true;
+        };
+        let chars = &request.chars[request.range.clone()];
+        let Some(rules) = self.plans[self.voices[voice].plan].letters else {
+            return false;
+        };
+        let rules = &self.letters[rules].1;
+        let has = |set: u128, code: u32| code < 128 && set >> code & 1 != 0;
+        let next = |n: usize| chars.get(n + 1).map(|c| c.first_code());
+        if !chars.iter().enumerate().all(|(n, c)| {
+            has(rules.plain, c.first_code())
+                && next(n).is_none_or(|next| !has(rules.apart[c.code() as usize], next))
+        }) {
+            return false;
+        }
+
+        // Shape the part with everything that is new.
+        let (known, pairs) = (&self.voices[voice].letters, &self.pairs);
+        let is_new = |n: &usize| {
+            let code = chars[*n].code();
+            let letter = &known[code as usize];
+            let paired = next(*n).filter(|next| !letter.is_alone(*next));
+            letter.glyph == 0 || paired.is_some_and(|next| pairs.find(voice, code, next).is_none())
+        };
+        let last = (new..chars.len()).rev().find(is_new).unwrap_or(new);
+        let chars = &chars[new..chars.len().min(last + 2)];
+        let start = request.range.start + new;
+        let part = Request {
+            range: start..start + chars.len(),
+            ..*request
+        };
+        let paired = rules.paired;
+        out.truncate(first);
+        self.whole(&part, voice, out);
+        debug_assert_eq!(out.len() - first, chars.len(), "a rule that wasn't seen");
+        let scale = Scale::new(request.font, request.style.size);
+        for (n, glyph) in out[first..].iter().enumerate() {
+            let code = chars[n].code();
+            let letter = &mut self.voices[voice].letters[code as usize];
+            letter.glyph = glyph.id();
+            letter.advance = glyph.advance;
+            if !has(paired, code) {
+                letter.alone = [u64::MAX; 2];
+            } else if let Some(next) = chars.get(n + 1).map(|c| c.code()) {
+                let joined = out[first + n + 1].is_unsafe();
+                letter.advance = scale.advance(self.advances.get(request, glyph.id()));
+                if letter.advance == glyph.advance && !joined {
+                    letter.alone[(next >> 6) as usize] |= 1 << (next & 63);
+                } else {
+                    self.pairs.add(voice, code, next, glyph.advance, joined);
+                }
+            }
+        }
+        out.truncate(first);
+        // More pairs than there is memory for are left to the shaper.
+        self.put_letters(request, voice, out).is_none()
+    }
+
+    /// Puts glyphs next to each other. Returns the place of the first one that isn't known, by itself or with the one
+    /// after it.
+    fn put_letters(
+        &self,
+        request: &Request<'_>,
+        voice: usize,
+        out: &mut Vec<Glyph>,
+    ) -> Option<usize> {
+        let first = out.len();
+        out.extend((request.range.start as u32..request.range.end as u32).map(Glyph::hidden));
+        let known = &*self.voices[voice].letters;
+        let mut chars = request.chars[request.range.clone()].iter();
+        let (last, glyphs) = out[first..].split_last_mut()?;
+        // The character, and whether the text can't be cut before it.
+        let mut code = chars.next()?.first_code();
+        let mut joined = 0;
+        for (n, (glyph, next)) in glyphs.iter_mut().zip(chars).enumerate() {
+            let Some(letter) = known.get(code as usize) else {
+                return Some(n);
+            };
+            let next = next.first_code();
+            glyph.bits = letter.glyph | joined;
+            (glyph.advance, joined) = (letter.advance, 0);
+            if !letter.is_alone(next) {
+                (glyph.advance, joined) = match self.pairs.find(voice, code, next) {
+                    Some(pair) if letter.glyph != 0 => pair,
+                    _ => return Some(n),
+                };
+            }
+            code = next;
+        }
+        let letter = known.get(code as usize).filter(|l| l.glyph != 0);
+        let Some(letter) = letter else {
+            return Some(glyphs.len());
+        };
+        last.bits = letter.glyph | joined;
+        last.advance = letter.advance;
+        None
+    }
+
+    /// What a space becomes if nothing around it matters.
+    fn space(&mut self, request: &Request<'_>, voice: usize) -> Option<Glyph> {
+        if let Some(space) = self.voices[voice].space {
+            return space;
+        }
+        let mut space = None;
         self.start(request);
         self.buffer.set_direction(Direction::Invalid);
         self.buffer.guess_segment_properties();
-        if !request.rtl && self.buffer.direction() == Direction::RightToLeft {
-            // A script that is read from the right, going the other way. Which way it is shaped then depends on whether
-            // there are only digits in the whole run.
-            return voice;
+        // A script that is read from the right may go the other way. Which way it is shaped then depends on whether
+        // there are only digits in the whole run.
+        if request.rtl || self.buffer.direction() != Direction::RightToLeft {
+            self.start(request);
+            self.buffer.push(0x20, 0);
+            self.run(request, voice);
+            if let ([info], [position]) =
+                (self.buffer.glyph_infos(), self.buffer.glyph_positions())
+                && !info.unsafe_to_concat()
+            {
+                let scale = Scale::new(request.font, request.style.size);
+                space = Some(scale.glyph(info, position));
+            }
         }
-        self.start(request);
-        self.buffer.push(0x20, 0);
-        self.run(request, voice);
-        if let ([info], [position]) = (self.buffer.glyph_infos(), self.buffer.glyph_positions())
-            && !info.unsafe_to_concat()
-        {
-            let space = Scale::new(request.font, request.style.size).glyph(info, position);
-            self.voices[voice].space = Some(space);
-        }
-        voice
+        self.voices[voice].space = Some(space);
+        space
     }
 
     /// Empties the buffer and says how it has to be shaped.
@@ -249,12 +434,10 @@ impl Shaper {
             return;
         };
         let size = request.style.size;
-        let Plan { key, plan } = &self.plans[self.voices[voice].plan];
+        let Plan { key, plan, .. } = &self.plans[self.voices[voice].plan];
         let (features, count) = features(*key as u8);
         self.advances.voice.set(voice as u32);
-        let shaper = ShaperFont::new(model)
-            .with_scale((size * unit(size)) as i32)
-            .with_font_funcs(Some(&self.advances));
+        let shaper = self.advances.font(model, size);
         let options = ShapeOptions::new()
             .plan(Some(plan))
             .features(&features[..count])
@@ -269,7 +452,7 @@ impl Shaper {
     /// Puts a run together from pieces that were shaped before. Returns false if it has to be shaped at once.
     fn pieces(&mut self, request: &Request<'_>, voice: usize, out: &mut Vec<Glyph>) -> bool {
         let first = out.len();
-        if let Some(space) = self.voices[voice].space
+        if let Some(space) = self.space(request, voice)
             && self.join_words(request, voice, space, out)
         {
             return true;
@@ -406,7 +589,7 @@ impl Shaper {
         let positions = self.buffer.glyph_positions();
         let count = infos.len();
         let glyph = |n: usize| scale.glyph(&infos[n], &positions[n]);
-        let space = self.voices[voice].space;
+        let space = self.voices[voice].space.flatten();
         let is_space = |n: usize, cluster: u32| {
             let glyph = glyph(n);
             space.is_some_and(|s| {
@@ -529,12 +712,21 @@ impl Scale {
         }
     }
 
-    fn glyph(&self, info: &GlyphInfo, position: &GlyphPosition) -> Glyph {
-        let mut advance = position.x_advance as f32 * self.px;
-        if advance != 0.0 {
-            advance += self.extra;
+    fn advance(&self, units: i32) -> f32 {
+        let advance = units as f32 * self.px;
+        if advance == 0.0 {
+            advance
+        } else {
+            advance + self.extra
         }
-        let mut glyph = Glyph::new(info.glyph_id, info.cluster, advance);
+    }
+
+    fn glyph(&self, info: &GlyphInfo, position: &GlyphPosition) -> Glyph {
+        let mut glyph = Glyph::new(
+            info.glyph_id,
+            info.cluster,
+            self.advance(position.x_advance),
+        );
         glyph.dx = position.x_offset as f32 * self.px;
         // Not -0.
         glyph.dy = 0.0 - position.y_offset as f32 * self.px;
@@ -563,6 +755,22 @@ impl Default for Advances {
             // There is no voice with this number.
             known: vec![Cell::new((u32::MAX, 0)); 512],
         }
+    }
+}
+
+impl Advances {
+    /// The advance of a glyph in the voice in use.
+    fn get(&self, request: &Request<'_>, glyph: u32) -> i32 {
+        request.font.model.as_ref().map_or(0, |model| {
+            self.glyph_h_advance(&self.font(model, request.style.size), GlyphId::new(glyph))
+        })
+    }
+
+    /// The font as the shaper needs it.
+    fn font<'a>(&'a self, model: &'a read_fonts::model::Font, size: f32) -> ShaperFont<'a, 'a> {
+        ShaperFont::new(model)
+            .with_scale((size * unit(size)) as i32)
+            .with_font_funcs(Some(self))
     }
 }
 

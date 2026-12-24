@@ -76,7 +76,10 @@ impl<'a> Cone<'a> {
         each_atom(formula, &mut |atom| {
             touches |= match atom {
                 Atom::Truth(var) => self.truths[var.index()],
-                Atom::Term(term) => term.parts().iter().any(|(var, _)| self.numbers[var.index()]),
+                Atom::Term(term) => term
+                    .parts()
+                    .iter()
+                    .any(|(var, _)| self.numbers[var.index()]),
             };
         });
         touches

@@ -148,6 +148,7 @@ impl Eval<'_> {
             }
             Action::Advance(time) => self.advance(*time),
             Action::Resize(..) | Action::Press(_) => Ok(()),
+            Action::Raw(_) => Err(Exit::Fuel),
             Action::Text => {
                 let mut texts = Vec::new();
                 if let Some(window) = self.screen.window {

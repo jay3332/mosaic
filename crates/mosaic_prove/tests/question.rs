@@ -58,6 +58,8 @@ fn questions_get_the_expected_answers() {
         "small_square",
         "square_is_large",
         "every_item",
+        "finds_only_negative",
+        "says_no_only_once",
         "sum_is_positive",
         "counts",
         "share",
@@ -112,11 +114,32 @@ fn a_question_inside_of_a_function() {
     assert!(ask("at_most").is_proved(), "{}", ask("at_most"));
     assert!(ask("stops").is_proved(), "{}", ask("stops"));
     let strict = ask("too_strict");
-    let example = strict
-        .refutation()
-        .unwrap_or_else(|| panic!("{strict}"));
+    let example = strict.refutation().unwrap_or_else(|| panic!("{strict}"));
     let x = example.inputs.iter().find(|i| i.path == "x");
     assert_eq!(x.expect("x matters").value, Shown::Number(76.0, None));
+}
+
+/// `while { left -= 1; left > 0 } {}`: the last round changes something too, although its body doesn't run.
+#[test]
+fn a_condition_that_changes_something() {
+    use mosaic_ir::builder::*;
+    let ask = |limit: i32| {
+        let mut b = Builder::new();
+        let asks = b.func("asks", &[("n", TypeTable::INT)], TypeTable::BOOL, |b| {
+            let (left, first) = b.var("left", b.param(0));
+            let next = assign(left, sub(b.get(left), int(1)));
+            let goes_on = block(vec![next], lt(int(0), b.get(left)));
+            let rounds = while_loop(goes_on, Vec::new());
+            block(vec![first, rounds], lt(b.get(left), int(limit)))
+        });
+        Prover::new(&b.finish()).always(asks)
+    };
+    let at_most_zero = ask(1);
+    assert!(at_most_zero.is_proved(), "{at_most_zero}");
+    let not_zero = ask(0);
+    let example = not_zero.refutation();
+    let example = example.unwrap_or_else(|| panic!("{not_zero}"));
+    assert_eq!(example.inputs[0].value, Shown::Number(1.0, None));
 }
 
 /// The arguments of an example, for the evaluator that isn't the prover's. `None` for types that aren't simple.
@@ -223,7 +246,9 @@ fn random_functions_agree() {
                 let is_right = |args: &[V]| {
                     let (x, y) = (run(program, *a, args), run(program, *b, args));
                     match (x, y) {
-                        (Outcome::Value(x), Outcome::Value(y)) => Some(x.same(&y) || is_zero(&x, &y)),
+                        (Outcome::Value(x), Outcome::Value(y)) => {
+                            Some(x.same(&y) || is_zero(&x, &y))
+                        }
                         (Outcome::TooLong, _) | (_, Outcome::TooLong) => None,
                         (Outcome::Trap(_), _) => Some(true),
                         (Outcome::Value(_), Outcome::Trap(_)) => Some(false),

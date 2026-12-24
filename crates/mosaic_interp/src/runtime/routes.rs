@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use mosaic_base::Symbol;
+use mosaic_base::{Span, Symbol};
 use mosaic_ir::CompId;
 use mosaic_scene::Str;
 
-use super::Runtime;
+use super::{Runtime, Warning};
 use crate::plan::{Part, Quick, UsePlan};
 use crate::value::View;
 use crate::views::Made;
@@ -21,21 +21,28 @@ pub(super) struct Route {
 
 impl Runtime {
     /// The view for a path: that of the first route that matches. The same route with other parameters is the same component, which keeps its
-    /// state.
-    pub(crate) fn route_view(&mut self, path: &str) -> Option<Value> {
+    /// state. For any other path it is a value that isn't a view, and a slot shows nothing for it.
+    pub(crate) fn route_view(&mut self, path: &str) -> Value {
         let program = self.program.clone();
-        let app = program.app.as_ref()?;
-        let (at, found) = app.routes.iter().enumerate().find_map(|(at, (pattern, _))| Some((at, matches(pattern, path)?)))?;
+        let routes = program.app.iter().flat_map(|app| &app.routes);
+        let found = routes.enumerate().find_map(|(at, (pattern, comp))| Some((at, *comp, matches(pattern, path)?)));
+        let Some((at, comp, found)) = found else {
+            let warning = Warning { message: format!("no `route` matches {path:?}"), span: Span::default() };
+            if !self.warnings.contains(&warning) {
+                self.warn(warning);
+            }
+            return Value::Void;
+        };
         while self.routes.len() <= at {
             self.routes.push(None);
         }
-        let route = self.routes[at].get_or_insert_with(|| Rc::new(Route::new(&program, app.routes[at].1))).clone();
+        let route = self.routes[at].get_or_insert_with(|| Rc::new(Route::new(&program, comp))).clone();
         let value = |name: &Symbol| {
             let found = found.iter().find(|(n, _)| *n == name.as_str());
             Value::Str(found.map_or_else(|| Str::new(""), |(_, value)| Str::new(value)))
         };
         let given = route.names.iter().map(value).collect();
-        Some(Value::View(Rc::new(View::Comp(Rc::new(Made { usage: route.usage.clone(), scope: None, given })))))
+        Value::View(Rc::new(View::Comp(Rc::new(Made { usage: route.usage.clone(), scope: None, given }))))
     }
 
     /// An app without windows has one that shows its current route.

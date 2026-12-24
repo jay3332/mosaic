@@ -1,0 +1,278 @@
+=== type.mismatch
+func alpha() -> int = ‹1¦"one"›
+=== type.mismatch stmt
+let alpha: string = ‹"a"¦true›
+=== type.mismatch
+struct Alpha { a: bool }
+func alpha() -> Alpha = Alpha(‹true¦2.5›)
+=== type.mismatch
+func alpha(a: float) -> int = ‹a.round()¦a›
+=== type.mismatch stmt
+let alpha = "a".repeated(‹2¦'2'›)
+=== type.unknown stmt
+let alpha‹: List<int>¦› = «[]»
+=== type.unknown stmt
+let alpha‹: int?¦› = «none»
+=== type.unknown stmt
+let alpha‹: Map<int, int>¦› = «[:]»
+=== type.unknown
+enum Alpha { case a }
+func alpha() -> bool = [‹Alpha.a¦.a›].is_empty
+=== type.unknown stmt
+let alpha = «(bravo‹: int¦›) => 1»
+=== type.arguments
+func alpha(a: ‹List<int>¦List›) -> int = 1
+=== type.arguments
+func alpha(a: ‹Map<int, int>¦Map<int>›) -> int = 1
+=== type.arguments
+struct Alpha { a: int }
+func alpha(a: ‹Alpha¦Alpha<int>›) -> int = 1
+=== type.not_a_type
+trait Alpha { func a() -> int }
+func alpha(b: ‹int¦Alpha›) -> int = 1
+=== type.not_a_type
+component Alpha { "alpha" }
+func alpha(b: ‹int¦Alpha›) -> int = 1
+=== number.range stmt
+let alpha: uint8 = ‹255¦256›
+=== number.range stmt
+let alpha: int8 = ‹-128¦-129›
+=== number.range
+const seventeen = ‹2147483647¦2147483648›
+=== number.range
+func alpha(a: uint16) -> bool = a == ‹65535¦65536›
+=== type.conversion stmt
+let alpha = ‹1.5.round()¦int(1.5)›
+=== type.conversion
+func alpha(a: float) -> int? = ‹int.from¦int›(a)
+=== type.optional
+func alpha(a: string?) -> int = a‹?.count ?? 0¦.count›
+=== type.optional
+func alpha(a: int?) -> int = ‹a ?? 1¦a›
+=== type.optional
+struct Alpha { a: int }
+func alpha(a: Alpha?) -> int? = «a‹?¦›.a»
+=== type.tuple_index
+func alpha(a: (int, bool)) -> int = a‹.0¦.2›
+=== type.void
+func alpha() {}
+func bravo() { ‹alpha()¦let a = alpha()› }
+=== type.void
+func alpha() {}
+func bravo() -> bool = [‹1¦alpha()›].is_empty
+=== type.duplicate_member
+struct Alpha { a: int; ‹b¦a›: int }
+=== type.duplicate_member
+struct Alpha { a: int; func ‹b¦a›() -> int = 1 }
+=== type.duplicate_member
+struct Alpha { a: int; func ‹b¦with›() -> int = 1 }
+=== type.duplicate_member
+enum Alpha { case a; case ‹b¦a› }
+=== type.unknown_member
+struct Alpha { a: int }
+func alpha(b: Alpha) -> int = b.‹a¦c›
+=== type.unknown_member stmt
+let alpha = "abc".‹count¦length›
+=== type.unknown_member
+struct Alpha { a: int; static func b() -> int = 1 }
+func alpha(c: Alpha) -> int = «‹Alpha¦c›.b()»
+=== type.infinite
+struct «Alpha { a: int; b: ‹Alpha?¦Alpha› }»
+=== type.infinite
+enum «Alpha { case a(‹int¦Alpha›); case b(Alpha) }»
+=== generic.infinite
+func alpha<T>(a: T, n: int) -> int = if n > 0 { ‹alpha(a, n - 1)¦alpha([a], n - 1)› } else { 0 }
+const seventeen = alpha(1, 2)
+=== generic.bound
+func alpha<T: Comparable>(a: T) -> bool = a < a
+func bravo() -> bool = «alpha(‹1¦[1]›)»
+=== generic.bound
+trait Alpha { func a() -> int }
+extend int: Alpha { func a() -> int = 1 }
+func alpha<T: Alpha>(a: T) -> int = a.a()
+func bravo() -> int = «alpha(‹1¦"b"›)»
+=== type.no_join stmt
+let alpha = «[1px, ‹2px¦true›]»
+=== type.no_join
+func alpha(a: bool) -> string { let b = «if a { 'c' } else { ‹'d'¦2.5› }»; return "$b" }
+=== trait.missing_function
+trait Alpha { func a() -> int; func b() -> int }
+extend «int: Alpha» { func a() -> int = 1‹; func b() -> int = 2¦› }
+=== trait.missing_function
+trait Alpha { func a() -> int }
+extend «int: Alpha { func a() -> ‹int = 1¦string = "b"› }»
+=== trait.missing_function
+trait Alpha { func a() -> int }
+extend «int: Alpha { func a() -> int = 1‹¦; func b() -> int = 1› }»
+=== trait.foreign
+‹struct Alpha { a: int }¦›
+extend «‹Alpha¦List<int>›: Describable» { func describe() -> string = "alpha" }
+=== trait.overlap
+trait Alpha { func a() -> int }
+extend int: Alpha { func a() -> int = 1 }
+extend ‹string¦int›: Alpha { func a() -> int = 2 }
+=== generic.bound
+func alpha<T‹: Comparable¦›>(a: T, b: T) -> T = «max(a, b)»
+=== type.unknown_member
+trait Alpha { func a() -> int }
+func alpha<T‹: Alpha¦›>(b: T) -> int = «b.a()»
+=== refine.unproved
+type Alpha = int where self >= 0 && self <= 100
+const seventeen: Alpha = ‹100¦101›
+=== refine.unproved
+type Alpha = int where self >= 0 && self <= 100
+func alpha(a: int) -> Alpha = ‹a.clamp(0, 100)¦a›
+=== refine.unproved
+type Alpha = int where self > 0
+func alpha(a: int) -> Alpha = if a ‹>¦>=› 0 { «a» } else { 1 }
+=== refine.unproved
+type Alpha = string where self.count <= 3
+const seventeen: Alpha = ‹"abc"¦"abcd"›
+=== type.alias_cycle
+type «Alpha = ‹int¦Bravo›»
+type «Bravo = Alpha»
+=== const.stops
+const seventeen = «2147483647 ‹-¦+› 1»
+=== const.stops
+const seventeen = «[1, 2][‹1¦2›]»
+=== const.stops
+const seventeen: int = ‹1¦panic("no")›
+=== const.stops
+const seventeen = «1 / ‹1¦0›»
+=== const.not_pure
+func alpha() -> int ‹¦needs { } ›{ ‹¦print("a"); ›return 1 }
+const seventeen = «alpha()»
+=== const.cycle
+const «seventeen = ‹1¦eighteen›»
+const «eighteen = seventeen + 1»
+=== const.cycle
+func alpha() -> int = ‹1¦seventeen›
+const «seventeen = alpha()»
+=== map.duplicate_key warning
+const seventeen = [1: "a", ‹2¦1›: "b"]
+=== map.duplicate_key warning stmt
+let alpha = ["a": 1, "b": 2, ‹"c"¦"b"›: 3]
+=== name.not_a_value
+struct Alpha { a: int }
+func alpha() -> Alpha = ‹Alpha(1)¦Alpha›
+=== name.not_a_value
+enum Alpha { case a(int) }
+func alpha() -> Alpha = ‹Alpha.a(1)¦Alpha.a›
+=== name.not_a_value
+trait Alpha { func a() -> int }
+func alpha() -> int = ‹1¦Alpha›
+=== type.unknown_implied
+enum Alpha { case a; case b }
+func alpha() -> Alpha = ‹.a¦.c›
+=== type.unknown_implied view
+Row(align: ‹.center¦.middle›) { "alpha" }
+=== call.arguments
+func alpha(a: int, b: int = 2) -> int = a + b
+func bravo() -> int = alpha(1, 2‹¦, 3›)
+=== call.arguments
+func alpha(a: int, b: int = 2) -> int = a + b
+func bravo() -> int = «alpha(‹1¦›)»
+=== call.arguments
+func alpha(a: int, b: int = 2) -> int = a + b
+func bravo() -> int = alpha(1, ‹b¦a›: 3)
+=== call.arguments
+struct Alpha { a: int; b: int }
+func alpha() -> Alpha = «Alpha(1‹, 2¦›)»
+=== call.unknown_name
+func alpha(a: int) -> int = a
+func bravo() -> int = «alpha(‹a¦b›: 1)»
+=== call.order
+func alpha(a: int, b: int) -> int = a + b
+func bravo() -> int = alpha(‹1¦a: 1›, «2»)
+=== call.not_callable
+const seventeen = 1
+func alpha() -> int = ‹seventeen¦seventeen()›
+=== call.not_callable stmt
+let bravo = "a"
+let alpha = ‹bravo¦bravo(1)›
+=== call.default
+func alpha(a: int, b: int = ‹1¦a›) -> int = a + b
+=== call.default
+struct Alpha { a: int; b: int = ‹1¦a› }
+=== type.operator
+func alpha(a: int, b: float) -> float = «‹float(a)¦a› * b»
+=== type.operator stmt
+let alpha = «"n = " + ‹"1"¦1›»
+=== type.operator
+func alpha(a: List<int>, b: List<int>) -> List<int> = ‹a.concat(b)¦a + b›
+=== type.operator
+const seventeen = «44px ‹*¦+› 2»
+=== type.operator
+func alpha(a: bool) -> bool = ‹!a¦-a›
+=== type.not_equatable
+func alpha(a: () -> int, b: () -> int) -> bool = «a‹()¦› == b‹()¦›»
+=== type.not_comparable
+func alpha(a: Color, b: Color) -> bool = «a ‹==¦<› b»
+=== type.not_comparable
+struct Alpha { a: int }
+func alpha(a: Alpha, b: Alpha) -> bool = «a‹.a¦› < b‹.a¦›»
+=== try.type
+func alpha(a: ‹int?¦int›) -> int? { let b = «a?»; return b }
+=== try.type
+func alpha(a: int?) -> ‹int?¦int› { let b = «a?»; return b }
+=== type.not_optional
+func alpha(a: ‹int?¦int›) -> int = «a ?? 1»
+=== type.not_optional
+func alpha(a: ‹string?¦string›) -> int? = «a?.count»
+=== match.binds_nothing
+enum Alpha { case a(int); case b }
+func alpha(a: Alpha) -> bool = a is .a(‹_¦n›)
+=== type.range
+func alpha() -> int { var a = 0; for b in ‹1..3¦1.0..3.0› { a += 1 }; return a }
+=== type.parameters stmt
+let alpha = [1, 2].map(‹a => a¦(a, b) => a›)
+=== lambda.captured stmt
+var alpha = 1
+let bravo = [1, 2].map(n => { ‹let¦alpha =›‹ alpha = n; return alpha¦ n; return n› })
+=== lambda.stale warning stmt
+‹let¦var› alpha = 1
+let bravo = () => «alpha» + 1
+‹¦alpha = 2›
+=== match.always stmt
+if let ‹alpha¦_› = [1, 2].first { print("alpha") }
+=== match.always stmt
+if let ‹1¦alpha› = [1, 2].count { print("alpha") }
+=== type.missing_else
+func alpha(a: bool) -> int = «if a { 1 }‹ else { 2 }¦›»
+=== match.missing
+enum Alpha { case a; case b(int) }
+func alpha(a: Alpha) -> int = «match a { case .a => 1; case .b(‹_¦1›) => 2 }»
+=== match.missing
+func alpha(a: int) -> int = «match a { case 1..5 => 1‹; case _ => 2¦› }»
+=== match.missing
+func alpha(a: (bool, bool)) -> int = «match a { case (true, _) => 1; case (_, true) => 2‹; case (false, false) => 3¦› }»
+=== match.unreachable warning
+func alpha(a: int) -> int = match a { case 1..5 => 1; case ‹7¦3› => 2; case _ => 3 }
+=== match.unreachable warning
+func alpha(a: bool) -> int = match a { case true => 1; case _ => 2‹¦; case false => 3› }
+=== match.unknown_case
+enum Alpha { case a; case b }
+func alpha(a: Alpha) -> int = match a { case .a => 1; case .‹b¦c› => 2‹¦; case _ => 3› }
+=== match.unknown_case
+enum Alpha { case a; case b }
+func alpha(a: Alpha) -> int = match a { case a => 1; case ‹b¦c› => 2‹¦; case _ => 3› }
+=== match.pattern_type
+func alpha(a: int) -> int = match a { case ‹1¦"1"› => 1; case _ => 2 }
+=== match.pattern_type
+func alpha(a: (int, int)) -> int = match a { case ‹(1, _)¦(1, _, _)› => 1; case _ => 2 }
+=== match.payload
+enum Alpha { case a(int, int); case b }
+func alpha(a: Alpha) -> int = match a { case ‹.a(n, _)¦.a(n)› => n; case _ => 2 }
+=== match.alternatives
+enum Alpha { case a(int); case b(int); case c }
+func alpha(a: Alpha) -> int = match a { case «.a(n) | .b(‹n¦_›)» => n; case _ => 2 }
+=== match.duplicate_name
+func alpha(a: (int, int)) -> int = match a { case (n, ‹m¦n›) => n }
+=== match.refutable stmt
+let ‹(alpha, _)¦(1, alpha)› = (1, 2)
+=== match.refutable stmt
+for ‹(alpha, _)¦(alpha, true)› in [(1, true)] { print("$alpha") }
+=== type.not_describable
+func alpha(a: int?) -> string = "${a‹ ?? 1¦›}"
+=== type.not_describable stmt
+let alpha = "${[1, 2]‹.count¦›}"

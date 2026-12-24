@@ -812,7 +812,9 @@ double mos_color_contrast(mos_color c, mos_color o) { return fabs(part(c, 24) - 
 
 void mos_warned(const char *code, const char *message, const char *file, uint32_t line) { printf("%s: %s, at %s:%u\n", code, message, file ? file : "?", line); }
 
+void (*fake_stopping)(const char *code);
 void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn) {
+  if (fake_stopping) fake_stopping(code);
   printf("stopped: %s: %.*s", code, (int)bytes, message);
   if (file) printf(", at %s:%u", file, line);
   printf(" in turn %u\n", turn);
@@ -824,24 +826,35 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 static mos_surroundings around = {800, 600, false, false, false, 0};
 
-// Everything is as large as it says, or as what it is in.
+// Everything is as large as it says, or as what it is in without its padding.
+static double number_of_prop(mos_node n, uint32_t prop) {
+  value spare;
+  const value *v = find_value(n, prop, &spare);
+  return v && v->what == NUMBER ? v->as.number : 0;
+}
 static double length_of(mos_node n, uint32_t prop) {
   if (!nodes[n].parent) return prop == MOS_P_WIDTH ? around.window_width : around.window_height;
   value spare;
   const value *v = find_value(n, prop, &spare);
-  return v && v->what == EXTENT && v->tag == MOS_EXTENT_LENGTH ? v->as.number : length_of(nodes[n].parent, prop);
+  if (v && v->what == EXTENT && v->tag == MOS_EXTENT_LENGTH) return v->as.number;
+  bool wide = prop == MOS_P_WIDTH;
+  mos_node in = nodes[n].parent;
+  return length_of(in, prop) - number_of_prop(in, wide ? MOS_P_PAD_START : MOS_P_PAD_TOP) - number_of_prop(in, wide ? MOS_P_PAD_END : MOS_P_PAD_BOTTOM);
 }
 
 static mos_node *found;
 static uint32_t found_count, found_room;
+static bool found_later; // some have another size once more, which is for the next frame
 static void find_resized(mos_node n) {
   node *x = &nodes[n];
   bool listens = x->watcher;
   for (uint32_t i = 0; i < x->listeners; i++)
     for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == MOS_ON_RESIZE;
-  if (listens && !x->sized) {
+  if (listens) {
     mos_size size = {length_of(n, MOS_P_WIDTH), length_of(n, MOS_P_HEIGHT)};
-    if (size.width != x->told.width || size.height != x->told.height) {
+    bool other = size.width != x->told.width || size.height != x->told.height;
+    if (other && x->sized) found_later = true;
+    if (other && !x->sized) {
       x->sized = x->told.width != 0;
       x->told = size;
       if (found_count == found_room) found = more(found, (found_room = found_room ? found_room * 2 : 16) * sizeof *found);
@@ -862,7 +875,7 @@ static bool call_all(mos_node n, uint32_t event, const void *data) {
   return used;
 }
 
-void fake_layout(void) {
+static void draw_frame(void) {
   for (uint32_t i = 1; i < node_count; i++) nodes[i].sized = false;
   for (int round = 0;; round++) {
     if (round == 100) mos_stop_text("turn.endless", "each layout or `mount` makes more to lay out", 0);
@@ -873,7 +886,7 @@ void fake_layout(void) {
       x->items(x->lister, x->from < x->total ? x->from : x->total, to < x->total ? to : x->total);
       mos_settle();
     }
-    found_count = 0;
+    found_count = 0, found_later = false;
     for (uint32_t i = 1; i < node_count; i++)
       if (nodes[i].alive && !nodes[i].parent) find_resized(i);
     if (found_count) {
@@ -888,6 +901,14 @@ void fake_layout(void) {
       return;
     }
   }
+}
+
+void fake_layout(void) {
+  int frames = 0;
+  do {
+    if (frames++ == 100) mos_stop_text("turn.endless", "each frame is the reason for another one", 0);
+    draw_frame();
+  } while (found_later);
 }
 
 bool fake_send(mos_node n, uint32_t event, const void *data) {
@@ -909,9 +930,23 @@ bool fake_send(mos_node n, uint32_t event, const void *data) {
   return false;
 }
 
+void fake_send_all(mos_node n, uint32_t event, const void *data) {
+  // Who gets it is decided before the first turn.
+  mos_node path[64];
+  uint32_t count = 0;
+  for (; n && count < 64; n = nodes[n].parent) path[count++] = n;
+  for (uint32_t i = 0; i < count; i++) {
+    if (!nodes[path[i]].alive) continue;
+    call_all(path[i], event, data);
+    mos_settle();
+    fake_layout();
+  }
+}
+
 void fake_wait(double ms) {
   double until = fake_time + ms;
-  for (;;) {
+  for (int round = 0;; round++) {
+    if (round == 100) mos_stop_text("turn.endless", "no time passes", 0);
     waiting **p = &pending;
     while (*p && (*p)->what == HTTP) p = &(*p)->next;
     if (*p) {
@@ -920,7 +955,7 @@ void fake_wait(double ms) {
     }
     double next = mos_wake_at();
     if (!(next <= until)) break;
-    if (next > fake_time) fake_time = next;
+    if (next > fake_time) fake_time = next, round = 0;
     mos_wake(fake_time);
     fake_layout();
   }

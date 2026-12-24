@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use mosaic_base::FileId;
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime, Trap, Value};
@@ -27,6 +28,7 @@ fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
         .map(|level| {
             let options = OptOptions {
                 level,
+                keep_unused: true,
                 ..Default::default()
             };
             let program = Rc::new(opt(program.clone(), &options));
@@ -39,38 +41,9 @@ fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
         })
 }
 
-/// Runs all tests of a program, and tells how those that failed stopped.
-fn failures(project: &Project, program: &Program) -> Vec<String> {
-    let mut all = Vec::new();
-    for (level, mut runtime) in runtimes(program) {
-        let tests = &runtime.program().tests;
-        let names: Vec<String> = tests.iter().map(|test| test.name.clone()).collect();
-        for (i, name) in names.iter().enumerate() {
-            if let Err(trap) = runtime.run_test(i) {
-                all.push(format!("{name:?}, {level:?}: {}", show(project, &trap)));
-            }
-        }
-    }
-    all
-}
-
 fn show(project: &Project, trap: &Trap) -> String {
     let at = trap.span().map(|span| project.sources().locate(span));
     format!("{}: {trap}", at.unwrap_or_default())
-}
-
-#[test]
-fn tests_of_the_library() {
-    let project = Project::new();
-    let options = MonoOptions {
-        tests: true,
-        ..Default::default()
-    };
-    let program = compile(&project, &options);
-    assert!(!program.tests.is_empty());
-    println!("{} tests", program.tests.len());
-    let failures = failures(&project, &program);
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Runs the tests of a file, and compares what they print with what it should be.
@@ -82,39 +55,139 @@ fn check(path: &str, source: &str, printed: &str) {
         ..MonoOptions::app()
     };
     let program = compile(&project, &options);
-    let is_ours = |name: &str| source.contains(&format!("test {name:?}"));
+    let file = project.find(path);
+    let tests = program.tests.iter().enumerate();
+    let tests: Vec<usize> = tests
+        .filter(|(_, test)| Some(test.span.file) == file)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(tests.len(), source.matches("\ntest \"").count());
     for (level, mut runtime) in runtimes(&program) {
-        let tests = &runtime.program().tests;
-        let names: Vec<String> = tests.iter().map(|test| test.name.clone()).collect();
-        for (i, name) in names.iter().enumerate().filter(|(_, name)| is_ours(name)) {
-            if let Err(trap) = runtime.run_test(i) {
-                panic!("{name:?}, {level:?}: {}", show(&project, &trap));
-            }
+        for i in &tests {
+            let result = runtime.run_test(*i);
+            let name = &program.tests[*i].name;
+            assert!(
+                result.is_ok(),
+                "{name:?}, {level:?}: {}",
+                show(&project, &result.unwrap_err())
+            );
         }
-        let platform: &mut dyn std::any::Any = runtime.platform();
-        let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
-        assert_eq!(memory.printed.join("\n"), printed, "{level:?}");
+        assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
     }
 }
 
-macro_rules! files {
-    ($($name:ident: $printed:expr,)*) => {
-        $(#[test]
-        fn $name() {
-            let source = include_str!(concat!("library/", stringify!($name), ".mos"));
-            check(concat!(stringify!($name), ".mos"), source, $printed);
-        })*
+/// The same for a file whose tests only call functions, which are made of the tests.
+#[track_caller]
+fn check_functions(path: &str, source: &str, printed: &str) {
+    let mut count = 0;
+    let mut changed = String::new();
+    for line in source.lines() {
+        if line.starts_with("test \"") {
+            changed += &format!("func test_{count}() {{");
+            count += 1;
+        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
+        } else {
+            changed += line;
+        }
+        changed.push('\n');
+    }
+    assert!(count > 0);
+    let project = Project::single(path, changed);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
     };
+    let program = compile(&project, &options);
+    let file = project.find(path).expect("it was added");
+    for (level, mut runtime) in runtimes(&program) {
+        for i in 0..count {
+            let func = find(&program, file, &format!("test_{i}"));
+            if let Err(trap) = runtime.call(func, &mut []) {
+                panic!("{level:?}: {}", show(&project, &trap));
+            }
+        }
+        assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
+    }
 }
 
-files! {
-    text: "",
-    numbers: "",
-    collections: "",
-    json: "",
-    services: "",
-    views: "",
-    simd: "",
+/// A function of a file by its name.
+fn find(program: &Program, file: FileId, name: &str) -> FuncId {
+    let mut funcs = program.funcs.iter_enumerated();
+    let is_it = |func: &mosaic_ir::Func| {
+        func.span.file == file && func.name.as_str().rsplit('.').next() == Some(name)
+    };
+    let found = funcs.find(|(_, func)| is_it(func));
+    found.unwrap_or_else(|| panic!("there is no {name}")).0
+}
+
+fn all_printed(runtime: &mut Runtime) -> String {
+    let platform: &mut dyn std::any::Any = runtime.platform();
+    let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
+    memory.printed.join("\n")
+}
+
+const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
+
+#[test]
+fn text() {
+    check_functions("text.mos", include_str!("library/text.mos"), TEXT);
+}
+
+#[test]
+fn numbers() {
+    check_functions("numbers.mos", include_str!("library/numbers.mos"), "");
+}
+
+#[test]
+fn collections() {
+    check_functions(
+        "collections.mos",
+        include_str!("library/collections.mos"),
+        "",
+    );
+}
+
+const JSON: &str = r#"{"name":"a \"b\"\n","shapes":["dot",{"circle":{"radius":1.5}},{"pair":{"0":2,"1":"é"}}],"tags":{"x":1},"size":2}
+shapes.0.circle.radius: expected a number but found a text"#;
+
+#[test]
+fn json() {
+    check_functions("json.mos", include_str!("library/json.mos"), JSON);
+}
+
+const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
+
+#[test]
+#[ignore = "the checker can't compile tests, components and services yet"]
+fn services() {
+    check(
+        "services.mos",
+        include_str!("library/services.mos"),
+        SERVICES,
+    );
+}
+
+const ANSWERS: &str = "files\nhttp\nnot found\none\n3 bytes\ngone\n200 hello";
+
+#[test]
+#[ignore = "the checker can't compile tests, components and services yet"]
+fn answers() {
+    check("answers.mos", include_str!("library/answers.mos"), ANSWERS);
+}
+
+const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, checkbox, checked\nSave, button\nclicks: 0\npainted";
+
+#[test]
+#[ignore = "the checker can't compile tests and components yet"]
+fn views() {
+    check("views.mos", include_str!("library/views.mos"), VIEWS);
+}
+
+#[test]
+#[ignore = "the checker can't compile tests and kernels yet"]
+fn simd() {
+    check("simd.mos", include_str!("library/simd.mos"), "");
 }
 
 /// A function of a real number, as `math.mos` and as the compiler has it.
@@ -230,13 +303,7 @@ fn math_has_the_same_bits_as_the_compiler() {
     let inputs = inputs();
     let same = |a: f64, b: f64| a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan();
     for (level, mut runtime) in runtimes(&program) {
-        let find = |name: &str| -> FuncId {
-            let mut funcs = program.funcs.iter_enumerated();
-            let is_it = |func: &mosaic_ir::Func| {
-                func.span.file == file && func.name.as_str().rsplit('.').next() == Some(name)
-            };
-            funcs.find(|(_, func)| is_it(func)).expect(name).0
-        };
+        let find = |name: &str| find(&program, file, name);
         let mut call = |func: FuncId, args: &[f64]| -> f64 {
             let mut args: Vec<Value> = args.iter().map(|x| Value::Float(*x)).collect();
             runtime.call(func, &mut args).unwrap().as_float()

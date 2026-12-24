@@ -1,4 +1,5 @@
 // Everything that stops a program, each in a process of its own: `stops 0`, `stops 1`, … print why; `stops N` prints "end" when there are no more.
+#include "mosaic/json.h"
 #include "test.h"
 
 MOS_LIST(ints, int32_t, mos_plain4)
@@ -13,7 +14,6 @@ static ints three(void) {
   for (int32_t i = 0; i < 3; i++) ints_push(&xs, i);
   return xs;
 }
-#if !defined(__wasm__)
 static int32_t deep(int32_t n) {
   volatile char room[64];
   MOS_CHECK_DEPTH(MOS_AT(1, 77));
@@ -21,8 +21,26 @@ static int32_t deep(int32_t n) {
   if (n < 0) return 0;
   return deep(n + 1) + room[0];
 }
-#endif
-static bool always(mos_inst *i) { return mos_changed(i, 1, 0), true; }
+static int runs;
+static bool always(mos_inst *i) {
+  mos_due(MOS_AT(1, 77));
+  runs++;
+  return mos_changed(i, 1, 0), true;
+}
+static bool often(mos_inst *i) { // without mos_due, and 100 times
+  return MOS_UNUSED(i), ++runs <= 100;
+}
+static void no_update(mos_frame *f, uint32_t dirty) { MOS_UNUSED(f), MOS_UNUSED(dirty); }
+static bool sleepy(mos_inst *i) { // makes a task ready in each round
+  if (++runs <= 100) mos_changed(i, 0, 0);
+  return runs <= 100;
+}
+static void settle(const mos_kind *kind, uint32_t cells) {
+  mos_inst *i = mos_frame_new(kind, MOS_FRAME_INST, NULL, 0, 0);
+  mos_changed(i, cells, 0);
+  mos_settle();
+  printf("%d runs\n", runs);
+}
 
 static void stop_with(int number) {
   int32_t most = INT32_MAX - zero, least = INT32_MIN + zero;
@@ -72,20 +90,35 @@ static void stop_with(int number) {
     }
     case 34: mos_stop_text("program.panic", "the program says so", HERE); break;
     case 35:
-#if defined(__wasm__)
-      mos_stop_deep(MOS_AT(1, 77)); // the engine has the stack, and stops the program with its own words
-#else
       mos_stack_end = (const char *)__builtin_frame_address(0) - 100000;
       deep(0);
-#endif
       break;
     case 36: mos_free(mos_alloc(SIZE_MAX / 4 * 3 + (size_t)zero), 1); break;
     case 37: mos_list_new(UINT32_MAX, 4); break;
     case 38: {
       static const mos_kind kind = {.size = sizeof(mos_inst), .watch = always};
-      mos_inst *i = mos_frame_new(&kind, MOS_FRAME_INST, NULL, 0, 0);
-      mos_changed(i, 1, 0);
-      mos_settle();
+      settle(&kind, 1);
+      break;
+    }
+    case 39: { // no `watch` starts in round 101, but a view is out of date
+      static const mos_kind kind = {.size = sizeof(mos_inst), .watch = often, .update = no_update};
+      settle(&kind, 1);
+      break;
+    }
+    case 40: { // nothing is left after round 100
+      static const mos_kind kind = {.size = sizeof(mos_inst), .watch = sleepy, .update = no_update};
+      settle(&kind, 0);
+      exit(0);
+    }
+    case 41:
+    case 42: {
+      mos_writer w;
+      mos_json_begin(&w, false);
+      for (int i = 0; i < 959 + number; i++) mos_json_open(&w, '[');
+      for (int i = 0; i < 959 + number; i++) mos_json_close(&w, ']');
+      mos_str s = mos_json_text(&w);
+      printf("%d brackets\n", (int)s->bytes);
+      if (number == 41) exit(0);
       break;
     }
     default: printf("end\n"); exit(0);

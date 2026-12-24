@@ -77,9 +77,8 @@ static void Level_update(mos_frame *f, uint32_t dirty) {
   mos_look(&self->link_level);
   text_set(f->root, MOS_FORMAT(MOS_S(MOS_STR(s_level)), MOS_I(level_get(self->level))));
 }
-static void Level_remove(mos_frame *f) { mos_follow_end(&((Level *)f)->link_level); }
-static void Level_drop(mos_frame *f) { level_leave(((Level *)f)->level); }
-static const mos_kind Level_kind = {.name = "Level", .size = sizeof(Level), .update = Level_update, .remove = Level_remove, .drop = Level_drop};
+static void Level_drop(mos_frame *f) { mos_follow_end(&((Level *)f)->link_level), level_leave(((Level *)f)->level); }
+static const mos_kind Level_kind = {.name = "Level", .size = sizeof(Level), .update = Level_update, .drop = Level_drop};
 static Level *Level_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node before) {
   Level *self = mos_frame_new(&Level_kind, MOS_FRAME_INST, up, pos, parent);
   self->level = level_use(up, pos);
@@ -175,9 +174,11 @@ static void Frame_remove(mos_frame *f) {
   Frame *self = (Frame *)f;
   mos_slot_remove(&self->slot_2, false);
   mos_slot_remove(&self->slot_1, false);
-  mos_follow_end(&self->link_up);
 }
-static void Frame_drop(mos_frame *f) { mos_view_drop(((Frame *)f)->children), level_leave(((Frame *)f)->up); }
+static void Frame_drop(mos_frame *f) {
+  Frame *self = (Frame *)f;
+  mos_view_drop(self->children), mos_follow_end(&self->link_up), level_leave(self->up);
+}
 static const mos_kind Frame_kind = {.name = "Frame", .size = sizeof(Frame), .update = Frame_update, .remove = Frame_remove, .drop = Frame_drop, .at = Frame_at, .nodes = Frame_nodes,
   .tell = Frame_tell, .spread = Frame_spread, .provided = Frame_provided};
 static Frame *Frame_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node before, bool twice, mos_view children) {

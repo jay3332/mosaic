@@ -22,16 +22,15 @@ mos_str mos_str_alloc(uint32_t bytes, uint32_t chars) {
 
 // Strings of one ASCII character are made once and never freed, because taking text apart makes many of them.
 static mos_str one_character(char c) {
-  static struct {
-    uint32_t owners, bytes, chars;
-    char text[4];
-  } all[128];
-  if (!all[(unsigned char)c].owners) {
-    all[(unsigned char)c].text[0] = c;
-    all[(unsigned char)c].bytes = all[(unsigned char)c].chars = 1;
-    all[(unsigned char)c].owners = MOS_STATIC;
+  static uint32_t all[128][sizeof(mos_text) / 4 + 1];
+  mos_str s = (mos_str)(void *)all[(unsigned char)c];
+  if (!s->owners) {
+    char *text = s->text;
+    *text = c;
+    s->bytes = s->chars = 1;
+    s->owners = MOS_STATIC;
   }
-  return (mos_str)&all[(unsigned char)c];
+  return s;
 }
 
 // Copies text with a known number of characters.
@@ -80,13 +79,16 @@ static uint32_t characters_of(mos_str whole, const char *p, size_t bytes) {
 }
 
 static MOS_NORETURN MOS_COLD void too_long(void) { mos_stop_text("list.too_long", "a string is too long", 0); }
-// A length has 32 bits, and the number of characters must be an `int`.
-static void check_length(uint64_t bytes, uint32_t chars) {
-  if (MOS_UNLIKELY(bytes > UINT32_MAX - 64 || chars > INT32_MAX)) too_long();
+// The number of characters must be an `int`, and the bytes must fit into 32 bits and into the address space.
+static void check_length(uint64_t bytes, uint64_t chars) {
+  if (MOS_UNLIKELY(bytes > MOS_STR_MOST || chars > INT32_MAX)) {
+    if (chars > INT32_MAX) too_long();
+    mos_stop_memory();
+  }
 }
 
 mos_str mos_str_utf8(const char *text, size_t bytes) {
-  if (bytes > UINT32_MAX - 64) too_long();
+  if (bytes > MOS_STR_MOST) mos_stop_memory();
   uint32_t chars = characters(text, bytes);
   check_length(bytes, chars);
   return copy_of(text, (uint32_t)bytes, chars);
@@ -172,7 +174,7 @@ typedef struct {
   uint32_t bytes[KEPT];
 } written;
 
-static void measure(const mos_part *parts, uint32_t count, uint64_t *bytes, uint32_t *chars, written *kept) {
+static void measure(const mos_part *parts, uint32_t count, uint64_t *bytes, uint64_t *chars, written *kept) {
   uint32_t numbers = 0;
   char spare[MOS_NUMBER_ROOM];
   for (uint32_t i = 0; i < count; i++) {
@@ -210,15 +212,14 @@ static void write_parts(char *out, const mos_part *parts, uint32_t count, const 
 
 mos_str mos_str_from(const mos_part *parts, uint32_t count) {
   written kept;
-  uint64_t bytes = 0;
-  uint32_t chars = 0;
+  uint64_t bytes = 0, chars = 0;
   measure(parts, count, &bytes, &chars, &kept);
   if (bytes == 1) {
     char c;
     write_parts(&c, parts, count, &kept);
     return one_character(c);
   }
-  mos_str s = mos_str_alloc((uint32_t)bytes, chars);
+  mos_str s = mos_str_alloc((uint32_t)bytes, (uint32_t)chars);
   if (bytes) write_parts(s->text, parts, count, &kept);
   return s;
 }
@@ -226,8 +227,8 @@ mos_str mos_str_from(const mos_part *parts, uint32_t count) {
 void mos_str_extend(mos_str *slot, const mos_part *parts, uint32_t count) {
   mos_str s = *slot;
   written kept;
-  uint64_t bytes = s->bytes;
-  uint32_t chars = s->chars, before = s->bytes;
+  uint64_t bytes = s->bytes, chars = s->chars;
+  uint32_t before = s->bytes;
   measure(parts, count, &bytes, &chars, &kept);
   if (bytes == before) return;
   bool in_place = s->owners == 1;
@@ -235,18 +236,18 @@ void mos_str_extend(mos_str *slot, const mos_part *parts, uint32_t count) {
   if (in_place) {
     size_t old_size = mos_str_size(before), size = mos_str_size((uint32_t)bytes);
     if (size != old_size) *slot = s = mos_realloc(s, old_size, size);
-    s->bytes = (uint32_t)bytes, s->chars = chars;
+    s->bytes = (uint32_t)bytes, s->chars = (uint32_t)chars;
     write_parts(s->text + before, parts, count, &kept);
     return;
   }
-  mos_str longer = mos_str_alloc((uint32_t)bytes, chars);
+  mos_str longer = mos_str_alloc((uint32_t)bytes, (uint32_t)chars);
   memcpy(longer->text, s->text, before);
   write_parts(longer->text + before, parts, count, &kept);
   *slot = longer;
   mos_str_drop(s);
 }
 
-void mos_str_append(mos_str *slot, mos_str part) {
+static MOS_COLD void append_slowly(mos_str *slot, mos_str part) {
   mos_str s = *slot;
   uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
   if (more == 0) return;
@@ -255,9 +256,8 @@ void mos_str_append(mos_str *slot, mos_str part) {
     return;
   }
   check_length((uint64_t)before + more, chars);
-  size_t room = mos_str_size(before);
   if (s->owners == 1 && s != part) {
-    if (sizeof *s + before + more > room) *slot = s = mos_realloc(s, room, mos_str_size(before + more));
+    *slot = s = mos_realloc(s, mos_str_size(before), mos_str_size(before + more));
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
     return;
@@ -267,6 +267,18 @@ void mos_str_append(mos_str *slot, mos_str part) {
   memcpy(longer->text + before, part->text, more);
   *slot = longer;
   mos_str_drop(s);
+}
+
+void mos_str_append(mos_str *slot, mos_str part) {
+  mos_str s = *slot;
+  uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
+  // Most texts fit where the string is.
+  if (MOS_LIKELY(s->owners == 1 && s != part && more <= mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
+    s->bytes = before + more, s->chars = chars;
+    memcpy(s->text + before, part->text, more);
+  } else {
+    append_slowly(slot, part);
+  }
 }
 
 // Text functions -----------------------------------------------------------------------------------------------------
@@ -330,8 +342,7 @@ mos_str mos_str_replace(mos_str s, mos_str part, mos_str with) {
   if (count == 0) return mos_str_keep(s);
   uint64_t bytes = s->bytes - (uint64_t)count * part->bytes + (uint64_t)count * with->bytes;
   uint64_t chars = s->chars - (uint64_t)count * part->chars + (uint64_t)count * with->chars;
-  if (bytes > UINT32_MAX - 64) too_long();
-  check_length(bytes, (uint32_t)chars);
+  check_length(bytes, chars);
   if (bytes == 0) return MOS_EMPTY;
   mos_str r = mos_str_alloc((uint32_t)bytes, (uint32_t)chars);
   char *out = r->text;
@@ -371,11 +382,11 @@ mos_str mos_strs_join(mos_strs parts, mos_str separator) {
   if (count == 0) return MOS_EMPTY;
   if (count == 1) return mos_str_keep(parts->at[0]);
   uint64_t bytes = (uint64_t)separator->bytes * (count - 1);
-  uint32_t chars = separator->chars * (count - 1);
+  uint64_t chars = (uint64_t)separator->chars * (count - 1);
   MOS_EACH(mos_str, s, parts) bytes += (*s)->bytes, chars += (*s)->chars;
   check_length(bytes, chars);
   if (bytes == 0) return MOS_EMPTY;
-  mos_str r = mos_str_alloc((uint32_t)bytes, chars);
+  mos_str r = mos_str_alloc((uint32_t)bytes, (uint32_t)chars);
   char *out = r->text;
   for (uint32_t i = 0; i < count; i++) {
     if (i && separator->bytes) memcpy(out, separator->text, separator->bytes), out += separator->bytes;
@@ -442,7 +453,7 @@ mos_chars mos_str_chars(mos_str s) {
 mos_str mos_str_from_chars(mos_chars chars) {
   uint64_t bytes = 0;
   MOS_EACH(mos_char, c, chars) bytes += *c < 0x80 ? 1 : *c < 0x800 ? 2 : *c < 0x10000 ? 3 : 4;
-  if (bytes > UINT32_MAX - 64) too_long();
+  check_length(bytes, chars->head.count);
   if (bytes < 2) return bytes ? one_character((char)chars->at[0]) : MOS_EMPTY;
   mos_str s = mos_str_alloc((uint32_t)bytes, chars->head.count);
   char *out = s->text;

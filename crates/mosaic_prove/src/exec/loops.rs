@@ -33,12 +33,12 @@ enum Changed {
     Cell(CellId),
 }
 
-/// A number whose value at the start of rounds is followed: of a variable, or how many items it has.
-struct Followed {
-    first: Term,
-    some: Term,
-    after: Term,
-    last: Term,
+/// What a loop changes, as it is before the loop, at the start of some round, after that round, and at the end.
+struct Followed<T> {
+    first: T,
+    some: T,
+    after: T,
+    last: T,
 }
 
 /// Something that may hold at the start of every round.
@@ -115,7 +115,7 @@ impl Machine<'_> {
                 }
                 let (start, mut end) = (self.num(&start), self.num(&end));
                 if !exclusive {
-                    end = end + 1;
+                    end += 1;
                 }
                 Rounds::Numbers(start, end, pattern)
             }
@@ -151,6 +151,9 @@ impl Machine<'_> {
 
     /// Whether going through the rounds one by one ends soon.
     fn few(&mut self, rounds: &Rounds<'_>, frame: &mut Frame) -> bool {
+        if self.limits.few_rounds.is_some() {
+            return true;
+        }
         let most = i64::from(self.limits.rounds);
         let range = match rounds {
             Rounds::Numbers(start, end, _) => self.g.cx.range(&(end - start)),
@@ -191,6 +194,11 @@ impl Machine<'_> {
                 break;
             }
             unsure += u32::from(!is_true(&more));
+            if self.limits.few_rounds.is_some_and(|most| unsure > most) {
+                self.g.cx.fact(!&self.path);
+                self.path = Formula::FALSE;
+                break;
+            }
             if unsure > self.limits.rounds || !self.step() {
                 // Too many after all. The rest is any number of rounds.
                 self.any_round(&rounds.after(round), body, frame);
@@ -276,12 +284,14 @@ impl Machine<'_> {
     }
 
     fn any_round(&mut self, rounds: &Rounds<'_>, body: &Expr, frame: &mut Frame) {
+        self.skips_rounds = true;
         let entered = self.path.clone();
         let returned = frame.returned.len();
         let issues = self.issues.len();
         let changed = self.changed_by(rounds, body, frame);
         // Cells that function values change, which can't be seen in the code.
         let mut also: Vec<(Scope, CellId)> = Vec::new();
+        let mut changes_services = false;
         // What came out of code that stopped isn't a value of its type, so nothing may be concluded from it.
         let alive = entered.clone() & self.unharmed();
         let first = self.state(frame);
@@ -293,7 +303,11 @@ impl Machine<'_> {
             // Facts of a try that is dropped stay. They are true of the first round, so each try has its own number.
             let at = self.g.cx.loose_int(why, Range::from(0));
             self.forget(&changed, &also, frame);
+            if changes_services {
+                self.services_change();
+            }
             let before = self.touched.len();
+            let times = self.times_of_services();
             let some = self.state(frame);
             let more = self.start_round(rounds, &at, frame);
             let some_when = more.clone();
@@ -306,15 +320,19 @@ impl Machine<'_> {
                 let in_code = |own: &Scope| {
                     let cells = &self.program.comps[own.instance().comp].cells;
                     changed.contains(&Changed::Cell(*id))
-                        && cells.get(*id).is_some_and(|c| own.home(c.block).id() == scope.id())
+                        && cells
+                            .get(*id)
+                            .is_some_and(|c| own.home(c.block).id() == scope.id())
                 };
                 also.iter().any(same) || own.as_ref().is_some_and(in_code)
             };
             let new = self.touched[before..].iter().filter(|cell| !is_known(cell));
             let new: Vec<_> = new.cloned().collect();
-            if new.is_empty() {
+            let services_are_new = !changes_services && self.times_of_services() != times;
+            if new.is_empty() && !services_are_new {
                 break (at, some, some_when, around);
             }
+            changes_services |= services_are_new;
             // Once more, where these are unknown at the start of a round too.
             also.extend(new);
             self.issues.truncate(issues);
@@ -330,6 +348,9 @@ impl Machine<'_> {
         self.path = entered.clone();
         self.restore(frame, first.clone());
         self.forget(&changed, &also, frame);
+        if changes_services {
+            self.services_change();
+        }
         let last = self.state(frame);
         let count = match rounds {
             Rounds::While(_) => self.g.cx.loose_int(why, Range::from(0)),
@@ -340,11 +361,31 @@ impl Machine<'_> {
             Rounds::While(cond) => !self.condition(cond, frame),
             _ => Formula::TRUE,
         };
+        // The condition may change something too.
+        let end = self.state(frame);
+        let no_rounds = match rounds {
+            Rounds::While(_) => !first_when.clone(),
+            _ => count.le(0),
+        };
 
         let mut candidates = Vec::new();
+        let mut same_without = vec![count.le(0)];
         for what in &changed {
-            if let Some(numbers) = self.followed(*what, [&first, &some, &after, &last]) {
+            let states = [&first, &some, &after, &last];
+            let Some(values) = self.followed(*what, states, frame.scope.as_ref()) else {
+                continue;
+            };
+            if let Some(numbers) = self.each(&values, Self::number_in) {
+                same_without.push(numbers.last.eq(&numbers.first));
                 self.guess(&numbers, &at, &count, &repeats, &mut candidates);
+            }
+            if let Some(truths) = self.each(&values, |_, value| match value {
+                Value::Bool(truth) => Some(truth.clone()),
+                _ => None,
+            }) {
+                let (a, b) = (&truths.last, &truths.first);
+                same_without.push(a.clone().implies(b.clone()) & b.clone().implies(a.clone()));
+                guess_truth(&truths, &repeats, &mut candidates);
             }
         }
         if let (Rounds::While(_), Some([a, b, c])) =
@@ -380,10 +421,14 @@ impl Machine<'_> {
         for candidate in candidates {
             self.g.cx.fact_when(&alive, candidate.last);
         }
+        let without = no_rounds.clone().implies(Formula::and(same_without));
+        self.g
+            .cx
+            .fact_when(&alive, without & (no_rounds | count.ge(1)));
         self.path = ended;
         let mut exits = around.broken;
         if !is_false(&self.path) {
-            exits.push((self.path.clone(), last));
+            exits.push((self.path.clone(), end));
         }
         self.leave_loop(exits, frame);
         if frame.returned.len() == returned && !is_false(&self.path) {
@@ -412,37 +457,61 @@ impl Machine<'_> {
         }
     }
 
-    fn numbers_in(&mut self, what: Changed, state: &State) -> Option<Term> {
-        let value = match what {
-            Changed::Local(id) => state.locals.get(id.0 as usize)?.clone()?,
+    /// The value of what a loop changes in four states.
+    fn followed(
+        &mut self,
+        what: Changed,
+        states: [&State; 4],
+        scope: Option<&Scope>,
+    ) -> Option<Followed<Value>> {
+        let program = self.program;
+        let value = |state: &State| match what {
+            Changed::Local(id) => state.locals.get(id.0 as usize)?.clone(),
             Changed::Cell(id) => {
-                let found = state.cells.iter().find(|((_, cell), _)| *cell == id);
-                found?.1.1.clone()
+                let home = scope?.home(program.comps[scope?.instance().comp].cells[id].block);
+                Some(match state.cells.get(&(home.id(), id)) {
+                    Some((_, value)) => value.clone(),
+                    None => self.start_of(&home, id),
+                })
             }
         };
-        match self.settle(&value) {
-            Value::Num(term) => Some(term),
-            Value::Str(text) => Some(self.texts.count(&mut self.g.cx, &text)),
+        let [first, some, after, last] = states.map(value);
+        Some(Followed {
+            first: self.settle(&first?),
+            some: self.settle(&some?),
+            after: self.settle(&after?),
+            last: self.settle(&last?),
+        })
+    }
+
+    fn each<T>(
+        &mut self,
+        values: &Followed<Value>,
+        mut part: impl FnMut(&mut Self, &Value) -> Option<T>,
+    ) -> Option<Followed<T>> {
+        Some(Followed {
+            first: part(self, &values.first)?,
+            some: part(self, &values.some)?,
+            after: part(self, &values.after)?,
+            last: part(self, &values.last)?,
+        })
+    }
+
+    /// A number that says something about a value.
+    fn number_in(&mut self, value: &Value) -> Option<Term> {
+        match value {
+            Value::Num(term) => Some(term.clone()),
+            Value::Str(text) => Some(self.texts.count(&mut self.g.cx, text)),
             Value::List(List::Known(items)) => Some((items.len() as i64).into()),
             Value::List(List::Unknown(list)) => Some(list.count.clone()),
             _ => None,
         }
     }
 
-    fn followed(&mut self, what: Changed, states: [&State; 4]) -> Option<Followed> {
-        let [first, some, after, last] = states.map(|state| self.numbers_in(what, state));
-        Some(Followed {
-            first: first?,
-            some: some?,
-            after: after?,
-            last: last?,
-        })
-    }
-
     /// Facts that many loops keep: a number only goes up or down, or it changes by the same amount in each round.
     fn guess(
         &mut self,
-        n: &Followed,
+        n: &Followed<Term>,
         at: &Term,
         count: &Term,
         repeats: &Formula,
@@ -500,12 +569,7 @@ impl Machine<'_> {
     }
 
     /// Gives everything that a round can change an unknown value.
-    fn forget(
-        &mut self,
-        changed: &BTreeSet<Changed>,
-        also: &[(Scope, CellId)],
-        frame: &mut Frame,
-    ) {
+    fn forget(&mut self, changed: &BTreeSet<Changed>, also: &[(Scope, CellId)], frame: &mut Frame) {
         for (scope, id) in also {
             self.forget_cell(scope, *id);
         }
@@ -533,12 +597,7 @@ impl Machine<'_> {
     }
 
     /// What a round can change: found by looking at the code.
-    fn changed_by(
-        &self,
-        rounds: &Rounds<'_>,
-        body: &Expr,
-        frame: &Frame,
-    ) -> BTreeSet<Changed> {
+    fn changed_by(&self, rounds: &Rounds<'_>, body: &Expr, frame: &Frame) -> BTreeSet<Changed> {
         let mut finder = Finder {
             program: self.program,
             changed: BTreeSet::new(),
@@ -555,6 +614,22 @@ impl Machine<'_> {
         });
         changed
     }
+}
+
+/// Many loops look for something: a `bool` changes at most once, in one direction.
+fn guess_truth(n: &Followed<Formula>, repeats: &Formula, all: &mut Vec<Candidate>) {
+    if is_false(repeats) {
+        return;
+    }
+    let mut add = |f: &dyn Fn(&Formula) -> Formula| {
+        all.push(Candidate {
+            some: f(&n.some),
+            after: f(&n.after),
+            last: f(&n.last),
+        });
+    };
+    add(&|x| x.clone().implies(n.first.clone()));
+    add(&|x| n.first.clone().implies(x.clone()));
 }
 
 /// The compared terms, if all three are the same kind of comparison.
@@ -601,9 +676,8 @@ impl visit::read::Visitor for Finder<'_> {
     }
 
     fn expr(&mut self, e: &Expr) {
-        if let ExprKind::Call(func, ..)
-        | ExprKind::CallMut(func, ..)
-        | ExprKind::Closure(func, _) = &e.kind
+        if let ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) =
+            &e.kind
         {
             let writes = self.program.funcs[*func].writes.iter();
             self.changed

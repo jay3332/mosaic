@@ -41,5 +41,6 @@ component Bill {
     assert clamp(n, 0, 100) == n || n < 0 || n > 100  // proved
     assert clamp(n, 5, 10) - 5 in 0..5  // proved
     assert total([1, 2, 3]) == 6  // proved
+    assert total(prices) >= 0  // refuted
   }
 }

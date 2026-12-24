@@ -5,6 +5,7 @@ import { sizeOf } from './scroll.js';
 export const caps = ['butt', 'round', 'square'];
 export const aligns = ['start', 'center', 'end', 'start'];
 
+export const canvases = { _listens: false };
 /** `paint(c, size)` runs once before the next frame, however often the function is called that this gives. */
 export const drawing = (el, paint) => {
   let asked = 0;
@@ -14,6 +15,7 @@ export const drawing = (el, paint) => {
     if (el.width !== w || el.height !== h) el.width = w, el.height = h;
     else c.reset();
     if (!w || !h) return;
+    [el._pictures, el._older] = [new Map, el._pictures];
     c.scale(w / width, h / height);
     if (getComputedStyle(el).direction === 'rtl') c.direction = 'rtl';
     paint(c, { $width: width, $height: height });
@@ -23,8 +25,8 @@ export const drawing = (el, paint) => {
     cancelAnimationFrame(asked);
     run();
   }).observe(el);
-  document.fonts.addEventListener('loadingdone', again);
-  // For pictures that are loaded later.
+  if (!canvases._listens) document.fonts.addEventListener('loadingdone', () => document.querySelectorAll('canvas').forEach(el => el._again?.()));
+  canvases._listens = true;
   return el._again = again;
 };
 
@@ -57,21 +59,21 @@ export const brush = (c, p, { $x: x, $y: y, $width: w, $height: h }) => {
   (p._tag === 1 ? p._1 : p._3).forEach(s => g.addColorStop(last = Math.min(Math.max(s.$at, last), 1), colorOf(s.$color)));
   return g;
 };
-export const pictures = new Map;
-/** An image that can be drawn, and `again` when it is loaded. */
-export const picture = (address, again) => {
-  let image = pictures.get(address);
+/** An image that can be drawn. When it is loaded later, all is painted again. A canvas keeps those that it painted the last time. */
+export const picture = ({ canvas: el }, address) => {
+  const now = el._pictures ||= new Map;
+  let image = now.get(address) || el._older?.get(address);
   if (!image) {
     image = new Image;
+    image.onload = () => el._again?.();
     image.src = address;
-    pictures.set(address, image);
   }
-  if (!image.complete) image.addEventListener('load', again, { once: true });
+  now.set(address, image);
   return image.complete && image.naturalWidth ? image : undefined;
 };
 /** Draws an image so that it covers a box. */
 export const coverWith = (c, address, { $x: x, $y: y, $width: w, $height: h }) => {
-  const image = picture(address, () => c.canvas._again());
+  const image = picture(c, address);
   if (!image) return;
   const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight), sw = w / scale, sh = h / scale;
   c.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
@@ -165,7 +167,7 @@ export const measureText = (c, text, font) => {
   return c.measureText(text).width;
 };
 export const drawImage = (c, address, r) => {
-  const image = picture(address, () => c.canvas._again());
+  const image = picture(c, address);
   if (image) c.drawImage(image, r.$x, r.$y, r.$width, r.$height);
 };
 export const moveBy = (c, by) => c.translate(by.$x, by.$y);

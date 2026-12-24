@@ -55,7 +55,7 @@ test('component classes win over those for layout, except for `fill`', style('@l
   const [a, b] = page('<div><div class=C><p class="x d"></p></div><div class=R style="width: 90px"><p class="fl d"></p></div></div>').querySelectorAll('p');
   same([a.offsetWidth, getComputedStyle(a).minWidth, b.offsetWidth], [60, '30px', 90]);
 }));
-test('a text field is 160px wide by itself, and gives way', style('.cut { display: grid; grid-template-columns: minmax(0, 1fr) }', () => {
+test('a text field is 160px wide by itself, and gives way', style('.cut { display: grid; grid-template-columns: minmax(0, 1fr) } .cut > input { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; margin: 0; padding: inherit; border: 0 }', () => {
   const [a, b] = page('<div><div class=R><div class=cut><input></div></div><div class=R style="width: 90px"><div class=C><div class=cut><input></div></div><b style="flex: none; width: 50px"></b></div></div>').querySelectorAll('input');
   same([a.offsetWidth, b.offsetWidth], [160, 40]);
 }));

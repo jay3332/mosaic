@@ -29,9 +29,16 @@ fn pick<T: Copy>(r: &mut Random, of: &[T]) -> T {
 
 // What is hit is what is painted there.
 
-/// Another one for every number and every `set`. Those of two views mixed can be that of a third, but not in two sets.
+/// Another one for every number and every `set`. Those of two views mixed can be that of a third, but hardly in two
+/// sets.
 fn color(n: u32, set: u32) -> u32 {
-    n.wrapping_mul([0x9e37_79b1, 0x85eb_ca77][set as usize]) | 0xff
+    // Each step only changes the order of all numbers with 24 bits.
+    let mut mixed = n + 1000 * set;
+    for by in [0x9e_3779, 0x85_ebcb, 0xc2_b2af] {
+        mixed = mixed.wrapping_mul(by) & 0xff_ffff;
+        mixed ^= mixed >> 11;
+    }
+    mixed << 8 | 0xff
 }
 
 /// Views of different colors that cover each other, stick out, are cut off, turned, scaled and scrolled.
@@ -150,36 +157,50 @@ fn colorful(seed: u32, set: u32) -> (World, HashMap<u32, NodeId>) {
 
 #[test]
 fn what_is_hit_is_what_is_painted() {
+    let compared: usize = (0..count(60)).map(hit_everywhere).sum();
+    assert!(compared > 1_000_000, "only {compared} pixels");
+}
+
+/// One window of it again, given as `MOSAIC_SEED`.
+#[test]
+fn one_window() {
+    let seed = std::env::var("MOSAIC_SEED").ok();
+    if let Some(seed) = seed.and_then(|v| v.parse().ok()) {
+        hit_everywhere(seed);
+    }
+}
+
+/// Compares all pixels that belong to one view, and says how many.
+fn hit_everywhere(seed: u32) -> usize {
+    let (mut world, colors) = colorful(seed, 0);
+    let (mut other, others) = colorful(seed, 1);
+    let (picture, second) = (world.whole(), other.whole());
+    let scale = world.scene.window.scale;
+    let find = |picture: &Pixmap, colors: &HashMap<u32, NodeId>, x: i32, y: i32| {
+        let color = u32::from_be_bytes(picture.get(x, y).to_le_bytes());
+        colors.get(&color).copied()
+    };
     let mut compared = 0;
-    for seed in 0..count(60) {
-        let (mut world, colors) = colorful(seed, 0);
-        let (mut other, others) = colorful(seed, 1);
-        let (picture, second) = (world.whole(), other.whole());
-        let scale = world.scene.window.scale;
-        let node_at = |x: i32, y: i32| {
-            let find = |picture: &Pixmap, colors: &HashMap<u32, NodeId>| {
-                let color = u32::from_be_bytes(picture.get(x, y).to_le_bytes());
-                colors.get(&color).copied()
+    for y in 0..picture.height() as i32 {
+        for x in 0..picture.width() as i32 {
+            // Pixels that belong to several views have a color that none has.
+            let Some(node) = find(&picture, &colors, x, y) else {
+                continue;
             };
-            let node = find(&picture, &colors)?;
-            (find(&second, &others) == Some(node)).then_some(node)
-        };
-        for y in 0..picture.height() as i32 {
-            for x in 0..picture.width() as i32 {
-                // Pixels that belong to several views have a color that none has.
-                let Some(node) = node_at(x, y) else { continue };
-                let at = Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
-                let hit = world.scene.hit(at).map(|ix| world.scene.nodes.id(ix));
-                compared += 1;
-                assert!(
-                    hit == Some(node),
-                    "at {at:?}, seed {seed}: {hit:?} instead of {node:?}\n{}",
-                    world.scene.dump(world.scene.root())
-                );
+            if find(&second, &others, x, y) != Some(node) {
+                continue;
             }
+            let at = Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+            let hit = world.scene.hit(at).map(|ix| world.scene.nodes.id(ix));
+            compared += 1;
+            assert!(
+                hit == Some(node),
+                "at {at:?}, seed {seed}: {hit:?} instead of {node:?}\n{}",
+                world.scene.dump(world.scene.root())
+            );
         }
     }
-    assert!(compared > 1_000_000, "only {compared} pixels");
+    compared
 }
 
 fn around_zero(r: &mut Random) -> f32 {

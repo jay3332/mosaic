@@ -11,7 +11,7 @@ use super::example::Round;
 use super::{Asked, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_refute};
 use crate::answer::{Reason, Refutation, Verdict, Why};
 use crate::boxes::{Content, Lines, NodeId};
-use crate::exec::IssueKind;
+use crate::exec::{IssueKind, Limits};
 use crate::math::is_false;
 use crate::replay::{Example, Replay};
 
@@ -29,6 +29,9 @@ const MOST_ROUNDS: usize = 5;
 
 /// How many items of a list an example has that nothing but a condition on inputs is about.
 const MOST_ITEMS: i64 = 2;
+
+/// How many rounds loops have in an example, if the model says nothing about single rounds.
+pub(super) const ROUNDS_OF_AN_EXAMPLE: u32 = 3;
 
 /// Tries a case that the solver found.
 type Run<'a, 'p> = &'a mut dyn FnMut(&Case<'p>, &Model, &mut Tried) -> Option<Replay<'p>>;
@@ -57,10 +60,38 @@ impl<'p> Prover<'p> {
         case: &mut Case<'p>,
         asked: &Asked,
     ) -> Verdict {
+        let mut tried = Tried::default();
+        if let Some(found) = self.refute_in(comp, givens, statement, case, &mut tried) {
+            return found;
+        }
+        let reasons = case.reasons(statement, asked, tried);
+        if case.machine.skips_rounds {
+            // Nothing is known about single rounds of a loop. A loop with a few rounds may do.
+            let limits = Limits {
+                few_rounds: Some(ROUNDS_OF_AN_EXAMPLE),
+                ..Limits::default()
+            };
+            let at_once = case.machine.scene.singled_out;
+            let mut short = self.case_within(comp, givens, at_once, limits);
+            let tried = &mut Tried::default();
+            if let Some(found) = self.refute_in(comp, givens, statement, &mut short, tried) {
+                return found;
+            }
+        }
+        Verdict::Unknown(reasons)
+    }
+
+    fn refute_in(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        case: &mut Case<'p>,
+        tried: &mut Tried,
+    ) -> Option<Verdict> {
         case.look_at_items();
         let start = case.start();
         let person = case.one_person();
-        let mut tried = Tried::default();
         let has_states = !case.machine.changing.is_empty();
         for from_start in [true, false] {
             if !from_start && !has_states {
@@ -80,18 +111,16 @@ impl<'p> Prover<'p> {
                 let mut run = |case: &Case<'p>, model: &Model, tried: &mut Tried| {
                     self.run(comp, givens, statement, case, model, tried)
                 };
-                if let Some(replay) =
-                    case.search(&strict.holds, &known, &goals, &mut tried, &mut run)
-                {
+                if let Some(replay) = case.search(&strict.holds, &known, &goals, tried, &mut run) {
                     let refutation = self.refutation(comp, givens, statement, replay);
                     if from_start {
-                        return Verdict::Refuted(Box::new(refutation));
+                        return Some(Verdict::Refuted(Box::new(refutation)));
                     }
-                    return self.in_another_state(statement, refutation);
+                    return Some(self.in_another_state(statement, refutation));
                 }
             }
         }
-        Verdict::Unknown(case.reasons(statement, asked, tried))
+        None
     }
 
     /// The statement is wrong in a state that isn't the first one.
@@ -378,7 +407,12 @@ impl<'p> Case<'p> {
     }
 
     /// The simplest case in which a condition doesn't hold.
-    fn simplest(&mut self, condition: &Formula, goals: &[Term], tried: &mut Tried) -> Option<Model> {
+    fn simplest(
+        &mut self,
+        condition: &Formula,
+        goals: &[Term],
+        tried: &mut Tried,
+    ) -> Option<Model> {
         let solver = &mut self.machine.g.cx.solver;
         match solver.prove_or_minimize(condition, goals) {
             Outcome::Sat(Minimum { model, .. }) => Some(model),
@@ -448,13 +482,14 @@ impl<'p> Case<'p> {
         }
         let issues = asked.outside.iter().chain(&self.machine.scene.outside);
         for issue in issues {
-            if reasons.len() < MOST_REASONS && !is_false(&issue.when) {
-                if let IssueKind::Outside(what) = &issue.kind {
-                    reasons.push(Reason {
-                        span: issue.span,
-                        why: Why::Outside(what.clone()),
-                    });
-                }
+            if let IssueKind::Outside(what) = &issue.kind
+                && reasons.len() < MOST_REASONS
+                && !is_false(&issue.when)
+            {
+                reasons.push(Reason {
+                    span: issue.span,
+                    why: Why::Outside(what.clone()),
+                });
             }
         }
         if let Some(problem) = tried.problem

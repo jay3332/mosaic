@@ -1,9 +1,16 @@
-//! How views look.
+//! How views look. `MOSAIC_PICTURES` gets a picture of each screen.
 
-use mosaic_abi::{Align, NodeKind, PropId};
+use std::rc::Rc;
 
-use super::kit::{DARK, boxed, column, icon, row, text, view};
+use mosaic_abi::{Align, Anchor, EventId, Interaction, Justify, LineStyle, NodeKind, PropId, TextAlign};
+use mosaic_scene::{Cap, Font, ImageRef, Input, Paint, Path, Picture, Point, Rect, Size, Stroke, Value};
+
+use super::kit::{DARK, Look, View, boxed, column, gradient, icon, px, row, string, text, view};
 use super::world::World;
+
+fn color(c: u32) -> Value {
+    Value::Color(c)
+}
 
 #[test]
 fn controls() {
@@ -28,13 +35,407 @@ fn controls() {
         look.switch("Sounds", false),
         look.slider(0.4),
         look.progress("progress", 0.63),
-        row().gap(8.0).with([look.badge("New"), look.keys("Ctrl+S"), icon("star", 16.0), icon("nowhere", 16.0)]),
-        look.card().with([text("A card").font(600), text("With something in it.").color(look.muted)]),
+        row().gap(8.0).with([
+            look.badge("New"),
+            look.keys("Ctrl+S"),
+            icon("star", 16.0),
+            icon("nowhere", 16.0),
+        ]),
+        look.card().with([
+            text("A card").font(600),
+            text("With something in it.").color(look.muted),
+        ]),
     ]);
-    let mut world = World::show(64, 40, &page);
+    let mut world = World::show(64, 38, &page);
     let field = world.names["name"];
     world.scene.focus(Some(field), true);
     world.check();
     world.save("controls");
-    let _ = (boxed(), column(), view(NodeKind::Box), PropId::Gap);
+}
+
+/// Everything that can have the focus shows it, in one way or another.
+#[test]
+fn focus() {
+    let look = DARK;
+    let rows = [
+        look.main_button("Save").named("a"),
+        look.button("Cancel").named("b"),
+        look.checkbox("Remember me", true).named("c"),
+        look.checkbox("Send news", false).named("d"),
+        look.radio("Once a day", true).named("e"),
+        look.switch("Dark colors", true).named("f"),
+        look.slider(0.4).named("g"),
+        look.option(true).named("h").with([text("An option that is chosen")]),
+        look.option(false).named("i").with([text("Another option")]),
+        look.card().on(EventId::Click).named("j").with([text("A card that is a button")]),
+        text("A link").color(look.focus).yes(PropId::Focusable).named("k"),
+        row().with([icon("x", 16.0).yes(PropId::Focusable).named("l"), text("after it")]),
+    ];
+    let columns = |name: &str| {
+        let list = rows.iter().cloned().map(|mut view| {
+            if view.name.as_deref() != Some(name) {
+                view.name = None;
+            }
+            row().align(Align::Start).with([view.grow()])
+        });
+        column().pad(8.0, 8.0).gap(16.0).width(240.0).with(list)
+    };
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    let mut screens = Vec::new();
+    for name in names {
+        let mut world = World::show(30, 32, &look.window().with([columns(name)]));
+        let plain = world.terminal.clone();
+        let node = world.names[name];
+        world.scene.focus(Some(node), true);
+        world.check();
+        assert!(world.terminal.difference(&plain).is_some(), "{name} shows nothing");
+        screens.push(world.terminal.clone());
+        // And it goes away again.
+        world.scene.focus(None, false);
+        world.check();
+        assert_eq!(world.terminal.difference(&plain), None);
+    }
+    // One of each, side by side.
+    let mut world = World::show(30, 32, &look.window().with([columns("")]));
+    let plain = world.terminal.clone();
+    for screen in &screens {
+        world.terminal.merge(screen, &plain);
+    }
+    world.save("focus");
+}
+
+#[test]
+fn letters() {
+    let look = DARK;
+    let link = view(NodeKind::Text).with([
+        view(NodeKind::Span).p(PropId::Text, string("A ")),
+        view(NodeKind::Span)
+            .p(PropId::Text, string("link"))
+            .p(PropId::Href, string("https://example.com/a?b=c d"))
+            .color(look.focus)
+            .yes(PropId::Underline),
+        view(NodeKind::Span).p(PropId::Text, string(" within a sentence.")),
+    ]);
+    let page = look.window().pad(16.0, 16.0).with([
+        row().gap(16.0).with([
+            text("Normal"),
+            text("Bold").font(700),
+            text("Underlined").yes(PropId::Underline),
+            text("Gone").yes(PropId::Strikethrough),
+            text("Muted").color(look.muted),
+            text("Half").f(PropId::Opacity, 0.5),
+        ]),
+        link,
+        text("日本語のテキスト、 한국어, 中文。 Mixed with Latin."),
+        text("Cafe\u{301} nai\u{308}ve, नमस्ते, สวัสดี"),
+        text("👍🏽 👩‍🚀 🇳🇱 ❤️ 1️⃣ 🎉 next to letters"),
+        text("مرحبا بالعالم 123 (abc) שלום"),
+        text("A long text that is broken into lines where it has to be, at the end of the box that it is in.")
+            .width(240.0)
+            .fill(look.raised),
+        text("One that ends with a dot dot dot because it is too long").width(240.0).short(),
+        text("In the middle").p(PropId::TextAlign, Value::Enum(TextAlign::Center as u8)).fill(look.sunken),
+        text("At the end").p(PropId::TextAlign, Value::Enum(TextAlign::End as u8)).fill(look.sunken),
+    ]);
+    let mut world = World::show(60, 18, &page);
+    world.check();
+    let line = |n| world.terminal.line(n);
+    assert_eq!(line(3), "  日本語のテキスト、 한국어, 中文。 Mixed with Latin.");
+    assert_eq!(line(5), "  👍🏽 👩‍🚀 🇳🇱 ❤️ 1️⃣ 🎉 next to letters");
+    let (x, y) = world.terminal.find("link").expect("no link");
+    let to = world.terminal.cell(x, y).pen.link.as_deref();
+    assert_eq!(to, Some("https://example.com/a?b=cd"));
+    world.save("letters");
+}
+
+#[test]
+fn borders() {
+    let look = DARK;
+    let frame = |name: &str, width: f32| {
+        boxed().size(112.0, 48.0).align(Align::Center).border(width, look.strong).with([text(name)])
+    };
+    let line = |style: LineStyle| Value::Enum(style as u8);
+    let side = |name: &str, side: PropId, width: f32| {
+        boxed()
+            .size(112.0, 48.0)
+            .fill(look.raised)
+            .align(Align::Center)
+            .f(side, width)
+            .p(PropId::BorderColor, color(look.focus))
+            .with([text(name)])
+    };
+    let cell = |n: i32| {
+        boxed()
+            .size(64.0, 48.0)
+            .align(Align::Center)
+            .border(1.0, look.strong)
+            .with([text(&n.to_string())])
+    };
+    let page = look.window().pad(16.0, 16.0).gap(16.0).with([
+        row().gap(16.0).with([
+            frame("light", 1.0),
+            frame("rounded", 1.0).radius(8.0),
+            frame("heavy", 2.0),
+            frame("double", 3.0),
+            frame("blocks", 6.0),
+        ]),
+        row().gap(16.0).with([
+            frame("dashed", 1.0).p(PropId::BorderStyle, line(LineStyle::Dashed)),
+            frame("dotted", 1.0).p(PropId::BorderStyle, line(LineStyle::Dotted)),
+            frame("filled", 1.0).radius(8.0).fill(look.soft),
+            frame("filled", 6.0).fill(look.soft),
+            boxed().size(112.0, 16.0).border(1.0, look.strong).with([text("one line")]),
+        ]),
+        row().gap(16.0).with([
+            side("top", PropId::BorderTop, 1.0),
+            side("bottom", PropId::BorderBottom, 1.0),
+            side("start", PropId::BorderStart, 1.0),
+            side("mark", PropId::BorderStart, 3.0),
+            side("mark", PropId::BorderStart, 6.0),
+        ]),
+        // Neighbors with lines of their own, and lines that end at a frame.
+        row().gap(16.0).align(Align::Start).with([
+            row().with([cell(1), cell(2), cell(3)]),
+            column().border(1.0, look.strong).width(160.0).with([
+                text(" Title"),
+                look.divider().fill(look.strong),
+                row().with([
+                    text(" left").grow(),
+                    look.upright_divider().fill(look.strong),
+                    text(" right").grow(),
+                ]),
+                look.divider().fill(look.strong),
+                text(" End"),
+            ]),
+        ]),
+    ]);
+    let world = World::show(78, 22, &page);
+    world.save("borders");
+}
+
+fn files(look: &Look) -> View {
+    let names = [
+        ("folder", "src", "12 items", "Tuesday"),
+        ("folder", "tests", "4 items", "Yesterday"),
+        ("file-text", "Cargo.toml", "1.2 KB", "Yesterday"),
+        ("file-text", "README.md", "8.4 KB", "2 hours ago"),
+        ("image", "logo.png", "214 KB", "Last week"),
+        ("lock", "Cargo.lock", "96 KB", "Yesterday"),
+    ];
+    let rows = names.iter().cycle().take(40).enumerate().map(|(n, (mark, name, size, time))| {
+        look.option(n == 3).with([
+            icon(mark, 16.0).color(if n == 3 { look.on_soft } else { look.muted }),
+            text(name).grow().short(),
+            text(size).color(look.muted).width(72.0).p(PropId::TextAlign, Value::Enum(TextAlign::End as u8)),
+            text(time).color(look.muted).width(96.0),
+        ])
+    });
+    view(NodeKind::Scroll).grow().named("list").with([column().with(rows)])
+}
+
+/// A page with a side panel, a list, a line of keys, and a dialog over it.
+#[test]
+fn page() {
+    let look = DARK;
+    let entry = |mark: &str, name: &str, on: bool| {
+        row()
+            .pad(8.0, 0.0)
+            .gap(8.0)
+            .fill(if on { look.soft } else { 0 })
+            .color(if on { look.on_soft } else { look.text })
+            .with([icon(mark, 16.0), text(name).grow(), text(if on { "12" } else { "" }).color(look.muted)])
+    };
+    let side = column()
+        .width(192.0)
+        .full_height()
+        .fill(look.sunken)
+        .pad(0.0, 16.0)
+        .with([
+            text("PLACES").color(look.muted).pad(8.0, 0.0),
+            entry("house", "Home", false),
+            entry("inbox", "Inbox", true),
+            entry("star", "Favorites", false),
+            entry("trash-2", "Trash", false),
+            boxed().grow(),
+            look.progress("space", 0.72).pad(0.0, 0.0),
+            text("72 of 100 GB").color(look.muted).pad(8.0, 0.0),
+        ]);
+    let keys = |key: &str, what: &str| {
+        row().gap(8.0).with([text(key).color(look.focus), text(what).color(look.muted)])
+    };
+    let main = column().grow().full_height().with([
+        row().pad(8.0, 0.0).gap(8.0).with([
+            text("mosaic").font(700),
+            icon("chevron-right", 16.0).color(look.muted),
+            text("crates").grow(),
+            icon("search", 16.0).color(look.muted),
+        ]),
+        look.divider(),
+        files(&look),
+        look.divider(),
+        row().pad(8.0, 0.0).gap(16.0).with([
+            keys("↑↓", "Choose"),
+            keys("Enter", "Open"),
+            keys("d", "Delete"),
+            keys("?", "Help"),
+        ]),
+    ]);
+    let page = look.window().with([row().grow().full_width().align(Align::Stretch).with([side, main])]);
+    let mut world = World::show(90, 24, &page);
+    world.save("page");
+    world.point_at(60, 10);
+    let list = world.names["list"];
+    world.input(Input::Wheel {
+        time: world.now,
+        position: Point::new(480.0, 160.0),
+        delta: Point::new(0.0, 48.0),
+        precise: true,
+        modifiers: Default::default(),
+    });
+    world.check();
+    world.save("page_scrolled");
+    let _ = list;
+    let body = column().gap(16.0).with([
+        text("It goes to the trash, where it stays for 30 days."),
+        look.checkbox("Don't ask again", false),
+    ]);
+    let buttons = vec![look.button("Cancel"), look.danger_button("Delete").named("delete")];
+    let dialog = world.add(&look.dialog("Delete “README.md”?", body, buttons));
+    world.check();
+    let node = world.names["delete"];
+    world.scene.focus(Some(node), true);
+    world.check();
+    world.save("dialog");
+    world.scene.remove(dialog);
+    world.check();
+    world.add(&look.window().height(16.0).with([look.menu(vec![
+        look.menu_item("pencil", "Rename", "F2"),
+        look.menu_item("copy", "Copy", "Ctrl+C"),
+        look.menu_item("trash-2", "Move to the trash", "Del"),
+    ])]));
+    world.check();
+    world.save("menu");
+}
+
+#[test]
+fn charts() {
+    let look = DARK;
+    let bars = |upright: bool| {
+        let parts = [0.31, 0.52, 0.44, 0.78, 0.93, 0.66, 0.12];
+        let bar = move |part: f32| {
+            let size = Value::Extent(mosaic_abi::Extent::Ratio(part));
+            match upright {
+                true => boxed().p(PropId::Height, size).width(16.0).fill(look.accent),
+                false => boxed().p(PropId::Width, size).height(16.0).fill(look.success),
+            }
+        };
+        match upright {
+            true => row().height(128.0).gap(8.0).align(Align::End).with(parts.map(bar)),
+            false => column().width(240.0).align(Align::Start).with(parts.map(bar)),
+        }
+    };
+    let page = look.window().pad(16.0, 16.0).gap(16.0).with([
+        row().gap(32.0).align(Align::End).with([
+            bars(true),
+            bars(false),
+            boxed().size(160.0, 96.0).p(PropId::Background, gradient(90.0, &[0x1f6c_e0ff, 0xc051_c0ff, 0xf1b1_2eff])),
+        ]),
+        row().gap(32.0).with([
+            view(NodeKind::Canvas).named("lines").size(320.0, 128.0),
+            view(NodeKind::Canvas).named("circle").size(128.0, 128.0),
+        ]),
+    ]);
+    let mut world = World::new(80, 24);
+    world.host.draw = Some(Box::new(move |_, canvas, size: Size| {
+        let stroke = |color: u32, width: f32| Stroke { width, color, cap: Cap::Round, dash: Vec::new() };
+        if size.width > 200.0 {
+            let bottom = size.height - 1.0;
+            canvas.line(Point::new(0.0, bottom), Point::new(size.width, bottom), stroke(look.strong, 1.0));
+            let wave = |x: f32, phase: f32| size.height / 2.0 - (x / 28.0 + phase).sin() * size.height * 0.4;
+            for (color, phase) in [(0x5ea8_ffff, 0.0), (0xf1b1_2eff, 2.0)] {
+                let mut path = Path::new();
+                path.move_to(mosaic_paint::Point::new(0.0, wave(0.0, phase)));
+                for x in (1..=80).map(|n| n as f32 * 4.0) {
+                    path.line_to(mosaic_paint::Point::new(x, wave(x, phase)));
+                }
+                canvas.stroke_path(path, stroke(color, 2.0));
+            }
+            let font = Rc::new(Font::default());
+            canvas.text(&"sin".into(), Point::new(8.0, 0.0), &font, look.text, TextAlign::Start);
+        } else {
+            let middle = Point::new(64.0, 64.0);
+            canvas.fill_circle(middle, 56.0, &Paint::Solid(look.soft));
+            canvas.stroke_circle(middle, 56.0, stroke(look.focus, 2.0));
+            let inside = Rect { origin: Point::new(44.0, 44.0), size: Size::new(40.0, 40.0) };
+            canvas.fill_rect(inside, &Paint::Solid(0xf1b1_2eff), 0.0);
+        }
+    }));
+    world.add(&page);
+    world.check();
+    world.save("charts");
+}
+
+/// A picture with something to recognize.
+pub fn photo() -> Picture {
+    let (width, height) = (120, 80);
+    let mut pixels = mosaic_paint::Pixmap::new(width, height);
+    for y in 0..height {
+        for x in 0..width {
+            let (dx, dy) = (x as f32 - 84.0, y as f32 - 26.0);
+            let hill = 50.0 + (x as f32 / 18.0).sin() * 9.0;
+            let (r, g, b) = if dx.hypot(dy) < 13.0 {
+                (255, 220, 120)
+            } else if y as f32 > hill {
+                (30, 90 + x / 2, 60)
+            } else {
+                (60 + y * 2, 110 + y, 210)
+            };
+            pixels.pixels_mut()[(y * width + x) as usize] = 0xff00_0000 | b << 16 | g << 8 | r;
+        }
+    }
+    Picture::new(mosaic_paint::Image::new(pixels))
+}
+
+#[test]
+fn pictures() {
+    let look = DARK;
+    let photo_view = || view(NodeKind::Image).p(PropId::Source, Value::Image(ImageRef(3)));
+    let page = look.window().pad(16.0, 16.0).gap(16.0).with([
+        row().gap(16.0).align(Align::Start).with([
+            photo_view().size(240.0, 160.0),
+            photo_view().size(96.0, 96.0).radius(999.0),
+            photo_view().size(240.0, 160.0).f(PropId::Opacity, 0.4),
+        ]),
+        text("Under the pictures"),
+    ]);
+    let mut world = World::new(80, 15);
+    world.host.image = Some(photo());
+    world.add(&page);
+    world.check();
+    world.save("pictures");
+}
+
+#[test]
+fn layers_and_opacity() {
+    let look = DARK;
+    let page = look.window().pad(16.0, 16.0).gap(16.0).with([
+        row().gap(16.0).with([
+            look.card().f(PropId::Opacity, 0.4).with([text("All of it at 40%"), look.main_button("Save")]),
+            boxed()
+                .size(160.0, 80.0)
+                .p(PropId::Background, gradient(180.0, &[0x2b2b_2bff, 0x1212_12ff]))
+                .p(PropId::BackdropBlur, Value::F32(4.0)),
+        ]),
+        row().height(96.0).with([
+            text("Words that lie behind something else").yes(PropId::Hidden),
+            boxed().size(120.0, 48.0).fill(0x1f6c_e080).f(PropId::OffsetX, -200.0),
+            boxed().size(120.0, 48.0).fill(0x1212_12ff).f(PropId::OffsetX, -400.0),
+        ]),
+        row().with([look.button("Hint").with([view(NodeKind::Layer)
+            .p(PropId::Anchor, Value::Enum(Anchor::AboveCenter as u8))
+            .with([text("Above the button").pad(8.0, 0.0).fill(look.text).color(look.surface)])])]),
+    ]);
+    let world = World::show(70, 20, &page);
+    world.save("layers");
+    let _ = (Interaction::Hovered, Justify::Center, px(1.0), Paint::Solid(0));
 }

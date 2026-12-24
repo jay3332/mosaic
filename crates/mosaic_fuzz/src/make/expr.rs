@@ -37,6 +37,17 @@ pub(crate) fn boxed(e: Expr) -> Box<Expr> {
     Box::new(e)
 }
 
+/// Where a pattern stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum At {
+    /// At the top of an arm or condition, where it opens an optional.
+    Top,
+    /// At the top, and the type is that of what is in the optional.
+    Opened,
+    /// In another pattern.
+    Inside,
+}
+
 impl Gen {
     /// An expression that fits where `ty` is expected.
     pub(crate) fn expr(&mut self, ty: &Type, d: u32) -> Expr {
@@ -60,6 +71,10 @@ impl Gen {
         if !all.is_empty() && self.chance(75) {
             let local = self.rng.pick(&all).clone();
             return self.read(&local);
+        }
+        let given: Vec<Expr> = (self.around.iter()).flat_map(|a| &a.given).filter(|e| e.ty == *ty).cloned().collect();
+        if !given.is_empty() && self.chance(50) {
+            return self.rng.pick(&given).clone();
         }
         let consts: Vec<Id> = self.consts.iter().filter(|(_, t)| t == ty).map(|(id, _)| *id).collect();
         if !consts.is_empty() && self.chance(40) {
@@ -172,7 +187,10 @@ impl Gen {
                 }
                 let a = self.fixed_of(ty, d);
                 let mut all = vec![a];
-                let name = *self.rng.pick(&["min", "max", "clamp"]);
+                let mut name = *self.rng.pick(&["min", "max", "clamp"]);
+                if self.is_hidden(name) {
+                    name = "max";
+                }
                 for _ in 0..if name == "clamp" { 2 } else { 1 } {
                     let b = self.expr(ty, d);
                     all.push(if own(&b) == Own::Not { self.keep(b) } else { b });
@@ -274,13 +292,14 @@ impl Gen {
 
     /// A field or part of something in scope, if there is one of this type.
     pub(super) fn path_to(&mut self, ty: &Type) -> Option<Expr> {
-        let all: Vec<Local> = self.locals().filter(|l| self.lambdas == 0 || !l.is_var || l.is_member).cloned().collect();
+        let locals = self.locals().filter(|l| self.lambdas == 0 || !l.is_var || l.is_member);
+        let mut all: Vec<Expr> = locals.map(|l| self.read(l)).collect();
+        all.extend(self.around.iter().flat_map(|a| a.given.iter().cloned()));
         if all.is_empty() {
             return None;
         }
         for _ in 0..8 {
-            let local = self.rng.pick(&all).clone();
-            let mut e = self.read(&local);
+            let mut e = self.rng.pick(&all).clone();
             for _ in 0..3 {
                 if e.ty == *ty {
                     return Some(e);
@@ -316,7 +335,8 @@ impl Gen {
             return Expr::new(Kind::Default(boxed(a), boxed(b)), ty.clone());
         }
         let a = self.alone_of(&ty.clone().optional(), d);
-        let b = self.expr(ty, d);
+        let is_simple = self.has.nested_none || !matches!(ty, Type::Optional(_));
+        let b = if is_simple { self.expr(ty, d) } else { self.fixed_of(ty, d) };
         Expr::new(Kind::Default(boxed(a), boxed(b)), ty.clone())
     }
 
@@ -340,7 +360,13 @@ impl Gen {
                     let inner = self.near_type(1);
                     let value = self.alone_of(&inner.clone().optional(), d);
                     let mut binds = Vec::new();
-                    let pat = if self.chance(60) { self.name_pat(&inner, &mut binds) } else { self.pat(&inner, 1, true, &mut Some(&mut binds)) };
+                    let mut pat = Pat::Any;
+                    if self.chance(40) {
+                        pat = self.pat(&inner, 1, At::Opened, &mut Some(&mut binds));
+                    }
+                    if matches!(pat, Pat::Any) {
+                        pat = self.name_pat(&inner, &mut binds);
+                    }
                     self.scopes.last_mut().expect("a block").extend(binds);
                     return Cond::Let(pat, value);
                 }
@@ -348,8 +374,8 @@ impl Gen {
                     let ty = self.near_type(1);
                     let value = self.alone_of(&ty, d);
                     let mut binds = Vec::new();
-                    let pat = self.pat(&ty, 2, true, &mut Some(&mut binds));
-                    if matches!(ty, Type::Optional(_)) || !is_complete(&self.p, std::slice::from_ref(&pat), &ty) {
+                    let pat = self.pat(&ty, 2, At::Top, &mut Some(&mut binds));
+                    if !is_complete(&self.p, std::slice::from_ref(&pat), &ty) {
                         self.scopes.last_mut().expect("a block").extend(binds);
                         return Cond::Let(pat, value);
                     }
@@ -387,9 +413,9 @@ impl Gen {
             self.scopes.push(Vec::new());
             let mut binds = Vec::new();
             let pat = if self.chance(15) {
-                Pat::Or(vec![self.pat(ty, 1, true, &mut None), self.pat(ty, 1, true, &mut None)])
+                Pat::Or(vec![self.pat(ty, 1, At::Top, &mut None), self.pat(ty, 1, At::Top, &mut None)])
             } else {
-                self.pat(ty, 2, true, &mut Some(&mut binds))
+                self.pat(ty, 2, At::Top, &mut Some(&mut binds))
             };
             if is_reached(&self.p, &open, &pat, ty) {
                 self.scopes.last_mut().expect("a block").extend(binds);
@@ -408,22 +434,22 @@ impl Gen {
         arms
     }
 
-    fn name_pat(&mut self, ty: &Type, binds: &mut Vec<Local>) -> Pat {
+    pub(crate) fn name_pat(&mut self, ty: &Type, binds: &mut Vec<Local>) -> Pat {
         let id = self.name();
         binds.push(Local { id, ty: ty.clone(), is_var: false, is_member: false });
         Pat::Name(id)
     }
 
-    /// A pattern for a type. At the `top` of an arm or condition, an optional is opened. Without `binds`, it has no names.
-    pub(crate) fn pat(&mut self, ty: &Type, depth: u32, top: bool, binds: &mut Option<&mut Vec<Local>>) -> Pat {
-        if let (Type::Optional(inner), true) = (ty, top) {
-            return if self.chance(30) { Pat::None } else { self.pat(inner, depth, true, binds) };
+    /// A pattern for a type. Without `binds`, it has no names.
+    pub(crate) fn pat(&mut self, ty: &Type, depth: u32, at: At, binds: &mut Option<&mut Vec<Local>>) -> Pat {
+        if let (Type::Optional(inner), At::Top) = (ty, at) {
+            return if self.chance(30) { Pat::None } else { self.pat(inner, depth, At::Opened, binds) };
         }
         let is_enum = matches!(ty, Type::Named(def, _) if matches!(self.p.types[*def].shape, Shape::Enum(_)));
         let base = matches!(ty, Type::Named(def, _) if !matches!(self.p.types[*def].shape, Shape::Enum(_)));
         let other = |g: &mut Self, binds: &mut Option<&mut Vec<Local>>| match binds {
-            // A name for an optional at the top would open it, which the caller has done; for an enum it would be a case.
-            Some(binds) if !(top && is_enum) && g.chance(70) => g.name_pat(ty, binds),
+            // A name for an enum would be a case.
+            Some(binds) if !(at != At::Inside && is_enum) && g.chance(70) => g.name_pat(ty, binds),
             _ => Pat::Any,
         };
         if depth == 0 || base || self.chance(20) {
@@ -436,17 +462,17 @@ impl Gen {
                 let case = self.rng.below(cases.len());
                 let parts = &cases[case].1;
                 let inner = (!parts.is_empty() && self.chance(85)).then(|| {
-                    parts.iter().map(|f| self.pat(&f.ty.with(&given), depth - 1, false, binds)).collect()
+                    parts.iter().map(|f| self.pat(&f.ty.with(&given), depth - 1, At::Inside, binds)).collect()
                 });
                 Pat::Case(*def, case, inner)
             }
-            Type::Tuple(parts) => Pat::Tuple(parts.iter().map(|t| self.pat(t, depth - 1, false, binds)).collect()),
+            Type::Tuple(parts) => Pat::Tuple(parts.iter().map(|t| self.pat(t, depth - 1, At::Inside, binds)).collect()),
             Type::Optional(inner) => {
                 if self.chance(40) {
                     return Pat::None;
                 }
                 // A name would take the optional as it is.
-                match self.pat(inner, depth, false, &mut None) {
+                match self.pat(inner, depth, At::Inside, &mut None) {
                     Pat::Any => other(self, binds),
                     pat => pat,
                 }
@@ -565,6 +591,9 @@ impl Gen {
         let make = |written, args| Expr::new(Kind::Call { func, types: types.clone(), written, args }, result.clone());
         let call = make(written, args.clone());
         written |= own(&call) != Own::Fixed;
+        // Such a result is expected without its `?`, and a lambda that gives it is looked at after that.
+        let is_changed = matches!(ty, Type::Optional(_)) || self.base_of(ty) != *ty;
+        written |= is_changed && matches!(self.p.funcs[func].result, Type::Param(_));
         debug_assert_eq!(result, *ty);
         Some(make(written, args))
     }
@@ -675,9 +704,18 @@ impl Gen {
         let params = self.p.funcs[func].params.clone();
         let (mode, result) = (self.p.funcs[func].mode, self.p.funcs[func].result.with(&found));
         if mode == Mode::Static {
-            let mut args = self.args(&params, &found, false, d);
+            let generics = self.p.types[def].params.clone();
+            let is_open = !generics.is_empty() && self.chance(50);
+            // The types can't be written, so they come from the arguments or the result.
+            let of_result = self.p.funcs[func].result.clone();
+            let says = |id: &Id| of_result.any(&|t| *t == Type::Param(*id)) && !matches!(of_result, Type::Param(_));
+            if !is_open && !generics.iter().all(says) {
+                return None;
+            }
+            let mut args = self.args(&params, &found, is_open, d);
             self.arrange(&mut args, &params);
-            return Some(Expr::new(Kind::TypeCall { of, func, args }, result));
+            let call = Expr::new(Kind::TypeCall { of, func, args }, result);
+            return (!is_open || own(&call) == Own::Fixed).then_some(call);
         }
         let on = boxed(self.alone_of(&of, d));
         if mode == Mode::Computed {

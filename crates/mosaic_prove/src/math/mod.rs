@@ -308,7 +308,11 @@ impl Cx {
         for term in terms {
             // `beaten(a, b)`: b is always at least as good.
             let beaten = |a: &Term, b: &Term| {
-                let known = if largest { self.le(a, b) } else { self.le(b, a) };
+                let known = if largest {
+                    self.le(a, b)
+                } else {
+                    self.le(b, a)
+                };
                 matches!(known, Formula::Const(true))
             };
             if kept.iter().any(|other| beaten(&term, other)) {
@@ -545,7 +549,8 @@ impl Cx {
             b: b.clone(),
             when: Formula::TRUE,
         });
-        self.products.insert((b.clone(), a.clone()), product.clone());
+        self.products
+            .insert((b.clone(), a.clone()), product.clone());
         self.products.insert(key, product.clone());
         product
     }

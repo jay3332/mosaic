@@ -90,6 +90,123 @@ test('two layers: the one in front goes first', async () => {
   });
   same(m.layers.length, 2), await input('press', 'Escape'), same(taken(), ['b']), await input('press', 'Escape'), same([taken(), stage.querySelectorAll('.L').length], [['a'], 0]);
 });
+test('a layer in a view that scrolls, moves, grows or is scaled stays beside it', async () => {
+  listen();
+  const { stage, open, el } = withLayer('<p id=p style="height:40px;width:50px">inside</p>');
+  const box = document.createElement('div'), root = stage.firstChild, host = stage.querySelector('#host');
+  box.style.cssText = 'height:200px;width:500px;overflow:auto;position:absolute;top:50px;left:100px', box.append(root), stage.append(box), root.style.height = '900px';
+  const beside = async (what, x = 'left') => {
+    await frames(2);
+    const h = host.getBoundingClientRect(), r = el().getBoundingClientRect();
+    same([r[x], r.top].map(Math.round), [h[x], h.bottom + 4].map(Math.round), what);
+  };
+  open(true), await beside('at first'), box.scrollTop = 15, await beside('scrolled');
+  root.style.paddingTop = '40px', await beside('something above has grown'), host.style.height = '50px', await beside('it has grown');
+  box.style.transform = 'scale(.5) rotate(180deg)', await beside('turned'), box.style.transform = '';
+  host.animate([{ transform: 'translateX(80px)' }, { transform: 'none' }], 1000), await frames(3);
+  const at = host.getBoundingClientRect().x;
+  same([at > 110, Math.abs(el().getBoundingClientRect().x - at) < 8], [true, true]), host.getAnimations()[0].finish(), await beside('when it has moved');
+  document.dir = 'rtl', await beside('from right to left', 'right'), document.dir = '';
+  open(false), box.remove();
+});
+test('a layer in the window follows its own size and that of the window', async () => {
+  listen();
+  const { open, el } = withLayer('<p id=p style="height:40px;width:50px">inside</p>', { _anchor: 5, _gap: 10 });
+  const p = () => el().firstChild, corner = async () => { await frames(2); const r = el().getBoundingClientRect(), { clientWidth: w, clientHeight: h } = document.documentElement; return [w - r.right, h - r.bottom] };
+  open(true), same(await corner(), [10, 10]), p().style.width = '120.5px', same(await corner(), [10, 10]), p().style.height = '90px', same(await corner(), [10, 10]);
+  // Percentages are of the room, which the style sheet knows. Beside a view they are of the view.
+  same(el().style.getPropertyValue('--aw'), ''), open(false);
+  const beside = withLayer('<p>inside</p>');
+  beside.open(true), same([beside.el().style.getPropertyValue('--aw'), beside.el().style.getPropertyValue('--ah')], ['100px', '30px']), beside.open(false);
+  // One that is as wide as its parent, and ends where that does, is right at once.
+  const wide = withLayer('x', { _anchor: 8 }), host = document.querySelector('#host');
+  document.querySelector('#stage style')?.remove(), host.append(Object.assign(document.createElement('style'), { textContent: '#host > .L { width: calc(var(--aw, 300px) / 2) }' }));
+  wide.open(true), same([wide.el().getBoundingClientRect().width, wide.el().getBoundingClientRect().right], [50, host.getBoundingClientRect().right]), wide.open(false);
+});
+test('nothing is measured when all layers are gone', async () => {
+  listen();
+  const { open } = withLayer('<p>inside</p>'), { requestAnimationFrame: real } = globalThis;
+  let asked = 0;
+  open(true), await frames(2), open(false), await frames(1);
+  globalThis.requestAnimationFrame = f => (asked++, real(f)), await pause(100), globalThis.requestAnimationFrame = real, same(asked, 0);
+});
+test('a modal layer that fades out does not block the page, is seen, and can come back', async () => {
+  listen();
+  const { stage, open, el } = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true }, 'dialog');
+  const fade = { _look: { opacity: 0 }, _motion: { _ease: 'linear', _ms: 300, _wait: 0 } }, before = stage.querySelector('#before');
+  before._click = say('before'), before.focus(), open(true), el()._exit = fade, el()._enter = fade;
+  const first = el();
+  open(false), await frames(2), same([first.isConnected, getComputedStyle(first).display !== 'none', first.matches(':popover-open'), first.matches(':modal'), document.activeElement.id], [true, true, true, false, 'before']);
+  await input('click', ...middle(before)), same(taken(), ['before']);
+  open(true), same([el().matches(':modal'), m.layers.length, document.activeElement.id], [true, 1, 'in']), await pause(400), same([first.isConnected, stage.querySelectorAll('dialog').length], [false, 1]);
+  open(false), await pause(400), same(stage.querySelectorAll('dialog').length, 0);
+});
+test('a modal layer that the browser closes by itself is still up to the program', async () => {
+  listen();
+  const { open, el } = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true }, 'dialog');
+  open(true), el().close(), await pause(30), same([taken(), m.layers.length], [['dismiss'], 0]);
+  const stays = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true, _dismiss: undefined }, 'dialog');
+  stays.open(true), stays.el().close(), await pause(30), same([stays.el().matches(':modal'), m.layers.length], [true, 1]), stays.open(false);
+});
+/** A modal layer with a button, to which a menu with a button is attached. */
+const twoLayers = () => {
+  let o, dialog = false, menu = false;
+  const stage = page('<div><button id=opener>open</button><div id=other tabindex=0>other</div><!></div>', p => {
+    o = p;
+    const r = m.spot(o, o._n.lastChild, undefined, [b => {
+      const n = b._n = m.template('<dialog class=L><button id=more>more</button><p id=p>text</p><!></dialog>')();
+      m.openLayer(b, n, { _anchor: 0, _gap: 0, _modal: true, _dismiss: () => { log.push('dialog'), dialog = false, mark(o, 1) } });
+      const s = m.spot(b, n.lastChild, undefined, [b => {
+        b._n = m.template('<div popover=manual class=L><button id=item>item</button></div>')();
+        m.openLayer(b, b._n, { _anchor: 7, _gap: 0, _modal: false, _dismiss: () => { log.push('menu'), menu = false, mark(o, 1) } }), m.autofocus(b._n.firstChild);
+      }]);
+      (b._u = d => m.choose(s, menu ? 0 : 1, d))(-1);
+    }]);
+    (o._u = d => m.choose(r, dialog ? 0 : 1, d))(-1);
+  }), focus = () => document.activeElement.id;
+  return { stage, focus, set: (a, b) => turn(() => { dialog = a, menu = b, mark(o, 1) }), opener: stage.querySelector('#opener') };
+};
+test('layers in layers: the focus goes back step by step, or all the way', async () => {
+  listen();
+  const { focus, set, opener } = twoLayers();
+  opener.focus(), set(true, false), same(focus(), 'more'), set(true, true), same(focus(), 'item'), set(true, false), same(focus(), 'more'), set(false, false), same(focus(), 'opener');
+  set(true, false), set(true, true), same(focus(), 'item'), set(false, false), same([focus(), m.layers.length], ['opener', 0]);
+  set(true, true), same(focus(), 'item'), set(false, true), same(focus(), 'opener'), set(false, false);
+});
+test('layers in layers: Escape and presses', async () => {
+  listen();
+  const { stage, set, focus, opener } = twoLayers();
+  opener.focus(), set(true, true), await input('press', 'Escape'), same([taken(), focus()], [['menu'], 'more']), await input('press', 'Escape'), same([taken(), focus()], [['dialog'], 'opener']);
+  // Inside of the dialog, but outside of the menu. The menu's parent is the dialog, so it counts as inside.
+  set(true, true), await input('click', ...middle(stage.querySelector('#p'))), await frames(), same(taken(), []);
+  // On the scrim: outside of both. The dialog is not told, because the menu was.
+  await input('click', 790, 590), await frames(), same(taken(), ['menu']), await input('click', 790, 590), await frames(), same([taken(), m.layers.length], [['dialog'], 0]);
+});
+test('the focus goes nowhere when what had it is gone, disabled or on its way out', async () => {
+  listen();
+  const { focus, set, opener } = twoLayers();
+  opener.focus(), set(true, false), opener.disabled = true, set(false, false), same([focus(), document.activeElement === document.body], ['', true]), opener.disabled = false;
+  opener.focus(), set(true, false), opener.inert = true, set(false, false), same(document.activeElement === document.body, true), opener.inert = false;
+  opener.focus(), set(true, false), opener.remove(), set(false, false), same(document.activeElement === document.body, true);
+});
+test('hover_only: what it is attached to is removed', async () => {
+  listen();
+  ['pointerover', 'pointerout', 'focusin', 'focusout', 'pointerdown'].forEach(t => m.on(t, m.onHint));
+  await input('move', 700, 500);
+  let o, shown = true, made = 0;
+  const stage = page('<div style="height:100px"><!></div>', p => {
+    o = p;
+    const r = m.spot(o, o._n.firstChild, undefined, [b => {
+      const n = b._n = m.template('<button style="width:80px;height:30px">A</button>')();
+      m.hint(b, n, c => { made++, c._n = m.template('<div popover=manual class=L>tip</div>')(), m.openLayer(c, c._n, { _anchor: 7, _gap: 4, _modal: false }) });
+    }]);
+    (o._u = d => m.choose(r, shown ? 0 : 1, d))(-1);
+  }), show = v => turn(() => { shown = v, mark(o, 1) });
+  // Before it is shown, and while it is.
+  await input('move', 20, 15), await pause(50), show(false), await pause(500), same([made, m.layers.length], [0, 0]);
+  show(true), await input('move', 700, 500), await input('move', 20, 15), await until(() => made), show(false), same([m.layers.length, stage.querySelector('.L')], [0, null]);
+  show(true), await input('move', 700, 500), await input('move', 20, 15), await until(() => made === 2), await input('down'), await until(() => !m.layers.length), await input('up'), await input('move', 700, 500);
+});
 test('hover_only', async () => {
   listen();
   ['pointerover', 'pointerout', 'focusin', 'focusout', 'pointerdown'].forEach(t => m.on(t, m.onHint));
@@ -154,9 +271,49 @@ test('input methods are not disturbed', async () => {
   same([el.value, taken()], ['ni', ['ni']]), await input('compose', 'Input.imeSetComposition', { text: 'nih', selectionStart: 3, selectionEnd: 3 }), same(el.value, 'nih');
   await input('compose', 'Input.insertText', { text: 'nihao' }), same([el.value, taken().at(-1)], ['NIHAO', 'nihao']);
 });
+const compose = (text, at = text.length) => input('compose', 'Input.imeSetComposition', { text, selectionStart: at, selectionEnd: at });
+test('input methods: when composing ends, the program hears nothing that it knows', async () => {
+  listen();
+  // One that takes everything, one that takes nothing.
+  const { el } = field();
+  el.focus(), await compose('n'), await compose('ni'), await input('compose', 'Input.insertText', { text: 'ni' }), same([el.value, taken()], ['ni', ['n', 'ni']]);
+  const stubborn = field((v, old) => old).el;
+  stubborn.focus(), await compose('n'), await compose('ni'), same([stubborn.value, taken()], ['ni', ['n', 'ni']]);
+  await input('compose', 'Input.insertText', { text: 'ni' }), same([stubborn.value, taken()], ['', []]);
+  // The same can be typed again.
+  await input('type', 'n'), same([stubborn.value, taken()], ['', ['n']]);
+});
+test('input methods: max_length counts when composing ends, and cuts what was composed', async () => {
+  listen();
+  const { el, set } = field(undefined, '<input id=f>', el => el._limit = 4);
+  set('abc'), el.focus(), el.setSelectionRange(1, 1), await compose('x'), await compose('xyz'), same([el.value, taken()], ['axyzbc', ['axbc', 'axyzbc']]);
+  await input('compose', 'Input.insertText', { text: 'xyz' }), same([el.value, el.selectionStart, taken()], ['axbc', 2, ['axbc']]);
+});
+test('a value that the field cannot show as it is, and one that is set again', async () => {
+  listen();
+  const { el, set } = field(undefined, '<textarea id=f style="field-sizing:content"></textarea>');
+  set('a\r\nbcd'), el.focus(), el.setSelectionRange(3, 5), set('a\r\nbcd'), same([el.value, el.selectionStart, el.selectionEnd, taken()], ['a\nbcd', 3, 5, []]);
+  el.setSelectionRange(3, 3), await input('type', 'x'), same([el.value, el.selectionStart, taken()], ['a\nbxcd', 4, ['a\nbxcd']]);
+  set('12\r\n34\r\nbxcd'), same([el.value, el.selectionStart], ['12\n34\nbxcd', 8]);
+  const line = field(undefined, '<input id=f>');
+  line.set('one\ntwo'), line.el.focus(), await input('press', 'End'), await input('type', '!'), same([line.el.value, line.el.selectionStart, taken()], ['onetwo!', 7, ['onetwo!']]);
+});
+test('undo calls change', async () => {
+  listen();
+  const { el, text } = field();
+  el.focus(), await input('type', 'ab c'), taken(), document.execCommand('undo'), same([taken().at(-1), text()], [el.value, el.value]), same(el.value.length < 4, true);
+  document.execCommand('redo'), same([taken().at(-1), el.value], ['ab c', 'ab c']);
+});
+test('undo where the program shows something else than what was typed', async () => {
+  listen();
+  const spaced = v => v.replace(/ /g, '').replace(/(..)(?=.)/g, '$1 '), { el, text } = field(spaced);
+  el.focus(), await input('type', 'abcde'), same(el.value, 'ab cd e');
+  for (const how of ['undo', 'undo', 'redo', 'undo', 'undo', 'redo', 'redo']) document.execCommand(how), same([el.value, spaced(text())], [text(), text()], how);
+  el.setSelectionRange(9, 9), await input('type', 'f'), same([el.value, text()], [text(), spaced(text())]), taken();
+});
 test('submit, and lines', async () => {
   listen();
-  const { el } = field(undefined, '<textarea id=f></textarea>', el => el._submit = say('submit'));
+  const { el } = field(undefined, '<textarea id=f style="field-sizing:content"></textarea>', el => el._submit = say('submit'));
   const low = el.offsetHeight;
   el.focus(), await input('type', 'ab'), await input('press', 'Enter'), await input('type', 'c'), taken(), await input('press', m.isApple() ? 'Meta+Enter' : 'Control+Enter');
   same([el.value, taken()], ['ab\nc', ['submit']]), same(el.offsetHeight > low, true);
@@ -215,4 +372,93 @@ test('lazy lists with items of different height keep what is on the screen in it
     const all = Array.from(el.querySelectorAll('p'), p => +p.textContent);
     same(all, all.map((_, i) => all[0] + i));
   }
+});
+/** A lazy list where each item may have state, several views and a place in the list. */
+const listed = (items, { key = v => v.id, uses = 0, height = () => 20, style = '', body } = {}) => {
+  let o, made = [], gone = [];
+  const stage = page(`<div style="height:200px;width:200px;overflow:auto;overflow-anchor:none;${style}"><div style="display:flex;flex-direction:column;gap:4px;padding:10px 0"></div></div>`, p => {
+    o = p;
+    const r = m.spot(o, undefined, o._n.firstChild, body || ((b, v, i) => {
+      let taps = 0;
+      const n = b._n = m.template('<p style="flex:none;margin:0" tabindex=0> </p>')();
+      made.push(v.id), n.style.height = height(v) + 'px', n._click = () => { taps++, m.mark(b, 1) }, m.gone(b, () => gone.push(v.id));
+      (b._u = (d, w, j) => { v = w, i = j, n.style.height = height(v) + 'px', n.firstChild.data = `${v.id} ${i} ${taps}` })(-1, v, i);
+    }), uses, key);
+    m.eachLazy(r, items, 0), o._u = d => m.eachLazy(r, items, d);
+  }), [el] = stage.children, rows = () => [...el.querySelectorAll('p')];
+  return {
+    el, rows, set: f => turn(() => { items = f(items), mark(o, 1) }), texts: () => rows().map(p => p.textContent), taken: () => [made.splice(0), gone.splice(0)], root: () => o,
+    shown: () => { const v = el.getBoundingClientRect(); return rows().filter(p => { const r = p.getBoundingClientRect(); return r.bottom > v.top + 1 && r.top < v.bottom - 1 }).map(p => p.textContent) },
+    top: id => rows().find(p => +p.textContent.split(' ')[0] === id).getBoundingClientRect().top - el.getBoundingClientRect().top,
+  };
+};
+const numbered = (n, more) => Array.from({ length: n }, (_, id) => ({ id, ...more?.(id) }));
+test('lazy lists: an item keeps its state and knows its place, with and without keys', async () => {
+  for (const key of [v => v.id, null]) {
+    const { el, rows, texts, set } = listed(numbered(1000), { key, uses: -1 });
+    el.scrollTop = 240, await frames(3);
+    const row = rows().find(p => p.textContent === '10 10 0');
+    m.turn(row._click), same(row.textContent, '10 10 1'), el.scrollTop = 300, await frames(3), el.scrollTop = 100, await frames(3);
+    same([row.isConnected, row.textContent], [true, '10 10 1']), same(texts().map(t => +t.split(' ')[1]), texts().map((_, i) => i));
+    // One less before it: with keys the state goes with the item, without it stays at the place.
+    set(items => items.slice(1)), same(texts().find(t => t.endsWith(' 1')), key ? '10 9 1' : '11 10 1');
+  }
+});
+test('lazy lists: what has the focus or is pressed stays, however far away, in its place', async () => {
+  listen();
+  const { el, rows, texts, shown, top, taken } = listed(numbered(1000)), row = id => rows().find(p => +p.textContent.split(' ')[0] === id);
+  await frames(2);
+  const five = row(5), nine = row(9), { height } = five.getBoundingClientRect(), all = el.scrollHeight;
+  five.focus(), send(nine, 'pointerdown'), taken(), el.scrollTop = 12000, await frames(3);
+  same([five.isConnected, nine.isConnected, document.activeElement === five, texts().slice(0, 2)], [true, true, true, ['5 0 0'.replace('0', '5'), '9 9 0']]);
+  same([shown()[0], Math.round(top(5)), Math.round(top(9)), el.scrollHeight], ['499 499 0', 10 + 5 * 24 - 12000, 10 + 9 * 24 - 12000, all]);
+  send(nine, 'pointerup'), five.blur(), el.scrollTop = 12100, await frames(3), same([five.isConnected, nine.isConnected], [false, false]);
+  const last = row(500);
+  last.focus(), el.scrollTop = 0, await frames(3), same([shown()[0], Math.round(top(500)), el.scrollHeight], ['0 0 0', 10 + 500 * 24, all]), last.blur();
+});
+const send = (el, type) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7 }));
+test('lazy lists: nothing on the screen moves when only guesses change, and all moves when something above really changes', async () => {
+  const { el, set, top, shown } = listed(numbered(2000, id => ({ h: id % 7 ? 20 : 90 })), { height: v => v.h });
+  await frames(2), el.scrollTop = 20000, await frames(3);
+  const id = +shown()[2].split(' ')[0], at = top(id);
+  set(items => items.map(v => ({ ...v }))), same(top(id), at), await frames(3), same(top(id), at);
+  // One more above, and one that is on the screen gets higher.
+  set(items => [{ id: 5000, h: 50 }, ...items]), await frames(3), same(Math.abs(top(id) - at - 40) < 20, true, `${top(id)} was ${at}`);
+  const now = top(id), before = +shown()[0].split(' ')[0];
+  set(items => items.map(v => v.id === before ? { ...v, h: v.h + 30 } : v)), same(top(id), now + 30);
+});
+test('lazy lists: items far smaller than guessed fill the screen at once', async () => {
+  const { el, rows } = listed(numbered(3000), { height: () => 1, style: 'height:500px' });
+  same(rows().at(-1).getBoundingClientRect().bottom > el.getBoundingClientRect().bottom, true), el.scrollTop = 6000, await frames(3), same(rows().at(-1).getBoundingClientRect().bottom > el.getBoundingClientRect().bottom, true);
+});
+test('lazy lists: items of no view, of several, and with a layer', async () => {
+  const { el, rows, shown } = listed(numbered(600), {
+    body: (b, v) => {
+      if (v.id % 3 === 0) return void (b._n = document.createComment(''));
+      const f = m.template('<p style="flex:none;margin:0;height:20px"> </p><div popover=manual>layer</div>' + (v.id % 3 === 1 ? '<p style="flex:none;margin:0;height:30px"> </p>' : '<!>'), true)();
+      b._n = f.firstChild, b._e = f.lastChild, f.querySelector('[popover]')._layer = {}, f.querySelectorAll('p').forEach((p, i) => p.textContent = `${v.id} ${i}`);
+    },
+  });
+  await frames(2);
+  // 200 times one of 20 and 30, and one of 20, with gaps of 4.
+  const all = 200 * (20 + 30 + 20 + 3 * 4) - 4 + 20;
+  for (const at of [0, 3000, 100, all]) {
+    el.scrollTop = at, await frames(3);
+    const list = shown();
+    same([list.length > 3, new Set(rows().map(r => r.textContent)).size === rows().length], [true, true]);
+  }
+  for (let i = 0; i < all; i += 150) el.scrollTop = i, await frames(1);
+  await frames(2), same(Math.abs(el.scrollHeight - all) < 2, true, `${el.scrollHeight}, not ${all}`);
+});
+test('lazy lists: an exit is seen when an item goes, but not when it only gets far away', async () => {
+  const fade = { _look: { opacity: 0 }, _motion: { _ease: 'linear', _ms: 5000, _wait: 0 } }, { el, set, rows } = listed(numbered(500));
+  await frames(2), rows().forEach(p => p._exit = fade), el.scrollTop = 6000, await frames(3), same(rows().filter(p => p.inert).length, 0);
+  rows().forEach(p => p._exit = fade), set(items => items.filter(v => v.id !== 252)), same(rows().filter(p => p.inert).map(p => p.textContent), ['252 252 0']);
+});
+test('lazy lists: nothing listens when the list is gone', async () => {
+  const { el } = listed(numbered(500)), real = globalThis.getComputedStyle;
+  await frames(2), el.firstChild.remove(), await frames(3);
+  let looked = 0;
+  globalThis.getComputedStyle = (...a) => (looked++, real(...a)), el.append(document.createElement('div')), el.lastChild.style.height = '900px', el.scrollTop = 50, await frames(3), globalThis.getComputedStyle = real;
+  same(looked, 0);
 });

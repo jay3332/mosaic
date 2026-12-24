@@ -6,10 +6,15 @@
 const mos_app *mos_program;
 uint32_t mos_turn = 1;
 
+static void free_captures(void *block, const void *how) {
+  const mos_fn_kind *kind = how;
+  kind->drop(block);
+  mos_free(block, kind->size);
+}
 void mos_fn_free(mos_fn *fn) {
   const mos_fn_kind *kind = fn->kind;
-  if (kind->drop) kind->drop(fn);
-  mos_free(fn, kind->size);
+  if (kind->drop) mos_free_deep(fn, kind, free_captures);
+  else mos_free(fn, kind->size);
 }
 
 // Order ---------------------------------------------------------------------------------------------------------------
@@ -97,7 +102,7 @@ static uint32_t queue_at;        // how many of `queue` this pass has updated
 static mos_frame place;          // not a frame, but where the pass is: at view `pos`, or item `index` of it, of the frame `up`. Null between passes
 static struct {
   mos_inst *inst;
-  void **slot;
+  void *slot; // a pointer to its type
 } * globals;
 static uint32_t global_count, global_room;
 
@@ -109,7 +114,7 @@ void *mos_frame_new(const mos_kind *kind, uint8_t flags, mos_frame *up, uint32_t
   f->up = up;
   f->pos = (uint16_t)pos;
   f->parent = parent;
-  if (kind->mounted) row_add(&unseen, f);
+  if (kind->mounted || kind->disappear) f->flags |= MOS_FRAME_UNSEEN, row_add(&unseen, f);
   return f;
 }
 
@@ -120,32 +125,45 @@ void *mos_item_new(const mos_kind *kind, mos_frame *up, uint32_t pos, mos_node p
   return b;
 }
 
+static void free_cells(void *block, const void *how) {
+  const mos_kind *kind = how;
+  kind->drop(block);
+  mos_free(block, kind->size);
+}
 void mos_frame_free(mos_frame *f) {
-  if (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY)) f->kind->drop(f);
-  mos_free(f, f->kind->size);
+  if (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY)) mos_free_deep(f, f->kind, free_cells);
+  else mos_free(f, f->kind->size);
 }
 
 // `on appear` of a node: a frame at its place, that isn't in any other list.
 typedef struct {
   mos_frame frame;
   bool (*call)(void *cx, const void *data);
-  mos_frame *cx;
+  mos_frame *cx, **wait; // `wait` is in the frame `up`
 } appearing;
 static void send_appear(mos_frame *f) {
   appearing *a = (appearing *)f;
-  a->call(a->cx, NULL);
+  if (a->wait) *a->wait = NULL;
+  if (a->call) a->call(a->cx, NULL);
 }
 static void drop_appearing(mos_frame *f) { mos_frame_drop(f->up), mos_frame_drop(((appearing *)f)->cx); }
 static const mos_kind appearing_kind = {.name = "appear", .size = sizeof(appearing), .mounted = send_appear, .drop = drop_appearing};
-void mos_appear(mos_frame *at, uint32_t pos, bool (*call)(void *cx, const void *data), mos_frame *cx) {
+void mos_appear(mos_frame *at, uint32_t pos, bool (*call)(void *cx, const void *data), mos_frame *cx, mos_frame **wait) {
   appearing *a = mos_frame_new(&appearing_kind, 0, mos_frame_keep(at), pos, 0);
-  a->call = call, a->cx = mos_frame_keep(cx);
+  a->call = call, a->cx = mos_frame_keep(cx), a->wait = wait;
+  if (wait) *wait = &a->frame;
   mos_frame_drop(&a->frame); // the list has it now
+}
+bool mos_appeared(mos_frame **wait) {
+  if (!*wait) return true;
+  (*wait)->flags |= MOS_FRAME_REMOVED;
+  *wait = NULL;
+  return false;
 }
 
 static bool removed(const mos_frame *f) {
   if (f->kind != &appearing_kind) return f->flags & MOS_FRAME_REMOVED;
-  return (f->up->flags | ((const appearing *)f)->cx->flags) & MOS_FRAME_REMOVED;
+  return (f->flags | f->up->flags | ((const appearing *)f)->cx->flags) & MOS_FRAME_REMOVED;
 }
 
 // Newest first. A `defer` can start others, which end at their first wait. Those that rest are the `mount`s that ended: the last one first.
@@ -166,13 +184,13 @@ void mos_frame_remove(mos_frame *f, bool nodes) {
   if (nodes) mos_frame_nodes(f, mos_node_remove);
   if (f->kind->remove) f->kind->remove(f);
   if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, false);
-  if (f->kind->disappear) f->kind->disappear(f);
+  if (f->kind->disappear && !(f->flags & MOS_FRAME_UNSEEN)) f->kind->disappear(f);
   if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, true);
   if (f->kind->visit && f->owners > 1) mos_circle_maybe(f);
   mos_frame_drop(f);
 }
 
-void mos_global_add(mos_inst *service, void **slot) {
+void mos_global_add(mos_inst *service, void *slot) {
   if (global_count == global_room) {
     uint32_t room = global_room ? global_room * 2 : 8;
     globals = globals ? mos_realloc(globals, global_room * sizeof *globals, room * sizeof *globals) : mos_alloc(room * sizeof *globals);
@@ -236,6 +254,7 @@ static bool start(bool fetch) {
     started = true;
     // It may have changed more, which counts from here on.
     spread();
+    if (!queue.mixed) continue;
     row_sort(&queue, 0);
     for (i = 0; queue.items[i] != f;) i++;
   }
@@ -308,14 +327,37 @@ static void update_views(void) {
   queue = later, later = all;
 }
 
+enum { MOST_ROUNDS = 100 };
+static uint32_t rounds; // of the turn that runs, from 1; 0 between turns
+static MOS_NORETURN MOS_COLD void endless(mos_at at) { mos_stop_text("turn.endless", "watches keep changing what other watches look at", at); }
+void mos_due(mos_at at) {
+  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless(at);
+}
+
+static bool views_wait(void) {
+  for (uint32_t i = 0; i < queue.count; i++)
+    if (!removed(queue.items[i]) && queue.items[i]->dirty && queue.items[i]->kind->update) return true;
+  return false;
+}
+
 void mos_settle(void) {
-  for (int round = 0; mos_tasks_ready() || queue.count || later.count; round++) {
-    if (round == 100) mos_stop_text("turn.endless", "watches keep changing what other watches look at", 0);
+  if (rounds) { // the turn that runs handles it
+#if defined(MOS_COUNT_BLOCKS)
+    mos_stop_text("runtime.turn", "an event came while a turn was running", 0);
+#endif
+    return;
+  }
+  for (rounds = 1; mos_tasks_ready() || queue.count || later.count; rounds++) {
+    // The round after the last one only looks whether something is left to do.
+    bool over = rounds > MOST_ROUNDS;
+    if (over && mos_tasks_ready()) endless(0);
     mos_tasks_run();
     spread();
     bool watched = start(false), fetched = start(true);
+    if (over && (watched || fetched || views_wait())) endless(0);
     if (!watched && !fetched) update_views();
   }
+  rounds = 0;
   mos_circles_free(false);
   mos_turn++;
 }
@@ -330,7 +372,8 @@ bool mos_mounted(void) {
   bool ran = false;
   for (uint32_t i = 0; i < now.count; i++) {
     mos_frame *f = now.items[i];
-    if (!removed(f)) f->kind->mounted(f), ran = true;
+    f->flags &= (uint8_t)~MOS_FRAME_UNSEEN;
+    if (!removed(f) && f->kind->mounted) f->kind->mounted(f), ran = true;
     mos_frame_drop(f);
   }
   row_free(&now);
@@ -347,7 +390,7 @@ void mos_resized(void *cx, mos_size size) {
 
 typedef struct window {
   mos_frame *main;
-  mos_around around;
+  mos_around *around;
   struct window *next;
 } window;
 static window *windows;
@@ -355,29 +398,37 @@ static uint32_t window_order;
 
 // While the main component of a window is made, it has no window yet.
 static window *opening;
-static mos_around nowhere; // for services that are there without a window
+static mos_around nowhere = {.owners = MOS_STATIC}; // for services that are there without a window
 
-mos_around *mos_around_of(mos_frame *f) {
+static mos_around *around_of(const mos_frame *f) {
   while (f && f->up) f = f->up;
   for (window *w = windows; w; w = w->next)
-    if (w->main == f) return &w->around;
-  return opening ? &opening->around : windows ? &windows->around : &nowhere;
+    if (w->main == f) return w->around;
+  return opening ? opening->around : windows ? windows->around : &nowhere;
 }
+mos_around *mos_around_of(mos_frame *up) {
+  mos_around *a = around_of(up);
+  mos_keep(a);
+  return a;
+}
+void mos_around_free(mos_around *a) { mos_free(a, sizeof *a); }
 
 mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surroundings *around) {
   window *w = mos_alloc(sizeof *w);
-  *w = (window){NULL, {*around, {NULL, 0}}, windows};
+  *w = (window){NULL, mos_alloc(sizeof(mos_around)), windows};
+  *w->around = (mos_around){1, *around, {NULL, 0}};
   opening = w;
   w->main = mos_program->windows[number].open(root);
   opening = NULL;
   w->main->pos = 1;
   w->main->index = window_order++;
+  queue.mixed = queue.count > 0; // now that it has a place
   windows = w;
   return w->main;
 }
 
 void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) {
-  mos_around *a = mos_around_of(main);
+  mos_around *a = around_of(main);
   mos_surroundings old = a->now;
   a->now = *around;
   uint32_t cells = 0;
@@ -397,15 +448,18 @@ void mos_window_closed(mos_frame *main) {
   window *w = *at;
   mos_frame_remove(main, true);
   *at = w->next;
+  mos_around_drop(w->around);
   mos_free(w, sizeof *w);
+  mos_settle();
 }
 
 void mos_end(void) {
   while (windows) mos_window_closed(windows->main);
   while (global_count) {
     mos_inst *i = globals[--global_count].inst;
-    *globals[global_count].slot = NULL;
+    memset(globals[global_count].slot, 0, sizeof i);
     mos_frame_remove(&i->frame, false);
+    mos_settle();
   }
   if (globals) mos_free(globals, global_room * sizeof *globals);
   globals = NULL, global_room = 0;
@@ -449,38 +503,81 @@ static void move_item(mos_frame *f, mos_node before) {
 // Marks the items that can stay where they are: a longest rising run of old positions. The others move.
 static void mark_staying(const uint32_t *source, uint32_t n, bool *stays) {
   uint32_t *last = mos_alloc(n * 2 * sizeof *last), *before = last + n, length = 0; // item that ends the best run of each length
+  uint32_t top = 0, end = UINT32_MAX;                                                // where the longest run ends, and its item
   for (uint32_t i = 0; i < n; i++) {
-    if (source[i] == UINT32_MAX) continue;
-    uint32_t low = 0, high = length;
-    if (length && source[last[length - 1]] < source[i]) low = length; // usual: nothing moved
+    uint32_t old = source[i];
+    if (old == UINT32_MAX) continue;
+    if (length == 0 || top < old) { // usual: nothing moved
+      before[i] = end, last[length++] = i;
+      top = old, end = i;
+      continue;
+    }
+    uint32_t low = 0, high = length - 1;
     while (low < high) {
       uint32_t middle = (low + high) / 2;
-      if (source[last[middle]] < source[i]) low = middle + 1;
+      if (source[last[middle]] < old) low = middle + 1;
       else high = middle;
     }
     before[i] = low ? last[low - 1] : UINT32_MAX;
     last[low] = i;
-    if (low == length) length++;
+    if (low == length - 1) top = old, end = i;
   }
-  for (uint32_t i = length ? last[length - 1] : UINT32_MAX; i != UINT32_MAX; i = before[i]) stays[i] = true;
+  for (uint32_t i = end; i != UINT32_MAX; i = before[i]) stays[i] = true;
   mos_free(last, n * 2 * sizeof *last);
 }
 
-// Finds the old item for each new one from `start` up to `end`. False when a key is there twice, and the items that were skipped at
-// both ends might not be the right ones.
+// Finds the old item for each new one from `start` up to `end`. When it is known that no key is there twice in the old items, most are found without a
+// table: at the place after the last one that was found, or at the same place as before. Gives false when a key is there twice, and the items that were
+// skipped at both ends, or found without the table, might not be the right ones.
 typedef struct {
   const mos_each_kind *kind;
   void *cx;
   uint32_t from;
   mos_frame **old;
   uint32_t old_count, start, end, old_start, old_end;
-  uint32_t *source, *hashes;
-  bool *taken, *repeated;
+  uint32_t *source, *hashes; // hashes only of those that weren't found without the table
+  bool *taken, *repeated, once;
 } matching;
 
+// The last step for a few that weren't found: looks through all old items once.
+enum { FEW = 4 };
+static bool match_few(const matching *m, uint32_t left) {
+  uint32_t which[FEW], hashes[FEW];
+  if (left == 0) return true;
+  for (uint32_t i = 0, k = 0; k < left; i++)
+    if (m->source[i] == UINT32_MAX) which[k] = i, hashes[k++] = m->hashes[i] = m->kind->hash(m->cx, m->from + m->start + i);
+  for (uint32_t j = 0; j < m->old_count; j++) {
+    uint32_t hash = m->old[j]->hash;
+    for (uint32_t k = 0; k < left; k++) {
+      if (MOS_LIKELY(hashes[k] != hash) || !m->kind->same(m->cx, m->from + m->start + which[k], m->old[j])) continue;
+      if (m->taken[j] || j < m->old_start || j >= m->old_end) return false;
+      m->source[which[k]] = j, m->taken[j] = true;
+    }
+  }
+  for (uint32_t k = 1; k < left; k++)
+    for (uint32_t l = 0; l < k; l++)
+      if (hashes[k] == hashes[l] && m->source[which[k]] == UINT32_MAX) *m->repeated = true;
+  return true;
+}
+
 static bool match_keys(const matching *m) {
-  uint32_t count = m->old_count + (m->end - m->start), mask = 15;
-  bool all = m->start == 0 && m->old_start == 0 && m->old_end == m->old_count, right = true;
+  uint32_t many = m->end - m->start, left = many;
+  bool right = true;
+  if (m->once) {
+    bool (*same)(void *, uint32_t, mos_frame *) = m->kind->same, *taken = m->taken;
+    uint32_t *source = m->source, next = m->old_start, old_end = m->old_end;
+    void *cx = m->cx;
+    left = 0;
+    for (uint32_t i = 0; i < many; i++) {
+      uint32_t index = m->from + m->start + i, j = next, there = m->old_start + i;
+      bool found = j < old_end && !taken[j] && same(cx, index, m->old[j]);
+      if (!found && j != there) j = there, found = j < old_end && !taken[j] && same(cx, index, m->old[j]);
+      if (found) source[i] = j, taken[j] = true, next = j + 1;
+      else source[i] = UINT32_MAX, left++;
+    }
+    if (left <= FEW) return match_few(m, left);
+  }
+  uint32_t count = m->old_count + left, mask = 15;
   while (mask < count + count / 2) mask = mask * 2 + 1;
   size_t size = ((size_t)mask + 1) * sizeof(uint32_t);
   uint32_t *table = memset(mos_alloc(size), 0, size);
@@ -490,26 +587,28 @@ static bool match_keys(const matching *m) {
     while (table[at]) at = (at + 1) & mask;
     table[at] = j + 1;
   }
-  for (uint32_t i = m->start; i < m->end && right; i++) {
-    uint32_t hash = m->hashes[i - m->start], at = hash & mask, found = UINT32_MAX;
+  for (uint32_t i = 0; i < many && right; i++) {
+    if (m->once && m->source[i] != UINT32_MAX) continue;
+    uint32_t index = m->from + m->start + i, hash = m->kind->hash(m->cx, index), at = hash & mask, found = UINT32_MAX;
+    m->hashes[i] = hash;
     for (; table[at]; at = (at + 1) & mask) {
       uint32_t j = table[at] - 1;
       if (j >= m->old_count) { // a new item without an old one
         if (m->hashes[j - m->old_count] == hash) *m->repeated = true;
         continue;
       }
-      if (m->old[j]->hash != hash || !m->kind->same(m->cx, m->from + i, m->old[j])) continue;
+      if (m->old[j]->hash != hash || !m->kind->same(m->cx, index, m->old[j])) continue;
       if (m->taken[j] || j < m->old_start || j >= m->old_end) {
         *m->repeated = true;
-        if (!all) right = false;
+        if (m->once) right = false;
         continue;
       }
       found = j;
       break;
     }
-    m->source[i - m->start] = found;
+    m->source[i] = found;
     if (found != UINT32_MAX) m->taken[found] = true;
-    else table[at] = m->old_count + (i - m->start) + 1;
+    else table[at] = m->old_count + i + 1;
   }
   mos_free(table, size);
   return right;
@@ -580,15 +679,13 @@ static void update_each(mos_each *each, const mos_each_kind *kind, void *cx, uin
   size_t taken_size = old_count;
   bool *taken = memset(mos_alloc(taken_size), 0, taken_size);
   uint32_t middle = end - start, *source = mos_alloc(middle * 2 * sizeof *source);
-  matching m = {kind, cx, from, old, old_count, start, end, start, old_end, source, source + middle, taken, &repeated};
-  for (uint32_t i = 0; i < middle; i++) m.hashes[i] = kind->hash(cx, from + start + i);
+  matching m = {kind, cx, from, old, old_count, start, end, start, old_end, source, source + middle, taken, &repeated, !each->repeated};
   if (!match_keys(&m)) {
     mos_free(source, middle * 2 * sizeof *source);
     start = 0, end = count, old_end = old_count, middle = count, same_end = 0;
     source = mos_alloc(middle * 2 * sizeof *source);
     memset(taken, 0, taken_size);
-    m = (matching){kind, cx, from, old, old_count, 0, count, 0, old_count, source, source + middle, taken, &repeated};
-    for (uint32_t i = 0; i < middle; i++) m.hashes[i] = kind->hash(cx, from + i);
+    m = (matching){kind, cx, from, old, old_count, 0, count, 0, old_count, source, source + middle, taken, &repeated, false};
     match_keys(&m);
   }
 
@@ -769,10 +866,14 @@ void mos_slot_show(mos_slot *slot, mos_view view, mos_frame *up, uint32_t pos, m
 
 void mos_slot_change(mos_slot *slot, mos_view view, mos_frame *up, uint32_t pos, mos_node parent) {
   if (slot->kind == view.kind && (!view.kind || view.kind->change(slot->shown, view.of))) return;
+  mos_view_keep(view); // what goes can change the cell that `view` comes from
   mos_slot_remove(slot, true);
   mos_slot_show(slot, view, up, pos, parent, mos_node_after(up, pos));
+  mos_view_drop(view);
 }
 
+static void free_view(void *of, const void *how) { ((const mos_view_kind *)how)->free(of); }
+void mos_view_end(mos_view v) { mos_free_deep(v.of, v.kind, free_view); }
 void mos_view_free(void *frame) { mos_frame_free(frame); }
 bool mos_view_same(mos_frame *shown, void *frame) { return ((mos_shown *)shown)->view.of == frame; }
 
@@ -847,7 +948,7 @@ bool mos_source_changed(mos_source *source, uint32_t cells) {
   for (mos_link *link = source->links; link; link = link->next) {
     mos_frame *f = &link->who->frame;
     uint32_t dirty = follow(link, cells).dirty;
-    if (!(dirty & ~f->dirty)) continue;
+    if (f->flags & MOS_FRAME_REMOVED || !(dirty & ~f->dirty)) continue;
     news = true;
     if (!(f->flags & MOS_FRAME_QUEUED)) mos_queue(f);
     f->dirty |= dirty;

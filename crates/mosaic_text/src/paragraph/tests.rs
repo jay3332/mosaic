@@ -574,6 +574,7 @@ fn clusters_in_reading_order() {
         Clusters {
             glyphs,
             rtl,
+            simple: false,
             end: 5,
         }
         .map(|c| (c.start, c.end, c.advance))

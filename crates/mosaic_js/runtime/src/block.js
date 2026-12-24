@@ -1,12 +1,12 @@
 // Nodes and blocks: templates, `if`, `match`, `for`, slots.
-import { owner, adopt, kill, flag, upTo, VIEWS } from './tree.js';
-import { leave, exits, enter, beforeMoves } from './motion.js';
+import { owner, adopt, kill, flag, now, upTo, top, turn, VIEWS } from './tree.js';
+import { leave, leavers, beforeLeaving, enter, beforeMoves, freshNodes } from './motion.js';
 
 /** Gives a function that makes the node in `html`, or with `many` a fragment with all of them. */
 export const template = (html, many) => {
   let node;
   return () => {
-    if (adopting._nodes) return nextAdopted();   //?ADOPT
+    if (adopting._nodes) return nextAdopted(html);   //?ADOPT
     return (node ||= parse(html, many)).cloneNode(true);
   };
 };
@@ -21,19 +21,37 @@ export const parse = (html, many) => {
 // The first screen, which is in the HTML already. In the order in which the program makes them, the first node of each template has an attribute `_`, or is a
 // comment that begins with `_`. Its value is how many nodes further the last one is.
 export const adopting = { _nodes: null, _i: 0 };
-export const nextAdopted = () => {
+export const nextAdopted = html => {
   let n = adopting._nodes.snapshotItem(adopting._i++), last = n;
   const count = n.nodeType === 8 ? n.data.slice(1) : n.getAttribute('_');
+  if (!html.startsWith(n.nodeType === 8 ? '<!' : '<' + n.localName)) throw n;
   for (let i = +count; i--;) last = last.nextSibling;
   return count ? { firstChild: n, lastChild: last } : n;
 };
-/** Runs `make` with the nodes that are in the page. */
-export const withAdopted = make => {
-  adopting._nodes = document.evaluate('//*[@_]|//comment()[starts-with(.,"_")]', document, null, 7);
-  const result = make();
-  adopting._nodes = null;
-  return result;
+/** In `make`, templates give the nodes of `into`. All of them have to be used. */
+export const withAdopted = (make, into) => {
+  adopting._i = 0;
+  adopting._nodes = document.evaluate('.//*[@_]|.//comment()[starts-with(.,"_")]', into, null, 7);
+  try {
+    make();
+    if (adopting._i < adopting._nodes.snapshotLength) throw into;
+  } finally {
+    adopting._nodes = null;
+  }
 };
+/** Starts the program with the nodes that are in `into`. If they aren't those that it makes, because something has changed the page, it begins again with an empty one. */
+export const runAdopted = (make, into) => turn(() => {
+  freshNodes().add(into);                                      //?ENTER
+  try {
+    withAdopted(() => make(top), into);
+  } catch (error) {
+    console.warn('the HTML is not that of this program', error);   //?DEV
+    while (top._in.length) kill(top._in.pop());
+    top._made = {}, top._services = 0;                         //?SCOPE
+    into.textContent = '';
+    placeNodes(make(top), into, null);
+  }
+});
 /** Runs `make` for something that depends on the visitor, and is not in the page. */
 export const withoutAdopted = make => {
   const nodes = adopting._nodes;
@@ -44,12 +62,12 @@ export const withoutAdopted = make => {
 };
 
 export const lastOf = b => b._e || b._n;
-/** Puts the nodes of a block before `at`. */
-export const placeNodes = (b, parent, at) => {
+/** Puts the nodes of a block before `at`. `how` is a method of nodes. */
+export const placeNodes = (b, parent, at, how = 'insertBefore') => {
   if (adopting._nodes && b._n.parentNode === parent) return;   //?ADOPT
   for (let n = b._n, next; n; n = next) {
     next = b._e && n !== b._e ? n.nextSibling : null;
-    parent.insertBefore(n, at);
+    parent[how](n, at);
   }
 };
 /** Puts a component before `at`, a node of the template, and gives the node that the template goes on with. */
@@ -98,6 +116,7 @@ export const spot = (up, at, parent, make, uses, key) => {
 export const parentOf = r => r._parent || r._at.parentNode;
 export const insertBlock = (r, b, before) => {
   placeNodes(b, parentOf(r), before);
+  now._at &&= r;                                               //?ORDER
   enter(b);                                                    //?ENTER
 };
 /** The marker comes after what was found in the page. */
@@ -106,7 +125,7 @@ export const settleMarker = r => { if (adopting._nodes && r._at && r._in.length)
 /** Removes all blocks of a place, the last one first, and empties the list. */
 export const dropAll = (r, blocks) => {
   if (r._parent
-    && !r._leaving?.size && !blocks.some(exits)                //?EXIT
+    && !r._leaving?.size && ![...leavers.values()].some(at => at)   //?EXIT
   ) {
     while (blocks.length) kill(blocks.pop());
     r._parent.textContent = '';
@@ -121,6 +140,8 @@ export const choose = (r, which, d, v) => {
     return;
   }
   upTo(r, d);                                                  //?ORDER
+  beforeLeaving(r);                                            //?EXIT
+  beforeMoves(r);                                              //?PLACES
   r._v = which;
   r._in = [];
   if (b) drop(b);
@@ -136,7 +157,11 @@ export const choose = (r, which, d, v) => {
 /** A `for` without keys: the position is the identity. */
 export const each = (r, items, d) => {
   const blocks = r._in, kept = Math.min(blocks.length, items.length);
-  if (blocks.length !== items.length) upTo(r, d);              //?ORDER
+  if (blocks.length !== items.length) {
+    upTo(r, d);                                                //?ORDER
+    beforeLeaving(r);                                          //?EXIT
+    beforeMoves(r);                                            //?PLACES
+  }
   if (!kept) dropAll(r, blocks);
   while (blocks.length > kept) drop(blocks.pop());
   for (let i = kept; i < items.length; i++) makeItem(r, items[i], i, r._at);
@@ -180,6 +205,7 @@ export const rearrange = (r, items, start) => {
   const key = r._key, old = r._in, n = items.length, m = old.length;
   let end = n, oldEnd = m, i, j, b, k, found, matched = 0, last = -1, moved = false;
   while (end > start && oldEnd > start && ((b = old[oldEnd - 1])._v === items[end - 1] || key(b._v) === key(items[end - 1]))) end--, oldEnd--;
+  beforeLeaving(r);                                            //?EXIT
   beforeMoves(r);                                              //?PLACES
   for (;;) {
     found = new Map;
@@ -197,6 +223,8 @@ export const rearrange = (r, items, start) => {
     end = n, oldEnd = m;
   }
   const blocks = r._in = Array(n);
+  // Without holes, in case a first screen is given up in the middle.
+  if (!m) blocks.length = 0;                                   //?ADOPT
   for (i = 0; i < start; i++) blocks[i] = old[i];
   for (i = end; i < n; i++) blocks[i] = old[i - n + m];
   if (found.size) for (i = start; i < end; i++) {
@@ -224,10 +252,14 @@ export const rearrange = (r, items, start) => {
   }
   if (moved) {
     keepLongest(blocks.slice(start, end).filter(b => b._was >= 0));
+    const parent = parentOf(r), active = document.activeElement;
     for (i = end, k = after; i-- > start; k = b._n) {
       b = blocks[i];
-      b._was === -2 ? insertBlock(r, b, k) : b._was === -1 || placeNodes(b, parentOf(r), k);
+      b._next = undefined;
+      // `moveBefore` keeps the focus, animations, layers and what is scrolled.
+      b._was === -2 ? insertBlock(r, b, k) : b._was === -1 || placeNodes(b, parent, k, parent.moveBefore ? 'moveBefore' : 'insertBefore');
     }
+    active === document.activeElement || active.focus({ preventScroll: true });
   }
   settleMarker(r);                                             //?ADOPT
   return start;
@@ -254,14 +286,19 @@ export const view = (make, args) => {
   return v;
 };
 export const viewWith = (v, args) => ({ _view: v, _args: args });
+/** The bits of all cells. Not -1, which is for what is new. */
+export const EVERY = 0x7fffffff;
 /** Shows a `View` value, or nothing for `undefined`. */
 export const show = (r, v, d) => {
   let b = r._in[0];
   if (b && v && b._of === v._view) {
-    if (b._v !== v._args) b._u?.(0, b._v = v._args);
+    // Whoever shows it has cells of its own, so all that depends on the arguments is looked at.
+    if (b._v !== v._args) b._u?.(EVERY, b._v = v._args);
     return;
   }
   upTo(r, d);                                                  //?ORDER
+  beforeLeaving(r);                                            //?EXIT
+  beforeMoves(r);                                              //?PLACES
   r._in = [];
   if (b) drop(b);
   if (v) {

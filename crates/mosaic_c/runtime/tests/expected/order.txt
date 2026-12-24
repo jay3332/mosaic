@@ -150,3 +150,96 @@ b is 31
 # 14
 mounts_that_never_end
 stopped: turn.endless: each layout or `mount` makes more to lay out in turn 103
+# 15
+watch_writes_what_it_reads
+n is 1
+n is 2
+n is 3
+n is 4
+# 16
+watch_never_settles
+stopped: turn.endless: watches keep changing what other watches look at in turn 2
+# 17
+watch_nan
+changed
+# 18
+watch_there_and_back
+open is true
+# 19
+sleeping_for_no_time
+--
+turn 1
+turn 2
+turn 3
+# 20
+sleeping_for_no_time_in_a_test
+stopped: turn.endless: no time passes in turn 103
+# 21
+await_that_does_not_wait
+quick
+got 1
+clicked
+slow
+slow
+end
+# 22
+child_that_tells_its_parent_at_once
+a is ready
+b is ready
+c is ready
+# 23
+event_for_something_that_is_gone
+inner
+app
+# 24
+load_of_a_load
+mail of nobody
+mail of Ana
+# 25
+load_that_counts_its_runs
+try 1 of a
+try 2 of b
+# 26
+load_that_never_waits
+fetch 1
+fetch 2
+ready with 20
+# 27
+reload_in_a_defer
+start 1
+stopped
+start 2
+stopped
+start 2
+start 2
+# 28
+mount_changes_state
+app is mounted
+panel is 300 wide
+# 29
+services_around_services
+make default
+make with
+make outer
+make inner
+make slot
+outer: default with outer
+inner: default with outer inner
+slot: default with slot
+app: default with
+# 30
+replaced_services_see_each_other
+tick
+tick
+paid
+# 31
+sizes_that_never_settle
+stopped: turn.endless: each frame is the reason for another one in turn 103
+# 32
+sizes_that_depend_on_sizes
+a is 520 wide
+b is 500 wide
+c is 480 wide
+d is 460 wide
+c is 460 wide
+d is 420 wide

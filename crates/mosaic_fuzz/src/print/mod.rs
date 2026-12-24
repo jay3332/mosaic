@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::fmt::Write;
 
 use crate::ast::*;
+use crate::ui::View;
 
 pub use case::{case, script};
 pub use expr::{char_literal, literal, string_literal};
@@ -26,11 +27,32 @@ pub fn program(program: &Program) -> String {
     printer.out
 }
 
+/// The text of one item.
+pub fn item(program: &Program, item: &Item) -> String {
+    let mut printer = Printer::new(program);
+    printer.item(item);
+    printer.out
+}
+
 /// The text of an expression, on one line.
 pub fn expression(program: &Program, e: &Expr) -> String {
     let mut printer = Printer::new(program);
     printer.is_flat = true;
     printer.expr(e, 0);
+    printer.out
+}
+
+/// The text of a statement.
+pub fn statement(program: &Program, stmt: &Stmt) -> String {
+    let mut printer = Printer::new(program);
+    printer.stmt(stmt);
+    printer.out
+}
+
+/// The text of a view.
+pub fn view(program: &Program, view: &View) -> String {
+    let mut printer = Printer::new(program);
+    printer.view(view);
     printer.out
 }
 

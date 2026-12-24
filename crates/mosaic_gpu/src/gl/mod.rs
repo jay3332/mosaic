@@ -173,6 +173,19 @@ impl Gl {
         } else {
             None
         };
+        if gl.has("GL_ANGLE_provoking_vertex") {
+            let set = find(c"glProvokingVertexANGLE");
+            // SAFETY: the function with this name has this type, and null is `None`.
+            let set = unsafe {
+                std::mem::transmute::<*const c_void, Option<unsafe extern "system" fn(Enum)>>(set)
+            };
+            if let Some(set) = set {
+                // All vertices of a shape have the same numbers. If the first one may provide them, as in Direct3D, there
+                // is less to do.
+                // SAFETY: the context is current, and this is GL_FIRST_VERTEX_CONVENTION.
+                unsafe { set(0x8e4d) };
+            }
+        }
         let status = name.map_or(null(), find);
         // SAFETY: a function with one of these names has this type, and null is `None`.
         gl.api.glGetGraphicsResetStatus = unsafe {
@@ -639,7 +652,7 @@ impl Device for Gl {
         let Some(&mut GlBuffer { name, kind, size }) = self.buffers.get(buffer.0) else {
             return;
         };
-        if offset as usize + data.len() > size as usize {
+        if data.is_empty() || offset as usize + data.len() > size as usize {
             return;
         }
         let target = self.use_buffer(kind, name);
@@ -788,6 +801,10 @@ impl Device for Gl {
     }
 
     fn pipeline(&mut self, info: &PipelineInfo) -> Result<Pipeline, String> {
+        let count: usize = info.layouts.iter().map(|l| l.attributes.len()).sum();
+        if count > MAX_ATTRIBUTES {
+            return Err("too many attributes".into());
+        }
         let vertex = self.compile(c::VERTEX_SHADER, info.shader.glsl[0])?;
         let fragment = self.compile(c::FRAGMENT_SHADER, info.shader.glsl[1]);
         let program = fragment.and_then(|fragment| {
@@ -810,7 +827,7 @@ impl Device for Gl {
         gl!(self.glGenVertexArrays(1, &raw mut array));
         self.use_array(array);
         let mut attributes = [None; MAX_ATTRIBUTES];
-        let mut index = 0;
+        let mut slots = attributes.iter_mut().enumerate();
         for (i, layout) in info.layouts.iter().enumerate() {
             for &(kind, offset) in layout.attributes {
                 let (size, kind, whole, normalized) = match kind {
@@ -819,8 +836,8 @@ impl Device for Gl {
                     Attribute::Color => (4, c::UNSIGNED_BYTE, false, true),
                     Attribute::Uint(n) => (n, c::UNSIGNED_INT, true, false),
                 };
-                let Some(slot) = attributes.get_mut(index) else {
-                    return Err("too many attributes".into());
+                let Some((index, slot)) = slots.next() else {
+                    break;
                 };
                 *slot = Some(GlAttribute {
                     layout: i as u8,
@@ -833,7 +850,6 @@ impl Device for Gl {
                 });
                 gl!(self.glEnableVertexAttribArray(index as u32));
                 gl!(self.glVertexAttribDivisor(index as u32, layout.instances.into()));
-                index += 1;
             }
         }
         Ok(Pipeline(self.pipelines.add(GlPipeline {

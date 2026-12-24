@@ -332,6 +332,14 @@ impl Surface {
         }
     }
 
+    pub fn size(&self, expected: (u32, u32)) -> (u32, u32) {
+        match self {
+            Self::Angle(surface) => surface.size(expected),
+            // Windows are only resized while the program listens.
+            Self::Driver(_) => expected,
+        }
+    }
+
     pub fn has_ages(&self) -> bool {
         matches!(self, Self::Angle(surface) if surface.has_ages())
     }

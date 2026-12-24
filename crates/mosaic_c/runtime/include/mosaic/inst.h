@@ -32,9 +32,9 @@ typedef struct mos_kind {
   // a frame also needs `at`, where position 0 is the start of its own list.
   void (*nodes)(mos_frame *f, void (*each)(mos_node node));
   void (*mounted)(mos_frame *f);    // after its first layout: starts every `mount`
-  void (*disappear)(mos_frame *f);  // `on disappear` of its nodes, last to first, after the tasks were cancelled
+  void (*disappear)(mos_frame *f);  // `on disappear` of its nodes, last to first, after the tasks were cancelled. Not before the first layout
   // Only for instances.
-  bool (*watch)(mos_inst *i);  // starts each `watch` whose value differs; true when one started
+  bool (*watch)(mos_inst *i);  // calls mos_due and starts, for each `watch` whose value differs; true when one started
   bool (*fetch)(mos_inst *i);  // the same for each `async computed` whose inputs differ or that has to reload
   bool (*spread)(mos_inst *i); // tells the followers of its sources which cells changed: gives what mos_source_changed gives
   void (*tell)(mos_inst *i, uint32_t cells); // these may have changed: mos_source_stale
@@ -65,6 +65,7 @@ enum {
   MOS_FRAME_AGAIN = 8,   // look at its watches in the next round
   MOS_FRAME_ITEM = 16,   // of a `for`
   MOS_FRAME_EMPTY = 32,  // its cells were released, though it still has owners
+  MOS_FRAME_UNSEEN = 64, // waits for its first layout; when it is removed before, it doesn't disappear
 };
 
 // An instance of a component or service.
@@ -96,8 +97,20 @@ mos_node mos_node_after(mos_frame *f, uint32_t pos);
 mos_node mos_node_first(mos_frame *f); // or 0
 void mos_frame_nodes(mos_frame *f, void (*each)(mos_node node)); // calls `each` with every outermost node; `f` may be null
 // For a node with `on appear`: calls `call(cx, NULL)` after its first layout. `pos` is the position of the node in the frame `at`; for a handler at the
-// use of a component, `at` is its instance and `pos` is 0.
-void mos_appear(mos_frame *at, uint32_t pos, bool (*call)(void *cx, const void *data), mos_frame *cx);
+// use of a component, `at` is its instance and `pos` is 0. A node in a branch can be gone before that, so it has a cell `wait` in `at`, null at first.
+// One with only `on disappear` has it too, and a null `call`. All others have a null `wait`.
+void mos_appear(mos_frame *at, uint32_t pos, bool (*call)(void *cx, const void *data), mos_frame *cx, mos_frame **wait);
+// When such a node is removed: whether it had its first layout. Only then it gets `on disappear`.
+bool mos_appeared(mos_frame **wait);
+
+// Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
+MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
+  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, id);
+}
+// `claim()` in a gesture, which is an instance with its node as `parent`.
+MOS_INLINE void mos_claim(const mos_inst *gesture) {
+  if (!(gesture->frame.flags & MOS_FRAME_REMOVED)) mos_node_claim(gesture->frame.parent);
+}
 
 // Changing cells ------------------------------------------------------------------------------------------------------
 
@@ -105,7 +118,7 @@ void mos_queue(mos_frame *f);
 // After writing cells: `cells` are their bits, and `computed` those of every computed cell that depends on them.
 MOS_INLINE void mos_changed(mos_inst *i, uint32_t cells, uint32_t computed) {
   if (!(i->frame.flags & MOS_FRAME_QUEUED)) mos_queue(&i->frame);
-  i->frame.dirty |= cells;
+  i->frame.dirty |= cells; // what only watches read has no bit
   i->frame.stale |= computed;
   if (i->frame.kind->tell) i->frame.kind->tell(i, cells | computed);
 }
@@ -113,6 +126,9 @@ MOS_INLINE void mos_changed(mos_inst *i, uint32_t cells, uint32_t computed) {
 // In `update`: an `if`, `match`, `for`, slot or component at `pos` is going to make, remove or update something. What changed by itself and comes
 // before it in the tree is updated first. Everything that can be observed happens in the order of the tree in this way.
 void mos_walk(mos_frame *f, uint32_t pos);
+
+// Before a `watch` or `async computed` starts, `at` its place: stops the program when the turn has had its 100 rounds.
+void mos_due(mos_at at);
 
 // The same as mos_changed for properties, set by the parent while it updates. After all of them, mos_frame_update brings the child up to date at once.
 void mos_props_changed(mos_inst *i, uint32_t cells, uint32_t computed);
@@ -179,8 +195,9 @@ MOS_INLINE mos_view mos_view_keep(mos_view v) {
   if (v.of) mos_keep(v.of);
   return v;
 }
+void mos_view_end(mos_view v); // `of` has no owner any more
 MOS_INLINE void mos_view_drop(mos_view v) {
-  if (v.of && mos_left(v.of)) v.kind->free(v.of);
+  if (v.of && mos_left(v.of)) mos_view_end(v);
 }
 extern const mos_view_kind mos_no_view; // an empty one; `of` is null
 extern const mos_view_kind mos_text_view; // `of` is a mos_str
@@ -267,7 +284,7 @@ typedef struct mos_link {
   const mos_follow *map; // for each cell of the source
 } mos_link;
 void mos_follow_start(mos_link *link, mos_source *to, mos_inst *who, const mos_follow *map);
-void mos_follow_end(mos_link *link);
+void mos_follow_end(mos_link *link); // in `drop`, before releasing what has the source: computed cells follow also after the frame was removed
 void mos_source_stale(mos_source *source, uint32_t cells);
 bool mos_source_changed(mos_source *source, uint32_t cells); // true when a follower didn't know
 // Before computing a cell that depends on a source: from then on, changes of the source are told again.
@@ -275,14 +292,20 @@ MOS_INLINE void mos_look(mos_link *link) { link->to->told = 0; }
 
 // What is provided for a service or context to views at `pos` of `up`, or null when nothing is.
 const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
-// A default implementation, made when first needed. `slot` is a global of the program, and null again after mos_end.
-void mos_global_add(mos_inst *service, void **slot);
+// A default implementation, made when first needed. `slot` is the address of the global of the
+// program that points to it, which is null again after mos_end.
+void mos_global_add(mos_inst *service, void *slot);
 // Facts about the window that a frame is in: window.width and so on. The cells of `source` are numbered MOS_AROUND_….
 typedef struct mos_around {
+  uint32_t owners; // the window, and every frame that reads them
   mos_surroundings now;
   mos_source source;
 } mos_around;
-mos_around *mos_around_of(mos_frame *f);
+mos_around *mos_around_of(mos_frame *up); // when a frame in `up` is made; owned. Keeps the last values when the window is closed
+void mos_around_free(mos_around *a);
+MOS_INLINE void mos_around_drop(mos_around *a) {
+  if (mos_left(a)) mos_around_free(a);
+}
 enum { MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME };
 
 #endif

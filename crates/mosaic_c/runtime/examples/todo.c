@@ -551,28 +551,33 @@ static void Todo_write(mos_writer *w, const Todo *x) {
 }
 static bool Todo_read(mos_reader *r, Todo *out) {
   static const char *const names[] = {"id", "text", "done"};
-  mos_spot at[3];
+  mos_spot at[3 + 1];
   if (!mos_json_fields(r, names, 3, at)) return false;
-  if (!mos_json_go(r, at[0])) return mos_json_no_field(r, "id");
-  if (!mos_json_read_str(r, &out->id)) return mos_json_in(r, "id");
-  if (!mos_json_go(r, at[1])) {
+  for (uint32_t i; (i = mos_json_field(r, at, 3)) < 3;) {
+    bool ok = false;
+    switch (i) {
+      case 0: ok = mos_json_read_str(r, &out->id); break;
+      case 1: ok = mos_json_read_str(r, &out->text); break;
+      case 2: ok = mos_json_read_bool(r, &out->done); break;
+    }
+    if (!ok) {
+      mos_json_in_field(r, names, at, i);
+      goto fail;
+    }
+  }
+  if (!mos_json_has(at[0])) {
+    mos_json_no_field(r, "id");
+    goto fail;
+  }
+  if (!mos_json_has(at[1])) {
     mos_json_no_field(r, "text");
-    goto fail_1;
+    goto fail;
   }
-  if (!mos_json_read_str(r, &out->text)) {
-    mos_json_in(r, "text");
-    goto fail_1;
-  }
-  if (!mos_json_go(r, at[2])) out->done = false;
-  else if (!mos_json_read_bool(r, &out->done)) {
-    mos_json_in(r, "done");
-    goto fail_2;
-  }
+  if (!mos_json_has(at[2])) out->done = false;
   return true;
-fail_2:
-  mos_str_drop(out->text);
-fail_1:
-  mos_str_drop(out->id);
+fail:
+  if (mos_json_has(at[1])) mos_str_drop(out->text);
+  if (mos_json_has(at[0])) mos_str_drop(out->id);
   return false;
 }
 MOS_JSON_LIST(List_Todo, Todo, Todo_write, Todo_read)
@@ -1245,7 +1250,7 @@ static bool TextField_43_pointer_down(void *cx, const void *data) {
   TextField *self = cx;
   MOS_UNUSED(data);
 #line 52 "std/ui/fields.mos"
-  mos_focus_to(self->inst.frame.root, MOS_STR(s_input));
+  mos_focus_in(&self->inst, MOS_STR(s_input));
   return true;
 }
 #line 1252 "todo.c"
@@ -1675,9 +1680,11 @@ static void Toasts_update(mos_frame *f, uint32_t dirty) { Toasts_show((Toasts *)
 static void Toasts_remove(mos_frame *f) {
   Toasts *self = (Toasts *)f;
   mos_each_remove(&self->for_201, false);
-  mos_follow_end(&self->link_toasts);
 }
-static void Toasts_drop(mos_frame *f) { mos_frame_drop(&((Toasts *)f)->toasts->inst.frame); }
+static void Toasts_drop(mos_frame *f) {
+  Toasts *self = (Toasts *)f;
+  mos_follow_end(&self->link_toasts), mos_frame_drop(&self->toasts->inst.frame);
+}
 static const mos_kind Toasts_kind = {.name = "Toasts", .size = sizeof(Toasts), .update = Toasts_update, .remove = Toasts_remove, .drop = Toasts_drop, .at = Toasts_at, .nodes = Toasts_nodes};
 static Toasts *Toasts_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node before) {
   Toasts *self = mos_frame_new(&Toasts_kind, MOS_FRAME_INST, up, pos, parent);
@@ -2198,12 +2205,11 @@ static void App_remove(mos_frame *f) {
   App *self = (App *)f;
   mos_frame_remove(&self->toasts_75->inst.frame, false);
   mos_frame_remove(&self->page_55->inst.frame, false);
-  mos_follow_end(&self->link_todos);
 }
 static void App_drop(mos_frame *f) {
   App *self = (App *)f;
   List_Todo_drop(self->shown), mos_str_drop(self->draft);
-  mos_frame_drop(&self->toasts->inst.frame), mos_frame_drop(&self->todos->inst.frame);
+  mos_follow_end(&self->link_todos), mos_frame_drop(&self->toasts->inst.frame), mos_frame_drop(&self->todos->inst.frame);
 }
 static const mos_kind App_kind = {.name = "App", .size = sizeof(App), .update = App_update, .remove = App_remove, .drop = App_drop, .at = App_at};
 

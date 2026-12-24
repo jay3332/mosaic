@@ -1,0 +1,148 @@
+//! The command `mosaic-fuzz`.
+
+mod run;
+#[cfg(feature = "check")]
+mod variants;
+
+use std::process::ExitCode;
+
+use crate::make::{self, Case, Features, Settings};
+
+const HELP: &str = "\
+mosaic-fuzz show <kind> <seed>      writes one program and what it does
+mosaic-fuzz run <kind>              writes many programs and compares the parts
+mosaic-fuzz shrink <kind> <seed>    makes a program small for which something is wrong
+mosaic-fuzz rules [code]            tries all programs with one mistake, each alone
+
+Kinds: pure      a function that uses all of the language without interfaces
+       ui        components, with a script of what is done with them
+       mistakes  both, with one mistake
+       changed   both, in two forms that mean the same
+
+  --from N --count N     the seeds
+  --size N --depth N     how large programs are
+  --mixing N --stops N   how many of 100 programs have a feature, or stop
+  --only a,b --without c the features
+  --parts syntax,check,interp,opt
+  --shrink               makes the first program of each kind of finding small
+  --kind text            shows or shrinks only what has this in its kind
+  --all                  shows more of each finding
+";
+
+/// What the command line says.
+#[derive(Clone)]
+struct Options {
+    words: Vec<String>,
+    from: u64,
+    count: u64,
+    set: Settings,
+    parts: Vec<String>,
+    all: bool,
+    shrink: bool,
+    kind: String,
+}
+
+fn options(args: Vec<String>) -> Result<Options, String> {
+    let mut o = Options {
+        words: Vec::new(),
+        from: 0,
+        count: 1000,
+        set: Settings::default(),
+        parts: Vec::new(),
+        all: false,
+        shrink: false,
+        kind: String::new(),
+    };
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if !arg.starts_with("--") {
+            o.words.push(arg);
+            continue;
+        }
+        if arg == "--all" || arg == "--shrink" {
+            *(if arg == "--all" { &mut o.all } else { &mut o.shrink }) = true;
+            continue;
+        }
+        let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
+        let long = || value.parse::<u64>().map_err(|_| format!("{value} isn't a number"));
+        let number = || value.parse::<u32>().map_err(|_| format!("{value} isn't a number"));
+        let mut features = |on: bool| {
+            value.split(',').try_for_each(|name| {
+                let is_known = o.set.allowed.set(name, on);
+                if is_known { Ok(()) } else { Err(format!("there is no feature {name}, only {}", Features::NAMES.join(" "))) }
+            })
+        };
+        match arg.as_str() {
+            "--from" => o.from = long()?,
+            "--count" => o.count = long()?,
+            "--size" => o.set.size = number()?,
+            "--depth" => o.set.depth = number()?,
+            "--mixing" => o.set.mixing = number()?,
+            "--stops" => o.set.stops = number()?,
+            "--without" => features(false)?,
+            "--only" => {
+                o.set.allowed = Features::none();
+                value.split(',').try_for_each(|name| {
+                    if o.set.allowed.set(name, true) { Ok(()) } else { Err(format!("there is no feature {name}")) }
+                })?;
+            }
+            "--kind" => o.kind = value,
+            "--parts" => o.parts = value.split(',').map(str::to_string).collect(),
+            _ => return Err(format!("there is no option {arg}")),
+        }
+    }
+    Ok(o)
+}
+
+/// The kind and the seed of the program that is meant.
+fn chosen(o: &Options) -> Result<(&str, u64), String> {
+    let kind = o.words.get(1).ok_or("which kind?")?;
+    let seed = o.words.get(2).and_then(|s| s.parse().ok()).ok_or("which seed?")?;
+    Ok((kind, seed))
+}
+
+fn case(kind: &str, seed: u64, set: Settings) -> Result<Case, String> {
+    match kind {
+        "pure" => Ok(make::pure(seed, set)),
+        "ui" => Ok(make::interface(seed, set)),
+        _ => Err(format!("there are no programs of the kind {kind} here")),
+    }
+}
+
+/// Runs the command with these arguments.
+pub fn main(args: Vec<String>) -> ExitCode {
+    on_large_stack(|| answer(args))
+}
+
+/// Runs something on a thread whose stack is large enough for the deepest calls of a program, also in builds that aren't
+/// optimized.
+pub fn on_large_stack<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
+    let thread = std::thread::Builder::new().stack_size(1 << 30).spawn(run).expect("a thread can start");
+    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn answer(args: Vec<String>) -> ExitCode {
+    let result = options(args).and_then(|o| {
+        let what = [o.words.first(), o.words.get(1)].map(|w| w.map_or("", String::as_str));
+        match what {
+            #[cfg(feature = "check")]
+            ["rules", _] => Ok(variants::rules_alone(&o)),
+            #[cfg(feature = "check")]
+            ["run", "mistakes" | "changed"] => Ok(variants::run(&o)),
+            #[cfg(feature = "check")]
+            ["show" | "shrink", "mistakes" | "changed"] => variants::show(&o).map(|()| true),
+            ["show", _] => run::show(&o).map(|()| true),
+            ["shrink", _] => run::shrink(&o).map(|()| true),
+            ["run", _] => run::run(&o),
+            _ => Err(HELP.to_string()),
+        }
+    });
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::from(2)
+        }
+    }
+}

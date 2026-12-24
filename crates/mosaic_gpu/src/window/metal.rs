@@ -46,6 +46,10 @@ impl Surface {
         match *self {}
     }
 
+    pub fn size(&self, _: (u32, u32)) -> (u32, u32) {
+        match *self {}
+    }
+
     pub fn has_ages(&self) -> bool {
         match *self {}
     }

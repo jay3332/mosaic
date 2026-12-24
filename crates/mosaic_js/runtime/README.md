@@ -35,34 +35,37 @@ tests/        node tests/run.mjs [part of a file name] [part of a test name]
 
 *Statements.* Each `export` is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those and `TASKS`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `SHARED`, `PLACES`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `ENTER` from `EXIT`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER` and `SHARED`; `WATCH` from `ROUTER` with `followHistory`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `SHARED`, `PLACES`, `EXIT`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `ENTER` from `EXIT`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER` and `SHARED`; `WATCH` from `ROUTER` with `followHistory`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
 
 *Names.* Properties that begin with `_` (the runtime's) or `$` (fields of structs, members of services) get short names, the most used first, and the same ones in the runtime and in generated code. Everything else belongs to the browser. No short name may be one of `reserved`, because `_click` and others are put on elements. `_x` and `$x` are never names of variables.
 
-*Start.* Generated code ends with listeners for what the program uses, then the start:
+*Start.* Generated code ends with listeners for what the program uses, then one of these three:
 
 ```js
 on('click', onClick);
 turn(App, top);                                    // App finds its nodes in the page
 run(App, document.body);                           // or it makes them
-turn(() => withAdopted(() => App(top)));           // or finds them in the order in which it makes them, see 16
+runAdopted(App, document.body);                    // or finds them in the order in which it makes them, see 16
 ```
+
+Before the first one, a program with `enter` has `freshNodes().add(document)`: what is there from the start doesn't enter.
 
 | Used by the program | Listeners |
 |---|---|
-| `click`, `href` | `on('click', onClick)` |
-| `double_click`, `context_menu` | `on('dblclick', onDoubleClick)`, `on('contextmenu', onContextMenu)` |
-| `pointer_…`, `drag`, `long_press`, gestures | `on('pointerdown', onPointerDown)`, `pointermove` `onPointerMove`, `pointerup` `onPointerUp`, `pointercancel` `onPointerCancel` |
+| `click`, `href` | `on('click', onClick)`, and `keydown` `onRepeat` if the program has no `onKeyDown` |
+| `double_click` | `on('dblclick', onDoubleClick)` |
+| `context_menu`, `long_press` | `on('contextmenu', onContextMenu)`, and those of the next line |
+| `pointer_…`, `drag`, gestures | `on('pointerdown', onPointerDown)`, `pointermove` `onPointerMove`, `pointerup` `onPointerUp`, `pointercancel` `onPointerCancel` |
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
 | `focus.to`, `focus.clear` | `mousedown` `onMouseDown`, `pointerdown` `onPointerDown` |
 | `TextInput` | `input` `onInput`, `compositionend` `onComposed` |
 | layers with `dismiss` or `.pointer` | `document.addEventListener('pointerdown', onPointed, true)`, `document.addEventListener('click', onClickOutside, true)` |
-| layers | `addEventListener('resize', placeLayers)`, `document.addEventListener('scroll', placeLayers, true)` |
+| layers | `addEventListener('resize', placeLayers)` |
 | `hover_only` | `onHint` for `pointerover pointerout pointerdown focusin focusout` |
 | `animate` with a spring | `transitionrun` `onTransition` |
 
@@ -98,20 +101,25 @@ const Stepper = (up, step, change) => {            // property step, event chang
 
 *Computed.* One that only views read is a variable that `_u` sets before its users, under the bits it depends on. One that is cheap is a function. Otherwise `const total = memo(o, bits, () => …)`, and `total()` gives the value. A computed that a computed reads adds its bits to the reader's.
 
-*Lifetime.* In this order in the constructor: cells, `load`s, `watchSize`, `mount`s, views, `gone`s, `watch`es, then `startLoads(o)`.
+*Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, `watchSize`, `mount`s, views, `watch`es.
 
 ```js
 mount(o, () => …);                                 // `mount { … }` without `await` and `defer`
 mount(o, () => start(o, function* () {             // with them
   try { …; yield parked } finally { stop() }       // `defer stop()`: `parked` keeps it until the instance is removed
 }()));
-gone(o, () => …);                                  // `disappear` of a view; b instead of o in a block
-mount(b, () => …, n1);                             // `appear` of the view n1
+mount(b, () => …, n1);                             // `appear` of the view n1; o instead of b outside of a block
+mount(b, () => gone(b, () => …), n1);              // `disappear`: only a view that has appeared can
 ```
 
 `kill(o)` removes an instance, inside first, and in it: tasks, the latest first, then `gone`s, the last first, then parked `defer`s. Blocks do it, never generated code.
 
-*Order.* Parts of views that are marked update from the outside in, in the order of the tree. With the part `ORDER`, a component that is out of date is updated just before something that comes after it in the source is made, updated or removed. Only effects can tell the difference, so programs that have none in views leave it out.
+*Order.* Parts of views that are marked update from the outside in, in the order of the tree. With the part `ORDER`, a component that is out of date is updated just before something that comes after it in the source is made, updated or removed. Only effects can tell the difference, so programs that have none in views leave it out. With it, `_u` has to
+
+- call `upTo(x, d)` before it computes anything for a place, a component or a `provide`, because what comes before may still change cells: `if (d & 6) upTo(r, d), choose(r, busy ? 0 : 1, d)`,
+- compute conditions, items and properties only if one of their own cells is in `d`, and otherwise use the last value: `choose(r, d & 2 ? v0 = busy ? 0 : 1 : v0, d)`.
+
+`tests/order.page.js` compiles random programs in this way, and compares them with the specification's model.
 
 ## 3. Nodes
 
@@ -148,10 +156,11 @@ const r1 = spot(o, undefined, n4, makeItem, 2);             // everything in n4:
 
 They are called whenever something in the condition, the items, or the contents of the blocks has changed; what doesn't need an update costs a comparison. In the constructor `d` is -1.
 
-- `uses` of a loop are the bits that its contents depend on besides the item. If the items may be changed in place (section 6), add the bit of the list. If the loop uses the position, use -1.
+- `uses` of a loop are the bits of the cells that its contents depend on besides the item, and not those of the list. Only if the items may be changed in place (section 6), add the bit of the list. If the loop uses the position, use -1.
 - If no bit of the list is in `d`, `eachBlock(r, d)` is enough.
-- In a block, compare fields to find out what to do: `if (row.$label !== v.$label) t0.data = v.$label; row = v`.
+- In a block, compare fields to find out what to do: `if (row.$label !== v.$label) t0.data = v.$label; row = v`. An item that may be changed in place is the same object before and after, so compare with what was shown: `if (v0 !== (v0 = v.$label)) t0.data = v0`.
 - What a block's handlers read has to be a variable that `_u` sets.
+- Places inside of a block see the names that it binds as cells with a bit of their own, which its `_u` adds to `d` when the value is new: `b._u = (d, v) => { if (row !== v) row = v, d |= 256; if (d & 257) choose(r0, …, d) }`.
 
 *Views as values.* `View` arguments are made by the user of the component and shown by the component:
 
@@ -214,7 +223,7 @@ Evaluate what is on the right side and the indexes first, from left to right, th
 *A second place.* When a value gets into a place besides the one it was read from, `share(x)` takes the owner away, so whoever changes it next copies. This is needed when a value that was read from a variable, a cell, a field or an item
 
 - is assigned to another slot or put into a collection, a struct, a tuple, an enum or an optional,
-- is captured by a function that lives longer than the statement,
+- is captured by a function that lives longer than the statement: a lambda has the values from when it was made, except for members of the component, which it reads when it runs,
 - is given to a property, a context, `emit`, or an argument that the called function stores,
 - is remembered by a `watch` or an `async computed`,
 - is looped over, or used by a call, while the code in the loop or call may change where it came from.
@@ -230,7 +239,7 @@ watch(o, () => share(items), save, sameItems);
 
 - when it is only read: views, loops and calls that can't change the source,
 - for a new value: a literal, `filter`, `map`, `rows.concat(…)`,
-- when a slot isn't used afterwards and its value goes into **another slot** or is returned (`var made = []; …; return made`),
+- when a variable of the function itself isn't used afterwards and its value goes into **another slot** or is returned (`var made = []; …; return made`). Never for a parameter, the item of a loop, or a part of one: whoever called still has it,
 - for something that was just removed from a collection and goes into a slot,
 - for types without collections inside. Structs of ints and strings are never changed in place, see below, so they can be in many places.
 
@@ -254,7 +263,7 @@ It is needed for a value that goes **into a collection or struct**, even if its 
 | `var x = a[1]`, `x.push(0)` | `x = share(a[1]); x = ownList(x, 1); x.push(0)` | `x` |
 | `a[1] = b[0]` | `u = share(b[0]); a = ownList(a, 1); a[1] = u` | nothing |
 
-`tests/ownership.node.mjs` makes random programs with nested lists, maps, structs, functions and captures, compiles them by these rules, and compares every value after every step with a model that copies everything. It also checks that changes of one item in a list of 10,000 copy nothing.
+`tests/ownership.node.mjs` makes random programs with nested lists, maps and structs, loops in loops that change what they go through, functions that change and return what they get, and captures, compiles them by these rules, and compares every value after every step with a model that copies everything. It also checks that changes of one item in a list of 10,000 copy nothing.
 
 ## 7. Tasks, `watch`, `async computed`
 
@@ -269,22 +278,24 @@ const save = function* () {
   } finally { saving = false, mark(o, 1) }         // defer
 };
 n0._click = () => start(o, save());                // async handlers and calls without await: a task of the instance
-const t = start(o, save());                        // let t = start save()
-yield* join(t); cancel(t);                         // await t; t.cancel()
+const t = start(o, save());                        // let t = spawn save()
+yield* join(t);                                    // await t
 yield* all([begin(o, f()), begin(o, g())]);        // await (f(), g())
 yield* mapAsync(o, items, x => load(x), 4);        // await items.map_async(load, at_once: 4)
 yield* sleep(300); yield* frame();                 // clock.sleep, clock.frame
 ```
 
-- A task belongs to the instance `o`, or the block `b`, whose removal cancels it. Cancelling runs `finally` from the inside out, at the `yield` where it waits.
+- A task belongs to the instance `o`, whose removal cancels it, also when a handler or an `appear` in a block has started it. Cancelling runs `finally` from the inside out, at the `yield` where it waits.
 - A handler that doesn't wait is an ordinary function.
+- `all` cancels its parts, the last one first, when whoever waits is cancelled. Tasks with names go on.
+- `sleep` counts from the time at which the turn began, so timers of the same length that a turn starts end in the order in which they were started.
 - A new operation of the platform: `yield wait(done => { …; return () => { /* stop it */ } })` inside a `function*`. `done(value)` runs a turn. `settled(promise)` waits for a promise.
 - What can be ready at once and must not run a turn: return without `yield`.
 
 ```js
 const w0 = watch(o, () => query, () => start(o, search()), same);   // watch query { … }
 const list = load(o, 4, true, () => query, () => find(query));      // async computed list = find(query)
-startLoads(o);
+startLoads(o);                                                      // right after the last `load`, before the views
 ```
 
 - `watch(o, read, run, same)`: several values are an array, with a `same` for it. `run` gives the task if the block is async, which is cancelled when the value changes again, after the new value is remembered. `read` calls `share` for collections.
@@ -352,16 +363,27 @@ If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftK
 
 Several handlers for one event of a node, from a component, its users and gestures, are one function that calls them in order: the root view's own first. For `key` it ends with the first that gives `true`.
 
-*Gestures.* The body of a gesture is written into the component, with its cells. `claim()` is `claim(n0)`, and the node calls `mayClaim(n0)` when it is made, so that a finger doesn't scroll from then on. Handlers of a gesture run before those of the view.
+*Gestures.* The body of a gesture is written into the component, with its cells. It is an object of its own beside the node, whose handlers run before those of the view, in one turn with them:
+
+```js
+const g0 = { _el: n0, _down: e => …, _move: e => …, _up: e => …, _cancel: e => { …; if (!holding(g0)) phase = 0 } };
+n0._gestures = [g0, g1];                           // in the order of the source
+mayClaim(n0);                                      // if one of them calls `claim`: a finger then doesn't scroll from there on
+```
+
+`claim()` is `claim(g0)`. `holding(g0)` tells whether it still has a press that it has claimed, in which case `pointer_cancel` of another one doesn't lead back to the first phase. Its `key` and `hover` are part of the handlers of the node, before the node's own.
+
+*Presses.* With a finger, a view without `long_press` that listens to `context_menu` gets that after half a second. After a drag, a long press or a claimed press there is no `click`. With the part `TURNED` positions are those in the view before it was turned or scaled.
 
 *Disabled* views and what is in them get no events. Removed nodes don't either.
 
 ## 10. Focus, keys, text fields
 
-- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn.
+- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`.
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
+- Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, or else the root view of the program.
 - Enter and Space click, Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
-- `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. `growField(n1)` after that for `multiline`.
+- `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. While an input method composes, the program gets each text once, and what it wants instead is shown when that is over. `growField(n1)` after that for `multiline`.
 
 ## 11. Layers
 
@@ -374,10 +396,11 @@ const r0 = spot(o, undefined, n0, [b => {
 }]);
 ```
 
-- `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; `placeLayers` runs at the end of each turn.
-- `_dismiss` is `undefined` without a handler.
+- `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; layers are placed again at the end of each turn, when their size or that of the window changes, and before each frame while one is open that is attached to a view, so also while something scrolls or moves.
+- `_dismiss` is `undefined` without a handler. The program decides: a layer that it doesn't close stays, whatever the browser would do.
 - `hover_only`: `const r = hint(o, n0, b => …)` instead of a place, and `choose(r, r._v, d)` to update it.
 - Its enter and exit are like those of other views, also the scrim's. `data-flipped` is there while it is on the other side of its anchor.
+- When it is removed while it has the focus, that goes back to where it was before, if that is still there.
 - Handlers around it get nothing from inside.
 
 ## 12. Motion
@@ -385,27 +408,29 @@ const r0 = spot(o, undefined, n0, [b => {
 ```js
 const quick = { _ease: 'cubic-bezier(.16,1,.3,1)', _ms: 120, _wait: 0, _spring: undefined };
 const settle = { _ease: 'linear(0,…,1)', _ms: 330, _wait: 0, _spring: [420, 38, 1] };
-n0._enter = n0._exit = { _look: { opacity: 0, transform: 'translate(0,12px)' }, _motion: quick, _collapse: false, _deep: false };
+n0._enter = n0._exit = { _look: { opacity: 0, transform: 'translate(0,12px)' }, _motion: quick, _collapse: false };
 n0._motion = settle;                               // animate
 ```
 
 - Constants are computed at build time: `spring` and `easingOf` give the points of `linear()`. For computed ones `motionOf(motion)`, `transitionOf(transition, usual)`.
-- `_look` lists only what differs from the normal look, `opacity` times the view's own. `_deep` is `with_parent`; a leaving one also has the attribute `data-leave`.
+- `_look` lists only what differs from the normal look, `opacity` times the view's own.
+- `enter` runs when a view is put into something that was on the screen in the frame before; what is inside of a new view doesn't have one of its own. One that is made while its `exit` runs goes on from where that is.
+- `with_parent`: an `exit` that also runs together with what is around it has `_exit` and the attribute `data-leave`. An `enter` like that is an animation in CSS, and so is one that repeats.
+- While a view leaves, it keeps its place on the screen but takes no room (`position: absolute`), unless it collapses. Its parent gets `position: relative` for that if it has none, so what is in the parent must not depend on that.
 - `animate` of size and look is `transition` in CSS. `_motion` is needed for moving among siblings, springs that are interrupted, and `shared`.
-- `shared: name`: `gone(b, shareView(n0, name))`.
-- An `enter` that repeats is an animation in CSS.
+- `shared: name`: `gone(b, shareView(n0, name, settle))`, with the view's `animate`. If the name changes, call what `shareView` gave, and `shareView` again.
 
 ## 13. Scroll, `lazy`, `layout`, `draw`
 
 - `stickToEnd(n0)` when it is made. Its content is one element.
-- `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks more than two screens away are removed, with their state.
+- `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are pressed. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
 - `draw`: `const again = drawing(n0, (c, size) => { fillRect(c, …) })`, and `again()` the same way. Functions of the canvas have their names in `canvas.js`, with `c` first.
 
 ## 14. Links and the router
 
-- `<a href>` works by itself. For a link that may lead into the app: `n0._go = place => router.$open(place)`, set if `isInternal(href)`. A click with a modifier key stays with the browser.
-- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`.
+- `<a href>` works by itself. For a link that may lead into the app: `n0._go = place => router.$open(place)`, set if `isInternal(href)` and one of the program's routes fits it. A click with a modifier key stays with the browser.
+- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
 
 ## 15. Platform services
@@ -414,15 +439,15 @@ n0._motion = settle;                               // animate
 |---|---|
 | `http.send` | `yield* send(request)` |
 | `storage` | `getKept setKept removeKept` |
-| `files` | `yield* readText readBytes writeFile removeFile listFiles openFiles`; `saveFile` |
+| `files` | `yield* readText readBytes writeFile removeFile listFiles`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
 | `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)` |
 | `random.float` | `randomFloat()` |
-| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(title, text, url)` |
+| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
 | `window` | `setTitle openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`, `setTheme(name)` |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
-| `image.bytes` | `imageFrom(bytes)` |
+| `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
 | `live` on something that appears | `announce(node, assertive)` |
 
 ## 16. The first screen
@@ -431,8 +456,10 @@ The HTML has the nodes that the program would make. It finds them in one of two 
 
 *By place*, for a root component that is there once: `document.body.firstElementChild`, and from there as in a template. Nothing is needed in the HTML.
 
-*By order*, for blocks and components: in `withAdopted(make)` each call of a template gives the next node that has the attribute `_`, or a comment that begins with `_`. So the HTML has `_` on the first node of each template, in the order in which the program makes them. A template with several nodes has `_=2`, how many nodes further the last one is; a comment `<!--_2-->`.
+*By order*, for blocks and components: in `withAdopted(make, into)` each call of a template gives the next node that has the attribute `_`, or a comment that begins with `_`. So the HTML has `_` on the first node of each template, in the order in which the program makes them. A template with several nodes has `_=2`, how many nodes further the last one is; a comment `<!--_2-->`.
 
+- All nodes of `into` that are marked have to be used. If they don't fit, because something has changed the page or the HTML is that of another version, `runAdopted` makes everything new. It looks at the kind of each marked node, and not at the rest: nodes that something adds in between are not noticed.
+- An empty text is written as a space, because otherwise there is no text node. The first update makes it empty.
 - The marker of a place has to be in the HTML after its blocks. `settleMarker` finds it there.
 - After a place or a component go on from what follows it: `r0._at.nextSibling`, and the result of `put`.
 - What depends on the visitor isn't in the HTML, and is made in `withoutAdopted(() => …)`: its nodes are inserted.
@@ -445,28 +472,29 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 
 | Part | Bytes |
 |---|---|
-| instances and turns | 180, besides what `counter` has |
-| blocks | 290 |
-| tasks | 310 |
-| contexts, services, theme | 510 |
-| events, gestures, drag | 1,570 |
-| focus and keys | 650 |
-| text fields | 310 |
-| layers | 540 |
-| scroll, sizes, lazy lists | 800 |
-| motion | 550 |
-| links and router | 310 |
-| `layout` | 600 |
-| canvas | 1,230 |
-| platform services | 1,060 |
-| numbers | 690 |
-| colors | 1,000 |
-| JSON | 580 |
-| text | 350 |
-| ownership, maps with other keys | 360 |
+| instances and turns | 160, besides what `counter` has |
+| blocks | 620 |
+| tasks | 410 |
+| `watch`, `async computed` | 90 |
+| contexts, services, theme | 570 |
+| events, gestures, drag | 1,840 |
+| focus and keys | 770 |
+| text fields | 360 |
+| layers | 650 |
+| scroll, sizes, lazy lists | 1,220 |
+| motion | 490 |
+| links and router | 440 |
+| `layout` | 590 |
+| canvas | 1,240 |
+| platform services | 1,270 |
+| numbers | 820 |
+| colors | 1,060 |
+| JSON | 640 |
+| text | 340 |
+| ownership, maps with other keys | 460 |
 
-Everything together is 18.0 kB. Without the canvas and the functions of numbers, colors, JSON and text it is 13.6 kB.
-`hello` has no JavaScript, `counter` 570 bytes of it with the program itself, `rows` 2,300, `todo` 9,800.
+What several modules use counts for none of them. Everything together is 19.8 kB. Without the canvas and the functions of numbers, colors, JSON and text it is 15.2 kB.
+`hello` has no JavaScript, `counter` 570 bytes of it with the program itself, `rows` 2,350, `todo` 10,170.
 
 - The fastest update is one that finds nothing to do. `each` and `eachKeyed` compare every item by identity, which for 1,000 rows takes 2 µs, but 50 the first time, before the browser has compiled it.
 - Clearing a place that is everything in its element is one operation, unless something in it has an exit.

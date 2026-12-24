@@ -228,7 +228,12 @@ impl Geometry {
         } else {
             wants.fills_y() | (wants.y.is(|y| matches!(y, Tall::Auto | Tall::Hug)) & shrinks)
         };
-        self.make_item((base, inset), least, style.max_height.clone(), (grow, flexes))
+        self.make_item(
+            (base, inset),
+            least,
+            style.max_height.clone(),
+            (grow, flexes),
+        )
     }
 
     /// The height of the content, or 0 if it only matters in a case that can't be.
@@ -241,7 +246,12 @@ impl Geometry {
     }
 
     /// How `parent` divides its width or height among its children. `None` stands for the window around the root.
-    pub(crate) fn shares(&mut self, parent: Option<NodeId>, sideways: bool, top: NodeId) -> Rc<Shares> {
+    pub(crate) fn shares(
+        &mut self,
+        parent: Option<NodeId>,
+        sideways: bool,
+        top: NodeId,
+    ) -> Rc<Shares> {
         let key = (parent.unwrap_or(top), sideways, parent.is_none());
         if let Some(shares) = self.shares.get(&key) {
             return shares.clone();
@@ -338,7 +348,10 @@ impl Geometry {
     ) -> Vec<Term> {
         let mut sizes = held.to_vec();
         if self.has_small_weights(children, growers, sideways)
-            && self.nodes_of(children).iter().any(|id| self.is_unknown(*id))
+            && self
+                .nodes_of(children)
+                .iter()
+                .any(|id| self.is_unknown(*id))
         {
             // Something unknown may have a weight too, which matters where all of them together are less than 1.
             let why = self.cx.note("how something unknown shares space");
@@ -371,7 +384,9 @@ impl Geometry {
             sizes[only] = self.cx.only_if(&when, size);
             return sizes;
         }
-        let why = self.cx.note("how several views share the space that is left");
+        let why = self
+            .cx
+            .note("how several views share the space that is left");
         let growth = self.cx.loose_real(why, Range::from(0));
         let mut first_free = space.clone();
         for (i, child) in children.iter().enumerate() {
@@ -427,8 +442,7 @@ impl Geometry {
             }
         }
         let takes_all = Formula::or(takes_all);
-        self.cx
-            .fact_when(growing, takes_all.implies(sum.eq(space)));
+        self.cx.fact_when(growing, takes_all.implies(sum.eq(space)));
         sizes
     }
 
@@ -475,7 +489,9 @@ impl Geometry {
             sizes[only] = self.cx.max([space - others, floor]);
             return sizes;
         }
-        let why = self.cx.note("how several views share the space that is missing");
+        let why = self
+            .cx
+            .note("how several views share the space that is missing");
         let shrunk = self.cx.loose_real(why, Range::new(0, 1));
         let mut floors = Term::zero();
         for (i, child) in children.iter().enumerate() {

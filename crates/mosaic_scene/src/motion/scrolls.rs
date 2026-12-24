@@ -1,8 +1,8 @@
-//! Scrolls that move without anyone holding them: after a finger let go, back from beyond their end, and to a place that
-//! a key, a wheel or the focus asked for.
+//! Scrolls that move without anyone holding them: after a finger let go, back from beyond their end, and to a place
+//! that a key, a wheel or the focus asked for.
 //!
-//! Each axis moves for itself, along `offset + pull`: beyond the end, everything further is pull. What happens at the end
-//! goes by the system: on Apple's, a scroll flies beyond it and springs back; elsewhere it stops there.
+//! Each axis moves for itself, along `offset + pull`: beyond the end, everything further is pull. What happens at the
+//! end goes by the system: on Apple's, a scroll flies beyond it and springs back; elsewhere it stops there.
 
 use super::curve::Way;
 use super::offset;
@@ -409,9 +409,9 @@ fn goal_of(scene: &Scene, ix: u32, roll: &Roll) -> Point {
     )
 }
 
-/// Called by `input` when a finger lets go of a scroll that it moved. `velocity` is that of the offset, in px per second:
-/// the opposite of the finger's. The scroll goes on and slows down, and what is pulled beyond the end goes back. With
-/// `reduced_motion` it only goes back, at once.
+/// Called by `input` when a finger lets go of a scroll that it moved. `velocity` is that of the offset, in px per
+/// second: the opposite of the finger's. The scroll goes on and slows down, and what is pulled beyond the end goes
+/// back. With `reduced_motion` it only goes back, at once.
 pub(crate) fn fling(scene: &mut Scene, ix: u32, velocity: Point) {
     if scene.takes_no_time() {
         scene.roll(ix, Course::Rest, Course::Rest);
@@ -466,7 +466,11 @@ pub(crate) fn glide(scene: &mut Scene, ix: u32, to: Point) {
     };
     let now = scene.now;
     let side = |(at, speed): (f64, f64), to: f32, low: f32, high: f32| {
-        let to = if to.is_nan() { low } else { to.clamp(low, high) };
+        let to = if to.is_nan() {
+            low
+        } else {
+            to.clamp(low, high)
+        };
         Course::spring(at, f64::from(to), speed, now, false)
     };
     let x = side(x, to.x, low.x, high.x);
@@ -498,10 +502,7 @@ pub(crate) fn push(scene: &mut Scene, ix: u32, by: Point) {
             true => to - within,
             false => 0.0,
         };
-        let left = offset(
-            left(to.x, within.x, pull.x),
-            left(to.y, within.y, pull.y),
-        );
+        let left = offset(left(to.x, within.x, pull.x), left(to.y, within.y, pull.y));
         scene.set_pull(ix, left);
         fling(scene, ix, Point::default());
     }

@@ -383,6 +383,8 @@ MOS_NORETURN void mos_stopped(const char *code, const char *message, size_t byte
 void mos_warned(const char *code, const char *message, const char *file, uint32_t line);
 
 // What the library calls in the program ---------------------------------------------------------------------------------
+// Each is called between turns. What happens while a turn runs, such as a view that loses the focus because it is removed, or an operation that is
+// finished as soon as it starts, waits until the turn is over, and is then left out when its node or operation is gone.
 
 typedef struct mos_surroundings {
   double window_width, window_height;
@@ -393,7 +395,7 @@ typedef struct mos_surroundings {
 
 void mos_start(const mos_app *app);                    // before anything else
 struct mos_frame *mos_window_open(uint32_t window, mos_node root, const mos_surroundings *around);
-void mos_window_closed(struct mos_frame *window);      // removes everything in it
+void mos_window_closed(struct mos_frame *window);      // removes everything in it; a whole turn
 void mos_surroundings_set(struct mos_frame *window, const mos_surroundings *around); // then mos_settle
 void mos_settle(void);   // ends a turn: resumes tasks, starts watches, updates views
 // After a layout, in tree order, for each root that asked and has another size; then the `resize` handlers of nodes, and then mos_settle, all in one turn.
@@ -402,7 +404,7 @@ bool mos_mounted(void);  // after a layout without new sizes: a turn with `mount
 void mos_finished(mos_op *op, void *result);           // moves the result out of `result`; a whole turn
 double mos_wake_at(void);                              // when the next timer is due, by mos_time, or infinity
 void mos_wake(double now); // a turn for each timer that is due by then, but not for those that these turns start
-void mos_end(void);        // removes services and everything that is left, for tests that look for leaks
+void mos_end(void);        // the end of the program: a turn for each window that is left, and for each service
 
 extern const mos_app *mos_program;
 extern uint32_t mos_turn; // counts from 1

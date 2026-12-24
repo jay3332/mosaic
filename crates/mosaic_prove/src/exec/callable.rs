@@ -12,7 +12,13 @@ const DEEPEST_CALLABLE: u32 = 6;
 
 impl Machine<'_> {
     /// A function that isn't followed may stop the program, and do everything that its declaration says.
-    pub(super) fn unfollowed(&mut self, func: &Func, what: &str, scope: Option<&Scope>, args: &[Value]) {
+    pub(super) fn unfollowed(
+        &mut self,
+        func: &Func,
+        what: &str,
+        scope: Option<&Scope>,
+        args: &[Value],
+    ) {
         let why = self.g.cx.note(what);
         let stops = self.g.cx.loose_truth(why);
         self.stop_if(stops, what);
@@ -22,6 +28,7 @@ impl Machine<'_> {
         if func.is_pure {
             return;
         }
+        self.services_change();
         let effects = self.effects.clone();
         effects.other(self, func.name.as_str());
         if let Some(scope) = scope {
@@ -67,26 +74,33 @@ impl Machine<'_> {
                 Function::Unknown { .. } | Function::Block(..) => {}
             },
             Value::Later(later) => {
-                if later.loose.is_some() && self.has_functions(later.ty, 0) {
-                    self.outside_if(Formula::TRUE, "a call of a function that isn't known");
-                }
+                self.may_be_ours(later.loose.is_some(), later.ty);
             }
             Value::List(List::Unknown(list)) => {
-                if list.loose.is_some() && self.has_functions(list.item, 0) {
-                    self.outside_if(Formula::TRUE, "a call of a function that isn't known");
-                }
+                self.may_be_ours(list.loose.is_some(), list.item);
             }
             _ => {}
         }
     }
 
+    /// Functions in values that whoever uses the program gives can't change its cells. Those in values that code made can.
+    fn may_be_ours(&mut self, is_ours: bool, ty: TyId) {
+        if is_ours && self.has_functions(ty, 0) {
+            self.outside_if(Formula::TRUE, "a call of a function that isn't known");
+        }
+    }
+
     /// Whether values of a type can have functions inside.
-    fn has_functions(&self, ty: TyId, depth: u32) -> bool {
+    pub(super) fn has_functions(&self, ty: TyId, depth: u32) -> bool {
         if depth > DEEPEST_CALLABLE {
             return true;
         }
         let program = self.program;
-        let any = |types: Vec<TyId>| types.into_iter().any(|ty| self.has_functions(ty, depth + 1));
+        let any = |types: Vec<TyId>| {
+            types
+                .into_iter()
+                .any(|ty| self.has_functions(ty, depth + 1))
+        };
         match program.types.get(ty) {
             Ty::Func { .. } => true,
             Ty::Refined(id) => any(vec![program.refined[*id].base]),
@@ -96,7 +110,9 @@ impl Machine<'_> {
             Ty::Struct(id, _) => any(program.structs[*id].fields.iter().map(|f| f.ty).collect()),
             Ty::Enum(id, _) => {
                 let cases = program.enums[*id].cases.iter();
-                any(cases.flat_map(|case| case.payload.iter().map(|(_, ty)| *ty)).collect())
+                any(cases
+                    .flat_map(|case| case.payload.iter().map(|(_, ty)| *ty))
+                    .collect())
             }
             _ => false,
         }

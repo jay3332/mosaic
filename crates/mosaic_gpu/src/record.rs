@@ -176,6 +176,8 @@ pub(crate) struct Clip {
     pub solid: IRect,
     /// The first record of a shape that isn't a mask.
     pub shapes: u32,
+    /// How many of them there are.
+    pub count: u32,
     pub mask: Option<MaskClip>,
     /// The first record of all.
     pub first: u32,
@@ -197,6 +199,7 @@ impl Clip {
             whole: bounds,
             solid: EVERYWHERE,
             shapes: 0,
+            count: 0,
             mask: None,
             first: 0,
         }
@@ -297,29 +300,37 @@ impl Layer {
         self.sigma = 0.0;
     }
 
-    /// Adds a quad to the last batch, or to a new one.
+    /// Adds a quad.
     pub fn push(&mut self, quad: Quad, uses: Uses, combine: Combine) {
-        let area = quad.area();
-        self.touched = self.touched.union(&area);
-        let n = self.quads.len() as u32;
         self.quads.push(quad);
-        let fresh = self.cuts.last().is_some_and(|c| c.quad == n);
+        self.join(self.quads.len() - 1, uses, combine, &quad.area());
+    }
+
+    /// Adds the quads from `first` on, which are inside `area`, to the last batch, or to a new one.
+    pub fn join(&mut self, first: usize, uses: Uses, combine: Combine, area: &IRect) {
+        let count = (self.quads.len() - first) as u32;
+        if count == 0 {
+            return;
+        }
+        self.touched = self.touched.union(area);
+        let first = first as u32;
+        let fresh = self.cuts.last().is_some_and(|c| c.quad == first);
         if let Some(last) = self.batches.last_mut()
             && !fresh
             && last.combine == combine
             && let Some(uses) = last.uses.join(uses)
         {
             last.uses = uses;
-            last.count += 1;
-            last.bounds = last.bounds.union(&area);
+            last.count += count;
+            last.bounds = last.bounds.union(area);
             return;
         }
         self.batches.push(Batch {
-            first: n,
-            count: 1,
+            first,
+            count,
             uses,
             combine,
-            bounds: area,
+            bounds: *area,
         });
     }
 
@@ -364,14 +375,14 @@ struct Picture {
     key: u64,
     texture: Texture,
     bytes: usize,
-    used: u32,
+    used: u64,
 }
 
 /// Pictures that are too large for the atlas.
 #[derive(Default)]
 pub(crate) struct Pictures {
     all: Vec<Option<Picture>>,
-    now: u32,
+    now: u64,
     pub sent: usize,
 }
 
@@ -421,7 +432,7 @@ impl Pictures {
                 let idle = now - p.as_ref()?.used;
                 (idle > 0).then_some((idle, p))
             });
-            let (mut bytes, mut oldest) = (0, None::<(u32, &mut Option<Picture>)>);
+            let (mut bytes, mut oldest) = (0, None::<(u64, &mut Option<Picture>)>);
             for (idle, p) in unused {
                 bytes += p.as_ref().map_or(0, |p| p.bytes);
                 if oldest.as_ref().is_none_or(|o| idle > o.0) {
@@ -507,6 +518,11 @@ impl Recorder {
         self.state = State::new(area);
         self.state.clip.whole = picture;
         self.open_layer(area);
+    }
+
+    /// Leaves nothing to paint.
+    pub fn forget(&mut self) {
+        self.begin(IRect::EMPTY, IRect::EMPTY);
     }
 
     /// Uses another layer, which is empty.

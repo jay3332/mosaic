@@ -207,4 +207,6 @@ pub enum Action {
     Press(&'static str),
     /// Prints the value of the text field with this label.
     Value(String),
+    /// Any statements. They can use `view`.
+    Raw(Rc<str>),
 }

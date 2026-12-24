@@ -18,9 +18,9 @@ a { color: inherit; text-decoration: inherit; }
 button, input, textarea { appearance: none; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; }
 button { cursor: inherit; user-select: none; }
 
-/* @part input, textarea. They are in an element with the class `cut`, whose width they have: so they can become narrower than 160px. */
-input, textarea { width: 160px; min-width: 100%; max-width: 100%; resize: none; caret-color: var(--caret, auto); }
-textarea { field-sizing: content; overflow-wrap: break-word; }
+/* @part input, textarea. Their size and padding are in css-mapping.md. */
+input, textarea { resize: none; caret-color: var(--caret, auto); }
+textarea { overflow-wrap: break-word; }
 ::placeholder { color: var(--hint, inherit); opacity: 1; }
 ::selection { background: var(--picked, Highlight); }
 input::-webkit-search-cancel-button, input::-webkit-inner-spin-button { appearance: none; }

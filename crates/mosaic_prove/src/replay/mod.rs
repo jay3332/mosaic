@@ -163,7 +163,9 @@ impl<'p> Replay<'p> {
     /// Every string whose width layout asked for, with its font and how lines are left out: the keys of [`Example::widths`].
     pub fn measured(&self) -> Vec<(String, String, String)> {
         let texts = self.machine.texts.widths_asked();
-        texts.map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect()
+        texts
+            .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+            .collect()
     }
 
     /// Whether one person with one pointer can do what the example says they do.
@@ -171,7 +173,9 @@ impl<'p> Replay<'p> {
         let m = &self.machine;
         let does = |what: Interaction, id: usize| {
             let all = &m.scene.nodes[id].interactions;
-            all.iter().find(|(w, _)| *w == what).map(|(_, f)| is_true(f))
+            all.iter()
+                .find(|(w, _)| *w == what)
+                .map(|(_, f)| is_true(f))
         };
         let around = |id: usize| {
             std::iter::successors(m.g.nodes[id].parent, |p| m.g.node(*p).parent)
@@ -184,7 +188,9 @@ impl<'p> Replay<'p> {
             Interaction::FocusVisible,
         ] {
             let all: Vec<_> = (0..m.scene.nodes.len())
-                .filter(|id| does(what, *id) == Some(true) && is_true(&m.g.there(NodeId(*id as u32))))
+                .filter(|id| {
+                    does(what, *id) == Some(true) && is_true(&m.g.there(NodeId(*id as u32)))
+                })
                 .collect();
             for id in &all {
                 if around(*id).any(|p| does(what, p) == Some(false)) {
@@ -198,7 +204,9 @@ impl<'p> Replay<'p> {
                     return Err("a disabled view isn't pressed and has no focus".into());
                 }
                 let nested = |other: &usize| {
-                    other == id || around(*other).any(|p| p == *id) || around(*id).any(|p| p == *other)
+                    other == id
+                        || around(*other).any(|p| p == *id)
+                        || around(*id).any(|p| p == *other)
                 };
                 if !all.iter().all(nested) {
                     return Err(format!("two views are {what:?} at once"));
@@ -218,9 +226,8 @@ impl<'p> Replay<'p> {
 
 /// Lays the tree out and tells the machine where everything is.
 fn place(m: &mut Machine<'_>, example: &Example) -> Result<Vec<ViewBox>, String> {
-    let size = |[width, height]: &[Rational; 2]| {
-        Size::new(width.to_f64() as f32, height.to_f64() as f32)
-    };
+    let size =
+        |[width, height]: &[Rational; 2]| Size::new(width.to_f64() as f32, height.to_f64() as f32);
     let mut arena = Arena::new(m)?;
     let placed = arena.place(size(&example.given), size(&example.window))?;
     let mut boxes = Vec::new();

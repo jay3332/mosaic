@@ -120,6 +120,8 @@ features! {
     colors,
     /// Quantifiers.
     quantifiers,
+    /// The functions that show the order of steps belong to a service that counts them, instead of being plain ones.
+    counting,
     /// Contexts.
     contexts,
     /// Services other than the one that counts.
@@ -132,6 +134,10 @@ features! {
     bindings,
     /// `watch`.
     watches,
+    /// `-` before unsigned numbers.
+    unsigned_minus,
+    /// `a ?? none` where `a` is an optional in an optional.
+    nested_none,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
 }
@@ -143,6 +149,8 @@ pub struct Case {
     pub program: Program,
     /// The component that is shown.
     pub app: usize,
+    /// The function that does everything, in a program without an interface.
+    pub main: Option<usize>,
     /// What the test does with it.
     pub script: Vec<Action>,
     /// What it prints and how it ends, if that can be known without running it.
@@ -163,7 +171,7 @@ impl Case {
 
 /// What a program does, if this crate can know it.
 pub fn prediction(program: &Program, app: usize, script: &[Action]) -> Option<(Vec<String>, End)> {
-    let (lines, end) = crate::machine::run(program, app, script, 3_000_000);
+    let (lines, end) = crate::machine::run(program, app, script, 500_000);
     (end != End::Unknown).then_some((lines, end))
 }
 
@@ -181,7 +189,8 @@ pub(crate) struct Local {
 /// The parts that count the order of effects.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Trace {
-    pub part: usize,
+    /// The service that they belong to, or nothing if they are functions of the module.
+    pub part: Option<usize>,
     /// `at(n: int) -> int`.
     pub at: usize,
     /// `yes(n: int) -> bool`.
@@ -211,8 +220,15 @@ pub struct Gen {
     pub(crate) loops: u32,
     /// Lambdas around the code.
     pub(crate) lambdas: u32,
-    /// Whether the code belongs to something generic, whose names can't be hidden.
-    pub(crate) is_generic: bool,
+    /// The component or service around the code.
+    pub(crate) around: Option<ui::Around>,
+    /// Contexts, services, implementations with what they stand in for, and components, by their parts.
+    pub(crate) contexts: Vec<usize>,
+    pub(crate) services: Vec<usize>,
+    pub(crate) implementations: Vec<(usize, usize)>,
+    pub(crate) components: Vec<usize>,
+    /// The types of all cells of components and services.
+    pub(crate) cell_types: Vec<(Id, Type)>,
     pub(crate) used_names: std::collections::HashSet<String>,
     /// The function `same<T>(value: T) -> T`, once it is needed.
     pub(crate) same: Option<usize>,
@@ -248,7 +264,12 @@ impl Gen {
             result: None,
             loops: 0,
             lambdas: 0,
-            is_generic: false,
+            around: None,
+            contexts: Vec::new(),
+            services: Vec::new(),
+            implementations: Vec::new(),
+            components: Vec::new(),
+            cell_types: Vec::new(),
             used_names: std::collections::HashSet::new(),
             same: None,
         };
@@ -315,6 +336,16 @@ impl Gen {
     /// All names in scope, the innermost last.
     pub(crate) fn locals(&self) -> impl Iterator<Item = &Local> {
         self.scopes.iter().flatten()
+    }
+
+    /// Whether a function of the library can't be called by its name alone, because `self` has a member that is called like it.
+    pub(crate) fn is_hidden(&self, name: &str) -> bool {
+        let this = self.locals().find(|l| l.id == crate::program::SELF).map(|l| self.base_of(&l.ty));
+        match this {
+            Some(Type::Int(_) | Type::Float | Type::Float32 | Type::Dim(_)) => name == "clamp",
+            Some(Type::List(_)) => matches!(name, "min" | "max"),
+            _ => false,
+        }
     }
 
     /// Names of a type. In lambdas, variables aren't used: they would be copies, with a warning if they change later.

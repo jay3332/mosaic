@@ -3,6 +3,7 @@
 use mosaic_paint::IRect;
 use mosaic_scene::{CellsBox, Paint, Stop};
 
+use super::border::BLOCKS;
 use super::lines::{Arms, THICK, THIN};
 use super::{Drawer, common, contains};
 use crate::color::{OWN, alpha, mix};
@@ -21,6 +22,7 @@ const NEAR: f32 = 1.0 / 16.0;
 
 impl Drawer<'_> {
     pub(super) fn fill_box(&mut self, area: &CellsBox, paint: &Paint) {
+        let area = &inside_frame(area);
         match paint {
             Paint::Solid(color) => {
                 if !self.fill_thin(area, *color) && !(area.leaf && self.fill_parts(area, *color)) {
@@ -235,6 +237,22 @@ impl Drawer<'_> {
             (color, alpha(color, opacity))
         });
     }
+}
+
+/// The part of a box within the lines of its frame. They are in the middle of their cells, so half of what fills those
+/// would be outside.
+fn inside_frame(area: &CellsBox) -> CellsBox {
+    let mut area = *area;
+    let e = &mut area.edges;
+    if let Some(lines) = &area.lines
+        && lines.room == [true; 4]
+        && lines.widths.iter().all(|w| (0.01..BLOCKS).contains(w))
+        && e.right - e.left >= 2
+        && e.bottom - e.top >= 2
+    {
+        *e = e.grow(-1);
+    }
+    area
 }
 
 /// The color of a gradient somewhere in a box of a size.

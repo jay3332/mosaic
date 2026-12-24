@@ -190,7 +190,7 @@ impl CompPlan {
                         last: last.map(|(id, _)| index(id)),
                         call: planner.quick(call, root),
                         fallible: *fallible,
-                        inputs: reads.direct.iter().copied().filter(|c| !writes.contains(c.index())).collect(),
+                        inputs: reads.all.iter().filter(|c| !writes.contains(*c)).map(CellId::new).collect(),
                         waits: reads.size,
                         id,
                         span: call.expr.span,

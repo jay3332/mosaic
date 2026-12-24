@@ -2,7 +2,7 @@
 //!
 //! A page is divided into shelves, on which things of similar height stand next to each other. When there is no more
 //! room, the page grows; its contents stay where they are. Shelves on which nothing has been used for a while are
-//! emptied for new things. Nothing goes away that the current frame uses.
+//! emptied for new things. What is very large gets a page of its own. Nothing goes away that the current frame uses.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -13,10 +13,12 @@ use crate::device::{Device, Format, Target, Texture, TextureInfo};
 
 /// Size of a new page.
 const FIRST: u32 = 512;
-/// Pages don't grow beyond this, unless a single thing needs it.
+/// Pages don't grow beyond this. What is larger gets one that is as large as itself.
 const LARGEST: u32 = 4096;
+/// Bytes of such pages that are kept although a frame didn't use them.
+const SPARE: usize = 64 << 20;
 /// After so many frames without being used, things make room before the page grows.
-const OLD: u32 = 120;
+const OLD: u64 = 120;
 
 /// Spreads keys, which are unique but may be consecutive.
 #[derive(Default)]
@@ -68,26 +70,40 @@ struct Shelf {
     height: u32,
     /// First free column.
     end: u32,
-    used: u32,
+    used: u64,
 }
 
 struct Page {
     texture: Option<Texture>,
     /// Size of the texture, which grows only when the frame is sent.
-    made: u32,
-    size: u32,
+    made: (u32, u32),
+    width: u32,
+    height: u32,
+    /// Whether it is for a single thing.
+    own: bool,
     /// From top to bottom.
     shelves: Vec<Shelf>,
 }
 
 impl Page {
-    fn new(size: u32) -> Self {
+    fn new(width: u32, height: u32, own: bool) -> Self {
         Self {
             texture: None,
-            made: 0,
-            size,
+            made: (0, 0),
+            width,
+            height,
+            own,
             shelves: Vec::new(),
         }
+    }
+
+    fn pixels(&self) -> usize {
+        self.width as usize * self.height as usize
+    }
+
+    /// When something on it was used last.
+    fn used(&self) -> u64 {
+        self.shelves.iter().map(|s| s.used).max().unwrap_or(0)
     }
 
     fn bottom(&self) -> u32 {
@@ -95,13 +111,13 @@ impl Page {
     }
 
     /// Finds room on a shelf.
-    fn fit(&mut self, width: u32, height: u32, now: u32) -> Option<(usize, u32, u32)> {
-        if width > self.size || height > self.size {
+    fn fit(&mut self, width: u32, height: u32, now: u64) -> Option<(usize, u32, u32)> {
+        if width > self.width || height > self.height {
             return None;
         }
         let best = |shelves: &[Shelf], most: u32| {
             let fits =
-                |s: &Shelf| s.height >= height && s.height <= most && s.end + width <= self.size;
+                |s: &Shelf| s.height >= height && s.height <= most && s.end + width <= self.width;
             let all = shelves.iter().enumerate().filter(|(_, s)| fits(s));
             all.min_by_key(|(_, s)| s.height).map(|(i, _)| i)
         };
@@ -109,7 +125,7 @@ impl Page {
         let i = best(&self.shelves, height + height / 4 + 4).or_else(|| {
             // A little higher, so that it is right for more things.
             let step = if height < 32 { 4 } else { 16 };
-            let high = height.next_multiple_of(step).min(self.size - bottom);
+            let high = height.next_multiple_of(step).min(self.height - bottom);
             if high < height {
                 return best(&self.shelves, u32::MAX);
             }
@@ -130,8 +146,8 @@ impl Page {
 
     /// Empties shelves that haven't been used since `since`, one or several next to each other, until there is room for
     /// something of this height. Returns which.
-    fn empty(&mut self, height: u32, since: u32) -> Option<std::ops::Range<usize>> {
-        let mut best: Option<(u32, std::ops::Range<usize>)> = None;
+    fn empty(&mut self, height: u32, since: u64) -> Option<std::ops::Range<usize>> {
+        let mut best: Option<(u64, std::ops::Range<usize>)> = None;
         for first in 0..self.shelves.len() {
             let (mut high, mut used) = (0, 0);
             for (i, s) in self.shelves.iter().enumerate().skip(first) {
@@ -200,7 +216,7 @@ pub(crate) struct Atlas {
     pending: Vec<Pending>,
     bytes: Vec<u8>,
     gathered: Vec<u8>,
-    now: u32,
+    now: u64,
 }
 
 impl Atlas {
@@ -270,9 +286,13 @@ impl Atlas {
 
     fn place(&mut self, width: u32, height: u32) -> (usize, usize, u32, u32) {
         let now = self.now;
-        let most = self.limit.min(LARGEST).max(width).max(height);
+        let most = self.limit.min(LARGEST);
+        if width.max(height) > most {
+            return (self.own_page(width, height), 0, 0, 0);
+        }
         let fit = |pages: &mut [Page]| {
-            pages.iter_mut().enumerate().find_map(|(i, page)| {
+            let mut pages = pages.iter_mut().enumerate().filter(|(_, page)| !page.own);
+            pages.find_map(|(i, page)| {
                 let (shelf, x, y) = page.fit(width, height, now)?;
                 Some((i, shelf, x, y))
             })
@@ -283,7 +303,7 @@ impl Atlas {
         // What is old makes room first, then the last page grows, and then whatever this frame doesn't use goes.
         for since in [now - OLD, now] {
             for (i, page) in self.pages.iter_mut().enumerate() {
-                if width > page.size {
+                if width > page.width || page.own {
                     continue;
                 }
                 if let Some(empty) = page.empty(height, since) {
@@ -295,20 +315,78 @@ impl Atlas {
                     }
                 }
             }
-            if let Some((i, page)) = self.pages.iter_mut().enumerate().next_back() {
-                while page.size < most {
-                    page.size = (page.size * 2).min(most);
+            let mut pages = self.pages.iter_mut().enumerate();
+            if let Some((i, page)) = pages.rfind(|(_, page)| !page.own) {
+                while page.width < most {
+                    page.width = (page.width * 2).min(most);
+                    page.height = page.width;
                     if let Some((shelf, x, y)) = page.fit(width, height, now) {
                         return (i, shelf, x, y);
                     }
                 }
             }
         }
-        let size = width.max(height).next_power_of_two().max(FIRST);
-        let mut page = Page::new(size.min(most));
+        let size = width.max(height).next_power_of_two();
+        let size = size.max(FIRST).min(most);
+        let mut page = Page::new(size, size, false);
         let (shelf, x, y) = page.fit(width, height, now).unwrap_or_default();
         self.pages.push(page);
         (self.pages.len() - 1, shelf, x, y)
+    }
+
+    /// Finds a page for something of this size alone.
+    fn own_page(&mut self, width: u32, height: u32) -> usize {
+        // One that was as large and hasn't been used in this frame, for example by an earlier picture of an animation.
+        let same =
+            |p: &Page| p.own && p.used() < self.now && (p.width, p.height) == (width, height);
+        let i = match self.pages.iter().position(same) {
+            Some(i) => i,
+            None => {
+                let gone = |p: &Page| p.own && p.width == 0;
+                let page = Page::new(width, height, true);
+                if let Some(i) = self.pages.iter().position(gone) {
+                    self.pages[i] = page;
+                    i
+                } else {
+                    self.pages.push(page);
+                    self.pages.len() - 1
+                }
+            }
+        };
+        self.empty_page(i);
+        self.pages[i].shelves.push(Shelf {
+            y: 0,
+            height,
+            end: width,
+            used: self.now,
+        });
+        i
+    }
+
+    fn empty_page(&mut self, i: usize) {
+        self.pages[i].shelves.clear();
+        self.table.retain(|_, e| usize::from(e.page) != i);
+    }
+
+    /// Frees pages with a single thing that hasn't been used for a while, or if they take much memory.
+    fn free_pages(&mut self, device: &mut dyn Device) {
+        loop {
+            let own = self.pages.iter().enumerate();
+            let own = own.filter(|(_, p)| p.own && p.width > 0 && p.used() < self.now);
+            let bytes: usize = own.clone().map(|(_, p)| p.pixels() * self.size).sum();
+            let Some((i, page)) = own.min_by_key(|(_, p)| p.used()) else {
+                break;
+            };
+            if page.used() + OLD > self.now && bytes <= SPARE {
+                break;
+            }
+            self.empty_page(i);
+            // Other pages keep their numbers.
+            let page = std::mem::replace(&mut self.pages[i], Page::new(0, 0, true));
+            if let Some(texture) = page.texture {
+                device.free_texture(texture);
+            }
+        }
     }
 
     /// The texture of a page, once the frame has been sent.
@@ -318,17 +396,19 @@ impl Atlas {
 
     /// Sends new pixels to the device. Returns the number of bytes.
     pub fn send(&mut self, device: &mut dyn Device) -> usize {
+        self.free_pages(device);
         for page in &mut self.pages {
-            if page.made == page.size {
+            let size = (page.width, page.height);
+            if page.made == size {
                 continue;
             }
-            let texture = device.texture(&TextureInfo::new(page.size, page.size, self.format));
+            let texture = device.texture(&TextureInfo::new(size.0, size.1, self.format));
             if let Some(old) = page.texture.replace(texture) {
-                let all = IRect::new(0, 0, page.made as i32, page.made as i32);
+                let all = IRect::new(0, 0, page.made.0 as i32, page.made.1 as i32);
                 device.copy(Target::Texture(old), all, Target::Texture(texture), (0, 0));
                 device.free_texture(old);
             }
-            page.made = page.size;
+            page.made = size;
         }
         // Neighbors go together.
         sort(&mut self.pending);

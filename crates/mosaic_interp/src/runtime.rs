@@ -119,7 +119,7 @@ pub struct Runtime {
     // Time and operations
     /// What the clock of the platform shows during this turn, in ms.
     time: f64,
-    painted_at: f64,
+    last_frame: f64,
     /// Numbers for timers and operations.
     numbers: u64,
     timers: time::Timers,
@@ -276,7 +276,7 @@ impl Runtime {
             ready_outside: VecDeque::new(),
             wanted_focus: None,
             time: 0.0,
-            painted_at: 0.0,
+            last_frame: 0.0,
             numbers: 1,
             timers: time::Timers::default(),
             known: VecDeque::new(),

@@ -31,7 +31,7 @@ macro_rules! walker {
                     | Kind::Consumed(_) | Kind::Shared(..) | Kind::FuncValue(_) | Kind::Raw(_) => {}
                     Kind::Convert(a) | Kind::Field(a, _) | Kind::Computed(a, _) | Kind::Part(a, _)
                     | Kind::Negate(a) | Kind::Not(a) | Kind::Try(a) | Kind::Refine(_, a) | Kind::Await(a)
-                    | Kind::Spawn(a) | Kind::Sleep(a) | Kind::Cancel(a) => self.walk_expr(a),
+                    | Kind::Spawn(a) | Kind::Sleep(a) => self.walk_expr(a),
                     Kind::Call { args, .. } | Kind::TypeCall { args, .. } | Kind::New(args)
                     | Kind::Case { args, .. } => self.walk_args(args),
                     Kind::Method { on, args, .. } => {
@@ -449,4 +449,27 @@ pub fn block_uses(block: &Block) -> BTreeSet<Id> {
     let mut all = Uses::default();
     all.walk_block(block);
     all.0
+}
+
+/// Whether an expression needs nothing that is around it: no local names, no members, and no services.
+pub fn is_alone(e: &Expr) -> bool {
+    struct Look(bool);
+    impl Visit for Look {
+        fn expr(&mut self, e: &Expr) {
+            self.0 &= !matches!(
+                e.kind,
+                Kind::Var(_)
+                    | Kind::Member(_)
+                    | Kind::Consumed(_)
+                    | Kind::Shared(..)
+                    | Kind::Emit(..)
+                    | Kind::Await(_)
+                    | Kind::Spawn(_)
+                    | Kind::Raw(_)
+            );
+        }
+    }
+    let mut look = Look(true);
+    look.walk_expr(e);
+    look.0
 }

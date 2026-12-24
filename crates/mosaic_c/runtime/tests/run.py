@@ -20,11 +20,13 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 RUNTIME = TESTS.parent
 ROOT = RUNTIME.parents[2]
-UNITS = ["numbers", "text", "json", "ownership", "keyed", "tasks", "views", "circles", "roots"]
+UNITS = ["numbers", "text", "json", "ownership", "keyed", "tasks", "views", "circles", "roots", "edges", "turns", "flow"]
 CASES = ["order", "stops"]  # one process for each case
 EXAMPLES = ["hello", "counter", "rows", "todo", "compute"]
 STRICT = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off"]
 CHECKED = ["-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-DMOS_COUNT_BLOCKS"]
+# Wrong alignment and overflow end the program without a message, because the other targets have no library for one.
+TRAPS = ["-O1", "-static", "-fsanitize=undefined", "-fsanitize-undefined-trap-on-error", "-DMOS_COUNT_BLOCKS"]
 WASI = "wasm32-wasi"
 # Node 22.24 itself crashes now and then in the functions of `node:wasi` when they are called the fast way.
 WASM = ["node", "--no-turbo-fast-api-calls", str(TESTS / "wasm.mjs")]
@@ -44,19 +46,22 @@ class Build:
 
 
 def builds(scratch):
-    sanitizers = {"ASAN_OPTIONS": "detect_leaks=1:allocator_may_return_null=1:detect_stack_use_after_return=1", "UBSAN_OPTIONS": "print_stacktrace=1"}
+    sanitizers = {"ASAN_OPTIONS": f"detect_leaks={int(sys.platform == 'linux')}:allocator_may_return_null=1:detect_stack_use_after_return=1", "UBSAN_OPTIONS": "print_stacktrace=1"}
     cache = {"ZIG_GLOBAL_CACHE_DIR": f"{scratch}/zig", "ZIG_LOCAL_CACHE_DIR": f"{scratch}/zig"}
     cache.update({name: os.environ[name] for name in cache if name in os.environ})
     wine = {"WINEPREFIX": os.environ.get("WINEPREFIX", f"{scratch}/wine"), "WINEDEBUG": "-all"}
     yield Build("clang -O1 checked", ["clang"], CHECKED, env=sanitizers)
     yield Build("gcc -O1 checked", ["gcc"], CHECKED, env=sanitizers)
-    yield Build("clang -O1 checked develop", ["clang"], [*CHECKED, "-DMOS_DEVELOP"], env=sanitizers)
+    yield Build("clang -O1 checked develop without builtins", ["clang"], [*CHECKED, "-DMOS_DEVELOP", "-DMOS_NO_BUILTINS"], env=sanitizers)
     for cc in ["clang", "gcc"]:
         for level in ["-O0", "-O2", "-Oz"]:
             yield Build(f"{cc} {level}", [cc], [level])
+        yield Build(f"{cc} -O3 lto", [cc], ["-O3", "-flto"])
     yield Build("clang -O2 without builtins and pools", ["clang"], ["-O2", "-DMOS_NO_BUILTINS", "-DMOS_PLAIN_MALLOC"])
     yield Build("aarch64", ["aarch64-linux-gnu-gcc"], ["-O2", "-static"], ["qemu-aarch64"])
     yield Build("armv7", ["arm-linux-gnueabihf-gcc"], ["-O2", "-static"], ["qemu-arm"])
+    yield Build("armv7 checked", ["arm-linux-gnueabihf-gcc"], [*TRAPS, "-mno-unaligned-access"], ["qemu-arm"])
+    yield Build("riscv64 checked", ["riscv64-linux-gnu-gcc"], [*TRAPS, "-mstrict-align"], ["qemu-riscv64"])
     yield Build("riscv64", ["riscv64-linux-gnu-gcc"], ["-O2", "-static"], ["qemu-riscv64"])
     yield Build("windows", ["x86_64-w64-mingw32-gcc"], ["-O2", "-static", "-D__USE_MINGW_ANSI_STDIO=1"], ["wine"], wine, ".exe")
     yield Build("wasm32", [sys.executable, "-m", "ziglang", "cc"], ["-O2", "-target", WASI, "-Wl,--stack,1048576"], WASM, cache, ".wasm")
@@ -113,7 +118,10 @@ def scenarios(printed):
     """The programs of the specification must print what stands at their end."""
     for part in re.split(r"(?m)^# \d+\n", printed)[1:]:
         name, _, got = part.partition("\n")
-        source = (ROOT / "spec/model/scenarios" / f"{name}.mos").read_text()
+        path = ROOT / "spec/model/scenarios" / f"{name}.mos"
+        if not path.exists():  # the program ended early, which the comparison with tests/expected shows
+            continue
+        source = path.read_text()
         want = re.search(r"/\* log\n(.*)\*/\s*$", source, re.S)[1]
         got = re.sub(r"(?m)^stopped: (\S+): .*$", r"stops: \1", got)
         if got != want:

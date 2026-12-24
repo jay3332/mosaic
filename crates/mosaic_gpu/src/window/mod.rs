@@ -26,7 +26,7 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
 use crate::canvas::Canvas;
 use crate::damage;
-use crate::device::{Format, Info, Load, Target, Texture, TextureInfo};
+use crate::device::{Device, Format, Info, Load, Pass, Target, Texture, TextureInfo};
 use crate::renderer::{Renderer, Stats};
 use platform::{Context, Surface};
 
@@ -91,9 +91,10 @@ struct Inner {
 impl Drop for Inner {
     fn drop(&mut self) {
         let renderer = self.renderer.take();
-        if !self.context.enter(None) {
-            // Functions of OpenGL need a context. What it has goes away with it anyway.
-            std::mem::forget(renderer);
+        if !self.context.enter(None)
+            && let Some(renderer) = renderer
+        {
+            renderer.abandon();
         }
     }
 }
@@ -112,7 +113,9 @@ impl Gpu {
     /// The handles must be valid, the one of the display as long as the result is used.
     pub unsafe fn new(display: RawDisplayHandle, window: RawWindowHandle) -> Result<Self, String> {
         // SAFETY: the caller promises the same.
-        Self::with(unsafe { Context::new(display, Some(window)) }?)
+        Self::with(unsafe { Context::new(display, Some(window)) }?, |device| {
+            device
+        })
     }
 
     /// Connects to a driver for painting pictures that aren't shown.
@@ -120,12 +123,23 @@ impl Gpu {
     /// # Errors
     /// If there is no driver that is good enough, with the reason.
     pub fn offscreen() -> Result<Self, String> {
-        let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
-        // SAFETY: this handle stands for the only display there is, or for none.
-        Self::with(unsafe { Context::new(display, None) }?)
+        Self::offscreen_through(|device| device)
     }
 
-    fn with(context: Context) -> Result<Self, String> {
+    /// Like `offscreen`, with something between the renderer and the device: for tests, which look at the calls.
+    #[doc(hidden)]
+    pub fn offscreen_through(
+        wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>,
+    ) -> Result<Self, String> {
+        let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+        // SAFETY: this handle stands for the only display there is, or for none.
+        Self::with(unsafe { Context::new(display, None) }?, wrap)
+    }
+
+    fn with(
+        context: Context,
+        wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>,
+    ) -> Result<Self, String> {
         if !context.enter(None) {
             return Err("the driver needs a window".into());
         }
@@ -135,7 +149,7 @@ impl Gpu {
         let device = unsafe { crate::Gl::load(&mut |name| context.find(name)) }?;
         #[cfg(target_arch = "wasm32")]
         let device = crate::Gl::web()?;
-        let renderer = Renderer::new(Box::new(device))?;
+        let renderer = Renderer::new(wrap(Box::new(device)))?;
         Ok(Self(Rc::new(RefCell::new(Inner {
             renderer: Some(renderer),
             context,
@@ -194,7 +208,7 @@ impl Gpu {
         Ok(work(renderer))
     }
 
-    /// Paints a picture that isn't shown.
+    /// Paints a picture that isn't shown. Beyond [`Info::max_texture`](crate::Info::max_texture) it is empty.
     ///
     /// # Errors
     /// If the context is gone.
@@ -205,14 +219,25 @@ impl Gpu {
         draw: impl FnOnce(&mut Canvas),
     ) -> Result<Pixmap, Lost> {
         self.enter(None, |renderer| {
-            let info = TextureInfo::new(width.max(1), height.max(1), Format::Rgba8);
+            let most = renderer.info().max_texture;
+            let (w, h) = (width.min(most), height.min(most));
+            let info = TextureInfo::new(w.max(1), h.max(1), Format::Rgba8);
             let texture = renderer.device().texture(&info);
-            let all = IRect::new(0, 0, width as i32, height as i32);
+            let all = IRect::new(0, 0, w as i32, h as i32);
             let target = Target::Texture(texture);
             draw(&mut renderer.paint(width, height, all));
             renderer.finish(target, &[all], Load::Clear([0.0; 4]));
-            let pixels = renderer.device().read(target, all);
+            let mut pixels = renderer.device().read(target, all);
             renderer.device().free_texture(texture);
+            if (w, h) != (width, height) {
+                let mut larger = Vec::with_capacity(width as usize * height as usize);
+                for row in pixels.chunks_exact(w.max(1) as usize) {
+                    larger.extend_from_slice(row);
+                    larger.resize(larger.len() + (width - w) as usize, 0);
+                }
+                larger.resize(width as usize * height as usize, 0);
+                pixels = larger;
+            }
             Pixmap::from_pixels(width, height, pixels).ok_or(Lost)
         })?
     }
@@ -223,7 +248,10 @@ pub struct Window {
     gpu: Gpu,
     /// Before `gpu` goes away.
     surface: Surface,
+    /// Of the last picture.
     size: (u32, u32),
+    /// Of the window then, which may have been resized without the program knowing yet.
+    real: (u32, u32),
     /// What changed in the last frames, beginning with the last one.
     history: Vec<Vec<IRect>>,
     /// The rectangles being painted.
@@ -252,6 +280,7 @@ impl Window {
             gpu: gpu.clone(),
             surface,
             size: (0, 0),
+            real: (0, 0),
             history: Vec::new(),
             parts: Vec::new(),
             kept: None,
@@ -308,10 +337,13 @@ impl Window {
             history,
             parts,
             kept,
+            real,
             ..
         } = self;
         let shown = gpu.enter(Some(surface), |renderer| {
-            let window = Target::Window(width, height);
+            let before = std::mem::replace(real, surface.size((width, height)));
+            let window = Target::Window(real.0, real.1);
+            let whole = IRect::new(0, 0, real.0 as i32, real.1 as i32);
             let mut target = window;
             if surface.has_ages() {
                 parts.clear();
@@ -341,16 +373,37 @@ impl Window {
                 };
                 target = Target::Texture(texture);
             }
+            let moved = *real != before || *real != (width, height);
+            if moved {
+                parts.clear();
+                parts.push(all);
+                now.clear();
+                now.push(whole);
+            }
             renderer.record(width, height, parts, draw);
-            renderer.complete(&mut now, &all);
-            if target == window {
-                surface.limit(parts, height);
+            if !moved {
+                renderer.complete(&mut now, &all);
+                if target == window {
+                    surface.limit(parts, height);
+                }
+            } else if *real != (width, height) {
+                // Nothing is known about the pixels next to the picture. The next one will have the right size.
+                let device = renderer.device();
+                device.begin(&Pass {
+                    target: window,
+                    depth: None,
+                    resolve: None,
+                    load: Load::Clear([0.0; 4]),
+                    area: whole,
+                });
+                device.end();
             }
             let stats = renderer.finish(target, parts, Load::Clear([0.0; 4]));
             if target != window {
-                renderer.device().copy(target, all, window, (0, 0));
+                let area = all.intersect(&whole);
+                renderer.device().copy(target, area, window, (0, 0));
             }
-            surface.show(&now, height).then_some(stats)
+            surface.show(&now, real.1).then_some(stats)
         });
         history.insert(0, now);
         shown?.ok_or(Lost)

@@ -6,11 +6,14 @@ use mosaic_scene::{CellsBox, CellsLines};
 
 use super::lines::{Arms, DOUBLE, DOWN, LEFT, RIGHT, THICK, THIN, UP};
 use super::{Drawer, common, contains};
-use crate::color::{alpha, is_near, mix};
+use crate::color::{brightness, is_near};
 use crate::grid::{Cell, attr};
 
 /// From this thickness in px on, lines are made of blocks.
-const BLOCKS: f32 = 4.0;
+pub(super) const BLOCKS: f32 = 4.0;
+
+/// How much brighter or darker a small round thing is than what is behind it, if it isn't only an outline.
+const SOLID: i32 = 80;
 
 const TOP_SIDE: usize = 0;
 const RIGHT_SIDE: usize = 1;
@@ -112,31 +115,51 @@ impl Drawer<'_> {
         }
     }
 
-    /// The border of a box that is one line high: its ends.
+    /// The border of a box that is one line high: its ends. Only a small box has no room for them, but it is empty or
+    /// will have something in front of them.
     fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
         let e = area.edges;
+        let is_small = e.right - e.left <= 3;
         for (side, x, letter) in [
             (LEFT_SIDE, e.left, '▏'),
             (RIGHT_SIDE, e.right - 1, '▕'),
         ] {
-            if lines.widths[side] > 0.0 && lines.room[side] && contains(&area.clip, x, e.top) {
+            let is_seen = self.grid.get(x, e.top).is_some_and(|cell| !is_near(self.behind(cell), color));
+            if lines.widths[side] > 0.0
+                && (lines.room[side] || is_small)
+                && is_seen
+                && contains(&area.clip, x, e.top) {
                 self.put(x, e.top, letter as u32, color, area.opacity);
             }
         }
     }
 
-    /// A small box with a border, as in front of a choice: `☐` or `○`, and `◉` if the border fills most of it.
+    /// A small box with a border, as in front of a choice: `▏▕` or `○`, and `◉` if the border fills most of it.
     fn draw_mark(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
         let e = area.edges;
+        let is_full = lines.widths[TOP_SIDE] >= 3.0;
+        let is_round = area.radii.iter().all(|r| *r >= 8.0);
+        if !is_round && e.right - e.left > 1 {
+            return self.draw_flat(area, lines, color);
+        }
         let (x, y) = (e.left, e.top);
         if !contains(&area.clip, x, y) {
             return;
         }
-        let is_round = area.radii.iter().all(|r| *r >= 8.0);
-        let is_full = lines.widths[TOP_SIDE] >= 3.0;
         if is_round {
-            // It is painted as a letter, so what it is filled with would be a square around it.
+            // It is painted as letters, so what it is filled with would be a square around it.
+            let inside = self.grid.get(x, y).map_or(0, |cell| self.behind(cell));
             self.unfill(e, &area.clip);
+            let behind = self.grid.get(x, y).map_or(0, |cell| self.behind(cell));
+            if e.right - e.left == 2 && (brightness(inside) - brightness(behind)).abs() > SOLID {
+                // Something to hold on to, in the middle of two cells.
+                for (x, half) in [(x, '▐'), (x + 1, '▌')] {
+                    if contains(&area.clip, x, y) {
+                        self.put(x, y, half as u32, inside, 1.0);
+                    }
+                }
+                return;
+            }
         }
         let letter = match (is_round, is_full) {
             (true, true) => '◉',
@@ -144,12 +167,7 @@ impl Drawer<'_> {
             (false, true) => '■',
             (false, false) => '□',
         };
-        let a = alpha(color, area.opacity);
-        let behind = self.grid.get(x, y).map_or(0, |cell| self.behind(cell));
-        // On its own color nothing would be seen: whatever fills it says enough.
-        if is_round || !is_near(behind, mix(behind, color, a)) {
-            self.put(x, y, letter as u32, color, area.opacity);
-        }
+        self.put(x, y, letter as u32, color, area.opacity);
     }
 
     /// Gives cells the color of what is next to them.

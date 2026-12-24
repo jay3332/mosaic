@@ -205,7 +205,9 @@ impl Machine<'_> {
     }
 
     pub(super) fn has_href(&mut self, id: NodeId) -> Formula {
-        self.scene.nodes[id.0 as usize].settings.is_set(PropId::Href)
+        self.scene.nodes[id.0 as usize]
+            .settings
+            .is_set(PropId::Href)
     }
 
     /// A list as a value: an ordinary one if it is known.

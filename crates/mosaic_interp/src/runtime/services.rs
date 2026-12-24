@@ -26,6 +26,7 @@ impl Runtime {
         if known(user, service).is_none() {
             user.inst().services.borrow_mut().push((service, made.clone()));
             made.inst().users.borrow_mut().push(Rc::downgrade(user));
+            self.now.has_reader();
         }
         Ok(made)
     }
@@ -127,6 +128,7 @@ impl Runtime {
         if let Some(user) = &user {
             user.inst().contexts.borrow_mut().push((context, cell.clone()));
             cell.users.borrow_mut().push(Rc::downgrade(user));
+            self.now.has_reader();
         }
         Ok(cell)
     }

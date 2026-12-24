@@ -9,6 +9,7 @@ use super::turns::ROUNDS;
 use super::Runtime;
 use crate::context::Outside;
 use crate::instance::{Flags, Scope};
+use crate::task::Pending;
 use crate::value::{ChildHandle, Handle, Image};
 use crate::views::{Item, NodeView, Shown};
 use crate::{Code, Trap, Value};
@@ -53,20 +54,19 @@ impl Runtime {
     pub fn frame(&mut self, window: u32, now: f64) -> Frame {
         self.enter();
         self.pass_time(now);
-        // These are the start of a frame for the program. What they start waits for the next one.
+        self.last_frame = self.time;
+        // These are the start of a frame for the program. What they start waits for the next one, and that of another window at the same time
+        // isn't the next one.
         for task in std::mem::take(&mut self.frame_waiters) {
-            let since = match task.pending.take() {
-                Some(crate::task::Pending::Frame(since)) => since,
-                other => {
-                    *task.pending.borrow_mut() = other;
-                    continue;
-                }
-            };
-            let passed = Value::Float(self.time - since);
-            self.go_on("a frame", &task, passed);
+            let Some(Pending::Frame(since)) = *task.pending.borrow() else { continue };
+            if since < self.time {
+                task.pending.take();
+                self.go_on("a frame", &task, Value::Float(self.time - since));
+            } else {
+                self.frame_waiters.push(task);
+            }
         }
         self.fire_timers(None);
-        self.painted_at = self.time;
         self.make_frame(window, self.time)
     }
 

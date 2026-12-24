@@ -1,7 +1,7 @@
 //! What assistive technology and the keyboard get: roles, labels, focus.
 
-use mosaic_abi::{InputKind, NodeKind, PropId, Role};
 use mosaic_abi::EventId;
+use mosaic_abi::{InputKind, NodeKind, PropId, Role};
 use mosaic_solver::Formula;
 
 use crate::boxes::{Child, NodeId};
@@ -57,7 +57,12 @@ impl Machine<'_> {
             }
         }
         if kind == NodeKind::TextInput {
-            let input = self.choice_of(&settings, PropId::Input, InputKind::from_u8, InputKind::Text);
+            let input = self.choice_of(
+                &settings,
+                PropId::Input,
+                InputKind::from_u8,
+                InputKind::Text,
+            );
             add(
                 input.is(|i| *i == InputKind::Search),
                 Some(Role::SearchField),
@@ -183,7 +188,13 @@ impl Machine<'_> {
         text
     }
 
-    fn words(&mut self, id: NodeId, when: &Formula, outermost: bool, out: &mut Vec<(Formula, Text)>) {
+    fn words(
+        &mut self,
+        id: NodeId,
+        when: &Formula,
+        outermost: bool,
+        out: &mut Vec<(Formula, Text)>,
+    ) {
         let seen = self.seen(id);
         let settings = seen.settings.clone();
         let (foreign, text) = (seen.foreign, seen.text.clone());
@@ -255,7 +266,10 @@ impl Machine<'_> {
         for index in 0..self.g.nodes.len() as u32 {
             let layer = NodeId(index);
             if self.seen(layer).foreign == Foreign::NotFollowed {
-                let why = self.g.cx.note("layers in a component that is too deep inside");
+                let why = self
+                    .g
+                    .cx
+                    .note("layers in a component that is too deep inside");
                 let modal = self.g.cx.loose_truth(why);
                 any.push(self.g.there(layer) & modal);
                 continue;

@@ -268,12 +268,7 @@ mod tests {
     }
 
     fn color(from: u32, to: u32, p: f32) -> u32 {
-        match between(
-            PropId::Color,
-            &Value::Color(from),
-            &Value::Color(to),
-            p,
-        ) {
+        match between(PropId::Color, &Value::Color(from), &Value::Color(to), p) {
             Some(Value::Color(c)) => c,
             other => panic!("{other:?}"),
         }
@@ -298,18 +293,16 @@ mod tests {
 
     #[test]
     fn numbers_stay_where_they_are_allowed() {
-        let number = |prop, from, to, p| {
-            between(prop, &Value::F32(from), &Value::F32(to), p).unwrap()
-        };
+        let number =
+            |prop, from, to, p| between(prop, &Value::F32(from), &Value::F32(to), p).unwrap();
         assert_eq!(number(PropId::Opacity, 0.0, 1.0, 1.25), Value::F32(1.0));
         assert_eq!(number(PropId::Scale, 0.0, 1.0, 1.25), Value::F32(1.25));
         assert_eq!(number(PropId::Blur, 4.0, 0.0, 1.25), Value::F32(0.0));
         assert_eq!(number(PropId::OffsetY, 4.0, 0.0, 1.25), Value::F32(-1.0));
         // No limit isn't a number.
         assert!(pair(&Value::F32(f32::NAN), &Value::F32(1.0)).is_none());
-        let extent = |from, to| {
-            between(PropId::Width, &Value::Extent(from), &Value::Extent(to), 0.5)
-        };
+        let extent =
+            |from, to| between(PropId::Width, &Value::Extent(from), &Value::Extent(to), 0.5);
         let px = |v| Extent::Px(v);
         assert_eq!(extent(px(10.0), px(30.0)), Some(Value::Extent(px(20.0))));
         assert_eq!(
@@ -345,11 +338,9 @@ mod tests {
     #[test]
     fn paints_mix_part_by_part() {
         let stop = |color, at| Stop { color, at };
-        let linear = |angle, stops: &[Stop]| {
-            Paint::Linear {
-                angle,
-                stops: stops.to_vec(),
-            }
+        let linear = |angle, stops: &[Stop]| Paint::Linear {
+            angle,
+            stops: stops.to_vec(),
         };
         let a = linear(0.0, &[stop(0xff, 0.0), stop(0xffff_ffff, 1.0)]);
         let b = linear(90.0, &[stop(0xff, 0.5), stop(0xff, 1.0)]);

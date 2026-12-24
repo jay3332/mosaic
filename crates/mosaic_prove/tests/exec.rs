@@ -192,8 +192,7 @@ fn unknown_arguments_contain_every_run() {
             let written: HashMap<_, _> = m.written().map(|(_, id, v)| (id, v.clone())).collect();
             for run in 0..6 {
                 let mut reference = reference::Machine::new(program, Some(random.comp));
-                let args =
-                    generate::arguments(seed * 1000 + i as u64 * 10 + run, program, &types);
+                let args = generate::arguments(seed * 1000 + i as u64 * 10 + run, program, &types);
                 let args: Vec<V> = args
                     .iter()
                     .map(|e| match reference.expr(e, &mut Vec::new()) {
@@ -226,12 +225,6 @@ fn unknown_arguments_contain_every_run() {
                 m.g.cx.solver.assert(formula);
                 let answer = m.g.cx.solver.check();
                 m.g.cx.solver.pop();
-                if let (Answer::Unsat(_), Ok(_)) = (&answer, std::env::var("MOSAIC_PROVE_SHOW")) {
-                    println!("{}", mosaic_ir::print::program(program));
-                    for fact in m.g.cx.solver.facts() { println!("FACT {}", short(fact)); }
-                    println!("RESULT {result:?}\nWRITTEN {written:?}\nBEFORE {before:?}\nOUTCOME {outcome:?} {after:?}\nLOOSE {:?}", m.g.cx.loose);
-                    for i in &m.issues { println!("ISSUE {:?} {}", i.kind, short(&i.when)); }
-                }
                 match answer {
                     Answer::Sat(_) => sat += 1,
                     Answer::Unknown(_) => unknown += 1,
@@ -251,22 +244,4 @@ fn unknown_arguments_contain_every_run() {
     }
     println!("{sat} contained, {unknown} unknown");
     assert!(sat > 20 * unknown, "{sat} contained, {unknown} unknown");
-}
-
-fn term(t: &mosaic_solver::Term) -> String {
-    let mut s = String::new();
-    for (v, f) in t.parts() { s += &format!("{f}*v{} + ", v.index()); }
-    s + &format!("{}", t.constant())
-}
-fn short(f: &Formula) -> String {
-    match f {
-        Formula::Const(b) => b.to_string(),
-        Formula::Bool(b) => format!("b{}", b.index()),
-        Formula::Linear(l) => format!("({} {:?} 0)", term(&l.term), l.relation),
-        Formula::Not(f) => format!("!{}", short(f)),
-        Formula::And(p) => format!("({})", p.iter().map(short).collect::<Vec<_>>().join(" & ")),
-        Formula::Or(p) => format!("({})", p.iter().map(short).collect::<Vec<_>>().join(" | ")),
-        Formula::Iff(p) => format!("({})", p.iter().map(short).collect::<Vec<_>>().join(" <=> ")),
-        Formula::Ite(p) => format!("ite({})", p.iter().map(short).collect::<Vec<_>>().join(", ")),
-    }
 }

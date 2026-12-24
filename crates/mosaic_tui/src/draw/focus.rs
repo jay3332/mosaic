@@ -18,9 +18,11 @@ impl Drawer<'_> {
     pub(super) fn draw_focus(&mut self, area: &CellsBox, lines: Option<&CellsLines>, color: u32) {
         let e = area.edges;
         let (width, height) = (e.right - e.left, e.bottom - e.top);
-        if common(&e, &area.clip, self.grid.bounds()).is_empty() {
+        let seen = common(&e, &area.clip, self.grid.bounds());
+        if seen.is_empty() {
             return;
         }
+        *self.focus = seen.grow(1);
         let framed = lines.filter(|lines| {
             let sides = lines.room.iter().filter(|room| **room).count();
             sides >= 3 && height >= 2 && !is_flat(area, lines)
@@ -48,13 +50,13 @@ impl Drawer<'_> {
             return;
         }
         let (first, last) = (e.left, e.right - 1);
-        let (near, far) = match self.is_free(first, e.top, e.bottom) {
-            true => (true, width <= NARROW && self.is_free(last, e.top, e.bottom)),
-            false => (false, false),
-        };
+        let near = self.is_free(first, e.top, e.bottom) && !self.is_other(first, first - 1, &e);
         if !near {
             return self.tint_focus(area, color);
         }
+        let far = width <= NARROW
+            && self.is_free(last, e.top, e.bottom)
+            && !self.is_other(last, last + 1, &e);
         for (on, x, letter) in [(near, first, '▌'), (far, last, '▐')] {
             for y in e.top..e.bottom {
                 if on && contains(&area.clip, x, y) {
@@ -72,6 +74,17 @@ impl Drawer<'_> {
                 cell.text == text::BLANK || matches!(char::from_u32(cell.text), Some('▏' | '▕' | '▌' | '▐'))
             })
         })
+    }
+
+    /// Whether something with a color of its own is at the end of a line that has none, such as the box of a `Checkbox`:
+    /// a mark in there would belong to that.
+    fn is_other(&self, end: i32, outside: i32, edges: &IRect) -> bool {
+        let is_filled = |x: i32| {
+            let cells = (self.grid.get(x, edges.top), self.grid.get(outside, edges.top));
+            matches!(cells, (Some(a), Some(b)) if a.bg != b.bg)
+        };
+        let middle = (edges.left + edges.right) / 2;
+        edges.bottom - edges.top == 1 && is_filled(end) && !is_filled(middle)
     }
 
     fn tint_focus(&mut self, area: &CellsBox, color: u32) {

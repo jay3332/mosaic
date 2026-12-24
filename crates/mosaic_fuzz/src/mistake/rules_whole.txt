@@ -1,0 +1,189 @@
+=== gesture.phase
+gesture Alpha { event end(); when idle { on pointer_down => go ‹held¦taken› } when held { on pointer_up => end() } }
+=== gesture.phase
+gesture Alpha { event end(); when idle { on pointer_down => go held } when held { on pointer_up => end() }‹¦ when held { on pointer_move => end() }› }
+=== gesture.phase
+«gesture Alpha { event end();‹ when idle { on pointer_down => end() }¦› }»
+=== gesture.unreachable warning
+gesture Alpha { event end(); when idle { on pointer_down => ‹go held¦end()› } «when held { on pointer_up => end() }» }
+=== gesture.handler
+gesture Alpha { event end(); when idle { on ‹pointer_down¦press› => end() } }
+=== gesture.handler
+gesture Alpha { event end(); when idle { on pointer_down => end()‹¦; on pointer_down => end()› } }
+=== gesture.handler
+gesture Alpha { consume clock; event end(); when idle { on pointer_down => { ‹¦await clock.sleep(1ms); ›end() } } }
+=== gesture.go stmt
+‹print("alpha")¦go idle›
+=== gesture.claim stmt
+‹print("alpha")¦claim()›
+=== async.no_wait
+async func alpha() -> int { return 1 }
+‹async ¦›func bravo() -> int needs { } { let a = «await alpha()»; return a }
+=== async.no_wait
+async func alpha() -> int { return 1 }
+component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; Button("$n", on press => { spawn go_on() }) }
+=== async.forgotten
+async func alpha() -> int { return 1 }
+async func bravo() -> int needs { } { let a = ‹await ¦›«alpha()»; return 2 }
+=== async.operand
+func alpha() -> int = 1
+async func bravo() -> int needs { } { let a = «‹¦await ›alpha()»; return a }
+=== async.operand
+func alpha() -> int = 1
+async func bravo() needs { } { «‹¦spawn ›print("a")» }
+=== async.task_value
+async func alpha() -> int { return 1 }
+async func bravo() -> int needs { } { let a = spawn alpha(); let b = [«‹await a¦a›»]; ‹¦let c = await a; ›return 1 }
+=== load.call
+async func alpha(n: int) -> int { return n }
+component Bravo { async computed a = «‹alpha(1)¦1›»; if a.value is none { "a" } else { "b" } }
+=== service.incomplete
+service alpha { func up() -> int; func down() -> int = 1 }
+service «Bravo» for alpha { ‹func up() -> int = 1¦func down() -> int = 2› }
+=== service.signature
+service alpha { func up() -> int }
+service Bravo for alpha { func up() -> ‹int = 1¦string = "a"› }
+=== service.signature
+service alpha { func up(a: int) -> int }
+service Bravo for alpha { func up(a: ‹int¦bool›) -> int = 1 }
+=== service.not_a_service
+service alpha { func up() -> int = 1 }
+struct Charlie { a: int }
+service Bravo for ‹alpha¦Charlie› { func up() -> int = 2 }
+=== service.cycle
+service alpha { ‹¦consume bravo; ›state n = 1; func up() -> int { ‹¦return bravo.up(); ›return n } }
+service bravo { consume alpha; state m = alpha.n; func up() -> int = m }
+=== spec.given
+component Alpha { property a: int; state n = 0; Button("$a $n", on press => { n += 1 }); spec { given ‹a¦n› > 0 } }
+=== spec.given
+component Alpha { property a: int; "$a"; spec { given «self.‹width¦children.count›» > ‹1px¦1› } }
+=== spec.outside
+component Alpha { state n = 0; "$n ${«‹n¦self.children.count›»}" }
+=== spec.which_state
+component Alpha { state a: int? = none; Button(if a is none { "a" } else { "b" }, on press => { a = 1 }); spec { assert exists s in self.states { «s is ‹none¦.nothing›» } } }
+=== spec.fact
+component Alpha { "alpha"; spec { assert self.«‹texts¦words›».count == 1 } }
+=== access.small_target view
+Button("alpha", «‹min_width¦width›: 20px», on press => {})
+=== budget.form
+component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
+=== budget.form
+component Alpha { "alpha"; spec { budget self.update_time <= 10ms on .‹mid_android¦no_such_device› } }
+=== budget.form
+component Alpha { "alpha"; spec { budget self.‹update_time¦texts.count› <= ‹10ms¦2› } }
+=== kernel.type
+kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
+=== kernel.nothing_to_verify warning
+kernel alpha(n: bool) -> bool { reference = !n; ‹impl portable = !n; ¦›verify exhaustive }
+=== kernel.over
+kernel alpha(n: int) -> int { reference = n }
+const seventeen = alpha.over(‹[1, 2]¦1›)
+=== kernel.over
+kernel alpha(n: int) -> int { reference = n }
+const seventeen = ‹alpha.over([1, 2]).count¦alpha.over›
+=== kernel.target
+kernel alpha(n: bool) -> bool { reference = !n; impl ‹portable¦fast› = !n; verify exhaustive }
+=== kernel.lanes
+kernel alpha(n: ‹int¦int64›) -> int { reference = 1; impl simd = .all(1); verify sampled(4) }
+=== kernel.unverified
+kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n‹; verify exhaustive¦› }
+=== kernel.verify
+kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify ‹exhaustive¦quickly› }
+=== kernel.verify
+kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify sampled(‹10¦0›) }
+=== kernel.refuted prove
+kernel alpha(n: bool) -> bool { reference = !n; impl portable = ‹!n¦n›; verify exhaustive }
+=== kernel.too_many_inputs
+kernel alpha(n: ‹bool¦string›) -> int { reference = 1; impl portable = 1; verify exhaustive }
+=== kernel.keep
+kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify exhaustive; keep if ‹self.speedup > 1.5x¦self.speedup› }
+=== extern.language
+extern ‹c¦cobol› "alpha.h" { func alpha() -> int }
+=== extern.option
+extern c "alpha.h" ‹link¦colour› "alpha" { func alpha() -> int }
+=== extern.version
+extern js "alpha"‹ version "1.0"¦› { func alpha() -> int }
+=== extern.out
+extern c "alpha.h" { func alpha(out a: ‹int¦string›) -> int }
+=== extern.out
+extern ‹c "alpha.h"¦js "./alpha.js"› { func alpha(«out a: int») -> int }
+=== extern.type
+extern c "alpha.h" { func alpha(a: ‹int¦Map<int, int>›) -> int }
+=== extern.close
+extern c "alpha.h" { type Alpha = "alpha*" close: ‹alpha¦bravo›; func alpha(a: Alpha); func bravo(a: Alpha, b: int) }
+=== extern.close
+extern c "alpha.h" { type Alpha = "alpha*" close: ‹alpha¦charlie›; func alpha(a: Alpha) }
+=== platform.impl
+platform Alpha { property a: int; impl ‹web¦toaster› "./alpha.js" }
+=== platform.impl
+platform Alpha { property a: int; impl web "./alpha.js"; impl ‹ios¦web› "alpha.B" }
+=== platform.name
+platform Alpha { property ‹a¦width›: int; impl web "./alpha.js" }
+=== platform.name
+platform Alpha { property a: int; event ‹b¦a›(); impl web "./alpha.js" }
+=== test.duplicate
+test "alpha" { expect true }
+test ‹"bravo"¦"alpha"› { expect true }
+=== test.outside_test
+func alpha() { ‹print("a")¦expect true› }
+=== test.outside_test
+component Alpha { "alpha" }
+func bravo() -> string { ‹return "a"¦let view = render Alpha(); return "b"› }
+=== test.with
+component Alpha { "alpha" }
+context alpha: int = 1
+const eighteen = 1
+test "alpha" { let view = render Alpha() with { ‹alpha¦eighteen›: 2 }; expect view.text == "alpha" }
+=== test.with
+component Alpha { "alpha" }
+context alpha: int = 1
+test "alpha" { let view = render Alpha() with { alpha: ‹2¦"b"› }; expect view.text == "alpha" }
+=== explore.target
+component Alpha { property a: int = 1; "$a" }
+struct Bravo { a: int }
+explore ‹Alpha¦Bravo› { }
+=== explore.target
+component Alpha { property a: int = 1; "$a" }
+explore Alpha { vary ‹a¦b› in [1, 2] }
+=== explore.judge
+component Alpha { property a: int = 1; "$a" }
+explore Alpha { judge ‹contrast¦beauty› }
+=== app.setting
+app Alpha { ‹title¦colour› = "Alpha"; window Main() { "alpha" } }
+=== app.setting
+app Alpha { title = ‹"Alpha"¦2›; window Main() { "alpha" } }
+=== app.setting
+app Alpha { title = "Alpha"‹¦; title = "Bravo"›; window Main() { "alpha" } }
+=== app.duplicate
+app Alpha { window Main() { "alpha" } }
+‹¦app Bravo { window Main() { "bravo" } }›
+=== app.provide
+struct Bravo { a: int }
+service alpha { func up() -> int }
+service Charlie for alpha { func up() -> int = 1 }
+app Alpha { provide ‹alpha¦Bravo› = Charlie(); window Main() { "alpha" } }
+=== route.pattern
+component Bravo { "bravo" }
+app Alpha { route ‹"/a"¦"a"› => Bravo(); window Main() { Router() } }
+=== route.pattern
+component Bravo { property a: string; "$a" }
+app Alpha { route ‹"/a/:b"¦"/:b/:b"› => Bravo(a: route.b); window Main() { Router() } }
+=== route.value
+component Bravo { property a: string; "$a" }
+app Alpha { route "/a/:b" => Bravo(a: «route.‹b¦c›»); window Main() { Router() } }
+=== route.unreachable warning
+component Bravo { "bravo" }
+app Alpha { route "/*a" => Bravo()‹¦; route "/b" => Bravo()›; window Main() { Router() } }
+=== route.none
+component Bravo { "bravo" }
+app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }
+=== app.window
+app Alpha { window Main(width: ‹900px¦100px›, min_width: 200px) { "alpha" } }
+=== app.window
+app Alpha { window Main() { "alpha" }; window ‹Second¦Main›() { "bravo" } }
+=== app.window
+app Alpha { window Main(‹width¦depth›: 900px) { "alpha" } }
+=== app.target
+app Alpha { targets { web, ‹macos¦beos› }; window Main() { "alpha" } }
+=== app.target
+app Alpha { targets { web, ‹macos¦web› }; window Main() { "alpha" } }

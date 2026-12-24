@@ -8,7 +8,7 @@ use crate::{NodeId, Point, Value};
 
 fn list(world: &mut World, count: usize) -> (NodeId, Vec<NodeId>) {
     let line = |n: usize| {
-        let color = if n % 2 == 0 { RED } else { BLUE };
+        let color = if n.is_multiple_of(2) { RED } else { BLUE };
         block(50.0, 20.0, color).animate(linear(160.0))
     };
     let node = world.add(column().with((0..count).map(line)));
@@ -116,10 +116,14 @@ fn springs_go_on_as_fast_as_they_are() {
 #[test]
 fn from_one_place_to_another() {
     let mut world = World::new(300.0, 200.0);
-    let node = world.add(row().with([
-        column().pad(10.0).with([block(40.0, 20.0, RED).shared("card")]),
-        column().pad(30.0).with([]),
-    ]));
+    let node = world.add(
+        row().with([
+            column()
+                .pad(10.0)
+                .with([block(40.0, 20.0, RED).shared("card")]),
+            column().pad(30.0).with([]),
+        ]),
+    );
     let [from, to] = [0, 1].map(|n| world.child(node, n));
     let old = world.child(from, 0);
     world.check();
@@ -162,11 +166,13 @@ fn from_anywhere() {
             .f(PropId::Rotate, 0.0)
             .exit(fade(160.0))
     };
-    let scroll = view(NodeKind::Scroll).size(100.0, 100.0).with([column().with([
-        block(100.0, 90.0, GREEN),
-        column().with([shared()]),
-        block(100.0, 200.0, GREEN),
-    ])]);
+    let scroll = view(NodeKind::Scroll)
+        .size(100.0, 100.0)
+        .with([column().with([
+            block(100.0, 90.0, GREEN),
+            column().with([shared()]),
+            block(100.0, 200.0, GREEN),
+        ])]);
     let node = world.add(row().with([
         scroll,
         column().f(PropId::Scale, 0.5).pad(20.0),
@@ -206,7 +212,10 @@ fn out_of_what_leaves() {
             .f(PropId::PadStart, x)
             .exit(fade(160.0))
             .enter(fade(160.0))
-            .with([block(40.0, 20.0, color).shared("card"), block(40.0, 40.0, GREEN)])
+            .with([
+                block(40.0, 20.0, color).shared("card"),
+                block(40.0, 40.0, GREEN),
+            ])
     };
     let old = world.add(page(0.0, RED));
     world.check();
@@ -268,7 +277,11 @@ fn several_with_one_name() {
     world.check();
     boxes(world.seen(new[0]), from, 0.01);
     boxes(world.seen(new[1]), [40.0, 0.0, 40.0, 20.0], 60.0);
-    assert!(world.scene.nodes[world.scene.nodes.find(new[1]).expect("there")].extra().is_none());
+    assert!(
+        world.scene.nodes[world.scene.nodes.find(new[1]).expect("there")]
+            .extra()
+            .is_none()
+    );
     world.rest();
 }
 
@@ -280,7 +293,11 @@ fn their_own_motion() {
     world.scene.set_settle_motion(linear(320.0));
     world.check();
     world.scene.remove(old);
-    let new = world.add(block(40.0, 20.0, RED).shared("a").p(PropId::Z, Value::I32(1)));
+    let new = world.add(
+        block(40.0, 20.0, RED)
+            .shared("a")
+            .p(PropId::Z, Value::I32(1)),
+    );
     world.allowed = 1;
     let took = world.rest();
     assert_eq!(took, 16.0 * 21.0);

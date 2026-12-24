@@ -1,6 +1,8 @@
 //! Views made by hand, as the standard library makes them with `TerminalTheme`: for the examples and tests, which have no compiler.
 #![allow(dead_code)]
 
+pub mod window;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -452,7 +454,7 @@ impl Look {
             .fill(0xffff_ffff)
             .f(PropId::OffsetX, if on { 16.0 } else { 0.0 });
         let track = boxed()
-            .size(40.0, 24.0)
+            .size(32.0, 16.0)
             .pad(3.0, 3.0)
             .radius(999.0)
             .fill(if on { self.accent } else { self.strong })
@@ -473,7 +475,7 @@ impl Look {
     pub fn slider(&self, part: f32) -> View {
         let track = |fill, color| boxed().f(PropId::Fill, fill).height(4.0).radius(999.0).fill(color);
         let thumb = boxed().size(18.0, 18.0).radius(999.0).fill(0xffff_ffff).border(2.0, self.accent);
-        row().is(Role::Slider).height(24.0).radius(6.0).yes(PropId::Focusable).with([
+        row().is(Role::Slider).height(16.0).radius(6.0).yes(PropId::Focusable).with([
             track(part, self.accent),
             thumb,
             track(1.0 - part, self.strong & 0xffff_ff00 | 0x73),
@@ -557,6 +559,7 @@ impl Look {
             .p(PropId::Scrim, Value::Color(self.scrim))
             .gap(16.0)
             .width(440.0)
+            .color(self.text)
             .on(EventId::Dismiss)
             .with([column()
                 .fill(self.raised)
@@ -569,6 +572,7 @@ impl Look {
     pub fn menu(&self, items: Vec<View>) -> View {
         view(NodeKind::Layer)
             .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
+            .color(self.text)
             .on(EventId::Dismiss)
             .with([view(NodeKind::Scroll)
                 .p(PropId::MaxHeight, px(420.0))
@@ -581,7 +585,7 @@ impl Look {
     pub fn menu_item(&self, mark: &str, words: &str, keys: &str) -> View {
         row()
             .is(Role::MenuItem)
-            .height(32.0)
+            .height(16.0)
             .pad(8.0, 0.0)
             .gap(8.0)
             .radius(6.0)

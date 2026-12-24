@@ -1,7 +1,7 @@
 // Events, the focus and the keyboard, with real input.
 import * as m from 'mosaic';
 import { same, test } from './check.js';
-import { frames, listen, page, pause } from './page.js';
+import { frames, listen, page, pause, program } from './page.js';
 
 const { mark, turn, now } = m;
 let log = [];
@@ -123,6 +123,142 @@ test('claims: with a finger, a list scrolls unless a gesture is faster', async (
   await swipe(0, -10), same([a.scrollTop, [...new Set(taken())]], [0, ['claim', 'up']]);
   way = 'y', await swipe(0, -10), same([a.scrollTop > 20, taken()], [true, ['cancel']]);
 });
+/** Sends an event of a pointer that isn't there, for several fingers. */
+const send = (el, type, id, x = 30, y = 30, more) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', clientX: x, clientY: y, ...more }));
+/** A gesture that tells all it gets, and may do something with it. */
+const gesture = (el, name, act = {}) => {
+  const g = { _el: el };
+  g._down = e => { log.push(name + ' down'), act.down?.(g, e) }, g._move = e => { log.push(name + ' move'), act.move?.(g, e) };
+  g._up = e => { log.push(name + ' up'), act.up?.(g, e) }, g._cancel = e => { log.push(name + ' cancel'), act.cancel?.(g, e) };
+  (el._gestures ||= []).push(g);
+  return g;
+};
+const all = (el, name = el.id) => { el._down = say(name + ' down'), el._move = say(name + ' move'), el._up = say(name + ' up'), el._cancel = say(name + ' cancel') };
+test('gestures: those of a view come before its own handlers, in one turn, and one that claims takes the press from all others', () => {
+  listen();
+  let a, b, turns = 0, when;
+  page(`<div id=a><div id=b></div></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), all(a), all(b);
+    gesture(b, 'one'), gesture(b, 'two', { move: g => when === 'move' && m.claim(g), up: g => when === 'up' && m.claim(g) }), gesture(b, 'three');
+    o._u = () => { turns++ };
+    const down = b._down;
+    b._down = e => { down(e), mark(o, 1) }, b._gestures[0]._move = () => { log.push('one move'), mark(o, 1) };
+  });
+  send(b, 'pointerdown', 1), same([taken(), turns], [['one down', 'two down', 'three down', 'b down', 'a down'], 1]);
+  send(b, 'pointermove', 1), same(taken(), ['one move', 'two move', 'three move', 'b move', 'a move']);
+  when = 'move', send(b, 'pointermove', 1), same(taken(), ['one move', 'two move', 'one cancel', 'three cancel', 'b cancel', 'a cancel']);
+  send(a, 'pointermove', 1), send(a, 'pointerup', 1), same(taken(), ['two move', 'two up']);
+  send(b, 'pointerdown', 1), taken(), when = 'up', send(b, 'pointerup', 1), same(taken(), ['one up', 'two up', 'one cancel', 'three cancel', 'b cancel', 'a cancel']);
+  send(b, 'pointerdown', 1), taken(), send(b, 'pointercancel', 1), same(taken(), ['one cancel', 'two cancel', 'three cancel', 'b cancel', 'a cancel']);
+});
+test('gestures: a claim in pointer_down hides the press from who has not got it yet', async () => {
+  listen();
+  let a, b, c;
+  page(`<div id=a><div id=b><div id=c></div></div></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), c = find('#c'), all(a), all(b), all(c);
+    gesture(b, 'one'), gesture(b, 'two', { down: g => m.claim(g) }), gesture(b, 'three');
+    a._drag = say('drag'), b._drag = say('drag'), b._hold = say('hold');
+  });
+  send(c, 'pointerdown', 1), same(taken(), ['c down', 'one down', 'two down', 'c cancel', 'one cancel']);
+  await pause(600), send(c, 'pointermove', 1, 60, 30), send(c, 'pointerup', 1), same(taken(), ['two move', 'two up']);
+});
+test('gestures: with two fingers, one press may be over and the other still claimed', () => {
+  listen();
+  let a, g, claims = true;
+  page(`<div id=a></div>`, (o, find) => { a = find('#a'), g = gesture(a, 'g', { move: g => claims && m.claim(g) }), all(a) });
+  send(a, 'pointerdown', 1), send(a, 'pointerdown', 2), taken(), send(a, 'pointermove', 1), same(taken(), ['g move', 'a cancel', 'a cancel']);
+  // A third one comes later, and has to be claimed again.
+  claims = false, send(a, 'pointerdown', 3), same(taken(), ['g down', 'a down']), send(a, 'pointercancel', 3), same([taken(), m.holding(g)], [['g cancel', 'a cancel'], true]);
+  send(a, 'pointerup', 1), same([taken(), m.holding(g)], [['g up'], true]), send(a, 'pointercancel', 2), same([taken(), m.holding(g)], [['g cancel'], false]);
+});
+test('drag: two fingers move two views, but not one', () => {
+  listen();
+  let a, b;
+  page(`<div><div id=a></div><div id=b></div></div>`, (o, find) => { a = find('#a'), b = find('#b'); for (const n of [a, b]) n._drag = d => log.push(n.id + d.$phase + d.$offset.$x) });
+  send(a, 'pointerdown', 1, 0), send(a, 'pointerdown', 2, 100), send(b, 'pointerdown', 3, 200), same(taken(), ['a00', 'b00']);
+  send(a, 'pointermove', 2, 150), send(b, 'pointermove', 3, 220), send(a, 'pointermove', 1, 15), same(taken(), ['b120', 'a115']);
+  send(a, 'pointerup', 1, 16), send(b, 'pointercancel', 3), send(a, 'pointerup', 2), same(taken(), ['a216', 'b320']);
+  send(a, 'pointerdown', 4), same(taken(), ['a00']), send(a, 'pointerup', 4);
+});
+test('drag: the view is removed while it is dragged', async () => {
+  listen();
+  let a, o, r, shown = true;
+  page(`<div style="height:300px"><!----></div>`, (p, find) => {
+    o = p, r = m.spot(o, find('div').firstChild, undefined, [b => {
+      a = b._n = document.createElement('div'), a.style.cssText = 'width:100px;height:100px;background:red', a._drag = d => { log.push(d.$phase), d.$offset.$x > 50 && (shown = false, mark(o, 1)) };
+    }]);
+    find('div')._up = say('up'), find('div')._move = say('move'), find('div')._cancel = say('cancel'), find('div')._click = say('click');
+    (o._u = d => m.choose(r, shown ? 0 : 1, d))(-1);
+  });
+  const { press } = m;
+  await input('move', 20, 20), await frames(), taken(), await input('down'), await input('move', 40, 20), await frames(), same(taken(), [0, 'move', 'cancel', 1]);
+  await input('move', 90, 20), await input('move', 95, 20), await frames(), same([taken(), a.isConnected], [[1], false]);
+  // The view had claimed the press, so nobody else gets the rest of it.
+  await input('up'), await frames(), same([taken(), press._of.size], [[], 0]);
+  shown = true, turn(() => mark(o, 1)), await input('move', 21, 21), await frames(), taken(), await input('down'), await input('up'), await frames(), same(taken(), [0, 'up', 2, 'click']);
+});
+test('positions: from the top start corner of the view, as if nothing were turned or scaled', async () => {
+  listen();
+  let a, o;
+  const at = (x, y) => { const p = m.placeOf({ clientX: x, clientY: y }, a); return [Math.round(p.$x), Math.round(p.$y)] };
+  const stage = page(`<div style="position:absolute;left:100px;top:100px;width:200px;height:200px"><div id=a style="position:absolute;left:50px;top:80px;width:100px;height:40px"></div></div>`, (p, find) => { o = p, a = find('#a') });
+  const outer = stage.firstChild;
+  same([at(150, 180), at(250, 220), at(160, 200)], [[0, 0], [100, 40], [10, 20]]);
+  a.style.rotate = '90deg', same([at(200, 200), at(220, 150), at(180, 250)], [[50, 20], [0, 0], [100, 40]]);
+  a.style.rotate = '', a.style.transform = 'translate(20px,10px) scale(2)', same([at(120, 170), at(320, 250)], [[0, 0], [100, 40]]);
+  a.style.transform = '', outer.style.scale = '.5', same([at(175, 190), at(225, 210)], [[0, 0], [100, 40]]);
+  outer.style.rotate = '180deg', same([at(225, 210), at(175, 190)], [[0, 0], [100, 40]]);
+  const p = m.pointer(new PointerEvent('pointerdown', { clientX: 200, clientY: 200 }), a);
+  same([p.$position, p.$view_size, p.$window_position], [{ $x: 50, $y: 20 }, { $width: 100, $height: 40 }, { $x: 200, $y: 200 }]);
+  document.dir = 'rtl', outer.style.rotate = outer.style.scale = '', same([at(250, 180), at(240, 190)], [[0, 0], [10, 10]]), document.dir = '';
+  // What happens in a layer doesn't move with what the layer is attached to.
+  a._layer = {}, outer.style.scale = '2', same(at(150, 180)[0] !== undefined, true), a._layer = undefined;
+});
+test('a finger that stays down: long_press, or else context_menu', async () => {
+  listen();
+  let a, b;
+  page(`<div id=a><div id=b></div></div>`, (o, find) => { a = find('#a'), b = find('#b'), a._menu = say('menu'), b._click = say('click') });
+  const menu = () => send(b, 'contextmenu', 1);
+  send(b, 'pointerdown', 1), await pause(560), same(taken(), ['menu']), same(menu(), false), send(b, 'pointerup', 1), b.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })), same(taken(), []);
+  b._hold = say('hold'), send(b, 'pointerdown', 1), await pause(560), same([menu(), taken()], [false, ['hold']]), send(b, 'pointerup', 1);
+  // With a second finger both go on.
+  send(b, 'pointerdown', 1), send(a, 'pointerdown', 2), await pause(560), same(taken(), ['hold', 'menu']), send(b, 'pointerup', 1), send(a, 'pointerup', 2);
+});
+test('a press that was claimed is no part of a double_click, and shows no menu', () => {
+  listen();
+  let a, g;
+  page(`<div id=a></div>`, (o, find) => { a = find('#a'), g = gesture(a, 'g', { move: g => m.claim(g) }), a._double = say('double'), a._menu = say('menu') });
+  const mouse = { pointerType: 'mouse' };
+  send(a, 'pointerdown', 1, 0, 0, mouse), send(a, 'pointermove', 1, 0, 0, mouse), send(a, 'pointerup', 1, 0, 0, mouse), taken();
+  a.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })), same(taken(), []), send(a, 'contextmenu', 1, 0, 0, { ...mouse, button: 2 }), same(taken(), []);
+  send(a, 'pointerdown', 1, 0, 0, mouse), send(a, 'pointerup', 1, 0, 0, mouse), taken(), a.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })), send(a, 'contextmenu', 1, 0, 0, { ...mouse, button: 2 }), same(taken(), ['double', 'menu']);
+});
+test('hover: a view that stays hovered hears nothing, however often what is inside changes', () => {
+  listen();
+  let a, b, c;
+  page(`<div id=a><div id=b><div id=c></div></div></div>`, (o, find) => { [a, b, c] = ['#a', '#b', '#c'].map(find); for (const n of [a, b, c]) n._hover = v => log.push(n.id + (v ? '+' : '-')) });
+  const over = el => send(el, 'pointerover', 1, 0, 0, { pointerType: 'mouse' });
+  over(c), same(taken(), ['a+', 'b+', 'c+']), over(b), same(taken(), ['c-']), over(c), same(taken(), ['c+']), over(a), same(taken(), ['c-', 'b-']), over(document.body), same(taken(), ['a-']);
+});
+test('links: a button in one is clicked alone, and a handler can change where it leads', async () => {
+  listen();
+  let a, b, went = [];
+  page(`<div><a id=a href="#there"><button id=b>b</button> text</a></div>`, (o, find) => { a = find('#a'), b = find('#b'), b._click = say('b') });
+  const hash = async () => { await frames(); const h = location.hash; history.replaceState(null, '', location.pathname); return h };
+  b.click(), same([taken(), await hash()], [['b'], '']), a.click(), same([taken(), await hash()], [[], '#there']);
+  a._click = () => { a.href = '#elsewhere' }, a.click(), same(await hash(), '#elsewhere');
+  a._click = () => { a.setAttribute('href', '/in') }, a._go = place => went.push(place), a.click(), same([went, await hash()], [['/in'], '']);
+});
+test('Enter and Space that repeat click once', async () => {
+  listen();
+  let a, b, l;
+  page(`<div><button id=a>a</button><div id=b tabindex=0>b</div><a id=l href="#x" tabindex=0>l</a></div>`, (o, find) => { a = find('#a'), b = find('#b'), l = find('#l'); for (const n of [a, b, l]) n._click = say(n.id) });
+  for (const [el, key] of [[a, 'Enter'], [a, 'Space'], [b, 'Enter'], [b, 'Space'], [l, 'Enter'], [l, 'Space']]) {
+    el.focus(), await input('keydown', key), await input('keydown', key), await input('keydown', key), await input('keyup', key), await frames();
+    same(taken(), [el.id], el.id + key);
+  }
+  history.replaceState(null, '', location.pathname);
+});
 test('drag: with a finger, a tap may move a little', async () => {
   listen();
   let a;
@@ -184,14 +320,35 @@ test('a focused view that is removed gets blur', async () => {
 test('focus.to, focus.clear, autofocus', async () => {
   listen();
   let o, a;
-  page(`<div id=a><input id=b><div id=c><button id=in>x</button></div><input id=e></div>`, (p, find) => { o = p, a = find('#a'), m.mount(o, () => {}, a), m.autofocus(find('#e')) });
+  page(`<div id=a><input id=b><div id=c><button id=in>x</button></div><input id=e></div>`, (p, find) => { o = p, a = find('#a'), find('#b')._by = find('#c')._by = o, m.mount(o, () => {}, a), m.autofocus(find('#e')) });
   same(document.activeElement.id, 'e'), turn(() => m.focusTo(o, 'b')), same(document.activeElement.id, 'b'), turn(() => m.focusTo(o, 'c')), same(document.activeElement.id, 'in');
   turn(() => m.focusTo(o, 'nowhere')), same(document.activeElement.id, 'in'), turn(() => m.clearFocus()), same(document.activeElement, document.body);
+});
+test('a key without a focus is for the layer in front, or else for the root, not for a service', async () => {
+  listen();
+  let layer;
+  program(up => {
+    m.service(up, 'clock', up => m.child(up));
+    const o = m.child(up);
+    o._n = document.createElement('div'), o._n.id = 'a', o._n._key = say('root'), layer = o._n.appendChild(document.createElement('div')), layer.popover = 'manual', layer._key = say('layer');
+    return o;
+  });
+  await input('press', 'q'), same(taken(), ['root']);
+  turn(() => m.openLayer(m.top._in[1], layer, { _anchor: 7, _gap: 0, _modal: false })), await input('press', 'q'), same(taken(), ['layer']);
+});
+test('focus.to: the first that this component made, not what other components made or what is on its way out', () => {
+  listen();
+  let o;
+  page(`<div><div><button id=x>of another</button></div><div inert><button id=x>going</button></div><button id=x>mine</button><button id=x>second</button><div id=y><button disabled>1</button><button style="visibility:hidden">2</button><button tabindex=-1>3</button></div></div>`, (p, find) => {
+    o = p, [...o._n.querySelectorAll('[id]')].forEach((n, i) => { if (i) n._by = o });
+  });
+  const at = () => document.activeElement.textContent;
+  turn(() => m.focusTo(o, 'x')), same(at(), 'mine'), turn(() => m.focusTo(o, 'y')), same(at(), '3'), turn(() => { m.focusTo(o, 'x'), m.focusTo(o, 'nothing') }), same(at(), '3');
 });
 test('a press gives the focus to what the program says', async () => {
   listen();
   let o, a;
-  page(`<div id=a><button id=b>B</button><input id=c></div>`, (p, find) => { o = p, a = find('#b'), a._down = () => m.focusTo(o, 'c') });
+  page(`<div id=a><button id=b>B</button><input id=c></div>`, (p, find) => { o = p, a = find('#b'), find('#c')._by = o, a._down = () => m.focusTo(o, 'c') });
   await input('move', ...middle(a)), await input('down'), await input('up'), await frames(), same(document.activeElement.id, 'c');
 });
 test('a view that gets disabled loses the focus', async () => {

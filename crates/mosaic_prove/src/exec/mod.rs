@@ -16,6 +16,7 @@ mod loops;
 mod ops;
 mod pattern;
 mod place;
+mod services;
 mod unknown;
 
 use std::collections::HashMap;
@@ -23,8 +24,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CellId, CellKind, Code, Expr, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty,
-    TyId,
+    CellId, CellKind, Code, Expr, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId,
+    ThemeId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -38,6 +39,7 @@ use crate::scope::{Instance, Scope};
 use crate::spec::{Judging, MoreFacts};
 use crate::text::Texts;
 use crate::value::Value;
+use services::Services;
 
 /// Something that keeps a value from meaning what the model says.
 #[derive(Clone, Debug)]
@@ -49,6 +51,9 @@ pub struct Issue {
     /// What.
     pub kind: IssueKind,
 }
+
+/// A value that was computed on its own, with what went wrong.
+pub(crate) type Computed = (Value, Rc<Vec<Issue>>);
 
 /// The kinds of [`Issue`].
 #[derive(Clone, PartialEq, Debug)]
@@ -139,6 +144,8 @@ pub struct Limits {
     pub recursion: u32,
     /// Rounds of a loop that are run one by one when their number isn't constant.
     pub rounds: u32,
+    /// Loops have at most this many rounds. That isn't true, so it is only good for finding examples, which are run afterwards.
+    pub few_rounds: Option<u32>,
     /// Steps of the solver for one question: about a statement, and about whether a round of a loop keeps something.
     pub solver: [u64; 2],
 }
@@ -150,13 +157,18 @@ impl Default for Limits {
             depth: 64,
             recursion: 4,
             rounds: 32,
+            few_rounds: None,
             solver: [2_000_000, 5_000],
         }
     }
 }
 
-/// A fact costs later questions about as much as this many expressions cost now.
+/// A fact costs later questions about as much as this many expressions cost now, and more if there are many already: the solver's table has a
+/// row for each fact and a column for each unknown value.
 const STEPS_OF_A_FACT: u64 = 20;
+
+/// So many facts double the cost of another one.
+const MANY_FACTS: u64 = 500;
 
 /// How large the condition for code to be reached can be before it gets a name.
 const LARGEST_PATH: usize = 32;
@@ -209,7 +221,10 @@ pub struct Machine<'p> {
     cells: Cells,
     /// Every cell that was written since [`Machine::reset_steps`], in order.
     touched: Vec<(Scope, CellId)>,
-    globals: HashMap<u32, (Value, Rc<Vec<Issue>>)>,
+    globals: HashMap<u32, Computed>,
+    services: Services,
+    /// A loop was replaced by what holds in every round.
+    pub(crate) skips_rounds: bool,
     steps: u64,
     /// How many facts there were at the last step.
     facts: usize,
@@ -246,6 +261,8 @@ impl<'p> Machine<'p> {
             cells: Rc::default(),
             touched: Vec::new(),
             globals: HashMap::new(),
+            services: Services::default(),
+            skips_rounds: false,
             steps: 0,
             facts: 0,
             running: Vec::new(),
@@ -371,7 +388,9 @@ impl<'p> Machine<'p> {
             FuncBody::Extern(..) | FuncBody::None => {
                 let what = format!("what `{}` gives", func.name);
                 self.unfollowed(func, &what, None, &args);
-                let changed = func.inout_self.then(|| self.any(&what, self.param_ty(func, 0)));
+                let changed = func
+                    .inout_self
+                    .then(|| self.any(&what, self.param_ty(func, 0)));
                 return (self.any(&what, func.ret), changed);
             }
         };
@@ -453,6 +472,7 @@ impl<'p> Machine<'p> {
                     if *self.program.types.get(ret) == Ty::View {
                         return Value::View(Rc::new(Fragment::Unknown(path.clone())));
                     }
+                    self.services_change();
                     let effects = self.effects.clone();
                     effects.other(self, path);
                     let what = "what a function from outside gives";
@@ -528,7 +548,7 @@ impl<'p> Machine<'p> {
     /// The value of a cell before the code that runs changed it.
     fn start_of(&mut self, scope: &Scope, cell: CellId) -> Value {
         let cells = std::mem::take(&mut self.cells);
-        let value = self.cell(scope, cell);
+        let value = self.with_first_services(|m| m.cell(scope, cell));
         self.cells = cells;
         value
     }
@@ -541,8 +561,11 @@ impl<'p> Machine<'p> {
         if let Some((_, value)) = self.cells.get(&(home.id(), id)) {
             return value.clone();
         }
+        if let CellKind::Service(service, index) = cell.kind {
+            return self.service_cell(service, index);
+        }
         // While code has changed cells, what is computed from them isn't what it was.
-        let changed = !self.cells.is_empty()
+        let changed = (!self.cells.is_empty() || self.have_services_changed())
             && matches!(cell.kind, CellKind::Computed(_) | CellKind::Let(_));
         if !changed {
             let known = home.0.values.borrow().get(&id).cloned();
@@ -577,11 +600,7 @@ impl<'p> Machine<'p> {
             CellKind::SelfWidth => Value::Num(self.instance_size(&instance, true)),
             CellKind::SelfHeight => Value::Num(self.instance_size(&instance, false)),
             CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
-            CellKind::Service(service, index) => {
-                let service = &self.program.services[*service];
-                let (name, ty) = service.cells[*index as usize];
-                self.outside_value(&format!("{}.{name}", service.name), ty)
-            }
+            CellKind::Service(service, index) => self.service_cell(*service, *index),
             CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {
                 self.changing.push((home.clone(), id));
                 self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
@@ -674,6 +693,9 @@ impl<'p> Machine<'p> {
     pub fn write_cell(&mut self, scope: &Scope, id: CellId, value: Value) {
         let comp = &self.program.comps[scope.instance().comp];
         let home = scope.home(comp.cells[id].block);
+        if comp.implements.is_some() {
+            self.services_change();
+        }
         let effects = self.effects.clone();
         effects.write(self, &home, id, &value);
         self.write_cell_quietly(&home, id, value);
@@ -696,6 +718,7 @@ impl<'p> Machine<'p> {
     /// Forgets what code has changed.
     pub fn forget_written(&mut self) {
         self.cells = Rc::default();
+        self.services.start_again();
     }
 
     /// A module-level constant.
@@ -707,8 +730,7 @@ impl<'p> Machine<'p> {
         let code = &self.program.globals[id].value;
         let (value, issues) = self.isolated(|m| m.code(code, None));
         self.raise(&issues);
-        self.globals
-            .insert(id.0, (value.clone(), Rc::new(issues)));
+        self.globals.insert(id.0, (value.clone(), Rc::new(issues)));
         value
     }
 
@@ -749,7 +771,8 @@ impl<'p> Machine<'p> {
         let facts = self.g.cx.solver.facts().len();
         let new = facts.saturating_sub(self.facts);
         self.facts = facts;
-        self.steps += 1 + STEPS_OF_A_FACT * new as u64;
+        let cost = STEPS_OF_A_FACT * (1 + facts as u64 / MANY_FACTS);
+        self.steps += 1 + cost * new as u64;
         if is_larger_than(&self.path, LARGEST_PATH) {
             // Every condition from here on would repeat it.
             self.path = self.g.cx.name(&self.path);

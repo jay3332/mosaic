@@ -151,7 +151,14 @@ impl Scene {
             return None;
         }
         let room = if collapse { 0.0 } else { 1.0 };
-        let mut far = [opacity.clamp(0.0, 1.0), offset_x, offset_y, scale, rotate, room];
+        let mut far = [
+            opacity.clamp(0.0, 1.0),
+            offset_x,
+            offset_y,
+            scale,
+            rotate,
+            room,
+        ];
         for (n, (far, home)) in far.iter_mut().zip(HOME).enumerate() {
             if !far.is_finite() || (self.reduced_motion && n > 0) {
                 *far = home;
@@ -217,9 +224,9 @@ impl Scene {
         found
     }
 
-    /// Lets a new view go on where one is that was removed and hasn't left the screen yet: `old` disappears, and the new
-    /// one starts with its look of the moment, and comes back from there. For views with the same key, call it in the
-    /// turn in which the new one is made, before or after it is put into the tree.
+    /// Lets a new view go on where one is that was removed and hasn't left the screen yet: `old` disappears, and the
+    /// new one starts with its look of the moment, and comes back from there. For views with the same key, call it in
+    /// the turn in which the new one is made, before or after it is put into the tree.
     ///
     /// Nothing happens if `old` isn't leaving. Then the result is false.
     pub fn continue_from(&mut self, new: NodeId, old: NodeId) -> bool {
@@ -276,7 +283,8 @@ pub(crate) fn leave(scene: &mut Scene, ix: u32) -> bool {
     let id = scene.nodes.id(ix);
     let node = &scene.nodes[ix];
     let quiet = scene.motion.quiet && !scene.motion.dropped.contains(&id);
-    if quiet || !node.has(Flags::ATTACHED) || node.has(Flags::FRESH) || node.kind == NodeKind::Span {
+    if quiet || !node.has(Flags::ATTACHED) || node.has(Flags::FRESH) || node.kind == NodeKind::Span
+    {
         return false;
     }
     let goes = scene.that_go(ix);
@@ -360,7 +368,10 @@ fn go_out(scene: &mut Scene, top: u32) -> Option<f64> {
             continue;
         }
         let moving = super::start(scene, ix);
-        let from = moving.going.as_ref().map_or(rest(), |going| going.look(now));
+        let from = moving
+            .going
+            .as_ref()
+            .map_or(rest(), |going| going.look(now));
         let going = Going::new(from, way.far, way.motion, Repeat::Once, now);
         until = Some(going.flight.end().max(until.unwrap_or(now)));
         moving.going = Some(going);
@@ -449,7 +460,9 @@ impl Scene {
             return true;
         }
         // A hint that isn't shown yet comes when it opens.
-        let layer = self.layer_of(ix).and_then(|layer| self.nodes[layer].layer());
+        let layer = self
+            .layer_of(ix)
+            .and_then(|layer| self.nodes[layer].layer());
         if layer.is_some_and(|layer| layer.hover_only) {
             return false;
         }

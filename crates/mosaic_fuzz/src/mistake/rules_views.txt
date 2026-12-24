@@ -1,0 +1,163 @@
+=== component.duplicate_member
+component Alpha { state n = 0; state ‹m¦n› = 1; "$n" }
+=== component.self
+component Alpha { state n = 0; "$‹{self.n}¦{[self].count}›" }
+=== component.root
+component Alpha { state n = 0‹; "$n"¦› }
+=== component.root
+component Alpha { ‹Column { "a"; "b" }¦"a"; "b"› }
+=== component.root
+component Alpha { ‹Column { for a in [1] key a { "$a" } }¦for a in [1] key a { "$a" }› }
+=== component.root
+component Alpha { property children: View; ‹Column { children }¦children› }
+=== component.missing_property
+component Alpha { property a: int; "$a" }
+component Bravo { «Alpha(‹a: 1¦›)» }
+=== component.unknown_argument
+component Alpha { property a: int; "$a" }
+component Bravo { Alpha(a: 1‹¦, b: 2›) }
+=== component.unknown_argument view
+Row(‹gap¦gaps›: raw 1px) { "alpha" }
+=== component.duplicate_argument
+component Alpha { property a: int; "$a" }
+component Bravo { Alpha(a: 1‹¦, a: 2›) }
+=== component.duplicate_argument view
+Row(width: 10px‹¦, width: 12px›) { "alpha" }
+=== component.default
+component Alpha { state n = 0; property a: int = ‹1¦n›; "$a $n" }
+=== component.assign_property
+component Alpha { property a: int; state b = 0; Button("$a $b", on press => { ‹b¦a› = 1 }) }
+=== component.no_children
+component Alpha { property ‹children¦content›: View; Column { ‹children¦content› } }
+component Bravo { Alpha«‹¦(content: "x")› { "bravo" }» }
+=== event.unhandled
+component Alpha { event pick(); Button("alpha", on press => pick()) }
+component Bravo { «Alpha(‹on pick => {}¦›)» }
+=== event.unknown
+component Alpha { event pick(); Button("alpha", on press => pick()) }
+component Bravo { Alpha(on pick => {}‹¦, on nothing => {}›) }
+=== event.unknown view
+Button("alpha", on ‹press¦presses› => {})
+=== event.duplicate view
+Button("alpha", on press => {}‹¦, on press => {}›)
+=== event.parameters
+component Alpha { event pick(n: int); Button("alpha", on press => pick(1)) }
+component Bravo { Alpha(on pick‹(n)¦(n, m)› => {}) }
+=== bind.property
+component Alpha { property a: int; ‹event change(a: int); ¦›Button("$a"‹, on press => change(a + 1)¦›) }
+component Bravo { state n = 0; «Alpha(a: bind n)» }
+=== bind.target
+component Bravo { state n = ""; computed m = n; Column { TextField("bravo", value: bind ‹n¦m›); "$m" } }
+=== bind.target
+component Bravo { state n = ""; Column { ‹¦let m = "a"; ›TextField("bravo", value: bind ‹n¦m›) } }
+=== bind.type
+component Bravo { state n‹ = ""¦: string? = none›; TextField("bravo", value: «bind n»‹¦.value›) }
+=== state.order
+component Alpha { ‹state b = 1; ¦›state a = «‹b¦b›»; ‹¦state b = 1; ›"$a $b" }
+=== state.view
+component Alpha { state a: «‹int¦View›» = ‹1¦Text("a")›; ‹"$a"¦"a"› }
+=== state.view
+context alpha: ‹int¦View› = ‹1¦Text("a")›
+=== state.not_owner
+service alpha { state n = 0; func up() { n += 1 } }
+component Bravo { consume alpha; Button("${alpha.n}", on press => { ‹alpha.up()¦alpha.n += 1› }) }
+=== state.in_view
+component Alpha { state n = 0; computed m: int = run(() => { ‹let k¦n› = 1; return 1 }); "$n $m" }
+=== state.in_view
+component Alpha { event pick(n: int); Column { Button("a", on press => pick(1)); ‹"b"¦run(() => { pick(2); return "b" })› } }
+=== computed.cycle
+component Alpha { computed «a: int = ‹1¦b›»; computed «b: int = a»; "$b" }
+=== computed.cycle
+component Alpha { computed «a: int = ‹1¦a + 1›»; "$a" }
+=== context.not_consumed
+context alpha: int = 1
+component Bravo { ‹consume alpha; ¦›"${«alpha»}" }
+=== context.not_consumed
+service alpha { state n = 0; func up() { n += 1 } }
+func bravo()‹ needs { alpha }¦› { «alpha».up() }
+=== context.type
+context alpha: int = 1
+component Charlie { consume alpha; "$alpha" }
+component Bravo { provide alpha = ‹2¦"b"› { Charlie() } }
+=== watch.type
+component Alpha { state a = 1; state f: List<() -> int> = [() => 1]; watch «‹a¦f›» { print("a") }; "$a ${f.count}" }
+=== component.semantics
+component Alpha { semantics(label: "a"); ‹¦semantics(label: "b"); ›"alpha" }
+=== component.semantics
+component Alpha { semantics(‹label: "a"¦width: 10px›); "alpha" }
+=== view.statement view
+Column { ‹let¦var› alpha = 1; "$alpha" }
+=== view.statement
+component Alpha { state n = 0; Column { "$n"; ‹"b"¦n = 1› } }
+=== view.statement view
+Column { ‹"b"¦while true { "b" }› }
+=== view.type view
+Column { ‹"1"¦1› }
+=== view.type view
+Column { ‹"${[1].count}"¦[1].count› }
+=== view.key
+component Alpha { state n = 0; Button("$n", on press => { n += 1 }) }
+component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") }» } }
+=== token.unknown view
+Row(gap: space.‹md¦huge›) { "alpha" }
+=== token.no_theme
+const seventeen = ‹1px¦space.md›
+=== token.no_theme
+func alpha() -> px = space.md
+const eighteen = ‹1px¦alpha()›
+=== theme.cycle
+theme Alpha { extra { a: float = ‹1.0¦extra.b›; b: float = extra.a } }
+component Bravo { Box(theme: Alpha) { "a" } }
+=== theme.duplicate_token
+theme Alpha { look { hue = 140.0; ‹tint¦hue› = 0.5 } }
+=== theme.contrast
+theme Alpha { color { accent = #003366; on_accent = ‹#ffffff¦#004477› } }
+component Bravo { Box(theme: Alpha) { "a" } }
+=== theme.pair
+theme Alpha { color { ‹extra = #003366; ¦›on_extra = #ffffff } }
+component Bravo { Box(theme: Alpha) { "a" } }
+=== template.unknown
+template Alpha for Row { set gap = space.md }
+component Bravo { Row(use ‹Alpha¦Charlie›) { "a" } }
+=== template.unknown
+template Alpha for Row { set gap = space.md }
+component Bravo { ‹Row¦Box›(use Alpha) { "a" } }
+=== template.property
+template Alpha for Row { set ‹gap = space.md¦gaps = 1› }
+=== template.property
+template Alpha for Row { set width = ‹10px¦"a"› }
+=== template.property
+template Alpha for Row { set ‹pad = space.md¦theme = Base› }
+=== template.cycle
+template Alpha for Row { set gap = space.md‹¦; use Bravo› }
+template Bravo for Row { use Alpha }
+=== template.duplicate
+template Alpha for Row { set gap = space.md }
+template «‹Bravo¦Alpha›» for Row { set gap = space.sm }
+=== style.condition view
+Row(when ‹hovered¦hovered == true› { set opacity = 50% }) { "alpha" }
+=== style.condition view
+Row(opacity: ‹50%¦if hovered { 50% } else { 100% }›) { "alpha" }
+=== style.rule_property
+component Alpha { property a: int = 1; "$a" }
+component Bravo { Alpha(when hovered { set ‹opacity = 50%¦a = 2› }) }
+=== style.literal warning view
+Row(gap: ‹raw ¦›3px) { "alpha" }
+=== style.literal warning view
+Box(background: ‹color.surface¦#336699›) { "alpha" }
+=== style.literal warning
+template Alpha for Row { set gap = ‹space.md¦3px› }
+=== layout.cyclic
+component Alpha { Row(‹width: .fill¦gap: space.md›) { "${«self.width»}" } }
+=== layout.cyclic
+component Alpha { Row(width: .fill, ‹gap¦min_width›: raw if «self.width» > 9px { 1px } else { 2px }) { "a" } }
+=== layout.overflow warning
+component Alpha { «Row(width: 100px) { Box(width: ‹60px¦160px›) { "a" } }» }
+=== text.children view
+Text { "a"; ‹Span("b")¦Row { "b" }› }
+=== text.children view
+Text‹("a")¦(text: "a") { "b" }›
+=== text.children view
+Column { ‹Text("a")¦Span("a")› }
+=== access.no_label view
+TextInput(value: "a", ‹label: "b", ¦›on change => {})

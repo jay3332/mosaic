@@ -3,16 +3,13 @@
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::{Idx, Span, Symbol};
 use mosaic_ir::{
-    Attr, BlockId, CellKind, Code, CompId, CompUse, Event, ExprKind, Handler,
-    HandlerEvent, Node, Pattern, PatternVar, Prop, Rule, Spec, StyleCond, Ty, TyId,
-    TypeTable as T, View, ViewArm, builder::make,
+    Attr, BlockId, CellKind, Code, CompId, CompUse, Event, ExprKind, Handler, HandlerEvent, Node,
+    Pattern, PatternVar, Prop, Rule, Spec, StyleCond, Ty, TyId, TypeTable as T, View, ViewArm,
+    builder::make,
 };
 use mosaic_syntax::ast::{self, ExprKind as E, MemberKind, StmtKind as S};
 
-use super::{
-    Env, Small, at,
-    calls::value_of,
-};
+use super::{Env, Small, at, calls::value_of};
 
 /// What parentheses after a view can have besides properties of a component.
 #[derive(Default)]
@@ -150,20 +147,15 @@ impl Small {
             };
             let code = self.code(value, None, comp, block);
             let ty = code.expr.ty;
-            self.b.block_cell(comp, block, name.as_str(), ty, CellKind::Let(code));
+            self.b
+                .block_cell(comp, block, name.as_str(), ty, CellKind::Let(code));
             return;
         }
         let view = self.one_view(stmt, comp, block, is_root);
         self.b.view(comp, block, view);
     }
 
-    fn one_view(
-        &mut self,
-        stmt: &ast::Stmt,
-        comp: CompId,
-        block: BlockId,
-        is_root: bool,
-    ) -> View {
+    fn one_view(&mut self, stmt: &ast::Stmt, comp: CompId, block: BlockId, is_root: bool) -> View {
         let span = stmt.span;
         match &stmt.kind {
             S::Expr(e) => self.view_of(e, comp, block, is_root),
@@ -197,7 +189,9 @@ impl Small {
                 let ast::PatternKind::Name(name) = pattern.kind else {
                     panic!("a name")
                 };
-                let cell = self.b.block_cell(comp, inner, name.as_str(), ty, CellKind::Item);
+                let cell = self
+                    .b
+                    .block_cell(comp, inner, name.as_str(), ty, CellKind::Item);
                 let key = key.as_ref().map(|k| self.code(k, None, comp, inner));
                 self.views(body, comp, inner, false);
                 View::For {
@@ -336,7 +330,11 @@ impl Small {
     ) -> CompUse {
         let used = self.comps[&name];
         let (comp, block) = env.comp.expect("a component");
-        let cells: Vec<_> = self.b.program.comps[used].props.iter().map(|p| p.cell).collect();
+        let cells: Vec<_> = self.b.program.comps[used]
+            .props
+            .iter()
+            .map(|p| p.cell)
+            .collect();
         let named: Vec<_> = cells
             .iter()
             .map(|c| {
@@ -414,9 +412,8 @@ impl Small {
                 f.locals = env.locals;
                 f.owner = Some((comp, block));
                 let events = used.map(|c| &self.b.program.comps[c].events);
-                let own = events.and_then(|all| {
-                    all.iter().position(|e| e.name == handler.event.name)
-                });
+                let own =
+                    events.and_then(|all| all.iter().position(|e| e.name == handler.event.name));
                 let (event, list) = match own {
                     Some(index) => (HandlerEvent::Comp(index as u32), &mut out.own_handlers),
                     None => {
@@ -515,12 +512,7 @@ impl Small {
                 P::RadiusBottomEnd,
                 P::RadiusBottomStart,
             ],
-            "border_width" => &[
-                P::BorderTop,
-                P::BorderEnd,
-                P::BorderBottom,
-                P::BorderStart,
-            ],
+            "border_width" => &[P::BorderTop, P::BorderEnd, P::BorderBottom, P::BorderStart],
             "border" => {
                 self.attribute("border_width", &one_px(value.span), comp, block, out);
                 &[P::BorderColor]
@@ -536,13 +528,7 @@ impl Small {
         }
     }
 
-    fn value_for(
-        &mut self,
-        prop: PropId,
-        value: &ast::Expr,
-        comp: CompId,
-        block: BlockId,
-    ) -> Code {
+    fn value_for(&mut self, prop: PropId, value: &ast::Expr, comp: CompId, block: BlockId) -> Code {
         let known = |name: &str| self.types.get(&Symbol::new(name)).copied();
         let want = match prop.kind() {
             ValueKind::Color => Some(T::COLOR),

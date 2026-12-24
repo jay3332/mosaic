@@ -100,7 +100,11 @@ impl Geometry {
 
     fn learn(&mut self, rest: RestId, what: What, sum: bool, term: &Term) {
         let known = Rc::make_mut(self.loose.entry(rest).or_default());
-        let list = if sum { &mut known.sums } else { &mut known.most };
+        let list = if sum {
+            &mut known.sums
+        } else {
+            &mut known.most
+        };
         list.push((what, term.clone()));
     }
 
@@ -117,7 +121,9 @@ impl Geometry {
         let sum = if item.as_constant().is_some() {
             self.cx.mul(&count, &item)
         } else {
-            let why = self.cx.note("the size of a list of items that aren't all equal");
+            let why = self
+                .cx
+                .note("the size of a list of items that aren't all equal");
             let sum = self.cx.loose_real(why, Range::from(0));
             let range = self.cx.range(&item);
             if let Some(least) = range.lo.filter(Rational::is_positive) {

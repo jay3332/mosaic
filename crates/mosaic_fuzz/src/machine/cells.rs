@@ -1,5 +1,7 @@
 //! Cells: states, properties, computed values and names in view blocks.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::eval::{Outcome, stop};
 
@@ -157,22 +159,17 @@ impl<'p> Eval<'p> {
         panic!("no name `{}`", self.program.name(id))
     }
 
-    /// The names of the view blocks around a lambda, whose values it keeps.
-    pub fn block_names(&mut self, f: &Frame) -> Result<Vec<(Id, Value)>, Exit> {
-        let mut all = Vec::new();
+    /// The names of the view blocks around a lambda that it uses, whose values it keeps.
+    pub fn block_names(&mut self, f: &Frame, used: &BTreeSet<Id>) -> Result<Vec<(Id, Value)>, Exit> {
+        let mut found = Vec::new();
         let mut at = f.block;
-        while let Some(id) = at {
-            let place = &self.screen.places[id];
-            at = place.outer;
-            if place.instance.is_some() {
-                break;
-            }
-            for (name, cell) in place.cells.clone() {
-                let value = self.outside(|this| this.read_cell(cell))?;
-                all.insert(0, (name, value));
-            }
+        while let Some(place) = at {
+            let place = &self.screen.places[place];
+            found.extend(place.cells.iter().filter(|(name, _)| used.contains(name)).copied());
+            // Around a component are names that it doesn't see.
+            at = if place.instance.is_some() { None } else { place.outer };
         }
-        Ok(all)
+        found.into_iter().rev().map(|(name, cell)| Ok((name, self.outside(|this| this.read_cell(cell))?))).collect()
     }
 
     /// The value of a context.

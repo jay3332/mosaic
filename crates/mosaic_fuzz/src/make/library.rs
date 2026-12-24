@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::Gen;
+use super::{Gen, Trace};
 use super::expr::boxed;
 use crate::ast::*;
 use crate::value::Value;
@@ -104,7 +104,7 @@ impl Gen {
             6 => {
                 let ty = self.near_type(2);
                 let x = self.alone_of(&ty, d);
-                let pat = self.pat(&ty, 2, true, &mut None);
+                let pat = self.pat(&ty, 2, super::expr::At::Top, &mut None);
                 Expr::new(Kind::Is(boxed(x), Box::new(pat)), bool)
             }
             7 => self.quantifier(d),
@@ -126,7 +126,7 @@ impl Gen {
             10 => {
                 let trace = self.trace.expect("there is one");
                 let n = self.expr(&INT, 0);
-                self.service_call(trace.part, trace.yes, vec![n], bool)
+                self.trace_call(trace, trace.yes, vec![n], bool)
             }
             11 => {
                 let c = self.alone_of(&Type::Char, d);
@@ -140,6 +140,17 @@ impl Gen {
     }
 
     /// A call of a function of a service that the component consumes.
+    /// A call of one of the functions that show the order of steps.
+    pub(crate) fn trace_call(&mut self, trace: Trace, func: usize, args: Vec<Expr>, ty: Type) -> Expr {
+        match trace.part {
+            Some(part) => self.service_call(part, func, args, ty),
+            None => {
+                let args = args.into_iter().enumerate().map(|(param, value)| Arg { param, named: false, value }).collect();
+                Expr::new(Kind::Call { func, types: Vec::new(), written: false, args }, ty)
+            }
+        }
+    }
+
     pub(crate) fn service_call(&mut self, part: usize, func: usize, args: Vec<Expr>, ty: Type) -> Expr {
         let on = boxed(Expr::new(Kind::Consumed(part), Type::Void));
         let args = args.into_iter().enumerate().map(|(param, value)| Arg { param, named: false, value }).collect();
@@ -174,7 +185,8 @@ impl Gen {
             _ => &[Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Rem, Op::Add, Op::Sub],
         };
         let op = *self.rng.pick(signs);
-        if self.chance(6) {
+        let is_unsigned = matches!(ty, Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64));
+        if self.chance(6) && (!is_unsigned || self.has.unsigned_minus) {
             let e = self.fixed_of(ty, d);
             return Some(Expr::new(Kind::Negate(boxed(e)), ty.clone()));
         }
@@ -286,7 +298,7 @@ impl Gen {
             5 => {
                 let trace = self.trace.expect("there is one");
                 let n = self.expr(&INT, d.min(1));
-                self.service_call(trace.part, trace.at, vec![n], INT)
+                self.trace_call(trace, trace.at, vec![n], INT)
             }
             6 => {
                 let x = self.fixed_of(&Type::Float, d);
@@ -322,8 +334,7 @@ impl Gen {
             11 => {
                 let c = self.alone_of(&Type::Color, d);
                 let part = *self.rng.pick(&["red", "green", "blue", "alpha"]);
-                let byte = self.lib_value(c, part, Type::Int(IntKind::U8));
-                self.static_call(Some(INT), "", vec![byte], INT)
+                self.lib_value(c, part, INT)
             }
             _ => {
                 let (item, list) = self.any_list(d);

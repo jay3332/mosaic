@@ -8,6 +8,7 @@
 
 extern bool fake_log;        // print every operation
 extern double fake_time;     // what mos_time gives
+extern void (*fake_stopping)(const char *code); // called instead of ending, when it is set and doesn't return
 extern uint32_t fake_nodes;  // how many there are
 extern uint64_t fake_made, fake_set, fake_same, fake_moved, fake_removed; // operations so far; `same` are sets that changed nothing
 
@@ -19,6 +20,7 @@ mos_node fake_child(mos_node parent, uint32_t index); // or 0
 void fake_tree(mos_node root, bool styles);           // prints what is in it
 void fake_layout(void);      // what comes after each turn: sizes and mounts
 bool fake_send(mos_node node, uint32_t event, const void *data); // an event at a node, which goes up until a handler takes it, and the rest of the turn
+void fake_send_all(mos_node node, uint32_t event, const void *data); // to the node and all around it that listen, each in a turn of its own
 void fake_wait(double ms);   // lets time pass
 void fake_scroll(mos_node node, uint32_t from, uint32_t to); // which items of a lazy container the next layout wants
 uint32_t fake_total(mos_node node); // how many items a lazy container has

@@ -120,7 +120,7 @@ impl Runtime {
             for window in open {
                 let time = self.window_time(window);
                 let frame = self.make_frame(window, time);
-                self.painted_at = time;
+                self.last_frame = time;
                 let window = &mut self.windows[window as usize];
                 (window.next, window.is_stale) = (frame.next, false);
             }

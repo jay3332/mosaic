@@ -1,0 +1,165 @@
+=== statement.unused warning stmt
+‹print("alpha")¦1 + 2›
+=== statement.unused warning stmt
+let alpha = [1]
+‹let bravo = ¦›alpha.count
+=== function.missing_return
+func alpha(a: bool) -> int «{ if a { return 1 }‹ return 2¦› }»
+=== function.missing_return
+func alpha(a: int) -> int «{ ‹return ¦›a }»
+=== statement.unreachable warning
+func alpha() -> int { return 1‹¦; print("a")› }
+=== statement.unreachable warning stmt
+for alpha in 0..<2 { break‹¦; print("$alpha")› }
+=== statement.else_continues stmt
+for alpha in 0..<2 { let bravo = [1].first else «{ ‹continue¦print("$alpha")› }»; print("$bravo") }
+=== assign.target stmt
+‹var¦let› alpha = 1
+«alpha» += 1
+=== assign.target
+func alpha(a: int) -> int { ‹var b = a; b¦a› = 2; return a }
+=== assign.target stmt
+var alpha = "abc"
+‹alpha¦alpha[0]› = "b"
+=== assign.map_entry stmt
+var alpha = [1: 2]
+‹alpha[1] = (alpha[1] ?? 0) + 1¦alpha[1] += 1›
+=== assign.refined
+type Alpha = Span where self.a >= 0
+struct Span { a: int; b: int }
+func alpha(a: Alpha) -> Alpha { var c = a; ‹c = Alpha.from(c.with(b: 5)) ?? a¦c.b = 5›; return c }
+=== assign.mutating stmt
+‹var¦let› alpha = [1]
+«alpha.push(2)»
+=== assign.mutating stmt
+var alpha = [1: [2]]
+‹alpha[1] = (alpha[1] ?? []).concat([3])¦alpha[1].push(3)›
+=== type.not_iterable stmt
+for alpha in ‹0..<3¦3› { print("$alpha") }
+=== type.not_iterable
+func alpha(a: List<int>?) { for b in ‹a ?? []¦a› { print("$b") } }
+=== statement.no_loop stmt
+if true { ‹print("alpha")¦break› }
+=== statement.no_loop
+func alpha() { ‹return¦continue› }
+=== statement.key stmt
+for alpha in 0..<2‹¦ key alpha› { print("$alpha") }
+=== statement.return
+func alpha() { ‹return¦return 1› }
+=== statement.return
+func alpha() -> int { ‹return 1¦return› }
+=== defer.leaves
+func alpha() { defer { ‹print("a")¦return› }; print("b") }
+=== defer.leaves stmt
+for alpha in 0..<2 { defer { ‹print("a")¦break› }; print("$alpha") }
+=== function.duplicate_parameter
+func alpha(a: int, ‹b¦a›: int) -> int = a
+=== function.duplicate_parameter
+func alpha<T, ‹U¦T›>(a: T) -> T = a
+=== function.modifier
+‹¦mutating ›func alpha() -> int = 1
+=== function.modifier
+struct Alpha { a: int; ‹mutating¦static mutating› func b() { } }
+=== effect.not_pure
+func alpha(a: () -> void)‹ needs { }¦› { «a()» }
+=== effect.not_pure
+service alpha { state n = 0; func up() -> int { n += 1; return n } }
+component Bravo { consume alpha; computed a = ‹alpha.n¦alpha.up()›; "$a" }
+=== effect.not_pure
+service alpha { state n = 0; func up() -> int { n += 1; return n } }
+component Bravo { consume alpha; Column { "a"; "${‹alpha.n¦alpha.up()›}" } }
+=== effect.not_pure
+context alpha: int = 1
+service bravo { state n = 0; func up() -> int { n += 1; return n } }
+component Charlie { consume bravo; provide alpha = ‹bravo.n¦bravo.up()› { "a" } }
+=== needs.missing
+service alpha { state n = 0; func up() { n += 1 } }
+func bravo() needs { alpha } { alpha.up() }
+func charlie()‹ needs { alpha }¦› { «bravo()» }
+=== needs.unused warning
+service alpha { state n = 0; func up() { n += 1 } }
+func bravo() ‹¦needs { alpha } ›{ print("a") }
+=== effect.hidden
+struct Alpha { a: () -> int }
+service bravo { state n = 0; func up() -> int { n += 1; return n } }
+func alpha() -> Alpha needs { bravo } = Alpha(«() => bravo.‹n¦up()›»)
+=== effect.hidden
+service alpha { state n = 0; func up() -> int { n += 1; return n }; state maker: () -> int = ‹() => 1¦() => up()› }
+=== module.name package
+--- main.mos
+const seventeen = 1
+--- ‹bravo¦Bravo›.mos
+«»const eighteen = 1
+=== import.unknown_module package
+--- main.mos
+import ‹bravo¦nowhere›
+const seventeen = ‹bravo.eighteen¦1›
+--- bravo.mos
+export const eighteen = 1
+=== import.unknown_item package
+--- main.mos
+import bravo.{‹eighteen¦nineteen›}
+const seventeen = 1‹ + eighteen¦›
+--- bravo.mos
+export const eighteen = 1
+=== import.not_exported package
+--- main.mos
+import bravo.{«eighteen»}
+const seventeen = eighteen
+--- bravo.mos
+‹export ¦›const eighteen = 1
+=== import.not_exported package
+--- main.mos
+import bravo
+const seventeen = «bravo.eighteen»
+--- bravo.mos
+‹export ¦›const eighteen = 1
+=== import.unused warning package
+--- main.mos
+import bravo.{«eighteen»}
+const seventeen = 1‹ + eighteen¦›
+--- bravo.mos
+export const eighteen = 1
+=== export.private_type
+‹export ¦›struct Alpha { a: int }
+export func alpha() -> «Alpha» = Alpha(1)
+=== export.private_type
+struct Alpha { a: int }
+export struct Bravo { a: ‹int¦Alpha› }
+=== extend.clash
+struct Alpha { a: int; func b() -> int = 1 }
+extend Alpha { func ‹c¦b›() -> int = 2 }
+=== extend.type
+extend ‹List<int>¦(int, int)› { func alpha() -> int = 1 }
+=== extend.type
+extend ‹int¦void› { func alpha() -> int = 1 }
+=== name.unknown
+const seventeen = 1
+func alpha() -> int = ‹seventeen¦sevente›
+=== name.unknown stmt
+let alpha = 1
+print("$‹alpha¦alpa›")
+=== name.unknown
+func alpha(a: ‹int¦Number›) -> int = 1
+=== name.duplicate
+const seventeen = 1
+const ‹eighteen¦seventeen› = 2
+=== name.duplicate stmt
+let alpha = 1
+let ‹bravo¦alpha› = 2
+=== name.reserved stmt
+let ‹alpha¦int› = 1
+=== name.reserved
+func alpha(‹a¦string›: int) -> int = 1
+=== name.self
+func alpha(a: int) -> int = ‹a¦self›
+=== name.self
+struct Alpha { a: int; ‹¦static ›func b() -> int = «self».a }
+=== const.type
+const seventeen: ‹int¦() -> void› = ‹1¦() => {}›
+=== naming.case
+struct ‹Alpha¦alpha› { a: int }
+=== naming.case
+func ‹alpha¦Alpha›() -> int = 1
+=== naming.case
+enum Alpha { case ‹a¦A› }

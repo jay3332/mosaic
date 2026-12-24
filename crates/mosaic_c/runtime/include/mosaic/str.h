@@ -28,6 +28,9 @@ extern const mos_text mos_no_text;
 
 typedef uint32_t mos_char;
 
+// The most bytes in a string: with what mos_str_size adds, that fits into 32 bits, and on 32-bit systems into half of the addresses.
+#define MOS_STR_MOST (SIZE_MAX > UINT32_MAX ? UINT32_MAX - 64 : (uint32_t)INT32_MAX / 2)
+
 // How much is allocated for this many bytes. Sizes grow in steps of about an eighth to a quarter, so appending within a step is in place,
 // and appending many times costs time in proportion to the result, without storing a capacity.
 MOS_INLINE size_t mos_str_size(uint32_t bytes) {

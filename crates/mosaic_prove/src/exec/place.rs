@@ -1,6 +1,5 @@
 //! Places that can be assigned to.
 
-
 use mosaic_ir::{Place, PlaceRoot, PlaceStep, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
@@ -37,12 +36,7 @@ impl Machine<'_> {
     }
 
     /// The value at a place.
-    pub(super) fn read_place(
-        &mut self,
-        place: &Place,
-        steps: &[Step],
-        frame: &mut Frame,
-    ) -> Value {
+    pub(super) fn read_place(&mut self, place: &Place, steps: &[Step], frame: &mut Frame) -> Value {
         let mut value = self.root_value(place.root, frame);
         let mut ty = self.root_ty(place, frame);
         for step in steps {
@@ -110,7 +104,9 @@ impl Machine<'_> {
             Value::List(List::Known(items)) => {
                 if let Some(at) = at.as_constant() {
                     let at = at.to_i64().and_then(|at| usize::try_from(at).ok());
-                    return at.and_then(|at| items.get(at).cloned()).unwrap_or(Value::Void);
+                    return at
+                        .and_then(|at| items.get(at).cloned())
+                        .unwrap_or(Value::Void);
                 }
                 let mut result = Value::Void;
                 for (i, item) in items.iter().enumerate().rev() {
@@ -165,9 +161,8 @@ impl Machine<'_> {
         match (step, &old) {
             (_, Value::Either(both)) => {
                 let then = self.under(&both.when, |m| m.changed(&both.then, steps, value.clone()));
-                let otherwise = self.under(&!&both.when, |m| {
-                    m.changed(&both.otherwise, steps, value)
-                });
+                let otherwise =
+                    self.under(&!&both.when, |m| m.changed(&both.otherwise, steps, value));
                 self.join(&both.when, then, otherwise)
             }
             (Step::Field(index), Value::Parts(parts)) if *index < parts.len() => {
@@ -183,8 +178,7 @@ impl Machine<'_> {
                     if is_false(&here) {
                         continue;
                     }
-                    let new =
-                        self.under(&here, |m| m.changed(&item.clone(), rest, value.clone()));
+                    let new = self.under(&here, |m| m.changed(&item.clone(), rest, value.clone()));
                     *item = self.join(&here, new, item.clone());
                     if is_true(&here) {
                         break;

@@ -182,6 +182,7 @@ fn parts_are_like_the_whole() {
     let Some(gpu) = common::gpu() else {
         return;
     };
+    gpu.with_renderer(|r| r.count_pixels(true)).unwrap();
     let things = Things::new();
     let target = target(&gpu);
     let all = IRect::new(0, 0, WIDTH as i32, HEIGHT as i32);

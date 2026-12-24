@@ -10,7 +10,8 @@ static char *more(mos_writer *w, uint32_t bytes) {
   if (bytes > w->room - used) {
     uint64_t room = (uint64_t)w->room * 2;
     if (room < (uint64_t)used + bytes) room = (uint64_t)used + bytes;
-    if (room > UINT32_MAX - 64) mos_stop_text("list.too_long", "a string is too long", 0);
+    if ((uint64_t)used + bytes > MOS_STR_MOST) mos_stop_memory();
+    if (room > MOS_STR_MOST) room = MOS_STR_MOST;
     w->out = mos_realloc(w->out, sizeof(mos_text) + w->room, sizeof(mos_text) + (size_t)room);
     w->room = (uint32_t)room;
   }
@@ -31,6 +32,7 @@ mos_str mos_json_text(mos_writer *w) {
   mos_str s = w->out;
   uint32_t chars = 0;
   for (uint32_t i = 0; i < s->bytes; i++) chars += (s->text[i] & 0xC0) != 0x80;
+  if (chars > INT32_MAX) mos_stop_text("list.too_long", "a string is too long", 0);
   s->chars = chars;
   return mos_realloc(s, sizeof(mos_text) + w->room, mos_str_size(s->bytes));
 }
@@ -48,7 +50,10 @@ void mos_json_item(mos_writer *w) {
   line(w);
 }
 
+#define DEEPEST 1000
+
 void mos_json_open(mos_writer *w, char bracket) {
+  if (w->depth == DEEPEST) mos_stop_text("program.too_deep", "a value that is nested more than 1000 deep can't be written as JSON", 0);
   mos_json_raw(w, &bracket, 1);
   w->depth++;
   w->first = true;
@@ -61,25 +66,40 @@ void mos_json_close(mos_writer *w, char bracket) {
   mos_json_raw(w, &bracket, 1);
 }
 
+// How many bytes stand for themselves in a string: up to the first `"`, `\` or control character. A few at a time.
+static uint32_t ordinary(const char *p, uint32_t bytes) {
+  const size_t ones = (size_t)-1 / 255;
+  uint32_t i = 0;
+  for (; bytes - i >= sizeof(size_t); i += (uint32_t)sizeof(size_t)) {
+    size_t w;
+    memcpy(&w, p + i, sizeof w);
+    size_t quote = w ^ ones * '"', slash = w ^ ones * '\\';
+    size_t found = (((quote - ones) & ~quote) | ((slash - ones) & ~slash) | ((w - ones * 32) & ~w)) & ones << 7;
+    if (!found) continue;
+#if defined(MOS_BUILTINS) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    return i + (uint32_t)__builtin_ctzll(found) / 8; // the lowest one is never wrong
+#else
+    break;
+#endif
+  }
+  while (i < bytes && (unsigned char)p[i] >= 32 && p[i] != '"' && p[i] != '\\') i++;
+  return i;
+}
+
 static void quoted(mos_writer *w, const char *text, uint32_t bytes) {
   MOS_JSON_RAW(w, "\"");
   uint32_t from = 0;
-  for (uint32_t i = 0; i < bytes; i++) {
+  for (uint32_t i = 0; (i += ordinary(text + i, bytes - i)) < bytes; i++) {
     unsigned char c = (unsigned char)text[i];
-    if (c >= 32 && c != '"' && c != '\\') continue;
     mos_json_raw(w, text + from, i - from);
     from = i + 1;
-    static const char names[] = "btn\0fr"; // of 8 to 13
     char escape[6] = {'\\', (char)c, '0', '0', (char)('0' + (c >> 4)), "0123456789abcdef"[c & 15]};
-    if (c >= 32) {
-      mos_json_raw(w, escape, 2);
-    } else if (c >= 8 && c <= 13 && c != 11) {
-      escape[1] = names[c - 8];
-      mos_json_raw(w, escape, 2);
-    } else {
-      escape[1] = 'u';
-      mos_json_raw(w, escape, 6);
-    }
+    uint32_t length = 2;
+    if (c == '\n') escape[1] = 'n';
+    else if (c == '\r') escape[1] = 'r';
+    else if (c == '\t') escape[1] = 't';
+    else if (c < 32) escape[1] = 'u', length = 6;
+    mos_json_raw(w, escape, length);
   }
   mos_json_raw(w, text + from, bytes - from);
   MOS_JSON_RAW(w, "\"");
@@ -101,12 +121,28 @@ void mos_json_key(mos_writer *w, mos_str key) {
   colon(w);
 }
 
+void mos_json_key_i64(mos_writer *w, int64_t key) {
+  char text[MOS_NUMBER_ROOM];
+  mos_json_name(w, text, mos_write_i64(text, key));
+}
+void mos_json_key_u64(mos_writer *w, uint64_t key) {
+  char text[MOS_NUMBER_ROOM];
+  mos_json_name(w, text, mos_write_u64(text, key));
+}
+void mos_json_key_case(mos_writer *w, const char *name) { mos_json_name(w, name, (uint32_t)strlen(name)); }
+
 void mos_json_str(mos_writer *w, mos_str s) { quoted(w, s->text, s->bytes); }
 
 void mos_json_name_value(mos_writer *w, const char *name) { quoted(w, name, (uint32_t)strlen(name)); }
 
 void mos_json_char(mos_writer *w, mos_char c) {
   mos_str s = mos_str_of_char(c);
+  mos_json_str(w, s);
+  mos_str_drop(s);
+}
+
+void mos_json_color(mos_writer *w, uint32_t color) {
+  mos_str s = mos_color_hex(color);
   mos_json_str(w, s);
   mos_str_drop(s);
 }
@@ -134,7 +170,7 @@ static bool fail(mos_reader *r, mos_str given) {
 
 bool mos_json_bad(mos_reader *r, const char *message) { return fail(r, mos_str_utf8(message, strlen(message))); }
 
-bool mos_json_in_key(mos_reader *r, mos_str given_name) {
+static bool in_name(mos_reader *r, mos_str given_name) {
   static MOS_LITERAL(dot, 1, 1, ".");
   mos_str rest = r->error.path;
   if (mos_str_is_empty(rest)) {
@@ -146,8 +182,8 @@ bool mos_json_in_key(mos_reader *r, mos_str given_name) {
   }
   return false;
 }
-bool mos_json_in(mos_reader *r, const char *name) { return mos_json_in_key(r, mos_str_utf8(name, strlen(name))); }
-bool mos_json_in_item(mos_reader *r, uint32_t index) { return mos_json_in_key(r, mos_str_of_i64(index)); }
+bool mos_json_in(mos_reader *r, const char *name) { return in_name(r, mos_str_utf8(name, strlen(name))); }
+bool mos_json_in_item(mos_reader *r, uint32_t index) { return in_name(r, mos_str_of_i64(index)); }
 
 static bool fail_with(mos_reader *r, const char *before, const char *text, size_t bytes, const char *after) {
   mos_str a = mos_str_utf8(before, strlen(before)), b = mos_str_utf8(text, bytes), c = mos_str_utf8(after, strlen(after));
@@ -155,7 +191,9 @@ static bool fail_with(mos_reader *r, const char *before, const char *text, size_
   mos_str_drop(a), mos_str_drop(b), mos_str_drop(c);
   return false;
 }
-bool mos_json_no_field(mos_reader *r, const char *name) { return fail_with(r, "there is no \"", name, strlen(name), "\""); }
+bool mos_json_no_field(mos_reader *r, const char *name) { return fail_with(r, "there is no \"", name, strlen(name), "\""), mos_json_in(r, name); }
+bool mos_json_no_item(mos_reader *r, uint32_t index) { return mos_json_bad(r, "too few items"), mos_json_in_item(r, index); }
+bool mos_json_refused(mos_reader *r, const char *type) { return fail_with(r, "the value isn't a `", type, strlen(type), "`"); }
 
 static const char *kind_at(const mos_reader *r) {
   switch (r->text[r->now.at]) {
@@ -201,12 +239,10 @@ static uint32_t hex4(const char *p) {
 
 // Where the token that starts here ends, or 0 when it is none.
 static uint32_t check_string(const mos_reader *r, uint32_t at) {
-  for (at++; at < r->bytes; at++) {
+  for (at++; (at += ordinary(r->text + at, r->bytes - at)) < r->bytes; at++) {
     unsigned char c = (unsigned char)r->text[at];
     if (c == '"') return at + 1;
-    if (c < 32) return 0;
-    if (c != '\\') continue;
-    if (++at == r->bytes) return 0;
+    if (c < 32 || ++at == r->bytes) return 0;
     c = (unsigned char)r->text[at];
     if (c == 'u') {
       if (r->bytes - at < 5 || hex4(r->text + at + 1) == UINT32_MAX) return 0;
@@ -243,8 +279,6 @@ static uint32_t check_plain(const mos_reader *r, uint32_t at) {
   }
   return check_number(r, at);
 }
-
-#define DEEPEST 1000
 
 bool mos_json_start(mos_reader *r, mos_str text) {
   *r = (mos_reader){text->text, {0, 0}, NULL, 0, 0, text->bytes, {NULL, NULL}};
@@ -308,8 +342,8 @@ bad:
   }
   const char *p = r->text + at;
   mos_str c = mos_str_of_char(mos_char_next(&p));
-  static MOS_LITERAL(before, 12, 12, "unexpected \"");
-  static MOS_LITERAL(line_text, 10, 10, "\" in line ");
+  static MOS_LITERAL(before, 12, 12, "unexpected '");
+  static MOS_LITERAL(line_text, 10, 10, "' in line ");
   static MOS_LITERAL(column, 9, 9, ", column ");
   fail(r, MOS_FORMAT(MOS_S(MOS_STR(before)), MOS_S(c), MOS_S(MOS_STR(line_text)), MOS_I(lines), MOS_S(MOS_STR(column)), MOS_I(characters)));
   mos_str_drop(c);
@@ -324,9 +358,10 @@ void mos_json_stop(mos_reader *r) {
 // Going through the text, which is known to be right ------------------------------------------------------------------
 
 static uint32_t string_end(const mos_reader *r, uint32_t at) {
-  for (at++; r->text[at] != '"'; at++)
-    if (r->text[at] == '\\') at++;
-  return at + 1;
+  for (at++;; at += 2) { // after a `\`
+    at += ordinary(r->text + at, r->bytes - at);
+    if (r->text[at] == '"') return at + 1;
+  }
 }
 static uint32_t plain_end(const mos_reader *r, uint32_t at) {
   if (r->text[at] == '"') return string_end(r, at);
@@ -354,13 +389,14 @@ static const mos_json_box *enter(mos_reader *r) {
   return box;
 }
 
+// How many bytes it has, or UINT32_MAX when half of a surrogate pair is in it, which is no character.
 static uint32_t unescaped(char *out, const char *p, const char *end) {
   char *start = out;
-  while (p < end) {
-    if (*p != '\\') {
-      *out++ = *p++;
-      continue;
-    }
+  for (;;) {
+    uint32_t bytes = ordinary(p, (uint32_t)(end - p));
+    memcpy(out, p, bytes);
+    out += bytes, p += bytes;
+    if (p == end) return (uint32_t)(out - start);
     p += 2;
     switch (p[-1]) {
       case 'b': *out++ = '\b'; break;
@@ -375,7 +411,7 @@ static uint32_t unescaped(char *out, const char *p, const char *end) {
           uint32_t low = hex4(p + 2);
           if (low >= 0xDC00 && low < 0xE000) c = 0x10000 + ((c & 1023) << 10 | (low & 1023)), p += 6;
         }
-        if (c >= 0xD800 && c < 0xE000) c = 0xFFFD; // half of a pair is no character
+        if (c >= 0xD800 && c < 0xE000) return UINT32_MAX;
         mos_str s = mos_str_of_char(c);
         memcpy(out, s->text, s->bytes);
         out += s->bytes;
@@ -385,31 +421,42 @@ static uint32_t unescaped(char *out, const char *p, const char *end) {
       default: *out++ = p[-1];
     }
   }
-  return (uint32_t)(out - start);
 }
 
+// The text of a string, or null when it isn't one.
 static mos_str string_at(const mos_reader *r, uint32_t at) {
   const char *p = r->text + at + 1;
-  uint32_t bytes = string_end(r, at) - at - 2;
-  if (!memchr(p, '\\', bytes)) return mos_str_utf8(p, bytes);
+  uint32_t bytes = ordinary(p, r->bytes - at - 1);
+  if (p[bytes] == '"') return mos_str_utf8(p, bytes);
+  bytes = string_end(r, at) - at - 2;
   char *room = mos_alloc(bytes);
-  mos_str s = mos_str_utf8(room, unescaped(room, p, p + bytes));
+  uint32_t left = unescaped(room, p, p + bytes);
+  mos_str s = left == UINT32_MAX ? NULL : mos_str_utf8(room, left);
   mos_free(room, bytes);
   return s;
 }
 
 static bool string_is(const mos_reader *r, uint32_t at, const char *name) {
   const char *p = r->text + at + 1;
-  uint32_t bytes = string_end(r, at) - at - 2;
-  if (!memchr(p, '\\', bytes)) return strlen(name) == bytes && memcmp(p, name, bytes) == 0;
+  uint32_t left = r->bytes - at - 1;
+  size_t length = strlen(name); // names need no escapes
+  if (left > length && p[length] == '"' && memcmp(p, name, length) == 0) return true;
+  if (p[ordinary(p, left)] == '"') return false;
   mos_str s = string_at(r, at);
-  bool same = strlen(name) == s->bytes && memcmp(s->text, name, s->bytes) == 0;
+  if (!s) return false;
+  bool same = length == s->bytes && memcmp(s->text, name, length) == 0;
   mos_str_drop(s);
   return same;
 }
 
-// From a key to its value.
-static void pass_key(mos_reader *r) { r->now.at = skip_blank(r, skip_blank(r, string_end(r, r->now.at)) + 1); }
+void mos_json_value(mos_reader *r, mos_spot entry) {
+  r->now = (mos_spot){skip_blank(r, skip_blank(r, string_end(r, entry.at)) + 1), entry.box};
+}
+
+bool mos_json_in_entry(mos_reader *r, mos_spot entry) {
+  mos_str key = string_at(r, entry.at);
+  return key && in_name(r, key);
+}
 
 // Values --------------------------------------------------------------------------------------------------------------
 
@@ -425,56 +472,110 @@ bool mos_json_read_bool(mos_reader *r, bool *out) {
 }
 
 bool mos_json_read_f64(mos_reader *r, double *out) {
+  if (first(r) == 'n') return *out = NAN, true;
   if (!is_number(r)) return expected(r, "a number");
   mos_read_f64(r->text + r->now.at, plain_end(r, r->now.at) - r->now.at, out);
   return true;
 }
-
-static bool no_int(mos_reader *r, double x) {
-  char text[MOS_NUMBER_ROOM];
-  uint32_t bytes = mos_write_f64(text, x);
-  return fail_with(r, "", text, bytes, " is not a whole number that fits");
+bool mos_json_read_f32(mos_reader *r, float *out) {
+  double x;
+  if (!mos_json_read_f64(r, &x)) return false;
+  *out = (float)x;
+  return true;
 }
 
-bool mos_json_read_i64(mos_reader *r, int64_t least, int64_t greatest, int64_t *out) {
+// The value of digits without their sign, when it is whole and fits.
+static bool whole(const char *p, const char *end, uint64_t *out) {
+  uint64_t x = 0;
+  const char *exponent = p;
+  while (exponent < end && (*exponent | 32) != 'e') exponent++;
+  // Zeros at the end count only as places.
+  const char *last = exponent;
+  bool point = memchr(p, '.', (size_t)(exponent - p));
+  int64_t zeros = 0;
+  while (last > p && (last[-1] == '0' || last[-1] == '.')) {
+    if (*--last == '.') point = false, zeros = 0;
+    else zeros++;
+  }
+  if (point) zeros = 0;
+  for (bool after = false; p < last; p++) {
+    if (*p == '.') {
+      after = true;
+      continue;
+    }
+    uint32_t digit = (uint32_t)(*p - '0');
+    if (x > (UINT64_MAX - digit) / 10) return false;
+    x = x * 10 + digit;
+    zeros -= after;
+  }
+  if (exponent < end) {
+    int64_t power = 0;
+    bool down = *++exponent == '-';
+    for (exponent += down || *exponent == '+'; exponent < end; exponent++)
+      if (power < INT64_MAX / 100) power = power * 10 + (*exponent - '0');
+    zeros += down ? -power : power;
+  }
+  *out = x;
+  if (x == 0) return true;
+  if (zeros < 0) return false;
+  for (; zeros; zeros--) {
+    if (x > UINT64_MAX / 10) return false;
+    x *= 10;
+  }
+  *out = x;
+  return true;
+}
+
+static bool read_int(mos_reader *r, uint64_t below, uint64_t above, uint64_t *out) {
   if (!is_number(r)) return expected(r, "a number");
-  if (mos_read_i64(r->text + r->now.at, plain_end(r, r->now.at) - r->now.at, least, greatest, out)) return true;
-  // Written like `1e3` or `5.0`, perhaps.
-  double x;
-  mos_json_read_f64(r, &x);
-  if (!(x >= -0x1p63 && x < 0x1p63) || x != (double)(int64_t)x || (int64_t)x < least || (int64_t)x > greatest) return no_int(r, x);
+  const char *p = r->text + r->now.at, *end = r->text + plain_end(r, r->now.at);
+  bool negative = *p == '-';
+  uint64_t x;
+  if (!whole(p + negative, end, &x) || x > (negative ? below : above)) return fail_with(r, "", p, (size_t)(end - p), " isn't a whole number that fits");
+  *out = negative ? 0 - x : x;
+  return true;
+}
+bool mos_json_read_int_in(mos_reader *r, int64_t least, int64_t greatest, int64_t *out) {
+  uint64_t x;
+  if (!read_int(r, 0 - (uint64_t)least, (uint64_t)greatest, &x)) return false;
   *out = (int64_t)x;
   return true;
 }
-bool mos_json_read_i32(mos_reader *r, int32_t *out) {
-  int64_t x;
-  if (!mos_json_read_i64(r, INT32_MIN, INT32_MAX, &x)) return false;
-  *out = (int32_t)x;
+bool mos_json_read_u64(mos_reader *r, uint64_t *out) { return read_int(r, 0, UINT64_MAX, out); }
+
+static bool no_key(mos_reader *r, mos_str given) {
+  fail_with(r, "the key \"", given->text, given->bytes, "\" isn't a whole number that fits");
+  mos_str_drop(given);
+  return false;
+}
+bool mos_json_read_key_in(mos_reader *r, int64_t least, int64_t greatest, int64_t *out) {
+  mos_str s = NULL;
+  if (!mos_json_read_str(r, &s)) return false;
+  if (!mos_read_i64(s->text, s->bytes, least, greatest, out)) return no_key(r, s);
+  mos_str_drop(s);
   return true;
 }
-bool mos_json_read_u64(mos_reader *r, uint64_t *out) {
-  if (!is_number(r)) return expected(r, "a number");
-  uint32_t at = r->now.at, end = plain_end(r, at);
-  uint64_t sum = 0;
-  for (; at < end; at++) {
-    uint64_t next = digit(r, at) ? (uint64_t)(r->text[at] - '0') : 10;
-    if (next == 10 || sum > (UINT64_MAX - next) / 10) break;
-    sum = sum * 10 + next;
+bool mos_json_read_key_u64(mos_reader *r, uint64_t *out) {
+  mos_str s = NULL;
+  if (!mos_json_read_str(r, &s)) return false;
+  const char *p = s->text, *end = p + s->bytes;
+  bool negative = p < end && *p == '-', ok = true;
+  if (p < end && (*p == '-' || *p == '+')) p++;
+  if (p == end) return no_key(r, s);
+  for (uint64_t x = *out = 0; p < end && ok; p++, x = *out) {
+    uint32_t digit = (uint32_t)(unsigned char)*p - '0';
+    ok = digit < 10 && x <= (UINT64_MAX - digit) / 10 && !(negative && digit);
+    *out = x * 10 + digit;
   }
-  if (at < end) {
-    double x;
-    mos_json_read_f64(r, &x);
-    if (!(x >= 0 && x < 0x1p64) || x != (double)(uint64_t)x) return no_int(r, x);
-    sum = (uint64_t)x;
-  }
-  *out = sum;
+  if (!ok) return no_key(r, s);
+  mos_str_drop(s);
   return true;
 }
 
 bool mos_json_read_str(mos_reader *r, mos_str *out) {
   if (first(r) != '"') return expected(r, "a text");
   *out = string_at(r, r->now.at);
-  return true;
+  return *out || mos_json_bad(r, "the text has half of a character in it");
 }
 
 bool mos_json_read_char(mos_reader *r, mos_char *out) {
@@ -489,48 +590,92 @@ bool mos_json_read_char(mos_reader *r, mos_char *out) {
   return one || mos_json_bad(r, "expected one character");
 }
 
+bool mos_json_read_color(mos_reader *r, uint32_t *out) {
+  mos_str s = NULL;
+  if (!mos_json_read_str(r, &s)) return false;
+  mos_opt_u32 color = mos_color_parse(s);
+  if (!color.has) fail_with(r, "\"", s->text, s->bytes, "\" isn't a color such as \"#ff8000\"");
+  mos_str_drop(s);
+  *out = color.value;
+  return color.has;
+}
+
 bool mos_json_fields(mos_reader *r, const char *const *names, uint32_t count, mos_spot *at) {
   if (first(r) != '{') return expected(r, "an object");
   for (uint32_t i = 0; i < count; i++) at[i] = (mos_spot){MOS_MISSING, 0};
+  mos_spot *order = &at[count]; // the next one, and whether they are in the order of the struct, as usual
+  *order = (mos_spot){0, true};
   uint32_t entries = enter(r)->count, likely = 0;
   for (; entries; entries--) {
     uint32_t key = r->now.at, i = 0;
-    pass_key(r);
+    mos_json_value(r, r->now);
     // Usually in the order of the struct.
     if (likely < count && string_is(r, key, names[likely])) i = likely;
     else while (i < count && !string_is(r, key, names[i])) i++;
+    if (i < likely) order->box = false;
     if (i < count) at[i] = r->now, likely = i + 1;
     mos_json_next(r, r->now);
   }
   return true;
 }
 
-static bool find_case(mos_reader *r, uint32_t at, const char *const *names, uint32_t count, uint8_t *out) {
-  for (uint32_t i = 0; i < count; i++)
-    if (string_is(r, at, names[i])) {
-      *out = (uint8_t)i;
-      return true;
-    }
+uint32_t mos_json_field(mos_reader *r, mos_spot *at, uint32_t count) {
+  mos_spot *order = &at[count];
+  uint32_t next = order->at;
+  if (order->box) {
+    while (next < count && at[next].at == MOS_MISSING) next++;
+    order->at = next + 1;
+  } else {
+    next = count;
+    for (uint32_t i = 0; i < count; i++)
+      if (at[i].at != MOS_MISSING && !mos_json_has(at[i]) && (next == count || at[i].at < at[next].at)) next = i;
+  }
+  if (next >= count) return count;
+  r->now = at[next];
+  at[next].box |= MOS_JSON_READ;
+  return next;
+}
+bool mos_json_in_field(mos_reader *r, const char *const *names, mos_spot *at, uint32_t i) {
+  at[i].box = 0;
+  return mos_json_in(r, names[i]);
+}
+
+static bool no_case(mos_reader *r, uint32_t at) {
   mos_str s = string_at(r, at);
+  if (!s) return mos_json_bad(r, "the text has half of a character in it");
   fail_with(r, "there is no case \"", s->text, s->bytes, "\"");
   mos_str_drop(s);
   return false;
 }
 
 bool mos_json_read_case(mos_reader *r, const char *const *names, uint32_t count, uint8_t *out) {
-  return first(r) == '"' ? find_case(r, r->now.at, names, count, out) : expected(r, "a text");
+  if (first(r) != '"') return expected(r, "a text");
+  for (uint32_t i = 0; i < count; i++)
+    if (string_is(r, r->now.at, names[i])) return *out = (uint8_t)i, true;
+  return no_case(r, r->now.at);
 }
 
-bool mos_json_read_variant(mos_reader *r, const char *const *names, uint32_t count, uint8_t *out, bool *payload) {
-  *payload = first(r) == '{';
-  if (first(r) == '"') return find_case(r, r->now.at, names, count, out);
-  if (!*payload) return expected(r, "an object");
-  if (!enter(r)->count) return mos_json_bad(r, "the object is empty");
-  uint32_t key = r->now.at;
-  pass_key(r);
-  return find_case(r, key, names, count, out);
+bool mos_json_read_variant(mos_reader *r, const mos_json_case *cases, uint32_t count, uint8_t *out) {
+  bool payload = first(r) == '{';
+  if (!payload && first(r) != '"') return expected(r, "a text or an object");
+  uint32_t entries = payload ? enter(r)->count : 0;
+  if (payload && !entries) return mos_json_bad(r, "the object is empty");
+  mos_spot key = r->now;
+  const mos_json_case *c = cases;
+  while (c < cases + count && !string_is(r, key.at, c->name)) c++;
+  if (c == cases + count) return no_case(r, key.at);
+  if (c->payload != payload) return fail_with(r, "\"", c->name, strlen(c->name), payload ? "\" has no values, so it is written as a text" : "\" needs values");
+  *out = (uint8_t)(c - cases);
+  if (!payload) return true;
+  // Of several with this name the last one counts.
+  for (mos_spot value = {0, 0};; entries--) {
+    if (!entries) return r->now = value, true;
+    bool same = string_is(r, r->now.at, c->name);
+    mos_json_value(r, r->now);
+    if (same) value = r->now;
+    mos_json_next(r, r->now);
+  }
 }
-bool mos_json_no_payload(mos_reader *r, const char *name) { return fail_with(r, "\"", name, strlen(name), "\" needs values"); }
 
 bool mos_json_list(mos_reader *r, uint32_t *count) {
   if (first(r) != '[') return expected(r, "a list");
@@ -542,12 +687,8 @@ bool mos_json_tuple(mos_reader *r, uint32_t count, mos_spot *at) {
   uint32_t items = 0;
   if (!mos_json_list(r, &items)) return false;
   for (uint32_t i = 0; i < count; i++) {
-    if (i == items) {
-      mos_json_bad(r, "too few items");
-      return mos_json_in_item(r, i);
-    }
-    at[i] = r->now;
-    mos_json_next(r, r->now);
+    at[i] = i < items ? r->now : (mos_spot){MOS_MISSING, 0};
+    if (i < items) mos_json_next(r, r->now);
   }
   return true;
 }
@@ -558,22 +699,77 @@ bool mos_json_dict(mos_reader *r, uint32_t *count) {
   return true;
 }
 
-mos_str mos_json_entry(mos_reader *r) {
-  mos_str key = string_at(r, r->now.at);
-  pass_key(r);
-  return key;
+// What counts of an object with entries that have the same key, looked for when a value can't be read.
+typedef struct entry_place {
+  mos_spot last;
+  enum { NEW, READ, WRONG } state; // of the last one's value
+} entry_place;
+MOS_MAP(places, mos_str, entry_place, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_NOTHING, MOS_NOTHING)
+struct mos_json_entries {
+  places all;
+  bool numbers;
+};
+
+// "+01" is the same number as "1".
+static mos_str key_at(const mos_reader *r, uint32_t at, bool number) {
+  mos_str s = string_at(r, at);
+  if (!s || !number) return s;
+  const char *p = s->text, *end = p + s->bytes;
+  bool minus = p < end && *p == '-';
+  if (p < end && (*p == '-' || *p == '+')) p++;
+  while (p + 1 < end && *p == '0') p++;
+  if (p < end && *p == '0') minus = false;
+  char *text = mos_alloc(s->bytes + 1);
+  text[0] = '-';
+  memcpy(text + minus, p, (size_t)(end - p));
+  mos_str plain = mos_str_utf8(text, (size_t)(end - p) + minus);
+  mos_free(text, s->bytes + 1);
+  mos_str_drop(s);
+  return plain;
+}
+static entry_place *place_of(mos_reader *r, mos_json_entries *entries, mos_spot entry) {
+  mos_str key = key_at(r, entry.at, entries->numbers);
+  bool found; // always: each key was put in
+  entry_place *place = places_open(&entries->all, key, &found);
+  mos_str_drop(key);
+  return place;
 }
 
-bool mos_json_again(mos_reader *r, mos_str key, mos_spot at, uint32_t left) {
-  mos_spot last = {MOS_MISSING, 0};
-  for (mos_json_next(r, at); left; left--) {
-    mos_str other = mos_json_entry(r);
-    if (mos_str_eq(other, key)) last = r->now;
-    mos_str_drop(other);
-    mos_json_next(r, r->now);
+bool mos_json_counts(mos_reader *r, mos_json_entries *entries, mos_spot entry) {
+  if (entries) {
+    entry_place *place = place_of(r, entries, entry);
+    if (place->state == READ || (place->state == WRONG && place->last.at != entry.at)) return false;
+    place->state = READ;
+    entry = place->last;
   }
-  if (!mos_json_go(r, last)) return false;
+  mos_json_value(r, entry);
+  return true;
+}
+
+bool mos_json_excused(mos_reader *r, mos_json_entries **entries, mos_spot entry, uint32_t left, bool numbers) {
+  if (*entries) {
+    place_of(r, *entries, entry)->state = WRONG;
+  } else {
+    mos_json_entries *e = *entries = mos_alloc(sizeof *e);
+    *e = (mos_json_entries){places_new(0), numbers};
+    r->now = entry;
+    for (;; left--) {
+      mos_spot place = r->now;
+      mos_str key = key_at(r, place.at, numbers);
+      if (key) places_put(&e->all, key, (entry_place){place, NEW}), mos_str_drop(key);
+      if (!left) break;
+      mos_json_value(r, place);
+      mos_json_next(r, r->now);
+    }
+  }
+  if (place_of(r, *entries, entry)->last.at == entry.at) return false;
   mos_str_drop(r->error.message), mos_str_drop(r->error.path);
   r->error = (mos_json_error){NULL, NULL};
   return true;
+}
+
+void mos_json_entries_drop(mos_json_entries *entries) {
+  if (!entries) return;
+  places_drop(entries->all);
+  mos_free(entries, sizeof *entries);
 }

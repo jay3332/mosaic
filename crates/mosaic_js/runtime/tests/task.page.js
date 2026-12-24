@@ -47,6 +47,19 @@ test('a tuple of calls that finish at once does not wait', () => {
   turn(() => { start(o, function* () { const [a, b] = yield* all([begin(o, quick()), begin(o, quick())]); log.push(a + b) }()), log.push('after') }), same(taken(), [2, 'after']);
 });
 
+test('a tuple with tasks that have names: they go on when the one that waits is cancelled', () => {
+  const time = testClock(), o = root();
+  let named, both;
+  turn(() => {
+    named = start(o, say('named', 10)());
+    both = start(o, function* () { try { yield* all([named, begin(o, say('call', 20)())]), log.push('never') } finally { log.push('both') } }());
+  }), taken();
+  turn(() => m.cancel(both)), same(taken(), ['call defer', 'both']), time.advance(30), same(taken(), ['named2', 'named defer']);
+  // One that was cancelled never ends, so nobody goes on after it.
+  turn(() => { named = start(o, say('named', 10)()), m.cancel(named), start(o, function* () { yield* all([named]), log.push('never') }()) }), taken();
+  time.advance(30), same([taken(), o._tasks.length], [[], 1]);
+});
+
 test('map_async: so many at once, results in the order of the items, cancelled as one', () => {
   const time = testClock(), o = root();
   const load = i => function* () { log.push('+' + i); try { yield* sleep(i * 10); return i * 100 } finally { log.push('-' + i) } }();
@@ -97,6 +110,22 @@ test('loops of sleeps', () => {
 test('a negative time is no time, and still waits', () => {
   const time = testClock(), o = root();
   turn(() => { start(o, function* () { yield* sleep(-5); log.push('slept') }()), log.push('returned') }), same(taken(), ['returned']), time.advance(0), same(taken(), ['slept']);
+});
+
+test('timers count from the time of the turn, not from when they are made', () => {
+  const time = testClock(), o = root(), { _now: real } = m.clock;
+  let late = 0;
+  // Every look at the clock takes a while.
+  m.clock._now = () => real() + (late += 3);
+  const wait = (word, ms) => start(o, function* () { yield* sleep(ms); log.push(word) }());
+  turn(() => { wait('twenty', 20), wait('nineteen', 19), wait('twenty again', 20) }), m.clock._now = real;
+  time.advance(100), same(taken(), ['nineteen', 'twenty', 'twenty again']);
+});
+test('a time that is no number is due at once, and an infinite one never', () => {
+  const time = testClock(), o = root();
+  const wait = (word, ms) => start(o, function* () { yield* sleep(ms); log.push(word) }());
+  turn(() => { wait('ten', 10), wait('never', Infinity), wait('nan', NaN), wait('five', 5) });
+  time.advance(0), same(taken(), ['nan']), time.advance(1e12), same([taken(), o._tasks.length], [['five', 'ten'], 1]);
 });
 
 test('results that come after cancelling are ignored', () => {

@@ -3,6 +3,8 @@
 import { turn } from './tree.js';
 import { after } from './task.js';
 import { FOCUSABLE, focusing } from './focus.js';
+import { sizeOf } from './scroll.js';
+import { readFiles } from './service.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
 export const isMirrored = () => document.dir === 'rtl';
@@ -22,80 +24,117 @@ export const reached = node => isDisabled(node) ? [] : chain(node);
 export const tell = (nodes, handler, e) => nodes.forEach(n => { if (handler(n)) turn(() => isHere(n) && handler(n)?.(e, n)) });
 export const isHere = n => n.isConnected && !n.closest('[inert]');
 
-/**
- * `_of`: the presses going on, by pointer: `{ _nodes, _owner, _event }`, the nodes that get their events, the one that has claimed it, and the last event.
- * `_over`: the last press was claimed, or was a long one, so the click after it doesn't count.
- */
-export const press = { _over: false, _of: new Map, _drag: undefined };
-export const nodesOf = e => press._of.get(e.pointerId)?._nodes || reached(e.target);
+/** The presses going on, by pointer: see `onPointerDown`. `_over`: the last one was claimed, or was a long one, so the click after it doesn't count. */
+export const press = { _over: false, _of: new Map };
 
 export const onClick = e => {
-  if (isDisabled(e.target)) return e.preventDefault();          //?LINK
   const n = reached(e.target).find(n => n._click
     || n.localName === 'a'                                      //?LINK
   );
-  if (press._over && e.pointerType) return e.preventDefault();  //?PRESS
-  const link = n?.localName === 'a' && n.getAttribute('href');  //?LINK
+  // A click by a key or by assistive technology has no `detail`.
+  if (press._over && e.detail) return e.preventDefault();       //?PRESS
+  const link = e.target.closest?.('a');                         //?LINK
   // With a modifier the browser opens a link in another tab or window.
-  if (link && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;   //?LINK
+  if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;   //?LINK
   if (n?._click) turn(n._click, e, n);
-  if (link && n._go) {                                          //?ROUTER
+  // The link around something that was clicked, or that is disabled, isn't followed.
+  if (link && link !== n) e.preventDefault();                   //?LINK
+  else if (link?._go) {                                         //?ROUTER
     e.preventDefault();                                         //?ROUTER
-    turn(n._go, link);                                          //?ROUTER
+    turn(link._go, link.getAttribute('href'));                  //?ROUTER
   }                                                             //?ROUTER
 };
-export const onDoubleClick = e => { tell(first(reached(e.target), n => n._double), n => n._double, e) };
+export const onDoubleClick = e => {
+  if (press._over) return;                                      //?PRESS
+  tell(first(reached(e.target), n => n._double), n => n._double, e);
+};
 export const onContextMenu = e => {
-  const nodes = first(reached(e.target), n => n._menu);
-  if (nodes.length) e.preventDefault();
-  tell(nodes, n => n._menu, e);
+  const nodes = reached(e.target);
+  if (e.pointerType === 'touch') {
+    // `startHold` has told the program, or will.
+    if (nodes.some(n => n._menu || n._hold)) e.preventDefault();
+    return;
+  }
+  const [n] = first(nodes, n => n._menu);
+  if (!n) return;
+  e.preventDefault();
+  if (e.button && press._over) return;                          //?PRESS
+  turn(n._menu, e, n);
 };
 export const first = (nodes, listens) => nodes.filter(listens).slice(0, 1);
+/** For `keydown` in programs without `onKeyDown`: a key that is held clicks a button once. */
+export const onRepeat = e => { if (e.repeat && e.key === 'Enter' && e.target.localName !== 'textarea') e.preventDefault() };
 
+/** What gets the events of a node: its gestures, `{ _el, _down, _move, _up, _cancel }` in `_gestures`, and then the node. */
+export const receivers = n => [
+  ...n._gestures || [],                                         //?CLAIM
+  n,
+];
+/** Offers an event of a press to all of its nodes, or only to whoever has claimed it. Each node is a turn. */
+export const offer = (p, handler, e, may = r => !p._owner || p._owner === r) => p._nodes.forEach(n => {
+  const list = receivers(n).filter(r => handler(r) && may(r));
+  if (list.length) turn(() => { if (isHere(n)) list.forEach(r => { if (may(r)) handler(r)(e, n) }) });
+});
+/** While it is pressed, a pointer belongs to the nodes that it was pressed on. */
 export const onPointerDown = e => {
   if (e.button > 2) return;
-  const nodes = reached(e.target);
+  const p = {
+    _nodes: reached(e.target),
+    _owner: undefined,    // the node or gesture that has claimed it
+    _from: e,             // how it began
+    _event: e,            // the last event
+    _new: true,           // `pointer_down` hasn't reached all yet
+    _drag: undefined,
+    _hold: undefined,     // stops the timer for a long press
+  };
   press._over = false;                                          //?PRESS
-  press._of.set(e.pointerId, { _nodes: nodes, _owner: undefined, _event: e });
+  press._of.set(e.pointerId, p);
   focusing._asked = undefined;                                  //?FOCUS
-  tell(nodes, n => n._down, e);
-  startDrag(e, nodes);                                          //?DRAG
-  startHold(e, nodes);                                          //?HOLD
+  offer(p, r => r._down, e);
+  p._new = false;                                               //?CLAIM
+  startDrag(p, e);                                              //?DRAG
+  startHold(p, e);                                              //?HOLD
 };
-/** While it is pressed, a pointer belongs to the nodes that it was pressed on. */
 export const onPointerMove = e => {
-  const p = press._of.get(e.pointerId);                         //?PRESS
-  if (p) p._event = e;                                          //?PRESS
-  tell(nodesOf(e), n => n._move, e);
-  moveDrag(e, 1);                                               //?DRAG
-  moveHold(e);                                                  //?HOLD
+  const p = press._of.get(e.pointerId) || { _nodes: reached(e.target) };
+  p._event = e;                                                 //?PRESS
+  offer(p, r => r._move, e);
+  moveDrag(p, e, 1);                                            //?DRAG
+  if (p._hold && isFar(p, e, 10)) p._hold();                    //?HOLD
 };
-export const onPointerUp = e => endPress(e, n => n._up, 2);
-export const onPointerCancel = e => endPress(e, n => n._cancel, 3);
+export const onPointerUp = e => endPress(e, r => r._up, 2);
+export const onPointerCancel = e => endPress(e, r => r._cancel, 3);
 export const endPress = (e, handler, phase) => {
-  const nodes = nodesOf(e);
-  press._of.get(e.pointerId)?._owner?.removeAttribute('data-held');   //?PRESS
-  press._of.delete(e.pointerId);
-  tell(nodes, handler, e);
-  moveDrag(e, phase);                                           //?DRAG
-  endHold();                                                    //?HOLD
+  const p = press._of.get(e.pointerId), over = () => press._of.delete(e.pointerId);
+  if (!p) return;
+  // It can still be claimed when it ends, but not when it was taken away.
+  if (phase === 3) over();                                      //?CLAIM
+  offer(p, handler, e);
+  over();
+  if (p._owner && !holding(p._owner)) elementOf(p._owner).removeAttribute('data-held');   //?PRESS
+  moveDrag(p, e, phase);                                        //?DRAG
+  p._hold?.();                                                  //?HOLD
 };
-/** A node takes a press for itself, as long as nobody has. For all others it is over. */
-export const claimPress = (el, id) => {
-  const p = press._of.get(id), others = p._nodes.filter(n => n !== el), d = press._drag;
-  if (p._owner || !p._nodes.includes(el)) return;
-  p._owner = el;
-  p._nodes = [el];
+export const isFar = (p, e, far) => Math.hypot(e.clientX - p._from.clientX, e.clientY - p._from.clientY) > far;
+export const elementOf = r => r._el || r;
+/** Whether a node or gesture has claimed a press that isn't over. If not, a gesture is in its first phase again after `pointer_cancel`. */
+export const holding = r => [...press._of.values()].some(p => p._owner === r);
+/** A node or a gesture takes a press for itself, if nobody has yet. For all others that know about it, it is over. */
+export const claimPress = (p, r) => {
+  if (p._owner) return;
+  const el = elementOf(r), all = p._nodes.flatMap(receivers), others = p._new ? all.slice(0, all.indexOf(r)) : all;
+  p._owner = r;
   press._over = true;
-  el.setPointerCapture(id);
+  // The browser may have ended it already.
+  try { el.setPointerCapture(p._event.pointerId) } catch {}
   // `pressed` ends for what is inside of it and around it.
   el.setAttribute('data-held', '');
-  endHold();                                                    //?HOLD
-  tell(others, n => n._cancel, p._event);
-  if (d?._id === id && d._el !== el) moveDrag(p._event, 3);     //?DRAG
+  p._hold?.();                                                  //?HOLD
+  offer(p, r => r._cancel, p._event, other => other !== r && others.includes(other));
+  if (p._drag && p._drag._el !== r) moveDrag(p, p._event, 3);   //?DRAG
 };
-/** `claim()` in a gesture on `el`: takes all presses that began there. */
-export const claim = el => press._of.forEach((p, id) => claimPress(el, id));
+/** `claim()` in a gesture: takes all presses that began in its view. */
+export const claim = r => press._of.forEach(p => { if (p._nodes.includes(elementOf(r))) claimPress(p, r) });
 /** For a node with a gesture that claims: once it has, a finger scrolls nothing. */
 export const mayClaim = el => el.addEventListener('touchmove', e => { if (el.hasAttribute('data-held')) e.preventDefault() }, { passive: false });
 /** After `pointerdown`, the browser would give the focus to what was pressed, even if a handler has just given it to something else. */
@@ -105,60 +144,50 @@ export const onMouseDown = e => {
 };
 
 // Drag: starts with the press, on the innermost node that listens.
-export const startDrag = (e, nodes) => {
-  const [el] = first(nodes, n => n._drag);
-  if (!el || e.button || press._drag) return;
-  press._drag = { _el: el, _id: e.pointerId, _at: [e.clientX, e.clientY], _start: placeOf(e, el), _last: [e.clientX, e.clientY], _track: [] };
-  moveDrag(e, 0);
+export const startDrag = (p, e) => {
+  const el = p._nodes.find(n => n._drag);
+  if (!el || e.button || p._owner || [...press._of.values()].some(p => p._drag?._el === el)) return;
+  p._drag = { _el: el, _start: placeOf(e, el), _last: [e.clientX, e.clientY], _track: [] };
+  moveDrag(p, e, 0);
 };
-export const moveDrag = (e, phase) => {
-  const d = press._drag;
-  if (d?._id !== e.pointerId) return;
-  const { _el: el, _at: at, _last: last, _track: track } = d, x = e.clientX, y = e.clientY, mirror = isMirrored() ? -1 : 1;
-  if (phase === 3) {
-    // Browsers send no useful position with it.
-    return press._drag = undefined, void tell([el], n => n._drag, dragData(e, d, 3, last, [0, 0]));
+/** The std's `Drag`, by phase: 0 `.started`, 1 `.moved`, 2 `.ended`, 3 `.cancelled` */
+export const moveDrag = (p, e, phase) => {
+  const d = p._drag, mirror = isMirrored() ? -1 : 1;
+  if (!d) return;
+  const { _el: el, _last: last, _track: track } = d;
+  // Browsers send no useful position when a press is taken away.
+  let [x, y] = last, speed = [0, 0];
+  if (phase < 3) {
+    x = e.clientX, y = e.clientY;
+    track.push([x, y, e.timeStamp]);
+    while (e.timeStamp - track[0][2] > 100) track.shift();
+    const [x0, y0, t0] = track[0], time = (e.timeStamp - t0) / 1000;
+    if (time) speed = [(x - x0) / time * mirror, (y - y0) / time];
   }
-  track.push([x, y, e.timeStamp]);
-  while (e.timeStamp - track[0][2] > 100) track.shift();
-  const [x0, y0, t0] = track[0] || [x, y, 0], time = (e.timeStamp - t0) / 1000;
-  if (phase === 1 && Math.hypot(x - at[0], y - at[1]) > (e.pointerType === 'mouse' ? 3 : 10)) claimPress(el, d._id);
-  const data = dragData(e, d, phase, [x, y], time ? [(x - x0) / time * mirror, (y - y0) / time] : [0, 0]);
+  if (phase === 1 && isFar(p, e, e.pointerType === 'mouse' ? 3 : 10)) claimPress(p, el);
+  if (phase > 1) p._drag = undefined;
   d._last = [x, y];
-  if (phase === 2) press._drag = undefined;
-  tell([el], n => n._drag, data);
-};
-/** The std's `Drag` */
-export const dragData = (e, s, phase, [x, y], [vx, vy]) => {
-  const { width, height } = s._el.getBoundingClientRect(), mirror = isMirrored() ? -1 : 1;
-  return {
+  const [width, height] = sizeOf(el);
+  tell([el], n => n._drag, {
     $phase: phase,
-    $start: s._start,
-    $position: placeOf({ clientX: x, clientY: y }, s._el),
-    $offset: { $x: (x - s._at[0]) * mirror, $y: y - s._at[1] },
-    $delta: { $x: (x - s._last[0]) * mirror, $y: y - s._last[1] },
-    $velocity: { $x: vx, $y: vy },
+    $start: d._start,
+    $position: placeOf({ clientX: x, clientY: y }, el),
+    $offset: { $x: (x - p._from.clientX) * mirror, $y: y - p._from.clientY },
+    $delta: { $x: (x - last[0]) * mirror, $y: y - last[1] },
+    $velocity: { $x: speed[0], $y: speed[1] },
     $size: { $width: width, $height: height },
-  };
-};
-
-// Long press: half a second without moving.
-export const hold = { _stop: undefined, _at: undefined };
-export const startHold = (e, nodes) => {
-  const found = first(nodes, n => n._hold);
-  endHold();
-  if (!found.length || e.button) return;
-  hold._at = [e.clientX, e.clientY];
-  hold._stop = after(500, () => {
-    // Another view may still claim the press, but there is no click.
-    press._over = true;
-    tell(found, n => n._hold, e);
   });
 };
-export const moveHold = e => { if (hold._at && Math.hypot(e.clientX - hold._at[0], e.clientY - hold._at[1]) > 10) endHold() };
-export const endHold = () => {
-  hold._stop?.();
-  hold._stop = hold._at = undefined;
+
+// Long press: half a second without moving. With a finger it is `context_menu` if nobody listens for it.
+export const startHold = (p, e) => {
+  let nodes = first(p._nodes, n => n._hold);
+  if (!nodes.length && e.pointerType === 'touch') nodes = first(p._nodes, n => n._menu);
+  if (nodes.length && !e.button && !p._owner) p._hold = after(500, () => {
+    // Another view may still claim the press, but there is no click.
+    press._over = true;
+    tell(nodes, n => n._hold || n._menu, e);
+  });
 };
 
 // Hover: the nodes that the pointer is in now.
@@ -166,8 +195,8 @@ export const hovering = { _nodes: [] };
 export const setHovered = nodes => {
   const old = hovering._nodes;
   hovering._nodes = nodes = nodes.filter(n => n._hover);
-  old.forEach(n => nodes.includes(n) || tell([n], n => n._hover, false));
-  nodes.reverse().forEach(n => old.includes(n) || tell([n], n => n._hover, true));
+  tell(old.filter(n => !nodes.includes(n)), n => n._hover, false);
+  tell(nodes.filter(n => !old.includes(n)).reverse(), n => n._hover, true);
 };
 export const onPointerOver = e => {
   if (press._of.get(e.pointerId)?._owner) return;               //?PRESS
@@ -175,22 +204,33 @@ export const onPointerOver = e => {
 };
 export const onPointerOut = e => { e.relatedTarget || setHovered([]) };
 
-/** Where the pointer is in a view, from its top start corner. */
+/** Where the pointer is in a view, from its top start corner, as if nothing were turned or scaled. */
 export const placeOf = (e, el) => {
-  const r = el.getBoundingClientRect();
-  return { $x: isMirrored() ? r.right - e.clientX : e.clientX - r.x, $y: e.clientY - r.y };
+  const r = el.getBoundingClientRect(), [width, height] = sizeOf(el);
+  let x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2;
+  // The middle stays the middle.
+  if (el.isConnected) ({ x, y } = turned(el).inverse().transformPoint({ x, y }));   //?TURNED
+  return { $x: width / 2 + (isMirrored() ? -x : x), $y: height / 2 + y };
+};
+/** How a view is turned and scaled, with everything around it. */
+export const turned = el => {
+  const { rotate, scale, transform } = getComputedStyle(el), own = new DOMMatrix(`${rotate === 'none' ? '' : `rotate(${rotate})`}${scale === 'none' ? '' : `scale(${scale.replace(' ', ',')})`}${transform === 'none' ? '' : transform}`);
+  own.e = own.f = 0;
+  // A layer isn't moved with what is around it.
+  return el._layer || !el.parentElement ? own : turned(el.parentElement).multiply(own);
 };
 export const modifiers = e => ({ $shift: e.shiftKey, $control: e.ctrlKey, $alt: e.altKey, $meta: e.metaKey });
-/** The std's `Pointer`. A click without a pointer, by a key or assistive technology, is in the middle. */
+/** The std's `Pointer`. A click by a key or assistive technology is in the middle. */
 export const pointer = (e, el) => {
-  const r = el.getBoundingClientRect(), at = e.pointerType === '' ? { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 } : e;
+  const r = el.getBoundingClientRect(), [width, height] = sizeOf(el), click = e.type === 'click',
+    at = e.pointerType === '' || click && !e.detail ? { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 } : e;
   return {
     $position: placeOf(at, el),
     $window_position: { $x: at.clientX, $y: at.clientY },
-    $view_size: { $width: r.width, $height: r.height },
+    $view_size: { $width: width, $height: height },
     $kind: { touch: 1, pen: 2 }[e.pointerType] || 0,
     $button: [0, 2, 1][e.button] || 0,
-    $pressure: e.pressure || (e.type === 'click' ? 1 : 0),
+    $pressure: e.pressure || (click ? 1 : 0),
     $modifiers: modifiers(e),
     $id: e.pointerId || 0,
     $clicks: Math.max(e.detail, 1),
@@ -226,8 +266,7 @@ export const onDrop = (el, f) => {
     e.preventDefault();
     e.stopPropagation();
     const text = e.dataTransfer.getData('text/plain');
-    Promise.all(Array.from(e.dataTransfer.files, async file => ({ _tag: 1, _0: file.name, _1: [...new Uint8Array(await file.arrayBuffer())] })))
-      .then(files => { if (isHere(el)) turn(f, text ? [{ _tag: 0, _0: text }, ...files] : files) });
+    readFiles(e.dataTransfer.files).then(files => { if (isHere(el)) turn(f, text ? [{ _tag: 0, _0: text }, ...files] : files) });
   });
 };
 

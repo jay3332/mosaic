@@ -126,7 +126,8 @@ impl Geometry {
     fn line_content_width(&mut self, id: NodeId, model: Model, natural: bool) -> Term {
         let what = if natural { What::Natural } else { What::Least };
         let children = self.inside(id);
-        let adds = matches!(model, Model::Row | Model::ScrollX) || (model == Model::Flow && natural);
+        let adds =
+            matches!(model, Model::Row | Model::ScrollX) || (model == Model::Flow && natural);
         if adds {
             let sum = self.sum_of(&children, what);
             let gap = self.style(id).gap.clone();
@@ -236,9 +237,8 @@ impl Geometry {
         if image || icon {
             let whole = {
                 let mut whole = self.natural_width(id);
-                let by_height = ratio.clone()
-                    & wants.y.is(|y| matches!(y, Tall::Px(_)))
-                    & Formula::from(image);
+                let by_height =
+                    ratio.clone() & wants.y.is(|y| matches!(y, Tall::Px(_))) & Formula::from(image);
                 if !crate::math::is_false(&by_height) {
                     let height = self.own_height(id);
                     let other = self.width_for(id, height);

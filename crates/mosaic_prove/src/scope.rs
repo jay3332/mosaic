@@ -8,7 +8,7 @@ use mosaic_ir::{BlockId, CellId, CompId, ContextId, Handler, ServiceId, TokenId}
 use mosaic_solver::Term;
 
 use crate::boxes::NodeId;
-use crate::exec::Issue;
+use crate::exec::Computed;
 use crate::value::Value;
 
 /// An instance of a component.
@@ -86,7 +86,7 @@ pub struct ScopeData {
     /// The block around it.
     pub parent: Option<Scope>,
     /// Values that were given or already computed, with what went wrong while computing them.
-    pub(crate) values: RefCell<HashMap<CellId, (Value, Rc<Vec<Issue>>)>>,
+    pub(crate) values: RefCell<HashMap<CellId, Computed>>,
 }
 
 impl Scope {

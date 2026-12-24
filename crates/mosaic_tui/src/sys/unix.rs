@@ -137,7 +137,7 @@ unsafe fn errno() -> *mut i32 {
     }
 }
 
-extern "C" fn crash(signal: i32) {
+extern "C" fn crash(signal: i32, info: *const libc::siginfo_t, _: *mut libc::c_void) {
     restore();
     let before = CRASHES
         .iter()
@@ -146,7 +146,10 @@ extern "C" fn crash(signal: i32) {
     // SAFETY: both functions may be called from a signal handler, and the pointer is null or to a leaked box. The
     // signal is blocked until this returns; then what was to happen without this program happens.
     unsafe {
-        if before.is_null() {
+        // The handler of the standard library wants to see a real crash again, which doesn't come if someone only sent
+        // the signal.
+        let is_sent = !info.is_null() && (*info).si_code <= 0;
+        if before.is_null() || is_sent {
             libc::signal(signal, libc::SIG_DFL);
         } else {
             libc::sigaction(signal, before, std::ptr::null_mut());
@@ -155,10 +158,11 @@ extern "C" fn crash(signal: i32) {
     }
 }
 
-fn action(handler: extern "C" fn(i32), flags: i32) -> libc::sigaction {
+/// `handler` takes what `flags` say.
+fn action(handler: *const (), flags: i32) -> libc::sigaction {
     // SAFETY: all zeros are a valid value of this plain structure.
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
-    action.sa_sigaction = handler as *const () as usize;
+    action.sa_sigaction = handler as usize;
     action.sa_flags = flags;
     // SAFETY: the pointer is to a set that is there.
     unsafe { libc::sigemptyset(&mut action.sa_mask) };
@@ -169,7 +173,7 @@ fn action(handler: extern "C" fn(i32), flags: i32) -> libc::sigaction {
 fn install() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let crash = action(crash, libc::SA_ONSTACK);
+        let crash = action(crash as *const (), libc::SA_ONSTACK | libc::SA_SIGINFO);
         for (signal, before) in CRASHES.iter().zip(&BEFORE) {
             // SAFETY: as above; the handler only calls functions that are allowed there.
             let mut old: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -185,7 +189,7 @@ fn install() {
 
 /// Handles signals that the program waits for, or no longer.
 fn handle_signals(on: bool) {
-    let noted = action(note, libc::SA_RESTART);
+    let noted = action(note as *const (), libc::SA_RESTART);
     for signal in NOTED {
         // SAFETY: the action is valid, and its handler only calls functions that are allowed there.
         unsafe {
@@ -293,6 +297,11 @@ impl Terminal {
     /// Whether something brought the terminal back to what it was, like a panic that the program caught.
     pub fn is_restored(&self) -> bool {
         !CHANGED.load(Ordering::Acquire)
+    }
+
+    /// Whether the Backspace key sends Ctrl+H, as the terminal told the system.
+    pub fn swaps_erase(&self) -> bool {
+        self.before.c_cc[libc::VERASE] == 0x08
     }
 
     pub fn waker(&self) -> Arc<Wake> {

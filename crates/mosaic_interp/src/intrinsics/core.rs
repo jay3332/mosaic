@@ -50,10 +50,9 @@ fn advance(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     Ok(Value::Void)
 }
 
-/// What the app shows for a path, or `none`.
+/// What the app shows for a path.
 fn route(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
-    let view = cx.runtime.route_view(args[0].as_str());
-    Ok(Value::option(view))
+    Ok(cx.runtime.route_view(args[0].as_str()))
 }
 
 fn list_at(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {

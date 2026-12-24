@@ -23,7 +23,7 @@ fn line(key: u32) -> Spec {
         collapse: true,
         ..way(linear(160.0))
     };
-    block(100.0, 20.0, if key % 2 == 0 { RED } else { BLUE })
+    block(100.0, 20.0, if key.is_multiple_of(2) { RED } else { BLUE })
         .enter(folds.clone())
         .exit(folds)
         .animate(linear(160.0))

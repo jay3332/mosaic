@@ -1,7 +1,8 @@
 //! Statements.
 
 use mosaic_ir::{
-    BinaryOp, Const, Dim, Expr, ExprKind, Iter, Place, PlaceRoot, PlaceStep, Stmt, StmtKind, Ty, TyId, TypeTable as T, builder::make,
+    BinaryOp, Const, Dim, Expr, ExprKind, Iter, Place, PlaceRoot, PlaceStep, Stmt, StmtKind, Ty,
+    TyId, TypeTable as T, builder::make,
 };
 use mosaic_syntax::ast::{self, ExprKind as E, StmtKind as S};
 
@@ -111,8 +112,7 @@ impl Small {
         match (&value.kind, value.ty) {
             (ExprKind::Const(Const::Int(v)), _) => float(*v as f64),
             (_, T::BOOL) => {
-                let kind =
-                    ExprKind::If(boxed(value), boxed(float(1.0)), Some(boxed(float(0.0))));
+                let kind = ExprKind::If(boxed(value), boxed(float(1.0)), Some(boxed(float(0.0))));
                 make(kind, T::FLOAT)
             }
             _ => value,

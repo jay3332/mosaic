@@ -3,7 +3,7 @@ import * as m from 'mosaic';
 import { dice, same, stops, test } from './check.js';
 import { program as begin } from './page.js';
 
-const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, viewWith, show, refresh, placeNodes, put, start, watch, load, kill, gone, mount, follow, provide, serve, service, changed } = m;
+const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, viewWith, show, refresh, placeNodes, put, start, watch, load, kill, gone, mount, follow, provide, serve, service, changed, watchSize } = m;
 let log = [];
 const program = make => begin(up => { log = []; return make(up) });
 const taken = () => { const l = log; log = []; return l };
@@ -437,4 +437,92 @@ test('an event of an instance that is removed is not heard', () => {
     return o;
   });
   m.emit(c, () => heard++), m.emit(c, undefined), same(heard, 1), turn(o.$close), same(heard, 1);
+});
+
+test('what is removed before it could appear does not disappear', () => {
+  let open = false, quick = false;
+  const o = program(up => {
+    const o = child(up), n = o._n = box(), r = spot(o, undefined, n, [b => {
+      const n1 = b._n = box();
+      mount(b, () => log.push('appear'), n1), mount(b, () => gone(b, () => log.push('disappear')), n1), gone(b, () => log.push('gone'));
+      // Its size is known before it appears.
+      watchSize(b, n1, () => { if (quick) open = false, mark(o, 1) }, 1);
+    }]);
+    o._u = d => choose(r, open ? 0 : 1, d);
+    return o;
+  }).root;
+  const set = v => turn(() => { open = v, mark(o, 1) });
+  set(true), same(taken(), ['appear']);
+  set(false), same(taken(), ['disappear', 'gone']);
+  quick = true, set(true), same([taken(), open], [['gone'], false]);
+});
+
+test('arguments of a slot reach places inside of what it shows', () => {
+  let give;
+  program(up => {
+    const o = child(up), n = o._n = box(), r = spot(o, null, n);
+    // slot(a, b) => { if a > 1 { "more" }; for i in [1, 2] { "$i$b" } }
+    const v = view((b, args) => {
+      const f = template('<i><!><!></i>')(), r0 = spot(b, f.firstChild, undefined, [b => { b._n = line(), b._n.firstChild.data = 'more' }]), r1 = spot(b, f.lastChild, undefined, (b, i) => {
+        const t = (b._n = line()).firstChild;
+        (b._u = () => { t.data = i + args[1] })();
+      }, 1), list = [1, 2];
+      b._n = f, (b._u = (d, v) => { args = v, choose(r0, args[0] > 1 ? 0 : 1, d), each(r1, list, d) })(-1, args);
+    });
+    show(r, viewWith(v, [1, 'a']), 0), give = args => { o._args = args, mark(o, 1) }, o._u = d => show(r, viewWith(v, o._args), d);
+    return o;
+  });
+  same(text(), '1a2a'), turn(give, [1, 'b']), same(text(), '1b2b'), turn(give, [2, 'c']), same(text(), 'more1c2c');
+});
+
+// What a row keeps when it is moved.
+const movable = html => {
+  let items = ['a', 'b', 'c', 'd'], o;
+  const stage = program(up => {
+    o = child(up);
+    const r = spot(o, undefined, o._n = box(), (b, v) => { b._n = template(html)(), b._n.dataset.key = v, b._u = () => {} }, 0, v => v);
+    eachKeyed(r, items, 0), o._u = d => eachKeyed(r, items, d);
+    return o;
+  });
+  return { stage, set: v => turn(() => { items = v, mark(o, 1) }), row: v => stage.querySelector(`[data-key=${v}]`), order: () => Array.from(stage.firstChild.children, n => n.dataset.key).join('') };
+};
+test('rows that move keep the focus, the selection and what is scrolled', () => {
+  const { set, row, order } = movable('<p><input value=hello><b style="display:block;height:20px;overflow:auto"><i style="display:block;height:90px"></i></b></p>'), seen = [];
+  for (const v of ['a', 'd']) {
+    const input = row(v).firstChild;
+    row(v).lastChild.scrollTop = 30, input.focus(), input.setSelectionRange(1, 3), input.onblur = () => seen.push('blur');
+    set(['d', 'c', 'b', 'a']), same([order(), document.activeElement === input, input.selectionStart, input.selectionEnd, row(v).lastChild.scrollTop], ['dcba', true, 1, 3, 30]);
+    set(['b', 'c', 'x', 'a', 'd']), same([order(), document.activeElement === input, input.selectionStart, row(v).lastChild.scrollTop], ['bcxad', true, 1, 30]);
+    input.onblur = null, set(['a', 'b', 'c', 'd']);
+  }
+  same(seen, []);
+});
+test('rows that move keep animations, transitions and layers', async () => {
+  const { set, row } = movable('<p style="opacity:0;transition:opacity 1s linear"><i style="display:block;animation:turn 5s linear"></i><b popover=manual>menu</b></p>');
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent = '@keyframes turn { to { rotate: 1turn } }';
+  await new Promise(requestAnimationFrame);
+  for (const v of ['a', 'd']) row(v).offsetWidth, row(v).style.opacity = 1, row(v).offsetWidth, row(v).lastChild.showPopover();
+  document.getAnimations().forEach(a => { a.pause(), a.currentTime = 400 });
+  const n = document.getAnimations().length;
+  set(['d', 'c', 'b', 'a']);
+  for (const v of ['a', 'd']) same([row(v).lastChild.matches(':popover-open'), getComputedStyle(row(v)).opacity, row(v).firstChild.getAnimations().map(a => a.currentTime)], [true, '0.4', [400]], v);
+  same(document.getAnimations().length, n), style.remove();
+});
+
+test('keyed items that a handler changes in place', () => {
+  // state rows = [{ label, tags }], changed in place. The block keeps copies of what it shows.
+  let rows = [1, 2, 3].map(i => ({ $id: i, $label: 'r' + i, $tags: ['t'] })), o, change;
+  program(up => {
+    o = child(up);
+    const r = spot(o, undefined, o._n = box(), (b, v) => {
+      const t = (b._n = line()).firstChild;
+      let label, tags;
+      (b._u = (d, v) => { if (label !== (label = v.$label) | tags !== (tags = v.$tags.join())) t.data = label + ':' + tags + ' ', log.push(v.$id) })(-1, v);
+    }, 1, v => v.$id);
+    (o._u = d => eachKeyed(r, rows, d))(-1);
+    change = (i, tag) => { rows = m.ownList(rows, 1); const v = rows[i] = m.ownStruct(rows[i], rows), tags = v.$tags = m.ownList(v.$tags, v); tags.push(tag), mark(o, 1) };
+    return o;
+  });
+  taken(), turn(change, 1, 'x'), same([text(), taken()], ['r1:t r2:t,x r3:t ', [2]]), turn(change, 1, 'y'), same([text(), taken()], ['r1:t r2:t,x,y r3:t ', [2]]);
 });

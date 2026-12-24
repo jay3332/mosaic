@@ -92,7 +92,10 @@ impl Geometry {
             .wants(id)
             .y
             .is(|y| matches!(y, super::wants::Tall::Auto));
-        let places = self.align_in(id).map(|a| super::wants::up_and_down(*a)).merged();
+        let places = self
+            .align_in(id)
+            .map(|a| super::wants::up_and_down_in_cell(*a))
+            .merged();
         let at = self.pick(&places, |g, place| match place {
             Place::Start | Place::Stretch | Place::Baseline => Term::zero(),
             place => {
@@ -248,8 +251,10 @@ impl Geometry {
         let nodes = self.count_of(&[Child::Rest(rest)]);
         let any = self.cx.le(&1.into(), &count);
         let gaps = self.cx.mul(&(&nodes - 1), step);
-        self.cx
-            .fact(any.clone().implies((&place + &before + after).le(sizes + gaps)));
+        self.cx.fact(
+            any.clone()
+                .implies((&place + &before + after).le(sizes + gaps)),
+        );
         self.cx.fact((count.eq(1) & any).implies(place.eq(0)));
         start + place + before
     }
@@ -292,7 +297,9 @@ impl Geometry {
             } else {
                 Formula::FALSE
             };
-            if !is_false(&baseline) && !is_true(&baseline) || (!is_false(&baseline) && model != Model::Row && children.len() > 1) {
+            if !is_false(&baseline) && !is_true(&baseline)
+                || (!is_false(&baseline) && model != Model::Row && children.len() > 1)
+            {
                 // Which line it is on matters too.
                 return self.anywhere();
             }

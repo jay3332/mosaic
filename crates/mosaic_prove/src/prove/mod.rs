@@ -11,7 +11,7 @@ use mosaic_solver::{Formula, Outcome, Proof, Rational};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
-use crate::exec::{Issue, IssueKind, Machine};
+use crate::exec::{Issue, IssueKind, Limits, Machine};
 use crate::math::{Cx, is_false};
 use crate::scene::Names;
 use crate::scope::Scope;
@@ -143,7 +143,18 @@ impl<'p> Prover<'p> {
 
     /// Makes a component with inputs that meet the conditions. `at_once` is how many items of a list can be talked about at the same time.
     pub fn case(&self, comp: CompId, givens: &[Code], at_once: usize) -> Case<'p> {
+        self.case_within(comp, givens, at_once, Limits::default())
+    }
+
+    fn case_within(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        at_once: usize,
+        limits: Limits,
+    ) -> Case<'p> {
         let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
+        machine.limits = limits;
         machine.limit_solver(self.options.steps);
         machine.more_facts.clone_from(&self.options.more);
         machine.scene.names = self.names.clone();

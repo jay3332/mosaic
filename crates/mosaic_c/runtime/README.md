@@ -10,7 +10,7 @@ What generated C looks like and what it stands on. This file is written for the 
 | `src/*.c` | the core: the slow halves of the headers, turns, updating, tasks. Compiled into the library, or together with the program |
 | `examples/*.c` | the output to aim for |
 | `tests/` | `run.py` builds and runs everything everywhere. `fake_scene.c` stands in for the library and prints what the program does |
-| `bench/` | measurements against C and Rust |
+| `bench/` | measurements against C and Rust, and `cycles.c`: whether memory grows while things come and go |
 
 ```sh
 tests/run.py                                                      # needs python3 and clang or gcc; uses qemu, wine, zig and node when they are there
@@ -38,7 +38,7 @@ All files of a program must be compiled with the same ones.
 
 **Lines.** `#line N "file.mos"` before code of a line, and `#line N "file.c"` before what has no source. `mos_at` is `MOS_AT(file, line)`, with the number of the file in `mos_app.files`. It is only data: no cost until the program stops.
 
-**Stopping.** Checks call `mos_stop_…`, which never return and free nothing. `panic(text)` is `mos_stop("program.panic", text->text, text->bytes, at)`. A function that can call itself, also through others or a function value, starts with `MOS_CHECK_DEPTH(at);`.
+**Stopping.** Checks call `mos_stop_…`, which never return and free nothing. `panic(text)` is `mos_stop("program.panic", text->text, text->bytes, at)`. A function that can call itself, also through others or a function value, starts with `MOS_CHECK_DEPTH(at);`. That includes what is made for types that contain themselves: `T_eq`, `T_hash`, `T_write`. (`T_drop` needs none: it works through long chains without the stack.)
 
 **Empty structs** and `void` as a type argument don't exist in C: use a `uint8_t`.
 
@@ -51,7 +51,8 @@ Everything counted is a pointer to a block that starts with `uint32_t owners`. L
 3. **`given` in a name means that the callee takes the owner over.** `T_push(&xs, given)`, `mos_set_str(node, slot, given)`, `T_concat(given, other)`.
 4. **A variable's last use gives it away** instead of keeping and dropping. This is what makes changes happen in place: with a second owner left over, the first change copies everything.
 5. **`T_drop` ends an owner**, at the end of the scope, last variable first. `T_set(&slot, value)` stores a value that is given and drops the old one afterwards, so that the new one may come from the old one.
-6. Reading from a cell or a field borrows. **Keep it first when the code after it can change that place**, which any call of a function that changes state, an event, a function value and `await` can: `Fn_void t1 = Fn_void_keep(b->toast.run); t1->call(t1); Fn_void_drop(t1);`. The same goes for an argument that comes from a cell that the callee changes.
+6. **What is assigned to can change meanwhile**, so the order of the language is kept: indexes and keys of the place first, into temporaries; with an operator, the old value next, kept; then the value on the right; and only then the way down to the place, as it is by then. `xs[i()] += f()` becomes `int32_t t1 = i(), t2 = *Ints_at(xs, t1, at), t3 = f(); *Ints_change(&xs, t1, at) = mos_add_i32(t2, t3, at);`. When the right side can't change the variable, `s += part` is one call. Arguments of `push`, `insert` and the like are evaluated before the variable is touched in the same way.
+7. Reading from a cell or a field borrows. **Keep it first when the code after it can change that place**, which any call of a function that changes state, an event, a function value and `await` can: `Fn_void t1 = Fn_void_keep(b->toast.run); t1->call(t1); Fn_void_drop(t1);`. The same goes for an argument that comes from a cell that the callee changes.
 
 Structs and enums with counted parts have `T_keep(const T *)`, `T_drop(T *)`, `T_copy`, `T_set` and `T_eq`, written out for each field; `MOS_TYPE(T)` makes the `mos_type` out of the first two that collections of them need. Structs are borrowed as `const T *`, and given and returned by value.
 
@@ -80,9 +81,11 @@ MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 
 **Numbers.** `mos_add_i32(a, b, at)` and so on for `add sub mul neg div rem shl shr` and `i8 i16 i32 i64 u8 u16 u32 u64`. Leave the check out where the ranges prove it, and write C's operator then. `float` uses C's operators; `%` is `mos_fmod`. `round`, `floor`, `ceil` and `truncate` give an `int`: `mos_round`, `mos_floor_i32`, `mos_ceil` and `mos_truncate`, which stop when it is out of range. `floored` is `mos_floor`. `int.from(x)` is `mos_i32_from`.
 
-**Two kinds of equality.** `==` is `T_eq`: NaN differs from itself, and maps ignore order. Whether a cell *changed* compares exactly: `mos_same_f64`, maps with order (`MOS_MAP_SAME`). For types without `float`, maps and sets inside they are the same function.
+**Two kinds of equality.** `==` is `T_eq`: NaN differs from itself, and maps ignore order. Whether a cell *changed* compares exactly: `mos_same_f64`, maps with order (`MOS_MAP_SAME`). For types without `float`, maps and sets inside they are the same function. A list or map with `float` in it uses `MOS_LIST_EQ_FLOAT` and `MOS_MAP_EQ_FLOAT` for `==`, because `xs == xs` is false when there is NaN in it.
 
-**Hashes** are made of `mos_hash_u32`, `mos_hash_u64`, `mos_hash_f64`, `mos_str_hash` and `mos_hash_and`, the same on every target. They are never 0.
+**A third one for keys.** NaN is the same key as NaN, and `0.0` as `-0.0`: `mos_same_key_f64`. A type with `float` in it that is a key needs such a function beside `T_eq`, made of the same macros (`MOS_LIST_COMPARE`, `MOS_MAP_COMPARE`), for `SAME` of the map.
+
+**Hashes** are made of `mos_hash_u32`, `mos_hash_u64`, `mos_hash_f64`, `mos_str_hash` and `mos_hash_and`, the same on every target. They are never 0. Collections have `MOS_LIST_HASH`, `MOS_MAP_HASH` and `MOS_SET_HASH`; the last two don't depend on the order.
 
 ## 4. Strings
 
@@ -93,7 +96,7 @@ MOS_EXTEND(&self->log, MOS_S(t1), MOS_C('\n'));                // log += "$t1\n"
 mos_str_drop(t1);
 ```
 
-`mos_str_of_i64` is the short form for `"$n"`. `slot += part` is `mos_str_append(&slot, part)`. `s = "$s…"` is `MOS_EXTEND` too; appending n times costs time in proportion to the result. Each kind of number has its own `MOS_…` part, because `16px`, `7%` and `120ms` print with their unit.
+`mos_str_of_i64` is the short form for `"$n"`. `slot += part` is `mos_str_append(&slot, part)`. `s = "$s…"` is `MOS_EXTEND` too, and parts may be `s` itself; appending n times costs time in proportion to the result. Each kind of number has its own `MOS_…` part, because `16px`, `7%` and `120ms` print with their unit.
 
 A string has no 0 at its end. `s->chars` is `s.count`, and positions are in characters: `slice` and `index_of` are fast for ASCII and walk otherwise. `for c in text` is described at `mos_char_next`. A constant string never needs a temporary; equal literals should share one.
 
@@ -108,12 +111,12 @@ A `MOS_LIST(Name, T, type)` for every element type. `type` is `mos_plain1`, `2`,
 | `[]` | `Name_new(0)`: static |
 | `xs.count` | `(int32_t)xs->head.count` |
 | `xs[i]` | `*Name_at(xs, i, at)`, borrowed |
-| `xs[i] = v` | value first, then `T_set(Name_change(&xs, i, at), v)` |
+| `xs[i] = v` | `i`, then `v`, then `T_set(Name_change(&xs, i, at), v)` |
 | `xs.push(v)`, `insert`, `remove` | `Name_push(&xs, given)`, `Name_insert(&xs, given, i, at)`, `Name_remove(&xs, i, at)`: the result is owned |
-| `a + b` | `Name_concat(given, other)`: in place when nobody else has `given` |
+| `a + b` | `Name_concat(given, other)`: in place when nobody else has `given`. Both may be the same list |
 | `xs.slice(a, b)` | `Name_slice(given, a, b)` |
 | `for x in xs` | `MOS_EACH(T, x, xs) { … *x … }`. When the body can change where `xs` came from: `Name t1 = Name_keep(xs);` and drop it after |
-| `.filled(n, v)` | `(Name)mos_list_repeat(&v, n, &type, at)` |
+| `.filled(n, v)` | `(Name)mos_list_repeat(&v, n, &type)`, which borrows `v`; empty when `n` is below 0 |
 | `==`, hash, `sorted_with` | `MOS_LIST_EQ`, `MOS_LIST_HASH`, `MOS_LIST_SORT`: functions made when needed |
 
 `map`, `filter`, `fold`, `any`, `count_where` … are loops. `remove_where` moves what stays to the front of `Name_own(&xs)`, drops the others and ends with `Name_cut`.
@@ -121,7 +124,7 @@ A `MOS_LIST(Name, T, type)` for every element type. `type` is `mos_plain1`, `2`,
 **Changing deep inside.** `xs[i].name[j] = v` goes down with pointers, and makes each block on the way the only owner of itself:
 
 ```c
-int32_t t1 = …;                                     // v, and the indexes, are evaluated first
+int32_t t1 = …;                                     // the indexes, then v, are evaluated first
 Row *row = List_Row_change(&self->xs, i, at);       // copies the list if someone else has it too
 *List_int_change(&row->name, j, at) = t1;           // copies this inner list if someone else has it too
 mos_changed(&self->inst, APP_XS, …);
@@ -138,7 +141,9 @@ A pointer into a block is only valid until the next thing that can change or dro
 - `m[key]` is `Name_get(m, key)`: a pointer or null, borrowed.
 - `m[key] = v` is `Name_put(&m, key, v)`. `m.remove(key)` moves the value out.
 - `m[key] = (m[key] ?? 0) + 1` looks for the key once: `bool found; int32_t *v = Name_open(&m, key, &found); *v = mos_add_i32(found ? *v : 0, 1, at);`. When `found` is false the place is empty, and must be filled before anything else happens, also before the program can stop.
-- `for (k, v) in m` is `MOS_ENTRIES(Name, e, m) { … e->key, e->value … }`. `break` and `continue` work.
+- `for (k, v) in m` is `MOS_ENTRIES(Name, e, m) { … e->key, e->value … }`. `break` and `continue` work. As with lists, keep `m` first when the body can change where it came from.
+- Keys with `float` in them take `MOS_F64_HASH` and `MOS_F64_SAME`, or a function for the same key (section 3).
+- A map in a type that contains itself: declare `static void T_drop_all(…)` or `T_drop` before the macro, and give that as `DROP_V`.
 
 ## 7. Functions
 
@@ -173,7 +178,7 @@ enum { ROW_TODO_TEXT = 1, ROW_TODO_DONE = 2 }; // one bit for each cell, or fiel
 
 At most 32 bits: when there are more cells, those that are read by the fewest share the last bit.
 
-**The functions of a component.** `X_new(up, pos, parent, before, on, cx, properties…)` makes it, with properties given. It makes the frame, sets the cells, makes the nodes from the outside in, and ends with `X_show(self, UINT32_MAX)`, which fills in everything that can change. `X_show(self, dirty)` tests bits in the order of the source. `X_update` calls it. `X_remove` removes the children, *last to first*, sets `on` to null and ends the links to services. `X_drop` releases the cells, and may run much later.
+**The functions of a component.** `X_new(up, pos, parent, before, on, cx, properties…)` makes it, with properties given. It makes the frame, sets the cells, makes the nodes from the outside in, and ends with `X_show(self, UINT32_MAX)`, which fills in everything that can change. `X_show(self, dirty)` tests bits in the order of the source. `X_update` calls it. `X_remove` sets `on` to null, because nothing hears what happens from then on, and removes the children, *last to first*. `X_drop` ends the links to services and contexts, then releases them and the cells, and may run much later: until then functions that somebody kept can still read and change cells, and computed cells still follow.
 
 **A new frame starts with zeros**, so branches, nodes and children need no setup. A string cell must be set before anything reads it, to `MOS_EMPTY` if need be.
 
@@ -221,7 +226,7 @@ if (branch != self->if_9) {
 } else { … }                                // updates what depends on `dirty`
 ```
 
-A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. `on disappear` of nodes in a branch runs in its remove function, after its contents are gone.
+A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. `on disappear` of nodes in a branch runs in its remove function, after its contents are gone, and only `if (mos_appeared(&self->wait_12))`: a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
 
 ### `for`
 
@@ -252,11 +257,11 @@ Events are a table of functions: `static const Row_events App_66_on = {App_66_to
 
 ### Services, contexts, the window
 
-A service is an instance without nodes, made at first use (`todos_use`), registered with `mos_global_add`, and a `mos_source`. Its kind has `tell` (some cells may have changed) and `spread` (which really did, after computing). A consumer keeps the frame, has a `mos_link`, and a table that says which of its bits each cell of the source means. Provided values are found with `mos_provided(up, pos, id)`, through `provided` of the kinds above; facts of the window with `mos_around_of`. `tests/views.c` has a context that depends on another.
+A service is an instance without nodes, made at first use (`todos_use`), registered with `mos_global_add`, and a `mos_source`. Its kind has `tell` (some cells may have changed) and `spread` (which really did, after computing). A consumer keeps the frame, has a `mos_link`, and a table that says which of its bits each cell of the source means. Provided values are found with `mos_provided(up, pos, id)`, through `provided` of the kinds above; facts of the window with `mos_around_of`, which gives an owner: `X_drop` ends it with `mos_around_drop`. `tests/views.c` has a context that depends on another.
 
 ### Taking away
 
-`mos_frame_remove(f, nodes)` does everything in the order of the specification: contents, tasks, `on disappear`, `defer`s of `mount`. Its cells stay until nothing refers to the frame any more. So handlers and tasks that are running may still use `self`.
+`mos_frame_remove(f, nodes)` does everything in the order of the specification: contents, tasks, `on disappear`, `defer`s of `mount`. A frame that never had a layout gets none of the last two. Its cells stay until nothing refers to the frame any more. So handlers and tasks that are running may still use `self`, also after they removed it. Only what goes to nodes must stop, because numbers of nodes are used again: `mos_set_…` stands only in `show`, which doesn't run any more, and `focus.to` and `claim` have functions that look (section 11).
 
 **Circles.** A function or view in a cell can keep the frame that has the cell: `state undo = () => {}` … `undo = () => count += 1`. Such frames would never be freed, so the runtime looks for them, if their kinds have a `visit`. Which need one is described at "Circles" in `inst.h`; few programs have any.
 
@@ -290,19 +295,33 @@ static mos_task *load(mos_str url, mos_str *out) {
 ```
 
 - The struct moves from the stack to memory at the first real wait. Nothing may point into it, except through `task` in `run`.
+- Each block has a function for its end, which runs its `defer`s, last first, with the drops of what was made between them, and goes on with the block around it. `break`, `continue`, `return`, `?` and `cancel` call the one of the innermost block they are in; `tests/flow.c` shows all of them. The value of a `return` is computed before.
 - `out` of a call inside `await` is a place in the caller's struct: pass the same place to `mos_wait_for`.
 - Arguments must be kept, because the caller only lends them until the call returns; with a last use they are given.
+- An operation never finishes inside the call that started it: `mos_finished` comes later, also when the result is known at once.
 - An async function in a component stores `self` without keeping it: its tasks end with the instance. When it is started from an item or a block, or from a function value, it keeps those frames.
 - A call from code that doesn't wait is `mos_task_own(inst, call)`: the instance owns the task, and a service owns those of its own functions. When `call` is null, drop the result.
 - `spawn f()` as a value is a `mos_handle`, with `mos_handle_wait` to await it.
 - `clock.sleep(ms)` is `mos_sleep`. Platform services: `mos_task *op = mos_op_new(&kind); mos_files_read(op, path);` with `MOS_OP_KIND(mos_file_text, drop)`.
 - `xs.map_async(change, at_once: n)` is `mos_map_async`.
 
-**`watch`** is one function for all of a component, `watch(inst)`. For each, in source order, it compares with the value seen last, stores the new one, and runs the block; true when one ran. Blocks that wait have a `mos_run`: `mos_run_stop` before, `mos_run_go` after the call. **`async computed`** is the same in `fetch`, with a `told` that stores the result. **`mount`** starts in `mounted`, in source order; with `defer`s in its outermost block it ends with `return mos_rest(task, state);`, and they run in `cancel`. **`on appear`** is `mos_appear`, when the node is made. **`self.width`** needs `mos_node_watch_size(root, self)` and `resized`; until then the size is unknown, and what depends on it doesn't exist.
+**`watch`** is one function for all of a component, `watch(inst)`. For each, in source order, it compares with the value seen last (exactly, section 3), stores the new one, calls `mos_due(at)`, which stops a program that never settles, and runs the block; true when one ran. Blocks that wait have a `mos_run`: `mos_run_stop` before, `mos_run_go` after the call. The new value is stored before `mos_run_stop`, because `defer`s of the block that is cancelled can change cells. **`async computed`** is the same in `fetch`, with a `told` that stores the result, and also clears the cell for `reload()` before anything else. **`mount`** starts in `mounted`, in source order; with `defer`s in its outermost block it ends with `return mos_rest(task, state);`, and they run in `cancel`. **`on appear`** is `mos_appear`, when the node is made. **`self.width`** needs `mos_node_watch_size(root, self)` and `resized`; until then the size is unknown, and what depends on it doesn't exist.
 
 ## 10. JSON
 
-`json.encode` and `decode` need `T_write` and `T_read` for each type in it, made from the parts in `json.h`, which shows them; `examples/todo.c` has both for a struct with a default value. Collections have macros. There is no table of types at run time.
+`json.encode` and `decode` need `T_write` and `T_read` for each type in it, made from the parts in `json.h`; `examples/todo.c` has both for a struct with a default value, `tests/json.c` for enums, tuples, maps and types that contain themselves. There is no table of types at run time.
+
+```c
+mos_writer w;
+mos_json_begin(&w, pretty), Todo_write(&w, &todo);
+mos_str text = mos_json_text(&w);
+
+mos_reader r;
+bool ok = mos_json_start(&r, text) && List_Todo_read(&r, &todos); // the whole text is checked first
+mos_json_stop(&r);                                                // without ok, r.error is the caller's
+```
+
+The error to give is the first one in the order of the text, so a struct is read by a loop over the fields as they stand there: `mos_json_fields`, and a `switch` on what `mos_json_field` gives. Then the ones that are missing get their default or `mos_json_no_field`. `T_read` that gives false leaves nothing to release. Collections have `MOS_JSON_LIST`, `MOS_JSON_SET` and `MOS_JSON_MAP`. Writing stops the program when more than 1000 brackets are inside each other, and reading refuses such a text.
 
 ## 11. Styles and nodes
 
@@ -312,13 +331,18 @@ Handlers are tables: `static const mos_handler Row_12_on[] = {{MOS_ON_CLICK, Row
 
 Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered.
 
-`draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, and `claim()` is `mos_node_claim`. `focus.to(id)` is `mos_focus_to` with the root of the component.
+`draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, and `claim()` is `mos_claim(&self->inst)`. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. Both do nothing after removing.
 
 Code that reads a token, not a style, depends on the theme: it needs the cell `MOS_AROUND_THEME` of `mos_around_of`.
 
 ## 12. The program
 
 `mos_app` describes it: files, constants, themes, windows; `main` returns `mos_main(&app, argc, argv)`. The library calls `open` of the first window. All calls into the program are turns: the library calls a handler, then `mos_settle`, lays out, calls `mos_resized` for sizes that changed, and `mos_mounted`. `mosaic.h` says when each is due, and `fake_layout` in `tests/fake_scene.c` is a complete example.
+
+- **Turns don't nest.** Whatever happens while the program runs (an event caused by `focus.to`, a size, a result that is there at once) waits until the turn is over. `mos_settle` inside a turn does nothing, and stops the program in builds with `MOS_COUNT_BLOCKS`.
+- An event goes to the nodes that were under it when it came, each handler in a turn of its own. A node that was removed in between gets nothing.
+- `mos_finished`, `mos_mounted`, `mos_wake` and `mos_window_closed` are whole turns, without a `mos_settle` after them. `mos_end` is one for each window that is left and one for each service.
+- `mos_stack_end` is the address where `MOS_CHECK_DEPTH` stops the program: the library sets it in `main`, with room left for itself. For WebAssembly it comes from `__stack_low`, and the linker needs `--stack-first`: otherwise recursion that is too deep writes over the program's data before anything notices.
 
 The library must provide everything declared in `mosaic.h` above "What the library calls in the program", and allocate what programs free with `mos_alloc(size)`: a string of n bytes has exactly `mos_str_size(n)`, a list `sizeof(mos_list) + room * size`.
 
@@ -331,6 +355,7 @@ The library must provide everything declared in `mosaic.h` above "What the libra
 - A program that builds many small boxes after others were freed in another order gets them scattered over memory: `tree` takes 1.1 times as long as C alone, and 1.7 times after the other parts.
 - Keeping and dropping is one load, one compare and one store each; a block is one `mos_alloc`, which takes blocks up to 256 bytes from lists of free ones by size.
 - A frame is one allocation. An update is one function call with bit tests for each frame that changed; frames that didn't change cost nothing. An unchanged item of a `for` costs one comparison of its value.
+- JSON takes 19 instructions for each byte to write and 50 to read when texts are a few characters long, and 7 and 14 when they are long.
 - `clang -O2` compiles about 4,000 generated lines a second, `tcc` 250,000. `MOS_LIST` as a macro and as a header that is included for each type make the same code; the macro compiles faster.
 
 ## 14. Not here

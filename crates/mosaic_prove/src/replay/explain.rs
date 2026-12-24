@@ -1,6 +1,5 @@
 //! Which parts of a statement make it wrong in an example.
 
-
 use mosaic_base::IndexVec;
 use mosaic_ir::{
     BinaryOp, Code, Expr, ExprKind, FuncBody, Local, LocalId, Quantifier, Ty, TyId, UnaryOp,
@@ -247,4 +246,3 @@ fn is_comparison(op: BinaryOp) -> bool {
     use BinaryOp::*;
     matches!(op, Lt | Le | Gt | Ge | Eq | Ne)
 }
-

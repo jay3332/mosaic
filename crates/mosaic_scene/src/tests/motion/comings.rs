@@ -8,11 +8,7 @@ use crate::{NodeId, Transition};
 
 /// Three lines, the second with transitions.
 fn lines(world: &mut World, second: Spec) -> [NodeId; 4] {
-    let node = world.add(column().with([
-        block(50.0, 20.0, RED),
-        second,
-        block(50.0, 20.0, RED),
-    ]));
+    let node = world.add(column().with([block(50.0, 20.0, RED), second, block(50.0, 20.0, RED)]));
     let [first, second, third] = [0, 1, 2].map(|n| world.child(node, n));
     [node, first, second, third]
 }
@@ -292,9 +288,7 @@ fn leaving_while_still_coming() {
     world.check();
     let new = world.add_to(
         node,
-        block(50.0, 20.0, BLUE)
-            .enter(slides)
-            .exit(fade(160.0)),
+        block(50.0, 20.0, BLUE).enter(slides).exit(fade(160.0)),
     );
     for _ in 0..5 {
         world.check();
@@ -401,7 +395,12 @@ fn moving_forever() {
     world.check();
     let start = world.now;
     let turn = |world: &World| world.node(first).extra().map_or(0.0, |extra| extra.rotate);
-    let down = |world: &World| world.node(second).extra().map_or(0.0, |extra| extra.offset.y);
+    let down = |world: &World| {
+        world
+            .node(second)
+            .extra()
+            .map_or(0.0, |extra| extra.offset.y)
+    };
     near(turn(&world), 180.0, 0.0);
     for _ in 0..100 {
         world.now += 7.0;
@@ -410,7 +409,11 @@ fn moving_forever() {
         let t = (world.now - start) as f32;
         near(turn(&world), 180.0 * (1.0 - t % 160.0 / 160.0), 0.01);
         let t = (t - 80.0).max(0.0) % 320.0;
-        let part = if t < 160.0 { t / 160.0 } else { 2.0 - t / 160.0 };
+        let part = if t < 160.0 {
+            t / 160.0
+        } else {
+            2.0 - t / 160.0
+        };
         near(down(&world), 40.0 * (1.0 - part), 0.01);
     }
     // It goes on for as long as the view is there, and leaves from where it is.
@@ -510,7 +513,10 @@ fn less_motion() {
         offset_x: 100.0,
         ..way(linear(160.0))
     };
-    let new = world.add_to(node, block(50.0, 20.0, BLUE).enter(slides.clone()).exit(slides));
+    let new = world.add_to(
+        node,
+        block(50.0, 20.0, BLUE).enter(slides.clone()).exit(slides),
+    );
     assert_eq!(world.check().next, None);
     world.scene.remove(new);
     assert_eq!(world.check().next, None);
@@ -528,7 +534,10 @@ fn no_waiting_in_tests() {
         repeats: Repeat::Forever,
         ..way(linear(160.0))
     };
-    let new = world.add_to(node, block(50.0, 20.0, BLUE).enter(fade(160.0)).exit(fade(160.0)));
+    let new = world.add_to(
+        node,
+        block(50.0, 20.0, BLUE).enter(fade(160.0)).exit(fade(160.0)),
+    );
     let forever = world.add_to(node, block(50.0, 20.0, BLUE).enter(turns));
     assert_eq!(world.check().next, None);
     assert_eq!(world.opacity(new), 1.0);

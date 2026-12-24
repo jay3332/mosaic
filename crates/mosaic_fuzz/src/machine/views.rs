@@ -327,7 +327,7 @@ impl<'p> Eval<'p> {
             View::Match(on, arms) => Code::Match(on, arms),
             View::For(pat, over, key, _) => Code::For(pat, over, key.as_ref()),
             View::Let(..) => panic!("a pattern in a `let` of a view"),
-            View::Raw(text) => panic!("nobody knows what `{text}` shows"),
+            View::Raw(_) => return Err(Exit::Fuel),
         };
         let spot = self.new_spot(view, at, scope);
         let reaction = self.new_reaction(code, at, Target::Spot(spot));

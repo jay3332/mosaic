@@ -15,7 +15,9 @@ mod level {
     pub const SUM: u8 = 8;
     pub const PRODUCT: u8 = 9;
     pub const UNARY: u8 = 10;
-    pub const POSTFIX: u8 = 11;
+    /// `a?.b`, to which everything that follows belongs.
+    pub const CHAIN: u8 = 11;
+    pub const POSTFIX: u8 = 12;
 }
 use level::*;
 
@@ -45,6 +47,7 @@ fn level_of_expr(e: &Expr) -> u8 {
         Kind::Binary(op, ..) => level_of(*op),
         Kind::Negate(_) | Kind::Not(_) | Kind::Await(_) | Kind::Spawn(_) | Kind::Try(_) => UNARY,
         Kind::Raw(_) => 0,
+        Kind::Chain(..) => CHAIN,
         _ => POSTFIX,
     }
 }
@@ -253,7 +256,11 @@ impl<'p> Printer<'p> {
                 self.args(args, &func.params);
             }
             Kind::TypeCall { of, func, args } => {
-                self.ty(of);
+                match of {
+                    // Type arguments only stand before `(`. They come from the arguments or the expected type.
+                    Type::Named(def, _) => self.name(self.program.types[*def].name),
+                    _ => self.ty(of),
+                }
                 self.put(".");
                 let func = &self.program.funcs[*func];
                 self.name(func.name);
@@ -284,6 +291,9 @@ impl<'p> Printer<'p> {
                     self.put("<");
                     self.ty(&types[0]);
                     self.put(">");
+                }
+                if *name == "run" && crate::make::own::writes_result(self.program, &e.ty) {
+                    self.generic("", &[&e.ty]);
                 }
                 if *name != "cases" {
                     self.lib_args(args);
@@ -325,7 +335,13 @@ impl<'p> Printer<'p> {
                 self.put("-");
                 // `-5` is one literal, and `--5` hard to read.
                 let is_literal = matches!(a.kind, Kind::Lit(..) | Kind::Negate(_));
+                let from = self.out.len();
                 self.expr(a, if is_literal { POSTFIX + 1 } else { UNARY });
+                // `-5.abs()` doesn't say what the sign belongs to.
+                if !is_literal && self.out[from..].starts_with(|c: char| c.is_ascii_digit()) {
+                    self.out.insert(from, '(');
+                    self.put(")");
+                }
             }
             Kind::Not(a) => {
                 self.put("!");
@@ -490,10 +506,6 @@ impl<'p> Printer<'p> {
                 self.put("clock.sleep(");
                 self.expr(time, 0);
                 self.put(")");
-            }
-            Kind::Cancel(task) => {
-                self.expr(task, POSTFIX);
-                self.put(".cancel()");
             }
         }
     }

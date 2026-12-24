@@ -612,10 +612,12 @@ impl Texts {
 
     /// The constant strings whose width was asked for, with their fonts and how they are cut.
     pub fn widths_asked(&self) -> impl Iterator<Item = (&str, &str, &str)> {
-        self.widths.keys().filter_map(|(key, font, visible)| match key {
-            Key::Const(text) => Some((&**text, &**font, &**visible)),
-            _ => None,
-        })
+        self.widths
+            .keys()
+            .filter_map(|(key, font, visible)| match key {
+                Key::Const(text) => Some((&**text, &**font, &**visible)),
+                _ => None,
+            })
     }
 
     /// The numbers of characters of the strings from outside.

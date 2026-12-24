@@ -84,6 +84,8 @@ pub struct Paragraph {
     looks: Few<Look>,
     spans: Few<SpanEnd>,
     blocks: Few<Block>,
+    /// All looks are ready.
+    ready: bool,
     /// Fonts were looked up in this generation of the database.
     generation: Option<u32>,
     natural: Option<f32>,
@@ -113,6 +115,7 @@ impl Default for Paragraph {
             looks: Few::One(Look::new(style.text)),
             spans: Few::None,
             blocks: Few::One(Block::default()),
+            ready: false,
             generation: None,
             natural: None,
             least: None,
@@ -150,6 +153,7 @@ impl Paragraph {
 
     /// Replaces text and styles, and keeps what is known about hard lines that stay the same.
     pub fn update(&mut self, spans: &[Span<'_>], mut style: ParagraphStyle) {
+        let usual = style.text;
         style.text = TextStyle {
             color: 0,
             ..style.text.cleaned()
@@ -161,15 +165,25 @@ impl Paragraph {
             // Don't let styles of the past pile up.
             || self.looks.len() > 64
         {
-            self.blocks.clear();
+            self.blocks.iter_mut().for_each(|b| b.shaped = None);
             self.looks.clear();
             self.look(style.text);
         }
         self.style = style;
 
-        let old = std::mem::take(&mut self.blocks);
-        self.split(spans);
-        self.reuse(old);
+        if self.blocks.iter().any(|b| b.shaped.is_some()) {
+            let old = std::mem::take(&mut self.blocks);
+            self.split(spans, usual);
+            self.reuse(old);
+        } else {
+            // The memory of a block without anything in it can be used again.
+            self.blocks.truncate(1);
+            if let Some(block) = self.blocks.first_mut() {
+                (block.newline, block.parts) = (0, Few::None);
+                block.chars.clear();
+            }
+            self.split(spans, usual);
+        }
         self.natural = None;
         self.least = None;
         self.broken_at = None;
@@ -183,6 +197,7 @@ impl Paragraph {
             .iter()
             .position(|l| l.text == text)
             .unwrap_or_else(|| {
+                self.ready = false;
                 self.looks.push(Look::new(text));
                 self.looks.len() - 1
             });
@@ -190,15 +205,29 @@ impl Paragraph {
         u16::try_from(at).unwrap_or(0)
     }
 
-    /// Splits the text at line breaks.
-    fn split(&mut self, spans: &[Span<'_>]) {
+    /// Splits the text at line breaks. There may be one block already if it is empty. `usual` is the style of the
+    /// first look.
+    fn split(&mut self, spans: &[Span<'_>], usual: TextStyle) {
         self.spans.clear();
+        if self.blocks.is_empty() {
+            self.blocks.push(Block::default());
+        }
         let mut at = 0u32;
-        let mut block = Block::default();
         for span in spans {
-            let style = self.look(span.style.cleaned());
+            let color = span.style.color;
+            let style = if span.style == (TextStyle { color, ..usual }) {
+                0
+            } else {
+                self.look(span.style.cleaned())
+            };
             let text = span.text;
-            block.chars.reserve(text.len());
+            let last = self.blocks.len() - 1;
+            let mut block = &mut self.blocks[last];
+            if block.chars.capacity() == 0 {
+                block.chars = Vec::with_capacity(text.len());
+            } else {
+                block.chars.reserve(text.len());
+            }
             // Without a short way out, because the compiler looks at many bytes at once then.
             let simple = |ok, b: u8| ok & b.is_ascii() & !matches!(b, 0x0A..=0x0D);
             let mut chars = if text.bytes().fold(true, simple) {
@@ -223,20 +252,24 @@ impl Paragraph {
                     at += 1;
                     block.newline = 2;
                 }
-                push_part(&mut block, style);
-                block.start = at - block.full_len();
-                self.blocks.push(std::mem::take(&mut block));
+                push_part(block, style);
+                self.blocks.push(Block {
+                    start: at,
+                    ..Block::default()
+                });
+                let last = self.blocks.len() - 1;
+                block = &mut self.blocks[last];
             }
-            push_part(&mut block, style);
+            push_part(block, style);
             self.spans.push(SpanEnd {
                 end: at,
-                color: span.style.color,
+                color,
             });
         }
-        block.start = at - block.len();
         // A line break at the end of the text only starts a line when a caret has to go there.
-        if !block.chars.is_empty() || self.blocks.is_empty() || self.style.editable {
-            self.blocks.push(block);
+        let last = self.blocks.len() - 1;
+        if last > 0 && self.blocks[last].chars.is_empty() && !self.style.editable {
+            self.blocks.truncate(last);
         }
     }
 
@@ -268,7 +301,17 @@ impl Paragraph {
     }
 
     /// Looks fonts up, and forgets glyphs if other fonts may be used for them now.
+    #[inline]
     fn prepare(&mut self, db: &mut FontDb) {
+        if !self.ready || self.generation != Some(db.generation()) {
+            self.look_up(db);
+        }
+    }
+
+    /// Finds the fonts of the looks that aren't ready.
+    #[inline(never)]
+    fn look_up(&mut self, db: &mut FontDb) {
+        self.ready = true;
         if self.generation != Some(db.generation()) {
             self.generation = Some(db.generation());
             self.looks.iter_mut().for_each(|l| l.ready = false);
@@ -368,7 +411,8 @@ impl Paragraph {
             least = self.widest_segment(db, n, least);
         }
         // A word divided with a hyphen can be wider than the whole text, which then doesn't have to be broken.
-        let least = least.min(self.natural_width(db));
+        let natural = self.natural.unwrap_or_else(|| self.natural_width(db));
+        let least = least.min(natural);
         self.least = Some(least);
         least
     }
@@ -457,6 +501,7 @@ impl Paragraph {
         static EMPTY: Shaped = Shaped {
             base: 0,
             mixed: false,
+            whole: None,
             runs: Few::None,
             glyphs: Vec::new(),
             segments: Vec::new(),

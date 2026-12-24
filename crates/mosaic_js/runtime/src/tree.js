@@ -3,7 +3,7 @@
 // A line that ends in `//?NAME` belongs to the program only when it uses that part; names.js lists the parts. With all lines these files are valid too.
 import { stop } from './stop.js';
 import { placeNodes } from './block.js';
-import { measureShared, playMoves, playShared } from './motion.js';
+import { measureShared, playEnters, playMoves, playShared, freshNodes, leavers } from './motion.js';
 import { placeLayers } from './layer.js';
 import { checkFocus } from './focus.js';
 import { cancel, ready, resume } from './task.js';
@@ -41,6 +41,7 @@ export const owner = (up, v) => ({
   _next: undefined,     //?KEYS
   _was: 0,              //?KEYS
   _id: undefined,       //?EXIT
+  _born: now._pass,     //?ORDER
 });
 /** Makes one that is always there as long as `up` is. */
 export const child = (up, v) => adopt(up, owner(up, v));
@@ -62,6 +63,7 @@ export const notify = (from, bits) => from._subs?.forEach(f => { if (bits & f._m
 export const mark = (o, bits) => {
   o._dirty |= bits;
   notify(o, bits);      //?SCOPE
+  if (now._at && !isAhead(o)) return void now._late.push(o);   //?ORDER
   flag(o, ALL);
 };
 /** The path to the root is flagged up to the first one that is already. A removed owner has every flag. */
@@ -78,6 +80,8 @@ export const walk = (o, bit, visit) => {
     visit(o);
     // Not `forEach`: what is visited later may be replaced by then.
     for (let i = 0; o._in && i < o._in.length; i++) walk(o._in[i], bit, visit);
+    // An update flags what is below, and with that `o` again. A `watch` can flag what comes before.
+    if (bit & VIEWS) o._path &= ~(VIEWS | BELOW);              //?ORDER
   }
 };
 export const update = o => {
@@ -95,7 +99,21 @@ export const update = o => {
  * Brings up to date what comes before `x` in the instance that is being updated, because `x` is about to be updated, or to make or remove something.
  * `d` is -1 while `x` is new.
  */
-export const upTo = (x, d) => { if (d !== -1 && now._inner?._path & BELOW) updateBefore(x) };
+export const upTo = (x, d) => {
+  if (d !== -1 && now._inner?._path & BELOW) updateBefore(x);
+  now._at &&= x;
+};
+/** Whether an update of the views that has come to `now._at` will come to `o`. If not, `o` is updated in the next round. */
+export const isAhead = o => {
+  const passed = [];
+  for (let x = now._at; x; x = x._up) passed.push(x);
+  let up = o, last, i;
+  for (; (i = passed.indexOf(up)) < 0; up = up._up) {
+    if (up._born === now._pass) return false;
+    last = up;
+  }
+  return !!last && (!i || up._in.indexOf(last) > up._in.indexOf(passed[i - 1]));
+};
 export const updateBefore = x => {
   if (x === now._inner) return;
   updateBefore(x._up);
@@ -125,7 +143,7 @@ export const changed = (o, bits) => {
     flag(o, ALL - VIEWS); //?SETTLE
     upTo(o);            //?ORDER
     o._path |= VIEWS;   //?ORDER
-    walk(o, VIEWS, update); //?ORDER
+    return walk(o, VIEWS, update);   //?ORDER
     update(o);
   }
 };
@@ -146,7 +164,10 @@ export const kill = o => {
 /** Before the owner is removed, `f` runs: for `disappear`. The one added last runs first. */
 export const gone = (o, f) => { (o._gone ||= []).push(f) };
 
-/** The state of the program: how many watches and async computeds were started, whether a turn is running, and turns that have to wait for it to end. */
+/**
+ * The state of the program: how many watches and async computeds were started, whether a turn is running, and turns that have to wait for it to end. `_inner` is
+ * what is being updated, `_at` how far an update of the views has come, `_pass` its number, and `_late` what has changed behind it.
+ */
 export const now = {
   _starts: 0,           //?SETTLE
   _busy: 0,
@@ -154,7 +175,11 @@ export const now = {
   _mounts: [],          //?AFTER
   _first: [],           //?AFTER
   _inner: undefined,    //?ORDER
+  _at: undefined,       //?ORDER
+  _pass: 0,             //?ORDER
+  _late: [],            //?ORDER
   _focus: undefined,    //?FOCUS
+  _clock: undefined,    //?TASKS
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
 };
@@ -168,7 +193,11 @@ export const settle = () => {
     walk(top, ASYNCS, runAsyncs);                     //?ASYNC
     if (starts !== now._starts) continue;             //?SETTLE
     measureShared();                                  //?SHARED
+    now._pass++;                                      //?ORDER
+    now._at = top;                                    //?ORDER
     walk(top, VIEWS, update);
+    now._at = undefined;                              //?ORDER
+    now._late.splice(0).forEach(o => flag(o, ALL));   //?ORDER
   }                                                   //?LOOP
 };
 /** Runs a turn, now, or after the current one: a view that is removed loses the focus at once, for example, which is an event in the middle of an update. */
@@ -176,6 +205,7 @@ export const turn = (cause, ...args) => {
   if (now._busy) return void now._later.push([cause, ...args]);
   // Stays set after an exception, so nothing runs anymore in a program that stopped.
   now._busy = 1;
+  now._clock = undefined;                            //?TASKS
   now._timed = false;                                //?TIME
   const result = cause(...args);
   settle();
@@ -196,15 +226,18 @@ export const afterLayout = () => {
       settle();                                           //?FIRST
       continue;                                           //?FIRST
     }                                                     //?FIRST
-    const list = now._mounts.splice(0), act = ([o, f]) => o._path < 0 || f();   //?MOUNT
+    // Nodes that aren't in the page have no order.
+    const list = now._mounts.splice(0).filter(m => m[0]._path >= 0), act = m => m[0]._path < 0 || m[1]();   //?MOUNT
     // Services have no node. They come first.
     list.filter(m => !nodeOf(m)).forEach(act);            //?MOUNT
     // For the same node the outer component comes first, which was the first to be added.
     list.filter(nodeOf).sort((a, b) => inOrder(nodeOf(a), nodeOf(b))).forEach(act);   //?MOUNT
     settle();                                             //?MOUNT
   }
+  playEnters();                                           //?ENTER
   playShared();                                           //?SHARED
   playMoves();                                            //?PLACES
+  leavers.clear();                                        //?EXIT
   placeLayers();                                          //?LAYER
   if (now._focus) {                                       //?FOCUS
     const f = now._focus;                                 //?FOCUS
@@ -222,5 +255,6 @@ export const mount = (o, f, node) => { now._mounts.push([o, f, node]) };
 /** Starts the program: `make` makes the root instance. */
 export const run = (make, into) => turn(() => {
   const o = make(top);
+  freshNodes().add(into);                                 //?ENTER
   placeNodes(o, into, null);
 });

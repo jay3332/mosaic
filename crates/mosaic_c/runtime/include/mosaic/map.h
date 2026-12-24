@@ -5,7 +5,7 @@
 #ifndef MOSAIC_MAP_H
 #define MOSAIC_MAP_H
 
-#include "base.h"
+#include "num.h"
 
 typedef struct mos_map {
   uint32_t owners;
@@ -29,14 +29,15 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
   return (uint32_t *)(void *)((char *)(m + 1) + (size_t)m->room * entry_size);
 }
 
-// The common part of maps and sets. SAME(a, b) compares pointers to keys.
+// The common part of maps and sets. SAME(a, b) compares pointers to keys. For keys with a `float` in them that isn't `==`, because NaN is the same key as
+// NaN: MOS_F64_SAME, and for structs, lists and so on a function of their own that uses it.
 #define MOS_TABLE(Name, K, SAME, Type) \
   MOS_INLINE Name Name##_keep(Name m) { \
     mos_keep(m); \
     return m; \
   } \
   MOS_INLINE void Name##_drop(Name m) { \
-    if (mos_left(m)) mos_map_free(&m->head, &Type); \
+    if (mos_left(m)) mos_map_free((mos_map *)m, &Type); \
   } \
   MOS_INLINE void Name##_set(Name *slot, Name value) { \
     Name old = *slot; \
@@ -53,7 +54,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
       return UINT32_MAX; \
     } \
     /* A slot has the position plus one in the bits of the mask, and bits of the hash above. */ \
-    const uint32_t *table = mos_map_table(&m->head, sizeof m->at[0]); \
+    const uint32_t *table = mos_map_table((mos_map *)m, sizeof m->at[0]); \
     for (uint32_t i = hash & mask;; i = (i + 1) & mask) { \
       uint32_t slot = table[i]; \
       if (slot == 0) return UINT32_MAX; \
@@ -64,7 +65,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     } \
   } \
   MOS_INLINE void Name##_own(Name *slot) { \
-    if (MOS_UNLIKELY((*slot)->head.owners != 1)) *slot = (Name)mos_map_own(&(*slot)->head, 0, &Type); \
+    if (MOS_UNLIKELY((*slot)->head.owners != 1)) *slot = (Name)mos_map_own((mos_map *)*slot, 0, &Type); \
   }
 
 // `Map<K, V>`. HASH takes a pointer to a key. KEEP and DROP take a pointer to a key or value; MOS_NOTHING does nothing.
@@ -100,8 +101,8 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
       Name##_own(slot); \
       return &(*slot)->at[i].value; \
     } \
-    if ((*slot)->head.owners != 1 || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own(&(*slot)->head, 1, &Name##_type); \
-    Name##_entry *e = (Name##_entry *)mos_map_append(&(*slot)->head, hash, sizeof(Name##_entry)); \
+    if ((*slot)->head.owners != 1 || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own((mos_map *)*slot, 1, &Name##_type); \
+    Name##_entry *e = (Name##_entry *)mos_map_append((mos_map *)*slot, hash, sizeof(Name##_entry)); \
     KEEP_K(&key); \
     e->hash = hash, e->key = key; \
     return &e->value; \
@@ -126,7 +127,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     Name##_entry *e = &(*slot)->at[i]; \
     K old = e->key; \
     *out = e->value; \
-    mos_map_cut(&(*slot)->head, i, sizeof(Name##_entry)); \
+    mos_map_cut((mos_map *)*slot, i, sizeof(Name##_entry)); \
     DROP_K(&old); \
     MOS_UNUSED(old); \
     return true; \
@@ -157,8 +158,8 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
   MOS_LOCAL bool Name##_insert(Name *slot, K key) { \
     uint32_t hash = HASH(&key); \
     if (Name##_find(*slot, &key, hash) != UINT32_MAX) return false; \
-    if ((*slot)->head.owners != 1 || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own(&(*slot)->head, 1, &Name##_type); \
-    Name##_entry *e = (Name##_entry *)mos_map_append(&(*slot)->head, hash, sizeof(Name##_entry)); \
+    if ((*slot)->head.owners != 1 || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own((mos_map *)*slot, 1, &Name##_type); \
+    Name##_entry *e = (Name##_entry *)mos_map_append((mos_map *)*slot, hash, sizeof(Name##_entry)); \
     KEEP_K(&key); \
     e->hash = hash, e->key = key; \
     return true; \
@@ -169,7 +170,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     if (i == UINT32_MAX) return false; \
     Name##_own(slot); \
     K old = (*slot)->at[i].key; \
-    mos_map_cut(&(*slot)->head, i, sizeof(Name##_entry)); \
+    mos_map_cut((mos_map *)*slot, i, sizeof(Name##_entry)); \
     DROP_K(&old); \
     MOS_UNUSED(old); \
     return true; \
@@ -191,10 +192,14 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     return out; \
   }
 
-// `==` compares keys and values without looking at the order.
-#define MOS_MAP_EQ(Name, SAME_V) \
-  MOS_LOCAL bool Name##_eq(Name a, Name b) { \
-    if (a == b) return true; \
+// `==` compares keys and values without looking at the order. When there is a `float` in the values it is MOS_MAP_EQ_FLOAT, because a map with NaN isn't
+// equal to itself. MOS_MAP_COMPARE gives it another name, for maps that are keys or parts of keys.
+#define MOS_MAP_EQ(Name, SAME_V) MOS_MAP_COMPARE(Name##_eq, Name, SAME_V)
+#define MOS_MAP_EQ_FLOAT(Name, SAME_V) MOS_MAP_COMPARE_WITH(Name##_eq, Name, SAME_V, false)
+#define MOS_MAP_COMPARE(function, Name, SAME_V) MOS_MAP_COMPARE_WITH(function, Name, SAME_V, a == b)
+#define MOS_MAP_COMPARE_WITH(function, Name, SAME_V, KNOWN) \
+  MOS_LOCAL bool function(Name a, Name b) { \
+    if (KNOWN) return true; \
     if (a->head.count != b->head.count) return false; \
     MOS_ENTRIES(Name, e, a) { \
       uint32_t i = Name##_find(b, &e->key, e->hash); \
@@ -208,6 +213,20 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     if (a->head.count != b->head.count) return false; \
     MOS_ENTRIES(Name, e, a) if (Name##_find(b, &e->key, e->hash) == UINT32_MAX) return false; \
     return true; \
+  }
+
+// Equal maps have the same hash, whatever their order. The hashes of keys are there already.
+#define MOS_MAP_HASH(Name, HASH_V) \
+  MOS_LOCAL uint32_t Name##_hash(Name m) { \
+    uint32_t sum = m->head.count; \
+    MOS_ENTRIES(Name, e, m) sum += mos_hash_and(e->hash, HASH_V(&e->value)); \
+    return mos_hash_u32(sum); \
+  }
+#define MOS_SET_HASH(Name) \
+  MOS_LOCAL uint32_t Name##_hash(Name m) { \
+    uint32_t sum = m->head.count; \
+    MOS_ENTRIES(Name, e, m) sum += mos_hash_u32(e->hash); \
+    return mos_hash_u32(sum); \
   }
 
 // Whether a cell has the same value as before: also in the same order. SAME_K and SAME_V are such comparisons.
@@ -240,6 +259,9 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
 #define MOS_NOTHING(p) ((void)(p))
 #define MOS_SAME(a, b) (*(a) == *(b))
 #define MOS_HASH_INT(p) mos_hash_u64((uint64_t)*(p))
+#define MOS_F64_SAME(a, b) mos_same_key_f64(*(a), *(b))
+#define MOS_SAME_F64(a, b) mos_same_f64(*(a), *(b)) // for MOS_MAP_SAME
+#define MOS_F64_HASH(p) mos_hash_f64(*(p))
 #define MOS_KEEP(p) mos_keep(*(p))
 #define MOS_STR_SAME(a, b) mos_str_eq(*(a), *(b))
 #define MOS_STR_HASH(p) mos_str_hash(*(p))

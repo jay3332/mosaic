@@ -11,13 +11,13 @@
 //! | `places` | Views that change their place among their siblings, and `shared` |
 //! | `scrolls` | Scrolls that go on after a finger let go, bounce, or go somewhere |
 //!
-//! What moves is in [`Moving`], which few nodes have, and all of those are in one list. Every position is computed from the
-//! time since the start and not from the last frame, so how often frames come makes no difference. A motion ends at a
-//! time that is known when it starts, and then no more frames are asked for.
+//! What moves is in [`Moving`], which few nodes have, and all of those are in one list. Every position is computed from
+//! the time since the start and not from the last frame, so how often frames come makes no difference. A motion ends at
+//! a time that is known when it starts, and then no more frames are asked for.
 //!
 //! Two things reach the rest of the scene. Values of a view go through its styles again, which compute them with
-//! [`shown`]: only the group of the value that moves, so one that is only painted causes no layout. Everything else is an
-//! [`Extra`] on top of the styles, and changes nothing but that.
+//! [`shown`]: only the group of the value that moves, so one that is only painted causes no layout. Everything else is
+//! an [`Extra`] on top of the styles, and changes nothing but that.
 
 mod comings;
 mod curve;
@@ -105,7 +105,8 @@ pub(crate) struct Moving {
     tracks: Vec<values::Track>,
     /// On its way in or out.
     going: Option<comings::Going>,
-    /// It stays on the screen until something is over, although the program, or what it is attached to, is done with it.
+    /// It stays on the screen until something is over, although the program, or what it is attached to, is done with
+    /// it.
     exit: Option<comings::Exit>,
     /// Where it goes on from, if it is made in place of one that was leaving.
     resumes: Option<comings::Look>,
@@ -279,8 +280,8 @@ fn apply(scene: &mut Scene, ix: u32) {
 }
 
 /// Called in every frame once everything is laid out. Nodes in `Scene::repaint` may have other boxes than those they
-/// were last painted in, `Node::shown`. What this changes in layout is part of the same picture, but the program hears of
-/// new sizes only in the next frame.
+/// were last painted in, `Node::shown`. What this changes in layout is part of the same picture, but the program hears
+/// of new sizes only in the next frame.
 pub(crate) fn after_layout(scene: &mut Scene) {
     places::start_shifts(scene);
     places::start_links(scene);
@@ -305,7 +306,10 @@ pub(crate) fn next(scene: &Scene) -> Option<f64> {
         let others = [
             going,
             moving.exit.as_ref().map(|exit| exit.until.max(now)),
-            moving.shift.as_ref().and_then(|shift| shift.flight.next(now)),
+            moving
+                .shift
+                .as_ref()
+                .and_then(|shift| shift.flight.next(now)),
             moving.link.as_ref().and_then(|link| link.flight.next(now)),
             moving.roll.as_ref().map(|_| now),
         ];
@@ -336,7 +340,10 @@ pub(crate) fn reduced(scene: &mut Scene) {
         {
             moving.going = None;
         }
-        let what = moving.tracks.iter().fold(0, |all, track| all | track.group());
+        let what = moving
+            .tracks
+            .iter()
+            .fold(0, |all, track| all | track.group());
         if let Some(roll) = moving.roll.take() {
             scrolls::finish(scene, ix, &roll);
         }

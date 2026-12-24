@@ -177,7 +177,7 @@ static List_Word f_counted(mos_strs words) {
 static int32_t f_primes(int32_t limit) {
 #line 56 "examples/compute.mos"
   bool t1 = false;
-  List_bool crossed = (List_bool)mos_list_repeat(&t1, mos_add_i32(limit, 1, MOS_AT(0, 56)), &mos_plain1, MOS_AT(0, 56));
+  List_bool crossed = (List_bool)mos_list_repeat(&t1, mos_add_i32(limit, 1, MOS_AT(0, 56)), &mos_plain1);
   bool *crossed_at = List_bool_own(&crossed);
   uint32_t crossed_count = crossed->head.count;
   int32_t found = 0;

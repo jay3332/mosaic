@@ -2,8 +2,8 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Arm, BinaryOp, CellId, CellKind, CompId, Const, Conversion, Expr, ExprKind,
-    Pattern, PatternVar, Quantifier, StructId, Ty, TyId, TypeTable as T, UnaryOp, builder::make,
+    Arm, BinaryOp, CellId, CellKind, CompId, Const, Conversion, Expr, ExprKind, Pattern,
+    PatternVar, Quantifier, StructId, Ty, TyId, TypeTable as T, UnaryOp, builder::make,
 };
 use mosaic_syntax::ast::{self, ExprKind as E};
 
@@ -154,11 +154,7 @@ impl Small {
             E::Is(value, pattern) => {
                 let value = self.expr(value, None, env);
                 let pattern = self.pattern(pattern, value.ty, env);
-                at(
-                    ExprKind::Is(boxed(value), Box::new(pattern)),
-                    T::BOOL,
-                    span,
-                )
+                at(ExprKind::Is(boxed(value), Box::new(pattern)), T::BOOL, span)
             }
             E::Member { object, name, .. } => self.member(object, name.name, env, span),
             E::Index(list, index) => {
@@ -225,7 +221,13 @@ impl Small {
         }
     }
 
-    pub(super) fn if_else(&mut self, both: &ast::If, want: Option<TyId>, env: &mut Env, span: Span) -> Expr {
+    pub(super) fn if_else(
+        &mut self,
+        both: &ast::If,
+        want: Option<TyId>,
+        env: &mut Env,
+        span: Span,
+    ) -> Expr {
         let names = env.names.len();
         let cond = self.condition(&both.cond, env);
         let is_step = want == Some(T::VOID) || both.or_else.is_none();
@@ -270,9 +272,11 @@ impl Small {
         let mut all: Vec<Expr> = parts
             .iter()
             .map(|part| match part {
-                ast::StrPart::Text(text) => {
-                    at(ExprKind::Const(Const::Str(text.as_str().into())), T::STR, span)
-                }
+                ast::StrPart::Text(text) => at(
+                    ExprKind::Const(Const::Str(text.as_str().into())),
+                    T::STR,
+                    span,
+                ),
                 ast::StrPart::Expr(e) => {
                     let value = self.expr(e, None, env);
                     if value.ty == T::STR {
@@ -326,13 +330,25 @@ impl Small {
     }
 
     /// The cell for something that every component has.
-    pub(super) fn made_cell(&mut self, comp: CompId, name: &str, ty: TyId, kind: CellKind) -> CellId {
+    pub(super) fn made_cell(
+        &mut self,
+        comp: CompId,
+        name: &str,
+        ty: TyId,
+        kind: CellKind,
+    ) -> CellId {
         let known = self.b.program.comps[comp].member(name.into());
         known.unwrap_or_else(|| self.b.cell(comp, name, ty, kind))
     }
 
     /// `Type.name`, `space.lg`, `self.width`, `person.name`, `v.left`
-    pub(super) fn member(&mut self, object: &ast::Expr, name: Symbol, env: &mut Env, span: Span) -> Expr {
+    pub(super) fn member(
+        &mut self,
+        object: &ast::Expr,
+        name: Symbol,
+        env: &mut Env,
+        span: Span,
+    ) -> Expr {
         if let E::Name(of) = object.kind
             && self.variable(of, env, span).is_none()
         {
@@ -388,7 +404,11 @@ impl Small {
                 };
                 let count = self.intrinsic(&format!("{kind}.count"), &[object.ty], T::INT);
                 let ty = object.ty;
-                let count = at(ExprKind::Call(count, Vec::new(), vec![object]), T::INT, span);
+                let count = at(
+                    ExprKind::Call(count, Vec::new(), vec![object]),
+                    T::INT,
+                    span,
+                );
                 match name.as_str() {
                     "count" => count,
                     "is_empty" => {
@@ -588,9 +608,9 @@ impl Small {
                 Pattern::Bind(match env.binds {
                     Some(block) => {
                         let comp = env.comp.expect("a component").0;
-                        let cell = self
-                            .b
-                            .block_cell(comp, block, name.as_str(), ty, CellKind::Bound);
+                        let cell =
+                            self.b
+                                .block_cell(comp, block, name.as_str(), ty, CellKind::Bound);
                         PatternVar::Cell(cell)
                     }
                     None => PatternVar::Local(env.local(*name, ty, false)),

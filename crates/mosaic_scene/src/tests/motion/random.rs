@@ -36,7 +36,14 @@ fn some_motion(r: &mut Random) -> Motion {
         0 => Motion::Instant,
         1 | 2 => Motion::Curve {
             duration: 40.0 + r.below(200) as f32,
-            points: pick(r, &[[0.0, 0.0, 1.0, 1.0], [0.4, 0.0, 0.2, 1.0], [0.3, -0.4, 0.5, 1.6]]),
+            points: pick(
+                r,
+                &[
+                    [0.0, 0.0, 1.0, 1.0],
+                    [0.4, 0.0, 0.2, 1.0],
+                    [0.3, -0.4, 0.5, 1.6],
+                ],
+            ),
             delay,
         },
         _ => Motion::Spring {
@@ -49,7 +56,13 @@ fn some_motion(r: &mut Random) -> Motion {
 }
 
 fn some_transition(r: &mut Random, enter: bool) -> Transition {
-    let mut some = |usual: f32, other: &[f32]| if r.below(2) == 0 { usual } else { pick(r, other) };
+    let mut some = |usual: f32, other: &[f32]| {
+        if r.below(2) == 0 {
+            usual
+        } else {
+            pick(r, other)
+        }
+    };
     let opacity = some(1.0, &[0.0, 0.5]);
     let offset_x = some(0.0, &[20.0, -13.5]);
     let offset_y = some(0.0, &[20.0, -13.5]);
@@ -124,7 +137,9 @@ impl Program {
     }
 
     fn alive(&self) -> Vec<usize> {
-        (0..self.views.len()).filter(|&n| self.views[n].alive).collect()
+        (0..self.views.len())
+            .filter(|&n| self.views[n].alive)
+            .collect()
     }
 
     fn add(&mut self, r: &mut Random, parent: Option<usize>, depth: u32) -> usize {
@@ -244,7 +259,9 @@ impl Program {
             (6, Some(at)) if self.views[at].kind == NodeKind::Scroll => {
                 let to = Point::new(0.0, r.below(100) as f32);
                 for twin in &mut self.twins {
-                    twin.world.scene.scroll_to(twin.nodes[at].expect("alive"), to);
+                    twin.world
+                        .scene
+                        .scroll_to(twin.nodes[at].expect("alive"), to);
                 }
             }
             (7, _) => {
@@ -276,7 +293,9 @@ fn run(seed: u64) {
         world.resize(200.0, 200.0, scale);
         world.scene.set_rtl(rtl);
         world.scene.set_still(still);
-        world.scene.set_system([System::Apple, System::Other][seed as usize % 2]);
+        world
+            .scene
+            .set_system([System::Apple, System::Other][seed as usize % 2]);
         Twin {
             world,
             nodes: Vec::new(),
@@ -337,7 +356,10 @@ fn run(seed: u64) {
         assert!(left > 0, "seed {seed}: never rests\n{}", log.join("\n"));
     }
     assert!(moves.world.scene.is_at_rest(), "seed {seed}");
-    let counts = (moves.world.scene.node_count(), still.world.scene.node_count());
+    let counts = (
+        moves.world.scene.node_count(),
+        still.world.scene.node_count(),
+    );
     assert_eq!(counts.0, counts.1, "seed {seed}");
     // What is under the pointer may have changed on the way, and scroll bars may still be there.
     for world in [&mut moves.world, &mut still.world] {

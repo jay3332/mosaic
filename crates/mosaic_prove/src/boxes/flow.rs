@@ -138,12 +138,10 @@ impl Geometry {
                 if list(first.id) == list(second.id) {
                     continue;
                 }
-                let both = [first.id, second.id].map(|child| {
-                    self.node(child).when.clone() & &self.in_group(id, child)
-                });
-                let beside = end.le(&second.x)
-                    & first.top.eq(&second.top)
-                    & first.height.eq(&second.height);
+                let both = [first.id, second.id]
+                    .map(|child| self.node(child).when.clone() & &self.in_group(id, child));
+                let beside =
+                    end.le(&second.x) & first.top.eq(&second.top) & first.height.eq(&second.height);
                 let either = beside | below.le(&second.top);
                 self.cx.fact_when(&Formula::and(both), either);
             }
@@ -190,13 +188,16 @@ impl Geometry {
             let with = &used + &gap + &held;
             let too_long = self.cx.lt(&(&space + slack.clone()), &with);
             let maybe = self.cx.lt(&space, &with);
-            let breaks = if matches!(too_long, Formula::Const(_)) && matches!(maybe, Formula::Const(_)) {
-                too_long
-            } else {
-                let why = self.cx.note("rounding where a line is as long as its space");
-                let either = self.cx.loose_truth(why);
-                too_long | (maybe & either)
-            };
+            let breaks =
+                if matches!(too_long, Formula::Const(_)) && matches!(maybe, Formula::Const(_)) {
+                    too_long
+                } else {
+                    let why = self
+                        .cx
+                        .note("rounding where a line is as long as its space");
+                    let either = self.cx.loose_truth(why);
+                    too_long | (maybe & either)
+                };
             let start = !&any | breaks;
             let next_top = &top + &run + &line_gap;
             let below = self.cx.ite(&start, next_top, top.clone());

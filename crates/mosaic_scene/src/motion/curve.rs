@@ -1,8 +1,8 @@
 //! How far a motion is at a time: Bézier curves as in CSS, and damped springs.
 //!
-//! All times here are in seconds, as `f64`. A [`Way`] is how one number gets from a value to another. A spring can start
-//! with a speed, which each number has for itself, so [`Moment`] says how much of the distance and how much of the speed
-//! are left, and the same moment works for all numbers of a motion.
+//! All times here are in seconds, as `f64`. A [`Way`] is how one number gets from a value to another. A spring can
+//! start with a speed, which each number has for itself, so [`Moment`] says how much of the distance and how much of
+//! the speed are left, and the same moment works for all numbers of a motion.
 
 use crate::Motion;
 
@@ -183,7 +183,8 @@ fn bezier([x1, y1, x2, y2]: [f64; 4], x: f64) -> (f64, f64) {
     (at(s, py), steep)
 }
 
-/// Solves `x'' + 2 damping x' + swing² x = 0`, for a distance of 1 without speed, and for a speed of 1 without distance.
+/// Solves `x'' + 2 damping x' + swing² x = 0`, for a distance of 1 without speed, and for a speed of 1 without
+/// distance.
 fn spring(swing: f64, damping: f64, t: f64) -> Moment {
     let square = swing * swing;
     let beyond = damping * damping - square;

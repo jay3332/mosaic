@@ -15,20 +15,48 @@ test('router patterns', () => {
   same([at('/über/uns', '/%C3%BCber/uns'), at('/A', '/a'), at('/a', '/a/b'), at('/a/:x', '/a')], [[], null, null, null]);
   same([at('/*rest', '/'), at('/*rest', '/a/b%2Fc?q'), at('/f/:id/*rest', '/f/1/a/b/'), at('/f/*rest', '/f'), at('/f/*rest', '/g/a'), at('/f/:id/*rest', '/f')], [[''], ['a/b/c'], ['1', 'a/b'], [''], null, null]);
 });
+/** A program with the list of the router, in a history of its own. */
+const routed = start => {
+  let list, o;
+  history.replaceState(null, '', start);
+  const { addEventListener: real } = globalThis;
+  if (routed.last) removeEventListener('popstate', routed.last);
+  globalThis.addEventListener = (type, f) => real(type, routed.last = f);
+  program(up => { o = child(up), o._n = document.createElement('div'), list = m.visited(), m.followHistory(o, () => list, v => { list = v, mark(o, 1) }); return o });
+  globalThis.addEventListener = real;
+  return { list: () => list, go: l => turn(() => { list = l, mark(o, 1) }) };
+};
 test('the history of the browser follows the list of the service, and the other way round', async () => {
   const from = location.href, first = m.currentPlace();
-  let list, o;
-  history.replaceState(null, '');
-  program(up => { o = child(up), o._n = document.createElement('div'), list = m.visited(), m.followHistory(o, () => list, v => { list = v, mark(o, 1) }); return o });
-  const go = l => turn(() => { list = l, mark(o, 1) }), length = history.length;
+  const { list, go } = routed(first), length = history.length;
   go([first, '/a']), same([location.pathname, history.length], ['/a', length + 1]);
   go([first, '/a', '/b']), go([first, '/a', '/c']), same([location.pathname, history.length, history.state], ['/c', length + 2, [first, '/a', '/c']]);
-  history.back(), await until(() => location.pathname === '/a'), await until(() => list.length === 2), same(list, [first, '/a']);
-  history.forward(), await until(() => list.length === 3), same(list, [first, '/a', '/c']);
-  go([first]), await until(() => location.pathname + location.search === first), await pause(50), same([list, history.state], [[first], [first]]);
+  history.back(), await until(() => location.pathname === '/a'), await until(() => list().length === 2), same(list(), [first, '/a']);
+  history.forward(), await until(() => list().length === 3), same(list(), [first, '/a', '/c']);
+  go([first]), await until(() => location.pathname + location.search === first), await pause(50), same([list(), history.state], [[first], [first]]);
   // Twice in a row, the second while the browser is still going back.
-  go([first, '/x', '/y']), go([first]), go([first, '/z']), await until(() => location.pathname === '/z'), await pause(50), same([history.state, list], [[first, '/z'], [first, '/z']]);
+  go([first, '/x', '/y']), go([first]), go([first, '/z']), await until(() => location.pathname === '/z'), await pause(50), same([history.state, list()], [[first, '/z'], [first, '/z']]);
   go([first]), await until(() => location.href === from);
+});
+test('places that are no usual addresses', async () => {
+  const home = m.currentPlace(), { list, go } = routed('/a%20b/%C3%BC?q=%20#x');
+  same([list(), m.route(['/:x/:y'], list()[0])], [['/a%20b/%C3%BC?q=%20#x'], [0, ['a b', 'ü']]]);
+  // The program keeps what it said, whatever the browser makes of it.
+  go([...list(), '/ä ö/"<>']), same([list().at(-1), location.pathname, m.route(['/:x/:y'], list().at(-1))], ['/ä ö/"<>', '/%C3%A4%20%C3%B6/%22%3C%3E', [0, ['ä ö', '"<>']]]);
+  go(['/start']), await until(() => history.state.length === 1), await pause(20);
+  for (const odd of ['//other.example/x', 'https://other.example/', '/100%', '', 'http://[', '/\\x']) {
+    go(['/start', odd]), same([history.state, m.now._busy], [['/start', odd], 0], odd), go(['/start']), await until(() => history.state.length === 1), await pause(20);
+  }
+  go([home]);
+});
+test('an address that changes only behind the # is one more place', async () => {
+  const home = m.currentPlace(), { list, go } = routed('/a');
+  go(['/a', '/b']), location.hash = 'one', await until(() => list().length === 3), same([list(), history.state], [['/a', '/b', '/b#one'], ['/a', '/b', '/b#one']]);
+  // The same once more replaces the entry.
+  const a = document.body.appendChild(document.createElement('a'));
+  a.href = '#one', a.click(), await pause(50), same([list(), history.state], [['/a', '/b', '/b#one'], ['/a', '/b', '/b#one']]), a.remove();
+  history.back(), await until(() => list().length === 2), same(list(), ['/a', '/b']), go(['/a', '/b', '/c']), same([location.pathname, history.state], ['/c', ['/a', '/b', '/c']]);
+  go([home]), await until(() => m.currentPlace() === home);
 });
 test('links inside the app do not load a page', async () => {
   listen();
@@ -163,7 +191,30 @@ test('files', async () => {
 test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
-  m.setTitle('A title'), same(document.title, 'A title'), same(m.imageFrom([137, 80]).startsWith('blob:'), true);
+  m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
+});
+test('choosing files', async () => {
+  const { click } = HTMLInputElement.prototype;
+  let asked;
+  HTMLInputElement.prototype.click = function () {
+    const files = new DataTransfer;
+    files.items.add(new File(['hi'], 'a.png')), asked = [this.type, this.accept, this.multiple], this.files = files.files, this.dispatchEvent(new Event(asked[2] ? 'change' : 'cancel'));
+  };
+  same([await result(() => m.openFiles(['png', 'jpg'], true)), asked], [[{ _tag: 1, _0: 'a.png', _1: [104, 105] }], ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
+  HTMLInputElement.prototype.click = click;
+});
+test('sharing: where the system has no sheet, the text is copied', async () => {
+  const real = navigator.share, shared = [], as = f => Object.defineProperty(navigator, 'share', { configurable: true, value: f });
+  as(undefined), same([await result(() => m.shareWith('text', 'title', 'https://a.b/')), await result(m.readClipboard)], [true, 'text\nhttps://a.b/']);
+  as(async data => { shared.push(data) }), same([await result(() => m.shareWith('text', 'title', '')), shared], [true, [{ title: 'title', text: 'text', url: undefined }]]);
+  as(async () => { throw new DOMException('no', 'AbortError') }), same(await result(() => m.shareWith('text', '', '')), false), as(real);
+});
+test('notifications: without permission, or where the system has none', async () => {
+  const real = globalThis.Notification;
+  globalThis.Notification = undefined, same(await result(() => m.showNotice('a', 'b')), false);
+  globalThis.Notification = class { static requestPermission() { return Promise.resolve('granted') } constructor() { throw new TypeError('Illegal constructor') } }, same(await result(() => m.showNotice('a', 'b')), false);
+  let shown;
+  globalThis.Notification = class { static requestPermission() { return Promise.resolve('granted') } constructor(...x) { shown = x } }, same([await result(() => m.showNotice('a', 'b')), shown], [true, ['a', { body: 'b' }]]), globalThis.Notification = real;
 });
 
 test('a first screen in the HTML is used, and goes on from there', () => {
@@ -187,11 +238,24 @@ test('a first screen in the HTML is used, and goes on from there', () => {
   stage.root = undefined, m.kill(made), m.top._in = [];
   // What the interpreter would write: the first node of each template is marked.
   stage.innerHTML = html.replace('<div>', '<div _>').replaceAll('<li>', '<li _>').replaceAll('<i>', '<i _>');
-  const before = [...stage.querySelectorAll('*')];
-  m.now._busy = 0;
-  turn(() => m.withAdopted(() => { const o = App(m.top); m.placeNodes(o, stage, null) }));
+  const marked = stage.innerHTML, before = [...stage.querySelectorAll('*')];
+  m.runAdopted(App, stage);
   same([...stage.querySelectorAll('*')].every((n, i) => n === before[i]) && before.length === stage.querySelectorAll('*').length, true, 'other nodes'), same(clean(stage.innerHTML), html);
   turn(() => { title = 'U', items = ['b', 'c', 'a'], shown = false, mark(made, 7) });
   same(clean(stage.innerHTML), '<div><h1>U</h1><ul><li>b</li><li>c</li><li>a</li></ul><!----><b>end</b><!----></div>');
   turn(() => { shown = true, mark(made, 4) }), same(clean(stage.innerHTML), '<div><h1>U</h1><ul><li>b</li><li>c</li><li>a</li></ul><i>shown</i><!----><b>end</b><i>last</i><!----></div>');
+  // Something has changed the page before the program starts: it is made anew.
+  title = 'T', items = ['a', 'b'];
+  for (const change of [
+    n => n.querySelector('li').remove(),
+    n => n.querySelector('i').remove(),
+    n => n.querySelector('b').after(Object.assign(document.createElement('div'), { innerHTML: '<i _>x</i>' })),
+    n => n.querySelector('li').outerHTML = '<p _>a</p>',
+    n => n.querySelector('ul').append(n.querySelector('li').cloneNode(true)),
+    n => n.textContent = '',
+  ]) {
+    m.kill(made), m.top._in = [], stage.innerHTML = marked, change(stage);
+    m.runAdopted(App, stage), same(clean(stage.innerHTML), html, change), same(m.top._in[0] === made && m.top._in.length, 1);
+    turn(() => { items = ['b'], mark(made, 2) }), same(stage.querySelectorAll('li').length, 1), items = ['a', 'b'];
+  }
 });

@@ -153,7 +153,10 @@ impl<'p> Uses<'p> {
                 let token = &program.tokens[id];
                 self.say(format_args!("token {}", token.name));
                 self.ty(&token.ty);
-                let values = program.themes.iter().filter_map(|theme| theme.values.get(id));
+                let values = program
+                    .themes
+                    .iter()
+                    .filter_map(|theme| theme.values.get(id));
                 for value in values.chain(&token.derived) {
                     self.value(value);
                 }
@@ -190,7 +193,11 @@ impl<'p> Uses<'p> {
             Ty::Struct(id, args) => {
                 let of = &program.structs[*id];
                 for field in &of.fields {
-                    self.say(format_args!("{}: {}", field.name, print::ty(program, field.ty)));
+                    self.say(format_args!(
+                        "{}: {}",
+                        field.name,
+                        print::ty(program, field.ty)
+                    ));
                     self.ty(&field.ty);
                 }
                 args.iter().for_each(|ty| self.ty(ty));
@@ -353,8 +360,14 @@ mod tests {
         let b = renumbered("call f#13(g#8) then f#13 \"f#12\" '\\'' 'a' h#4");
         assert_eq!(a, b);
         // Which one is called matters, and so do strings.
-        assert_ne!(a, renumbered("call f#12(g#7) then g#7 \"f#12\" '\\'' 'a' h#3"));
-        assert_ne!(a, renumbered("call f#12(g#7) then f#12 \"f#13\" '\\'' 'a' h#3"));
+        assert_ne!(
+            a,
+            renumbered("call f#12(g#7) then g#7 \"f#12\" '\\'' 'a' h#3")
+        );
+        assert_ne!(
+            a,
+            renumbered("call f#12(g#7) then f#12 \"f#13\" '\\'' 'a' h#3")
+        );
         assert_eq!(renumbered("#12 a# x"), "#12 a# x");
     }
 

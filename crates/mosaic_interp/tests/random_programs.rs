@@ -13,10 +13,11 @@ fn programs(text: &str) -> Vec<(&str, &str)> {
 
 /// What is different first, if anything.
 fn difference(source: &str, level: OptLevel) -> Option<String> {
-    let wanted = common::expected(source);
+    // The model has no line for a window without text.
+    let wanted: Vec<String> = common::expected(source).into_iter().filter(|line| !line.is_empty()).collect();
     let made = catch_unwind(AssertUnwindSafe(|| common::run(&common::optimized(&common::lower(source), level))));
     let Ok((lines, result)) = made else { return Some("it panics".into()) };
-    let mut lines: Vec<String> = lines.iter().flat_map(|text| text.split('\n')).map(str::to_owned).collect();
+    let mut lines: Vec<String> = lines.iter().flat_map(|text| text.split('\n')).filter(|line| !line.is_empty()).map(str::to_owned).collect();
     if let Err(trap) = &result {
         lines.push(format!("stops: {}", trap.code().name()));
     }

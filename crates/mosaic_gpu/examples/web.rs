@@ -3,8 +3,12 @@
 //! On other systems this does nothing.
 #![allow(dead_code)]
 
+#[path = "../tests/common/calls.rs"]
+mod calls;
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/judge.rs"]
+mod judge;
 #[path = "../../mosaic_paint/tests/random/mod.rs"]
 mod random;
 #[path = "../../mosaic_paint/tests/scenes/mod.rs"]
@@ -119,6 +123,30 @@ extern "C" fn random_pictures(first: u64, count: u64) -> usize {
         let mean = sum / count as f64;
         let good = if mean < 0.05 { "ok" } else { "wrong" };
         Ok(format!("{good} random {first}: mean {mean}"))
+    })
+}
+
+/// Compares some pictures of random calls.
+#[unsafe(no_mangle)]
+extern "C" fn random_calls(first: u64, count: u64) -> usize {
+    answer(|state| {
+        let gpu = state.gpu.as_ref().ok_or("it isn't started")?;
+        let mut software = Renderer::new();
+        for seed in first..first + count {
+            let (size, calls, wild) = judge::random_picture(seed);
+            let why = if wild {
+                gpu.picture(size.0, size.1, |p| calls::play(&calls, p))
+                    .map_err(|e| e.to_string())?;
+                None
+            } else {
+                judge::differs(gpu, &mut software, &calls, size)
+            };
+            let error = gpu.with_renderer(|r| r.device().check());
+            if let Some(why) = why.or(error.map_err(|e| e.to_string())?) {
+                return Ok(format!("wrong picture {seed} of {size:?}: {why}"));
+            }
+        }
+        Ok(format!("ok {count} pictures of random calls from {first}"))
     })
 }
 

@@ -133,6 +133,14 @@ pub(crate) fn up_and_down(align: Align) -> Place {
     }
 }
 
+/// The same in a cell, where `.start` and `.end` are the middle of those sides, since the corners have names of their own.
+pub(crate) fn up_and_down_in_cell(align: Align) -> Place {
+    match align {
+        Align::Start | Align::End => Place::Center,
+        _ => up_and_down(align),
+    }
+}
+
 impl Geometry {
     pub(crate) fn model(&self, id: NodeId) -> Model {
         let node = self.node(id);
@@ -232,7 +240,11 @@ impl Geometry {
         };
         let own_width = {
             let content = style.width.is(|e| matches!(e, Ext::Auto | Ext::Hug));
-            if sideways { content & !&filled } else { content }
+            if sideways {
+                content & !&filled
+            } else {
+                content
+            }
         };
         let (image, icon) = (self.is_image(id), self.is_icon(id));
         let ratio = self.has_ratio(id);
@@ -329,14 +341,12 @@ impl Geometry {
         } else {
             match model {
                 Model::Leaf | Model::Free => Formula::FALSE,
-                Model::Grid if sideways => {
-                    self.node(id).style.columns.is(|tracks| match tracks {
-                        Tracks::Count(_) | Tracks::Fit(_) => true,
-                        Tracks::List(list) => list
-                            .iter()
-                            .any(|t| t.iter().any(|(_, e)| matches!(e, Ext::Fill(_)))),
-                    })
-                }
+                Model::Grid if sideways => self.node(id).style.columns.is(|tracks| match tracks {
+                    Tracks::Count(_) | Tracks::Fit(_) => true,
+                    Tracks::List(list) => list
+                        .iter()
+                        .any(|t| t.iter().any(|(_, e)| matches!(e, Ext::Fill(_)))),
+                }),
                 Model::Grid | Model::ScrollBoth => Formula::FALSE,
                 Model::ScrollX if sideways => Formula::FALSE,
                 Model::ScrollY | Model::Flow if !sideways => Formula::FALSE,

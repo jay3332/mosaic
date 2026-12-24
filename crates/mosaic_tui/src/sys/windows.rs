@@ -194,6 +194,11 @@ impl Terminal {
         !CHANGED.load(Ordering::Acquire)
     }
 
+    /// Whether the Backspace key sends Ctrl+H.
+    pub fn swaps_erase(&self) -> bool {
+        false
+    }
+
     pub fn waker(&self) -> Arc<Wake> {
         self.wake.clone()
     }

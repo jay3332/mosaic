@@ -7,9 +7,14 @@ rust-version.workspace = true
 license-file.workspace = true
 repository.workspace = true
 
+[features]
+# Only for `tests/library.rs`, which compiles the standard library with the checker: `cargo test --features check`.
+check = ["dep:mosaic_check"]
+
 [dependencies]
 mosaic_base.workspace = true
 mosaic_abi.workspace = true
+mosaic_check = { workspace = true, optional = true }
 mosaic_image.workspace = true
 mosaic_ir.workspace = true
 mosaic_paint.workspace = true
@@ -17,8 +22,11 @@ mosaic_scene.workspace = true
 mosaic_text.workspace = true
 
 [dev-dependencies]
-mosaic_check.workspace = true
 mosaic_syntax.workspace = true
+
+[[test]]
+name = "library"
+required-features = ["check"]
 
 [lints]
 workspace = true

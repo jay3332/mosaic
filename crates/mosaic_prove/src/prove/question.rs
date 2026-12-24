@@ -5,10 +5,11 @@ use mosaic_ir::{Expr, FuncBody, FuncId, Local, LocalId, Stmt};
 use mosaic_solver::{Formula, Minimum, Outcome, Term};
 
 use super::example::leaves_in;
+use super::search::ROUNDS_OF_AN_EXAMPLE;
 use super::{MOST_REASONS, Prover, reason_of, stats};
 use crate::answer::{Fact, Input, Part, Reason, Refutation, Verdict, Why};
 use crate::boxes::Geometry;
-use crate::exec::{Frame, Issue, IssueKind, Leaves, Machine, Origin};
+use crate::exec::{Frame, Issue, IssueKind, Leaves, Limits, Machine, Origin};
 use crate::math::{Cx, is_true};
 use crate::replay::Example;
 use crate::value::Value;
@@ -35,6 +36,8 @@ struct Parts {
     reached: Formula,
     /// The goal holds, and its code didn't stop.
     holds: Formula,
+    /// What stops the code of the goal.
+    stops: Vec<Issue>,
     outside: Vec<Issue>,
 }
 
@@ -59,14 +62,15 @@ impl<'p> Prover<'p> {
                 }
             });
             let (stops, mut outside) = sorted(std::mem::take(&mut m.issues));
-            reached.push(!stops);
+            reached.push(!any_of(&stops));
             let when = Formula::and(reached);
             let holds = m.under(&when, |m| m.condition(q.goal, &mut frame));
             let (stops, more) = sorted(std::mem::take(&mut m.issues));
             outside.extend(more);
             Parts {
                 reached: when,
-                holds: holds & !stops,
+                holds: holds & !any_of(&stops),
+                stops,
                 outside,
             }
         };
@@ -88,14 +92,15 @@ impl<'p> Prover<'p> {
             let args = self.arguments(m, reference);
             let expected = m.call(reference, args.clone(), None);
             let (stops, mut outside) = sorted(std::mem::take(&mut m.issues));
-            let reached = !stops;
+            let reached = !any_of(&stops);
             let value = m.under(&reached, |m| m.call(other, args, None));
             let equal = m.equal(&expected, &value);
             let (stops, more) = sorted(std::mem::take(&mut m.issues));
             outside.extend(more);
             Parts {
                 reached,
-                holds: equal & !stops,
+                holds: equal & !any_of(&stops),
+                stops,
                 outside,
             }
         })
@@ -116,7 +121,8 @@ impl<'p> Prover<'p> {
             let (stops, outside) = sorted(std::mem::take(&mut m.issues));
             Parts {
                 reached: Formula::TRUE,
-                holds: holds & !stops,
+                holds: holds & !any_of(&stops),
+                stops,
                 outside,
             }
         })
@@ -132,44 +138,32 @@ impl<'p> Prover<'p> {
 
     /// Decides a question about code. The code runs twice: on values that can be anything, and on those of an example.
     fn pure(&self, span: mosaic_base::Span, ask: impl Fn(&mut Machine<'p>) -> Parts) -> Verdict {
-        let mut m = Machine::new(self.program, Geometry::new(Cx::new()));
-        m.limit_solver(self.options.steps);
+        let mut m = self.machine_within(Limits::default());
         let parts = ask(&mut m);
-        let any = Formula::or(parts.outside.iter().map(|issue| issue.when.clone()));
-        let goal = parts.reached.clone().implies(parts.holds.clone() & !&any);
-        let too_hard = || {
-            Verdict::Unknown(vec![Reason {
-                span,
-                why: Why::TooHard,
-            }])
+        let any = any_of(&parts.outside);
+        let goal = parts.reached.clone().implies(parts.holds.clone() & !any);
+        let too_hard = Reason {
+            span,
+            why: Why::TooHard,
         };
         match m.g.cx.prove(&goal) {
             Outcome::Unsat(proof) => return Verdict::Proved(stats(&m.g.cx, &proof)),
-            Outcome::Unknown(_) => return too_hard(),
+            Outcome::Unknown(_) => return Verdict::Unknown(vec![too_hard]),
             Outcome::Sat(_) => {}
         }
-        // The smallest values for which it is wrong.
-        let size = size_of_values(&mut m);
-        let goal = parts.reached.clone().implies(parts.holds.clone() | any);
-        for _ in 0..MOST_ROUNDS {
-            let model = match m.g.cx.solver.prove_or_minimize(&goal, &[size.clone()]) {
-                Outcome::Sat(Minimum { model, .. }) => model,
-                Outcome::Unsat(_) => break,
-                Outcome::Unknown(_) => match m.g.cx.solver.prove(&goal) {
-                    Outcome::Sat(model) => model,
-                    Outcome::Unknown(_) => return too_hard(),
-                    Outcome::Unsat(_) => break,
-                },
-            };
-            let leaves = leaves_in(&m, &model, &|term| model.eval(term));
-            if let Some(refutation) = self.check(span, leaves, &ask) {
+        if let Some(refutation) = self.simplest(span, &mut m, &parts, &ask) {
+            return Verdict::Refuted(Box::new(refutation));
+        }
+        if m.skips_rounds {
+            // Nothing is known about single rounds of a loop. A loop with a few rounds may do.
+            let mut short = self.machine_within(Limits {
+                few_rounds: Some(ROUNDS_OF_AN_EXAMPLE),
+                ..Limits::default()
+            });
+            let parts = ask(&mut short);
+            if let Some(refutation) = self.simplest(span, &mut short, &parts, &ask) {
                 return Verdict::Refuted(Box::new(refutation));
             }
-            let facts = m.g.cx.corrections(&model);
-            if facts.is_empty() {
-                break;
-            }
-            facts.into_iter().for_each(|fact| m.g.cx.fact(fact));
         }
         let mut reasons: Vec<Reason> = parts.outside.iter().map(reason_of).collect();
         let cx = &m.g.cx;
@@ -182,9 +176,50 @@ impl<'p> Prover<'p> {
         }
         reasons.truncate(MOST_REASONS);
         if reasons.is_empty() {
-            return too_hard();
+            reasons.push(too_hard);
         }
         Verdict::Unknown(reasons)
+    }
+
+    fn machine_within(&self, limits: Limits) -> Machine<'p> {
+        let mut m = Machine::new(self.program, Geometry::new(Cx::new()));
+        m.limits = limits;
+        m.limit_solver(self.options.steps);
+        m
+    }
+
+    /// The smallest values for which a goal is wrong in a run.
+    fn simplest(
+        &self,
+        span: mosaic_base::Span,
+        m: &mut Machine<'p>,
+        parts: &Parts,
+        ask: &impl Fn(&mut Machine<'p>) -> Parts,
+    ) -> Option<Refutation> {
+        let size = size_of_values(m);
+        let any = any_of(&parts.outside);
+        let goal = parts.reached.clone().implies(parts.holds.clone() | any);
+        for _ in 0..MOST_ROUNDS {
+            let solver = &mut m.g.cx.solver;
+            let model = match solver.prove_or_minimize(&goal, std::slice::from_ref(&size)) {
+                Outcome::Sat(Minimum { model, .. }) => model,
+                Outcome::Unsat(_) => return None,
+                Outcome::Unknown(_) => match solver.prove(&goal) {
+                    Outcome::Sat(model) => model,
+                    _ => return None,
+                },
+            };
+            let leaves = leaves_in(m, &model, &|term| model.eval(term));
+            if let Some(refutation) = self.check(span, leaves, ask) {
+                return Some(refutation);
+            }
+            let facts = m.g.cx.corrections(&model);
+            if facts.is_empty() {
+                return None;
+            }
+            facts.into_iter().for_each(|fact| m.g.cx.fact(fact));
+        }
+        None
     }
 
     /// Runs the code on constants. `None` if the goal holds, or isn't reached.
@@ -207,7 +242,12 @@ impl<'p> Prover<'p> {
         let mut inputs = Vec::new();
         for later in m.seen.clone() {
             let value = later.value.get().expect("it was looked at").clone();
-            if matches!(value, Value::Parts(_)) {
+            // The parts of a value that is there as a whole already aren't inputs of their own.
+            let is_part = |of: &Input| {
+                let rest = later.path.strip_prefix(of.path.as_str());
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['[', '.', '?']))
+            };
+            if matches!(value, Value::Parts(_)) || inputs.iter().any(is_part) {
                 continue;
             }
             let value = m.shown(&value, later.ty);
@@ -216,6 +256,17 @@ impl<'p> Prover<'p> {
                 value,
             });
         }
+        let stop = parts.stops.iter().find(|issue| is_true(&issue.when));
+        let part = match stop.map(|issue| (issue.span, &issue.kind)) {
+            Some((span, IssueKind::Stop(why))) => Part {
+                span,
+                fact: Fact::Stops(why.clone()),
+            },
+            _ => Part {
+                span,
+                fact: Fact::Is(false),
+            },
+        };
         Some(Refutation {
             example: Example {
                 leaves,
@@ -224,20 +275,19 @@ impl<'p> Prover<'p> {
             inputs,
             steps: Vec::new(),
             boxes: Vec::new(),
-            parts: vec![Part {
-                span,
-                fact: Fact::Is(false),
-            }],
+            parts: vec![part],
         })
     }
 }
 
-/// When the code stopped, and what the model doesn't follow.
-fn sorted(issues: Vec<Issue>) -> (Formula, Vec<Issue>) {
-    let (stops, outside): (Vec<_>, Vec<_>) = issues
-        .into_iter()
-        .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
-    (Formula::or(stops.into_iter().map(|i| i.when)), outside)
+/// What stops the code, and what the model doesn't follow.
+fn sorted(issues: Vec<Issue>) -> (Vec<Issue>, Vec<Issue>) {
+    let stops = |issue: &Issue| matches!(issue.kind, IssueKind::Stop(_));
+    issues.into_iter().partition(stops)
+}
+
+fn any_of(issues: &[Issue]) -> Formula {
+    Formula::or(issues.iter().map(|issue| issue.when.clone()))
 }
 
 /// What a local is called: its name, and its number if that isn't enough.

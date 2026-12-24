@@ -2,7 +2,6 @@
 import { now, top, turn } from './tree.js';
 import { chain, reached, tell, isHere, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
 import { layers, dismissTop } from './layer.js';
-import { elementsOf } from './motion.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
 export const focusing = { _nodes: [], _asked: undefined };
@@ -24,16 +23,16 @@ export const checkFocus = () => {
 
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
 /** What can have the focus in some elements, in order. */
-export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]') && el.checkVisibility());
+export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]') && el.checkVisibility({ visibilityProperty: true }));
 export const giveFocus = el => {
   if (!el) return;
   focusing._asked = el;
   el.focus();
 };
-/** `focus.to(id)` in the component `o`, once the turn has updated the views. */
+/** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`. */
 export const focusTo = (o, id) => {
   now._focus = () => {
-    const el = elementsOf(o).map(el => el.id === id ? el : el.querySelector('#' + CSS.escape(id))).find(el => el);
+    const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => el._by === o && isHere(el));
     if (el) giveFocus(focusables([el])[0]);
   };
 };
@@ -55,7 +54,7 @@ export const onKeyDown = e => {
   if (e.isComposing || e.keyCode === 229) return;
   let at = document.activeElement;
   // Without a focus it is for the layer on top, or the root of the program.
-  if (!at || at === document.body) for (at = layers.at(-1) || top._in[0]._n; at && at.nodeType !== 1;) at = at.nextSibling;
+  if (!at || at === document.body) for (at = layers.at(-1) || top._in.find(o => o._n)?._n; at && at.nodeType !== 1;) at = at.nextSibling;
   const nodes = reached(at);
   if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e, nodes)) e.preventDefault();
 };
@@ -66,7 +65,12 @@ export const defaultKey = (e, nodes) => {
   // In a field with several lines, Enter alone begins a new one.
   if (key === 1 && el._submit && (el.localName === 'input' ? plain : isApple() ? e.metaKey : e.ctrlKey)) return turn(el._submit, e, el), true;   //?FIELD
   if (!plain) return false;
-  if ((key === 1 || key === 3) && el._click && !/^(a|button|input|textarea)$/.test(el.localName)) return e.repeat || el.click(), true;
+  if (key === 1 || key === 3) {
+    const name = el.localName;
+    // The browser clicks these itself, and goes on while the key is held.
+    if (name === 'button' || name === 'a' && key === 1) return e.repeat;
+    if (name === 'a' || el._click && !/^(input|textarea)$/.test(name)) return e.repeat || el.click(), true;
+  }
   if (key === 4) return dismissTop();                                                                               //?LAYER
   if (key === 2) prepareTab();                                                                                      //?GROUP
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP

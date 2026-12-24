@@ -115,9 +115,39 @@ impl Gen {
         }
     }
 
+    /// Whether a test holds for a type or anything that its values can contain.
+    fn any_part(&self, ty: &Type, test: &dyn Fn(&Type) -> bool) -> bool {
+        fn visit(p: &Program, ty: &Type, test: &dyn Fn(&Type) -> bool, seen: &mut Vec<Type>) -> bool {
+            let mut inside = Vec::new();
+            if test(ty) {
+                return true;
+            }
+            match ty {
+                Type::Optional(t) | Type::List(t) | Type::Set(t) => inside.push((**t).clone()),
+                Type::Map(k, v) => inside.extend([(**k).clone(), (**v).clone()]),
+                Type::Tuple(ts) => inside.extend(ts.iter().cloned()),
+                Type::Named(def, args) if !seen.contains(ty) => {
+                    seen.push(ty.clone());
+                    let def = &p.types[*def];
+                    let given: Vec<_> = def.params.iter().copied().zip(args.iter().cloned()).collect();
+                    match &def.shape {
+                        Shape::Struct(fields) => inside.extend(fields.iter().map(|f| f.ty.with(&given))),
+                        Shape::Enum(cases) => {
+                            inside.extend(cases.iter().flat_map(|c| &c.1).map(|f| f.ty.with(&given)));
+                        }
+                        Shape::Refined(base, ..) => inside.push(base.clone()),
+                    }
+                }
+                _ => {}
+            }
+            inside.iter().any(|t| visit(p, t, test, seen))
+        }
+        visit(&self.p, ty, test, &mut Vec::new())
+    }
+
     /// Whether `==` works.
     pub(crate) fn is_equatable(&self, ty: &Type) -> bool {
-        !ty.any(&|t| match t {
+        !self.any_part(ty, &|t| match t {
             Type::Func(..) | Type::View => true,
             Type::Param(id) => !self.has_bound(*id, Bound::Equatable),
             _ => false,
@@ -126,7 +156,7 @@ impl Gen {
 
     /// Whether `json.encode` works.
     pub(crate) fn is_codable(&self, ty: &Type) -> bool {
-        !ty.any(&|t| match t {
+        !self.any_part(ty, &|t| match t {
             Type::Func(..) | Type::View | Type::Param(_) => true,
             Type::Named(def, _) => matches!(*def, RESULT | ORDER | crate::program::JSON_ERROR),
             Type::Map(key, _) => match &**key {
@@ -374,7 +404,7 @@ impl Gen {
 
     /// The value of an expression that needs no names.
     pub(crate) fn constant_value(&self, e: &Expr) -> Option<Value> {
-        if !crate::walk::uses(e).is_empty() || super::items::expr_uses_services(&self.p, e) {
+        if !crate::walk::is_alone(e) || super::items::expr_uses_services(&self.p, e) {
             return None;
         }
         crate::eval::Eval::new(&self.p, 1000).eval(&mut crate::eval::Frame::default(), e).ok()

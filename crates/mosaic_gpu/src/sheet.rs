@@ -123,11 +123,12 @@ impl Sheet {
             if let Some(texture) = page.texture.take() {
                 device.free_texture(texture);
             }
-            let round = |v: u32, before: u32| {
-                let v = if fits { v } else { v.max(before) };
-                v.next_multiple_of(64).min(self.limit)
-            };
-            (page.width, page.height) = (round(width, page.width), round(height, page.height));
+            // What fitted before may come again. But something wide after something tall must not need both.
+            let both = (width.max(page.width), height.max(page.height));
+            let keep = !fits && both.0 * both.1 <= needs.saturating_mul(2).max(1 << 20);
+            let (width, height) = if keep { both } else { (width, height) };
+            let round = |v: u32| v.next_multiple_of(64).min(self.limit);
+            (page.width, page.height) = (round(width), round(height));
             page.idle = 0;
             if needs > 0 {
                 let info = TextureInfo::new(page.width, page.height, format);

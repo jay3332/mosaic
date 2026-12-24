@@ -423,8 +423,6 @@ pub enum Kind {
     Spawn(Box<Expr>),
     /// `clock.sleep(e)`.
     Sleep(Box<Expr>),
-    /// `task.cancel()`.
-    Cancel(Box<Expr>),
     /// Any text. Nothing is known about its value.
     Raw(Rc<str>),
 }

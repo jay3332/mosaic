@@ -2,7 +2,7 @@
 
 use crate::geom::{Affine, IRect, Point};
 use crate::glyph::PlacedGlyph;
-use crate::kernels::{Blend, Kernels, Ramp, Texture, scale_px};
+use crate::kernels::{Blend, Kernels, Ramp, Texture, add_px, scale_px};
 use crate::mask::{Clipped, Mask, RowBuf};
 use crate::paint::{GradientShape, ImagePaint};
 use crate::raster::{Cover, Run, Sink};
@@ -137,6 +137,8 @@ pub(crate) struct Shader<'a> {
     kind: Kind<'a>,
     /// Whether every pixel is opaque.
     opaque: bool,
+    /// Whether colors take the place of what is there, even if they aren't opaque.
+    replaces: bool,
     /// `0..=255`
     opacity: u8,
 }
@@ -168,6 +170,7 @@ impl<'a> Shader<'a> {
         Self {
             kind: Kind::Solid(color),
             opaque: color >> 24 == 255,
+            replaces: false,
             opacity: 255,
         }
     }
@@ -177,7 +180,16 @@ impl<'a> Shader<'a> {
         Self {
             kind: Kind::Pixels { pixels, bounds },
             opaque: opaque && opacity == 255,
+            replaces: false,
             opacity,
+        }
+    }
+
+    /// Pixels that are already in place and take the place of what is there.
+    pub fn replacement(pixels: &'a [u32], bounds: IRect) -> Self {
+        Self {
+            replaces: true,
+            ..Self::pixels(pixels, bounds, true, 255)
         }
     }
 
@@ -226,6 +238,7 @@ impl<'a> Shader<'a> {
         Some(Self {
             kind: Kind::Ramp { ramp, kind, map },
             opaque,
+            replaces: false,
             opacity: 255,
         })
     }
@@ -298,6 +311,7 @@ impl<'a> Shader<'a> {
         Some(Self {
             kind,
             opaque,
+            replaces: false,
             opacity,
         })
     }
@@ -490,6 +504,16 @@ impl Compose<'_, '_> {
             let from = stored.unwrap_or(&*colors);
             match (normal, run.cover) {
                 (true, Cover::Even(255)) if shader.opaque => to.copy_from_slice(from),
+                (true, cover) if shader.replaces => {
+                    // Only pixels along edges, so there is no kernel for it.
+                    for (i, (to, from)) in to.iter_mut().zip(from).enumerate() {
+                        let part = match (cover, mask) {
+                            (Cover::Even(v), _) => v.into(),
+                            (_, mask) => mask.map_or(0, |m| u32::from(m[i])),
+                        };
+                        *to = add_px(scale_px(*to, 255 - part), scale_px(*from, part));
+                    }
+                }
                 (true, Cover::Even(255)) => k.over(to, from),
                 (true, Cover::Bytes(_)) => k.over_mask(to, from, mask.unwrap_or_default()),
                 (false, Cover::Even(255)) => k.blend(*blend, to, from),

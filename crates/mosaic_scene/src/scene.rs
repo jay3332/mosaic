@@ -329,7 +329,9 @@ impl Scene {
             let at = position(list, child);
             // Those that are leaving don't count.
             let after = at.and_then(|at| list.get(at + 1..)).unwrap_or(&[]);
-            let next = after.iter().find(|&&ix| !self.nodes[ix].has(Flags::LEAVING));
+            let next = after
+                .iter()
+                .find(|&&ix| !self.nodes[ix].has(Flags::LEAVING));
             let next = next.copied();
             if next == before {
                 return;

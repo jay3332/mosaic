@@ -16,6 +16,8 @@ use crate::tiles;
 const MAX_CORNER: f32 = 400.0;
 /// Masks up to this size are kept as a whole, larger ones only where they can be seen.
 const WHOLE_MASK: usize = 1024;
+/// Clips that a shader goes through for every pixel. Further ones go into a mask together.
+const MOST_CLIPS: u32 = 8;
 /// Pictures up to this size go into the atlas.
 const SMALL_PICTURE: u32 = 128;
 /// Shadows with a larger deviation, in pixels, are computed at half the size, and so on.
@@ -188,6 +190,30 @@ fn faded(color: u32, opacity: u8) -> u32 {
     u32::from_le_bytes(color.to_le_bytes().map(channel))
 }
 
+/// Whether the shader computes something other than the area of the pixels that a shape covers after a transform. It
+/// measures distances from edges, which is only right if those of both directions are nearly perpendicular, and if corners
+/// aren't much flatter than a pixel. The other shapes are rare, and become masks.
+fn is_awkward(m: &Affine, shape: &RRect) -> bool {
+    let (x, y) = (m.a.hypot(m.b), m.c.hypot(m.d));
+    let det = (m.a * m.d - m.b * m.c).abs();
+    // As a radius of the sharpest bend in pixels, and the length of the corner.
+    let is_flat = |r: &Point| {
+        let (long, short) = ((r.x * x).max(r.y * y), (r.x * x).min(r.y * y));
+        short > 0.0 && long > 1.5 && short * short < long
+    };
+    det < 0.95 * x * y || shape.radii.iter().any(is_flat)
+}
+
+/// Everything around a shape within some pixels, for the rule that tells it apart from the shape.
+fn around(shape: &RRect, m: &Affine, area: &IRect) -> Path {
+    let mut path = Path::new();
+    if let Some(back) = m.invert() {
+        path.rect(back.bounds(&(*area).into()));
+    }
+    path.rrect(shape);
+    path
+}
+
 fn key_of(kind: u64, m: &Affine) -> Fingerprint {
     let mut key = Fingerprint::new(kind);
     key.add_floats(&[m.a, m.b, m.c, m.d, m.e, m.f]);
@@ -197,6 +223,12 @@ fn key_of(kind: u64, m: &Affine) -> Fingerprint {
 fn add_rect(key: &mut Fingerprint, r: &IRect) {
     key.add(u64::from(r.left as u32) << 32 | u64::from(r.top as u32));
     key.add(u64::from(r.right as u32) << 32 | u64::from(r.bottom as u32));
+}
+
+/// Stands for a shape wherever it is.
+fn add_shape(key: &mut Fingerprint, shape: &RRect) {
+    key.add_floats(&[shape.rect.width(), shape.rect.height()]);
+    shape.radii.iter().for_each(|r| key.add_floats(&[r.x, r.y]));
 }
 
 /// Something that computes coverage inside a rectangle.
@@ -356,9 +388,24 @@ impl Canvas<'_> {
         let next = self.r.state.clip.shapes;
         let i = self.shape_clip(cover, next, inverse);
         let clip = &mut self.r.state.clip;
-        clip.shapes = i;
+        (clip.shapes, clip.count) = (i, clip.count + 1);
         clip.solid = clip.solid.intersect(solid);
         self.link_clip();
+    }
+
+    /// Clips to a shape, or to what is around it within `area`, which has to be more than can be seen.
+    fn clip_shape(&mut self, shape: &RRect, area: &IRect, inverse: bool) {
+        let m = self.r.state.m;
+        if inverse && is_awkward(&m, shape) {
+            return self.clip_path(&around(shape, &m, area), FillRule::EvenOdd);
+        }
+        if !inverse {
+            return self.clip_rrect(shape);
+        }
+        let visible = area.intersect(&self.r.state.clip.bounds);
+        if let Some(cover) = self.cover(shape, &visible) {
+            self.clip_cover(&cover, &IRect::EMPTY, true);
+        }
     }
 
     /// Puts the mask in front of all shapes.
@@ -601,6 +648,18 @@ impl Canvas<'_> {
         }
     }
 
+    /// Like `masked`, for something about a shape that is found again after the shape has moved.
+    fn shape_masked(&mut self, key: &Fingerprint, shape: &RRect, paint: &Paint, draw: Draw) {
+        let (x, y) = (shape.rect.left, shape.rect.top);
+        let m = self.r.state.m.then_inner(&Affine::translate(x, y));
+        let bounds = shape.translate(Point::new(-x, -y)).rect;
+        // The shape itself stays where it is, because rounding its numbers may give it another dash.
+        let back = Affine::translate(-x, -y);
+        self.masked(key.value(), &bounds, &m, paint, &mut |c, m, area, out| {
+            draw(c, &m.then_inner(&back), area, out);
+        });
+    }
+
     /// Clips to something whose coverage is computed here.
     fn clip_masked(&mut self, key: u64, bounds: &Rect, draw: Draw) {
         let (m, at, all) = place(&self.r.state.m, bounds);
@@ -738,8 +797,7 @@ impl Canvas<'_> {
         let m = self.r.state.m;
         let outside = if shadow.inset { shape } else { caster };
         let area = m.bounds(&outside.rect).outer().grow(1 + blur::reach(sigma));
-        let visible = area.intersect(&self.r.state.clip.bounds);
-        if visible.is_empty() {
+        if area.intersect(&self.r.state.clip.bounds).is_empty() {
             return;
         }
         let edge = if shadow.covered && !shadow.inset {
@@ -748,28 +806,22 @@ impl Canvas<'_> {
         } else {
             *shape
         };
-        let ink = Ink::color(shadow.color.premultiplied());
-        let Some(cast) = self.cover(caster, &visible) else {
-            return;
-        };
         self.save();
         if shadow.inset {
             let bounds = m.bounds(&shape.rect).outer();
             self.r.state.clip.intersect_rect(&bounds);
         }
-        if !edge.rect.is_empty()
-            && let Some(cover) = self.cover(&edge, &visible)
-        {
-            self.clip_cover(&cover, &IRect::EMPTY, !shadow.inset);
+        if !edge.rect.is_empty() {
+            self.clip_shape(&edge, &area, !shadow.inset);
         }
         self.open(area, 255, Blend::Normal, sigma);
         if shadow.inset {
-            self.clip_cover(&cast, &IRect::EMPTY, true);
+            self.clip_shape(caster, &area, true);
             let area = self.r.state.clip.bounds;
+            let ink = Ink::color(shadow.color.premultiplied());
             self.quad(area, &SOLID, &ink);
         } else {
-            let area = self.visible(&caster.rect);
-            self.quad(area, &cast, &ink);
+            self.fill_rrect(caster, &shadow.color.into());
         }
         self.pop_layer();
         self.restore();
@@ -780,6 +832,7 @@ impl Canvas<'_> {
         // What blurs its backdrop looks at the edges of this, so they must not depend on the part that is painted.
         let clip = self.r.state.clip.outer;
         // Pixels outside the clip can still be blurred into it.
+        let sigma = if blur::visible(sigma) { sigma } else { 0.0 };
         let reach = blur::reach(sigma);
         let inside = if opacity == 0 || self.r.state.clip.bounds.is_empty() {
             IRect::EMPTY
@@ -789,8 +842,18 @@ impl Canvas<'_> {
         let bounds = if inside.is_empty() {
             IRect::EMPTY
         } else {
-            inside.grow(reach).intersect(&clip.grow(reach))
+            let all = inside.grow(reach).intersect(&clip.grow(reach));
+            // Less of what can't be seen itself if a texture can't have it all.
+            let spare = |size: usize| (self.r.limit as i32 - size as i32).max(0) / 2;
+            let (x, y) = (spare(clip.width()), spare(clip.height()));
+            all.intersect(&IRect {
+                left: clip.left - x,
+                top: clip.top - y,
+                right: clip.right + x,
+                bottom: clip.bottom + y,
+            })
         };
+        let inside = inside.intersect(&bounds);
         let (outer, saved) = (self.r.state, self.r.saved.len());
         let layer = self.r.open_layer(bounds);
         (layer.opacity, layer.blend, layer.sigma) = (opacity, blend, sigma);
@@ -893,6 +956,14 @@ impl Painter for Canvas<'_> {
         if visible.is_empty() {
             return;
         }
+        if self.r.state.clip.count >= MOST_CLIPS || is_awkward(&m, shape) {
+            let mut key = Fingerprint::new(2);
+            add_shape(&mut key, shape);
+            key.add_floats(&[shape.rect.left, shape.rect.top]);
+            return self.clip_masked(key.value(), &shape.rect, &mut |c, m, area, out| {
+                c.rrect(shape, m, area, out);
+            });
+        }
         let solid = m.upright(shape).map(|s| interior(&s)).unwrap_or_default();
         match self.cover(shape, &visible) {
             Some(cover) => self.clip_cover(&cover, &solid, false),
@@ -917,6 +988,13 @@ impl Painter for Canvas<'_> {
         if area.is_empty() {
             return;
         }
+        if whole.is_none() && is_awkward(&self.r.state.m, shape) {
+            let mut key = Fingerprint::new(1);
+            add_shape(&mut key, shape);
+            return self.shape_masked(&key, shape, paint, &mut |c, m, area, out| {
+                c.rrect(shape, m, area, out);
+            });
+        }
         let Some(ink) = self.ink(paint, &area) else {
             return;
         };
@@ -935,41 +1013,26 @@ impl Painter for Canvas<'_> {
         if area.is_empty() || !widths.iter().any(|w| *w > 0.0) {
             return;
         }
-        if border.style != LineStyle::Solid {
-            // Relative to its corner, so that it is found again after it has moved.
-            let origin = Point::new(shape.rect.left, shape.rect.top);
-            let m = self
-                .r
-                .state
-                .m
-                .then_inner(&Affine::translate(origin.x, origin.y));
-            let shape = shape.translate(Point::ZERO - origin);
-            for part in 0..Coverage::border_parts(&shape, border) {
+        let [top, right, bottom, left] = widths;
+        let inside = shape.inset(top, right, bottom, left);
+        let m = self.r.state.m;
+        if border.style != LineStyle::Solid || is_awkward(&m, shape) || is_awkward(&m, &inside) {
+            for part in 0..Coverage::border_parts(shape, border) {
                 let mut key = Fingerprint::new(3 + border.style as u64 * 4 + part as u64);
-                key.add_floats(&[shape.rect.right, shape.rect.bottom]);
+                add_shape(&mut key, shape);
                 key.add_floats(&border.widths);
-                shape.radii.iter().for_each(|r| key.add_floats(&[r.x, r.y]));
-                self.masked(
-                    key.value(),
-                    &shape.rect,
-                    &m,
-                    paint,
-                    &mut |c, m, area, out| {
-                        c.border(&shape, border, part, m, area, out);
-                    },
-                );
+                self.shape_masked(&key, shape, paint, &mut |c, m, area, out| {
+                    c.border(shape, border, part, m, area, out);
+                });
             }
             return;
         }
-        let [top, right, bottom, left] = widths;
-        let inside = shape.inset(top, right, bottom, left);
         if inside.rect.is_empty() {
             return self.fill_rrect(shape, paint);
         }
         let Some(ink) = self.ink(paint, &area) else {
             return;
         };
-        let m = self.r.state.m;
         let (cover, hole) = match (self.whole_pixels(shape), self.whole_pixels(&inside)) {
             (Some(_), Some(inside)) => (SOLID, inside),
             _ => match m.upright(shape).zip(m.upright(&inside)) {
@@ -1030,6 +1093,7 @@ impl Painter for Canvas<'_> {
             }
             return;
         }
+        let blurs = blur::visible(sigma);
         let upright = m
             .upright(shape)
             .zip(m.upright(&caster))
@@ -1040,9 +1104,23 @@ impl Painter for Canvas<'_> {
         if shape.rect.is_empty() || caster.rect.is_empty() {
             return;
         }
-        let blurs = blur::visible(sigma);
-        let clip = self.r.state.clip;
         let bounds = shape.rect.outer();
+        // Where the shape's own edge matters: around it if it won't be covered, and inside of it.
+        let mut has_edge = shadow.inset || !shadow.covered;
+        let mut has_caster = !blurs;
+        let outer = self.r.state;
+        // From here on everything is in pixels. Masks for shapes that the shader can't do are clips.
+        self.r.state.m = Affine::IDENTITY;
+        let around = outer.clip.bounds.grow(1);
+        if has_edge && is_awkward(&Affine::IDENTITY, &shape) {
+            has_edge = false;
+            self.clip_shape(&shape, &around, !shadow.inset);
+        }
+        if has_caster && is_awkward(&Affine::IDENTITY, &caster) {
+            has_caster = false;
+            self.clip_shape(&caster, &around, shadow.inset);
+        }
+        let clip = self.r.state.clip;
         let area = if shadow.inset {
             bounds.intersect(&clip.bounds)
         } else {
@@ -1054,17 +1132,21 @@ impl Painter for Canvas<'_> {
             caster.rect.outer().grow(reach).intersect(&clip.bounds)
         };
         if area.is_empty() {
+            self.r.state = outer;
             return;
         }
         let ink = Ink::color(shadow.color.premultiplied());
         let (mut next, page) = clip.at(&area);
         let (mut cover, middle) = if blurs {
             let Some(found) = self.blurred(&caster, sigma) else {
+                self.r.state = outer;
                 return;
             };
             found
-        } else {
+        } else if has_caster {
             (self.upright(&caster), interior(&caster))
+        } else {
+            (SOLID, IRect::EMPTY)
         };
         // Clipping to the shape, or to what is around it, isn't needed far from its edges.
         let (mut holes, mut free) = ([IRect::EMPTY; 3], IRect::EMPTY);
@@ -1073,7 +1155,7 @@ impl Painter for Canvas<'_> {
             free = interior(&shape);
             if blurs {
                 cover.kind = kind::AROUND_PATCH;
-            } else {
+            } else if has_caster {
                 next = self.shape_clip(&cover, next, true);
                 cover = SOLID;
             }
@@ -1083,7 +1165,7 @@ impl Painter for Canvas<'_> {
             holes[0] = interior(&shape);
         }
         let mut edge = next;
-        if shadow.inset || !shadow.covered {
+        if has_edge {
             let shape = self.upright(&shape);
             edge = self.shape_clip(&shape, next, !shadow.inset);
         }
@@ -1107,6 +1189,7 @@ impl Painter for Canvas<'_> {
             self.quad_with(*part, &cover, &ink, clip, 0, Combine::Fixed(Mix::Over));
         }
         self.r.parts = parts;
+        self.r.state = outer;
     }
 
     fn fill_path(&mut self, path: &Path, rule: FillRule, paint: &Paint) {
@@ -1134,43 +1217,72 @@ impl Painter for Canvas<'_> {
 
     fn glyphs(&mut self, glyphs: &[PlacedGlyph], paint: &Paint) {
         let clip = self.r.state.clip;
-        let area = glyphs
-            .iter()
-            .fold(IRect::EMPTY, |all, g| all.union(&g.bounds()))
-            .intersect(&clip.bounds);
+        // Where they are matters for other paints and for clips that aren't rectangles.
+        let area = if matches!(paint, Paint::Color(_)) && clip.first == 0 {
+            clip.bounds
+        } else {
+            let bounds = glyphs.iter().map(PlacedGlyph::bounds);
+            let all = bounds.fold(IRect::EMPTY, |all, b| all.union(&b));
+            all.intersect(&clip.bounds)
+        };
         if area.is_empty() {
             return;
         }
         let Some(ink) = self.ink(paint, &area) else {
             return;
         };
-        let all = clip.at(&area);
+        let (record, page) = clip.at(&area);
+        let mut uses = Uses {
+            mask: 0,
+            color: ink.page,
+            clip: page,
+            extra: ink.extra,
+        };
+        let combine = Combine::Fixed(Mix::Over);
+        // This is most of what is painted, so quads of the same page go to the layer together.
+        let r = &mut *self.r;
+        let layer = &mut r.layers[r.open.last().map_or(0, |&i| i as usize)];
+        let mut first = layer.quads.len();
+        let mut touched = IRect::EMPTY;
+        layer.quads.reserve(glyphs.len());
         for g in glyphs {
             let place = g.bounds();
-            let area = place.intersect(&clip.bounds);
-            if area.is_empty() {
+            let seen = place.intersect(&clip.bounds);
+            if seen.is_empty() {
                 continue;
             }
             let key = g.mask.id();
-            let found = self.r.masks.get(key).map(|e| (e.page, e.at));
+            let found = r.masks.get(key).map(|e| (e.page, e.at));
             let (page, at) = match found {
                 Some(found) => found,
                 None => {
                     let (width, height) = (place.width() as u32, place.height() as u32);
-                    let Some(entry) = self.r.masks.add(key, width, height) else {
+                    let Some(entry) = r.masks.add(key, width, height) else {
                         continue;
                     };
                     let found = (entry.page, entry.at);
                     for y in 0..height {
-                        self.r.masks.pixels(g.mask.row(y));
+                        r.masks.pixels(g.mask.row(y));
                     }
                     found
                 }
             };
+            if uses.mask != page + 1 {
+                layer.join(first, uses, combine, &touched);
+                (first, touched) = (layer.quads.len(), seen);
+                uses.mask = page + 1;
+            }
+            touched = touched.union(&seen);
             let cover = mask(page + 1, at, (place.left, place.top));
-            let clip = if all.0 == 0 { all } else { clip.at(&area) };
-            self.quad_with(area, &cover, &ink, clip, 0, Combine::Fixed(Mix::Over));
+            layer.quads.push(Quad {
+                area: [seen.left, seen.top, seen.right, seen.bottom].map(|v| v as i16),
+                shape: cover.shape,
+                more: cover.more,
+                color: ink.color,
+                refs: [cover.kind | ink.kind, ink.record, record],
+            });
         }
+        layer.join(first, uses, combine, &touched);
     }
 
     fn backdrop_blur(&mut self, shape: &RRect, sigma: f32) {
@@ -1187,10 +1299,17 @@ impl Painter for Canvas<'_> {
         let whole = area.intersect(&self.r.state.clip.whole).grow(reach);
         self.r.backdrops.push(whole);
         let area = area.intersect(&self.r.state.clip.outer);
-        let Some(cover) = self.cover(shape, &visible) else {
+        let outer = self.r.state;
+        let cover = if self.whole_pixels(shape).is_some() {
+            SOLID
+        } else if is_awkward(&m, shape) {
+            self.clip_rrect(shape);
+            SOLID
+        } else if let Some(cover) = self.cover(shape, &visible) {
+            cover
+        } else {
             return;
         };
-        let cover = self.whole_pixels(shape).map_or(cover, |_| SOLID);
         let record = self.r.add(&[[0.0; 4]; 4]);
         let i = self.r.open.last().copied().unwrap_or_default();
         let capture = self.r.top().capture(area, sigma, record);
@@ -1202,13 +1321,13 @@ impl Painter for Canvas<'_> {
         };
         let clip = self.r.state.clip.at(&visible);
         self.quad_with(visible, &cover, &ink, clip, 0, Combine::Behind(capture));
+        self.r.state = outer;
     }
 
     fn push_layer(&mut self, layer: &Layer) {
         let area = self.r.state.m.bounds(&layer.bounds).outer();
         let opacity = (layer.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let sigma = layer.blur * self.r.state.m.mean_scale();
-        let sigma = if blur::visible(sigma) { sigma } else { 0.0 };
         self.open(area, opacity, layer.blend, sigma);
     }
 
@@ -1220,7 +1339,14 @@ impl Painter for Canvas<'_> {
         let layer = &self.r.layers[i as usize];
         self.r.saved.truncate(layer.saved);
         self.r.state = layer.outer;
-        if layer.touched.is_empty() || self.flatten(i) {
+        if layer.touched.is_empty() {
+            self.r.used = i as usize;
+            return;
+        }
+        if self.flatten(i) {
+            if self.r.used == i as usize + 1 {
+                self.r.used -= 1;
+            }
             return;
         }
         let layer = &self.r.layers[i as usize];
@@ -1231,6 +1357,8 @@ impl Painter for Canvas<'_> {
         let (opacity, blend) = (layer.opacity, layer.blend);
         let visible = area.intersect(&self.r.state.clip.bounds);
         if visible.is_empty() {
+            // Together with all layers inside of it.
+            self.r.used = i as usize;
             return;
         }
         let record = self.r.add(&[[0.0; 4]; 4]);

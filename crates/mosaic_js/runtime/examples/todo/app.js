@@ -1,5 +1,5 @@
 import {
-  announce, autofocus, changed, child, choose, decode, each, eachKeyed, expect, focusOn, follow, getKept, hint, item, keyData, mark, on, onClick, onComposed, onFocusIn,
+  announce, autofocus, changed, child, choose, decode, each, eachKeyed, expect, focusOn, follow, freshNodes, getKept, hint, item, keyData, mark, on, onClick, onComposed, onFocusIn,
   onFocusOut, onHint, onInput, onKeyDown, onMouseDown, onPointerDown, onTransition, openLayer, ownList, placeLayers, add, randomFloat, readField, readList, sameList, service, setField, setKept, share, sleep,
   spot, start, sub, template, top, trim, turn, watch, withAdopted, writeList,
 } from 'mosaic';
@@ -10,13 +10,13 @@ const quick = { _ease: ease, _ms: 120, _wait: 0, _spring: undefined };
 const entering = { _ease: ease, _ms: 220, _wait: 0, _spring: undefined };
 const exiting = { _ease: ease, _ms: 140, _wait: 0, _spring: undefined };
 const settling = { _ease: 'linear(0,.0465,.1515,.279,.4078,.5264,.6297,.716,.786,.8414,.8843,.917,.9414,.9594,.9724,.9817,.9882,.9927,.9957,.9976,1)', _ms: 330, _wait: 0, _spring: [420, 38, 1] };
-const rowEnter = { _look: { opacity: 0 }, _motion: entering, _collapse: true, _deep: false };
-const rowExit = { _look: { opacity: 0 }, _motion: exiting, _collapse: true, _deep: false };
-const checkEnter = { _look: { opacity: 0, transform: 'scale(.4)' }, _motion: quick, _collapse: false, _deep: false };
-const tipEnter = { _look: { opacity: 0, transform: 'translate(0,4px)' }, _motion: quick, _collapse: false, _deep: false };
-const tipExit = { _look: { opacity: 0 }, _motion: quick, _collapse: false, _deep: false };
-const toastEnter = { _look: { opacity: 0, transform: 'translate(0,16px) scale(.96)' }, _motion: settling, _collapse: false, _deep: false };
-const toastExit = { _look: { opacity: 0, transform: 'scale(.96)' }, _motion: exiting, _collapse: false, _deep: false };
+const rowEnter = { _look: { opacity: 0 }, _motion: entering, _collapse: true };
+const rowExit = { _look: { opacity: 0 }, _motion: exiting, _collapse: true };
+const checkEnter = { _look: { opacity: 0, transform: 'scale(.4)' }, _motion: quick, _collapse: false };
+const tipEnter = { _look: { opacity: 0, transform: 'translate(0,4px)' }, _motion: quick, _collapse: false };
+const tipExit = { _look: { opacity: 0 }, _motion: quick, _collapse: false };
+const toastEnter = { _look: { opacity: 0, transform: 'translate(0,16px) scale(.96)' }, _motion: settling, _collapse: false };
+const toastExit = { _look: { opacity: 0, transform: 'scale(.96)' }, _motion: exiting, _collapse: false };
 
 // struct Todo
 const sameTodo = (a, b) => a === b || a.$id === b.$id && a.$text === b.$text && a.$done === b.$done;
@@ -174,7 +174,7 @@ const App = up => {
       }
     })();
   }, 2);
-  withAdopted(() => each(r1, Show$all, 0));
+  withAdopted(() => each(r1, Show$all, 0), n0);
   const r2 = spot(o, n7.nextSibling, undefined, [b => { b._n = App$empty() }, b => {
     const n0 = b._n = App$list(), r0 = spot(b, undefined, n0, (b, todo) => {
       // TodoRow. Cells: 1 todo, 2 draft
@@ -314,5 +314,5 @@ on('compositionend', onComposed);
 on('transitionrun', onTransition);
 ['pointerover', 'pointerout', 'pointerdown', 'focusin', 'focusout'].forEach(type => on(type, onHint));
 addEventListener('resize', placeLayers);
-document.addEventListener('scroll', placeLayers, true);
+freshNodes().add(document);
 turn(App, top);

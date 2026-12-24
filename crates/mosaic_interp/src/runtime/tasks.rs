@@ -179,7 +179,7 @@ impl Runtime {
                 }
                 None => {
                     self.frame_waiters.push(task.clone());
-                    Pending::Frame(self.painted_at)
+                    Pending::Frame(self.last_frame)
                 }
             },
             Wait::Operation(request, finish) => {
@@ -292,11 +292,12 @@ impl Runtime {
     fn load_is_due(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
         let plan = scope.plan.clone();
         let old = match scope.inst().loads.borrow().get(at) {
+            // It hasn't been started, because it needs the size.
+            Some(load) if load.inputs.is_none() => return Ok(scope.inst().is_sized.get()),
             Some(load) if load.asked => return Ok(true),
-            Some(load) => load.inputs.clone(),
+            Some(load) => load.inputs.clone().unwrap_or_default(),
             None => return Ok(false),
         };
-        let Some(old) = old else { return Ok(scope.inst().is_sized.get()) };
         for (cell, old) in plan.loads[at].inputs.iter().zip(&old) {
             let new = self.read_cell(scope, *cell)?;
             if !unchanged(old, &new) {

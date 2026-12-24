@@ -8,10 +8,10 @@ component Form {
   state clicks = 0
   Column {
     Text("A form", level: 1)
-    TextInput(label: "Name", value: name, on input(v) => name = v, on submit => saved(name))
-    Box(role: .checkbox, label: "Sure", checked: is_sure, focusable: true, on click => is_sure = !is_sure)
+    TextInput(label: "Name", value: name, on change(v) => name = v, on submit => saved(name))
+    Box(role: .checkbox, label: "Sure", width: 20px, height: 20px, checked: is_sure, focusable: true, on click => is_sure = !is_sure)
     Button(disabled: !is_sure, on click => saved(name)) { "Save" }
-    Box(id: "handle", width: 40px, height: 20px, on drag(d) { if d.phase is .end { moved(d.offset) } }, on double_click => clicks += 2)
+    Box(id: "handle", width: 40px, height: 20px, on drag(d) { if d.phase is .ended { moved(d.offset) } }, on double_click => clicks += 2)
     Text("clicks: $clicks")
   }
 }
@@ -60,15 +60,12 @@ draw Canvased() {
     canvas.restore()
     let stroke = Stroke(2px, #00ff00, cap: .round, dash: [2px, 1px])
     canvas.stroke_rect(Rect(1px, 1px, 8px, 8px), stroke)
-    canvas.stroke_circle(size.center, 5px, stroke)
-    canvas.fill_circle(size.center, 5px, .solid(#0000ff))
-    canvas.line(.zero, size.center, stroke)
-    canvas.arc(size.center, 5px, 0deg, 90deg, stroke)
-    var path = Path()
-    path.move_to(.zero)
-    path.line_to(Point(5px, 0px))
-    path.quad_to(Point(5px, 5px), Point(0px, 5px))
-    path.close()
+    canvas.stroke_circle(Point(30px, 20px), 5px, stroke)
+    canvas.fill_circle(Point(30px, 20px), 5px, .solid(#0000ff))
+    canvas.line(Point(0px, 0px), Point(30px, 20px), stroke)
+    canvas.arc(Point(30px, 20px), 5px, 0deg, 90deg, stroke)
+    let curve: PathCommand = .quad(Point(5px, 5px), Point(0px, 5px))
+    let path = Path([.move(Point(0px, 0px)), .line(Point(5px, 0px)), curve, .close])
     canvas.fill_path(path, .solid(#00ffff))
     canvas.stroke_path(path, stroke)
     print("painted")

@@ -70,13 +70,16 @@ export function* join(t) {
   };
   return t._value;
 }
-/** `await (f(), g())`, which is `yield* all([begin(o, f()), begin(o, g())])`. */
+/**
+ * `await (f(), g())`, which is `yield* all([begin(o, f()), begin(o, g())])`. Tasks with names can be among them: they belong to the owner, and go on when this
+ * is cancelled.
+ */
 export function* all(tasks) {
-  const left = tasks.filter(t => !t._over);
+  const left = tasks.filter(t => t._over !== 1);
   if (left.length) yield me => {
     let n = left.length;
     left.forEach(t => t._then.push(() => --n || ready.push([me])));
-    return () => left.reverse().forEach(cancel);
+    return () => left.reverse().forEach(t => t._owner._tasks?.includes(t) || cancel(t));
   };
   return tasks.map(t => t._value);
 }
@@ -132,8 +135,8 @@ export const turnTime = () => {
 /** Timers in the order in which they fire: when they are due, then when they were made. */
 export const timers = { _list: [], _id: undefined };
 /** Runs `f` as a turn after a time. Gives a function that stops it. */
-export const after = (ms, f) => {
-  const list = timers._list, timer = [clock._now() + Math.max(ms, 0), f];
+export const after = (ms, f, from = clock._now()) => {
+  const list = timers._list, timer = [from + (ms > 0 ? ms : 0), f];
   let i = list.length;
   while (i && list[i - 1][0] > timer[0]) i--;
   list.splice(i, 0, timer);
@@ -158,9 +161,9 @@ export const fire = () => {
     arm();
   }
 };
-/** `clock.sleep` */
+/** `clock.sleep`: the time stands still during a turn. */
 export function* sleep(ms) {
-  yield t => after(ms, () => resume(t));
+  yield t => after(ms, () => resume(t), now._clock ??= clock._now());
 }
 /** `clock.frame`: the time since the frame that is on the screen. */
 export function* frame() {

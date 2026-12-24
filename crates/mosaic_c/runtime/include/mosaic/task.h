@@ -72,6 +72,7 @@ MOS_INLINE void mos_wait_start(mos_task *task, uint32_t state) {
   task->got = 0;
 }
 void mos_wait_link(mos_task *task, uint32_t which, size_t place, mos_task *call);
+// `which` is below 32: an `await` of more calls waits for some of them through functions of their own, which each have an `await` of up to 32.
 MOS_INLINE void mos_wait_for(mos_task *task, uint32_t which, size_t place, mos_task *call) {
   if (call) mos_wait_link(task, which, place, call);
   else task->got |= UINT32_C(1) << which;
@@ -127,12 +128,12 @@ MOS_INLINE void mos_handle_drop(mos_handle handle) {
 // Timers: `clock.sleep(ms)`. Always waits, even for no time at all.
 mos_task *mos_sleep(double ms);
 
-// `xs.map_async(change, at_once: n)`: gives what every async function gives, and the list of results in `out`. A type `U` that is `void` is a uint8_t.
+// `xs.map_async(change, at_once: n)`: gives what every async function gives, and the list of results at `out`. A type `U` that is `void` is a uint8_t.
 typedef struct mos_map_kind {
   const mos_type *item, *result;
   mos_task *(*call)(mos_fn *change, const void *item, void *result); // calls `change` with an item
 } mos_map_kind;
-mos_task *mos_map_async(const mos_map_kind *kind, mos_list *given, mos_fn *given_change, int32_t at_once, mos_list **out);
+mos_task *mos_map_async(const mos_map_kind *kind, mos_list *given, mos_fn *given_change, int32_t at_once, void *out);
 
 // Something that the library finishes, as in `mos_op *op = mos_op_new(&kind); mos_http_send(op, &request);`. MOS_OP_KIND makes the kind for a
 // type of result: `static const struct { … } … = MOS_OP_KIND(mos_str, drop)`.

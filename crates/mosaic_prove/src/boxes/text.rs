@@ -95,7 +95,9 @@ impl TextBox {
             }
             wrapped
         };
-        self.counts.borrow_mut().push((width.clone(), count.clone()));
+        self.counts
+            .borrow_mut()
+            .push((width.clone(), count.clone()));
         match most {
             Some(_) if is_true(&cx.le(&self.natural, width)) => count,
             Some(_) => limited(cx, count),
@@ -106,7 +108,9 @@ impl TextBox {
     /// The widths at which the text may have more lines than line breaks, with how many it has then.
     pub(crate) fn wrapped(&self) -> Vec<(Term, Term)> {
         let counts = self.counts.borrow();
-        let unsure = counts.iter().filter(|(_, count)| count.as_constant().is_none());
+        let unsure = counts
+            .iter()
+            .filter(|(_, count)| count.as_constant().is_none());
         unsure.cloned().collect()
     }
 

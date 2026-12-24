@@ -3,7 +3,7 @@
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_scene::{
     Button, Host, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
-    Scene, Str, Value,
+    Scene, Size, Str, Value,
 };
 
 use super::tree::{has_place, visible_part};
@@ -98,7 +98,13 @@ pub(crate) fn reach(window: &mut dyn Window, node: NodeId) -> Result<Point, Trap
         return Err(gone(scene, node, "isn't shown"));
     }
     let Some((at, size)) = visible_part(scene, node) else {
-        return Err(gone(scene, node, "is outside of what can be seen"));
+        let is_empty = |(_, size): (Point, Size)| size.width <= 0.0 || size.height <= 0.0;
+        let why = if scene.rect(node).is_some_and(is_empty) {
+            "has no size, so nothing of it can be reached"
+        } else {
+            "is outside of what can be seen"
+        };
+        return Err(gone(scene, node, why));
     };
     let point = |x: f32, y: f32| Point::new(at.x + size.width * x, at.y + size.height * y);
     let middle = point(0.5, 0.5);

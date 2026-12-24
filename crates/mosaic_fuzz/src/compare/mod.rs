@@ -6,6 +6,9 @@
 pub mod check;
 #[cfg(feature = "interp")]
 pub mod interp;
+#[cfg(feature = "check")]
+pub mod mistakes;
+pub mod parts;
 #[cfg(feature = "syntax")]
 pub mod syntax;
 
@@ -22,6 +25,9 @@ pub struct Job {
     pub source: String,
     /// The name of the component that the test shows. It has no properties.
     pub app: String,
+    /// The function without parameters that does everything, if the program has no interface. Calling it does what the test does, so
+    /// a backend that doesn't show components yet can run these programs too.
+    pub main: Option<String>,
     /// The same steps as data, for backends that can't run tests.
     pub script: Vec<Action>,
 }
@@ -29,8 +35,10 @@ pub struct Job {
 impl Job {
     /// The job of running a program.
     pub fn new(case: &Case) -> Self {
-        let app = case.program.name(case.program.parts[case.app].name).to_string();
-        Self { source: case.source(), app, script: case.script.clone() }
+        let name = |id| case.program.name(id).to_string();
+        let app = name(case.program.parts[case.app].name);
+        let main = case.main.map(|func| name(case.program.funcs[func].name));
+        Self { source: case.source(), app, main, script: case.script.clone() }
     }
 }
 

@@ -55,9 +55,21 @@ func largest_by_steps(a: int, b: int) -> int {  // proved
 
 func lift(x: int) -> int = if x > 0 { x * 2 } else { 0 }
 
-func lift_by_loop(x: int) -> int {  // unknown
+func lift_by_loop(x: int) -> int {  // proved
   var sum = 0
   var i = 0
   while i < x { sum += 2; i += 1 }
   return sum
+}
+
+func finds_only_negative(numbers: List<int>) -> bool {  // proved
+  var found = false
+  for n in numbers { if n < 0 { found = true } }
+  return !found || !numbers.is_empty
+}
+
+func says_no_only_once(numbers: List<int>) -> bool {  // proved
+  var same = true
+  for n in numbers { if n != n { same = false } }
+  return same
 }

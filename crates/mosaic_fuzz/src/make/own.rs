@@ -131,6 +131,13 @@ pub fn own(e: &Expr) -> Own {
             let (generics, params, _) = &funcs[*func];
             found(*written || is_found(generics, args.iter().map(|a| (&params[a.param], &a.value))))
         }),
+        Kind::TypeCall { of: Type::Named(def, given), func, args } if !given.is_empty() => {
+            let generics = SHAPES.with_borrow(|shapes| shapes[*def].0.clone());
+            FUNCS.with_borrow(|funcs| {
+                let params = &funcs[*func].1;
+                found(is_found(&generics, args.iter().map(|a| (&params[a.param], &a.value))))
+            })
+        }
         Kind::Library { name, args, .. } => match (*name, args) {
             ("map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped", Some(args)) if !args.is_empty() => {
                 found(of_lambda(&args[0].value))
@@ -145,7 +152,7 @@ pub fn own(e: &Expr) -> Own {
                 found(matches!(join(args.iter().map(|a| own(&a.value))), Own::Fixed | Own::Flexible(true)))
             }
             (None, "panic") => Own::Not,
-            (None, "run") => found(of_lambda(&args[0].value)),
+            (None, "run") => found(asks_for_type(&e.ty) || of_lambda(&args[0].value)),
             _ => Own::Fixed,
         },
         Kind::Binary(op, a, b) => match op {
@@ -204,6 +211,25 @@ pub fn own(e: &Expr) -> Own {
     }
 }
 
+/// Whether `run` is called with its type argument. A result that is just a type parameter is expected without its `?` and as the
+/// base of a refinement type, and what the lambda gives is looked at after that.
+pub fn writes_result(program: &Program, ty: &Type) -> bool {
+    match ty {
+        Type::Optional(_) => true,
+        Type::Named(def, _) => matches!(program.types[*def].shape, Shape::Refined(..)),
+        _ => false,
+    }
+}
+
+/// The same for the program that is being made.
+fn asks_for_type(ty: &Type) -> bool {
+    match ty {
+        Type::Optional(_) => true,
+        Type::Named(def, _) => SHAPES.with_borrow(|shapes| shapes[*def].1.is_empty()),
+        _ => false,
+    }
+}
+
 /// Whether the result of a lambda has its type by itself, or the lambda is a name.
 fn of_lambda(e: &Expr) -> bool {
     match &e.kind {
@@ -232,6 +258,7 @@ pub fn is_opaque(e: &Expr) -> bool {
             let (generics, _, result) = &funcs[*func];
             generics.is_empty() || matches!(result, Type::Param(_))
         }),
+        Kind::TypeCall { of: Type::Named(_, given), .. } => given.is_empty(),
         Kind::Library { name, .. } => !matches!(
             *name,
             "map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped" | "fold" | "ok_or"

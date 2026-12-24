@@ -119,7 +119,7 @@ func e<T: Comparable>(xs: List<T>) -> T? = smallest(xs)
 >> generic.bound 5:11 `smallest`: `smallest` needs a type with the trait `Comparable` for `T`, and `Point2` doesn't have it
 >>   note: `extend Point2: Comparable { … }` gives it
 >> generic.bound 6:32 `smallest`: `smallest` needs a type with the trait `Comparable` for `T`, and `T` doesn't have it
->>   note: a bound asks for it: `T: Comparable`
+>>   fix (likely): ask for it with the bound `T: Comparable`: 6:9 `` -> `: Comparable`
 
 ## lambdas
 const a = [1, 2].map(x => x * 2)

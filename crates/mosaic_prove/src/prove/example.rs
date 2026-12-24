@@ -141,7 +141,9 @@ fn repeat_items(m: &Machine<'_>, model: &Model, list: &UnknownList, leaves: &mut
     let from = format!("{path}[{like}]");
     let parts = leaves.iter();
     let parts = parts.filter_map(|(name, leaf)| Some((name.strip_prefix(&from)?, leaf)));
-    let parts: Vec<_> = parts.map(|(rest, leaf)| (rest.to_owned(), leaf.clone())).collect();
+    let parts: Vec<_> = parts
+        .map(|(rest, leaf)| (rest.to_owned(), leaf.clone()))
+        .collect();
     for index in (0..count.min(MOST_REPEATED)).filter(|index| !known.contains(index)) {
         for (rest, leaf) in &parts {
             leaves.insert(format!("{path}[{index}]{rest}"), leaf.clone());

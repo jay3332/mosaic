@@ -191,9 +191,7 @@ pub(crate) fn shown(scene: &mut Scene, ix: u32, prop: PropId, target: &Value) ->
             }
             return track.value(now);
         }
-    } else if current(&scene.nodes[ix], prop) == goal
-        || (follows && is_carried(scene, ix, prop))
-    {
+    } else if current(&scene.nodes[ix], prop) == goal || (follows && is_carried(scene, ix, prop)) {
         return target.clone();
     }
     let motion = match scene.nodes[ix].has(Flags::ANIMATED) {

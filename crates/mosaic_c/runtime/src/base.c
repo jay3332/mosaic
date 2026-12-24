@@ -9,11 +9,6 @@
 const mos_type mos_plain1 = {1, NULL, NULL}, mos_plain2 = {2, NULL, NULL}, mos_plain4 = {4, NULL, NULL};
 const mos_type mos_plain8 = {8, NULL, NULL}, mos_plain16 = {16, NULL, NULL};
 
-static MOS_NORETURN MOS_COLD void no_memory(void) {
-  static const char message[] = "out of memory";
-  mos_stop("program.out_of_memory", message, sizeof message - 1, 0);
-}
-
 #if defined(MOS_COUNT_BLOCKS)
 // Test builds count blocks, and check that each is given back with the size it was made with.
 typedef struct {
@@ -26,7 +21,7 @@ int64_t mos_blocks, mos_block_bytes, mos_blocks_made;
 void *mos_alloc(size_t size) {
   if (size == 0) mos_stop_text("runtime.block", "a block without a size", 0); // some systems have no such thing
   block_head *b = malloc(sizeof *b + size);
-  if (!b) no_memory();
+  if (!b) mos_stop_memory();
   b->size = size, b->mark = MARK;
   mos_blocks++, mos_blocks_made++, mos_block_bytes += (int64_t)size;
   return b + 1;
@@ -51,13 +46,13 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
 #else
 void *mos_alloc(size_t size) {
   void *block = malloc(size);
-  if (MOS_UNLIKELY(!block)) no_memory();
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
   return block;
 }
 void *mos_realloc(void *block, size_t old_size, size_t size) {
   MOS_UNUSED(old_size);
   block = realloc(block, size);
-  if (MOS_UNLIKELY(!block)) no_memory();
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
   return block;
 }
 void mos_free(void *block, size_t size) {
@@ -86,6 +81,7 @@ void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
 }
 
 void mos_stop_text(const char *code, const char *message, mos_at at) { mos_stop(code, message, strlen(message), at); }
+void mos_stop_memory(void) { mos_stop_text("program.out_of_memory", "out of memory", 0); }
 void mos_stop_overflow(mos_at at) { mos_stop_text("int.overflow", "the result is too large for its type", at); }
 void mos_stop_zero(mos_at at) { mos_stop_text("int.divide_by_zero", "division by 0", at); }
 void mos_stop_shift(mos_at at) { mos_stop_text("int.shift", "a shift by a negative amount, or by more bits than there are", at); }

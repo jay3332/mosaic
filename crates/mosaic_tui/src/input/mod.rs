@@ -51,6 +51,11 @@ pub struct Parser {
     paste: Option<Vec<u8>>,
     /// Inside of a string that is too long or belongs to nothing.
     skips: bool,
+    /// How much of what comes next was already looked at without finding its end, so that long strings in many pieces
+    /// aren't read again and again.
+    searched: usize,
+    /// The Backspace key sends Ctrl+H, as on some old terminals, and Ctrl with it sends the other one.
+    pub(crate) swaps_erase: bool,
     /// Positions of the cursor that were asked for. They look the same as F3 with Shift.
     pub(crate) awaits_positions: u32,
 }
@@ -108,28 +113,37 @@ impl Parser {
             }
             match self.find(rest, false) {
                 Found::Item(item, len) => {
-                    self.done += len;
+                    self.advance(len);
                     if matches!(item, Item::Reply(Reply::Position { .. })) {
                         self.awaits_positions -= 1;
                     }
                     return Some(item);
                 }
                 Found::Paste(len) => {
-                    self.done += len;
+                    self.advance(len);
                     self.paste = Some(Vec::new());
                 }
-                Found::Nothing(len) => self.done += len.max(1),
+                Found::Nothing(len) => self.advance(len.max(1)),
                 Found::Part if rest.len() > LONGEST_STRING => {
-                    self.done = self.bytes.len();
+                    self.advance(self.bytes.len() - self.done);
                     self.skips = true;
                 }
-                Found::Part => return None,
+                Found::Part => {
+                    self.searched = rest.len();
+                    return None;
+                }
             }
         }
     }
 
+    fn advance(&mut self, by: usize) {
+        self.done += by;
+        self.searched = 0;
+    }
+
     /// Takes what is there as it is, as nothing followed for a while: Escape, for one.
     pub fn give_up(&mut self) -> Option<Item> {
+        self.searched = 0;
         if self.skips {
             self.skips = false;
             self.done = self.bytes.len();
@@ -187,7 +201,7 @@ impl Parser {
     /// Drops bytes until the end of a string. Whether it was there.
     fn skip(&mut self) -> bool {
         let rest = &self.bytes[self.done..];
-        if let Some((_, len)) = string_end(rest) {
+        if let Some((_, len)) = string_end(rest, 0) {
             self.done += len;
             self.skips = false;
             return true;
@@ -200,7 +214,7 @@ impl Parser {
     fn find(&self, rest: &[u8], is_last: bool) -> Found {
         match rest[0] {
             ESC => self.escape(rest, is_last),
-            b if b < 0x20 || b == 0x7f => Found::Item(Item::Key(keys::control(b)), 1),
+            b if b < 0x20 || b == 0x7f => Found::Item(Item::Key(self.control(b)), 1),
             _ => match first_char(rest) {
                 Ok((c, len)) => Found::Item(Item::Key(keys::typed(c)), len),
                 Err(true) if !is_last => Found::Part,
@@ -224,7 +238,14 @@ impl Parser {
         match second {
             b'[' => match sequence(rest) {
                 Ok(Some(found)) => self.control_sequence(&found, rest),
+                // rxvt ends some with what has something after it everywhere else.
+                Ok(None) if is_last && rest.ends_with(b"$") => {
+                    self.control_sequence(&ending_early(rest), rest)
+                }
                 Ok(None) => part(rest),
+                Err(len) if rest[..len].ends_with(b"$") => {
+                    self.control_sequence(&ending_early(&rest[..len]), rest)
+                }
                 Err(len) => Found::Nothing(len),
             },
             b'O' => match keys::application(&rest[2..]) {
@@ -233,7 +254,7 @@ impl Parser {
                 }),
                 None => part(rest),
             },
-            b']' | b'P' | b'_' | b'^' | b'X' => match string_end(&rest[2..]) {
+            b']' | b'P' | b'_' if rest.get(2).is_none_or(|b| *b >= b' ') => match string_end(&rest[2..], self.searched.saturating_sub(3)) {
                 Some((end, len)) => match reply::string(second, &rest[2..2 + end]) {
                     Some(reply) => Found::Item(Item::Reply(reply), 2 + len),
                     None => Found::Nothing(2 + len),
@@ -255,7 +276,7 @@ impl Parser {
                 _ => Found::Item(escape_key(), 1),
             },
             b if b < 0x20 || b == 0x7f => {
-                Found::Item(Item::Key(keys::with_alt(keys::control(b))), 2)
+                Found::Item(Item::Key(keys::with_alt(self.control(b))), 2)
             }
             _ => match first_char(&rest[1..]) {
                 Ok((c, len)) => {
@@ -265,6 +286,14 @@ impl Parser {
                 Err(_) => Found::Nothing(2),
             },
         }
+    }
+
+    fn control(&self, b: u8) -> Key {
+        keys::control(match b {
+            0x08 if self.swaps_erase => 0x7f,
+            0x7f if self.swaps_erase => 0x08,
+            _ => b,
+        })
     }
 
     fn control_sequence(&self, found: &Sequence<'_>, rest: &[u8]) -> Found {
@@ -374,26 +403,33 @@ fn sequence(rest: &[u8]) -> Result<Option<Sequence<'_>>, usize> {
     }
 }
 
+/// A sequence that ends with `$`.
+fn ending_early(bytes: &[u8]) -> Sequence<'_> {
+    Sequence {
+        lead: 0,
+        params: &bytes[2..bytes.len() - 1],
+        middle: b"",
+        last: b'$',
+        len: bytes.len(),
+    }
+}
+
 fn escape_key() -> Item {
     Item::Key(keys::named(NamedKey::Escape))
 }
 
-/// Where the content of a string ends, and where all of it does.
-fn string_end(bytes: &[u8]) -> Option<(usize, usize)> {
-    let mut at = 0;
-    while let Some(found) = bytes[at..].iter().position(|b| matches!(b, 0x07 | &ESC)) {
-        at += found;
-        if bytes[at] == 0x07 {
-            return Some((at, at + 1));
-        }
-        match bytes.get(at + 1) {
-            Some(b'\\') => return Some((at, at + 2)),
-            // Something else starts, so this one was broken off.
-            Some(_) => return Some((at, at)),
-            None => return None,
-        }
+/// Where the content of a string ends, and where all of it does. The end isn't before `from`.
+fn string_end(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
+    let found = bytes.get(from..)?.iter().position(|b| matches!(*b, 0x07 | ESC))?;
+    let at = from + found;
+    if bytes[at] == 0x07 {
+        return Some((at, at + 1));
     }
-    None
+    match bytes.get(at + 1)? {
+        b'\\' => Some((at, at + 2)),
+        // Something else starts, so this one was broken off.
+        _ => Some((at, at)),
+    }
 }
 
 /// The first character. Otherwise whether its end is missing.

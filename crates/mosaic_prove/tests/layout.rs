@@ -236,8 +236,16 @@ fn check(tree: &Arena, window: Size, symbolic: bool, seed: u64) -> Result<(), St
         let mut measured = vec![
             ("width", g.width(node), rect.width),
             ("height", g.height(node), rect.height),
-            ("natural_width", g.natural_width(node), cache.natural_width()),
-            ("natural_height", g.natural_height(node), cache.natural_height()),
+            (
+                "natural_width",
+                g.natural_width(node),
+                cache.natural_width(),
+            ),
+            (
+                "natural_height",
+                g.natural_height(node),
+                cache.natural_height(),
+            ),
         ];
         if id != 0 {
             // Positions relative to the parent.

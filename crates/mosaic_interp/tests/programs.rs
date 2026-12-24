@@ -484,7 +484,9 @@ column hears
 a hears 
 column hears 
 a blur
+column hears h
 typed h
+column hears i
 typed hi
 column hears 
 b focus
@@ -535,6 +537,49 @@ row 800
 less
 row 0
 row 1
+*/
+"#,
+    );
+}
+
+#[test]
+fn a_list_can_be_mapped_a_few_at_a_time() {
+    check(
+        "map_async",
+        r#"
+component App {
+  consume clock
+  state sum = 0
+  Column {
+    Button(on click {
+      let all = await [30, 10, 20, 5].map_async(async n => {
+        print("$n starts")
+        await clock.sleep(1ms * n)
+        print("$n ends")
+        return n * 2
+      }, 2)
+      print("all: ${all[0]} ${all[1]} ${all[2]} ${all[3]}")
+    }) { "go" }
+  }
+}
+
+test "map_async" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "go").click()
+  clock.advance(100ms)
+}
+
+/* log
+30 starts
+10 starts
+10 ends
+20 starts
+30 ends
+5 starts
+20 ends
+5 ends
+all: 60 20 40 10
 */
 "#,
     );

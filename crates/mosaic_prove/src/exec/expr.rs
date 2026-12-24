@@ -3,15 +3,16 @@
 use std::rc::Rc;
 
 use mosaic_ir::{
-    Arm, BinaryOp::{self, Eq, Ge, Gt, Le, Lt, Ne}, Const, Expr, ExprKind, Pattern, PlaceRoot, Stmt, StmtKind, Ty,
-    UnaryOp,
+    Arm,
+    BinaryOp::{self, Eq, Ge, Gt, Le, Lt, Ne},
+    Const, Expr, ExprKind, Pattern, PlaceRoot, Stmt, StmtKind, Ty, UnaryOp,
 };
 use mosaic_solver::{Formula, Term};
 
-use super::{Frame, LARGEST_TRUTH, Machine, State};
-use crate::math::{is_false, is_larger_than, is_true};
+use super::{Frame, Machine, State};
+use crate::math::{is_false, is_true};
 use crate::text::Text;
-use crate::value::{Made, Fragment, Function, Value};
+use crate::value::{Fragment, Function, Made, Value};
 
 impl Machine<'_> {
     /// Evaluates an expression.
@@ -36,9 +37,7 @@ impl Machine<'_> {
             self.expr_kind(e, frame)
         };
         let value = match value {
-            Value::Bool(holds) if is_larger_than(&holds, LARGEST_TRUTH) => {
-                Value::Bool(self.g.cx.name(&holds))
-            }
+            Value::Bool(holds) => Value::Bool(self.short(holds)),
             other => other,
         };
         self.g.cx.at = outer;
@@ -164,6 +163,10 @@ impl Machine<'_> {
                 if is_false(&self.path) {
                     return Value::Void;
                 }
+                let callee = &self.program.funcs[*func];
+                if args.len() > callee.params as usize {
+                    return self.call_on_service(callee, &args, e.ty);
+                }
                 self.call_with(*func, &[], args, frame.scope.clone().as_ref())
                     .0
             }
@@ -196,20 +199,18 @@ impl Machine<'_> {
                 if is_false(&self.path) {
                     return Value::Void;
                 }
+                self.services_change();
                 let effects = self.effects.clone();
                 effects.call_service(self, (*service, *method), &args, e.ty)
             }
-            ExprKind::ServiceCell(service, index) => {
-                let service = &self.program.services[*service];
-                let (name, ty) = service.cells[*index as usize];
-                self.outside_value(&format!("{}.{name}", service.name), ty)
-            }
+            ExprKind::ServiceCell(service, index) => self.service_cell(*service, *index),
             ExprKind::Emit(event, args) => {
                 let args = self.all(args, frame);
                 if is_false(&self.path) {
                     return Value::Void;
                 }
                 if let Some(scope) = frame.scope.clone() {
+                    self.services_change();
                     let effects = self.effects.clone();
                     effects.emit(self, &scope, *event, &args);
                 }
@@ -217,6 +218,7 @@ impl Machine<'_> {
             }
             ExprKind::Reload(cell) => {
                 if let Some(scope) = frame.scope.clone() {
+                    self.services_change();
                     let effects = self.effects.clone();
                     effects.reload(self, &scope, *cell);
                 }
@@ -264,10 +266,12 @@ impl Machine<'_> {
                 if is_false(&self.path) {
                     return Value::Void;
                 }
+                self.services_change();
                 let effects = self.effects.clone();
                 effects.wait(self, value, e.ty)
             }
             ExprKind::Spawn(call) => {
+                self.services_change();
                 let effects = self.effects.clone();
                 effects.spawn(self, call, frame);
                 self.opaque()
@@ -319,7 +323,17 @@ impl Machine<'_> {
             }
             ExprKind::SpecSelf => self.spec_self(frame),
             ExprKind::SpecStateIs(..) => self.any("a state in a spec about views", e.ty),
-            ExprKind::MakeService(..) | ExprKind::Render(_) => self.opaque(),
+            ExprKind::Render(_) => self.opaque(),
+            ExprKind::MakeService(_, values) => {
+                // The service may call the functions that it gets whenever it runs.
+                for (_, value) in values {
+                    self.expr(value, frame);
+                    if self.has_functions(value.ty, 0) {
+                        self.outside_if(Formula::TRUE, "a service that gets a function");
+                    }
+                }
+                self.opaque()
+            }
             ExprKind::Json(_, a) => {
                 self.expr(a, frame);
                 self.any("JSON", e.ty)
@@ -539,7 +553,12 @@ impl Machine<'_> {
                 let value = self.expr(e, frame);
                 let when = self.matches(pattern, &value, frame);
                 if let Some(otherwise) = otherwise {
-                    self.branch(&when, frame, |_, _| Value::Void, |m, f| m.expr(otherwise, f));
+                    self.branch(
+                        &when,
+                        frame,
+                        |_, _| Value::Void,
+                        |m, f| m.expr(otherwise, f),
+                    );
                 }
             }
             StmtKind::Assign(place, e) => {

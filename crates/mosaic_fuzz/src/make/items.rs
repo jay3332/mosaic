@@ -29,33 +29,30 @@ impl Gen {
 
     /// The service that counts and prints, so that every step of a program can be seen.
     pub(crate) fn add_trace(&mut self) {
-        let part = self.p.parts.len();
+        let part = self.has.counting.then_some(self.p.parts.len());
         let (service, count) = (self.name(), self.name());
         let state = || Expr::new(Kind::Member(count), INT);
         let bump = || Stmt::Assign(Place { root: Root::State(count), path: Vec::new(), ty: INT }, Some(Op::Add), Expr::int(1));
         let func = |g: &mut Self, param: Type, result: Type, sign: &str, value: &dyn Fn(Expr) -> Option<Expr>| {
             let param = g.field(param);
             let read = Expr::var(param.name.expect("a name"), param.ty.clone());
-            let text = Expr::new(
-                Kind::Interpolation(vec![
-                    Piece::Text("#".into()),
-                    Piece::Value(state()),
-                    Piece::Text(format!(" {sign} ")),
-                    Piece::Value(read.clone()),
-                ]),
-                Type::Str,
-            );
-            let mut block = vec![bump(), Stmt::Print(text)];
+            let mut pieces = vec![Piece::Text(format!("{sign} ")), Piece::Value(read.clone())];
+            let mut block = Vec::new();
+            if part.is_some() {
+                pieces.splice(0..0, [Piece::Text("#".into()), Piece::Value(state()), Piece::Text(" ".into())]);
+                block.push(bump());
+            }
+            block.push(Stmt::Print(Expr::new(Kind::Interpolation(pieces), Type::Str)));
             block.extend(value(read).map(|e| Stmt::Return(Some(e))));
             let name = g.name();
             g.add_func(Func {
                 name,
-                owner: Owner::Part(part),
+                owner: part.map_or(Owner::Module, Owner::Part),
                 mode: Mode::Plain,
                 generics: Vec::new(),
                 params: vec![param],
                 result,
-                needs: None,
+                needs: part.is_none().then(Vec::new),
                 this: SELF,
                 body: Some(Body::Block(block)),
             })
@@ -66,6 +63,11 @@ impl Gen {
             Some(Expr::binary(Op::Eq, rest, Expr::int(0)))
         });
         let note = func(self, Type::Str, Type::Void, "says", &|_| None);
+        self.trace = Some(Trace { part, at, yes, note });
+        if part.is_none() {
+            self.p.items.extend([at, yes, note].map(Item::Func));
+            return;
+        }
         self.p.parts.push(Part {
             name: service,
             kind: PartKind::Service(None),
@@ -80,8 +82,7 @@ impl Gen {
             ],
             root: Vec::new(),
         });
-        self.p.items.push(Item::Part(part));
-        self.trace = Some(Trace { part, at, yes, note });
+        self.p.items.push(Item::Part(self.p.parts.len() - 1));
     }
 
     /// Types with their functions.
@@ -419,9 +420,10 @@ impl Gen {
     }
 
     /// A value that needs no names and doesn't stop.
-    fn pure_value(&mut self, ty: &Type) -> Expr {
+    pub(crate) fn pure_value(&mut self, ty: &Type) -> Expr {
         let scopes = std::mem::replace(&mut self.scopes, vec![Vec::new()]);
         let saved = (std::mem::replace(&mut self.effects, false), self.result.take());
+        let around = self.around.take();
         let mut made = None;
         for _ in 0..4 {
             let e = self.expr(ty, 2);
@@ -433,6 +435,7 @@ impl Gen {
         }
         let e = made.unwrap_or_else(|| self.simple(ty, 1).expect("types without parameters have values"));
         (self.effects, self.result) = saved;
+        self.around = around;
         self.scopes = scopes;
         e
     }
@@ -489,8 +492,7 @@ impl Gen {
             },
             _ => self.random_type(2),
         };
-        let trace = self.trace.map(|t| self.p.parts[t.part].name);
-        let needs = if self.chance(40) { trace.map(|id| vec![id]) } else { None };
+        let needs = if self.chance(40) { Some(self.trace_needs()) } else { None };
         if self.has.recursion && self.chance(20) && generics.is_empty() {
             self.recursive(params, result, needs);
             return;
@@ -542,6 +544,11 @@ impl Gen {
         }
     }
 
+    /// What a function has to say that shows the order of its steps.
+    pub(crate) fn trace_needs(&self) -> Vec<Id> {
+        self.trace.and_then(|t| t.part).map(|part| self.p.parts[part].name).into_iter().collect()
+    }
+
     pub(crate) fn declarations(&mut self) {
         let size = self.set.size as usize;
         self.add_trace();
@@ -561,8 +568,7 @@ impl Gen {
 
     pub(crate) fn pure_program(&mut self) -> Case {
         self.declarations();
-        let trace = self.trace.expect("there is one");
-        let needs = vec![self.p.parts[trace.part].name];
+        let needs = self.trace_needs();
         let name = self.name();
         let main = self.add_func(Func {
             name,
@@ -584,7 +590,7 @@ impl Gen {
             kind: PartKind::Component,
             props: Vec::new(),
             events: Vec::new(),
-            consumes: vec![Used::Part(trace.part)],
+            consumes: self.trace.and_then(|t| t.part).map(Used::Part).into_iter().collect(),
             members: vec![Member::Mount(vec![Stmt::Expr(call)])],
             root: vec![View::Text(Expr::text("done"))],
         });
@@ -593,10 +599,11 @@ impl Gen {
         self.result = Some(Type::Void);
         let count = 6 + 7 * self.set.size as usize;
         self.fill_main(main, app, count);
+        self.fix_needs(main);
         let items = &mut self.p.items;
         self.rng.shuffle(items);
         let expected = prediction(&self.p, app, &[]);
-        Case { program: std::mem::take(&mut self.p), app, script: Vec::new(), expected }
+        Case { program: std::mem::take(&mut self.p), app, main: Some(main), script: Vec::new(), expected }
     }
 
     /// Writes statements into `main`, each of which has been tried.
@@ -644,6 +651,7 @@ impl Gen {
     }
 
     fn try_stmts(&self, app: usize, state: &State, stmts: &Block) -> Result<State, Exit> {
+        if std::env::var("TRACE").is_ok() { for s in stmts { eprintln!("TRACE {}", crate::print::statement(&self.p, s)); } }
         let mut eval = Eval::new(&self.p, 30_000);
         eval.start_app(app)?;
         for (part, id, value) in &state.services {

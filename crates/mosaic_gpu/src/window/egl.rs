@@ -46,6 +46,8 @@ const BLUE_SIZE: Int = 0x3022;
 const GREEN_SIZE: Int = 0x3023;
 const RED_SIZE: Int = 0x3024;
 const NATIVE_VISUAL_ID: Int = 0x302e;
+const HEIGHT: Int = 0x3056;
+const WIDTH: Int = 0x3057;
 const SURFACE_TYPE: Int = 0x3033;
 const RENDERABLE_TYPE: Int = 0x3040;
 const EXTENSIONS: Int = 0x3055;
@@ -465,6 +467,25 @@ impl Surface {
             w.size = (width, height);
             // SAFETY: the window exists as long as this.
             unsafe { (w.resize)(w.window, width as Int, height as Int, 0, 0) };
+        }
+    }
+
+    /// The size of what is painted next. X11 resizes windows before programs hear of it, and since OpenGL counts rows from
+    /// the bottom, everything would be in the wrong place then.
+    pub fn size(&self, expected: (u32, u32)) -> (u32, u32) {
+        if self.wayland.is_some() {
+            // It is what `resize` said.
+            return expected;
+        }
+        let get = |what| {
+            let mut value = 0;
+            // SAFETY: the surface is one of this display and current, and there is room for a number.
+            unsafe { (self.egl.eglQuerySurface)(self.display, self.name, what, &raw mut value) };
+            value as u32
+        };
+        match (get(WIDTH), get(HEIGHT)) {
+            size @ (1..=0xffff, 1..=0xffff) => size,
+            _ => expected,
         }
     }
 

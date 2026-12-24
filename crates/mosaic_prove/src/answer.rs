@@ -333,9 +333,9 @@ impl fmt::Display for Shown {
             Self::Nothing => f.write_str("…"),
             Self::Truth(value) => write!(f, "{value}"),
             Self::Number(value, None) => write!(f, "{value}"),
-            Self::Number(value, Some(dim)) => {
-                f.write_str(&mosaic_ir::const_intrinsics::dimension_to_string(*dim, *value))
-            }
+            Self::Number(value, Some(dim)) => f.write_str(
+                &mosaic_ir::const_intrinsics::dimension_to_string(*dim, *value),
+            ),
             Self::Text(text) => write!(f, "{text:?}"),
             Self::Color(color) => f.write_str(&mosaic_ir::const_intrinsics::color_hex(*color)),
             Self::View(path) => f.write_str(path),

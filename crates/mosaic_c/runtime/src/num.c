@@ -375,7 +375,7 @@ static double float_of(uint64_t bits) {
 }
 
 // Digits at `text`, with a point somewhere, times 10^exponent: divides exact integers.
-static double read_exactly(const char *text, const char *end, int exponent) {
+static double read_exactly(const char *text, const char *end, int64_t exponent) {
   static const int most = 800; // more digits than a tie between two floats can have
   big top, bottom;
   int used = 0;
@@ -399,7 +399,7 @@ static double read_exactly(const char *text, const char *end, int exponent) {
   if (used + exponent > 310) return float_of(UINT64_C(2047) << 52);
   if (used + exponent < -324) return 0;
   big_set(&bottom, 1);
-  big_times_ten(exponent > 0 ? &top : &bottom, exponent > 0 ? exponent : -exponent);
+  big_times_ten(exponent > 0 ? &top : &bottom, (int)(exponent > 0 ? exponent : -exponent));
   // With equally many bits in both, the quotient starts at its first or second bit.
   int by = big_bits(&bottom) - big_bits(&top), steps = 0;
   big_shift_up(by > 0 ? &top : &bottom, by > 0 ? by : -by);
@@ -418,7 +418,8 @@ bool mos_read_f64(const char *text, uint32_t bytes, double *out) {
   if (bytes && (*text == '-' || *text == '+')) text++;
   const char *digits = text;
   uint64_t m = 0;
-  int used = 0, exponent = 0;
+  int used = 0;
+  int64_t exponent = 0;
   bool more = false;
   for (int part = 0; part < 2; part++) {
     const char *start = text;
@@ -437,14 +438,14 @@ bool mos_read_f64(const char *text, uint32_t bytes, double *out) {
     text++;
   }
   const char *last = text;
-  int power = 0;
+  int64_t power = 0;
   if (text < end && (*text == 'e' || *text == 'E')) {
     text++;
     bool down = text < end && *text == '-';
     if (text < end && (*text == '-' || *text == '+')) text++;
     const char *start = text;
     for (; text < end && *text >= '0' && *text <= '9'; text++)
-      if (power < 100000) power = power * 10 + (*text - '0');
+      if (power < INT64_C(1) << 40) power = power * 10 + (*text - '0');
     if (text == start) return false;
     if (down) power = -power;
   }
@@ -455,13 +456,13 @@ bool mos_read_f64(const char *text, uint32_t bytes, double *out) {
     x = 0;
   } else if (exponent >= -292 && exponent <= 310) {
     int by = leading_zeros(m);
-    wide ten = power_of_ten(exponent), low = multiply(m << by, ten.low), product = multiply(m << by, ten.high);
+    wide ten = power_of_ten((int)exponent), low = multiply(m << by, ten.low), product = multiply(m << by, ten.high);
     product.low += low.high;
     product.high += product.low < low.high;
     // The true value is at most 4 below in the second word, and at most the size of `m`'s last digit above.
     wide least = {product.high - (product.low < 5), product.low - 5}, most = product;
     if (more) most.high += UINT64_C(1) << by, most.high = most.high < product.high ? UINT64_MAX : most.high;
-    int scale = log2_of_power(exponent) - by + 1;
+    int scale = log2_of_power((int)exponent) - by + 1;
     uint64_t a, b;
     if (least.high >> 63) {
       a = round_to_float(least.high, least.low != 0, scale);

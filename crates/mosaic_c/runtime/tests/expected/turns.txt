@@ -1,0 +1,80 @@
+removed before the first layout
+  make 1
+  make 2
+  mount 2
+  -- 0
+  make 1
+  appear 9
+  mount 1
+  disappear 2
+  disappear 1
+  disappear 9
+the end of windows and services
+  close one 0
+  count 11
+  sum 100
+  end 0
+  count 22
+  sum 200
+  count 33
+  sum 300
+  service ends 1
+  sum 1300
+  service ends 0
+rounds
+  runs of the watch, with a view 99
+  updates 1
+  runs of the watch 197
+rounds
+  runs of the watch 100
+  updates 0
+  runs of the watch 198
+code that removes what it belongs to
+  click 0
+  watch 1
+  watch 2
+  cancelled 1
+  disappear 1
+  cancelled 0
+  disappear 0
+  left 3
+  click 0
+  watch 1
+  watch 2
+  cancelled 4
+  disappear 4
+  left 2
+  woke 2
+  woke 3
+  cancelled 3
+  disappear 3
+  woke again 2
+  disappear 2
+what still works after a component is gone
+  shows 10800
+  shows 10800
+  focus to  in 6
+  sum 10800, twice 2
+  sum 20500, twice 4
+  shows 20500
+  removed 0
+  sum 20500, twice 6
+  sum 30500, twice 8
+  sum 30400, twice 10
+  closed 0
+  sum 30400, twice 12
+  sum 40400, twice 14
+  dropped 7
+  dropped the provider 3
+  dropped 0
+  dropped the provider 0
+changes behind the pass
+  watch 1
+  shows 1 1
+  its own old goes 0
+  old goes 0
+  the first page goes 0
+  the page is second
+  watch 12
+  shows 1 12
+  the page is third

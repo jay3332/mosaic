@@ -232,7 +232,10 @@ impl Machine<'_> {
             let quotient = self.g.cx.ite(&positive, up, down);
             return x - quotient * size;
         }
-        let why = self.g.cx.note("the rest of a division by a value that isn't constant");
+        let why = self
+            .g
+            .cx
+            .note("the rest of a division by a value that isn't constant");
         let rest = self.g.cx.loose_real(why, Range::ANY);
         self.g.cx.fact(x.ge(0).implies(rest.ge(0) & rest.le(x)));
         self.g.cx.fact(x.le(0).implies(rest.le(0) & rest.ge(x)));
@@ -241,7 +244,10 @@ impl Machine<'_> {
 
     fn int_op(&mut self, op: BinaryOp, int: IntTy, x: &Term, y: &Term) -> Value {
         use BinaryOp::*;
-        let wide = |t: &Term| t.as_constant().and_then(|v| v.to_string().parse::<i128>().ok());
+        let wide = |t: &Term| {
+            t.as_constant()
+                .and_then(|v| v.to_string().parse::<i128>().ok())
+        };
         if let (Some(a), Some(b)) = (wide(x), wide(y)) {
             return match c::int_op(op, int, a, b) {
                 Ok(value) => Value::Num(whole(value).into()),
@@ -323,7 +329,9 @@ impl Machine<'_> {
         let same_sign = (x.ge(0) & y.ge(0)) | (x.le(0) & y.le(0));
         self.g.cx.fact(same_sign.clone().implies(quotient.ge(0)));
         self.g.cx.fact((!same_sign).implies(quotient.le(0)));
-        self.g.cx.fact((any & size.lt(&limit)).implies(quotient.eq(0) & rest.eq(x)));
+        self.g
+            .cx
+            .fact((any & size.lt(&limit)).implies(quotient.eq(0) & rest.eq(x)));
         (quotient, rest)
     }
 
@@ -416,8 +424,8 @@ impl Machine<'_> {
             }
             (Value::List(_), Value::List(_)) => {
                 let count = self.count(&x) + self.count(&y);
-                let ((Value::List(List::Unknown(list)), _)
-                | (_, Value::List(List::Unknown(list)))) = (&x, &y)
+                let ((Value::List(List::Unknown(list)), _) | (_, Value::List(List::Unknown(list)))) =
+                    (&x, &y)
                 else {
                     unreachable!("one of them isn't known")
                 };
@@ -440,13 +448,7 @@ impl Machine<'_> {
     }
 
     /// A conversion that the checker allowed.
-    pub(super) fn convert(
-        &mut self,
-        how: Conversion,
-        from: TyId,
-        to: TyId,
-        value: Value,
-    ) -> Value {
+    pub(super) fn convert(&mut self, how: Conversion, from: TyId, to: TyId, value: Value) -> Value {
         if is_false(&self.path) {
             return Value::Void;
         }
@@ -468,14 +470,14 @@ impl Machine<'_> {
                 if how == Conversion::FloatToFloat && digits == 52 {
                     return Value::Num(value);
                 }
-                Value::Num(self.to_float(value, digits))
+                Value::Num(self.rounded_to(value, digits))
             }
             Conversion::ToString => self.as_text(from, &value),
         }
     }
 
     /// The nearest `float` or `float32`.
-    fn to_float(&mut self, value: Term, digits: u32) -> Term {
+    fn rounded_to(&mut self, value: Term, digits: u32) -> Term {
         if let Some(constant) = value.as_constant() {
             let near = constant.to_f64();
             let near = if digits == 23 {

@@ -115,6 +115,8 @@ pub struct Emulator {
     /// Questions that were asked.
     pub asked: Vec<String>,
     last: Option<char>,
+    /// The next letter goes to the next line.
+    is_full: bool,
     rest: Vec<u8>,
     transfer: Option<(u32, Image, Vec<u8>)>,
 }
@@ -150,6 +152,7 @@ impl Emulator {
             clipboard: Vec::new(),
             asked: Vec::new(),
             last: None,
+            is_full: false,
             rest: Vec::new(),
             transfer: None,
         }
@@ -212,6 +215,21 @@ impl Emulator {
         ))
     }
 
+    /// Something else writes all over the screen.
+    pub fn spoil(&mut self) {
+        self.page.cells.fill(Cell { text: "#".into(), ..Cell::default() });
+    }
+
+    /// Takes over the cells of another one that differ from those of a third.
+    pub fn merge(&mut self, other: &Self, base: &Self) {
+        let all = self.page.cells.iter_mut().zip(&other.page.cells).zip(&base.page.cells);
+        for ((cell, new), old) in all {
+            if new != old {
+                cell.clone_from(new);
+            }
+        }
+    }
+
     /// Changes the size. Cells stay where they are, as in terminals that don't move lines.
     pub fn resize(&mut self, width: usize, height: usize) {
         let resized = |page: &Page, from: (usize, usize)| {
@@ -251,6 +269,7 @@ impl Emulator {
 
     /// Takes in one thing. None if its end is missing.
     fn step(&mut self, bytes: &[u8]) -> Option<usize> {
+        self.is_full &= bytes[0] >= b' ';
         match bytes[0] {
             0x1b => return self.escape(bytes),
             b'\r' => self.page.cursor.0 = 0,
@@ -323,12 +342,24 @@ impl Emulator {
             return;
         }
         let wide = is_in(WIDE).is_ok();
-        assert!(!self.modes.contains(&7), "letters that may wrap");
+        // Only what isn't a program for terminals may count on that.
+        let wraps = self.modes.contains(&7);
+        assert!(!(wraps && self.other.is_some()), "letters that may wrap");
+        if wraps && std::mem::take(&mut self.is_full) {
+            self.page.cursor.0 = 0;
+            self.line_feed();
+            return self.put(c);
+        }
+        self.is_full = wraps && x + 1 == self.width;
         if wide && x + 1 >= self.width {
             // There is no room for it, and terminals do different things.
             panic!("a wide character in the last column");
         }
-        let pen = self.pen.clone();
+        let mut pen = self.pen.clone();
+        if c == ' ' && !(pen.underline || pen.strike || pen.reverse) {
+            // Nobody sees the rest.
+            pen = Pen { bg: pen.bg, link: pen.link, ..Pen::default() };
+        }
         self.clear_cell(x, y, Color::Own);
         if wide {
             self.clear_cell(x + 1, y, Color::Own);
@@ -361,6 +392,7 @@ impl Emulator {
     }
 
     fn line_feed(&mut self) {
+        self.is_full = false;
         if self.page.cursor.1 + 1 < self.rows.1 {
             self.page.cursor.1 += 1;
         } else {
@@ -412,7 +444,8 @@ impl Emulator {
     }
 
     fn control(&mut self, body: &str, last: u8) {
-        let name = format!("{}{}", body.trim_matches(|c: char| c.is_ascii_digit() || c == ';'), char::from(last));
+        let mut name: String = body.chars().filter(|c| !c.is_ascii_digit() && *c != ';').collect();
+        name.push(char::from(last));
         let params: Vec<usize> = body
             .trim_start_matches(['?', '>', '<', '='])
             .trim_end_matches([' ', '$', '!'])

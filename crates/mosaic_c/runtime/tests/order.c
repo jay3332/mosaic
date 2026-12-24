@@ -107,7 +107,7 @@ static Part *Part_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node bef
   f->root = box_new(parent, before);
   mos_slot_show(&self->slot, self->children, f, 1, f->root, 0);
   self->text = box_new(f->root, 0);
-  mos_appear(f, 3, Part_text_appear, f);
+  mos_appear(f, 3, Part_text_appear, f, NULL);
   return self;
 }
 
@@ -454,7 +454,7 @@ static store *the_store;
 static store *store_use(void) {
   if (!the_store) {
     the_store = mos_frame_new(&store_kind, MOS_FRAME_INST, NULL, 0, 0);
-    mos_global_add(&the_store->inst, (void **)(void *)&the_store);
+    mos_global_add(&the_store->inst, &the_store);
   }
   return the_store;
 }
@@ -686,7 +686,7 @@ static notes *the_notes;
 static notes *notes_use(void) {
   if (!the_notes) {
     the_notes = mos_frame_new(&notes_kind, MOS_FRAME_INST, NULL, 0, 0);
-    mos_global_add(&the_notes->inst, (void **)(void *)&the_notes);
+    mos_global_add(&the_notes->inst, &the_notes);
     the_notes->run = (Fn_void)&nothing;
   }
   return the_notes;
@@ -1225,6 +1225,678 @@ static void O_test(void) {
   say("never");
 }
 
+// watch_writes_what_it_reads, watch_never_settles, watch_nan, watch_there_and_back ----------------------------------------
+
+typedef struct P_App {
+  mos_inst inst;
+  int32_t n, n_seen, number;
+  double part, part_seen;
+  bool open, open_seen;
+} P_App;
+static bool P_watch(mos_inst *i) {
+  P_App *self = (P_App *)i;
+  bool started = false;
+  if (self->n != self->n_seen) {
+    mos_due(0);
+    self->n_seen = self->n, started = true;
+    if (self->number == 0) say("n is %d", (int)self->n);
+    if (self->number == 1 || self->n < 4) self->n++, mos_changed(i, self->number == 0, 0);
+  }
+  if (!mos_same_f64(self->part, self->part_seen)) {
+    mos_due(0);
+    self->part_seen = self->part, started = true;
+    say("changed");
+    self->part = self->part + 1, mos_changed(i, 0, 0);
+  }
+  if (self->open != self->open_seen) {
+    mos_due(0);
+    self->open_seen = self->open, started = true;
+    say("changed");
+  }
+  return started;
+}
+static volatile double no_part = 0;
+static bool P_click(void *cx, const void *data) {
+  P_App *self = cx;
+  MOS_UNUSED(data);
+  switch (self->number) {
+    case 2: self->part = no_part / no_part; break;
+    case 3:
+      self->open = true;
+      say("open is %s", self->open ? "true" : "false");
+      self->open = false;
+      break;
+    default: self->n++;
+  }
+  mos_changed(&self->inst, self->number == 0, 0);
+  return true;
+}
+static void P_update(mos_frame *f, uint32_t dirty) { MOS_UNUSED(f), MOS_UNUSED(dirty); }
+static const mos_kind P_App_kind = {.size = sizeof(P_App), .watch = P_watch, .update = P_update};
+static mos_frame *P_new(mos_node parent, int32_t number) {
+  P_App *self = mos_frame_new(&P_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->number = number, self->part = self->part_seen = 1;
+  self->inst.frame.root = box_new(parent, 0);
+  button_new(self->inst.frame.root, P_click, self);
+  return &self->inst.frame;
+}
+static mos_frame *P0_open(mos_node parent) { return P_new(parent, 0); }
+static mos_frame *P1_open(mos_node parent) { return P_new(parent, 1); }
+static mos_frame *P2_open(mos_node parent) { return P_new(parent, 2); }
+static mos_frame *P3_open(mos_node parent) { return P_new(parent, 3); }
+
+// sleeping_for_no_time, sleeping_for_no_time_in_a_test ----------------------------------------------------------------
+
+typedef struct Q_App { mos_inst inst; int32_t most; } Q_App;
+typedef struct Q_mount { mos_task task; Q_App *self; int32_t turn; } Q_mount;
+static bool Q_mount_run(mos_task *task) {
+  Q_mount *f = (Q_mount *)task;
+  switch (task->state) {
+    case 0:
+      for (f->turn = 1; f->turn <= f->self->most; f->turn++) {
+        mos_wait_start(task, 1);
+        mos_wait_for(task, 0, 0, mos_sleep(0));
+        if (task->waiting) return false;
+        MOS_FALLTHROUGH;
+        case 1:
+          if (f->self->most == 3) say("turn %d", (int)f->turn);
+      }
+  }
+  return true;
+}
+static const mos_task_kind Q_mount_kind = {sizeof(Q_mount), 0, 0, Q_mount_run, NULL, NULL};
+static void Q_mounted(mos_frame *f) {
+  Q_mount one = {.task = {.kind = &Q_mount_kind}, .self = (Q_App *)f};
+  mos_task_own((mos_inst *)f, mos_task_go(&one.task));
+}
+static const mos_kind Q_App_kind = {.size = sizeof(Q_App), .mounted = Q_mounted};
+static mos_frame *Q_new(mos_node parent, int32_t most) {
+  Q_App *self = mos_frame_new(&Q_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->most = most;
+  self->inst.frame.root = box_new(parent, 0);
+  return &self->inst.frame;
+}
+static mos_frame *Q0_open(mos_node parent) { return Q_new(parent, 3); }
+static mos_frame *Q1_open(mos_node parent) { return Q_new(parent, INT32_MAX); }
+static void Q0_test(void) {
+  say("--");
+  fake_wait(0);
+}
+static void Q1_test(void) {
+  fake_wait(1);
+  say("never");
+}
+
+// await_that_does_not_wait --------------------------------------------------------------------------------------------
+
+static int32_t R_quick(void) {
+  say("quick");
+  return 1;
+}
+typedef struct R_go_on { mos_task task; mos_inst *self; } R_go_on;
+static bool R_go_on_run(mos_task *task) {
+  R_go_on *f = (R_go_on *)task;
+  switch (task->state) {
+    case 0:
+      mos_task_own(f->self, nap_new("slow", NULL, "", NULL, 0));
+      say("got %d", (int)R_quick());
+      mos_wait_start(task, 1);
+      mos_wait_for(task, 0, 0, nap_new("slow", NULL, "", NULL, 0));
+      if (task->waiting) return false;
+      MOS_FALLTHROUGH;
+    case 1: say("end");
+  }
+  return true;
+}
+static const mos_task_kind R_go_on_kind = {sizeof(R_go_on), 0, 0, R_go_on_run, NULL, NULL};
+static bool R_click(void *cx, const void *data) {
+  R_go_on f = {.task = {.kind = &R_go_on_kind}, .self = cx};
+  MOS_UNUSED(data);
+  mos_task_own(cx, mos_task_go(&f.task));
+  say("clicked");
+  return true;
+}
+static mos_frame *R_open(mos_node parent) {
+  mos_inst *self = mos_frame_new(&H_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->frame.root = box_new(parent, 0);
+  button_new(self->frame.root, R_click, self);
+  return &self->frame;
+}
+static void R_test(void) {
+  click(0);
+  fake_wait(0);
+}
+
+// child_that_tells_its_parent_at_once ---------------------------------------------------------------------------------
+
+typedef struct S_App { mos_inst inst; int32_t count, count_seen; mos_node text; mos_frame *children[3]; } S_App;
+static const mos_kind S_Child_kind = {.size = sizeof(mos_inst)};
+static void S_add(void *cx, const char *name) {
+  S_App *self = cx;
+  say("%s is ready", name);
+  self->count++, mos_changed(&self->inst, 1, 0);
+}
+static mos_frame *S_Child_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node before, const char *name) {
+  mos_inst *self = mos_frame_new(&S_Child_kind, MOS_FRAME_INST, up, pos, parent);
+  S_add(up, name); // `load` sends `ready`
+  self->frame.root = box_new(parent, before);
+  return &self->frame;
+}
+static bool S_watch(mos_inst *i) {
+  S_App *self = (S_App *)i;
+  if (self->count == self->count_seen) return false;
+  mos_due(0);
+  self->count_seen = self->count;
+  say("never");
+  return true;
+}
+static const mos_prop S_text_props[] = {MOS_PROP_SLOT(MOS_P_TEXT, 0)};
+static mos_style S_text = {S_text_props, NULL, 1, 0, 1, 0};
+static MOS_LITERAL(s_ready, 6, 6, " ready");
+static void S_App_update(mos_frame *f, uint32_t dirty) {
+  S_App *self = (S_App *)f;
+  if (dirty & 1) mos_set_str(self->text, MOS_AT_SLOT(0, 0), MOS_FORMAT(MOS_I(self->count), MOS_S(MOS_STR(s_ready))));
+  if (!self->children[0]) self->children[0] = S_Child_new(f, 1, f->root, 0, "a");
+  if (!self->children[1]) self->children[1] = S_Child_new(f, 2, f->root, 0, "b");
+  mos_walk(f, 3);
+  if (self->count >= 2 && !self->children[2]) self->children[2] = S_Child_new(f, 4, f->root, mos_node_after(f, 3), "c");
+}
+static void S_App_remove(mos_frame *f) {
+  for (int i = 2; i >= 0; i--) mos_frame_remove(((S_App *)f)->children[i], false);
+}
+static mos_node S_App_at(mos_frame *f, uint32_t pos, uint32_t index) { return MOS_UNUSED(f), MOS_UNUSED(pos), MOS_UNUSED(index), 0; }
+static const mos_kind S_App_kind = {.size = sizeof(S_App), .update = S_App_update, .watch = S_watch, .remove = S_App_remove, .at = S_App_at};
+static mos_node S_shown;
+static mos_frame *S_open(mos_node parent) {
+  S_App *self = mos_frame_new(&S_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->inst.frame.root = box_new(parent, 0);
+  S_shown = self->text = mos_node_new(self->inst.frame.root, 0, MOS_NODE_TEXT, &S_text);
+  S_App_update(&self->inst.frame, UINT32_MAX);
+  self->count_seen = self->count;
+  return &self->inst.frame;
+}
+static void S_test(void) {
+  mos_str text = fake_text(S_shown, MOS_P_TEXT);
+  CHECK(text->bytes == 7 && text->text[0] == '3', "the text is %.*s", FAKE_TEXT(text));
+}
+
+// event_for_something_that_is_gone ------------------------------------------------------------------------------------
+
+typedef struct T_App { mos_inst inst; bool open; mos_node box, inner; } T_App;
+static bool T_app(void *cx, const void *data) { return MOS_UNUSED(cx), MOS_UNUSED(data), say("app"), true; }
+static bool T_never(void *cx, const void *data) { return MOS_UNUSED(cx), MOS_UNUSED(data), say("never"), true; }
+static bool T_inner(void *cx, const void *data) {
+  T_App *self = cx;
+  MOS_UNUSED(data);
+  say("inner");
+  self->open = false, mos_changed(&self->inst, 1, 0);
+  return true;
+}
+static void T_App_update(mos_frame *f, uint32_t dirty) {
+  static const mos_handler box_on[] = {{MOS_ON_POINTER_DOWN, T_never}}, inner_on[] = {{MOS_ON_POINTER_DOWN, T_inner}};
+  T_App *self = (T_App *)f;
+  MOS_UNUSED(dirty);
+  mos_walk(f, 1);
+  if (!self->open && self->box) mos_node_remove(self->box), self->box = self->inner = 0;
+  if (self->open && !self->box) {
+    self->box = box_new(f->root, 0), mos_node_on(self->box, box_on, 1, self);
+    self->inner = box_new(self->box, 0), mos_node_on(self->inner, inner_on, 1, self);
+  }
+}
+static const mos_kind T_App_kind = {.size = sizeof(T_App), .update = T_App_update};
+static T_App *T_opened;
+static mos_frame *T_open(mos_node parent) {
+  static const mos_handler app_on[] = {{MOS_ON_POINTER_DOWN, T_app}};
+  T_App *self = T_opened = mos_frame_new(&T_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->open = true;
+  self->inst.frame.root = box_new(parent, 0), mos_node_on(self->inst.frame.root, app_on, 1, self);
+  T_App_update(&self->inst.frame, UINT32_MAX);
+  return &self->inst.frame;
+}
+static void T_test(void) { fake_send_all(T_opened->inner, MOS_ON_POINTER_DOWN, NULL); }
+
+// load_of_a_load ------------------------------------------------------------------------------------------------------
+
+typedef struct U_App {
+  mos_inst inst;
+  const char *mail, *user, *mail_for; // null is nobody; `mail_for` is the input of the last run
+  bool mail_ready;
+  mos_run mail_run, user_run;
+} U_App;
+typedef struct U_find { mos_task task; const char *result; } U_find;
+static bool U_find_run(mos_task *task) {
+  switch (task->state) {
+    case 0:
+      mos_wait_start(task, 1);
+      mos_wait_for(task, 0, 0, mos_sleep(100));
+      if (task->waiting) return false;
+      MOS_FALLTHROUGH;
+    case 1: ((U_find *)task)->result = "Ana";
+  }
+  return true;
+}
+static const mos_task_kind U_find_kind = {sizeof(U_find), offsetof(U_find, result), sizeof(const char *), U_find_run, NULL, NULL};
+static void U_user_told(mos_run *run, void *result) {
+  U_App *self = (U_App *)(void *)((char *)run - offsetof(U_App, user_run));
+  self->user = *(const char **)result, mos_changed(&self->inst, 0, 0);
+}
+static void U_mail_told(mos_run *run, void *result) {
+  U_App *self = (U_App *)(void *)((char *)run - offsetof(U_App, mail_run));
+  self->mail = *(const char **)result, self->mail_ready = true, mos_changed(&self->inst, 1, 0);
+}
+static void U_mail_start(U_App *self) {
+  mos_run_stop(&self->mail_run);
+  self->mail_ready = false, self->mail_for = self->user;
+  mos_changed(&self->inst, 1, 0);
+  say("mail of %s", self->mail_for ? self->mail_for : "nobody");
+  mos_run_go(&self->mail_run, &self->inst, NULL, &self->mail_for);
+}
+static bool U_fetch(mos_inst *i) {
+  U_App *self = (U_App *)i;
+  if (self->user == self->mail_for) return false;
+  mos_due(0);
+  U_mail_start(self);
+  return true;
+}
+static const mos_kind U_App_kind = {.size = sizeof(U_App), .fetch = U_fetch};
+static mos_frame *U_open(mos_node parent) {
+  U_App *self = mos_frame_new(&U_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->mail_run.told = U_mail_told, self->user_run.told = U_user_told;
+  U_mail_start(self);
+  U_find f = {.task = {.kind = &U_find_kind}};
+  mos_task *call = mos_task_go(&f.task);
+  mos_run_go(&self->user_run, &self->inst, call, &f.result);
+  self->inst.frame.root = box_new(parent, 0);
+  return &self->inst.frame;
+}
+static void U_test(void) { fake_wait(100); }
+
+// load_that_counts_its_runs, load_that_never_waits, reload_in_a_defer -----------------------------------------------------
+
+typedef struct V_App {
+  mos_inst inst;
+  int32_t number, n, input, tries, asked, value, value_seen; // `n` is the album in the first program
+  bool reload, ready, ready_seen;
+  mos_run run;
+} V_App;
+typedef struct V_fetch { mos_task task; int32_t result; V_App *self; int32_t n; bool done; } V_fetch;
+static void V_fetch_defer(V_fetch *f) {
+  V_App *self = f->self;
+  if (f->done || self->asked >= 2) return;
+  say("stopped");
+  self->asked++, mos_changed(&self->inst, 0, 0);
+  self->reload = true, mos_changed(&self->inst, 0, 0);
+}
+static bool V_fetch_run(mos_task *task) {
+  V_fetch *f = (V_fetch *)task;
+  V_App *self = f->self;
+  switch (task->state) {
+    case 0:
+      if (self->number == 1) {
+        say("fetch %d", (int)f->n);
+        f->result = f->n * 10;
+        return true;
+      }
+      if (self->number == 0) self->tries++, mos_changed(&self->inst, 0, 0), say("try %d of %c", (int)self->tries, 'a' + (int)self->n);
+      else say("start %d", (int)f->n);
+      mos_wait_start(task, 1);
+      mos_wait_for(task, 0, 0, mos_sleep(100));
+      if (task->waiting) return false;
+      MOS_FALLTHROUGH;
+    case 1:
+      f->done = true;
+      f->result = f->n;
+      if (self->number == 2) V_fetch_defer(f);
+  }
+  return true;
+}
+static void V_fetch_cancel(mos_task *task) {
+  if (((V_fetch *)task)->self->number == 2) V_fetch_defer((V_fetch *)task);
+}
+static const mos_task_kind V_fetch_kind = {sizeof(V_fetch), offsetof(V_fetch, result), sizeof(int32_t), V_fetch_run, V_fetch_cancel, NULL};
+static void V_told(mos_run *run, void *result) {
+  V_App *self = (V_App *)(void *)((char *)run - offsetof(V_App, run));
+  self->value = *(int32_t *)result, self->ready = true, mos_changed(&self->inst, 1, 0);
+}
+static void V_start(V_App *self) {
+  self->reload = false, self->input = self->n; // before the old run is cancelled, which can ask for another one
+  mos_run_stop(&self->run);
+  self->ready = false, mos_changed(&self->inst, 1, 0);
+  V_fetch f = {.task = {.kind = &V_fetch_kind}, .self = self, .n = self->n};
+  mos_task *call = mos_task_go(&f.task);
+  mos_run_go(&self->run, &self->inst, call, &f.result);
+}
+static bool V_fetch_changed(mos_inst *i) {
+  V_App *self = (V_App *)i;
+  if (!self->reload && self->n == self->input) return false;
+  mos_due(0);
+  V_start(self);
+  return true;
+}
+static bool V_watch(mos_inst *i) {
+  V_App *self = (V_App *)i;
+  if (self->number != 1 || (self->ready == self->ready_seen && self->value == self->value_seen)) return false;
+  mos_due(0);
+  self->ready_seen = self->ready, self->value_seen = self->value;
+  if (self->ready) say("ready with %d", (int)self->value);
+  else say("loading");
+  return true;
+}
+static bool V_next(void *cx, const void *data) {
+  V_App *self = cx;
+  MOS_UNUSED(data);
+  self->n++, mos_changed(&self->inst, 0, 0);
+  return true;
+}
+static const mos_kind V_App_kind = {.size = sizeof(V_App), .watch = V_watch, .fetch = V_fetch_changed};
+static mos_frame *V_new(mos_node parent, int32_t number) {
+  V_App *self = mos_frame_new(&V_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->number = number, self->n = number > 0, self->run.told = V_told;
+  V_start(self);
+  self->inst.frame.root = box_new(parent, 0);
+  button_new(self->inst.frame.root, V_next, self);
+  self->ready_seen = self->ready, self->value_seen = self->value;
+  return &self->inst.frame;
+}
+static mos_frame *V0_open(mos_node parent) { return V_new(parent, 0); }
+static mos_frame *V1_open(mos_node parent) { return V_new(parent, 1); }
+static mos_frame *V2_open(mos_node parent) { return V_new(parent, 2); }
+static void V0_test(void) {
+  fake_wait(100);
+  click(0);
+  fake_wait(100);
+}
+static void V1_test(void) { click(0); }
+static void V2_test(void) {
+  click(0);
+  fake_wait(100);
+}
+
+// mount_changes_state -------------------------------------------------------------------------------------------------
+
+static const mos_prop W_props[] = {MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_LENGTH, 300)};
+static mos_style W_style = {W_props, NULL, 1, 0, 0, 0};
+typedef struct W_Panel { mos_inst inst; double width; bool sized; mos_node text; } W_Panel;
+static void W_Panel_resized(mos_inst *i, mos_size size) { ((W_Panel *)i)->width = size.width, ((W_Panel *)i)->sized = true, mos_changed(i, 1, 0); }
+static void W_Panel_mounted(mos_frame *f) {
+  W_Panel *self = (W_Panel *)f;
+  CHECK(self->sized && self->text, "the panel doesn't know its size");
+  say("panel is %d wide", (int)mos_round(self->width, 0));
+}
+static void W_Panel_update(mos_frame *f, uint32_t dirty) {
+  W_Panel *self = (W_Panel *)f;
+  if (dirty & 1 && self->sized && !self->text) self->text = box_new(f->root, 0);
+}
+static const mos_kind W_Panel_kind = {.size = sizeof(W_Panel), .update = W_Panel_update, .mounted = W_Panel_mounted, .resized = W_Panel_resized};
+typedef struct W_App { mos_inst inst; bool ready; W_Panel *panel; } W_App;
+static void W_App_mounted(mos_frame *f) { say("app is mounted"), ((W_App *)f)->ready = true, mos_changed((mos_inst *)f, 1, 0); }
+static void W_App_update(mos_frame *f, uint32_t dirty) {
+  W_App *self = (W_App *)f;
+  MOS_UNUSED(dirty);
+  mos_walk(f, 1);
+  if (!self->ready || self->panel) return;
+  W_Panel *panel = self->panel = mos_frame_new(&W_Panel_kind, MOS_FRAME_INST, f, 2, f->root);
+  panel->inst.frame.root = mos_node_new(f->root, 0, MOS_NODE_BOX, &W_style);
+  mos_node_watch_size(panel->inst.frame.root, panel);
+}
+static void W_App_remove(mos_frame *f) { mos_frame_remove((mos_frame *)((W_App *)f)->panel, false); }
+static const mos_kind W_App_kind = {.size = sizeof(W_App), .update = W_App_update, .mounted = W_App_mounted, .remove = W_App_remove};
+static mos_frame *W_open(mos_node parent) {
+  W_App *self = mos_frame_new(&W_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->inst.frame.root = box_new(parent, 0);
+  return &self->inst.frame;
+}
+
+// services_around_services --------------------------------------------------------------------------------------------
+// A service is a pointer to an instance that starts with a table of functions, which the default and every implementation have.
+
+typedef struct bank bank;
+struct bank {
+  mos_inst inst;
+  void (*ask)(bank *self); // prints, with a space after each part
+  const char *name;
+  bank *around; // what `Around` consumes
+};
+static void bank_ask(bank *self) { printf("%s", self->name); }
+static void Around_ask(bank *self) { self->around->ask(self->around), printf(" %s", self->name); }
+static void bank_drop(mos_frame *f) { if (((bank *)f)->around) mos_frame_drop(&((bank *)f)->around->inst.frame); }
+static const mos_kind bank_kind = {.size = sizeof(bank), .drop = bank_drop};
+static bank *the_bank;
+static bank *bank_new(mos_frame *up, uint32_t pos, const char *name, bank *given_around) {
+  bank *self = mos_frame_new(&bank_kind, MOS_FRAME_INST, up, pos, 0);
+  self->ask = given_around ? Around_ask : bank_ask, self->name = name, self->around = given_around;
+  say("make %s", name);
+  return self;
+}
+// `provide bank = Around(name: …)`: made when somebody asks for it, with what is provided outside of it.
+typedef struct bank_place { const char *name; bank *made; mos_frame *in; uint32_t pos; } bank_place;
+enum { BANK = 1 };
+static bank_place *bank_replaced; // by the test
+static bank *bank_use(mos_frame *up, uint32_t pos) {
+  bank_place *place = (bank_place *)mos_provided(up, pos, BANK);
+  bank *found;
+  if (place || bank_replaced) {
+    if (!place) place = bank_replaced;
+    if (!place->made) {
+      bank_place *replaced = bank_replaced;
+      if (place == bank_replaced) bank_replaced = NULL; // it consumes the default
+      bank *around = bank_use(place->in ? place->in->up : NULL, place->in ? place->in->pos : 0);
+      bank_replaced = replaced;
+      place->made = bank_new(place->in, place->pos, place->name, around);
+      if (place == bank_replaced) mos_global_add(&place->made->inst, &place->made);
+    }
+    found = place->made;
+  } else {
+    if (!the_bank) the_bank = bank_new(NULL, 0, "default", NULL), mos_global_add(&the_bank->inst, &the_bank);
+    found = the_bank;
+  }
+  return mos_frame_keep(&found->inst.frame);
+}
+// A frame that is a `provide` with what is in it.
+typedef struct Provides { mos_inst inst; bank_place place; mos_frame *in[2]; } Provides;
+static const void *Provides_provided(mos_frame *f, uint32_t pos, uint32_t id) { return MOS_UNUSED(pos), id == BANK ? &((Provides *)f)->place : NULL; }
+static void Provides_remove(mos_frame *f) {
+  Provides *self = (Provides *)f;
+  mos_frame_remove(self->in[1], false), mos_frame_remove(self->in[0], false);
+  if (self->place.made) mos_frame_remove(&self->place.made->inst.frame, false);
+}
+static const mos_kind Provides_kind = {.size = sizeof(Provides), .provided = Provides_provided, .remove = Provides_remove};
+static Provides *Provides_new(mos_frame *up, uint32_t pos, const char *name) {
+  Provides *self = mos_frame_new(&Provides_kind, MOS_FRAME_INST, up, pos, up->root);
+  self->place = (bank_place){name, NULL, &self->inst.frame, 0};
+  self->inst.frame.root = box_new(up->root, 0);
+  return self;
+}
+typedef struct Asks { mos_inst inst; const char *at; bank *bank; } Asks;
+static void Asks_mounted(mos_frame *f) { printf("%s: ", ((Asks *)f)->at), ((Asks *)f)->bank->ask(((Asks *)f)->bank), printf("\n"); }
+static void Asks_drop(mos_frame *f) { mos_frame_drop(&((Asks *)f)->bank->inst.frame); }
+static const mos_kind Asks_kind = {.size = sizeof(Asks), .mounted = Asks_mounted, .drop = Asks_drop};
+static mos_frame *Asks_new(mos_frame *up, uint32_t pos, const char *at) {
+  Asks *self = mos_frame_new(&Asks_kind, MOS_FRAME_INST, up, pos, up->root);
+  self->at = at, self->bank = bank_use(up, pos);
+  self->inst.frame.root = box_new(up->root, 0);
+  return &self->inst.frame;
+}
+typedef struct X_App { mos_inst inst; bank *bank; Provides *in[3]; } X_App;
+static bool X_click(void *cx, const void *data) { return MOS_UNUSED(data), printf("app: "), ((X_App *)cx)->bank->ask(((X_App *)cx)->bank), printf("\n"), true; }
+static void X_App_remove(mos_frame *f) {
+  for (int i = 2; i >= 0; i--) mos_frame_remove(&((X_App *)f)->in[i]->inst.frame, false);
+}
+static void X_App_drop(mos_frame *f) { mos_frame_drop(&((X_App *)f)->bank->inst.frame); }
+static const mos_kind X_App_kind = {.size = sizeof(X_App), .remove = X_App_remove, .drop = X_App_drop};
+static mos_frame *X_open(mos_node parent) {
+  static bank_place with;
+  X_App *self = mos_frame_new(&X_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  mos_frame *f = &self->inst.frame;
+  with.name = "with", bank_replaced = &with;
+  self->bank = bank_use(f, 0);
+  f->root = box_new(parent, 0);
+  Provides *outer = self->in[0] = Provides_new(f, 1, "outer");
+  outer->in[0] = Asks_new(&outer->inst.frame, 1, "outer");
+  Provides *inner = Provides_new(&outer->inst.frame, 2, "inner");
+  outer->in[1] = &inner->inst.frame;
+  inner->in[0] = Asks_new(&inner->inst.frame, 1, "inner");
+  self->in[1] = Provides_new(f, 2, "unused");
+  self->in[2] = Provides_new(f, 3, "slot"); // Gives
+  self->in[2]->in[0] = Asks_new(&self->in[2]->inst.frame, 1, "slot");
+  button_new(self->in[2]->inst.frame.root, X_click, self);
+  return f;
+}
+
+// replaced_services_see_each_other ------------------------------------------------------------------------------------
+// `clock` of the test is the one of the runtime, and `payments` is a Bank.
+
+typedef struct Y_App { mos_inst inst; mos_inst *payments, *ticker; } Y_App;
+static const mos_kind Y_service_kind = {.size = sizeof(mos_inst)};
+static mos_inst *Y_payments, *Y_ticker;
+static mos_inst *Y_use(mos_inst **slot) {
+  if (!*slot) *slot = mos_frame_new(&Y_service_kind, MOS_FRAME_INST, NULL, 0, 0), mos_global_add(*slot, slot);
+  return mos_frame_keep(&(*slot)->frame);
+}
+static bool Y_tick_run(mos_task *task) {
+  switch (task->state) {
+    case 0:
+      for (;;) {
+        mos_wait_start(task, 1);
+        mos_wait_for(task, 0, 0, mos_sleep(400));
+        if (task->waiting) return false;
+        MOS_FALLTHROUGH;
+        case 1: say("tick");
+      }
+  }
+  return true;
+}
+static const mos_task_kind Y_tick_kind = {sizeof(mos_task), 0, 0, Y_tick_run, NULL, NULL};
+typedef struct Y_pay { mos_task task; const char *result; } Y_pay;
+static bool Y_pay_run(mos_task *task) {
+  switch (task->state) {
+    case 0:
+      mos_wait_start(task, 1);
+      mos_wait_for(task, 0, 0, mos_sleep(1000));
+      if (task->waiting) return false;
+      MOS_FALLTHROUGH;
+    case 1: ((Y_pay *)task)->result = "paid";
+  }
+  return true;
+}
+static const mos_task_kind Y_pay_kind = {sizeof(Y_pay), offsetof(Y_pay, result), sizeof(const char *), Y_pay_run, NULL, NULL};
+typedef struct Y_click { mos_task task; const char *paid; } Y_click;
+static bool Y_click_run(mos_task *task) {
+  Y_click *f = (Y_click *)task;
+  switch (task->state) {
+    case 0: {
+      mos_task tick = {.kind = &Y_tick_kind};
+      mos_task_own(Y_ticker, mos_task_go(&tick));
+      Y_pay pay = {.task = {.kind = &Y_pay_kind}};
+      mos_task *call = mos_task_go(&pay.task);
+      mos_wait_start(task, 1);
+      mos_wait_for(task, 0, offsetof(Y_click, paid), call);
+      if (task->waiting) return false;
+      MOS_FALLTHROUGH;
+    }
+    case 1: say("%s", f->paid);
+  }
+  return true;
+}
+static const mos_task_kind Y_click_kind = {sizeof(Y_click), 0, 0, Y_click_run, NULL, NULL};
+static bool Y_go(void *cx, const void *data) {
+  Y_click f = {.task = {.kind = &Y_click_kind}};
+  MOS_UNUSED(data);
+  mos_task_own(cx, mos_task_go(&f.task));
+  return true;
+}
+static void Y_App_drop(mos_frame *f) { mos_frame_drop(&((Y_App *)f)->ticker->frame), mos_frame_drop(&((Y_App *)f)->payments->frame); }
+static const mos_kind Y_App_kind = {.size = sizeof(Y_App), .drop = Y_App_drop};
+static mos_frame *Y_open(mos_node parent) {
+  Y_App *self = mos_frame_new(&Y_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->payments = Y_use(&Y_payments), self->ticker = Y_use(&Y_ticker);
+  self->inst.frame.root = box_new(parent, 0);
+  button_new(self->inst.frame.root, Y_go, self);
+  return &self->inst.frame;
+}
+static void Y_test(void) {
+  click(0);
+  fake_wait(1000);
+}
+
+// sizes_that_never_settle ---------------------------------------------------------------------------------------------
+
+typedef struct Z_App { mos_inst inst; double width; } Z_App;
+static void Z_App_update(mos_frame *f, uint32_t dirty) {
+  if (dirty & 1) mos_set_extent(f->root, MOS_AT_SLOT(0, 0), (mos_extent){MOS_EXTENT_LENGTH, ((Z_App *)f)->width});
+}
+static bool Z_resize(void *cx, const void *data) {
+  Z_App *self = cx;
+  self->width = ((const mos_size *)data)->width + 1, mos_changed(&self->inst, 1, 0);
+  return true;
+}
+static const mos_kind Z_App_kind = {.size = sizeof(Z_App), .update = Z_App_update};
+static mos_frame *Z_open(mos_node parent) {
+  static const mos_handler on[] = {{MOS_ON_RESIZE, Z_resize}};
+  Z_App *self = mos_frame_new(&Z_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->width = 100;
+  self->inst.frame.root = mos_node_new(parent, 0, MOS_NODE_BOX, &sized_box);
+  mos_node_on(self->inst.frame.root, on, 1, self);
+  Z_App_update(&self->inst.frame, UINT32_MAX);
+  return &self->inst.frame;
+}
+static void Z_test(void) { say("never"); }
+
+// sizes_that_depend_on_sizes ------------------------------------------------------------------------------------------
+
+static const mos_prop AA_props[] = {MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_PART, 1), MOS_PROP_SLOT(MOS_P_PAD_END, 0), MOS_PROP_SLOT(MOS_P_PAD_START, 0)};
+static mos_style AA_style = {AA_props, NULL, 3, 0, 1, 0};
+typedef struct AA_Part { mos_inst inst; const char *name; double width, width_seen; bool sized; struct AA_Part *in; } AA_Part;
+static void AA_Part_resized(mos_inst *i, mos_size size) {
+  AA_Part *self = (AA_Part *)i;
+  self->width = size.width;
+  if (!self->sized) self->sized = true, self->width_seen = size.width;
+  mos_changed(i, 1, 0);
+}
+static bool AA_Part_watch(mos_inst *i) {
+  AA_Part *self = (AA_Part *)i;
+  if (!self->sized || self->width == self->width_seen) return false;
+  mos_due(0);
+  self->width_seen = self->width;
+  say("%s is %d wide", self->name, (int)mos_round(self->width, 0));
+  return true;
+}
+static AA_Part *AA_Part_new(mos_frame *up, mos_node parent, const char *names);
+static void AA_Part_update(mos_frame *f, uint32_t dirty) { // the box is empty until its size is known
+  AA_Part *self = (AA_Part *)f;
+  if (!self->sized || !(dirty & 1)) return;
+  mos_set_f32(f->root, MOS_AT_SLOT(0, 0), self->width > 500 ? 10 : 20);
+  if (!self->in && self->name[2]) self->in = AA_Part_new(f, f->root, self->name + 2);
+}
+static void AA_Part_remove(mos_frame *f) { mos_frame_remove((mos_frame *)((AA_Part *)f)->in, false); }
+static const mos_kind AA_Part_kind = {.size = sizeof(AA_Part), .update = AA_Part_update, .watch = AA_Part_watch, .remove = AA_Part_remove, .resized = AA_Part_resized};
+static AA_Part *AA_Part_new(mos_frame *up, mos_node parent, const char *names) {
+  AA_Part *self = mos_frame_new(&AA_Part_kind, MOS_FRAME_INST, up, 1, parent);
+  mos_frame *f = &self->inst.frame;
+  self->name = names;
+  f->root = mos_node_new(parent, 0, MOS_NODE_BOX, &AA_style);
+  mos_node_watch_size(f->root, self);
+  return self;
+}
+static bool AA_shrink(void *cx, const void *data) {
+  MOS_UNUSED(data);
+  ((L_App *)cx)->size = 520, mos_changed(cx, 1, 0);
+  return true;
+}
+static void AA_App_remove(mos_frame *f) { mos_frame_remove((mos_frame *)((L_App *)f)->panel, false); }
+static const mos_kind AA_App_kind = {.size = sizeof(L_App), .update = L_App_update, .remove = AA_App_remove};
+static mos_frame *AA_open(mos_node parent) {
+  L_App *self = mos_frame_new(&AA_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  mos_frame *f = &self->inst.frame;
+  self->size = 600;
+  f->root = box_new(parent, 0);
+  button_new(f->root, AA_shrink, self);
+  self->box = mos_node_new(f->root, 0, MOS_NODE_BOX, &sized_box);
+  L_App_update(f, UINT32_MAX);
+  self->panel = (Sizes *)(void *)AA_Part_new(f, self->box, "a\0b\0c\0d\0");
+  return f;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 static const struct {
@@ -1237,7 +1909,13 @@ static const struct {
   {"cancel_from_the_inside_out", F_open, F_test}, {"tasks_of_the_removed", G_open, G_test}, {"two_awaits_in_one_turn", H_open, G_test},
   {"callback_after_the_end", I_open, I_test}, {"removed_while_another_is_ready", J_open, J_test}, {"reload_while_loading", K_open, K_test},
   {"things_that_wait_for_a_size", L_open, L_test}, {"branches_that_depend_on_the_width", M_open, NULL}, {"watch_order", N_open, B_test},
-  {"mounts_that_never_end", O_open, O_test},
+  {"mounts_that_never_end", O_open, O_test}, {"watch_writes_what_it_reads", P0_open, B_test}, {"watch_never_settles", P1_open, O_test},
+  {"watch_nan", P2_open, B_test}, {"watch_there_and_back", P3_open, B_test}, {"sleeping_for_no_time", Q0_open, Q0_test},
+  {"sleeping_for_no_time_in_a_test", Q1_open, Q1_test}, {"await_that_does_not_wait", R_open, R_test},
+  {"child_that_tells_its_parent_at_once", S_open, S_test}, {"event_for_something_that_is_gone", T_open, T_test}, {"load_of_a_load", U_open, U_test},
+  {"load_that_counts_its_runs", V0_open, V0_test}, {"load_that_never_waits", V1_open, V1_test}, {"reload_in_a_defer", V2_open, V2_test},
+  {"mount_changes_state", W_open, NULL}, {"services_around_services", X_open, B_test}, {"replaced_services_see_each_other", Y_open, Y_test},
+  {"sizes_that_never_settle", Z_open, Z_test}, {"sizes_that_depend_on_sizes", AA_open, B_test},
 };
 
 int main(int argc, char **argv) {

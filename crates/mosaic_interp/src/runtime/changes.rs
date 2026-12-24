@@ -53,6 +53,13 @@ impl Changes {
         self.epoch.set(0);
     }
 
+    /// Something else reads cells that may have been flagged already.
+    pub(crate) fn has_reader(&self) {
+        if self.epoch.get() != 0 {
+            self.begin_code();
+        }
+    }
+
     /// Sets a cell while code runs.
     pub(crate) fn write(&self, block: &Rc<Scope>, index: u16, value: Value) {
         let slot = &block.cells[index as usize];

@@ -3,13 +3,21 @@
 
 const mos_list mos_no_items = {MOS_STATIC, 0, 0, 0};
 
+static mos_list *no_items(void) { return (mos_list *)(uintptr_t)&mos_no_items; }
+
 static size_t block_size(uint32_t room, uint32_t item_size) { return sizeof(mos_list) + (size_t)room * item_size; }
 
 static char *items_of(const mos_list *xs) { return (char *)(uintptr_t)(xs + 1); }
 
+static MOS_NORETURN MOS_COLD void too_long(void) { mos_stop_text("list.too_long", "a list has too many items", 0); }
+static void check_room(uint32_t room, uint32_t item_size) {
+  if (MOS_UNLIKELY(room > INT32_MAX)) too_long();
+  if (MOS_UNLIKELY(room > (SIZE_MAX / 2 - sizeof(mos_list)) / item_size)) mos_stop_memory();
+}
+
 mos_list *mos_list_new(uint32_t room, uint32_t item_size) {
-  if (room == 0) return (mos_list *)(uintptr_t)&mos_no_items;
-  if (room > INT32_MAX || room > (SIZE_MAX / 2 - sizeof(mos_list)) / item_size) mos_stop_text("list.too_long", "a list has too many items", 0);
+  if (room == 0) return no_items();
+  check_room(room, item_size);
   mos_list *xs = mos_alloc(block_size(room, item_size));
   xs->owners = 1, xs->count = 0, xs->room = room, xs->unused = 0;
   return xs;
@@ -36,11 +44,11 @@ static uint32_t roomy(uint32_t room, uint32_t count, uint32_t item_size) {
 
 mos_list *mos_list_own(mos_list *xs, uint32_t more, const mos_type *type) {
   uint32_t count = xs->count + more;
-  if (count > INT32_MAX) mos_stop_text("list.too_long", "a list has too many items", 0);
+  if (MOS_UNLIKELY(count > INT32_MAX)) too_long();
   if (xs->owners == 1) {
     if (count <= xs->room) return xs;
     uint32_t room = roomy(xs->room, count, type->size);
-    if (room > (SIZE_MAX / 2 - sizeof *xs) / type->size) mos_stop_text("list.too_long", "a list has too many items", 0);
+    check_room(room, type->size);
     xs = mos_realloc(xs, block_size(xs->room, type->size), block_size(room, type->size));
     xs->room = room;
     return xs;
@@ -65,10 +73,14 @@ mos_list *mos_list_concat(mos_list *given, const mos_list *other, const mos_type
     mos_keep(other);
     return (mos_list *)(uintptr_t)other;
   }
-  given = mos_list_own(given, other->count, type);
-  memcpy(items_of(given) + (size_t)given->count * type->size, items_of(other), (size_t)other->count * type->size);
-  if (type->keep) type->keep(items_of(other), other->count);
-  given->count += other->count;
+  uint32_t count = other->count;
+  bool twice = given == other;
+  given = mos_list_own(given, count, type);
+  if (twice) other = given; // it may have moved
+  char *end = items_of(given) + (size_t)given->count * type->size;
+  memcpy(end, items_of(other), (size_t)count * type->size);
+  if (type->keep) type->keep(end, count);
+  given->count += count;
   return given;
 }
 
@@ -80,7 +92,7 @@ mos_list *mos_list_slice(mos_list *xs, int32_t start, int32_t end, const mos_typ
   if (from == 0 && to == count) return xs;
   if (to <= from) {
     leave(xs, type);
-    return (mos_list *)(uintptr_t)&mos_no_items;
+    return no_items();
   }
   char *items = items_of(xs) + (size_t)from * size;
   // Changes a list that nobody else has in place, unless that would keep much memory for little.

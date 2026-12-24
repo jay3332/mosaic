@@ -479,7 +479,9 @@ impl Machine<'_> {
         match self.settle(value) {
             Value::Str(text) => text,
             Value::Void => Text::constant(""),
-            _ => self.texts.unknown(&mut self.g.cx, "a value of an unknown type"),
+            _ => self
+                .texts
+                .unknown(&mut self.g.cx, "a value of an unknown type"),
         }
     }
 
@@ -541,12 +543,7 @@ impl Machine<'_> {
             (Value::Void, b) => b,
             (a, Value::Void) => a,
             (Value::Bool(a), Value::Bool(b)) => {
-                let holds = Formula::ite(when.clone(), a, b);
-                Value::Bool(if is_larger_than(&holds, LARGEST_TRUTH) {
-                    self.g.cx.name(&holds)
-                } else {
-                    holds
-                })
+                Value::Bool(self.short(Formula::ite(when.clone(), a, b)))
             }
             (Value::Num(a), Value::Num(b)) => Value::Num(self.g.cx.ite(when, a, b)),
             (Value::Str(a), Value::Str(b)) if a.depth().max(b.depth()) >= DEEPEST_CHOICE => {
@@ -565,22 +562,24 @@ impl Machine<'_> {
                 let mut all = Vec::new();
                 for case in a.iter() {
                     let holds = when.clone() & &case.when;
-                    all.push(match b.iter().find(|other| other.tag == case.tag) {
-                        Some(other) => Case {
-                            when: holds | (!when & &other.when),
-                            tag: case.tag,
-                            parts: self.join_all(when, &case.parts, &other.parts),
-                        },
-                        None => Case {
-                            when: holds,
-                            ..case.clone()
-                        },
+                    let other = b.iter().find(|other| other.tag == case.tag);
+                    let (holds, parts) = match other {
+                        Some(other) => {
+                            let parts = self.join_all(when, &case.parts, &other.parts);
+                            (holds | (!when & &other.when), parts)
+                        }
+                        None => (holds, case.parts.clone()),
+                    };
+                    all.push(Case {
+                        when: self.short(holds),
+                        tag: case.tag,
+                        parts,
                     });
                 }
                 for case in b.iter() {
                     if a.iter().all(|other| other.tag != case.tag) {
                         all.push(Case {
-                            when: !when & &case.when,
+                            when: self.short(!when & &case.when),
                             ..case.clone()
                         });
                     }
@@ -600,6 +599,14 @@ impl Machine<'_> {
             }
             (a, b) => Value::Either(Rc::new(Choice::new(when.clone(), a, b, false))),
         }
+    }
+
+    /// Gives a large formula a name. Otherwise formulas would grow with every step that joins values.
+    pub(super) fn short(&mut self, holds: Formula) -> Formula {
+        if is_larger_than(&holds, LARGEST_TRUTH) {
+            return self.g.cx.name(&holds);
+        }
+        holds
     }
 
     fn join_all(&mut self, when: &Formula, a: &[Value], b: &[Value]) -> Vec<Value> {

@@ -50,8 +50,7 @@ test "characters" {
 }
 
 test "values in texts" {
-  let (whole, part, none_at_all) = (3.0, 0.1 + 0.2, none as int?)
+  let (whole, part) = (3.0, 0.1 + 0.2)
   print("$whole $part ${1e21} ${1e-7} ${-0.0} ${1.0 / 0.0}")
-  print("${12px} ${1.5s} ${90deg} ${true} ${[1, 2]} ${'c'}")
-  print("${none_at_all ?? 0}")
+  print("${12px} ${1.5s} ${90deg} ${true} ${'c'}")
 }

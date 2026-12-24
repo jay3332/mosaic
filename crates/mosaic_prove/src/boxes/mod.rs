@@ -29,9 +29,9 @@ use std::rc::Rc;
 use mosaic_abi::{NodeKind, Sticky};
 use mosaic_solver::{Formula, Rational, Term};
 
+pub(crate) use layer::gaps_around;
 pub use style::{Cases, Ext, Limit, Sides, Style, Tracks};
 pub use text::{Lines, TextBox};
-pub(crate) use layer::gaps_around;
 
 use crate::math::{Cx, Range, is_false};
 use flex::{Item, Shares};
@@ -174,7 +174,7 @@ pub struct Geometry {
     shares: HashMap<(NodeId, bool, bool), Rc<Shares>>,
     items: HashMap<(NodeId, bool), Rc<Item>>,
     grids: HashMap<NodeId, Rc<grid::Grid>>,
-    rows: HashMap<(NodeId, bool), Rc<(Vec<(Term, Term)>, Term)>>,
+    rows: HashMap<(NodeId, bool), Rc<grid::Rows>>,
     flows: HashMap<NodeId, Rc<flow::Lines>>,
     lines: HashMap<NodeId, Rc<heights::Line>>,
     loose: HashMap<RestId, Rc<rest::Loose>>,
@@ -191,7 +191,10 @@ impl Geometry {
     /// Without nodes, in a window of any size.
     pub fn new(mut cx: Cx) -> Self {
         let size = |cx: &mut Cx, name: &str| cx.real(name, Range::new(0, WIDEST));
-        let window = (size(&mut cx, "window.width"), size(&mut cx, "window.height"));
+        let window = (
+            size(&mut cx, "window.width"),
+            size(&mut cx, "window.height"),
+        );
         let given_width = size(&mut cx, "given width");
         let given_height = size(&mut cx, "given height");
         Self {
@@ -245,7 +248,11 @@ impl Geometry {
     }
 
     /// Adds a group of nodes as the last child of `parent`.
-    pub fn add_rest(&mut self, parent: NodeId, count: Term, like: Vec<(NodeId, Formula)>,
+    pub fn add_rest(
+        &mut self,
+        parent: NodeId,
+        count: Term,
+        like: Vec<(NodeId, Formula)>,
     ) -> RestId {
         let id = RestId(self.rests.len() as u32);
         self.rests.push(Rest {

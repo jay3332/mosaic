@@ -3,14 +3,17 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+pub mod change;
 pub mod command;
 pub mod compare;
 pub mod eval;
 pub mod make;
 pub mod machine;
+pub mod mistake;
 pub mod print;
 pub mod program;
 pub mod rng;
+pub mod shrink;
 pub mod ui;
 pub mod value;
 pub mod walk;

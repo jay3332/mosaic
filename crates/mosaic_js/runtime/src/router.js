@@ -8,10 +8,15 @@ export const currentPlace = () => location.pathname + location.search + location
 export const visited = () => Array.isArray(history.state) ? history.state : [currentPlace()];
 /** `o` is the instance of the service, `read` and `write` give and set its `history`. */
 export const followHistory = (o, read, write) => {
-  let known = read(), waiting;
-  history.replaceState(known, '', known.at(-1));
+  // Without any, the place is "/".
+  const wanted = () => read().length ? read().slice() : ['/'], visit = (how, list) => {
+    // A place that is no address of this site is only in the list.
+    try { history[how](list, '', list.at(-1)) } catch { history[how](list, '') }
+  };
+  let known = wanted(), waiting;
+  visit('replaceState', known);
   const sync = () => {
-    const list = read(), last = list.length - 1;
+    const list = wanted(), last = list.length - 1;
     if (waiting) return;
     let same = 0;
     while (same < known.length && same < list.length && known[same] === list[same]) same++;
@@ -19,7 +24,7 @@ export const followHistory = (o, read, write) => {
     if (same === last + 1 && back) {
       // Shorter: back to an entry that is there. The browser does that later, and may already be somewhere else then.
       waiting = true;
-      known = list.slice();
+      known = list;
       return history.go(-back);
     }
     if (back > 1) {
@@ -27,8 +32,8 @@ export const followHistory = (o, read, write) => {
       known = known.slice(0, same + 1);
       return history.go(1 - back);
     }
-    for (let i = same; i <= last; i++) history[back && i === same ? 'replaceState' : 'pushState'](list.slice(0, i + 1), '', list[i]);
-    known = list.slice();
+    for (let i = same; i <= last; i++) visit(back && i === same ? 'replaceState' : 'pushState', list.slice(0, i + 1));
+    known = list;
   };
   watch(o, () => read().join('\n'), sync);
   addEventListener('popstate', () => {
@@ -36,6 +41,8 @@ export const followHistory = (o, read, write) => {
       waiting = false;
       return sync();
     }
+    // Without a state, the browser has added a place itself, or replaced the last one by the same: only what is behind the # has changed.
+    if (!history.state) history.replaceState([...known.at(-1) === currentPlace() ? known.slice(0, -1) : known, currentPlace()], '');
     known = visited();
     turn(write, known.slice());
   });

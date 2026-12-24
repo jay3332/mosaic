@@ -51,13 +51,26 @@ if (inBrowser.length) {
     pages.set(id, `<!doctype html><meta charset=utf-8><style>${css} #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset-block-start: 0; inset-inline-start: 0; max-width: 100%; max-height: 100% }</style><body><script>scenarios = ${JSON.stringify(scenarios)}</script><script type=module>${code.replaceAll('</script', '<\\/script')}</script>`);
     const context = await browser.newContext({ viewport: { width: 800, height: 600 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(`${e.name}: ${e.message}\n${e.stack}`));
-    let touching;
+    let touching, memory;
     // Real input: `await input('press', 'Tab')`.
     const input = async (kind, ...values) => {
       if (kind === 'press') await page.keyboard.press(...values);
       else if (kind === 'type') await page.keyboard.type(...values);
+      else if (kind === 'keydown') await page.keyboard.down(...values);
+      else if (kind === 'keyup') await page.keyboard.up(...values);
       else if (kind === 'compose') await (await context.newCDPSession(page)).send(...values);
-      else if (kind === 'media') await page.emulateMedia(...values);
+      else if (kind === 'memory') {
+        // What is left when everything that can go is gone: nodes, listeners and kB.
+        memory ||= await context.newCDPSession(page);
+        for (let i = 0; i < 3; i++) await memory.send('HeapProfiler.collectGarbage');
+        const { nodes, jsEventListeners } = await memory.send('Memory.getDOMCounters'), { usedSize } = await memory.send('Runtime.getHeapUsage');
+        return [nodes, jsEventListeners, Math.round(usedSize / 1024)];
+      } else if (kind === 'layouts') {
+        // How many times the page was laid out.
+        memory ||= await context.newCDPSession(page);
+        await memory.send('Performance.enable');
+        return (await memory.send('Performance.getMetrics')).metrics.find(m => m.name === 'LayoutCount').value;
+      } else if (kind === 'media') await page.emulateMedia(...values);
       else if (kind === 'touch') {
         // `touch('Start', x, y)`, `touch('Move', x, y)`, `touch('End')`
         touching ||= await context.newCDPSession(page);

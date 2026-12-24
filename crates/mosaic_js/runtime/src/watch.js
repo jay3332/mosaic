@@ -59,8 +59,7 @@ export const runAsyncs = o => o._asyncs?.forEach(a => {
     a._again = false;
     now._starts++;
     a._task && cancel(a._task);
-    a._v = loading;
-    mark(o, a._bit);
+    if (a._v !== loading) a._v = loading, mark(o, a._bit);
     runLoad(o, a);
   }
 });

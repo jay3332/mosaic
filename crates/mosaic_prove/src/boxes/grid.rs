@@ -10,10 +10,7 @@ use mosaic_abi::Align;
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::{
-    Child, Ext, Geometry, Metric, NodeId, Tracks, WIDEST,
-    rest::What,
-    tolerance,
-    wants::Place,
+    Child, Ext, Geometry, Metric, NodeId, Tracks, WIDEST, rest::What, tolerance, wants::Place,
 };
 use crate::math::{Range, is_false, is_true};
 
@@ -48,6 +45,9 @@ struct Slot {
     row: Term,
     rows: u16,
 }
+
+/// The top and the height of the cell of each child, and the height of all rows.
+pub(super) type Rows = (Vec<(Term, Term)>, Term);
 
 /// Columns, one way there may be.
 struct Columns {
@@ -205,12 +205,19 @@ impl Geometry {
                     row += 1;
                     continue;
                 }
-                match taken[column..column + covers].iter().rposition(|t| *t > row) {
+                match taken[column..column + covers]
+                    .iter()
+                    .rposition(|t| *t > row)
+                {
                     Some(blocked) => column += blocked + 1,
                     None => break,
                 }
             }
-            places.push(Some(((column as i64).into(), i64::from(row).into(), covers)));
+            places.push(Some((
+                (column as i64).into(),
+                i64::from(row).into(),
+                covers,
+            )));
             let bottom = row + u32::from((*node.style.row_span.only()?).max(1));
             taken[column..column + covers].fill(bottom);
             column += covers;
@@ -287,7 +294,9 @@ impl Geometry {
                     }
                     let known = self.cx.max(most);
                     if loose {
-                        let why = self.cx.note("the width of a column that several things share");
+                        let why = self
+                            .cx
+                            .note("the width of a column that several things share");
                         let size = self.cx.loose_real(why, Range::from(0));
                         self.cx.fact(size.ge(&known));
                         size
@@ -317,10 +326,9 @@ impl Geometry {
         let mut result = Term::zero();
         for columns in all.iter().rev() {
             let gaps = &style.gap * (columns.tracks.len() as i64 - 1);
-            let equal = columns
-                .tracks
-                .iter()
-                .all(|t| matches!(t, Track::Share(w) if w.as_constant().is_some_and(|w| w.is_one())));
+            let equal = columns.tracks.iter().all(
+                |t| matches!(t, Track::Share(w) if w.as_constant().is_some_and(|w| w.is_one())),
+            );
             let single = nodes
                 .iter()
                 .all(|n| self.node(*n).style.column_span.iter().all(|(_, n)| *n <= 1));
@@ -563,7 +571,7 @@ impl Geometry {
 
     /// The rows of a grid: the top and the height of the cell of each child, and the height of all rows as their content makes them. With
     /// `stretched`, tops and heights are those in the room that the grid has.
-    fn rows(&mut self, id: NodeId, stretched: bool) -> (Vec<(Term, Term)>, Term) {
+    fn rows(&mut self, id: NodeId, stretched: bool) -> Rows {
         let key = (id, stretched);
         if let Some(known) = self.rows.get(&key) {
             return (**known).clone();
@@ -700,15 +708,14 @@ impl Geometry {
             let height = self.cx.loose_real(why, Range::from(0));
             self.cx.fact(height.ge(&need));
             self.cx.fact(slot.row.eq(0).implies(top.eq(0)));
-            self.cx.fact(slot.there.clone().implies((&top + &height).le(&end)));
+            self.cx
+                .fact(slot.there.clone().implies((&top + &height).le(&end)));
             if !stretched {
                 self.cx.fact(slot.there.clone().implies(total.ge(&need)));
             }
             for (other, (other_top, other_height)) in slots[..j].iter().zip(&cells) {
                 let both = slot.there.clone() & &other.there;
-                let after = self
-                    .cx
-                    .le(&(&other.row + i64::from(other.rows)), &slot.row);
+                let after = self.cx.le(&(&other.row + i64::from(other.rows)), &slot.row);
                 let below = (other_top + other_height + gap).le(&top);
                 self.cx.fact((both.clone() & after).implies(below));
                 let same = self.cx.eq(&other.row, &slot.row);

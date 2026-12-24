@@ -250,8 +250,9 @@ fn substitute(gsub: &Gsub<'_>, lookups: &[u16], mut glyph: GlyphId) -> GlyphId {
 }
 
 impl Shaper {
-    /// Adds the glyphs of a run to `out`, from left to right.
-    pub fn shape(&mut self, request: &Request<'_>, out: &mut Vec<Glyph>) {
+    /// Adds the glyphs of a run to `out`, from left to right. Returns true if it is known that there is one for each
+    /// character, in the same order.
+    pub fn shape(&mut self, request: &Request<'_>, out: &mut Vec<Glyph>) -> bool {
         let Request {
             chars, font, style, ..
         } = *request;
@@ -263,7 +264,8 @@ impl Shaper {
                     .clone()
                     .map(|i| Glyph::new(0, i as u32, style.size * 0.6)),
             );
-            return track(&mut out[first..], request.tracking(), false);
+            track(&mut out[first..], request.tracking(), false);
+            return false;
         };
         let rules = self
             .rules
@@ -384,6 +386,7 @@ impl Shaper {
             }
         }
         track(&mut out[first..], request.tracking(), false);
+        false
     }
 }
 

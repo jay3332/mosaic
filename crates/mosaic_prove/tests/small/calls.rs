@@ -25,12 +25,16 @@ impl Small {
         self.b.intrinsic(name, &params, ret)
     }
 
-    pub(super) fn call(&mut self, call: &ast::Call, want: Option<TyId>, env: &mut Env, span: Span) -> Expr {
+    pub(super) fn call(
+        &mut self,
+        call: &ast::Call,
+        want: Option<TyId>,
+        env: &mut Env,
+        span: Span,
+    ) -> Expr {
         let args = call.args.as_deref().unwrap_or_default();
         match &call.callee.kind {
-            E::Implied(name) => {
-                return self.case(want.expect("a type"), name.name, Some(args), env, span);
-            }
+            E::Implied(name) => self.case(want.expect("a type"), name.name, Some(args), env, span),
             E::Name(name) => {
                 let known = self.methods.get(name).or_else(|| self.funcs.get(name));
                 if let Some(callable) = known.cloned() {
@@ -141,21 +145,27 @@ impl Small {
         let func = &self.b.program.funcs[callable.id];
         let ret = func.ret;
         let tys: Vec<_> = func.locals.iter().map(|l| l.ty).collect();
-        let given = in_order(args, |i| callable.params[i].name.name, callable.params.len());
+        let given = in_order(
+            args,
+            |i| callable.params[i].name.name,
+            callable.params.len(),
+        );
         let params = callable.params.iter().zip(tys);
         let args = params.zip(given).map(|((param, ty), given)| {
             let value = given.or(param.default.as_ref());
             self.expr(value.expect("an argument"), Some(ty), env)
         });
         let args = args.collect();
-        at(
-            ExprKind::Call(callable.id, Vec::new(), args),
-            ret,
-            span,
-        )
+        at(ExprKind::Call(callable.id, Vec::new(), args), ret, span)
     }
 
-    pub(super) fn construct(&mut self, ty: TyId, args: &[ast::Arg], env: &mut Env, span: Span) -> Expr {
+    pub(super) fn construct(
+        &mut self,
+        ty: TyId,
+        args: &[ast::Arg],
+        env: &mut Env,
+        span: Span,
+    ) -> Expr {
         let Ty::Struct(id, _) = *self.base(ty) else {
             panic!("{:?} can't be made like this", self.base(ty))
         };

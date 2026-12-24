@@ -7,15 +7,24 @@ rust-version.workspace = true
 license-file.workspace = true
 repository.workspace = true
 
+[features]
+# Only for `tests/programs.rs`, which compiles the examples and the library with the checker: `cargo test --features check`.
+check = ["dep:mosaic_check"]
+
 [dependencies]
 mosaic_abi.workspace = true
 mosaic_base.workspace = true
+mosaic_check = { workspace = true, optional = true }
 mosaic_ir.workspace = true
 mosaic_layout.workspace = true
 mosaic_solver.workspace = true
 
 [dev-dependencies]
 mosaic_syntax.workspace = true
+
+[[test]]
+name = "programs"
+required-features = ["check"]
 
 [lints]
 workspace = true

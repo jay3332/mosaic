@@ -36,6 +36,29 @@ pub trait App {
     }
 }
 
+/// For a program that has something to say when it has ended.
+impl<A: App + ?Sized> App for &mut A {
+    fn start(&mut self, cx: &mut Shell) {
+        (**self).start(cx);
+    }
+
+    fn event(&mut self, cx: &mut Shell, event: Event) -> bool {
+        (**self).event(cx, event)
+    }
+
+    fn frame(&mut self, cx: &mut Shell, target: Target<'_>) {
+        (**self).frame(cx, target);
+    }
+
+    fn wake(&mut self, cx: &mut Shell) {
+        (**self).wake(cx);
+    }
+
+    fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        (**self).notice(cx, notice);
+    }
+}
+
 /// How a program runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {

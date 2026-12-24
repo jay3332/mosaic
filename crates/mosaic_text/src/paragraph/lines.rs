@@ -2,7 +2,7 @@
 
 use super::{
     Paragraph, TOLERANCE,
-    block::{Char, Clusters, Kind, Run, glyphs_of},
+    block::{Char, Clusters, Kind, Run, Segment, Shaped, glyphs_of},
     max_lines, wraps,
 };
 use crate::{
@@ -91,9 +91,31 @@ pub(super) struct Fragment {
     pub font: FontId,
     /// Order of its glyphs.
     pub rtl: bool,
+    /// It has one glyph for each character, from left to right.
+    pub simple: bool,
     /// Decides its place in the line.
     level: u8,
     pub kind: Kind,
+}
+
+impl Run {
+    /// Some characters of it on a line.
+    fn fragment(&self, chars: Range<u32>, glyphs: (u32, u32), extra: bool, level: u8) -> Fragment {
+        Fragment {
+            start: chars.start,
+            end: chars.end,
+            glyphs,
+            extra,
+            x: 0.0,
+            width: 0.0,
+            style: self.style,
+            font: self.font,
+            rtl: self.rtl(),
+            simple: self.simple,
+            level,
+            kind: self.kind,
+        }
+    }
 }
 
 /// The part of a block that a line shows.
@@ -141,6 +163,7 @@ impl Paragraph {
         Clusters {
             glyphs: self.glyphs(block, fragment),
             rtl: fragment.rtl,
+            simple: fragment.simple,
             end: fragment.end,
         }
     }
@@ -166,6 +189,7 @@ impl Paragraph {
             for cluster in (Clusters {
                 glyphs,
                 rtl: run.rtl(),
+                simple: run.simple,
                 end: run.end,
             }) {
                 at += cluster.advance;
@@ -179,10 +203,14 @@ impl Paragraph {
 
     /// Width of a whole block on one line.
     pub(super) fn unbroken_width(&self, block: usize) -> f32 {
+        let shaped = self.shaped(block);
+        if let Some(whole) = shaped.whole {
+            return whole.natural;
+        }
         let mut at = 0.0;
         let mut width = 0.0;
         let mut start = 0;
-        for s in &self.shaped(block).segments {
+        for s in &shaped.segments {
             if s.tabs {
                 width = self.advance(block, start..s.ink, at, f32::INFINITY).0;
                 at = self.advance(block, s.ink..s.end, width, f32::INFINITY).0;
@@ -197,12 +225,34 @@ impl Paragraph {
 
     /// Width of the widest segment, if it is wider than `least`.
     pub(super) fn widest_segment(&mut self, db: &mut FontDb, block: usize, mut least: f32) -> f32 {
-        let mut start = 0;
-        for n in 0..self.shaped(block).segments.len() {
-            let s = self.shaped(block).segments[n];
+        if let Some(whole) = self.shaped(block).whole
+            && let Some(width) = whole.least
+        {
+            return least.max(width);
+        }
+        self.blocks[block].need_segments();
+        let (mut n, mut start) = (0, 0);
+        loop {
             let b = &self.blocks[block];
-            let mixed = self.shaped(block).mixed;
-            let trailing = if mixed {
+            let shaped = self.shaped(block);
+            // Nearly all are like this.
+            let easy = |s: &&Segment| {
+                let next = b.chars.get(s.end as usize);
+                !s.tabs && next.is_none_or(|c| c.is_safe() && b.chars[s.end as usize - 1].is_space())
+            };
+            while !shaped.mixed
+                && b.is_safe(start)
+                && let Some(s) = shaped.segments.get(n).filter(easy)
+            {
+                least = least.max(s.width);
+                start = s.end;
+                n += 1;
+            }
+            let Some(&s) = shaped.segments.get(n) else {
+                return least;
+            };
+            n += 1;
+            let trailing = if shaped.mixed {
                 bidi::trailing(&b.chars, start, s.end)
             } else {
                 s.end
@@ -227,7 +277,6 @@ impl Paragraph {
             }
             start = s.end;
         }
-        least
     }
 
     /// The largest text size in a range.
@@ -282,7 +331,14 @@ impl Paragraph {
                 let first_fragment = self.fragments.len();
                 let last_line = self.lines.len() + 1 == limit;
                 let more = block + 1 < self.blocks.len();
-                let cut = if last_line && ellipsis {
+                let kept = if from > 0 || last_line && ellipsis && more {
+                    None
+                } else {
+                    self.keep_whole(block, max)
+                };
+                let cut = if let Some(cut) = kept {
+                    cut
+                } else if last_line && ellipsis {
                     self.cut_last(db, block, from, &mut segment, wrap, max, more)
                 } else if wrap {
                     self.cut_line(db, block, from, &mut segment, max)
@@ -346,6 +402,27 @@ impl Paragraph {
         }
     }
 
+    /// Puts a block in place that fits on one line, if that is all there is to do. For most text it is.
+    fn keep_whole(&mut self, block: usize, max: f32) -> Option<Cut> {
+        let limit = max + TOLERANCE;
+        let shaped = self.shaped(block);
+        let whole = shaped.whole?;
+        if whole.natural > limit || whole.width > limit {
+            return None;
+        }
+        let run = shaped.runs.first()?;
+        let fragment = run.fragment(run.start..run.end, run.glyphs, false, run.level);
+        self.fragments.push(Fragment {
+            width: whole.full,
+            ..fragment
+        });
+        Some(Cut {
+            end: fragment.end,
+            ink: whole.ink,
+            width: whole.width,
+        })
+    }
+
     /// Finds how much of a block fits on a line, and puts it in place. `segment` is the number of the segment that
     /// `from` is in or before; it moves along.
     fn cut_line(
@@ -365,6 +442,7 @@ impl Paragraph {
                 width: 0.0,
             };
         }
+        self.blocks[block].need_segments();
         while self.shaped(block).segments[*segment].end <= from {
             *segment += 1;
         }
@@ -375,8 +453,7 @@ impl Paragraph {
         let mut start = from;
         let mut fits = None;
         let mut too_wide = 0.0;
-        for n in first..self.shaped(block).segments.len() {
-            let s = self.shaped(block).segments[n];
+        for (n, s) in self.shaped(block).segments.iter().enumerate().skip(first) {
             let width = if s.tabs || start == from && !self.starts_segment(block, n, from) {
                 self.advance(block, start..s.ink, at, limit).0
             } else {
@@ -555,8 +632,7 @@ impl Paragraph {
         tail: Tail,
     ) -> f32 {
         let first = self.fragments.len();
-        let base = self.shaped(block).base;
-        let mixed = self.shaped(block).mixed;
+        let Shaped { base, mixed, .. } = *self.shaped(block);
         let trailing = if mixed {
             bidi::trailing(&self.blocks[block].chars, from, to)
         } else {
@@ -596,24 +672,22 @@ impl Paragraph {
         let mut at = 0.0;
         let mut width = 0.0;
         for n in first..self.fragments.len() {
-            let mut f = self.fragments[n];
+            let f = &self.fragments[n];
+            let start = at;
             if f.kind == Kind::Tab {
-                f.width = next_stop(self.tab, at) - at;
-                at += f.width;
+                let wide = next_stop(self.tab, at) - at;
+                at += wide;
                 if f.end <= ink {
                     width = at;
                 }
+                self.fragments[n].width = wide;
             } else {
-                let start = at;
-                for cluster in self.clusters(block as u32, &f) {
-                    at += cluster.advance;
-                    if cluster.start < ink || f.kind == Kind::Mark {
-                        width = at;
-                    }
-                }
-                f.width = at - start;
+                let ink = if f.kind == Kind::Mark { u32::MAX } else { ink };
+                let (end, before) = self.clusters(block as u32, f).sum(at, ink);
+                at = end;
+                width = before.unwrap_or(width);
+                self.fragments[n].width = at - start;
             }
-            self.fragments[n] = f;
         }
         bidi::reorder(&mut self.fragments[first..], |f| f.level);
         // From right to left, spaces at the end hang out on the left.
@@ -652,22 +726,12 @@ impl Paragraph {
         } else {
             glyphs_of(glyphs, run.rtl(), from..to)
         };
-        self.fragments.push(Fragment {
-            start: from,
-            end: to,
-            glyphs: (
-                run.glyphs.0 + glyphs.start as u32,
-                run.glyphs.0 + glyphs.end as u32,
-            ),
-            extra: false,
-            x: 0.0,
-            width: 0.0,
-            style: run.style,
-            font: run.font,
-            rtl: run.rtl(),
-            level,
-            kind: run.kind,
-        });
+        let glyphs = (
+            run.glyphs.0 + glyphs.start as u32,
+            run.glyphs.0 + glyphs.end as u32,
+        );
+        self.fragments
+            .push(run.fragment(from..to, glyphs, false, level));
         self.reshape(db, block, run, to..end, level);
     }
 
@@ -677,25 +741,17 @@ impl Paragraph {
         }
         let first = self.extra.len() as u32;
         let style = &self.looks[run.style as usize].text;
-        db.shape(
+        let simple = db.shape(
             &self.blocks[block],
             run,
             style,
             range.clone(),
             &mut self.extra,
         );
+        let glyphs = (first, self.extra.len() as u32);
         self.fragments.push(Fragment {
-            start: range.start,
-            end: range.end,
-            glyphs: (first, self.extra.len() as u32),
-            extra: true,
-            x: 0.0,
-            width: 0.0,
-            style: run.style,
-            font: run.font,
-            rtl: run.rtl(),
-            level,
-            kind: run.kind,
+            simple,
+            ..run.fragment(range, glyphs, true, level)
         });
     }
 
@@ -722,6 +778,7 @@ impl Paragraph {
             style,
             font: self.looks[style as usize].font,
             rtl: false,
+            simple: false,
             level,
             kind: Kind::Mark,
         });
@@ -742,16 +799,19 @@ impl Paragraph {
             self.size.width
         };
         for n in 0..self.lines.len() {
-            let mut line = self.lines[n];
+            let line = &self.lines[n];
             // Aligning again only happens when all lines are hard, and those aren't justified.
             if self.style.align == Align::Justify
                 && !line.hard
                 && line.width < room
                 && line.stretch == 0.0
             {
+                let mut line = *line;
                 let free = room - line.width;
                 self.stretch(&mut line, free);
+                self.lines[n] = line;
             }
+            let line = &mut self.lines[n];
             // Text that is too wide keeps to the side where reading starts.
             let free = room - line.width;
             let start = if line.rtl { free } else { 0.0 };
@@ -760,7 +820,6 @@ impl Paragraph {
                 Align::End if free > 0.0 => free - start,
                 _ => start,
             };
-            self.lines[n] = line;
         }
     }
 

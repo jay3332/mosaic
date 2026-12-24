@@ -58,7 +58,18 @@ impl Dice {
     }
 
     fn text(&mut self) -> String {
-        let words = ["", "a", "word", "two words", "Save", "a\nb", "x\n\ny z", "99+", "  ", "long long long"];
+        let words = [
+            "",
+            "a",
+            "word",
+            "two words",
+            "Save",
+            "a\nb",
+            "x\n\ny z",
+            "99+",
+            "  ",
+            "long long long",
+        ];
         words[self.below(words.len() as u64) as usize].into()
     }
 
@@ -118,7 +129,9 @@ fn random_run<'p>(
     };
     for theme in &program.themes {
         let is_it = Leaf::Truth(dice.one_in(2));
-        example.leaves.insert(format!("theme {}", theme.name), is_it);
+        example
+            .leaves
+            .insert(format!("theme {}", theme.name), is_it);
     }
     loop {
         let mut run = Replay::new(program, comp, example.clone(), None, names).ok()?;
@@ -177,12 +190,11 @@ fn what_is_proved_holds_in_random_runs() {
                     continue;
                 }
                 statements += proved.len();
-                let mut dice = Dice(from * 0x9e37_79b9_7f4a_7c15 ^ comp.0 as u64 ^ 0x5bd1_e995);
+                let mut dice = Dice((from * 0x9e37_79b9_7f4a_7c15) ^ comp.0 as u64 ^ 0x5bd1_e995);
                 let mut done = 0;
                 for _ in 0..runs * 20 {
                     tried += 1;
-                    let run =
-                        random_run(&program, comp, &spec.givens, &proved, &names, &mut dice);
+                    let run = random_run(&program, comp, &spec.givens, &proved, &names, &mut dice);
                     let Some(mut run) = run else { continue };
                     for code in &proved {
                         // What the model doesn't follow in a run, it doesn't follow in a proof either.
@@ -204,7 +216,9 @@ fn what_is_proved_holds_in_random_runs() {
                     }
                 }
                 if done < runs / 4 {
-                    rare.push(format!("{file}.{name}: only {done} runs meet its conditions"));
+                    rare.push(format!(
+                        "{file}.{name}: only {done} runs meet its conditions"
+                    ));
                 }
             }
         }

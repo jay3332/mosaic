@@ -5,11 +5,12 @@ use std::collections::HashMap;
 use mosaic_abi::Role;
 use mosaic_base::{BitSet, FileId, IndexVec, Symbol};
 use mosaic_ir::builder::{Builder, make, steps};
-use mosaic_ir::{
-    BlockId, Case, CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Dim, Event, ExprKind, Field, Func, FuncBody, FuncId,
-    Handler, HandlerEvent, Implements, Local, LocalId, Program, Prop, Service, ServiceId, Ty, TyId, TypeTable as T, Watch,
-};
 use mosaic_ir::validate::{Stage, validate};
+use mosaic_ir::{
+    BlockId, Case, CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Dim, Event,
+    ExprKind, Field, Func, FuncBody, FuncId, Handler, HandlerEvent, Implements, Local, LocalId,
+    Program, Prop, Service, ServiceId, Ty, TyId, TypeTable as T, Watch,
+};
 use mosaic_syntax::ast::{self, ItemKind, MemberKind, TypeKind};
 
 use super::program::BuiltIn;
@@ -38,11 +39,23 @@ pub struct Env {
 
 impl Env {
     pub fn new(comp: Option<CompId>, ret: TyId) -> Self {
-        Self { comp, block: BlockId(0), names: Vec::new(), locals: IndexVec::new(), visible: Vec::new(), ret }
+        Self {
+            comp,
+            block: BlockId(0),
+            names: Vec::new(),
+            locals: IndexVec::new(),
+            visible: Vec::new(),
+            ret,
+        }
     }
 
     pub fn local(&mut self, name: Symbol, ty: TyId, mutable: bool) -> LocalId {
-        let id = self.locals.push(Local { name, ty, mutable, span: Default::default() });
+        let id = self.locals.push(Local {
+            name,
+            ty,
+            mutable,
+            span: Default::default(),
+        });
         self.visible.push((name, id));
         id
     }
@@ -88,24 +101,36 @@ pub fn lower(source: &str) -> Program {
     lower.common_types();
     let mut library = parse(super::PRELUDE);
     for text in super::LIBRARY {
-        let known: Vec<Symbol> = library.items.iter().map(|item| name_of(&item.kind)).collect();
+        let known: Vec<Symbol> = library
+            .items
+            .iter()
+            .map(|item| name_of(&item.kind))
+            .collect();
         let module = parse(text);
         lower.learn(&module);
-        library.items.extend(module.items.into_iter().filter(|item| {
-            let name = name_of(&item.kind);
-            let is_plain = match &item.kind {
-                ItemKind::Struct(s) => s.generics.is_empty(),
-                ItemKind::Enum(e) => e.generics.is_empty(),
-                _ => false,
-            };
-            is_plain && !known.contains(&name) && !["Role", "Request", "Response", "HttpError", "FileError"].contains(&name.as_str())
-        }));
+        library
+            .items
+            .extend(module.items.into_iter().filter(|item| {
+                let name = name_of(&item.kind);
+                let is_plain = match &item.kind {
+                    ItemKind::Struct(s) => s.generics.is_empty(),
+                    ItemKind::Enum(e) => e.generics.is_empty(),
+                    _ => false,
+                };
+                is_plain
+                    && !known.contains(&name)
+                    && !["Role", "Request", "Response", "HttpError", "FileError"]
+                        .contains(&name.as_str())
+            }));
     }
     lower.module(&library);
     lower.module(&parse(source));
     let program = lower.b.finish();
     let errors = validate(&program, Stage::Mono);
-    let shown = std::env::var("SHOW").map_or_else(|_| "SHOW=1 shows the program".to_owned(), |_| mosaic_ir::print::program(&program));
+    let shown = std::env::var("SHOW").map_or_else(
+        |_| "SHOW=1 shows the program".to_owned(),
+        |_| mosaic_ir::print::program(&program),
+    );
     assert!(errors.is_empty(), "{errors:#?}\n{shown}");
     program
 }
@@ -145,14 +170,21 @@ impl Lower {
         let bytes = self.b.list(byte);
         self.types.insert("Bytes".into(), bytes);
         for name in ["image", "Theme", "Found", "Canvas", "Child"] {
-            let id = self.b.program.opaques.push(mosaic_ir::Opaque { name: name.into(), foreign: None, close: None });
+            let id = self.b.program.opaques.push(mosaic_ir::Opaque {
+                name: name.into(),
+                foreign: None,
+                close: None,
+            });
             let ty = self.b.ty(Ty::Opaque(id));
             self.types.insert(name.into(), ty);
         }
         let child = self.named("Child");
         let children = self.b.list(child);
         self.types.insert("Children".into(), children);
-        let roles: Vec<(&str, &[TyId])> = Role::ALL.iter().map(|role| (role.name(), &[][..])).collect();
+        let roles: Vec<(&str, &[TyId])> = Role::ALL
+            .iter()
+            .map(|role| (role.name(), &[][..]))
+            .collect();
         let role = self.b.enumeration("Role", &[], &roles);
         let role = self.b.enum_ty(role);
         self.types.insert("Role".into(), role);
@@ -172,14 +204,25 @@ impl Lower {
                     ("Map", [key, value]) => Ty::Map(*key, *value),
                     ("Set", [item]) => Ty::Set(*item),
                     ("Load", [value, error]) => return self.load(*value, *error),
-                    _ => return *self.types.get(&name).unwrap_or_else(|| panic!("no type {name}")),
+                    _ => {
+                        return *self
+                            .types
+                            .get(&name)
+                            .unwrap_or_else(|| panic!("no type {name}"));
+                    }
                 }
             }
             TypeKind::Optional(inner) => Ty::Optional(self.ty(inner)),
             TypeKind::Tuple(parts) => Ty::Tuple(parts.iter().map(|part| self.ty(part)).collect()),
-            TypeKind::Func { is_async, params, ret } => {
-                Ty::Func { is_async: *is_async, params: params.iter().map(|param| self.ty(param)).collect(), ret: self.ty(ret) }
-            }
+            TypeKind::Func {
+                is_async,
+                params,
+                ret,
+            } => Ty::Func {
+                is_async: *is_async,
+                params: params.iter().map(|param| self.ty(param)).collect(),
+                ret: self.ty(ret),
+            },
             TypeKind::Error => panic!("a broken type"),
         };
         self.b.ty(made)
@@ -191,7 +234,11 @@ impl Lower {
         if let Some(id) = self.made.get(&name) {
             return TyId(*id);
         }
-        let id = self.b.enumeration("Load", &[], &[("loading", &[]), ("failed", &[error]), ("ready", &[value])]);
+        let id = self.b.enumeration(
+            "Load",
+            &[],
+            &[("loading", &[]), ("failed", &[error]), ("ready", &[value])],
+        );
         let ty = self.b.enum_ty(id);
         self.made.insert(name, ty.0);
         ty
@@ -219,7 +266,8 @@ impl Lower {
                         cells: Vec::new(),
                         default: None,
                     };
-                    self.services.insert(s.name.name, self.b.program.services.next_id());
+                    self.services
+                        .insert(s.name.name, self.b.program.services.next_id());
                     self.b.program.services.push(service);
                 }
                 _ => {}
@@ -232,8 +280,14 @@ impl Lower {
                 ItemKind::Context(c) => {
                     let ty = self.ty(&c.ty);
                     let default = self.code(&mut Env::new(None, T::VOID), &c.default, Some(ty));
-                    let context = mosaic_ir::Context { name: c.name.name, ty, default, span: item.span };
-                    self.contexts.insert(c.name.name, self.b.program.contexts.next_id());
+                    let context = mosaic_ir::Context {
+                        name: c.name.name,
+                        ty,
+                        default,
+                        span: item.span,
+                    };
+                    self.contexts
+                        .insert(c.name.name, self.b.program.contexts.next_id());
                     self.b.program.contexts.push(context);
                 }
                 _ => {}
@@ -314,7 +368,11 @@ impl Lower {
                 let mut env = Env::new(None, T::VOID);
                 let body = self.block(&mut env, &test.body, None);
                 self.set_body(id, env, body, true);
-                let test = mosaic_ir::Test { name: test.name.value.clone(), func: id, span: item.span };
+                let test = mosaic_ir::Test {
+                    name: test.name.value.clone(),
+                    func: id,
+                    span: item.span,
+                };
                 self.b.program.tests.push(test);
             }
         }
@@ -322,10 +380,16 @@ impl Lower {
 
     fn fields(&mut self, s: &ast::Struct) {
         let name = s.name.name;
-        let Ty::Struct(id, _) = *self.b.program.types.get(self.types[&name]) else { unreachable!() };
+        let Ty::Struct(id, _) = *self.b.program.types.get(self.types[&name]) else {
+            unreachable!()
+        };
         for (i, field) in s.fields.iter().enumerate() {
             let ty = self.ty(&field.ty);
-            self.b.program.structs[id].fields.push(Field { name: field.name.name, ty, default: None });
+            self.b.program.structs[id].fields.push(Field {
+                name: field.name.name,
+                ty,
+                default: None,
+            });
             if let Some(default) = &field.default {
                 self.defaults.insert((name, i), default.clone());
             }
@@ -333,10 +397,19 @@ impl Lower {
     }
 
     fn cases(&mut self, e: &ast::Enum) {
-        let Ty::Enum(id, _) = *self.b.program.types.get(self.types[&e.name.name]) else { unreachable!() };
+        let Ty::Enum(id, _) = *self.b.program.types.get(self.types[&e.name.name]) else {
+            unreachable!()
+        };
         for case in &e.cases {
-            let payload = case.payload.iter().map(|(name, ty)| (name.map(|name| name.name), self.ty(ty))).collect();
-            self.b.program.enums[id].cases.push(Case { name: case.name.name, payload });
+            let payload = case
+                .payload
+                .iter()
+                .map(|(name, ty)| (name.map(|name| name.name), self.ty(ty)))
+                .collect();
+            self.b.program.enums[id].cases.push(Case {
+                name: case.name.name,
+                payload,
+            });
         }
     }
 
@@ -353,8 +426,13 @@ impl Lower {
 
     fn property(&mut self, id: CompId, param: &ast::Param) {
         let ty = param.ty.as_ref().map(|ty| self.ty(ty)).expect("a type");
-        let cell = self.b.cell(id, param.name.name.as_str(), ty, CellKind::Prop);
-        let default = param.default.as_ref().map(|value| self.code(&mut Env::new(None, T::VOID), value, Some(ty)));
+        let cell = self
+            .b
+            .cell(id, param.name.name.as_str(), ty, CellKind::Prop);
+        let default = param
+            .default
+            .as_ref()
+            .map(|value| self.code(&mut Env::new(None, T::VOID), value, Some(ty)));
         self.comp(id).props.push(Prop { cell, default });
         self.infos[id].cells.insert(param.name.name, cell);
         self.infos[id].props.push((param.name.name, cell));
@@ -366,19 +444,36 @@ impl Lower {
         if !phases.is_empty() {
             let start = Code::constant(mosaic_ir::builder::int(0));
             let phase = self.b.cell(id, "phase", T::INT, CellKind::State(start));
-            self.comp(id).kind = CompKind::Gesture { phase, phases: Vec::new() };
+            self.comp(id).kind = CompKind::Gesture {
+                phase,
+                phases: Vec::new(),
+            };
             self.infos[id].phases = phases.iter().map(|phase| phase.name.name).collect();
         }
         for member in members {
             match &member.kind {
                 MemberKind::Property(param) => self.property(id, param),
                 MemberKind::State(decl) | MemberKind::Computed { decl, .. } => {
-                    let cell = self.b.cell(id, decl.name.name.as_str(), T::ERROR, CellKind::Prop);
+                    let cell = self
+                        .b
+                        .cell(id, decl.name.name.as_str(), T::ERROR, CellKind::Prop);
                     self.infos[id].cells.insert(decl.name.name, cell);
                 }
-                MemberKind::Event { name, optional, params } => {
-                    let params = params.iter().map(|p| (p.name.name, self.ty(p.ty.as_ref().expect("a type")))).collect();
-                    let event = Event { name: name.name, params, optional: *optional, span: member.span };
+                MemberKind::Event {
+                    name,
+                    optional,
+                    params,
+                } => {
+                    let params = params
+                        .iter()
+                        .map(|p| (p.name.name, self.ty(p.ty.as_ref().expect("a type"))))
+                        .collect();
+                    let event = Event {
+                        name: name.name,
+                        params,
+                        optional: *optional,
+                        span: member.span,
+                    };
                     self.comp(id).events.push(event);
                 }
                 MemberKind::Consume(names) => {
@@ -399,23 +494,47 @@ impl Lower {
     fn consume(&mut self, id: CompId, name: Symbol) {
         if let Some(context) = self.contexts.get(&name) {
             let (context, ty) = (*context, self.b.program.contexts[*context].ty);
-            let cell = self.b.cell(id, name.as_str(), ty, CellKind::Context(context));
+            let cell = self
+                .b
+                .cell(id, name.as_str(), ty, CellKind::Context(context));
             self.infos[id].cells.insert(name, cell);
             return;
         }
-        let service = *self.services.get(&name).unwrap_or_else(|| panic!("no service {name}"));
+        let service = *self
+            .services
+            .get(&name)
+            .unwrap_or_else(|| panic!("no service {name}"));
         self.comp(id).consumes.push(service);
         self.infos[id].consumes.push(name);
     }
 
     fn signature(&mut self, f: &ast::Func, comp: Option<CompId>, prefix: &str) -> FuncId {
-        let params: Vec<(String, TyId)> =
-            f.params.iter().map(|p| (p.name.name.as_str().to_owned(), self.ty(p.ty.as_ref().expect("a type")))).collect();
-        let params: Vec<(&str, TyId)> = params.iter().map(|(name, ty)| (name.as_str(), *ty)).collect();
+        let params: Vec<(String, TyId)> = f
+            .params
+            .iter()
+            .map(|p| {
+                (
+                    p.name.name.as_str().to_owned(),
+                    self.ty(p.ty.as_ref().expect("a type")),
+                )
+            })
+            .collect();
+        let params: Vec<(&str, TyId)> = params
+            .iter()
+            .map(|(name, ty)| (name.as_str(), *ty))
+            .collect();
         let ret = f.ret.as_ref().map_or(T::VOID, |ret| self.ty(ret));
         let name = f.name.name.as_str();
-        let full = if prefix.is_empty() { name.to_owned() } else { format!("{}.{name}", prefix.to_lowercase()) };
-        let id = if f.is_intrinsic { self.b.intrinsic(&full, &params, ret) } else { self.b.declare(&full, &params, ret) };
+        let full = if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{}.{name}", prefix.to_lowercase())
+        };
+        let id = if f.is_intrinsic {
+            self.b.intrinsic(&full, &params, ret)
+        } else {
+            self.b.declare(&full, &params, ret)
+        };
         let func = self.func(id);
         func.is_async = f.is_async;
         func.owner = comp.map(|comp| (comp, BlockId(0)));
@@ -428,7 +547,10 @@ impl Lower {
 
     /// The interface of a service, and how an implementation fulfils one.
     fn service(&mut self, s: &ast::Service) {
-        let of = s.implements.as_ref().map_or(s.name.name, |path| path.parts[0].name);
+        let of = s
+            .implements
+            .as_ref()
+            .map_or(s.name.name, |path| path.parts[0].name);
         let id = self.services[&of];
         let comp = self.comps.get(&s.name.name).copied();
         if s.implements.is_none() {
@@ -452,7 +574,11 @@ impl Lower {
             }
         }
         let Some(comp) = comp else { return };
-        let cells = self.b.program.services[id].cells.iter().map(|(name, _)| self.infos[comp].cells[name]).collect();
+        let cells = self.b.program.services[id]
+            .cells
+            .iter()
+            .map(|(name, _)| self.infos[comp].cells[name])
+            .collect();
         let methods = self.b.program.services[id].methods.clone();
         let methods = methods.into_iter().map(|func| {
             let name = self.func(func).name;
@@ -460,7 +586,11 @@ impl Lower {
             self.infos[comp].funcs[&Symbol::from(short)]
         });
         let methods = methods.collect();
-        self.comp(comp).implements = Some(Implements { service: id, methods, cells });
+        self.comp(comp).implements = Some(Implements {
+            service: id,
+            methods,
+            cells,
+        });
     }
 
     /// Types of cells: first those that are written down or follow from a value or a call, then of what is computed from them.
@@ -469,7 +599,10 @@ impl Lower {
             for member in members {
                 let (decl, kind) = match &member.kind {
                     MemberKind::State(decl) => (decl, 0),
-                    MemberKind::Computed { is_async: true, decl } => (decl, 1),
+                    MemberKind::Computed {
+                        is_async: true,
+                        decl,
+                    } => (decl, 1),
                     MemberKind::Computed { decl, .. } => (decl, 2),
                     _ => continue,
                 };
@@ -505,10 +638,13 @@ impl Lower {
                     let cell = self.infos[id].cells[&decl.name.name];
                     let ty = self.comp(id).cells[cell].ty;
                     let kind = match &member.kind {
-                        MemberKind::State(_) => CellKind::State(self.code(&mut env, &decl.value, Some(ty))),
-                        MemberKind::Computed { is_async: true, .. } => {
-                            CellKind::Async { call: self.code(&mut env, &decl.value, None), fallible: false }
+                        MemberKind::State(_) => {
+                            CellKind::State(self.code(&mut env, &decl.value, Some(ty)))
                         }
+                        MemberKind::Computed { is_async: true, .. } => CellKind::Async {
+                            call: self.code(&mut env, &decl.value, None),
+                            fallible: false,
+                        },
                         _ => CellKind::Computed(self.code(&mut env, &decl.value, Some(ty))),
                     };
                     self.comp(id).cells[cell].kind = kind;
@@ -532,7 +668,10 @@ impl Lower {
         }
         if !phases.is_empty() {
             let phases = phases.iter().map(|phase| {
-                let handlers = phase.handlers.iter().map(|handler| self.handler(&Env::new(Some(id), T::VOID), handler, None));
+                let handlers = phase
+                    .handlers
+                    .iter()
+                    .map(|handler| self.handler(&Env::new(Some(id), T::VOID), handler, None));
                 handlers.collect::<Vec<Handler>>()
             });
             let filled: Vec<Vec<Handler>> = phases.collect();
@@ -566,7 +705,11 @@ impl Lower {
         let func = self.func(id);
         let mut env = Env::new(func.owner.map(|(comp, _)| comp), func.ret);
         env.locals = func.locals.clone();
-        env.visible = env.locals.iter_enumerated().map(|(id, local)| (local.name, id)).collect();
+        env.visible = env
+            .locals
+            .iter_enumerated()
+            .map(|(id, local)| (local.name, id))
+            .collect();
         let ret = env.ret;
         let body = match body {
             ast::FuncBody::Expr(e) => self.expr(&mut env, e, Some(ret)),
@@ -580,28 +723,49 @@ impl Lower {
         func.locals = env.locals;
         // A value that nobody wants is dropped.
         let is_wrong = func.ret == T::VOID && body.ty != T::VOID && body.ty != T::NEVER;
-        func.body = FuncBody::Expr(if is_wrong { steps(vec![mosaic_ir::builder::discard(body)]) } else { body });
+        func.body = FuncBody::Expr(if is_wrong {
+            steps(vec![mosaic_ir::builder::discard(body)])
+        } else {
+            body
+        });
         func.is_async = is_async;
     }
 
     /// A handler. Its parameters are those of the event of the component, or what the runtime tells about a built-in event.
     pub fn handler(&mut self, around: &Env, handler: &ast::Handler, of: Option<CompId>) -> Handler {
         let name = handler.event.name;
-        let own = of.and_then(|comp| self.b.program.comps[comp].events.iter().position(|event| event.name == name));
+        let own = of.and_then(|comp| {
+            self.b.program.comps[comp]
+                .events
+                .iter()
+                .position(|event| event.name == name)
+        });
         let (event, params) = match own {
             Some(i) => {
                 let event = &self.b.program.comps[of.expect("it has the event")].events[i];
-                (HandlerEvent::Comp(i as u32), event.params.iter().map(|(_, ty)| *ty).collect())
+                (
+                    HandlerEvent::Comp(i as u32),
+                    event.params.iter().map(|(_, ty)| *ty).collect(),
+                )
             }
             None => {
-                let event = mosaic_abi::EventId::from_name(name.as_str()).unwrap_or_else(|| panic!("no event {name}"));
+                let event = mosaic_abi::EventId::from_name(name.as_str())
+                    .unwrap_or_else(|| panic!("no event {name}"));
                 (HandlerEvent::Scene(event), self.event_params(name.as_str()))
             }
         };
         let id = self.b.declare(&format!("on {name}"), &[], T::VOID);
-        let mut env = Env { ret: T::VOID, locals: IndexVec::new(), visible: Vec::new(), ..around.clone() };
+        let mut env = Env {
+            ret: T::VOID,
+            locals: IndexVec::new(),
+            visible: Vec::new(),
+            ..around.clone()
+        };
         for (i, ty) in params.iter().enumerate() {
-            let name = handler.params.get(i).map_or(Symbol::from("_"), |param| param.name);
+            let name = handler
+                .params
+                .get(i)
+                .map_or(Symbol::from("_"), |param| param.name);
             env.local(name, *ty, false);
         }
         self.func(id).params = params.len() as u32;
@@ -615,7 +779,11 @@ impl Lower {
         let body = self.block(&mut env, &handler.body, wants_result.then_some(T::BOOL));
         let is_async = format!("{:?}", handler.body).contains("Await(");
         self.set_body(id, env, body, is_async);
-        Handler { event, func: id, span: handler.span }
+        Handler {
+            event,
+            func: id,
+            span: handler.span,
+        }
     }
 
     fn event_params(&mut self, name: &str) -> Vec<TyId> {
@@ -634,9 +802,17 @@ impl Lower {
     }
 
     pub fn code(&mut self, env: &mut Env, e: &ast::Expr, want: Option<TyId>) -> Code {
-        let mut inner = Env { locals: IndexVec::new(), visible: Vec::new(), ..env.clone() };
+        let mut inner = Env {
+            locals: IndexVec::new(),
+            visible: Vec::new(),
+            ..env.clone()
+        };
         let expr = self.expr(&mut inner, e, want);
-        Code { locals: inner.locals, expr, deps: BitSet::new() }
+        Code {
+            locals: inner.locals,
+            expr,
+            deps: BitSet::new(),
+        }
     }
 
     /// A function of the library, which is declared when it is first used.

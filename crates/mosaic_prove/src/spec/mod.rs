@@ -287,7 +287,9 @@ impl Machine<'_> {
             let value = self.g.cx.loose_truth(why);
             // Nothing is wrong with the items of an empty list.
             let none = self.g.cx.le(&list.count, &0.into());
-            self.g.cx.fact(none.implies(if q.exists { !&value } else { value.clone() }));
+            self.g
+                .cx
+                .fact(none.implies(if q.exists { !&value } else { value.clone() }));
             self.follow_quantifier(q, list, &value, frame);
             return value;
         }
@@ -317,7 +319,15 @@ impl Machine<'_> {
         }
         let mut found = Vec::new();
         let mut needs = 0;
-        self.tuples(q, &each, &Formula::TRUE, frame, side, &mut needs, &mut found);
+        self.tuples(
+            q,
+            &each,
+            &Formula::TRUE,
+            frame,
+            side,
+            &mut needs,
+            &mut found,
+        );
         let ones = if q.exists {
             Formula::or(found)
         } else {

@@ -157,6 +157,7 @@ void mos_free_deep(void *block, const void *how, mos_freeing *free);
 
 MOS_NORETURN MOS_COLD void mos_stop(const char *code, const char *message, size_t bytes, mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_text(const char *code, const char *message, mos_at at); // for messages known when compiling
+MOS_NORETURN MOS_COLD void mos_stop_memory(void);
 MOS_NORETURN MOS_COLD void mos_stop_overflow(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_zero(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_shift(mos_at at);
@@ -165,9 +166,11 @@ MOS_NORETURN MOS_COLD void mos_stop_deep(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_index(int32_t index, uint32_t count, mos_at at);
 
 // At the start of functions that can call themselves, also through others: stops before the stack is full. The library sets the lowest address that
-// may be used; without it nothing is checked.
+// may be used, with some room left for itself; without it nothing is checked. In WebAssembly this is the stack in memory, which starts at `__stack_low`
+// and is for arrays and what has an address: the engine keeps the rest and stops the program itself. Link with `--stack-first`, because otherwise
+// calls that are too deep and not checked write over the data of the program.
 extern const char *mos_stack_end;
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+#if defined(__GNUC__) || defined(__clang__)
 #define MOS_CHECK_DEPTH(at) \
   do { \
     if (MOS_UNLIKELY((const char *)__builtin_frame_address(0) < mos_stack_end)) mos_stop_deep(at); \
@@ -178,7 +181,7 @@ extern const char *mos_stack_end;
     char here; \
     if ((const char *)&here < mos_stack_end) mos_stop_deep(at); \
   } while (0)
-#else // the engine that runs WebAssembly has a stack of its own, and stops the program itself
+#else
 #define MOS_CHECK_DEPTH(at) ((void)0)
 #endif
 
@@ -205,7 +208,7 @@ MOS_OPTIONAL(mos_opt_f64, double);
 #define MOS_NO_CASE UINT8_MAX
 
 // Hashes -------------------------------------------------------------------------------------------------------------
-// 32 bits, the same on every target. Never 0, which maps use for removed entries.
+// 32 bits, the same on every target. Never 0, which maps use for removed entries. Keys that are the same have the same hash.
 
 MOS_INLINE uint32_t mos_hash_u64(uint64_t x) {
   x *= UINT64_C(0x9E3779B97F4A7C15);

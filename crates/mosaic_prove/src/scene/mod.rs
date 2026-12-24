@@ -226,7 +226,9 @@ impl Machine<'_> {
                 self.instance(comp, &name, Some(scope), &[], at, outer);
             }
             View::If { .. } | View::Match { .. } => {
-                self.branches(view, scope, at, &mut |m, inner, at| m.show_block(inner, at, outer));
+                self.branches(view, scope, at, &mut |m, inner, at| {
+                    m.show_block(inner, at, outer)
+                });
             }
             View::For {
                 iter,
@@ -444,7 +446,12 @@ impl Machine<'_> {
         let at = &At {
             prefix: format!("{path}/").into(),
             loops: "".into(),
-            root_of: at.root_of.iter().chain([inner.instance()]).cloned().collect(),
+            root_of: at
+                .root_of
+                .iter()
+                .chain([inner.instance()])
+                .cloned()
+                .collect(),
             ..at.clone()
         };
         self.scene.inside.push(usage.comp);
@@ -532,9 +539,7 @@ impl Machine<'_> {
         seen: Seen,
         at: &At,
     ) -> NodeId {
-        let id = self
-            .g
-            .add(at.parent, kind, style, content, at.when.clone());
+        let id = self.g.add(at.parent, kind, style, content, at.when.clone());
         debug_assert_eq!(id.0 as usize, self.scene.nodes.len());
         self.scene.nodes.push(seen);
         for instance in at.root_of.iter() {

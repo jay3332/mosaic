@@ -175,14 +175,11 @@ impl Geometry {
                 most
             };
             ascent = most(self, false);
-            let loose_group = self
-                .inside(id)
-                .iter()
-                .any(|c| matches!(c, Child::Rest(_)));
+            let loose_group = self.inside(id).iter().any(|c| matches!(c, Child::Rest(_)));
             if loose_group {
                 let why = self.cx.note("the baselines of a list of items");
                 let more = self.cx.loose_real(why, Range::from(0));
-                ascent = ascent + more;
+                ascent += more;
             }
             let descent = most(self, true);
             heights.push(self.cx.only_if(&any, &ascent + descent));

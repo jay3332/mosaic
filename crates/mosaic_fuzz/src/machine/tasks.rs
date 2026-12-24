@@ -404,9 +404,4 @@ impl<'p> Eval<'p> {
             Ok(Value::Task(this.start(owner, TaskCode::Func(func), frame, told)?))
         })
     }
-
-    /// `task.cancel()` doesn't exist in the language: tasks end with their owner.
-    pub fn cancel_task(&mut self, _task: usize) -> Outcome {
-        panic!("a program can't cancel a task")
-    }
 }

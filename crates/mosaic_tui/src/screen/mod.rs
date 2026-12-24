@@ -45,6 +45,8 @@ pub struct Screen {
     pictures: Pictures,
     /// The color behind everything.
     page: u32,
+    /// The cells of what has the focus, and those around it.
+    focus: IRect,
     /// The columns of each row that may be different.
     dirty: Vec<(i32, i32)>,
     scrolls: Vec<Scroll>,
@@ -79,6 +81,7 @@ impl Screen {
             out: Out::new(in_lines),
             lines: in_lines.then_some((0, 0)),
             is_stale: true,
+            focus: IRect::default(),
         };
         screen.set_capabilities(capabilities);
         screen
@@ -217,6 +220,15 @@ impl Screen {
             let area = cells(&m.area).intersect(&self.back.bounds());
             let (x, y) = (m.x / 8, m.y / 16);
             self.back.shift(area, x, y);
+            if !area.intersect(&self.focus).is_empty() {
+                let f = self.focus;
+                self.focus = f.union(&IRect {
+                    left: f.left + x,
+                    top: f.top + y,
+                    right: f.right + x,
+                    bottom: f.bottom + y,
+                });
+            }
             self.touch(area);
             if x == 0 && y != 0 && self.lines.is_none() {
                 self.scrolls.push(Scroll { area, by: y });
@@ -228,10 +240,15 @@ impl Screen {
         let look = self.look();
         for part in damage {
             // What is next to it may join lines with it.
-            let area = cells(part).grow(1).intersect(&self.back.bounds());
+            let mut area = cells(part).grow(1).intersect(&self.back.bounds());
+            // How the focus is shown depends on all of what has it.
+            if !area.intersect(&self.focus).is_empty() {
+                area = area.union(&self.focus).intersect(&self.back.bounds());
+                self.focus = IRect::default();
+            }
             self.touch(area);
             let names = [&mut self.clusters, &mut self.links];
-            let mut drawer = Drawer::new(&mut self.back, names, &mut self.pictures, look, &mut self.page);
+            let mut drawer = Drawer::new(&mut self.back, names, &mut self.pictures, look, &mut self.page, &mut self.focus);
             let px = IRect {
                 left: area.left * 8,
                 top: area.top * 16,

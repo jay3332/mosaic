@@ -86,7 +86,9 @@ impl Machine<'_> {
     pub(crate) fn line_of(&mut self, font: &Value) -> Term {
         let line = self.font_part(font, 2);
         let line = self.num(&line);
-        self.g.cx.clamp(line, Some(Term::zero()), Some(100_000.into()))
+        self.g
+            .cx
+            .clamp(line, Some(Term::zero()), Some(100_000.into()))
     }
 
     /// The fonts that a value can be, as far as widths are concerned.
@@ -411,7 +413,9 @@ impl Machine<'_> {
                 };
                 let size = m.part(&setting.value, 1, TypeTable::FLOAT);
                 let size = m.num(&size);
-                let size = m.g.cx.clamp(size, Some(Term::zero()), Some(1_000_000.into()));
+                let size =
+                    m.g.cx
+                        .clamp(size, Some(Term::zero()), Some(1_000_000.into()));
                 Content::Icon(m.g.cx.only_if(&setting.set, size))
             }),
             NodeKind::Platform => Content::Unknown,
@@ -437,7 +441,10 @@ impl Machine<'_> {
     }
 }
 
-fn combined(all: &[(Formula, Vec<Term>)], choices: &[(Formula, Term)]) -> Vec<(Formula, Vec<Term>)> {
+fn combined(
+    all: &[(Formula, Vec<Term>)],
+    choices: &[(Formula, Term)],
+) -> Vec<(Formula, Vec<Term>)> {
     let mut next = Vec::new();
     for (when, parts) in all {
         for (this, value) in choices {
@@ -451,4 +458,3 @@ fn combined(all: &[(Formula, Vec<Term>)], choices: &[(Formula, Term)]) -> Vec<(F
     }
     next
 }
-

@@ -4,9 +4,10 @@ import * as m from 'mosaic';
 /** Runs `make(root)` as a program in an empty page and gives its element. */
 export const program = make => {
   const { top } = m;
-  top._in.slice().reverse().forEach(m.kill);
+  // Not one that has stopped: it may be in the middle of something.
+  if (!m.now._busy) top._in.slice().reverse().forEach(m.kill);
   top._in = [], top._path = 0, top._dirty = 0, top._scope = {}, top._made = {}, top._services = 0;
-  m.now._busy = 0, m.now._inner = undefined, m.now._later.length = 0, m.now._mounts.length = 0, m.ready.length = 0;
+  m.now._busy = 0, m.now._inner = m.now._at = undefined, m.now._late = [], m.now._later.length = 0, m.now._mounts.length = 0, m.ready.length = 0;
   Object.assign(m.now, { _starts: 0, _focus: undefined });
   if (m.now._first) m.now._first.length = 0;
   document.querySelector('#stage')?.remove();
@@ -53,6 +54,7 @@ export const listen = () => {
   }).forEach(([type, f]) => on(type, f));
   document.addEventListener('click', m.onClickOutside, true);
   document.addEventListener('pointerdown', m.onPointed, true);
+  addEventListener('resize', m.placeLayers);
 };
 /** A program that is one component with this HTML. `use(o, find)` sets the rest up. */
 export const page = (html, use) => program(up => {

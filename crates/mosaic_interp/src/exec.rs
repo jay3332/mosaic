@@ -127,12 +127,13 @@ impl Runtime {
                 macro_rules! again_if {
                     ($cond:expr, $to:expr) => {
                         if $cond {
-                            pc = $to as usize;
                             self.ticks -= 1;
                             if self.ticks == 0 {
                                 check!(self.tick());
+                                pc = $to as usize;
                                 continue 'window;
                             }
+                            pc = $to as usize;
                         }
                     };
                 }

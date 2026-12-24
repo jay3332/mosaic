@@ -5,8 +5,10 @@ use std::rc::Rc;
 
 use mosaic_interp::platform::{OperationId, Platform, Request};
 use mosaic_interp::{Code, Options, Runtime, Str, Trap};
-use mosaic_ir::Program;
+use mosaic_ir::{FuncId, Program};
+use mosaic_base::FileId;
 
+use super::check::Checker;
 use super::{Backend, Ending, Job, Outcome};
 
 /// A world with nothing but `print` and `storage`.
@@ -43,23 +45,32 @@ impl Platform for World {
 }
 
 /// Runs programs with [`mosaic_interp`].
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Interpreter;
+#[derive(Debug, Default)]
+pub struct Interpreter {
+    checker: Checker,
+}
 
 impl Interpreter {
-    /// Runs the last test of a program that is checked already.
-    pub fn run_program(program: Rc<Program>) -> Outcome {
+    /// Runs the test of a program that is checked already and whose code is in this file. Without one, it calls the function that
+    /// does everything.
+    pub fn run_program(program: &Rc<Program>, file: FileId, job: &Job) -> Outcome {
         let printed = Rc::default();
         let world = World { printed: Rc::clone(&printed), storage: Vec::new() };
         let options = Options { step_limit: Some(50_000_000), ..Options::default() };
-        let Some(test) = program.tests.len().checked_sub(1) else {
-            let end = Ending::Broken("the program has no test".to_string());
-            return Outcome { lines: Vec::new(), trees: Vec::new(), end };
+        let test = program.tests.iter().position(|t| t.span.file == file);
+        let main = job.main.as_ref().and_then(|main| {
+            program.funcs.iter().position(|f| f.span.file == file && f.name.as_str() == main)
+        });
+        let mut runtime = Runtime::new(Rc::clone(program), Box::new(world), options);
+        let result = match (test, main) {
+            (Some(test), _) => runtime.run_test(test),
+            (None, Some(main)) => runtime.call(FuncId(main as u32), &mut []).map(drop),
+            (None, None) => {
+                let end = Ending::Broken("the program has no test".to_string());
+                return Outcome { lines: Vec::new(), trees: Vec::new(), end };
+            }
         };
-        let result = {
-            let mut runtime = Runtime::new(program, Box::new(world), options);
-            runtime.run_test(test)
-        };
+        drop(runtime);
         let end = match result {
             Ok(()) => Ending::Fine,
             Err(trap) if trap.code() == Code::Interrupted => Ending::TooLong,
@@ -77,8 +88,8 @@ impl Backend for Interpreter {
     }
 
     fn run(&mut self, job: &Job) -> Outcome {
-        match super::check::accepts(&job.source) {
-            Ok(checked) => Self::run_program(Rc::new(checked.program)),
+        match self.checker.accepts(&[&job.source]).remove(0) {
+            Ok(accepted) => Self::run_program(&accepted.program, accepted.file, job),
             Err(finding) => {
                 let end = Ending::Broken(format!("{}\n{}", finding.kind, finding.detail));
                 Outcome { lines: Vec::new(), trees: Vec::new(), end }

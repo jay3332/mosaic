@@ -6,12 +6,12 @@ typedef struct {
   uint32_t count;
 } model;
 
-static const mos_char letters[] = {'a', 'b', 'a', ' ', 'z', 'A', 'Q', '0', '\n', 0xE9, 0xDF, 0x416, 0x20AC, 0x3000, 0x1F600, 0xA0};
+static const mos_char letters[] = {'a', 'b', 'a', ' ', 'z', 'A', 'Q', '0', '\n', 0, 0xE9, 0xDF, 0x416, 0x20AC, 0x3000, 0x1F600, 0xA0};
 
 static model random_model(uint32_t most, bool ascii) {
   model m;
   m.count = below(most + 1);
-  for (uint32_t i = 0; i < m.count; i++) m.at[i] = letters[below(ascii ? 9 : 16)];
+  for (uint32_t i = 0; i < m.count; i++) m.at[i] = letters[below(ascii ? 10 : 17)];
   return m;
 }
 static mos_str make(const model *m) {
@@ -72,11 +72,11 @@ static void positions(void) {
       r.count = 0;
       uint32_t pieces = 1;
       for (uint32_t i = 0; i < m.count;) {
+        if (r.count + with.count > 390) break;
         if (!at_place(&m, i, &part)) {
           r.at[r.count++] = m.at[i++];
           continue;
         }
-        if (r.count + with.count > 390) break;
         for (uint32_t j = 0; j < with.count; j++) r.at[r.count++] = with.at[j];
         i += part.count, pieces++;
       }

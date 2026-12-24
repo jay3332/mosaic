@@ -72,7 +72,7 @@ fn rounded_to_bits(value: &Rational, digits: u32) -> Rational {
     }
     // Numbers that are almost 0 are 0.
     while (value * &scale).abs() < &limit / &two && scale < Rational::from(1i64 << 40) {
-        scale = scale * &two;
+        scale *= &two;
     }
     (value * &scale + Rational::new(1, 2)).floor() / scale
 }
@@ -122,7 +122,10 @@ impl Cx {
 
     /// The same for runs in which all items of a list are alike.
     pub(crate) fn corrections_if_alike(&self, model: &Model) -> Vec<Formula> {
-        let facts = self.curves_if_alike.iter().map(|curve| curve.against(model));
+        let facts = self
+            .curves_if_alike
+            .iter()
+            .map(|curve| curve.against(model));
         let wrong = facts.filter(|facts| !facts.is_empty());
         wrong.take(MOST_CORRECTED).flatten().collect()
     }

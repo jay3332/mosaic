@@ -42,6 +42,10 @@ impl Surface {
         crate::gl::resize_canvas(width, height);
     }
 
+    pub fn size(&self, expected: (u32, u32)) -> (u32, u32) {
+        expected
+    }
+
     pub fn has_ages(&self) -> bool {
         true
     }

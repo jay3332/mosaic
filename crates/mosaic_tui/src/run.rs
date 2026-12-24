@@ -146,6 +146,8 @@ type Pasted = (RequestId, Option<String>);
 impl<A: App> Runner<A> {
     fn new(options: Options, app: A, capabilities: Capabilities, terminal: Terminal) -> Self {
         let waker = Waker(Some(terminal.waker()));
+        let mut parser = Parser::new();
+        parser.swaps_erase = terminal.swaps_erase();
         Self {
             place: Modes::place(&capabilities, &options),
             screen: Screen::new(capabilities.clone(), !options.full_screen),
@@ -153,7 +155,7 @@ impl<A: App> Runner<A> {
             options,
             app,
             terminal,
-            parser: Parser::new(),
+            parser,
             input: Vec::new(),
             output: Vec::new(),
             modes: Modes::default(),

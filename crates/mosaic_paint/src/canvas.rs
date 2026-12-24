@@ -298,15 +298,19 @@ impl Canvas<'_> {
             blur,
             ..
         } = &mut *self.r;
-        let (pixels, bounds, opacity, blend) = match from {
-            Some(layer) if layer.sigma <= 0.0 => {
-                (&layer.pixels, layer.bounds, layer.opacity, layer.blend)
+        let (shader, blend) = match from {
+            Some(layer) => {
+                let (pixels, bounds) = if layer.sigma > 0.0 {
+                    (&blur.pixels, area)
+                } else {
+                    (&layer.pixels, layer.bounds)
+                };
+                let shader = Shader::pixels(pixels, bounds, false, layer.opacity);
+                (shader, layer.blend)
             }
-            Some(layer) => (&blur.pixels, area, layer.opacity, layer.blend),
-            None => (&blur.pixels, area, 255, Blend::Normal),
+            // What is behind a shape is replaced by its blurred version, even where it isn't opaque.
+            None => (Shader::replacement(&blur.pixels, area), Blend::Normal),
         };
-        // What is behind a shape is replaced by its blurred version, even where it isn't opaque.
-        let shader = Shader::pixels(pixels, bounds, from.is_none(), opacity);
         let (mut surface, touched) = target(&mut self.base, &mut self.touched, &mut self.layers);
         let mut compose = Compose {
             k,

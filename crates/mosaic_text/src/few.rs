@@ -3,7 +3,9 @@
 use std::ops::{Deref, DerefMut};
 
 /// A list that takes no memory of its own before it has a second element. Most paragraphs are one line in one style.
+// With a number of its own to tell which it is, looking at the elements is faster.
 #[derive(Default)]
+#[repr(usize)]
 pub(crate) enum Few<T> {
     #[default]
     None,
@@ -13,12 +15,13 @@ pub(crate) enum Few<T> {
 
 impl<T> Few<T> {
     pub fn push(&mut self, value: T) {
-        match std::mem::take(self) {
+        match self {
             Self::None => *self = Self::One(value),
-            Self::One(first) => *self = Self::Many(vec![first, value]),
-            Self::Many(mut all) => {
-                all.push(value);
-                *self = Self::Many(all);
+            Self::Many(all) => all.push(value),
+            Self::One(_) => {
+                if let Self::One(first) = std::mem::take(self) {
+                    *self = Self::Many(vec![first, value]);
+                }
             }
         }
     }

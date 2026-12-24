@@ -145,6 +145,47 @@ impl<'p> Eval<'p> {
 
     /// The value of an expression.
     pub fn eval(&mut self, f: &mut Frame, e: &Expr) -> Outcome {
+        let value = self.value(f, e)?;
+        debug_assert!(
+            self.has_type(&value, &e.ty.with(&f.types)),
+            "{} has the type {} and gives {value:?}",
+            crate::print::expression(self.program, e),
+            crate::print::ty(self.program, &e.ty)
+        );
+        Ok(value)
+    }
+
+    /// Whether a value can have a type. This finds mistakes of the generator, which says a type for every expression.
+    fn has_type(&self, value: &Value, ty: &Type) -> bool {
+        match (ty, value) {
+            (Type::Param(_) | Type::Text(_) | Type::View, _) | (Type::Func(..), Value::Func(_)) => true,
+            (Type::Optional(_), Value::None) => true,
+            (Type::Optional(of), Value::Some(value)) => self.has_type(value, of),
+            (Type::Optional(_), _) => false,
+            (Type::Bool, Value::Bool(_)) | (Type::Float, Value::Float(_)) | (Type::Float32, Value::Float32(_)) => true,
+            (Type::Bytes, Value::Bytes(_)) | (Type::Char, Value::Char(_)) | (Type::Str, Value::Str(_)) => true,
+            (Type::Color, Value::Color(_)) => true,
+            (Type::Int(kind), Value::Int(is, _)) => kind == is,
+            (Type::Dim(dim), Value::Dim(is, _)) => dim == is,
+            (Type::List(of), Value::List(items)) | (Type::Set(of), Value::Set(items)) => {
+                items.iter().all(|item| self.has_type(item, of))
+            }
+            (Type::Map(key, of), Value::Map(all)) => all.iter().all(|(k, v)| self.has_type(k, key) && self.has_type(v, of)),
+            (Type::Tuple(types), Value::Tuple(parts)) => {
+                types.len() == parts.len() && types.iter().zip(&**parts).all(|(ty, part)| self.has_type(part, ty))
+            }
+            (Type::Named(def, _), Value::Struct(is, _) | Value::Enum(is, ..)) if def == is => true,
+            (Type::Named(def, _), _) => match &self.program.types[*def].shape {
+                Shape::Refined(base, ..) => self.has_type(value, base),
+                _ => false,
+            },
+            // A call whose value nobody takes.
+            (Type::Void, _) => true,
+            _ => false,
+        }
+    }
+
+    fn value(&mut self, f: &mut Frame, e: &Expr) -> Outcome {
         self.step()?;
         Ok(match &e.kind {
             Kind::Lit(value, _) => value.clone(),
@@ -372,7 +413,10 @@ impl<'p> Eval<'p> {
             }
             Kind::Lambda(lambda) => Value::Func(Rc::new(FuncValue::Lambda {
                 code: lambda.clone(),
-                captured: self.block_names(f)?.into_iter().chain(f.vars.iter().cloned()).collect(),
+                captured: match f.block {
+                    Some(_) => self.block_names(f, &crate::walk::uses(e))?.into_iter().chain(f.vars.iter().cloned()).collect(),
+                    None => f.vars.clone(),
+                },
                 types: f.types.clone(),
                 this: f.this,
             })),
@@ -414,11 +458,8 @@ impl<'p> Eval<'p> {
             Kind::Await(inner) => return self.await_(f, inner),
             Kind::Spawn(inner) => return self.spawn(f, inner),
             Kind::Sleep(_) => panic!("a sleep that isn't awaited"),
-            Kind::Cancel(task) => {
-                let Value::Task(task) = self.eval(f, task)? else { panic!("cancel() of something else") };
-                return self.cancel_task(task);
-            }
-            Kind::Raw(text) => panic!("nobody knows the value of `{text}`"),
+            // Nobody knows its value.
+            Kind::Raw(_) => return Err(Exit::Fuel),
         })
     }
 
@@ -647,7 +688,7 @@ impl<'p> Eval<'p> {
             return Ok(Ordering::Equal);
         }
         self.step()?;
-        let func = self.extended(Bound::Comparable, a).unwrap_or_else(|| panic!("{a:?} has no order"));
+        let func = self.extended(Bound::Comparable, a).unwrap_or_else(|| panic!("{a:?} has no order with {b:?}"));
         let order = self.call(&Frame::default(), func, Vec::new(), vec![b.clone()], Some(a.clone()))?;
         Ok(match order {
             Value::Enum(ORDER, case, _) => [Ordering::Less, Ordering::Equal, Ordering::Greater][case - LESS],
@@ -853,6 +894,7 @@ impl<'p> Eval<'p> {
                 let whole = self.root(f, on.root)?;
                 let before = read(&whole, &steps)?;
                 let (result, after) = self.library_mutating(before, name, args)?;
+                let after = self.paid(Ok(after))?;
                 let whole = self.root(f, on.root)?;
                 self.set_root(f, on.root, write(&whole, &steps, after)?)?;
                 if let Some((id, _)) = into {
@@ -914,7 +956,7 @@ impl<'p> Eval<'p> {
             Stmt::Break => return Err(Exit::Break),
             Stmt::Continue => return Err(Exit::Continue),
             Stmt::Defer(_) => panic!("a `defer` that isn't in a block"),
-            Stmt::Raw(text) => panic!("nobody knows what `{text}` does"),
+            Stmt::Raw(_) => return Err(Exit::Fuel),
         }
         Ok(())
     }

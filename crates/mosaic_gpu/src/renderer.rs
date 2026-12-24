@@ -9,7 +9,7 @@ use crate::device::{
     Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Filter, Format, Info, Layout, Load,
     Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Target, Texture, TextureInfo,
 };
-use crate::record::{Combine, Extra, Plain, Quad, Recorder, Uses, bytes};
+use crate::record::{Combine, Extra, Layer, Plain, Quad, Recorder, Uses, bytes};
 use crate::sheet::Sheet;
 
 /// Texels per row of the texture with numbers for shaders.
@@ -49,7 +49,8 @@ pub struct Stats {
     pub quads: u32,
     /// Bytes that went to the device: quads, numbers for shaders, masks and pictures.
     pub bytes: usize,
-    /// Pixels that shaders computed, not counting blurs. Compared to the pixels of the picture, this is the overdraw.
+    /// Pixels that shaders computed, not counting blurs. Compared to the pixels of the picture, this is the overdraw. Only
+    /// counted after [`Renderer::count_pixels`], since it takes time.
     pub pixels: u64,
     /// Pixels that were computed to blur.
     pub blurred: u64,
@@ -83,8 +84,7 @@ impl<T: Plain, N: Copy> Ring<T, N> {
     /// What is on the device, if it is right.
     fn same(&self) -> Option<N> {
         let name = self.names[self.at]?.0;
-        // Numbers that aren't equal to themselves are only sent once too often.
-        (self.now == self.before).then_some(name)
+        (bytes(&self.now) == bytes(&self.before)).then_some(name)
     }
 
     /// Goes on to the next place to use. What is in `now` counts as sent, and is in `before`.
@@ -134,11 +134,42 @@ pub struct Renderer {
     jobs: Vec<Job>,
     /// For each depth, the jobs that blur its layers.
     rounds: Vec<std::ops::Range<usize>>,
+    /// The layers that are painted, by depth.
+    order: Vec<u32>,
+    /// For each depth, where it starts in `order`.
+    starts: Vec<usize>,
     /// The rectangles that are painted.
     parts: Vec<IRect>,
     size: (u32, u32),
     stats: Stats,
+    /// Whether [`Stats::pixels`] is wanted.
+    counts: bool,
     error: Option<String>,
+}
+
+/// Lists the layers that are used by their depth, and where each depth starts, followed by the end.
+fn sort(layers: &[Layer], order: &mut Vec<u32>, starts: &mut Vec<usize>) {
+    starts.clear();
+    let all = layers.iter().enumerate().filter(|(_, l)| l.used);
+    for (_, layer) in all.clone() {
+        let depth = layer.depth as usize;
+        if starts.len() < depth + 2 {
+            starts.resize(depth + 2, 0);
+        }
+        starts[depth] += 1;
+    }
+    let mut end = 0;
+    for start in starts.iter_mut() {
+        end += *start;
+        *start = end;
+    }
+    order.clear();
+    order.resize(end, 0);
+    for (i, layer) in all.rev() {
+        let start = &mut starts[layer.depth as usize];
+        *start -= 1;
+        order[*start] = i as u32;
+    }
 }
 
 /// A pass, which starts when there is something to draw.
@@ -169,11 +200,15 @@ impl Renderer {
             blurs: Default::default(),
             jobs: Vec::new(),
             rounds: Vec::new(),
+            order: Vec::new(),
+            starts: Vec::new(),
             parts: Vec::new(),
             size: (0, 0),
             stats: Stats::default(),
+            counts: false,
             error: None,
         };
+        renderer.r.forget();
         // The others are made when they are needed for the first time.
         match renderer.pipeline(Program::Over) {
             Some(_) => Ok(renderer),
@@ -191,8 +226,16 @@ impl Renderer {
         &mut *self.device
     }
 
+    /// Whether to count [`Stats::pixels`] from now on.
+    pub fn count_pixels(&mut self, on: bool) {
+        self.counts = on;
+    }
+
     /// Starts a picture of `width` by `height` pixels, of which only `area` will be painted.
+    ///
+    /// Nothing is painted beyond [`Info::max_texture`], which is also the largest size that devices can paint on.
     pub fn paint(&mut self, width: u32, height: u32, area: IRect) -> Canvas<'_> {
+        let (width, height) = (width.min(self.r.limit), height.min(self.r.limit));
         self.size = (width, height);
         let all = IRect::new(0, 0, width as i32, height as i32);
         self.r.begin(all, all.intersect(&area));
@@ -241,7 +284,8 @@ impl Renderer {
     /// Sends the picture to the device, which paints the pixels inside `rects`, or inside a rectangle around all of them
     /// if that is less work. `load` says what is there before.
     ///
-    /// The target has to have the size that was given to [`Renderer::paint`].
+    /// The target must not be smaller than the size that was given to [`Renderer::paint`]. The picture is gone after that:
+    /// nothing happens if there was no other one since the last time.
     pub fn finish(&mut self, target: Target, rects: &[IRect], load: Load) -> Stats {
         self.stats = Stats::default();
         let mut parts = std::mem::take(&mut self.parts);
@@ -249,19 +293,27 @@ impl Renderer {
         if !parts.is_empty() {
             self.plan();
             self.send();
-            for depth in (1..self.rounds.len()).rev() {
-                self.paint_layers(depth as u32);
+            for depth in (1..self.starts.len() - 1).rev() {
+                self.paint_layers(depth);
                 self.blur(self.rounds[depth].clone());
             }
             self.paint_root(target, &parts, load);
         }
         self.parts = parts;
         self.r.pictures.next(&mut *self.device);
+        self.r.forget();
         self.stats
     }
 
-    /// Frees masks, pictures and sheets, which are made again when they are needed.
+    /// Lets go of a device whose functions can't be called any more, not even to free something.
+    pub(crate) fn abandon(self) {
+        std::mem::forget(self.device);
+    }
+
+    /// Frees masks, pictures and sheets, which are made again when they are needed. A picture that isn't finished is
+    /// gone, too.
     pub fn trim(&mut self) {
+        self.r.forget();
         let device = &mut *self.device;
         self.r.masks.clear(device);
         self.r.colors.clear(device);
@@ -319,6 +371,8 @@ impl Renderer {
             blurs,
             jobs,
             rounds,
+            order,
+            starts,
             ..
         } = self;
         let limit = r.limit;
@@ -329,8 +383,9 @@ impl Renderer {
         }
         jobs.clear();
         let used = &mut r.layers[..r.used];
-        let deepest = used[1..].iter().filter(|l| l.used).map(|l| l.depth).max();
-        let depths = deepest.unwrap_or(0) as usize + 1;
+        used[0].used = true;
+        sort(used, order, starts);
+        let depths = starts.len() - 1;
         rounds.clear();
         rounds.resize(depths + 1, 0..0);
         for depth in (0..depths).rev() {
@@ -339,8 +394,12 @@ impl Renderer {
                 sheet.reset(Default::default());
             }
             let first = jobs.len();
-            for layer in used.iter_mut().filter(|l| l.used) {
-                if layer.depth as usize == depth + 1 && layer.sigma > 0.0 {
+            let next = starts
+                .get(depth + 2)
+                .map_or(&[][..], |&end| &order[starts[depth + 1]..end]);
+            for &i in next {
+                let layer = &mut used[i as usize];
+                if layer.sigma > 0.0 {
                     let area = layer.touched.grow(blur::reach(layer.sigma));
                     let from = From::Layers(layer.depth % 2, layer.place.page);
                     let area = area.intersect(&layer.bounds);
@@ -363,10 +422,8 @@ impl Renderer {
             let marks = blurs.each_ref().map(Sheet::mark);
             let sheet = &mut sheets[depth % 2];
             sheet.reset(Default::default());
-            for layer in used.iter_mut() {
-                if layer.depth as usize != depth || (depth > 0 && !layer.used) {
-                    continue;
-                }
+            for &i in &order[starts[depth]..starts[depth + 1]] {
+                let layer = &mut used[i as usize];
                 if depth > 0 {
                     let area = layer.touched;
                     layer.place = sheet.place(area.width(), area.height());
@@ -423,9 +480,14 @@ impl Renderer {
         let quads = &mut self.quads;
         quads.now.clear();
         for layer in &mut self.r.layers[..self.r.used] {
-            if layer.depth == 0 || layer.used {
+            if layer.used {
                 layer.first = quads.now.len() as u32;
-                quads.now.extend_from_slice(&layer.quads);
+                if layer.first == 0 {
+                    // Most are in the first one, and nothing looks at them there any more.
+                    std::mem::swap(&mut quads.now, &mut layer.quads);
+                } else {
+                    quads.now.extend_from_slice(&layer.quads);
+                }
             }
         }
         self.stats.quads = quads.now.len() as u32;
@@ -446,7 +508,9 @@ impl Renderer {
             }
         }
         let data = &mut self.data;
-        let rows = (self.r.data.len() as u32).div_ceil(DATA_WIDTH);
+        // More than this would be millions of shapes.
+        let rows = self.r.data.len().div_ceil(DATA_WIDTH as usize);
+        let rows = (rows as u32).min(self.r.limit);
         if rows > 1 {
             // Whole ones.
             self.r.data.resize((rows * DATA_WIDTH) as usize, [0.0; 4]);
@@ -530,21 +594,24 @@ impl Renderer {
     }
 
     /// Paints all layers of a depth on their sheets.
-    fn paint_layers(&mut self, depth: u32) {
-        let sheet = depth as usize % 2;
-        for page in 0..self.layers[sheet].pages() {
-            let here =
-                |l: &crate::record::Layer| l.used && l.depth == depth && l.place.page == page;
-            let place =
-                |l: &crate::record::Layer| l.place.area(l.touched.width(), l.touched.height());
-            let all = self.r.layers[..self.r.used].iter().filter(|l| here(l));
-            let area = all.fold(IRect::EMPTY, |all, l| all.union(&place(l)));
+    fn paint_layers(&mut self, depth: usize) {
+        let sheet = depth % 2;
+        let place = |l: &Layer| l.place.area(l.touched.width(), l.touched.height());
+        let mut rest = self.starts[depth]..self.starts[depth + 1];
+        // Layers that share a page follow each other.
+        while let Some(&first) = self.order[rest.clone()].first() {
+            let page = self.r.layers[first as usize].place.page;
+            let all = self.order[rest.clone()].iter();
+            let layers = all.map(|&i| &self.r.layers[i as usize]);
+            let (mut n, mut area) = (0, IRect::EMPTY);
+            for layer in layers.take_while(|l| l.place.page == page) {
+                (n, area) = (n + 1, area.union(&place(layer)));
+            }
+            let here = rest.start..rest.start + n;
+            rest.start += n;
             let Some(target) = self.layers[sheet].target(page) else {
                 continue;
             };
-            if area.is_empty() {
-                continue;
-            }
             let mut painting = Painting {
                 pass: Pass {
                     target,
@@ -556,11 +623,9 @@ impl Renderer {
                 open: false,
                 offset: (0, 0),
             };
-            for i in 0..self.r.used {
+            for at in here {
+                let i = self.order[at] as usize;
                 let layer = &self.r.layers[i];
-                if !here(layer) {
-                    continue;
-                }
                 let area = place(layer);
                 painting.offset = (area.left - layer.touched.left, area.top - layer.touched.top);
                 self.paint_layer(i, &mut painting, &[area], 0);
@@ -788,8 +853,10 @@ impl Renderer {
                     instances: batch.count,
                 });
             }
-            let layer = &self.r.layers[i];
-            for quad in &layer.quads[batch.first as usize..][..batch.count as usize] {
+            if !self.counts {
+                continue;
+            }
+            for quad in &self.quads.before[first as usize..][..batch.count as usize] {
                 let mut area = quad.area();
                 (area.left, area.right) = (area.left + x, area.right + x);
                 (area.top, area.bottom) = (area.top + y, area.bottom + y);

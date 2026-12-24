@@ -1,0 +1,293 @@
+=== syntax.character
+const seventeen = 1 ‹+¦@› 2
+=== syntax.character
+func alpha() -> int = 4‹¦\›
+=== syntax.unclosed_comment
+const seventeen = 1
+‹¦/* a /* b */›
+=== syntax.comment
+‹//¦#› a remark
+const seventeen = 1
+=== syntax.module_doc
+const seventeen = 1
+‹//¦//!› about the module
+=== syntax.number
+const seventeen = ‹1_000¦1__000›
+=== syntax.number
+const seventeen = ‹1_000¦1000_›
+=== syntax.number
+const seventeen = ‹0x1f¦0x›
+=== syntax.number
+const seventeen = ‹0b101¦0b102›
+=== syntax.number
+const seventeen = ‹0x1f¦0x1fpx›
+=== syntax.number
+const seventeen: uint64 = ‹18446744073709551615¦18446744073709551616›
+=== syntax.number
+const seventeen = ‹1e300¦1e999›
+=== syntax.number
+const seventeen = ‹1.5kb¦1.0001kb›
+=== syntax.unit
+const seventeen = ‹1.5px¦1.5em›
+=== syntax.unit stmt
+let alpha = ‹12ms¦12msec›
+=== syntax.escape
+const seventeen = "a‹\n¦\q›b"
+=== syntax.escape
+const seventeen = "‹\u{d7ff}¦\u{d800}›"
+=== syntax.escape
+const seventeen = '‹\t¦\x›'
+=== syntax.quotes
+const seventeen = ‹'a'¦'ab'›
+=== syntax.quotes
+const seventeen = ‹'a'¦''›
+=== syntax.quotes stmt
+let alpha = ‹"text"¦`text`›
+=== syntax.unclosed_string
+const seventeen = «"abc‹"¦›»
+=== syntax.unclosed_string
+const seventeen = «"a ${1 + 2‹}¦›"»
+=== syntax.interpolation
+const seventeen = "a ‹$$¦$if›"
+=== syntax.interpolation stmt
+let alpha = "a ${‹1¦›}"
+=== syntax.interpolation warning
+const price = 3
+const seventeen = "a ‹$price¦{price}›"
+=== syntax.color
+const seventeen = ‹#ffffff¦#fff›
+=== syntax.color
+const seventeen = ‹#123456¦#12345g›
+=== syntax.operator
+func alpha(a: int, b: int) -> bool = a ‹==¦===› b
+=== syntax.operator
+func alpha(a: bool, b: bool) -> bool = a ‹&&¦and› b
+=== syntax.operator stmt
+var alpha = 1
+alpha‹ += 1¦++›
+=== syntax.operator
+func alpha(a: bool) -> bool = ‹!¦not ›a
+=== syntax.attribute
+‹¦@inline›
+func alpha() -> int = 1
+=== syntax.attribute
+‹¦#[test]›
+func alpha() -> int = 1
+=== syntax.same_line stmt
+var alpha = 1‹
+¦ ›alpha = 2
+=== syntax.same_line stmt
+let alpha = 1‹;¦› let bravo = 2
+=== syntax.children view
+‹Row¦row› { "alpha" }
+=== syntax.brace_line view
+Row‹ ¦
+›{ "alpha" }
+=== syntax.bare_block stmt
+‹if true ¦›{ print("alpha") }
+=== syntax.misplaced
+‹const seventeen =¦let alpha =› 1
+=== syntax.misplaced
+const seventeen = 1
+‹¦print("alpha")›
+=== syntax.misplaced stmt
+‹let alpha = 1¦struct Alpha { a: int }›
+=== syntax.missing_value
+const seventeen: int‹ = 1¦›
+=== syntax.missing_value
+component Alpha { state n: int‹ = 0¦›; "$n" }
+=== syntax.missing_type
+func alpha(a‹: int¦›) -> int = 1
+=== syntax.missing_type
+component Alpha { property a‹: int¦›; "$a" }
+=== syntax.missing_type
+context alpha‹: int¦› = 1
+=== syntax.missing_type
+struct Alpha { a: int; computed b‹: int¦› = a + 1 }
+=== syntax.modifier
+struct Alpha { a: int; static ‹¦static ›func b() -> int = 1 }
+=== syntax.missing_body
+func alpha() -> int‹ = 1¦›
+=== syntax.missing_body
+struct Alpha { a: int; func b()‹ {}¦› }
+=== syntax.local_function stmt
+‹let alpha = () => 1¦func alpha() -> int = 1›
+=== syntax.separator
+enum Alpha { case a‹;¦,› case b }
+=== syntax.separator
+func alpha(a: bool) -> int = match a { case true => 1‹;¦,› case false => 2 }
+=== syntax.separator
+component Alpha { state n = 0‹;¦,› "$n" }
+=== syntax.reserved
+‹struct Alpha { a: int }¦intrinsic type Alpha›
+=== syntax.reserved stmt
+let ‹alpha¦for› = 1
+=== syntax.reserved
+func ‹alpha¦while›() -> int = 1
+=== syntax.type
+func alpha(a: ‹List<int>¦[int]›) -> int = 1
+=== syntax.type
+func alpha(a: ‹int?¦int | none›) -> int = 1
+=== syntax.type
+func alpha(a: ‹(int) -> int¦(n: int) -> int›) -> int = a(1)
+=== syntax.type
+func alpha(a: () -> ‹void¦()›) -> int = 1
+=== syntax.event
+component Alpha { event pick‹()¦›; Button("alpha", on press => pick()) }
+=== syntax.duplicate
+kernel alpha(n: int) -> int { reference = n; ‹¦reference = n + 0› }
+=== syntax.extern
+extern js "alpha" version "1" { func alpha() -> int‹ = "module.a"¦ { return 1 }› }
+=== syntax.extern
+extern js "alpha" version "1" { const seventeen: int‹¦ = 1› }
+=== syntax.assignment stmt
+var alpha = 1
+if alpha ‹==¦=› 2 { print("alpha") }
+=== syntax.assignment stmt
+var alpha = 1
+var bravo = 1
+alpha = bravo‹ + ¦ = ›3
+=== syntax.binding stmt
+let alpha‹ = 1¦›
+=== syntax.binding stmt
+var alpha: int‹ = 1¦›
+=== syntax.chained
+func alpha(a: int, b: int, c: int) -> bool = a < b ‹&& b ¦›< c
+=== syntax.chained
+func alpha(a: bool, b: bool, c: bool) -> bool = ‹(a == b)¦a == b› == c
+=== syntax.chained stmt
+let alpha = ‹(1..2).count¦1..2..3›
+=== syntax.negative
+const seventeen = ‹(-5)¦-5›.abs()
+=== syntax.negative stmt
+let alpha = 2 * ‹(-1.5)¦-1.5›.round()
+=== syntax.type_args
+const seventeen = ‹List¦List<int>›.filled(2, 1)
+=== syntax.lambda
+func alpha(a: ((int) -> int)?) -> int = (a ?? ‹(x => x)¦x => x›)(1)
+=== syntax.map
+const seventeen = ["a": 1, ‹"b": 2¦2›]
+=== syntax.none
+func alpha() -> int? = ‹none¦null›
+=== syntax.none stmt
+let alpha: int? = ‹none¦nil›
+=== syntax.none stmt
+let alpha: string? = ‹none¦undefined›
+=== syntax.arm
+func alpha(a: bool) -> int = match a { case true => 1; ‹case _¦default› => 2 }
+=== syntax.arm
+func alpha(a: bool) -> int = match a { case true ‹=>¦:› 1; case _ => 2 }
+=== syntax.handler view
+Button("alpha", ‹on press => {}¦onPress: () => {}›)
+=== syntax.handler view
+Button("alpha", ‹on press => print("a")¦on press: print("a")›)
+=== syntax.mode view
+Row(pad: ‹raw if dark { 1px } else { 2px }¦if dark { raw 1px } else { 2px }›) { "alpha" }
+=== syntax.missing_comma stmt
+let alpha = max(1‹,¦› 2)
+=== syntax.missing_comma
+func alpha(a: int‹,¦› b: int) -> int = a + b
+=== syntax.missing_comma stmt
+let alpha = [1‹,¦› 2]
+=== syntax.pattern
+func alpha(a: string) -> int = match a { case ‹"b"¦"b ${1}"› => 1; case _ => 2 }
+=== syntax.pattern
+func alpha(a: int) -> int = match a { case ‹2¦1 + 1› => 1; case _ => 2 }
+=== syntax.pattern
+enum Alpha { case a(n: int) }
+func alpha(a: Alpha) -> int = match a { case .a(‹n¦n: m›) => 1 }
+=== syntax.expected
+func ‹alpha¦›() -> int = 1
+=== syntax.expected stmt
+if true ‹{ print("alpha") }¦print("alpha")›
+=== syntax.expected stmt
+let alpha = max(‹1¦›, 2)
+=== syntax.unexpected
+const seventeen = 1
+‹¦)›
+=== syntax.unexpected stmt
+let alpha = [1, 2]‹¦]›
+=== syntax.unclosed file
+const seventeen = «[1, 2‹]¦›»
+=== syntax.unclosed file
+func alpha() {
+  print(«(1 + 2‹)¦›»)
+}
+=== syntax.character
+const seventeen‹ ¦ ›= 1
+=== syntax.too_deep
+const seventeen = ‹1¦((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))›
+=== syntax.quotes stmt
+let alpha = ‹"text"¦“text”›
+=== syntax.argument view free
+Row‹(gap: raw 8px)¦› { ‹¦gap: raw 8px
+›"alpha" }
+=== syntax.block_value stmt free
+let alpha = ‹run(() => { return 1 })¦{ 1 }›
+=== syntax.case free
+enum Alpha { ‹case a; case b¦a, b› }
+=== syntax.colon_block stmt free
+if true‹ {¦:›
+  print("alpha")
+‹}¦›
+=== syntax.colon_equals free
+theme Alpha { look { hue ‹=¦:› 140.0 } }
+=== syntax.component free
+component Alpha { ‹¦return ›Text("alpha") }
+=== syntax.comprehension stmt free
+let alpha = ‹[1, 2].map(x => x * 2)¦[x * 2 for x in [1, 2]]›
+=== syntax.conformance free
+‹struct Alpha { a: int }
+extend Alpha: Describable { func describe() -> string = "alpha" }¦struct Alpha: Describable { a: int; func describe() -> string = "alpha" }›
+=== syntax.declaration stmt free
+‹let¦const› alpha = 1
+=== syntax.declaration free
+component Alpha { ‹state¦var› n = 0; "$n" }
+=== syntax.for stmt free
+for alpha ‹in¦of› [1, 2] { print("$alpha") }
+=== syntax.for stmt free
+for ‹alpha in 0..<3¦(var alpha = 0; alpha < 3; alpha += 1)› { print("$alpha") }
+=== syntax.for_colon free
+template Alpha‹ for ¦: ›Button { set gap = raw 2px }
+=== syntax.import package free
+--- main.mos
+import ‹bravo¦"bravo"›
+const seventeen = bravo.eighteen
+--- bravo.mos
+export const eighteen = 1
+=== syntax.jsx view free
+‹Text("alpha")¦<Text>alpha</Text>›
+=== syntax.keyword free
+‹func¦fn› alpha() -> int = 1
+=== syntax.keyword free
+func alpha(a: int) -> int = ‹match¦switch› a { case 1 => 2; case _ => 3 }
+=== syntax.markdown file free
+‹¦```mosaic›
+const seventeen = 1
+=== syntax.parameter free
+func alpha(‹a: int¦int a›) -> int = a
+=== syntax.payload free
+enum Alpha { case a‹(int)¦ = 1› }
+=== syntax.range stmt free
+for alpha in ‹0..<3¦0...3› { print("$alpha") }
+=== syntax.range stmt free
+for alpha in ‹0..3¦0..=3› { print("$alpha") }
+=== syntax.reference free
+func alpha(a: ‹int¦&int›) -> int = a
+=== syntax.set free
+template Alpha for Row { ‹set gap = ¦gap: ›raw 2px }
+=== syntax.spread stmt free
+let bravo = [1]
+let alpha = ‹bravo.concat([2])¦[...bravo, 2]›
+=== syntax.struct free
+‹struct Alpha¦type Alpha =› { a: int }
+=== syntax.ternary free
+func alpha(a: bool) -> int = ‹if a { 1 } else { 2 }¦a ? 1 : 2›
+=== syntax.try stmt free
+‹if true¦try› { print("alpha") }
+=== syntax.unwrap free
+func alpha(a: int?) -> int = a‹ ?? 0¦!›
+=== syntax.visibility free
+‹export¦public› func alpha() -> int = 1
+=== syntax.watch free
+component Alpha { state a = 1; state b = 2; watch ‹(a, b)¦a, b› { print("$a") }; "$b" }

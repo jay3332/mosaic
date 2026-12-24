@@ -40,6 +40,8 @@ pub(crate) struct Drawer<'a> {
     pub look: Look,
     /// What is behind everything: the last color that filled the window.
     pub page: &'a mut u32,
+    /// The cells of what has the focus, and those around it.
+    pub focus: &'a mut IRect,
     /// Tells lines of one layer from others. Never 0.
     layer: u8,
     groups: Vec<Group>,
@@ -53,6 +55,7 @@ impl<'a> Drawer<'a> {
         pictures: &'a mut Pictures,
         look: Look,
         page: &'a mut u32,
+        focus: &'a mut IRect,
     ) -> Self {
         Self {
             grid,
@@ -61,6 +64,7 @@ impl<'a> Drawer<'a> {
             pictures,
             look,
             page,
+            focus,
             layer: 1,
             groups: Vec::new(),
             letters: String::new(),

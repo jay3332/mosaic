@@ -39,6 +39,7 @@ pub fn script(program: &Program, app: usize, script: &[Action]) -> String {
             Action::Value(label) => {
                 writeln!(out, "  print(\"value: ${{view.find(.text_field, {}).value}}\")", string_literal(label))
             }
+            Action::Raw(text) => writeln!(out, "  {}", text.replace('\n', "\n  ")),
         };
     }
     out.push_str("}\n");

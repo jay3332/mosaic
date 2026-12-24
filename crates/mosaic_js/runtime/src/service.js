@@ -90,25 +90,28 @@ export const listFiles = path => withFile(path, false, async (folder, name) => {
   for await (const entry of (name ? await folder.getDirectoryHandle(name) : folder).keys()) names.push(entry);
   return names.sort();
 });
-/** Lets the user choose files: `[name, bytes]` each, or nothing. */
+/** What is in files, as the std's `DropItem`. */
+export const readFiles = files => Promise.all(Array.from(files, async file => ({ _tag: 1, _0: file.name, _1: [...new Uint8Array(await file.arrayBuffer())] })));
+/** Lets the user choose files. `types` are endings of names, without the dot. */
 export function* openFiles(types, many) {
   const input = document.createElement('input');
-  Object.assign(input, { type: 'file', accept: types, multiple: many });
+  Object.assign(input, { type: 'file', accept: types.map(t => '.' + t).join(), multiple: many });
   const files = yield wait(done => {
-    input.onchange = () => done([...input.files]);
+    input.onchange = () => done(input.files);
     input.oncancel = () => done([]);
     input.click();
   });
-  const read = yield* settled(Promise.all(files.map(async file => [file.name, [...new Uint8Array(await file.arrayBuffer())]])));
+  const read = yield* settled(readFiles(files));
   return read._tag ? [] : read._0;
 }
-/** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. */
+/** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. The page isn't told. */
 export const saveFile = (name, data, type = 'application/octet-stream') => {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([typeof data === 'string' ? data : new Uint8Array(data)], { type }));
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  return true;
 };
 
 // `clipboard`
@@ -120,14 +123,12 @@ export const writeClipboard = text => { navigator.clipboard?.writeText(text).cat
 
 /** Shows a notification of the system, after asking for permission. Gives whether it was shown. */
 export function* showNotice(title, body) {
-  const allowed = yield* settled((async () => Notification.requestPermission())());
-  if (allowed._0 !== 'granted') return false;
-  new Notification(title, { body });
-  return true;
+  const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());
+  return !shown._tag && shown._0;
 }
-/** Opens the system's sheet for sharing. Gives whether something was shared. */
-export function* shareWith(title, text, url) {
-  const done = yield* settled((async () => navigator.share({ title, text, url: url || undefined }))());
+/** Opens the system's sheet for sharing, or copies the text where there is none. False when the user changed their mind. */
+export function* shareWith(text, title, url) {
+  const done = yield* settled((async () => navigator.share ? navigator.share({ title, text, url: url || undefined }) : navigator.clipboard.writeText([text, url].filter(s => s).join('\n')))());
   return !done._tag;
 }
 
@@ -142,5 +143,5 @@ export const utcOffset = ms => 0 - new Date(ms).getTimezoneOffset() * 60000;
 export const setTitle = title => { document.title = title };
 export const openUrl = url => { if (/^(https?|mailto|tel):/i.test(url)) open(url, '_blank', 'noopener') };
 export const closeWindow = () => close();
-/** `image.bytes`: an address for a picture. The first bytes tell what it is; only SVG needs its name. */
-export const imageFrom = bytes => URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: bytes[0] === 60 ? 'image/svg+xml' : '' }));
+/** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */
+export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), ''))}`;

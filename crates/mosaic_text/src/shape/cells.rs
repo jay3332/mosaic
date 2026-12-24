@@ -46,7 +46,8 @@ fn measure(cells: &Cells, cluster: &[Char]) -> (u32, usize) {
     }
     let mut width = 0;
     let base = first.props();
-    let picture = base.is_pictograph() || base.is_emoji();
+    let is_keycap = first.is_ascii() && matches!(first.code() as u8, b'0'..=b'9' | b'#' | b'*');
+    let picture = base.is_pictograph() || base.is_emoji() || is_keycap;
     let regional = base.grapheme() == gcb::REGIONAL_INDICATOR;
     for (n, c) in cluster.iter().enumerate() {
         let code = c.code();

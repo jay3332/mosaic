@@ -505,8 +505,8 @@ pub(crate) fn part_of_room<T: Tree>(tree: &T, id: T::Id) -> f32 {
 
 /// The gaps on a line where some views take up only a part of their room.
 ///
-/// The view that takes up the most has none of its own, and each other one has that part of the gap on the side toward that view. So one gap goes
-/// away with each view, and there is none before the first or after the last.
+/// The view that takes up the most has none of its own, and each other one has that part of the gap on the side toward
+/// that view. So one gap goes away with each view, and there is none before the first or after the last.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rooms {
     sum: f64,

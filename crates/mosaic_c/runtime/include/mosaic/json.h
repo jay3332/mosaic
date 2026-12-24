@@ -1,5 +1,5 @@
 // JSON. The code generator makes a function that writes and one that reads for each type, out of these parts; the macros at the end do it for
-// collections. How values look is described in std/core/json.mos.
+// collections. How values look is described in chapter 4 of the specification.
 //
 //   void T_write(mos_writer *w, const T *value);
 //   bool T_read(mos_reader *r, T *out);    // false when there is something else, and then `out` holds nothing that has to be released
@@ -22,18 +22,22 @@ typedef struct mos_writer {
 void mos_json_begin(mos_writer *w, bool pretty);
 mos_str mos_json_text(mos_writer *w);
 // An object: mos_json_open(w, '{'), then mos_json_key and a value for each field, then mos_json_close(w, '}'). A list: '[', mos_json_item
-// before each value, ']'.
+// before each value, ']'. Fields that are `none` are left out. Stops the program when more than 1000 are inside each other, which can't be read either.
 void mos_json_open(mos_writer *w, char bracket);
 void mos_json_close(mos_writer *w, char bracket);
 void mos_json_item(mos_writer *w);
 void mos_json_name(mos_writer *w, const char *name, uint32_t bytes); // a key that needs no escapes
-void mos_json_key(mos_writer *w, mos_str key);
+void mos_json_key(mos_writer *w, mos_str key); // keys of maps
+void mos_json_key_i64(mos_writer *w, int64_t key);
+void mos_json_key_u64(mos_writer *w, uint64_t key);
+void mos_json_key_case(mos_writer *w, const char *name);
 void mos_json_raw(mos_writer *w, const char *text, uint32_t bytes);
 #define MOS_JSON_NAME(w, name) mos_json_name(w, name, (uint32_t)sizeof(name) - 1)
 #define MOS_JSON_RAW(w, text) mos_json_raw(w, text, (uint32_t)sizeof(text) - 1)
 void mos_json_str(mos_writer *w, mos_str s);
 void mos_json_name_value(mos_writer *w, const char *name); // a case of an enum
 void mos_json_char(mos_writer *w, mos_char c);
+void mos_json_color(mos_writer *w, uint32_t color);
 void mos_json_f64(mos_writer *w, double x); // `null` when it isn't finite
 void mos_json_i64(mos_writer *w, int64_t x);
 void mos_json_u64(mos_writer *w, uint64_t x);
@@ -59,48 +63,102 @@ typedef struct mos_reader {
 bool mos_json_start(mos_reader *r, mos_str text); // checks the whole text
 void mos_json_stop(mos_reader *r);
 
-// For errors: these give false. mos_json_in and the like put a name in front of the path of an error on the way out.
+// For errors: these give false. mos_json_in and the like put a name in front of the path of an error on the way out. The first error in the order of the
+// text is the one to give, so everything is read in that order.
 bool mos_json_bad(mos_reader *r, const char *message);
+bool mos_json_refused(mos_reader *r, const char *type); // a value outside of a refinement type
 bool mos_json_in(mos_reader *r, const char *name);
 bool mos_json_in_item(mos_reader *r, uint32_t index);
-bool mos_json_in_key(mos_reader *r, mos_str given);
+bool mos_json_in_entry(mos_reader *r, mos_spot entry); // of a map
 bool mos_json_no_field(mos_reader *r, const char *name);
+bool mos_json_no_item(mos_reader *r, uint32_t index);
 
 // The value where the reader is. Where it is afterwards doesn't matter: whoever goes through several values remembers their places.
 bool mos_json_null(mos_reader *r); // true when it is `null`
 bool mos_json_read_bool(mos_reader *r, bool *out);
-bool mos_json_read_i32(mos_reader *r, int32_t *out);
-bool mos_json_read_i64(mos_reader *r, int64_t least, int64_t greatest, int64_t *out); // for all smaller ints too
+bool mos_json_read_int_in(mos_reader *r, int64_t least, int64_t greatest, int64_t *out); // however it is written: `1e3`, `5.0`
 bool mos_json_read_u64(mos_reader *r, uint64_t *out);
-bool mos_json_read_f64(mos_reader *r, double *out);
+bool mos_json_read_f64(mos_reader *r, double *out); // `null` is NaN
+bool mos_json_read_f32(mos_reader *r, float *out);
 bool mos_json_read_str(mos_reader *r, mos_str *out);
 bool mos_json_read_char(mos_reader *r, mos_char *out);
+bool mos_json_read_color(mos_reader *r, uint32_t *out);
+// Keys of maps, which are texts.
+bool mos_json_read_key_in(mos_reader *r, int64_t least, int64_t greatest, int64_t *out);
+bool mos_json_read_key_u64(mos_reader *r, uint64_t *out);
+#define MOS_JSON_INT(S, T, Least, Greatest) \
+  MOS_INLINE bool mos_json_read_##S(mos_reader *r, T *out) { \
+    int64_t x; \
+    if (!mos_json_read_int_in(r, Least, Greatest, &x)) return false; \
+    *out = (T)x; \
+    return true; \
+  } \
+  MOS_INLINE bool mos_json_read_key_##S(mos_reader *r, T *out) { \
+    int64_t x; \
+    if (!mos_json_read_key_in(r, Least, Greatest, &x)) return false; \
+    *out = (T)x; \
+    return true; \
+  }
+MOS_JSON_INT(i8, int8_t, INT8_MIN, INT8_MAX)
+MOS_JSON_INT(i16, int16_t, INT16_MIN, INT16_MAX)
+MOS_JSON_INT(i32, int32_t, INT32_MIN, INT32_MAX)
+MOS_JSON_INT(i64, int64_t, INT64_MIN, INT64_MAX)
+MOS_JSON_INT(u8, uint8_t, 0, UINT8_MAX)
+MOS_JSON_INT(u16, uint16_t, 0, UINT16_MAX)
+MOS_JSON_INT(u32, uint32_t, 0, UINT32_MAX)
 
-// Struct: finds the fields first, and then reads each at its place, in the order of the struct:
-//   mos_spot at[2];
-//   if (!mos_json_fields(r, names, 2, at)) return false;
-//   if (!mos_json_go(r, at[0])) return mos_json_no_field(r, "id");      // or the default value
-//   if (!mos_json_read_i32(r, &out->id)) return mos_json_in(r, "id");
-bool mos_json_fields(mos_reader *r, const char *const *names, uint32_t count, mos_spot *at); // MOS_MISSING where there is none
-MOS_INLINE bool mos_json_go(mos_reader *r, mos_spot to) {
-  if (to.at == MOS_MISSING) return false;
-  r->now = to;
-  return true;
-}
-// Enum without payloads.
+// Struct: finds the fields, reads them in the order of the text, and then looks for those that aren't there.
+//
+//   static const char *const names[] = {"id", "text", "done", "due"};
+//   mos_spot at[4 + 1];                                                        // one more than fields
+//   if (!mos_json_fields(r, names, 4, at)) return false;
+//   for (uint32_t i; (i = mos_json_field(r, at, 4)) < 4;) {
+//     bool ok = true;
+//     switch (i) {
+//       case 0: ok = mos_json_read_str(r, &out->id); break;
+//       case 1: ok = mos_json_read_str(r, &out->text); break;
+//       case 2: ok = mos_json_read_bool(r, &out->done); break;
+//       case 3: ok = !(out->due.has = !mos_json_null(r)) || mos_json_read_f64(r, &out->due.value); break;
+//     }
+//     if (!ok) {
+//       mos_json_in_field(r, names, at, i);
+//       goto fail;
+//     }
+//   }
+//   if (!mos_json_has(at[0])) { mos_json_no_field(r, "id"); goto fail; }       // all that must be there first,
+//   if (!mos_json_has(at[1])) { mos_json_no_field(r, "text"); goto fail; }
+//   if (!mos_json_has(at[2])) out->done = false;                               // and then defaults, and `none`
+//   if (!mos_json_has(at[3])) out->due.has = false;
+//   return true;
+// fail:
+//   if (mos_json_has(at[1])) mos_str_drop(out->text);                          // what was read and owns something
+//   if (mos_json_has(at[0])) mos_str_drop(out->id);
+//   return false;
+bool mos_json_fields(mos_reader *r, const char *const *names, uint32_t count, mos_spot *at);
+uint32_t mos_json_field(mos_reader *r, mos_spot *at, uint32_t count); // the next one, where the reader is then, or `count`
+#define MOS_JSON_READ (UINT32_C(1) << 31)
+MOS_INLINE bool mos_json_has(mos_spot at) { return at.box >= MOS_JSON_READ; } // whether it was read
+bool mos_json_in_field(mos_reader *r, const char *const *names, mos_spot *at, uint32_t i); // this one couldn't be read
+
+// Enum without payloads, as a value or as a key.
 bool mos_json_read_case(mos_reader *r, const char *const *names, uint32_t count, uint8_t *out);
-// Enum with payloads: the number of the case, and whether it has one, where the reader is then.
-bool mos_json_read_variant(mos_reader *r, const char *const *names, uint32_t count, uint8_t *out, bool *payload);
-bool mos_json_no_payload(mos_reader *r, const char *name); // the case needs one
+// Enum with payloads: the number of the case. When it has one, the reader is where that is: a value, or an object with the names of the parts, or with
+// their positions "0", "1" …. For errors in it: mos_json_in(r, cases[tag].name).
+typedef struct mos_json_case { const char *name; bool payload; } mos_json_case;
+bool mos_json_read_variant(mos_reader *r, const mos_json_case *cases, uint32_t count, uint8_t *out);
 // List: how many items. The reader is at the first.
 bool mos_json_list(mos_reader *r, uint32_t *count);
 void mos_json_next(mos_reader *r, mos_spot after); // goes to what follows the value at this place
-// Tuple: at least `count` items, and more are ignored.
+// Tuple: the places of `count` items. More are ignored. Read them one after the other: `r->now = at[0]`, or mos_json_no_item when that is MOS_MISSING.
 bool mos_json_tuple(mos_reader *r, uint32_t count, mos_spot *at);
-// Map with text keys: how many entries. mos_json_entry reads a key and goes to its value.
+// Map: how many entries. The reader is at the first key; mos_json_value goes from a key to its value. MOS_JSON_MAP shows the rest: of entries with the same
+// key only the last one counts, so a value that can't be read may be excused, and then the reader has to look at the one that counts.
 bool mos_json_dict(mos_reader *r, uint32_t *count);
-mos_str mos_json_entry(mos_reader *r);
-bool mos_json_again(mos_reader *r, mos_str key, mos_spot at, uint32_t left); // goes to the last of the entries after this value that have its key: it counts
+void mos_json_value(mos_reader *r, mos_spot entry);
+typedef struct mos_json_entries mos_json_entries;
+bool mos_json_counts(mos_reader *r, mos_json_entries *entries, mos_spot entry); // goes to the value to read, if any
+bool mos_json_excused(mos_reader *r, mos_json_entries **entries, mos_spot entry, uint32_t left, bool numbers);
+void mos_json_entries_drop(mos_json_entries *entries);
 
 // Collections ---------------------------------------------------------------------------------------------------------
 
@@ -114,7 +172,7 @@ bool mos_json_again(mos_reader *r, mos_str key, mos_spot at, uint32_t left); // 
     mos_json_close(w, ']'); \
   } \
   MOS_LOCAL bool Name##_read(mos_reader *r, Name *out) { \
-    uint32_t count; \
+    uint32_t count = 0; \
     if (!mos_json_list(r, &count)) return false; \
     Name xs = Name##_new(count); \
     for (uint32_t i = 0; i < count; i++) { \
@@ -130,78 +188,48 @@ bool mos_json_again(mos_reader *r, mos_str key, mos_spot at, uint32_t left); // 
     return true; \
   }
 
-// Map<string, V>
-#define MOS_JSON_DICT(Name, V, WRITE_V, READ_V) \
+// Map: an object. WRITE_K(w, key) and READ_K are those for keys, and DROP_K that of the map.
+#define MOS_JSON_MAP(Name, K, V, WRITE_K, WRITE_V, READ_K, READ_V, DROP_K) \
   MOS_LOCAL void Name##_write(mos_writer *w, const Name *value) { \
     mos_json_open(w, '{'); \
     MOS_ENTRIES(Name, e, *value) { \
-      mos_json_key(w, e->key); \
+      WRITE_K(w, &e->key); \
       WRITE_V(w, &e->value); \
     } \
     mos_json_close(w, '}'); \
   } \
   MOS_LOCAL bool Name##_read(mos_reader *r, Name *out) { \
-    uint32_t count; \
-    if (!mos_json_dict(r, &count)) return false; \
-    Name m = Name##_new(count); \
-    for (; count > 0; count--) { \
-      mos_str key = mos_json_entry(r); \
-      mos_spot at = r->now; \
-      V value; \
-      if (READ_V(r, &value) || (mos_json_again(r, key, at, count - 1) && READ_V(r, &value))) { \
-        Name##_put(&m, key, value); \
-      } else { \
-        Name##_drop(m); \
-        return mos_json_in_key(r, key); \
-      } \
-      mos_str_drop(key); \
-      mos_json_next(r, at); \
-    } \
-    *out = m; \
-    return true; \
-  }
-
-// Map with other keys: a list of pairs. DROP_K takes a pointer to a key.
-#define MOS_JSON_PAIRS(Name, K, V, WRITE_K, WRITE_V, READ_K, READ_V, DROP_K) \
-  MOS_LOCAL void Name##_write(mos_writer *w, const Name *value) { \
-    mos_json_open(w, '['); \
-    MOS_ENTRIES(Name, e, *value) { \
-      mos_json_item(w); \
-      mos_json_open(w, '['); \
-      mos_json_item(w); \
-      WRITE_K(w, &e->key); \
-      mos_json_item(w); \
-      WRITE_V(w, &e->value); \
-      mos_json_close(w, ']'); \
-    } \
-    mos_json_close(w, ']'); \
-  } \
-  MOS_LOCAL bool Name##_read(mos_reader *r, Name *out) { \
-    uint32_t count, part = 0; \
-    if (!mos_json_list(r, &count)) return false; \
-    Name m = Name##_new(count); \
-    for (uint32_t i = 0; i < count; i++) { \
-      mos_spot at[2], pair = r->now; \
-      K key; \
-      V value; \
-      bool ok = mos_json_tuple(r, 2, at); \
+    uint32_t left = 0; \
+    if (!mos_json_dict(r, &left)) return false; \
+    Name m = Name##_new(left); \
+    mos_json_entries *entries = NULL; \
+    bool ok = true; \
+    while (ok && left-- > 0) { \
+      mos_spot entry = r->now; \
+      K key = {0}; \
+      ok = READ_K(r, &key); \
       if (ok) { \
-        part = 0, r->now = at[0]; \
-        if ((ok = READ_K(r, &key))) { \
-          part = 1, r->now = at[1]; \
-          if ((ok = READ_V(r, &value))) Name##_put(&m, key, value); \
-          DROP_K(&key); \
+        while (ok && mos_json_counts(r, entries, entry)) { \
+          V value = {0}; \
+          if ((ok = READ_V(r, &value))) { \
+            Name##_put(&m, key, value); \
+            break; \
+          } \
+          ok = mos_json_excused(r, &entries, entry, left, _Generic(key, mos_str: false, default: true)); \
         } \
-        if (!ok) mos_json_in_item(r, part); \
+        DROP_K(&key); \
       } \
       if (!ok) { \
-        Name##_drop(m); \
-        return mos_json_in_item(r, i); \
+        mos_json_in_entry(r, entry); \
+        break; \
       } \
-      mos_json_next(r, pair); \
+      mos_json_value(r, entry); \
+      mos_json_next(r, r->now); \
     } \
-    *out = m; \
-    return true; \
+    mos_json_entries_drop(entries); \
+    if (ok) *out = m; \
+    else Name##_drop(m); \
+    return ok; \
   }
 
 #define MOS_JSON_SET(Name, K, WRITE, READ, DROP) \
@@ -214,12 +242,12 @@ bool mos_json_again(mos_reader *r, mos_str key, mos_spot at, uint32_t left); // 
     mos_json_close(w, ']'); \
   } \
   MOS_LOCAL bool Name##_read(mos_reader *r, Name *out) { \
-    uint32_t count; \
+    uint32_t count = 0; \
     if (!mos_json_list(r, &count)) return false; \
     Name m = Name##_new(count); \
     for (uint32_t i = 0; i < count; i++) { \
       mos_spot at = r->now; \
-      K key; \
+      K key = {0}; \
       if (!READ(r, &key)) { \
         Name##_drop(m); \
         return mos_json_in_item(r, i); \
@@ -235,7 +263,13 @@ bool mos_json_again(mos_reader *r, mos_str key, mos_spot at, uint32_t left); // 
 // Writing and reading through pointers, for the parameters above.
 #define MOS_WRITE_STR(w, p) mos_json_str(w, *(p))
 #define MOS_WRITE_INT(w, p) mos_json_i64(w, *(p))
+#define MOS_WRITE_U64(w, p) mos_json_u64(w, *(p))
 #define MOS_WRITE_F64(w, p) mos_json_f64(w, *(p))
 #define MOS_WRITE_BOOL(w, p) mos_json_bool(w, *(p))
+#define MOS_WRITE_CHAR(w, p) mos_json_char(w, *(p))
+#define MOS_WRITE_COLOR(w, p) mos_json_color(w, *(p))
+#define MOS_WRITE_STR_KEY(w, p) mos_json_key(w, *(p))
+#define MOS_WRITE_INT_KEY(w, p) mos_json_key_i64(w, *(p))
+#define MOS_WRITE_U64_KEY(w, p) mos_json_key_u64(w, *(p))
 
 #endif

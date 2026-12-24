@@ -163,7 +163,9 @@ fn layout_style(s: &boxes::Style) -> Result<LayoutStyle> {
         columns: match only(&s.columns, "the number of columns")? {
             boxes::Tracks::Count(count) => Tracks::Count(*count),
             boxes::Tracks::Fit(least) => Tracks::Fit(number(least, "the width of a column")?),
-            boxes::Tracks::List(list) => Tracks::List(list.iter().map(extent).collect::<Result<_>>()?),
+            boxes::Tracks::List(list) => {
+                Tracks::List(list.iter().map(extent).collect::<Result<_>>()?)
+            }
         },
         column_span: *only(&s.column_span, "a span")?,
         row_span: *only(&s.row_span, "a span")?,
@@ -441,5 +443,7 @@ impl Tree for Arena {
 
 /// The exact value of a number of the engine.
 pub(super) fn exact(value: f32) -> Term {
-    Rational::from_f64(f64::from(value)).unwrap_or_default().into()
+    Rational::from_f64(f64::from(value))
+        .unwrap_or_default()
+        .into()
 }

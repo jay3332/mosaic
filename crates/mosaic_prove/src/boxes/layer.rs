@@ -40,11 +40,16 @@ impl Geometry {
                 g.cx.positive(&window - &style.gap * gaps)
             });
             let part = |e: &Ext| matches!(e, Ext::Part(_));
-            let own = if sideways { &style.width } else { &style.height };
+            let own = if sideways {
+                &style.width
+            } else {
+                &style.height
+            };
             let mut whole = room.clone();
             if let (true, Some(parent)) = (own.iter().any(|(_, e)| part(e)), parent) {
-                let in_window =
-                    style.anchor.is(|a| gaps_around(*a) != (0, 0) || *a == Anchor::Pointer);
+                let in_window = style
+                    .anchor
+                    .is(|a| gaps_around(*a) != (0, 0) || *a == Anchor::Pointer);
                 if !is_true(&in_window) {
                     let around = if sideways {
                         self.width(parent)

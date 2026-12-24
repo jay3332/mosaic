@@ -96,8 +96,9 @@ void mos_circles_free(bool all) {
   }
   for (uint32_t i = 0; i < dead; i++) {
     mos_frame *f = (mos_frame *)(uintptr_t)v.all[v.next[i]].block;
-    if (f->kind->drop) f->kind->drop(f);
+    bool full = !(f->flags & MOS_FRAME_EMPTY);
     f->flags |= MOS_FRAME_EMPTY;
+    if (full && f->kind->drop) f->kind->drop(f);
   }
   for (uint32_t i = 0; i < dead; i++) mos_frame_drop((mos_frame *)(uintptr_t)v.all[v.next[i]].block);
 

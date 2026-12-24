@@ -83,11 +83,7 @@ fn painting_only() {
         .slot(PropId::Background, 3)
         .animate(spring(200.0, 20.0));
     let custom = view(NodeKind::Custom).with([block(10.0, 10.0, BLUE)]);
-    let node = world.add(row().with([
-        moving,
-        custom,
-        block(300.0, 300.0, BLUE).watch(),
-    ]));
+    let node = world.add(row().with([moving, custom, block(300.0, 300.0, BLUE).watch()]));
     let node = world.child(node, 0);
     world.check();
     for (slot, to) in [
@@ -126,12 +122,14 @@ fn painting_only() {
 #[test]
 fn neighbors_move_along() {
     let mut world = World::new(300.0, 200.0);
-    let node = world.add(column().with([row().with([
-        block(20.0, 20.0, RED)
-            .slot(PropId::Width, 0)
-            .animate(linear(160.0)),
-        block(20.0, 20.0, BLUE),
-    ])]));
+    let node = world.add(
+        column().with([row().with([
+            block(20.0, 20.0, RED)
+                .slot(PropId::Width, 0)
+                .animate(linear(160.0)),
+            block(20.0, 20.0, BLUE),
+        ])]),
+    );
     let line = world.child(node, 0);
     let [first, second] = [0, 1].map(|n| world.child(line, n));
     world.set(first, 0, px(20.0));
@@ -150,14 +148,16 @@ fn neighbors_move_along() {
 #[test]
 fn sizes_of_different_kinds() {
     let mut world = World::new(300.0, 200.0);
-    let node = world.add(column().with([
-        column()
-            .slot(PropId::Height, 0)
-            .p(PropId::Clip, Value::Bool(true))
-            .animate(linear(160.0))
-            .with([block(50.0, 80.0, RED)]),
-        block(20.0, 20.0, BLUE),
-    ]));
+    let node = world.add(
+        column().with([
+            column()
+                .slot(PropId::Height, 0)
+                .p(PropId::Clip, Value::Bool(true))
+                .animate(linear(160.0))
+                .with([block(50.0, 80.0, RED)]),
+            block(20.0, 20.0, BLUE),
+        ]),
+    );
     let [first, second] = [0, 1].map(|n| world.child(node, n));
     world.set(first, 0, px(0.0));
     world.check();
@@ -198,19 +198,15 @@ fn rules_that_come_and_go() {
         color: 0x0000_0080,
         inset: false,
     }]));
-    let node = world.add(
-        block(50.0, 50.0, RED)
-            .animate(linear(160.0))
-            .when(
-                Cond::Interaction(Interaction::Hovered),
-                &[
-                    (PropId::Shadow, shadow),
-                    (PropId::OffsetY, Value::F32(10.0)),
-                    (PropId::RadiusTopStart, Value::F32(20.0)),
-                    (PropId::Background, Value::Color(BLUE)),
-                ],
-            ),
-    );
+    let node = world.add(block(50.0, 50.0, RED).animate(linear(160.0)).when(
+        Cond::Interaction(Interaction::Hovered),
+        &[
+            (PropId::Shadow, shadow),
+            (PropId::OffsetY, Value::F32(10.0)),
+            (PropId::RadiusTopStart, Value::F32(20.0)),
+            (PropId::Background, Value::Color(BLUE)),
+        ],
+    ));
     world.check();
     world.point_at(25.0, 30.0);
     for _ in 0..6 {
@@ -220,7 +216,10 @@ fn rules_that_come_and_go() {
     near(look.offset.y, 5.0, 1e-5);
     near(look.radii[0], 10.0, 1e-5);
     let layers = look.shadow.as_ref().expect("a shadow");
-    assert_eq!((layers[0].x, layers[0].y, layers[0].color), (2.0, 4.0, 0x40));
+    assert_eq!(
+        (layers[0].x, layers[0].y, layers[0].color),
+        (2.0, 4.0, 0x40)
+    );
     assert_eq!(look.background, crate::Fill::Color(0x8000_80ff));
     // Back to what the style says without the rule, which is nothing.
     world.point_at(150.0, 90.0);
@@ -494,7 +493,9 @@ fn springs_follow_the_formula() {
         last = t;
     }
     let settled = |t: f64| (at(t) - 100.0).abs() < 0.1;
-    let end = (0..10_000).rev().find(|&ms| !settled(f64::from(ms) / 1000.0));
+    let end = (0..10_000)
+        .rev()
+        .find(|&ms| !settled(f64::from(ms) / 1000.0));
     let end = f64::from(end.expect("it moves")) / 1000.0;
     assert!(last <= end + 0.03, "still moving at {last}, over at {end}");
 }

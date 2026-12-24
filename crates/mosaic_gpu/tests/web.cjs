@@ -2,13 +2,15 @@
 // context away while something is shown:
 //
 //   RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p mosaic_gpu --example web --target wasm32-unknown-unknown
-//   node tests/web.cjs <target>/wasm32-unknown-unknown/release/examples/web.wasm
+//   node tests/web.cjs <target>/wasm32-unknown-unknown/release/examples/web.wasm [<pictures> [<first>]]
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
 
 const wasm = process.argv[2];
+const pictures = Number(process.argv[3] ?? 200);
+const first = Number(process.argv[4] ?? 0);
 const files = {
   '/': ['text/html', () => '<!doctype html><link rel="icon" href="data:,"><canvas></canvas>'],
   '/gl.js': ['text/javascript', () => fs.readFileSync(path.join(__dirname, '../web/gl.js'))],
@@ -16,7 +18,7 @@ const files = {
 };
 
 // Everything below runs in the page.
-async function test() {
+async function test({ pictures, first }) {
   const { connect } = await import('/gl.js');
   const canvas = document.querySelector('canvas');
   const painter = connect(canvas);
@@ -59,24 +61,31 @@ async function test() {
     say(length);
   }
   for (let i = 0n; i < 5n; i++) say(exports.random_pictures(1n + 40n * i, 40n));
+  for (let i = 0; i < pictures; i += 100) say(exports.random_calls(BigInt(first + i), BigInt(Math.min(100, pictures - i))));
   frames();
 
-  // The graphics processor is taken away, and comes back.
+  // The graphics processor is taken away, and comes back, several times.
   const gl = canvas.getContext('webgl2');
   const extension = gl.getExtension('WEBGL_lose_context');
   const event = (name) => new Promise((done) => canvas.addEventListener(name, done, { once: true }));
-  const lost = event('webglcontextlost');
-  extension.loseContext();
-  await lost;
-  const text = say(exports.frame(401, 299, 30, 60));
-  log.push(`${text.startsWith('error: ') ? 'ok' : 'wrong'}: a lost context is noticed`);
-  log.push(`${say(exports.start()).startsWith('error: ') ? 'ok' : 'wrong'}: nothing starts without a context`);
-  const restored = event('webglcontextrestored');
-  // Not in the same task as the event before.
-  setTimeout(() => extension.restoreContext(), 50);
-  await restored;
-  say(exports.start());
-  frames();
+  const fails = (text, what) => {
+    if (!text.startsWith('error: ')) log.push(`wrong: ${what}`);
+  };
+  for (let i = 0; i < 5; i++) {
+    const lost = event('webglcontextlost');
+    extension.loseContext();
+    // It may be noticed at once, or after the event.
+    if (i % 2) await lost;
+    fails(say(exports.frame(401, 299, 30, 60)), 'a lost context is not noticed');
+    fails(say(exports.start()), 'something starts without a context');
+    if (i % 2 === 0) await lost;
+    const restored = event('webglcontextrestored');
+    // Not in the same task as the event before.
+    setTimeout(() => extension.restoreContext(), 50);
+    await restored;
+    say(exports.start());
+    frames();
+  }
   return log;
 }
 
@@ -95,11 +104,11 @@ async function test() {
     page.on('pageerror', (error) => errors.push(`${error}`));
     page.on('console', (message) => errors.push(message.text()));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    const log = await page.evaluate(test);
+    const log = await page.evaluate(test, { pictures, first });
     console.log(log.join('\n'));
     if (errors.length) console.log(`The browser says:\n${errors.join('\n')}`);
     const bad = log.filter((line) => line.startsWith('wrong'));
-    const expected = log.filter((line) => line.startsWith('error')).length === 2;
+    const expected = log.filter((line) => line.startsWith('error')).length === 10;
     console.log(`Chromium ${browser.version()}: ${bad.length || !expected ? 'failed' : 'passed'}`);
     process.exitCode = bad.length || !expected ? 1 : 0;
   } finally {

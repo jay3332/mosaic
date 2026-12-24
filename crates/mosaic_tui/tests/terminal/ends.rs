@@ -1,0 +1,398 @@
+//! The examples as programs of their own, in a terminal of the system behind which the emulator is: whatever happens to
+//! them, the terminal is as it was before.
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::PathBuf;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use super::emulator::Emulator;
+use super::picture;
+
+/// Where cargo puts the examples. It makes them for `cargo test`, but not for `cargo test --test terminal`.
+fn example(name: &str) -> PathBuf {
+    let own = std::env::current_exe().unwrap();
+    let path = own.parent().unwrap().parent().unwrap().join("examples").join(name);
+    assert!(path.exists(), "first run `cargo build -p mosaic_tui --examples`");
+    path
+}
+
+struct Session {
+    child: Child,
+    master: File,
+    /// Keeps the terminal alive when the program is gone, as a shell would, and tells its modes.
+    slave: File,
+    before: libc::termios,
+    terminal: Emulator,
+    /// What the terminal answers when it is asked for its attributes.
+    answers: bool,
+    received: Vec<u8>,
+}
+
+fn modes(file: &File) -> libc::termios {
+    unsafe {
+        let mut out = std::mem::zeroed();
+        assert_eq!(libc::tcgetattr(file.as_raw_fd(), &mut out), 0);
+        out
+    }
+}
+
+impl Session {
+    fn start(name: &str, args: &[&str], size: (u16, u16)) -> Self {
+        Self::start_with(name, args, size, true, |_| {})
+    }
+
+    fn start_with(name: &str, args: &[&str], (columns, rows): (u16, u16), answers: bool, change: impl FnOnce(&mut Command)) -> Self {
+        let (mut master, mut slave) = (0, 0);
+        let size = libc::winsize { ws_row: rows, ws_col: columns, ws_xpixel: 0, ws_ypixel: 0 };
+        let (master, slave) = unsafe {
+            let none = std::ptr::null_mut();
+            assert_eq!(libc::openpty(&mut master, &mut slave, none, none.cast(), (&raw const size).cast_mut()), 0);
+            libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
+            (File::from_raw_fd(master), File::from_raw_fd(slave))
+        };
+        let end = || Stdio::from(OwnedFd::from(slave.try_clone().unwrap()));
+        // A shell has a name of its own.
+        let mut command = if name.starts_with('/') { Command::new(name) } else { Command::new(example(name)) };
+        command.args(args).stdin(end()).stdout(end()).stderr(end());
+        command.env_clear().env("TERM", "xterm-256color").env("COLORTERM", "truecolor").env("LANG", "en_US.UTF-8");
+        change(&mut command);
+        unsafe {
+            command.pre_exec(|| {
+                // It gets this terminal, as if a shell in it had started it.
+                libc::setsid();
+                libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+                Ok(())
+            });
+        }
+        let before = modes(&slave);
+        let mut terminal = Emulator::new(columns.into(), rows.into());
+        terminal.title = "sh".into();
+        // What was there before.
+        terminal.feed(b"$ ls\r\na  b  c\r\n$ program\r\n");
+        let child = command.spawn().unwrap();
+        Self { child, master, slave, before, terminal, answers, received: Vec::new() }
+    }
+
+    /// Passes on what the program sends, and answers it, until it has been quiet for a while.
+    fn pump(&mut self, quiet: Duration) {
+        let mut last = Instant::now();
+        let start = Instant::now();
+        while last.elapsed() < quiet && start.elapsed() < Duration::from_secs(30) {
+            let mut poll = libc::pollfd { fd: self.master.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            if unsafe { libc::poll(&mut poll, 1, 10) } != 1 {
+                continue;
+            }
+            let mut bytes = [0; 4096];
+            let count = self.master.read(&mut bytes).unwrap_or(0);
+            if count == 0 {
+                return;
+            }
+            last = Instant::now();
+            self.received.extend_from_slice(&bytes[..count]);
+            // One by one, as answers depend on where the cursor is.
+            for byte in &bytes[..count] {
+                self.terminal.feed(std::slice::from_ref(byte));
+                self.answer();
+            }
+        }
+    }
+
+    fn answer(&mut self) {
+        for asked in std::mem::take(&mut self.terminal.asked) {
+            let (x, y) = self.terminal.position();
+            let answer = match asked.as_str() {
+                "c" => "\x1b[?62;22c".into(),
+                "6n" => format!("\x1b[{};{}R", y + 1, x + 1),
+                "?2026$p" => "\x1b[?2026;2$y".into(),
+                "?u" => "\x1b[?0u".into(),
+                "]11" => "\x1b]11;rgb:1212/1212/1212\x1b\\".into(),
+                "]10" => "\x1b]10;rgb:eeee/eeee/eeee\x1b\\".into(),
+                _ => String::new(),
+            };
+            if self.answers {
+                self.master.write_all(answer.as_bytes()).unwrap();
+            }
+        }
+    }
+
+    /// Waits until some words are on the screen.
+    #[track_caller]
+    fn wait_for(&mut self, words: &str) {
+        self.wait_until(words, |t| t.find(words).is_some());
+    }
+
+    #[track_caller]
+    fn wait_until(&mut self, what: &str, is_so: impl Fn(&Emulator) -> bool) {
+        let start = Instant::now();
+        while !is_so(&self.terminal) {
+            self.pump(Duration::from_millis(20));
+            assert!(start.elapsed() < Duration::from_secs(60), "no {what:?} in\n{}", self.terminal.text());
+        }
+        self.pump(Duration::from_millis(60));
+    }
+
+    fn type_in(&mut self, bytes: &[u8]) {
+        self.master.write_all(bytes).unwrap();
+        self.pump(Duration::from_millis(100));
+    }
+
+    fn signal(&self, signal: i32) {
+        unsafe { libc::kill(self.child.id() as i32, signal) };
+    }
+
+    fn end(&mut self) -> ExitStatus {
+        let start = Instant::now();
+        loop {
+            self.pump(Duration::from_millis(20));
+            if let Some(status) = self.child.try_wait().unwrap() {
+                self.pump(Duration::from_millis(50));
+                return status;
+            }
+            assert!(start.elapsed() < Duration::from_secs(30), "it doesn't end");
+        }
+    }
+
+    /// Everything is as it was: the modes of the system and those of the terminal.
+    #[track_caller]
+    fn is_clean(&self) {
+        let now = modes(&self.slave);
+        let flags = |m: &libc::termios| (m.c_iflag, m.c_oflag, m.c_cflag, m.c_lflag, m.c_cc);
+        assert_eq!(flags(&now), flags(&self.before));
+        let t = &self.terminal;
+        assert!(t.is_done(), "the end of something is missing");
+        assert!(!t.is_on_other_page());
+        assert_eq!(t.modes.iter().copied().collect::<Vec<_>>(), [7, 25]);
+        assert_eq!((t.keyboard.len(), t.other_keys, t.cursor_style), (0, 0, 0));
+        assert_eq!(t.title, "sh");
+        assert_eq!(t.pen, Default::default());
+        assert!(t.cursor().is_some());
+    }
+}
+
+const PROMPT: &str = "$ ls\na  b  c\n$ program";
+
+#[test]
+fn quits() {
+    let mut session = Session::start("tasks", &[], (80, 24));
+    session.wait_for("Water the plants");
+    assert!(session.terminal.is_on_other_page());
+    assert_eq!(session.terminal.title, "Tasks");
+    picture::save("tasks", &session.terminal, &picture::DARK);
+    // Down, done, a new one, which is typed and entered, and one that is deleted.
+    session.type_in(b"\x1b[B ");
+    session.wait_for("3 of 6");
+    session.type_in(b"n");
+    session.type_in("Call 花子".as_bytes());
+    assert_eq!(session.terminal.cursor(), Some((13, 4)), "{}", session.terminal.text());
+    session.type_in(b"\r");
+    session.wait_for("3 of 7");
+    picture::save("tasks_typed", &session.terminal, &picture::DARK);
+    session.type_in(b"\x1b\t\td");
+    session.wait_for("Delete this task?");
+    picture::save("tasks_dialog", &session.terminal, &picture::DARK);
+    session.type_in(b"\t\r");
+    session.wait_for("3 of 6");
+    session.type_in(b"q");
+    let status = session.end();
+    assert!(status.success(), "{status:?}");
+    session.is_clean();
+    assert_eq!(session.terminal.text().trim_end(), PROMPT);
+}
+
+#[test]
+fn control_c_ends_it() {
+    let mut session = Session::start("tasks", &[], (80, 24));
+    session.wait_for("Water the plants");
+    session.type_in(b"\x03");
+    assert!(session.end().success());
+    session.is_clean();
+}
+
+#[test]
+fn signals() {
+    for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT] {
+        let mut session = Session::start("tasks", &[], (80, 24));
+        session.wait_for("Water the plants");
+        session.signal(signal);
+        let status = session.end();
+        assert_eq!(status.signal(), Some(signal), "{status:?}");
+        session.is_clean();
+        assert_eq!(session.terminal.text().trim_end(), PROMPT);
+    }
+}
+
+/// Even when it can't do anything anymore, as after an access to memory that isn't there.
+#[test]
+fn crashes() {
+    for signal in [libc::SIGSEGV, libc::SIGABRT] {
+        let mut session = Session::start("tasks", &[], (80, 24));
+        session.wait_for("Water the plants");
+        session.signal(signal);
+        let status = session.end();
+        assert_eq!(status.signal(), Some(signal), "{status:?}");
+        session.is_clean();
+    }
+    let mut session = Session::start("tasks", &["--crash"], (80, 24));
+    session.wait_for("Water the plants");
+    session.type_in(b"\x1b[24~");
+    let status = session.end();
+    assert!(!status.success());
+    session.is_clean();
+    // The message can be read.
+    let text = session.terminal.text();
+    assert!(text.starts_with(PROMPT) && text.contains("this is what was asked for"), "{text}");
+}
+
+/// A shell is needed for that, as nobody else could continue it.
+#[test]
+fn stops_and_goes_on() {
+    if !std::path::Path::new("/bin/bash").exists() {
+        return;
+    }
+    let mut session = Session::start_with("/bin/bash", &["--norc", "--noprofile", "-i"], (80, 24), true, |c| {
+        c.env("PS1", "% ");
+    });
+    session.wait_for("%");
+    session.type_in(format!("{}\r", example("tasks").display()).as_bytes());
+    session.wait_for("Water the plants");
+    let before = session.terminal.text();
+    session.type_in(b"\x1a");
+    session.wait_for("Stopped");
+    let is_quiet = |session: &Session| {
+        let t = &session.terminal;
+        // The shell wants to know what is pasted.
+        assert_eq!(t.modes.iter().copied().filter(|m| *m != 2004).collect::<Vec<_>>(), [7, 25]);
+        assert!(!t.is_on_other_page() && t.keyboard.is_empty() && t.title == "sh");
+    };
+    is_quiet(&session);
+    session.type_in(b"echo $((6*7))\r");
+    session.wait_for("42");
+    session.type_in(b"fg\r");
+    session.wait_for("Water the plants");
+    assert_eq!(session.terminal.text(), before);
+    session.type_in(b" ");
+    session.wait_for("3 of 6");
+    session.type_in(b"q");
+    session.wait_until("shell", |t| !t.is_on_other_page());
+    is_quiet(&session);
+    session.type_in(b"exit\r");
+    session.end();
+}
+
+/// Without a shell it can't be stopped, and just goes on.
+#[test]
+fn goes_on_without_a_shell() {
+    let mut session = Session::start("tasks", &[], (80, 24));
+    session.wait_for("Water the plants");
+    session.type_in(b"\x1a");
+    session.wait_for("Water the plants");
+    session.type_in(b" ");
+    session.wait_for("3 of 6");
+    session.type_in(b"q");
+    assert!(session.end().success());
+    session.is_clean();
+}
+
+/// Nothing is done and nothing is sent while nothing happens.
+#[test]
+fn rests() {
+    let mut session = Session::start("tasks", &[], (80, 24));
+    session.wait_for("Water the plants");
+    // The probes for answers that never came are over by now.
+    session.pump(Duration::from_millis(1500));
+    let count = session.received.len();
+    let wakes = || {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", session.child.id())).unwrap_or_default();
+        let line = status.lines().find(|l| l.starts_with("voluntary_ctxt_switches")).map(str::to_owned);
+        line.unwrap_or_default()
+    };
+    let before = wakes();
+    std::thread::sleep(Duration::from_secs(2));
+    let after = wakes();
+    assert_eq!(before, after);
+    session.pump(Duration::from_millis(50));
+    assert_eq!(session.received.len(), count);
+    session.type_in(b"q");
+    session.end();
+}
+
+#[test]
+fn resizes() {
+    let mut session = Session::start("tasks", &[], (80, 24));
+    session.wait_for("Water the plants");
+    let mut resize = |columns: u16, rows: u16| {
+        let size = libc::winsize { ws_row: rows, ws_col: columns, ws_xpixel: 0, ws_ypixel: 0 };
+        session.terminal.resize(columns.into(), rows.into());
+        unsafe { libc::ioctl(session.master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) };
+        session.pump(Duration::from_millis(150));
+        session.terminal.text()
+    };
+    assert!(resize(100, 30).contains("Water the plants"));
+    let small = resize(30, 8);
+    assert!(small.contains("More room, please") && small.contains("30 × 8 → 50 × 12"), "{small}");
+    assert!(resize(60, 20).contains("Water the"));
+}
+
+/// A terminal that says nothing at all, and one that calls itself dumb.
+#[test]
+fn silent_and_dumb() {
+    let mut session = Session::start_with("tasks", &[], (80, 24), false, |_| {});
+    session.wait_for("Water the plants");
+    session.type_in(b"q");
+    assert!(session.end().success());
+    session.is_clean();
+    let mut session = Session::start_with("tasks", &[], (80, 24), true, |c| {
+        c.env("TERM", "dumb");
+    });
+    assert!(session.end().success());
+    assert!(!session.received.contains(&0x1b));
+    assert!(session.terminal.text().contains("Water the plants"));
+}
+
+#[test]
+fn into_a_pipe() {
+    let mut command = Command::new(example("tasks"));
+    command.env_clear().env("TERM", "xterm-256color").stdin(Stdio::null());
+    let output = command.output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Water the plants") && !text.contains('\x1b'), "{text}");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn in_lines() {
+    let mut session = Session::start("ask", &["Who is there?"], (60, 8));
+    session.wait_for("Type your answer");
+    assert!(!session.terminal.is_on_other_page());
+    let text = session.terminal.text();
+    assert!(text.starts_with(&format!("{PROMPT}\n? Who is there?")), "{text}");
+    picture::save("ask", &session.terminal, &picture::DARK);
+    session.type_in(b"Ana");
+    assert_eq!(session.terminal.cursor(), Some((5, 4)));
+    session.type_in(b"\r");
+    assert!(session.end().success());
+    session.is_clean();
+    // The answer stays, the hint doesn't, and what the program prints comes after it.
+    assert_eq!(session.terminal.text().trim_end(), format!("{PROMPT}\n? Who is there?\n▸ Ana\nAna"));
+    assert_eq!(session.terminal.cursor(), Some((0, 6)));
+}
+
+/// At the end of the screen, what was there before moves up.
+#[test]
+fn in_lines_at_the_bottom() {
+    let mut session = Session::start("ask", &["Who is there?"], (60, 4));
+    session.wait_for("Type your answer");
+    session.type_in(b"\x1b");
+    session.pump(Duration::from_millis(200));
+    assert_eq!(session.end().code(), Some(1));
+    session.is_clean();
+    let history: Vec<String> = session.terminal.history.iter().map(|row| row.iter().map(|c| &*c.text).collect::<String>()).collect();
+    let all = format!("{}\n{}", history.iter().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n"), session.terminal.text());
+    assert!(all.trim_end().starts_with(&format!("{PROMPT}\n? Who is there?")), "{all}");
+}

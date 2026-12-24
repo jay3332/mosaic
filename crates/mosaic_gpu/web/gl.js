@@ -22,6 +22,14 @@ export function connect(canvas) {
   if (!gl) return painter;
   // Without this it would never come back.
   canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
+  // All vertices of a shape have the same numbers. If the first one may provide them, as in Metal and Direct3D, browsers
+  // have less to do.
+  const start = () => {
+    const convention = gl.getExtension('WEBGL_provoking_vertex');
+    convention?.provokingVertexWEBGL(convention.FIRST_VERTEX_CONVENTION_WEBGL);
+  };
+  start();
+  canvas.addEventListener('webglcontextrestored', start);
 
   // Memory may move when it grows, so views on it are made again then.
   let bytes = new Uint8Array(0);
@@ -36,17 +44,19 @@ export function connect(canvas) {
     }
     return bytes;
   };
-  const read = (at, length) => new TextDecoder().decode(look().slice(at, at + length));
-  const readZ = (at) => read(at, look().indexOf(0, at) - at);
+  // Addresses beyond 2 GiB arrive as negative numbers, which `>>>` makes right.
+  const read = (at, length) => new TextDecoder().decode(look().slice(at >>> 0, (at >>> 0) + length));
+  const readZ = (at) => read(at, look().indexOf(0, at >>> 0) - (at >>> 0));
   // Returns how many bytes were written.
-  const write = (text, at, room) => new TextEncoder().encodeInto(text, look().subarray(at, at + room)).written;
+  const write = (text, at, room) =>
+    new TextEncoder().encodeInto(text, look().subarray(at >>> 0, (at >>> 0) + room)).written;
   // For pixels of a type at an address: a view, and the position in it.
   const pixels = (type, at) => {
     look();
-    if (type === gl.FLOAT) return [floats, at >> 2];
-    if (type === gl.HALF_FLOAT) return [halves, at >> 1];
-    if (type === gl.UNSIGNED_INT) return [words, at >> 2];
-    return [bytes, at];
+    if (type === gl.FLOAT) return [floats, at >>> 2];
+    if (type === gl.HALF_FLOAT) return [halves, at >>> 1];
+    if (type === gl.UNSIGNED_INT) return [words, at >>> 2];
+    return [bytes, at >>> 0];
   };
 
   // Programs have numbers for objects. 0 is none.
@@ -81,12 +91,12 @@ export function connect(canvas) {
       for (let i = 0; i < n; i++) {
         const name = add(gl[`create${kind}`]());
         look();
-        words[(names >> 2) + i] = name;
+        words[(names >>> 2) + i] = name;
       }
     };
     f[`glDelete${kind}s`] = (n, names) => {
       look();
-      for (let i = 0; i < n; i++) gl[`delete${kind}`](drop(words[(names >> 2) + i]));
+      for (let i = 0; i < n; i++) gl[`delete${kind}`](drop(words[(names >>> 2) + i]));
     };
   }
   for (const kind of ['Buffer', 'Framebuffer', 'Renderbuffer', 'Texture']) {
@@ -100,7 +110,7 @@ export function connect(canvas) {
   f.glShaderSource = (shader, n, texts, lengths) => {
     look();
     let source = '';
-    for (let i = 0; i < n; i++) source += read(words[(texts >> 2) + i], words[(lengths >> 2) + i]);
+    for (let i = 0; i < n; i++) source += read(words[(texts >>> 2) + i], words[(lengths >>> 2) + i]);
     gl.shaderSource(objects[shader], source);
   };
   f.glCompileShader = (shader) => gl.compileShader(objects[shader]);
@@ -117,11 +127,11 @@ export function connect(canvas) {
       // With room for characters of several bytes, and a zero.
       const value = what === INFO_LOG_LENGTH ? 3 * log(name).length + 1 : gl[`get${kind}Parameter`](objects[name], what);
       look();
-      words[out >> 2] = Number(value);
+      words[out >>> 2] = Number(value);
     };
     f[`glGet${kind}InfoLog`] = (name, room, length, out) => {
       const written = write(log(name), out, room);
-      words[length >> 2] = written;
+      words[length >>> 2] = written;
     };
   }
   f.glGetUniformLocation = (program, name) => {
@@ -131,12 +141,15 @@ export function connect(canvas) {
   f.glUniform1i = (location, value) => gl.uniform1i(locations[location] ?? null, value);
   f.glUniform4fv = (location, n, values) => {
     look();
-    gl.uniform4fv(locations[location] ?? null, floats, values >> 2, 4 * n);
+    gl.uniform4fv(locations[location] ?? null, floats, values >>> 2, 4 * n);
   };
 
+  // WebGL takes a length of 0 for everything up to the end of the memory.
   f.glBufferData = (target, size, data, usage) =>
-    data ? gl.bufferData(target, look(), usage, data, size) : gl.bufferData(target, size, usage);
-  f.glBufferSubData = (target, offset, size, data) => gl.bufferSubData(target, offset, look(), data, size);
+    data && size ? gl.bufferData(target, look(), usage, data >>> 0, size) : gl.bufferData(target, size, usage);
+  f.glBufferSubData = (target, offset, size, data) => {
+    if (size) gl.bufferSubData(target, offset, look(), data >>> 0, size);
+  };
   f.glTexImage2D = (target, level, internal, width, height, border, format, type, data) =>
     data
       ? gl.texImage2D(target, level, internal, width, height, border, format, type, ...pixels(type, data))
@@ -147,12 +160,12 @@ export function connect(canvas) {
     gl.readPixels(x, y, width, height, format, type, ...pixels(type, out));
   f.glInvalidateFramebuffer = (target, n, what) => {
     look();
-    gl.invalidateFramebuffer(target, Array.from(words.subarray(what >> 2, (what >> 2) + n)));
+    gl.invalidateFramebuffer(target, Array.from(words.subarray(what >>> 2, (what >>> 2) + n)));
   };
   f.glGetIntegerv = (what, out) => {
     const value = gl.getParameter(what) ?? 0;
     look();
-    words[out >> 2] = value;
+    words[out >>> 2] = value;
   };
   f.glGetGraphicsResetStatus = () => (gl.isContextLost() ? 1 : 0);
 

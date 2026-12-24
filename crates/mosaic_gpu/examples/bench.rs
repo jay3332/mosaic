@@ -2,7 +2,8 @@
 //!
 //! The window is the one of `mosaic_paint`'s benchmark. Times are those of the processor. Without a driver, which is what
 //! this crate itself needs, a device takes all calls and does nothing. With one, they include the driver, and with one that
-//! is only software, painting too, as far as it doesn't happen in other threads.
+//! is only software, painting too, as far as it doesn't happen in other threads. With a part of a name as an argument, only
+//! frames that are called so are painted a thousand times without a driver, for programs that look at where time goes.
 
 use std::num::NonZeroU32;
 use std::time::Instant;
@@ -168,12 +169,11 @@ fn paint(
 /// The least time of a frame in milliseconds, and what the last one took.
 fn measure(r: &mut Renderer, target: Target, frame: &Frame) -> (f64, Stats) {
     let mut best = f64::MAX;
-    let mut stats = Stats::default();
     let begin = Instant::now();
     let mut i = 0;
     while i < 20 || begin.elapsed().as_millis() < 300 {
         let start = Instant::now();
-        stats = paint(r, target, frame.1, &mut |p| (frame.2)(p, i));
+        paint(r, target, frame.1, &mut |p| (frame.2)(p, i));
         best = best.min(start.elapsed().as_secs_f64() * 1000.0);
         r.device().submit();
         if i % 4 == 0 {
@@ -182,6 +182,9 @@ fn measure(r: &mut Renderer, target: Target, frame: &Frame) -> (f64, Stats) {
         }
         i += 1;
     }
+    r.count_pixels(true);
+    let stats = paint(r, target, frame.1, &mut |p| (frame.2)(p, i));
+    r.count_pixels(false);
     (best, stats)
 }
 
@@ -234,7 +237,18 @@ fn main() -> Result<(), String> {
     let start = Instant::now();
     let first = paint(&mut nothing, nowhere, all, &mut |p| app.frame(p, 0));
     let time = start.elapsed().as_secs_f64() * 1000.0;
-    println!("The first frame takes {time:.3} ms without a driver: {first:?}");
+    if let Some(name) = std::env::args().nth(1) {
+        for frame in frames.iter().filter(|f| f.0.contains(&name)) {
+            for i in 0..1000 {
+                paint(&mut nothing, nowhere, frame.1, &mut |p| (frame.2)(p, i));
+            }
+        }
+        return Ok(());
+    }
+    println!(
+        "The first frame takes {time:.3} ms without a driver, and {} bytes are sent",
+        first.bytes
+    );
 
     // Windows have no picture to read, so it is painted on a texture.
     let gpu = Gpu::offscreen();

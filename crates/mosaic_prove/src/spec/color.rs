@@ -199,10 +199,7 @@ impl Machine<'_> {
     /// The window: `color.surface` over white, or over black in a dark theme.
     fn window_color(&mut self) -> Colors {
         let dark = self.dark();
-        let base = [
-            (!&dark, Some([255.0; 3])),
-            (dark, Some([0.0; 3])),
-        ];
+        let base = [(!&dark, Some([255.0; 3])), (dark, Some([0.0; 3]))];
         let base: Colors = base.into_iter().filter(|(w, _)| !is_false(w)).collect();
         let name = Symbol::new("color.surface");
         let tokens = self.program.tokens.iter_enumerated();
