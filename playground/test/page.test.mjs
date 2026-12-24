@@ -58,6 +58,8 @@ before(async () => {
     much: script('for (let i = 0; i < 5000; i++) console.log(i)'),
     // A pause first, so that the page has the time to hear that it is there.
     endless: script("setTimeout(() => { for (;;); }, 100)"),
+    // As a program without an app: the page takes the function out of the module and calls it.
+    func: { ...script(`const code = ${JSON.stringify("export const main = () => console.log('from main')")};\nconst { main: run } = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(code));\nrun();\n`), run: 'main' },
     harm: undefined,
     leave: undefined,
   };
@@ -111,6 +113,14 @@ const program = async page => {
     await page.waitForTimeout(50);
   }
   throw Error('the program has no frame');
+};
+/** Waits until the program that is there then shows this. The frame of the one before can still be there for a moment. */
+const shows = async (page, text) => {
+  for (let i = 0; i < 200; i++) {
+    if (await page.frames().at(-1).locator(`text=${text}`).count().catch(() => 0)) return;
+    await page.waitForTimeout(50);
+  }
+  throw Error(`no program shows ${text}`);
 };
 const wrong = 'export component App {\n  Column(widht: 320px) {\n    Text("a", color: #777777)\n    Text("b", colr: color.text)\n  }\n}\n';
 
@@ -455,6 +465,14 @@ test('programs run in their frame, and say things', options, async () => {
   await page.done();
 });
 
+test('a function runs too, and what it prints is there to see', options, async () => {
+  const page = await visit({ web: true });
+  await paste(page, '// page: func\nfunc main() { print("from main") }\n');
+  await page.waitForFunction(() => document.querySelector('#console li')?.textContent === 'from main');
+  assert.ok(await page.isVisible('#console li'));
+  await page.done();
+});
+
 test('what the generator makes, with its size', options, async () => {
   const page = await visit({ web: true });
   await page.click('#tab-output');
@@ -509,7 +527,7 @@ test('a program can not go to another address and take words along', options, as
   // The next program runs as always.
   await paste(page, 'export component App { Text("") }\n');
   await page.waitForTimeout(900);
-  await (await program(page)).waitForSelector('text=To do');
+  await shows(page, 'To do');
   await page.done();
 });
 
@@ -555,7 +573,7 @@ test('a loop that never ends is stopped, and the page goes on', options, async (
   await page.waitForFunction(() => /doesn't answer/.test(document.querySelector('.over')?.textContent ?? ''), null, { timeout: 15_000 });
   assert.equal(await page.locator('#preview iframe').count(), 0);
   await paste(page, 'export component App { Text("") }\n');
-  await (await program(page)).waitForSelector('text=To do');
+  await shows(page, 'To do');
   await page.done();
 });
 
@@ -578,11 +596,11 @@ test('where the page stops with the program, nothing is lost, and it does not be
     await paste(next, 'export component App { Text("") }\n');
     await next.waitForTimeout(800);
     await next.click('.over button');
-    await (await program(next)).waitForSelector('text=To do');
+    await shows(next, 'To do');
     await paste(next, '// page: counter\nexport component App { Text("") }\n');
     await next.waitForFunction(() => !document.querySelector('.over'));
     await next.waitForTimeout(800);
-    await (await program(next)).waitForSelector('text=Less');
+    await shows(next, 'Less');
   } finally {
     await other.close();
   }

@@ -88,7 +88,7 @@ export const sizes = () => {
   });
 };
 
-if (pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const { values: { out } } = parseArgs({ options: { out: { type: 'string' } } });
   make();
   const all = sizes(), sum = (/** @type {'raw' | 'gzip' | 'brotli'} */ of) => `${(all.reduce((sum, file) => sum + file[of], 0) / 1000).toFixed(0)} kB`;

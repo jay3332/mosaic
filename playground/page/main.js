@@ -440,7 +440,7 @@ let pane = panes.includes(getItem('pane') ?? '') ? /** @type {string} */ (getIte
 let isProgram = true;
 /** The texts that each pane shows. @type {Map<string, string>} */
 const shown = new Map;
-/** The last program without errors, as the generator made it. @type {import('../compiler/index.js').Page | undefined} */
+/** The last program without errors that was made for the preview. @type {import('../compiler/index.js').Page | undefined} */
 let made;
 let isAllowed = false;
 /** Nothing begins by itself after the page has stopped, until somebody wants it to. */
@@ -528,12 +528,13 @@ const refresh = async () => {
     if (!answer) return;
     showFormatted(element, { text, changed: answer.changed[0], isWrong: !answer.changed.length && !answer.ok && answer.diagnostics.some(({ code }) => code.startsWith('syntax')) }, format);
   } else {
-    const answer = await ask(files => mosaic.compile(files));
+    // The one that runs can say where something went wrong. The one to look at is what people would get.
+    const answer = await ask(files => mosaic.compile(files, { dev: name === 'preview' }));
     if (!answer) return;
-    if (answer.ok) made = /** @type {import('../compiler/index.js').Page} */ (answer);
     if (name === 'preview') showProgram(answer);
-    else if (made) showOutput(element, made);
-    else element.replaceChildren(make('p.quietly', {}, 'reason' in answer ? sentence(answer) : 'The code is here when the program has no errors.'));
+    else if (answer.ok) showOutput(element, /** @type {import('../compiler/index.js').Page} */ (answer));
+    // With errors, what was there stays until they are gone.
+    else if ('reason' in answer || !element.querySelector('.listing')) element.className = 'pane', element.replaceChildren(make('p.quietly', {}, 'reason' in answer ? sentence(answer) : 'The code is here when the program has no errors.'));
   }
   shown.set(name, text);
 };
@@ -546,28 +547,30 @@ const sentence = ({ reason, missing }) => {
 /** @param {import('../compiler/index.js').Page | import('../compiler/index.js').NotYet | Problems} answer */
 const showProgram = answer => {
   if (answer.ok) {
-    const { page } = /** @type {import('../compiler/index.js').Page} */ (answer);
+    const { page } = made = /** @type {import('../compiler/index.js').Page} */ (answer);
     if (preview.isRunning && preview.page === page) preview.state('');
     // Somebody else's program isn't ours to start: it could be a loop that never ends, and in some browsers the page would stop with it, before anybody could
     // read what it is. It could also look like something that it isn't.
     else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain }, true);
     else if (isCareful) preview.explain('The page stopped the last time that a program ran. If it was this one, look for a loop that never ends.', { name: 'Run', do: runAgain }, true);
-    else run(page);
+    else run();
   } else if ('reason' in answer) preview.explain(sentence(answer), undefined, true);
   else if (preview.isRunning) preview.state('As it was before the errors');
   else preview.explain('The program runs here when it has no errors.', undefined, true);
 };
-/** @param {string} page */
-const run = page => {
+const run = () => {
+  if (!made) return;
   // Before anything can go wrong.
   keep();
-  preview.run(page, theme.isDark);
+  // A function shows nothing but what it prints.
+  if ('run' in made && made.run) preview.openConsole(true);
+  preview.run(made.page, theme.isDark);
 };
 const runAgain = () => {
   if (!made) return;
   isAllowed = true;
   isCareful = false;
-  run(made.page);
+  run();
 };
 
 // ---- The address

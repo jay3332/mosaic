@@ -36,7 +36,7 @@ export class Preview {
     this.stage = make('div.stage');
     this.over = make('div.over');
     this.log = make('ol', { hidden: true, tabIndex: 0, id: 'console', 'aria-label': 'Console' });
-    this.toggle = make('button.quiet.small', { 'aria-expanded': 'false', 'aria-controls': 'console', onclick: () => this.#openConsole(this.log.hidden) }, icon('chevron_down'), make('span', {}, 'Console'));
+    this.toggle = make('button.quiet.small', { 'aria-expanded': 'false', 'aria-controls': 'console', onclick: () => this.openConsole(this.log.hidden) }, icon('chevron_down'), make('span', {}, 'Console'));
     this.#pane.classList.add('framed');
     this.#pane.replaceChildren(
       make('div.head', {},
@@ -187,7 +187,7 @@ export class Preview {
     this.#count();
   }
   /** @param {boolean} isOpen */
-  #openConsole(isOpen) {
+  openConsole(isOpen) {
     this.log.hidden = !isOpen;
     this.toggle.ariaExpanded = String(isOpen);
     this.log.scrollTop = this.log.scrollHeight;
