@@ -214,10 +214,11 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
         ),
         "/echo" => {
             let sent = format!(
-                "{} {} by {}: {body}",
+                "{} {} by {} as {}: {body}",
                 first.trim(),
                 value("x-sent"),
-                value("user-agent")
+                value("user-agent"),
+                value("content-type")
             );
             ("201 Created", "Content-Type: text/plain\r\n", sent)
         }
