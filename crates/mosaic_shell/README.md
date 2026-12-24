@@ -47,7 +47,7 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 
 | | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,648 | 818,096 | 5.6 ms | | 6.6 MB, 3.0 |
+| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,712 | 818,160 | 5.6 ms | | 6.6 MB, 3.0 |
 | Windows Server 2025 (msvc) | 103,936 | 178,176 | 361,984 | 58 ms | 77 ms | 23.3 MB, 5.4 |
 | macOS 26, arm64 | 285,904 | 389,168 | 527,904 | 302 ms | 267 ms | 82.0 MB, 17.6 |
 | iOS, arm64 | | 404,048 | 556,232 | | | |
@@ -56,7 +56,7 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
 system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
 times as long in the next run; both times in a row are from one run. From `App::start` to the first frame it takes 70 to 150 ms in the iOS simulator.
-An Android app of only this has 332,289 bytes for one processor, 33,704 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.0 to 1.5
+An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.0 to 1.6
 s (Android 15) from the launcher's intent to the first frame, and 36 and 27 MB of memory (PSS). Ten seconds of waiting cost 0.00 ms of processor time
 on Linux, Windows and Android, and 0 to 2.3 ms with 0 to 3 wake-ups on macOS.
 
