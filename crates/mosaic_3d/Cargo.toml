@@ -1,0 +1,14 @@
+[package]
+name = "mosaic_3d"
+description = "Scenes in space: meshes, materials, lights, glTF, on graphics cards and without"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_paint.workspace = true
+
+[lints]
+workspace = true

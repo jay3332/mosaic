@@ -266,6 +266,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_3d"
+version = "0.1.0"
+dependencies = [
+ "mosaic_paint",
+]
+
+[[package]]
 name = "mosaic_abi"
 version = "0.1.0"
 
