@@ -51,8 +51,6 @@ Foreign functions run as in the program. If one can't run where the tests run, t
 *Time.* Everything that this text measures in time, also the 400ms before a tooltip, uses the clock that `with` gives at the outermost place, or else the one in the table.
 Motion takes no time in a test: transitions, `enter` and `exit` are at their end in the frame in which they start, and repeating motion stays at its start.
 
-#open("The design doesn't say whether the services after the `with` of a test also count for what it renders. They do here. That `http` fails where nothing else is given, and that motion takes no time, are chosen here too.")
-
 === The test clock <tests-clock>
 
 `TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives `16ms`. `utc_offset` is `0s`.
@@ -162,7 +160,7 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
 - _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts.
 - `hint`, `level`, `checked`, `selected`, `expanded`, `disabled`, `focused`, `value_min`, `value_max` and `live` are given as they are. `disabled` holds for everything inside too.
 
-#open("The design names roles and labels, and the scene has an accessibility tree, but no document says how one follows from the other. What is found by `find` depends on it, so it is defined here.")
+#choice[What assistive technology is told in addition: the text next to a control as its name if it has none of its own, a description, what a control opens or changes, which one of how many an item is, and places in texts. `find` doesn't use any of it.]
 
 === Searching <tests-searching>
 
@@ -236,5 +234,3 @@ The outcome is a picture of the variants with numbers, and for each number the e
 #limit("Variants in an exploration", "at least 256")[An implementation accepts explorations with at most 256 variants, counted with `across`.]
 
 #choice[How the measures for `judge` are computed. They must be computed from the boxes and colors alone, the same each time, and the report shows their numbers. Which sample values are used.]
-
-#open("The example in the design uses `palette(around: …, count: 4)`, which the library doesn't have, and `judge hierarchy && balance` without a type for these names. Here they are words with a meaning only after `judge`.")

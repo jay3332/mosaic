@@ -33,6 +33,8 @@ export theme Base {
     code_font: string = "system_mono"
     /// Dark backgrounds with light text.
     dark: bool = false
+    /// Lines between the rows of a table.
+    ruled: bool = true
   }
 
   color {
@@ -127,6 +129,16 @@ export theme Base {
     large: px = room(44px)
     /// Icons inside controls.
     icon: px = 16px
+    /// The least size of anything that can be pressed, such as the cross in a search field.
+    target: px = 24px
+    /// Height of a `Switch` and of a `Slider`.
+    track: px = 24px
+    /// Height of an entry of a menu, a tree or a list of choices.
+    entry: px = 32px
+    /// Height of a tab, a command and the head of a table.
+    line: px = 40px
+    /// Height of the bar at the top of a page.
+    bar: px = 56px
   }
 
   font {
@@ -165,7 +177,8 @@ export theme Base {
     /// Cards.
     md: Shadow = Shadow([shade(1px, 2px, 0px, 5%), shade(4px, 12px, -2px, 8%)])
     /// Menus and dialogs.
-    lg: Shadow = Shadow([shade(2px, 4px, 0px, 5%), shade(8px, 20px, -4px, 10%), shade(24px, 56px, -12px, 18%)])
+    lg: Shadow =
+      Shadow([shade(2px, 4px, 0px, 5%), shade(8px, 20px, -4px, 10%), shade(24px, 56px, -12px, 18%)])
   }
 
   motion {
@@ -182,25 +195,37 @@ export theme Base {
   }
 
   func neutral(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.tint, look.hue)
-  func tone(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.vividness, look.accent_hue)
+  func tone(lightness: float, chroma: float) -> Color =
+    oklch(lightness, chroma * look.vividness, look.accent_hue)
   func soft(hue: float) -> Color = if look.dark { oklch(0.30, 0.06, hue) } else { oklch(0.945, 0.04, hue) }
   func on_soft(hue: float) -> Color = if look.dark { oklch(0.86, 0.09, hue) } else { oklch(0.40, 0.12, hue) }
   func data(index: float) -> Color {
     // Steps of 137.5 degrees keep neighbors apart, and alternating lightness helps people who can't tell hues.
     let lightness = if index % 2.0 == 0.0 { 0.62 } else { 0.74 }
-    return oklch(if look.dark { lightness + 0.04 } else { lightness }, 0.15, (look.accent_hue + 137.5 * index) % 360.0)
+    return oklch(
+      if look.dark { lightness + 0.04 } else { lightness },
+      0.15,
+      (look.accent_hue + 137.5 * index) % 360.0,
+    )
   }
   func room(size: px) -> px = (size * look.density).rounded()
-  func shade(y: px, blur: px, spread: px, strength: Ratio) -> ShadowLayer =
-    ShadowLayer(0px, y, blur, spread, color: neutral(0.15, 0.03).faded(strength * look.depth * if look.dark { 3.0 } else { 1.0 }))
+  func shade(y: px, blur: px, spread: px, strength: Ratio) -> ShadowLayer = ShadowLayer(
+    0px,
+    y,
+    blur,
+    spread,
+    color: neutral(0.15, 0.03).faded(strength * look.depth * if look.dark { 3.0 } else { 1.0 }),
+  )
 }
 
 /// `Base` with light text on dark. An app without a `dark_theme` gets the dark form of its own theme in the same way.
-export theme BaseDark: Base { look { dark = true } }
+export theme BaseDark: Base {
+  look { dark = true }
+}
 
 /// For terminals: flat, compact and without rounded corners that cells can't show.
 export theme TerminalTheme: BaseDark {
-  look { tint = 0.0  depth = 0.0 }
+  look { tint = 0.0  depth = 0.0  ruled = false }
   space { xs = 0px  sm = 8px  md = 8px  lg = 16px  xl = 16px  xxl = 32px  group = 32px  section = 48px }
-  control { small = 16px  height = 16px  large = 16px }
+  control { small = 16px  height = 16px  large = 16px  target = 16px  track = 16px  entry = 16px  line = 16px  bar = 32px }
 }

@@ -17,13 +17,26 @@ export component Tabs<T: Equatable> {
         for option in options {
           let chosen = option == value
           Column(
-            role: .tab, label: name(option), selected: chosen, height: 40px, justify: .end, gap: raw 9px, cursor: .pointer, radius: radius.xs,
-            font: font.label, color: if chosen { color.text } else { color.text_muted }, animate: motion.quick,
+            role: .tab,
+            label: name(option),
+            selected: chosen,
+            height: control.line,
+            justify: .end,
+            gap: raw 9px,
+            cursor: .pointer,
+            radius: radius.xs,
+            font: font.label,
+            color: if chosen { color.text } else { color.text_muted },
+            animate: motion.quick,
             when hovered { set color = color.text },
             on click => change(option),
           ) {
             Text(name(option), overflow: .clip)
-            if chosen { Box(height: 2px, background: color.accent, shared: "tab-line") } else { Box(height: 2px) }
+            if chosen {
+              Box(height: 2px, background: color.accent, shared: "tab-line")
+            } else {
+              Box(height: 2px)
+            }
           }
         }
       }
@@ -43,14 +56,27 @@ export component NavItem {
   computed here = router.path == to || (to != "/" && router.path.starts_with("$to/"))
 
   Row(
-    role: .link, label: text, href: to, selected: here, height: control.height, pad_x: space.md, gap: space.md, radius: radius.md, font: font.label, cursor: .pointer,
-    color: if here { color.text } else { color.text_muted }, background: if here { color.hover } else { .clear }, animate: motion.quick,
+    role: .link,
+    label: text,
+    href: to,
+    selected: here,
+    height: control.height,
+    pad_x: space.md,
+    gap: space.md,
+    radius: radius.md,
+    font: font.label,
+    cursor: .pointer,
+    color: if here { color.text } else { color.text_muted },
+    background: if here { color.hover } else { .clear },
+    animate: motion.quick,
     when hovered { set background = color.hover  set color = color.text },
     on click => router.push(to),
   ) {
     if let mark = icon { Icon(mark, size: 18px) }
     Text(text, fill: true, overflow: .ellipsis)
-    if count > 0 { Badge(if count > 99 { "99+" } else { "$count" }) }
+    if count > 0 {
+      Badge(if count > 99 { "99+" } else { "$count" })
+    }
   }
 }
 
@@ -67,16 +93,26 @@ export component SidebarLayout {
 
   if self.width >= 800px {
     Row(width: .fill, height: .fill, align: .stretch) {
-      Column(role: .navigation, label: title, width: 248px, pad: space.md, gap: space.sm, background: color.surface_sunken, border_end: color.line) {
+      Column(
+        role: .navigation,
+        label: title,
+        width: 248px,
+        pad: space.md,
+        gap: space.sm,
+        background: color.surface_sunken,
+        border_end: color.line,
+      ) {
         Row(height: control.large, pad_x: space.md) { Text(title, font: font.heading, overflow: .ellipsis) }
-        Scroll(fill: true) { Column(gap: space.xxs) { navigation } }
+        Scroll(fill: true) {
+          Column(gap: space.xxs) { navigation }
+        }
         if let end = footer { end }
       }
       Scroll(fill: true, role: .main) { children }
     }
   } else {
     Column(width: .fill, height: .fill) {
-      Row(role: .banner, height: 56px, pad_x: space.md, gap: space.sm, border_bottom: color.line) {
+      Row(role: .banner, height: control.bar, pad_x: space.md, gap: space.sm, border_bottom: color.line) {
         IconButton(icon: .menu, label: "Menu", on click => open = true)
         Text(title, font: font.heading, overflow: .ellipsis, fill: true)
       }
@@ -100,7 +136,11 @@ export component Breadcrumbs {
   Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
     for (i, item) in items.enumerated() {
       if i > 0 { Icon(.chevron_right, size: 14px) }
-      if i == items.count - 1 { Text(item.0, color: color.text) } else { Link(item.0, to: item.1, color: color.text_muted) }
+      if i == items.count - 1 {
+        Text(item.0, color: color.text)
+      } else {
+        Link(item.0, to: item.1, color: color.text_muted)
+      }
     }
   }
 }
@@ -115,7 +155,11 @@ export component Page {
 
   Column(align: .center, width: .fill) {
     Column(
-      width: 100%, max_width: 960px, pad_x: space.xl, pad_y: space.xxl, gap: space.xl,
+      width: 100%,
+      max_width: 960px,
+      pad_x: space.xl,
+      pad_y: space.xxl,
+      gap: space.xl,
       when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl },
     ) {
       Flow(gap: space.lg, justify: .between, align: .end) {
@@ -123,7 +167,9 @@ export component Page {
           Heading(title, level: 1)
           if subtitle != "" { Text(subtitle, color: color.text_muted) }
         }
-        if let buttons = actions { Row(gap: space.sm) { buttons } }
+        if let buttons = actions {
+          Row(gap: space.sm) { buttons }
+        }
       }
       children
     }
@@ -152,10 +198,27 @@ export component Disclosure {
   property start_open: bool = false
   state open = start_open
   Column {
-    Row(role: .button, label: title, expanded: open, height: control.large, gap: space.sm, cursor: .pointer, radius: radius.sm, on click => open = !open) {
-      Icon(.chevron_right, size: control.icon, color: color.text_muted, rotate: if open { 90deg } else { 0deg }, animate: motion.settle)
+    Row(
+      role: .button,
+      label: title,
+      expanded: open,
+      height: control.large,
+      gap: space.sm,
+      cursor: .pointer,
+      radius: radius.sm,
+      on click => open = !open,
+    ) {
+      Icon(
+        .chevron_right,
+        size: control.icon,
+        color: color.text_muted,
+        rotate: if open { 90deg } else { 0deg },
+        animate: motion.settle,
+      )
       Text(title, font: font.label, fill: true)
     }
-    if open { Box(pad_start: space.xl, pad_bottom: space.md, enter: .expand, exit: .expand) { children } }
+    if open {
+      Box(pad_start: space.xl, pad_bottom: space.md, enter: .expand, exit: .expand) { children }
+    }
   }
 }

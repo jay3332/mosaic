@@ -387,8 +387,6 @@ test "pays" {
 }
 ```]
 
-#open("The design doesn't say what a component gets that both consumes and provides a service. It gets the outer one here, also in the text of the block that stands inside of `provide`. This is the same for contexts.")
-
 == Built-in services <async-builtin>
 
 These services are part of every target. Their functions without a body are calls to the platform. Each such call can be observed (#sec("introduction-behavior")). All of them can be replaced, like any other service.
@@ -433,8 +431,6 @@ These services are part of every target. Their functions without a body are call
 )
 
 The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code may read.
-
-#open("What `focus.to` does when it is called for a view that doesn't exist yet, the limits of `storage` and the addresses for `open_url` are chosen here.")
 
 == Determinism <async-determinism>
 

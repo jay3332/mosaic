@@ -201,8 +201,6 @@ What doesn't fit sticks out at the end. It isn't cut, unless `clip` says so, and
 
 #choice[For which values and sizes an implementation looks for this. It only reports what happens when the program runs with those that it shows.]
 
-#open("The design says that `mosaic check` reports what doesn't fit, but not for which sizes. Only `mosaic check --strict` and a `spec` make sure that everything fits.")
-
 === Column <layout-column>
 
 A column isn't quite a row on its side, because widths come first.
@@ -401,8 +399,6 @@ A `Layer` takes no part in the layout of its parent. It doesn't count as a child
 
 *Staying inside.* At last $x$ becomes $max(0, min(x, W - w))$ for the width $W$ of the window, and $y$ likewise. If the layer is larger than the window, its top start corner is in sight.
 
-#open("The design says that percentages are of the anchor. If that is the window, they are of the room here, so that a sheet with `width: 100%` keeps its `gap`. The library says that `gap` is \"least space to the edges of the window\". For `.window` it is taken off on all sides here, so that a dialog doesn't touch the edges on a phone.")
-
 == Pictures and icons <layout-pictures>
 
 A view has a #term[ratio] $rho$, its width divided by its height, in these cases:
@@ -467,8 +463,6 @@ They can be used only if the size along that axis can't depend on what the compo
 #error-rule("layout.cyclic")[`self.width` or `self.height` is used, in the component or in a `when` of a template for it, and one of these conditions doesn't hold.]
 
 After a layout, `self.width` and `self.height` are set for each component that uses them and whose root view has another size now. Everything that depends on them follows, and the tree is laid out again, all before anything is painted. #Sec("execution-layout") says how often this can happen in a frame.
-
-#open("The rule can't keep a size from depending on the content in all cases. A root that fills in a parent that hugs gets the parent's width, which comes from the content of all children. The design asks for the check only in the component itself. Here calls are checked too, since `width: .hug` in a call wins over the root's own width. The last two conditions are new. Without them, `if self.width > 400px { Box(width: 300px) } else { Box(width: 500px) }` would change its mind in every frame, forever.")
 
 == Custom layouts and drawing <layout-custom>
 

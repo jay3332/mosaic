@@ -98,8 +98,6 @@ component Twice {
 }
 ```]
 
-#open("The design doesn't say how an event and a timer that are due together are ordered. The order of different kinds of causes is left to the platform here, because a browser gives a page no choice.")
-
 == Cells and dependencies <execution-cells>
 
 A #term[cell] holds one value of an instance or a block instance. These are the kinds:
@@ -168,8 +166,6 @@ component Shell {
 }
 ```]
 
-#open("The design makes `if`, `match`, `for`, slots and calls of components wait. Chosen here are that `provide` and `async computed` wait too, that the text of the code decides, and the box in place of a missing root view. Without this box, the size in the example, which is that of `SidebarLayout` in the library, would never be known.")
-
 == Watches <execution-watches>
 
 For each `watch e { … }`, an instance remembers a value. It is the value of $e$ when the instance was complete, and later the value with which the block was started last.
@@ -221,8 +217,6 @@ No task is ready while something is removed, because views are updated only when
 A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
 *The end of the program.* When the last window is closed, or the platform asks the program to end, the windows are removed from the last to the first, and then the services, from the last made to the first. Each is a turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
-
-#open("In the design, nothing says in which order nodes of the same instance get `disappear`. It is the reverse of the order in which they were made here, like everything else in a removal. That events of a removed instance do nothing is a choice too: the owner has already decided that it is gone.")
 
 == Updating views <execution-updates>
 

@@ -9,10 +9,24 @@ export component Tooltip {
   property text: string
   property keys: string = ""
   Layer(
-    anchor: .above_center, gap: space.sm, hover_only: true, hidden: true, max_width: 280px,
-    enter: Transition(opacity: 0%, offset_y: 4px, motion: motion.quick), exit: Transition(opacity: 0%, motion: motion.quick),
+    anchor: .above_center,
+    gap: space.sm,
+    hover_only: true,
+    hidden: true,
+    max_width: 280px,
+    enter: Transition(opacity: 0%, offset_y: 4px, motion: motion.quick),
+    exit: Transition(opacity: 0%, motion: motion.quick),
   ) {
-    Row(pad_x: space.sm, pad_y: space.xs, gap: space.sm, radius: radius.sm, background: color.text, color: color.surface, font: font.caption, shadow: shadow.md) {
+    Row(
+      pad_x: space.sm,
+      pad_y: space.xs,
+      gap: space.sm,
+      radius: radius.sm,
+      background: color.text,
+      color: color.surface,
+      font: font.caption,
+      shadow: shadow.md,
+    ) {
       Text(text)
       if keys != "" { Text(keys, color: color.surface.faded(70%)) }
     }
@@ -25,7 +39,13 @@ export component Popover {
   event close()
   Layer(anchor: .below, gap: space.sm, role: .dialog, on dismiss => close(), enter: .grow, exit: .fade) {
     Column(
-      pad: space.lg, gap: space.md, background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.lg, min_width: 200px,
+      pad: space.lg,
+      gap: space.md,
+      background: color.surface_raised,
+      border: color.line,
+      radius: radius.lg,
+      shadow: shadow.lg,
+      min_width: 200px,
     ) { children }
   }
 }
@@ -39,7 +59,13 @@ export component Menu {
   property children: View
   event close()
   Layer(anchor: .below, gap: space.xs, on dismiss => close(), enter: .grow, exit: .fade) {
-    Scroll(max_height: 420px, background: color.surface_raised, border: color.line, radius: radius.md, shadow: shadow.lg) {
+    Scroll(
+      max_height: 420px,
+      background: color.surface_raised,
+      border: color.line,
+      radius: radius.md,
+      shadow: shadow.lg,
+    ) {
       Column(role: .menu, label: label, pad: space.xs, min_width: 200px, focus_group: .vertical) {
         provide close_menu = () => close() { children }
       }
@@ -60,7 +86,14 @@ export component MenuItem {
   consume close_menu
 
   Row(
-    role: .menu_item, label: text, height: 32px, pad_x: space.sm, gap: space.sm, radius: radius.sm, font: font.small, cursor: .pointer,
+    role: .menu_item,
+    label: text,
+    height: control.entry,
+    pad_x: space.sm,
+    gap: space.sm,
+    radius: radius.sm,
+    font: font.small,
+    cursor: .pointer,
     color: if danger { color.text_danger } else { color.text },
     when hovered || focused { set background = if danger { color.danger_soft } else { color.hover } },
     when disabled { set opacity = 45%  set cursor = .not_allowed },
@@ -72,12 +105,16 @@ export component MenuItem {
     if let mark = icon { Icon(mark, size: control.icon) }
     Text(text, fill: true, overflow: .ellipsis)
     if checked { Icon(.check, size: control.icon) }
-    if keys != "" { Text(keys, font: font.caption, color: color.text_muted, hidden: true) }
+    if keys != "" {
+      Text(keys, font: font.caption, color: color.text_muted, hidden: true)
+    }
   }
 }
 
 /// A line between groups of a `Menu`.
-export component MenuLine { Box(pad_y: space.xs) { Divider() } }
+export component MenuLine {
+  Box(pad_y: space.xs) { Divider() }
+}
 
 /// A `Button` that opens a menu with its children.
 export component MenuButton {
@@ -88,7 +125,9 @@ export component MenuButton {
   Button(icon: icon, expanded: open, on click => open = !open) {
     label
     Icon(.chevron_down, size: control.icon, color: color.text_muted)
-    if open { Menu(label: label, on close => open = false) { children } }
+    if open {
+      Menu(label: label, on close => open = false) { children }
+    }
   }
 }
 
@@ -111,12 +150,28 @@ export component Dialog {
   event close()
 
   Layer(
-    role: .dialog, label: title, anchor: .window, modal: true, scrim: color.scrim, gap: space.lg, width: 440px,
-    enter: Transition(opacity: 0%, scale: 0.97, offset_y: 8px), exit: .fade, on dismiss => close(),
+    role: .dialog,
+    label: title,
+    anchor: .window,
+    modal: true,
+    scrim: color.scrim,
+    gap: space.lg,
+    width: 440px,
+    enter: Transition(opacity: 0%, scale: 0.97, offset_y: 8px),
+    exit: .fade,
+    on dismiss => close(),
   ) {
-    Column(background: color.surface_raised, border: color.line, radius: radius.xl, shadow: shadow.lg, clip: true) {
+    Column(
+      background: color.surface_raised,
+      border: color.line,
+      radius: radius.xl,
+      shadow: shadow.lg,
+      clip: true,
+    ) {
       Heading(title, level: 2, pad_x: space.xl, pad_top: space.xl, pad_bottom: space.sm)
-      Scroll(pad_x: space.xl, pad_bottom: space.xl) { Column(gap: space.lg, font: font.small, color: color.text_muted) { children } }
+      Scroll(pad_x: space.xl, pad_bottom: space.xl) {
+        Column(gap: space.lg, font: font.small, color: color.text_muted) { children }
+      }
       if let buttons = actions {
         Flow(pad_x: space.xl, pad_bottom: space.xl, gap: space.sm, justify: .end) {
           Button(on click => close()) { cancel }
@@ -138,24 +193,41 @@ export component Sheet {
 
   computed from_bottom = edge is .window_bottom
   Layer(
-    role: .dialog, label: title, anchor: edge, modal: true, scrim: color.scrim,
-    width: if from_bottom { 100% } else { 420px }, height: if from_bottom { .hug } else { 100% },
+    role: .dialog,
+    label: title,
+    anchor: edge,
+    modal: true,
+    scrim: color.scrim,
+    width: if from_bottom { 100% } else { 420px },
+    height: if from_bottom { .hug } else { 100% },
     enter: Transition(
-      offset_x: match edge { case window_end => 420px  case window_start => -420px  case _ => 0px }, offset_y: if from_bottom { 320px } else { 0px }, motion: motion.settle,
+      offset_x: match edge { case window_end => 420px  case window_start => -420px  case _ => 0px },
+      offset_y: if from_bottom { 320px } else { 0px },
+      motion: motion.settle,
     ),
     exit: Transition(
-      offset_x: match edge { case window_end => 420px  case window_start => -420px  case _ => 0px }, offset_y: if from_bottom { 320px } else { 0px }, motion: motion.exit,
+      offset_x: match edge { case window_end => 420px  case window_start => -420px  case _ => 0px },
+      offset_y: if from_bottom { 320px } else { 0px },
+      motion: motion.exit,
     ),
     on dismiss => close(),
   ) {
-    Column(background: color.surface_raised, shadow: shadow.lg, radius: if from_bottom { Corners.top(radius.xl) } else { 0px }) {
+    Column(
+      background: color.surface_raised,
+      shadow: shadow.lg,
+      radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
+    ) {
       Row(pad_x: space.xl, pad_y: space.lg, gap: space.md) {
         Heading(title, level: 2, fill: true)
         IconButton(icon: .x, label: "Close", on click => close())
       }
-      Scroll(fill: true, pad_x: space.xl, pad_bottom: space.xl) { Column(gap: space.lg) { children } }
+      Scroll(fill: true, pad_x: space.xl, pad_bottom: space.xl) {
+        Column(gap: space.lg) { children }
+      }
       if let buttons = actions {
-        Row(pad_x: space.xl, pad_y: space.lg, gap: space.sm, justify: .end, border_top: color.line) { buttons }
+        Row(pad_x: space.xl, pad_y: space.lg, gap: space.sm, justify: .end, border_top: color.line) {
+          buttons
+        }
       }
     }
   }
@@ -200,9 +272,19 @@ export component Toasts {
       Column(gap: space.sm, align: .center, live: .polite) {
         for toast in toasts.shown key toast.id {
           Row(
-            role: .status, height: 44px, pad_start: space.lg, pad_end: if toast.action == "" { space.lg } else { space.xs }, gap: space.sm,
-            radius: radius.lg, background: color.text, color: color.surface, font: font.small, shadow: shadow.lg,
-            animate: motion.settle, enter: Transition(opacity: 0%, offset_y: 16px, scale: 0.96, motion: motion.settle), exit: Transition(opacity: 0%, scale: 0.96),
+            role: .status,
+            height: control.large,
+            pad_start: space.lg,
+            pad_end: if toast.action == "" { space.lg } else { space.xs },
+            gap: space.sm,
+            radius: radius.lg,
+            background: color.text,
+            color: color.surface,
+            font: font.small,
+            shadow: shadow.lg,
+            animate: motion.settle,
+            enter: Transition(opacity: 0%, offset_y: 16px, scale: 0.96, motion: motion.settle),
+            exit: Transition(opacity: 0%, scale: 0.96),
           ) {
             match toast.tone {
               case success => Icon(.circle_check, size: 18px)
@@ -212,7 +294,14 @@ export component Toasts {
             Text(toast.text, overflow: .ellipsis)
             if toast.action != "" {
               Box(
-                role: .button, pad_x: space.md, height: 36px, align: .center, radius: radius.md, font: font.label.semibold, cursor: .pointer, focus_ring: color.surface,
+                role: .button,
+                pad_x: space.md,
+                height: control.height,
+                align: .center,
+                radius: radius.md,
+                font: font.label.semibold,
+                cursor: .pointer,
+                focus_ring: color.surface,
                 when hovered { set background = color.surface.faded(15%) },
                 on click {
                   toasts.close(toast.id)

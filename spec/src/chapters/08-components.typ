@@ -48,8 +48,6 @@ component Notice {
 component Pair { "one"  "two" }        // error component.root
 ```]
 
-#open("The design says \"exactly one root view\" and names `if`, `match` and `provide`. A `for`, or a slot such as `children`, can show any number of views, so arguments for the root view would have no place to go. They are errors here.")
-
 === Making and removing instances <components-life>
 
 #algorithm("Make an instance", takes: [a component, arguments and a place on the screen])[
@@ -76,8 +74,6 @@ The two never overlap for two instances that are not inside each other: one is f
 Code of a removed instance can still run in two cases: a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
 Such code reads the values that the cells had last, and can write them. Nothing shows them any more, no `watch` starts, and an event that it sends has no effect.
 A task that it starts runs until its first wait and is cancelled there.
-
-#open("The mail example stores `run: () => mail.move(id, to: \"inbox\")` in a service and then removes the component that wrote it. The design doesn't say what such a function sees afterwards. It sees the last values here.")
 
 == Properties and slots <components-properties>
 
@@ -222,8 +218,6 @@ component Names {
   }
 }
 ```]
-
-#open("The design doesn't say what happens with `bind` and `on change` together, when a path is evaluated, or which of `change` and `p_change` counts when a component has both.")
 
 == State <components-state>
 

@@ -286,5 +286,3 @@ component Tasks {
   }
 }
 ```]
-
-#open("The design says when motion happens, but not how it looks in detail. How values are mixed, when a spring ends, that a leaving view takes no space unless it collapses, that a gap collapses with its view, and what `shared` paints are chosen here. Colors are mixed as CSS transitions do it, because web output uses them.")

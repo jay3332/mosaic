@@ -229,8 +229,6 @@ At a view with a `theme`, the inherited `color`, `font` and `focus_ring` start a
 
 *Borders.* Each edge is painted in the color and style of its own `Border`. Where two edges with different ones meet, the corner is divided along the line from the outer to the inner corner.
 
-#open("The file with the built-in views gives defaults such as `color: #000000` and `focus_ring: #00000000`. With them, text would be black on dark, and no focus would be visible. The design only says that the theme comes last. So the window's values are tokens here.")
-
 #example[
 ```mosaic
 template Quiet for Button {
@@ -260,5 +258,3 @@ The rule is about arguments and `set`s for `background`, `color`, `border` and i
 - `raw e` has the value of `e`. The whole expression is then left alone. `raw` in front of something that isn't a literal value is allowed.
 
 `.clear`, `.off`, `0px`, and sizes such as `width: 320px` need no `raw`. Values in a theme don't either, because this is where they belong.
-
-#open("The design doesn't say what makes an expression a literal, and leaves transitions out. `enter: Transition(opacity: 0%, offset_y: 12px)` gives no warning here. `gap: 96px` of a `Layer` does, although the library itself has it.")

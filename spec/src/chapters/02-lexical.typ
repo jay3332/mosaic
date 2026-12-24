@@ -275,8 +275,6 @@ let b = """
 ```
 `a` is `"Dear …,\n\n  welcome.\n"`, and `b` is `"  one\ntwo"`.]
 
-#open("The design doesn't say what happens to the last line break of such a string. It is kept here, because removing it would be a second exception next to the one for the first line break.")
-
 === The value of a string <lexical-string-value>
 
 The value is made after indentation is removed: escapes are replaced by the characters they stand for, and interpolations by the text that #sec("expressions-interpolation") gives.

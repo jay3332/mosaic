@@ -3,7 +3,10 @@
 
 /// Codes without a rule in the chapters: code, whether it is a warning, what it means.
 #let other-codes = (
+  ("color.accent", false, [Only in the design, in #raw("language.md"), for something that this text doesn't cover.]),
+  ("color.surface", false, []),
   ("gpu.unsupported", false, [Only in the design, in #raw("gpu.md"), for something that this text doesn't cover.]),
+  ("name.unused", false, []),
   ("public.folder", false, []),
   ("public.item", false, []),
   ("syntax.argument", false, [Arguments and handlers stand between the parentheses of a view, #raw("Row(gap: 8px, on click => f()) { … }"), as #raw("name: value").]),

@@ -110,8 +110,6 @@ States can stand in the same places as properties. The answer can't be _unknown_
 
 In words: if $I$ is true at the start, each turn keeps it true, and $I$ implies $p$, then $p$ is always true.
 
-#open("In the design, the answer unknown fails the build. How often it is given depends on the prover, so two implementations could accept different programs. The part of the language in which it can't be given is chosen here. It holds what the examples of the design need.")
-
 == Facts <specs-facts>
 
 *Views.* `v` is a node that is on the screen in the frame. Edges are measured from the start and top edge of the component's root view, in `px`, so `self.left` and `self.top` are 0.
@@ -228,8 +226,6 @@ func no_dead_ends(c: Component) -> bool =
   forall s in c.states { exists t in c.transitions { t.from == s && t.to != s } }
 ```
 
-#open("The design names the facts without defining them. Chosen here: that edges are relative to the component, that `self.states` are configurations in runs and not all values of the types, that `reaches` may choose what services answer, which state cell a pattern means, and that slots are opaque. `self.events` is left out, since nothing says what it is. The three library functions are only names in the design; the types of their parameters are chosen here.")
-
 == Always checked <specs-always>
 
 These are checked in every component, without a spec:
@@ -273,8 +269,6 @@ Budgets are measured and not proved. They don't make a program wrong, so checkin
 The answer is _kept_ or _exceeded_, with the turn that decided it. A component with a budget and without a test has no answer, and this is reported.
 
 #choice[Which profiles there are besides `.mid_android`, and what devices they stand for. An implementation documents them.]
-
-#open("The design has `.mid_android` as its only example and defines neither profile nor measure. With the definition here, two implementations measure the same thing, though not with the same result.")
 
 == Weakening <specs-weakening>
 
@@ -348,5 +342,3 @@ In words: every new `given` follows from the old ones, every old `assert` follow
   [`assert forall t in self.texts where t.visible { t.height >= 20px }`], [yes],
   [`assert forall v in self.descendants { v.height >= 20px }`], [reported, though it says more],
 )]
-
-#open("The design asks a prover whether the new assertions imply the old ones. Its answer would depend on how good the prover is, and so would the question whether a person is needed. The rules here are weaker, but the same everywhere; a proof may still be used to accept more.")

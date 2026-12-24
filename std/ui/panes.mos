@@ -21,13 +21,31 @@ export component SplitPane {
   if across {
     Row(width: .fill, height: .fill, align: .stretch) {
       Box(width: now) { first }
-      PaneLine(axis: axis, value: now, least: least, greatest: greatest, on start => before = now, on move(by) => resize(before + by), on step(by) => resize(now + by), on done => change(now))
+      PaneLine(
+        axis: axis,
+        value: now,
+        least: least,
+        greatest: greatest,
+        on start => before = now,
+        on move(by) => resize(before + by),
+        on step(by) => resize(now + by),
+        on done => change(now),
+      )
       Box(fill: true) { second }
     }
   } else {
     Column(width: .fill, height: .fill) {
       Box(height: now) { first }
-      PaneLine(axis: axis, value: now, least: least, greatest: greatest, on start => before = now, on move(by) => resize(before + by), on step(by) => resize(now + by), on done => change(now))
+      PaneLine(
+        axis: axis,
+        value: now,
+        least: least,
+        greatest: greatest,
+        on start => before = now,
+        on move(by) => resize(before + by),
+        on step(by) => resize(now + by),
+        on done => change(now),
+      )
       Box(fill: true) { second }
     }
   }
@@ -44,22 +62,39 @@ component PaneLine {
   event done()
   computed across = axis is .horizontal
   Box(
-    role: .separator, label: "Resize", focusable: true, align: .center, value_now: value / 1px, value_min: least / 1px, value_max: greatest / 1px,
-    width: if across { 9px } else { .fill }, height: if across { .fill } else { 9px }, cursor: if across { .resize_horizontal } else { .resize_vertical },
+    role: .separator,
+    label: "Resize",
+    focusable: true,
+    align: .center,
+    value_now: value / 1px,
+    value_min: least / 1px,
+    value_max: greatest / 1px,
+    width: if across { 9px } else { .fill },
+    height: if across { .fill } else { 9px },
+    cursor: if across { .resize_horizontal } else { .resize_vertical },
     on drag(d) => match d.phase {
       case started => start()
       case moved => move(if across { d.offset.x } else { d.offset.y })
       case ended | cancelled => done()
     },
     on key(k) {
-      let by = if k.is(.left) || k.is(.up) { -16px } else if k.is(.right) || k.is(.down) { 16px } else { return false }
+      let by = if k.is(.left) || k.is(.up) {
+        -16px
+      } else if k.is(.right) || k.is(.down) {
+        16px
+      } else {
+        return false
+      }
       step(by)
       done()
       return true
     },
   ) {
     Box(
-      width: if across { 1px } else { 100% }, height: if across { 100% } else { 1px }, background: color.line, animate: motion.quick,
+      width: if across { 1px } else { 100% },
+      height: if across { 100% } else { 1px },
+      background: color.line,
+      animate: motion.quick,
       when hovered { set background = color.accent },
     )
   }
@@ -86,7 +121,11 @@ export component Tree {
   Column(role: .tree, label: label, focus_group: .vertical, font: font.small) {
     for item in items key item.id {
       TreeNode(
-        item: item, level: 1, selected: selected, opened: opened, on select(id) => select(id),
+        item: item,
+        level: 1,
+        selected: selected,
+        opened: opened,
+        on select(id) => select(id),
         on toggle(id) => opened.toggle(id),
       )
     }
@@ -105,8 +144,19 @@ component TreeNode {
 
   Column {
     Row(
-      role: .tree_item, label: item.title, level: level, selected: selected == item.id, expanded: if is_folder { is_open } else { .unset }, height: 30px, pad_start: space.sm + 16px * (level - 1), pad_end: space.sm, gap: space.xs,
-      radius: radius.sm, cursor: .pointer, background: if selected == item.id { color.accent_soft } else { .clear }, color: if selected == item.id { color.on_accent_soft } else { color.text },
+      role: .tree_item,
+      label: item.title,
+      level: level,
+      selected: selected == item.id,
+      expanded: if is_folder { is_open } else { .unset },
+      height: control.entry - 2px,
+      pad_start: space.sm + 16px * (level - 1),
+      pad_end: space.sm,
+      gap: space.xs,
+      radius: radius.sm,
+      cursor: .pointer,
+      background: if selected == item.id { color.accent_soft } else { .clear },
+      color: if selected == item.id { color.on_accent_soft } else { color.text },
       when hovered && selected != item.id { set background = color.hover },
       on click {
         select(item.id)
@@ -119,13 +169,24 @@ component TreeNode {
         }
       },
     ) {
-      if is_folder { Icon(.chevron_right, size: 14px, rotate: if is_open { 90deg } else { 0deg }, animate: motion.quick) } else { Box(width: 14px) }
+      if is_folder {
+        Icon(.chevron_right, size: 14px, rotate: if is_open { 90deg } else { 0deg }, animate: motion.quick)
+      } else {
+        Box(width: 14px)
+      }
       if let mark = item.icon { Icon(mark, size: control.icon) }
       Text(item.title, fill: true, overflow: .ellipsis)
     }
     if is_folder && is_open {
       for child in item.children key child.id {
-        TreeNode(item: child, level: level + 1, selected: selected, opened: opened, on select(id) => select(id), on toggle(id) => toggle(id))
+        TreeNode(
+          item: child,
+          level: level + 1,
+          selected: selected,
+          opened: opened,
+          on select(id) => select(id),
+          on toggle(id) => toggle(id),
+        )
       }
     }
   }
@@ -141,7 +202,11 @@ export component Pagination {
   computed shown: List<int> = run(() => {
     var out: List<int> = []
     for n in 1..count {
-      if n == 1 || n == count || (n - page).abs() <= 1 { out.push(n) } else if out.last != 0 { out.push(0) }
+      if n == 1 || n == count || (n - page).abs() <= 1 {
+        out.push(n)
+      } else if out.last != 0 {
+        out.push(0)
+      }
     }
     return out
   })
@@ -153,14 +218,29 @@ export component Pagination {
         Text("…", width: control.height, text_align: .center, color: color.text_muted)
       } else {
         Box(
-          role: .button, label: "Page $n", selected: n == page, min_width: control.height, height: control.height, pad_x: space.sm, align: .center, radius: radius.md, cursor: .pointer, font: font.small.numeric,
-          background: if n == page { color.accent } else { .clear }, color: if n == page { color.on_accent } else { color.text },
+          role: .button,
+          label: "Page $n",
+          selected: n == page,
+          min_width: control.height,
+          height: control.height,
+          pad_x: space.sm,
+          align: .center,
+          radius: radius.md,
+          cursor: .pointer,
+          font: font.small.numeric,
+          background: if n == page { color.accent } else { .clear },
+          color: if n == page { color.on_accent } else { color.text },
           when hovered && n != page { set background = color.hover },
           on click => change(n),
         ) { Text("$n") }
       }
     }
-    IconButton(icon: .chevron_right, label: "Next page", disabled: page >= count, on click => change(page + 1))
+    IconButton(
+      icon: .chevron_right,
+      label: "Next page",
+      disabled: page >= count,
+      on click => change(page + 1),
+    )
   }
 }
 
@@ -172,8 +252,18 @@ export component Steps {
   Row(role: .list, label: "Steps", gap: space.sm, align: .start) {
     for (i, title) in titles.enumerated() {
       Column(role: .list_item, label: "Step ${i + 1}: $title", fill: true, gap: space.sm) {
-        Box(height: 4px, radius: radius.full, background: if i <= current { color.accent } else { color.line }, animate: motion.settle)
-        Text(title, font: font.caption.medium, color: if i == current { color.text } else { color.text_muted }, overflow: .ellipsis)
+        Box(
+          height: 4px,
+          radius: radius.full,
+          background: if i <= current { color.accent } else { color.line },
+          animate: motion.settle,
+        )
+        Text(
+          title,
+          font: font.caption.medium,
+          color: if i == current { color.text } else { color.text_muted },
+          overflow: .ellipsis,
+        )
       }
     }
   }
@@ -189,8 +279,22 @@ export component Rating {
   Row(role: .radio_group, label: "$label: $value of $high", gap: space.xxs, focus_group: .horizontal) {
     for n in 1..high {
       let filled = n <= value
-      Box(role: .radio, label: "$n", checked: n == value, disabled: read_only, cursor: if read_only { .auto } else { .pointer }, radius: radius.xs, on click => change(n)) {
-        Icon(if filled { IconData.star.with(stroke: 0.0) } else { .star }, size: 20px, color: if filled { color.warning } else { color.line_strong })
+      Box(
+        role: .radio,
+        label: "$n",
+        checked: n == value,
+        disabled: read_only,
+        size: control.target,
+        align: .center,
+        cursor: if read_only { .auto } else { .pointer },
+        radius: radius.xs,
+        on click => change(n),
+      ) {
+        Icon(
+          if filled { IconData.star.with(stroke: 0.0) } else { .star },
+          size: 20px,
+          color: if filled { color.warning } else { color.line_strong },
+        )
       }
     }
   }
@@ -205,8 +309,15 @@ export component DropZone {
   event files(items: List<DropItem>)
   state over = false
   Column(
-    role: .region, label: title, align: .center, gap: space.sm, pad: space.xxl, radius: radius.lg, animate: motion.quick,
-    background: if over { color.accent_soft } else { color.surface_sunken }, border: Border(if over { color.accent } else { color.line_strong }, 1px, style: .dashed),
+    role: .region,
+    label: title,
+    align: .center,
+    gap: space.sm,
+    pad: space.xxl,
+    radius: radius.lg,
+    animate: motion.quick,
+    background: if over { color.accent_soft } else { color.surface_sunken },
+    border: Border(if over { color.accent } else { color.line_strong }, 1px, style: .dashed),
     color: if over { color.on_accent_soft } else { color.text },
     on hover(inside) => over = inside,
     on drop(items) {

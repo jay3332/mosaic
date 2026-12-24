@@ -155,8 +155,6 @@ So with `.balanced`, boxes on two targets match within 1px as long as texts brea
 
 *What no level promises:* how many frames are painted and when; how the platform draws title bars, menus, file dialogs, the cursor, selections and the keyboard on the screen; how far a flick of a finger scrolls, except for `.exact`; and what `platform` views show.
 
-#open("The design promises boxes \"within 1px\" as long as lines break at the same words. If a row holds many texts, their small differences add up, so the promise here is about each target and its own text widths, plus a limit for how much these differ. The tolerance for pixels isn't in the design, which has two renderers.")
-
 #note[`.balanced` is right for most apps. `.native` is for those that should look like the others on a device; their specs hold for all sizes of controls and texts, so test on each target. `.exact` costs more on the web: the page is larger, and text in it can't be found by the browser's search.]
 
 == The first screen on the web <apps-first-screen>
@@ -179,8 +177,6 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 There is one page for each route without names, at its pattern, and one for all other places, for which `router.path` is unknown.
 
 #choice[An implementation may write a block that depends on the size of the window or on `dark` in several forms, of which the styles show the right one. It may leave out more than it must, up to an empty page. It must not write anything that is only true for some visitors.]
-
-#open("The design says that such blocks are \"left out of the HTML or corrected before the first frame\". Showing something wrong for a moment is excluded here, since people would see it. What happens to input before the script runs isn't in the design.")
 
 == Optimization <apps-optimize>
 

@@ -41,9 +41,15 @@ export component TextField {
 
   Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
     Row(
-      height: control.height, pad_x: space.md, gap: space.sm, background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }), radius: radius.md, cursor: .text,
-      animate: motion.quick, focus_ring: .clear,
+      height: control.height,
+      pad_x: space.md,
+      gap: space.sm,
+      background: color.surface_raised,
+      border: Border(if error == "" { color.line_strong } else { color.danger }),
+      radius: radius.md,
+      cursor: .text,
+      animate: motion.quick,
+      focus_ring: .clear,
       when focused {
         set border = Border(color.focus)
         set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
@@ -53,9 +59,20 @@ export component TextField {
     ) {
       if let mark = icon { Icon(mark, size: control.icon, color: color.text_muted) }
       TextInput(
-        id: "input", value: value, label: label, hint: if error == "" { hint } else { error }, placeholder: placeholder, input: input, secure: input is .password | .new_password,
-        placeholder_color: color.text_muted, caret_color: color.accent, selection_color: color.selection, font: font.small, fill: true,
-        on change(v) => change(v), on submit => submit(),
+        id: "input",
+        value: value,
+        label: label,
+        hint: if error == "" { hint } else { error },
+        placeholder: placeholder,
+        input: input,
+        secure: input is .password | .new_password,
+        placeholder_color: color.text_muted,
+        caret_color: color.accent,
+        selection_color: color.selection,
+        font: font.small,
+        fill: true,
+        on change(v) => change(v),
+        on submit => submit(),
       )
       children
     }
@@ -77,16 +94,28 @@ export component TextArea {
 
   Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
     Box(
-      pad_x: space.md, pad_y: space.sm, background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }), radius: radius.md, animate: motion.quick, focus_ring: .clear,
+      pad_x: space.md,
+      pad_y: space.sm,
+      background: color.surface_raised,
+      border: Border(if error == "" { color.line_strong } else { color.danger }),
+      radius: radius.md,
+      animate: motion.quick,
+      focus_ring: .clear,
       when focused {
         set border = Border(color.focus)
         set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
       },
     ) {
       TextInput(
-        value: value, label: label, placeholder: placeholder, multiline: true, min_height: 20px * rows, font: font.small,
-        placeholder_color: color.text_muted, caret_color: color.accent, selection_color: color.selection,
+        value: value,
+        label: label,
+        placeholder: placeholder,
+        multiline: true,
+        min_height: 20px * rows,
+        font: font.small,
+        placeholder_color: color.text_muted,
+        caret_color: color.accent,
+        selection_color: color.selection,
         on change(v) => change(v),
       )
     }
@@ -99,11 +128,26 @@ export component SearchField {
   property label: string = "Search"
   event change(value: string)
   event submit?()
-  TextField(label: label, value: bind value, placeholder: label, icon: .search, input: .search, hide_label: true, on submit => submit()) {
+  TextField(
+    label: label,
+    value: bind value,
+    placeholder: label,
+    icon: .search,
+    input: .search,
+    hide_label: true,
+    on submit => submit(),
+  ) {
     if value != "" {
-      Box(role: .button, label: "Clear", cursor: .pointer, color: color.text_muted, radius: radius.full, on click => change("")) {
-        Icon(.x, size: control.icon)
-      }
+      Box(
+        role: .button,
+        label: "Clear",
+        size: control.target,
+        align: .center,
+        cursor: .pointer,
+        color: color.text_muted,
+        radius: radius.full,
+        on click => change(""),
+      ) { Icon(.x, size: control.icon) }
     }
   }
 }
@@ -118,19 +162,35 @@ export component Checkbox {
   event change(value: bool)
 
   Row(
-    role: .checkbox, label: label, checked: if mixed { .mixed } else { value }, gap: space.sm, align: .start, cursor: .pointer, radius: radius.xs,
+    role: .checkbox,
+    label: label,
+    checked: if mixed { .mixed } else { value },
+    gap: space.sm,
+    align: .start,
+    cursor: .pointer,
+    radius: radius.xs,
     when disabled { set opacity = 50% },
     on click => change(!value),
   ) {
     Box(
-      size: 18px, offset_y: 1px, radius: radius.xs, align: .center, animate: motion.quick, color: color.on_accent,
+      size: 18px,
+      offset_y: 1px,
+      radius: radius.xs,
+      align: .center,
+      animate: motion.quick,
+      color: color.on_accent,
       background: if value || mixed { color.accent } else { color.surface_raised },
       border: Border(if value || mixed { color.accent } else { color.line_strong }),
     ) {
       if mixed {
         Icon(.minus, size: 14px, stroke_width: 3.0)
       } else if value {
-        Icon(.check, size: 14px, stroke_width: 3.0, enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick))
+        Icon(
+          .check,
+          size: 14px,
+          stroke_width: 3.0,
+          enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
+        )
       }
     }
     Column(fill: true) {
@@ -148,7 +208,12 @@ export component Switch {
   event change(value: bool)
 
   Row(
-    role: .switch, label: label, checked: value, gap: space.lg, cursor: .pointer, radius: radius.xs,
+    role: .switch,
+    label: label,
+    checked: value,
+    gap: space.lg,
+    cursor: .pointer,
+    radius: radius.xs,
     when disabled { set opacity = 50% },
     on click => change(!value),
   ) {
@@ -157,11 +222,20 @@ export component Switch {
       if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
     }
     Box(
-      width: 40px, height: 24px, pad: raw 3px, radius: radius.full, animate: motion.quick,
+      width: control.track + 16px,
+      height: control.track,
+      pad: raw 3px,
+      radius: radius.full,
+      animate: motion.quick,
       background: if value { color.accent } else { color.line_strong },
     ) {
       Box(
-        size: 18px, align_self: .top_start, radius: radius.full, background: raw #ffffff, shadow: shadow.sm, animate: motion.settle,
+        size: 18px,
+        align_self: .top_start,
+        radius: radius.full,
+        background: raw #ffffff,
+        shadow: shadow.sm,
+        animate: motion.settle,
         offset_x: if value { 16px } else { 0px },
       )
     }
@@ -181,10 +255,25 @@ export component RadioGroup<T: Equatable> {
     Text(label, font: font.label, hidden: true)
     for option in options {
       let chosen = option == value
-      Row(role: .radio, label: name(option), checked: chosen, gap: space.sm, cursor: .pointer, radius: radius.xs, on click => change(option)) {
+      Row(
+        role: .radio,
+        label: name(option),
+        checked: chosen,
+        gap: space.sm,
+        cursor: .pointer,
+        radius: radius.xs,
+        on click => change(option),
+      ) {
         Box(
-          size: 18px, radius: radius.full, align: .center, animate: motion.quick, background: color.surface_raised,
-          border: Border(if chosen { color.accent } else { color.line_strong }, if chosen { 5px } else { 1px }),
+          size: 18px,
+          radius: radius.full,
+          align: .center,
+          animate: motion.quick,
+          background: color.surface_raised,
+          border: Border(
+            if chosen { color.accent } else { color.line_strong },
+            if chosen { 5px } else { 1px },
+          ),
         )
         Text(name(option), font: font.small)
       }
@@ -201,12 +290,30 @@ export component Segments<T: Equatable> {
   property value: T
   event change(value: T)
 
-  Row(role: .radio_group, label: label, pad: raw 3px, gap: space.xxs, radius: radius.md, background: color.surface_sunken, focus_group: .horizontal, align: .stretch) {
+  Row(
+    role: .radio_group,
+    label: label,
+    pad: raw 3px,
+    gap: space.xxs,
+    radius: radius.md,
+    background: color.surface_sunken,
+    focus_group: .horizontal,
+    align: .stretch,
+  ) {
     for option in options {
       let chosen = option == value
       Box(
-        fill: true, role: .radio, label: name(option), checked: chosen, height: control.height - 6px, pad_x: space.md, align: .center,
-        radius: radius.sm, cursor: .pointer, animate: motion.quick, font: font.label,
+        fill: true,
+        role: .radio,
+        label: name(option),
+        checked: chosen,
+        height: control.height - 6px,
+        pad_x: space.md,
+        align: .center,
+        radius: radius.sm,
+        cursor: .pointer,
+        animate: motion.quick,
+        font: font.label,
         color: if chosen { color.text } else { color.text_muted },
         background: if chosen { color.surface_raised } else { .clear },
         shadow: if chosen { shadow.sm } else { .off },
@@ -231,8 +338,17 @@ export component Select<T: Equatable> {
 
   Field(label: label, hint: hint, error: error) {
     Row(
-      role: .combo_box, label: label, value_text: value.map(name) ?? placeholder, expanded: open, height: control.height, pad_x: space.md, gap: space.sm,
-      background: color.surface_raised, border: Border(if error == "" { color.line_strong } else { color.danger }), radius: radius.md, cursor: .pointer,
+      role: .combo_box,
+      label: label,
+      value_text: value.map(name) ?? placeholder,
+      expanded: open,
+      height: control.height,
+      pad_x: space.md,
+      gap: space.sm,
+      background: color.surface_raised,
+      border: Border(if error == "" { color.line_strong } else { color.danger }),
+      radius: radius.md,
+      cursor: .pointer,
       on click => open = !open,
       on key(k) {
         if k.is(.down) && !open {
@@ -241,19 +357,50 @@ export component Select<T: Equatable> {
         }
       },
     ) {
-      Text(value.map(name) ?? placeholder, fill: true, font: font.small, overflow: .ellipsis, color: if value == none { color.text_muted } else { color.text })
+      Text(
+        value.map(name) ?? placeholder,
+        fill: true,
+        font: font.small,
+        overflow: .ellipsis,
+        color: if value == none { color.text_muted } else { color.text },
+      )
       Icon(.chevrons_up_down, size: control.icon, color: color.text_muted)
       if open {
-        Layer(anchor: .below, gap: space.xs, width: 100%, on dismiss => open = false, enter: .slide_down, exit: .fade) {
-          Scroll(max_height: 320px, background: color.surface_raised, border: color.line, radius: radius.md, shadow: shadow.lg) {
+        Layer(
+          anchor: .below,
+          gap: space.xs,
+          width: 100%,
+          on dismiss => open = false,
+          enter: .slide_down,
+          exit: .fade,
+        ) {
+          Scroll(
+            max_height: 320px,
+            background: color.surface_raised,
+            border: color.line,
+            radius: radius.md,
+            shadow: shadow.lg,
+          ) {
             Column(role: .list_box, label: label, pad: space.xs, focus_group: .vertical) {
               for (i, option) in options.enumerated() {
                 let chosen = value == option
                 Row(
-                  role: .option, label: name(option), selected: chosen, autofocus: chosen || (value == none && i == 0), focusable: true, height: 32px, pad_x: space.sm, gap: space.sm, radius: radius.sm,
-                  font: font.small, cursor: .pointer,
+                  role: .option,
+                  label: name(option),
+                  selected: chosen,
+                  autofocus: chosen || (value == none && i == 0),
+                  focusable: true,
+                  height: control.entry,
+                  pad_x: space.sm,
+                  gap: space.sm,
+                  radius: radius.sm,
+                  font: font.small,
+                  cursor: .pointer,
                   when hovered || focused { set background = color.hover },
-                  on click { change(option); open = false },
+                  on click {
+                    change(option)
+                    open = false
+                  },
                 ) {
                   Text(name(option), fill: true, overflow: .ellipsis)
                   if chosen { Icon(.check, size: control.icon, color: color.text_accent) }
@@ -283,9 +430,15 @@ export component Slider {
 
   func snap(v: float) -> float {
     let clamped = v.clamp(low, high)
-    return if step <= 0.0 { clamped } else { (low + float(((clamped - low) / step).round()) * step).clamp(low, high) }
+    return if step <= 0.0 {
+      clamped
+    } else {
+      (low + float(((clamped - low) / step).round()) * step).clamp(low, high)
+    }
   }
-  func move(by: float) { change(snap(value + by * if step > 0.0 { step } else { (high - low) / 100.0 })) }
+  func move(by: float) {
+    change(snap(value + by * if step > 0.0 { step } else { (high - low) / 100.0 }))
+  }
 
   Column(gap: raw 6px) {
     Row(hidden: true) {
@@ -293,10 +446,20 @@ export component Slider {
       Text(name(value), font: font.small.numeric, color: color.text_muted)
     }
     Row(
-      role: .slider, label: label, value_now: value, value_min: low, value_max: high, value_text: name(value), focusable: true,
-      height: 24px, cursor: .pointer, radius: radius.sm,
+      role: .slider,
+      label: label,
+      value_now: value,
+      value_min: low,
+      value_max: high,
+      value_text: name(value),
+      focusable: true,
+      height: control.track,
+      cursor: .pointer,
+      radius: radius.sm,
       // The middle of the thumb travels from 9px after the start to 9px before the end.
-      on drag(d) => change(snap(low + (high - low) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)).clamp(0.0, 1.0))),
+      on drag(d) => change(snap(
+        low + (high - low) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)).clamp(0.0, 1.0),
+      )),
       on increment => move(1.0),
       on decrement => move(-1.0),
       on key(k) {
@@ -319,8 +482,19 @@ export component Slider {
       },
     ) {
       Box(fill: 1fr * part, height: 4px, radius: radius.full, background: color.accent)
-      Box(size: 18px, radius: radius.full, background: raw #ffffff, border: Border(color.accent, 2px), shadow: shadow.sm)
-      Box(fill: 1fr * (1.0 - part), height: 4px, radius: radius.full, background: color.line_strong.faded(45%))
+      Box(
+        size: 18px,
+        radius: radius.full,
+        background: raw #ffffff,
+        border: Border(color.accent, 2px),
+        shadow: shadow.sm,
+      )
+      Box(
+        fill: 1fr * (1.0 - part),
+        height: 4px,
+        radius: radius.full,
+        background: color.line_strong.faded(45%),
+      )
     }
   }
 }
@@ -335,14 +509,28 @@ export component NumberField {
 
   Field(label: label) {
     Row(
-      role: .stepper, label: label, value_now: float(value), value_min: float(low), value_max: float(high), value_text: "$value",
-      height: control.height, border: color.line_strong, radius: radius.md, background: color.surface_raised, clip: true,
+      role: .stepper,
+      label: label,
+      value_now: float(value),
+      value_min: float(low),
+      value_max: float(high),
+      value_text: "$value",
+      height: control.height,
+      border: color.line_strong,
+      radius: radius.md,
+      background: color.surface_raised,
+      clip: true,
       on increment => change(min(value + 1, high)),
       on decrement => change(max(value - 1, low)),
     ) {
       StepButton(icon: .minus, label: "Less", disabled: value <= low, on click => change(max(value - 1, low)))
       Text("$value", font: font.small.numeric, fill: true, min_width: 40px, text_align: .center)
-      StepButton(icon: .plus, label: "More", disabled: value >= high, on click => change(min(value + 1, high)))
+      StepButton(
+        icon: .plus,
+        label: "More",
+        disabled: value >= high,
+        on click => change(min(value + 1, high)),
+      )
     }
   }
 }
@@ -351,7 +539,13 @@ component StepButton {
   property icon: IconData
   event click()
   Box(
-    role: .button, width: control.height, height: 100%, align: .center, cursor: .pointer, color: color.text_muted, animate: motion.quick,
+    role: .button,
+    width: control.height,
+    height: 100%,
+    align: .center,
+    cursor: .pointer,
+    color: color.text_muted,
+    animate: motion.quick,
     when hovered { set background = color.hover  set color = color.text },
     when pressed { set background = color.press },
     when disabled { set opacity = 40%  set cursor = .not_allowed },

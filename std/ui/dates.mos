@@ -19,7 +19,8 @@ export component Calendar {
   state cursor: Date = value ?? today
   computed first_shown = month.plus_days(-(month.weekday.number - week_starts.number).modulo(7))
 
-  func possible(day: Date) -> bool = (earliest == none || day >= (earliest ?? day)) && (latest == none || day <= (latest ?? day))
+  func possible(day: Date) -> bool =
+    (earliest == none || day >= (earliest ?? day)) && (latest == none || day <= (latest ?? day))
   func turn(months: int) {
     month = month.plus_months(months)
     cursor = cursor.plus_months(months)
@@ -31,32 +32,62 @@ export component Calendar {
   }
 
   Column(
-    role: .group, label: label, width: 280px, gap: space.sm,
+    role: .group,
+    label: label,
+    width: 280px,
+    gap: space.sm,
     on key(k) {
-      if k.is(.left) { go(cursor.plus_days(-1)) }
-      else if k.is(.right) { go(cursor.plus_days(1)) }
-      else if k.is(.up) { go(cursor.plus_days(-7)) }
-      else if k.is(.down) { go(cursor.plus_days(7)) }
-      else if k.is(.page_up) { go(cursor.plus_months(-1)) }
-      else if k.is(.page_down) { go(cursor.plus_months(1)) }
-      else { return false }
+      if k.is(.left) {
+        go(cursor.plus_days(-1))
+      } else if k.is(.right) {
+        go(cursor.plus_days(1))
+      } else if k.is(.up) {
+        go(cursor.plus_days(-7))
+      } else if k.is(.down) {
+        go(cursor.plus_days(7))
+      } else if k.is(.page_up) {
+        go(cursor.plus_months(-1))
+      } else if k.is(.page_down) {
+        go(cursor.plus_months(1))
+      } else {
+        return false
+      }
       return true
     },
   ) {
     Row(gap: space.xs) {
-      Text("${month.month_name} ${month.year}", font: font.label.semibold, fill: true, pad_start: space.sm, live: .polite)
+      Text(
+        "${month.month_name} ${month.year}",
+        font: font.label.semibold,
+        fill: true,
+        pad_start: space.sm,
+        live: .polite,
+      )
       IconButton(icon: .chevron_left, label: "Previous month", on click => turn(-1))
       IconButton(icon: .chevron_right, label: "Next month", on click => turn(1))
     }
     Grid(columns: 7, gap: 0px, line_gap: space.xxs) {
       for i in 0..<7 {
         let name = Weekday.cases[(week_starts.number + i) % 7].title
-        Text(name.slice(0, 2), label: name, font: font.caption, color: color.text_muted, text_align: .center, pad_y: space.xs)
+        Text(
+          name.slice(0, 2),
+          label: name,
+          font: font.caption,
+          color: color.text_muted,
+          text_align: .center,
+          pad_y: space.xs,
+        )
       }
       for i in 0..<42 {
         let day = first_shown.plus_days(i)
         DayCell(
-          day: day, chosen: value == day, today: today == day, current: cursor == day, outside: day.month != month.month, marked: marked(day), disabled: !possible(day),
+          day: day,
+          chosen: value == day,
+          today: today == day,
+          current: cursor == day,
+          outside: day.month != month.month,
+          marked: marked(day),
+          disabled: !possible(day),
           on choose {
             cursor = day
             change(day)
@@ -78,15 +109,41 @@ component DayCell {
   property marked: bool
   event choose()
   Box(
-    id: day.iso, role: .button, label: day.long, selected: chosen, height: 36px, align: .center, radius: radius.md, cursor: .pointer, tab_index: if current { 0 } else { -1 }, focusable: true,
-    font: if today || chosen { font.small.semibold } else { font.small }, background: if chosen { color.accent } else { .clear },
-    color: if chosen { color.on_accent } else if outside { color.text_muted } else if today { color.text_accent } else { color.text },
+    id: day.iso,
+    role: .button,
+    label: day.long,
+    selected: chosen,
+    height: control.height,
+    align: .center,
+    radius: radius.md,
+    cursor: .pointer,
+    tab_index: if current { 0 } else { -1 },
+    focusable: true,
+    font: if today || chosen { font.small.semibold } else { font.small },
+    background: if chosen { color.accent } else { .clear },
+    color: if chosen {
+      color.on_accent
+    } else if outside {
+      color.text_muted
+    } else if today {
+      color.text_accent
+    } else {
+      color.text
+    },
     when hovered && !chosen { set background = color.hover },
     when disabled { set opacity = 35%  set cursor = .not_allowed },
     on click => choose(),
   ) {
     Text("${day.day}")
-    if marked { Box(size: 4px, radius: radius.full, align_self: .bottom, offset_y: -4px, background: if chosen { color.on_accent } else { color.accent }) }
+    if marked {
+      Box(
+        size: 4px,
+        radius: radius.full,
+        align_self: .bottom,
+        offset_y: -4px,
+        background: if chosen { color.on_accent } else { color.accent },
+      )
+    }
   }
 }
 
@@ -103,15 +160,33 @@ export component DateField {
 
   Field(label: label, hint: hint, error: error) {
     Row(
-      role: .button, label: label, value_text: value.map(d => d.long) ?? "No date", expanded: open, height: control.height, pad_x: space.md, gap: space.sm, cursor: .pointer,
-      background: color.surface_raised, border: Border(if error == "" { color.line_strong } else { color.danger }), radius: radius.md, on click => open = !open,
+      role: .button,
+      label: label,
+      value_text: value.map(d => d.long) ?? "No date",
+      expanded: open,
+      height: control.height,
+      pad_x: space.md,
+      gap: space.sm,
+      cursor: .pointer,
+      background: color.surface_raised,
+      border: Border(if error == "" { color.line_strong } else { color.danger }),
+      radius: radius.md,
+      on click => open = !open,
     ) {
-      Text(value.map(d => d.long) ?? "Choose a date", fill: true, font: font.small, color: if value == none { color.text_muted } else { color.text })
+      Text(
+        value.map(d => d.long) ?? "Choose a date",
+        fill: true,
+        font: font.small,
+        color: if value == none { color.text_muted } else { color.text },
+      )
       Icon(.calendar, size: control.icon, color: color.text_muted)
       if open {
         Popover(on close => open = false) {
           Calendar(
-            label: label, value: value, earliest: earliest, latest: latest,
+            label: label,
+            value: value,
+            earliest: earliest,
+            latest: latest,
             on change(day) {
               change(day)
               open = false

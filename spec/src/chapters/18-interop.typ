@@ -96,8 +96,6 @@ A function can have parameters of function types, except in `c` and `wasm`. When
 
 #stop-rule("extern.callback")[Foreign code calls a function value that gives a result, after the call that it was given to or from another thread.]
 
-#open("The design says nothing about threads, callbacks and foreign functions that take time. Chosen here: everything that comes back is a cause of a turn, so that the program stays on one thread, and C has no callbacks, since the place of the pointer to the captured values differs from library to library.")
-
 == Values across the border <interop-types>
 
 #table(
@@ -142,8 +140,6 @@ A function can have parameters of function types, except in `c` and `wasm`. When
 - Handles are the exception, and have their own section.
 
 #stop-rule("extern.argument")[A string with a character U+0000 is given to `c`, or a list has more items than the type of the count in the header can say.]
-
-#open("The design gives a table for values in the languages that programs are compiled to, but not for the calls of extern blocks. Chosen here is what can be checked in full with simple rules. Everything else needs a few lines of the foreign language in between.")
 
 == Handles <interop-handles>
 
@@ -239,8 +235,6 @@ On a target without an `impl`, and always in a `terminal`, a platform view is an
 
 In tests and in pictures made by tools, it is an empty box with its label too. For a spec, its content can have any size.
 
-#open("The design names the classes themselves, as in `impl web \"maplibre-gl.Map\"`. Nothing says how a property `center` becomes a call of `setCenter([lng, lat])`, so a class with a fixed form is needed in between. That a view which a target doesn't have is an empty box is chosen here too.")
-
 == Exporting <interop-exporting>
 
 `mosaic build --lib` makes a library from a package. Each exported component without type parameters becomes something that programs in other languages can use:
@@ -271,5 +265,3 @@ A library can have an `app`, which gives the theme and services. Its routes and 
 The C header has the functions above, and others to give an instance a window or a view to live in, or to drive it by hand: send input, ask for a frame, and read pixels.
 
 #choice[The names and signatures of these other functions, and how a build is asked for one kind of library.]
-
-#open("The design has one sentence about libraries. The names, the order of making and setting, and the scope of services are chosen here.")
