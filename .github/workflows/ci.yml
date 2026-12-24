@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, "claude/**", "local/**"]
     # They have a workflow of their own.
     paths-ignore: [crates/mosaic_shell/**, .github/workflows/shell.yml]
   pull_request:

@@ -25,10 +25,11 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_ir` | IR, `mono`, `opt`, printer, validator | base, abi |
 | `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir, solver |
 | `mosaic_solver` | Linear arithmetic decision procedure with models | nothing |
-| `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | ir, solver |
+| `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | syntax (tokens, for fixes), ir, layout, interp, solver |
 | `mosaic_layout` | The layout model | abi |
 | `mosaic_text` | Fonts, shaping, line breaking, paragraphs, editing geometry | small font crates |
 | `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
+| `mosaic_gpu` | The same painter on graphics cards | paint |
 | `mosaic_image` | Image decoding | small decoders |
 | `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
 | `mosaic_interp` | Runs IR on a scene | ir, scene |
@@ -40,13 +41,14 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_tools` | render, tree, run, test, diff, why, explore, docs, bench | all of the above |
 | `mosaic_lsp`, `mosaic_mcp` | Editor and agent servers | tools |
 | `mosaic_cli` | The `mosaic` command | tools |
+| `mosaic_fuzz` | Random programs that compare the parts with each other | all of the above |
 
 Runtime crates (`abi layout text paint image scene tui shell rt`) end up in people's apps: they stay small, avoid dependencies, avoid `format!` and panicking paths in hot code, and never depend on compiler crates.
 
 ## Conventions
 
 - Rust 2024, stable toolchain. Safe Rust everywhere except `mosaic_shell`, `mosaic_rt`, and SIMD in `mosaic_paint`; each `unsafe` block says why it is sound.
-- Public items have doc comments. Comments explain why, not what. No commented-out code, no TODOs left behind: finish it or record it in `docs/design/status.md`.
+- Public items have doc comments. Comments explain why, not what. No commented-out code, no TODOs left behind: finish it or record it in [`docs/work/board.md`](../work/board.md).
 - `cargo fmt`, and `cargo clippy` without warnings, for every crate.
 - Errors for people are `Diagnostic`s with a stable code, a precise span, and a fix whenever one is evident. A code is `area.problem`, for example `type.mismatch`.
 - Every crate has unit tests next to the code and, where it processes `.mos` files, golden tests in `tests/`.
@@ -71,7 +73,7 @@ The scene is a tree of nodes with a kind ([`NodeKind`]), properties ([`PropId`])
 
 ## Performance budgets
 
-Checked by `bench/` in CI; regressions over 10% fail.
+`bench/` will check them in CI, where regressions over 10% fail.
 
 | What | Budget |
 |---|---|

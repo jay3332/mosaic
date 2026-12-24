@@ -1,7 +1,7 @@
 # Mosaic language design
 
 This is the working definition of the language. The formal specification (`spec/`) restates it with
-inference rules and an exact grammar; when the two disagree, the compiler's tests decide and both get
+inference rules and an exact grammar; when the two disagree, this file is right and the other gets
 fixed. Every implementation crate is written against this file.
 
 Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](#3-types) ·

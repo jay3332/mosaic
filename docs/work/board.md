@@ -13,10 +13,10 @@ They are here because they need real hardware, a quiet machine or a network with
 | Task | Needs | Paths |
 | --- | --- | --- |
 | [`machine`](#machine) | Nothing | `docs/work/local/machine.md` |
-| [`real-gpu`](#real-gpu) | A graphics card | Report first; then `crates/mosaic_gpu/src/{device.rs,gl,window}` |
-| [`metal`](#metal) | A Mac | `crates/mosaic_gpu/src/metal/`, `src/window/metal.rs`, shaders for it |
+| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
+| [`metal`](#metal) | A Mac | In `crates/mosaic_gpu`: `src/{metal,device.rs,window/metal.rs}`, shaders for it, and the lines that choose it in `src/{lib,renderer,window/mod}.rs`, `build.rs`, `Cargo.toml` and `tests/`. Also `crates/mosaic_shell/src/gpu.rs` |
 | [`packaging`](#packaging) | Best with the SDKs of Apple or Android | New crate `crates/mosaic_bundle` |
-| [`scene3d`](#scene3d) | A graphics card | New crate `crates/mosaic_3d` |
+| [`scene3d`](#scene3d) | A graphics card, with Linux or Windows, or a Mac after `metal` | New crate `crates/mosaic_3d` |
 | [`shaders`](#shaders) | A graphics card, one from NVIDIA for CUDA | New crate `crates/mosaic_shader` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
@@ -34,9 +34,9 @@ They are here because they need real hardware, a quiet machine or a network with
 
 ### State
 
-| Branch | State | Answer |
-| --- | --- | --- |
-| | | |
+| Branch | Commit | State | Answer |
+| --- | --- | --- | --- |
+| | | | |
 
 ## The tasks
 
@@ -50,15 +50,15 @@ What the README asks for. Say also how many cores you may use, and whether the c
 
 - `cargo test -p mosaic_gpu` and `cargo run --release -p mosaic_gpu --example bench`, on every card and driver there is. On Windows with WGL, and with ANGLE if a browser's `libEGL.dll` is at hand. The variables for the stricter checks are in the crate's README.
 - `PROBE_GPU=1 cargo run --release -p mosaic_shell --features gpu --example probe`: resize, move between displays, sleep and wake, unplug a display. Is everything whole, are there late frames, what does it cost to do nothing?
-- Time of a frame on the card at 1080p and 4K for the scenes in the benchmark, against `MOSAIC_RENDERER=cpu`. The result decides when `mosaic_shell` should choose which.
+- Time of a frame on the card at 1080p and 4K for the scenes in the benchmark, against `mosaic_paint`. The example only knows 1080p and the time of the processor, so teach it the rest first. The result decides when `mosaic_shell` should choose which.
 
 ### metal
 
-A `Device` for Metal on macOS and iOS. `crates/mosaic_gpu/src/window/metal.rs` says what is missing, `src/device.rs` is the interface, and `src/gl` the example to follow. Done when all tests of the crate pass with it, `mosaic_shell` uses it for its feature `gpu`, and the size that it adds is in the README. Bindings: `objc2` is what `mosaic_shell` uses.
+A `Device` for Metal on macOS and iOS. `crates/mosaic_gpu/src/window/metal.rs` says what is missing, `src/device.rs` is the interface, and `src/gl` the example to follow. Done when all tests of the crate pass with it and none says `skipped`, `mosaic_shell` uses it for its feature `gpu`, and the size that it adds is in the README. Bindings: `objc2` is what `mosaic_shell` uses.
 
 ### packaging
 
-What `mosaic build` does after there is an executable, as [`native.md`](../design/native.md#platforms) says at the end of *Platforms*: `.app` and `.dmg` with ad-hoc signature, `.exe` with icon and version, `.msi`, `.deb`, AppImage, `.apk` and `.aab`, a project for `.ipa`. `crates/mosaic_shell/tests/phones/android.sh` makes an APK that works, from the sources in `crates/mosaic_shell/android`.
+What `mosaic build` does after there is an executable: what [`native.md`](../design/native.md#platforms) says at the end of *Platforms*, and a little more: `.app` and `.dmg` with ad-hoc signature, `.exe` with icon and version, `.msi`, `.deb`, AppImage, `.apk` and `.aab`, a project for `.ipa`. `crates/mosaic_shell/tests/phones/android.sh` makes an APK that works, from the sources in `crates/mosaic_shell/android`.
 
 A library without a command: it gets a description (name, identifier, version, icon as SVG or PNG, languages, kinds of files, permissions), the executables for each processor and the files that go with them, and a folder for the result. It gives what it made with sizes, or says which tool is missing and the command that installs it. As much as possible is written by itself, so that a package for one system can be made on another: ZIP, tar, ar, icons (`.icns`, `.ico`, Android's sizes), PNG, property lists, the resources of an `.exe`. Certificates and passwords come from the environment, are never written down, and never appear in messages. Try it with `mosaic_shell`'s example `hello`, and install the results. The notices of all licenses have a place in each kind of package.
 
@@ -91,7 +91,7 @@ Write `bench/machines/<system-processor>.md` with the results next to the budget
 
 ### editors
 
-Install each package from [`editors/README.md`](../../editors/README.md) as a user would, open the files in `examples/` and `std/`, in light and dark. Are the colors right, do folding, indentation, brackets and comments work, are the instructions true? `npm test` in `editors/` compares all grammars with the compiler's own lexer. The language server is being written, so leave out what needs it. Publishing to stores needs Jay's accounts: prepare it and ask.
+Install each package from [`editors/README.md`](../../editors/README.md) as a user would, open the files in `examples/` and `std/`, in light and dark. Are the colors right, do folding, indentation, brackets and comments work, are the instructions true? `npm install && npm run build && npm test` in `editors/` compares all grammars with that of tree-sitter. Helix and Zed get theirs from `main`, which is still the old Mosaic: put the shared branch there while you try them. The language server is being written, so leave out what needs it. Publishing to stores needs Jay's accounts: prepare it and ask.
 
 ## Who works where
 
@@ -137,4 +137,4 @@ What was found and isn't done, by part. Some of it may be done by now: look befo
 - **Native size**: shaping text adds 0.6 MB. It should be a choice, or follow from the languages of an app.
 - **IR**: release builds of 5,000 components take 1.7 s on one thread and could be split up.
 - **CI**: `mosaic_scene`, `mosaic_gpu`, `mosaic_interp`, `mosaic_check` and `mosaic_prove` aren't in it yet.
-- **Library**: `std/ui/specs.mos` with `fits`, `accessible` and `no_dead_ends` is written, and waits for the checker.
+- **Library**: `std/ui/specs.mos` with `fits`, `accessible` and `no_dead_ends` isn't pushed yet, and waits for the checker.

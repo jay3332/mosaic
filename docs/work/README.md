@@ -29,7 +29,7 @@ Then read, in this order:
 
 Where documents disagree, `language.md` is right, then `spec/`, then the other design documents. Say so in your report, so that it gets corrected.
 
-Before the first task, find out what the machine can do and push it as `docs/work/local/machine.md` on the branch `local/machine`: system and version, processor and cores, memory, graphics card, displays with their refresh rate and scale, phones and tablets that can be used, and the versions of Rust, C compilers, Node, Python, and the SDKs of Apple and Android. The cloud then puts fitting tasks on the board. **The repository is public:** no user names, paths with names, serial numbers, addresses, tokens or certificates, in this file or anywhere else.
+Before the first task, find out what the machine can do and push it as `docs/work/local/machine.md` on the branch `local/machine`: system and version, processor and cores, memory, graphics card, displays with their refresh rate and scale, phones and tablets that can be used, and the versions of Rust, C compilers, Node, Python, and the SDKs of Apple and Android. It begins with the lines of a report, `Status: ready`, and you go on without waiting for an answer. The cloud then puts fitting tasks on the board. **The repository is public:** no user names, paths with names, serial numbers, addresses, tokens or certificates, in this file or anywhere else.
 
 ## Take a task
 
@@ -49,7 +49,7 @@ The report has this form. Only the lines at the top are read by a program:
 # Renderer for Metal
 Status: working
 Updated: 2026-12-24 20:10 UTC
-Paths: crates/mosaic_gpu/src/metal/, crates/mosaic_gpu/src/window/metal.rs
+Paths: as on the board
 
 ## Done
 ## How it was tested
@@ -64,28 +64,36 @@ What you need from paths that aren't yours, and mistakes that you found there: f
 | --- | --- |
 | `working` | Not finished |
 | `question` | Not finished, and you want an answer soon. Go on with something else, or with your best guess, if you can |
-| `ready` | Please review and merge. Nothing is pushed to the branch until there is an answer |
+| `ready` | Please review and merge. Nothing is pushed to the branch until there is an answer. If you find a mistake yourself, push it with `working` first |
 | `stopped` | You don't go on with this. The report says what is there and what is missing, so that somebody else can |
 
 ## Work
 
 - **Stay in your paths.** For a small change elsewhere that you can't do without, make it in a commit of its own and name it under *For others*. Anything larger: ask.
 - **Contracts belong to both.** `mosaic_abi`, `mosaic_ir`, `docs/design/`, `spec/` and the syntax are what others build on at this moment. Propose changes in your report instead of making them.
-- **New crates** are free ground: `crates/*` is a member of the workspace without another edit. In `Cargo.toml` they say `license.workspace = true`, and they get a line in the table of `architecture.md`.
+- **New crates** are free ground: `crates/*` is a member of the workspace without another edit. In `Cargo.toml` they say `license.workspace = true`, and the report says which line they get in the table of `architecture.md`.
 - **Dependencies** cost size and time. Programs that Mosaic makes should be small, so think twice there, and note the license of anything that you copy.
+- **CI runs on your branches** too, on Linux, macOS and Windows, but only for the crates in `PARTS` of `.github/workflows/ci.yml`. `gh run list --branch local/metal` shows it.
 - **Push at least every hour**, also when it isn't finished. What isn't pushed doesn't exist for the cloud, and the other way round.
-- **Take in the shared branch** about once a day, and always before `ready`: `git fetch origin && git merge origin/claude/affectionate-sagan-mp30xe`. Don't rebase and don't force-push what has been pushed.
-- **The shared branch isn't always whole.** The cloud saves unfinished work of several engineers there. A crate that doesn't compile and isn't yours is probably in the middle of something: look at the board, and if it is in your way, use an older commit whose CI was green.
+- **Take in the shared branch** about once a day, and always before `ready`: `git fetch origin && git merge -m "Take in the shared branch" origin/claude/affectionate-sagan-mp30xe`. In a conflict, the shared version is right outside of your paths. For `Cargo.lock`: `git checkout --theirs Cargo.lock && cargo metadata --format-version 1 > /dev/null` adds your part again. Don't rebase and don't force-push what has been pushed.
+- **The shared branch isn't always whole.** The cloud saves unfinished work of several engineers there. A crate that doesn't compile and isn't yours is probably in the middle of something: look at the board, and if it is in your way, go back to the last commit with which it compiles, and say in the report which one.
 
 ### Commits
 
-Jay is the author and wants no other names: no `Co-Authored-By`, no links to sessions, no names of AI tools or models in commits, code, comments or documents. Messages are one plain sentence that says what changes, as in `git log`: "Fix `modulo` for large numbers". No prefixes such as `feat:`.
+Jay is the author. Set it in your clone, so that no private address gets out:
+
+```sh
+git config user.name jay3332
+git config user.email 40323796+jay3332@users.noreply.github.com
+```
+
+There are no other names: no `Co-Authored-By`, no links to sessions, no names of AI tools or models in commits, code, comments or documents. Messages are one plain sentence that says what changes, as in `git log`: "Fix `modulo` for large numbers". No prefixes such as `feat:`.
 
 ### Before `ready`
 
 ```sh
 cargo fmt -p <crate> --check
-cargo clippy -p <crate> --all-targets -- -D warnings
+cargo clippy -p <crate> --all-targets --no-deps -- -D warnings
 cargo test -p <crate>
 ```
 
@@ -95,7 +103,7 @@ What counts most, in this order: correct, fast and small programs, simple code. 
 
 ## Wait for an answer
 
-The answer is in `board.md` on the shared branch, in the row of your task. This ends when the board changes:
+The answer is in `board.md` on the shared branch, in the row of your task under *State*, with the commit that it is about. Look there first. If there is no row, or its commit is older than your last `ready` or question, go on with something else and run this in the background. It ends when the board changes; then look again:
 
 ```sh
 B=origin/claude/affectionate-sagan-mp30xe; old=$(git rev-parse $B:docs/work/board.md)
