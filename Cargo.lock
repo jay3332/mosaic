@@ -429,8 +429,10 @@ version = "0.1.0"
 dependencies = [
  "mosaic_base",
  "mosaic_check",
+ "mosaic_gpu",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_paint",
  "mosaic_shader",
  "objc2",
  "objc2-foundation",

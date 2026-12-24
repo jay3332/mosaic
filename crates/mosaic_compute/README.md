@@ -30,7 +30,7 @@ let other = compute.over(&second, vec![Arg::Each(result)])?; // the result has s
 | System | With | Where |
 | --- | --- | --- |
 | macOS, iOS | Metal | `metal.rs` |
-| Linux, Windows, Android | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl` | `opengl.rs` |
+| Linux, Windows, Android | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl`: that of `mosaic_gpu` has `make_current` and `find` for it | `opengl.rs` |
 | Browsers | WebGPU, or else WebGL 2 by painting into textures, with `web/compute.js` in the page | `web.rs` |
 
 Without any of these everything runs on the processor, with all threads. In browsers `wait` and `read` don't exist, because a card only goes on after the

@@ -28,8 +28,10 @@ objc2-metal = { version = "0.2", features = [
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 mosaic_base.workspace = true
 mosaic_check.workspace = true
+mosaic_gpu = { path = "../mosaic_gpu" }
 mosaic_interp = { path = "../mosaic_interp" }
 mosaic_ir.workspace = true
+mosaic_paint.workspace = true
 mosaic_shader = { path = "../mosaic_shader" }
 
 # The tests in a browser.

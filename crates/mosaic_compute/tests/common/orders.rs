@@ -170,6 +170,19 @@ pub fn compare(compute: &mut Compute, judge: &mut Judge, program: &Program, case
 /// standard exactly.
 pub fn cards() -> Vec<(&'static str, bool, Compute)> {
     let mut all = vec![("this system's", true, Compute::new())];
+    // The context that paints.
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    match mosaic_gpu::Gpu::offscreen() {
+        Ok(gpu) => {
+            let same = gpu.clone();
+            // SAFETY: both come from the same context, which stays as long as somebody has it.
+            let compute = unsafe {
+                Compute::with_opengl(move || gpu.make_current(), move |name| same.find(name))
+            };
+            all.push(("OpenGL", false, compute));
+        }
+        Err(problem) => println!("OpenGL: {problem}"),
+    }
     #[cfg(unix)]
     if let Some(angle) = super::angle::Angle::new() {
         // SAFETY: the context stays, and is made current whenever that is asked for.
