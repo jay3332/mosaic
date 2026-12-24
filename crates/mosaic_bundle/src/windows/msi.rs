@@ -1,5 +1,6 @@
 //! Installers for Windows: a database of tables in a compound file, with the files in a cabinet.
 
+use super::pe::file_version;
 use super::sign::sign;
 use super::{arch, cab, cfb, finished};
 use crate::hash::{guid, sha256};
@@ -473,11 +474,10 @@ fn installer(
         let attributes = if is_64 { 0x100 } else { 0 };
         components.push(row![&component, id, &known[&inside], attributes, (), &file]);
         members.push(row!["App", &component]);
-        // Only the program has a version.
-        let is_program = i == 0;
-        let (file_version, language) = match is_program {
-            true => (format!("{version}.0"), "1033"),
-            false => Default::default(),
+        // Windows compares it with that of the file which is there.
+        let (file_version, language) = match file_version(data) {
+            Some((version, language)) => (version, language.to_string()),
+            None => Default::default(),
         };
         let size = i32::try_from(data.len()).ok()?;
         rows.push(row![
@@ -544,6 +544,8 @@ fn installer(
         row!["UpgradeCode", &upgrade],
         row!["ALLUSERS", "1"],
         row!["ARPNOMODIFY", "1"],
+        // All files are replaced, also newer ones. Windows would leave those out, and then they go with the version of the app that is removed.
+        row!["REINSTALLMODE", "amus"],
         row!["SecureCustomProperties", "NEWERFOUND;OLDERFOUND"],
     ];
     if !app.website.is_empty() {
@@ -700,6 +702,19 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn files_say_their_versions() {
+        let library = super::super::pe::tests::library();
+        let app = App::new("A", "org.example.a", "1");
+        let files = [("a.exe", &b"MZ"[..]), ("b.dll", &library), ("c.txt", b"c")];
+        let files = files.map(|(name, data)| (name.to_owned(), data.to_vec()));
+        let made = installer(&app, Arch::X86_64, &files, None, 0).unwrap();
+        // All texts are one after another, in the order in which they are used first.
+        let has = |text: &[u8]| made.windows(text.len()).any(|w| w == text);
+        assert!(has(b"N0000001.DLL|b.dll3.0.65535.01033"));
+        assert!(has(b"REINSTALLMODEamus"));
     }
 
     #[test]

@@ -434,6 +434,50 @@ pub(crate) fn with_resources(
     Ok(data)
 }
 
+/// The version of a program or library as `1.2.3.4`, and the number of its language. `None` when it doesn't say one.
+pub(crate) fn file_version(data: &[u8]) -> Option<(String, u16)> {
+    if !data.starts_with(b"MZ") {
+        return None;
+    }
+    let pe = u32_at(data, 0x3c)? as usize;
+    let optional = pe.checked_add(24)?;
+    let folders = if u16_at(data, optional)? == 0x20b {
+        112
+    } else {
+        96
+    };
+    if u32_at(data, optional + folders - 4)? < 3 {
+        return None;
+    }
+    let own = u32_at(data, optional + folders + 16)?;
+    let table = optional + usize::from(u16_at(data, pe + 20)?);
+    let section = |i: usize| {
+        let line = table + i * 40;
+        let size = u32_at(data, line + 16)?;
+        let inside = own.checked_sub(u32_at(data, line + 12)?)?;
+        let start = u32_at(data, line + 20)? as usize;
+        let bytes = data.get(start..start.checked_add(size as usize)?)?;
+        bytes.get(inside as usize..).filter(|b| !b.is_empty())
+    };
+    let section = (0..usize::from(u16_at(data, pe + 6)?)).find_map(section)?;
+    let all = Resources::read(section, own)?;
+    let versions = all.0.get(&Name::Number(VERSION))?;
+    let block = versions.values().next()?.values().next()?;
+    // Behind three numbers and `VS_VERSION_INFO`.
+    if u32_at(block, 40)? != 0xfeef_04bd {
+        return None;
+    }
+    let (high, low) = (u32_at(block, 48)?, u32_at(block, 52)?);
+    let [a, b, c, d] = [high >> 16, high & 0xffff, low >> 16, low & 0xffff];
+    let name: Vec<u8> = "Translation\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let at = block.windows(name.len()).position(|w| w == name);
+    let language = at.and_then(|at| u16_at(block, (at + name.len()).next_multiple_of(4)));
+    Some((format!("{a}.{b}.{c}.{d}"), language.unwrap_or(0)))
+}
+
 /// What the properties of the file show.
 pub(crate) fn version(app: &App) -> Vec<u8> {
     let [major, minor, patch] = app.numbers();
@@ -543,8 +587,18 @@ pub(crate) fn manifest(app: &App, arch: Arch, [level, ui_access]: Rights) -> Str
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    /// A file with a version.
+    pub fn library() -> Vec<u8> {
+        let mut new = Resources::default();
+        new.set_only(
+            VERSION,
+            version(&App::new("A", "org.example.a", "3.0.65535")),
+        );
+        program(&new)
+    }
 
     #[test]
     fn resources_can_be_read_again() {
@@ -563,6 +617,28 @@ mod tests {
         old.set(ICON, 9, vec![9; 3]);
         old.set(99, 1, vec![5; 3]);
         old
+    }
+
+    #[test]
+    fn versions_of_files_can_be_read() {
+        assert_eq!(file_version(&program(&old())), None);
+        assert_eq!(file_version(b"text"), None);
+        let app = App::new("A", "org.example.a", "3.0.65535");
+        let mut new = Resources::default();
+        new.set_only(VERSION, version(&app));
+        // Without the last part, which has the language.
+        let mut short = version(&app);
+        short.truncate(short.len() - 32);
+        let whole = program(&new);
+        assert_eq!(file_version(&whole), Some(("3.0.65535.0".into(), 1033)));
+        for end in 0..whole.len() {
+            file_version(&whole[..end]);
+        }
+        new.set_only(VERSION, short);
+        assert_eq!(
+            file_version(&program(&new)),
+            Some(("3.0.65535.0".into(), 0))
+        );
     }
 
     /// A program with only headers and three sections: code, resources and moves.
@@ -591,16 +667,17 @@ mod tests {
             for (at, v) in [
                 (8, *memory),
                 (12, 0x1000 * (i + 1)),
-                (16, 0x200),
-                (20, 0x400 + i * 0x200),
+                (16, 0x600),
+                (20, 0x400 + i * 0x600),
             ] {
                 put32(&mut data, line + at, v);
             }
         }
-        assert!(old.len() <= 0x200);
+        assert!(old.len() <= 0x600);
         for bytes in [&[1; 0x10][..], &old, &[3; 0x10]] {
             data.extend(bytes);
-            data.resize(data.len().next_multiple_of(0x200), 0);
+            let size = data.len() - 0x400;
+            data.resize(0x400 + size.next_multiple_of(0x600), 0);
         }
         // Symbols behind everything.
         let end = data.len() as u32;
