@@ -618,10 +618,10 @@ func f(at: int) -> int {
 func g() -> (int, int) = (1, 2)
 >> assign.target 4:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
 >>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
->>   note: `let (a, b) = …` gives the parts of a tuple new names
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
 >> assign.target 6:3 `(xs[at], xs[1])`: only one place can be assigned at a time, so assign one after the other
 >>   note: to exchange two values, keep one of them: `let old = xs[at]; xs[at] = xs[1]; xs[1] = old`
->>   note: `let (a, b) = …` gives the parts of a tuple new names
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
 >> assign.target 7:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
 >>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
->>   note: `let (a, b) = …` gives the parts of a tuple new names
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then

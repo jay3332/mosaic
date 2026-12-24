@@ -455,7 +455,7 @@ impl<'a> Body<'_, 'a> {
             .note(format!(
                 "to exchange two values, keep one of them: `let old = {x}; {x} = {y}; {y} = old`"
             ))
-            .note("`let (a, b) = …` gives the parts of a tuple new names"),
+            .note("`let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then"),
         );
     }
 
