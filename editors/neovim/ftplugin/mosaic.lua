@@ -8,7 +8,7 @@ vim.bo.comments = 's1:/*,mb:*,ex:*/,:///,://!,://'
 vim.bo.expandtab = true
 vim.bo.shiftwidth = 2
 vim.bo.softtabstop = 2
-vim.bo.suffixesadd = '.mos'
+vim.bo.suffixesadd = '.mos,.mosaic'
 -- Continue comments on Enter, but don't break code.
 vim.opt_local.formatoptions:remove('t')
 vim.opt_local.formatoptions:append('croql')
