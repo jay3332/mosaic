@@ -255,7 +255,8 @@ fn services() {
             .expect("it starts");
         let text = output("services", &done);
         assert_eq!(String::from_utf8_lossy(&done.stderr), "");
-        text
+        // The first of what a command waits for can be there before the command is written.
+        text.replace("> finish\n", "")
     };
     let data = common::folder().join("services-data");
     let first = run(command(&program), &data);

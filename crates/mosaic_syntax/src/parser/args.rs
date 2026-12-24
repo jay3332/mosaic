@@ -111,6 +111,8 @@ impl Parser<'_> {
     }
 
     fn finish_arg(&self, start: u32, name: Option<Ident>, mode: ArgMode, value: Expr) -> Arg {
+        // A missing value stands after the token before, which can be before the start.
+        let start = start.min(value.span.start);
         Arg {
             span: self.span_from(start),
             kind: ArgKind::Value { name, mode, value },

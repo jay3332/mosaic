@@ -16,6 +16,7 @@ use raw_window_handle::{UiKitDisplayHandle, UiKitWindowHandle};
 use super::super::Actions;
 use super::super::frames::Frames;
 use super::super::run_loop::Wake;
+use super::link::Link;
 use super::text::TextView;
 use super::view::{Controller, View, key};
 #[cfg(feature = "accessibility")]
@@ -154,7 +155,7 @@ impl Window {
         let link = unsafe {
             CADisplayLink::displayLinkWithTarget_selector(&self.view, sel!(mosaicFrame:))
         };
-        self.frames.set_link(link);
+        self.frames.set_link(Link::new(link));
         self.frames.set_rate(self.rate());
     }
 

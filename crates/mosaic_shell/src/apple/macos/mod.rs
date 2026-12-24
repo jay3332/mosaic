@@ -5,6 +5,7 @@
 mod cursor;
 mod dialog;
 mod keys;
+pub(super) mod link;
 mod menu;
 mod view;
 mod window;
@@ -339,6 +340,9 @@ impl State {
         for window in &windows {
             #[cfg(feature = "accessibility")]
             window.complete_accessibility();
+            if let Some(time) = window.asked() {
+                window.on_frame(time);
+            }
             if window.due().is_some_and(|t| t <= super::now()) {
                 window.draw(None);
             }
