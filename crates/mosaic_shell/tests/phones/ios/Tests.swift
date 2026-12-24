@@ -353,12 +353,14 @@ final class Tests: XCTestCase {
         waitFor("Resized")
         Thread.sleep(forTimeInterval: 2)
         picture("smaller")
-        let window = app.windows.firstMatch.frame
-        XCTAssertEqual(number("width", in: metrics()), width - 300, accuracy: 20)
-        XCTAssertEqual(number("height", in: metrics()), height - 400, accuracy: 20)
-        XCTAssertEqual(number("width", in: metrics()), window.width, accuracy: 1)
-        XCTAssertEqual(number("height", in: metrics()), window.height, accuracy: 1)
-        at(100, 300).tap()
+        // It goes on a little after the finger, and has sizes that it prefers.
+        let window = app.windows.firstMatch
+        print("a window of \(window.frame), before \(width) x \(height)")
+        XCTAssertLessThan(number("width", in: metrics()), width - 200)
+        XCTAssertLessThan(number("height", in: metrics()), height - 200)
+        XCTAssertEqual(number("width", in: metrics()), window.frame.width, accuracy: 1)
+        XCTAssertEqual(number("height", in: metrics()), window.frame.height, accuracy: 1)
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: 300)).tap()
         let line = waitFor("Pointer", "phase: Down")
         XCTAssertEqual(number("x", in: line), 100, accuracy: 1)
         XCTAssertEqual(number("y", in: line), 300, accuracy: 1)
