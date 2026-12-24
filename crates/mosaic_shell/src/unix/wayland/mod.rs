@@ -71,6 +71,8 @@ pub(super) struct Wayland {
     cursors: cursor::Cursors,
     /// From the program that started this one, for getting the focus.
     activation_token: Option<String>,
+    /// The window that knows that it has the focus.
+    focus: Option<WindowId>,
     /// The server doesn't read as fast as we send.
     blocked: bool,
     // Last, because the others use it until they are dropped.
@@ -141,6 +143,7 @@ impl Wayland {
             activation_token: std::env::var("XDG_ACTIVATION_TOKEN")
                 .ok()
                 .filter(|t| !t.is_empty()),
+            focus: None,
             blocked: false,
             c,
         };
@@ -202,6 +205,7 @@ impl Wayland {
             self.text.destroy(&self.c);
             seat.destroy(&self.c);
         }
+        self.update_focus();
     }
 
     fn window(&self, id: WindowId) -> Option<&WWindow> {
@@ -334,6 +338,7 @@ impl Wayland {
                 let args = [Arg::Text(&window::text(&token)), Arg::Object(surface)];
                 self.c.call(activation, xdg_activation_v1::ACTIVATE, &args);
             }
+            self.update_focus();
         } else if e.is(&ZXDG_TOPLEVEL_DECORATION_V1) {
             const SERVER: u32 = 2;
             w.server_decorations = e.uint(0) == SERVER;
@@ -387,7 +392,7 @@ impl Wayland {
         let token = c.create(manager, opcode, &XDG_ACTIVATION_TOKEN_V1, &[Arg::New]);
         let args = [Arg::Uint(seat.serial), Arg::Object(seat.proxy)];
         c.call(token, xdg_activation_token_v1::SET_SERIAL, &args);
-        let focus = seat.focus.or(self.windows.first().map(|w| w.id));
+        let focus = self.focus.or(self.windows.first().map(|w| w.id));
         if let Some(w) = focus.and_then(|id| self.window(id)) {
             c.call(
                 token,
@@ -652,6 +657,7 @@ impl Backend for Wayland {
                 }
             }
             w.destroy(&self.c);
+            self.focus.take_if(|focus| *focus == id);
         }
     }
 
@@ -809,8 +815,7 @@ impl Backend for Wayland {
 
     fn open_url(&mut self, url: &str) -> bool {
         let token = self.activation_token();
-        let focus = self.seat.as_ref().and_then(|s| s.focus);
-        let parent = self.parent_name(focus);
+        let parent = self.parent_name(self.focus);
         self.common.portal.open_url(&parent, url, token.as_deref())
     }
 

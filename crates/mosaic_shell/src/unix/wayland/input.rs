@@ -205,10 +205,13 @@ impl Wayland {
         if keyboard && seat.keyboard.is_none() {
             seat.keyboard =
                 Some(c.create(seat.proxy, wl_seat::GET_KEYBOARD, &WL_KEYBOARD, &[Arg::New]));
+            // The server says at once where it is. Until then nothing changes.
+            seat.focus = self.focus;
         }
         if touch && seat.touch.is_none() {
             seat.touch = Some(c.create(seat.proxy, wl_seat::GET_TOUCH, &WL_TOUCH, &[Arg::New]));
         }
+        self.update_focus();
     }
 
     /// Tells the windows that nothing comes from these devices any more. The server may not say so when they are unplugged.
@@ -217,7 +220,7 @@ impl Wayland {
             self.pointer_gone();
         }
         if keyboard {
-            self.focus_lost();
+            self.keys_lost();
         }
         if touch {
             self.touches_lost();
@@ -341,21 +344,20 @@ impl Wayland {
         let Some(surface) = seat.over.take() else {
             return;
         };
-        let phase = if held {
-            PointerPhase::Cancel
-        } else {
-            PointerPhase::Leave
-        };
         for w in &mut self.windows {
             if w.surface == surface {
-                let pointer = Pointer {
-                    phase,
-                    position: seat.position,
-                    modifiers: seat.modifiers,
-                    time: now(),
-                    ..Pointer::default()
-                };
-                self.common.event(w.id, Event::Pointer(pointer));
+                // What was pressed never happened, and nothing is under the pointer any more.
+                let cancel = held.then_some(PointerPhase::Cancel);
+                for phase in cancel.into_iter().chain([PointerPhase::Leave]) {
+                    let pointer = Pointer {
+                        phase,
+                        position: seat.position,
+                        modifiers: seat.modifiers,
+                        time: now(),
+                        ..Pointer::default()
+                    };
+                    self.common.event(w.id, Event::Pointer(pointer));
+                }
             } else if let Some(frame) = &mut w.frame
                 && frame.piece(surface).is_some()
             {
@@ -626,11 +628,12 @@ impl Wayland {
                 seat.down.clear();
                 let window = self.windows.iter().find(|w| Some(w.surface) == e.object(1));
                 seat.focus = window.map(|w| w.id);
-                if let Some(id) = seat.focus {
-                    self.common.event(id, Event::Focus(true));
-                }
+                self.update_focus();
             }
-            wl_keyboard::ON_LEAVE => self.focus_lost(),
+            wl_keyboard::ON_LEAVE => {
+                self.keys_lost();
+                self.update_focus();
+            }
             wl_keyboard::ON_KEY => {
                 let (code, state) = (e.uint(2), e.uint(3));
                 let pressed = state == 1;
@@ -685,7 +688,8 @@ impl Wayland {
         }
     }
 
-    fn focus_lost(&mut self) {
+    /// The keyboard is for somebody else, or gone.
+    fn keys_lost(&mut self) {
         self.set_modifiers(Modifiers::default());
         let Some(seat) = &mut self.seat else { return };
         seat.held = None;
@@ -695,11 +699,29 @@ impl Wayland {
             l.reset();
             composing
         });
-        if let Some(id) = seat.focus.take() {
-            if composing {
-                self.common.event(id, no_preedit());
+        if let Some(id) = seat.focus.take().filter(|_| composing) {
+            self.common.event(id, no_preedit());
+        }
+    }
+
+    /// Tells windows when another one has the focus.
+    pub(super) fn update_focus(&mut self) {
+        let focus = match &self.seat {
+            Some(seat) if seat.keyboard.is_some() => seat.focus,
+            // Tablets have no keyboard. There it is the window that the server shows as active.
+            _ => {
+                let active = self.windows.iter().find(|w| w.states.active);
+                active.map(|w| w.id)
             }
-            self.common.event(id, Event::Focus(false));
+        };
+        let before = std::mem::replace(&mut self.focus, focus);
+        if before != focus {
+            if let Some(id) = before {
+                self.common.event(id, Event::Focus(false));
+            }
+            if let Some(id) = focus {
+                self.common.event(id, Event::Focus(true));
+            }
         }
     }
 
