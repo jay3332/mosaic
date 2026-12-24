@@ -462,7 +462,7 @@ impl<'a> Body<'_, 'a> {
             }
             (Some(known), _) => {
                 // Only the end that is wrong, because the other one would lead elsewhere.
-                let outside = misfit.allowed.and_then(|a| known.outside(&a, &unit));
+                let outside = misfit.allowed.and_then(|a| known.outside(&a, unit));
                 let outside = outside.unwrap_or_else(|| format!("{known}{unit}"));
                 format!("this can be {outside}, and `{name}` is only for `{condition}`")
             }

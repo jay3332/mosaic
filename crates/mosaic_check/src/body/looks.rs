@@ -8,48 +8,45 @@ use crate::members::TypeOrName;
 use crate::text::similar;
 
 /// What belongs in the place of a value.
-struct Instead {
+pub(super) struct Instead {
     note: String,
     /// The title of the fix, and the text for it.
     fix: Option<(String, String)>,
 }
 
+impl Instead {
+    /// Adds it to a message about the value.
+    pub(super) fn say(self, diagnostic: Diagnostic, span: Span) -> Diagnostic {
+        let diagnostic = diagnostic.note(self.note);
+        match self.fix {
+            Some((title, new)) => diagnostic.fix(FixStatus::Likely, title, span, new),
+            None => diagnostic,
+        }
+    }
+}
+
 impl Body<'_, '_> {
-    /// Says what a border, a shadow, corners, an icon or a picture is written like, if one of them is expected.
-    pub(super) fn with_look(
-        &mut self,
-        diagnostic: Diagnostic,
-        from: TyId,
-        target: TyId,
-        span: Span,
-    ) -> Result<Diagnostic, Diagnostic> {
+    /// What a border, a shadow, corners, an icon or a picture is written like, if one of them is expected.
+    pub(super) fn look_of(&mut self, from: TyId, target: TyId, span: Span) -> Option<Instead> {
         let name = match self.c.kind(target) {
             Ty::Struct(id, _) => {
                 let of = &self.c.program.structs[*id];
                 if !self.c.project.is_std(of.span.file) {
-                    return Err(diagnostic);
+                    return None;
                 }
                 of.name.as_str()
             }
             Ty::Opaque(id) => self.c.program.opaques[*id].name.as_str(),
-            _ => return Err(diagnostic),
+            _ => return None,
         };
-        let instead = match name {
+        match name {
             "Border" => Some(self.border(from, span)),
             "Shadow" => Some(self.shadow(from, span)),
             "Corners" => self.corners(from, span),
             "IconData" => self.icon(from, target, span),
             "image" => self.picture(from, span),
             _ => None,
-        };
-        let Some(instead) = instead else {
-            return Err(diagnostic);
-        };
-        let diagnostic = diagnostic.note(instead.note);
-        Ok(match instead.fix {
-            Some((title, new)) => diagnostic.fix(FixStatus::Likely, title, span, new),
-            None => diagnostic,
-        })
+        }
     }
 
     /// `color.line`, if the theme has it.
