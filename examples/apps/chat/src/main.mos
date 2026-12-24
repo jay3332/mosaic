@@ -27,13 +27,25 @@ export component Main {
   consume chats
   state chosen: string? = none
   state query = ""
+  /// What happened here since the list was loaded: rooms that were opened, and what was said in them.
+  state seen: Set<string> = []
+  state said: Map<string, string> = [:]
   async computed rooms = chats.rooms()
+  computed wide = self.width >= 720px
+
+  func open(id: string) {
+    chosen = id
+    seen.insert(id)
+  }
+
+  func current(room: Room) -> Room =
+    room.with(last: said[room.id] ?? room.last, unread: if seen.contains(room.id) { 0 } else { room.unread })
 
   Box(width: .fill, height: .fill) {
     Row(width: .fill, height: .fill, align: .stretch) {
-      if self.width >= 720px || chosen == none {
+      if wide || chosen == none {
         Column(
-          width: if self.width >= 720px { 300px } else { .fill },
+          width: if wide { 300px } else { .fill },
           background: color.surface_sunken,
           border_end: color.line,
           role: .navigation,
@@ -49,7 +61,7 @@ export component Main {
               case failed(e) => ErrorNote(message: e.message, on retry => rooms.reload())
               case ready(all) => Column(pad_x: space.sm) {
                 for room in all.filter(r => r.title.lower().contains(query.lower())) key room.id {
-                  RoomRow(room: room, chosen: room.id == chosen, on click => chosen = room.id)
+                  RoomRow(room: current(room), chosen: room.id == chosen, on click => open(room.id))
                 }
               }
             }
@@ -57,15 +69,17 @@ export component Main {
         }
       }
       if let id = chosen, let all = rooms.value, let room = all.find(r => r.id == id) {
-        for r in [room] key r.id { RoomView(room: r, fill: true, on back => chosen = none) }
-      } else if self.width >= 720px {
-        EmptyState(
-          title: "Choose a conversation",
-          text: "Or press the arrow keys to look through them.",
-          icon: .messages_square,
-          fill: true,
-          align_self: .center,
-        )
+        for r in [room] key r.id {
+          RoomView(
+            room: r,
+            alone: !wide,
+            fill: true,
+            on back => chosen = none,
+            on said(text) => said[r.id] = text,
+          )
+        }
+      } else if wide {
+        EmptyState(title: "Choose a conversation", icon: .messages_square, fill: true, align_self: .center)
       }
     }
     Toasts()
