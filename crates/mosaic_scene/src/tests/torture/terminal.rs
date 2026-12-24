@@ -1,6 +1,7 @@
 //! A window of a terminal: instead of pixels, what was painted on every cell.
 
 use std::collections::hash_map::DefaultHasher;
+use std::fmt::Debug;
 use std::hash::{Hash, Hasher};
 
 use mosaic_paint::{IRect, Pixmap, Renderer};
@@ -106,7 +107,11 @@ impl Terminal {
             to: self,
             area,
             groups: Vec::new(),
+            tells: std::env::var_os("MOSAIC_MARKS").is_some(),
         };
+        if marks.tells {
+            println!("  paint {area:?}");
+        }
         scene.paint_cells(&mut marks, px);
         assert!(marks.groups.is_empty(), "a group is still open");
     }
@@ -143,11 +148,16 @@ struct Marks<'a> {
     to: &'a mut Terminal,
     area: IRect,
     groups: Vec<IRect>,
+    /// Everything is printed too.
+    tells: bool,
 }
 
 impl Marks<'_> {
     /// Marks the cells of a rectangle that can be painted. `look` is what matters besides where it is.
-    fn mark(&mut self, kind: &'static str, on: IRect, clip: IRect, look: impl Hash) {
+    fn mark(&mut self, kind: &'static str, on: IRect, clip: IRect, look: impl Hash + Debug) {
+        if self.tells {
+            println!("    {kind} on {on:?} in {clip:?}: {look:?}");
+        }
         let clip = clip.intersect(&self.area);
         let visible = on.intersect(&clip);
         for y in visible.top..visible.bottom {
@@ -165,6 +175,9 @@ impl Marks<'_> {
     /// Marks the cells of a box that has one color, which look alike except at round corners.
     fn plain(&mut self, area: &CellsBox, color: u32) {
         self.is_clipped(area);
+        if self.tells {
+            println!("    plain {area:?} {color:x}");
+        }
         let e = &area.edges;
         let visible = e.intersect(&area.clip).intersect(&self.area);
         for y in visible.top..visible.bottom {
@@ -196,7 +209,7 @@ impl Marks<'_> {
     }
 
     /// A box, however it is filled.
-    fn area(&mut self, kind: &'static str, area: &CellsBox, look: impl Hash) {
+    fn area(&mut self, kind: &'static str, area: &CellsBox, look: impl Hash + Debug) {
         self.is_clipped(area);
         let lines = format!("{:?}", area.lines);
         let e = &area.edges;
@@ -291,7 +304,12 @@ impl CellPainter for Marks<'_> {
 
     fn icon(&mut self, icon: &CellsIcon<'_>) {
         let numbers = [icon.opacity, icon.turn].map(f32::to_bits);
-        self.mark("icon", icon.area, icon.clip, (icon.name, icon.color, numbers));
+        self.mark(
+            "icon",
+            icon.area,
+            icon.clip,
+            (icon.name, icon.color, numbers),
+        );
     }
 
     fn picture(&mut self, picture: &CellsPicture<'_>) {

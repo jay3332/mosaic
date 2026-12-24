@@ -1,11 +1,17 @@
 click #run
+wait 100
+tree seen
 scroll #tbody 30000
 wait 100
-scroll "Rows" -20
-tree
+tree seen
+scroll #tbody -30000
 click #update
 click #swaprows
 click #add
 wait 100
+tree seen
+scroll #tbody 100000
+tree seen
+scroll #tbody -100000
 click #clear
 tree

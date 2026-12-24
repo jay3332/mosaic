@@ -1,10 +1,13 @@
 //! Writes values of the interpreter in the same way as `show.rs` of the generator, and makes random ones.
 
+use std::collections::HashMap;
 use std::fmt::Write;
+use std::rc::Rc;
 
-use mosaic_interp::Value;
+use mosaic_interp::platform::Memory;
+use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::const_intrinsics::float_to_string;
-use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Program, Ty, TyId};
+use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Program, RefinedId, Ty, TyId, TypeTable};
 
 /// The text of a value, with everything that a program could see.
 pub fn show(program: &Program, ty: TyId, value: &Value) -> String {
@@ -113,10 +116,43 @@ const TEXTS: &[&str] = &[
     "a long text that doesn't fit into anything small, with 123 and \"quotes\"", "null", "{\"a\": [1, 2]}", "0x10", "Straße", "é", "\u{0}", "zebra", "apple",
 ];
 
+/// Values of refinement types that their conditions accept.
+#[derive(Default)]
+pub struct Refined(HashMap<RefinedId, Vec<Expr>>);
+
+impl Refined {
+    pub fn new(program: &Rc<Program>, rng: &mut Rng) -> Self {
+        let mut all = Self::default();
+        for (id, refined) in program.refined.iter_enumerated() {
+            let some = (0..400).filter_map(|_| random(rng, program, &all, refined.base, 0));
+            let good = some.filter(|e| {
+                let value = match &e.kind {
+                    ExprKind::Const(Const::Int(x)) => Value::Int(*x as i64),
+                    ExprKind::Const(Const::Float(x)) => Value::Float(*x),
+                    ExprKind::Const(Const::Str(x)) => Value::str(x.as_str()),
+                    _ => return false,
+                };
+                let mut runtime = Runtime::new(Rc::clone(program), Box::new(Memory::default()), Options::default());
+                matches!(runtime.call(refined.condition, &mut [value]), Ok(Value::Bool(true)))
+            });
+            all.0.insert(id, good.map(|e| Expr { ty: refined_type(program, id), ..e }).collect());
+        }
+        all
+    }
+}
+
+fn refined_type(program: &Program, id: RefinedId) -> TyId {
+    program.types.iter().find(|(_, ty)| **ty == Ty::Refined(id)).map_or(TypeTable::VOID, |(ty, _)| ty)
+}
+
 /// A random value as a constant expression. `None` when there are no values that can be written.
-pub fn random(rng: &mut Rng, program: &Program, ty: TyId, depth: u32) -> Option<Expr> {
+pub fn random(rng: &mut Rng, program: &Program, refined: &Refined, ty: TyId, depth: u32) -> Option<Expr> {
+    if let Ty::Refined(id) = program.types.get(ty) {
+        let good = refined.0.get(id).filter(|good| !good.is_empty())?;
+        return Some(rng.pick(good).clone());
+    }
     let few = |rng: &mut Rng| if depth > 3 { 0 } else { *rng.pick(&[0, 1, 1, 2, 3, 5, 8]) };
-    let all = |rng: &mut Rng, types: &mut dyn Iterator<Item = TyId>| types.map(|ty| random(rng, program, ty, depth + 1)).collect::<Option<Vec<_>>>();
+    let all = |rng: &mut Rng, types: &mut dyn Iterator<Item = TyId>| types.map(|ty| random(rng, program, refined, ty, depth + 1)).collect::<Option<Vec<_>>>();
     let kind = match program.types.get(ty) {
         Ty::Void => ExprKind::Const(Const::Void),
         Ty::Bool => ExprKind::Const(Const::Bool(rng.below(2) == 1)),
@@ -135,14 +171,14 @@ pub fn random(rng: &mut Rng, program: &Program, ty: TyId, depth: u32) -> Option<
         Ty::Color => ExprKind::Const(Const::Color(*rng.pick(&[0, 0xFF, 0xFFFF_FFFF, 0x1234_5678, 0xFF88_00FF]))),
         Ty::Str => ExprKind::Const(Const::Str((*rng.pick(TEXTS)).into())),
         Ty::Optional(_) if rng.below(4) == 0 || depth > 4 => ExprKind::None,
-        Ty::Optional(of) => ExprKind::Some(Box::new(random(rng, program, *of, depth + 1)?)),
+        Ty::Optional(of) => ExprKind::Some(Box::new(random(rng, program, refined, *of, depth + 1)?)),
         Ty::List(of) => {
             let count = few(rng);
             ExprKind::List(all(rng, &mut std::iter::repeat_n(*of, count))?)
         }
         Ty::Map(k, v) => {
             let count = few(rng);
-            let entries = (0..count).map(|_| Some((random(rng, program, *k, depth + 1)?, random(rng, program, *v, depth + 1)?)));
+            let entries = (0..count).map(|_| Some((random(rng, program, refined, *k, depth + 1)?, random(rng, program, refined, *v, depth + 1)?)));
             ExprKind::Map(entries.collect::<Option<Vec<_>>>()?)
         }
         Ty::Tuple(parts) => ExprKind::Tuple(all(rng, &mut parts.iter().copied())?),

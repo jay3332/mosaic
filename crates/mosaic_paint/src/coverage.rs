@@ -193,7 +193,13 @@ impl Coverage {
     /// A filled rounded rectangle after a transform.
     pub fn rrect(&mut self, shape: &RRect, m: &Affine, area: IRect, out: &mut dyn FnMut(Span)) {
         self.raster.begin(area, m);
-        outline_rrect(shape, Map::new(m).scale(), false, &mut self.arc, &mut self.raster);
+        outline_rrect(
+            shape,
+            Map::new(m).scale(),
+            false,
+            &mut self.arc,
+            &mut self.raster,
+        );
         self.raster.finish(FillRule::NonZero, &mut Spans(out));
     }
 }

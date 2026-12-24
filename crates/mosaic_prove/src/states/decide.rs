@@ -53,12 +53,40 @@ pub(super) struct Spot {
     pub known: Vec<Formula>,
     /// How the turn ends, if that matters.
     pub outcome: Option<usize>,
+    /// The statement is wrong because something can come next.
+    pub next: Option<Next>,
     /// What the statement calls the state or turn.
     pub name: Option<Symbol>,
     /// The quantifier that this is about.
     pub span: Span,
     /// What it says about each.
     pub body: Span,
+}
+
+impl Spot {
+    /// Any state of a class.
+    pub fn of(class: usize, statement: &Expr) -> Self {
+        Self {
+            class,
+            turn: None,
+            holds: Formula::TRUE,
+            known: Vec::new(),
+            outcome: None,
+            next: None,
+            name: None,
+            span: statement.span,
+            body: statement.span,
+        }
+    }
+}
+
+/// What can come next, for sure.
+#[derive(Clone, Debug)]
+pub(super) struct Next {
+    /// The class of the state that it starts from.
+    pub class: usize,
+    /// One of these turns, each with what has to hold.
+    pub turns: Vec<(usize, Formula)>,
 }
 
 /// What is known about an atom in every class.
@@ -95,10 +123,28 @@ impl About<'_> {
             holds,
             known,
             outcome,
+            next: None,
             name: self.name,
             span: self.span,
             body: self.body,
         }
+    }
+
+    /// What can surely come after the state, or after the turn, and shouldn't.
+    fn next(&self, class: usize) -> Option<Next> {
+        let last = if self.turn.is_some() { AFTER } else { BEFORE };
+        let mut known = self.known.iter();
+        known.find_map(|known| match &known.atom.kind {
+            AtomKind::Next(turns)
+                if known.atom.at == last
+                    && known.surely[class]
+                    && known.atom.good == Some(false) =>
+            {
+                let turns = turns.clone();
+                Some(Next { class, turns })
+            }
+            _ => None,
+        })
     }
 }
 
@@ -111,11 +157,27 @@ pub(super) struct Decider<'a, 'p> {
     names: Vec<Vec<Symbol>>,
 }
 
+/// Whether code looks at the component as it is now. A statement about all states has no such state, and it isn't one of them either.
+fn looks_at_now(program: &Program, code: &Expr) -> bool {
+    finds(program, Any::Expr(code), &|_, e| match &e.kind {
+        ExprKind::Cell(_) | ExprKind::ServiceCell(..) | ExprKind::Token(_) => true,
+        ExprKind::SpecAttr(of, name) => {
+            matches!(of.kind, ExprKind::SpecSelf) && !is_time(name.as_str())
+        }
+        ExprKind::SpecCall(of, ..) => matches!(of.kind, ExprKind::SpecSelf),
+        _ => false,
+    })
+}
+
+fn is_time(fact: &str) -> bool {
+    matches!(fact, "states" | "transitions")
+}
+
 /// Whether a statement is about states or turns.
 pub(crate) fn is_about_states(program: &Program, code: &Expr) -> bool {
     finds(program, Any::Expr(code), &|_, e| {
         matches!(&e.kind, ExprKind::SpecStateIs(..))
-            || matches!(&e.kind, ExprKind::SpecAttr(_, name) if matches!(name.as_str(), "states" | "transitions"))
+            || matches!(&e.kind, ExprKind::SpecAttr(_, name) if is_time(name.as_str()))
     })
 }
 
@@ -170,6 +232,9 @@ impl<'a, 'p> Decider<'a, 'p> {
                 let FuncBody::Expr(body) = &func.body else {
                     return self.plain(e, frame);
                 };
+                if args.iter().any(|arg| looks_at_now(program, arg)) {
+                    return Truth::about_now(e.span);
+                }
                 let mut inner = Frame::new(&func.locals, frame.scope.clone());
                 for (index, arg) in args.iter().enumerate() {
                     let value = match self.is_component(arg) {
@@ -238,6 +303,10 @@ impl<'a, 'p> Decider<'a, 'p> {
         let ([name], Ty::StateRef(_) | Ty::TransitionRef(_)) = (&q.names[..], &about) else {
             return self.plain(e, frame);
         };
+        let mut parts = q.filter.iter().chain([&q.body]);
+        if parts.any(|part| looks_at_now(m.program, part)) {
+            return Truth::about_now(e.span);
+        }
         let turns: Vec<Option<usize>> = if matches!(about, Ty::StateRef(_)) {
             vec![None]
         } else {
@@ -259,7 +328,10 @@ impl<'a, 'p> Decider<'a, 'p> {
                 if let Some(filter) = &q.filter {
                     is_one = m.on_side(Some(q.exists), |m| m.condition(filter, frame));
                 }
-                let body = m.on_side(Some(true), |m| m.condition(&q.body, frame));
+                // Its code only runs for those that it is about.
+                let body = m.under(&is_one, |m| {
+                    m.on_side(Some(true), |m| m.condition(&q.body, frame))
+                });
                 Value::Bool(if q.exists {
                     is_one & body
                 } else {
@@ -337,7 +409,9 @@ impl<'a, 'p> Decider<'a, 'p> {
                     known.extend(unknown.iter().map(|(atom, good)| {
                         if *good == Some(true) { atom.clone() } else { !atom }
                     }));
-                    spots.push(about.at(class, !holds, known, result));
+                    let mut spot = about.at(class, !holds, known, result);
+                    spot.next = about.next(next.unwrap_or(class));
+                    spots.push(spot);
                 } else {
                     reasons.extend(self.why_unknown(about, class, next));
                 }
@@ -564,6 +638,14 @@ impl<'a, 'p> Decider<'a, 'p> {
 }
 
 impl Truth {
+    fn about_now(span: Span) -> Self {
+        let why = "how a state or turn compares with the component at another time".into();
+        Self::unknown(vec![Reason {
+            span,
+            why: Why::Loose(why),
+        }])
+    }
+
     fn unknown(reasons: Vec<Reason>) -> Self {
         Self::Maybe(Maybe {
             reasons,

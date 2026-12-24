@@ -20,7 +20,7 @@ use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
 use crate::theme::Theme;
 use crate::{
-    Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, System, Value, access,
+    Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, System, Value, access, fill,
 };
 
 /// The window a scene is in.
@@ -756,7 +756,12 @@ impl Scene {
             if own && resized {
                 self.mark_layout(ix, false);
             }
-            if own || drawn || crate::fill::shows(&self.nodes[ix].look, image) {
+            let look = &self.nodes[ix].look;
+            if fill::shows(&look.scrim, image) {
+                // That is more than what is behind the node.
+                self.damage.all();
+            }
+            if own || drawn || fill::shows(&look.background, image) {
                 self.mark_paint(ix, Flags::REPAINT);
             }
         }

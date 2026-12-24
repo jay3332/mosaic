@@ -1,7 +1,7 @@
 //! How often variables are read and changed.
 
-use crate::js::tree::{Expr, Unary, Var};
-use crate::js::walk::{Visit, read};
+use crate::js::tree::{Binding, Expr, Func, Unary, Var};
+use crate::js::walk::{Visit, declared, read};
 
 /// Reads and changes of every variable. A declaration isn't a change.
 pub struct Counts {
@@ -9,7 +9,16 @@ pub struct Counts {
     writes: Vec<u32>,
     /// What is looked at is taken out.
     takes_out: bool,
+    /// The function in which each variable was seen.
+    seen_in: Vec<u32>,
+    /// The current function, and how many there were.
+    func: u32,
+    funcs: u32,
 }
+
+/// No function yet, and more than one.
+const NOWHERE: u32 = 0;
+const SHARED: u32 = u32::MAX;
 
 /// What evaluating an expression means for others.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -28,17 +37,45 @@ impl Counts {
             reads: vec![0; vars],
             writes: vec![0; vars],
             takes_out: false,
+            seen_in: vec![NOWHERE; vars],
+            func: 1,
+            funcs: 1,
         }
+    }
+
+    fn seen(&mut self, var: Var) {
+        let seen_in = &mut self.seen_in[var.0 as usize];
+        *seen_in = match *seen_in {
+            NOWHERE => self.func,
+            func if func == self.func => func,
+            _ => SHARED,
+        };
+    }
+
+    /// Others than the function around it may use a variable.
+    pub fn shared(&mut self, var: Var) {
+        self.seen_in[var.0 as usize] = SHARED;
+    }
+
+    /// Whether a variable belongs to one call of one function.
+    pub fn is_local(&self, var: Var) -> bool {
+        self.seen_in[var.0 as usize] != SHARED
     }
 
     pub fn read(&mut self, var: Var) {
         let reads = &mut self.reads[var.0 as usize];
         *reads = reads.wrapping_add_signed(if self.takes_out { -1 } else { 1 });
+        if !self.takes_out {
+            self.seen(var);
+        }
     }
 
     fn written(&mut self, var: Var) {
         let writes = &mut self.writes[var.0 as usize];
         *writes = writes.wrapping_add_signed(if self.takes_out { -1 } else { 1 });
+        if !self.takes_out {
+            self.seen(var);
+        }
     }
 
     pub fn reads(&self, var: Var) -> u32 {
@@ -55,6 +92,16 @@ impl Counts {
         let count = std::mem::take(&mut self.reads[from.0 as usize]);
         self.reads[to.0 as usize] += count;
         self.reads[to.0 as usize] -= 1;
+    }
+
+    /// One read or one change is gone.
+    pub fn less(&mut self, var: Var, is_change: bool) {
+        let counts = if is_change {
+            &mut self.writes
+        } else {
+            &mut self.reads
+        };
+        counts[var.0 as usize] -= 1;
     }
 
     /// A part of the program is gone.
@@ -80,6 +127,7 @@ impl Counts {
             | Expr::Func(_) => Class::Inert,
             Expr::Var(var) if self.is_fixed(*var) => Class::Inert,
             Expr::Var(_) => Class::Reads,
+            Expr::Member(of, name, _) if name.is_fixed() => self.class(of),
             Expr::Member(of, ..) => self.class(of).max(Class::Reads),
             Expr::Index(sides, _) => {
                 let of = self.class(&sides.0).max(self.class(&sides.1));
@@ -125,6 +173,22 @@ impl Visit for Counts {
         };
         Targets(self).expr(target);
         read::expr(self, e);
+    }
+
+    fn binding(&mut self, b: &Binding) {
+        declared(b, &mut |var| self.seen(var));
+        read::binding(self, b);
+    }
+
+    fn func(&mut self, f: &Func) {
+        if self.takes_out {
+            return read::func(self, f);
+        }
+        self.funcs += 1;
+        let outer = std::mem::replace(&mut self.func, self.funcs);
+        f.rest.iter().for_each(|var| self.seen(*var));
+        read::func(self, f);
+        self.func = outer;
     }
 }
 

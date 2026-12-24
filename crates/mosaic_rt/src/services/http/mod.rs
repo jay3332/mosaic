@@ -111,7 +111,10 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
             body: borrow(request.body).as_bytes().to_vec(),
             timeout: request.timeout,
         };
-        (call, format!("{}/{}", c_text(app.name), c_text(app.version)))
+        (
+            call,
+            format!("{}/{}", c_text(app.name), c_text(app.version)),
+        )
     };
     let has = |name: &str| call.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
     if !has("user-agent") && agent.bytes().all(|c| c.is_ascii_graphic()) {

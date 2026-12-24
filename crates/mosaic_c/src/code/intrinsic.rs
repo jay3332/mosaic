@@ -4,7 +4,7 @@ use mosaic_ir::{Expr, Place, PlaceRoot, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
-use super::value::{Fx, Own, Stops, Val, prec};
+use super::value::{Fx, Own, Stops, Val, in_macro, prec};
 use crate::items::{Item, MapPart};
 use crate::types::layout::Repr;
 use crate::types::owners::address;
@@ -276,7 +276,7 @@ impl<'p> Fun<'_, 'p> {
         let xs = list.at(prec::ONE);
         let set = self.spill(Val::given(format!("{name}_new({xs}->head.count)"), list.fx), e.ty);
         let (each, _) = self.temp();
-        self.stmt(&format!("MOS_EACH({item}, {each}, {xs}) {name}_insert(&{}, *{each})", set.text), Fx::NONE);
+        self.stmt(&format!("MOS_EACH({item}, {each}, {}) {name}_insert(&{}, *{each})", in_macro(&xs), set.text), Fx::NONE);
         set
     }
 

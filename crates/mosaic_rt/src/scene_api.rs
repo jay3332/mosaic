@@ -114,12 +114,7 @@ pub extern "C" fn mos_node_remove(node: Number) {
 /// # Safety
 /// The table lives as long as the program, and `cx` as long as the node.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_node_on(
-    node: Number,
-    handlers: *const Handler,
-    count: u32,
-    cx: Cx,
-) {
+pub unsafe extern "C" fn mos_node_on(node: Number, handlers: *const Handler, count: u32, cx: Cx) {
     let listener = Listener {
         // SAFETY: the caller promises it.
         handlers: unsafe { abi::slice(handlers, count as usize) },
@@ -143,7 +138,12 @@ pub unsafe extern "C" fn mos_node_on(
 /// With several listeners on a node, one can claim a press. The others only hear that it is over if the scene says when it began and ends.
 fn follow_presses(rt: &mut Runtime, node: Number) {
     use EventId as E;
-    let presses = [E::PointerDown, E::PointerMove, E::PointerUp, E::PointerCancel];
+    let presses = [
+        E::PointerDown,
+        E::PointerMove,
+        E::PointerUp,
+        E::PointerCancel,
+    ];
     let listens = |more: &crate::nodes::More| {
         let mut events = more.listeners.iter().flat_map(events_of);
         events.any(|event| presses.contains(&event))

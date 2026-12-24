@@ -304,6 +304,8 @@ impl Machine<'_> {
             View::Slot { value, span } => {
                 self.g.cx.at = *span;
                 let value = self.seen_code(value, Some(scope), at);
+                // A string is a view as it is written here, with its quotes.
+                self.g.cx.at = *span;
                 self.value_view(&value, at);
             }
             View::ProvideContext {

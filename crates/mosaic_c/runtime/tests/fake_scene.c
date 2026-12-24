@@ -785,7 +785,7 @@ static mos_str map_case(mos_str s, bool upper) {
 }
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
-bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && c < 0x2000; }
+bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000)); }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);
   const char *p = s->text, *end = p + s->bytes, *start = p;
@@ -810,7 +810,13 @@ mos_color mos_oklch(double l, double c, double h, double a) { return mos_color_f
 double mos_color_lightness(mos_color c) { return part(c, 24); }
 double mos_color_chroma(mos_color c) { return part(c, 16); }
 double mos_color_hue(mos_color c) { return part(c, 8) * 360; }
-mos_color mos_color_covered(mos_color c, mos_color top) { return mos_color_mix(c, top, part(top, 0)); }
+mos_color mos_color_covered(mos_color c, mos_color top) { // this one is the same
+  double a1 = part(top, 0), a2 = part(c, 0) * (1 - a1), alpha = a1 + a2;
+  if (alpha == 0) return 0;
+  mos_color out = (mos_color)floor(alpha * 255 + 0.5);
+  for (int shift = 8; shift < 32; shift += 8) out |= (mos_color)floor(((top >> shift & 255) * a1 + (c >> shift & 255) * a2) / alpha + 0.5) << shift;
+  return out;
+}
 mos_color mos_color_mix(mos_color c, mos_color o, double x) {
   double m[4];
   for (int i = 0; i < 4; i++) m[i] = part(c, 24 - 8 * i) * (1 - x) + part(o, 24 - 8 * i) * x;

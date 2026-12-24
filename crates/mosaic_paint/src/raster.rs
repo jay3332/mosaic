@@ -168,7 +168,13 @@ impl Raster {
     fn far_edge(&mut self, from: End, to: End) {
         // What isn't a number becomes one, and the squares of all stay finite.
         let sane = |p: Pos| {
-            let v = |v: f64| if v.is_nan() { 0.0 } else { v.clamp(-1e60, 1e60) };
+            let v = |v: f64| {
+                if v.is_nan() {
+                    0.0
+                } else {
+                    v.clamp(-1e60, 1e60)
+                }
+            };
             Pos::new(v(p.x), v(p.y))
         };
         let (a, b) = (sane(from.at), sane(to.at));
@@ -193,7 +199,11 @@ impl Raster {
         );
         let limited = |x: f64| x.clamp(-LIMIT, LIMIT);
         let mut at = self.units(Pos::new(limited(x0), y0));
-        for side in if x0 < x1 { [-LIMIT, LIMIT] } else { [LIMIT, -LIMIT] } {
+        for side in if x0 < x1 {
+            [-LIMIT, LIMIT]
+        } else {
+            [LIMIT, -LIMIT]
+        } {
             if (x0 < side) != (x1 < side) {
                 let y = sensible((d.y * side - k) / d.x, y0).clamp(y0.min(y1), y0.max(y1));
                 let cut = self.units(Pos::new(side, y));
@@ -256,37 +266,56 @@ impl Raster {
         if self.cells.len() < width {
             self.cells.resize(width, Cell::default());
             self.touched.resize(width.div_ceil(64), 0);
+            self.bytes.resize(width, 0);
         }
         self.active.clear();
         let mut y = top;
         while y < bottom {
-            self.enter(y, self.rows[(y - top) as usize]);
+            let has_ends = self.enter(y, self.rows[(y - top) as usize]);
             let first_free = (y + 1 - top) as usize;
-            if self.active.is_empty() {
+            if self.active.is_empty() && !has_ends {
                 let skip = self.rows[first_free..].iter().take_while(|r| **r == NONE);
                 y += 1 + skip.count() as i32;
                 continue;
             }
-            let end = self.unchanged_until(y, bottom);
+            let end = if has_ends {
+                y + 1
+            } else {
+                self.unchanged_until(y, bottom)
+            };
             let skip = self.rows[first_free..(end - top) as usize]
                 .iter()
                 .take_while(|r| **r == NONE);
             let end = y + 1 + skip.count() as i32;
             self.add_row(y, end);
-            self.sweep(width as i32, rule);
+            let bytes = self.sweep(width as i32, rule);
             if !self.runs.is_empty() {
-                sink.rows(y, end, &self.runs, &self.bytes);
+                sink.rows(y, end, &self.runs, &self.bytes[..bytes]);
             }
             y = end;
         }
     }
 
-    /// Activates the edges that start in a row, or above it if it is the first visible one.
-    fn enter(&mut self, y: i32, mut first: u32) {
+    /// Activates the edges that start in a row, or above it if it is the first visible one. Those that also end in it are
+    /// added to the cells at once. Returns whether there were any.
+    fn enter(&mut self, y: i32, mut first: u32) -> bool {
         let row = y * ONE;
+        let mut has_ends = false;
         while first != NONE {
             let edge = self.edges[first as usize];
             first = edge.next;
+            if edge.y0 >= row && edge.y1 <= row + ONE {
+                add_line(
+                    &mut self.cells,
+                    &mut self.touched,
+                    self.clip.width() as i32,
+                    [edge.x0, edge.y0 - row],
+                    [edge.x1, edge.y1 - row],
+                    edge.direction,
+                );
+                has_ends = true;
+                continue;
+            }
             let (dx, dy) = (
                 i64::from(edge.x1) - i64::from(edge.x0),
                 i64::from(edge.y1) - i64::from(edge.y0),
@@ -312,6 +341,7 @@ impl Raster {
                 edge,
             });
         }
+        has_ends
     }
 
     /// The end of the rows from `y` on in which every active edge is vertical and passes through whole rows.
@@ -373,11 +403,17 @@ impl Raster {
         }
     }
 
-    /// Turns the cells of a row into runs and clears them.
-    fn sweep(&mut self, width: i32, rule: FillRule) {
+    /// Turns the cells of a row into runs and clears them. Returns the number of bytes.
+    fn sweep(&mut self, width: i32, rule: FillRule) -> usize {
         self.runs.clear();
-        self.bytes.clear();
-        // Height crossed so far, and the first pixel without a run.
+        let mut row = Row {
+            runs: &mut self.runs,
+            bytes: &mut self.bytes,
+            left: self.clip.left,
+            len: 0,
+            first: 0,
+        };
+        // Height crossed so far, and the first pixel that isn't in the row yet.
         let (mut height, mut x) = (0_i32, 0);
         let words = (width as usize).div_ceil(64);
         for (w, word) in self.touched[..words].iter_mut().enumerate() {
@@ -388,28 +424,24 @@ impl Raster {
                 let cell = std::mem::take(&mut self.cells[at]);
                 let at = at as i32;
                 if at > x {
-                    let cover = coverage(height.wrapping_mul(2 * ONE), rule);
-                    gap(&mut self.runs, &mut self.bytes, x, at, cover);
+                    row.even(x, at, coverage(height.wrapping_mul(2 * ONE), rule));
                     x = at;
                 }
                 height = height.wrapping_add(cell.height);
                 // Without an area the lines are exactly between two pixels, and this one is like those that follow.
                 if cell.area != 0 {
                     let area = height.wrapping_mul(2 * ONE).wrapping_sub(cell.area);
-                    byte(&mut self.runs, &mut self.bytes, x, coverage(area, rule));
+                    row.byte(coverage(area, rule));
                     x += 1;
                 }
             }
         }
         if height != 0 && x < width {
-            let cover = coverage(height.wrapping_mul(2 * ONE), rule);
-            gap(&mut self.runs, &mut self.bytes, x, width, cover);
+            row.even(x, width, coverage(height.wrapping_mul(2 * ONE), rule));
+            x = width;
         }
-        let left = self.clip.left;
-        for run in &mut self.runs {
-            run.x0 += left;
-            run.x1 += left;
-        }
+        row.close(x);
+        row.len
     }
 }
 
@@ -454,42 +486,60 @@ fn divide(a: i64, b: i64) -> (i64, i64) {
     }
 }
 
-/// Appends a pixel with its own coverage.
-fn byte(runs: &mut Vec<Run>, bytes: &mut Vec<u8>, x: i32, cover: u8) {
-    match runs.last_mut() {
-        Some(run) if run.x1 == x && matches!(run.cover, Cover::Bytes(_)) => run.x1 += 1,
-        _ => runs.push(Run {
-            x0: x,
-            x1: x + 1,
-            cover: Cover::Bytes(bytes.len() as u32),
-        }),
-    }
-    bytes.push(cover);
+/// The runs of a row, put together from left to right.
+struct Row<'a> {
+    runs: &'a mut Vec<Run>,
+    bytes: &'a mut [u8],
+    /// Where pixels are counted from.
+    left: i32,
+    /// Number of bytes so far.
+    len: usize,
+    /// The first of those that aren't in a run yet. They are for the last pixels.
+    first: usize,
 }
 
-/// Appends pixels with the same coverage.
-fn gap(runs: &mut Vec<Run>, bytes: &mut Vec<u8>, x0: i32, x1: i32, cover: u8) {
-    if cover == 0 {
-        return;
+impl Row<'_> {
+    /// Appends a pixel.
+    #[inline]
+    fn byte(&mut self, cover: u8) {
+        self.bytes[self.len] = cover;
+        self.len += 1;
     }
-    if let Some(run) = runs.last_mut()
-        && run.x1 == x0
-    {
-        if run.cover == Cover::Even(cover) {
-            run.x1 = x1;
+
+    /// Makes a run of the last bytes, which end before `x`.
+    #[inline]
+    fn close(&mut self, x: i32) {
+        if self.len > self.first {
+            let x1 = self.left + x;
+            self.runs.push(Run {
+                x0: x1 - (self.len - self.first) as i32,
+                x1,
+                cover: Cover::Bytes(self.first as u32),
+            });
+            self.first = self.len;
+        }
+    }
+
+    /// Appends pixels with the same coverage.
+    #[inline]
+    fn even(&mut self, x0: i32, x1: i32, cover: u8) {
+        if cover != 0 && x1 - x0 < SHORT && self.len > self.first {
+            for _ in x0..x1 {
+                self.byte(cover);
+            }
             return;
         }
-        if x1 - x0 < SHORT && matches!(run.cover, Cover::Bytes(_)) {
-            run.x1 = x1;
-            bytes.resize(bytes.len() + (x1 - x0) as usize, cover);
+        self.close(x0);
+        if cover == 0 {
             return;
         }
+        let (x0, x1) = (self.left + x0, self.left + x1);
+        let cover = Cover::Even(cover);
+        match self.runs.last_mut() {
+            Some(run) if run.x1 == x0 && run.cover == cover => run.x1 = x1,
+            _ => self.runs.push(Run { x0, x1, cover }),
+        }
     }
-    runs.push(Run {
-        x0,
-        x1,
-        cover: Cover::Even(cover),
-    });
 }
 
 /// From an area, positive or negative and possibly counted several times, to `0..=255`.
@@ -507,7 +557,7 @@ fn coverage(area: i32, rule: FillRule) -> u8 {
 }
 
 /// Adds a line within one row, `y` in `0..=256`, to the cells it passes.
-#[inline]
+#[inline(always)]
 fn add_line(
     cells: &mut [Cell],
     touched: &mut [u64],

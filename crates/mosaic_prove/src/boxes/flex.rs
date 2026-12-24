@@ -18,7 +18,7 @@
 
 use std::rc::Rc;
 
-use mosaic_solver::{Formula, Term};
+use mosaic_solver::{Formula, Rational, Term};
 
 use super::{
     Child, Ext, Geometry, NodeId, RestId,
@@ -57,6 +57,11 @@ pub(crate) struct Shares {
     /// What is left over: negative if things don't fit.
     pub free: Term,
     growing: Formula,
+}
+
+/// More than rounding does to a sum of weights, and less than what can be seen of it.
+fn nearly_nothing() -> Rational {
+    Rational::new(1, 1 << 20)
 }
 
 /// The most views with weights that are compared with each other.
@@ -425,6 +430,7 @@ impl Geometry {
         // Less is known about each product than about their sum, if the weights are parts of a whole such as `x` and `1 - x`.
         let together = self.cx.mul(&growth, &all_weights);
         self.cx.fact(all_more.eq(&together));
+        self.parts_of_a_whole(&growth, &all_weights, &all_more);
         self.larger_gets_more(&each_more);
         let sum: Term = sizes.iter().sum();
         self.cx.fact_when(growing, sum.le(space));
@@ -456,6 +462,18 @@ impl Geometry {
         let takes_all = Formula::or(takes_all);
         self.cx.fact_when(growing, takes_all.implies(sum.eq(space)));
         sizes
+    }
+
+    /// Weights such as `x` and `1.0 - x` are 1 together, except for rounding, and so is their part of what is left.
+    fn parts_of_a_whole(&mut self, growth: &Term, all_weights: &Term, all_more: &Term) {
+        if all_weights.as_constant().is_some() {
+            return;
+        }
+        let (less, more) = (Rational::ONE - nearly_nothing(), Rational::ONE + nearly_nothing());
+        let is_whole = all_weights.ge(less.clone()) & all_weights.le(more.clone());
+        let growth = |by: Rational| growth.clone() * by;
+        let gets_all = all_more.ge(growth(less)) & all_more.le(growth(more));
+        self.cx.fact(is_whole.implies(gets_all));
     }
 
     /// `shares` has pairs of a weight and its product with a growth that isn't negative. Between two weights that aren't constant this is

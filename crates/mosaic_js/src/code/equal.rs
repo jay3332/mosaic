@@ -180,15 +180,27 @@ impl<'p> Gen<'p> {
                     }
                     // Entries are pairs with a text for the key in front.
                     (Relation::Same, false) => {
-                        let pair = self.pair_relation(same_value);
+                        // The two zeros have the same text.
+                        let same_key = (self.has_nan(key_ty, &mut Vec::new()))
+                            .then(|| self.relation_or_same(key_ty, relation));
+                        let pair = self.pair_relation(same_key, same_value);
                         let text = self.relation_or_same(mosaic_ir::TypeTable::STR, relation);
                         self.call("sameMap", vec![a, b, text, pair], nowhere())
                     }
                     (Relation::Equal, false) => {
-                        let pair = self.pair_relation(same_value);
+                        let pair = self.pair_relation(None, same_value);
                         self.call("equalMap", vec![a, b, pair], nowhere())
                     }
                 }
+            }
+            Ty::Set(item)
+                if relation == Relation::Same
+                    && !self.types.is_simple_key(*item)
+                    && self.has_nan(*item, &mut Vec::new()) =>
+            {
+                let text = self.of_runtime("isSame");
+                let same_item = self.relation_or_same(*item, relation);
+                self.call("sameMap", vec![a, b, text, same_item], nowhere())
             }
             // Sets with texts for their items are maps, and those are what `keys` gives.
             Ty::Set(_) if relation == Relation::Same => {
@@ -200,15 +212,18 @@ impl<'p> Gen<'p> {
         js::Func::giving(params.to_vec(), value)
     }
 
-    /// Compares what is behind the keys of entries `[key, value]`.
-    fn pair_relation(&mut self, same: js::Expr) -> js::Expr {
+    /// Compares entries `[key, value]`, the keys only if there is a function for them.
+    fn pair_relation(&mut self, same_key: Option<js::Expr>, same: js::Expr) -> js::Expr {
         let params = [self.var("a"), self.var("b")];
-        let args = params.map(|x| js::Expr::from(x).index(js::Expr::int(1)));
-        js::Func::giving(
-            params.to_vec(),
-            js::Expr::call(same, args.to_vec(), nowhere()),
-        )
-        .into()
+        let compare = |same: js::Expr, i| {
+            let args = params.map(|x| js::Expr::from(x).index(js::Expr::int(i)));
+            js::Expr::call(same, args.to_vec(), nowhere())
+        };
+        let mut test = compare(same, 1);
+        if let Some(same_key) = same_key {
+            test = js::Expr::binary(Binary::And, compare(same_key, 0), test);
+        }
+        js::Func::giving(params.to_vec(), test).into()
     }
 
     /// A function that compares, also where `===` would do.
@@ -335,9 +350,6 @@ impl<'p> Gen<'p> {
             Ty::Void | Ty::Never => text(""),
             // The length in front shows where it ends.
             Ty::Str => plus(plus(x.clone().member("length"), text(":")), x),
-            Ty::Float | Ty::Float32 | Ty::Dim(Dim::Px | Dim::Fr | Dim::Deg | Dim::Duration | Dim::Ratio) => {
-                self.call("keyOfNumber", vec![x], nowhere())
-            }
             Ty::Struct(id, _) => {
                 let fields: Vec<_> = (self.program.structs[*id].fields.iter())
                     .map(|field| field.ty)

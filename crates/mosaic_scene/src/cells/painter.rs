@@ -142,16 +142,24 @@ pub struct CellsLetter {
 }
 
 impl CellsText<'_> {
-    /// The characters from left to right, spaces too.
+    /// The characters from left to right, spaces too, except for those that hang past the end of the line.
     pub fn letters(&self) -> impl Iterator<Item = CellsLetter> + '_ {
         let mut glyphs = self.run.glyphs();
         let mut ahead = glyphs.next();
         let mut last: Option<CellsLetter> = None;
         let mut at = f32::NAN;
+        let half = self.cell * 0.5;
+        let (from, width) = self.run.ink;
+        let line = from - half..from + width - half;
         std::iter::from_fn(move || {
-            let glyph = ahead?;
-            ahead = glyphs.next();
-            let letter = char::from_u32(glyph.id).unwrap_or('\u{FFFD}');
+            let (glyph, letter) = loop {
+                let glyph = ahead?;
+                ahead = glyphs.next();
+                let letter = char::from_u32(glyph.id).unwrap_or('\u{FFFD}');
+                if line.contains(&glyph.x) || !letter.is_whitespace() {
+                    break (glyph, letter);
+                }
+            };
             let next = match last {
                 // Those of one cluster have the same position, without any rounding.
                 Some(last) if glyph.x == at => CellsLetter {

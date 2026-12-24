@@ -10,7 +10,7 @@ use mosaic_solver::Formula;
 
 use super::certain::Goal;
 use super::follow::{Act, name_of_method};
-use super::graph::{Edge, Explored};
+use super::graph::Explored;
 use super::turns::Cause;
 use super::words::name_of_node;
 use crate::answer::{Reason, span_json};
@@ -202,49 +202,33 @@ impl Explored<'_> {
             emits: Vec::new(),
             certain: true,
         };
-        for (count, edge) in edges.iter().enumerate() {
-            let Edge { from, to, .. } = self.edges[*edge];
-            let (calls, emits) = self.acts_of(from, turn, to);
-            let answers = self.answers(from, turn, to);
-            let at_once = self.at_once(from, turn, to);
-            if count == 0 {
-                step.at_once.clone_from(&at_once);
-            }
-            step.at_once.retain(|call| at_once.contains(call));
-            for (known, more) in [
-                (&mut step.calls, calls),
-                (&mut step.emits, emits),
-                (&mut step.answers, answers),
-            ] {
-                for one in more {
-                    if !known.contains(&one) {
-                        known.push(one);
-                    }
+        let known = self.on_edges(turn, edges);
+        for done in self.turns.all[turn].acts.clone() {
+            let (list, name, at_once) = match done.act {
+                Act::Call(call) => {
+                    let name = name_of_method(self.m().program, call.method);
+                    (&mut step.calls, name, call.at_once)
                 }
+                Act::Emit(event) => (&mut step.emits, event.to_string(), None),
+                _ => continue,
+            };
+            if !list.contains(&name) && self.is_possible(&known, &done.when) {
+                list.push(name.clone());
+            }
+            if let Some(at_once) = at_once
+                && !step.at_once.contains(&name)
+                && self.always(known.clone(), &(done.when & at_once))
+            {
+                step.at_once.push(name);
             }
         }
+        step.answers = self.answers(turn, &known);
         let goal: Vec<bool> = groups.iter().map(|group| *group == to).collect();
         for class in 0..groups.len() {
             step.certain &= groups[class] != from
                 || self.turn_surely_leads(class, turn, &Goal::Classes(&goal));
         }
         step
-    }
-
-    /// The functions of services that have to answer at once for a turn to lead from one class to another.
-    fn at_once(&mut self, from: usize, turn: usize, to: usize) -> Vec<String> {
-        let known = self.on_edge(from, turn, to);
-        let mut all = Vec::new();
-        for index in 0..self.turns.all[turn].acts.len() {
-            let done = self.turns.all[turn].acts[index].clone();
-            if let Act::Call(call) = done.act
-                && let Some(at_once) = call.at_once
-                && self.always(known.clone(), &(done.when & at_once))
-            {
-                all.push(name_of_method(self.m().program, call.method));
-            }
-        }
-        all
     }
 
     fn state(&self, index: usize) -> State {
@@ -299,51 +283,37 @@ impl Explored<'_> {
         }
     }
 
-    /// What holds when a turn leads from one class to another.
-    fn on_edge(&self, from: usize, turn: usize, to: usize) -> Vec<Formula> {
-        let mut known = self.happens(turn);
-        known.push(self.is_in(&self.classes[from].options));
-        let edges = self.out[from].iter().map(|edge| &self.edges[*edge]);
-        let edges = edges.filter(|edge| edge.turn == turn && edge.to == to);
-        let outcomes = edges.map(|edge| self.has_outcome(turn, &self.outcomes[edge.outcome]));
-        known.push(Formula::or(outcomes.collect::<Vec<_>>()));
-        known
-    }
-
-    /// The names of the functions of services that are called, and of the events that are sent.
-    fn acts_of(&mut self, from: usize, turn: usize, to: usize) -> (Vec<String>, Vec<String>) {
-        let known = self.on_edge(from, turn, to);
-        let (mut calls, mut emits) = (Vec::new(), Vec::new());
-        for index in 0..self.turns.all[turn].acts.len() {
-            let done = self.turns.all[turn].acts[index].clone();
-            let (list, name) = match done.act {
-                Act::Call(call) => {
-                    let name = name_of_method(self.m().program, call.method);
-                    (&mut calls, name)
-                }
-                Act::Emit(event) => (&mut emits, event.to_string()),
-                _ => continue,
-            };
-            if !list.contains(&name) && self.is_possible(&known, &done.when) {
-                list.push(name);
+    /// What holds when a turn takes one of these ways.
+    fn on_edges(&self, turn: usize, edges: &[usize]) -> Vec<Formula> {
+        let mut from: Vec<(usize, Vec<Formula>)> = Vec::new();
+        for edge in edges {
+            let edge = &self.edges[*edge];
+            let ends = self.has_outcome(turn, &self.outcomes[edge.outcome]);
+            match from.iter_mut().find(|(class, _)| *class == edge.from) {
+                Some((_, all)) => all.push(ends),
+                None => from.push((edge.from, vec![ends])),
             }
         }
-        (calls, emits)
+        let ways = from.into_iter().map(|(class, ends)| {
+            self.is_in(&self.classes[class].options) & Formula::or(ends)
+        });
+        let mut known = self.happens(turn);
+        known.push(Formula::or(ways));
+        known
     }
 
     fn is_possible(&mut self, known: &[Formula], what: &Formula) -> bool {
         !self.always(known.to_vec(), &!what)
     }
 
-    /// If an answer is an enum: which of its cases lead from one class to another.
-    fn answers(&mut self, from: usize, turn: usize, to: usize) -> Vec<String> {
+    /// If an answer is an enum: which of its cases are possible.
+    fn answers(&mut self, turn: usize, known: &[Formula]) -> Vec<String> {
         if !matches!(self.turns.all[turn].cause, Cause::GoOn(_)) {
             return Vec::new();
         }
         let Some(given) = self.turns.all[turn].inputs.first().cloned() else {
             return Vec::new();
         };
-        let known = self.on_edge(from, turn, to);
         let m = self.m();
         let names: Vec<String> = match m.base(given.ty) {
             Ty::Enum(id, _) => {
@@ -368,7 +338,7 @@ impl Explored<'_> {
             tags.map(|tag| m.case_of(&value, tag).0).collect()
         };
         let all = names.into_iter().zip(whens);
-        let possible = all.filter(|(_, when)| self.is_possible(&known, when));
+        let possible = all.filter(|(_, when)| self.is_possible(known, when));
         possible.map(|(name, _)| name).collect()
     }
 }

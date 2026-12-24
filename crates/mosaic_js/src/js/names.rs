@@ -157,6 +157,11 @@ fn readable_name(wish: &str) -> String {
     name.to_owned()
 }
 
+/// The short name with a number, from 0.
+pub fn short(i: u32) -> String {
+    Short(i).next().expect("there is always one more")
+}
+
 /// `a`, `b`, …, `Z`, `a0`, …
 #[derive(Default)]
 struct Short(u32);

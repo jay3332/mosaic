@@ -1,9 +1,12 @@
 //! Layers: where they go, what they cover, and in which order.
 
+use std::rc::Rc;
+
 use mosaic_abi::{Anchor, Extent, Interaction, NodeKind, PropId};
+use mosaic_paint::{Image, Pixmap};
 
 use super::{Spec, World, block, column, px, row, view};
-use crate::{Input, NodeId, Point, Size, Value};
+use crate::{ImageRef, Input, NodeId, Paint, Picture, Point, Size, Value};
 
 const RED: u32 = 0xff00_00ff;
 const GREEN: u32 = 0x00ff_00ff;
@@ -230,6 +233,29 @@ fn modal_layers_keep_the_pointer_from_what_is_behind() {
     world.check();
     assert_eq!(pixel(&world, 5, 90), 0xffffff);
     assert!(world.scene.is(behind, Interaction::Hovered));
+}
+
+#[test]
+fn a_picture_in_front_of_the_window_changes() {
+    let mut world = World::new(200.0, 100.0);
+    let scrim = Paint::Picture(ImageRef(7));
+    world.add(
+        layer(Anchor::Window)
+            .p(PropId::Modal, Value::Bool(true))
+            .p(PropId::Scrim, Value::Paint(Rc::new(scrim)))
+            .with([block(20.0, 20.0, BLUE)]),
+    );
+    world.check();
+    assert_eq!(pixel(&world, 5, 90), 0xffffff);
+    let mut red = Pixmap::new(2, 2);
+    red.pixels_mut().fill(u32::from_ne_bytes([255, 0, 0, 255]));
+    let picture = Picture::new(Image::new(red));
+    world.scene.set_image(ImageRef(7), Some(picture));
+    world.check();
+    assert_eq!(pixel(&world, 5, 90), 0xff0000);
+    world.scene.set_image(ImageRef(7), None);
+    world.check();
+    assert_eq!(pixel(&world, 5, 90), 0xffffff);
 }
 
 #[test]

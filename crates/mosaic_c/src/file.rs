@@ -276,7 +276,7 @@ impl<'a> Pieces<'a> {
             let (name, ty) = (&cx.funcs[func], cx.layouts.base(f.ret));
             let mut needs = Needs::default();
             let text = if cx.is_unit(ty) || cx.is_never(ty) {
-                format!("  {name}();\n  MOS_UNUSED(to);\n")
+                format!("  {name}();\n  MOS_EXTEND(to, MOS_C('_'));\n")
             } else {
                 let c_type = cx.ty(&mut needs, ty).to_owned();
                 let show = cx.show_place(&mut needs, ty, "x");

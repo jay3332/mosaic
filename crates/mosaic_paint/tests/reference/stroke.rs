@@ -18,7 +18,9 @@ fn length(a: P) -> f64 {
 
 /// Part of a disc around `center`, from one direction to another.
 fn pie(center: P, half: f64, from: f64, to: f64) -> Outline {
-    let n = ((to - from).abs() * half.max(1.0).sqrt() * 12.0).ceil().max(4.0);
+    let n = ((to - from).abs() * half.max(1.0).sqrt() * 12.0)
+        .ceil()
+        .max(4.0);
     let mut out = vec![center];
     out.extend((0..=n as usize).map(|i| {
         let angle = from + (to - from) * i as f64 / n;
@@ -38,7 +40,8 @@ fn pieces(points: &[(P, bool)], closed: bool, stroke: &Stroke, ends: P, out: &mu
         a.1 |= same && b.1;
         same
     });
-    while closed && points.len() > 1 && length(sub(points[0].0, points[points.len() - 1].0)) < 1e-9 {
+    while closed && points.len() > 1 && length(sub(points[0].0, points[points.len() - 1].0)) < 1e-9
+    {
         points.pop();
     }
     let n = points.len();
@@ -129,8 +132,11 @@ fn pieces(points: &[(P, bool)], closed: bool, stroke: &Stroke, ends: P, out: &mu
     }
 }
 
+/// Points and whether curves go on there, the direction of a dash without length, and whether it is closed.
+type Dash = (Vec<(P, bool)>, P, bool);
+
 /// Cuts a line into dashes. The first and last one of a closed line are one if they meet.
-fn dashes(points: &[(P, bool)], closed: bool, stroke: &Stroke) -> Vec<(Vec<(P, bool)>, P, bool)> {
+fn dashes(points: &[(P, bool)], closed: bool, stroke: &Stroke) -> Vec<Dash> {
     let mut pattern: Vec<f64> = stroke.dash.iter().map(|&d| d.into()).collect();
     if pattern.len() % 2 == 1 {
         pattern.extend(pattern.clone());
@@ -178,10 +184,7 @@ fn dashes(points: &[(P, bool)], closed: bool, stroke: &Stroke) -> Vec<(Vec<(P, b
         }
         (out, last)
     };
-    let joins = closed
-        && spans.len() > 1
-        && spans[0].0 == 0.0
-        && spans[spans.len() - 1].1 == total;
+    let joins = closed && spans.len() > 1 && spans[0].0 == 0.0 && spans[spans.len() - 1].1 == total;
     if closed && spans == [(0.0, total)] {
         points.pop();
         return vec![(points, [1.0, 0.0], true)];

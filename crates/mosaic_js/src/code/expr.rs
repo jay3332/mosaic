@@ -6,6 +6,7 @@ use mosaic_ir::{
 };
 
 use super::make::object;
+use super::stmt::leaves;
 use super::{Gen, Leave, Slot};
 use super::tasks::is_async_call;
 use crate::js::tree::{Binary, StmtKind as Js};
@@ -328,8 +329,8 @@ impl<'p> Gen<'p> {
             ExprKind::ViewBlock(_) | ExprKind::MakeView(_) => self.view_value(e),
             ExprKind::MakeService(comp, props) => self.make_service(*comp, props),
             ExprKind::Render(_) => self.render(e),
+            ExprKind::Quantifier(q) => self.quantifier(q),
             ExprKind::CallTrait { .. }
-            | ExprKind::Quantifier(_)
             | ExprKind::SpecAttr(..)
             | ExprKind::SpecCall(..)
             | ExprKind::SpecSelf
@@ -547,6 +548,9 @@ impl<'p> Gen<'p> {
         }
         for stmt in stmts {
             self.stmt(stmt);
+            if leaves(&self.out) {
+                return js::Expr::Undefined;
+            }
         }
         self.value(value, want)
     }

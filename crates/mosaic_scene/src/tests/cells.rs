@@ -487,3 +487,61 @@ fn a_terminal_turns_out_to_be_another_one() {
         assert_eq!(dump(&world), dump(&other));
     }
 }
+
+#[test]
+fn where_a_link_leads_is_painted() {
+    let mut world = terminal(20, 3);
+    let inner = view(NodeKind::Span)
+        .p(PropId::Text, super::string("inner"))
+        .slot(PropId::Href, 0);
+    let links = [text("outer").slot(PropId::Href, 0), text("").with([inner])];
+    let all = world.add(column().with(links));
+    world.frame();
+    let outer = world.child(all, 0);
+    let inner = world.child(world.child(all, 1), 0);
+    for (node, line) in [(outer, 0), (inner, 16)] {
+        world.set(node, 0, super::string("/there"));
+        let frame = world.frame();
+        let covers = |r: &IRect| r.top <= line && r.bottom >= line + 16 && r.right >= 40;
+        assert!(frame.damage.iter().any(covers), "{:?}", frame.damage);
+    }
+}
+
+#[test]
+fn spaces_at_the_end_of_a_line_are_not_painted() {
+    let mut world = terminal(20, 5);
+    let words = |words: &str| text(words).p(PropId::Underline, Value::Bool(true));
+    let all = [words(" \t "), words("one  two  "), words("wrapped here")];
+    world.add(column().p(PropId::Width, px(64.0)).with(all));
+    let notes = everything(&mut world);
+    let letters = |line: i32| -> Vec<(i32, &str)> {
+        let own = notes.letters.iter().filter(|l| l.1 == line);
+        own.map(|l| (l.0, l.2.as_str())).collect()
+    };
+    assert_eq!(letters(0), []);
+    let own = ["o", "n", "e", " ", " ", "t", "w", "o"];
+    assert_eq!(letters(1), (0..).zip(own).collect::<Vec<_>>());
+    assert_eq!(letters(2).last(), Some(&(6, "d")));
+    assert_eq!(line(&notes, 3), "here");
+}
+
+/// Its border is painted on the letters, because there is no line for it. It still moves with the box.
+#[test]
+fn the_border_of_a_single_line_moves() {
+    let mut world = terminal(20, 3);
+    let line = row()
+        .border(1.0, RED)
+        .p(PropId::Height, px(16.0))
+        .slot(PropId::Width, 0);
+    let node = world.add(line);
+    world.set(node, 0, px(80.0));
+    let notes = everything(&mut world);
+    assert_eq!(notes.borders.len(), 1);
+    world.set(node, 0, px(96.0));
+    let frame = world.frame();
+    // Where the line at the end was, and where it is.
+    for x in [72, 88] {
+        let covers = |r: &IRect| r.left <= x && r.right >= x + 8 && r.top <= 0 && r.bottom >= 16;
+        assert!(frame.damage.iter().any(covers), "{:?}", frame.damage);
+    }
+}

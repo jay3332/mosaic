@@ -33,7 +33,22 @@ all sizes, turned, skewed and mirrored, up to numbers at the limits. The largest
 
 | | Largest difference | Allowed |
 | --- | ---: | ---: |
-EXACT_TABLE
+| Rectangles | 2.0 | 2.6 |
+| Rounded rectangles | 3.8 | 4 |
+| Borders, solid | 3.2 | 4 |
+| Paths | 4.8 | 5 |
+| Lines | 2.4 | 4 |
+| Lines along curves | 5.7 | 12 |
+| Dashes | 2.6 | 5 |
+| Dashes along curves | 9.9 | 12 |
+| Shapes that go millions of pixels beyond the picture | 5.7 | 6.5 |
+| Shapes within two clips | 3.4 | 5 |
+| Shadows | 2.7 | 3 |
+| Shadows that are turned or skewed | 3.0 | 4 |
+| Gradients | 0.5 | 0.75 |
+| Pictures, enlarged, reduced or turned | 1.3 | 2 |
+| Blurs of what is behind, up to 6 pixels | 2.0 | 2.5 |
+| Stronger ones | 2.7 | 4 |
 
 These are known:
 

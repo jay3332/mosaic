@@ -25,7 +25,10 @@ impl Drop for Running {
 fn until(what: &str, mut is_so: impl FnMut() -> bool) {
     let start = Instant::now();
     while !is_so() {
-        assert!(start.elapsed() < Duration::from_secs(60), "waited too long: {what}");
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "waited too long: {what}"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -42,7 +45,15 @@ fn display() -> Option<(Running, String)> {
         return None;
     }
     let mut server = Command::new("Xvfb")
-        .args(["-displayfd", "1", "-screen", "0", "800x600x24", "-nolisten", "tcp"])
+        .args([
+            "-displayfd",
+            "1",
+            "-screen",
+            "0",
+            "800x600x24",
+            "-nolisten",
+            "tcp",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -50,7 +61,9 @@ fn display() -> Option<(Running, String)> {
     let mut number = String::new();
     let out = server.stdout.take().expect("it is a pipe");
     let server = Running(server);
-    BufReader::new(out).read_line(&mut number).expect("it says its number");
+    BufReader::new(out)
+        .read_line(&mut number)
+        .expect("it says its number");
     Some((server, format!(":{}", number.trim())))
 }
 
@@ -76,7 +89,10 @@ fn a_window() {
         return;
     }
     let tool = |arguments: &[&str]| {
-        let done = Command::new("xdotool").env("DISPLAY", &display).args(arguments).output();
+        let done = Command::new("xdotool")
+            .env("DISPLAY", &display)
+            .args(arguments)
+            .output();
         let done = done.expect("xdotool starts");
         String::from_utf8_lossy(&done.stdout).trim().to_owned()
     };
@@ -84,14 +100,86 @@ fn a_window() {
     let mut command = command(&program);
     command.env("DISPLAY", &display).env("MOSAIC_DATA", &data);
     let mut running = Running(command.spawn().expect("it starts"));
-    until("the window", || !tool(&["search", "--name", "^todo$"]).is_empty());
+    until("the window", || {
+        !tool(&["search", "--name", "^todo$"]).is_empty()
+    });
     until("keys that reach the text field", || {
         tool(&["mousemove", "200", "135", "click", "1"]);
         tool(&["type", "Water the plants"]);
         tool(&["key", "Return"]);
         has_kept(&data, "Water the plants")
     });
-    assert!(running.0.try_wait().expect("it can be asked").is_none(), "it still runs");
+    assert!(
+        running.0.try_wait().expect("it can be asked").is_none(),
+        "it still runs"
+    );
+}
+
+/// What a screen reader finds, and what happens when it presses a button. The bridge to the system is tested in `mosaic_shell`.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_screen_reader() {
+    let script = Path::new(common::CRATE).join("tests/reader.py");
+    let runs_it = |python: &&str| {
+        let mut command = Command::new(python);
+        command.arg(&script).arg("check").stderr(Stdio::null());
+        command.status().is_ok_and(|status| status.success())
+    };
+    // Only one of the versions that are installed may have what it needs.
+    let versions = [
+        "python3",
+        "/usr/bin/python3",
+        "/usr/bin/python3.12",
+        "/usr/bin/python3.13",
+    ];
+    let Some(python) = versions.into_iter().find(runs_it) else {
+        eprintln!(
+            "PyGObject with Atspi, dbus-daemon or at-spi2-core isn't installed: this test does nothing"
+        );
+        return;
+    };
+    let Some((_server, display)) = display() else {
+        return;
+    };
+    let Some(program) = example("counter") else {
+        return;
+    };
+    let folder = common::folder().join("reader");
+    std::fs::create_dir_all(&folder).expect("the folder of the build can be written");
+    let mut command = Command::new(python);
+    for (name, value) in common::command(&program).get_envs() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    command
+        .env("DISPLAY", display)
+        .arg(&script)
+        .arg(folder)
+        .arg(&program);
+    common::expect(
+        "reader",
+        &common::output("reader", &command.output().expect("it starts")),
+    );
+}
+
+/// The graphics processor paints, or a program that says it is one. Where there is none, the processor does.
+#[test]
+fn a_window_with_the_graphics_processor() {
+    let Some((_server, display)) = display() else {
+        return;
+    };
+    let Some(program) = example("todo") else {
+        return;
+    };
+    let mut command = command(&program);
+    command
+        .env("DISPLAY", &display)
+        .env("MOSAIC_ONCE", "1")
+        .env("MOSAIC_RENDERER", "gpu")
+        .env("MOSAIC_DATA", common::folder().join("gpu-data"));
+    common::output("todo", &command.output().expect("it starts"));
 }
 
 /// A terminal with a program in it.
@@ -113,7 +201,13 @@ impl Terminal {
         // SAFETY: both are places for a number, and nothing else is given.
         let opened = unsafe {
             let nothing = std::ptr::null_mut();
-            libc::openpty(&raw mut ours, &raw mut theirs, nothing, std::ptr::null(), &raw const size)
+            libc::openpty(
+                &raw mut ours,
+                &raw mut theirs,
+                nothing,
+                std::ptr::null(),
+                &raw const size,
+            )
         };
         assert_eq!(opened, 0, "there are terminals");
         // SAFETY: `openpty` made both, and nobody else has them.
@@ -151,7 +245,9 @@ fn a_terminal() {
     };
     let data = common::folder().join("terminal-data");
     let mut command = command(&program);
-    command.env("TERM", "xterm-256color").env("MOSAIC_DATA", &data);
+    command
+        .env("TERM", "xterm-256color")
+        .env("MOSAIC_DATA", &data);
     // There is no display, so nothing has to be said.
     let (mut terminal, mut running) = Terminal::new(&mut command);
     terminal.until("What needs doing?");
@@ -177,10 +273,16 @@ fn without_a_terminal_and_a_display() {
         return;
     };
     // Into a file or another program goes text.
-    let done = command(&program).stdin(Stdio::null()).output().expect("it starts");
+    let done = command(&program)
+        .stdin(Stdio::null())
+        .output()
+        .expect("it starts");
     assert!(common::output("hello", &done).contains("Hello, world"));
     // Who asks for a window learns that there can't be one.
-    let done = command(&program).env("MOSAIC_RUN", "window").output().expect("it starts");
+    let done = command(&program)
+        .env("MOSAIC_RUN", "window")
+        .output()
+        .expect("it starts");
     assert_eq!(done.status.code(), Some(1));
     let errors = String::from_utf8_lossy(&done.stderr);
     assert!(errors.contains("platform.none"), "{errors}");

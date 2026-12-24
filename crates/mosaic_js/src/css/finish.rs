@@ -34,6 +34,8 @@ const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
+/// It also reaches under the border.
+const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
 /// Everything about the views, before names are known.
 pub(super) fn finish(css: &Css<'_>) -> Sheet {
@@ -193,6 +195,8 @@ fn settings(
             has_tracking,
             has_figures,
             has_helper,
+            has_edges: has_helper
+                && look::EDGES.iter().any(|edge| group.iter().any(|view| has(*view, *edge))),
             isolates,
             container,
             moves: moves(css, web, node),
@@ -200,6 +204,10 @@ fn settings(
             is_left,
         };
         out.insert(node, setting);
+    }
+    // These are inherited, so all have to say them or none.
+    if out.values().any(|setting| setting.has_edges) {
+        out.values_mut().for_each(|setting| setting.has_edges = setting.has_helper);
     }
     out
 }
@@ -316,14 +324,11 @@ impl Page<'_, '_, '_> {
         let used = self.used();
         let needed = used.classes().with(Classes::L);
         let needed = self.symbols.asked().into_iter().fold(needed, Classes::with);
-        let text = self.text(&used, &defaults, &names);
-        let views = early.raw.into_iter().enumerate().map(|(i, early)| {
-            self.view(ViewId(i as u32), early, needed, &names)
-        });
-        Sheet {
-            text,
-            views: views.collect(),
-        }
+        let views = early.raw.into_iter().enumerate();
+        let views: IndexVec<ViewId, ViewCss> =
+            views.map(|(i, early)| self.view(ViewId(i as u32), early, needed, &names)).collect();
+        let text = self.text(&used, &defaults, &names, views.iter().any(asks_direction));
+        Sheet { text, views }
     }
 
     fn marked(&self, text: &str) -> String {
@@ -511,14 +516,17 @@ impl Page<'_, '_, '_> {
         })
     }
 
-    fn text(&self, used: &Used, defaults: &Defaults, names: &Names) -> String {
+    /// `asks_direction` says that something the program sets depends on the direction of text.
+    fn text(&self, used: &Used, defaults: &Defaults, names: &Names, asks_direction: bool) -> String {
         let is_readable = self.css.options.is_readable;
         let mut views = Writer::new(is_readable);
         self.write_views(&mut views, names);
         let views = views.finish();
         let frames = self.keyframes(names);
         // What the rules turned out to use.
-        let has = |name: &str| views.contains(name) || frames.contains(name);
+        let has = |name: &str| {
+            views.contains(name) || frames.contains(name) || name == DIRECTION && asks_direction
+        };
 
         let mut out = Writer::new(is_readable);
         out.inside(&["@layer".into()]);
@@ -582,6 +590,7 @@ impl Page<'_, '_, '_> {
         more(SVG, has_kind(NodeKind::Icon));
         more(EMPTY, has("e"));
         more(GRADIENT, self.settings.values().any(|setting| setting.has_helper));
+        more(EDGES, self.settings.values().any(|setting| setting.has_edges));
         out
     }
 
@@ -590,6 +599,9 @@ impl Page<'_, '_, '_> {
             let above = self.css.views.iter_enumerated().filter(|(_, view)| view.base.is_some());
             above.map(|(id, _)| self.entries.of[&id]).collect()
         };
+        // Queries, selectors and declarations.
+        let mut rules: Vec<(Vec<String>, Vec<String>, Vec<(String, String)>)> = Vec::new();
+        let mut first_of: HashMap<Vec<(String, String)>, usize> = HashMap::new();
         for &id in &self.entries.order {
             let entry = &self.entries.all[id];
             for (i, part) in entry.parts.iter().enumerate() {
@@ -621,10 +633,21 @@ impl Page<'_, '_, '_> {
                     }
                 }
                 for (queries, selectors) in groups {
-                    out.inside(&queries);
-                    out.rule(&selectors.join(","), &decls);
+                    // Nothing before the first rule of a node is about it, so it can stand together with others that say the same.
+                    if style.is_first && !decls.is_empty() {
+                        if let Some(first) = first_of.get(&decls) {
+                            rules[*first].1.extend(selectors);
+                            continue;
+                        }
+                        first_of.insert(decls.clone(), rules.len());
+                    }
+                    rules.push((queries, selectors, decls.clone()));
                 }
             }
+        }
+        for (queries, selectors, decls) in rules {
+            out.inside(&queries);
+            out.rule(&selectors.join(","), &decls);
         }
     }
 
@@ -658,8 +681,7 @@ impl Page<'_, '_, '_> {
             let others = names.others();
             let all = others.iter().filter_map(|(name, number)| match self.symbols.get(*number) {
                 Symbol::Token(texts, _) => {
-                    let text = texts[mode].clone().unwrap_or_else(|| "initial".into());
-                    Some((format!("--{name}"), text))
+                    Some((format!("--{name}"), texts[mode].clone()))
                 }
                 _ => None,
             });
@@ -711,7 +733,7 @@ impl Page<'_, '_, '_> {
             }
         }
         out.rule("body", &named(&defaults.body));
-        if self.css.options.can_mirror && has("var(--dir,1)") {
+        if self.css.options.can_mirror && has(DIRECTION) {
             out.rule("[dir=rtl]", &[("--dir".into(), "-1".into())]);
             out.rule("[dir=rtl] [dir=ltr]", &[("--dir".into(), "1".into())]);
         }
@@ -756,6 +778,27 @@ impl Page<'_, '_, '_> {
                 || group.iter().any(|view| collapses(*view))
         })
     }
+}
+
+/// What a value has in it that is another one where text goes from right to left.
+const DIRECTION: &str = "var(--dir,1)";
+
+/// Whether something that the program sets or plays for a view has [`DIRECTION`] in it.
+fn asks_direction(view: &ViewCss) -> bool {
+    let is_played = [&view.enter, &view.exit].into_iter().flatten().any(|played| match played {
+        Played::Script { text, .. } => text.contains(DIRECTION),
+        // The runtime writes it.
+        Played::Slot(_) => true,
+    });
+    is_played
+        || view.values.iter().any(|value| {
+            let is_written = |leaf: &Leaf| matches!(leaf, Leaf::Text(text) if text.contains(DIRECTION));
+            let words = match &value.reading.format {
+                Format::Word(words) => *words,
+                _ => &[],
+            };
+            value.leaves.iter().any(is_written) || words.iter().any(|word| word.contains(DIRECTION))
+        })
 }
 
 /// A space in front of a query that begins with a word.

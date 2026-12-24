@@ -243,7 +243,7 @@ export component CommandPalette {
 
 test "searching prefers starts of words" {
   let words = ["Save as", "Unsaved changes", "Search and replace", "Paste"]
-  expect search(words, "sa", w => w) == ["Save as", "Unsaved changes", "Search and replace"]
+  expect search(words, "sa", w => w) == ["Save as", "Search and replace", "Unsaved changes"]
   expect search(words, "sar", w => w) == ["Search and replace"]
   expect search(words, "", w => w) == words
   expect match_score("abc", "abcd") == none

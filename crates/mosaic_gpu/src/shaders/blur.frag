@@ -42,10 +42,19 @@ void main() {
     result /= float(n * n);
     return;
   }
+  vec2 axis = u[3].zw;
+  // Reading between two pixels doesn't give the sum of both where the picture is mirrored between them.
+  bool apart = u[3].x > 0. && fract(u[2]) != vec4(0) &&
+    any(lessThan(min(p - u[2].xy, u[2].zw - p), (2. * u[4].x + 1.) * axis));
   result = at(p) * u[4].y;
   for (int i = 0; i < int(u[4].x); i++) {
     vec4 v = u[5 + i / 2];
     vec2 w = i % 2 == 0 ? v.xy : v.zw;
-    result += (at(p + u[3].zw * w.x) + at(p - u[3].zw * w.x)) * w.y;
+    if (apart) {
+      vec2 first = floor(w.x) * axis, second = first + axis;
+      result += mix(at(p + first) + at(p - first), at(p + second) + at(p - second), fract(w.x)) * w.y;
+    } else {
+      result += (at(p + w.x * axis) + at(p - w.x * axis)) * w.y;
+    }
   }
 }

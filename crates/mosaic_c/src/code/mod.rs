@@ -284,7 +284,10 @@ impl<'c, 'p> Fun<'c, 'p> {
             return;
         }
         self.fx = self.fx.and(fx);
-        self.line(&format!("{text};"));
+        // `x = x` does nothing.
+        if text.split_once(" = ").is_none_or(|(to, from)| to != from) {
+            self.line(&format!("{text};"));
+        }
     }
 
     /// Runs `write`, and gives what it wrote instead of keeping it, with what that does and whether it ends.
@@ -322,7 +325,8 @@ impl<'c, 'p> Fun<'c, 'p> {
         match body.single() {
             Some(line) if head.len() + line.len() + 2 * self.indent < 140 => self.line(&format!("{head} {line}")),
             _ => {
-                self.line(&format!("{head} {{"));
+                let space = if head.is_empty() { "" } else { " " };
+                self.line(&format!("{head}{space}{{"));
                 self.out.push_str(&body.text);
                 self.raw("}");
             }
@@ -595,7 +599,7 @@ impl<'c, 'p> Fun<'c, 'p> {
                 let val = self.owned(val, ty);
                 self.spill(val, ty)
             }
-            _ if val.is_fixed() && !val.is_place => val,
+            _ if val.is_apart() => val,
             _ => self.spill(val, ty),
         };
         self.leave();

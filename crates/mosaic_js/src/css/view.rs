@@ -404,7 +404,15 @@ impl Blocks<'_, '_> {
 
 /// Which of the things that a value can be needs no class.
 fn usual(tests: &[Test]) -> Option<Test> {
-    let quiet = [Test::None, Test::False, Test::Zero, Test::Tag(0), Test::Shared, Test::Case(0)];
+    let quiet = [
+        Test::None,
+        Test::False,
+        Test::Zero,
+        Test::One,
+        Test::Tag(0),
+        Test::Shared,
+        Test::Case(0),
+    ];
     let quiet = quiet.into_iter().find(|test| tests.contains(test));
     quiet.or_else(|| tests.first().copied())
 }

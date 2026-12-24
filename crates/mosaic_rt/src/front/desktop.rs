@@ -10,7 +10,6 @@ use super::keys;
 use super::surface::Surface;
 use super::title::Title;
 use crate::abi::{self, c_text};
-use crate::core::borrow;
 use crate::ops::{self, Answer, Arrival, Ticket, arrive, finish};
 use crate::runtime::{at_work, with};
 use crate::services::{self, Wish, files};
@@ -41,6 +40,8 @@ struct Program {
     /// The text of the field that has the focus, as input methods were told.
     field: String,
     title: Title,
+    #[cfg(feature = "accessibility")]
+    name: Named,
     /// End after the first picture, to measure how long it takes.
     once: bool,
     /// Why there is no window.
@@ -58,16 +59,13 @@ fn appearance_of(cx: &Shell) -> Appearance {
 
 /// The options of the first window of the app.
 fn window_options(app: &'static abi::App) -> WindowOptions {
-    let mut options = WindowOptions::default();
-    // SAFETY: the program has a C string there.
-    options.title = unsafe { c_text(app.title) }.to_owned();
+    let mut options = WindowOptions {
+        title: super::title_of(app).to_owned(),
+        ..WindowOptions::default()
+    };
     let Some(window) = turns::app_windows(app).first() else {
         return options;
     };
-    if !window.title.is_null() {
-        // SAFETY: it is a constant of the program.
-        options.title = unsafe { borrow(window.title) }.to_owned();
-    }
     let size = |width: f64, height: f64, usual: mosaic_shell::Size| {
         let or = |x: f64, usual: f32| if x > 0.0 { x as f32 } else { usual };
         mosaic_shell::Size::new(or(width, usual.width), or(height, usual.height))
@@ -90,7 +88,12 @@ impl Program {
     /// Opens the scene, once the size of the window is known.
     fn open(&mut self, cx: &mut Shell, metrics: &Metrics) {
         self.is_open = true;
-        turns::open(0, super::new_scene(), keys::resize(metrics), appearance_of(cx));
+        turns::open(
+            0,
+            super::new_scene(),
+            keys::resize(metrics),
+            appearance_of(cx),
+        );
     }
 
     /// Does what the program and its scene want from the system, and plans what comes next.
@@ -150,6 +153,8 @@ impl Program {
             Wish::Title(title) => {
                 if let Some(window) = self.window {
                     cx.set_title(window, &title);
+                    #[cfg(feature = "accessibility")]
+                    self.rename(cx, window, title);
                 }
             }
             Wish::Close => self.close(cx),
@@ -182,7 +187,10 @@ impl Program {
                         } else {
                             DialogKind::Open
                         },
-                        filters: Some(filter).filter(|f| !f.1.is_empty()).into_iter().collect(),
+                        filters: Some(filter)
+                            .filter(|f| !f.1.is_empty())
+                            .into_iter()
+                            .collect(),
                         ..Dialog::default()
                     },
                 );
@@ -220,7 +228,12 @@ impl Program {
     }
 
     /// The system has answered.
-    fn answered(&mut self, request: RequestId, text: Option<String>, paths: Vec<std::path::PathBuf>) {
+    fn answered(
+        &mut self,
+        request: RequestId,
+        text: Option<String>,
+        paths: Vec<std::path::PathBuf>,
+    ) {
         let Some(at) = self.waiting.iter().position(|(other, _)| *other == request) else {
             return;
         };
@@ -232,7 +245,10 @@ impl Program {
                 }
             }
             Waiting::Files(ticket) => ops::work("files", move || {
-                arrive(Arrival::Answer(ticket, Answer::Files(files::read_all(&paths))));
+                arrive(Arrival::Answer(
+                    ticket,
+                    Answer::Files(files::read_all(&paths)),
+                ));
             }),
             Waiting::Save(ticket, data) => match paths.into_iter().next() {
                 None => finish(ticket, &Answer::Done(false)),
@@ -293,11 +309,12 @@ impl Program {
             // What was painted before is on another surface.
             self.surface.pixmap.reset(0, 0);
             return at_work(0, |scene| {
-                self.graphics.paint(cx, window, target, &changed, &mut |canvas| {
-                    use mosaic_paint::Painter;
-                    let area = canvas.clip_bounds();
-                    scene.paint(canvas, area);
-                })
+                self.graphics
+                    .paint(cx, window, target, &changed, &mut |canvas| {
+                        use mosaic_paint::Painter;
+                        let area = canvas.clip_bounds();
+                        scene.paint(canvas, area);
+                    })
             });
         }
         let size = (target.width, target.height);
@@ -338,6 +355,8 @@ impl App for Program {
         ops::set_waker(move || waker.wake());
         #[allow(unused_mut)]
         let mut options = window_options(self.app);
+        #[cfg(feature = "accessibility")]
+        self.name.title.clone_from(&options.title);
         #[cfg(feature = "gpu")]
         {
             options.presentation = self.graphics.presentation(&options);
@@ -395,7 +414,9 @@ impl App for Program {
                     if let Some(typed) = typed.filter(|_| !used) {
                         self.input(cx, typed);
                     }
-                    if !used && key.named == mosaic_shell::NamedKey::Back && cfg!(target_os = "android")
+                    if !used
+                        && key.named == mosaic_shell::NamedKey::Back
+                        && cfg!(target_os = "android")
                     {
                         return self.close(cx);
                     }
@@ -498,27 +519,68 @@ impl App for Program {
     }
 
     #[cfg(feature = "accessibility")]
-    fn accessibility(&mut self, cx: &mut Shell, window: WindowId) -> Option<mosaic_shell::accesskit::TreeUpdate> {
+    fn accessibility(
+        &mut self,
+        cx: &mut Shell,
+        window: WindowId,
+    ) -> Option<mosaic_shell::accesskit::TreeUpdate> {
         // Linux asks once, which may be before anything else happens to the window. The others ask again until there is a tree.
-        if !self.is_open && self.window == Some(window) && cfg!(all(unix, not(target_vendor = "apple"))) {
+        if !self.is_open
+            && self.window == Some(window)
+            && cfg!(all(unix, not(target_vendor = "apple")))
+        {
             turns::pass_time(cx.now());
             self.open(cx, &cx.metrics(window));
             cx.request_frame(window);
         }
         self.is_open
-            .then(|| at_work(0, Scene::accesskit_tree))
+            .then(|| self.name.put_into(at_work(0, Scene::accesskit_tree)))
     }
 }
 
 #[cfg(feature = "accessibility")]
 impl Program {
     /// Tells assistive programs what this frame has changed.
-    fn tell_changes(&self, cx: &mut Shell, window: WindowId) {
+    fn tell_changes(&mut self, cx: &mut Shell, window: WindowId) {
         if cx.accessibility_active(window)
             && let Some(update) = at_work(0, Scene::accesskit_update)
         {
-            cx.update_accessibility(window, || update);
+            cx.update_accessibility(window, || self.name.put_into(update));
         }
+    }
+
+    fn rename(&mut self, cx: &mut Shell, window: WindowId, title: String) {
+        self.name.title = title;
+        cx.update_accessibility(window, || {
+            self.name.put_into(at_work(0, Scene::accesskit_tree))
+        });
+    }
+}
+
+/// The title of the window, which the scene doesn't know: assistive programs read it as the name of the outermost element.
+#[cfg(feature = "accessibility")]
+#[derive(Default)]
+struct Named {
+    title: String,
+    root: Option<mosaic_shell::accesskit::NodeId>,
+}
+
+#[cfg(feature = "accessibility")]
+impl Named {
+    fn put_into(
+        &mut self,
+        mut update: mosaic_shell::accesskit::TreeUpdate,
+    ) -> mosaic_shell::accesskit::TreeUpdate {
+        if let Some(tree) = &update.tree {
+            self.root = Some(tree.root);
+        }
+        let nodes = update.nodes.iter_mut();
+        for (_, node) in nodes.filter(|(id, _)| Some(*id) == self.root) {
+            if node.label().is_none() {
+                node.set_label(self.title.as_str());
+            }
+        }
+        update
     }
 }
 
@@ -557,6 +619,8 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
         next: None,
         field: String::new(),
         title: Title::default(),
+        #[cfg(feature = "accessibility")]
+        name: Named::default(),
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };

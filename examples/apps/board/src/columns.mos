@@ -1,0 +1,378 @@
+//! The board itself: columns side by side, and cards that go from one to another.
+
+import details.{Details}
+import model.{Area, Stage, Task, board}
+
+const column_width = 288px
+const gap = 16px
+/// How far a press has to move before it carries the card.
+const slack = 6px
+
+/// A card on its way, and where it would land.
+struct Trip {
+  id: string
+  offset: Point
+  stage: Stage
+  at: int
+}
+
+/// The day it is where the person is.
+context today: Date = Date(1970, 1, 1)
+
+/// Where Alt with an arrow key sends the card that has the focus.
+func way(k: Key) -> Direction? {
+  if !k.modifiers.alt { return none }
+  return match k.named {
+    case left => .left
+    case right => .right
+    case up => .up
+    case down => .down
+    case _ => none
+  }
+}
+
+/// The place that a card has when its middle is `middle` below the top of a column with cards
+/// of these heights.
+func landing(heights: List<px>, middle: px, space: px) -> int {
+  var top = 0px
+  for (i, height) in heights.enumerated() {
+    if middle < top + height / 2.0 { return i }
+    top += height + space
+  }
+  return heights.count
+}
+
+export component Columns {
+  consume board
+  consume toasts
+  consume clock
+
+  state day = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+  state query = ""
+  state trip: Trip? = none
+  state heights: Map<string, px> = [:]
+  state open: string? = none
+  state adding: Stage? = none
+  state said = ""
+
+  computed found = board.tasks.filter(t => t.matches(query))
+
+  func cards(stage: Stage) -> List<Task> = found.filter(t => t.stage == stage)
+
+  func carry(task: Task, d: Drag) {
+    let far = d.offset.distance(Point.zero) > slack
+    match d.phase {
+      case started {}
+      case moved if far || trip != none {
+        let steps = (d.offset.x / (column_width + gap)).round()
+        let stage = task.stage.shifted(steps)
+        let others = cards(stage).filter(t => t.id != task.id)
+        var top = 0px
+        for other in cards(task.stage) {
+          if other.id == task.id { break }
+          top += (heights[other.id] ?? 0px) + space.sm
+        }
+        let middle = top + d.offset.y + (heights[task.id] ?? 0px) / 2.0
+        trip = Trip(
+          id: task.id,
+          offset: d.offset,
+          stage: stage,
+          at: landing(others.map(t => heights[t.id] ?? 0px), middle, space.sm),
+        )
+      }
+      case moved {}
+      case ended {
+        if let t = trip { move(task, t.stage, t.at) }
+        trip = none
+      }
+      case cancelled => trip = none
+    }
+  }
+
+  func move(task: Task, stage: Stage, at: int) {
+    let old = cards(task.stage).find_index(t => t.id == task.id)
+    if stage == task.stage && old == at { return }
+    board.place(task.id, stage, at)
+    said = "${task.title}: ${stage.title}, place ${at + 1}"
+    if stage != task.stage {
+      toasts.show("Moved to ${stage.title}", action: "Undo", run: () => board.undo())
+    }
+  }
+
+  /// One place up or down, or to the top of the next column.
+  func shift(task: Task, to: Direction) {
+    let at = cards(task.stage).find_index(t => t.id == task.id) ?? 0
+    match to {
+      case left => move(task, task.stage.shifted(-1), 0)
+      case right => move(task, task.stage.shifted(1), 0)
+      case up => move(task, task.stage, max(at - 1, 0))
+      case down => move(task, task.stage, at + 1)
+    }
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    on key(k) {
+      if k.shortcut("z") {
+        board.undo()
+        return true
+      }
+      return false
+    },
+  ) {
+    Row(role: .banner, height: control.bar, pad_x: space.xl, gap: space.lg, border_bottom: color.line) {
+      Heading("Summer release", level: 1, font: font.heading, fill: true)
+      SearchField(label: "Search cards", value: bind query, max_width: 260px)
+      Button(use Primary, icon: .plus, on click => adding = .ideas) { "New card" }
+    }
+    Scroll(axis: .horizontal, fill: true) {
+      provide today = day {
+        Row(gap: gap, align: .start, pad: space.xl, height: 100%) {
+          for stage in Stage.cases key stage {
+            StageColumn(
+              stage: stage,
+              tasks: cards(stage),
+              trip: trip,
+              searching: !query.trim().is_empty,
+              adding: adding == stage,
+              on open(id) => open = id,
+              on carry(task, d) => carry(task, d),
+              on shift(task, to) => shift(task, to),
+              on measured(id, height) => heights[id] = height,
+              on add => adding = stage,
+              on added(title) {
+                board.add(title, stage)
+                adding = none
+              },
+              on cancel => adding = none,
+            )
+          }
+        }
+      }
+    }
+    Text(said, role: .status, live: .polite, height: 0px, clip: true)
+    if let id = open, let task = board.find(id) {
+      Details(
+        task: task,
+        on close => open = none,
+        on remove {
+          open = none
+          board.remove(id)
+          toasts.show("Card deleted", action: "Undo", run: () => board.undo())
+        },
+      )
+    }
+  }
+}
+
+/// One column with its cards, and a field for a new one.
+component StageColumn {
+  property stage: Stage
+  property tasks: List<Task>
+  property trip: Trip?
+  property searching: bool
+  property adding: bool
+  event open(id: string)
+  event carry(task: Task, d: Drag)
+  event shift(task: Task, to: Direction)
+  event measured(id: string, height: px)
+  event add()
+  event added(title: string)
+  event cancel()
+
+  /// The cards that stay in their place while one is carried.
+  computed resting = tasks.filter(t => t.id != trip?.id)
+  computed goal: int? = if let t = trip, t.stage == stage { t.at } else { none }
+  computed full: bool = if let most = stage.limit { tasks.count > most } else { false }
+
+  Column(
+    width: column_width,
+    gap: space.sm,
+    pad: space.sm,
+    radius: radius.lg,
+    background: if goal != none { color.accent_soft } else { color.surface_sunken },
+    animate: motion.quick,
+    role: .group,
+    label: "${stage.title}, ${tasks.count.of("card", "cards")}",
+  ) {
+    Row(gap: space.sm, height: control.height, pad_start: space.sm) {
+      Heading(stage.title, level: 2, font: font.label)
+      Text(
+        if let most = stage.limit { "${tasks.count} of $most" } else { "${tasks.count}" },
+        font: font.small.numeric,
+        color: if full { color.text_danger } else { color.text_muted },
+      )
+      Spacer()
+      IconButton(use Small, icon: .plus, label: "New card in ${stage.title}", on click => add())
+    }
+    for task in tasks key task.id {
+      if goal == resting.find_index(t => t.id == task.id) && trip?.id != task.id { Landing() }
+      TaskCard(
+        task: task,
+        offset: if let t = trip, t.id == task.id { t.offset } else { none },
+        on open => open(task.id),
+        on carry(d) => carry(task, d),
+        on shift(to) => shift(task, to),
+        on measured(height) => measured(task.id, height),
+      )
+    }
+    if goal == resting.count { Landing() }
+    if tasks.is_empty && goal == none && !adding {
+      Text(
+        if searching { "No card here fits." } else { "Nothing here. Drag a card, or add one." },
+        font: font.small,
+        color: color.text_muted,
+        pad: space.md,
+      )
+    }
+    if adding {
+      NewCard(on added(title) => added(title), on cancel => cancel())
+    }
+  }
+}
+
+/// Where the card would land.
+component Landing {
+  Box(height: 4px, radius: radius.full, background: color.accent, enter: .fade)
+}
+
+component NewCard {
+  event added(title: string)
+  event cancel()
+  state title = ""
+
+  Column(
+    gap: space.sm,
+    enter: .slide_down,
+    on key(k) {
+      if k.is(.escape) {
+        cancel()
+        return true
+      }
+      return false
+    },
+  ) {
+    TextField(
+      label: "Title of the new card",
+      hide_label: true,
+      placeholder: "What needs to be done?",
+      value: bind title,
+      autofocus: true,
+      on submit => added(title),
+    )
+    Row(gap: space.sm) {
+      Button(use Primary, use Small, disabled: title.trim().is_empty, on click => added(title)) { "Add" }
+      Button(use Quiet, use Small, on click => cancel()) { "Cancel" }
+    }
+  }
+}
+
+component TaskCard {
+  property task: Task
+  /// How far it was carried, or `none` while it rests.
+  property offset: Point?
+  event open()
+  event carry(d: Drag)
+  event shift(to: Direction)
+  event measured(height: px)
+  consume today
+
+  computed held = offset != none
+  computed late: bool = if let day = task.due { task.stage != .done && day < today } else { false }
+
+  CardButton(
+    pad: space.md,
+    hint: "Alt with an arrow key moves the card",
+    offset_x: offset?.x ?? 0px,
+    offset_y: offset?.y ?? 0px,
+    z: if held { 10 } else { 0 },
+    rotate: if held { 2deg } else { 0deg },
+    shadow: if held { shadow.lg } else { shadow.sm },
+    cursor: if held { .grabbing } else { .pointer },
+    animate: if held { .instant } else { motion.settle },
+    on click => open(),
+    on drag(d) => carry(d),
+    on key(k) {
+      let to = way(k) else { return false }
+      shift(to)
+      return true
+    },
+    on resize(size) => measured(size.height),
+  ) {
+    Column(gap: space.sm) {
+      Row(gap: space.xs) {
+        Dot(tone: task.area.tone)
+        Text(task.area.title, font: font.caption, color: color.text_muted)
+      }
+      Text(task.title, font: font.body.medium, overflow: .ellipsis, max_lines: 3)
+      if task.owner != "" || task.due != none || !task.steps.is_empty {
+        Row(gap: space.md, font: font.caption, color: color.text_muted) {
+          if !task.steps.is_empty {
+            Row(gap: space.xs) {
+              Icon(.list_checks, size: 14px)
+              Text("${task.finished}/${task.steps.count}", font: font.caption.numeric)
+            }
+          }
+          if let day = task.due {
+            Row(gap: space.xs, color: if late { color.text_danger } else { color.text_muted }) {
+              Icon(.calendar, size: 14px)
+              Text(if late { "${day.short}, late" } else { day.short })
+            }
+          }
+          Spacer()
+          if task.owner != "" { Avatar(name: task.owner, diameter: 24px) }
+        }
+      }
+    }
+  }
+}
+
+extend Area {
+  computed tone: Tone = match self {
+    case design => .accent
+    case code => .success
+    case words => .warning
+    case launch => .danger
+  }
+}
+
+test "finds the place under the pointer" {
+  let heights = [80px, 120px, 80px]
+  expect landing(heights, middle: -20px, space: 8px) == 0
+  expect landing(heights, middle: 41px, space: 8px) == 1
+  expect landing(heights, middle: 400px, space: 8px) == 3
+  expect landing([], middle: 10px, space: 8px) == 0
+}
+
+test "adds a card" {
+  let view = render Columns()
+  view.find(.button, "New card in Ideas").click()
+  view.find(.text_field, "Title of the new card").type("Translate the store page")
+  view.press(.enter)
+  expect view.text.contains("Translate the store page")
+  expect !view.has(.text_field, "Title of the new card")
+}
+
+test "moves a card with the keyboard, and takes it back" {
+  let view = render Columns()
+  view.find(.button, "Pick the date").focus()
+  view.press(.left, modifiers: Modifiers(alt: true))
+  expect view.has(.group, "Review, 2 cards")
+  view.shortcut("z")
+  expect view.has(.group, "Done, 2 cards")
+}
+
+test "drags a card to the next column" {
+  let view = render Columns() at (1400px, 900px)
+  view.find(.button, "A name for the shared list").drag(Point(300px, 0px))
+  expect view.has(.group, "In progress, 3 cards")
+}
+
+test "searching hides what doesn't fit" {
+  let view = render Columns()
+  view.find(.search_field, "Search cards").type("offline")
+  expect view.text.contains("Offline maps")
+  expect !view.text.contains("Pick the date")
+  expect view.text.contains("No card here fits.")
+}

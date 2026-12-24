@@ -6,13 +6,19 @@ use std::ptr::NonNull;
 
 use mosaic_scene::{Str, StrHeader, StrMemory};
 
-use crate::abi::{App, Dict, DictEntry, Frame, List, Map, Op, STATIC, Size, Surroundings, Text, TextRef, Type};
+use crate::abi::{
+    App, Dict, DictEntry, Frame, List, Map, Op, STATIC, Size, Surroundings, Text, TextRef, Type,
+};
 
 unsafe extern "C" {
     pub(crate) fn mos_alloc(size: usize) -> *mut c_void;
     pub(crate) fn mos_free(block: *mut c_void, size: usize);
     pub(crate) fn mos_start(app: *const App);
-    pub(crate) fn mos_window_open(window: u32, root: u32, around: *const Surroundings) -> *mut Frame;
+    pub(crate) fn mos_window_open(
+        window: u32,
+        root: u32,
+        around: *const Surroundings,
+    ) -> *mut Frame;
     pub(crate) fn mos_surroundings_set(window: *mut Frame, around: *const Surroundings);
     pub(crate) fn mos_settle();
     pub(crate) fn mos_resized(cx: *mut c_void, size: Size);
@@ -190,8 +196,13 @@ pub(crate) unsafe fn entries(map: Dict) -> Vec<(String, String)> {
     // SAFETY: `used` entries follow the header. Those with a hash have both strings. The empty map is only a header, for entries of every type,
     // so it can be at a place where such entries can't be.
     unsafe {
-        let used = map.byte_add(offset_of!(Map<DictEntry>, used)).cast::<u32>().read();
-        let at = map.byte_add(offset_of!(Map<DictEntry>, at)).cast::<DictEntry>();
+        let used = map
+            .byte_add(offset_of!(Map<DictEntry>, used))
+            .cast::<u32>()
+            .read();
+        let at = map
+            .byte_add(offset_of!(Map<DictEntry>, at))
+            .cast::<DictEntry>();
         (0..used as usize)
             .map(|i| &*at.add(i))
             .filter(|entry| entry.hash != 0)

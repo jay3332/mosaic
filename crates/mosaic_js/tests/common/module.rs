@@ -20,7 +20,12 @@ pub fn from_env(name: &str, or: u64) -> u64 {
 /// Adds a function that calls another one with constants. Of one that changes its first parameter, it gives that too.
 pub fn add_call(program: &mut Program, id: FuncId, args: Vec<Expr>, name: &str) -> FuncId {
     let of = &program.funcs[id];
-    let (ret, changes) = (of.ret, of.inout_self);
+    let (ret, changes, at) = (of.ret, of.inout_self, of.span);
+    // A stop in something of the library is where it is called.
+    let make = |kind, ty| Expr {
+        span: at,
+        ..make(kind, ty)
+    };
     let mut locals = IndexVec::new();
     let (body, ret) = if changes {
         let mut args = args.into_iter();
@@ -59,6 +64,7 @@ pub fn add_call(program: &mut Program, id: FuncId, args: Vec<Expr>, name: &str) 
         is_async: false,
         ret,
         body: FuncBody::Expr(body),
+        defaults: Vec::new(),
         ..program.funcs[id].clone()
     };
     program.funcs.push(func)

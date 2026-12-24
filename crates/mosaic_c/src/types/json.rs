@@ -250,7 +250,7 @@ impl Cx<'_> {
                 _ = writeln!(text, "  if (!{get}) return false;\n  return *out = {boxed}_new(&value), true;");
             }
             Repr::Opt(_) => {
-                let get = self.json_read_into(needs, ty, "*out").replace("*out.", "out->");
+                let get = self.json_read_into(needs, ty, "(*out)").replace("(*out).", "out->");
                 _ = writeln!(text, "  return {get};");
             }
             Repr::Struct(id) => {

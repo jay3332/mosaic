@@ -176,7 +176,11 @@ impl Headless {
             let next = [self.next, turns::wake_at()].into_iter().flatten();
             let next = next.fold(f64::INFINITY, f64::min);
             // What wants the next picture gets it after the time of one.
-            let next = if next <= self.now { self.now + FRAME } else { next };
+            let next = if next <= self.now {
+                self.now + FRAME
+            } else {
+                next
+            };
             if next > until {
                 break;
             }
@@ -225,7 +229,11 @@ impl Headless {
                     let text = Some(self.clipboard.clone()).filter(|text| !text.is_empty());
                     answer(ticket, Answer::Text(text));
                 }
-                Wish::Choose { ticket, types, many } => {
+                Wish::Choose {
+                    ticket,
+                    types,
+                    many,
+                } => {
                     done(format!("asks for files: {}", types.join(" ")));
                     let mut files = std::mem::take(&mut self.files);
                     files.truncate(if many { usize::MAX } else { 1 });
@@ -235,7 +243,11 @@ impl Headless {
                     done(format!("saves {name}: {} bytes", data.len()));
                     answer(ticket, Answer::Done(true));
                 }
-                Wish::Notify { ticket, title, text } => {
+                Wish::Notify {
+                    ticket,
+                    title,
+                    text,
+                } => {
                     done(format!("notification: {title}: {text}"));
                     answer(ticket, Answer::Done(true));
                 }
