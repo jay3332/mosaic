@@ -1,6 +1,7 @@
 //! GNOME and KDE, the desktops that people have, without a display. `desk.py` is their user.
 
 use std::fs::File;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 
@@ -103,6 +104,8 @@ pub const RIGHT: u32 = 0x111;
 pub const MIDDLE: u32 = 0x112;
 
 const SOCKET: &str = "wayland-desk";
+/// The file with the name of the X server's display, and its password.
+const DISPLAY: &str = "display";
 /// The first free name, which sway takes.
 const SWAY: &str = "wayland-1";
 
@@ -197,6 +200,11 @@ impl Desk {
 
     /// KDE's KWin with displays of these scales, next to each other.
     pub fn kde(name: &str, scales: &[f64]) -> Option<Self> {
+        Self::kde_with(name, scales, None)
+    }
+
+    /// The same with an X server, which programs of X11 are shown with. They get the pixels of a display with `x_scale`.
+    pub fn kde_with(name: &str, scales: &[f64], x_scale: Option<f64>) -> Option<Self> {
         let kwin = program("MOSAIC_KWIN", "kwin_wayland");
         if !exists(&kwin) || !installed(&["dbus-daemon"]) {
             return None;
@@ -228,6 +236,23 @@ impl Desk {
             return None;
         }
         let mut command = isolated(copy, &folder, "KDE");
+        if let Some(scale) = x_scale {
+            let settings = format!("[Xwayland]\nScale={scale}\n");
+            std::fs::write(folder.join("config/kwinrc"), settings).unwrap();
+            // Without a graphics device it only runs with pictures in shared memory.
+            let server = which(Path::new("Xwayland"));
+            let script = format!("#!/bin/sh\nexec {} \"$@\" -shm\n", server.display());
+            let programs = folder.join("bin");
+            std::fs::create_dir(&programs).unwrap();
+            std::fs::write(programs.join("Xwayland"), script).unwrap();
+            let all = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(programs.join("Xwayland"), all).unwrap();
+            let paths = std::env::var_os("PATH").unwrap_or_default();
+            let paths = std::iter::once(programs).chain(std::env::split_paths(&paths));
+            command
+                .env("PATH", std::env::join_paths(paths).unwrap())
+                .arg("--xwayland");
+        }
         if nested {
             running.push(sway(&folder, scales.len()));
             command.args(["--wayland-display", SWAY]);
@@ -243,6 +268,14 @@ impl Desk {
             // Else only programs that say so in their `.desktop` file may play the user and take pictures.
             .env("KWIN_WAYLAND_NO_PERMISSION_CHECKS", "1")
             .env("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1");
+        if x_scale.is_some() {
+            // It says to the programs that it starts where the X server is.
+            let file = folder.join(DISPLAY);
+            command.arg(format!(
+                "sh -c 'echo $DISPLAY $XAUTHORITY > {}'",
+                file.display()
+            ));
+        }
         running.push(start(&folder, &mut command));
         Some(Self::with(folder, running, &python, "KDE", scales))
     }
@@ -302,6 +335,35 @@ impl Desk {
             portal.tell(&format!("set {preference}"));
         }
         portal
+    }
+
+    /// A program of X11.
+    pub fn x11_command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
+        let mut said = String::new();
+        until("the X server starts", || {
+            let log = log(&self.folder, "gnome-shell");
+            if let Ok(log) = std::fs::read(log) {
+                let log = String::from_utf8_lossy(&log);
+                let display = log.split("Using public X11 display ").nth(1);
+                let display = display.and_then(|d| d.split(',').next());
+                let files = std::fs::read_dir(&self.folder.0).unwrap();
+                let mut files = files.map(|f| f.unwrap().path());
+                let password = files.find(|f| f.to_string_lossy().contains(".mutter-Xwaylandauth"));
+                if let (Some(display), Some(password)) = (display, password) {
+                    said = format!("{display} {}", password.display());
+                }
+            } else {
+                said = std::fs::read_to_string(self.folder.join(DISPLAY)).unwrap_or_default();
+            }
+            !said.is_empty()
+        });
+        let mut words = said.split_whitespace();
+        let mut command = self.command(program);
+        command
+            .env_remove("WAYLAND_DISPLAY")
+            .env("DISPLAY", words.next().unwrap())
+            .env("XAUTHORITY", words.next().unwrap_or_default());
+        command
     }
 
     /// Starts the probe, and waits until its window is on a display.
@@ -481,6 +543,8 @@ impl Desk {
             let part = |from: f64, to: f64| from + (to - from) * f64::from(step) / f64::from(STEPS);
             self.point(part(from.0, to.0), part(from.1, to.1));
         }
+        // KWin forgets the last step if the window is still drawing the one before.
+        std::thread::sleep(Duration::from_millis(200));
         self.button(LEFT, false);
     }
 
@@ -630,16 +694,15 @@ pub fn hears_its_user(desk: &mut Desk, probe: &mut Probe, window: Found) {
     desk.tap(A);
     probe.wait_for(&["Key", "pressed: true", r#"text: "a", physical: KeyA"#]);
     probe.wait_for(&["Key", "pressed: false", "physical: KeyA"]);
-    desk.finger(1, Some(desk.global(window, 100.0, 120.0)));
-    probe.wait_for(&[
-        "kind: Touch",
-        "phase: Down, position: Point { x: 100.0, y: 120.0 }",
-    ]);
-    desk.finger(1, Some(desk.global(window, 110.0, 130.0)));
-    probe.wait_for(&[
-        "kind: Touch",
-        "phase: Move, position: Point { x: 110.0, y: 130.0 }",
-    ]);
+    let mut touches = |place: (f64, f64), phase: &str| {
+        desk.finger(1, Some(desk.global(window, place.0, place.1)));
+        let line = probe.wait_for(&["kind: Touch", &format!("phase: {phase}")]);
+        // Xwayland says it in parts of the display.
+        let far = |name, wanted: f64| (number(&line, name) - wanted).abs() > 0.05;
+        assert!(!far("x: ", place.0) && !far("y: ", place.1), "{line}");
+    };
+    touches((100.0, 120.0), "Down");
+    touches((110.0, 130.0), "Move");
     desk.finger(1, None);
     probe.wait_for(&["kind: Touch", "phase: Up"]);
 }
@@ -685,8 +748,16 @@ pub fn is_exact_at_every_scale(desk: &mut Desk) {
             let window = desk.find(480.0, height);
             points_exactly(desk, &mut probe, window);
         }
-        let new = desk.probe(&[("PROBE_SIZE", "400x200"), ("PROBE_LOG_FRAMES", "1")]);
-        desk.find(400.0, 200.0);
+        let new = desk.probe(&[("PROBE_SIZE", "401x203"), ("PROBE_LOG_FRAMES", "1")]);
+        // At a fraction it takes a size near that, so that it is as sharp at every place.
+        let lines = new.lines();
+        let mut lines = lines.iter().filter(|l| l.contains("Resized"));
+        let line = lines.rfind(|l| l.contains(&says(scale))).unwrap();
+        let (width, height) = (number(line, "width: "), number(line, "height: "));
+        assert!((width - 401.0).abs() <= 2.0 && (height - 203.0).abs() <= 3.0);
+        let whole = |v: f64| (v * scale).fract() == 0.0;
+        assert!(whole(width) && whole(height), "{line}");
+        desk.find(width, height);
         // Already the first picture was right.
         let lines = new.lines();
         let mut frames = lines.iter().filter(|l| l.starts_with("frame "));
@@ -701,6 +772,74 @@ fn says(scale: f64) -> String {
     format!("scale: {scale:?}")
 }
 
+/// Turns off the display that a window is on, and then on again.
+#[track_caller]
+pub fn survives_without_its_display(desk: &mut Desk) {
+    let scales: Vec<f64> = desk.displays.iter().map(|d| d.scale).collect();
+    let mut probe = desk.probe(&[]);
+    let window = desk.find(480.0, 320.0);
+    let other = 1 - window.display;
+    let mut left = scales.clone();
+    left[window.display] = 0.0;
+    desk.set_scales(&left);
+    probe.wait_for(&["Resized", &says(scales[other])]);
+    let moved = desk.find(480.0, 320.0);
+    assert_eq!(moved.display, other);
+    points_exactly(desk, &mut probe, moved);
+    desk.set_scales(&scales);
+    let back = desk.find(480.0, 320.0);
+    points_exactly(desk, &mut probe, back);
+}
+
+/// Fills the screen with a window, maximizes it, and hides it, with the probe's keys.
+#[track_caller]
+pub fn fills_the_screen_and_hides(desk: &mut Desk, bars: f64) {
+    const CONTROL: u32 = 29;
+    const F: u32 = 33;
+    const M: u32 = 50;
+    const H: u32 = 35;
+    let mut probe = desk.probe(&[]);
+    let start = desk.find(480.0, 320.0);
+    let (width, height) = (f64::from(SCREEN.0), f64::from(SCREEN.1));
+    desk.chord(CONTROL, F);
+    probe.wait_for(&["State", "maximized: false, fullscreen: true"]);
+    // GNOME says where the pointer is once it moves.
+    desk.point(100.0, 100.0);
+    desk.away();
+    desk.find(width, height);
+    desk.chord(CONTROL, F);
+    probe.wait_for(&["State", "fullscreen: false"]);
+    assert_eq!(desk.find(480.0, 320.0), start);
+    desk.chord(CONTROL, M);
+    probe.wait_for(&["State", "maximized: true, fullscreen: false"]);
+    let large = desk.find(width, height - bars);
+    desk.chord(CONTROL, F);
+    probe.wait_for(&["State", "fullscreen: true"]);
+    // GNOME says where the pointer is once it moves.
+    desk.point(100.0, 100.0);
+    desk.away();
+    desk.find(width, height);
+    desk.chord(CONTROL, F);
+    probe.wait_for(&["State", "maximized: true, fullscreen: false"]);
+    assert_eq!(desk.find(width, height - bars), large);
+    desk.chord(CONTROL, M);
+    probe.wait_for(&["State", "maximized: false"]);
+    assert_eq!(desk.find(480.0, 320.0), start);
+    desk.away();
+    let mut busy = desk.probe(&[("PROBE_ANIMATE", "1"), ("PROBE_LOG_FRAMES", "1")]);
+    desk.chord(CONTROL, H);
+    probe.wait_for(&["Focus(true)"]);
+    // Both are quiet now: one has nothing to do, and the other can't be seen.
+    std::thread::sleep(Duration::from_millis(500));
+    busy.forget();
+    let before = (probe.sleeps(), busy.sleeps());
+    std::thread::sleep(Duration::from_secs(2));
+    let woken = (probe.sleeps() - before.0, busy.sleeps() - before.1);
+    assert!(woken.0 <= 8 && woken.1 <= 8, "woken up {woken:?} times");
+    let frame = busy.wait(&["frame 1 "], Duration::ZERO);
+    assert_eq!(frame, None);
+}
+
 /// Drags a window by its title bar from one display to the other.
 #[track_caller]
 pub fn moves_to_the_other_display(desk: &mut Desk) {
@@ -710,7 +849,42 @@ pub fn moves_to_the_other_display(desk: &mut Desk) {
     let target = 1 - window.display;
     let there = desk.displays[target];
     let to = (there.left + 500.0, there.top + 300.0);
-    desk.drag(from, to);
+    // Half of it is on each display. Where it lies the picture has the pixels of one of them.
+    let border = if target == 0 { there.width } else { there.left };
+    // Nearer to the edge GNOME would put it on the half of the display.
+    let half = (border - 100.0, to.1);
+    desk.drag(from, half);
+    until("a half is sharp", || {
+        // GNOME takes the larger scale, and KDE that of the display with the middle of the window.
+        let lines = probe.lines();
+        let line = lines.iter().rfind(|l| l.contains("Resized")).unwrap();
+        let scale = number(line, "scale: ");
+        let mut displays = desk.displays.iter();
+        let sharp = displays.position(|d| d.scale == scale).unwrap();
+        let on = desk.displays[sharp];
+        let image = desk.picture(sharp);
+        let pixels = |v: f64| (v * on.scale).round() as i64;
+        let (left, top) = (half.0 - 200.0 - on.left, half.1 + 18.0 - on.top);
+        let (left, top) = (pixels(left), pixels(top));
+        // Every seventh pixel, a little away from the border.
+        let places = (8..pixels(320.0) - 8).step_by(7);
+        let places = places.flat_map(|y| (0..pixels(480.0)).step_by(7).map(move |x| (x, y)));
+        let seen = |x: i64| (4..image.width as i64 - 4).contains(&(left + x));
+        let mut count = 0;
+        let right = places.filter(|p| seen(p.0)).all(|(x, y)| {
+            count += 1;
+            let is = image.at((left + x) as usize, (top + y) as usize);
+            let wanted = color(
+                x as usize,
+                y as usize,
+                pixels(480.0) as usize,
+                pixels(320.0) as usize,
+            );
+            is.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 1)
+        });
+        right && count > 1000
+    });
+    desk.drag(half, to);
     let moved = desk.find(480.0, 320.0);
     assert_eq!(moved.display, target);
     probe.wait_for(&["Resized", &says(there.scale)]);
@@ -718,4 +892,38 @@ pub fn moves_to_the_other_display(desk: &mut Desk) {
     let near = (place.0 - to.0).abs() <= 1.0 && (place.1 - to.1).abs() <= 1.0;
     assert!(near, "{place:?} instead of {to:?}");
     points_exactly(desk, &mut probe, moved);
+}
+
+/// The probe as a program of X11, with the size that the settings of the desktop give it.
+#[track_caller]
+pub fn x11_works(desk: &mut Desk, scale: f64) {
+    if scale != 1.0 {
+        // KDE's settings say it there.
+        let mut command = desk.x11_command("xrdb");
+        command.arg("-merge").stdin(Stdio::piped());
+        let mut xrdb = command.spawn().unwrap();
+        let resources = format!("Xft.dpi: {}\n", 96.0 * scale);
+        let mut input = xrdb.stdin.take().unwrap();
+        input.write_all(resources.as_bytes()).unwrap();
+        drop(input);
+        assert!(xrdb.wait().unwrap().success());
+    }
+    let mut probe = Probe::start(desk.x11_command(probe_path("")), &[]);
+    probe.wait_for(&["open 1", &says(scale)]);
+    probe.wait_for(&["frame 1 "]);
+    let window = desk.find(480.0, 320.0);
+    points_exactly(desk, &mut probe, window);
+    probe.forget();
+    hears_its_user(desk, &mut probe, window);
+    // The X server has put the pointer where the finger was.
+    points_exactly(desk, &mut probe, window);
+    const CONTROL: u32 = 29;
+    const M: u32 = 50;
+    probe.forget();
+    desk.chord(CONTROL, M);
+    probe.wait_for(&["State", "maximized: true"]);
+    probe.wait_for(&["Resized", &format!("width: {:?}", desk.displays[0].width)]);
+    desk.chord(CONTROL, M);
+    probe.wait_for(&["State", "maximized: false"]);
+    desk.find(480.0, 320.0);
 }

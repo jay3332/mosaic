@@ -362,7 +362,7 @@ impl Wayland {
         let displays = self.outputs.iter().filter(on).map(|o| o.scale).max();
         let scale = exact.or(w.preferred_scale.or(displays).map(|s| s as f32));
         if let Some(scale) = scale.filter(|s| *s > 0.0)
-            && w.resize(w.metrics.size, scale)
+            && w.rescale(scale)
             && w.configured
         {
             let (id, metrics) = (w.id, w.metrics);

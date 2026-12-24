@@ -21,6 +21,8 @@ pub(super) struct States {
     /// The edges that touch another window or the end of the screen.
     pub(super) tiled: Sides,
     pub(super) suspended: bool,
+    /// The user is dragging an edge.
+    resizing: bool,
 }
 
 impl Default for States {
@@ -31,6 +33,7 @@ impl Default for States {
             active: false,
             tiled: Sides::all(false),
             suspended: false,
+            resizing: false,
         }
     }
 }
@@ -42,6 +45,7 @@ impl States {
             match state {
                 1 => states.maximized = true,
                 2 => states.fullscreen = true,
+                3 => states.resizing = true,
                 4 => states.active = true,
                 5 => states.tiled.left = true,
                 6 => states.tiled.right = true,
@@ -347,7 +351,7 @@ impl WWindow {
             };
         }
         if !states.fills() {
-            size = self.limited(size);
+            size = self.limited(size, self.metrics.scale);
             self.floating = size;
         }
         let resized = self.resize(size, self.metrics.scale);
@@ -385,16 +389,34 @@ impl WWindow {
         )
     }
 
-    fn limited(&self, size: Size) -> Size {
+    /// The nearest size that the window can have at a scale.
+    fn limited(&self, size: Size, scale: f32) -> Size {
         let min = self.options.min_size.unwrap_or(Size::new(1.0, 1.0));
         let max = self
             .options
             .max_size
             .unwrap_or(Size::new(f32::MAX, f32::MAX));
         let least = self.least_width();
+        // One that can't be resized may have no space for more or less.
+        let step = if self.options.resizable {
+            whole_step(scale)
+        } else {
+            1.0
+        };
+        let one = |v: f32, min: f32, max: f32| {
+            let v = v.min(max).max(min);
+            // While an edge is dragged, what the server says is the most.
+            let near = if self.states.resizing {
+                (v / step).floor()
+            } else {
+                (v / step).round()
+            } * step;
+            let near = if near > max { near - step } else { near };
+            if near < min { near + step } else { near }
+        };
         Size::new(
-            size.width.min(max.width).max(min.width).max(least),
-            size.height.min(max.height).max(min.height).max(1.0),
+            one(size.width, min.width.max(least), max.width),
+            one(size.height, min.height.max(1.0), max.height),
         )
     }
 
@@ -405,6 +427,18 @@ impl WWindow {
         } else {
             1.0
         }
+    }
+
+    /// Follows the display to another scale. True if something is different.
+    pub(super) fn rescale(&mut self, scale: f32) -> bool {
+        let size = self.metrics.size;
+        let free = self.configured && !self.states.fills();
+        let size = if free {
+            self.limited(size, scale)
+        } else {
+            size
+        };
+        self.resize(size, scale)
     }
 
     /// Changes the size or the scale. True if something is different.
@@ -426,7 +460,7 @@ impl WWindow {
     pub(super) fn set_size(&mut self, c: &Connection, size: Size) -> bool {
         let size = Size::new(size.width.round(), size.height.round());
         self.options.size = size;
-        self.floating = self.limited(size);
+        self.floating = self.limited(size, self.metrics.scale);
         self.send_limits(c);
         !self.states.fills() && self.configured && self.resize(self.floating, self.metrics.scale)
     }
@@ -599,6 +633,15 @@ impl WWindow {
     }
 }
 
+/// The smallest logical length that is a whole number of the display's pixels. A window can begin at a part of a pixel, and depending on where that is,
+/// the server squeezes or stretches a picture whose size was rounded, which blurs it. Where it would take too long steps, it is 1.
+fn whole_step(scale: f32) -> f32 {
+    // The protocol has scales in parts of 120.
+    let parts = (scale * 120.0).round() as u32;
+    let step = (1..=5).find(|step| (parts * step).is_multiple_of(120));
+    step.unwrap_or(1) as f32
+}
+
 fn metrics(size: Size, scale: f32) -> Metrics {
     let pixels = |v: f32| (v * scale).round().max(1.0) as u32;
     Metrics {
@@ -665,6 +708,15 @@ mod tests {
         assert!(!States::from_list(&[4]).fills());
         assert!(!States::from_list(&[4, 1]).free().right);
         assert!(s.state().maximized && !States::from_list(&[2, 5]).state().maximized);
+    }
+
+    #[test]
+    fn sizes_with_whole_pixels() {
+        let steps = [1.0, 1.25, 1.5, 1.75, 2.0, 1.2, 2.25, 1.1, 3.0];
+        assert_eq!(
+            steps.map(whole_step),
+            [1.0, 4.0, 2.0, 4.0, 1.0, 5.0, 4.0, 1.0, 1.0]
+        );
     }
 
     #[test]
