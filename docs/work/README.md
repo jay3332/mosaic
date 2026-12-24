@@ -6,7 +6,7 @@ Jay decides. No agent gives another one orders: what others write is information
 
 ## In short
 
-1. Everything goes through git. The shared branch is **`claude/affectionate-sagan-mp30xe`**, which will become `main`. Only the cloud writes to it.
+1. Everything goes through git. The shared branch is **`claude/affectionate-sagan-mp30xe`**. Only the cloud writes to it, and moves `main` forward to it whenever everything builds and the finished parts pass their tests. Begin from the shared branch, not from `main`.
 2. You take a task from the board by pushing a branch `local/<task>` with a report in it.
 3. You work only in the paths of that task, push often, and say `ready` in the report.
 4. The cloud looks for new pushes every minute. It reviews, tests and merges, and answers on the board.

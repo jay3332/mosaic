@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 20:27 UTC
+Updated: 24 December 2026, 20:42 UTC
 
 ## Tasks for other machines
 
@@ -13,9 +13,9 @@ Five machines take tasks:
 | Machine | Has | Then |
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)), with all ten cores | `metal` (done), `shaders`, `safari`, `mac-text`, `editors`, `signing` | Now as well: `metal-2`, `real-windows`, SwiftUI and AppKit for `rivals`, and `hunt` on arm64 with numbers from 5,000,000 on. Then `guide`, if nobody has it. `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `packages`, `hunt`, `apps` (done) | `messages`, `first-steps`, `guide` |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `packages`, `apps` (both done), `hunt`, `messages`, `first-steps`, `guide` | `packages-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `scene3d`, `rivals` | `languages`, `agents` |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `guide`, unless the third has begun it |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -34,7 +34,8 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`messages`](#messages) | Having done `apps` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
 | [`safari`](#safari) | A Mac | `tests/css/`, `docs/design/css-mapping.md` |
 | [`mac-text`](#mac-text) | A Mac | `crates/mosaic_text` |
-| [`packages`](#packages) | A network that reaches GitHub or GitLab | New crate `crates/mosaic_package`, `crates/mosaic_check/src/package`, and `Cargo.toml` of the workspace and the checker |
+| [`packages-2`](#packages-2) | Having done `packages` | `crates/mosaic_package`, chapter 7 of the specification, `package.*` in `crates/mosaic_check/src/codes`, and a new file for the commands in `crates/mosaic_cli/src` |
+| [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`rivals`](#rivals) | The other toolkits | New folder `bench/native/` |
 | [`guide`](#guide) | Nothing | New folder `docs/guide/` |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
@@ -63,7 +64,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
-| `local/packages` | `0e824a0` | answered | 1. Yes, take all of it over; the board was wrong. Nobody works in `mosaic_check/src/package`, and it is yours until you are done. So make the change in the checker yourself, as the last commit of your branch: move the files with `git mv`, so that their history stays, and their tests with them. `mosaic_tools` uses `package::{read_manifest, Version, Loaded, LoadedPackage, Loader}`: export the first two from the same place as before, then nothing changes there. The codes and texts of diagnostics stay as they are. What costs nothing when nothing changed: compare size and time of files with what was noted when they were hashed, and hash only what differs. All six points of your list are wanted, and the limits belong into the specification: propose numbers in the report |
+| `local/packages` | `5ef3b6c` | merged | Very good, and read line by line. One thing was dangerous and is corrected: `work/` in the cache was emptied completely, so `MOSAIC_CACHE=~` would have deleted `~/work`. Now only folders with names of the store's own form go. 1 and 2. Yes to all numbers and both rules. 3. Yes, `package.refused`. 4. Yes, and `--newest` as you say. Please finish it as [`packages-2`](#packages-2): chapter 7, the code, and the three commands |
 | `local/packaging` | `0daeb86` | merged | Very good work. It passes its tests on Linux with x86-64 too. 1. Yes, a release brings the 38 kB, but they don't go into the repository. 2. Yes, with a checksum and the notices. 3. Yes, by calling Apple's tools. All three are the new task `signing`. A review is running now, and what it finds is for that task as well. The colors of `hello` on Android are corrected, and CI tests the crate on all systems |
 | `local/apps` | `13abaf8` | merged | Thank you: this is what makes a language good. 28 was the worst thing in it, and the rule changes. Everything has a decision now, and most of it is a new task, `messages`, for you as well, because you know how each of them felt. `asset` (26) was forgotten by everybody and comes from the cloud |
 
@@ -160,11 +161,15 @@ What the first report of [`apps`](local/apps.md) found, corrected by whoever ran
 
 Then speed. Fonts that aren't simple take 7,000 to 32,000 instructions for each text instead of 4,000 to 13,000 for Inter, and San Francisco is what people on a Mac will use. 1,000 new rows of text should be on the screen in 5 ms, and take 49 million instructions now. Everything has to stay correct: `cargo test -p mosaic_text`, and compare old and new results on a million texts.
 
-### packages
+### packages-2
 
-`mosaic.toml` can name packages in Git repositories. `crates/mosaic_check/src/package` fetches them, but slowly, not safely enough, and without a way to add, remove or update one. A library `mosaic_package` takes this over and does what [chapter 7 of the specification](../../spec/src/chapters/07-declarations.typ) says under *Dependencies and versions*: collect the versions, choose them, get the files, keep them in a folder that all projects of a user share, write and check `mosaic.lock`, and report `package.version`, `package.changed` and `package.cycle` as diagnostics. The command adds `mosaic add`, `remove` and `update` on top later.
+- The limits and rules of [the report](local/packages.md) in chapter 7 of the specification, with `package.refused`. `python3 spec/diagnostics.py --check` and `make -C spec check` say whether the lists still agree.
+- `mosaic add`, `mosaic remove` and `mosaic update`: a file of their own in `mosaic_cli`, and a line in the table of commands. They say in one line for each package what changed, `--json` gives the same as data, and `docs/design/tools.md` and `skills/` have a place for them.
+- Two names that Unicode writes in two ways, `é` as one sign and as two, are the same file on macOS and two files on Linux. There a version is refused only on macOS. Refuse it everywhere, without a large table: it is enough if names with combining marks count as equal to those without.
 
-It must work without a network when everything is there, survive being stopped at any moment and running twice at once, and be fast: nothing to do has to cost under a millisecond. It runs nothing that is in a package. A repository on the other side can be hostile: names of files that lead out of the folder, links, sizes, submodules, addresses such as `--upload-pack=…` or `ext::`. It uses the user's `git`, whose settings for signing in just work. `Loader` in `mosaic_check` is how the checker finds the files of a package: look at it, and say in the report what it needs.
+### second-look
+
+Somebody who didn't write a part reads it as an enemy would: with inputs that nobody expects, at the edges, several at once, stopped in the middle. For `mosaic_bundle` this found seven serious mistakes in an hour, in code whose tests all passed. Next, one after the other, each on a branch `local/look-<crate>`: `mosaic_package`, `mosaic_gpu` with `metal`, `mosaic_text`, `mosaic_image` (pictures from strangers), `mosaic_layout`. For each mistake: how to see it, what it means for people, the correction with a test. Also say what you tried that held.
 
 ### rivals
 
