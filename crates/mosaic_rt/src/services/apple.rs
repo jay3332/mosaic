@@ -58,12 +58,14 @@ pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
     })
 }
 
+#[cfg(target_os = "macos")]
+const SCRIPT: &str = "on run argv
+display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)
+end run";
+
 /// For a program that isn't installed, as while it is written: the system's own tool shows the message.
 #[cfg(target_os = "macos")]
 fn notify_as_script(app: &str, title: &str, text: &str) -> bool {
-    const SCRIPT: &str = "on run words
-display notification (item 1 of words) with title (item 2 of words) subtitle (item 3 of words)
-end run";
     let mut command = std::process::Command::new("/usr/bin/osascript");
     command.args(["-e", SCRIPT, text, app, title]);
     command.output().is_ok_and(|output| output.status.success())
@@ -146,5 +148,23 @@ pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
         let _: () =
             msg_send![&root, presentViewController: &*sheet, animated: true, completion: done];
         true
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn the_script_for_messages_has_no_mistakes() {
+        // Only looks at it: a message would be seen by whoever runs the tests.
+        let to = std::env::temp_dir().join(format!("mosaic-message-{}.scpt", std::process::id()));
+        let mut command = std::process::Command::new("/usr/bin/osacompile");
+        let done = command.args(["-e", super::SCRIPT, "-o"]).arg(&to).output();
+        let done = done.expect("it is a part of macOS");
+        let _ = std::fs::remove_file(&to);
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
     }
 }
