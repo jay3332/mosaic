@@ -20,7 +20,7 @@ use std::{env, fs, io, thread};
 
 use super::Problem;
 use super::sha256;
-use super::tree::{Entry, Tree, show};
+use super::tree::{Entry, Tree, brief, show};
 use super::version::Version;
 
 type Get<T> = Result<T, Problem>;
@@ -459,8 +459,7 @@ pub(crate) fn first_error(text: &[u8]) -> String {
     let line = line
         .trim_start_matches("fatal: ")
         .trim_start_matches("error: ");
-    let plain: String = line.chars().filter(|c| !c.is_control()).take(400).collect();
-    without_password(&plain)
+    without_password(&brief(line))
 }
 
 /// Takes names and passwords out of the addresses in a text.

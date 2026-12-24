@@ -13,6 +13,7 @@ use super::manifest::{Dependency, Manifest, Source, read_manifest};
 use super::resolve::{Choice, Wanted, choose};
 use super::store::{Files, Needed, Store, replace, same_repository};
 use super::toml::{CODE, quote};
+use super::tree::{brief, show};
 use super::version::Version;
 
 /// How many repositories are fetched at once.
@@ -509,7 +510,8 @@ impl Finding<'_> {
     }
 
     fn remote_error(&mut self, span: Span, name: &str, message: &str) {
-        let error = Diagnostic::error(CODE, span, format!("`{name}` can't be used: {message}"));
+        let message = format!("{} can't be used: {}", show(name), brief(message));
+        let error = Diagnostic::error(CODE, span, message);
         if !self.out.diagnostics.contains(&error) {
             self.out.diagnostics.push(error);
         }
@@ -647,7 +649,7 @@ pub(crate) fn read_remote(folder: &Path) -> Result<Manifest, String> {
         .map_err(|_| "its `mosaic.toml` can't be read: it isn't UTF-8")?;
     let (manifest, errors) = read_manifest(FileId(0), text);
     match errors.first() {
-        Some(error) => Err(format!("in its `mosaic.toml`, {}", error.message)),
+        Some(error) => Err(brief(&format!("in its `mosaic.toml`, {}", error.message))),
         None => Ok(manifest),
     }
 }
@@ -658,7 +660,7 @@ fn describe(
     version: Version,
     locked: Option<&LockedVersion>,
 ) -> Diagnostic {
-    let name = &asked.name;
+    let name = &brief(&asked.name);
     let error = |message: String| Diagnostic::error("package.version", asked.span, message);
     let mut result = match problem {
         Problem::NoTag(versions) => {
@@ -728,7 +730,7 @@ fn describe(
         )),
     };
     if let Some(by) = &asked.by {
-        result = result.note(format!("`{by}` asks for it."));
+        result = result.note(format!("{} asks for it.", show(by)));
     }
     result
 }

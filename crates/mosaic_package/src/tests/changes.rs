@@ -295,6 +295,30 @@ fn adding_something_broken() {
     assert!(why(folder.add(&folder.url("nowhere"), None)).contains("can't be used: `git` says: "));
 }
 
+/// Whoever adds a package reads what is wrong with it, and not a book.
+#[test]
+fn a_stranger_who_talks_too_much() {
+    let folder = Folder::new("talks");
+    let long = "x\\u001b".repeat(1000);
+    folder.release("charts", "1.0.0", &format!("\"{long}\" = 1\n"));
+    folder.release(
+        "charts",
+        "2.0.0",
+        &format!(
+            "[dependencies]\n{} = {{ git = \"{}\", version = \"9\" }}\n",
+            "x".repeat(10_000),
+            folder.url("charts")
+        ),
+    );
+    folder.app("");
+    for (version, begin) in [("1", "`file://"), ("2", "`xxxxx")] {
+        let message = why(folder.add(&format!("{}@{version}", folder.url("charts")), None));
+        assert!(message.starts_with(begin), "{message}");
+        assert!(message.len() < 1000, "{} letters", message.len());
+        assert!(!message.contains(char::is_control));
+    }
+}
+
 #[test]
 fn removing() {
     let folder = Folder::new("removing");

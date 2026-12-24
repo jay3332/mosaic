@@ -152,3 +152,13 @@ pub(crate) fn show(text: &str) -> String {
     }
     format!("`{shown}`")
 }
+
+/// The same for a sentence with names or messages of others in it: nobody reads more than this.
+pub(crate) fn brief(text: &str) -> String {
+    let mut plain = text.chars().filter(|c| !c.is_control());
+    let mut shown: String = plain.by_ref().take(400).collect();
+    if plain.next().is_some() {
+        shown.push('…');
+    }
+    shown
+}
