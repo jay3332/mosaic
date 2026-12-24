@@ -18,6 +18,7 @@ impl App for Program {
 - **Frames** are drawn only when asked for with `request_frame`, or when the system needs one. They come at the rhythm of the display, and
   `target.time` is when the picture will be seen. `target` is a buffer of premultiplied pixels that says how old its content is: `catch_up()`
   brings it up to date, then only what changed has to be painted, and the returned `Damage` says what to present.
+- **Metal at 144 Hz** shows a picture about 30 ms after its frame begins, measured on an M1 Max. Before the thread for display links it was about 20 ms.
 - **GPU**: with `Presentation::External` the frame has no pixels, and `cx.raw_window(id)` gives the handles of `raw-window-handle`. The rhythm of
   frames is the same.
 - **Our own GPU renderer**: with the feature `gpu`, `gpu::Graphics` decides whether `mosaic_gpu` can paint a window, does so, and lets it go on with pixels
