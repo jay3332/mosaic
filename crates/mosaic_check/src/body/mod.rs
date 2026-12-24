@@ -369,7 +369,10 @@ impl<'c, 'a> Body<'c, 'a> {
         self.frame().effects.push(Effect { kind, span });
         // What a `Write` changes is known where it is written.
         let changes = match kind {
-            EffectKind::Call(func) => self.c.may_change_state(func),
+            EffectKind::Call(func) => {
+                self.c.uses(Mention::Func(func));
+                self.c.may_change_state(func)
+            }
             EffectKind::Emit(_)
             | EffectKind::Action
             | EffectKind::Wait
@@ -382,6 +385,7 @@ impl<'c, 'a> Body<'c, 'a> {
     }
 
     fn mention(&mut self, what: Mention, span: Span) {
+        self.c.uses(what);
         self.frame().uses.push((what, span));
     }
 

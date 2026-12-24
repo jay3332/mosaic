@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome, Why};
 use mosaic_ir::{Expr, FuncId, GlobalId, Ty, TyId, TypeTable};
 
-use crate::checker::{Checker, Mention};
+use crate::checker::{Checker, GlobalState, Mention};
 use crate::effects::{Effect, EffectKind, does_what};
 use crate::hash::Map;
 
@@ -287,7 +287,10 @@ impl<'a> Checker<'a> {
         let mut is_generic = false;
         let mut evaluator = Evaluator::new(&self.program, STEPS);
         let everything = !proofs.is_empty();
-        let all = (0..self.globals.len()).map(|i| GlobalId(i as u32));
+        let all = self.globals.iter_enumerated();
+        // Those of the library that nothing uses may have no value yet.
+        let all = all.filter(|(_, g)| g.state == GlobalState::Done);
+        let all = all.map(|(id, _)| id);
         let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;

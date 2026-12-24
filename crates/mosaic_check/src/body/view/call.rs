@@ -91,6 +91,7 @@ impl<'a> Body<'_, 'a> {
         let Some(comp) = call.sig.comp() else {
             return;
         };
+        self.c.uses_comp(comp);
         let props = self.props(&call, &styling.own, slot);
         let mut usage = CompUse {
             comp,
@@ -629,6 +630,9 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn service_arguments(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
+        if let Some(comp) = sig.comp() {
+            self.c.uses_comp(comp);
+        }
         let callee = Callee {
             sig: sig.sig.clone(),
             known: Vec::new(),

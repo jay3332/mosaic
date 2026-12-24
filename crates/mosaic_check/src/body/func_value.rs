@@ -249,6 +249,7 @@ impl<'a> Body<'_, 'a> {
         func.ret = call.ret;
         func.is_async = call.is_async;
         func.body = FuncBody::Expr(code);
+        self.c.uses(Mention::Func(call.func));
         let info = &mut self.c.funcs[id];
         info.uses.push((Mention::Func(call.func), span));
         info.effects.push(Effect {
