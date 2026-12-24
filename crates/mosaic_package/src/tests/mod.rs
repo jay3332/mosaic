@@ -752,6 +752,40 @@ by = "ana"
     assert_eq!((lock.versions.len(), errors.len()), (0, 1));
 }
 
+/// Another version of these tools, or a person, may write the same in another way or more of it.
+#[test]
+fn a_lock_that_others_wrote_in_their_way() {
+    let entry = |version: &str| {
+        format!(
+            "git = \"https://a.b/c\"\nversion = \"{version}\"\ncommit = \"{}\"\nhash = \"sha256:00\"\n",
+            "0123456789".repeat(4)
+        )
+    };
+    let tables = "[kernel.blur]\nsizes = [\n[1, 2],\n[3, 4],\n]\nabout = '''\n[package]\n'''\n\n  [ \"kernel\" . x ] # [package]\na = 1\n";
+    let text = format!(
+        "[[ package ]] # one\n{}signed = \"x\"\n[package.signature]\nby = \"ana\"\n\n  [[\"package\"]]\n{}[package.signature]\nby = \"bob\"\n\n{tables}",
+        entry("1.0.0"),
+        entry("1.1.0"),
+    );
+    let (mut lock, errors) = lock::Lock::read(FILE, &text);
+    assert_eq!(errors, []);
+    assert_eq!(lock.versions.len(), 2);
+    let written = lock.write();
+    assert_eq!(written.matches("git = ").count(), 2, "{written}");
+    let (again, errors) = lock::Lock::read(FILE, &written);
+    assert_eq!(errors, [], "{written}");
+    assert_eq!(again.versions, lock.versions);
+    assert_eq!(again.write(), written);
+
+    assert_eq!(lock.section("kernel"), tables.trim());
+    lock.set_section("kernel", "");
+    assert_eq!(lock.section("kernel"), "");
+
+    // Nothing could be added to this list.
+    let (_, errors) = lock::Lock::read(FILE, "package = []\n");
+    assert_eq!(errors.len(), 1);
+}
+
 #[test]
 fn hashes_are_sha_256() {
     assert_eq!(

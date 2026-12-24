@@ -143,10 +143,25 @@ impl Table {
 
 /// Reads a file. After a mistake it goes on with the next line, so what could be read is always there.
 pub fn read(file: FileId, text: &str) -> (Table, Vec<Diagnostic>) {
+    let (table, _, errors) = read_all(file, text);
+    (table, errors)
+}
+
+/// A line such as `[a.b]` or `[[a]]`.
+pub(crate) struct Header {
+    /// Where the line starts.
+    pub start: usize,
+    /// The parts of the key.
+    pub path: Vec<String>,
+}
+
+/// The same with the headers.
+pub(crate) fn read_all(file: FileId, text: &str) -> (Table, Vec<Header>, Vec<Diagnostic>) {
     let mut reader = Reader {
         file,
         text,
         at: 0,
+        headers: Vec::new(),
         errors: Vec::new(),
     };
     let table = reader.document();
@@ -165,7 +180,7 @@ pub fn read(file: FileId, text: &str) -> (Table, Vec<Diagnostic>) {
         // The others only say what these lines aren't.
         errors = vec![error];
     }
-    (table, errors)
+    (table, reader.headers, errors)
 }
 
 /// The first line that `git` has put into a file where two branches changed the same lines.
@@ -202,6 +217,7 @@ struct Reader<'a> {
     file: FileId,
     text: &'a str,
     at: usize,
+    headers: Vec<Header>,
     errors: Vec<Diagnostic>,
 }
 
@@ -263,6 +279,10 @@ impl Reader<'_> {
             return self.expected(&format!("{bracket} at the end of the header"));
         }
         let span = self.span(start, self.at);
+        self.headers.push(Header {
+            start: self.text[..start].rfind('\n').map_or(0, |end| end + 1),
+            path: path.iter().map(|(key, _)| key.clone()).collect(),
+        });
         let Some(((last, last_span), outer)) = path.split_last() else {
             return Err(Lost);
         };

@@ -9,8 +9,11 @@ use std::collections::hash_map::Entry;
 use mosaic_base::{Diagnostic, FileId, Span};
 
 use super::store::same_repository;
-use super::toml::{self, CODE, quote};
+use super::toml::{self, CODE, Header, quote};
 use super::version::Version;
+
+/// The name of the list in the file.
+const PACKAGE: &str = "package";
 
 /// Written at the top of a new file.
 const TITLE: &str =
@@ -44,19 +47,24 @@ pub struct Lock {
 impl Lock {
     /// Reads the text of the file.
     pub fn read(file: FileId, text: &str) -> (Self, Vec<Diagnostic>) {
-        let (table, mut errors) = toml::read(file, text);
+        let (table, headers, mut errors) = toml::read_all(file, text);
         // Entries can look wrong only because of a line that can't be read.
         let count = errors.len();
         let mut versions = Vec::new();
-        let packages = table.get("package");
-        if let Some(value) = packages.filter(|value| value.as_array().is_none()) {
-            let message = "`package` in `mosaic.lock` is a list, so its header is `[[package]]`";
-            errors.push(Diagnostic::error(CODE, value.span, message).note(AGAIN));
-        }
-        let packages = packages.and_then(toml::Value::as_array);
+        // Even an empty list in brackets would be in the way of the headers.
+        let has_headers = headers.iter().any(|header| header.path == [PACKAGE]);
+        let packages = match table.get(PACKAGE) {
+            None => &[],
+            Some(value) => value.as_array().filter(|_| has_headers).unwrap_or_else(|| {
+                let message =
+                    "`package` in `mosaic.lock` is a list, so its header is `[[package]]`";
+                errors.push(Diagnostic::error(CODE, value.span, message).note(AGAIN));
+                &[]
+            }),
+        };
         // Where each version of a repository stands.
         let mut places: HashMap<(String, Version), (usize, Span)> = HashMap::new();
-        for package in packages.unwrap_or_default() {
+        for package in packages {
             let text = |key| package.as_table()?.get(key)?.as_str();
             let is_hex =
                 |text: &&str| text.len() >= 40 && text.bytes().all(|b| b.is_ascii_hexdigit());
@@ -103,15 +111,16 @@ impl Lock {
             errors.truncate(count);
         }
         versions.sort();
-        let rest = without(text, |header| header == "[[package]]");
+        let rest = without(text, &headers, |name| name == Some(PACKAGE));
         (Self { versions, rest }, errors)
     }
 
     /// The text for the file.
     pub fn write(&self) -> String {
         // What stands before the first table stays there.
-        let top = without(&self.rest, |header| !header.is_empty());
-        let tables = without(&self.rest, str::is_empty);
+        let headers = headers(&self.rest);
+        let top = without(&self.rest, &headers, |name| name.is_some());
+        let tables = without(&self.rest, &headers, |name| name.is_none());
         let mut blocks = Vec::new();
         if !top.contains(TITLE) {
             blocks.push(TITLE.to_owned());
@@ -133,14 +142,16 @@ impl Lock {
 
     /// The lines of the tables whose name starts with `name`, such as `[kernel.blur]` for `kernel`, with their headers.
     pub fn section(&self, name: &str) -> String {
-        without(&self.rest, |header| !belongs(header, name))
+        let headers = headers(&self.rest);
+        without(&self.rest, &headers, |other| other != Some(name))
             .trim()
             .to_owned()
     }
 
     /// Puts other tables in the place of those whose name starts with `name`. `text` has their headers.
     pub fn set_section(&mut self, name: &str, text: &str) {
-        let mut rest = without(&self.rest, |header| belongs(header, name))
+        let headers = headers(&self.rest);
+        let mut rest = without(&self.rest, &headers, |other| other == Some(name))
             .trim_end()
             .to_owned();
         if !text.trim().is_empty() {
@@ -154,29 +165,23 @@ impl Lock {
     }
 }
 
-/// Whether `[kernel.blur]` or `[[kernel]]` is of `kernel`.
-fn belongs(header: &str, name: &str) -> bool {
-    let inside = header.trim_start_matches('[').trim_start();
-    inside
-        .strip_prefix(name)
-        .is_some_and(|rest| rest.trim_start().starts_with(['.', ']']))
+fn headers(text: &str) -> Vec<Header> {
+    toml::read_all(FileId(0), text).1
 }
 
-/// The lines of a file that aren't in the tables with some headers. What stands before the first header belongs to a
-/// header that is empty.
-///
-/// The files are written by tools, so no string has a line that looks like a header.
-fn without(text: &str, unwanted: impl Fn(&str) -> bool) -> String {
+/// The lines of a file that aren't in tables with some names, which are the first parts of their headers. What stands
+/// before the first header has no name.
+fn without(text: &str, headers: &[Header], unwanted: impl Fn(Option<&str>) -> bool) -> String {
     let mut kept = String::new();
-    let mut keep = !unwanted("");
-    for line in text.split_inclusive('\n') {
-        if line.starts_with('[') {
-            let header = line.split('#').next().unwrap_or_default().trim_end();
-            keep = !unwanted(header);
+    let (mut name, mut start) = (None, 0);
+    for header in headers {
+        if !unwanted(name) {
+            kept.push_str(&text[start..header.start]);
         }
-        if keep {
-            kept.push_str(line);
-        }
+        (name, start) = (header.path.first().map(String::as_str), header.start);
+    }
+    if !unwanted(name) {
+        kept.push_str(&text[start..]);
     }
     kept
 }

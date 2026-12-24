@@ -144,6 +144,10 @@ fn a_lock_that_somebody_changed() {
         ),
         (
             format!("package = [5]\n{}", lock.replace(entry, "")),
+            "`package` in `mosaic.lock` is a list, so its header is `[[package]]`",
+        ),
+        (
+            lock.replace("hash = ", "hush = "),
             "a package in `mosaic.lock` has a `git`, `version`, `commit` and `hash`",
         ),
         // What is left when somebody takes both sides of a merge.
