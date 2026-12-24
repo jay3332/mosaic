@@ -86,7 +86,8 @@ changes (mode 2031).
   (`ESC[K`, `ESC[X`, `ESC[b`) where that is shorter. When something scrolls, the terminal moves the lines itself if that leaves less to send, with margins at
   the sides where it has them. Updates of more than 256 bytes are shown at once (mode 2026).
 - **Input** is Kitty's protocol for keys if the terminal has it, else `modifyOtherKeys`, else the old sequences. Where Escape may be a key or a start, it is
-  the key after 25 ms (60 ms through SSH). Sequences may come in any pieces, and what isn't understood is dropped.
+  the key after 25 ms (60 ms through SSH). Sequences may come in any pieces, and what isn't understood is dropped. Alt with Left, Right, Backspace
+  and Delete, or `ESC b`, `ESC f` and `ESC d`, count as the same keys with Control if the program has no use for them: so Option moves by words on a Mac.
 - **The clipboard** is written with OSC 52 and with `wl-copy`, `xclip`, `xsel`, `pbcopy`, the buffer of tmux, or the system on Windows. It is read with these, or with OSC 52; if nobody
   answers, the program gets what it copied itself.
 - **The end** is always clean: after `quit`, a panic, a signal, a crash, and while stopped with Ctrl+Z. Handlers for signals only write bytes that were made
@@ -119,11 +120,12 @@ layout, input and editing is about 300 kB, this crate 120 kB, and the part of `s
 | --- | --- |
 | The emulator in `tests/terminal/emulator.rs` | Understands exactly what is sent, and panics at anything else. After each of many random changes to random scenes, it has to show the same as if everything was sent afresh. |
 | tmux 3.4 | 600 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
+| tmux 3.7c on macOS 26.3 | 600 random programs. `tasks` and `ask` with keys, the mouse, new sizes, Ctrl+Z, `SIGSTOP`, signals and crashes, from zsh, bash and fish. |
 | xterm 390 | 200 random programs (`MOSAIC_REAL=xterm`). `tasks` and programs in Mosaic with most of `std/ui` by hand, dark and light, with pictures. |
 | Real pseudo-terminals, `script` | Start, end, panic, crash, signals, Ctrl+Z, resizing, output into files (`tests/terminal/ends.rs`). |
 
 Not tried, only written by what they document: Kitty, Ghostty, WezTerm, iTerm2, foot, Alacritty, the terminal of VS Code, Windows Terminal and the console of
-Windows, the terminals of macOS, GNOME and KDE. The code for Windows is compiled, but has never run.
+Windows, the terminals of macOS, GNOME and KDE. What Ghostty 1.4 and the terminal of macOS 26 send for Option and Command comes from their own tables of keys. The code for Windows is compiled, but has never run.
 
 ```sh
 cargo test -p mosaic_tui
