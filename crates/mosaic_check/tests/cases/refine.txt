@@ -27,7 +27,7 @@ func k(p: Percent, q: Percent) -> Percent = (p + q) / 2
 >>   note: for example, 101 doesn't fit
 >>   note: `Percent.from(n)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 100: 2:29 `n` -> `clamp(n, 0, 100)`
->> refine.unproved 7:33 `p + 1`: this can be 1 to 101, and `Percent` is only for `self >= 0 && self <= 100`
+>> refine.unproved 7:33 `p + 1`: this can be up to 101, and `Percent` is only for `self >= 0 && self <= 100`
 >>   note: for example, it is 101 when `p` is 100
 >>   note: `Percent.from(p + 1)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 100: 7:33 `p + 1` -> `clamp(p + 1, 0, 100)`
@@ -50,11 +50,11 @@ func c() -> List<Percent> {
   while i <= 100 { all.push(i); i += 1 }
   return all
 }
->> refine.unproved 9:30 `i`: this can be 0 to 101, and `Percent` is only for `self >= 0 && self <= 100`
+>> refine.unproved 9:30 `i`: this can be up to 101, and `Percent` is only for `self >= 0 && self <= 100`
 >>   note: for example, 101 doesn't fit
 >>   note: `Percent.from(i)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 100: 9:30 `i` -> `clamp(i, 0, 100)`
->> refine.unproved 15:29 `i`: this can be at most 100, and `Percent` is only for `self >= 0 && self <= 100`
+>> refine.unproved 15:29 `i`: this can be below 0, and `Percent` is only for `self >= 0 && self <= 100`
 >>   note: for example, -1 doesn't fit
 >>   note: `Percent.from(i)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 100: 15:29 `i` -> `clamp(i, 0, 100)`
@@ -103,7 +103,7 @@ func e(p: Positive) -> Small = p
 func f(p: Positive) -> Small = if p < 10 { p } else { 1 }
 >> refine.unproved 4:18 `10`: `10` isn't a `Small`, which is only for `self < 10`
 >> refine.unproved 5:18 `0`: `0` isn't a `Small`, which is only for `self < 10`
->> refine.unproved 7:32 `p`: this can be at least 1, and `Small` is only for `self < 10`
+>> refine.unproved 7:32 `p`: this can be above 9, and `Small` is only for `self < 10`
 >>   note: for example, 10 doesn't fit
 >>   note: `Small.from(p)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 1 to 9: 7:32 `p` -> `clamp(p, 1, 9)`
@@ -171,7 +171,7 @@ func c(n: int) -> Percent = if n in 0..=100 { n } else { 50 }
 >>   fix (certain): write `&&`: 1:36 `and` -> `&&`
 >> syntax.operator 3:12 `or`: `or` is written `||`
 >>   fix (certain): write `||`: 3:12 `or` -> `||`
->> refine.unproved 8:10 `n`: this can be at least 0, and `Percent` is only for `0 <= self and self <= 100`
+>> refine.unproved 8:10 `n`: this can be above 100, and `Percent` is only for `0 <= self and self <= 100`
 >>   note: for example, 101 doesn't fit
 >>   note: `Percent.from(n)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 100: 8:10 `n` -> `clamp(n, 0, 100)`
@@ -220,7 +220,42 @@ func d(song: Song) -> Song = song.with(volume: song.volume + 1)
 >>   note: for example, 11 doesn't fit
 >>   note: `Volume.from(n)` gives a `Volume?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 10: 5:39 `n` -> `clamp(n, 0, 10)`
->> refine.unproved 7:48 `song.volume + 1`: this can be 1 to 11, and `Volume` is only for `0 <= self and self <= 10`
+>> refine.unproved 7:48 `song.volume + 1`: this can be up to 11, and `Volume` is only for `0 <= self and self <= 10`
 >>   note: for example, it is 11 when `song.volume` is 10
 >>   note: `Volume.from(song.volume + 1)` gives a `Volume?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 10: 7:48 `song.volume + 1` -> `clamp(song.volume + 1, 0, 10)`
+
+## which end a value misses
+type Minutes = int where self >= 0 && self <= 1440
+type Tilt = int where self >= -45 && self <= 45
+type Share = float where self > 0.0 && self < 1.0
+struct Event { start: Minutes, length: Minutes }
+func end(e: Event, shift: int) -> Minutes = min(e.start + shift, 1440)
+func late(e: Event) -> Minutes = e.start + e.length
+func early(e: Event) -> Minutes = e.start - e.length
+func both(e: Event) -> Tilt = e.start - e.length
+func far(e: Event, n: int) -> Tilt = max(n, 3)
+func some(x: float) -> Share { if x >= 0.0 && x <= 1.0 { return x }; return 0.5 }
+>> refine.unproved 5:45 `min(e.start + shift, 1440)`: this can be below 0, and `Minutes` is only for `self >= 0 && self <= 1440`
+>>   note: for example, it is -1 when `shift` is -1 and `e.start` is 0
+>>   note: `Minutes.from(min(e.start + shift, 1440))` gives a `Minutes?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 1440: 5:45 `min(e.start + shift, 1440)` -> `clamp(min(e.start + shift, 1440), 0, 1440)`
+>> refine.unproved 6:34 `e.start + e.length`: this can be up to 2880, and `Minutes` is only for `self >= 0 && self <= 1440`
+>>   note: for example, it is 1441 when `e.start` is 1440 and `e.length` is 1
+>>   note: `Minutes.from(e.start + e.length)` gives a `Minutes?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 1440: 6:34 `e.start + e.length` -> `clamp(e.start + e.length, 0, 1440)`
+>> refine.unproved 7:35 `e.start - e.length`: this can be down to -1440, and `Minutes` is only for `self >= 0 && self <= 1440`
+>>   note: for example, it is -1 when `e.start` is 0 and `e.length` is 1
+>>   note: `Minutes.from(e.start - e.length)` gives a `Minutes?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 1440: 7:35 `e.start - e.length` -> `clamp(e.start - e.length, 0, 1440)`
+>> refine.unproved 8:31 `e.start - e.length`: this can be -1440 to 1440, and `Tilt` is only for `self >= -45 && self <= 45`
+>>   note: for example, it is 46 when `e.start` is 46 and `e.length` is 0
+>>   note: `Tilt.from(e.start - e.length)` gives a `Tilt?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from -45 to 45: 8:31 `e.start - e.length` -> `clamp(e.start - e.length, -45, 45)`
+>> refine.unproved 9:38 `max(n, 3)`: this can be above 45, and `Tilt` is only for `self >= -45 && self <= 45`
+>>   note: for example, it is 46 when `n` is 46
+>>   note: `Tilt.from(max(n, 3))` gives a `Tilt?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from -45 to 45: 9:38 `max(n, 3)` -> `clamp(max(n, 3), -45, 45)`
+>> refine.unproved 10:65 `x`: this can be 0 to 1, and `Share` is only for `self > 0.0 && self < 1.0`
+>>   note: for example, 1 doesn't fit
+>>   note: `Share.from(x)` gives a `Share?`, which is `none` for other values; an `if` with the condition shows it too
