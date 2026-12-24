@@ -25,9 +25,22 @@ pub(crate) fn run(command: &mut Command, tool: &str, install: &str) -> Result<St
             install: crate::android::java(),
         });
     }
-    // Java's own warnings and the lines of a stack say nothing about what went wrong.
-    let noise =
-        |l: &str| l.trim().is_empty() || l.starts_with("WARNING: ") || l.starts_with("\tat ");
+    // The tools of Android are scripts that start `java`, and this is how a shell says that it isn't there.
+    if cfg!(unix) && output.status.code() == Some(127) {
+        return Err(Error::Missing {
+            tool: format!("Something that {tool} starts, mostly Java,"),
+            install: crate::android::java(),
+        });
+    }
+    // Java's own warnings and the lines of a stack say nothing about what went wrong. And what Java has picked up from the environment can have
+    // passwords in it.
+    let noise = |l: &str| {
+        l.trim().is_empty()
+            || l.starts_with("WARNING: ")
+            || l.starts_with("\tat ")
+            || l.starts_with("\t... ")
+            || l.trim_start_matches("NOTE: ").starts_with("Picked up ")
+    };
     let lines: Vec<&str> = text.lines().filter(|l| !noise(l)).collect();
     Err(Error::Tool {
         tool: tool.to_owned(),
@@ -86,6 +99,23 @@ impl Drop for Folder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn messages_have_no_passwords() {
+        let script = |text: &str| {
+            let mut shell = Command::new("sh");
+            run(shell.args(["-c", text]), "`it`", "").unwrap_err()
+        };
+        let error = script(
+            "echo 'Picked up JAVA_TOOL_OPTIONS: -Dpassword=SECRET' >&2
+             echo 'NOTE: Picked up JDK_JAVA_OPTIONS: -Dpassword=SECRET' >&2
+             echo 'It is broken' >&2; exit 1",
+        );
+        assert_eq!(error.to_string(), "`it` failed: It is broken");
+        let error = script("exit 127");
+        assert!(matches!(&error, Error::Missing { .. }), "{error}");
+    }
 
     #[test]
     fn temporary_folders_have_names_of_their_own() {
