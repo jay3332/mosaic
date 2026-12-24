@@ -75,6 +75,8 @@ const openKept = id => {
   return true;
 };
 
+/** Once is enough. */
+let isWarned = false;
 /** Keeps the program in this browser, once somebody has changed it. */
 const keep = () => {
   clearTimeout(keeping);
@@ -87,7 +89,7 @@ const keep = () => {
     now.id = undefined;
     if (now.example) setItem('last', `example:${now.example}`);
   } else {
-    if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now() })) notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
+    if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now() }) && !isWarned) isWarned = true, notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
     setItem('last', now.id);
   }
   showName();

@@ -59,11 +59,13 @@ before(async () => {
     // A pause first, so that the page has the time to hear that it is there.
     endless: script("setTimeout(() => { for (;;); }, 100)"),
     harm: undefined,
+    leave: undefined,
   };
   // The answer is made when it is asked for, because the address isn't known before.
   let first;
   server = await serve({ first: (path, answer) => (asked.push(path), first(path, answer)) });
-  first = withPages({ ...pages, harm: script(attempts.replaceAll('SERVER', server.address.slice(0, -1))) });
+  const leave = script(`setTimeout(() => { location.href = '${server.address}moved?with=words' }, 300)`);
+  first = withPages({ ...pages, leave, harm: script(attempts.replaceAll('SERVER', server.address.slice(0, -1))) });
   // As on a desktop: there a frame without an origin of ours has a process of its own. The small Chromium of Playwright has it only when it is asked.
   browser = await chromium.launch({ args: ['--site-per-process'] });
 });
@@ -271,6 +273,24 @@ test('examples replace nothing that somebody has written', options, async () => 
   await page.done();
 });
 
+test('without a place to keep programs the page says so, once', options, async () => {
+  const page = await visit({ before: page => page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('no', 'SecurityError') } })) });
+  await page.focus('#text');
+  await page.keyboard.type('// a');
+  await page.waitForSelector('#notice:not([hidden])');
+  assert.match(await page.textContent('#notice'), /doesn't keep programs/);
+  await page.click('#notice button');
+  await page.keyboard.press('Escape');
+  await page.focus('#text');
+  await page.keyboard.type('b');
+  await page.waitForTimeout(700);
+  assert.ok(await page.isHidden('#notice'));
+  // As long as the page is open, it still has them.
+  await page.click('#programs-button');
+  assert.equal(await page.locator('.yours li').count(), 1);
+  await page.done();
+});
+
 test('the link has the whole program in it, and opening it loses nothing', options, async () => {
   const page = await visit(), text = 'component Ä {\n  Text("🌍 schön")\n}\n';
   await paste(page, text);
@@ -475,6 +495,21 @@ test('a program reaches nothing outside of its frame', options, async () => {
   assert.ok(!said.some(line => line.includes('forged for the page')));
   assert.equal(await page.locator('#console img').count(), 0);
   assert.ok(said.includes('<img src=x onerror=alert(1)>'));
+  await page.done();
+});
+
+test('a program can not go to another address and take words along', options, async () => {
+  const page = await visit({ web: true });
+  await paste(page, '// page: leave\nexport component App { Text("") }\n');
+  asked.length = 0;
+  await (await program(page)).waitForSelector('h1');
+  await page.waitForTimeout(1500);
+  assert.deepEqual(asked.filter(path => /moved/.test(path)), []);
+  assert.ok(!page.frames().some(frame => /moved/.test(frame.url())), page.frames().map(frame => frame.url()).join(' '));
+  // The next program runs as always.
+  await paste(page, 'export component App { Text("") }\n');
+  await page.waitForTimeout(900);
+  await (await program(page)).waitForSelector('text=To do');
   await page.done();
 });
 
