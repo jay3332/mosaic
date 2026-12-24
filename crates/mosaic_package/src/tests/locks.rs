@@ -33,6 +33,11 @@ impl Folder {
     }
 }
 
+fn messages(found: &Packages) -> Vec<&str> {
+    let diagnostics = found.diagnostics.iter();
+    diagnostics.map(|one| &*one.message).collect()
+}
+
 /// Whether the files are those of the commit that the tag names now.
 fn is_moved(found: &Packages) -> bool {
     let mut packages = found.list.iter().filter(|one| one.origin.is_some());
@@ -75,4 +80,38 @@ fn a_mistake_keeps_the_lock() {
     folder.app("");
     assert_eq!(folder.check().diagnostics, []);
     assert!(!folder.lock().contains("[[package]]"));
+}
+
+#[test]
+fn a_lock_that_cannot_be_read() {
+    let folder = Folder::with_moved_tag("unreadable");
+    let lock = fs::read(folder.at("app/mosaic.lock")).unwrap();
+    let latin = [b"# Ren\xe9\n", &lock[..]].concat();
+    // As some programs on Windows write it.
+    let wide = lock.iter().flat_map(|byte| [*byte, 0]);
+    let wide = [0xff, 0xfe].into_iter().chain(wide).collect();
+    let long = [&lock[..], &vec![b'\n'; 16 << 20]].concat();
+    for wrong in [latin, wide, long] {
+        fs::write(folder.at("app/mosaic.lock"), &wrong).unwrap();
+        let found = folder.check();
+        assert_eq!(found.diagnostics.len(), 1, "{:?}", messages(&found));
+        assert_eq!(found.diagnostics[0].code, "package.file");
+        assert!(fs::read(folder.at("app/mosaic.lock")).unwrap() == wrong);
+    }
+    // A folder can't be read either.
+    fs::remove_file(folder.at("app/mosaic.lock")).unwrap();
+    fs::create_dir(folder.at("app/mosaic.lock")).unwrap();
+    let expected = "`mosaic.lock` can't be read: it isn't a file";
+    assert_eq!(messages(&folder.check()), [expected]);
+    fs::remove_dir(folder.at("app/mosaic.lock")).unwrap();
+    // Without one, the tag counts.
+    let found = folder.check();
+    assert_eq!(found.diagnostics, []);
+    assert!(is_moved(&found));
+
+    // The same for `mosaic.toml`: nothing else is wrong with it.
+    let long = fs::read_to_string(folder.at("app/mosaic.toml")).unwrap() + &"\n".repeat(256 << 10);
+    folder.write("app/mosaic.toml", &long);
+    let expected = "`mosaic.toml` can't be read: it has more than 256 kB";
+    assert_eq!(messages(&folder.check()), [expected]);
 }

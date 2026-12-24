@@ -10,6 +10,7 @@
 //! - `graph`: the packages together,
 //! - `change`: adding, removing and updating dependencies,
 //! - `edit`: what that does with the text of `mosaic.toml`,
+//! - `files`: reading and writing `mosaic.toml` and `mosaic.lock`,
 //! - `store`: the folder where versions are kept, for all projects of a user,
 //! - `git`: getting them from repositories,
 //! - `tree`: which files a version has, and which repositories can't be used,
@@ -20,6 +21,7 @@
 
 mod change;
 mod edit;
+mod files;
 mod git;
 mod graph;
 mod lock;

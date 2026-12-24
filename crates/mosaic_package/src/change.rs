@@ -4,11 +4,12 @@
 //! whoever stops this in the middle has the old state, or the new one with a lock that the next command completes.
 
 use std::path::{Component, Path, PathBuf};
-use std::{fs, thread};
+use std::thread;
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 
 use super::edit::{nowhere, remove, set, short};
+use super::files::{self, MOST_MANIFEST};
 use super::graph::{
     MOST_AT_ONCE, Packages, Resolver, Sources, canonical, find_package, read_remote,
 };
@@ -264,9 +265,10 @@ impl Resolver {
         // If it is a link, what it leads to is written.
         let place = canonical(&place).unwrap_or(place);
         let read = || {
-            fs::read_to_string(&place).map_err(|error| {
-                NotChanged::Because(format!("`mosaic.toml` can't be read: {error}"))
-            })
+            let cant = |why: String| format!("`mosaic.toml` can't be read: {why}");
+            let bytes = files::read(&place, MOST_MANIFEST).map_err(cant)?;
+            let bytes = bytes.ok_or_else(|| cant("there is no such file".into()))?;
+            String::from_utf8(bytes).map_err(|_| cant("it isn't UTF-8".into()))
         };
         let mut text = read()?;
         for _ in 0..MOST_TRIES {

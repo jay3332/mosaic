@@ -7,6 +7,7 @@ use std::{env, fs, io, thread};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
 
 use super::Problem;
+use super::files::{self, MOST_LOCK, MOST_MANIFEST};
 use super::lock::{Lock, LockedVersion};
 use super::manifest::{Dependency, Manifest, Source, read_manifest};
 use super::resolve::{Choice, Wanted, choose};
@@ -237,28 +238,47 @@ impl Finding<'_> {
         // If it is a link, what it leads to is written.
         let place = canonical(&self.lock_place).unwrap_or_else(|_| self.lock_place.clone());
         if let Err(error) = replace(&place, text.as_bytes()) {
-            let shown = self.here.show(&self.lock_place);
-            let start = Span::new(self.sources.add(&self.lock_place, &shown, ""), 0, 0);
             let message = format!("`mosaic.lock` can't be written: {error}");
-            self.out
-                .diagnostics
-                .push(Diagnostic::new(Severity::Warning, CODE, start, message));
+            self.about_lock(Severity::Warning, message);
         }
     }
 
+    /// Reports something about all of `mosaic.lock`.
+    fn about_lock(&mut self, severity: Severity, message: String) {
+        let shown = self.here.show(&self.lock_place);
+        let file = self.sources.add(&self.lock_place, &shown, "");
+        let start = Span::new(file, 0, 0);
+        let diagnostic = Diagnostic::new(severity, CODE, start, message);
+        self.out.diagnostics.push(diagnostic);
+    }
+
     fn read_lock(&mut self) {
-        let place = &self.lock_place;
-        let Ok(text) = fs::read_to_string(place) else {
-            return;
+        let bytes = match files::read(&self.lock_place, MOST_LOCK) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return,
+            Err(why) => {
+                let message = format!("`mosaic.lock` can't be read: {why}");
+                self.about_lock(Severity::Error, message);
+                return;
+            }
         };
-        let (lock, errors) = Lock::read(FileId(0), &text);
+        let read = |file| match mosaic_syntax::decode(file, &bytes) {
+            Ok(text) => Lock::read(file, text),
+            Err(error) => {
+                let error = Diagnostic::error(CODE, error.span, error.message);
+                (Lock::default(), vec![error])
+            }
+        };
+        let (lock, errors) = read(FileId(0));
         self.out.lock = lock;
+        let text = String::from_utf8_lossy(&bytes);
         if !errors.is_empty() {
             // Again with the right places.
-            let file = self.sources.add(place, &self.here.show(place), &text);
-            self.out.diagnostics.extend(Lock::read(file, &text).1);
+            let shown = self.here.show(&self.lock_place);
+            let file = self.sources.add(&self.lock_place, &shown, &text);
+            self.out.diagnostics.extend(read(file).1);
         }
-        self.old_lock = Some(text);
+        self.old_lock = Some(text.into_owned());
     }
 
     // Packages of the user.
@@ -269,14 +289,21 @@ impl Finding<'_> {
             return *known;
         }
         let place = folder.join("mosaic.toml");
-        let bytes = match self.instead.take() {
-            Some(text) => text.as_bytes().to_vec(),
-            None => fs::read(&place).unwrap_or_default(),
+        let read = match self.instead.take() {
+            Some(text) => Ok(Some(text.as_bytes().to_vec())),
+            None => files::read(&place, MOST_MANIFEST),
+        };
+        let (bytes, problem) = match read {
+            Ok(bytes) => (bytes.unwrap_or_default(), None),
+            Err(why) => (Vec::new(), Some(why)),
         };
         let text = String::from_utf8_lossy(&bytes);
         let file = self.sources.add(&place, &self.here.show(&place), &text);
         let (manifest, mut errors) = read_manifest(file, &text);
-        if let Err(error) = mosaic_syntax::decode(file, &bytes) {
+        if let Some(why) = problem {
+            let message = format!("`mosaic.toml` can't be read: {why}");
+            errors = vec![Diagnostic::error(CODE, Span::new(file, 0, 0), message)];
+        } else if let Err(error) = mosaic_syntax::decode(file, &bytes) {
             errors = vec![Diagnostic::error(CODE, error.span, error.message)];
         }
         self.out.diagnostics.append(&mut errors);
@@ -613,9 +640,12 @@ pub(crate) fn find_package(place: &Path, written: &str) -> Result<PathBuf, Strin
 
 /// Reads the `mosaic.toml` of a package that the user can't change, or gives the first thing that is wrong with it.
 pub(crate) fn read_remote(folder: &Path) -> Result<Manifest, String> {
-    let text = fs::read_to_string(folder.join("mosaic.toml"))
-        .map_err(|_| "it has no `mosaic.toml` that can be read".to_owned())?;
-    let (manifest, errors) = read_manifest(FileId(0), &text);
+    let bytes = files::read(&folder.join("mosaic.toml"), MOST_MANIFEST)
+        .map_err(|why| format!("its `mosaic.toml` can't be read: {why}"))?
+        .ok_or("it has no `mosaic.toml`")?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| "its `mosaic.toml` can't be read: it isn't UTF-8")?;
+    let (manifest, errors) = read_manifest(FileId(0), text);
     match errors.first() {
         Some(error) => Err(format!("in its `mosaic.toml`, {}", error.message)),
         None => Ok(manifest),
