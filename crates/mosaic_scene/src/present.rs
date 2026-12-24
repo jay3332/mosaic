@@ -379,6 +379,9 @@ impl Scene {
             let size = (rect.width, rect.height);
             let turn = pose.turn(look, self.rtl, PxPoint::default(), size);
             let edge = self.edge();
+            // The box is rounded to pixels first, and that grows with it.
+            let pixel = 1.0 / self.window.scale;
+            all = all.inset(-pixel, -pixel, -pixel, -pixel);
             all = turn.bounds(&all).inset(-edge, -edge, -edge, -edge);
             let (wide, high) = pose.stretch;
             if wide != high {
