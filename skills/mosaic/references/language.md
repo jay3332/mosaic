@@ -93,3 +93,5 @@ func describe(step: Step, track: Track) -> string = match step {
 ## Files
 
 A file is a module. `export` shows something, and the types in it, to others: `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import.
+
+Packages of others are folders or Git repositories, listed in `mosaic.toml`. `mosaic add github.com/ana/charts` adds one and names the modules to import, `mosaic update` takes newer versions, and `mosaic remove charts` takes it out. `mosaic docs` knows them, too. Look in the library first, and ask before you add code of somebody else.

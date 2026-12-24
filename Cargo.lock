@@ -386,6 +386,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom",
  "miniz_oxide",
+ "mosaic_base",
  "mosaic_image",
 ]
 
@@ -655,6 +656,7 @@ dependencies = [
  "mosaic_base",
  "mosaic_check",
  "mosaic_ir",
+ "mosaic_package",
  "mosaic_syntax",
  "terminal_size",
  "unicode-width",

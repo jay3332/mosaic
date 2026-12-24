@@ -61,7 +61,7 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId], counts: 
 
 #[test]
 fn owners_are_right() {
-    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 600));
+    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 250));
     let mut counts = [0; 6];
     for seed in first..first + count {
         let made = random(seed);

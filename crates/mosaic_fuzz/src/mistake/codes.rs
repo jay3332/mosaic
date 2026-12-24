@@ -61,6 +61,7 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "package.file",
         "it is about `mosaic.toml`, not about a program",
     ),
+    ("package.refused", "it needs a repository of versions"),
     ("package.version", "it needs a repository of versions"),
     (
         "platform.target",

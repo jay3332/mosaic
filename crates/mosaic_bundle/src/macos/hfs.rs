@@ -3,8 +3,8 @@
 //! Apple's Technical Note 1150 describes it.
 
 use crate::Error;
-use crate::decompose::decompose;
 use crate::tree::{Node, Tree};
+use mosaic_base::decompose;
 use std::collections::BTreeMap;
 
 /// Of blocks, and of the nodes of both trees.

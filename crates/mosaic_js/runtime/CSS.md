@@ -127,7 +127,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `opacity`, `blur` | `opacity`, `filter: blur()` |
 | `backdrop_blur` | `backdrop-filter: blur()`, also with `-webkit-` |
 | `clip` | `overflow: clip`. Not `hidden`, which can be scrolled by the browser |
-| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.hidden` `none`, others by their name with `-`. `.auto` is `auto` |
+| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.hidden` `none`, others by their name with `-`. `.auto` says nothing, so that the one of the view around counts. Where a value that is computed has to say so, it is `var(--no)`, a custom property that nobody sets |
 | `blend` | `mix-blend-mode`, with `plus-lighter` for `.plus` |
 | `scale`, `rotate` | `scale`, `rotate: 45deg`: the properties of these names and not `transform`, which belongs to enter, exit and moving |
 | `transform_origin` | two words: `top left` for `.top_start`, or `top right` under `[dir=rtl]` |

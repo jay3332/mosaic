@@ -696,6 +696,20 @@ contexts:
         - include: argument
         - include: main
     - include: use
+    - match: '(?<![\w.$])(case)[ \t]+((?!\p{Lu})[\p{L}_]\w*)(\()(?=[^()]*(?:\([^()]*\)[^()]*)*"[^\n]*=>)'
+      captures:
+        1: keyword.control.conditional.mosaic
+        2: variable.other.enummember.mosaic
+        3: punctuation.section.parens.begin.mosaic
+      push:
+        - meta_scope: meta.section.parens.mosaic
+        - match: '\)|{{top}}'
+          scope: punctuation.section.parens.end.mosaic
+          pop: true
+        - include: comments
+        - include: argument
+        - include: leading-case
+        - include: main
     - match: '(?<![\w.$])(case)[ \t]+((?!\p{Lu})[\p{L}_]\w*)(?=[ \t]*(?:[(|{]|=>|if\b))'
       captures:
         1: keyword.control.conditional.mosaic
