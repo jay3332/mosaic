@@ -15,7 +15,9 @@ use crate::items::{Item, MapPart, Needs, Op};
 /// Types that the headers of the core have.
 fn is_known(layout: &Layout) -> bool {
     layout.name.starts_with("mos_")
-        || !(layout.is_pointer() || layout.is_aggregate() || matches!(layout.repr, Repr::OptPointer(_) | Repr::OptBox(_)))
+        || !(layout.is_pointer()
+            || layout.is_aggregate()
+            || matches!(layout.repr, Repr::OptPointer(_) | Repr::OptBox(_)))
 }
 
 impl Cx<'_> {
@@ -59,8 +61,17 @@ impl Cx<'_> {
             Ty::Optional(of) | Ty::List(of) | Ty::Set(of) => vec![*of],
             Ty::Map(k, v) => vec![*k, *v],
             Ty::Tuple(parts) => parts.clone(),
-            Ty::Struct(id, _) => self.program.structs[*id].fields.iter().map(|f| f.ty).collect(),
-            Ty::Enum(id, _) => self.program.enums[*id].cases.iter().flat_map(|c| &c.payload).map(|(_, ty)| *ty).collect(),
+            Ty::Struct(id, _) => self.program.structs[*id]
+                .fields
+                .iter()
+                .map(|f| f.ty)
+                .collect(),
+            Ty::Enum(id, _) => self.program.enums[*id]
+                .cases
+                .iter()
+                .flat_map(|c| &c.payload)
+                .map(|(_, ty)| *ty)
+                .collect(),
             Ty::Func { params, ret, .. } => params.iter().chain([ret]).copied().collect(),
             _ => Vec::new(),
         }
@@ -68,7 +79,11 @@ impl Cx<'_> {
 
     fn define_circle(&self, out: &mut Pieces, circle: u32) {
         let is_inside = |ty: TyId| self.layouts.circle(ty) == Some(circle);
-        let members: Vec<TyId> = self.layouts.in_circle(circle).filter(|ty| self.layouts.base(*ty) == *ty).collect();
+        let members: Vec<TyId> = self
+            .layouts
+            .in_circle(circle)
+            .filter(|ty| self.layouts.base(*ty) == *ty)
+            .collect();
         for part in members.iter().flat_map(|ty| self.parts(*ty)) {
             if !is_inside(part) {
                 out.need(self, Item::Type(self.layouts.base(part)));
@@ -109,22 +124,34 @@ impl Cx<'_> {
         for ty in &written {
             let (name, counted) = (self.layouts.name(*ty), self.layouts.get(*ty).counted);
             if counted {
-                _ = writeln!(text, "MOS_INLINE void {name}_keep(const {name} *x);\nMOS_INLINE void {name}_drop({name} *x);");
+                _ = writeln!(
+                    text,
+                    "MOS_INLINE void {name}_keep(const {name} *x);\nMOS_INLINE void {name}_drop({name} *x);"
+                );
             }
             self.write_owners(&mut needs, &mut later, *ty);
         }
         for ty in &members {
             let layout = self.layouts.get(*ty);
-            if !is_known(layout) && layout.is_pointer() && !matches!(layout.repr, Repr::OptPointer(_) | Repr::OptBox(_)) {
+            if !is_known(layout)
+                && layout.is_pointer()
+                && !matches!(layout.repr, Repr::OptPointer(_) | Repr::OptBox(_))
+            {
                 let name = &layout.name;
-                _ = writeln!(text, "MOS_INLINE void {name}_drop({name} x);\nMOS_INLINE void {name}_drop_some({name} x);");
+                _ = writeln!(
+                    text,
+                    "MOS_INLINE void {name}_drop({name} x);\nMOS_INLINE void {name}_drop_some({name} x);"
+                );
                 _ = writeln!(later, "{}", self.pointer_type(&mut needs, *ty).trim_end());
                 needs.add(Item::Some(*ty));
             }
         }
         for boxed in &boxes {
             let (name, of) = (self.layouts.box_name(*boxed), self.layouts.name(*boxed));
-            _ = writeln!(text, "MOS_INLINE void {name}_drop({name} x);\nMOS_INLINE void {name}_drop_some({name} x);");
+            _ = writeln!(
+                text,
+                "MOS_INLINE void {name}_drop({name} x);\nMOS_INLINE void {name}_drop_some({name} x);"
+            );
             _ = writeln!(later, "MOS_BOX({name}, {of})\nMOS_SOME({name})");
             out.done(Item::Box(*boxed));
         }
@@ -161,8 +188,16 @@ impl Cx<'_> {
             (_, Repr::OptBox(of)) => vec![self.layouts.base(*of)],
             (Ty::Enum(id, _), _) => {
                 let cases = self.program.enums[*id].cases.iter().enumerate();
-                let parts = cases.flat_map(|(c, case)| case.payload.iter().enumerate().map(move |(p, (_, ty))| (c, p, *ty)));
-                parts.filter(|(c, p, _)| self.layouts.is_boxed(*id, *c as u32, *p as u32)).map(|(_, _, ty)| self.layouts.base(ty)).collect()
+                let parts = cases.flat_map(|(c, case)| {
+                    case.payload
+                        .iter()
+                        .enumerate()
+                        .map(move |(p, (_, ty))| (c, p, *ty))
+                });
+                parts
+                    .filter(|(c, p, _)| self.layouts.is_boxed(*id, *c as u32, *p as u32))
+                    .map(|(_, _, ty)| self.layouts.base(ty))
+                    .collect()
             }
             _ => Vec::new(),
         }
@@ -171,7 +206,11 @@ impl Cx<'_> {
     fn write_structs(&self, out: &mut String, ty: TyId, circle: u32, written: &mut Vec<TyId>) {
         let ty = self.layouts.base(ty);
         let layout = self.layouts.get(ty);
-        if self.layouts.circle(ty) != Some(circle) || !layout.is_aggregate() || is_known(layout) || written.contains(&ty) {
+        if self.layouts.circle(ty) != Some(circle)
+            || !layout.is_aggregate()
+            || is_known(layout)
+            || written.contains(&ty)
+        {
             return;
         }
         let boxed = self.boxed_in(ty);
@@ -217,12 +256,20 @@ impl Cx<'_> {
 
     fn write_enum(&self, out: &mut String, name: &str, id: mosaic_ir::EnumId) {
         let cases = &self.program.enums[id].cases;
-        let tag = if cases.len() > 255 { "uint16_t" } else { "uint8_t" };
+        let tag = if cases.len() > 255 {
+            "uint16_t"
+        } else {
+            "uint8_t"
+        };
         _ = writeln!(out, "typedef struct {name} {{\n  {tag} tag;\n  union {{");
         let names = super::layout::members(cases.iter().map(|c| c.name.as_str()));
         for (c, (case, case_name)) in cases.iter().zip(&names).enumerate() {
             let part = |p: usize, ty: TyId| {
-                let ty = if self.layouts.is_boxed(id, c as u32, p as u32) { self.layouts.box_name(ty) } else { self.layouts.name(ty) };
+                let ty = if self.layouts.is_boxed(id, c as u32, p as u32) {
+                    self.layouts.box_name(ty)
+                } else {
+                    self.layouts.name(ty)
+                };
                 ty.to_owned()
             };
             match case.payload.as_slice() {
@@ -249,7 +296,12 @@ impl Cx<'_> {
             if c > 0 && c % 12 == 0 {
                 out.push_str("\n ");
             }
-            _ = write!(out, " {}{}", self.layouts.case_name(id, c as u32), if c + 1 < cases.len() { "," } else { "" });
+            _ = write!(
+                out,
+                " {}{}",
+                self.layouts.case_name(id, c as u32),
+                if c + 1 < cases.len() { "," } else { "" }
+            );
         }
         out.push_str(" };\n");
     }
@@ -261,7 +313,10 @@ impl Cx<'_> {
         if !layout.counted {
             return;
         }
-        for (op, param) in [(Op::Keep, format!("const {name} *x")), (Op::Drop, format!("{name} *x"))] {
+        for (op, param) in [
+            (Op::Keep, format!("const {name} *x")),
+            (Op::Drop, format!("{name} *x")),
+        ] {
             let each = |needs: &mut Needs, ty: TyId, place: &str| match op {
                 Op::Keep => self.keep(needs, ty, place),
                 _ => self.drop(needs, ty, place),
@@ -272,17 +327,29 @@ impl Cx<'_> {
                     if op == Op::Drop {
                         places.reverse();
                     }
-                    let calls: Vec<String> = places.iter().filter_map(|(ty, place)| each(needs, *ty, place)).collect();
+                    let calls: Vec<String> = places
+                        .iter()
+                        .filter_map(|(ty, place)| each(needs, *ty, place))
+                        .collect();
                     _ = writeln!(out, " {}; }}", calls.join(", "));
                 }
-                Places::If(ty, place) => _ = writeln!(out, "\n  if (x->has) {};\n}}", each(needs, ty, &place).unwrap_or_default()),
+                Places::If(ty, place) => {
+                    _ = writeln!(
+                        out,
+                        "\n  if (x->has) {};\n}}",
+                        each(needs, ty, &place).unwrap_or_default()
+                    )
+                }
                 Places::Cases(cases) => {
                     out.push_str("\n  switch (x->tag) {\n");
                     for (case, mut places) in cases {
                         if op == Op::Drop {
                             places.reverse();
                         }
-                        let calls: Vec<String> = places.iter().filter_map(|p| self.each_part(needs, op, p)).collect();
+                        let calls: Vec<String> = places
+                            .iter()
+                            .filter_map(|p| self.each_part(needs, op, p))
+                            .collect();
                         if !calls.is_empty() {
                             _ = writeln!(out, "    case {case}: {}; break;", calls.join(", "));
                         }
@@ -305,13 +372,28 @@ impl Cx<'_> {
     }
 
     /// The parts of a struct that `x` points to.
-    pub(super) fn places(&self, ty: TyId) -> Places {
+    pub(crate) fn places(&self, ty: TyId) -> Places {
         match &self.layouts.get(ty).repr {
             Repr::Struct(id) => {
                 let fields = self.program.structs[*id].fields.iter().enumerate();
-                Places::All(fields.map(|(i, f)| (f.ty, format!("x->{}", self.layouts.field_name(*id, i as u32)))).collect())
+                Places::All(
+                    fields
+                        .map(|(i, f)| {
+                            (
+                                f.ty,
+                                format!("x->{}", self.layouts.field_name(*id, i as u32)),
+                            )
+                        })
+                        .collect(),
+                )
             }
-            Repr::Tuple(parts) => Places::All(parts.iter().enumerate().map(|(i, ty)| (*ty, format!("x->_{i}"))).collect()),
+            Repr::Tuple(parts) => Places::All(
+                parts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, ty)| (*ty, format!("x->_{i}")))
+                    .collect(),
+            ),
             Repr::Opt(of) => Places::If(*of, "x->value".into()),
             Repr::Enum(id) => {
                 let cases = &self.program.enums[*id].cases;
@@ -325,11 +407,18 @@ impl Cx<'_> {
                             1 => format!("x->as.{}", names[c]),
                             _ => format!("x->as.{}.{}", names[c], fields[p]),
                         },
-                        boxed: self.layouts.is_boxed(*id, c as u32, p as u32).then(|| self.layouts.box_name(case.payload[p].1).to_owned()),
+                        boxed: self
+                            .layouts
+                            .is_boxed(*id, c as u32, p as u32)
+                            .then(|| self.layouts.box_name(case.payload[p].1).to_owned()),
                     };
                     (0..case.payload.len()).map(part).collect()
                 };
-                Places::Cases((0..cases.len()).map(|c| (self.layouts.case_name(*id, c as u32).to_owned(), parts(c))).collect())
+                Places::Cases(
+                    (0..cases.len())
+                        .map(|c| (self.layouts.case_name(*id, c as u32).to_owned(), parts(c)))
+                        .collect(),
+                )
             }
             _ => Places::All(Vec::new()),
         }
@@ -340,21 +429,52 @@ impl Cx<'_> {
         let layout = self.layouts.get(ty);
         let name = &layout.name;
         match &layout.repr {
-            Repr::List(of) => format!("MOS_LIST({name}, {}, {})\n", self.layouts.name(*of), self.kind(needs, *of)),
+            Repr::List(of) => format!(
+                "MOS_LIST({name}, {}, {})\n",
+                self.layouts.name(*of),
+                self.kind(needs, *of)
+            ),
             Repr::Set(of) => {
-                let (hash, same) = (self.op_at(needs, Op::Hash, *of), self.op_at(needs, Op::SameKey, *of));
-                let (keep, drop) = (self.owner_at(needs, *of, Op::Keep), self.owner_at(needs, *of, Op::Drop));
-                format!("MOS_SET({name}, {}, {hash}, {same}, {keep}, {drop})\n", self.layouts.name(*of))
+                let (hash, same) = (
+                    self.op_at(needs, Op::Hash, *of),
+                    self.op_at(needs, Op::SameKey, *of),
+                );
+                let (keep, drop) = (
+                    self.owner_at(needs, *of, Op::Keep),
+                    self.owner_at(needs, *of, Op::Drop),
+                );
+                format!(
+                    "MOS_SET({name}, {}, {hash}, {same}, {keep}, {drop})\n",
+                    self.layouts.name(*of)
+                )
             }
             Repr::Map(k, v) => {
-                let (hash, same) = (self.op_at(needs, Op::Hash, *k), self.op_at(needs, Op::SameKey, *k));
-                let (keep, drop) = (self.owner_at(needs, *k, Op::Keep), self.owner_at(needs, *k, Op::Drop));
-                let (keep_v, drop_v) = (self.owner_at(needs, *v, Op::Keep), self.owner_at(needs, *v, Op::Drop));
+                let (hash, same) = (
+                    self.op_at(needs, Op::Hash, *k),
+                    self.op_at(needs, Op::SameKey, *k),
+                );
+                let (keep, drop) = (
+                    self.owner_at(needs, *k, Op::Keep),
+                    self.owner_at(needs, *k, Op::Drop),
+                );
+                let (keep_v, drop_v) = (
+                    self.owner_at(needs, *v, Op::Keep),
+                    self.owner_at(needs, *v, Op::Drop),
+                );
                 let (k, v) = (self.layouts.name(*k), self.layouts.name(*v));
-                format!("MOS_MAP({name}, {k}, {v}, {hash}, {same}, {keep}, {drop}, {keep_v}, {drop_v})\n")
+                format!(
+                    "MOS_MAP({name}, {k}, {v}, {hash}, {same}, {keep}, {drop}, {keep_v}, {drop_v})\n"
+                )
             }
-            Repr::Fn { is_async, params, ret } => {
-                let mut args: Vec<String> = params.iter().map(|p| self.param_ty(needs, *p).trim_end().to_owned()).collect();
+            Repr::Fn {
+                is_async,
+                params,
+                ret,
+            } => {
+                let mut args: Vec<String> = params
+                    .iter()
+                    .map(|p| self.param_ty(needs, *p).trim_end().to_owned())
+                    .collect();
                 let result = if *is_async {
                     args.push(format!("{} *", self.ty(needs, *ret)));
                     "mos_task *".into()
@@ -382,8 +502,12 @@ impl Cx<'_> {
         let layout = self.layouts.get(ty);
         let (name, kind) = (&layout.name, self.kind_name(ty));
         let text = match &layout.repr {
-            _ if !layout.counted => format!("static const mos_type {kind} = {{sizeof({name}), NULL, NULL}};\n"),
-            _ if layout.is_aggregate() && !matches!(layout.repr, Repr::View | Repr::OptView) => format!("MOS_TYPE({name})\n"),
+            _ if !layout.counted => {
+                format!("static const mos_type {kind} = {{sizeof({name}), NULL, NULL}};\n")
+            }
+            _ if layout.is_aggregate() && !matches!(layout.repr, Repr::View | Repr::OptView) => {
+                format!("MOS_TYPE({name})\n")
+            }
             _ => {
                 let mut needs = Needs::default();
                 let keep = self.keep(&mut needs, ty, "*x").unwrap_or_default();
@@ -411,7 +535,10 @@ impl Cx<'_> {
     pub(crate) fn define_some(&self, out: &mut Pieces, ty: TyId) {
         out.need(self, Item::Type(ty));
         let layout = self.layouts.get(ty);
-        if !matches!(layout.repr, Repr::Str | Repr::Foreign(_) | Repr::Image | Repr::Handle(_)) {
+        if !matches!(
+            layout.repr,
+            Repr::Str | Repr::Foreign(_) | Repr::Image | Repr::Handle(_)
+        ) {
             out.push(&format!("MOS_SOME({})\n", layout.name));
         }
     }
@@ -430,12 +557,14 @@ impl Cx<'_> {
         };
         let keep = self.owner_at(&mut needs, ty, Op::Keep);
         out.need_all(self, &needs);
-        out.push(&format!("MOS_MAP_LIST({name}, {list_name}, {function}, {field}, {keep})\n"));
+        out.push(&format!(
+            "MOS_MAP_LIST({name}, {list_name}, {function}, {field}, {keep})\n"
+        ));
     }
 }
 
 /// The parts of a value.
-pub(super) enum Places {
+pub(crate) enum Places {
     /// All of them are there.
     All(Vec<(TyId, String)>),
     /// This one, if `x->has`.
@@ -445,7 +574,7 @@ pub(super) enum Places {
 }
 
 /// A part of a payload.
-pub(super) struct Part {
+pub(crate) struct Part {
     pub ty: TyId,
     pub place: String,
     /// The type of the box that it is in.

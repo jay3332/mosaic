@@ -25,7 +25,7 @@ pub(crate) struct Selector {
     pub class: String,
     /// More that has to be true of it.
     pub after: String,
-    /// The way to the element: `>*` for each step.
+    /// The way to the element: `>*` for each step. The element for a gradient isn't one of those.
     pub steps: String,
 }
 
@@ -245,7 +245,12 @@ impl Selectors<'_, '_, '_> {
         contexts: Option<&[usize]>,
         switch: SymbolOf<'_>,
     ) -> Vec<Selector> {
-        let all_contexts = &self.cascade.contexts[&self.web.node(view)];
+        let node = self.web.node(view);
+        let all_contexts = &self.cascade.contexts[&node];
+        let mut steps = ">*".repeat(element);
+        if element > 0 && self.cascade.settings[&node].has_helper {
+            steps.replace_range(1..2, ":not(i)");
+        }
         let arounds = match contexts {
             None => vec![String::new()],
             Some(some) => self.arounds(some, all_contexts),
@@ -273,7 +278,7 @@ impl Selectors<'_, '_, '_> {
                     before,
                     class: format!(".{}", self.symbols.mark(Symbol::Class)),
                     after: compound.after.clone(),
-                    steps: ">*".repeat(element),
+                    steps: steps.clone(),
                 };
                 self.shorten(&mut selector, all, switch);
                 if !out.contains(&selector) {

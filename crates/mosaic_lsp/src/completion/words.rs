@@ -28,25 +28,73 @@ const ITEMS: &[Word] = &[
     word("import", "import $0", "Names from other modules"),
     word("export", "export $0", "Lets other modules use what follows"),
     word("func", "func $0", "A function"),
-    word("async func", "async func $0", "A function that waits for something"),
+    word(
+        "async func",
+        "async func $0",
+        "A function that waits for something",
+    ),
     word("struct", "struct $0", "A type with fields"),
     word("enum", "enum $0", "A type that is one of several cases"),
-    word("const", "const $0", "A value that is known before the program runs"),
-    word("service", "service $0", "State and functions that components share"),
+    word(
+        "const",
+        "const $0",
+        "A value that is known before the program runs",
+    ),
+    word(
+        "service",
+        "service $0",
+        "State and functions that components share",
+    ),
     word("theme", "theme $0", "Values of tokens"),
-    word("template", "template $0", "Arguments with a name, for one component"),
+    word(
+        "template",
+        "template $0",
+        "Arguments with a name, for one component",
+    ),
     word("extend", "extend $0", "More functions for a type"),
-    word("type", "type $0", "Another name for a type, or one with a condition"),
+    word(
+        "type",
+        "type $0",
+        "Another name for a type, or one with a condition",
+    ),
     word("trait", "trait $0", "Functions that several types have"),
-    word("context", "context $0", "A value for everything inside of a view"),
-    word("app", "app $0", "What is built: windows, routes and settings"),
+    word(
+        "context",
+        "context $0",
+        "A value for everything inside of a view",
+    ),
+    word(
+        "app",
+        "app $0",
+        "What is built: windows, routes and settings",
+    ),
     word("test", "test \"$0\" {\n}", "Checks what the program does"),
-    word("explore", "explore $0", "Pictures of a component with different properties"),
-    word("layout", "layout $0", "A container that places its children itself"),
+    word(
+        "explore",
+        "explore $0",
+        "Pictures of a component with different properties",
+    ),
+    word(
+        "layout",
+        "layout $0",
+        "A container that places its children itself",
+    ),
     word("draw", "draw $0", "A view that paints itself"),
-    word("gesture", "gesture $0", "Something people do with a pointer"),
-    word("kernel", "kernel $0", "Fast code for many numbers, next to a simple version"),
-    word("extern", "extern $0", "Functions from C, Rust or JavaScript"),
+    word(
+        "gesture",
+        "gesture $0",
+        "Something people do with a pointer",
+    ),
+    word(
+        "kernel",
+        "kernel $0",
+        "Fast code for many numbers, next to a simple version",
+    ),
+    word(
+        "extern",
+        "extern $0",
+        "Functions from C, Rust or JavaScript",
+    ),
     word("platform", "platform $0", "A view that the platform brings"),
 ];
 
@@ -54,30 +102,70 @@ const COMPONENT: &[Word] = &[
     word("property", "property $0", "What the parent gives"),
     word("event", "event $0", "What the parent hears"),
     word("state", "state $0", "What can change"),
-    word("computed", "computed $0", "What follows from properties and state"),
-    word("async computed", "async computed $0", "What a function gives later"),
+    word(
+        "computed",
+        "computed $0",
+        "What follows from properties and state",
+    ),
+    word(
+        "async computed",
+        "async computed $0",
+        "What a function gives later",
+    ),
     word("consume", "consume $0", "Uses a service or context"),
-    word("func", "func $0", "A function that can read and change state"),
-    word("async func", "async func $0", "A function that waits for something"),
+    word(
+        "func",
+        "func $0",
+        "A function that can read and change state",
+    ),
+    word(
+        "async func",
+        "async func $0",
+        "A function that waits for something",
+    ),
     word("watch", "watch $0", "Runs after a value has changed"),
-    word("mount", "mount {\n  $0\n}", "Runs once after the component appears"),
-    word("semantics", "semantics($0)", "What assistive technology hears"),
+    word(
+        "mount",
+        "mount {\n  $0\n}",
+        "Runs once after the component appears",
+    ),
+    word(
+        "semantics",
+        "semantics($0)",
+        "What assistive technology hears",
+    ),
     word("spec", "spec {\n  $0\n}", "What always has to be true"),
 ];
 
 const SERVICE: &[Word] = &[
     word("state", "state $0", "What can change"),
     word("computed", "computed $0", "What follows from the state"),
-    word("func", "func $0", "A function that can read and change state"),
-    word("async func", "async func $0", "A function that waits for something"),
+    word(
+        "func",
+        "func $0",
+        "A function that can read and change state",
+    ),
+    word(
+        "async func",
+        "async func $0",
+        "A function that waits for something",
+    ),
     word("consume", "consume $0", "Uses another service"),
     word("watch", "watch $0", "Runs after a value has changed"),
 ];
 
 const TYPE: &[Word] = &[
     word("func", "func $0", "A function of the values"),
-    word("mutating func", "mutating func $0", "A function that changes the value"),
-    word("static func", "static func $0", "A function of the type itself"),
+    word(
+        "mutating func",
+        "mutating func $0",
+        "A function that changes the value",
+    ),
+    word(
+        "static func",
+        "static func $0",
+        "A function of the type itself",
+    ),
     word("computed", "computed $0", "What follows from the value"),
     word("const", "const $0", "A constant of the type"),
 ];
@@ -100,7 +188,11 @@ const VIEWS: &[Word] = &[
     word("for", "for $0 {\n}", "Views for each of several values"),
     word("match", "match $0 {\n}", "Views for each case"),
     word("let", "let $0", "A name for a value"),
-    word("provide", "provide $0 {\n}", "Another value of a context for everything inside"),
+    word(
+        "provide",
+        "provide $0 {\n}",
+        "Another value of a context for everything inside",
+    ),
 ];
 
 /// Settings of an app, with their type.
@@ -132,7 +224,11 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const IF: &Word = &word("if", "if $0 { } else { }", "One of two values");
     const MATCH: &Word = &word("match", "match $0 {\n}", "A value for each case");
     const AWAIT: &Word = &word("await", "await $0", "Waits for a function to end");
-    const SPAWN: &Word = &word("spawn", "spawn $0", "Starts a function without waiting for it");
+    const SPAWN: &Word = &word(
+        "spawn",
+        "spawn $0",
+        "Starts a function without waiting for it",
+    );
     const RAW: &Word = &word("raw", "raw $0", "A value on purpose instead of a token");
     const BIND: &Word = &word("bind", "bind $0", "Also takes changes back");
     const ROUTE: &Word = &word("route", "route \"/$0\" => ", "A page at an address");
@@ -144,14 +240,20 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
 
     let before = probe.around.before.map(|token| token.kind);
     let is_after_block = before == Some(TokenKind::RBrace) && !probe.around.starts_line;
-    if is_after_block && matches!(place, Place::Statement { .. } | Place::Member(_) | Place::Nothing) {
+    if is_after_block
+        && matches!(
+            place,
+            Place::Statement { .. } | Place::Member(_) | Place::Nothing
+        )
+    {
         return vec![ELSE];
     }
     match place {
         Place::Item { is_exported } => {
             let words = ITEMS.iter();
             let words = words.filter(|word| {
-                !is_exported || !matches!(word.text, "import" | "export" | "test" | "explore" | "app")
+                !is_exported
+                    || !matches!(word.text, "import" | "export" | "test" | "explore" | "app")
             });
             words.collect()
         }
@@ -202,7 +304,10 @@ pub fn is_value_of(word: &Word, ty: &str) -> bool {
 }
 
 /// Whether a setting of an app is given already.
-pub fn is_given(settings: &[(mosaic_syntax::ast::Ident, mosaic_syntax::ast::Expr)], name: &str) -> bool {
+pub fn is_given(
+    settings: &[(mosaic_syntax::ast::Ident, mosaic_syntax::ast::Expr)],
+    name: &str,
+) -> bool {
     let name = Symbol::new(name);
     settings.iter().any(|(given, _)| given.name == name)
 }

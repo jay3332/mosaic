@@ -36,7 +36,10 @@ pub fn to_path(uri: &str) -> Option<PathBuf> {
 pub fn of_path(path: &Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(windows) {
-        let text = text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\\', "/");
+        let text = text
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&text)
+            .replace('\\', "/");
         return match text.strip_prefix("//") {
             Some(share) => format!("file://{}", encode(share)),
             None => format!("file:///{}", encode(&text)),
@@ -47,7 +50,10 @@ pub fn of_path(path: &Path) -> String {
 
 /// The address of a file of the standard library, whose path is shown as `std/ui/button.mos`.
 pub fn of_std(shown: &str) -> String {
-    format!("{STD}:/{}", encode(shown.strip_prefix("std/").unwrap_or(shown)))
+    format!(
+        "{STD}:/{}",
+        encode(shown.strip_prefix("std/").unwrap_or(shown))
+    )
 }
 
 /// The shown path of a file of the standard library.
@@ -112,7 +118,10 @@ mod tests {
             assert_eq!(of_path(Path::new(path)), uri);
         }
         // Editors don't agree on what has to be encoded.
-        assert_eq!(to_path("file:///a+b%3ac/é.mos"), Some("/a+b:c/é.mos".into()));
+        assert_eq!(
+            to_path("file:///a+b%3ac/é.mos"),
+            Some("/a+b:c/é.mos".into())
+        );
         assert_eq!(to_path("file:/a.mos?x#y"), Some("/a.mos".into()));
         assert_eq!(to_path("file:///100%.mos"), Some("/100%.mos".into()));
         assert_eq!(to_path("untitled:Untitled-1"), None);
@@ -122,14 +131,20 @@ mod tests {
     #[cfg(windows)]
     fn files() {
         let path = PathBuf::from(r"c:\Users\me\a b.mos");
-        assert_eq!(to_path("file:///c%3A/Users/me/a%20b.mos"), Some("c:/Users/me/a b.mos".into()));
+        assert_eq!(
+            to_path("file:///c%3A/Users/me/a%20b.mos"),
+            Some("c:/Users/me/a b.mos".into())
+        );
         assert_eq!(of_path(&path), "file:///c%3A/Users/me/a%20b.mos");
     }
 
     #[test]
     fn library() {
         assert_eq!(of_std("std/ui/button.mos"), "mosaic-std:/ui/button.mos");
-        assert_eq!(to_std("mosaic-std:/ui/button.mos"), Some("std/ui/button.mos".into()));
+        assert_eq!(
+            to_std("mosaic-std:/ui/button.mos"),
+            Some("std/ui/button.mos".into())
+        );
         assert_eq!(to_std("file:///ui/button.mos"), None);
         assert_eq!(name("untitled:Untitled-1"), "Untitled-1");
         assert_eq!(name("git:/a/b%20c.mos"), "b c.mos");

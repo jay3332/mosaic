@@ -124,8 +124,8 @@ impl Finder<'_, '_> {
         each_name(pattern, &mut |id| self.set(id, origin.cloned()));
     }
 
-    /// The places that a value can be a part of, if it isn't a new one. A local that was introduced after `since` is gone when the value
-    /// is used.
+    /// The places that a value can be a part of, if it isn't a new one. A local that was introduced after `since` is gone when
+    /// the value is used.
     fn origin(&self, e: &Expr, since: u32) -> Option<Origin> {
         match &e.kind {
             ExprKind::Local(id) => {

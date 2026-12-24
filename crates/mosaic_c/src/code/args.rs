@@ -38,7 +38,11 @@ impl<'p> Fun<'_, 'p> {
 
     /// The text of an argument for a function that borrows it.
     pub(crate) fn passed(&self, val: &Val, ty: TyId) -> String {
-        if self.cx.layouts.get(ty).by_pointer() { address(&val.text) } else { val.text.clone() }
+        if self.cx.layouts.get(ty).by_pointer() {
+            address(&val.text)
+        } else {
+            val.text.clone()
+        }
     }
 
     /// Evaluates values from the first to the last. What they give can stand in one C expression, in any order.
@@ -85,7 +89,10 @@ impl<'p> Fun<'_, 'p> {
     pub(crate) fn write_first(&mut self, val: Val, ty: TyId, want: Want, moved: bool) -> Val {
         if moved && val.own == Own::Lent && want != Want::Own {
             let val = self.hold(val, ty, false);
-            return Val { own: Own::Lent, ..val };
+            return Val {
+                own: Own::Lent,
+                ..val
+            };
         }
         self.spill(val, ty)
     }
@@ -93,7 +100,14 @@ impl<'p> Fun<'_, 'p> {
     /// Writes a value into a variable that is released when what comes next leaves this code.
     fn keep_ready(&mut self, val: Val, ty: TyId, want: Want, waits: bool) -> Val {
         if !self.cx.layouts.get(ty).counted || val.own == Own::Static {
-            let val = if val.is_place { Val { is_place: false, ..val } } else { val };
+            let val = if val.is_place {
+                Val {
+                    is_place: false,
+                    ..val
+                }
+            } else {
+                val
+            };
             return self.spill_as(val, ty, waits);
         }
         if val.own == Own::Lent && !waits && !val.fx.is_active() && !val.fx.sees {
@@ -102,7 +116,10 @@ impl<'p> Fun<'_, 'p> {
         let held = self.hold(val, ty, waits);
         match want {
             Want::Own => held,
-            _ => Val { own: Own::Lent, ..held },
+            _ => Val {
+                own: Own::Lent,
+                ..held
+            },
         }
     }
 }

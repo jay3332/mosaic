@@ -101,7 +101,11 @@ impl<'p> Gen<'p> {
             return new("Map", Vec::new());
         }
         let key = self.key(*key);
-        self.call("mapFrom", vec![js::Expr::Array(pairs), key], Span::default())
+        self.call(
+            "mapFrom",
+            vec![js::Expr::Array(pairs), key],
+            Span::default(),
+        )
     }
 
     /// Texts and values with a text, joined.
@@ -181,7 +185,10 @@ enum Piece {
 
 /// A template, or a sum where that is shorter.
 fn joined(pieces: Vec<Piece>) -> js::Expr {
-    let texts = pieces.iter().filter(|p| matches!(p, Piece::Text(_))).count();
+    let texts = pieces
+        .iter()
+        .filter(|p| matches!(p, Piece::Text(_)))
+        .count();
     let values = pieces.len() - texts;
     if values == 0 {
         return match pieces.into_iter().next() {
@@ -207,7 +214,10 @@ fn joined(pieces: Vec<Piece>) -> js::Expr {
     let mut parts = Vec::new();
     for piece in pieces {
         match piece {
-            Piece::Text(text) => out.last_mut().expect("one more than values").push_str(&text),
+            Piece::Text(text) => out
+                .last_mut()
+                .expect("one more than values")
+                .push_str(&text),
             Piece::Value(value, _) => {
                 parts.push(value);
                 out.push(String::new());

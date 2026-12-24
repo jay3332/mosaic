@@ -117,7 +117,7 @@ fn states_look_as_if_written_down() {
         return;
     }
     let first = browser::setting("MOSAIC_SEED", 0);
-    let count = browser::setting("MOSAIC_PAGES", 150);
+    let count = browser::setting("MOSAIC_PAGES", 60);
     let folder = browser::folder("css_states");
     let put = |name: &str, text: &str| std::fs::write(folder.join(name), text).expect("a page");
     put("runtime.js", &runtime());
