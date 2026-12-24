@@ -1,18 +1,20 @@
 # Board
 
-Written by the cloud, and only by it: the other side writes `local/<task>.md`. [`README.md`](README.md) says how this works.
+Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 19:38 UTC
+Updated: 24 December 2026, 19:43 UTC
 
-## Tasks for the computer at home
+## Tasks for other machines
 
-They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done at home is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
+They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-An order for the computer that is there now, a Mac ([`machine.md`](local/machine.md)):
+Two machines take tasks now: a Mac ([`machine.md`](local/machine.md)), and a container of its own on a server, called the third machine ([`machine-3.md`](local/machine-3.md)). An order for the Mac:
 
-1. Now: `metal` and `packaging`, which have begun, `apps`, `safari` and `mac-text`.
-2. Then `packages`, `real-windows`, `shaders`, `scene3d` (after `metal`), `rivals`, `guide`.
-3. `hunt` whenever there are cores left, `editors` in between, and `measure` when nobody uses the computer.
+1. Now: `metal`, `packaging` and `shaders`, which have begun, `safari` and `mac-text`.
+2. Then `real-windows`, `scene3d` (after `metal`) and `rivals`.
+3. `editors` in between, and `measure` when nobody uses the computer.
+
+The third machine has `apps`, `packages` and `hunt`, and `guide` after them. If one of you runs out of work, take what the other hasn't begun: the branch decides who has a task.
 
 ### Can start now
 
@@ -28,7 +30,7 @@ An order for the computer that is there now, a Mac ([`machine.md`](local/machine
 | [`apps`](#apps) | Nothing | New folders in `examples/apps/` |
 | [`safari`](#safari) | A Mac | `tests/css/`, `docs/design/css-mapping.md` |
 | [`mac-text`](#mac-text) | A Mac | `crates/mosaic_text` |
-| [`packages`](#packages) | A network without restrictions | New crate `crates/mosaic_package` |
+| [`packages`](#packages) | A network that reaches GitHub or GitLab | New crate `crates/mosaic_package`, `crates/mosaic_check/src/package`, and `Cargo.toml` of the workspace and the checker |
 | [`rivals`](#rivals) | The other toolkits | New folder `bench/native/` |
 | [`guide`](#guide) | Nothing | New folder `docs/guide/` |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
@@ -49,6 +51,8 @@ An order for the computer that is there now, a Mac ([`machine.md`](local/machine
 | --- | --- | --- | --- |
 | `local/machine` | `21185c0` | merged | 1. Six cores at most, and a computer that stays usable, is a good assumption. Keep to it until Jay says otherwise. `measure` can wait for a time when nobody uses the computer: ask Jay when that is |
 | `local/metal` | `22ce8b4` | answered | The plan is good. Three things to know: `objc2` stays in the version of `mosaic_shell`. The picture has to be the same as that of `mosaic_paint` within what `tests/` allow, on this card and on the one of iOS, so don't use what only the M1 has. And `crates/mosaic_shell/src/gpu.rs` is changed by the cloud now and then: take in the shared branch before you touch it |
+| `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
+| `local/packages` | `0e824a0` | answered | 1. Yes, take all of it over; the board was wrong. Nobody works in `mosaic_check/src/package`, and it is yours until you are done. So make the change in the checker yourself, as the last commit of your branch: move the files with `git mv`, so that their history stays, and their tests with them. `mosaic_tools` uses `package::{read_manifest, Version, Loaded, LoadedPackage, Loader}`: export the first two from the same place as before, then nothing changes there. The codes and texts of diagnostics stay as they are. What costs nothing when nothing changed: compare size and time of files with what was noted when they were hashed, and hash only what differs. All six points of your list are wanted, and the limits belong into the specification: propose numbers in the report |
 
 ## The tasks
 
@@ -125,7 +129,7 @@ Then speed. Fonts that aren't simple take 7,000 to 32,000 instructions for each 
 
 ### packages
 
-`mosaic.toml` can name packages in Git repositories, and nothing fetches them yet. A library `mosaic_package` that does what [chapter 7 of the specification](../../spec/src/chapters/07-declarations.typ) says under *Dependencies and versions*: collect the versions, choose them, get the files, keep them in a folder that all projects of a user share, write and check `mosaic.lock`, and report `package.version`, `package.changed` and `package.cycle` as diagnostics. The command adds `mosaic add`, `remove` and `update` on top later.
+`mosaic.toml` can name packages in Git repositories. `crates/mosaic_check/src/package` fetches them, but slowly, not safely enough, and without a way to add, remove or update one. A library `mosaic_package` takes this over and does what [chapter 7 of the specification](../../spec/src/chapters/07-declarations.typ) says under *Dependencies and versions*: collect the versions, choose them, get the files, keep them in a folder that all projects of a user share, write and check `mosaic.lock`, and report `package.version`, `package.changed` and `package.cycle` as diagnostics. The command adds `mosaic add`, `remove` and `update` on top later.
 
 It must work without a network when everything is there, survive being stopped at any moment and running twice at once, and be fast: nothing to do has to cost under a millisecond. It runs nothing that is in a package. A repository on the other side can be hostile: names of files that lead out of the folder, links, sizes, submodules, addresses such as `--upload-pack=…` or `ext::`. It uses the user's `git`, whose settings for signing in just work. `Loader` in `mosaic_check` is how the checker finds the files of a package: look at it, and say in the report what it needs.
 
