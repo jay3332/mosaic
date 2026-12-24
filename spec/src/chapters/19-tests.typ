@@ -71,6 +71,8 @@ Motion takes no time in a test: transitions, `enter` and `exit` are at their end
 So code that sleeps for 100ms in a loop runs ten times in `advance(1s)`, at the right times.
 A program that never becomes idle stops with #code-ref("turn.endless"): after 100 frames in a row, or after 10 000 rounds of "Advance" at the same time.
 
+If two rendered components are given the same clock, its time passes in both, and the order of timers is common to them.
+
 #limit("Rounds of a test clock at one time", "10 000")[A test in which more rounds come due without time passing, as in `while true { await clock.sleep(0s) }`, is stopped.]
 #limit("Frames in a row in a test", "100")[A program that needs another frame after 100 without new input is stopped.]
 
@@ -87,8 +89,6 @@ A program that never becomes idle stops with #code-ref("turn.endless"): after 10
 ]
 
 #example[With the seed 1, which is the default, the first six calls of `random.int(1, 6)` give 4, 5, 6, 3, 3 and 5.]
-
-If two rendered components are given the same clock, its time passes in both, and the order of timers is common to them.
 
 == Rendering <tests-render>
 

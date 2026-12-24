@@ -98,10 +98,12 @@
   inset: (y: 7pt),
   {
     set enum(numbering: "1.a.i.", full: false, spacing: 0.6em)
-    [#metadata(name)<algorithm-name>#text(weight: "semibold", fill: blue)[Algorithm.] #text(weight: "semibold", name)]
-    if takes != none { [ #h(0.6em) #text(fill: muted)[Takes] #takes] }
-    if gives != none { [ #h(0.6em) #text(fill: muted)[Gives] #gives] }
-    v(0.1em)
+    // Stays on the page of the first step.
+    block(sticky: true, below: 0.9em, {
+      [#metadata(name)<algorithm-name>#text(weight: "semibold", fill: blue)[Algorithm.] #text(weight: "semibold", name)]
+      if takes != none { [ #h(0.6em) #text(fill: muted)[Takes] #takes] }
+      if gives != none { [ #h(0.6em) #text(fill: muted)[Gives] #gives] }
+    })
     body
   },
 )

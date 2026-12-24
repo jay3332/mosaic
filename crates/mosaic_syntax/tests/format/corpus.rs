@@ -14,7 +14,7 @@ fn standard_library() {
             changed.push(name.clone());
         }
         // Icons are one line each, with paths of any length.
-        if !name.contains("icons/") {
+        if !name.replace('\\', "/").contains("icons/") {
             assert_eq!(long_lines(&formatted), [""; 0], "{name}");
         }
     }
