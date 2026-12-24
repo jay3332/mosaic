@@ -34,7 +34,7 @@ impl Vertex {
 pub struct Bones {
     /// Positions in the list of bones.
     pub bones: [u16; 4],
-    /// Their shares, which add up to 1.
+    /// Their shares. If these don't add up to 1, a mesh corrects them.
     pub shares: [f32; 4],
 }
 
@@ -305,6 +305,14 @@ impl Mesh {
         for (i, normal) in parts.normals.iter_mut().enumerate() {
             // Files have normals that aren't quite as long as they should be.
             *normal = normal.normalized_or(if i % 2 == 0 { Vec3::Y } else { Vec3::X });
+        }
+        for b in &mut parts.bones {
+            let sum: f32 = b.shares.iter().map(|s| s.max(0.0)).sum();
+            b.shares = if sum > 0.0 && sum.is_finite() {
+                b.shares.map(|s| s.max(0.0) / sum)
+            } else {
+                [1.0, 0.0, 0.0, 0.0]
+            };
         }
         if parts.tangents.is_empty() && !parts.uvs.is_empty() {
             parts.make_tangents();

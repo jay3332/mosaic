@@ -32,6 +32,68 @@ impl Picture {
         Ok(())
     }
 
+    /// From a file: PNG or JPEG, or another format that `mosaic_image` was built with. The numbers are those of the file,
+    /// whatever color profile it has. Halved until it isn't too large.
+    ///
+    /// # Errors
+    /// If the file can't be decoded, or has more than 2^28 pixels.
+    #[cfg(feature = "gltf")]
+    pub fn decode(file: &[u8]) -> Result<Self, Error> {
+        let options = mosaic_image::Options {
+            raw: true,
+            max_pixels: 1 << 28,
+            ..mosaic_image::Options::default()
+        };
+        let raw = mosaic_image::decode(file, options).map_err(|e| match e {
+            mosaic_image::Error::TooLarge | mosaic_image::Error::OutOfMemory => {
+                Error::TooLarge("a picture")
+            }
+            e => Error::Unsupported(format!("a picture: {e}")),
+        })?;
+        let mut picture = Self {
+            width: raw.width,
+            height: raw.height,
+            pixels: raw.data.as_chunks().0.to_vec(),
+        };
+        while picture.width.max(picture.height) > Self::LARGEST {
+            picture = picture.halved();
+        }
+        Ok(picture)
+    }
+
+    /// Half as wide and high, with averages.
+    #[cfg(feature = "gltf")]
+    fn halved(&self) -> Self {
+        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
+        let at = |x: u32, y: u32| {
+            let (x, y) = (x.min(self.width - 1), y.min(self.height - 1));
+            self.pixels[(y * self.width + x) as usize].map(u16::from)
+        };
+        let pixels = pixels((width, height), |x, y| {
+            let (x, y) = (x * 2, y * 2);
+            let four = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
+            std::array::from_fn(|i| ((four.iter().map(|p| p[i]).sum::<u16>() + 2) >> 2) as u8)
+        });
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
+    /// The averages of its four numbers, from 0 to 1.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn mean(&self) -> [f32; 4] {
+        let mut sums = [0_u64; 4];
+        for p in &self.pixels {
+            for (sum, v) in sums.iter_mut().zip(p) {
+                *sum += u64::from(*v);
+            }
+        }
+        let count = self.pixels.len().max(1) as f64 * 255.0;
+        sums.map(|s| (s as f64 / count) as f32)
+    }
+
     /// One of its channels at a place, from 0 to 1, between its pixels.
     fn between(&self, u: f32, v: f32) -> [f32; 4] {
         let split = |t: f32, size: u32| {
@@ -58,35 +120,6 @@ impl Picture {
             (y as f32 + 0.5) / size.1 as f32,
         )
     }
-
-    /// With each pixel twice, the second time mirrored, for textures that change direction where they repeat. Their places
-    /// have to be halved.
-    ///
-    /// # Errors
-    /// If the result would be too large.
-    pub fn mirrored(&self, right: bool, down: bool) -> Result<Self, Error> {
-        self.check()?;
-        let (width, height) = (
-            self.width << u32::from(right),
-            self.height << u32::from(down),
-        );
-        if width.max(height) > Self::LARGEST {
-            return Err(Error::TooLarge("a mirrored picture"));
-        }
-        let back = |i: u32, size: u32| if i < size { i } else { 2 * size - 1 - i };
-        let pixels = (0..height)
-            .flat_map(|y| (0..width).map(move |x| (x, y)))
-            .map(|(x, y)| {
-                let (x, y) = (back(x, self.width), back(y, self.height));
-                self.pixels[(y * self.width + x) as usize]
-            })
-            .collect();
-        Ok(Self {
-            width,
-            height,
-            pixels,
-        })
-    }
 }
 
 /// What the numbers in a texture mean. This decides how smaller versions are made.
@@ -112,8 +145,8 @@ pub(crate) struct Level {
 pub struct Texture {
     id: u64,
     pub(crate) levels: Vec<Level>,
-    /// Whether it repeats beyond its edges. Otherwise the outermost pixels continue.
-    pub(crate) repeat: bool,
+    /// What is beyond its edges.
+    pub(crate) edges: [Edge; 2],
     /// Whether to show it with sharp pixels.
     pub(crate) sharp: bool,
 }
@@ -125,11 +158,48 @@ impl std::fmt::Debug for Texture {
     }
 }
 
+/// What is beyond the edges of a texture.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Edge {
+    /// The outermost pixels continue.
+    Hold,
+    /// It begins again.
+    Repeat,
+    /// It goes back, and then begins again.
+    Mirror,
+}
+
+impl Edge {
+    /// The pixel that is there, for any whole number.
+    fn wrap(self, i: i32, size: i32) -> i32 {
+        if (0..size).contains(&i) {
+            return i;
+        }
+        match self {
+            Self::Hold => i.clamp(0, size - 1),
+            Self::Repeat => i.rem_euclid(size),
+            Self::Mirror => {
+                let i = i.rem_euclid(2 * size);
+                i.min(2 * size - 1 - i)
+            }
+        }
+    }
+
+    /// A place near the texture that looks the same, because small numbers are exact.
+    fn near(self, t: f32) -> f32 {
+        match self {
+            Self::Hold => t.clamp(-1.0, 2.0),
+            Self::Repeat => t - t.floor(),
+            Self::Mirror => t - 2.0 * (t * 0.5).floor(),
+        }
+    }
+}
+
 /// How a texture is looked at.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Look {
-    /// Whether it repeats beyond its edges. Otherwise the outermost pixels continue.
-    pub repeat: bool,
+    /// What is beyond its edges: to the sides, and above and below.
+    pub edges: [Edge; 2],
     /// Whether to show it with sharp pixels.
     pub sharp: bool,
 }
@@ -137,7 +207,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            repeat: true,
+            edges: [Edge::Repeat; 2],
             sharp: false,
         }
     }
@@ -254,13 +324,13 @@ impl Texture {
             while let Some(from) = levels.last()
                 && (from.width, from.height) != (1, 1)
             {
-                levels.push(from.half(look.repeat, meaning));
+                levels.push(from.half(look.edges, meaning));
             }
         }
         Arc::new(Self {
             id: new_id(),
             levels,
-            repeat: look.repeat,
+            edges: look.edges,
             sharp: look.sharp,
         })
     }
@@ -281,50 +351,33 @@ impl Texture {
         if self.sharp {
             let l = &self.levels[0];
             let (x, y) = (uv[0] * l.width as f32, uv[1] * l.height as f32);
-            return l.get(x.floor() as i32, y.floor() as i32, self.repeat);
+            return l.get(x.floor() as i32, y.floor() as i32, self.edges);
         }
         let level = level.clamp(0.0, (self.levels.len() - 1) as f32);
         let i = level as usize;
         let f = level - i as f32;
-        let a = self.levels[i].between(uv, self.repeat);
+        let a = self.levels[i].between(uv, self.edges);
         if f == 0.0 {
             return a;
         }
-        let b = self.levels[i + 1].between(uv, self.repeat);
+        let b = self.levels[i + 1].between(uv, self.edges);
         std::array::from_fn(|i| a[i] + (b[i] - a[i]) * f)
     }
 }
 
 impl Level {
-    fn get(&self, x: i32, y: i32, repeat: bool) -> [f32; 4] {
-        let wrap = |i: i32, size: u32| {
-            let size = size as i32;
-            if (0..size).contains(&i) {
-                i
-            } else if repeat {
-                i.rem_euclid(size)
-            } else {
-                i.clamp(0, size - 1)
-            }
-        };
-        let (x, y) = (wrap(x, self.width), wrap(y, self.height));
+    fn get(&self, x: i32, y: i32, edges: [Edge; 2]) -> [f32; 4] {
+        let x = edges[0].wrap(x, self.width as i32);
+        let y = edges[1].wrap(y, self.height as i32);
         self.pixels[(y * self.width as i32 + x) as usize].map(|v| f32::from(v) * (1.0 / 255.0))
     }
 
-    fn between(&self, uv: [f32; 2], repeat: bool) -> [f32; 4] {
-        // Whole repetitions change nothing, and small numbers are exact.
-        let place = |t: f32, size: u32| {
-            let t = if repeat {
-                t - t.floor()
-            } else {
-                t.clamp(-1.0, 2.0)
-            };
-            t * size as f32 - 0.5
-        };
-        let (x, y) = (place(uv[0], self.width), place(uv[1], self.height));
+    fn between(&self, uv: [f32; 2], edges: [Edge; 2]) -> [f32; 4] {
+        let place = |i: usize, size: u32| edges[i].near(uv[i]) * size as f32 - 0.5;
+        let (x, y) = (place(0, self.width), place(1, self.height));
         let (x0, y0) = (x.floor(), y.floor());
         let (fx, fy) = (x - x0, y - y0);
-        let at = |dx: i32, dy: i32| self.get(x0 as i32 + dx, y0 as i32 + dy, repeat);
+        let at = |dx: i32, dy: i32| self.get(x0 as i32 + dx, y0 as i32 + dy, edges);
         let (a, b, c, d) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
         std::array::from_fn(|i| {
             let (top, bottom) = (a[i] + (b[i] - a[i]) * fx, c[i] + (d[i] - c[i]) * fx);
@@ -333,24 +386,16 @@ impl Level {
     }
 
     /// Half as large, rounded down, which is what graphics devices expect.
-    fn half(&self, repeat: bool, meaning: Meaning) -> Self {
+    fn half(&self, edges: [Edge; 2], meaning: Meaning) -> Self {
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let next = |i: u32, size: u32| {
-            if i + 1 < size {
-                i + 1
-            } else if repeat {
-                0
-            } else {
-                i
-            }
-        };
+        let next = |i: u32, size: u32, edge: Edge| edge.wrap(i as i32 + 1, size as i32) as u32;
         let mut pixels = Vec::with_capacity((width * height) as usize);
         for y in 0..height {
             let y0 = (y * 2).min(self.height - 1);
-            let rows = [y0, next(y0, self.height)].map(|y| (y * self.width) as usize);
+            let rows = [y0, next(y0, self.height, edges[1])].map(|y| (y * self.width) as usize);
             for x in 0..width {
                 let x0 = (x * 2).min(self.width - 1);
-                let columns = [x0, next(x0, self.width)].map(|x| x as usize);
+                let columns = [x0, next(x0, self.width, edges[0])].map(|x| x as usize);
                 pixels.push(meaning.average([
                     self.pixels[rows[0] + columns[0]],
                     self.pixels[rows[0] + columns[1]],
@@ -517,6 +562,28 @@ pub(crate) fn color(
     Ok(Some(Texture::new(size, pixels, look, Meaning::Glow)))
 }
 
+/// Color of something that light goes through where `through` is red, as much as `factor` says at most. Opacity gets
+/// smaller there. If the material is `opaque`, that of the color doesn't count.
+#[cfg(feature = "gltf")]
+pub(crate) fn glass(
+    color: Option<&Picture>,
+    through: Option<&Picture>,
+    factor: f32,
+    opaque: bool,
+    look: Look,
+) -> Result<Option<Arc<Texture>>, Error> {
+    let Some(size) = common_size(&[color, through])? else {
+        return Ok(None);
+    };
+    let pixels = pixels(size, |x, y| {
+        let [r, g, b, a] = color.map_or([1.0; 4], |p| p.same_place(x, y, size));
+        let through = through.map_or(1.0, |p| p.same_place(x, y, size)[0]);
+        let a = if opaque { 1.0 } else { a };
+        [r, g, b, a * (1.0 - factor * through)].map(byte)
+    });
+    Ok(Some(Texture::new(size, pixels, look, Meaning::Color)))
+}
+
 impl Textures {
     /// Packs pictures. If the material is `opaque`, the opacity of `color` doesn't count.
     ///
@@ -641,9 +708,12 @@ mod tests {
     #[test]
     fn looking_between_pixels() {
         let two = picture(2, 1, |x, _| [if x == 0 { 0 } else { 255 }, 0, 0, 255]);
-        let look = |repeat, sharp| Look { repeat, sharp };
+        let look = |edge, sharp| Look {
+            edges: [edge; 2],
+            sharp,
+        };
         let red = |t: &Texture, u: f32| t.sample([u, 0.5], 0.0)[0];
-        let t = color(Some(&two), None, look(false, false))
+        let t = color(Some(&two), None, look(Edge::Hold, false))
             .unwrap()
             .unwrap();
         for (u, right) in [
@@ -655,22 +725,35 @@ mod tests {
         ] {
             assert!((red(&t, u) - right).abs() < 1e-6, "{u}");
         }
-        let t = color(Some(&two), None, look(true, false)).unwrap().unwrap();
+        let t = color(Some(&two), None, look(Edge::Repeat, false))
+            .unwrap()
+            .unwrap();
         for (u, right) in [(1.25, 0.0), (0.0, 0.5), (-0.25, 1.0), (7.5, 0.5)] {
             assert!((red(&t, u) - right).abs() < 1e-5, "{u}");
         }
-        let t = color(Some(&two), None, look(true, true)).unwrap().unwrap();
+        let t = color(Some(&two), None, look(Edge::Repeat, true))
+            .unwrap()
+            .unwrap();
         for (u, right) in [(0.49, 0.0), (0.51, 1.0), (-0.01, 1.0)] {
             assert_eq!(red(&t, u), right);
         }
     }
 
     #[test]
-    fn mirrors() {
-        let p = picture(2, 1, |x, _| [x as u8, 0, 0, 255]);
-        let m = p.mirrored(true, true).unwrap();
-        assert_eq!((m.width, m.height), (4, 2));
-        let reds: Vec<u8> = m.pixels.iter().map(|p| p[0]).collect();
-        assert_eq!(reds, [0, 1, 1, 0, 0, 1, 1, 0]);
+    fn beyond_the_edges() {
+        let of = |edge: Edge| -> Vec<i32> { (-4..7).map(|i| edge.wrap(i, 3)).collect() };
+        assert_eq!(of(Edge::Hold), [0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 2]);
+        assert_eq!(of(Edge::Repeat), [2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0]);
+        assert_eq!(of(Edge::Mirror), [2, 2, 1, 0, 0, 1, 2, 2, 1, 0, 0]);
+        // Each direction has its own.
+        let four = picture(2, 2, |x, y| [(x * 100 + y * 50) as u8, 0, 0, 255]);
+        let look = Look {
+            edges: [Edge::Mirror, Edge::Hold],
+            sharp: true,
+        };
+        let t = color(Some(&four), None, look).unwrap().unwrap();
+        let red = |u, v| byte(t.sample([u, v], 0.0)[0]);
+        assert_eq!([red(0.2, 0.2), red(0.8, 0.8)], [0, 150]);
+        assert_eq!([red(1.2, 1.2), red(1.8, -0.8)], [150, 0]);
     }
 }

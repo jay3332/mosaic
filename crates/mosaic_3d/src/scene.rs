@@ -8,6 +8,7 @@ use crate::light::Light;
 use crate::material::Material;
 use crate::math::{Bounds, Matrix, Place, Turn, Vec3};
 use crate::mesh::{Mesh, Vertex, new_id};
+use crate::model::{Model, Playing, Pose};
 use crate::view::View;
 
 /// The name of an object. Those that were removed are never used again.
@@ -28,6 +29,8 @@ pub enum Thing {
     Many(Arc<Many>),
     /// A light.
     Light(Light),
+    /// A model, and which of its clips it shows.
+    Model(Arc<Model>, Vec<Playing>),
 }
 
 /// The same mesh in many places. This is much faster than an object for each of them.
@@ -49,18 +52,16 @@ impl From<Light> for Thing {
     }
 }
 
+impl From<Arc<Model>> for Thing {
+    fn from(model: Arc<Model>) -> Self {
+        Self::Model(model, Vec::new())
+    }
+}
+
 impl From<(Arc<Mesh>, Arc<Material>)> for Thing {
     fn from((mesh, material): (Arc<Mesh>, Arc<Material>)) -> Self {
         Self::Mesh(mesh, material)
     }
-}
-
-/// Vertices of a mesh that was bent.
-pub(crate) struct Pose {
-    /// A number that nothing else has, also no earlier pose.
-    pub id: u64,
-    pub vertices: Vec<Vertex>,
-    pub bounds: Bounds,
 }
 
 /// One of many copies: where it is, and what the color is multiplied with.
@@ -75,6 +76,8 @@ pub(crate) struct Item {
     pub mesh: Arc<Mesh>,
     pub pose: Option<Arc<Pose>>,
     pub material: Arc<Material>,
+    /// Where it is in the object.
+    own: Matrix,
     pub world: Matrix,
     /// In the world, around all copies.
     pub bounds: Bounds,
@@ -104,10 +107,14 @@ struct Object {
     visible: bool,
     parent: Option<u32>,
     children: Vec<u32>,
-    /// What follows from it is out of date, also for its children.
-    changed: bool,
+    /// Its matrix is out of date, also for its children.
+    moved: bool,
+    /// What it is has changed.
+    new: bool,
     world: Matrix,
     items: Vec<Item>,
+    /// Lights, and where they are in the object.
+    lights: Vec<(Light, Matrix)>,
 }
 
 struct Slot {
@@ -219,9 +226,11 @@ impl Scene {
             visible: true,
             parent,
             children: Vec::new(),
-            changed: true,
+            moved: true,
+            new: true,
             world: Matrix::IDENTITY,
             items: Vec::new(),
+            lights: Vec::new(),
         };
         let index = self.free.pop().unwrap_or_else(|| {
             self.slots.push(Slot {
@@ -290,7 +299,7 @@ impl Scene {
     pub fn set_thing(&mut self, id: Id, thing: impl Into<Thing>) {
         if let Some(object) = self.get_mut(id) {
             object.thing = thing.into();
-            object.changed = true;
+            object.new = true;
             self.touch();
         }
     }
@@ -307,7 +316,7 @@ impl Scene {
             && object.place != place
         {
             object.place = place;
-            object.changed = true;
+            object.moved = true;
             self.touch();
         }
     }
@@ -371,13 +380,21 @@ impl Scene {
             let Some(object) = &mut slot.object else {
                 continue;
             };
-            let changed = std::mem::take(&mut object.changed) || moved;
-            if changed {
+            let moved = std::mem::take(&mut object.moved) || moved;
+            if moved {
                 object.world = parent * object.place.matrix();
+            }
+            let new = std::mem::take(&mut object.new);
+            if new {
                 object.refresh(id);
             }
             let world = object.world;
-            open.extend(object.children.iter().map(|&c| (c, world, changed)));
+            if new || moved {
+                for item in &mut object.items {
+                    item.settle(&world);
+                }
+            }
+            open.extend(object.children.iter().map(|&c| (c, world, moved)));
         }
     }
 
@@ -401,11 +418,9 @@ impl Scene {
     }
 
     /// All lights, with their matrices. Needs `update` before.
-    pub(crate) fn lights(&self) -> impl Iterator<Item = (Light, &Matrix)> {
-        self.visible().filter_map(|o| match &o.thing {
-            Thing::Light(light) => Some((*light, &o.world)),
-            _ => None,
-        })
+    pub(crate) fn lights(&self) -> impl Iterator<Item = (Light, Matrix)> {
+        self.visible()
+            .flat_map(|o| o.lights.iter().map(|(light, own)| (*light, o.world * *own)))
     }
 
     /// The box around everything that can be seen.
@@ -442,13 +457,35 @@ impl Scene {
 }
 
 impl Item {
+    /// Finds its place in the world, where its object has this matrix.
+    fn settle(&mut self, object: &Matrix) {
+        self.world = *object * self.own;
+        let mut own = self.own_bounds();
+        // Those that face the viewer can be turned in any way.
+        if self.facing {
+            let r = Vec3::splat(own.min.length().max(own.max.length()));
+            own = Bounds { min: -r, max: r };
+        }
+        self.bounds = match &self.stamps {
+            None => own.transformed(&self.world),
+            Some(stamps) => stamps.iter().fold(Bounds::EMPTY, |b, (m, _)| {
+                b.union(own.transformed(&(self.world * *m)))
+            }),
+        };
+    }
+
+    /// Before it is moved into the world.
+    pub fn own_bounds(&self) -> Bounds {
+        self.pose.as_ref().map_or(self.mesh.bounds(), |p| p.bounds)
+    }
+
     /// The first of its copies that a ray meets. Those that face the viewer face the ray.
     fn hit(&self, ray: &Ray, farthest: f32) -> Option<Hit> {
         let Some(stamps) = &self.stamps else {
             return self.hit_at(&self.world, ray, farthest);
         };
         let mut best: Option<Hit> = None;
-        let own = self.mesh.bounds();
+        let own = self.own_bounds();
         let prepared = Prepared::new(ray, false);
         for (index, (matrix, color)) in stamps.iter().enumerate() {
             let mut world = self.world * *matrix;
@@ -535,45 +572,56 @@ pub(crate) fn facing(world: &Matrix, own: &Matrix, right: Vec3, up: Vec3) -> Mat
 }
 
 impl Object {
-    /// Makes the items anew.
+    /// Makes the items and lights anew, without their places in the world.
     fn refresh(&mut self, id: Id) {
         self.items.clear();
-        if !self.world.is_finite() {
-            return;
-        }
+        self.lights.clear();
         let item = |mesh: &Arc<Mesh>, material: &Arc<Material>| Item {
             object: id,
             part: 0,
             mesh: mesh.clone(),
             pose: None,
             material: material.clone(),
-            world: self.world,
-            bounds: mesh.bounds().transformed(&self.world),
+            own: Matrix::IDENTITY,
+            world: Matrix::IDENTITY,
+            bounds: Bounds::EMPTY,
             stamps: None,
             facing: false,
         };
         match &self.thing {
-            Thing::Group | Thing::Light(_) => {}
+            Thing::Group => {}
+            Thing::Light(light) => self.lights.push((*light, Matrix::IDENTITY)),
             Thing::Mesh(mesh, material) => self.items.push(item(mesh, material)),
-            Thing::Many(many) => {
-                let stamps: Arc<[_]> = many.places.iter().map(|(p, c)| (p.matrix(), *c)).collect();
-                let own = many.mesh.bounds();
-                // Those that face the viewer can be turned in any way.
-                let own = if many.facing {
-                    let r = Vec3::splat(own.min.length().max(own.max.length()));
-                    Bounds { min: -r, max: r }
-                } else {
-                    own
-                };
-                let bounds = stamps.iter().fold(Bounds::EMPTY, |b, (m, _)| {
-                    b.union(own.transformed(&(self.world * *m)))
-                });
-                self.items.push(Item {
-                    bounds,
-                    stamps: Some(stamps),
-                    facing: many.facing,
-                    ..item(&many.mesh, &many.material)
-                });
+            Thing::Many(many) => self.items.push(Item {
+                stamps: Some(many.places.iter().map(|(p, c)| (p.matrix(), *c)).collect()),
+                facing: many.facing,
+                ..item(&many.mesh, &many.material)
+            }),
+            Thing::Model(model, playing) => {
+                let stance = model.stance(playing);
+                for (i, node) in model.nodes().iter().enumerate() {
+                    let own = stance.nodes[i];
+                    if let Some(light) = node.light {
+                        self.lights.push((light, own));
+                    }
+                    if node.parts.is_empty() {
+                        continue;
+                    }
+                    let bones = model.bones(node, &stance);
+                    for (mesh, material) in &node.parts {
+                        self.items.push(Item {
+                            part: i as u32,
+                            pose: mesh.bend(&stance.forms[i], &bones).map(Arc::new),
+                            // Bones have taken it to its place already.
+                            own: if bones.is_empty() {
+                                own
+                            } else {
+                                Matrix::IDENTITY
+                            },
+                            ..item(mesh, material)
+                        });
+                    }
+                }
             }
         }
     }

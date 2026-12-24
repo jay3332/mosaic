@@ -412,6 +412,19 @@ impl Place {
         }
     }
 
+    /// The place that has this matrix, if there is one. Otherwise its axes get right angles.
+    pub fn from_matrix(m: &Matrix) -> Self {
+        let mirror = if m.determinant() < 0.0 { -1.0 } else { 1.0 };
+        let scale = vec3(m.x.length() * mirror, m.y.length(), m.z.length());
+        let y = m.y.normalized_or(Vec3::Y);
+        let z = (m.x * mirror).cross(y).normalized_or(y.across().0);
+        Self {
+            at: m.at,
+            turn: Turn::from_axes(y.cross(z), y, z),
+            scale,
+        }
+    }
+
     /// Between this at 0 and the other at 1.
     #[must_use]
     pub fn mix(&self, o: &Self, t: f32) -> Self {

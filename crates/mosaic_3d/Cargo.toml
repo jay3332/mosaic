@@ -8,16 +8,22 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["gpu"]
+default = ["gpu", "gltf"]
 # Painting with graphics cards.
 gpu = ["dep:mosaic_gpu"]
+# Models in the format glTF 2.0, with PNG and JPEG.
+gltf = ["dep:mosaic_base", "dep:mosaic_image"]
+# WebP in them.
+webp = ["gltf", "mosaic_image/webp"]
 
 [dependencies]
 mosaic_paint.workspace = true
+mosaic_base = { workspace = true, optional = true }
 mosaic_gpu = { path = "../mosaic_gpu", optional = true }
+mosaic_image = { path = "../mosaic_image", optional = true, default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
-mosaic_image.workspace = true
+mosaic_image = { path = "../mosaic_image" }
 
 [lints]
 workspace = true

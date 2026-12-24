@@ -16,6 +16,7 @@ pub(crate) const SHEET_WIDTH: usize = 512;
 /// Rows of the sheet that have squares and tables. Below them are the numbers of lights.
 pub(crate) const SHEET_ROWS: usize = 258;
 /// Where the two tables of `tables.bin` are.
+#[cfg(any(test, feature = "gpu"))]
 pub(crate) const TABLES: [(usize, usize); 2] = [(258, 132), (276, 132)];
 /// Their width and height.
 pub(crate) const TABLE_SIZE: usize = 16;

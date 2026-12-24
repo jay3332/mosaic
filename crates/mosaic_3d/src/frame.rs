@@ -7,7 +7,8 @@ use crate::environment::Environment;
 use crate::material::{Cover, Material};
 use crate::math::{Bounds, Matrix, Projection, Vec3, exp2, log2, sin_cos, vec3};
 use crate::mesh::Mesh;
-use crate::scene::{Item, Pose, Scene, facing};
+use crate::model::Pose;
+use crate::scene::{Item, Scene, facing};
 use crate::shade::{Lamp, RECTANGLE, SUN};
 use crate::view::{Lens, View};
 
@@ -161,11 +162,7 @@ impl Item {
             if self.facing {
                 world = facing(&world, matrix, toward.x, toward.y);
             }
-            let bounds = self
-                .pose
-                .as_ref()
-                .map_or(self.mesh.bounds(), |p| p.bounds)
-                .transformed(&world);
+            let bounds = self.own_bounds().transformed(&world);
             draw(world, *color, bounds);
         }
     }
@@ -281,7 +278,7 @@ fn lamps(scene: &Scene, origin: Vec3, visible: &[Draw]) -> Vec<(Lamp, bool)> {
     for (light, matrix) in scene.lights() {
         let matrix = Matrix {
             at: matrix.at - origin,
-            ..*matrix
+            ..matrix
         };
         let Some(lamp) = light.lamp(&matrix) else {
             continue;

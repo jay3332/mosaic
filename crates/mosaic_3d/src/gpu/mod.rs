@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use mosaic_gpu::device::{
-    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw as Call, Filter, Format, Layout, Load,
-    Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Target, Texture, TextureInfo,
+    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw as Call, Edge, Filter, Format, Layout,
+    Load, Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Target, Texture, TextureInfo,
 };
 use mosaic_paint::IRect;
 
@@ -14,7 +14,8 @@ use crate::frame::{Draw, Frame, Shadow};
 use crate::material::{Cover, Material};
 use crate::math::{Projection, Vec3, to_half};
 use crate::mesh::{Mesh, Vertex};
-use crate::scene::{Pose, Scene};
+use crate::model::Pose;
+use crate::scene::Scene;
 use crate::shade::tables;
 use crate::texture::{self, Laid};
 use crate::view::{Background, Lens, View};
@@ -682,7 +683,11 @@ impl GpuPainter {
             } else {
                 Filter::Mipmaps
             },
-            repeat: texture.repeat,
+            edges: texture.edges.map(|e| match e {
+                texture::Edge::Hold => Edge::Hold,
+                texture::Edge::Repeat => Edge::Repeat,
+                texture::Edge::Mirror => Edge::Mirror,
+            }),
             levels: texture.levels.len() as u32,
             ..TextureInfo::new(width, height, Format::Rgba8)
         });
