@@ -5,7 +5,7 @@
 //! cargo run --release -p mosaic_tui --example tasks
 //! ```
 //!
-//! With `--crash` it panics when F12 is pressed, to see what is left of the terminal.
+//! With `--crash` it panics when F12 is pressed, and runs out of stack with F11, to see what is left of the terminal.
 
 mod kit;
 
@@ -322,6 +322,7 @@ impl Program for Tasks {
             ("d", _) | (_, NamedKey::Delete) => self.ask(scene),
             ("n", _) => scene.focus(self.views.field, true),
             (_, NamedKey::F12) if self.crashes => panic!("this is what was asked for"),
+            (_, NamedKey::F11) if self.crashes => self.is_done = sink(1) == 0,
             _ => return false,
         }
         true
@@ -379,6 +380,15 @@ impl Host for Tasks {
         None
     }
     fn image_wanted(&mut self, _: &mut Scene, _: ImageRef) {}
+}
+
+/// Never comes to an end.
+fn sink(depth: u64) -> u64 {
+    let room = std::hint::black_box([depth; 64]);
+    if room[0] == 0 {
+        return 0;
+    }
+    sink(depth + 1) + room[1]
 }
 
 fn main() -> std::io::Result<()> {

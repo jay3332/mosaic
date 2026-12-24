@@ -145,24 +145,30 @@ unsafe fn errno() -> *mut i32 {
     }
 }
 
-extern "C" fn crash(signal: i32, info: *const libc::siginfo_t, _: *mut libc::c_void) {
+/// What a handler is that wants to know more than the signal.
+type Handler = extern "C" fn(i32, *const libc::siginfo_t, *mut libc::c_void);
+
+extern "C" fn crash(signal: i32, info: *const libc::siginfo_t, context: *mut libc::c_void) {
     restore();
     let before = CRASHES
         .iter()
         .position(|s| *s == signal)
         .map_or(std::ptr::null_mut(), |n| BEFORE[n].load(Ordering::Acquire));
-    // SAFETY: both functions may be called from a signal handler, and the pointer is null or to a leaked box. The
-    // signal is blocked until this returns; then what was to happen without this program happens.
+    // SAFETY: these functions may be called from a signal handler, and the pointer is null or to a leaked box. Its
+    // handler gets what the system would have given it, and is one of this kind if the flag says so.
     unsafe {
-        // The handler of the standard library wants to see a real crash again, which doesn't come if someone only sent
-        // the signal.
-        let is_sent = !info.is_null() && (*info).si_code <= 0;
-        if before.is_null() || is_sent {
-            libc::signal(signal, libc::SIG_DFL);
-        } else {
-            libc::sigaction(signal, before, std::ptr::null_mut());
+        // The one of the standard library says that the stack is full, and doesn't return then.
+        if let Some(before) = before.as_ref()
+            && before.sa_flags & libc::SA_SIGINFO != 0
+        {
+            std::mem::transmute::<usize, Handler>(before.sa_sigaction)(signal, info, context);
         }
-        libc::raise(signal);
+        libc::signal(signal, libc::SIG_DFL);
+        // A real crash happens again when this returns. One that someone sent doesn't, and macOS tells no difference.
+        // The signal is blocked until then.
+        if cfg!(target_vendor = "apple") || info.is_null() || (*info).si_code <= 0 {
+            libc::raise(signal);
+        }
     }
 }
 
