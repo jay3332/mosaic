@@ -1,4 +1,4 @@
-//! Measures the lexer, the parser and the formatter on the standard library, repeated to about a million lines:
+//! Measures the lexer, the parser and the formatter on the standard library, repeated to about 200,000 lines:
 //! `cargo run --release -p mosaic_syntax --example bench -- [lines]`.
 
 use std::path::Path;
@@ -15,14 +15,15 @@ fn now(start: Instant) -> Duration {
         .map_or_else(|| start.elapsed(), Duration::from_nanos)
 }
 
-/// The shortest of several runs, which is the one that was disturbed least.
-fn best(mut run: impl FnMut()) -> Duration {
+/// The shortest of several runs, which is the one that was disturbed least. Letting go of the result doesn't count.
+fn best<T>(mut run: impl FnMut() -> T) -> Duration {
     let start = Instant::now();
     let mut best = Duration::MAX;
     for _ in 0..7 {
         let before = now(start);
-        run();
+        let result = std::hint::black_box(run());
         best = best.min(now(start) - before);
+        drop(result);
     }
     best
 }
@@ -45,7 +46,7 @@ fn collect(folder: &Path, out: &mut Vec<String>) {
 fn main() {
     let wanted: usize = std::env::args()
         .nth(1)
-        .map_or(1_000_000, |n| n.parse().expect("the number of lines"));
+        .map_or(200_000, |n| n.parse().expect("the number of lines"));
     let mut files = Vec::new();
     collect(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std"),
@@ -72,15 +73,12 @@ fn main() {
         total.0,
         total.1 / 1e6
     );
-    let lex = best(|| {
-        std::hint::black_box(mosaic_syntax::lex(FileId(0), &one_file));
-    });
+    let lex = best(|| mosaic_syntax::lex(FileId(0), &one_file));
     report("lex, one file", total, lex);
     let parse = best(|| {
         let parsed = mosaic_syntax::parse(FileId(0), &one_file);
         assert!(parsed.diagnostics.is_empty());
-        // Letting go of the tree is not part of parsing.
-        std::mem::forget(parsed);
+        parsed
     });
     report("lex and parse, one file", total, parse);
     // As it is in practice: many files, where the memory of one is used again for the next.
@@ -101,9 +99,7 @@ fn main() {
         many,
     );
     let parsed = mosaic_syntax::parse(FileId(0), &one_file);
-    let format = best(|| {
-        std::hint::black_box(mosaic_syntax::format_parsed(&one_file, &parsed));
-    });
+    let format = best(|| mosaic_syntax::format_parsed(&one_file, &parsed));
     report("format, one parsed file", total, format);
     // Everything that happens when a file is saved. The icons are long lines without much in them.
     for (name, icons) in [
