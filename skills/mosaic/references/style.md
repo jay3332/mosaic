@@ -40,6 +40,7 @@ app Garden {
 
 Set single tokens where the knobs aren't enough: `color { accent = oklch(0.62, 0.19, 30.0) }`. Everything made from a token follows it.
 Add your own: `space { gutter: px = 20px }`, then `space.gutter`.
+One part of a screen can use another theme: `Column(theme: Orchard.dark) { … }`.
 
 ## States and variants
 

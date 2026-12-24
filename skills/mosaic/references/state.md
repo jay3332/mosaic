@@ -35,7 +35,7 @@ component Order {
 ## Shared state: services
 
 ```mosaic
-struct Product { id: int  name: string  price: float }
+struct Product { id: int, name: string, price: float }
 
 export service cart {
   state items: List<Product> = []
@@ -56,7 +56,7 @@ A `context` is for a value that a part of the tree shares, such as a density or 
 ## Loading
 
 ```mosaic
-struct User { id: int  name: string }
+struct User { id: int, name: string }
 
 async func load_user(id: int) -> Result<User, HttpError> needs { http } {
   let answer = await http.get("https://api.example.com/users/$id")?
@@ -84,7 +84,7 @@ component Profile {
 - Handlers may wait: `on click { saving = true  defer saving = false  await store.save(note) }`. Show it with `busy: saving` on the button.
 - `watch query { await clock.sleep(300ms)  run_search(query) }` runs after a change and drops its previous run, which is all that debouncing needs.
 - `mount { … }` runs once on the screen. `defer` inside it runs when the component goes away.
-- `await (a(), b())` waits for both at once. `spawn f()` doesn't wait.
+- `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list. `spawn f()` doesn't wait.
 - Everything a component started stops when it goes away. There is nothing to clean up by hand except with `defer`.
 - Functions outside components that use a service say so: `needs { http, clock }`.
 
@@ -109,4 +109,8 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", to: "/help")` and `NavItem` go to places too. `router.back()` returns.
+`Link("Help", to: "/help")` and `NavItem` go to places too. `router.back()` returns. `route "/*rest" => NotFound()`, written last, shows something for every other address.
+
+## The system
+
+`files.choose(types: ["png"])` and `files.save_as(name, data)` open the system's dialogs, `clipboard.write_text(…)` copies, `notifications.show(…)` and `share.send(…)` do what their names say. All are services: `consume files`.

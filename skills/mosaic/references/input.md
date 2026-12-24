@@ -61,7 +61,6 @@ gesture Hold {
       if clock.now().since(since) > 500ms { done() }
       go idle
     }
-    on pointer_cancel => go idle
   }
 }
 
@@ -70,5 +69,9 @@ component Safe {
   Box(use Hold(on done => open()), role: .button, label: "Hold to open", pad: space.xl, background: color.surface_raised) { "Hold" }
 }
 ```
+
+- A gesture is a small machine: the first `when` is where it starts, `go name` changes the phase and ends the handler.
+- It sees every press on its view, together with clicks, drags and scrolling around it. `claim()` takes the press over: from then on nothing else gets it. A drawing surface claims in `pointer_down`, a swipe once the finger has moved 10px sideways.
+- When something else takes the press, the gesture goes back to its first phase by itself. Write `on pointer_cancel` only to clean up.
 
 Most needs are covered by `drag` and `long_press`. Offer another way too: not everyone can hold or swipe.

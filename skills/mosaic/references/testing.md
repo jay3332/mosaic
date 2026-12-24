@@ -32,6 +32,7 @@ test "searches once after typing stops" {
 - `render C(…)`, then `at (390px, 844px)` for a size and `with { service: Fake() }` for services.
 - `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds`.
 - Time stands still. Nothing waits in a test: `clock.advance(1s)` runs all that would happen in that second.
+- `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls directly.
 - No network and no files in tests. Give a fake:
 
 ```mosaic
