@@ -9,7 +9,7 @@ apps/mosaic/<program>/app.css      if there are styles outside index.html
 apps/mosaic/<program>/bench.json   if things are found by other selectors than the ones below
 ```
 
-Those directories are build output, so git ignores them. Only these three files count towards the size; others that they load are served. Files are asked for relative to `index.html`. Sources may be kept here as `<program>.mos`.
+Those directories are build output, so git ignores them. Only the first three files count towards the size, `app.css` even when the page doesn't use it, so don't leave an old one behind; others that they load are served. Files are asked for relative to `index.html`. Sources may be kept here as `<program>.mos`.
 
 ## What the programs do
 

@@ -7,7 +7,7 @@ npm install
 node run.mjs
 ```
 
-This builds everything into `dist/`, measures for about 20 minutes when the machine is free and an hour when it is not, and writes `results.json` and `RESULTS.md`. It needs Node 22 and [Playwright](https://playwright.dev) with Chromium, which must be installed already: it is not in `package.json`.
+This builds everything into `dist/`, measures, and writes `results.json` and `RESULTS.md`. With default options that took 70 minutes on a machine with five times as much to do as it has cores. It needs Node 22 and [Playwright](https://playwright.dev) with Chromium, which must be installed already: it is not in `package.json`.
 
 ```sh
 node run.mjs --only size,check                       # half a minute, no timing
@@ -44,7 +44,7 @@ Every run without `--no-build` writes `dist/` anew, so don't start one while ano
 | `preact` | Preact 11 | Hooks, rows are class components with `shouldComponentUpdate` |
 | `react` | React 19 | With its compiler, a reducer, and `memo` on rows |
 
-Each is written the way its authors do it in js-framework-benchmark. Exact versions are in `package.json`. All are bundled and minified by Rolldown, which is what Vite uses, as production builds.
+Each is meant to be in the keyed style usual for that tool in js-framework-benchmark, but none is a copy of what is there. Exact versions are in `package.json`. All are bundled and minified by Rolldown, which is what Vite uses, as production builds.
 
 ## What is measured
 

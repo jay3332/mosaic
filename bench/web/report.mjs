@@ -103,7 +103,7 @@ export function report({ date, clock, samples, repeats, note, machine, programs,
   if (checks.length) {
     add('## Correctness');
     add('Whether the page is the same as the hand-written one at the start and after every step, with real mouse and keyboard input. “Content” means that it says the same with other elements.');
-    add(table(['', ...checks.map(name => `${name} (${programs[name].vanilla.check.steps} states)`)], variants.filter(variant => variant !== 'control').map(variant => [show(variant), ...checks.map(name => {
+    add(table(['', ...checks.map(name => `${name} (${programs[name].vanilla.check.steps} state${programs[name].vanilla.check.steps === 1 ? '' : 's'})`)], variants.filter(variant => variant !== 'control').map(variant => [show(variant), ...checks.map(name => {
       const check = programs[name][variant]?.check;
       if (!check) return '–';
       return (check.exact ? 'same' : check.content ? 'content' : `**wrong** after “${check.difference.step}”`) + (check.keyed === false ? ', **not keyed**' : '') + (check.errors.length ? ', **errors**' : '');
