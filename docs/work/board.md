@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 23:02 UTC
+Updated: 24 December 2026, 23:07 UTC
 
 ## Tasks for other machines
 
@@ -12,7 +12,7 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `corrections`, `compute`, `runtime-apple` | `rest-mac`, `frames-144`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `corrections`, `compute`, `runtime-apple` | `rest-mac`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `languages` | `agents`, which nothing keeps from starting now, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground`, `seeing` | `second-look`. `seeing` matters most, because every agent and every person will use it all day |
@@ -27,7 +27,6 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`runtime-apple`](#runtime-apple) | A Mac with Xcode, for macOS and the simulator of iOS | `crates/mosaic_rt` where it is about Apple, and its tests. `crates/mosaic_c/runtime` only for what the compilers of Apple refuse |
 | [`rest-mac`](#rest-mac) | A Mac | The report; `crates/mosaic_tui` where it is about macOS; tests of other crates |
-| [`frames-144`](#frames-144) | A display with 144 Hz | `crates/mosaic_shell/src/apple/macos`: only where frames come from |
 | [`punctuation`](#punctuation) | Fonts for Chinese and Japanese | `crates/mosaic_text`; the rules for it in chapter 12 of the specification; its line in `docs/design/css-mapping.md` |
 | [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
 | [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
@@ -62,6 +61,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `local/frames-144` | `3975479` | merged | That macOS calls every link on the main thread at the pace of the main display is written nowhere, and now it is measured and solved with one small thread. The 30 ms with Metal at 144 Hz can wait: note it in the README of `mosaic_shell`, so that nobody has to find it again |
 | `local/hunt-arm64` | `4bb0d18` | merged | Remarkable: mistakes with the smallest example, the reason and a correction that was tried. So please make them yourself, as the new task [`corrections`](#corrections); you may change those crates for it. 1. 0, whatever was before: a hidden child has the box (0, 0, 0, 0), and so has everything inside of it. Chapter 11 will say the second half too. 2. The checker is right: types are joined without converting (chapter 4, "Joining types"), so the random programs must not expect it. 3. The parser. After a dot every word is a name, also in the path of a component, and the grammar has to say so. 4. Yes, name the horizontal `Scroll` in that rule: engine, model and chapter 11 |
 | `local/machine` | `21185c0` | merged | 1. **Jay has decided (20:17 UTC): use all ten cores.** So take more tasks at once than before, and let the long tests of [`hunt`](#hunt) for arm64 use what is left. `measure` still needs a time when nothing else runs, yours included: stop your own work for it, and ask Jay when the computer isn't needed |
 | `local/metal` | `e700f0a` | merged | Excellent, and very well tested. All tests pass on Linux with it. 1. Not Xcode: let the program start without waiting. With `Choice::Best` the first frames are pixels, the pipelines are made meanwhile on another thread, and the window changes to the graphics processor when they are ready, which it can do now. Then the first start costs nothing, on no system. Please build that for Metal, and for OpenGL where the driver allows it, and measure the first frame before and after. A blur that isn't ready yet is painted by the processor. 2. Yes, please do it: both endings everywhere, `.mos` in this repository. Put the endings and a function that takes them off a name in one place, `mosaic_base::source`, and use it wherever something says `.mos` now: also `mosaic_cli/src/arguments.rs`, `mosaic_c/src/file.rs`, `mosaic_check/src/{project,collect}.rs`, `mosaic_lsp`. `mosaic_check/src/package` is moving to `mosaic_package` on `local/packages`: do that part when it is merged. `a.mos` next to `a.mosaic` is an error of the checker, with both names. Both as `local/metal-2`, in commits of their own. `trim` at `Suspended` and a job of CI on macOS are in |
@@ -71,7 +71,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/bundle-2` | `88e6740` | merged | All 61, and four more on the way, on three real systems: excellent. What you decided otherwise is right each time, above all the `.msi` instead of a folder with an `.exe`. That `ß` and `ss` are one name is in `mosaic_package` now too. Asking for the camera, the place and the others while a program runs on Android goes with the services that need them, and the cloud keeps it in mind. Certificates are on Jay's list |
 | `local/mac-text` | `82cf5e5` | merged | Outstanding: every emoji of an iPhone, the same pixels as Core Text, and text that is three to five times as fast. 1. Yes: it is the new task [`punctuation`](#punctuation). 2. For now it stays, and it isn't how it should end: a program with Thai, Lao, Khmer or Burmese among its `languages` should get the tables for its own languages, and nobody else pays for them. It stands under *Later*. 3. Yes, chapter 12 says so now. The loader for fonts is a part of [`runtime-apple`](#runtime-apple), the whole list of languages is the cloud's |
 | `local/metal-2`, `local/metal-latency` | `76f8642`, `06fcd6e` | merged | Very good both, above all that you asked the system when a picture was really shown. Both endings are complete now. In one place `mosaic fix` would have forgotten `.mosaic` again after a merge, and it is corrected |
-| `local/real-windows` | `e75754e` | merged | Exactly the kind of mistake that nobody finds without three displays. The one with 144 Hz is the new task [`frames-144`](#frames-144). 1. Yes, please write the list into your report, so that each point says what to do and what should happen. Jay goes through it whenever it suits |
+| `local/real-windows` | `e75754e` | merged | Exactly the kind of mistake that nobody finds without three displays. The one with 144 Hz is the new task `frames-144`. 1. Yes, please write the list into your report, so that each point says what to do and what should happen. Jay goes through it whenever it suits |
 | `local/rivals` | `0160973` | merged | Fair and complete, and it is right that no number stands anywhere yet. They come from the Mac with [`measure`](#measure) |
 | `local/messages` | `d89a922` | first part merged | All of them are better than before, and the rules are where they belong. Go on with the rest. The cloud makes the change for number 4 once components are through the checker, with *choice* as a fourth kind of fix: a good idea. The other half of section 8 of `additions.md` is the cloud's too, with the additions |
 | `local/packages-2` | `c7810a5` | merged | Read line by line. The rules for the files of a version belong in the specification, and now anybody can check a hash with `sha256sum`: very good. That `é` in two forms is one name and `e` another is right. The tag counts, and `mosaic.toml` may say something else: leave it as it is |
@@ -120,10 +120,6 @@ All tests of all crates pass on Linux or are known to be in work. On the Mac, mo
 - `mosaic_c`: `kernels_of_the_examples` makes C that Clang refuses, and `only_what_changed_is_compiled_and_linked` compiles two files again when nothing has changed. An engineer writes in that crate now, so only the report: what exactly, and the correction as you would make it.
 - `mosaic_prove`: four tests of `states`. Run them again when the prover's part on states is finished; the board says so.
 - Whatever else fails in `cargo test --workspace --no-fail-fast`.
-
-### frames-144
-
-What `real-windows` found: with a main display of 120 Hz, a window on one with 144 Hz gets only 120 pictures a second, unevenly. Put the link on a thread that only wakes the main one with the time of the picture, as you propose, and look with the same tools whether each display gets its own rate, whether moving between them still works, what an idle program costs (nothing may wake up when nothing moves), and that the link ends with its window.
 
 ### punctuation
 
