@@ -94,25 +94,28 @@ fn shorten(all: &[String]) -> String {
     let Some(first) = all.iter().find(|line| !line.is_empty()) else {
         return String::new();
     };
-    if first.chars().count() <= SHORT {
+    if first.chars().count() <= SHORT && !first.ends_with(':') {
         return first.clone();
     }
-    let limit = first
-        .char_indices()
-        .nth(SHORT)
-        .map_or(first.len(), |(i, _)| i);
+    let whole = first.char_indices().nth(SHORT);
+    let limit = whole.map_or(first.len(), |(i, _)| i);
     let mut end = None;
     for (i, c) in first[..limit].char_indices() {
-        let is_end =
-            matches!(c, '.' | '!' | '?' | ':') && first[i + c.len_utf8()..].starts_with(' ');
-        // `e.g. this`
+        let after = first[i + c.len_utf8()..].strip_prefix(' ');
+        // `e.g. this`, but `connection D. If` too.
+        let next = after.and_then(|after| after.chars().next());
         let before = first[..i].rsplit(' ').next().unwrap_or("");
-        if is_end && !before.contains('.') && before.chars().count() > 1 {
+        if matches!(c, '.' | '!' | '?' | ':')
+            && next.is_some_and(|next| !next.is_lowercase())
+            && !before.contains('.')
+        {
             end = Some(i + c.len_utf8());
         }
     }
     match end {
         Some(end) => first[..end].trim_end_matches(':').to_owned(),
+        // "One of these:" has nothing behind it here.
+        None if whole.is_none() => first.trim_end_matches(':').to_owned(),
         None => {
             let end = first[..limit].rfind(' ').unwrap_or(limit);
             format!("{}…", first[..end].trim_end_matches(','))

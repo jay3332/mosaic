@@ -81,9 +81,10 @@ fn code(library: &Library) -> String {
     for (i, item) in library.items().enumerate() {
         match &item.kind {
             ItemKind::Handle(it) => {
+                // Something that gives or takes one is below. This is for a type that nobody uses.
                 _ = writeln!(
                     out,
-                    "void *h{i}({} given) {{ return (void *)given; }}",
+                    "void *h{i}(void) {{ return (void *)({})0; }}",
                     it.foreign
                 )
             }

@@ -53,6 +53,8 @@ pub(super) struct Tokens<'a> {
     pub macros: Vec<Macro<'a>>,
     /// The paths of the files, as the compiler names them.
     pub files: Vec<String>,
+    /// The file that included each file first.
+    pub within: Vec<Option<u32>>,
 }
 
 /// The macros so far. What is defined again comes last.
@@ -90,9 +92,10 @@ impl<'a> Tokens<'a> {
     /// Reads the output of a preprocessor.
     pub(super) fn read(text: &'a str) -> Self {
         let mut out = Self::default();
+        let mut known = HashMap::new();
         let mut macros = Macros::default();
         let mut at = At {
-            file: out.file("<start>"),
+            file: out.file(&mut known, "<start>".into(), None),
             line: 0,
         };
         for line in text.split('\n') {
@@ -110,7 +113,7 @@ impl<'a> Tokens<'a> {
                 _ => {
                     // `# 12 "zlib.h" 1` or `#line 12 "zlib.h"`: the number is that of the next line.
                     let place = if word == "line" { rest } else { directive };
-                    if let Some(next) = out.place(place) {
+                    if let Some(next) = out.place(&mut known, place, at.file) {
                         at = At {
                             line: next.line - 1,
                             ..next
@@ -123,32 +126,27 @@ impl<'a> Tokens<'a> {
         out
     }
 
-    fn file(&mut self, path: &str) -> u32 {
-        let index = self
-            .files
-            .iter()
-            .position(|file| file == path)
-            .unwrap_or_else(|| {
-                self.files.push(path.to_owned());
-                self.files.len() - 1
-            });
-        index as u32
+    fn file(&mut self, known: &mut HashMap<String, u32>, path: String, within: Option<u32>) -> u32 {
+        if let Some(file) = known.get(&path) {
+            return *file;
+        }
+        let file = self.files.len() as u32;
+        self.files.push(path.clone());
+        self.within.push(within);
+        known.insert(path, file);
+        file
     }
 
-    fn place(&mut self, text: &str) -> Option<At> {
+    fn place(&mut self, known: &mut HashMap<String, u32>, text: &str, from: u32) -> Option<At> {
         let (number, rest) = text.split_once(' ').unwrap_or((text, ""));
-        let path = rest.trim().strip_prefix('"')?;
-        let path = path
-            .rsplit_once('"')?
-            .0
-            .replace("\\\\", "\\")
-            .replace("\\\"", "\"");
+        let (path, flags) = rest.trim().strip_prefix('"')?.rsplit_once('"')?;
+        let path = path.replace("\\\\", "\\").replace("\\\"", "\"");
         // Numbers are at least 1, except for `# 0 "<built-in>"`.
         let line = number.parse::<u32>().ok()?.max(1);
-        Some(At {
-            file: self.file(&path),
-            line,
-        })
+        // 1 says that a file begins. Visual Studio's compiler doesn't say it.
+        let begins = flags.split(' ').any(|flag| flag == "1") || flags.is_empty() && line == 1;
+        let file = self.file(known, path, begins.then_some(from));
+        Some(At { file, line })
     }
 
     fn line(&mut self, line: &'a str, at: At) {
@@ -197,7 +195,9 @@ fn number(text: &str) -> usize {
                 (bytes[end - 1], is_hex),
                 (b'e' | b'E', false) | (b'p' | b'P', _)
             );
-        if !(c.is_ascii_alphanumeric() || c == b'.' || is_sign) {
+        // `1'000`
+        let is_gap = c == b'\'' && bytes.get(end + 1).is_some_and(u8::is_ascii_alphanumeric);
+        if !(c.is_ascii_alphanumeric() || c == b'.' || is_sign || is_gap && end > 0) {
             break;
         }
         end += 1;
@@ -238,6 +238,7 @@ mod tests {
             .collect();
         let wanted = "int@a.h:1 a@a.h:1 ;@a.h:1 int@a.h:7 b@a.h:8 ;@a.h:8 int@c:\\b.h:40 c@c:\\b.h:40 ;@c:\\b.h:40";
         assert_eq!(shown.join(" "), wanted);
+        assert_eq!(read.within[1..], [Some(0), Some(1), None]);
         let macros: Vec<_> = read
             .macros
             .iter()

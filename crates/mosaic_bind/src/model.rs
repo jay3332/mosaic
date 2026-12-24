@@ -37,6 +37,8 @@ pub struct Library {
     pub enums: Vec<Enum>,
     /// What the block declares. The order here is the order in the file.
     pub groups: Vec<Group>,
+    /// Functions from another header that the first ones need. They get a block of their own, behind the first. Only for C.
+    pub helpers: Vec<Helper>,
     /// What isn't declared though it was wanted.
     pub left_out: Vec<LeftOut>,
 }
@@ -69,6 +71,7 @@ impl Library {
             doubts: Vec::new(),
             enums: Vec::new(),
             groups: Vec::new(),
+            helpers: Vec::new(),
             left_out: Vec::new(),
         }
     }
@@ -83,7 +86,11 @@ impl Library {
 
     /// Everything that is declared, in order.
     pub fn items(&self) -> impl Iterator<Item = &Item> {
-        self.groups.iter().flat_map(|group| &group.items)
+        let helpers = self.helpers.iter().map(|helper| &helper.item);
+        self.groups
+            .iter()
+            .flat_map(|group| &group.items)
+            .chain(helpers)
     }
 
     /// True if nothing is declared.
@@ -130,6 +137,15 @@ impl Library {
                 .retain(|item| !is_type(item) || used.contains(item.kind.name()));
         }
     }
+}
+
+/// A function that another library than the one of the file has.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Helper {
+    /// Its header.
+    pub header: String,
+    /// The function.
+    pub item: Item,
 }
 
 /// Declarations that belong together.
@@ -299,6 +315,8 @@ pub enum Pass {
     In,
     /// Into the function, or left out: `= none`. Only for optional types.
     Optional,
+    /// Into the function, or left out: `= ""`. Only for strings.
+    Empty,
     /// `out`: a pointer to a place that the function fills in. Only in C.
     Out,
 }
@@ -346,7 +364,7 @@ pub enum Type {
 
 impl Type {
     /// Adds the names of the library's own types in it.
-    fn names(&self, out: &mut BTreeSet<String>) {
+    pub fn names(&self, out: &mut BTreeSet<String>) {
         match self {
             Self::Named(name) => _ = out.insert(name.clone()),
             Self::List(of) | Self::Set(of) | Self::Optional(of) | Self::Result(of) => of.names(out),
