@@ -189,3 +189,9 @@ const t1 = eq("${nested(1)} ${nested(4)}", "3 49")
 >> syntax.block_value 3:11 `{`: a block is not a value here
 >>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
 >>   fix (likely): put the block into `run`: 3:11 `` -> `run(() => `, 3:28 `` -> `return `, 3:35 `` -> `)`
+
+## a value that may be missing twice
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+const files: Map<string, string?> = ["a": "x", "b": none]
+func text(name: string) -> string? = files[name] ?? none
+const t1 = eq("${text("a") ?? "-"} ${text("b") ?? "-"} ${text("c") ?? "-"}", "x - -")

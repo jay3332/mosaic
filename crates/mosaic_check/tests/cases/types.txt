@@ -198,6 +198,12 @@ func d() -> int = none
 func a(n: int) -> int?? = n
 func b(n: int?) -> int?? = n
 
+## `none` in place of `none`
+func own(files: Map<string, string?>) -> string? = files["a"] ?? none
+func same(files: Map<string, string?>, short: bool) -> string? = files["a"] ?? if short { none } else { "b" }
+func other(files: Map<string, string?>, b: string??) -> string?? = files["a"] ?? b
+func plain(a: int?) -> int? = a ?? none
+
 ## none without a type
 func f() {
   let x = none
