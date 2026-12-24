@@ -1,0 +1,155 @@
+//! Comparing the parts of Mosaic with each other, and with what this crate knows about its programs.
+//!
+//! A part that runs programs is a [`Backend`]: one function, that gets a [`Job`] and gives an [`Outcome`].
+
+#[cfg(feature = "check")]
+pub mod check;
+#[cfg(feature = "interp")]
+pub mod interp;
+#[cfg(feature = "syntax")]
+pub mod syntax;
+
+use std::fmt;
+
+use crate::machine::End;
+use crate::make::Case;
+use crate::ui::Action;
+
+/// A program to run, and what to do with it.
+#[derive(Clone, Debug)]
+pub struct Job {
+    /// The text of the only file. Its last item is a `test` that does what `script` says and prints with `print`.
+    pub source: String,
+    /// The name of the component that the test shows. It has no properties.
+    pub app: String,
+    /// The same steps as data, for backends that can't run tests.
+    pub script: Vec<Action>,
+}
+
+impl Job {
+    /// The job of running a program.
+    pub fn new(case: &Case) -> Self {
+        let app = case.program.name(case.program.parts[case.app].name).to_string();
+        Self { source: case.source(), app, script: case.script.clone() }
+    }
+}
+
+/// How a run ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// The test came to its end.
+    Fine,
+    /// The program stopped, with the code of appendix E, or the test failed.
+    Stop(String),
+    /// It took more time or memory than this backend gives. That is compared with nothing.
+    TooLong,
+    /// The backend itself failed, with a reason for people. It never should.
+    Broken(String),
+}
+
+impl fmt::Display for Ending {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fine => f.write_str("came to its end"),
+            Self::Stop(code) => write!(f, "stopped with {code}"),
+            Self::TooLong => f.write_str("took too long"),
+            Self::Broken(why) => write!(f, "broke: {why}"),
+        }
+    }
+}
+
+/// What a program did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    /// Every text that was given to `print`, in order. One text can have line breaks.
+    pub lines: Vec<String>,
+    /// What was on the screen after the start and after every step, as text, if the backend can give that. All backends that do
+    /// give the same: [`tree`] describes it.
+    pub trees: Vec<String>,
+    /// How it ended.
+    pub end: Ending,
+}
+
+/// Something that can run programs.
+pub trait Backend {
+    /// A short name, such as `interp` or `js`.
+    fn name(&self) -> &str;
+
+    /// Runs the test of a program. Calls don't have to be independent of each other: a backend may keep what it needs again.
+    fn run(&mut self, job: &Job) -> Outcome;
+}
+
+/// The text of a tree, from its items: the depth, what a screen reader says, and the place on the screen, rounded to whole pixels.
+pub fn tree(items: impl IntoIterator<Item = (u32, String, [f64; 4])>) -> String {
+    let mut out = String::new();
+    for (depth, spoken, place) in items {
+        for _ in 0..depth {
+            out.push_str("  ");
+        }
+        let [x, y, width, height] = place.map(|n| n.round() + 0.0);
+        out.push_str(&format!("{spoken} at {x},{y} {width}x{height}\n"));
+    }
+    out
+}
+
+/// Something that isn't as it should be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    /// What was compared, and what kind of difference it is. The shrinker keeps this the same.
+    pub kind: String,
+    /// More about it, for people.
+    pub detail: String,
+}
+
+impl Finding {
+    pub(crate) fn new(kind: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self { kind: kind.into(), detail: detail.into() }
+    }
+}
+
+/// What this crate says that a program does.
+pub fn expected(case: &Case) -> Option<Outcome> {
+    let (lines, end) = case.expected.clone()?;
+    let end = match end {
+        End::Fine => Ending::Fine,
+        End::Stop(code) => Ending::Stop(code.to_string()),
+        End::Unknown => return None,
+    };
+    Some(Outcome { lines, trees: Vec::new(), end })
+}
+
+/// Compares what two parts say about the same program. `a` is the one that is right if they aren't the same.
+pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
+    if let Ending::Broken(why) = &b.end {
+        return Err(Finding::new(format!("{name}: broken"), why));
+    }
+    if a.end == Ending::TooLong || b.end == Ending::TooLong {
+        return Ok(());
+    }
+    let count = a.lines.iter().zip(&b.lines).take_while(|(a, b)| a == b).count();
+    let line = |o: &Outcome| o.lines.get(count).map_or_else(|| format!("nothing: it {}", o.end), |l| format!("{l:?}"));
+    if count < a.lines.len() || count < b.lines.len() {
+        // A backend that stops too early is another mistake than one that prints something else.
+        let kind = match (a.lines.get(count), b.lines.get(count), &b.end) {
+            (Some(_), None, Ending::Stop(code)) => format!("{name}: stops with {code}"),
+            (None, _, _) if a.end != Ending::Fine => format!("{name}: doesn't stop with {}", a.end),
+            _ => format!("{name}: prints something else"),
+        };
+        return Err(Finding::new(kind, format!("line {}: expected {}\nbut {name} gave {}", count + 1, line(a), line(b))));
+    }
+    if a.end != b.end {
+        let kind = format!("{name}: {} instead of {}", b.end, a.end);
+        return Err(Finding::new(kind, format!("expected that it {}, but in {name} it {}", a.end, b.end)));
+    }
+    if !a.trees.is_empty() && !b.trees.is_empty() {
+        if a.trees.len() != b.trees.len() {
+            let detail = format!("{} trees instead of {}", b.trees.len(), a.trees.len());
+            return Err(Finding::new(format!("{name}: other number of trees"), detail));
+        }
+        if let Some(i) = (0..a.trees.len()).find(|i| a.trees[*i] != b.trees[*i]) {
+            let detail = format!("after step {i}, expected\n{}but {name} gave\n{}", a.trees[i], b.trees[i]);
+            return Err(Finding::new(format!("{name}: shows something else"), detail));
+        }
+    }
+    Ok(())
+}

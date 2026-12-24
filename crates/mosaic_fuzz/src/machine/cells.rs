@@ -48,6 +48,10 @@ impl<'p> Eval<'p> {
         is_change
     }
 
+    pub(super) fn cell_value(&self, cell: CellId) -> Value {
+        self.cells.all[cell].value.clone()
+    }
+
     pub(super) fn version(&self, cell: CellId) -> u64 {
         self.cells.all[cell].version
     }

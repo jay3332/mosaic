@@ -1,6 +1,5 @@
 //! Places that can be assigned to.
 
-use std::rc::Rc;
 
 use mosaic_ir::{Place, PlaceRoot, PlaceStep, Ty, TyId};
 use mosaic_solver::{Formula, Term};

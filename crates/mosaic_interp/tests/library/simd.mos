@@ -1,0 +1,23 @@
+//! Kernels: `reference` gives the result, and the others must agree.
+
+kernel mix(a: uint8, b: uint8, t: uint8) -> uint8 {
+  reference = uint8.clamped((int(a) * (255 - int(t)) + int(b) * int(t) + 127) / 255)
+  impl simd {
+    let sum = a.to_int().wrapping_mul(.all(255)).wrapping_add(b.to_int().wrapping_sub(a.to_int()).wrapping_mul(t.to_int())).wrapping_add(.all(127))
+    let plus = sum.wrapping_add(.all(1))
+    return plus.wrapping_add(plus.shift_right(8)).shift_right(8).to_uint8_clamped()
+  }
+  verify sampled(1000)
+}
+
+kernel nearest(x: float32) -> int {
+  reference = if x < 0.0 { 0 } else { 1 }
+  impl simd = x.is_less(.all(0.0)).select(.all(0), .all(1))
+  verify sampled(1000)
+}
+
+test "one and many" {
+  expect mix(0, 255, 128) == 128
+  expect mix.over([0, 10], [255, 20], 255) == [255, 20]
+  expect mix.over([], 1, 2) == []
+}

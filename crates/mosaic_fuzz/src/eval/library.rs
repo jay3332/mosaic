@@ -697,6 +697,10 @@ impl Eval<'_> {
                 Value::Color(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
             }
             (Some(Type::Color), "parse") => Value::optional(parse_color(one().as_str()).map(Value::Color)),
+            (Some(Type::Named(def, _)), "cases") => {
+                let crate::ast::Shape::Enum(cases) = &self.program.types[*def].shape else { panic!("not an enum") };
+                Value::list((0..cases.len()).map(|case| Value::Enum(*def, case, Rc::new(Vec::new()))).collect())
+            }
             (None, "min") => return self.least(&args[0].1, &args[1].1),
             (None, "max") => return self.greatest(&args[0].1, &args[1].1),
             (None, "clamp") => {

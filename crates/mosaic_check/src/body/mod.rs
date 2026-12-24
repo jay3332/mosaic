@@ -73,6 +73,8 @@ struct Variable {
     mentions: Vec<Span>,
     /// What can be written if nothing uses it, where `_` would mean something else.
     instead: Option<(Span, String)>,
+    /// The whole number that it starts with, which alone says that it is an `int`.
+    start: Option<Span>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -222,6 +224,8 @@ pub(crate) struct Body<'c, 'a> {
     quiet_implied: bool,
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
+    /// The variable whose new value is being checked.
+    growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
     assigning: Option<Span>,
     /// What the innermost part of an optional chain stands for: the object of this member is the value that was found.
@@ -261,6 +265,7 @@ impl<'c, 'a> Body<'c, 'a> {
             implied: None,
             quiet_implied: false,
             needs_value: Span::default(),
+            growing: None,
             assigning: None,
             chain: Vec::new(),
             reruns: 0,
@@ -372,6 +377,7 @@ impl<'c, 'a> Body<'c, 'a> {
             used: false,
             mentions: Vec::new(),
             instead: None,
+            start: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -598,6 +604,7 @@ impl<'a> Checker<'a> {
         }
         let info = &self.funcs[id];
         let (owner, module, source) = (info.owner, info.module, info.source);
+        let instance = info.instance.clone();
         if let Owner::Condition(refined) = owner {
             self.condition_body(id, refined, module);
             return;
@@ -615,6 +622,7 @@ impl<'a> Checker<'a> {
             Source::Value(value) => {
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
+                body.instance = instance;
                 body.func = Some(id);
                 body.enter(Ret::Known(ret), false);
                 body.parameters(id);
@@ -627,6 +635,7 @@ impl<'a> Checker<'a> {
                 };
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
+                body.instance = instance;
                 body.func = Some(id);
                 body.enter(Ret::Known(ret), ast.is_async);
                 for (i, need) in needs.iter().enumerate() {

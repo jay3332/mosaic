@@ -147,6 +147,8 @@ pub(crate) struct Checker<'a> {
     pub pending_proofs: Vec<crate::consts::PendingProof>,
     /// Unknown names that were reported, so that one missing import is one error.
     pub reported: Set<(ModuleId, Symbol)>,
+    /// Type parameters that nothing declares, each with the item in which it was reported.
+    pub undeclared: Set<(Span, Symbol)>,
     /// Facts at each place are only followed when there is a refinement type to prove something for.
     pub follow_facts: bool,
     /// Values as proofs see them.
@@ -235,6 +237,7 @@ impl<'a> Checker<'a> {
             does: Vec::new(),
             pending_proofs: Vec::new(),
             reported: Set::default(),
+            undeclared: Set::default(),
             follow_facts: false,
             terms: crate::refine::Terms::new(),
             refinements: Map::default(),

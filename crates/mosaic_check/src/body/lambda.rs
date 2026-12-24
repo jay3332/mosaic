@@ -176,7 +176,7 @@ impl<'a> Body<'_, 'a> {
                     wanted = Some(params);
                 } else {
                     shape.is_wrong = true;
-                    self.wrong_count(l, params.len(), span);
+                    self.wrong_count(l, &params, span);
                 }
                 if is_async && !l.is_async {
                     let mut body = &l.body;
@@ -300,7 +300,8 @@ impl<'a> Body<'_, 'a> {
         );
     }
 
-    fn wrong_count(&mut self, l: &'a ast::Lambda, wanted: usize, span: Span) {
+    fn wrong_count(&mut self, l: &'a ast::Lambda, params: &[TyId], span: Span) {
+        let wanted = params.len();
         let head = self.head_of(l, span);
         let given = l.params.len();
         let mut diagnostic = Diagnostic::error(
@@ -312,7 +313,22 @@ impl<'a> Body<'_, 'a> {
                 if wanted == 0 { "none".to_string() } else { wanted.to_string() }
             ),
         );
-        if given < wanted {
+        if let [one] = params
+            && let Ty::Tuple(parts) = self.c.kind(*one)
+            && parts.len() == given
+        {
+            let names: Vec<&str> = l.params.iter().map(|p| p.name.name.as_str()).collect();
+            let names = names.join(", ");
+            let old = self.c.text(l.body.span);
+            let start = format!("pair => {{ let ({names}) = pair");
+            let body = match (&l.body.kind, old.strip_prefix('{')) {
+                (ast::ExprKind::Block(_), Some(rest)) => format!("{start};{rest}"),
+                _ => format!("{start}; return {old} }}"),
+            };
+            diagnostic = diagnostic
+                .note(format!("it gets one tuple with {given} parts, and `let ({names}) = pair` takes it apart"))
+                .fix(FixStatus::Certain, "take one tuple", span, body);
+        } else if given < wanted {
             let mut names: Vec<&str> = l
                 .params
                 .iter()

@@ -305,6 +305,7 @@ impl Scene {
                 self.nodes[ix].content = Content::None;
                 self.lists_stale = true;
                 self.adjust_layout(ix);
+                crate::access::changed(self, ix);
             }
         }
     }
@@ -561,7 +562,9 @@ impl Scene {
             };
             let item = lazy.range.start + at as u32;
             if item < count && (pressed || near.contains(&item)) {
-                all = all.start.min(item)..all.end.max(item + 1);
+                // Those next to it are where Tab goes.
+                let (first, last) = (item.saturating_sub(1), (item + 1).min(count - 1));
+                all = all.start.min(first)..all.end.max(last + 1);
             }
         }
         all

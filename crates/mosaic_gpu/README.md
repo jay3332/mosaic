@@ -89,7 +89,7 @@ The mean difference over the random pictures is 0.006 of 255. These differences 
 
 - A line exactly between two pixels, for example the end of a dash, may fall on the other one.
 - Edges of shapes that are strongly skewed are a little softer or sharper.
-- Blurs differ by up to 3 of 255.
+- Blurs differ by up to 5 of 255.
 - Corners whose radii don't fit are only right if they were made with `RRect::with_radii` or `uniform`, which make them fit.
 
 No real graphics processor has run this yet, only llvmpipe and SwiftShader. Look at one from every vendor first: gaps between neighboring shapes, text while it

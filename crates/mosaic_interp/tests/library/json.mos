@@ -1,0 +1,38 @@
+//! JSON of the types of a program.
+
+enum Shape {
+  case dot
+  case circle(radius: float)
+  case pair(int, string)
+}
+struct Drawing {
+  name: string
+  shapes: List<Shape>
+  tags: Map<string, int> = [:]
+  note: string? = none
+  size: px = 4px
+}
+
+test "goes there and back" {
+  let drawing = Drawing("a \"b\"\n", [.dot, .circle(1.5), .pair(2, "é")], tags: ["x": 1], size: 2px)
+  let text = json.encode(drawing)
+  print(text)
+  expect json.decode<Drawing>(text) == .ok(drawing)
+  expect json.decode<Drawing>(json.encode(drawing, pretty: true)) == .ok(drawing)
+}
+
+test "says what is wrong" {
+  let wrong = json.decode<Drawing>("{\"name\": \"a\", \"shapes\": [{\"circle\": {\"radius\": \"x\"}}]}")
+  match wrong {
+    case error(e) => print("${e.path}: ${e.message}")
+    case ok(_) => print("ok")
+  }
+  expect json.decode<List<int>>("[1, 2").value == none
+  expect json.decode<List<int>>("[1, 2.0]") == .ok([1, 2])
+  expect json.decode<int>("2147483648").value == none
+}
+
+test "leaves out what has a value of its own" {
+  let read = json.decode<Drawing>("{\"shapes\": [], \"name\": \"n\", \"more\": [1]}")
+  expect read == .ok(Drawing("n", []))
+}

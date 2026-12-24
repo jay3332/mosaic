@@ -1,0 +1,64 @@
+//! Numbers of every kind, and colors.
+
+test "numbers are read from texts" {
+  expect int.parse("-2147483648") == int.least
+  expect int.parse("2147483648") == none
+  expect int.parse(" 1") == none
+  expect int64.parse("9223372036854775807") == int64.greatest
+  expect float.parse("1.5e3") == 1500.0
+  expect float.parse("x") == none
+}
+
+test "numbers are converted" {
+  expect int.from(2147483647.0) == 2147483647
+  expect int.from(2.5) == none
+  expect int.from(1e10) == none
+  let big: int64 = 5000000000
+  expect big.to_int() == none
+  expect big.to_float() == 5e9
+  expect int64.from(5e9) == big
+  expect int8.from(127) != none && int8.from(128) == none
+  expect uint8.clamped(300) == uint8.clamped(255)
+  expect uint8.from(-1) == none
+  expect uint64.from(-1) == none
+  expect uint64.from(big)?.to_int64() == big
+}
+
+test "numbers are rounded" {
+  expect (2.5).round() == 3
+  expect (-2.5).round() == -3
+  expect (-2.5).floor() == -3
+  expect (-2.5).ceil() == -2
+  expect (-2.5).truncate() == -2
+  expect (2.345).fixed(1) == "2.3"
+  expect (0.0).fixed(2) == "0.00"
+  expect (2.0).sqrt() * (2.0).sqrt() > 1.99
+  expect (1234567).grouped() == "1,234,567"
+  expect (-7).modulo(3) == 2
+  expect (3).pow(4) == 81
+}
+
+test "numbers around their ends" {
+  expect wrapping_add(int.greatest, 1) == int.least
+  expect wrapping_sub(int.least, 1) == int.greatest
+  expect wrapping_mul(65536, 65536) == 0
+  expect saturating_add(int.greatest, 1) == int.greatest
+  expect saturating_sub(int.least, 1) == int.least
+}
+
+test "colors" {
+  let red = Color.parse("#ff0000") ?? #000000
+  expect red == #ff0000
+  expect (red.red, red.green, red.blue, red.alpha) == (255, 0, 0, 255)
+  expect red.hex() == "#ff0000"
+  expect red.faded(50%).alpha == 128
+  expect Color.parse("red") == none
+  expect (#ffffff).contrast(#000000) == 21.0
+  expect (#ffffff).readable() != #ffffff
+  expect (#000000).mix(#ffffff, 0%) == #000000
+  expect (#123456).covered(#abcdef) == #abcdef
+  expect oklch(1.0, 0.0, 0.0) == #ffffff
+  let again = oklch((#3366cc).lightness, (#3366cc).chroma, (#3366cc).hue)
+  expect again == #3366cc
+  expect rgb(1, 2, 3).hex() == "#010203"
+}

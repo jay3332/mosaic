@@ -67,7 +67,13 @@ impl Gen {
         }
         match self.simple(ty, 2) {
             Some(e) => e,
-            None => panic!("no value of {ty:?} in {:?}", self.scopes),
+            None if all.is_empty() => {
+                // A type parameter of which there is nothing here.
+                let text = vec![Expr::text("there is nothing")];
+                let e = self.static_call(None, "panic", text, ty.clone());
+                self.keep(e)
+            }
+            None => self.read(&all[0]),
         }
     }
 
@@ -267,7 +273,7 @@ impl Gen {
     }
 
     /// A field or part of something in scope, if there is one of this type.
-    fn path_to(&mut self, ty: &Type) -> Option<Expr> {
+    pub(super) fn path_to(&mut self, ty: &Type) -> Option<Expr> {
         let all: Vec<Local> = self.locals().filter(|l| self.lambdas == 0 || !l.is_var || l.is_member).cloned().collect();
         if all.is_empty() {
             return None;
@@ -643,7 +649,7 @@ impl Gen {
                         fitting.push((func, def, found, None));
                     }
                 }
-                Owner::Impl(i) if self.p.impls[i].funcs.contains(&func) && f.result == *ty => {
+                Owner::Impl(i) if self.p.impls.get(i).is_some_and(|i| i.funcs.contains(&func)) && f.result == *ty => {
                     fitting.push((func, 0, Vec::new(), Some(self.p.impls[i].ty.clone())));
                 }
                 _ => {}

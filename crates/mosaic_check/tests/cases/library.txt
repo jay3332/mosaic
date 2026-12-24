@@ -1,0 +1,131 @@
+Programs with the standard library: how its functions are called and what they give.
+
+## lists
+struct Track { title: string, plays: int }
+func names(ts: List<Track>) -> List<string> = ts.filter(t => t.plays > 3).map(t => t.title)
+func total(ts: List<Track>) -> int = ts.fold(0, (sum, t) => sum + t.plays)
+func sorted(ts: List<Track>) -> List<Track> = ts.sort_by(t => t.title)
+func best(ts: List<Track>) -> Track? = ts.max_by(t => t.plays)
+func first_name(ts: List<Track>) -> string = ts.first?.title ?? "nobody"
+>> type.unknown_member 4:50 `sort_by`: `List<Track>` has no member `sort_by`
+>>   note: `sorted(by: x => x.title)` gives a sorted copy, and `sorted()` one of values that have an order themselves.
+
+## a function of a list with the wrong lambda
+func a(xs: List<int>) -> List<int> = xs.filter(x => x + 1)
+func b(xs: List<int>) -> List<string> = xs.map(x => x + 1)
+func c(xs: List<int>) -> int = xs.fold(0, x => x)
+func d(xs: List<string>) -> bool = xs.any(x => x > 3)
+>> type.mismatch 1:53 `x + 1`: this is an `int`, and a `bool` is expected
+>> type.mismatch 2:53 `x + 1`: this is an `int`, and a `string` is expected
+>>   fix (certain): put it into a text: 2:53 `x + 1` -> `"${x + 1}"`
+>> type.parameters 3:43 `x =>`: this lambda has 1 parameter, and the function that is expected here has 2
+>>   fix (certain): add `_` for what isn't used: 3:43 `x ` -> `(x, _) `
+>> type.operator 4:48 `x > 3`: `>` can't compare a `string` with an `int`
+
+## changing a list
+func a() -> List<int> {
+  var xs = [3, 1, 2]
+  xs.push(4)
+  xs.sort()
+  return xs
+}
+func b(xs: List<int>) -> List<int> {
+  xs.push(4)
+  return xs
+}
+>> type.unknown_member 4:6 `sort`: `List<int>` has no member `sort`
+>>   note: `sorted(by: x => x.title)` gives a sorted copy, and `sorted()` one of values that have an order themselves.
+>> assign.mutating 8:3 `xs`: `xs` is a parameter, so it can't be changed by `push`
+>>   note: a `var` can start with its value: `var new = xs`
+
+## maps
+func count(words: List<string>) -> Map<string, int> {
+  var counts: Map<string, int> = [:]
+  for word in words { counts[word] = (counts[word] ?? 0) + 1 }
+  return counts
+}
+func has(m: Map<string, int>, k: string) -> bool = k in m
+func sum(m: Map<string, int>) -> int = m.values.fold(0, (a, b) => a + b)
+
+## a map with the wrong key
+func a(m: Map<string, int>) -> int = m[1] ?? 0
+func b(m: Map<int, string>) -> string = m["a"] ?? ""
+func c(m: Map<string, int>) -> int = m["a"]
+>> type.mismatch 1:40 `1`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 1:40 `1` -> `"1"`
+>> type.mismatch 2:43 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> type.optional 3:38 `m["a"]`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## texts
+func a(s: string) -> List<string> = s.split(",").map(p => p.trim())
+func b(s: string) -> string = s.uppercase()
+func c(s: string) -> bool = s.starts_with("a") || s.is_empty
+func d(s: string) -> int = int.parse(s) ?? 0
+>> type.unknown_member 2:33 `uppercase`: `string` has no member `uppercase`
+>>   fix (certain): use `upper`: 2:33 `uppercase` -> `upper`
+
+## json
+struct Track { title: string, seconds: float, artist: string? = none }
+enum Repeat { case off  case one  case all }
+struct Settings { repeat: Repeat, tracks: List<Track>, volume: Map<string, int> }
+import json
+func save(s: Settings) -> string = json.encode(s, pretty: true)
+func load(text: string) -> Settings? = json.decode<Settings>(text).value
+func tracks(text: string) -> List<Track> {
+  match json.decode<List<Track>>(text) {
+    case ok(list) => return list
+    case error(e) => { print("${e.path}: ${e.message}"); return [] }
+  }
+}
+
+## json of something that has none
+import json
+struct Button2 { title: string, action: () -> void }
+func save(b: Button2) -> string = json.encode(b)
+func load(text: string) -> Button2? = json.decode<Button2>(text).value
+>> generic.bound 3:40 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Button2` doesn't have it
+>>   note: a type has `Codable` when all its parts do; functions, views and handles don't
+>> generic.bound 4:44 `decode`: `decode` needs a type with the trait `Codable` for `T`, and `Button2` doesn't have it
+>>   note: a type has `Codable` when all its parts do; functions, views and handles don't
+
+## json without a type
+import json
+func load(text: string) -> int {
+  let value = json.decode(text)
+  return 1
+}
+>> type.unknown 3:20 `decode`: nothing in this call says what `T` is
+>>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
+
+## numbers
+func a(x: float) -> float = x.sqrt() + float.pi
+func b(x: int) -> int = x.clamp(0, 10).abs()
+func c(x: float) -> int = x.round()
+func d(x: int) -> float = x.sqrt()
+>> type.unknown_member 4:29 `sqrt`: `int` has no member `sqrt`
+
+## the least and the greatest
+func a(x: int, y: int) -> int = max(x, min(y, 3))
+func b(x: px, y: px) -> px = max(x, y, 3px)
+func c(x: int, y: px) -> px = max(x, y)
+>> call.arguments 2:40 `3px`: `max` takes 2 arguments, and is given 3
+>>   note: its parameters: `a: T`, `b: T`
+>> type.no_join 3:38 `y`: this is a `px`, and the values before it are an `int`
+>>   3:35 `x`: an `int`
+>>   note: if both fit one type, write that type where the value goes
+
+## zip and enumerated
+func a(xs: List<int>, ys: List<string>) -> List<string> = xs.zip(ys).map((x, y) => "$x$y")
+func b(xs: List<string>) -> List<string> = xs.enumerated().map((i, x) => "$i: $x")
+func c(xs: List<(int, string)>) -> List<int> = xs.map((n, _) => n)
+>> type.parameters 1:74 `(x, y) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: it gets one tuple with 2 parts, and `let (x, y) = pair` takes it apart
+>>   fix (certain): take one tuple: 1:74 `(x, y) => "$x$y"` -> `pair => { let (x, y) = pair; return "$x$y" }`
+>> type.parameters 2:64 `(i, x) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: it gets one tuple with 2 parts, and `let (i, x) = pair` takes it apart
+>>   fix (certain): take one tuple: 2:64 `(i, x) => "$i: $x"` -> `pair => { let (i, x) = pair; return "$i: $x" }`
+>> type.parameters 3:55 `(n, _) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: it gets one tuple with 2 parts, and `let (n, _) = pair` takes it apart
+>>   fix (certain): take one tuple: 3:55 `(n, _) => n` -> `pair => { let (n, _) = pair; return n }`

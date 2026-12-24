@@ -80,6 +80,11 @@ impl Default for Project {
 impl Project {
     /// A project with nothing but the standard library.
     pub fn new() -> Self {
+        static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
+        ONLY_STD.clone()
+    }
+
+    fn with_std() -> Self {
         let mut project = Self {
             sources: SourceMap::new(),
             packages: IndexVec::new(),

@@ -62,8 +62,7 @@ func b(p: Point2?) -> int? = p?.x
 func c(p: Point2?) -> int = p?.x ?? 0
 func d(p: Point2) -> int? = p?.x
 >> type.optional 2:31 `x`: this is a `Point2?`, which can be `none` and then has no `x`
->>   note: `?.x` gives `none` in that case; `if let` or `??` say what else to do
->>   fix (likely): use `?.x`: 2:30 `.` -> `?.`
+>>   note: `?.x` gives `none` in that case; `?.x ?? …` gives another value, and `if let` can do something else
 >> type.not_optional 5:29 `p`: this is a `Point2`, which is never `none`
 >>   fix (certain): use `.` alone: 5:30 `?` -> ``
 

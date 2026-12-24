@@ -3,7 +3,10 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+pub mod command;
+pub mod compare;
 pub mod eval;
+pub mod make;
 pub mod machine;
 pub mod print;
 pub mod program;

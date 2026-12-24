@@ -464,6 +464,14 @@ impl<'a> Body<'_, 'a> {
             diagnostic = diagnostic
                 .label(side.span, "this can be `none`")
                 .note("`??` gives another value in that case, and `if let` tests it");
+        } else if self.is_growing(left)
+            && let Some(fix) = self.start_as(left, y)
+        {
+            diagnostic.fixes.push(fix);
+        } else if self.is_growing(right)
+            && let Some(fix) = self.start_as(right, x)
+        {
+            diagnostic.fixes.push(fix);
         } else {
             match (&kx, &ky) {
                 (Ty::List(_), Ty::List(_)) if op == Op::Add => {
@@ -544,6 +552,11 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.report(diagnostic);
+    }
+
+    /// Whether a value is the variable that is being assigned to.
+    fn is_growing(&self, value: &Expr) -> bool {
+        matches!(value.kind, ExprKind::Local(local) if self.growing == Some(local))
     }
 
     /// A sum of a dimension and a number, which stands at `other` and has the type `ty`.

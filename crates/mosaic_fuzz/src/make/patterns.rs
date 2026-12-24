@@ -212,15 +212,34 @@ fn useful(p: &Program, rows: &[Vec<Pat>], row: &[Pat], types: &[Type]) -> bool {
     })
 }
 
+/// The alternatives of patterns, each on its own.
+fn alternatives(pats: &[Pat]) -> Vec<&Pat> {
+    pats.iter().flat_map(|pat| if let Pat::Or(all) = pat { alternatives(all) } else { vec![pat] }).collect()
+}
+
 /// Whether a pattern matches a value that none of the patterns before it matches. In each alternative, too.
 pub fn is_reached(p: &Program, before: &[Pat], pat: &Pat, ty: &Type) -> bool {
-    let mut rows: Vec<Vec<Pat>> = before.iter().map(|pat| vec![pat.clone()]).collect();
-    let all = if let Pat::Or(all) = pat { &all[..] } else { std::slice::from_ref(pat) };
-    all.iter().all(|one| {
-        let is = useful(p, &rows, std::slice::from_ref(one), std::slice::from_ref(ty));
-        rows.push(vec![one.clone()]);
+    let mut before = alternatives(before);
+    alternatives(std::slice::from_ref(pat)).into_iter().all(|one| {
+        let is = is_new(p, &before, one, ty);
+        before.push(one);
         is
     })
+}
+
+/// As [`useful`], for patterns that open an optional first, as those of arms do.
+fn is_new(p: &Program, before: &[&Pat], pat: &Pat, ty: &Type) -> bool {
+    let Type::Optional(inner) = ty else {
+        let rows: Vec<Vec<Pat>> = before.iter().map(|pat| vec![(*pat).clone()]).collect();
+        return useful(p, &rows, std::slice::from_ref(pat), std::slice::from_ref(ty));
+    };
+    let has_none = |pat: &Pat| matches!(pat, Pat::Any | Pat::None);
+    if has_none(pat) && !before.iter().any(|pat| has_none(pat)) {
+        return true;
+    }
+    let rows: Vec<Vec<Pat>> =
+        before.iter().filter(|pat| !matches!(pat, Pat::None)).map(|pat| vec![(*pat).clone()]).collect();
+    !matches!(pat, Pat::None) && useful(p, &rows, std::slice::from_ref(pat), std::slice::from_ref(inner))
 }
 
 /// Whether the patterns match every value of a type.

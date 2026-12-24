@@ -1,0 +1,122 @@
+Programs of several files.
+
+## a type from another file
+// file: main.mos
+import model
+func name(t: model.Track) -> string = t.title
+const best = model.Track("Halo", plays: 3)
+// file: model.mos
+export struct Track { title: string, plays: int = 0 }
+
+## items by name
+// file: main.mos
+import model.{Track, load as load_tracks, Repeat}
+func all() -> List<Track> = load_tracks(2)
+func next(r: Repeat) -> Repeat = match r { case off => .one  case one => .off }
+// file: model.mos
+export struct Track { title: string }
+export enum Repeat { case off  case one }
+export func load(n: int) -> List<Track> = (0..<n).map(i => Track("$i"))
+
+## what isn't exported
+// file: main.mos
+import model
+import model.{Hidden}
+const a = model.secret
+const b = model.missing
+// file: model.mos
+const secret = 1
+struct Hidden { x: int }
+export const shown = secret + Hidden(1).x
+>> import.not_exported 2:15 `Hidden`: `Hidden` isn't exported by the module `model`
+>>   model.mos:2:8 `Hidden`: declared here
+>>   fix (likely): export `Hidden`: model.mos:2:1 `` -> `export `
+>> import.not_exported 3:17 `secret`: `secret` isn't exported by the module `model`
+>>   model.mos:1:7 `secret`: declared here
+>>   fix (likely): export `secret`: model.mos:1:1 `` -> `export `
+>> import.unknown_item 4:17 `missing`: the module `model` has no item `missing`
+
+## an alias
+// file: main.mos
+import data.model as m
+const a = m.one
+const b = model.one
+// file: data/model.mos
+export const one = 1
+>> syntax.import 1:19 `as`: only names in braces can be renamed: `import a.b.{C as D}`
+
+## an extend of another file
+// file: main.mos
+import model
+func a(t: model.Track) -> string = t.label
+func b(t: model.Track) -> string = t.hidden()
+// file: model.mos
+export struct Track { title: string }
+export extend Track { computed label: string = "$title!" }
+extend Track { func hidden() -> string = title }
+>> type.unknown_member 3:38 `hidden`: `Track` has no member `hidden`
+>>   note: the module `model` adds it, only for itself; `export extend` shares it
+
+## a trait in one file and its types in others
+// file: main.mos
+import shapes
+import circle.{Circle}
+func total(xs: List<Circle>) -> float = xs.fold(0.0, (sum, x) => sum + x.area())
+func twice<T: shapes.Shape>(x: T) -> float = x.area() * 2.0
+const a = twice(Circle(2.0))
+// file: shapes.mos
+export trait Shape { func area() -> float }
+// file: circle.mos
+import shapes.{Shape}
+export struct Circle { radius: float }
+extend Circle: Shape { func area() -> float = radius * radius * float.pi }
+
+## a mistake in another file is reported there, once
+// file: main.mos
+import model
+const a = model.one + 1
+const b = model.f(2)
+// file: model.mos
+export const one: int = "1"
+export func f(x: Missing) -> int = 1
+>> type.mismatch model.mos:1:25 `"1"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("1")` reads a number, and gives `none` for other texts
+>> name.unknown model.mos:2:18 `Missing`: there is no type `Missing` here
+
+## a constant that needs one of a file that needs it
+// file: main.mos
+import other
+export const a: int = other.b + 1
+// file: other.mos
+import main
+export const b: int = main.a + 1
+>> const.cycle 2:29 `b`: the constant `a` needs its own value
+>>   other.mos:2:28 `a`: `b` uses `a` here
+
+## the same name from two files
+// file: main.mos
+import one.{value}
+import two.{value}
+const a = value
+// file: one.mos
+export const value = 1
+// file: two.mos
+export const value = 2
+>> name.duplicate 2:13 `value`: this module already has something with the name `value`
+>>   1:13 `value`: the first one is here
+>>   note: `as` gives an imported item another name: `value as other`
+
+## an import that isn't used
+// file: main.mos
+import one
+import two.{a, b}
+const c = a
+// file: one.mos
+export const value = 1
+// file: two.mos
+export const a = 1
+export const b = 1
+>> warning import.unused 1:8 `one`: nothing in this module uses `one`
+>>   fix (certain): remove the import: 1:1 `import one…` -> ``
+>> warning import.unused 2:16 `b`: nothing in this module uses `b`
+>>   fix (certain): remove `b` from the import: 2:14 `, b` -> ``

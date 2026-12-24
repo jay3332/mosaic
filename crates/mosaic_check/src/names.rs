@@ -2,12 +2,12 @@
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_syntax::ast::{Ident, ItemKind};
+use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId};
 use crate::suggest::{Use, foreign};
-use crate::text::{list_of_names, similar};
+use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
 impl Wanted {
@@ -58,6 +58,9 @@ impl<'a> Checker<'a> {
                 name.span,
                 "`Self` is only known in a trait and in an `extend`",
             ));
+            return;
+        }
+        if matches!(wanted, Wanted::Type) && self.undeclared_parameter(name, module) {
             return;
         }
         let mut diagnostic = Diagnostic::error(
@@ -155,6 +158,75 @@ impl<'a> Checker<'a> {
             );
         }
         self.report(diagnostic);
+    }
+
+    /// Reports a name such as `T` that is meant as a type parameter, once for the item that should declare it.
+    fn undeclared_parameter(&mut self, name: Ident, module: ModuleId) -> bool {
+        let text = name.name.as_str();
+        let mut chars = text.chars();
+        if !chars.next().is_some_and(|c| c.is_ascii_uppercase()) || !chars.all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        let file = self.modules[module].file;
+        let items = &self.project.parsed(file).module.items;
+        let Some(item) = items.iter().find(|i| is_inside(name.span, i.span)) else {
+            return false;
+        };
+        let in_func = |funcs: Vec<&'a ast::Func>| {
+            let func = funcs.into_iter().find(|f| is_inside(name.span, f.span))?;
+            Some((func.span, &func.generics, func.name.span.end))
+        };
+        let funcs = |members: &'a [ast::TypeMember]| {
+            let funcs = members.iter().filter_map(|m| match m {
+                ast::TypeMember::Func(func) => Some(func),
+                _ => None,
+            });
+            funcs.collect()
+        };
+        // Where the parameters are, or could be.
+        let place = match &item.kind {
+            ast::ItemKind::Func(func) => in_func(vec![func]),
+            ast::ItemKind::Struct(of) => Some((item.span, &of.generics, of.name.span.end)),
+            ast::ItemKind::Enum(of) => Some((item.span, &of.generics, of.name.span.end)),
+            ast::ItemKind::Alias(of) => Some((item.span, &of.generics, of.name.span.end)),
+            ast::ItemKind::Trait(of) => in_func(of.funcs.iter().collect()),
+            ast::ItemKind::Extend(extend) => {
+                let ty = self.text(extend.ty.span);
+                let words = ty.split(|c: char| !c.is_alphanumeric() && c != '_');
+                if words.into_iter().any(|word| word == text) {
+                    let before = &self.project.sources.file(file).text[..extend.ty.span.start as usize];
+                    let end = before.trim_end().len() as u32;
+                    Some((item.span, &extend.generics, end))
+                } else {
+                    in_func(funcs(&extend.members))
+                }
+            }
+            _ => None,
+        };
+        let Some((owner, generics, end)) = place else {
+            return false;
+        };
+        if !self.undeclared.insert((owner, name.name)) {
+            return true;
+        }
+        let (at, new) = match generics.last() {
+            Some(last) => (last.bounds.last().map_or(last.name.span, |b| b.span).end, format!(", {text}")),
+            None => (end, format!("<{text}>")),
+        };
+        self.report(
+            Diagnostic::error(
+                "name.unknown",
+                name.span,
+                format!("there is no type `{text}` here, and nothing declares a type parameter with this name"),
+            )
+            .fix(
+                FixStatus::Likely,
+                format!("declare the type parameter `{text}`"),
+                Span::new(file, at, at),
+                new,
+            ),
+        );
+        true
     }
 
     /// How a module is imported whose last name is this one.

@@ -1,0 +1,213 @@
+Whole small programs with many features at once, and typical mistakes in them.
+
+## a stack
+struct Stack<T> { items: List<T> = [] }
+extend<T> Stack<T> {
+  computed is_empty: bool = items.is_empty
+  computed top: T? = items.last
+  mutating func push(item: T) { items.push(item) }
+  mutating func pop() -> T? = items.pop()
+}
+func use() -> int {
+  var s: Stack<int> = Stack()
+  s.push(1)
+  s.push(2)
+  let last = s.pop() ?? 0
+  return last + s.items.count
+}
+
+## an expression tree
+enum Node {
+  case number(float)
+  case sum(List<Node>)
+  case product(List<Node>)
+  case negated(List<Node>)
+}
+extend Node {
+  func value() -> float = match self {
+    case number(n) => n
+    case sum(parts) => parts.fold(0.0, (a, n) => a + n.value())
+    case product(parts) => parts.fold(1.0, (a, n) => a * n.value())
+    case negated(parts) => -(parts.first?.value() ?? 0.0)
+  }
+}
+const tree = Node.sum([.number(1.0), .product([.number(2.0), .number(3.0)])])
+const value = tree.value()
+
+## a parser with errors
+enum ParseError { case empty  case bad(char: string, at: int) }
+func digit(c: string, at: int) -> Result<int, ParseError> = match int.parse(c) {
+  case none => .error(.bad(char: c, at: at))
+  case n => .ok(n)
+}
+func number(text: string) -> Result<int, ParseError> {
+  if text.is_empty { return .error(.empty) }
+  var result = 0
+  for (i, c) in text.chars().enumerated() { result = result * 10 + digit("$c", i)? }
+  return .ok(result)
+}
+
+## a generic cache
+trait Keyed { func key() -> string }
+struct User { id: int, name: string }
+extend User: Keyed { func key() -> string = "user/$id" }
+struct Cache<T> { entries: Map<string, T> = [:], hits: int = 0 }
+extend<T: Keyed> Cache<T> {
+  mutating func add(value: T) { entries[value.key()] = value }
+  mutating func find(key: string) -> T? {
+    let found = entries[key]
+    if found != none { hits += 1 }
+    return found
+  }
+}
+func a() -> int {
+  var c: Cache<User> = Cache()
+  c.add(User(1, "Ada"))
+  if let user = c.find("user/1") { print(user.name) }
+  return c.hits
+}
+
+## a state machine
+enum Door { case open  case closed  case locked(code: int) }
+extend Door {
+  func next(code: int) -> Door = match self {
+    case open => .closed
+    case closed => .locked(code)
+    case locked(right) if right == code => .closed
+    case locked => self
+  }
+  computed is_shut: bool = self is .closed || self is .locked
+}
+
+## forgotten things
+struct Item { name: string, price: float }
+func total(items: List<Item>) -> float {
+  var sum = 0
+  for item in items { sum += item.price }
+  return sum
+}
+func label(item: Item) -> string { "${item.name}: ${item.prise}" }
+func cheap(items: List<Item>) -> List<Item> = items.filter(i -> i.price < 10)
+>> type.operator 4:23 `sum += item.price`: `+` doesn't work between an `int` and a `float`
+>>   fix (certain): start with `0.0`, which makes it a `float`: 3:13 `0` -> `0.0`
+>> function.missing_return 7:36 `"${item.name}: ${item.prise}"`: `label` must give a `string`, but this value is dropped
+>>   note: the result of a block is what stands after `return`
+>>   fix (certain): return it: 7:36 `` -> `return `
+>> type.unknown_member 7:58 `prise`: `Item` has no member `prise`
+>>   fix (likely): use `price`: 7:58 `prise` -> `price`
+>> syntax.operator 8:62 `->`: functions are written with `=>`; `->` is for types
+>>   fix (certain): write `=>`: 8:62 `->` -> `=>`
+
+## sums of floats start with a float
+struct Item { name: string, price: float }
+func total(items: List<Item>) -> float {
+  var sum = 0.0
+  for item in items { sum += item.price }
+  return sum
+}
+
+## a value that is computed on the way
+func f(n: int) -> string {
+  let kind = if n < 0 { "negative" } else if n == 0 { "zero" } else { "positive" }
+  let size = match n.abs() { case 0..9 => "small"  case _ => "large" }
+  return "$kind and $size"
+}
+func g(n: int) -> int {
+  let x = if n > 3 { return 0 } else { n * 2 }
+  return x + 1
+}
+
+## matrices
+struct Matrix { rows: List<List<float>> }
+extend Matrix {
+  func at(r: int, c: int) -> float = rows[r][c]
+  mutating func set(r: int, c: int, to: float) { rows[r][c] = to }
+  static func identity(n: int) -> Matrix =
+    Matrix((0..<n).map(r => (0..<n).map(c => if r == c { 1.0 } else { 0.0 })))
+}
+func a() -> float {
+  var m = Matrix.identity(3)
+  m.set(0, 1, to: 2.0)
+  return m.at(0, 1)
+}
+
+## a type parameter that nothing declares
+struct Stack<T> { items: List<T> = [] }
+extend Stack<T> {
+  computed top: T? = items.last
+  mutating func push(item: T) { items.push(item) }
+}
+func first(xs: List<T>) -> T? = xs.first
+struct Pair { a: A, b: B }
+func use() -> int? {
+  var s: Stack<int> = Stack()
+  s.push(1)
+  return s.top
+}
+>> name.unknown 2:14 `T`: there is no type `T` here, and nothing declares a type parameter with this name
+>>   fix (likely): declare the type parameter `T`: 2:7 `` -> `<T>`
+>> name.unknown 6:21 `T`: there is no type `T` here, and nothing declares a type parameter with this name
+>>   fix (likely): declare the type parameter `T`: 6:11 `` -> `<T>`
+>> name.unknown 7:18 `A`: there is no type `A` here, and nothing declares a type parameter with this name
+>>   fix (likely): declare the type parameter `A`: 7:12 `` -> `<A>`
+>> name.unknown 7:24 `B`: there is no type `B` here, and nothing declares a type parameter with this name
+>>   fix (likely): declare the type parameter `B`: 7:12 `` -> `<B>`
+
+## a mistake in the first line of an extend
+struct Stack<T> { items: List<T> = [] }
+extend Stack<T> where T: Equatable {
+  computed top: T? = items.last
+}
+func use(s: Stack<int>) -> int? = s.top
+>> syntax.expected 2:17 `where`: expected `{`, but found `where`
+
+## a mistake that hides an item from other files
+// file: main.mos
+import model.{Track}
+import model
+func a(t: Track) -> string = t.title
+func b(t: model.Track) -> string = t.title
+func c(t: string) -> int = t
+// file: model.mos
+stuff Track { title: string }
+>> type.mismatch 5:28 `t`: this is a `string`, and an `int` is expected
+>>   note: `int.parse(t)` reads a number, and gives `none` for other texts
+>> syntax.same_line model.mos:1:7 `Track`: expected an operator or a new line, but found `Track`
+>>   fix (likely): separate the statements: model.mos:1:6 `` -> `;`
+>> syntax.argument model.mos:1:15 `title`: `title` goes in the parentheses: `Track(title: …)`
+>>   fix (certain): move it into the parentheses: model.mos:1:12 `` -> `(title: string)`, model.mos:1:12 ` { title: string }` -> ``
+
+## a variable that starts with the wrong kind of number
+func a(xs: List<float>) -> float {
+  var sum = 0
+  for x in xs { sum = sum + x }
+  return sum
+}
+func b(xs: List<px>) -> px {
+  var sum = 0
+  for x in xs { sum += x }
+  return sum
+}
+func c(xs: List<Duration>) -> Duration {
+  var sum = 0
+  for x in xs { sum += x }
+  return sum
+}
+>> type.operator 3:23 `sum + x`: `+` doesn't work between an `int` and a `float`
+>>   fix (certain): start with `0.0`, which makes it a `float`: 2:13 `0` -> `0.0`
+>> type.operator 8:17 `sum += x`: `+` doesn't work between an `int` and a `px`
+>>   fix (certain): start with `0px`, which makes it a `px`: 7:13 `0` -> `0px`
+>> type.operator 13:17 `sum += x`: `+` doesn't work between an `int` and a `Duration`
+>>   fix (certain): start with `0s`, which makes it a `Duration`: 12:13 `0` -> `0s`
+
+## a lambda that takes a tuple apart
+func a(xs: List<(int, string)>) -> List<string> = xs.map((n, name) => { print(name); return "$n" })
+func b(xs: List<(int, string)>) -> List<int> = xs.map((n, _) => n)
+func c(xs: List<(int, string)>) -> List<int> = xs.map((n, name, x) => n)
+>> type.parameters 1:58 `(n, name) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: it gets one tuple with 2 parts, and `let (n, name) = pair` takes it apart
+>>   fix (certain): take one tuple: 1:58 `(n, name) => { print(name); return "$n" }` -> `pair => { let (n, name) = pair; print(name); return "$n" }`
+>> type.parameters 2:55 `(n, _) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: it gets one tuple with 2 parts, and `let (n, _) = pair` takes it apart
+>>   fix (certain): take one tuple: 2:55 `(n, _) => n` -> `pair => { let (n, _) = pair; return n }`
+>> type.parameters 3:55 `(n, name, x) =>`: this lambda has 3 parameters, and the function that is expected here has 1

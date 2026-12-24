@@ -285,7 +285,9 @@ impl<'p> Printer<'p> {
                     self.ty(&types[0]);
                     self.put(">");
                 }
-                self.lib_args(args);
+                if *name != "cases" {
+                    self.lib_args(args);
+                }
             }
             Kind::Field(on, field) => {
                 let Type::Named(def, _) = on.ty else { panic!("a field of {:?}", on.ty) };

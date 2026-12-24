@@ -1,0 +1,68 @@
+//! Lists, maps and sets.
+
+struct Person {
+  name: string
+  age: int
+}
+
+test "lists are values" {
+  let first = [1, 2, 3]
+  var second = first
+  second.push(4)
+  second[0] = 9
+  second.insert(5, at: 1)
+  expect second.remove(at: 2) == 2
+  expect first == [1, 2, 3]
+  expect second == [9, 5, 3, 4]
+  expect second.pop() == 4
+  expect List.filled(2, "x") == ["x", "x"]
+  expect first.slice(1) == [2, 3] && first.slice(-5, 99) == first && first.slice(2, 1) == []
+  expect first.concat([4]) == [1, 2, 3, 4]
+  expect first.get(3) == none && first.get(-1) == none
+  expect ["a", "b"].join("-") == "a-b"
+}
+
+test "lists in Mosaic" {
+  let numbers = [5, 3, 8, 3, 1]
+  expect numbers.sorted() == [1, 3, 3, 5, 8]
+  expect numbers.sorted(by: n => -n) == [8, 5, 3, 3, 1]
+  expect numbers.unique() == [5, 3, 8, 1]
+  expect numbers.map(n => n * 2).filter(n => n > 5) == [10, 6, 16, 6]
+  expect numbers.sum() == 20 && numbers.max() == 8 && numbers.min() == 1
+  expect numbers.chunked(2) == [[5, 3], [8, 3], [1]]
+  expect numbers.grouped(n => n % 2 == 0).keys == [false, true]
+  expect numbers.reversed().first == 1
+  let people = [Person("Ada", 36), Person("Bo", 12), Person("Cy", 36)]
+  expect people.sorted(by: p => p.age).map(p => p.name) == ["Bo", "Ada", "Cy"]
+  expect people.max_by(p => p.age)?.name == "Ada"
+}
+
+test "maps keep the order" {
+  var ages = ["b": 1, "a": 2]
+  ages["c"] = 3
+  ages["b"] = 4
+  expect ages.keys == ["b", "a", "c"] && ages.values == [4, 2, 3]
+  expect ages.remove("a") == 2 && ages.remove("a") == none
+  ages["a"] = 5
+  expect ages.entries == [("b", 4), ("c", 3), ("a", 5)]
+  expect ages["x"] == none && ages.count == 3
+  expect ages.map_values(n => n * 2)["a"] == 10
+  let by_person = [Person("Ada", 36): true]
+  expect by_person[Person("Ada", 36)] == true
+}
+
+test "sets" {
+  var set: Set<int> = [3, 1, 3]
+  expect set.count == 2 && set.to_list() == [3, 1]
+  expect set.insert(2) && !set.insert(2)
+  expect set.remove(3) && !set.remove(3)
+  set.toggle(1)
+  expect set == Set.from([2])
+  expect Set.from([1, 2]).union(Set.from([2, 3])).to_list() == [1, 2, 3]
+  expect Set.from([1, 2]).intersection(Set.from([2, 3])).to_list() == [2]
+}
+
+test "async work on lists" {
+  let doubled = await [1, 2, 3, 4, 5].map_async(async n => n * 2, at_once: 2)
+  expect doubled == [2, 4, 6, 8, 10]
+}

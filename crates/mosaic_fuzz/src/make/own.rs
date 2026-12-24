@@ -132,7 +132,7 @@ pub fn own(e: &Expr) -> Own {
             found(*written || is_found(generics, args.iter().map(|a| (&params[a.param], &a.value))))
         }),
         Kind::Library { name, args, .. } => match (*name, args) {
-            ("map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped", Some(args)) => {
+            ("map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped", Some(args)) if !args.is_empty() => {
                 found(of_lambda(&args[0].value))
             }
             ("fold" | "ok_or", Some(args)) => found(matches!(own(&args[0].value), Own::Fixed)),
@@ -144,6 +144,7 @@ pub fn own(e: &Expr) -> Own {
             (None, "min" | "max" | "clamp") => {
                 found(matches!(join(args.iter().map(|a| own(&a.value))), Own::Fixed | Own::Flexible(true)))
             }
+            (None, "panic") => Own::Not,
             (None, "run") => found(of_lambda(&args[0].value)),
             _ => Own::Fixed,
         },

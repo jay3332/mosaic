@@ -24,7 +24,8 @@ func b(n: int) -> float = n
 func a(n: int) -> int64 = n
 func b(n: int64) -> int = n
 >> type.mismatch 2:27 `n`: this is an `int64`, and an `int` is expected
->>   note: `int.from(n)` gives an `int?`, which is `none` for a number that doesn't fit
+>>   note: `n.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 2:27 `n` -> `n.to_int() ?? 0`
 
 ## uint8 widens
 func a(n: uint8) -> int = n
@@ -36,12 +37,14 @@ func e(n: int8) -> int16 = n
 ## uint32 doesn't fit in int
 func a(n: uint32) -> int = n
 >> type.mismatch 1:28 `n`: this is a `uint32`, and an `int` is expected
->>   note: `int.from(n)` gives an `int?`, which is `none` for a number that doesn't fit
+>>   note: `int64(n).to_int()` gives an `int?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 1:28 `n` -> `int64(n).to_int() ?? 0`
 
 ## int8 doesn't fit in uint8
 func a(n: int8) -> uint8 = n
 >> type.mismatch 1:28 `n`: this is an `int8`, and a `uint8` is expected
 >>   note: `uint8.from(n)` gives a `uint8?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 for a number that doesn't fit: 1:28 `n` -> `uint8.from(n) ?? 0`
 
 ## float32 to float
 func a(x: float32) -> float = x
@@ -129,11 +132,11 @@ func d(n: int64) -> float = float(n)
 >>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
 >>   fix (likely): round to the nearest whole number: 1:27 `int(x)` -> `x.round()`
 >> type.conversion 2:27 `int`: an `int64` can't always become an `int` without losing something
->>   note: `int.from(n)` gives an `int?`, which is `none` for a value that doesn't fit
->>   fix (likely): use `int.from`, and 0 where it gives `none`: 2:27 `int(n)` -> `int.from(n) ?? 0`
+>>   note: `n.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 where there is no such number: 2:27 `int(n)` -> `n.to_int() ?? 0`
 >> type.conversion 3:27 `uint8`: an `int` can't always become a `uint8` without losing something
->>   note: `uint8.from(n)` gives a `uint8?`, which is `none` for a value that doesn't fit
->>   fix (likely): use `uint8.from`, and 0 where it gives `none`: 3:27 `uint8(n)` -> `uint8.from(n) ?? 0`
+>>   note: `uint8.from(n)` gives a `uint8?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use 0 where there is no such number: 3:27 `uint8(n)` -> `uint8.from(n) ?? 0`
 >> type.conversion 4:29 `float`: an `int64` can't always become a `float` without losing something
 >>   fix (likely): take the nearest `float`: 4:29 `float(n)` -> `n.to_float()`
 
@@ -154,10 +157,10 @@ func a(s: string) -> int = int(s)
 func b(s: string) -> float = float(s)
 >> type.conversion 1:28 `int`: a text doesn't always hold an `int`
 >>   note: `int.parse(s)` gives an `int?`, which is `none` for other texts
->>   fix (likely): use `int.parse`, and 0 where it gives `none`: 1:28 `int(s)` -> `int.parse(s) ?? 0`
+>>   fix (likely): use 0 where there is no such number: 1:28 `int(s)` -> `int.parse(s) ?? 0`
 >> type.conversion 2:30 `float`: a text doesn't always hold a `float`
 >>   note: `float.parse(s)` gives a `float?`, which is `none` for other texts
->>   fix (likely): use `float.parse`, and 0 where it gives `none`: 2:30 `float(s)` -> `float.parse(s) ?? 0`
+>>   fix (likely): use 0 where there is no such number: 2:30 `float(s)` -> `float.parse(s) ?? 0`
 
 ## optional
 func a(n: int) -> int? = n
@@ -238,7 +241,7 @@ const d = a.0
 const e = a.2
 const f: (float, float) = (1, 2)
 >> type.mismatch 2:30 `2`: this is an `int`, and a `string` is expected
->>   fix (certain): make it a text: 2:30 `2` -> `"2"`
+>>   fix (certain): write it as a text: 2:30 `2` -> `"2"`
 >> type.mismatch 3:26 `(1, "a", 2)`: this is a `(int, string, int)`, and a `(int, string)` is expected
 >> type.tuple_index 5:13 `2`: `(int, string)` has no part `.2`
 >>   note: parts are counted from 0, so the last one is `.1`

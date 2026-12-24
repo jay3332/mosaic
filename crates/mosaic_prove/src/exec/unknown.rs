@@ -16,6 +16,9 @@ use crate::value::{Case, Choice, Fragment, Function, Later, List, UnknownList, V
 /// How often one of two values can be one of two values before they are joined at once.
 const DEEPEST_CHOICE: u32 = 64;
 
+/// Looking through this many positions counts as a step.
+const COMPARED_IN_A_STEP: u64 = 16;
+
 /// Where values from outside come from.
 #[derive(Clone, Debug)]
 pub enum Origin {
@@ -398,6 +401,7 @@ impl Machine<'_> {
         if let Some(at) = at.as_constant() {
             return format!("[{at}]");
         }
+        self.steps += self.positions.len() as u64 / COMPARED_IN_A_STEP;
         let index = match self.positions.iter().position(|known| known == at) {
             Some(index) => index,
             None => {
@@ -410,6 +414,7 @@ impl Machine<'_> {
 
     /// An item of a list, for a position that is in it.
     pub fn item_of(&mut self, list: &UnknownList, at: &Term) -> Value {
+        self.steps += list.items.borrow().len() as u64 / COMPARED_IN_A_STEP;
         if let Some((_, item)) = list.items.borrow().iter().find(|(i, _)| i == at) {
             return item.clone();
         }

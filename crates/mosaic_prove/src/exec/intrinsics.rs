@@ -151,7 +151,7 @@ impl Machine<'_> {
                 let exact = match name {
                     "wrapping_add" => a + b,
                     "wrapping_sub" => a - b,
-                    _ => self.g.cx.mul(&a, &b),
+                    _ => self.g.cx.mul_where(&a, &b, &self.path),
                 };
                 let half = Rational::from(1i64 << 31);
                 let all = Rational::from(1i64 << 32);

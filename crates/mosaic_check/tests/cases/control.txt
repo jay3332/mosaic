@@ -40,7 +40,7 @@ func e(x: int?) -> int = if let y = x { 1 } else { 0 }
 >> match.always 3:32 `y`: this matches every `int`, so there is nothing to test
 >>   note: `let … = …` alone gives names to a value
 >> warning name.unused 5:33 `y`: nothing uses the name `y`
->>   fix (certain): only test whether there is a value: 5:33 `y = x` -> `x != none`
+>>   fix (certain): only test whether there is a value: 5:29 `let y = x` -> `x != none`
 
 ## while let
 func f(xs: List<int>) -> int {
@@ -125,8 +125,8 @@ func c(s: Shape) -> int = match s {
 >> match.payload 8:8 `circle(a, b)`: the case `circle` has 1 part, and this pattern is for 2
 >> match.payload 9:8 `box(w)`: the case `box` has 2 parts, and this pattern is for 1
 >>   fix (likely): use `_` for the parts that don't matter: 9:13 `` -> `, _`
->> match.payload 10:8 `dot(x)`: the case `dot` has no parts, and this pattern is for 1
->>   fix (certain): leave out the parentheses, which matches any payload: 10:11 `(x)` -> ``
+>> match.payload 10:8 `dot(_)`: the case `dot` has no parts, and this pattern is for 1
+>>   fix (certain): leave out the parentheses, which matches any payload: 10:11 `(_)` -> ``
 >> match.pattern_type 14:8 `3`: this is an `int`, and the value is a `Shape`
 >> match.pattern_type 15:8 `"a"`: this is a `string`, and the value is a `Shape`
 >> match.pattern_type 16:8 `(a, b)`: this pattern is for a tuple, and the value is a `Shape`

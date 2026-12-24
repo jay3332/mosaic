@@ -16,6 +16,8 @@ pub(crate) struct Broken {
     units: Vec<Span>,
     /// Files in which an `import` has a mistake, so that names may be missing.
     imports: Set<FileId>,
+    /// The first line of `extend` items. After a mistake there, nobody knows what they extend.
+    heads: Vec<Span>,
 }
 
 impl Broken {
@@ -40,6 +42,19 @@ impl Broken {
         if places.into_iter().any(|p| span.start <= p.start && p.start <= span.end) {
             self.imports.insert(span.file);
         }
+    }
+
+    /// Files in which a mistake hides a whole item or what it extends.
+    fn lost(&self) -> Set<FileId> {
+        let around = |place: &Span, unit: &Span| {
+            unit.file == place.file && unit.start <= place.start && place.start <= unit.end
+        };
+        let lost = self.places.iter().filter(|(_, places)| {
+            places.iter().any(|place| {
+                !self.units.iter().any(|unit| around(place, unit)) || self.heads.iter().any(|h| around(place, h))
+            })
+        });
+        lost.map(|(file, _)| *file).collect()
     }
 
     /// The innermost statement or item around each mistake.
@@ -75,6 +90,14 @@ impl<'a> Checker<'a> {
     fn broken_members(&mut self, item: &'a ast::Item) {
         match &item.kind {
             ast::ItemKind::Extend(extend) => {
+                if self.broken.places.contains_key(&item.span.file) {
+                    let end = extend.members.first().map_or(item.span.end, |m| match m {
+                        ast::TypeMember::Func(func) => func.span.start,
+                        ast::TypeMember::Const(_, of) => of.name.span.start,
+                        ast::TypeMember::Computed { name, .. } => name.span.start,
+                    });
+                    self.broken.heads.push(Span::new(item.span.file, item.span.start, end));
+                }
                 for member in &extend.members {
                     if let ast::TypeMember::Func(func) = member {
                         self.broken.unit(func.span);
@@ -90,11 +113,32 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Files that may miss an item because of a mistake in how it is written, and files that import from them.
+    fn without_items(&self) -> Set<FileId> {
+        let mut lost = self.broken.lost();
+        let paths = self.modules.iter().filter(|m| lost.contains(&m.file));
+        let paths: Vec<&str> = paths.map(|m| m.path.as_str()).collect();
+        if paths.is_empty() {
+            return lost;
+        }
+        for module in &self.modules {
+            let mut imports = module.ast.items.iter().filter_map(|item| match &item.kind {
+                ast::ItemKind::Import(_) => self.text(item.span).trim_start().strip_prefix("import"),
+                _ => None,
+            });
+            if imports.any(|i| paths.iter().any(|path| i.trim_start().starts_with(path))) {
+                lost.insert(module.file);
+            }
+        }
+        lost
+    }
+
     /// Leaves out what only follows from something else, adds what the parser found, and sorts by place.
     pub fn finish_diagnostics(&mut self) {
         let confused = self.broken.confused();
         // In code that isn't checked yet, or can't be read, a name may well be used.
         let partial: Set<FileId> = self.partial.iter().map(|m| self.modules[*m].file).collect();
+        let lost = self.without_items();
         // What is wrong itself isn't unused as well.
         let wrong: Set<(FileId, u32)> = self
             .diagnostics
@@ -109,9 +153,11 @@ impl<'a> Checker<'a> {
                 .iter()
                 .any(|c| c.file == at.file && c.start <= at.start && at.end <= c.end);
             let in_broken = self.broken.places.contains_key(&at.file);
+            let may_be_lost = matches!(d.code, "name.unknown" | "type.unknown_member" | "import.unknown_item")
+                && lost.contains(&at.file);
             let missing_import = d.code == "name.unknown" && self.broken.imports.contains(&at.file);
             let is_moot = is_unused && (partial.contains(&at.file) || wrong.contains(&(at.file, at.start)));
-            !(follows || missing_import || in_broken && !d.is_error() || is_moot)
+            !(follows || missing_import || may_be_lost || in_broken && !d.is_error() || is_moot)
         });
         self.rename_uses();
         self.diagnostics.iter_mut().for_each(with_articles);

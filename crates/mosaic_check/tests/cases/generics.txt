@@ -1,0 +1,159 @@
+Generics, traits and closures in combination.
+
+## a bound through a function
+trait Named { func title() -> string }
+struct User { first: string }
+extend User: Named { func title() -> string = first }
+func titles<T: Named>(xs: List<T>) -> List<string> = xs.map(x => x.title())
+func longest<T: Named>(xs: List<T>) -> T? = xs.max_by(x => x.title().count)
+const a = titles([User("a"), User("b")])
+const b = titles([1, 2])
+>> generic.bound 7:11 `titles`: `titles` needs a type with the trait `Named` for `T`, and `int` doesn't have it
+>>   note: `extend int: Named { … }` gives it
+
+## a bound that the caller has to have too
+trait Named { func title() -> string }
+func one<T: Named>(x: T) -> string = x.title()
+func two<T>(x: T) -> string = one(x)
+func three<T: Named>(x: T) -> string = one(x)
+>> generic.bound 3:31 `one`: `one` needs a type with the trait `Named` for `T`, and `T` doesn't have it
+>>   note: a bound asks for it: `T: Named`
+
+## Comparable and ==
+func biggest<T: Comparable>(xs: List<T>) -> T? {
+  var best = xs.first
+  for x in xs {
+    if let b = best { if x > b { best = x } }
+  }
+  return best
+}
+func same<T>(a: T, b: T) -> bool = a == b
+func same2<T: Equatable>(a: T, b: T) -> bool = a == b
+func less<T: Equatable>(a: T, b: T) -> bool = a < b
+const a = biggest([3, 1, 2])
+const b = biggest([(1, "a"), (2, "b")])
+>> type.not_equatable 8:36 `a == b`: two values of type `T` can't be compared with `==`
+>>   note: a bound says that it can: `T: Equatable`
+>> type.not_comparable 10:47 `a < b`: values of type `T` have no order, because it isn't `Comparable`
+>>   note: a bound says that they have: `T: Comparable`
+
+## a generic enum
+enum Tree<T> { case leaf  case node(value: T, children: List<Tree<T>>) }
+extend<T> Tree<T> {
+  func count() -> int = match self {
+    case leaf => 0
+    case node(_, children) => 1 + children.fold(0, (n, c) => n + c.count())
+  }
+  func map<U>(change: (T) -> U) -> Tree<U> = match self {
+    case leaf => .leaf
+    case node(value, children) => .node(value: change(value), children: children.map(c => c.map(change)))
+  }
+}
+const t: Tree<int> = .node(value: 1, children: [.leaf, .node(value: 2, children: [])])
+const n = t.count()
+const s = t.map(x => "$x")
+
+## the type arguments of a case
+enum Tree<T> { case leaf  case node(T) }
+const a = Tree.node(1)
+const b = Tree.leaf
+const c: Tree<string> = Tree.leaf
+const d: Tree<string> = Tree.node(1)
+>> type.unknown 3:11 `Tree.leaf`: nothing here says which type `Tree.leaf` has
+>>   note: write the type where the value goes, as in `let x: Tree<…> = …`
+>> type.mismatch 5:35 `1`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 5:35 `1` -> `"1"`
+
+## a function that gives a function
+func adder(n: int) -> (int) -> int = x => x + n
+func compose<A, B, C>(f: (A) -> B, g: (B) -> C) -> (A) -> C = x => g(f(x))
+const a = adder(1)(2)
+const b = compose(adder(1), x => "$x")(3)
+const c = compose(adder(1), adder(2))("a")
+>> type.mismatch 5:39 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## functions in structs
+struct Rule { name: string, test: (int) -> bool }
+const rules = [Rule("even", test: x => x % 2 == 0), Rule("big", x => x > 100)]
+func broken(n: int) -> List<string> = rules.filter(r => !r.test(n)).map(r => r.name)
+func wrong(n: int) -> bool = rules[0].test("a")
+>> type.mismatch 4:44 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## zero through a type parameter
+trait Zero { static func nothing() -> Self  func plus(other: Self) -> Self }
+extend int: Zero { static func nothing() -> int = 0  func plus(other: int) -> int = self + other }
+func sum<T: Zero>(xs: List<T>) -> T = xs.fold(T.nothing(), (a, b) => a.plus(b))
+const a = sum([1, 2, 3])
+const b = sum(["a"])
+>> generic.bound 5:11 `sum`: `sum` needs a type with the trait `Zero` for `T`, and `string` doesn't have it
+>>   note: `extend string: Zero { … }` gives it
+
+## a member that the library has given to the type
+trait Zero { static func zero() -> Self }
+extend int: Zero { static func zero() -> int = 0 }
+>> extend.clash 2:32 `zero`: `int` already has a member with the name `zero`
+>>   collections.mos:219:36 `zero`: the other one is here
+
+## a trait with a default that uses the other functions
+trait Animal {
+  func name() -> string
+  func noise() -> string = "..."
+  func speak() -> string = "${name()} says ${noise()}"
+}
+struct Dog { }
+extend Dog: Animal { func name() -> string = "Dog"  func noise() -> string = "Woof" }
+struct Fish { }
+extend Fish: Animal { func name() -> string = "Fish" }
+const a = Dog().speak() + Fish().speak()
+
+## a trait as a type
+trait Animal { func name() -> string }
+func all(xs: List<Animal>) -> List<string> = xs.map(x => x.name())
+>> type.not_a_type 2:19 `Animal`: `Animal` is a trait, not a type
+>>   note: to take every type that has the trait, use a type parameter: `func f<T: Animal>(value: T)`
+
+## results of generic functions as arguments
+func pick<T>(ok: bool, a: T, b: T) -> T = if ok { a } else { b }
+const a: float = pick(true, 1, 2)
+const b: List<float> = pick(true, [1], [2])
+const c: int? = pick(true, 1, none)
+const d = pick(true, 1, 2.5)
+const e = pick(true, "a", 1)
+const f = pick(true, none, none)
+>> type.mismatch 4:31 `none`: an `int` is always there, so it can't be `none`
+>>   note: `int?` is the type of an `int` or `none`
+>> type.mismatch 6:27 `1`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 6:27 `1` -> `"1"`
+>> type.unknown 7:22 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+
+## optional of a type parameter
+func or_first<T>(x: T?, xs: List<T>) -> T? = x ?? xs.first
+func a() -> int? = or_first(none, [1])
+func b() -> int? = or_first(3, [])
+func c() -> string? = or_first(3, [])
+>> type.mismatch 4:32 `3`: this is an `int`, and a `string?` is expected
+>>   fix (certain): write it as a text: 4:32 `3` -> `"3"`
+
+## a set and a map need keys
+struct Key { a: int, b: string }
+struct Bad { f: () -> void }
+func a(xs: List<Key>) -> Set<Key> = Set.from(xs)
+func b(xs: List<Bad>) -> Set<Bad> = Set.from(xs)
+func c<T>(xs: List<T>) -> Set<T> = Set.from(xs)
+>> generic.missing 4:30 `Bad`: `Bad` can't be hashed, so the items of a set can't have this type
+>>   note: it contains `() -> void`
+>> generic.bound 4:41 `from`: `from` needs a type with the trait `Hashable` for `T`, and `Bad` doesn't have it
+>>   note: a type has `Hashable` when all its parts do; functions, views and handles don't
+
+## a function that needs itself with larger types
+func deep<T>(x: T, n: int) -> int = if n == 0 { 0 } else { deep([x], n - 1) }
+func other<A, B>(a: A, b: B, n: int) -> int = if n == 0 { 0 } else { other(b, a, n - 1) }
+struct Nest<T> { value: T, more: List<Nest<T?>> }
+const a = other(1, "a", 3)
+>> generic.infinite 1:60 `deep([x], n - 1)`: `deep` needs itself with ever larger types: with `List<T>` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> generic.infinite 3:8 `Nest`: `Nest` needs itself with ever larger types: with `T?` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them

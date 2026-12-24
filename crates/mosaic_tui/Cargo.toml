@@ -34,5 +34,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[dev-dependencies]
+# Tests write screens as pictures.
+mosaic_paint = { workspace = true, features = ["png"] }
+
 [lints]
 workspace = true

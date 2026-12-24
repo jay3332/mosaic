@@ -946,12 +946,10 @@ impl Program {
 /// After any changes, the updates say the same as a tree made from scratch.
 #[test]
 fn updates_lead_to_the_same_tree() {
-    let seeds = match std::env::var("MOSAIC_THOROUGH") {
-        Ok(_) => 0..400,
-        Err(_) => 0..40,
-    };
+    let times = std::env::var("MOSAIC_THOROUGH").ok();
+    let times: u64 = times.and_then(|n| n.parse().ok()).unwrap_or(1);
     let mut quiet = 0;
-    for seed in seeds {
+    for seed in 0..40 * times {
         let mut program = Program::new(seed);
         let mut mirror = Mirror::default();
         for step in 0..150 {

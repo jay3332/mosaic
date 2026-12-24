@@ -409,13 +409,17 @@ impl Scene {
     /// Offers an event of a press to all views that may still hear of it, from the inside out.
     fn offer(&mut self, at: usize, event: EventId, host: &mut dyn Host) {
         for n in 0..self.input.presses[at].path.chain {
-            let press = &mut self.input.presses[at];
-            match event {
-                EventId::PointerDown => press.reached = n + 1,
-                _ if n >= press.reached => break,
-                _ => {}
+            if event == EventId::PointerDown {
+                if self.is_path_off(&self.input.presses[at].path) {
+                    // Whoever hasn't heard of the start hears nothing later either.
+                    return;
+                }
+                self.input.presses[at].reached = n + 1;
             }
             let press = &self.input.presses[at];
+            if n >= press.reached {
+                return;
+            }
             let id = press.path.all[n];
             let before = press.claim;
             if before.is_some_and(|claim| claim.view() != Some(id)) {

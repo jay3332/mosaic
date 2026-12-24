@@ -1,0 +1,57 @@
+//! Text and characters.
+
+test "text is counted in characters" {
+  let flag = "a\u{1f1e8}\u{1f1ed}é"
+  expect flag.count == 4
+  expect flag.graphemes() == ["a", "\u{1f1e8}\u{1f1ed}", "é"]
+  expect flag.slice(1, 3) == "\u{1f1e8}\u{1f1ed}"
+  expect flag.slice(3) == "é"
+  expect flag.chars().map(c => c.code) == [97, 0x1f1e8, 0x1f1ed, 0xe9]
+  expect string.from_chars(['h', 'i']) == "hi"
+  expect "héllo".to_bytes().count == 6
+  expect string.from_bytes("héllo".to_bytes()) == "héllo"
+  expect string.from_bytes([uint8.clamped(255)]) == none
+  expect string.from_bytes([]) == ""
+}
+
+test "text is searched and replaced" {
+  expect "one two one".index_of("one") == 0
+  expect "one two one".index_of("one", from: 1) == 8
+  expect "é one".index_of("one") == 2
+  expect "one".index_of("two") == none
+  expect "one two one".replace("one", "1") == "1 two 1"
+  expect "a,b,,c".split(",") == ["a", "b", "", "c"]
+  expect "".split(",") == [""]
+  expect " \t x y\n".trim() == "x y"
+  expect "a\r\nb\n".lines() == ["a", "b", ""]
+  expect "  a\tb\n c ".words() == ["a", "b", "c"]
+  expect "prefix.rest".trim_prefix("prefix.") == "rest"
+  expect "name.mos".trim_suffix(".mos") == "name"
+  expect "name".trim_suffix(".mos") == "name"
+}
+
+test "text is changed" {
+  expect "Straße".upper() == "STRASSE"
+  expect "ΟΔΟΣ".lower() == "οδος"
+  expect "ab".repeated(3) == "ababab"
+  expect "7".pad_start(3, '0') == "007"
+  expect "é".pad_end(3) == "é  "
+  expect "élan vital".capitalized() == "Élan vital"
+  expect "Ada King Lovelace".initials() == "AK"
+}
+
+test "characters" {
+  expect 'é'.is_letter() && !'1'.is_letter()
+  expect '\u{3000}'.is_space() && !'x'.is_space()
+  expect '7'.is_digit() && !'x'.is_digit()
+  expect char.from_code(0x1f600) == '\u{1f600}'
+  expect char.from_code(0xd800) == none
+  expect char.from_code(-1) == none
+}
+
+test "values in texts" {
+  let (whole, part, none_at_all) = (3.0, 0.1 + 0.2, none as int?)
+  print("$whole $part ${1e21} ${1e-7} ${-0.0} ${1.0 / 0.0}")
+  print("${12px} ${1.5s} ${90deg} ${true} ${[1, 2]} ${'c'}")
+  print("${none_at_all ?? 0}")
+}

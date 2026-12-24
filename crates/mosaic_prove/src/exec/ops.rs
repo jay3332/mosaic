@@ -72,8 +72,19 @@ impl Machine<'_> {
         let range = int_range(int);
         let (least, most) = (range.lo.expect("limited"), range.hi.expect("limited"));
         let inside = self.g.cx.le(&least.into(), &exact) & self.g.cx.le(&exact, &most.into());
+        // In a loop, numbers would get longer with each round.
+        let limit = Rational::from(1i64 << 50) * Rational::from(1i64 << 50);
+        let is_long = !self.g.cx.range(&exact).is_within(&-&limit, &limit);
+        let result = if is_long && exact.as_constant().is_none() {
+            let why = self.g.cx.note("a number that is too large for its type");
+            let result = self.g.cx.loose_int(why, int_range(int));
+            self.g.cx.fact_when(&inside, result.eq(&exact));
+            result
+        } else {
+            exact
+        };
         self.stop_if(!inside, "this number is too large for its type");
-        Value::Num(exact)
+        Value::Num(result)
     }
 
     /// `a op b`, where `a` has type `ty` and `b` has type `other`.
@@ -114,7 +125,7 @@ impl Machine<'_> {
             // `ByteSize` times or divided by a `float`.
             (Kind::Int(int), _) => {
                 let exact = if op == Mul {
-                    self.g.cx.mul(&x, &y)
+                    self.g.cx.mul_where(&x, &y, &self.path)
                 } else {
                     self.stop_if(self.g.cx.eq(&y, &Term::zero()), "a size is divided by 0");
                     self.g.cx.div(&x, &y)
@@ -170,7 +181,7 @@ impl Machine<'_> {
         let exact = match op {
             BinaryOp::Add => x + y,
             BinaryOp::Sub => x - y,
-            BinaryOp::Mul => self.g.cx.mul(x, y),
+            BinaryOp::Mul => self.g.cx.mul_where(x, y, &self.path),
             BinaryOp::Div => {
                 self.outside_if(self.g.cx.eq(y, &Term::zero()), "a division by 0");
                 self.g.cx.div(x, y)
@@ -244,7 +255,7 @@ impl Machine<'_> {
             Add => self.checked(int, x + y),
             Sub => self.checked(int, x - y),
             Mul => {
-                let exact = self.g.cx.mul(x, y);
+                let exact = self.g.cx.mul_where(x, y, &self.path);
                 self.checked(int, exact)
             }
             Div | Rem => {

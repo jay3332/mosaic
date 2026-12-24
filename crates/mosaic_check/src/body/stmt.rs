@@ -212,6 +212,9 @@ impl<'a> Body<'_, 'a> {
                 span: pattern.span,
             };
             let (var, local) = self.declare(name, ty.unwrap_or(found), kind);
+            if ty.is_none() && matches!(value.kind, ExprKind::Const(_)) && found == TypeTable::INT {
+                self.vars[var].start = Some(value.span);
+            }
             if found == TypeTable::NEVER {
                 return (stmt(StmtKind::Expr(value)), true);
             }

@@ -149,9 +149,8 @@ func g(x: float) -> bool = x in 0.0..1.0
 >> type.operator 4:45 `s`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
 >>   fix (likely): use `contains`: 4:40 `x in s` -> `s.contains(x)`
 >> type.mismatch 5:35 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): make it a text: 5:35 `1` -> `"1"`
->> type.mismatch 5:38 `2`: this is an `int`, and a `string` is expected
->>   fix (certain): make it a text: 5:38 `2` -> `"2"`
+>>   5:38 `2`: here too
+>>   fix (certain): write it as a text: 5:35 `1` -> `"1"`, 5:38 `2` -> `"2"`
 >> type.operator 6:31 `5`: `in` looks into a list, a set, the keys of a map or a range, and this is an `int`
 
 ## ranges
@@ -180,7 +179,7 @@ func i(p: (int, int)) -> int = p[0]
 >> type.mismatch 4:35 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.mismatch 5:41 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): make it a text: 5:41 `1` -> `"1"`
+>>   fix (certain): write it as a text: 5:41 `1` -> `"1"`
 >> type.operator 6:29 `s[0]`: `[ ]` gives an item of a list or map, and this is a `string`
 >>   note: `chars()` gives the characters, and `slice(a, b)` a part of the text
 >> type.operator 7:25 `n[0]`: `[ ]` gives an item of a list or map, and this is an `int`
@@ -201,4 +200,4 @@ func f(x: string?) -> string = x ?? 1
 >> type.mismatch 3:31 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.mismatch 6:37 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): make it a text: 6:37 `1` -> `"1"`
+>>   fix (certain): write it as a text: 6:37 `1` -> `"1"`

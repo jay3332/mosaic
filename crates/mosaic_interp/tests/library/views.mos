@@ -1,0 +1,81 @@
+//! What tests can do with a view.
+
+component Form {
+  event saved(name: string)
+  event moved(by: Point)
+  state name = ""
+  state is_sure = false
+  state clicks = 0
+  Column {
+    Text("A form", level: 1)
+    TextInput(label: "Name", value: name, on input(v) => name = v, on submit => saved(name))
+    Box(role: .checkbox, label: "Sure", checked: is_sure, focusable: true, on click => is_sure = !is_sure)
+    Button(disabled: !is_sure, on click => saved(name)) { "Save" }
+    Box(id: "handle", width: 40px, height: 20px, on drag(d) { if d.phase is .end { moved(d.offset) } }, on double_click => clicks += 2)
+    Text("clicks: $clicks")
+  }
+}
+
+test "a form is filled in" {
+  let view = render Form()
+  let save = view.find(.button, "Save")
+  let name = view.find(.text_field, "Name")
+  expect save.disabled
+  name.type("Ada")
+  expect name.value == "Ada" && name.focused
+  view.type("!")
+  view.press(.enter)
+  expect view.events == [.saved("Ada!")]
+  let sure = view.find(.checkbox, "Sure")
+  expect !sure.checked
+  sure.click()
+  expect sure.checked && !save.disabled
+  save.click()
+  expect view.events.count == 2
+  expect view.has(.heading, "A form") && !view.has(.dialog)
+  print(view.spoken.join("\n"))
+}
+
+test "the mouse" {
+  let view = render Form() at (300, 200)
+  let handle = view.by_id("handle")
+  handle.drag(Point(30px, 10px))
+  expect view.events == [.moved(Point(30px, 10px))]
+  handle.double_click()
+  expect view.text.contains("clicks: 2")
+  expect handle.bounds.width == 40px
+}
+
+component Picture {
+  Canvased(width: 60px, height: 40px)
+}
+draw Canvased() {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.save()
+    canvas.translate(Point(5px, 5px))
+    canvas.rotate(90deg)
+    canvas.scale(2.0)
+    canvas.clip(Rect(0px, 0px, 10px, 10px), radius: 2px)
+    canvas.fill_rect(Rect(0px, 0px, 10px, 10px), .solid(#ff0000), radius: 2px)
+    canvas.restore()
+    let stroke = Stroke(2px, #00ff00, cap: .round, dash: [2px, 1px])
+    canvas.stroke_rect(Rect(1px, 1px, 8px, 8px), stroke)
+    canvas.stroke_circle(size.center, 5px, stroke)
+    canvas.fill_circle(size.center, 5px, .solid(#0000ff))
+    canvas.line(.zero, size.center, stroke)
+    canvas.arc(size.center, 5px, 0deg, 90deg, stroke)
+    var path = Path()
+    path.move_to(.zero)
+    path.line_to(Point(5px, 0px))
+    path.quad_to(Point(5px, 5px), Point(0px, 5px))
+    path.close()
+    canvas.fill_path(path, .solid(#00ffff))
+    canvas.stroke_path(path, stroke)
+    print("painted")
+  }
+}
+
+test "a drawing" {
+  let view = render Picture()
+  expect !view.has(.button)
+}

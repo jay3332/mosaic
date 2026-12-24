@@ -19,7 +19,7 @@ pub(crate) struct Curve {
 impl Curve {
     /// What holds because of a point on the surface `area == a * b`: the plane that touches it there is below it on two sides, and above it
     /// on the other two.
-    fn plane_at(&self, a: &Rational, b: &Rational) -> [Formula; 2] {
+    pub(super) fn plane_at(&self, a: &Rational, b: &Rational) -> [Formula; 2] {
         let plane = &self.a * b.clone() + &self.b * a.clone() - a * b;
         let (low, high) = (self.a.le(a.clone()), self.a.ge(a.clone()));
         let (left, right) = (self.b.le(b.clone()), self.b.ge(b.clone()));

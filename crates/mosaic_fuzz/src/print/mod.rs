@@ -1,5 +1,6 @@
 //! The text of a program.
 
+mod case;
 mod expr;
 mod items;
 mod stmt;
@@ -10,6 +11,7 @@ use std::fmt::Write;
 
 use crate::ast::*;
 
+pub use case::{case, script};
 pub use expr::{char_literal, literal, string_literal};
 
 /// The text of a program, with a line break at the end.

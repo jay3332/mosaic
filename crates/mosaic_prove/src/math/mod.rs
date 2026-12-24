@@ -550,6 +550,33 @@ impl Cx {
         product
     }
 
+    /// `a * b` in code that is only reached if a condition holds. What the condition says about the factors limits the product there.
+    pub fn mul_where(&mut self, a: &Term, b: &Term, when: &Formula) -> Term {
+        let product = self.mul(a, b);
+        if a.as_constant().is_some() || b.as_constant().is_some() || is_true(when) {
+            return product;
+        }
+        let ranges = [a, b].map(|term| self.range_under(term, when));
+        if ranges == [a, b].map(|term| self.range(term)) {
+            return product;
+        }
+        let curve = Curve {
+            area: product.clone(),
+            a: a.clone(),
+            b: b.clone(),
+            when: Formula::TRUE,
+        };
+        let [x, y] = ranges;
+        for p in x.lo.iter().chain(&x.hi) {
+            for q in y.lo.iter().chain(&y.hi) {
+                for fact in curve.plane_at(p, q) {
+                    self.fact(fact);
+                }
+            }
+        }
+        product
+    }
+
     /// `a / b` for a `b` that isn't 0. Where `b` is 0 the result means nothing.
     pub fn div(&mut self, a: &Term, b: &Term) -> Term {
         if let Some(divisor) = b.as_constant() {

@@ -184,3 +184,36 @@ pub fn bound_event(program: &Program, part: usize, prop: usize) -> Option<usize>
         })
     })
 }
+
+impl Eval<'_> {
+    /// The states of all services, with the part to which each belongs.
+    pub fn service_states(&self) -> Vec<(usize, Id, Value)> {
+        let mut all = Vec::new();
+        for service in &self.screen.services {
+            let place = &self.screen.places[*service];
+            let part = place.instance.as_ref().expect("a service is an instance").part;
+            for (id, cell) in &place.cells {
+                let is_state =
+                    self.program.parts[part].members.iter().any(|m| matches!(m, Member::State(of, ..) if of == id));
+                if is_state {
+                    all.push((part, *id, self.cell_value(*cell)));
+                }
+            }
+        }
+        all
+    }
+
+    /// Gives a state of a service a value from another run.
+    pub fn set_service_state(&mut self, part: usize, id: Id, value: Value) {
+        let places = &self.screen.places;
+        let found = self.screen.services.iter().find(|s| places[**s].instance.as_ref().is_some_and(|i| i.part == part));
+        if let Some(cell) = found.map(|service| self.cell_like(*service, id)) {
+            self.set_cell(cell, value);
+        }
+    }
+
+    /// What code of the component in the window sees.
+    pub fn app_frame(&self) -> Frame {
+        self.frame_at(self.screen.window.expect("the program has started"))
+    }
+}

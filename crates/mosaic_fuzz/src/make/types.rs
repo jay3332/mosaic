@@ -283,7 +283,11 @@ impl Gen {
             }
             Type::Param(_) => {
                 let all = self.locals_of(ty);
-                (!all.is_empty()).then(|| self.read(&all[self.rng.below(all.len())].clone()))
+                let local = if all.is_empty() { None } else { Some(self.rng.pick(&all).clone()) };
+                match local {
+                    Some(l) => Some(self.read(&l)),
+                    None => (0..5).find_map(|_| self.path_to(ty)),
+                }
             }
             Type::Void | Type::View | Type::Text(_) => None,
         }
@@ -370,7 +374,7 @@ impl Gen {
 
     /// The value of an expression that needs no names.
     pub(crate) fn constant_value(&self, e: &Expr) -> Option<Value> {
-        if !crate::walk::uses(e).is_empty() {
+        if !crate::walk::uses(e).is_empty() || super::items::expr_uses_services(&self.p, e) {
             return None;
         }
         crate::eval::Eval::new(&self.p, 1000).eval(&mut crate::eval::Frame::default(), e).ok()

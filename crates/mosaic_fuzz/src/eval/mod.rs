@@ -99,6 +99,39 @@ impl<'p> Eval<'p> {
         Ok(())
     }
 
+    /// Pays for a value with so many items, so that small programs with huge values end, too.
+    pub(crate) fn pay(&mut self, count: usize) -> Result<(), Exit> {
+        let cost = count as u64 / 8;
+        if self.fuel < cost {
+            self.fuel = 0;
+            return Err(Exit::Fuel);
+        }
+        self.fuel -= cost;
+        Ok(())
+    }
+
+    fn paid(&mut self, value: Outcome) -> Outcome {
+        let value = value?;
+        self.pay(match &value {
+            Value::Str(text) => text.len(),
+            Value::List(items) | Value::Set(items) => items.len(),
+            Value::Map(entries) => entries.len(),
+            _ => 0,
+        })?;
+        Ok(value)
+    }
+
+    /// Pays for what some functions of the library make before it is made.
+    fn pay_first(&mut self, name: &str, args: &[(Option<&'static str>, Value)], length: usize) -> Result<(), Exit> {
+        if let ("repeated" | "filled" | "pad_start" | "pad_end" | "padded" | "fixed", Some((_, Value::Int(_, times)))) =
+            (name, args.first())
+        {
+            let times = usize::try_from(*times).unwrap_or(0);
+            self.pay(times.saturating_mul(length.max(8)))?;
+        }
+        Ok(())
+    }
+
     /// The base of a refinement type.
     fn base(&self, ty: &Type) -> Option<Type> {
         match ty {
@@ -153,12 +186,16 @@ impl<'p> Eval<'p> {
                 }
                 let value = self.eval(f, on)?;
                 let args = self.lib_args(f, args.as_deref().unwrap_or(&[]))?;
-                return self.library(value, name, args, &e.ty);
+                self.pay_first(name, &args, if let Value::Str(text) = &value { text.len() } else { 0 })?;
+                let value = self.library(value, name, args, &e.ty);
+                return self.paid(value);
             }
             Kind::LibraryStatic { of, name, args } => {
                 let args = self.lib_args(f, args)?;
                 let result = e.ty.with(&f.types);
-                return self.library_static(of.as_ref(), name, args, &result);
+                self.pay_first(name, &args, 0)?;
+                let value = self.library_static(of.as_ref(), name, args, &result);
+                return self.paid(value);
             }
             Kind::Field(on, field) => match self.eval(f, on)? {
                 Value::Struct(_, fields) => fields[*field].clone(),
@@ -202,7 +239,8 @@ impl<'p> Eval<'p> {
             Kind::Binary(op, a, b) => {
                 let a = self.eval(f, a)?;
                 let b = self.eval(f, b)?;
-                return self.operator(*op, &a, &b);
+                let value = self.operator(*op, &a, &b);
+                return self.paid(value);
             }
             Kind::Negate(a) => return ops::negate(&self.eval(f, a)?),
             Kind::Not(a) => ops::not(&self.eval(f, a)?),
@@ -357,6 +395,7 @@ impl<'p> Eval<'p> {
                         }
                     }
                 }
+                self.pay(text.len())?;
                 Value::Str(text.into())
             }
             Kind::Try(inner) => return self.try_(f, inner),
@@ -430,6 +469,7 @@ impl<'p> Eval<'p> {
         if high - low > 10_000 {
             return Err(Exit::Fuel);
         }
+        self.pay((high - low).max(0) as usize)?;
         Ok((*low..high).map(|n| Value::Int(*kind, n)).collect())
     }
 

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_abi::{Anchor, EventId, Interaction, NodeKind, PropId};
+use mosaic_paint::Pixmap;
 
 use super::super::{Call, Spec, World, px, view};
 use super::POINTER;
@@ -28,13 +29,13 @@ fn pick<T: Copy>(r: &mut Random, of: &[T]) -> T {
 
 // What is hit is what is painted there.
 
-/// One that isn't likely to come from mixing others.
-fn color(n: u32) -> u32 {
-    n.wrapping_mul(0x9e37_79b1) | 0xff
+/// Another one for every number and every `set`. Those of two views mixed can be that of a third, but not in two sets.
+fn color(n: u32, set: u32) -> u32 {
+    n.wrapping_mul([0x9e37_79b1, 0x85eb_ca77][set as usize]) | 0xff
 }
 
 /// Views of different colors that cover each other, stick out, are cut off, turned, scaled and scrolled.
-fn colored(r: &mut Random, depth: u32, next: &mut u32) -> Spec {
+fn colored(r: &mut Random, depth: u32, set: u32, next: &mut u32) -> Spec {
     let kinds = [
         NodeKind::Box,
         NodeKind::Row,
@@ -45,7 +46,7 @@ fn colored(r: &mut Random, depth: u32, next: &mut u32) -> Spec {
     ];
     let kind = if depth == 0 { NodeKind::Column } else { pick(r, &kinds) };
     *next += 1;
-    let mut spec = view(kind).fill(color(*next));
+    let mut spec = view(kind).fill(color(*next, set));
     if r.below(3) > 0 || kind == NodeKind::Scroll {
         let side = |r: &mut Random| 10.0 + r.below(600) as f32 / 4.0;
         spec = spec.size(side(r), side(r));
@@ -72,7 +73,7 @@ fn colored(r: &mut Random, depth: u32, next: &mut u32) -> Spec {
         spec = spec.p(PropId::Anchor, Value::Enum(pick(r, &anchors) as u8));
         if r.below(3) == 0 {
             // What is behind has other colors.
-            let scrim = Value::Color(0x0000_0080);
+            let scrim = Value::Color(0x0000_00a0);
             spec = spec
                 .p(PropId::Modal, Value::Bool(true))
                 .p(PropId::Scrim, scrim);
@@ -80,7 +81,7 @@ fn colored(r: &mut Random, depth: u32, next: &mut u32) -> Spec {
     }
     let children = if depth < 5 { r.below(4) } else { 0 };
     for _ in 0..children {
-        spec = spec.with([colored(r, depth + 1, next)]);
+        spec = spec.with([colored(r, depth + 1, set, next)]);
     }
     spec
 }
@@ -96,37 +97,49 @@ fn all_in(scene: &Scene, from: NodeId) -> Vec<NodeId> {
     all
 }
 
+/// A window full of such views, each with its color.
+fn colorful(seed: u32, set: u32) -> (World, HashMap<u32, NodeId>) {
+    let r = &mut Random::new(u64::from(seed) + 1);
+    let mut world = World::new(400.0, 300.0);
+    world.resize(400.0, 300.0, pick(r, &[1.0, 1.0, 1.5, 2.0]));
+    world.scene.set_rtl(r.below(3) == 0);
+    world.scene.set_system(crate::System::Apple);
+    let mut next = 0;
+    let spec = colored(r, 0, set, &mut next);
+    let first = world.add(spec.size(380.0, 290.0));
+    world.frame();
+    let nodes = all_in(&world.scene, first);
+    let numbers = (1..=next).map(|n| color(n, set));
+    let colors: HashMap<u32, NodeId> = numbers.zip(nodes.clone()).collect();
+    assert_eq!((nodes.len(), colors.len()), (next as usize, next as usize));
+    for &node in &nodes {
+        if world.scene.kind(node) == Some(NodeKind::Scroll) {
+            let to = Point::new(around_zero(r), r.below(100) as f32);
+            world.scene.scroll_to(node, to);
+        }
+    }
+    world.frame();
+    // Without scroll bars.
+    world.now += 5000.0;
+    world.frame();
+    (world, colors)
+}
+
 #[test]
 fn what_is_hit_is_what_is_painted() {
     let mut compared = 0;
     for seed in 0..count(60) {
-        let r = &mut Random::new(u64::from(seed) + 1);
-        let mut world = World::new(400.0, 300.0);
-        let scale = pick(r, &[1.0, 1.0, 1.5, 2.0]);
-        world.resize(400.0, 300.0, scale);
-        world.scene.set_rtl(r.below(3) == 0);
-        world.scene.set_system(crate::System::Apple);
-        let mut next = 0;
-        let spec = colored(r, 0, &mut next);
-        let first = world.add(spec.size(380.0, 290.0));
-        world.frame();
-        let nodes = all_in(&world.scene, first);
-        let colors: HashMap<u32, NodeId> = (1..=next).map(color).zip(nodes.clone()).collect();
-        assert_eq!((nodes.len(), colors.len()), (next as usize, next as usize));
-        for &node in &nodes {
-            if world.scene.kind(node) == Some(NodeKind::Scroll) {
-                let to = Point::new(around_zero(r), r.below(100) as f32);
-                world.scene.scroll_to(node, to);
-            }
-        }
-        world.frame();
-        // Without scroll bars.
-        world.now += 5000.0;
-        world.frame();
-        let picture = world.whole();
+        let (mut world, colors) = colorful(seed, 0);
+        let (mut other, others) = colorful(seed, 1);
+        let (picture, second) = (world.whole(), other.whole());
+        let scale = world.scene.window.scale;
         let node_at = |x: i32, y: i32| {
-            let color = u32::from_be_bytes(picture.get(x, y).to_le_bytes());
-            colors.get(&color).copied()
+            let find = |picture: &Pixmap, colors: &HashMap<u32, NodeId>| {
+                let color = u32::from_be_bytes(picture.get(x, y).to_le_bytes());
+                colors.get(&color).copied()
+            };
+            let node = find(&picture, &colors)?;
+            (find(&second, &others) == Some(node)).then_some(node)
         };
         for y in 0..picture.height() as i32 {
             for x in 0..picture.width() as i32 {

@@ -342,6 +342,8 @@ pub(crate) struct FuncInfo<'a> {
     pub closures: Vec<FuncId>,
     /// It uses a service or context that isn't in its `needs`, which was reported.
     pub needs_wrong: bool,
+    /// What the names around it mean, for a function of a component.
+    pub instance: Option<Rc<crate::body::Instance>>,
 }
 
 impl<'a> FuncInfo<'a> {
@@ -380,6 +382,7 @@ impl<'a> FuncInfo<'a> {
             exported,
             closures: Vec::new(),
             needs_wrong: false,
+            instance: None,
         }
     }
 
@@ -398,6 +401,7 @@ impl<'a> FuncInfo<'a> {
             exported: false,
             closures: Vec::new(),
             needs_wrong: false,
+            instance: None,
         }
     }
 }

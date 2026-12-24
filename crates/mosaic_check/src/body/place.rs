@@ -1,8 +1,9 @@
 //! Places: what can be assigned to, and what mutating functions can be called on.
 
+use mosaic_base::diagnostic::{Edit, Fix};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Conversion, Expr, ExprKind, Place, PlaceRoot, PlaceStep, Stmt, StmtKind, Ty, TyId,
+    Conversion, Dim, Expr, ExprKind, Place, PlaceRoot, PlaceStep, Stmt, StmtKind, Ty, TyId,
     TypeTable,
 };
 use mosaic_syntax::ast;
@@ -57,6 +58,11 @@ impl<'a> Body<'_, 'a> {
             self.name_positions(&mut read, &mut before);
         }
         let place = self.place(read.clone(), Object::Written(target), how);
+        let growing = match read.kind {
+            ExprKind::Local(local) => Some(local),
+            _ => None,
+        };
+        let outer = std::mem::replace(&mut self.growing, growing);
         let value = match op {
             None => {
                 let ty = place.as_ref().map_or(read.ty, |p| p.ty);
@@ -64,13 +70,22 @@ impl<'a> Body<'_, 'a> {
                     self.remove_entry(target, value.span, span);
                     return Vec::new();
                 }
-                self.check(value, ty)
+                let reported = self.c.diagnostics.len();
+                let found = self.check(value, ty);
+                if let Some(diagnostic) = self.c.diagnostics.get(reported)
+                    && (diagnostic.code, diagnostic.span) == ("type.mismatch", value.span)
+                    && let Some(fix) = self.start_as(&read, found.ty)
+                {
+                    self.c.diagnostics[reported].fixes = vec![fix];
+                }
+                found
             }
             Some(op) => {
                 let whole = self.binary_with(op, read.clone(), target, value, span);
                 self.convert(whole, read.ty, span)
             }
         };
+        self.growing = outer;
         let Some(place) = place else {
             return Vec::new();
         };
@@ -84,6 +99,34 @@ impl<'a> Body<'_, 'a> {
         };
         before.push(Stmt { kind, span });
         before
+    }
+
+    /// For a variable that is an `int` only because it starts with a whole number such as `0`: the start that makes it
+    /// another type. Nothing more is said about the variable then.
+    pub(super) fn start_as(&mut self, variable: &Expr, ty: TyId) -> Option<Fix> {
+        let ExprKind::Local(local) = variable.kind else {
+            return None;
+        };
+        let var = self.frames.last()?.vars[local.0 as usize]?;
+        let start = self.vars[var].start?;
+        let number = self.c.text(start);
+        if !number.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let new = match self.c.kind(ty) {
+            Ty::Float => format!("{number}.0"),
+            Ty::Dim(Dim::Px | Dim::Fr | Dim::Deg | Dim::Bytes) => {
+                format!("{number}{}", super::call::unit_word(ty).trim_start_matches('1'))
+            }
+            Ty::Dim(Dim::Duration) if number == "0" => "0s".into(),
+            _ => return None,
+        };
+        self.vars[var].ty = TypeTable::ERROR;
+        Some(Fix {
+            title: format!("start with `{new}`, which makes it a `{}`", self.c.show(ty)),
+            status: FixStatus::Certain,
+            edits: vec![Edit { span: start, text: new }],
+        })
     }
 
     /// Whether a value is `map[key]`.

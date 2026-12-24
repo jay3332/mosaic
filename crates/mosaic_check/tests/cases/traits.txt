@@ -190,10 +190,8 @@ const d = ["a"].sort_kind()
 ## type parameters of extend
 extend List<T> { func first_two() -> List<T> = slice(0, 2) }
 extend<T, U> List<T> { func f() -> int = 1 }
->> name.unknown 1:13 `T`: there is no type `T` here
->> name.unknown 1:43 `T`: there is no type `T` here
->> type.unknown 1:48 `slice`: nothing in this call says what `T` is
->>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
+>> name.unknown 1:13 `T`: there is no type `T` here, and nothing declares a type parameter with this name
+>>   fix (likely): declare the type parameter `T`: 1:7 `` -> `<T>`
 
 ## generic types
 struct Stack<T> { items: List<T> = [] }
