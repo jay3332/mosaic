@@ -1047,3 +1047,144 @@ fn windows_installs_updates_and_removes() {
         "{problems:#?}\nnot so: {wrong:?}"
     );
 }
+
+/// Goes online for the start of an AppImage, and only where nobody else uses the computer.
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_installs_starts_and_removes() {
+    if std::env::var_os("CI").is_none() {
+        return;
+    }
+    let folder = Folder::new("installed");
+    let options = options(&folder);
+    let run = |command: &mut Command| {
+        assert!(check(command), "{command:?} is missing");
+    };
+    let says = |command: &mut Command| {
+        let output = command.output().unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&text).into_owned(),
+        )
+    };
+
+    // A program with a library of its own.
+    let library = folder.file("mine.c", b"int mine(void) { return 42; }");
+    let source =
+        b"#include <stdio.h>\nint mine(void);\nint main(void) { printf(\"works %d\\n\", mine()); }";
+    let source = folder.file("main.c", source);
+    let shared = folder.0.join("libmine.so");
+    run(Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .args([&shared, &library]));
+    let link = |name: &str, more: &[&str]| {
+        let path = folder.0.join(name);
+        run(Command::new("cc")
+            .arg("-o")
+            .args([&path, &source, &shared])
+            .args(more));
+        [Program::read(&path).unwrap()]
+    };
+    let program = link("found", &["-Wl,-rpath,$ORIGIN/lib"]);
+    let lost = link("lost", &[]);
+
+    let id = "org.example.mosaic-time";
+    let one = folder.file("one", b"1");
+    let long = format!(
+        "{0}/{0}/{0}/{1}",
+        "d".repeat(246),
+        "e".repeat(900 - 9 - id.len() - 3 * 247)
+    );
+    let mut names: Vec<String> = (0..9000).map(|i| format!("many/{i}")).collect();
+    names.push(long.clone());
+    let mut files: Vec<File> = names
+        .into_iter()
+        .map(|name| File {
+            name,
+            path: one.clone(),
+        })
+        .collect();
+    files.push(File {
+        name: "lib/libmine.so".into(),
+        path: shared.clone(),
+    });
+    let mut app = App {
+        files,
+        ..App {
+            command: "time".into(),
+            ..App::new("Time", id, "1.0")
+        }
+    };
+    app.email = "hello@example.com".into();
+    app.icon = Some(ICON.into());
+    app.file_types = vec![FileType {
+        name: "Time".into(),
+        extensions: vec!["mosaictime".into()],
+        mime: "application/x-mosaic-time".into(),
+        is_own: true,
+        identifier: String::new(),
+    }];
+    for kind in [Kind::Deb, Kind::AppImage] {
+        let why = bundle(&app, &lost, kind, &options, &folder.0).unwrap_err();
+        assert!(why.to_string().contains("-rpath"), "{why}");
+    }
+
+    let there = |folder: &Path| {
+        assert_eq!(
+            std::fs::read_dir(folder.join("many")).unwrap().count(),
+            9000
+        );
+        for name in ["many/0", "many/8999", &long] {
+            assert_eq!(std::fs::read(folder.join(name)).unwrap(), b"1", "{name}");
+        }
+    };
+    let place = Path::new("/usr/lib").join(id);
+    let before = std::fs::read_link("/usr/bin/time").ok();
+    let before = (before, std::fs::read("/usr/bin/time").ok());
+    for has_console in [false, true] {
+        let app = App {
+            has_console,
+            command: if has_console { "mosaic-time" } else { "time" }.into(),
+            ..app.clone()
+        };
+        let deb = &bundle(&app, &program, Kind::Deb, &options, &folder.0).unwrap()[0].path;
+        let apt = ["apt-get", "-y", "--no-install-recommends"];
+        run(Command::new("sudo").args(apt).arg("install").arg(deb));
+        there(&place);
+        let command = match has_console {
+            true => PathBuf::from("mosaic-time"),
+            false => place.join("time"),
+        };
+        assert_eq!(
+            says(&mut Command::new(command)),
+            (true, "works 42\n".into())
+        );
+        let now = std::fs::read_link("/usr/bin/time").ok();
+        assert!(before == (now, std::fs::read("/usr/bin/time").ok()));
+        run(Command::new("sudo").args(apt).args(["remove", id]));
+        assert!(!place.exists());
+    }
+
+    let made = bundle(&app, &program, Kind::AppImage, &options, &folder.0).unwrap();
+    let image = &made[0];
+    assert!(
+        image.glibc.is_some() && image.libraries.is_empty(),
+        "{image:?}"
+    );
+    let mut start = Command::new(&image.path);
+    let (is_good, text) = says(start.arg("--appimage-extract-and-run"));
+    assert!(is_good && text.ends_with("works 42\n"), "{text}");
+    let mut extract = Command::new(&image.path);
+    run(extract.arg("--appimage-extract").current_dir(&folder.0));
+    let root = folder.0.join("squashfs-root/usr");
+    there(&root.join("lib").join(id));
+    let mime = root.join("share/mime");
+    if check(Command::new("update-mime-database").arg(&mime)) {
+        let icons = std::fs::read_to_string(mime.join("icons")).unwrap();
+        assert!(
+            icons.contains(&format!("application/x-mosaic-time:{id}")),
+            "{icons}"
+        );
+    }
+}
