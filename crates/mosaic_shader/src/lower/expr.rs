@@ -326,6 +326,9 @@ impl<'a> Body<'a, '_> {
         match (op, a.shape) {
             (UnaryOp::Not, Shape::Bool) => Val::of(format!("(!{})", a.text), Shape::Bool, &[&a]),
             (UnaryOp::Not, Shape::Int(ty)) => {
+                if let Some(Known::Int(value)) = a.known {
+                    return int(low_bits(!value, ty), ty);
+                }
                 let text = format!("(~{})", a.text);
                 self.wrapped(Val::of(text, a.shape, &[&a]), ty)
             }
@@ -411,6 +414,16 @@ impl<'a> Body<'a, '_> {
                     BinaryOp::Div => "div",
                     BinaryOp::Rem => "rem",
                     _ => {
+                        if let (Some(Known::Int(x)), Some(Known::Int(y))) = (a.known, b.known) {
+                            return int(
+                                match op {
+                                    BinaryOp::BitAnd => x & y,
+                                    BinaryOp::BitOr => x | y,
+                                    _ => x ^ y,
+                                },
+                                ty,
+                            );
+                        }
                         let text = format!("({} {symbol} {})", a.text, b.text);
                         return Val::of(text, a.shape, &[&a, &b]);
                     }
@@ -434,6 +447,16 @@ impl<'a> Body<'a, '_> {
         let Shape::Int(ty) = a.shape else {
             return value_without(a);
         };
+        if let (Some(Known::Int(x)), Some(Known::Int(by))) = (a.known, amount.known)
+            && (0..i64::from(ty.bits())).contains(&by)
+        {
+            // WGSL refuses constants that lose bits.
+            return if op == BinaryOp::Shr {
+                int(x >> by, ty)
+            } else {
+                int(low_bits(x << by, ty), ty)
+            };
+        }
         let by = match amount.known {
             Some(Known::Int(by)) if (0..i64::from(ty.bits())).contains(&by) => format!("{by}u"),
             _ => {
@@ -584,5 +607,15 @@ pub(super) fn value_without(value: Val) -> Val {
         Val::error()
     } else {
         value
+    }
+}
+
+/// The value that the low bits of a number have in a type.
+fn low_bits(value: i64, ty: IntTy) -> i64 {
+    let unused = 64 - ty.bits();
+    if ty.signed() {
+        value << unused >> unused
+    } else {
+        (value.cast_unsigned() << unused >> unused).cast_signed()
     }
 }
