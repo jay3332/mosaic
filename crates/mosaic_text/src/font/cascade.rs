@@ -36,6 +36,20 @@ const HAN: &[&[u8; 4]] = &[b"Hani", b"Bopo"];
 const JAPANESE: &[&[u8; 4]] = &[b"Hani", b"Hira", b"Kana"];
 const EAST: &[&[u8; 4]] = &[b"Hani", b"Hira", b"Kana", b"Bopo"];
 
+const SANS_GB: &str = ".Hiragino Sans GB Interface";
+const PINGFANG: &str = ".PingFang SC";
+
+/// In Japan two families share the Chinese characters that Japanese doesn't have. The first only has two weights, and
+/// the other is used for those that are far from both.
+pub(crate) fn has_weight(family: &str, weight: u16) -> bool {
+    let far = matches!(weight, ..400 | 500);
+    match family {
+        SANS_GB => !far,
+        PINGFANG => far,
+        _ => true,
+    }
+}
+
 const FIRST: List = &[
     main(&[b"Geor"], ".SF Georgian", &["sfgeorgian"]),
     files("Helvetica Neue", &["helveticaneue"]),
@@ -126,7 +140,8 @@ const fn regional(region: Region) -> List {
                             "hiraginokakugothic",
                         ],
                     ),
-                    main(HAN, ".Hiragino Sans GB Interface", &["hiraginosansgb"]),
+                    main(HAN, SANS_GB, &["hiraginosansgb"]),
+                    main(HAN, PINGFANG, &["pingfang"]),
                 ]
             }
         }
@@ -158,7 +173,15 @@ const fn regional_serif(region: Region) -> List {
                 )]
             }
         }
-        Region::Korea => const { &[main(&[b"Hang"], "AppleMyungjo", &[])] },
+        Region::Korea => {
+            const {
+                &[main(
+                    &[b"Hang", b"Hani", b"Hira", b"Kana"],
+                    "AppleMyungjo",
+                    &[],
+                )]
+            }
+        }
     }
 }
 
@@ -346,10 +369,9 @@ impl Signs {
     }
 
     /// The fonts with these characters, for the languages that the signs are from.
-    pub fn fonts(self, design: Generic, languages: &str) -> List {
+    pub fn fonts(self, languages: &str) -> List {
         match self {
             Self::Plain => &[],
-            Self::Arabic if design == Generic::Rounded => ARABIC_ROUNDED,
             Self::Arabic => ARABIC,
             _ => {
                 let first = languages.split(',').next().and_then(Region::of);

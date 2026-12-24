@@ -543,6 +543,8 @@ impl Block {
             .unwrap_or(Script::COMMON);
         let mut part = 0;
         let mut at = 0;
+        // Fonts that stood in since the last character from the font of the text, in the order of their first use.
+        let mut used: Vec<FontId> = Vec::new();
         while at < self.chars.len() {
             let end = self.next_cluster(at as u32) as usize;
             while part + 1 < self.parts.len() && self.parts[part].end as usize <= at {
@@ -565,14 +567,21 @@ impl Block {
             }
             let level = scratch.levels.get(at).copied().unwrap_or(out.base);
             let last = out.runs.last_mut();
+            let before = last.as_ref().filter(|r| r.style == style).map(|r| r.font);
+            if before.is_none_or(|f| f == look.font) {
+                used.clear();
+            }
             let simple = db.as_cells().is_some()
                 || end == at + 1 && c.is_ascii() && db.font(look.font).has(c.get());
             let font = if kind != Kind::Text || simple {
                 look.font
             } else {
-                let before = last.as_ref().filter(|r| r.style == style).map(|r| r.font);
-                choose_font(db, look, &self.chars[at..end], &props[at..end], before)
+                let cluster = (&self.chars[at..end], &props[at..end]);
+                choose_font(db, look, cluster, before, &used)
             };
+            if font != look.font && !used.contains(&font) {
+                used.push(font);
+            }
             match last {
                 Some(run)
                     if run.style == style
@@ -729,13 +738,14 @@ fn shaping_script(script: Script) -> Script {
     }
 }
 
-/// Finds a font that can show a cluster. `before` is the font of the text before it.
+/// Finds a font that can show a cluster. `before` is the font of the text before it, and `used` are those that already
+/// stand in for the font of this text there.
 fn choose_font(
     db: &mut FontDb,
     look: &Look,
-    cluster: &[Char],
-    props: &[Props],
+    (cluster, props): (&[Char], &[Props]),
     before: Option<FontId>,
+    used: &[FontId],
 ) -> FontId {
     let primary = look.font;
     let first = cluster[0].get();
@@ -773,11 +783,9 @@ fn choose_font(
     let Some(missing) = shown().find(|c| !db.font(primary).has(*c)) else {
         return primary;
     };
-    if let Some(before) = before
-        && before != primary
-        && shown().all(|c| db.goes_on(before, c))
-    {
-        return before;
+    let goes_on = |font: &&FontId| shown().all(|c| db.goes_on(**font, c));
+    if let Some(font) = used.iter().find(goes_on) {
+        return *font;
     }
     match db.fallback(&look.text, missing, false) {
         // A letter whose accent is in another font stays together if possible.

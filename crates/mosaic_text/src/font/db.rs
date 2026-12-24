@@ -2,7 +2,7 @@
 
 use super::{
     Font, FontData, FontId, Generic, GlyphFormat, Setup,
-    cascade::Signs,
+    cascade::{self, Signs},
     info::{self, Coverage, FaceInfo},
     system::{self, Candidate},
 };
@@ -427,6 +427,11 @@ impl FontDb {
         let mut look = Look::of(style);
         if cfg!(target_vendor = "apple") {
             look.weight = system::weight(look.weight, design);
+            // The signs that the font leaves to the one for Arabic have its default size, whatever that of the text is.
+            let signs = Signs::of(&self.languages, design == Generic::Rounded);
+            if signs == Signs::Arabic && signs.have(c) {
+                look.optical = 28 * 2;
+            }
         }
         let missing = Missing {
             c,
@@ -454,7 +459,7 @@ impl FontDb {
         id
     }
 
-    /// True if a font that was chosen for a character can go on with the next one. Apple does that even if another font
+    /// True if a font that was chosen for a character can go on with a later one. Apple does that even if another font
     /// comes first for it: a Chinese character in a Korean word is from the Korean font.
     pub(crate) fn goes_on(&self, before: FontId, c: char) -> bool {
         let font = self.font(before);
@@ -653,7 +658,9 @@ impl FontDb {
             slanted: slant && !info.can_slant && change,
             emboldened: look.weight >= 600 && high < 600 && change,
             signs: if apple
-                && info.families.iter().any(|f| f.starts_with(".SF NS"))
+                && [".SFNS", ".SFUI"]
+                    .iter()
+                    .any(|n| info.postscript.starts_with(n))
                 && !info.families[0].contains("Mono")
             {
                 Signs::of(&self.languages, info.families[0].contains("Rounded"))
@@ -759,12 +766,12 @@ impl FontDb {
             let emoji: &[_] = if emoji { system::EMOJI } else { &[] };
             let signs = Signs::of(&self.languages, design == Generic::Rounded);
             let own: &[_] = if signs.have(c) {
-                signs.fonts(design, &self.languages)
+                signs.fonts(&self.languages)
             } else {
                 &[]
             };
             // San Francisco has fewer signs in its italic than upright.
-            if look.italic && design == Generic::System && emoji.is_empty() {
+            if look.italic && design == Generic::System && emoji.is_empty() && own.is_empty() {
                 let own = self.family_faces(Family::SYSTEM);
                 let upright = |f: &u32| !self.faces[*f as usize].info.italic;
                 let upright: Vec<u32> = own.into_iter().filter(upright).collect();
@@ -804,8 +811,7 @@ impl FontDb {
                 self.covers(f, c).then_some(f)
             });
         }
-        // It has two weights, and Core Text takes other fonts for the ones that are far from both.
-        if candidate.family == ".Hiragino Sans GB Interface" && matches!(look.weight, ..400 | 500) {
+        if !cascade::has_weight(candidate.family, look.weight) {
             return None;
         }
         // Core Text only asks the one that is closest to the look, even if others of the family have the character.

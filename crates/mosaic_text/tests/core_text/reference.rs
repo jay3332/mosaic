@@ -57,7 +57,10 @@ pub struct Glyph {
 /// Decides the language of the user, for this process only. Call it before anything else: Core Text keeps what it
 /// has read.
 pub fn set_language(language: &str) {
-    let languages = CFArray::from_objects(&[&*CFString::from_str(language)]);
+    // There may be several, best first.
+    let languages: Vec<_> = language.split(',').map(CFString::from_str).collect();
+    let languages: Vec<&CFString> = languages.iter().map(|l| &**l).collect();
+    let languages = CFArray::from_objects(&languages);
     // SAFETY: the value is a list of strings, as this preference has to be. It isn't written to the disk without
     // synchronizing.
     unsafe {
