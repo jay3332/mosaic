@@ -6,12 +6,14 @@ use mosaic_ir::{
     CellId, CellKind, Conversion, Dim, Expr, ExprKind, Place, PlaceRoot, PlaceStep, Stmt, StmtKind,
     Ty, TyId, TypeTable,
 };
-use mosaic_syntax::ast;
+use mosaic_syntax::ast::{self, PatternKind};
 
 use super::members::Object;
-use super::{Body, VarId, VarKind};
-use crate::comps::Change;
+use super::names::Root;
+use super::{Body, ItemOf, VarId, VarKind};
+use crate::comps::{Change, InstanceKind};
 use crate::effects::EffectKind;
+use crate::kept::PendingStale;
 
 /// What a place is needed for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,6 +24,13 @@ pub(super) enum Use {
     Change,
     /// `place.name(…)`, for a mutating function with this name.
     Mutate(Symbol),
+}
+
+/// How a value that is a copy can be changed.
+fn copy_in_var(name: Symbol) -> String {
+    format!(
+        "a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = {name}`"
+    )
 }
 
 impl<'a> Body<'_, 'a> {
@@ -280,18 +289,14 @@ impl<'a> Body<'_, 'a> {
     fn stale(&mut self, var: VarId, span: Span) {
         let variable = &mut self.vars[var];
         let name = variable.name;
-        for mention in std::mem::take(&mut variable.mentions) {
-            self.report(
-                Diagnostic::warning(
-                    "lambda.stale",
-                    mention,
-                    format!("this lambda keeps the value that `{name}` has now"),
-                )
-                .label(
-                    span,
-                    format!("`{name}` gets another value here, which the lambda doesn't see"),
-                ),
-            );
+        for (mention, lambdas) in std::mem::take(&mut variable.mentions) {
+            let message = format!("this lambda keeps the value that `{name}` has now");
+            let change = format!("`{name}` gets another value here, which the lambda doesn't see");
+            let diagnostic = Diagnostic::warning("lambda.stale", mention, message);
+            self.c.pending_stale.push(PendingStale {
+                lambdas,
+                diagnostic: diagnostic.label(span, change),
+            });
         }
     }
 
@@ -491,7 +496,17 @@ impl<'a> Body<'_, 'a> {
             CellKind::Context(_) => {
                 "a context, which only a `provide` around the component changes"
             }
-            CellKind::Item => "a copy of the item",
+            CellKind::Item => {
+                let mut vars = self.vars.iter_enumerated();
+                let var = vars.find(|(_, v)| v.cell == Some(cell)).map(|(var, _)| var);
+                drop(vars);
+                if let Some(var) = var {
+                    let diagnostic = self.copy_of_item(var, whole, how);
+                    self.report(diagnostic);
+                    return false;
+                }
+                "a copy of the item"
+            }
             CellKind::Bound | CellKind::SlotParam => "a name for a value",
             CellKind::Let(_) => "a `let`, which keeps its value",
             _ => "a fact, which the program can't change",
@@ -562,6 +577,11 @@ impl<'a> Body<'_, 'a> {
             VarKind::Let => {
                 Diagnostic::error(code, span, format!("`{name}` is a `let`, so it {what}"))
             }
+            VarKind::Pattern if variable.item_of.is_some() => {
+                let diagnostic = self.copy_of_item(var, span, how);
+                self.report(diagnostic);
+                return false;
+            }
             VarKind::Pattern => Diagnostic::error(
                 code,
                 span,
@@ -597,13 +617,118 @@ impl<'a> Body<'_, 'a> {
                 }
             }
             _ => {
-                diagnostic = diagnostic.note(format!(
-                    "a `var` can start with its value: `var new = {name}`"
-                ));
+                diagnostic = diagnostic.note(copy_in_var(name));
             }
         }
         self.report(diagnostic);
         false
+    }
+
+    /// Notes what the names of a loop are copies of.
+    pub(super) fn name_item(&mut self, pattern: &ast::Pattern, iter: &ast::Expr) {
+        let text = self.c.text(iter.span);
+        let (list, index, item) = match (&pattern.kind, text.strip_suffix(".enumerated()")) {
+            (PatternKind::Name(name), None) => (text, None, *name),
+            (PatternKind::Tuple(parts), Some(list)) => match &parts[..] {
+                [index, item] => match (&index.kind, &item.kind) {
+                    (PatternKind::Name(index), PatternKind::Name(item)) => {
+                        (list, Some(*index), *item)
+                    }
+                    (_, PatternKind::Name(item)) => (list, None, *item),
+                    _ => return,
+                },
+                _ => return,
+            },
+            _ => return,
+        };
+        let is_path = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+        let place = Span::new(
+            iter.span.file,
+            iter.span.start,
+            iter.span.start + list.len() as u32,
+        );
+        let is_list = self
+            .type_at(place)
+            .is_some_and(|ty| matches!(self.c.kind(self.c.underlying(ty)), Ty::List(_)));
+        if !is_list || !list.chars().all(is_path) {
+            return;
+        }
+        let path = list.strip_prefix("self.").unwrap_or(list);
+        let root = Symbol::new(path.split('.').next().unwrap_or(path));
+        let list = list.to_owned();
+        let can_change = match self.root(root) {
+            Root::Instance(member) => {
+                matches!(member.kind, InstanceKind::Cell(_, Change::Assigned))
+            }
+            Root::Var(_) => {
+                let mut vars = self.vars.iter().rev();
+                vars.find(|v| v.name == root)
+                    .is_some_and(|v| v.kind.is_mutable())
+            }
+            _ => false,
+        };
+        let mut vars = self.vars.iter_mut().rev();
+        if let Some(variable) = vars.find(|v| v.name == item) {
+            variable.item_of = Some(ItemOf {
+                list,
+                index,
+                can_change,
+            });
+        }
+    }
+
+    /// The type that was found for an expression.
+    pub(super) fn type_at(&self, at: Span) -> Option<TyId> {
+        let mut types = self.c.index.types.iter().rev();
+        types.find(|(span, _)| *span == at).map(|(_, ty)| *ty)
+    }
+
+    /// Says that an item of a list would only change in its copy, and how it changes in the list.
+    fn copy_of_item(&mut self, var: VarId, span: Span, how: Use) -> Diagnostic {
+        let name = self.vars[var].name;
+        let code = match how {
+            Use::Assign | Use::Change => "assign.target",
+            Use::Mutate(_) => "assign.mutating",
+        };
+        let in_view = self.vars[var].cell.is_some();
+        let of = self.vars[var].item_of.clone();
+        let Some(ItemOf {
+            list,
+            index,
+            can_change: true,
+        }) = of
+        else {
+            let message = format!("`{name}` is a copy of the item, so changing it would be lost");
+            return Diagnostic::error(code, span, message).note(copy_in_var(name));
+        };
+        let diagnostic = Diagnostic::error(
+            code,
+            span,
+            format!("`{name}` is a copy of the item, so changing it would leave `{list}` as it is"),
+        );
+        if let Some(index) = index {
+            if let Some(variable) = self.vars.iter_mut().rev().find(|v| v.name == index) {
+                variable.used = true;
+            }
+            let word = Span::new(
+                span.file,
+                span.start,
+                span.start + name.as_str().len() as u32,
+            );
+            let item = format!("{list}[{index}]");
+            let title = format!("change `{item}`");
+            return diagnostic.fix(FixStatus::Likely, title, word, item);
+        }
+        let part = self.c.text(span).strip_prefix(name.as_str()).unwrap_or("");
+        let change = match how {
+            Use::Assign | Use::Change => " = …".to_string(),
+            Use::Mutate(func) => format!(".{func}(…)"),
+        };
+        diagnostic.note(if in_view {
+            format!("name the position as well, `for (i, {name}) in {list}.enumerated()`, and write `{list}[i]{part}{change}`")
+        } else {
+            format!("go through the positions instead: `for i in 0..<{list}.count {{ {list}[i]{part}{change} }}`")
+        })
     }
 
     /// The word `let` before a name that is declared by itself.

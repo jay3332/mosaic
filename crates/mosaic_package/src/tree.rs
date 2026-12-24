@@ -89,6 +89,8 @@ impl Tree {
             if known != part {
                 let why = if known.to_lowercase() == part.to_lowercase() {
                     "differ only in upper and lower case"
+                } else if fold(known) == fold(part) {
+                    "are the same in upper case"
                 } else {
                     "differ only in how Unicode writes an accent"
                 };
@@ -103,13 +105,24 @@ impl Tree {
     }
 }
 
+/// Upper and lower case as one. `ß` is `ss`, because both are `SS`, as on macOS. Only the Turkish `ı` stays another letter than
+/// `i`.
+fn fold(path: &str) -> String {
+    let upper = path.chars().flat_map(|c| {
+        let kept = (c == 'ı').then_some(c);
+        kept.into_iter()
+            .chain(c.to_uppercase().filter(move |_| kept.is_none()))
+    });
+    upper.flat_map(char::to_lowercase).collect()
+}
+
 /// What two paths have in common that are the same on some systems: upper and lower case are one on Windows and macOS, and
 /// `é` is the same as `e` with an accent behind it on macOS.
 fn form(path: &str) -> String {
     if path.is_ascii() {
         return path.to_ascii_lowercase();
     }
-    let mut letters: Vec<char> = decompose(&path.to_lowercase()).chars().collect();
+    let mut letters: Vec<char> = decompose(&fold(path)).chars().collect();
     // One accent above and one below can come in any order.
     let is_accent = |c: &char| ('\u{300}'..='\u{36f}').contains(c);
     for accents in letters.chunk_by_mut(|a, b| is_accent(a) && is_accent(b)) {

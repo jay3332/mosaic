@@ -1,0 +1,34 @@
+import { Button } from "std-widgets.slint";
+
+export component Counter inherits Window {
+    property <int> count;
+
+    title: @tr("Counter");
+    preferred-width: 800px;
+    preferred-height: 600px;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+
+        Text {
+            text: root.count;
+            font-size: 40px;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+
+            Button {
+                text: @tr("Less");
+                enabled: root.count > 0;
+                clicked => { root.count -= 1; }
+            }
+            Button {
+                text: @tr("More");
+                clicked => { root.count += 1; }
+            }
+        }
+    }
+}

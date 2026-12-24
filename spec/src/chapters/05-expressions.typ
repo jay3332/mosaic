@@ -372,7 +372,7 @@ The first `?` returns `.error(.http(e))`, and the second one `.error(.format(e))
 
 *`e is p`* tells whether the value of `e` matches the pattern `p` (#sec("expressions-patterns")). The pattern can't bind names, because nothing could use them.
 
-#error-rule("match.binds_nothing")[A name in a pattern after `is` isn't a case, so it would be bound. The message suggests `if let`.]
+#error-rule("match.binds_nothing")[A word in a pattern after `is` isn't a case, so it would be bound. The message suggests `if let`.]
 
 === Ranges <expressions-ranges>
 
@@ -426,7 +426,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
 
 #error-rule("lambda.captured")[The body of a lambda assigns to a `var` or to `self` from outside, or calls a mutating function on it.]
-#error-rule("lambda.stale", severity: "warning")[A lambda mentions a `var` from outside, and an assignment to it stands later in the text.]
+#error-rule("lambda.stale", severity: "warning")[A lambda mentions a `var` from outside, an assignment to it stands later in the text, and the lambda is kept. It isn't kept if it is called right where it stands, or is an argument of a call that isn't started as a task, whose function only calls it or gives it to other calls that don't keep it. A lambda with a name, one that is a part of a value or a result, and one in a view are always kept.]
 
 #example[
 ```mosaic
@@ -544,18 +544,26 @@ This takes a finite number of steps, because patterns are finite and only pieces
   [`a..b`, `a..<b`], [integers, `float`, dimensions, `char`], [values from $a$ to $b$, or without $b$], [nothing],
   [`none`], [$U#code("?")$], [`none`], [nothing],
   [any other pattern for $U$], [$U#code("?")$], [a present value that it matches], [what it binds],
-  [`.c`, `c`, `E.c`], [an enum $E$ with the case $c$], [this case, with any payload], [nothing],
+  [`.c`, `E.c`, or `c` where it is a case], [an enum $E$ with the case $c$], [this case, with any payload], [nothing],
   [`.c(p, …)`], [the same], [this case, if every part matches its pattern], [what they bind],
   [`(p, q)`], [a tuple with as many parts], [if every part matches], [what they bind],
   [`p | q`], [one that both are for], [what `p` or `q` matches], [see below],
 )
 
-Rows are tried from top to bottom, except that a name is a case where the next rule says so.
+Rows are tried from top to bottom, except that a word is a case where the next rule says so.
 
-*Is a name a case?* A single name `x` without `.` and `( )` is a case if $T$, without its `?`, is an enum that has a case `x`. Otherwise it binds. It never stands for a constant or a variable with this name.
-At the top of an arm of a `match`, or in one of its alternatives, a name that isn't a case of the enum is an error. Nested in a payload or tuple, it binds.
+*Is a word a case?* A word `x` without a dot, with or without parts in parentheses, stands for a case only in two _case places_:
 
-#error-rule("match.unknown_case")[A pattern names a case that the enum doesn't have. This includes a single name at the top of an arm for an enum, so that a misspelled case can't match everything. `_` matches the rest.]
+- the pattern of an arm of a `match` as a whole, and the alternatives in it,
+- the pattern after `is` as a whole, and the alternatives in it.
+
+There, `x` is a case if $T$, without its `?`, is an enum that has a case `x`. If the enum has none, `x` is an error in an arm, and a name after `is`.
+Everywhere else a word is a new name: after `let`, `var` and `for`, in conditions, in a tuple and in the parts of a case. A case has its dot there: `if let .failed(e) = load`, `case failed(.timeout)`, `case (.idle, _)`.
+A new name never stands for a case, a constant or a variable with this name. So a case that is added to an enum doesn't change what a name in another place means.
+
+#error-rule("match.missing_dot")[A case stands without its dot outside of the case places, where nothing else can be meant: it has parts in parentheses, it stands inside of the pattern after `is`, or it is one of several alternatives with different words.]
+#error-rule("match.new_name", severity: "warning")[A pattern that needn't match every value binds a name, and the enum it is for has a case with this name. Patterns of `for`, and of `let` and `var` without `else`, always match, so nothing is said about them.]
+#error-rule("match.unknown_case")[A pattern names a case that the enum doesn't have. This includes a single word at the top of an arm for an enum, so that a misspelled case can't match everything. `_` matches the rest.]
 #error-rule("match.pattern_type")[A pattern can't match any value of the type: a literal of another type, a tuple with another number of parts, a case for something that isn't an enum, or a range of something without an order.]
 #error-rule("match.payload")[A case is given another number of patterns than it has parts. `case failed` without parentheses is right for any number.]
 

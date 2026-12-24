@@ -54,10 +54,11 @@ fn is_there(file: &File, at: &std::ops::Range<usize>) -> bool {
 
 fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let code = mistake.code;
-    // The programs around a mistake have names that nothing uses.
+    // The programs around a mistake have names that nothing uses, and changes that nothing reads.
     let without_unused = |all: &[Said]| -> Vec<Said> {
+        let unused = ["name.unused", "statement.lost_change"];
         all.iter()
-            .filter(|s| s.code != "name.unused" || code == "name.unused")
+            .filter(|s| s.code == code || !unused.contains(&s.code))
             .cloned()
             .collect()
     };

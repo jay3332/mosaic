@@ -12,8 +12,11 @@ use super::slot::{Format, Part, Test};
 use super::state::{Hole, Size, State, Val};
 use super::value::{Longer, case, goes_outward};
 
+/// A custom property that nobody sets. So a value with it is as if nothing were said, also when it is in a custom property itself.
+pub(crate) const NOTHING: &str = "var(--no)";
 const CURSORS: &[&str] = &[
-    "auto",
+    // As for the view around.
+    NOTHING,
     "default",
     "pointer",
     "text",
@@ -140,7 +143,6 @@ pub(crate) fn add(
     }
     copy(PropId::Shadow, "box-shadow", Format::Shadow);
     copy(PropId::Opacity, "opacity", Format::Number);
-    copy(PropId::Cursor, "cursor", Format::Word(CURSORS));
     copy(PropId::Blend, "mix-blend-mode", Format::Word(BLENDS));
     copy(PropId::Z, "z-index", Format::Whole);
     copy(PropId::Color, "color", Format::Color);
@@ -154,6 +156,7 @@ pub(crate) fn add(
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
     }
     for (prop, name, format, usual) in [
+        (PropId::Cursor, "cursor", Format::Word(CURSORS), NOTHING),
         (PropId::Scale, "scale", Format::SignedNumber, "1"),
         (PropId::Rotate, "rotate", Format::Degrees, "0deg"),
     ] {

@@ -567,7 +567,7 @@ CasePattern = ("." <same-line> word | name ("." <same-line> word)*)
                 (<same-line> "(" (Pattern ("," Pattern)* ","?)? ")")?
 ```
 
-`(p)` is the pattern `p`. A single #nt("name") without parentheses is a #nt("CasePattern") too; #sec("expressions-patterns") says when it binds and when it is a case.
+`(p)` is the pattern `p`. A single #nt("name") without parentheses is a #nt("CasePattern") too; #sec("expressions-patterns") says when it is a new name and when it is a case.
 A string in a pattern has no interpolation.
 The parts of a payload are matched by position and have no labels.
 

@@ -10,7 +10,7 @@ use super::{Body, Frame, LocalName, Ret, Want};
 use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::{DefaultOf, FuncInfo, ModuleId, Owner, Source, TypeParams};
 use crate::effects::Effect;
-use crate::index::Meaning;
+use crate::index::{DefinitionKind, Meaning};
 use crate::members::Env;
 use crate::syms::sym;
 
@@ -36,6 +36,7 @@ impl<'a> Checker<'a> {
                 self.global(id);
             }
         }
+        self.parameters_without_code();
         self.all_defaults();
         for id in (0..self.contexts.len()).map(|i| mosaic_ir::ContextId(i as u32)) {
             let place = self.contexts[id];
@@ -49,6 +50,25 @@ impl<'a> Checker<'a> {
             self.context_effects.push(effects);
         }
         self.private_types_of_constants();
+    }
+
+    /// Defines the parameters of functions that have no body here, for editors. Those of others are defined with their code.
+    fn parameters_without_code(&mut self) {
+        for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
+            let info = &self.funcs[id];
+            let has_code = info.source.func().is_none_or(|ast| ast.body.is_some());
+            if has_code || !self.is_looked_at(info.module) {
+                continue;
+            }
+            let Some(sig) = info.sig.clone() else {
+                continue;
+            };
+            for param in sig.params.iter().filter(|p| !p.span.is_empty()) {
+                let kind = DefinitionKind::Param;
+                let def = self.index.define(param.name, kind, param.span, None, None);
+                self.index.definitions[def].meaning = Meaning::Type(param.ty);
+            }
+        }
     }
 
     /// Finds the types of states and computed values of services whose types aren't written, for the code that uses them.

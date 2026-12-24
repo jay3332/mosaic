@@ -107,6 +107,18 @@ fn statements_join() {
             "a => { if (a) { g(); return } h() }",
             "a=>{if(a){g();return}h()}",
         ),
+        (
+            "a => { if (a) return 1; else if (g()) { const b = h(); return b * b } else g() }",
+            "a=>{if(a)return 1;if(g()){let b=h();return b*b}g()}",
+        ),
+        (
+            "a => { for (;;) if (a) h(); else { g(); break } }",
+            "a=>{for(;;){if(!a){g();break}h()}}",
+        ),
+        (
+            "a => { if (!false) g(a); else h(); if (true && !true) h(); return false || a ? 1 : 2 }",
+            "a=>(g(a),a?1:2)",
+        ),
         ("a => { a = a + 1; a -= 2; return a }", "a=>(++a,a-2)"),
         (
             "a => { let b; const c = g(a); if (c) b = c.x; else b = 2; b = b * b; return b }",

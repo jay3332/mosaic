@@ -293,8 +293,6 @@ impl Shaper {
             coords: model.normalized_coords(),
         };
         let charmap = model.charmap();
-        let metrics = model.glyph_metrics();
-        let extra = font.extra_advance(style.size);
 
         let mut cluster = request.range.start as u32;
         // The last letter, to kern with the next one and to put marks on.
@@ -353,10 +351,11 @@ impl Shaper {
                 continue;
             }
 
-            let mut placed = Glyph::new(glyph.to_u32(), cluster, metrics.h_advance(glyph) * scale);
-            if placed.advance != 0.0 {
-                placed.advance += extra;
-            }
+            let mut placed = Glyph::new(
+                glyph.to_u32(),
+                cluster,
+                font.advance(glyph.to_u32(), style.size),
+            );
             if let Some((before, a)) = letter {
                 let kern = kerning(gpos.as_ref(), rules, model, &values, a, glyph) * scale;
                 if kern != 0.0 {

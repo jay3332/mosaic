@@ -700,7 +700,7 @@ extern "C" fn mos_page_reply(
 ) {
     let headers = taken_text(headers, headers_length);
     let words: Vec<&str> = headers.split('\0').collect();
-    let pairs = words.chunks_exact(2);
+    let pairs = words.as_chunks::<2>().0.iter();
     let reply = Reply {
         status,
         headers: pairs.map(|pair| (pair[0].into(), pair[1].into())).collect(),

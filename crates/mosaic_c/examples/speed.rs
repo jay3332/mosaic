@@ -9,14 +9,21 @@ use mosaic_check::{Checked, Project};
 use mosaic_fuzz::make::{self, Settings};
 use mosaic_ir::{Optimize, mono, opt};
 
-/// Checks a program of these modules.
+/// The time that all threads worked, in milliseconds, where the system says it: other programs don't make that longer.
+fn worked() -> Option<f64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    let ticks = stat.rsplit(')').next()?.split_whitespace().skip(11).take(2);
+    Some(ticks.filter_map(|n| n.parse::<f64>().ok()).sum::<f64>() * 10.0)
+}
+
+/// Checks a program of these modules. Each is a package, because their extensions would meet in one.
 fn whole(sources: &[String]) -> (Project, Vec<FileId>, Checked) {
     let mut project = Project::new();
-    let app = project.add_package("app", "");
-    let add = |(i, source): (usize, &String)| {
-        project.add_file(app, &format!("m{i}.mos"), source.as_str())
-    };
-    let modules = sources.iter().enumerate().map(add).collect();
+    let modules = sources.iter().enumerate().map(|(i, source)| {
+        let package = project.add_package(&format!("p{i}"), "");
+        project.add_file(package, "main.mos", source.as_str())
+    });
+    let modules = modules.collect();
     let checked = mosaic_check::check(&project);
     (project, modules, checked)
 }
@@ -34,22 +41,27 @@ fn main() {
     let (mut lines, mut sources, mut seed) = (0, Vec::new(), 1);
     while lines < wanted {
         let source = make::pure(seed, settings).source();
-        if whole(std::slice::from_ref(&source)).2.is_ok() {
-            lines += source.lines().count();
-            sources.push(source);
-        }
+        lines += source.lines().count();
+        sources.push(source);
         seed += 1;
     }
-    let mut last = Instant::now();
+    // A few have a mistake.
+    let (_, modules, checked) = whole(&sources);
+    let wrong: Vec<FileId> = checked.diagnostics.iter().map(|d| d.span.file).collect();
+    let mut is_right = modules.iter().map(|module| !wrong.contains(module));
+    sources.retain(|_| is_right.next() == Some(true));
+    let lines: usize = sources.iter().map(|s| s.lines().count()).sum();
+    let mut last = (Instant::now(), worked());
     let mut step = |name: &str| {
-        println!(
-            "{name:>12} {:7.1} ms",
-            last.elapsed().as_secs_f64() * 1000.0
-        );
-        last = Instant::now();
+        let time = last.0.elapsed().as_secs_f64() * 1000.0;
+        print!("{name:>12} {time:7.1} ms");
+        if let (Some(now), Some(before)) = (worked(), last.1) {
+            print!(", {:5.0} ms of work", now - before);
+        }
+        println!();
+        last = (Instant::now(), worked());
     };
     println!("{lines} lines in {} modules", sources.len());
-    step("");
     let (project, modules, checked) = whole(&sources);
     assert!(checked.is_ok(), "{:?}", checked.diagnostics.first());
     step("check");
