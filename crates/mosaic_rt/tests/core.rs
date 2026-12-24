@@ -27,7 +27,7 @@ fn expected(name: &str) -> String {
 /// `with_valgrind` for those that are over soon also when they are fifty times as slow.
 fn run(name: &str, with_valgrind: bool) {
     let core = common::core().join("tests");
-    let Some(built) = program(&core.join(format!("{name}.c")), &[]) else {
+    let Some(built) = program(&core.join(format!("{name}.c"))) else {
         return;
     };
     let found = output(name, &command(&built).output().expect("it starts"));
@@ -72,12 +72,15 @@ fn edges() {
 #[test]
 fn order() {
     let core = common::core().join("tests");
-    let Some(built) = program(&core.join("order.c"), &[]) else {
+    let Some(built) = program(&core.join("order.c")) else {
         return;
     };
     let mut found = String::new();
     for case in 0.. {
-        let done = command(&built).arg(case.to_string()).output().expect("it starts");
+        let done = command(&built)
+            .arg(case.to_string())
+            .output()
+            .expect("it starts");
         let text = output("order", &done);
         if text == "end\n" {
             break;

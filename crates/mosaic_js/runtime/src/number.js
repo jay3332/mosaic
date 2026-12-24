@@ -57,8 +57,6 @@ export const intFrom = a => (a | 0) === a ? a | 0 : undefined;
 
 /** Below 0, 0 or above 0, also for infinities. NaN if there is no order, which isn't above or below 0 either. */
 export const compare = (a, b) => a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
-/** A number in the text for a key: -0 and 0 are different ones, NaN is one. */
-export const keyOfNumber = a => Object.is(a, -0) ? '-0' : '' + a;
 
 // Text. `float` and integers print as `'' + a`, dimensions with their unit behind it; a ratio needs `percent`.
 export const percent = a => a * 0 === 0 && a ? movePoint(String(a)) + '%' : a + 0 + '%';

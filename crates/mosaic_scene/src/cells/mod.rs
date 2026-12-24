@@ -52,6 +52,14 @@ pub(crate) struct CellStyles {
     meant: QuickMap<u32, Meant>,
 }
 
+impl CellStyles {
+    /// Whether a node has a border that may have no room in its layout.
+    pub fn has_lines(&self, ix: u32) -> bool {
+        let meant = self.meant.get(&ix);
+        meant.is_some_and(|meant| meant.border != [0.0; 4])
+    }
+}
+
 /// What positions are rounded to with these fonts.
 pub(crate) fn grid(fonts: &FontDb) -> Grid {
     fonts.as_cells().map_or(Grid::default(), |cells| Grid {
@@ -338,7 +346,9 @@ impl<'a> CellWalk<'a> {
     }
 
     fn picture(&mut self, image: ImageRef, fit: Fit, radii: [f32; 4], area: IRect) {
-        if let Some(picture) = self.scene.pictures.get(image) {
+        if let Some(picture) = self.scene.pictures.get(image)
+            && !area.is_empty()
+        {
             self.out.picture(&CellsPicture {
                 image,
                 picture,
@@ -460,6 +470,8 @@ impl<'a> CellWalk<'a> {
             Content::Input(input) => edit::paint_cells(self, node, input, place, edges),
             Content::Image(image) => {
                 let (_, area) = self.content_box(node, place);
+                // Something very small still has a cell, unless there is none for the node.
+                let area = area.intersect(&edges);
                 self.picture(
                     image.source,
                     image.fit,
@@ -469,9 +481,13 @@ impl<'a> CellWalk<'a> {
             }
             Content::Icon(icon) => {
                 let (_, area) = self.content_box(node, place);
+                let area = self.cells(area.intersect(&edges));
+                if area.is_empty() {
+                    return;
+                }
                 self.out.icon(&CellsIcon {
                     name: &icon.icon.name,
-                    area: self.cells(area),
+                    area,
                     clip: self.cells(self.clip),
                     opacity: self.opacity,
                     color: node.inherited.color,

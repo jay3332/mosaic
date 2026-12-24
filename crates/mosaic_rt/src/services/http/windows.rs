@@ -55,7 +55,12 @@ fn wide(text: &str) -> Vec<u16> {
 fn set_option(handle: &Handle, option: u32, value: u32) {
     // SAFETY: the option has the type of a number. One that this Windows doesn't know has no effect.
     unsafe {
-        WinHttpSetOption(handle.0, option, (&raw const value).cast(), size_of::<u32>() as u32);
+        WinHttpSetOption(
+            handle.0,
+            option,
+            (&raw const value).cast(),
+            size_of::<u32>() as u32,
+        );
     }
 }
 
@@ -141,11 +146,20 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             if is_secure { WINHTTP_FLAG_SECURE } else { 0 },
         ))?;
         // Cookies would be shared by all requests of the program, which others don't do either.
-        set_option(&request, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES);
+        set_option(
+            &request,
+            WINHTTP_OPTION_DISABLE_FEATURE,
+            WINHTTP_DISABLE_COOKIES,
+        );
         for (name, value) in &call.headers {
             let line = wide(&format!("{name}: {value}"));
             let how = WINHTTP_ADDREQ_FLAG_ADD;
-            check(WinHttpAddRequestHeaders(request.0, line.as_ptr(), u32::MAX, how))?;
+            check(WinHttpAddRequestHeaders(
+                request.0,
+                line.as_ptr(),
+                u32::MAX,
+                how,
+            ))?;
         }
         let length = u32::try_from(call.body.len())
             .map_err(|_| HttpProblem::Failed("The body is too large".to_owned()))?;

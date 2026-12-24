@@ -1,6 +1,6 @@
 //! Enums, patterns, optionals and results.
 
-enum Light { case red, yellow, green }
+enum Light { case red  case yellow  case green }
 
 enum Shape {
   case dot
@@ -9,7 +9,7 @@ enum Shape {
 }
 
 func main_next(light: Light) -> Light {
-  match light {
+  return match light {
     case red => .green
     case green => .yellow
     case yellow => .red
@@ -17,7 +17,7 @@ func main_next(light: Light) -> Light {
 }
 
 func main_area(shape: Shape) -> float {
-  match shape {
+  return match shape {
     case dot => 0.0
     case circle(r) => 3.14159 * r * r
     case box(w, h) if w == h => w * w
@@ -33,7 +33,7 @@ func main_port(text: string) -> Result<int, string> {
 }
 
 func main_name(first: string?, last: string?) -> string {
-  let a = first ?? return "nobody"
+  let a = first else { return "nobody" }
   if let b = last { return "$a $b" }
   return a
 }

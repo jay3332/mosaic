@@ -132,6 +132,64 @@ struct Compound {
     after: String,
 }
 
+/// How the HTML says that a view is in a state.
+enum Said {
+    /// About the element of the view.
+    Own(String),
+    /// About the field in it, and about the element of the view.
+    Field(String, String),
+    /// About the element of the view, as long as nothing in it is like the second one.
+    Except(String, String),
+}
+
+impl Said {
+    /// About the element of the view.
+    fn text(self) -> String {
+        match self {
+            Self::Own(text) | Self::Field(_, text) => text,
+            Self::Except(own, inside) => match own.strip_suffix(')').and_then(|own| own.split_once(":not(")) {
+                Some((state, not)) => format!("{state}:not({not},:has({inside}))"),
+                None => format!("{own}:not(:has({inside}))"),
+            },
+        }
+    }
+}
+
+/// What is in an element, as ways to elements without the first `>`. `:has` can't be in itself, so it takes several of them to say more about what is inside.
+#[derive(Clone, Debug, Default)]
+struct Inside {
+    has: Vec<String>,
+    has_not: Vec<String>,
+}
+
+impl Inside {
+    /// The same for the element that `way` goes to.
+    fn after(&self, way: &str) -> Self {
+        let longer = |ways: &[String]| ways.iter().map(|w| format!("{way}>{w}")).collect();
+        Self {
+            has: longer(&self.has),
+            has_not: longer(&self.has_not),
+        }
+    }
+
+    fn and(&self, other: &Self) -> Self {
+        Self {
+            has: [&*self.has, &*other.has].concat(),
+            has_not: [&*self.has_not, &*other.has_not].concat(),
+        }
+    }
+
+    fn text(&self) -> String {
+        let one = |way: &String| format!(":has(>{way})");
+        let mut out: String = self.has.iter().map(one).collect();
+        if !self.has_not.is_empty() {
+            let ways: Vec<String> = self.has_not.iter().map(|way| format!(">{way}")).collect();
+            out += &format!(":not(:has({}))", ways.join(","));
+        }
+        out
+    }
+}
+
 /// Writes selectors for the views of a program.
 pub(crate) struct Selectors<'s, 'a, 'p> {
     pub web: &'s Web<'a, 'p>,
@@ -263,12 +321,17 @@ impl Selectors<'_, '_, '_> {
                     out.after += &if term.holds { format!(":is({list})") } else { format!(":not({list})") };
                     continue;
                 }
-                Fact::State(what) => self.state(*what, form, &meaning),
+                Fact::State(what) => self.state(*what, form, &meaning).text(),
                 Fact::Attribute(text) => (*text).to_string(),
                 Fact::Switch(s) => format!(".{}", self.symbols.mark(switch(s))),
                 Fact::Content(child, all) => {
-                    let path = self.path(view, ViewId(*child), all, switch)?;
-                    format!(":has(>{path})")
+                    let ways = self.inside(view, ViewId(*child), all, switch)?;
+                    let ways: Vec<String> = ways.iter().map(Inside::text).collect();
+                    match ways.as_slice() {
+                        [way] => way.clone(),
+                        _ if term.holds => format!(":is({})", ways.join(",")),
+                        _ => ways.join(","),
+                    }
                 }
                 Fact::Parent(id, all) => {
                     let id = ViewId(*id);
@@ -300,72 +363,131 @@ impl Selectors<'_, '_, '_> {
         Some(out)
     }
 
-    /// The way from an element to one inside, without the first `>`.
-    fn path(
+    /// What says that a view with these conditions is directly in another one. Each of them is enough. `None` if CSS has no way to say it.
+    fn inside(
         &self,
         from: ViewId,
         to: ViewId,
         all: &All,
         switch: SymbolOf<'_>,
-    ) -> Option<String> {
-        let (deeper, own): (Vec<&Term>, Vec<&Term>) =
-            all.iter().partition(|term| matches!(term.fact, Fact::Content(..)));
-        let own: All = own.into_iter().cloned().collect();
-        let compound = self.compound(to, &own, None, switch)?;
-        let steps = "*>".repeat(self.web.form(from).content());
-        let mut path = format!("{steps}{}{}", self.marker(to), compound.after);
-        match deeper.as_slice() {
-            [] => {}
-            [Term { fact: Fact::Content(child, all), holds: true }] => {
-                path += ">";
-                path += &self.path(to, ViewId(*child), all, switch)?;
+    ) -> Option<Vec<Inside>> {
+        let meaning = (self.meaning)(self.web.node(to));
+        let form = self.web.form(to);
+        // About the element of the view, about the field in it, and about what is in it.
+        let mut simple = All::new();
+        let (mut field, mut not_field) = (String::new(), Vec::new());
+        let mut others: Vec<(String, String, bool)> = Vec::new();
+        let mut deeper: Vec<(ViewId, &All, bool)> = Vec::new();
+        for term in all {
+            match &term.fact {
+                Fact::Content(child, all) => deeper.push((ViewId(*child), all, term.holds)),
+                Fact::State(what) => match (self.state(*what, form, &meaning), term.holds) {
+                    (Said::Own(_), _) => simple.push(term.clone()),
+                    (Said::Field(text, _), true) => field += &text,
+                    (Said::Field(text, _), false) => not_field.push(text),
+                    (Said::Except(own, inside), holds) => others.push((own, inside, holds)),
+                },
+                _ => simple.push(term.clone()),
             }
-            // `:has` can't be in itself.
-            _ => return None,
         }
-        Some(path)
+        let compound = self.compound(to, &simple, None, switch)?;
+        let steps = "*>".repeat(self.web.form(from).content());
+        let way = format!("{steps}{}{}", self.marker(to), compound.after);
+        let mut ways = vec![(way, Inside::default())];
+        for (own, inside, holds) in others {
+            let each = |(way, more): &(String, Inside)| {
+                let mut both = more.clone();
+                if holds {
+                    let way = way.clone() + &own;
+                    both.has_not.push(format!("{way} {inside}"));
+                    return vec![(way, both)];
+                }
+                both.has.push(format!("{way} {inside}"));
+                vec![(format!("{way}:not({own})"), more.clone()), (way.clone(), both)]
+            };
+            ways = ways.iter().flat_map(each).collect();
+        }
+        if !not_field.is_empty() {
+            // The other element that can be there is for a gradient.
+            not_field.push(".g".into());
+            field += &format!(":not({})", not_field.join(","));
+        }
+        let mut out = Vec::new();
+        for (way, more) in ways {
+            let mut each = vec![more];
+            for &(child, all, holds) in &deeper {
+                let inside = self.inside(to, child, all, switch)?;
+                if holds {
+                    let both = |a: &Inside| inside.iter().map(|b| a.and(&b.after(&way))).collect::<Vec<_>>();
+                    each = each.iter().flat_map(both).collect();
+                    continue;
+                }
+                for one in inside {
+                    let ([not], []) = (one.has.as_slice(), one.has_not.as_slice()) else {
+                        return None;
+                    };
+                    each.iter_mut().for_each(|a| a.has_not.push(format!("{way}>{not}")));
+                }
+            }
+            for mut one in each {
+                if !field.is_empty() {
+                    one.has.push(format!("{way}>{field}"));
+                } else if !one.has.iter().any(|other| other.starts_with(&way)) {
+                    one.has.insert(0, way.clone());
+                }
+                out.push(one);
+            }
+        }
+        Some(out)
     }
 
-    fn state(&self, what: Interaction, form: Form, meaning: &GroupMeaning) -> String {
+    fn state(&self, what: Interaction, form: Form, meaning: &GroupMeaning) -> Said {
         let any = |is: fn(&Meaning) -> bool| meaning.all.iter().any(is);
         // A layer is in the element of the view that it belongs to, but not in the view.
         let outside = |state: &str| {
-            if meaning.has_layer { format!("{state}:not(:has(.L{state}))") } else { state.to_string() }
+            if meaning.has_layer {
+                Said::Except(state.into(), format!(".L{state}"))
+            } else {
+                Said::Own(state.into())
+            }
         };
         match what {
             Interaction::Hovered => outside(":hover"),
-            Interaction::Pressed => {
-                let mut text = outside(":active");
-                if self.can_claim {
-                    text += ":not([data-held] *,:has([data-held]))";
-                }
-                text
+            Interaction::Pressed if self.can_claim => {
+                let layer = if meaning.has_layer { ",.L:active" } else { "" };
+                Said::Except(":active:not([data-held] *)".into(), format!("[data-held]{layer}"))
             }
+            Interaction::Pressed => outside(":active"),
             Interaction::Focused if form == Form::Field || any(|m| m.focus_inside) => {
                 outside(":focus-within")
             }
-            Interaction::Focused => ":focus".into(),
-            Interaction::FocusVisible if form == Form::Field => ":has(:focus-visible)".into(),
-            Interaction::FocusVisible => ":focus-visible".into(),
+            Interaction::Focused => Said::Own(":focus".into()),
+            Interaction::FocusVisible if form == Form::Field => {
+                Said::Field(":focus-visible".into(), ":has(:focus-visible)".into())
+            }
+            Interaction::FocusVisible => Said::Own(":focus-visible".into()),
             Interaction::Disabled if form == Form::Field => {
                 if any(|m| m.disabled_around) {
-                    ":is(:has(:disabled),[aria-disabled=true] *)".into()
+                    Said::Field(
+                        ":is(:disabled,[aria-disabled=true] *)".into(),
+                        ":is(:has(:disabled),[aria-disabled=true] *)".into(),
+                    )
                 } else {
-                    ":has(:disabled)".into()
+                    Said::Field(":disabled".into(), ":has(:disabled)".into())
                 }
             }
-            Interaction::Disabled if any(|m| m.disabled_around) => {
-                ":is(:disabled,[aria-disabled=true],:disabled *,[aria-disabled=true] *)".into()
-            }
+            Interaction::Disabled if any(|m| m.disabled_around) => Said::Own(
+                ":is(:disabled,[aria-disabled=true],:disabled *,[aria-disabled=true] *)".into(),
+            ),
             Interaction::Disabled => {
                 let of = |m: &Meaning| if m.has_disabled { ":disabled" } else { "[aria-disabled=true]" };
-                one_of(meaning.all.iter().map(|m| of(m).to_string()).collect())
+                Said::Own(one_of(meaning.all.iter().map(|m| of(m).to_string()).collect()))
             }
             Interaction::Selected => {
-                one_of(meaning.all.iter().map(|m| m.selected.to_string()).collect())
+                Said::Own(one_of(meaning.all.iter().map(|m| m.selected.to_string()).collect()))
             }
             Interaction::Checked => {
-                one_of(meaning.all.iter().map(|m| m.checked.to_string()).collect())
+                Said::Own(one_of(meaning.all.iter().map(|m| m.checked.to_string()).collect()))
             }
         }
     }
@@ -500,6 +622,20 @@ mod tests {
         ] {
             assert_eq!(strength(selector), expected, "{selector}");
         }
+    }
+
+    #[test]
+    fn has_is_never_in_itself() {
+        let hovered = Said::Except(":hover".into(), ".L:hover".into());
+        assert_eq!(hovered.text(), ":hover:not(:has(.L:hover))");
+        let pressed = Said::Except(":active:not([data-held] *)".into(), "[data-held]".into());
+        assert_eq!(pressed.text(), ":active:not([data-held] *,:has([data-held]))");
+        let inner = Inside {
+            has: vec![".b:hover".into()],
+            has_not: vec![".b:hover .L:hover".into()],
+        };
+        let outer = Inside { has: vec![".a".into()], has_not: Vec::new() }.and(&inner.after(".a"));
+        assert_eq!(outer.text(), ":has(>.a):has(>.a>.b:hover):not(:has(>.a>.b:hover .L:hover))");
     }
 
     #[test]

@@ -1,0 +1,185 @@
+//! What is wrong, as the client shows it.
+
+use std::collections::{BTreeMap, HashMap};
+
+use mosaic_base::json::Json;
+use mosaic_base::source::SourceFile;
+use mosaic_base::{Diagnostic, FileId, Severity, Span, obj};
+
+use crate::documents::{Document, difference};
+use crate::packages::{Package, Packages};
+use crate::protocol::{Client, range};
+
+/// What the client shows now.
+#[derive(Debug, Default)]
+pub struct Published {
+    /// For every package, what is wrong in its files, by their addresses.
+    packages: HashMap<u64, BTreeMap<String, Vec<Json>>>,
+}
+
+impl Published {
+    /// Takes in the last check of a package, and gives the messages about files in which something is different now.
+    pub fn update(
+        &mut self,
+        packages: &Packages,
+        number: u64,
+        documents: &HashMap<String, Document>,
+        client: &Client,
+    ) -> Vec<Json> {
+        let Some(package) = packages.with_number(number) else {
+            return Vec::new();
+        };
+        let mut found: BTreeMap<String, Vec<Json>> = BTreeMap::new();
+        for diagnostic in package.problems().iter().chain(
+            package
+                .last_full()
+                .iter()
+                .flat_map(|full| &full.checked.diagnostics),
+        ) {
+            let file = diagnostic.span.file;
+            if !package.can_edit(file) {
+                continue;
+            }
+            if let Some(uri) = packages.uri(package, file) {
+                let shown = json(packages, package, diagnostic, client);
+                found.entry(uri).or_default().push(shown);
+            }
+        }
+        // A client forgets what it was told about a document when that is closed or opened, so documents that are open
+        // always hear something, even that all is well.
+        self.replace(number, found, documents)
+    }
+
+    /// Forgets a package, and gives the messages that take back what was said about its files.
+    pub fn forget(&mut self, number: u64) -> Vec<Json> {
+        let messages = self.replace(number, BTreeMap::new(), &HashMap::new());
+        self.packages.remove(&number);
+        messages
+    }
+
+    fn replace(
+        &mut self,
+        number: u64,
+        found: BTreeMap<String, Vec<Json>>,
+        documents: &HashMap<String, Document>,
+    ) -> Vec<Json> {
+        let old = self.packages.insert(number, found.clone()).unwrap_or_default();
+        let mut changed: Vec<&String> = Vec::new();
+        for uri in old.keys().chain(found.keys()) {
+            if old.get(uri) != found.get(uri) && !changed.contains(&uri) {
+                changed.push(uri);
+            }
+        }
+        let messages = changed.into_iter().map(|uri| {
+            // A file can be in several packages.
+            let mut all: Vec<Json> = Vec::new();
+            for one in self.packages.values().filter_map(|files| files.get(uri)).flatten() {
+                if !all.contains(one) {
+                    all.push(one.clone());
+                }
+            }
+            let mut message = obj! { "uri" => uri.as_str(), "diagnostics" => all };
+            if let Some(document) = documents.get(uri)
+                && let Json::Obj(fields) = &mut message
+            {
+                fields.push(("version".into(), document.version.into()));
+            }
+            message
+        });
+        messages.collect()
+    }
+}
+
+/// Where a place of the last check is now, if its file has changed since then.
+fn now(package: &Package, span: Span) -> Span {
+    let project = package.project();
+    let Some(checked) = package.last_full().filter(|_| package.full().is_none()) else {
+        return span;
+    };
+    let old = &checked.source(span.file).text;
+    let new = &project.sources().file(span.file).text;
+    moved(old, new, span)
+}
+
+/// Where a place is after a change of the text around it.
+fn moved(old: &str, new: &str, span: Span) -> Span {
+    if old == new {
+        return span;
+    }
+    let (start, end) = difference(old, new);
+    let at = |offset: u32| {
+        let offset = offset as usize;
+        if offset <= start {
+            offset
+        } else {
+            // Places in what was replaced move to the end of it.
+            new.len() - end.min(old.len() - offset)
+        }
+    };
+    Span::new(span.file, at(span.start) as u32, at(span.end) as u32)
+}
+
+fn json(packages: &Packages, package: &Package, diagnostic: &Diagnostic, client: &Client) -> Json {
+    let file = |id: FileId| -> &SourceFile { package.project().sources().file(id) };
+    let place = |span: Span| range(file(span.file), now(package, span));
+    let mut message = diagnostic.message.clone();
+    for note in &diagnostic.notes {
+        message.push('\n');
+        message.push_str(note);
+    }
+    let severity = match diagnostic.severity {
+        Severity::Error => 1,
+        Severity::Warning => 2,
+        Severity::Info => 3,
+    };
+    let mut related = Vec::new();
+    for label in &diagnostic.labels {
+        match packages.uri(package, label.span.file) {
+            Some(uri) if client.related_information => related.push(obj! {
+                "location" => obj! { "uri" => uri, "range" => place(label.span) },
+                "message" => label.message.as_str(),
+            }),
+            _ => {
+                message.push('\n');
+                message.push_str(&label.message);
+            }
+        }
+    }
+    let mut out = obj! {
+        "range" => place(diagnostic.span),
+        "severity" => severity,
+        "code" => diagnostic.code,
+        "source" => "mosaic",
+        "message" => message,
+    };
+    if let Json::Obj(fields) = &mut out {
+        if !related.is_empty() {
+            fields.push(("relatedInformation".into(), related.into()));
+        }
+        if diagnostic.code.contains("unused") {
+            fields.push(("tags".into(), vec![1].into()));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_move_with_the_text() {
+        let old = "let a = 1\nlet b = c\n";
+        let new = "let a = 1\nlet x = 2\nlet b = c\n";
+        let at = |text: &str, part: &str| {
+            let start = text.find(part).unwrap() as u32;
+            Span::new(FileId(0), start, start + part.len() as u32)
+        };
+        assert_eq!(moved(old, new, at(old, "= c")), at(new, "= c"));
+        assert_eq!(moved(old, new, at(old, "a = 1")), at(new, "a = 1"));
+        assert_eq!(moved(new, old, at(new, "= c")), at(old, "= c"));
+        // What is gone has no place, but one that is in the text.
+        let gone = moved(new, "", at(new, "x"));
+        assert_eq!((gone.start, gone.end), (0, 0));
+    }
+}

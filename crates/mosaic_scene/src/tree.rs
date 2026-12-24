@@ -3,9 +3,7 @@
 use std::cell::RefCell;
 
 use mosaic_abi::NodeKind;
-use mosaic_layout::{
-    Children, LayoutStyle, Lines, NodeCache, Size as LayoutSize, Tree, Widths,
-};
+use mosaic_layout::{Children, LayoutStyle, Lines, NodeCache, Size as LayoutSize, Tree, Widths};
 use mosaic_text::FontDb;
 
 use crate::host::{Arrange, ArrangeCx};

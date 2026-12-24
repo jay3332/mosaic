@@ -5,7 +5,7 @@
 //! right whatever the rules of the layout style sheet are, and nothing is written twice.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_abi::{NodeKind, PropId};
@@ -14,6 +14,7 @@ use mosaic_ir::Expr;
 use super::layout::{Form, Look, looks};
 use super::look::{self, Setting};
 use super::rules::{Classes, Place, layout};
+use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
 use super::when::When;
@@ -439,7 +440,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
 }
 
 /// For each block the groups of properties that it changes, as bits. The CSS of properties in a group depends on all of them.
-fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u32> {
+fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     use PropId as P;
     let has = |prop: P| blocks.iter().any(|b| b.values.iter().any(|(p, _)| *p == prop));
     let mut size = vec![
@@ -483,7 +484,7 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u32> {
     let mut paint = vec![P::Background];
     paint.extend(&edges[4..]);
     paint.extend([P::Width, P::Height]);
-    let groups = [
+    let mut groups = vec![
         size,
         vec![P::Gap, P::LineGap],
         lines,
@@ -494,15 +495,44 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u32> {
         vec![P::Font],
         vec![P::Columns, P::Align],
     ];
+    for prop in taken_back(blocks) {
+        if !groups.iter().any(|group| group.contains(&prop)) {
+            groups.push(vec![prop]);
+        }
+    }
     let bits = |block: &Block| {
-        let mut bits = u32::from(block.change.is_some());
+        let mut bits = u128::from(block.change.is_some());
         for (i, group) in groups.iter().enumerate() {
             let is_in = block.values.iter().any(|(prop, _)| group.contains(prop));
-            bits |= u32::from(is_in) << i;
+            bits |= u128::from(is_in) << i;
         }
         bits
     };
     blocks.iter().map(bits).collect()
+}
+
+/// The properties that a condition gives the value that they may have without any, after a weaker one gave them another. Alone it needs no rule
+/// for that, but it does together with the weaker one.
+fn taken_back(blocks: &[Block]) -> BTreeSet<PropId> {
+    let mut usual: BTreeMap<PropId, &Option<Val>> = BTreeMap::new();
+    let mut changed: BTreeSet<PropId> = BTreeSet::new();
+    let mut found = BTreeSet::new();
+    for block in blocks.iter().filter(|block| block.is_always()) {
+        usual.extend(block.values.iter().map(|(prop, value)| (*prop, value)));
+    }
+    for block in blocks.iter().filter(|block| !block.is_always()) {
+        for (prop, value) in &block.values {
+            let may_be_usual = match (usual.get(prop), value) {
+                (Some(Some(Val::Const(usual))), Some(Val::Const(value))) => usual == value,
+                _ => true,
+            };
+            let is_written = matches!(value, Some(Val::Slot { .. }));
+            if !changed.insert(*prop) && may_be_usual && !is_written {
+                found.insert(*prop);
+            }
+        }
+    }
+    found
 }
 
 /// The values that an element has.
@@ -629,7 +659,7 @@ fn initial(name: &str) -> &'static str {
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
         "color" | "font" | "text-align" | "letter-spacing" | "font-variant-numeric" | "--ring"
-        | "--caret" | "--hint" | "--picked" | "--paint" | "--scrim" | "white-space" => "inherit",
+        | "--caret" | "--hint" | "--picked" | "--paint" | "--scrim" | "--edge-x" | "--edge-y" | "white-space" => "inherit",
         "mix-blend-mode" | "align-items" | "justify-items" | "align-content" | "justify-content"
         | "word-break" => "normal",
         "transform-origin" => "50%",

@@ -7,10 +7,13 @@ Every native Mosaic program is linked with this library. The program itself is o
 ## Building a program
 
 ```sh
-cargo rustc -p mosaic_rt --release --lib --crate-type staticlib --no-default-features --features desktop,x11,wayland
-cc -O2 -ffp-contract=off -Icrates/mosaic_c/runtime/include app.c crates/mosaic_c/runtime/src/*.c \
-   target/release/libmosaic_rt.a -lm -lpthread -ldl -Wl,--gc-sections -s -o app
+python3 crates/mosaic_rt/tools/build.py libmosaic_rt.a --optimize size --features desktop,x11,wayland,accessibility
+clang -Oz -flto -fuse-ld=lld -ffp-contract=off -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections \
+   -Icrates/mosaic_c/runtime/include app.c crates/mosaic_c/runtime/src/*.c \
+   libmosaic_rt.a -lm -lpthread -ldl -Wl,--gc-sections -Wl,--icf=all -s -o app
 ```
+
+`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` leaves out the tables. For `size` it also builds the standard library anew without that.
 
 `--gc-sections` matters. (`-dead_strip` for macOS; Windows does it on its own.) The library reaches the code for HTTP, pictures, files and so on only from the functions of `mosaic.h` that need it. What the program never calls isn't in it.
 
@@ -22,7 +25,18 @@ What a linker needs besides, by system:
 | Windows | what `rustc --print native-static-libs` says: `kernel32 user32 gdi32 imm32 shell32 ole32 comdlg32 winhttp ws2_32 userenv ntdll` and others |
 | macOS, iOS | the frameworks `Foundation`, `AppKit` or `UIKit`, `CoreGraphics`, `CoreText`, `QuartzCore`, `UserNotifications`, and `-lobjc` |
 | Android | `-llog -landroid`, as a shared library |
-| Web | `wasm-ld --no-entry --export=main`, and the headers in `web/include` |
+| Web | see below |
+
+For the web, `web/link.txt` has the options of the linker: what the page calls, and the functions that it gives. The headers of C come from `web/include`, because there is no system to bring any. The library needs `bundled-fonts` there: a page can't read the fonts of the system.
+
+```sh
+python3 crates/mosaic_rt/tools/build.py web.a --target wasm32-unknown-unknown --optimize size --features runtime,bundled-fonts
+clang --target=wasm32-unknown-unknown -Oz -flto -nostdlib -ffp-contract=off -ffunction-sections -fdata-sections \
+   -Icrates/mosaic_rt/web/include -Icrates/mosaic_c/runtime/include app.c crates/mosaic_c/runtime/src/*.c web.a \
+   -Wl,@crates/mosaic_rt/web/link.txt -Wl,-s -o app.wasm
+```
+
+`web/mosaic.js` runs it: `await start(canvas, fetch("app.wasm"))`. The program paints into the canvas, and is not in the accessibility tree of the browser. This is for programs that must look the same to the last pixel. For all others the compiler makes real elements.
 
 ## Features
 
@@ -41,11 +55,24 @@ Nobody pays for what is left out.
 | `bundled-fonts` | Inter and JetBrains Mono inside of the program |
 | `test-host` | only for the tests of this crate |
 
+What they cost, on Linux for x86-64, with `--optimize size` and the command above. The program is `examples/hello.c` of the core:
+
+| Library | Program, stripped |
+|---|---:|
+| `desktop,x11` | 1,112 kB |
+| `desktop,x11,wayland,accessibility` | 1,368 kB |
+| the same and `images`, in a program without pictures | + 1 kB |
+| the same and `gpu` | + 104 kB |
+| the same and `terminal` | + 320 kB |
+| the same and `shaping,picture-emoji` | + 489 kB |
+
+The second one needs 10.3 MB of memory at most, and 34 ms from its start to its end if it ends after its first picture (Xvfb, 800 × 600, median of 30). `-no-pie` saves another 50 kB. `examples/todo.c`, with text fields and storage, has 1,437 kB.
+
 Without any of them only `mosaic_rt::notices` is left, for tools: `notices(target, features, has_icons)` lists the licenses of everything that ends up in a program, and `as_text` writes them as one text. `tools/notices.py` makes the list from what Cargo knows. Run it after a change of the dependencies; `--check` only looks.
 
 ## Where a program runs
 
-The library tries what it has, in this order: a window, a terminal. If there is no display, a program with both runs in the terminal. The program starts only when the window or terminal is there, so nothing of it ever starts twice. If there is neither, it writes `platform.none` and why, and ends with 1.
+The library tries what it has, in this order: a window, a terminal. If there is no display, a program with both runs in the terminal. The program starts only when the window or terminal is there, so nothing of it ever starts twice. If there is neither, it writes `platform.none` and why, and ends with 1. If its output goes into a pipe or a file, a program for terminals writes the text of its first picture there.
 
 The graphics processor paints if the program has `gpu` and the machine offers one, unless the program was made for little memory: drivers alone take more than the whole program. If something is wrong with it, the processor paints.
 
@@ -103,4 +130,10 @@ There is one state, used by one thread. It is never borrowed while the program r
 cargo test -p mosaic_rt --features test-host
 ```
 
-They build C programs with the first of `clang`, `cc` and `gcc`. They use `valgrind`, `Xvfb` and `xdotool` when these are installed, and say so when not. With `test-host` the tests of the core in `mosaic_c` run with the real scene behind them, and must print the same as with the one that they bring along. `MOSAIC_ACCEPT=1` writes the files in `tests/expected` anew.
+They build C programs with the first of `clang`, `cc` and `gcc`. They use `valgrind`, `Xvfb`, `xdotool` and the Python bindings of AT-SPI when these are installed, and say so when not. With `test-host` the tests of the core in `mosaic_c` run with the real scene behind them, and must print the same as with the one that they bring along. `MOSAIC_ACCEPT=1` writes the files in `tests/expected` anew.
+
+The web needs a browser and a library for WebAssembly, so its test is by hand. It types and clicks in a page, and compares what it shows with the picture of the same program and script for Linux:
+
+```sh
+node crates/mosaic_rt/tests/web.mjs todo.wasm todo.png /path/to/chrome
+```

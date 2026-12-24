@@ -25,7 +25,7 @@ fn four(parts: [&str; 4]) -> String {
     }
 }
 
-fn two(first: &str, last: &str) -> String {
+pub(super) fn two(first: &str, last: &str) -> String {
     if first == last { first.into() } else { format!("{first} {last}") }
 }
 

@@ -121,6 +121,7 @@ impl<'p> Turns<'p> {
             let mut log = self.follow.0.borrow_mut();
             log.prefix = format!("~{number}");
             log.acts.clear();
+            log.set_before = 0;
             log.others.clear();
             log.reloads.clear();
             log.inputs.clear();
@@ -143,6 +144,9 @@ impl<'p> Turns<'p> {
             let stops = issues.iter().filter(|i| matches!(i.kind, IssueKind::Stop(_)));
             self.given = !Formula::or(stops.map(|issue| issue.when.clone()));
             f(self);
+            if matches!(cause, Cause::GoOn(_)) {
+                due.touched = self.log().set_before;
+            }
             self.settle(&mut due);
         }
         let m = self.m();

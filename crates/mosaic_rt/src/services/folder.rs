@@ -11,7 +11,13 @@ use crate::runtime::with;
 fn folder_name(id: &str) -> String {
     let name: String = id
         .chars()
-        .map(|c| if c.is_alphanumeric() || "-_.".contains(c) { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || "-_.".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let name = name.trim_matches('.');
     if name.is_empty() {

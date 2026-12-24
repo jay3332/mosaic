@@ -12,7 +12,10 @@ use common::{command, example, expect, output, same};
 /// Runs a program with a script, and again under valgrind if that is there, which must give the same.
 fn played(name: &str, program: &Path, script: &Path) {
     let run = |mut command: Command| {
-        let done = command.env("MOSAIC_SCRIPT", script).output().expect("it starts");
+        let done = command
+            .env("MOSAIC_SCRIPT", script)
+            .output()
+            .expect("it starts");
         output(name, &done)
     };
     let found = run(command(program));
@@ -55,21 +58,31 @@ fn every_function_is_there() {
     let header = common::core().join("include/mosaic.h");
     let header = std::fs::read_to_string(header).expect("the core has headers");
     let names = header.lines().filter_map(|line| {
-        let starts = line.starts_with(|c: char| c.is_ascii_lowercase()) && !line.starts_with("typedef");
-        let before = line.split_once('(').filter(|_| starts && line.contains(';'))?.0;
+        let starts =
+            line.starts_with(|c: char| c.is_ascii_lowercase()) && !line.starts_with("typedef");
+        let before = line
+            .split_once('(')
+            .filter(|_| starts && line.contains(';'))?
+            .0;
         before.rsplit([' ', '*']).next()
     });
     let names: Vec<&str> = names.collect();
     assert!(names.len() > 100, "{names:?}");
-    let list: Vec<String> = names.iter().map(|name| format!("(void (*)(void)){name}")).collect();
+    let list: Vec<String> = names
+        .iter()
+        .map(|name| format!("(void (*)(void)){name}"))
+        .collect();
     let source = common::folder().join("everything.c");
     let text = format!(
         "#include \"mosaic/program.h\"\nstatic void (*const volatile all[])(void) = {{{}}};\nint main(void) {{ return !all[0]; }}\n",
         list.join(", ")
     );
     std::fs::write(&source, text).expect("the folder of the build can be written");
-    if let Some(program) = common::program(&source, &[]) {
-        output("everything", &command(&program).output().expect("it starts"));
+    if let Some(program) = common::program(&source) {
+        output(
+            "everything",
+            &command(&program).output().expect("it starts"),
+        );
     }
 }
 
@@ -82,7 +95,9 @@ fn a_picture_without_a_display() {
     let picture = |size: &str, dark: bool| {
         let file = common::folder().join(format!("hello-{size}-{dark}.png"));
         let mut command = command(&program);
-        command.env("MOSAIC_PICTURE", &file).env("MOSAIC_SIZE", size);
+        command
+            .env("MOSAIC_PICTURE", &file)
+            .env("MOSAIC_SIZE", size);
         if dark {
             command.env("MOSAIC_DARK", "1");
         }
@@ -97,7 +112,12 @@ fn a_picture_without_a_display() {
         let mut found = (width, height, 0, 0);
         for y in 0..height {
             for x in (0..width).filter(|x| picture.get(*x as i32, y as i32) != background) {
-                found = (found.0.min(x), found.1.min(y), found.2.max(x + 1), found.3.max(y + 1));
+                found = (
+                    found.0.min(x),
+                    found.1.min(y),
+                    found.2.max(x + 1),
+                    found.3.max(y + 1),
+                );
             }
         }
         found
@@ -106,7 +126,10 @@ fn a_picture_without_a_display() {
     assert_eq!((small.width(), small.height()), (300, 100));
     let (left, top, right, bottom) = ink(&small);
     // In the middle, up to what letters have around them.
-    assert!((left as i32 - (300 - right as i32)).abs() <= 4, "{left} {right}");
+    assert!(
+        (left as i32 - (300 - right as i32)).abs() <= 4,
+        "{left} {right}"
+    );
     assert!(right - left > 120 && right - left < 200, "{left} {right}");
     assert!((15..30).contains(&(bottom - top)), "{top} {bottom}");
     // Twice the pixels for the same.
@@ -119,7 +142,7 @@ fn a_picture_without_a_display() {
 #[test]
 fn a_program_that_stops_says_why() {
     let source = Path::new(common::CRATE).join("tests/c/stops.c");
-    let Some(program) = common::program(&source, &[]) else {
+    let Some(program) = common::program(&source) else {
         return;
     };
     let script = common::folder().join("stops-script.txt");
@@ -136,10 +159,16 @@ fn a_program_that_stops_says_why() {
         "stopped: int.overflow: the result is too large for its type, at stops.mos:7 in turn 1\n"
     );
     let watch = run("watch");
-    assert!(watch.starts_with("stopped: turn.endless: ") && watch.contains("stops.mos:8"), "{watch}");
+    assert!(
+        watch.starts_with("stopped: turn.endless: ") && watch.contains("stops.mos:8"),
+        "{watch}"
+    );
     // The library says how much of the stack there is: the program stops before the system ends it.
     let depth = run("depth");
-    assert!(depth.starts_with("stopped: program.too_deep: ") && depth.contains("stops.mos:9"), "{depth}");
+    assert!(
+        depth.starts_with("stopped: program.too_deep: ") && depth.contains("stops.mos:9"),
+        "{depth}"
+    );
 }
 
 /// A server for one test. It answers each request on a thread, until the test is over.
@@ -174,9 +203,18 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
     let body = String::from_utf8_lossy(&body).into_owned();
     let path = first.split(' ').nth(1).unwrap_or("");
     let (status, more, text) = match path {
-        "/hello" => ("200 OK", "X-Answer: yes\r\nX-Answer: no\r\n", "Grüße".to_owned()),
+        "/hello" => (
+            "200 OK",
+            "X-Answer: yes\r\nX-Answer: no\r\n",
+            "Grüße".to_owned(),
+        ),
         "/echo" => {
-            let sent = format!("{} {} by {}: {body}", first.trim(), value("x-sent"), value("user-agent"));
+            let sent = format!(
+                "{} {} by {}: {body}",
+                first.trim(),
+                value("x-sent"),
+                value("user-agent")
+            );
             ("201 Created", "Content-Type: text/plain\r\n", sent)
         }
         "/moved" => ("302 Found", "Location: /hello\r\n", String::new()),
@@ -189,13 +227,16 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
     };
     let mut stream = stream;
     let length = text.len();
-    write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n{more}\r\n{text}")
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n{more}\r\n{text}"
+    )
 }
 
 #[test]
 fn services() {
     let source = Path::new(common::CRATE).join("tests/c/services.c");
-    let Some(program) = common::program(&source, &[]) else {
+    let Some(program) = common::program(&source) else {
         return;
     };
     let server = server();
@@ -222,9 +263,17 @@ fn services() {
     // What it stored is there when it starts again, and nothing else is different.
     let second = run(command(&program), &data);
     let changed = |text: &str| text.replace("storage before: none", "storage before: first 🌱");
-    same("services again", &changed(&first).replace("storage: first 🌱", "storage: again"), &second);
+    same(
+        "services again",
+        &changed(&first).replace("storage: first 🌱", "storage: again"),
+        &second,
+    );
     if common::has("valgrind") {
         let data = common::folder().join("services-valgrind");
-        same("services under valgrind", &first, &run(common::checked(&program), &data));
+        same(
+            "services under valgrind",
+            &first,
+            &run(common::checked(&program), &data),
+        );
     }
 }

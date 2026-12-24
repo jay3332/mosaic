@@ -45,15 +45,30 @@ pub struct Facts<'p> {
     program: &'p Program,
     proofs: Proofs<'p>,
     calls: Calls<'p>,
+    /// Readable names of all contexts and then all services.
+    scope_names: Vec<Symbol>,
 }
 
 impl<'p> Facts<'p> {
     /// Looks at a program, which must be the result of `mono`.
     pub fn of(program: &'p Program) -> Self {
+        let contexts = program.contexts.iter().map(|context| context.name);
+        let services = program.services.iter().map(|service| service.name);
+        let mut scope_names: Vec<Symbol> = Vec::new();
+        for name in contexts.chain(services) {
+            let mut unique = Symbol::new(&format!("${name}"));
+            let mut n = 2;
+            while scope_names.contains(&unique) {
+                unique = Symbol::new(&format!("${name}_{n}"));
+                n += 1;
+            }
+            scope_names.push(unique);
+        }
         Self {
             program,
             proofs: Proofs::of(program),
             calls: Calls::of(program),
+            scope_names,
         }
     }
 }
@@ -356,11 +371,7 @@ impl<'p> Gen<'p> {
             | js::Expr::Func(_) => true,
             js::Expr::Var(var) => !self.changing.contains(var.0 as usize),
             // Parts of enums and optionals never change.
-            js::Expr::Member(of, name, false) => {
-                matches!(name.text.as_str().as_bytes(), [b'_', b't' | b'v' | b'0'..=b'9', ..])
-                    && name.text.as_str() != "_value"
-                    && self.is_stable(of)
-            }
+            js::Expr::Member(of, name, false) => name.is_fixed() && self.is_stable(of),
             _ => false,
         }
     }
