@@ -73,7 +73,7 @@ Anybody can publish a package. So that a version is the same everywhere and can'
 
 - Paths are Unicode. No part of one contains a control character or one of `\` `:` `*` `?` `"` `<` `>` `|`, or ends with a dot or a space.
 - No part is the name of a device, in upper or lower case, with or without an ending: `con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, and `com` or `lpt` with one digit, which may be one of `¹²³`.
-- No two paths of files, or of folders with files, differ only in upper and lower case, or only in how Unicode writes a letter with an accent: as one character or as several.
+- No two paths of files, or of folders with files, differ only in upper and lower case, or only in how Unicode writes a letter with an accent: as one character or as several. `ß` and `ss` count as the same, because both are `SS` in upper case, and so do all others of which that is true, except for the Turkish `ı` and `i`.
 - A `path` in its `mosaic.toml` stays inside of the repository. The same holds for the packages that such paths lead to.
 - If its own address doesn't start with `file://`, neither do those of its dependencies.
 

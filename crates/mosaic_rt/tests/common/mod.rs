@@ -58,8 +58,17 @@ fn library() -> PathBuf {
         ours.max_by_key(|file| file.metadata().and_then(|about| about.modified()).ok())
             .map(|file| file.path())
     };
+    // From version 1.100 on, each step of cargo has a folder of its own: `build/mosaic_rt/<hash>/out`.
+    let steps = || {
+        let folders = std::fs::read_dir(deps.parent()?.parent()?).ok()?;
+        let libraries = folders
+            .flatten()
+            .filter_map(|step| newest(&step.path().join("out")));
+        libraries.max_by_key(|file| file.metadata().and_then(|about| about.modified()).ok())
+    };
     newest(deps)
         .or_else(|| newest(deps.parent()?))
+        .or_else(steps)
         .expect("cargo makes the static library before the tests")
 }
 
