@@ -275,6 +275,23 @@ impl App {
             let why = "has to begin with a letter or digit and have only ASCII letters, digits, `-` and `_`";
             return Err(wrong("command", why));
         }
+        // The start menu, the folder in which it is installed, and the program.
+        for (field, name) in [
+            ("name", self.file_name()),
+            ("id", self.id.clone()),
+            ("command", self.command.clone()),
+        ] {
+            if is_device(&name) {
+                let made = match field {
+                    "command" => ", which is made from the name if you don't give one",
+                    _ => "",
+                };
+                let why = format!(
+                    "is `{name}`{made}. That is a device on Windows, so no file can have this name"
+                );
+                return Err(wrong(field, &why));
+            }
+        }
         if self.command.len() > 100 {
             return Err(wrong("command", "has to have at most 100 letters"));
         }
@@ -345,7 +362,11 @@ impl App {
             return Err(wrong("url_schemes", why));
         }
         // What some systems take for the same: they don't tell apart upper and lower case, or two ways to write an accent.
-        let key = |path: &str| decompose(path).to_lowercase();
+        // Each letter for itself, because at the end of a word a sigma would become another one.
+        let key = |path: &str| -> String {
+            let path = decompose(path);
+            path.chars().flat_map(char::to_lowercase).collect()
+        };
         // What packages have at the place where the first part of a path is.
         let program = self.command.to_lowercase();
         let own = [
@@ -374,6 +395,10 @@ impl App {
                     "has `{}`, which isn't a path that every system allows",
                     file.name
                 );
+                return Err(wrong("files", &why));
+            }
+            if let Some(part) = file.name.split('/').find(|p| is_device(p)) {
+                let why = format!("has `{}`, but `{part}` is a device on Windows", file.name);
                 return Err(wrong("files", &why));
             }
             // An AppImage that unpacks itself has 1024 bytes for the path and the folder in front of it.
@@ -414,6 +439,20 @@ impl App {
     }
 }
 
+/// Whether Windows takes this name of a file or folder for a device, with any ending. `mosaic_package` has the same rule.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let is_port = |port: &str| {
+        let mut rest = stem.strip_prefix(port).unwrap_or_default().chars();
+        let number = rest.next();
+        number.is_some_and(|c| c.is_ascii_digit() || "¹²³".contains(c)) && rest.next().is_none()
+    };
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&&*stem)
+        || is_port("COM")
+        || is_port("LPT")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,7 +491,11 @@ mod tests {
             "a/y",
             "ab",
             "data/Info.plist",
-            "PrivacyInfo.xcprivacy"
+            "PrivacyInfo.xcprivacy",
+            "con x.txt",
+            "console.txt",
+            "com10",
+            "nullable/a"
         ]));
         // Bytes count, not letters.
         let long = |parts: usize, rest: usize| "x/".repeat(parts) + &"x".repeat(rest);
@@ -466,6 +509,8 @@ mod tests {
             ["é.txt", "e\u{301}.txt"],
             ["data", "data/x.txt"],
             ["Data/a/x", "data/a"],
+            ["ΟΔΟΣ.txt", "οδοσ.txt"],
+            ["ΟΔΟΣ", "οδοσ"],
             ["Data/x.txt", "data/y.txt"],
             ["a/b/x", "a/B/y"],
         ] {
@@ -479,6 +524,14 @@ mod tests {
             "to-do/x",
             "INFO.plist",
             "Assets.car/x",
+            "CON",
+            "con.txt",
+            "a/nul/b.txt",
+            "COM1",
+            "lpt9.log",
+            "COM¹",
+            "CONIN$",
+            "con .txt",
         ] {
             assert!(!check(&[name]), "{name}");
         }
@@ -487,7 +540,7 @@ mod tests {
     #[test]
     fn what_no_package_can_hold_is_refused() {
         type Change = fn(&mut App);
-        let cases: [(&str, Change); 17] = [
+        let cases: [(&str, Change); 20] = [
             ("name", |a| a.name = " . ".into()),
             ("id", |a| a.id = "todo".into()),
             ("id", |a| a.id = "com.1st.todo".into()),
@@ -498,6 +551,9 @@ mod tests {
             ("version", |a| a.version = "70000".into()),
             ("build", |a| a.build = 0),
             ("command", |a| a.command = "../x".into()),
+            ("name", |a| a.name = "nul".into()),
+            ("id", |a| a.id = "aux.example.todo".into()),
+            ("command", |a| a.command = "aux".into()),
             ("summary", |a| a.summary = "a\nDepends: b".into()),
             ("languages", |a| a.languages = vec!["English".into()]),
             ("url_schemes", |a| a.url_schemes = vec!["to do".into()]),
