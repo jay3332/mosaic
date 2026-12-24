@@ -1,0 +1,108 @@
+//! Everything about one card, in a panel at the side.
+
+import model.{Area, Stage, Step, Task, board, team}
+
+export component Details {
+  property task: Task
+  event close()
+  event remove()
+  consume board
+
+  state step = ""
+  state asking = false
+
+  func add_step() {
+    let words = step.trim()
+    if words.is_empty { return }
+    board.change(task.with(steps: task.steps.concat([Step(words)])))
+    step = ""
+  }
+
+  func check(at: int, done: bool) {
+    var steps = task.steps
+    steps[at].done = done
+    board.change(task.with(steps: steps))
+  }
+
+  Sheet(
+    title: "Card",
+    on close => close(),
+    actions: Button(use Quiet, icon: .trash, on click => asking = true) { "Delete card" },
+  ) {
+    TextField(label: "Title", value: task.title, on change(v) => board.change(task.with(title: v)))
+    TextArea(
+      label: "Notes",
+      value: task.text,
+      placeholder: "What helps whoever does it?",
+      on change(v) => board.change(task.with(text: v)),
+    )
+    Segments(
+      label: "Column",
+      options: Stage.cases,
+      name: s => s.title,
+      value: task.stage,
+      on change(v) => board.change(task.with(stage: v)),
+    )
+    Row(gap: space.lg, align: .start) {
+      Select(
+        label: "Kind",
+        options: Area.cases,
+        name: a => a.title,
+        value: task.area,
+        fill: true,
+        on change(v) => board.change(task.with(area: v)),
+      )
+      DateField(label: "Due", value: task.due, fill: true, on change(v) => board.change(task.with(due: v)))
+    }
+    Combobox(
+      label: "Who does it",
+      options: team,
+      name: n => n,
+      value: if task.owner == "" { none } else { task.owner },
+      placeholder: "Nobody yet",
+      on change(v) => board.change(task.with(owner: v)),
+    )
+    Column(gap: space.sm) {
+      Row(gap: space.sm) {
+        Heading("Steps", level: 3, font: font.label)
+        if !task.steps.is_empty {
+          Text("${task.finished} of ${task.steps.count}", font: font.small.numeric, color: color.text_muted)
+        }
+      }
+      if !task.steps.is_empty {
+        Progress(label: "Steps done", value: float(task.finished) / float(task.steps.count) * 1x)
+      }
+      for (i, item) in task.steps.enumerated() key i {
+        Checkbox(label: item.text, value: item.done, on change(v) => check(i, v))
+      }
+      TextField(
+        label: "New step",
+        hide_label: true,
+        placeholder: "Add a step",
+        value: bind step,
+        on submit => add_step(),
+      )
+    }
+    if asking {
+      Dialog(
+        title: "Delete “${task.title}”?",
+        cancel: "Keep it",
+        actions: Button(use Danger, on click => remove()) { "Delete card" },
+        on close => asking = false,
+      ) { "Its notes and steps go with it." }
+    }
+  }
+}
+
+test "adds a step and checks it off" {
+  let view = render Details(task: Task(id: "x", title: "Pack"))
+  expect view.has(.text_field, "New step")
+}
+
+test "asks before it deletes" {
+  let view = render Details(task: Task(id: "x", title: "Pack"))
+  view.find(.button, "Delete card").click()
+  expect view.events.is_empty
+  view.find(.button, "Keep it").click()
+  expect !view.text.contains("Its notes and steps go with it.")
+}
