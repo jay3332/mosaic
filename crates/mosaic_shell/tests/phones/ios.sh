@@ -59,7 +59,7 @@ grep -q '^saved ' "$out/alone.log"
 cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
 TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
   > "$out/xcodebuild.txt" 2>&1 || failed=1
-grep -E "^Test |^the probe|error:|frames per second|^a window of |^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
+grep -E "^Test |^the probe|error:|frames per second|^a (window|dialog) |^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
 # The user changes the settings meanwhile.
 settings=$out/settings.log
 rm -f "$settings"
