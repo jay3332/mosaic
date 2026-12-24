@@ -4,13 +4,14 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use mosaic_base::{FileId, SourceMap};
 
 use super::stores::Folder;
 use crate::git::{first_error, run, without_password};
+use crate::process::Limits;
 use crate::{Packages, Problem, Resolver, Sources, Store, Version};
 
 /// Runs a test of this module as a process of its own.
@@ -409,6 +410,27 @@ fn variables_of_git() {
     }
 }
 
+/// Something that takes a minute and says nothing.
+fn waiting() -> Command {
+    let mut command = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
+    command.args(if cfg!(windows) {
+        &["-n", "60", "127.0.0.1"][..]
+    } else {
+        &["60"]
+    });
+    command
+}
+
+fn limits(time: Duration, folder: Option<(&Path, u64)>) -> Limits<'_> {
+    Limits {
+        time,
+        memory: 50 << 20,
+        folder,
+    }
+}
+
+const LONG: Duration = Duration::from_secs(3600);
+
 #[test]
 fn a_server_that_sends_too_much() {
     let folder = Folder::new("much");
@@ -418,17 +440,78 @@ fn a_server_that_sends_too_much() {
             thread::sleep(Duration::from_millis(200));
             fs::write(folder.at("grows/pack"), vec![0; 3 << 20]).unwrap();
         });
-        // This waits for more to read, and nobody writes.
-        let mut command = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
-        command.args(if cfg!(windows) {
-            &["-n", "60", "127.0.0.1"][..]
-        } else {
-            &["60"]
-        });
-        let found = run(&mut command, Some((&folder.at("grows"), 2 << 20)));
+        let grows = folder.at("grows");
+        let found = run(&mut waiting(), &limits(LONG, Some((&grows, 2 << 20))));
         let expected = "it sends more than 2 MB".to_owned();
         assert_eq!(found, Err(Problem::Refused(expected)));
     });
+}
+
+#[test]
+fn a_server_that_says_nothing() {
+    let start = Instant::now();
+    let found = run(&mut waiting(), &limits(Duration::from_millis(100), None));
+    let expected = "it takes longer than 0 minutes".to_owned();
+    assert_eq!(found, Err(Problem::Refused(expected)));
+    assert!(start.elapsed() < Duration::from_secs(30));
+}
+
+/// `git` remembers every branch that a server names before it writes the first one.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_server_that_fills_the_memory() {
+    let mut command = Command::new("sh");
+    // Not the shell that is started here, but another one that it starts.
+    let inner = "x=$(head -c 100000000 /dev/zero | tr '\\0' a); sleep 60; echo $x";
+    command.args(["-c", "sh -c \"$1\"; exit 1", "sh", inner]);
+    let found = run(&mut command, &limits(LONG, None));
+    let expected = "it takes more than 50 MB of memory".to_owned();
+    assert_eq!(found, Err(Problem::Refused(expected)));
+}
+
+/// `git` starts others, and it can be a script itself. If they stay, they go on filling the disk.
+#[test]
+#[cfg(unix)]
+fn stopping_stops_everything() {
+    let folder = Folder::new("everything");
+    let mut command = Command::new("sh");
+    let script = "sh -c 'sleep 60; echo x' & echo $! > \"$0\"; wait";
+    command.args(["-c", script]).arg(folder.at("number"));
+    let found = run(&mut command, &limits(Duration::from_secs(1), None));
+    assert!(matches!(found, Err(Problem::Refused(_))), "{found:?}");
+    let number = fs::read_to_string(folder.at("number")).unwrap();
+    // Those that have ended can still be listed, until somebody asks how it went.
+    let is_there = || {
+        let mut command = Command::new("ps");
+        command.args(["-o", "stat=", "-p", number.trim()]);
+        let state = command.output().unwrap().stdout;
+        !state.trim_ascii().is_empty() && !state.starts_with(b"Z")
+    };
+    for _ in 0..100 {
+        if !is_there() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{number} is still there");
+}
+
+/// A helper for credentials can leave an agent in the background, with all that it was given.
+#[test]
+#[cfg(unix)]
+fn nobody_waits_for_the_background() {
+    let start = Instant::now();
+    let mut command = Command::new("sh");
+    command.args(["-c", "sleep 30 & echo out; echo 'fatal: no' >&2; exit $0"]);
+    assert_eq!(
+        run(command.arg("0"), &limits(LONG, None)),
+        Ok(b"out\n".to_vec())
+    );
+    let mut command = Command::new("sh");
+    command.args(["-c", "sleep 30 & echo out; echo 'fatal: no' >&2; exit $0"]);
+    let found = run(command.arg("1"), &limits(LONG, None));
+    assert_eq!(found, Err(Problem::Git("no".to_owned())));
+    assert!(start.elapsed() < Duration::from_secs(20));
 }
 
 #[test]

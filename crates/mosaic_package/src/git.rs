@@ -15,10 +15,11 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{self, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, fs, io, thread};
 
 use super::Problem;
+use super::process::{self, Limits, cannot_start};
 use super::sha256;
 use super::tree::{Entry, Tree, brief, show};
 use super::version::Version;
@@ -27,6 +28,14 @@ type Get<T> = Result<T, Problem>;
 
 /// The most that a repository can send for the versions that are fetched together.
 const MOST_DOWNLOADED: u64 = 512 << 20;
+/// How long fetching may take, and writing the files of a version. A megabyte in a second is enough for the largest one.
+const LONGEST: Duration = Duration::from_secs(15 * 60);
+/// For everything else. A server that says nothing is noticed before, with a message that says more.
+const SHORT: Limits = Limits {
+    time: Duration::from_secs(2 * 60),
+    memory: 512 << 20,
+    folder: None,
+};
 /// The most that the list of its tags can have.
 const MOST_LISTED: u64 = 32 << 20;
 
@@ -35,7 +44,7 @@ pub(crate) struct Tags(BTreeMap<String, String>);
 
 impl Tags {
     pub fn of(url: &str) -> Get<Self> {
-        let output = run(git().args(["ls-remote", "--tags", "--", url]), None)?;
+        let output = run(git().args(["ls-remote", "--tags", "--", url]), &SHORT)?;
         let mut tags = BTreeMap::new();
         for line in String::from_utf8_lossy(&output).lines() {
             let Some((object, name)) = line.split_once('\t') else {
@@ -95,7 +104,7 @@ impl<'a> Clone<'a> {
         let hash = if like.len() == 64 { "sha256" } else { "sha1" };
         command.env("GIT_DEFAULT_HASH", hash);
         let folder = path::absolute(&folder).map_err(|error| Problem::cache(&folder, &error))?;
-        run(command.arg(&folder), None)?;
+        run(command.arg(&folder), &SHORT)?;
         Ok(Self { folder, url })
     }
 
@@ -111,7 +120,7 @@ impl<'a> Clone<'a> {
             let name = format!("refs/wanted/{at}^{{commit}}");
             let commit = run(
                 self.git().args(["rev-parse", "--verify", "--quiet", &name]),
-                None,
+                &SHORT,
             );
             let commit = commit.map_err(|_| {
                 Problem::Refused(format!("its tag {} doesn't name a commit", show(tags[at])))
@@ -134,7 +143,7 @@ impl<'a> Clone<'a> {
 
     pub fn has(&self, commit: &str) -> bool {
         let name = format!("{commit}^{{commit}}");
-        is_object_name(commit) && run(self.git().args(["cat-file", "-e", &name]), None).is_ok()
+        is_object_name(commit) && run(self.git().args(["cat-file", "-e", &name]), &SHORT).is_ok()
     }
 
     /// `shallow`: without the history.
@@ -145,7 +154,12 @@ impl<'a> Clone<'a> {
             command.arg("--depth=1");
         }
         command.arg("--").arg(self.url).args(what);
-        run(&mut command, Some((&self.folder, MOST_DOWNLOADED))).map(drop)
+        let limits = Limits {
+            time: LONGEST,
+            memory: 2 << 30,
+            folder: Some((&self.folder, MOST_DOWNLOADED)),
+        };
+        run(&mut command, &limits).map(drop)
     }
 
     /// Lists the files of a commit. `-t` names the folders, too, so that they can be counted.
@@ -214,7 +228,13 @@ impl<'a> Clone<'a> {
             let mut output = BufReader::new(stdout.expect("it is piped"));
             let mut list = HashList::default();
             let mut made = PathBuf::new();
+            let start = Instant::now();
             for file in &files {
+                // A small one can be a change of a large one, and that of a larger one.
+                if start.elapsed() > LONGEST {
+                    let why = "it takes too long to take the files out of it";
+                    return Err(Problem::Refused(why.into()));
+                }
                 let content = read_object(&mut output, file.size)?;
                 let place = folder.join(&file.path);
                 let parent = place.parent().unwrap_or(folder);
@@ -352,6 +372,8 @@ fn git() -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "")
         .env("GCM_INTERACTIVE", "never")
+        // More than the largest file needs. Without it, a commit with a long message takes as much as it wants.
+        .env("GIT_ALLOC_LIMIT", "300m")
         .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file")
         .env("LC_ALL", "C");
     // Without these, a server that says nothing more is waited for until somebody stops it.
@@ -385,54 +407,16 @@ fn uses_plain_ssh() -> bool {
     })
 }
 
-/// Runs `git` and gives what it writes. If a folder gets larger than is allowed meanwhile, it is stopped.
-pub(crate) fn run(command: &mut Command, watched: Option<(&Path, u64)>) -> Get<Vec<u8>> {
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| cannot_start(&error))?;
-    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    let read = |from: Option<Box<dyn Read + Send>>, most: u64| {
-        let mut text = Vec::new();
-        if let Some(from) = from {
-            let _ = from.take(most).read_to_end(&mut text);
-        }
-        text
-    };
-    thread::scope(|scope| {
-        let output = scope.spawn(move || {
-            let text = read(stdout.map(|out| Box::new(out) as _), MOST_LISTED + 1);
-            (text.len() as u64 <= MOST_LISTED).then_some(text)
-        });
-        // The end says what went wrong, but nobody has to write megabytes for that.
-        let errors = scope.spawn(move || read(stderr.map(|out| Box::new(out) as _), 1 << 20));
-        let mut wait = Duration::from_millis(1);
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => {}
-                Err(error) => return Err(Problem::Git(error.to_string())),
-            }
-            thread::sleep(wait);
-            wait = (wait * 3 / 2).min(Duration::from_millis(100));
-            if let Some((folder, most)) = watched
-                && size_of(folder) > most
-            {
-                end(child, true);
-                let most = most >> 20;
-                return Err(Problem::Refused(format!("it sends more than {most} MB")));
-            }
-        };
-        let (output, errors) = (output.join(), errors.join());
-        let Some(output) = output.ok().flatten() else {
-            return Err(Problem::Refused("it has too many tags".into()));
-        };
-        if status.success() {
-            return Ok(output);
-        }
-        Err(Problem::Git(first_error(&errors.unwrap_or_default())))
-    })
+/// Runs `git` and gives what it writes.
+pub(crate) fn run(command: &mut Command, limits: &Limits) -> Get<Vec<u8>> {
+    let ended = process::run(command, limits, MOST_LISTED)?;
+    if ended.output.len() as u64 > MOST_LISTED {
+        return Err(Problem::Refused("it has too many tags".into()));
+    }
+    if ended.is_success {
+        return Ok(ended.output);
+    }
+    Err(Problem::Git(first_error(&ended.errors)))
 }
 
 /// Waits for the end, and says whether it was a good one.
@@ -441,13 +425,6 @@ fn end(mut child: Child, stop: bool) -> bool {
         let _ = child.kill();
     }
     child.wait().is_ok_and(|status| status.success())
-}
-
-fn cannot_start(error: &io::Error) -> Problem {
-    match error.kind() {
-        io::ErrorKind::NotFound => Problem::NoGit,
-        _ => Problem::Git(error.to_string()),
-    }
 }
 
 /// The line that says what is wrong. Others say what to try with `git`, or come from the server.
@@ -484,16 +461,4 @@ pub(crate) fn without_password(text: &str) -> String {
         rest = &after[end..];
     }
     result + rest
-}
-
-/// The size of all files in a folder.
-fn size_of(folder: &Path) -> u64 {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .map(|entry| match entry.metadata() {
-            Ok(about) if about.is_dir() => size_of(&entry.path()),
-            Ok(about) => about.len(),
-            Err(_) => 0,
-        })
-        .sum()
 }

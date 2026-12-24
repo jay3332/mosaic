@@ -48,6 +48,10 @@ The project that is built can be a stranger's, too: its `.git/config` could name
 | All files together | 256 MiB |
 | Length of a path | 160 bytes |
 | What is downloaded | 512 MiB |
+| Memory of `git` and what it starts, on Linux and macOS | 512 MiB for a list of tags, 2 GiB for fetching |
+| Time | 2 minutes for a list of tags, 15 for fetching, 15 for writing the files |
+
+Beyond a limit, `git` is stopped together with all that it has started. If `mosaic` itself is killed, `git` goes on until the server has sent everything.
 
 A version is refused if one of its paths can't exist on every system: names such as `con` or `a:b`, a dot or a space at the end, two that differ only in upper and lower case. Links, submodules and everything whose name starts with a dot are left out, and don't count for the hash.
 A package from the network can't have a dependency with a `file://` address.

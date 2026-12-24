@@ -13,6 +13,7 @@
 //! - `files`: reading and writing `mosaic.toml` and `mosaic.lock`,
 //! - `store`: the folder where versions are kept, for all projects of a user,
 //! - `git`: getting them from repositories,
+//! - `process`: running `git` with limits,
 //! - `tree`: which files a version has, and which repositories can't be used,
 //! - `lock`: `mosaic.lock`.
 //!
@@ -28,6 +29,7 @@ mod lock;
 mod manifest;
 mod names;
 mod problem;
+mod process;
 mod resolve;
 mod sha256;
 mod store;
