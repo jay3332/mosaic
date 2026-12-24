@@ -1,6 +1,6 @@
 ---
 name: mosaic-port
-description: Turn existing interfaces written in React, Vue, Svelte, SwiftUI, Jetpack Compose, Flutter, HTML/CSS or Tailwind into Mosaic, or answer how something from those is done in Mosaic.
+description: Turn existing interfaces and whole programs written in React, Vue, Svelte, SwiftUI, Jetpack Compose, Flutter, HTML/CSS, Tailwind or a terminal toolkit into Mosaic, or answer how something from those is done in Mosaic.
 ---
 
 # Porting to Mosaic
@@ -15,6 +15,25 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 4. Replace home-made controls by the library's, and adjust them with templates.
 5. Compare: `mosaic render` at the same sizes, next to the originals.
 6. Port its tests as `test` blocks, or write some for what you noticed.
+
+## Whole programs
+
+`examples/ports/` has translated programs, and each README has a table of what became what. Read the one that is closest to yours.
+
+- **Rules first.** What the program knows and does goes into a `struct` with `mutating` functions, in a file without views. A component keeps it in one `state` and passes clicks and keys on: `on key(k) => editor.press(k)`. Then nearly everything can be tested without a window. If an effect is needed in the middle, the function gives back an enum that says which.
+- **Models that report their changes** (`ListModel`, `ObservableObject`, `StateFlow`, stores with subscriptions) become a `state` and a `computed`. There is nothing to notify.
+- **Undo** is a list of the values themselves, `steps: List<Document>` and `at: int`. No commands and no reverses.
+- **Dialogs and sheets**: one `state question: Question? = none` with `match`, not a `bool` for each.
+- **Everything from outside** (time, chance, files, the network, sound, sensors) is a `service`. Where Mosaic has none, write one whose default does something harmless, and say so in the README.
+- **What outlives a screen** begins in a function of a service that isn't `async`. A task ends with whoever called it.
+- **Clocks**: count from a moment, `clock.now() - began`. `sleep(1s)` in a loop comes a little later each time.
+- **`await` on a line of its own**: `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
+- **Large lists**: give a row its item and not the whole list, or every change makes all rows again.
+- **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`.
+- **Texts**: walk over `text.chars()`. `slice` in a loop is slow.
+- **Names**: a state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. A field can't begin with `on_`.
+
+Go through the original once more at the end, file by file: each behavior is in the port, or in the README's list of what is different, with the reason.
 
 ## React
 
