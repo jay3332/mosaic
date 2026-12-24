@@ -1,0 +1,118 @@
+// Writes the tree of `markdown.mjs` as HTML, as Markdown, and as plain text for the search.
+//
+// Besides the blocks of Markdown, pages of the reference have `members`: `{ type: 'members', title?, items: [{ id?, code, docs }] }`.
+
+import { attribute, escape } from './highlight.mjs';
+import { plain } from './markdown.mjs';
+
+/**
+ * @param {object} context `link(href)` gives the address of a link, `code(text, language)` the HTML of a program, `inlineCode(text)` that of
+ *   code in a line, and `image(block)` the HTML of a picture or nothing.
+ */
+export function html(blocks, context) {
+  const line = inlines => inlines.map(item).join('');
+  const item = i => {
+    switch (i.type) {
+      case 'text': return escape(i.text);
+      case 'code': return `<code>${context.inlineCode?.(i.text) ?? escape(i.text)}</code>`;
+      case 'strong': return `<strong>${line(i.children)}</strong>`;
+      case 'em': return `<em>${line(i.children)}</em>`;
+      case 'break': return '<br>';
+      case 'image': return context.image?.(i) ?? '';
+      case 'link': return `<a href="${attribute(context.link(i.href))}">${line(i.children)}</a>`;
+    }
+    throw new Error(`no HTML for ${i.type}`);
+  };
+  const cell = (tag, align) => (content, n) => `<${tag}${align[n] ? ` class=${align[n]}` : ''}>${line(content)}</${tag}>`;
+  const block = b => {
+    switch (b.type) {
+      case 'heading': return `<h${b.level} id="${attribute(b.id)}">${line(b.inline)}<a class=anchor href="#${attribute(b.id)}" aria-label="${attribute(`Link to “${plain(b.inline)}”`)}"></a></h${b.level}>`;
+      case 'paragraph': return `<p>${line(b.inline)}</p>`;
+      case 'code': return code(b);
+      case 'rule': return '<hr>';
+      case 'image': return context.image?.(b) ?? '';
+      case 'quote': return `<aside class=note>${b.blocks.map(block).join('\n')}</aside>`;
+      case 'list': {
+        const tag = b.ordered ? 'ol' : 'ul';
+        const inside = blocks => (b.tight ? blocks.map(x => (x.type === 'paragraph' ? line(x.inline) : block(x))).join('\n') : blocks.map(block).join('\n'));
+        return `<${tag}${b.ordered && b.start !== 1 ? ` start=${b.start}` : ''}>\n${b.items.map(i => `<li>${inside(i)}</li>`).join('\n')}\n</${tag}>`;
+      }
+      case 'table': {
+        const head = b.head.some(c => c.length) ? `<thead><tr>${b.head.map(cell('th', b.align)).join('')}</tr></thead>\n` : '';
+        return `<div class=table tabindex=0 role=region aria-label="${attribute(plain(b.head.flat()) || 'Table')}"><table>\n${head}<tbody>\n${b.rows.map(r => `<tr>${r.map(cell('td', b.align)).join('')}</tr>`).join('\n')}\n</tbody></table></div>`;
+      }
+      case 'members':
+        return `<dl class=members>\n${b.items.map(m => `<div${m.id ? ` id="${attribute(m.id)}"` : ''}><dt><code>${context.code(m.code, 'mosaic')}</code></dt>${m.docs?.length ? `<dd>${line(m.docs)}</dd>` : ''}</div>`).join('\n')}\n</dl>`;
+      case 'html': return b.html;
+    }
+    throw new Error(`no HTML for ${b.type}`);
+  };
+  const code = b => {
+    const name = b.info ? `<figcaption>${escape(b.info)}</figcaption>` : '';
+    return `<figure class=code data-language="${attribute(b.language || 'text')}">${name}<pre tabindex=0><code>${context.code(b.text, b.language)}</code></pre></figure>`;
+  };
+  return blocks.map(block).filter(Boolean).join('\n');
+}
+
+/** The same blocks as Markdown, for programs that read. `link(href)` gives the address of a link. */
+export function markdown(blocks, context) {
+  const line = inlines => inlines.map(item).join('');
+  const safe = text => text.replace(/([\\`*[\]<])/g, '\\$1').replace(/(^|\s)_|_(?=\s|$)/g, match => match.replace('_', '\\_'));
+  const fence = text => (text.includes('`') ? ['`` ', ' ``'] : ['`', '`']);
+  const item = i => {
+    switch (i.type) {
+      case 'text': return safe(i.text);
+      case 'code': return fence(i.text).join(i.text);
+      case 'strong': return `**${line(i.children)}**`;
+      case 'em': return `*${line(i.children)}*`;
+      case 'break': return '  \n';
+      case 'image': return '';
+      case 'link': return `[${line(i.children)}](${context.link(i.href)})`;
+    }
+    throw new Error(`no Markdown for ${i.type}`);
+  };
+  const row = cells => `| ${cells.map(c => line(c).replace(/\|/g, '\\|')).join(' | ')} |`;
+  const block = b => {
+    switch (b.type) {
+      case 'heading': return `${'#'.repeat(b.level)} ${line(b.inline)}`;
+      case 'paragraph': return line(b.inline);
+      case 'code': {
+        const marks = /^```/m.test(b.text) ? '````' : '```';
+        return `${marks}${[b.language, b.info].filter(Boolean).join(' ')}\n${b.text}\n${marks}`;
+      }
+      case 'rule': return '---';
+      case 'image': return '';
+      case 'quote': return all(b.blocks).replace(/^/gm, '> ').replace(/^> $/gm, '>');
+      case 'list':
+        return b.items
+          .map((blocks, n) => {
+            const mark = b.ordered ? `${b.start + n}. ` : '- ';
+            return mark + blocks.map(block).filter(Boolean).join(b.tight ? '\n' : '\n\n').replace(/\n(?=[^\n])/g, `\n${' '.repeat(mark.length)}`);
+          })
+          .join(b.tight ? '\n' : '\n\n');
+      case 'table': return [row(b.head), `| ${b.align.map(a => ({ center: ':-:', end: '--:' })[a] ?? '---').join(' | ')} |`, ...b.rows.map(row)].join('\n');
+      case 'members': return b.items.map(m => `- ${fence(m.code).join(m.code.replace(/\s*\n\s*/g, ' '))}${m.docs?.length ? `: ${line(m.docs)}` : ''}`).join('\n');
+      case 'html': return b.markdown ?? '';
+    }
+    throw new Error(`no Markdown for ${b.type}`);
+  };
+  const all = blocks => blocks.map(block).filter(Boolean).join('\n\n');
+  return all(blocks);
+}
+
+/** The parts of a page for the search: `[{ id, title, text }]`. The first part is what stands before the first heading. */
+export function parts(blocks) {
+  const out = [{ id: '', title: '', text: '' }];
+  const add = text => text && (out.at(-1).text += (out.at(-1).text ? ' ' : '') + text.replace(/\s+/g, ' ').trim());
+  const block = b => {
+    if (b.type === 'heading') out.push({ id: b.id, title: plain(b.inline), text: '' });
+    else if (b.type === 'paragraph') add(plain(b.inline));
+    else if (b.type === 'quote') b.blocks.forEach(block);
+    else if (b.type === 'list') b.items.forEach(i => i.forEach(block));
+    else if (b.type === 'table') [b.head, ...b.rows].forEach(r => r.forEach(c => add(plain(c))));
+    else if (b.type === 'members') b.items.forEach(m => add(`${m.code} ${plain(m.docs ?? [])}`));
+    else if (b.type === 'html') add(b.text ?? '');
+  };
+  blocks.forEach(block);
+  return out;
+}

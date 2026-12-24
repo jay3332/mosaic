@@ -1,0 +1,21 @@
+// What the search looks through. The page loads it when somebody begins to search, and the script does the rest without a server.
+
+import { parts } from './render.mjs';
+
+/**
+ * `{ sections: [title], pages: [[path, title, section, parts]] }`, where each part is `[id, title, text]`. What a page is about stands in the
+ * first part. Texts are there in full, except for programs, which would make it ten times as large.
+ */
+export function searchIndex(site) {
+  const sections = [];
+  const number = title => (sections.includes(title) ? sections.indexOf(title) : sections.push(title) - 1);
+  const pages = [];
+  for (const page of site.pages.values()) {
+    if (page.kind === 'landing') continue;
+    const inside = page.search ?? parts(page.blocks);
+    if (page.kind === 'program') inside.forEach(p => (p.text = p.text.slice(0, 300)));
+    if (page.lead) inside[0].text = `${page.lead} ${inside[0].text}`;
+    pages.push([page.path, page.title, number(page.kindName ?? page.section?.title ?? ''), inside.filter(p => p.id || p.text).map(p => [p.id, p.title, p.text])]);
+  }
+  return { sections, pages };
+}
