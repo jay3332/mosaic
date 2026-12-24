@@ -1,5 +1,5 @@
 # What the review of the package builder found
-Status: ready
+Status: working
 Updated: 2026-12-24 22:53 UTC
 Paths: as on the board (`crates/mosaic_bundle`), and small changes in `mosaic_image` and `mosaic_base`, see *For others*
 
@@ -88,6 +88,5 @@ None that stop anything. For the user, as before: who has the certificates? And 
 
 - **`mosaic_image`** (`200941f`): `left_out` names what of an SVG isn't drawn.
 - **`mosaic_base`**: the shared branch moved `decompose` there while I corrected it. In the merge, the order of accents and its table went along. `mosaic_package` sorts accents itself, which does no harm.
-- **`mosaic_package`**: `names_that_are_the_same_elsewhere` fails on a Mac, on the shared branch too: `ß` and `ss` are one name there. That is a mistake in the rule and not only in the test, because such a version can't be put on the disk of a Mac.
 - **`mosaic build`**: `Options` has `windows_dlib` and `windows_metadata`, `FileType` has `identifier`, `Package` has `glibc`, `libraries` and `warnings`. Call `App::check` before compiling, and print the last three. An app with files needs `Kind::Msi` on Windows.
 - **`mosaic_shell`**: nothing asks for the camera, the microphone, the place, photos, contacts, calendars or Bluetooth while an Android app runs, so declaring them isn't enough. The review says so too.
