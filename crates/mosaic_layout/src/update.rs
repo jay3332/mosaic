@@ -350,7 +350,8 @@ impl<I: Copy + Eq> Layout<I> {
                 && matches!(root.wants.x(), Extent::Auto | Extent::Hug)
             {
                 // The window limits its height too, and so the width that goes with that.
-                let most = self.window.height.max(root.limits_y().0);
+                let window = self.window.height.max(root.frame_y());
+                let most = window.max(root.limits_y().0);
                 width = width.min(root.width_for(most));
             }
             width.min(space).max(root.limits_x().0).max(root.frame_x())

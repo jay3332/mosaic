@@ -1,6 +1,6 @@
-// Opens pages written by the `css_pages` example of `mosaic_layout` in Chromium and compares the boxes.
+// Opens pages written by the `css_pages` example of `mosaic_layout` in a browser and compares the boxes.
 // See README.md in this directory.
-const { chromium } = require('playwright');
+const { launch } = require('./browser.js');
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -9,14 +9,14 @@ const path = require('path');
 // Text and borders are laid out in steps of 1/64 px, and Chromium rounds borders to whole pixels.
 const TOLERANCE = 0.6;
 
-const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, workspace: path.join(__dirname, '../..') };
+const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, browser: 'chromium', workspace: path.join(__dirname, '../..') };
 for (let i = 2; i < process.argv.length; i += 2) {
   const name = process.argv[i].replace(/^--/, '');
   if (!(name in options)) {
     console.error(`unknown option ${process.argv[i]}; options are ${Object.keys(options).map(o => '--' + o).join(' ')}`);
     process.exit(2);
   }
-  options[name] = name === 'workspace' ? process.argv[i + 1] : Number(process.argv[i + 1]);
+  options[name] = typeof options[name] === 'number' ? Number(process.argv[i + 1]) : process.argv[i + 1];
 }
 
 // Runs in the page: gives every window its size and returns the trees with boxes that differ.
@@ -25,13 +25,19 @@ function check(tolerance) {
   const windows = [...document.querySelectorAll('.window')];
   const wrong = [];
   let compared = 0;
+  // Every view has the class `m`, and so has the container inside of a scroll.
+  const isView = element => element.classList.contains('m') && !('in' in element.dataset);
+  const viewsIn = element => [...element.querySelectorAll('.m')].filter(isView);
+  const scrollerOf = view => [view, view.firstElementChild].find(at => at?.matches('.Sy, .Sx, .Sb'));
   const round = list => list.map(v => Math.round(v * 100) / 100).join(' ');
   const outline = (view, w) => {
     let depth = 0;
-    for (let at = view.parentElement.closest('.m'); at && w.contains(at); at = at.parentElement.closest('.m')) depth++;
-    const words = view.classList.contains('scroll') || view.querySelector('.m') ? [] : [...view.querySelectorAll('i')].map(i => i.offsetWidth);
+    for (let at = view.parentElement; at !== w; at = at.parentElement) depth += isView(at);
+    const scroll = scrollerOf(view), words = scroll || view.querySelector('.m') ? [] : [...view.querySelectorAll('i')].map(i => i.offsetWidth);
     const picture = view.localName === 'img' ? `${view.naturalWidth}x${view.naturalHeight}` : view.localName === 'svg' ? 'svg' : '';
-    const inner = view.classList.contains('scroll') || view.classList.contains('limit') ? ` [${view.firstElementChild.className} ${view.firstElementChild.style.cssText}]` : '';
+    const helpers = [];
+    for (let at = view.firstElementChild; at && (view.classList.contains('limit') || scroll) && !isView(at); at = at.firstElementChild) helpers.push(at);
+    const inner = helpers.map(at => ` [${at.className} ${at.style.cssText}]`).join('');
     const text = words.length ? ` words ${words.join(' ')} high ${view.querySelector('i').offsetHeight}` : '';
     return `${'  '.repeat(depth)}<${view.getAttribute('class')}> ${picture} ${view.getAttribute('style')}${inner}${text}`;
   };
@@ -64,14 +70,14 @@ function check(tolerance) {
     });
     windows.forEach((w, i) => {
       const { scrolls } = expected[i].windows[size];
-      [...w.querySelectorAll('.scroll')].forEach((view, j) => {
-        view.firstElementChild.scrollTo({ left: scrolls[j * 2], top: scrolls[j * 2 + 1], behavior: 'instant' });
+      [...w.querySelectorAll('.Sy, .Sx, .Sb')].forEach((scroller, j) => {
+        scroller.scrollTo({ left: scrolls[j * 2], top: scrolls[j * 2 + 1], behavior: 'instant' });
       });
     });
     windows.forEach((w, i) => {
       const { width, height, boxes, skip } = expected[i].windows[size];
       if (skip) return;
-      const views = [...w.querySelectorAll('.m')];
+      const views = viewsIn(w);
       const origin = (views[0].classList.contains('L') ? views[0] : w).getBoundingClientRect();
       let bad = views.length * 4 === boxes.length ? 0 : 1;
       const results = views.map((view, j) => {
@@ -102,20 +108,21 @@ async function main() {
   const run = spawnSync('cargo', args, { cwd: options.workspace, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
   if (run.status !== 0) process.exit(2);
   const pages = run.stdout.trim().split('\n');
-  const browser = await chromium.launch();
+  const browser = await launch(options.browser);
   let wrong = [];
   let compared = 0, trees = 0;
   const work = async () => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const page = await browser.newPage();
     for (let file = pages.pop(); file; file = pages.pop()) {
       await page.goto('file://' + file);
-      await page.evaluate(() => Promise.all([...document.images].map(i => i.decode())));
-      const result = await page.evaluate(check, TOLERANCE);
+      await page.run(() => Promise.all([...document.images].map(i => i.decode())).then(() => {}));
+      const result = await page.run(check, TOLERANCE);
       wrong.push(...result.wrong);
       compared += result.compared;
       trees += result.trees;
       fs.unlinkSync(file);
     }
+    await page.close();
   };
   await Promise.all(Array.from({ length: options.jobs }, work));
   await browser.close();

@@ -2,6 +2,7 @@
 
 The web target leaves layout to the browser. This document says which CSS gives the same boxes as [section 10 of language.md](language.md#10-layout-model), which `mosaic_layout` computes on every other target.
 It is meant to be followed literally: [`tests/css`](../../tests/css/README.md) reads the style sheet below out of this file, gives random trees the classes described here, and compares every box in a browser with the engine.
+Boxes are the same in Chromium, Firefox and Safari except where [the end of this document](#where-a-browser-differs) says so.
 
 Contents: [Parts](#parts) · [Stylesheet](#stylesheet) · [Classes of a view](#classes-of-a-view) · [Containers](#containers) · [Other views](#other-views) · [What a view says about its content](#what-a-view-says-about-its-content) ·
 [When things change](#when-things-change) · [Properties and their CSS](#properties-and-their-css) · [Why](#why) · [Where a browser differs](#where-a-browser-differs)
@@ -13,11 +14,13 @@ The CSS of a view has two parts.
 - **Classes** say what kind of size and place a view has. Their rules are in one fixed style sheet, because what a size means in CSS depends on the kind of the parent: `.R > .fx` is a filling child of a row, `.C > .fx` one of a column.
 - **Values** are the numbers: `width: 320px`, `gap: 8px`, `--fx: 2`. They are inline styles, or rules made by the compiler.
 
-Values must win over the style sheet, except over its `!important` rules. Inline styles do. When values are rules, put the style sheet into a cascade layer (`@layer layout { … }`) and the values outside of it.
+Values must win over the style sheet, except over its `!important` rules. So the style sheet is in a cascade layer (`@layer{…}`), and everything else outside of it: rules in a layer lose against others however strong their selectors are, and their `!important` still wins. The reset of the browser's own elements goes into the same layer, before the style sheet.
 
 The `<body>` has the class `C` and is as large as the window, so the outermost view is laid out like the only child of a `Column` of that size.
 
 The class of a container must be on the parent element of its children's elements. Nothing may stand between them, except where this document says so. Comments and empty text nodes are fine.
+
+Most views are one element. A few are two or three: text that is cut, `TextInput`, `Scroll`, and a `Grid` with `.fit` and limits. Then *the view* is the outermost one. It has the classes and values of the tables below, and everything that its parent looks at.
 
 ## Stylesheet
 
@@ -28,9 +31,9 @@ The class of a container must be on the parent element of its children's element
 /* Containers: rows, columns, and boxes and grids, whose children have cells. */
 .R { display: flex; align-items: center; }
 .C { display: flex; flex-direction: column; align-items: stretch; }
-.B { display: grid; align-items: stretch; justify-items: stretch; }
+.B { display: grid; align-items: normal; justify-items: stretch; }
 .flow { flex-wrap: wrap; align-content: flex-start; }
-.box { grid-template: 100% / 100%; }
+.box { grid-template: minmax(0, 1fr) / 100%; }
 .box > .m { grid-area: 1 / 1 !important; }
 .grid { grid-auto-rows: minmax(max-content, auto); align-content: start; }
 
@@ -47,11 +50,17 @@ The class of a container must be on the parent element of its children's element
 .limit { display: grid; grid-template: 100% / 100%; }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
+/* What is inside of `.cut`: text, and fields, which cover its padding. */
+.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; }
+.clip { white-space: pre; overflow: clip; }
+.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; margin: 0; padding: inherit; border: 0; }
+.cut > textarea { field-sizing: content; min-height: 100%; max-height: 100%; }
+.area { grid-auto-rows: minmax(0, 1fr); }
+
 /* Scrolls: what scrolls, S…, is a plain block around the container of the children, X Y Z. `.scroll` is an element around both. */
 .Sy { overflow: hidden auto; }
 .Sx { overflow: auto hidden; }
 .Sb { overflow: auto; }
-.Y { --base: 0px; }
 .Sy > .Y.fy { min-height: 100%; }
 .Sx > .X { width: max-content; min-width: 100%; height: 100%; }
 .Sb > .Z { width: max-content; min-width: 100%; }
@@ -77,10 +86,11 @@ The class of a container must be on the parent element of its children's element
 
 .R > .Sy:not(.w), .R > .Sy.fl { min-width: min-content; }
 
-/* Heights. */
+/* Heights. A picture's follows from its width, in Safari only with `auto`. That would be stretched in a row with `str`. */
 .hy { height: fit-content; }
-.C > .fy { flex: var(--fy) 1 var(--base, 0%); }
-.R > .hy, .hy:not(.fl), .Sy.Y, .L { --base: 0%; }
+.pic.hy { height: auto; }
+.R.str > .pic.hy:not(.as), .X > .pic.hy:not(.as) { align-self: start; }
+.C > .fy { flex: var(--fy) 1 0%; }
 .R > .fy { align-self: stretch; }
 .B > .fy { height: 100%; }
 .R > .st, .B > .st:not(.fl) { align-self: stretch; }
@@ -92,7 +102,8 @@ The class of a container must be on the parent element of its children's element
 
 /* `fill`. */
 .R > .fl { flex: var(--fl) 1 0%; width: auto !important; }
-.C > .fl { flex: var(--fl) 1 var(--base, 0%); height: auto !important; }
+.C > .fl { flex: var(--fl) 1 0%; height: auto !important; }
+.Sy > .Y > .fy, .Sy > .Y > .fl { flex-basis: 0px; }
 .B > .fl { width: 100% !important; height: 100% !important; }
 
 /* Scrolls, and what holds them, shrink. */
@@ -113,8 +124,23 @@ The class of a container must be on the parent element of its children's element
 .C > .pic.fl:not(.w, .icon), .C > .pic.fl.wr:not(.icon) { width: 100% !important; }
 .icon { contain: size; contain-intrinsic-size: var(--icon); }
 
+/* Canvases: the view itself, or `.over` in it. `.rel` is what elements that don't take part in layout are placed in. */
+.rel { position: relative; }
+canvas { display: block; contain: size; }
+.over { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: inherit; }
+.B:not(.al) > canvas:not(.hy, .as) { align-self: stretch; }
+
+/* The width of a picture with a height in px follows from that, in Safari only with `auto`. A cell has room for it only with `min-width: auto`. */
+.wr { width: auto; }
+.B > .wr { min-width: auto; }
+.C:not(.al) > .wr:not(.as) { align-self: start; }
+.B:not(.al) > .wr:not(.as) { justify-self: start; }
+
+/* Firefox measures these wrong where they are stretched, as they are without `al` around them. */
+.C:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .pic:not(.w, .hx, .as) { width: 100%; }
+
 /* Layers. --gx and --gy are what stays free at the edges of the window, --aw and --ah the size that percentages are of. */
-.L { position: fixed; inset-block-start: 0; inset-inline-start: 0; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
+.L { position: fixed; inset-block: 0 auto; inset-inline: 0 auto; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
 .L { width: max-content; max-width: calc(100% - var(--gx)); max-height: calc(100% - var(--gy)); }
 .L.lx { width: 100%; }
 .L.ly { height: 100% !important; }
@@ -152,7 +178,7 @@ Words used in the tables:
 
 | `width` | and | Classes | Values |
 |---|---|---|---|
-| own | height is px, `Image` without `aspect` | `w wr` | `width: max-content` |
+| own | height is px, `Image` without `aspect` | `w wr` | `width: max-content` with `min_width` in a `Box` or `Grid` |
 | own | height is px, has a ratio | `w wr` | `width: calc(H * ratio)`. `H` is the height after `max_height` and `min_height`, and at least the frame. The ratio is `aspect`, or 1 for an `Icon` |
 | own | `Icon` | `w` | `width:` its size plus the frame |
 | own | `Image` that covers | `fx` | |
@@ -168,6 +194,7 @@ Words used in the tables:
 | `height` | and | Classes | Values |
 |---|---|---|---|
 | own | `Image` without `aspect` | `hy` | |
+| own | `Icon` with a width that is own or px, and no `fill` | `h` | `height: calc(W / ratio)`. `W` is the width after `max_width` and `min_width`, and at least the frame. The ratio is `aspect` or 1 |
 | own | has a ratio | `hy ratio` | `--ratio:` `aspect`, or 1 for an `Icon` |
 | `.auto` | content fills y | `fy` | |
 | `.auto` | content holds a scroll, and neither `align_self` nor `max_height` is set | `st` | |
@@ -192,7 +219,7 @@ Words used in the tables:
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
-| Padding | | `padding-block: top bottom; padding-inline: start end`. Not for a [`Scroll`](#scroll) |
+| Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
 | Borders | | `border-block-width: top bottom; border-inline-width: start end` |
 
 `offset_x` and `offset_y` don't take part in layout: `translate: calc(x * var(--dir, 1)) y`, with `--dir: -1` in right-to-left content. `z` is `z-index`.
@@ -204,20 +231,22 @@ Words used in the tables:
 | `.start` | `start` | `start` | `center` |
 | `.center` | `center` | `center` | `center` |
 | `.end` | `end` | `end` | `center` |
-| `.stretch` | `stretch` | `stretch` | `stretch` |
+| `.stretch` | `stretch` | `normal` | `normal` |
 | `.baseline` | `start` | `first baseline` | `first baseline` |
 | `.top_start` `.top` `.top_end` | `start` `center` `end` | `start` | `start` |
 | `.bottom_start` `.bottom` `.bottom_end` | `start` `center` `end` | `end` | `end` |
+
+`normal` stretches like `stretch`, but not pictures. For `align_self: .stretch`, an `Image` or `Icon` needs `--ay: start`, and `--ax: start` with `wr`; a `<canvas>` needs `--ay: stretch`.
 
 ### Containers
 
 | Kind | Classes | Values, when set |
 |---|---|---|
-| `Row` | `R`; `bl` with `align: .baseline` | `gap`, `align-items:` down, `justify-content` |
-| `Flow` | `R flow`; `bl` with `align: .baseline` | `gap: 4px 8px` (`line_gap` or else `gap`, then `gap`), `align-items:` down, `justify-content` |
-| `Column` | `C` | `gap`, `align-items:` across, `justify-content` |
-| `Box` | `B box` | `align-items:` down (`start` for `.baseline`), `justify-items:` across |
-| `Grid` | `B grid`, and `cN` for a count or list of N columns or `fit`; `bl` with `align: .baseline` | `gap: 4px 8px` (`line_gap` or else `gap`, then `gap`), `align-items:` down, `justify-items:` across, `align-content: stretch` when `align` is `.stretch` or not set, `grid-template-columns` |
+| `Row` | `R`; `bl` with `align: .baseline`, `str` with `.stretch` | `gap`, `align-items:` down, `justify-content` |
+| `Flow` | `R flow`; `bl` and `str` as for a `Row` | `gap: 4px 8px` (`line_gap` or else `gap`, then `gap`), `align-items:` down, `justify-content` |
+| `Column` | `C`; `al` when `align` is set to something that isn't `.stretch` | `gap`, `align-items:` across, `justify-content` |
+| `Box` | `B box`; `al` as for a `Column` | `align-items:` down (`start` for `.baseline`), `justify-items:` across |
+| `Grid` | `B grid`, and `cN` for a count or list of N columns or `fit`; `al` as for a `Column`; `bl` with `align: .baseline` | `gap: 4px 8px` (`line_gap` or else `gap`, then `gap`), `align-items:` down, `justify-items:` across, `align-content: stretch` when `align` is `.stretch` or not set, `grid-template-columns` |
 | `Scroll`, `Layer` | See [Scroll](#scroll) and [Layer](#layer) | |
 
 `justify` is `justify-content`: nothing for `.start`, `safe center`, `safe end`, `space-between`, `space-around`, `space-evenly`.
@@ -234,24 +263,39 @@ A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is 
 
 ### Other views
 
-**Text** is a block element with the text inside: `white-space: pre-wrap; overflow-wrap: break-word`. An empty one is still one line high: `:empty::before { content: "\200b" }`.
+**Text** is a block element with the text inside: `white-space: pre-wrap; overflow-wrap: break-word`. An empty one is still one line high: `:empty::before { content: "\200b" }`. With `max_lines: 3` it also has `overflow: clip` and `max-height: 3lh`, plus its padding and border: `calc(3lh + 16px)`.
 
-With `overflow: .ellipsis` or `.clip` it is two elements. The outer one is the view and also has the class `cut`; the inner one has `overflow: hidden` and
+With `overflow: .ellipsis` or `.clip` it is two elements. The view also has the class `cut`, and in it is an element for the text:
 
-- for one line, `white-space: nowrap`, and `text-overflow: ellipsis` for `.ellipsis`;
-- for more, `display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: n` for `.ellipsis`, and `max-height: calc(n * 1lh)` for `.clip`.
+| `overflow` | Class | Values |
+|---|---|---|
+| `.ellipsis`, one line | `ell` | |
+| `.ellipsis`, `max_lines: 3` | `ell` | `-webkit-line-clamp: 3; word-break: normal` |
+| `.clip` | `clip` | `max-height: 3lh` with `max_lines: 3` |
 
-**TextInput** is two elements. The outer one is the view and also has the class `cut`; the inner one is the `<input>` or `<textarea>` with `display: block; width: 160px; min-width: 100%; max-width: 100%`, no margin, border or padding, and `field-sizing: content` for a `<textarea>`.
+```html
+<p class="m cut"><span class="ell">A long title</span></p>
+```
+
+One element is enough for `.ellipsis` where one character more or less doesn't matter: `<p class="m ell" style="min-width: 0">` can shrink to nothing as well, but the views around it count one character as its least width instead of 0.
+
+**TextInput** is two elements. The view also has the class `cut`, and `area` when it is `multiline`. In it is the `<input>` or `<textarea rows=1>`, with the padding of the view as a negative margin:
+
+```html
+<div class="m cut" style="padding-block: 8px; padding-inline: 12px"><input style="margin-block: -8px; margin-inline: -12px"></div>
+```
+
+The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. A `<textarea>` is as high as its text, and scrolls when the view is lower.
 
 **Image** is an `<img>`. It says how the picture fits into its box with `object-fit`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
 **Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes.
 
-**Canvas** is a `<div>` with `position: relative`, and in it a `<canvas>` with `position: absolute; inset: 0; width: 100%; height: 100%`, so that its pixels don't count as content.
+**Canvas** is a `<canvas>`. The style sheet has the rules that make it ask for no room, whatever its `width` and `height` attributes are. With `aspect` it is two elements, because browsers size replaced elements with a ratio by other rules: the view is a `<div>` that also has the class `rel`, and the `<canvas>` in it has the class `over`.
 
 **Platform** views are a `<div>` with the class `cut` around whatever the native component makes.
 
-**Custom layouts** are a `<div>` with `position: relative`. Its children are `position: absolute` and get `inset-inline-start`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
+**Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline-start`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
 
 - In CSS the content of the element is empty, so its widths are given to it: `display: grid; grid-template-columns: minmax(Lpx, Npx)`. `N`, the natural width, is what `arrange` returns with unlimited width, or the natural width of the widest child when that is unlimited too. `L` is the least width of the widest child.
 - Children that aren't placed get `visibility: hidden` and no size.
@@ -259,21 +303,59 @@ With `overflow: .ellipsis` or `.clip` it is two elements. The outer one is the v
 
 ### Scroll
 
-Two elements. The outer one is the view: it has the size, limits and border, and the class `scroll`, with `cut` when it scrolls horizontally or both ways. The inner one scrolls. It has the padding and is the container of the children, and it doesn't have `m`.
+A `Scroll` consists of three parts:
 
-| `axis` | Inner element |
-|---|---|
-| `.vertical` | `C Sy` |
-| `.horizontal` | `R Sx` |
-| `.both` | `C Sy Sb` |
+- **the view**, which has the size, the limits, the border and the look,
+- **what scrolls**, which is a plain block: a flex container or grid that scrolls is laid out twice, see [Why](#why),
+- **the content**, which has the padding and is the container of the children.
 
-With padding, the inner element also gets the padding as negative numbers, because views stick to the edge and not to the padding: `--kt: -12px` for the top and `--kb` for the bottom unless the axis is `.horizontal`, `--ks` and `--ke` for start and end unless it is `.vertical`. Edges without padding are left out.
+| `axis` | What scrolls | Content |
+|---|---|---|
+| `.vertical` | `Sy` | `m C Y` |
+| `.horizontal` | `Sx` | `m R X` |
+| `.both` | `Sy Sb` | `m C Y Z` |
 
-Scroll bars must not take space: `scrollbar-width: none`, with a thumb drawn over the content, or the overlay scroll bars of the system.
+The content also has `fy` when a child fills y, except in a horizontal `Scroll`. It has no other classes or values besides its padding.
+
+**Three elements** are right everywhere. The view has the class `scroll`, and `cut` when the axis is `.horizontal` or `.both`:
+
+```html
+<div class="m scroll …"><div class="Sy"><div class="m C Y" style="padding-block: 8px; padding-inline: 12px">…</div></div></div>
+```
+
+**Two elements** are enough for most vertical ones: the view scrolls itself, and has the class `Sy` in place of `scroll`.
+
+```html
+<div class="m Sy …"><div class="m C Y" style="padding-block: 8px; padding-inline: 12px">…</div></div>
+```
+
+This gives the same boxes when all of the following is true:
+
+- The parent is a `Column`, a `Layer` or the window; or a `Row` or `Flow`, and the `Scroll` has no `max_width`.
+- `min_height` isn't set, or no child fills y.
+- `sticky` isn't set, because `Sy` sets `--kt` and the like for what is in it.
+- There is something in it. Otherwise its baseline is its upper edge and not the lower one, which only matters in something that is aligned by `.baseline`.
+
+In both, a `Column` that is the only child can be the content itself: `<div class="m Sy …"><div class="m C Y …">`, with the classes and values that it has anyway and `Y`. The `Scroll` must have no padding, and the `Column` a width that is `.auto` or `.fill`, a height that is `.auto`, `.hug` or `.fill` with a weight of at least 1, and no `fill`, `aspect`, limits, `align_self` or `sticky`.
+
+**The content scrolls itself** where the size of a child depends on the size of what scrolls, in a way that a block can't express. The view is as with three elements, and in it is one element with the classes `C Y Sy`, `R X Sx` or `C Y Z Sy Sb`, without `m` and `fy`. It is needed
+
+- for a child with a height in `%` in a vertical `Scroll`, a width in `%` in a horizontal one, and either in one that scrolls both ways, unless it is filled along that axis;
+- in the first and last case also for a height in `%` further inside, through any number of `Row`s, `Flow`s and `Column`s, up to one with a height of its own: in px or from `aspect`, and not filled;
+- in the same cases for a `Column` in the scroll, directly or as far inside, in which several children fill y, or one with a weight below 1;
+- in the same cases for a child that fills y and has a `min_height`, or is an `Icon`, or is a `Box` that has a child with a `min_height` or an `Icon`;
+- in a horizontal `Scroll` for a child that fills x and has a `min_width`;
+- with `.both`, also when there is more than one child, or one with `align_self` or `min_width`.
+
+Here views would stick to the padding instead of the edge. So the element gets the padding as negative numbers too: `--kt: -12px` for the top and `--kb` for the bottom unless the axis is `.horizontal`, `--ks` and `--ke` for start and end unless it is `.vertical`. Edges without padding are left out.
+
+Which of the three it is never changes while the program runs. The compiler takes the last one if a child that needs it can be there.
+
+Scroll bars must not take space. The system's are fine where they lie over the content. Elsewhere it is `scrollbar-width: none` and a thumb that the program draws over the content; with the browser's own bars the content is narrower than on other targets.
 
 ### Layer
 
-A `Layer` is a container like `Column` with other sizes. Whatever it is written in, it is laid out in the window. Its element has the classes `m C L` and these in place of the ones above:
+A `Layer` is a container like `Column` with other sizes. Whatever it is written in, it is laid out in the window. Its element has the classes `m C L`, `al` as for a `Column`, and these in place of the ones above:
 
 | Classes | When | Values |
 |---|---|---|
@@ -287,9 +369,19 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 
 - `align` is `align-items:` across, as for a `Column`. Padding, borders and minimums are as for other views.
 - `max_width: 480px` is `max-width: min(100% - var(--gx), 480px)`, and `max_height` the same with `--gy`.
-- `gap` is not a CSS property here. For the anchors in the window it keeps the layer away from the edges: `--gx` and `--gy` are twice the gap for `.window`, and for the others the gap along each axis whose edge they name: `--gy` for `.window_top`, both for `.window_top_end`.
-- For the anchors that refer to the parent, the script sets `--aw` and `--ah` to the size of the parent in px, because percentages are of that.
+- `gap` is not a CSS property here. For the anchors in the window it is the space that stays free at the edges, and the layer gets smaller with it. These two are values that the program sets, not the script that places the layer:
+
+| `anchor` | `--gx` | `--gy` |
+|---|---|---|
+| `.window` | twice the gap | twice the gap |
+| `.window_top`, `.window_bottom` | | the gap |
+| `.window_start`, `.window_end` | the gap | |
+| `.window_top_end`, `.window_bottom_end` | the gap | the gap |
+| all others | | |
+
+- `--aw` and `--ah` are what percentages in `width` and `height` are of. The style sheet sets them to the window without that space. For the anchors that refer to the parent, and only for those, the script sets them to the size of the parent in px before it measures the layer.
 - The script also sets `inset-inline-start` and `inset-block-start`, as `mosaic_layout::place_layer` finds them: beside the parent, on the other side when it doesn't fit and there is more room, and inside the window. They have no influence on the size.
+- An element with `popover`, or a `<dialog>`, needs a rule that hides it while it is closed, as `.C` wins over the browser's: `[popover]:not(:popover-open, :modal) { display: none }`.
 
 ## What a view says about its content
 
@@ -322,7 +414,7 @@ An `Image` that covers, or is filled y, is different: it fills x only for a pare
 - **Values** can change at any time without touching anything else.
 - **Kinds of sizes**, as when `width` goes from `.auto` to `320px`, change the classes of that view, and the facts it tells its parent.
 - **Children** that come and go may change facts. The script needs this only for a container with an `.auto` size (or a `Scroll`) whose children aren't all known at build time. Such a container counts its children for each fact. When a count leaves or reaches 0, it changes its own
-  classes and tells its parent, which stops as soon as nothing changes. For everything else the compiler writes the classes down.
+  classes (for a `Scroll` also the `fy` of its content) and tells its parent, which stops as soon as nothing changes. For everything else the compiler writes the classes down.
 - **A slot or a `for`** in a container whose size isn't `.auto` needs nothing, because the facts end there.
 - **`when` with conditions that CSS checks itself** (`hovered`, `window.width`) can't change classes. The rule contains what the style sheet says for the classes that the view would have, for the kind of the parent, and resets what it says for the ones it wouldn't. If that would change what the parent is told, the condition is checked in JavaScript instead.
 - **Queries for `self.width`** need `container-type: inline-size`, which makes the natural and least width of the content 0. Use it only when nothing around the view asks for them: its width is px, or every container around it, up to one of a fixed width, stretches or fills. Otherwise use a `ResizeObserver`.
@@ -342,7 +434,7 @@ What the classes come down to. `—` means that nothing is written.
 | `Column` | — | `height: fit-content` | `height: 320px` | `height: 50%` | `flex: 2 1 0%` | `flex: 2 1 0%; height: auto` |
 | `Box`, `Grid` | — | `height: fit-content` | `height: 320px` | `height: 50%` | `height: 100%` | see above |
 
-In a `Column` everything else has `flex: none`, and what holds a scroll has `flex-shrink: 1; min-height: 0`.
+In a `Column` everything else has `flex: none`, and what holds a scroll has `flex-shrink: 1; min-height: 0`. `Image`s and `Icon`s with a height of their own have `height: auto`.
 
 ## Why
 
@@ -350,11 +442,16 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 
 - **`flex: 2 1 0%`, not `flex: 2`.** Filling children start from nothing but their frame, and no `min-width: 0` is set: the automatic minimum of CSS is the least width of the content, which is exactly the floor in section 10. The percentage makes the basis act as `auto` in a column of no given height, so its content isn't crushed.
 - **`flex-shrink: 0` for `w`.** Fixed sizes never shrink. A row shrinks all others in proportion to their natural width without the frame, down to their least width, which is what flex does.
-- **Text that is cut has two elements.** With `overflow: hidden` on the item itself, the item could shrink to 0, but the row around it would still count the whole text as its least width, and so would everything further out. `minmax(0, 1fr)` in a grid around it has a least width of 0 and the natural width of the text.
-- **`TextInput` has two elements** for the same reason, and because browsers have rules of their own for the least width, the baseline and percentages of form controls.
-- **A `Scroll` has two elements.** A flex item that scrolls has a least size of 0, but in its ancestors its content still counts. Padding of the scrolling element is the other reason: it scrolls with the content, and must not limit how small the scroll can get.
+- **Text that is cut has two elements.** With `overflow: hidden` on the item itself, the item could shrink to 0, but the row around it would still count the text in its least width, and so would everything further out. `minmax(0, 1fr)` in a grid around it has a least width of 0 and the natural width of the text.
+- **`ell` is `line-clamp` even for one line.** `white-space: nowrap` with `text-overflow` makes one space of several and of line breaks, or with `pre` shows no "…" after the first line of a text that has two. `word-break: break-all` fills the line up to the "…" instead of stopping after the last whole word.
+- **`TextInput` has two elements** for the same reason as text, and because browsers have rules of their own for the least width, the baseline and percentages of form controls. `min-width: 100%` wins over the `width: 160px` that gives the view its natural width.
+- **The padding of a `TextInput` is on both elements.** On the view alone, a click on it wouldn't reach the field. On the field alone, the view could get smaller than its padding.
+- **What scrolls is a plain block.** In Chromium a flex container of a given height lays out its children twice, once to find their height and once with it, and everything inside too. For what scrolls that is the whole content, after every change of a size in it. With a block around a column that hugs, only the row that changed is laid out again, and the others move. A change of the height of one row takes about 0.1 ms instead of 0.5 in a list of 100, and 0.6 to 1 ms instead of 6 to 7 in one of 1,000 (Chromium 159, processor time for the page of `tests/css/speed.js`). In Firefox and WebKitGTK no such difference could be measured.
+  `min-height: 100%` on the content, for children that fill, costs one more pass of its direct children when the scroll itself changes its size, so it is there only with `fy`.
+- **The view and what scrolls are two elements in most containers**, because the least size of something that scrolls is 0 in a grid, and in a flex container only for itself: in containers further out its content still counts. Two are enough in a column, where only the least width matters, and `.R > .Sy { min-width: min-content }` gives it back in a row.
+- **`flex-basis: 0px` in a vertical scroll.** Children share the visible part and have at least their own height. With `0%` the browser takes the height of their content as the basis there, and the shares would be on top of that.
 - **`Scroll` and definite sizes.** Something scrolls only if its height is limited. `flex-shrink: 1; min-height: 0` on all views from the scroll outwards (`s`) passes on the limit through columns, `align-self: stretch` (`st`) through rows, boxes and grids. It ends at a height in px, which is a limit itself.
-- **`.box { grid-template: 100% / 100% }`** makes percentages and `.fill` in a `Box` mean the box. With `auto` tracks a child that is too large would make the cell larger than the box, and `.center` would center in that.
+- **`.box { grid-template: minmax(0, 1fr) / 100% }`** makes percentages and `.fill` in a `Box` mean the box. With `auto` tracks a child that is too large would make the cell larger than the box, and `.center` would center in that. `100%` as the height of the row is the same in Chromium, but not in Firefox when the box hugs.
 - **`minmax(0, 1fr)`**: a plain `1fr` can't be narrower than its content, so columns of the same weight would have different widths.
 - **`.grid { grid-auto-rows: minmax(max-content, auto) }`**: rows hug. With `auto` alone, a row with a scroll or picture in it would get lower than its content when the grid has too little height.
 - **`span min(var(--span), var(--in))`**: a span of more columns than there are would add columns.
@@ -366,9 +463,10 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **A `Layer` has `width: max-content`.** With `auto` its width would depend on how far from the edge of the window it starts.
 - **`cover` has `contain: size`**: a picture that fills its place must not make the place larger. Without it, the height of a row would follow from the picture that is meant to follow the row.
 - **`!important`** after `fl`: `fill` wins over `width` and `height` along the main axis, which the child can't know. The other one, on `.box > .m`, wins over spans.
-- **`--kt` and the like.** A browser subtracts the padding of the scrolling element, so without `--kt: -12px` a view would stick 12px below the edge. They are custom properties because a sticky view can be anywhere in the scroll, and each scroll sets all of them again so that nothing comes from one further out.
+- **`--kt` and the like.** Where the content scrolls itself, a browser subtracts its padding, so without `--kt: -12px` a view would stick 12px below the edge. They are custom properties because a sticky view can be anywhere in the scroll, and each scroll sets all of them again so that nothing comes from one further out.
   `auto`, for the axis along which it doesn't scroll, keeps a view from being moved when it sticks out there.
-- **`.cut` has `grid-auto-rows: max-content`**, so that text in a view that is lower than a line keeps its height and its baseline.
+- **`al`, `str` and `normal`** are there for pictures and views with `aspect`. Where these are stretched, Firefox takes the wrong side as given, so they get `width: 100%` instead, which only the parent's `align` allows. Safari needs `height: auto` for a picture's height to follow from its width, and that would be stretched in a row.
+- **`.cut` has `grid-auto-rows: max-content`**, so that text in a view that is lower than a line keeps its height and its baseline. `area` replaces that with `minmax(0, 1fr)`: a `<textarea>` is as high as its view.
 
 Right-to-left needs nothing but `dir="rtl"`: all properties here are logical.
 
@@ -378,7 +476,15 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 
 - **Lines that exactly fit.** Where a width comes out of a division, as in a grid of three columns, text or a `Flow` that fits exactly may still wrap, or the other way around, because of 1/64 px. This happens in about 1 of 20,000 random trees, and `tests/css` reports them separately.
 - **What sticks out.** A browser also scrolls to things that stick out of the views in a scroll. The engine doesn't count them. A program has them only where `mosaic check` reports that something overflows, or with `offset_x` and `offset_y`.
-- **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case.
+- **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case. With `align: .baseline` around it, one whose first line begins below its lower edge stands on that edge.
 - **Pictures that can't be loaded** have the size 0 in the engine. A browser may show the `alt` text in place of one, which takes space.
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
 - **Custom layouts** run after the browser's layout, so a program that makes one depend on its own size settles one step later. It is done before anything is painted.
+
+**In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 159 all of them agree. In Firefox 162 at least one box differs in 24 of 3,000 trees, and in WebKitGTK 2.52, which has the layout engine of Safari, in 156 of 1,500. Such trees have far more unusual combinations than programs do. What differs, for example:
+
+- *Firefox:* heights that follow from a limit, which are a `%` or the content of a horizontal `Scroll` in a view with `max_height` or in a `Flow`; the least width of columns that contain a view with `aspect`.
+- *Safari:* an `Icon` or `Image` that has `aspect` or `.fill` and also padding or a border: the ratio is applied without these. An `Image` with only a height and `min_width`, in a `Box` or `Grid`. An `Icon` that fills the height of a `Column` that hugs. A height in `%` in a `Column` with a limited height.
+
+**Older versions.** The browsers of the last two years (since Chrome 131, Firefox 133, Safari 18.2) have everything that the style sheet uses except `field-sizing`, which came with Firefox 152 and Safari 26.2. Before, a script has to set the height of a `<textarea>` to that of its text: `scrollHeight` minus the padding, after setting it to `auto`.
+In still older ones, the first to be missing are `popover` (Chrome 114, Firefox 125, Safari 17) and `safe` in alignments (Chrome 115, Safari 17.6): without it the browser ignores the whole value, and `.center` and `.end` of `justify` do nothing.

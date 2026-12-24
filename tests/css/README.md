@@ -5,7 +5,11 @@
 1. The example `css_pages` of `mosaic_layout` makes random trees of views: all kinds, sizes, limits and alignments, six levels deep, a quarter of them right-to-left. Text is made of words that are boxes of a known size, so fonts don't matter.
 2. It computes the box of every view with `mosaic_layout` in windows of three sizes, one after the other, so that the second and third go through incremental layout. It also scrolls the scrolls, and makes some views stick.
 3. It writes the trees as HTML with the classes and values of the document, and the style sheet that it reads out of the document.
-4. Chromium lays out the pages, and every box must be within 0.6px of the computed one.
+4. A browser lays out the pages, and every box must be within 0.6px of the computed one.
+
+`other-views.js` checks what the trees don't contain: text that is cut after several lines, text areas, where a click on a field gets to, layers as popovers and dialogs. `browser.js` starts the browsers.
+
+`speed.js` measures how long a browser takes for the layout after something has changed in a long list, with each of the forms that the document allows for a `Scroll`.
 
 ## Running it
 
@@ -15,9 +19,19 @@ It needs Rust, Node and [Playwright](https://playwright.dev) with Chromium.
 node tests/css/compare.js                  # 400 trees, a few seconds
 node tests/css/compare.js --trees 24000    # after changing the layout engine or the document
 node tests/css/other-views.js              # the parts of the document that the trees don't contain, a second
+node tests/css/speed.js --rows 100,1000    # a minute
 ```
 
 If `require('playwright')` doesn't find a global installation, set `NODE_PATH="$(npm root -g)"`.
+
+All three take `--browser firefox` and `--browser webkit`, which don't need Playwright's own builds of these:
+
+| Browser | Needs | Found with |
+|---|---|---|
+| `firefox` | Firefox and [geckodriver](https://github.com/mozilla/geckodriver) | `FIREFOX`, `GECKODRIVER`, or the names `firefox` and `geckodriver` |
+| `webkit` | `WebKitWebDriver` and `MiniBrowser` of WebKitGTK (on Debian and Ubuntu `webkit2gtk-driver`), and a display: `xvfb-run -a node tests/css/compare.js --browser webkit` | `WEBKIT_DRIVER`, `MINIBROWSER`, or their usual places |
+
+Only Chromium has to agree in every tree. The others differ in some, for the reasons that the document gives under "Where a browser differs". After a change they shouldn't differ in more: of the first 1,500 trees, 11 in Firefox 162 and 156 in WebKitGTK 2.52.
 
 | Option | Meaning |
 |---|---|
@@ -25,6 +39,7 @@ If `require('playwright')` doesn't find a global installation, set `NODE_PATH="$
 | `--seed 0` | Number of the first tree. The same number always gives the same tree |
 | `--jobs 2` | Pages open at the same time |
 | `--show 5` | How many differing trees to print, smallest first |
+| `--browser chromium` | Or `firefox`, `webkit` |
 | `--list 1` | Also prints the numbers of all differing trees |
 | `--workspace <directory>` | Where the Cargo workspace is |
 
@@ -40,11 +55,11 @@ seed 512, window 150x200 rtl: 1 of 3 views differ
         browser 7 0 131 20   engine -26 0 164 20
 ```
 
-Each view has its classes, its values, and its box: x, y, width, height. Lines with `!` differ. Look at `--seed 512 --trees 1` in a browser by keeping the page: `cargo run --release -p mosaic_layout --example css_pages -- <directory> 512 1`.
+Each view has its classes, its values, and its box: x, y, width, height. Elements of a view that has several are in brackets behind it. Lines with `!` differ. Look at `--seed 512 --trees 1` in a browser by keeping the page: `cargo run --release -p mosaic_layout --example css_pages -- <directory> 512 1`.
 
 Then find out which of the three is wrong: the rule in section 10 of `docs/design/language.md`, the engine, or the CSS. The example writes the classes out on its own, without using code of the engine, so a mistake in one of them shows.
 
 ## What isn't a difference
 
 - *Lines that exactly fit wrapped because the browser rounds.* Browsers lay out in steps of 1/64 px, so a line that exactly fits a third of 100px may wrap. The script recognizes this, lists those trees and doesn't count them. About 1 tree in 20,000.
-- Trees with sticky views and a scroll whose content sticks out of the views in it, or that is smaller than its padding, are left out for that window size. A browser scrolls such a scroll differently; the document says how.
+- Trees with sticky views and a scroll whose content sticks out of the views in it, or that is smaller than its padding, are left out for that window size. A browser scrolls such a scroll differently; the document says how. The same goes for a scroll that is lower than its padding inside of something with `.baseline`.

@@ -12,57 +12,86 @@ dist/assets/…     fonts and pictures, named by content
 
 ## Components
 
-A component is one function. Its cells are local variables, so reading one costs nothing and names can be shortened. What it returns is a small instance object for the parent.
+A component is one function. Its cells are local variables, so reading one costs nothing and names can be shortened. What it returns is a small object, the *instance*, for whoever uses the component.
 
 ```js
-const t1 = T('<div class=a><p class=b> </p><button class=c>More</button></div>');
-function Counter(parent, step, onChange) {
-  const i = I(parent);
-  let count = 0;
-  const root = i.n = t1(), text = root.firstChild.firstChild, more = root.lastChild;
-  text.data = count;
-  more.$click = () => { count = add(count, step); mark(i, 2); onChange?.(count) };
-  i.u = d => { if (d & 2) text.data = count };          // update what depends on changed cells
-  i.p = v => { if (step !== v) { step = v; i.d |= 1 } };   // new properties from the parent
-  return i;
-}
+const Stepper$t = template('<div class="m R a"><p class=m> </p><button class=m>More</button></div>');
+const Stepper = (up, step, change) => {                  // the owner, the property `step`, the event `change`
+  const o = child(up);
+  let count = 0;                                         // cell 2; `step` is cell 1
+  const n0 = o._n = Stepper$t(), t0 = n0.firstChild.firstChild;
+  n0.lastChild._click = () => {
+    count = add(count, step);
+    mark(o, 2);
+    emit(o, change, count);
+  };
+  o._p = v => changed(o, step !== (step = v) ? 1 : 0);   // new properties
+  (o._u = d => { if (d & 2) t0.data = count })(-1);      // updates what depends on changed cells
+  return o;
+};
 ```
 
-- `Code.deps` gives the bits. More than 31 cells use a second word. Pieces of view code with the same dependencies share one test.
+- `Code.deps` gives the bits. An instance has 31; with more cells, those that are read by the same views share one. Pieces of view code with the same dependencies share one test.
 - Static structure is cloned from a `<template>`. Texts and attributes that change are found by walking from the root along the shortest path.
-- `if`, `match`, `for` and slots are blocks: functions like components, placed before a marker node. A block that is the only child of its element needs no marker.
-- `for` with keys keeps a list of blocks, handles equal starts and ends first, and moves the fewest nodes (longest increasing run) for the rest. A `for` whose items only had fields changed does no moves and no lookups.
-- Handlers are kept on the element (`el.$click`), and one listener per event type on the document finds them, except for events that don't bubble or are needed at once (`pointer_move` while drawing, `scroll`).
-- Work that must follow the order in runtime.md goes through a queue of about 40 lines: `mark` puts an instance in it, and the end of a handler empties it. Nothing waits for a microtask, so the screen is right when the handler returns.
-- A component used once is inlined into its user when that makes the output smaller.
+- `if`, `match`, `for` and slots are *places* where blocks appear: `spot(…)` makes a place, and `choose`, `each`, `eachKeyed` and `show` bring it up to date. A block is an instance like that of a component. A place stands before a marker node; one that is everything in its element needs none.
+- `for` with keys handles equal starts and ends first, and moves the fewest nodes (longest increasing run) for the rest. A `for` whose items only had fields changed does no moves and no lookups.
+- Handlers are properties of the element (`n0._click`). One listener per event type on the document finds them, except for events that don't get there or that few elements listen to (`scroll`, `wheel`, `drop`), which have listeners of their own.
+- Work that must follow the order in runtime.md is done in *turns*: `mark` flags an instance and the path to it, and the end of a handler goes along the flags. Nothing waits for a microtask, so the screen is right when the handler returns.
+- A component that is used once is written into its user when that makes the output smaller. One without state, effects and blocks needs no instance.
+
+The [README of the runtime](../../crates/mosaic_js/runtime/README.md) has the exact form of all of this, and is what the generator follows. Property names that begin with `_` or `$` are shortened, the same way in the program and in the runtime.
 
 ## Values
 
 - Numbers are JavaScript numbers. `int` results are checked: `(t = a + b) === (t | 0) ? t : stop(…)`. The check disappears where ranges prove it can't fail: loop counters, indexes, additions of small constants after a comparison. `Math.imul` is used for multiplication only when the exact product is known to fit in 53 bits.
-- `int64` is `BigInt`. Structs are objects made by a constructor-shaped literal with a fixed order of fields. Enums without payloads are small integers, others are objects whose first field is the case.
+- `int64` is `BigInt`. Structs are object literals with a fixed order of fields. Enums without payloads are small integers, others are objects whose first field is the case.
 - Optionals are `undefined` or the value, and are wrapped only for `T??`.
-- **Lists, maps and sets are values without copying everything.** Each `var` or `state` that holds one has a compile-time or run-time answer to "am I the only owner?". Changing in place is allowed only for the only owner; reading the slot into something that outlives the expression (another slot, a property, a capture, a struct) ends
-  ownership, and the next change copies first. Views, loops and calls that only read don't end it. A field of an item is changed by replacing the item's object.
-- `==` on structured types is a generated function per type. Map keys that are not primitive use a generated string or nested-map key.
+- **Lists, maps and sets are values without copying everything.** Each one remembers its only owner: the slot or the container that it is in. A change first asks for ownership (`rows = ownList(rows, 1); rows.push(x)`), which copies the list only if it belongs to nobody or to something else.
+  Putting it in a second place that outlives the expression (another slot, a property, a capture, a struct) is `share(rows)`, which takes the owner away, so the next change copies first. Views, loops and calls that only read don't. A field of an item is changed by replacing the item's object.
+- `==` on structured types is a generated function per type. Map keys that are not primitive are made into a text by one.
 - Strings are JavaScript strings. Counting and slicing by character take the fast path when a string has no surrogates, which is found out once per operation and, in loops, kept.
 
 ## Async
 
-`async func` becomes a generator, `await` a `yield*`, `defer` a `finally`, and cancelling is `generator.return()`, which runs them from the inside out exactly as runtime.md wants. A driver of about 30 lines runs tasks in order. `fetch`, timers and storage are small wrappers, each included only when used, and `fetch` is aborted when its
+`async func` becomes a generator, `await` a `yield*`, `defer` a `finally`, and cancelling is `generator.return()`, which runs them from the inside out exactly as runtime.md wants. A small driver runs tasks in order. `fetch`, timers and storage are small wrappers, each included only when used, and `fetch` is aborted when its
 task is cancelled.
 
 ## Styles
 
-- A `StyleDef` is one class. Equal ones are shared across the program. Values set by the program are inline styles, or custom properties when a rule must be able to win over them.
-- Order in the file is the cascade: styles of a component come before those of the components that use it, and `:where()` keeps every selector equally strong. `hovered` is `:hover` inside `@media (hover: hover)`, `pressed` is `:active`, `focused` is `:focus-within`, `focus_visible` is `:focus-visible`, `self.width` is a container query, `window.width` a media query.
+[CSS.md](../../crates/mosaic_js/runtime/CSS.md) in the runtime lists the element, classes and properties for each kind of view. The outline:
+
+- A `StyleDef` is one class. Equal ones are shared across the program. Values that the program computes are inline styles, or custom properties when a rule must be able to win over them. A choice between constants is a class that is switched on and off.
+- **The order in the file is the cascade.** The reset of the browser's own elements and the rules of css-mapping.md come first, together in one `@layer{…}`: what is in a layer loses against everything outside of it, however strong its selectors are, except for `!important`. After that each class is one selector of the same strength, and those of a component come before those of the components that use it.
+  A condition makes a selector stronger. Where a later class has to win over it, the condition goes into `:where()`: `.d:where(:hover)`.
 - Tokens are custom properties on the root, only those used, computed at build time. Dark is a media query, plus an attribute that overrides it. When a program has one theme and no dark one, tokens are written in directly.
-- Meaning picks the element: `<button>`, `<a href>`, `<h2>`, `<ul>`, `<nav>`, `<input>`, `<label>`, `<dialog>`-like layers with `role` and `aria-*` for the rest. A few lines of reset make them look like nothing.
+- Meaning picks the element: `<button>`, `<a href>`, `<h2>`, `<ul>`, `<nav>`, `<input>`, `<fieldset disabled>`, and `role` and `aria-*` for the rest. A few lines of reset make them look like nothing.
 - Transitions and repeating motion are CSS. Springs become `linear()` easings computed at build time; interrupted ones continue from the current speed with the Web Animations API.
-- Layers use the `popover` attribute, or `showModal` for modal ones, so they are above everything without `z-index`. Their position is computed as on every other target.
+- A `Layer` is a `<dialog>` that is opened with `showModal` when it is modal, and otherwise an element with `popover=manual`, so it is above everything without `z-index`. Its position is computed as on every other target.
+
+### States
+
+| Condition | Rule for the class `d` |
+|---|---|
+| `hovered` | `.d:hover` in `@media(hover:hover)` |
+| `pressed` | `.d:active` |
+| `focused` | `.d:focus-within`, or `.d:focus` when nothing inside can have the focus |
+| `focus_visible` | `.d:focus-visible` |
+| `disabled` | `.d:disabled` for elements that have it, otherwise `.d[aria-disabled=true]`; and the same for what is around it, where that can be disabled |
+| `self.width < 600px`, `window.width < 600px` | `@container(width<600px)`, `@media(width<600px)` |
+
+Two cases need more, because an element's state in CSS includes everything that is written in it:
+
+- **Layers.** A `Layer` is in the element of the view that it is attached to, but not in the view: a pointer over an open menu doesn't hover its button. If there is a layer in a view, or one can get there through a slot, the rules are `.d:hover:not(:has(.L:hover))`, `.d:active:not(:has(.L:active))` and `.d:focus-within:not(:has(.L:focus-within))`.
+- **Claimed presses.** When a `drag` or a gesture has claimed a press, nothing around it is pressed any more. The runtime marks the view that has it with `data-held`, and in a program that can claim presses the rule of `pressed` is `.d:active:not([data-held] *,:has([data-held]))`.
+
+### `<button>` and `<fieldset>`
+
+- A view that is clicked is a `<button>` only if nothing in it can have the focus or be a `Layer`: HTML allows nothing interactive in a button, browsers give clicks and keys in it to the button, and assistive technology reads all of it as one label. The exception is a layer with `hover_only`, which takes no input. All others are `<div tabindex=0 role=button>`, and the runtime clicks them for Enter and Space.
+- A view with `disabled` and controls inside is a `<fieldset disabled>`: the browser then disables all of them, also for the keyboard and for assistive technology. `aria-disabled` alone would leave them usable.
 
 ## The first screen
 
-The build runs the program with the interpreter until it is first idle, and writes the resulting tree as HTML with the same classes. In the browser the script adopts those nodes instead of making new ones. What depends on the visitor (time, storage, window size, network) is decided in the browser: such blocks are left out of the HTML or corrected before the first
+The build runs the program with the interpreter until it is first idle, and writes the resulting tree as HTML with the same classes. In the browser the script adopts those nodes instead of making new ones: the nodes of the root by their place, those of blocks and components in the order in which the program makes them, for which the HTML marks them with the attribute `_`. If they don't fit, because something has changed the page, `runAdopted` makes everything new. What depends on the visitor (time, storage, window size, network) is decided in the browser: such blocks are left out of the HTML or corrected before the first
 frame. `route`s without parameters each get their own HTML file.
 
 ## Exact
@@ -71,12 +100,16 @@ frame. `route`s without parameters each get their own HTML file.
 
 ## Sizes
 
-| Program | JavaScript and CSS, compressed |
-|---|---|
-| Hello world | under 1 kB |
-| Counter | under 2 kB |
-| To-do list from `examples/` | under 12 kB |
-| Every runtime part together | under 14 kB |
+Compressed with brotli. The first four are the examples of the runtime, written by hand as the generator has to write them.
+
+| Program | JavaScript | HTML with the CSS in it |
+|---|---|---|
+| Hello world | none | 0.4 kB |
+| Counter | 570 bytes | 1.0 kB |
+| A list of rows that are made, changed, swapped and removed | 2.4 kB | 0.6 kB |
+| To-do list with storage | 10.2 kB | 2.0 kB |
+| Every part of the runtime together | 19.8 kB | |
+| … without canvas and the library functions for numbers, text, values, colors and JSON | 15.2 kB | |
 
 Output is written without spaces and with short names by the compiler itself. `--dev` writes readable code with source maps to `.mos` files. No npm package or other tool is needed to build.
 

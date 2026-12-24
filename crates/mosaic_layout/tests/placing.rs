@@ -316,6 +316,26 @@ fn a_layer_hugs_within_the_window() {
 }
 
 #[test]
+fn a_layer_with_a_ratio_keeps_room_for_its_padding() {
+    let mut arena = Arena::default();
+    let root = arena.add(None, NodeKind::Row, LayoutStyle::default());
+    let style = LayoutStyle {
+        aspect: 2.0,
+        pad: Edges::all(20.0),
+        ..LayoutStyle::default()
+    };
+    let layer = arena.add(Some(root), NodeKind::Layer, style);
+    arena.text(layer, &[200.0]);
+    // In a window lower than the padding, the padding decides how high it is, and so how wide.
+    arena.layout(root, Size::new(300.0, 10.0), false);
+    let rect = arena.rect(layer);
+    assert_eq!([rect.width, rect.height], [80.0, 40.0]);
+    arena.layout(root, Size::new(300.0, 100.0), false);
+    let rect = arena.rect(layer);
+    assert_eq!([rect.width, rect.height], [200.0, 100.0]);
+}
+
+#[test]
 fn terminals_round_to_cells() {
     let style = LayoutStyle {
         width: Extent::Px(83.0),
