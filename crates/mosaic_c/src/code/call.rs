@@ -42,7 +42,7 @@ impl<'p> Fun<'_, 'p> {
         }
         let (texts, args_fx) = self.arguments(params, vals, args, fx);
         let mut all = Vec::new();
-        if self.cx.program.funcs[callee].owner.is_some() {
+        if self.cx.has_instance(callee) {
             let host = self.host;
             all.extend(host.instance(self, callee));
         }
@@ -109,7 +109,7 @@ impl<'p> Fun<'_, 'p> {
         let is_cell = matches!(place.root, PlaceRoot::Cell(_));
         let (texts, args_fx) = self.arguments(params, ready, args, Fx::NONE);
         let mut all = Vec::new();
-        if self.cx.program.funcs[callee].owner.is_some() {
+        if self.cx.has_instance(callee) {
             let host = self.host;
             all.extend(host.instance(self, callee));
         }

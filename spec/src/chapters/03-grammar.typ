@@ -471,7 +471,7 @@ Entry       = Expr ":" Expr
 Literal     = number | char | color | "true" | "false" | "none"
 String      = string
             | string-start (string-text | string-name | "${" Expr "}")* string-end
-Render      = "render" <same-line> &name Postfix With? At?
+Render      = "render" <same-line> &name Postfix (With At? | At With?)?
 With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
 WithEntry   = name (":" Expr)?
 At          = <same-line> "at" "(" Expr "," Expr ")"

@@ -67,6 +67,8 @@ pub struct Fx {
     pub sees: bool,
     /// Changes such things.
     pub changes: bool,
+    /// Leaves out a check, because one that comes before has shown that it can't fail. What can stop before it has to do so first.
+    pub relies: bool,
     /// Locals that it reads: one bit for each, and the same bit for every 64th.
     pub reads: u64,
     /// Locals that it changes.
@@ -75,7 +77,10 @@ pub struct Fx {
 
 impl Fx {
     /// Nothing to think about.
-    pub const NONE: Self = Self { stops: Stops::No, acts: false, sees: false, changes: false, reads: 0, writes: 0 };
+    pub const NONE: Self = Self { stops: Stops::No, acts: false, sees: false, changes: false, relies: false, reads: 0, writes: 0 };
+
+    /// Is only right after the checks before it.
+    pub const RELIES: Self = Self { relies: true, ..Self::NONE };
 
     /// Can stop with this code.
     pub const fn stop(code: &'static str, line: u32) -> Self {
@@ -94,6 +99,7 @@ impl Fx {
             acts: self.acts || other.acts,
             sees: self.sees || other.sees,
             changes: self.changes || other.changes,
+            relies: self.relies || other.relies,
             reads: self.reads | other.reads,
             writes: self.writes | other.writes,
         }
@@ -111,7 +117,7 @@ impl Fx {
         let differently = stops(self) && stops(later) && self.stops.and(later.stops) == Stops::Any;
         differently
             || (happens(self) && (stops(later) || happens(later)))
-            || (stops(self) && happens(later))
+            || (stops(self) && (happens(later) || later.relies))
             || self.moves(later)
             || later.moves(self)
             || self.writes & later.writes != 0
@@ -185,16 +191,20 @@ impl Val {
     }
     /// `x.name` or `x->name`: a part of this one.
     pub fn member(&self, name: &str) -> String {
-        member(&self.text, name)
+        if self.prec < prec::ONE && !self.text.starts_with('*') { format!("({}).{name}", self.text) } else { member(&self.text, name) }
     }
     /// Whether nothing that happens can change what it gives.
     pub fn is_fixed(&self) -> bool {
-        self.fx == Fx::NONE
+        self.fx.and(Fx::RELIES) == Fx::RELIES
     }
     /// Whether it is fixed and also needs no memory that others own, so that it can be evaluated after these are gone. It costs nothing to
     /// evaluate it several times: there are no calls in it.
     pub fn is_apart(&self) -> bool {
-        self.is_fixed() && !reads_memory(&self.text)
+        self.is_fixed() && !self.reads_memory()
+    }
+    /// Whether evaluating it calls something or follows a pointer.
+    pub fn reads_memory(&self) -> bool {
+        reads_memory(&self.text)
     }
 }
 

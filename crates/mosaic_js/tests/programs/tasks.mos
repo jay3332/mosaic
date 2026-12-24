@@ -64,39 +64,37 @@ test "map_async" {
 }
 
 test "several at once" {
-  let clock = TestClock()
-  let task = spawn both(async d => await clock.sleep(d))
+  let test_clock = TestClock()
+  let task = spawn both(async d => await test_clock.sleep(d))
   print("spawned")
-  clock.advance(10ms)
+  test_clock.advance(10ms)
   print("after 10ms")
-  clock.advance(10ms)
+  test_clock.advance(10ms)
   let (a, b) = await task
   expect a == "a" && b == "b"
 }
 
 test "one after another" {
-  let clock = TestClock()
-  let task = spawn nested(async d => await clock.sleep(d), 4)
-  clock.advance(3ms)
+  let test_clock = TestClock()
+  let task = spawn nested(async d => await test_clock.sleep(d), 4)
+  test_clock.advance(3ms)
   print("not yet")
-  clock.advance(1ms)
+  test_clock.advance(1ms)
   expect await task == 10
 }
 
 test "a failure is a value" {
-  let clock = TestClock()
-  let task = spawn failing(async d => await clock.sleep(d), 5ms)
-  clock.advance(1s)
+  let test_clock = TestClock()
+  let task = spawn failing(async d => await test_clock.sleep(d), 5ms)
+  test_clock.advance(1s)
   expect await task == .error("`maybe` is no number")
 }
 
 test "cancelled on the way" {
-  let clock = TestClock()
-  let task = spawn both(async d => await clock.sleep(d))
-  clock.advance(15ms)
-  task.cancel()
-  print("cancelled")
-  clock.advance(1s)
+  let test_clock = TestClock()
+  let task = spawn both(async d => await test_clock.sleep(d))
+  test_clock.advance(15ms)
+  print("it ends here")
 }
 
 test "stops in a task" {

@@ -1,10 +1,10 @@
 struct Todo { title: string, tags: List<string>, done: bool }
-enum Filter { case all  case with_tag(string)  case done(is: bool) }
+enum Filter { case all  case with_tag(string)  case done(bool) }
 
 func shown(todos: List<Todo>, filter: Filter) -> List<Todo> = todos.filter(t => match filter {
   case all => true
   case with_tag(tag) => t.tags.contains(tag)
-  case done(is) => t.done == is
+  case done(want) => t.done == want
 })
 func toggle(todos: List<Todo>, i: int) -> List<Todo> {
   var out = todos

@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, FuncBody, FuncId, ServiceId, TyId, intrinsics};
+use mosaic_ir::{Expr, ServiceId, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -51,24 +51,6 @@ const LATER: &[(&str, &str, &str)] = &[
 ];
 
 impl Cx<'_> {
-    /// The function of the library behind a function of a service, when nothing in the program replaces the service.
-    pub fn platform_function(&self, service: ServiceId, method: u32) -> Option<String> {
-        let of = &self.program.services[service];
-        let is_replaced = self.program.comps.iter_enumerated().any(|(id, c)| Some(id) != of.default && c.implements.as_ref().is_some_and(|i| i.service == service));
-        if is_replaced {
-            return None;
-        }
-        let named = |func: FuncId| match &self.program.funcs[func].body {
-            FuncBody::Intrinsic(name) => Some(intrinsics::normalized(name.as_str())),
-            _ => None,
-        };
-        let func = *of.methods.get(method as usize)?;
-        named(func).or_else(|| {
-            let implements = self.program.comps[of.default?].implements.as_ref()?;
-            named(*implements.methods.get(method as usize)?)
-        })
-    }
-
     /// `T_op_kind`
     pub(crate) fn define_operation(&self, out: &mut Pieces, ty: TyId) {
         let mut needs = Needs::default();
@@ -117,11 +99,8 @@ impl Cx<'_> {
 impl<'p> Fun<'_, 'p> {
     /// `storage.get(key)`
     pub(crate) fn call_service(&mut self, service: ServiceId, method: u32, args: &'p [Expr], e: &'p Expr) -> Val {
-        match self.cx.platform_function(service, method) {
-            Some(name) => {
-                let host = self.host;
-                host.intrinsic(self, &name, args, e).unwrap_or_else(|| self.platform(&name, args, e))
-            }
+        match self.cx.services.function(self.cx.program, service, method) {
+            Some(func) => self.call(func, args, e),
             None => self.host_expr(e),
         }
     }
@@ -159,8 +138,8 @@ impl<'p> Fun<'_, 'p> {
 
     /// Starts a function of a service that gives its result later.
     pub(crate) fn start_service(&mut self, service: ServiceId, method: u32, args: &'p [Expr], out: Option<&str>, e: &'p Expr) -> Option<(String, Fx)> {
-        match self.cx.platform_function(service, method) {
-            Some(name) => self.start_intrinsic(&name, args, out, e),
+        match self.cx.services.function(self.cx.program, service, method) {
+            Some(func) => self.start_function(func, args, out, e),
             None => {
                 let host = self.host;
                 let call = host.start_service(self, service, method, args, out);

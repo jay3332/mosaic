@@ -143,7 +143,7 @@ impl Cx<'_> {
             }
             ExprKind::Map(entries) => entries.is_empty(),
             ExprKind::Closure(func, captures) => {
-                captures.is_empty() && self.program.funcs[*func].owner.is_none() && !matches!(self.program.funcs[*func].body, FuncBody::None)
+                captures.is_empty() && !self.has_instance(*func) && !matches!(self.program.funcs[*func].body, FuncBody::None)
             }
             _ => false,
         }
@@ -301,6 +301,8 @@ impl<'p> Fun<'_, 'p> {
             _ => {
                 self.needs.add(Item::Global(id));
                 let fx = super::value::Fx { stops: super::value::Stops::Any, ..super::value::Fx::NONE };
+                // It is made when it is needed first, so what is in it is counted like anything else.
+                let own = if layout.counted { Own::Lent } else { Own::Plain };
                 Val::place(format!("*{name}()"), own, fx)
             }
         }

@@ -35,8 +35,15 @@ pub(super) enum Change {
 
 /// The name for a string among views, which has none in paths.
 pub(super) fn name_of_string(at: Span) -> String {
-    format!("a string at {at:?}")
+    format!("{STRING}{at:?}")
 }
+
+/// Whether this name is from [`name_of_string`].
+pub(super) fn is_string(view: &str) -> bool {
+    view.starts_with(STRING)
+}
+
+const STRING: &str = "a string at ";
 
 /// Changes a view of a component, which is named as in paths of examples: `Text#2`. False if there is nothing like that.
 pub(super) fn apply(program: &mut Program, comp: CompId, view: &str, change: &Change) -> bool {

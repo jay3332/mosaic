@@ -6,10 +6,13 @@ use mosaic_check::{Called, Parameter};
 use mosaic_syntax::ast::{Arg, ArgKind, ExprKind};
 
 use crate::analysis::Analysis;
-use crate::declared::docs;
+use crate::declared::{default_of, docs};
 use crate::protocol::{Problem, Reply, markdown};
 use crate::question::Question;
 use crate::walk::{Node, visit};
+
+/// Defaults that are longer than this aren't shown.
+const LONGEST: usize = 24;
 
 /// Answers `textDocument/signatureHelp`.
 pub fn reply(question: &Question) -> Reply {
@@ -81,15 +84,24 @@ pub fn reply(question: &Question) -> Reply {
     })
 }
 
-/// `busy: bool`, or with a `?` after the name when it can be left out.
+/// `busy: bool = false`, with the type that it has in this call.
 fn text(analysis: &Analysis, param: &Parameter) -> String {
-    let optional = if param.is_optional { "?" } else { "" };
-    let ty = param.ty.map(|ty| analysis.show(ty));
-    match (param.name.as_str(), ty) {
-        ("", ty) => ty.unwrap_or_default(),
-        (name, Some(ty)) => format!("{name}{optional}: {ty}"),
-        (name, None) => name.to_owned(),
+    let mut text = param.name.to_string();
+    if let Some(ty) = param.ty {
+        if !text.is_empty() {
+            text.push_str(": ");
+        }
+        text.push_str(&analysis.show(ty));
     }
+    if param.is_optional {
+        let default = default_of(&analysis.project, param.declared);
+        let default = default.map(|span| analysis.text(span)).unwrap_or("…");
+        // Long ones would hide the other parameters.
+        let is_short = default.len() <= LONGEST && !default.contains('\n');
+        text.push_str(" = ");
+        text.push_str(if is_short { default } else { "…" });
+    }
+    text
 }
 
 /// The parameter whose value stands at a position, or would.

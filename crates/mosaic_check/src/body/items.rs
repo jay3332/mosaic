@@ -24,14 +24,24 @@ impl<'a> Checker<'a> {
         }
         self.service_cells_without_types();
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
-            self.function_body(id);
+            if self.is_stopped() {
+                return;
+            }
+            if self.is_looked_at(self.funcs[id].module) {
+                self.function_body(id);
+            }
         }
         for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
-            self.global(id);
+            if self.is_looked_at(self.globals[id].module) {
+                self.global(id);
+            }
         }
         self.all_defaults();
         for id in (0..self.contexts.len()).map(|i| mosaic_ir::ContextId(i as u32)) {
             let place = self.contexts[id];
+            if !self.is_looked_at(place.module) {
+                continue;
+            }
             let ty = self.program.contexts[id].ty;
             let env = Env::module(place.module);
             let (code, effects, _) = self.constant_code(&place.ast.default, Some(ty), env, None);
@@ -44,6 +54,9 @@ impl<'a> Checker<'a> {
     /// Finds the types of states and computed values of services whose types aren't written, for the code that uses them.
     fn service_cells_without_types(&mut self) {
         for id in (0..self.services.len()).map(|i| mosaic_ir::ServiceId(i as u32)) {
+            if !self.is_looked_at(self.services[id].place.module) {
+                continue;
+            }
             for cell in 0..self.program.services[id].cells.len() as u32 {
                 self.service_cell_type(id, cell);
             }

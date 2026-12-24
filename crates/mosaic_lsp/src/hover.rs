@@ -151,7 +151,7 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
 }
 
 /// The value in the declaration of a constant or token.
-fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
+pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
     let parsed = analysis.project.parsed(name.file);
     let item = item_at(&parsed.module.items, name.start)?;
     if let ItemKind::Extend(extend) = &item.kind {
