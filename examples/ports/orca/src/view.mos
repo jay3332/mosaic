@@ -1,0 +1,94 @@
+//! The grid, the lines below it, and the guide.
+
+import library.{Entry, library}
+import palette.{Palette}
+import screen.{Field, Tile}
+
+/// Letters are three quarters as high as their cells.
+export func letters(cell: Size) -> Font =
+  Font(family: "system_mono", size: cell.height * 0.75, line: cell.height)
+
+/// One drawing for the whole grid. It changes up to twenty times in a second, and as views it would be
+/// thousands of them.
+/// `corner` is the first cell that is shown.
+export draw Program(tiles: List<Tile?>, columns: int, corner: (int, int), palette: Palette, cell: Size) {
+  func paint(canvas: Canvas, size: Size) {
+    let font = letters(cell)
+    let (right, bottom) = ((size.width / cell.width).floor(), (size.height / cell.height).floor())
+    for (i, tile) in tiles.enumerated() {
+      let found = tile else { continue }
+      let (x, y) = (i % columns - corner.0, i / columns - corner.1)
+      // Only whole cells are shown.
+      if x < 0 || y < 0 || x >= right || y >= bottom { continue }
+      let rect = Rect(cell.width * x, cell.height * y, cell.width, cell.height)
+      if let ground = palette.ground(found.style) { canvas.fill_rect(rect, ground) }
+      let foot = Point(rect.x + cell.width / 2, rect.y + cell.height * 0.77)
+      canvas.text("${found.glyph}", foot, font, palette.ink(found.style), align: .center)
+    }
+  }
+}
+
+/// One of the two lines below the grid.
+export component Status {
+  property fields: List<Field>
+  /// Cells for each field.
+  property columns: int
+  property palette: Palette
+  property cell: Size
+
+  Row {
+    for field in fields key field.name {
+      Text(
+        field.text,
+        label: "${field.name}: ${field.text}",
+        width: cell.width * columns,
+        font: letters(cell),
+        color: palette.ink(field.style),
+        overflow: .clip,
+      )
+    }
+  }
+}
+
+/// A device, or what was sent last, to the right of the fields.
+export component Device {
+  property text: string
+  property palette: Palette
+  property cell: Size
+
+  Text(text, font: letters(cell), color: palette.b_high, max_lines: 1, overflow: .ellipsis)
+}
+
+/// What each operator does, over the grid until something is chosen there.
+export component Guide {
+  /// How many fit below each other.
+  property rows: int
+  property palette: Palette
+  property cell: Size
+
+  Row(role: .list, label: "Operators", align: .start) {
+    for entries in library.chunked(max(rows, 1)) key entries[0].letter {
+      Column(width: cell.width * 32, align: .start) {
+        for entry in entries key entry.letter { Line(entry: entry, palette: palette, cell: cell) }
+      }
+    }
+  }
+}
+
+component Line {
+  property entry: Entry
+  property palette: Palette
+  property cell: Size
+
+  Row(role: .list_item, label: "${entry.letter}: ${entry.info}", gap: cell.width) {
+    Text(
+      "${entry.letter}",
+      width: cell.width,
+      font: letters(cell),
+      color: palette.f_low,
+      background: palette.b_high,
+      text_align: .center,
+    )
+    Text(entry.info, font: letters(cell), color: palette.f_high, background: palette.background)
+  }
+}

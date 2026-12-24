@@ -14,7 +14,6 @@ in a language: 50 %
 in a language: A, B und C
 in a language: 1234.5
 in a language: none
-> finish
 write: ok
 write bytes: ok
 read: Grüße
@@ -32,7 +31,6 @@ share: 1
 chosen: 0
 > wait 40
 frame: 1
-> finish
 get: 200
   header: yes, no
   body: Grüße

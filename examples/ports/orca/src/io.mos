@@ -1,0 +1,292 @@
+//! What leaves the grid: notes that last for some frames, controls, and messages over the network.
+
+import library.{Call, Control, Note}
+import orca.{is_capital, value_of}
+
+/// One thing to send. The service `output` does it.
+export enum Message {
+  /// Bytes for a synthesizer.
+  case midi(List<int>)
+  case udp(host: string, port: int, text: string)
+  case osc(host: string, port: int, path: string, values: List<int>)
+
+  computed text: string = match self {
+    case midi(bytes) => bytes.map(hex).join(" ")
+    case udp(_, port, text) => "udp:$port $text"
+    case osc(_, port, path, values) => "osc:$port $path ${values.map(v => "$v").join(" ")}"
+  }
+}
+
+func hex(byte: int) -> string =
+  "0123456789ABCDEF".slice(byte / 16, byte / 16 + 1) + "0123456789ABCDEF".slice(byte % 16, byte % 16 + 1)
+
+/// The number of a note for MIDI. `C` to `B` are an octave, `H` is the next `A` and so on, and a small letter
+/// is half a tone higher.
+export func pitch(note: char, octave: int) -> int? {
+  if note.lower() == note.upper() { return none }
+  let place = note.upper().code - 'A'.code
+  let tone = [9, 11, 0, 2, 4, 5, 7][place % 7] + if is_capital(note) { 0 } else { 1 }
+  let higher = max(place - 2, 0) / 7 + tone / 12
+  return ((octave + higher).clamp(0, 8) * 12 + tone % 12 + 24).clamp(0, 127)
+}
+
+/// A note that sounds, or will at the end of the frame.
+export struct Voice {
+  note: Note
+  /// Frames that are left.
+  left: int
+  begun: bool = false
+  /// It has ended in this frame, and is still counted.
+  ended: bool = false
+}
+
+export struct Io {
+  host: string = "127.0.0.1"
+  udp_port: int = 49161
+  osc_port: int = 49162
+  /// Added to the knob of `!`.
+  offset: int = 64
+  voices: List<Voice> = []
+  /// The one note of each channel that `%` plays.
+  single: Map<int, Voice> = [:]
+  controls: List<Control> = []
+  udp: List<string> = []
+  osc: List<(char, string)> = []
+  /// What is to be sent, the oldest first.
+  out: List<Message> = []
+
+  /// How many things sound or were sent in this frame.
+  computed count: int = voices.count + single.count + controls.count + udp.count + osc.count
+
+  /// Forgets what the last frame has sent. Notes go on.
+  mutating func clear() {
+    voices.remove_where(v => v.ended)
+    controls = []
+    udp = []
+    osc = []
+  }
+
+  /// Sends what the operators have asked for in this frame.
+  mutating func run() {
+    run_voices()
+    run_controls()
+    run_single()
+    run_udp()
+    run_osc()
+  }
+
+  /// Remembers what an operator asks for until the end of the frame.
+  mutating func take(call: Call) {
+    match call {
+      case midi(note) => play(note)
+      case mono(note) => play_single(note)
+      case control(control) => controls.push(control)
+      case osc(path, text) => osc.push((path, text))
+      case udp(text) => udp.push(text)
+      case command {}
+    }
+  }
+
+  /// Sends one thing now, when an operator is triggered by hand.
+  mutating func send(call: Call) {
+    clear()
+    take(call)
+    match call {
+      case midi => run_voices()
+      case mono => run_single()
+      case control => run_controls()
+      case osc => run_osc()
+      case udp => run_udp()
+      case command {}
+    }
+  }
+
+  mutating func signal(note: Note, on: bool) {
+    let number = pitch(note.letter, note.octave) else { return }
+    out.push(.midi([(if on { 0x90 } else { 0x80 }) + note.channel, number, note.velocity * 127 / 16]))
+  }
+
+  /// The same note, when it still sounds, ends first.
+  mutating func play(note: Note) {
+    for i in 0..<voices.count {
+      let old = voices[i]
+      if old.ended
+          || (old.note.channel, old.note.octave, old.note.letter)
+            != (note.channel, note.octave, note.letter) {
+        continue
+      }
+      signal(note, on: false)
+      voices[i].ended = true
+    }
+    voices.push(Voice(note, left: note.length))
+  }
+
+  mutating func run_voices() {
+    for i in 0..<voices.count {
+      if voices[i].ended { continue }
+      if !voices[i].begun { signal(voices[i].note, on: true) }
+      voices[i].begun = true
+      if voices[i].left < 1 {
+        signal(voices[i].note, on: false)
+        voices[i].ended = true
+      } else {
+        voices[i].left -= 1
+      }
+    }
+  }
+
+  /// Whatever the channel plays ends, also when it would last longer.
+  mutating func play_single(note: Note) {
+    if let old = single[note.channel] { signal(old.note, on: false) }
+    single[note.channel] = Voice(note, left: note.length)
+  }
+
+  mutating func run_single() {
+    for channel in single.keys.sorted() {
+      let voice = single[channel] else { continue }
+      if voice.left < 1 {
+        signal(voice.note, on: false)
+        single.remove(channel)
+        continue
+      }
+      if !voice.begun { signal(voice.note, on: true) }
+      single[channel] = voice.with(begun: true, left: voice.left - 1)
+    }
+  }
+
+  mutating func run_controls() {
+    for control in controls {
+      match control {
+        case knob(channel, knob, value) {
+          out.push(.midi([0xb0 + channel, (offset + knob).clamp(0, 127), value]))
+        }
+        case bend(channel, low, high) => out.push(.midi([0xe0 + channel, low, high]))
+        case program(channel, bank, sub, number) {
+          if let n = bank { out.push(.midi([0xb0 + channel, 0, n])) }
+          if let n = sub { out.push(.midi([0xb0 + channel, 32, n])) }
+          if let n = number { out.push(.midi([0xc0 + channel, n])) }
+        }
+      }
+    }
+  }
+
+  mutating func run_udp() {
+    for text in udp { out.push(.udp(host, port: udp_port, text: text)) }
+  }
+
+  mutating func run_osc() {
+    for (path, text) in osc {
+      out.push(.osc(host, port: osc_port, path: "/$path", values: text.chars().map(c => value_of(c))))
+    }
+  }
+
+  /// Ends everything that sounds.
+  mutating func silence() {
+    for channel in 0..15 { out.push(.midi([0xb0 + channel, 123, 0])) }
+    for voice in voices.concat(single.values) {
+      if voice.begun && !voice.ended { signal(voice.note, on: false) }
+    }
+    voices = []
+    single = [:]
+  }
+}
+
+func note(letter: char, length: int = 1, velocity: int = 16) -> Note = Note(1, 3, letter, velocity, length)
+
+test "the same letters as in the table of the original" {
+  let names = ["C", "c", "D", "d", "E", "F", "f", "G", "g", "A", "a", "B"]
+  let table = """
+  A A0  a a0  B B0  C C0  c c0  D D0  d d0  E E0  F F0  f f0  G G0  g g0  H A0  h a0  I B0  J C1  j c1
+  K D1  k d1  L E1  M F1  m f1  N G1  n g1  O A1  o a1  P B1  Q C2  q c2  R D2  r d2  S E2  T F2  t f2
+  U G2  u g2  V A2  v a2  W B2  X C3  x c3  Y D3  y d3  Z E3  e F0  l F1  s F2  z F3  b C1  i C1  p C2  w C3
+  """.words()
+  expect table.count == 104
+  for pair in table.chunked(2) {
+    let octave = int.parse(pair[1].slice(1)) ?? 0
+    let tone = names.index_of(pair[1].slice(0, 1)) ?? 0
+    for given in 0..8 {
+      expect pitch(pair[0].chars()[0], given) == min((given + octave).clamp(0, 8) * 12 + tone + 24, 127)
+    }
+  }
+  expect pitch('4', 3) == none && pitch('*', 3) == none
+}
+
+/// What is sent in each of some frames, after the calls that the first ones begin with.
+func sent(calls: List<List<Call>>, frames: int) -> List<string> {
+  var io = Io()
+  var out: List<string> = []
+  for i in 0..<frames {
+    io.out = []
+    io.clear()
+    for call in calls.get(i) ?? [] { io.take(call) }
+    io.run()
+    out.push(io.out.map(m => m.text).join(", "))
+  }
+  return out
+}
+
+test "a note ends after its length" {
+  expect sent([[.midi(note('C'))]], 3) == ["91 3C 7F", "81 3C 7F", ""]
+  expect sent([[.midi(note('C', length: 0))]], 2) == ["91 3C 7F, 81 3C 7F", ""]
+  expect sent([[.midi(note('d', length: 2, velocity: 8))]], 4) == ["91 3F 3F", "", "81 3F 3F", ""]
+}
+
+test "a note that still sounds is struck again, and another one isn't touched" {
+  let long = Call.midi(note('C', length: 9))
+  expect sent([[long], [long]], 2) == ["91 3C 7F", "81 3C 7F, 91 3C 7F"]
+  expect sent([[long], [.midi(note('D'))]], 2) == ["91 3C 7F", "91 3E 7F"]
+}
+
+test "a channel plays one mono note at a time" {
+  let long = Call.mono(note('C', length: 9))
+  expect sent([[long], [.mono(note('D'))]], 4) == ["91 3C 7F", "81 3C 7F, 91 3E 7F", "81 3E 7F", ""]
+  // Without a length it only ends, as in the original.
+  expect sent([[.mono(note('C', length: 0))]], 2) == ["81 3C 7F", ""]
+}
+
+test "controls, bends and programs" {
+  expect sent([[.control(.knob(channel: 0, knob: 2, value: 127))]], 2) == ["B0 42 7F", ""]
+  expect sent([[.control(.bend(channel: 3, low: 0, high: 64))]], 1) == ["E3 00 40"]
+  let some = Control.program(channel: 1, bank: none, sub: 2, number: 3)
+  expect sent([[.control(some)]], 1) == ["B1 20 02, C1 03"]
+  let all = Control.program(channel: 1, bank: 1, sub: 2, number: 3)
+  expect sent([[.control(all)]], 1) == ["B1 00 01, B1 20 02, C1 03"]
+}
+
+test "messages for the network" {
+  expect sent([[.udp("hello"), .udp("")]], 2) == ["udp:49161 hello, udp:49161 ", ""]
+  expect sent([[.osc('1', "abc")]], 1) == ["osc:49162 /1 10 11 12"]
+  expect sent([[.osc('a', "1*#")]], 1) == ["osc:49162 /a 1 0 -1"]
+}
+
+test "what sounds is counted until the frame after its end" {
+  var io = Io()
+  io.take(.midi(note('C')))
+  io.run()
+  expect io.count == 1
+  io.clear()
+  io.run()
+  expect io.count == 1
+  io.clear()
+  expect io.count == 0
+}
+
+test "silence ends notes of both kinds" {
+  var io = Io()
+  io.take(.midi(note('C', length: 9)))
+  io.take(.mono(note('D', length: 9)))
+  io.run()
+  io.out = []
+  io.silence()
+  expect io.out.count == 18
+  expect io.out[0].text == "B0 7B 00" && io.out[15].text == "BF 7B 00"
+  expect io.out.slice(16).map(m => m.text) == ["81 3C 7F", "81 3E 7F"]
+  expect io.count == 0
+}
+
+test "a trigger sends its message once" {
+  var io = Io()
+  io.send(.udp("a"))
+  io.send(.udp("b"))
+  expect io.out.map(m => m.text) == ["udp:49161 a", "udp:49161 b"]
+}

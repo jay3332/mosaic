@@ -1,0 +1,132 @@
+//! From the characters of a row to the cells of a terminal.
+
+import syntax.{Kind}
+
+export func is_printable(c: char) -> bool = c >= ' ' && !(c >= '\u{7F}' && c <= '\u{9F}')
+
+/// How many cells a character takes: two for Chinese, Japanese, Korean, flags and most emoji, none if it has no place of its own.
+func width(c: char) -> int = match c {
+  case '\u{300}'..'\u{36F}' | '\u{200B}'..'\u{200F}' | '\u{FE00}'..'\u{FE0F}' | '\u{FEFF}' => 0
+  case '\u{1100}'..'\u{115F}' | '\u{2E80}'..'\u{A4CF}' | '\u{AC00}'..'\u{D7A3}' | '\u{F900}'..'\u{FAFF}' => 2
+  case '\u{FE30}'..'\u{FE6F}' | '\u{FF00}'..'\u{FF60}' | '\u{FFE0}'..'\u{FFE6}' => 2
+  case '\u{1F1E6}'..'\u{1F1FF}'
+      | '\u{1F300}'..'\u{1F64F}'
+      | '\u{1F680}'..'\u{1F6FF}'
+      | '\u{1F900}'..'\u{1FAFF}'
+      | '\u{20000}'..'\u{3FFFD}' => 2
+  case _ => 1
+}
+
+/// The cell behind what people see as one character, if it starts at `cell`. Tabs go to the cells 7, 15, 23 and so on.
+/// Otherwise the first character says how much room there is. Accents and the other parts of an emoji are in the same place.
+func after(cluster: string, cell: int) -> int =
+  if cluster == "\t" { (cell + 1) / 8 * 8 + 7 } else { cell + width(cluster.chars()[0]) }
+
+/// The cell in which the character at `column` starts.
+export func cell_at(text: string, column: int) -> int =
+  text.slice(0, column).graphemes().fold(0, (cell, cluster) => after(cluster, cell))
+
+/// What is shown for a character that has no picture of its own. Control characters have pictures from U+2400 on, such as `␛`.
+func picture(c: char) -> char {
+  if c == '\u{7F}' { return '␡' }
+  return if c < ' ' { char.from_code(0x2400 + c.code) ?? '?' } else { '?' }
+}
+
+/// Characters next to each other that look the same.
+export struct Run {
+  text: string
+  kind: Kind
+}
+
+/// What the window shows of a row: `columns` cells, from the cell `left` on. Tabs become spaces, and so does the half of a wide character
+/// that the edge cuts.
+export func runs(text: string, kinds: List<Kind>, left: int, columns: int) -> List<Run> {
+  let right = left + columns
+  var out: List<Run> = []
+  var part = ""
+  var kind = Kind.plain
+  var at = 0
+  var cell = 0
+  for cluster in text.graphemes() {
+    if cell >= right { break }
+    let start = cell
+    let first = at
+    cell = after(cluster, start)
+    at += cluster.count
+    let seen = min(cell, right) - max(start, left)
+    if seen <= 0 { continue }
+    // Characters without a picture are never joined to others.
+    let c = cluster.chars()[0]
+    let next = if is_printable(c) || c == '\t' { kinds[first] } else { .unprintable }
+    if next != kind && part != "" {
+      out.push(Run(part, kind))
+      part = ""
+    }
+    kind = next
+    part += if c == '\t' || seen < cell - start {
+      " ".repeated(seen)
+    } else if is_printable(c) {
+      cluster
+    } else {
+      "${picture(c)}"
+    }
+  }
+  if part != "" { out.push(Run(part, kind)) }
+  return out
+}
+
+/// Where a window of `size` rows or cells starts that shows `to`, when it moves as little as possible.
+export func scrolled(from: int, to: int, size: int) -> int = from.clamp(max(to - size + 1, 0), to)
+
+test "tabs go to cells 7, 15 and 23" {
+  for (text, cells) in [
+    ("\t", [0, 7]),
+    ("\t\ta", [0, 7, 15, 16]),
+    ("ab\tc", [0, 1, 2, 7, 8]),
+    ("1234567\t", [0, 1, 2, 3, 4, 5, 6, 7, 15]),
+    ("123456\t", [0, 1, 2, 3, 4, 5, 6, 7]),
+  ] {
+    expect (0..text.count).map(i => cell_at(text, i)) == cells
+  }
+}
+
+test "characters with no cell or two" {
+  let family = "👩\u{200D}👩\u{200D}👧"
+  expect family.count == 5 && cell_at("${family}x", 5) == 2
+  expect runs("${family}x", List.filled(6, .plain), 0, 80) == [Run("${family}x", .plain)]
+  expect cell_at("e\u{301}x", 3) == 2
+  expect cell_at("漢字x", 3) == 5
+  expect cell_at("🙂🇩🇪", 3) == 4
+  // An Arabic and a Thai letter with a vowel sign.
+  expect cell_at("بَ", 2) == 1 && cell_at("กี", 2) == 1
+  expect cell_at("Grüße", 5) == 5
+}
+
+test "what the window shows of a row" {
+  let shown = (text: string, left: int, columns: int) =>
+    runs(text, List.filled(text.count, .plain), left, columns).map(r => r.text).join()
+  expect shown("abcdef", 0, 10) == "abcdef"
+  expect shown("abcdef", 2, 3) == "cde"
+  expect shown("abcdef", 6, 3) == ""
+  expect shown("a\tb", 0, 10) == "a      b"
+  expect shown("a\tb", 3, 5) == "    b"
+  // Half of a wide character is a space.
+  expect shown("漢字", 1, 2) == " " + " "
+  expect shown("漢字", 0, 3) == "漢 "
+  expect shown("e\u{301}x", 0, 1) == "e\u{301}"
+  expect shown("e\u{301}x", 1, 1) == "x"
+  expect shown("\u{1B}[0m\r\u{7F}\u{85}", 0, 20) == "␛[0m␍␡?"
+}
+
+test "characters of one color are one run" {
+  expect runs("int\t12\u{1}", [.type_name, .type_name, .type_name, .plain, .number, .number, .plain], 0, 80)
+    == [Run("int", .type_name), Run("    ", .plain), Run("12", .number), Run("␁", .unprintable)]
+}
+
+test "a window moves as little as possible" {
+  expect scrolled(0, to: 9, size: 10) == 0
+  expect scrolled(0, to: 10, size: 10) == 1
+  expect scrolled(5, to: 7, size: 10) == 5
+  expect scrolled(5, to: 2, size: 10) == 2
+  expect scrolled(5, to: 0, size: 1) == 0
+}

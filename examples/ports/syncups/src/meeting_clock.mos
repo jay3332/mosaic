@@ -1,0 +1,99 @@
+//! Whose turn it is in a running meeting, and how much time is left.
+
+/// What a second has changed.
+export enum Tick {
+  case nothing
+  case next_speaker
+  case finished
+}
+
+export struct MeetingClock {
+  speakers: int
+  duration: Duration
+  seconds: int = 0
+  /// Counts from 0.
+  speaker: int = 0
+
+  /// Whole seconds for each speaker. What doesn't divide evenly is left over at the end.
+  computed turn: int = max((self.duration / max(speakers, 1)).whole_seconds, 1)
+  computed elapsed: Duration = 1s * seconds
+  computed remaining: Duration = max(self.duration - elapsed, 0s)
+  computed is_last: bool = speaker >= speakers - 1
+  computed progress: Ratio =
+    if self.duration > 0s { clamp(elapsed / self.duration * 1x, 0%, 100%) } else { 0% }
+
+  /// A second has passed.
+  mutating func tick() -> Tick {
+    seconds += 1
+    if seconds % turn != 0 { return .nothing }
+    if is_last { return .finished }
+    speaker += 1
+    return .next_speaker
+  }
+
+  /// The next one speaks at once, and the time goes to where this turn begins. `false` when there is nobody else.
+  mutating func skip() -> bool {
+    if is_last { return false }
+    speaker += 1
+    seconds = speaker * turn
+    return true
+  }
+}
+
+/// Runs a meeting to its end, and says who spoke in each second.
+func speakers_of(meeting: MeetingClock) -> List<int> {
+  var time = meeting
+  var spoke: List<int> = []
+  while true {
+    spoke.push(time.speaker)
+    if time.tick() is .finished { return spoke }
+  }
+}
+
+test "a second for each of three speakers" {
+  var time = MeetingClock(speakers: 3, duration: 3s)
+  expect time.speaker == 0 && time.remaining == 3s && time.progress == 0%
+  expect time.tick() is .next_speaker
+  expect time.speaker == 1 && time.seconds == 1 && time.remaining == 2s
+  expect time.tick() is .next_speaker
+  expect time.speaker == 2 && time.seconds == 2 && time.remaining == 1s
+  expect time.tick() is .finished
+  expect time.speaker == 2 && time.seconds == 3 && time.remaining == 0s && time.progress == 100%
+}
+
+test "going to the next speaker moves the time to the start of that turn" {
+  var time = MeetingClock(speakers: 6, duration: 1min)
+  for i in 0..<3 { time.tick() }
+  expect time.skip()
+  expect time.speaker == 1 && time.elapsed == 10s && time.remaining == 50s
+  for i in 0..<4 { time.skip() }
+  expect time.is_last && time.elapsed == 50s
+  let before = time
+  expect !time.skip()
+  expect time == before
+  var last_turn: List<Tick> = []
+  for i in 0..<10 { last_turn.push(time.tick()) }
+  expect last_turn == List.filled(9, Tick.nothing).concat([.finished])
+}
+
+test "everybody has the same time" {
+  let spoke = speakers_of(MeetingClock(speakers: 6, duration: 1min))
+  expect spoke.count == 60
+  expect (0..<6).map(i => spoke.count_where(s => s == i)) == [10, 10, 10, 10, 10, 10]
+  expect spoke == spoke.sorted()
+}
+
+test "time that doesn't divide evenly is left over" {
+  let meeting = MeetingClock(speakers: 7, duration: 1min)
+  expect meeting.turn == 8
+  expect speakers_of(meeting).count == 56
+}
+
+test "nobody and too many" {
+  expect speakers_of(MeetingClock(speakers: 0, duration: 5min)).count == 300
+  expect speakers_of(MeetingClock(speakers: 1, duration: 30min)).count == 1800
+  expect speakers_of(MeetingClock(speakers: 5, duration: 2s)).count == 5
+  let late = MeetingClock(speakers: 5, duration: 2s, seconds: 4, speaker: 4)
+  expect late.remaining == 0s && late.progress == 100%
+  expect MeetingClock(speakers: 5, duration: 0s).progress == 0%
+}

@@ -1,0 +1,165 @@
+//! The component `Toaster`, which shows the toasts. An app needs one, around everything else.
+
+import list.{ToastList}
+import look.{ToastLook, ToastLookDark, usual_close_icon}
+import stack.{narrow_window}
+import state.{toast}
+import store.{Entry}
+import swipe.{usual_sides}
+import toast.{Kind, Lifetime, Mark, Position, Settings, Side}
+
+/// A shortcut that opens the stack and goes there.
+export struct Hotkey {
+  /// What the key types, in all the ways it can. With Option, a Mac types "†" for a "t".
+  texts: List<string> = ["t", "†"]
+  modifiers: Modifiers = Modifiers(alt: true)
+  /// How it is called for people who can't see the toasts.
+  name: string = "alt+T"
+
+  func fits(key: Key) -> bool = key.modifiers == modifiers && texts.contains(key.text)
+}
+
+/// Which of its two looks a `Toaster` has.
+export enum Shade {
+  case light
+  case dark
+  /// Like the app around it.
+  case app
+}
+
+/// What has opened a stack, other than a pointer that is over it.
+enum Opener { case key  case finger }
+
+/// Shows the toasts of `toast`, in front of what is inside it. The theme of the app has to extend `ToastLook`:
+///
+/// ```mosaic
+/// theme Paper: ToastLook {
+///   look { hue = 140.0 }
+/// }
+/// app Notes {
+///   theme = Paper
+///   window Main { Toaster(position: .top_center, rich_colors: true) { Page() } }
+/// }
+/// ```
+export component Toaster {
+  /// The app. The hotkey works while the focus is in it, in a toast, or nowhere.
+  property children: View? = none
+  /// Shows only toasts with this name in `toaster`. Without one it shows those that name none.
+  property name: string? = none
+  /// Where toasts stand that don't say it themselves.
+  property position: Position = .bottom_end
+  property lifetime: Lifetime = .usual
+  /// How many can be seen at once. The others wait behind them.
+  property visible: int = 3
+  /// Shows them one above the other from the beginning.
+  property expand: bool = false
+  property gap: px = 14px
+  property offset: Insets = .all(24px)
+  /// `offset` in windows that are no wider than 600px.
+  property narrow_offset: Insets = .all(16px)
+  property close_button: bool = false
+  property rich_colors: bool = false
+  /// Dark toasts on a light page and the other way round.
+  property invert: bool = false
+  property shade: Shade = .light
+  /// For light toasts in a dark app. Where both are light or both are dark, the toasts have the theme of the app.
+  property light_look: Theme = ToastLook
+  /// For dark toasts in a light app.
+  property dark_look: Theme = ToastLookDark
+  /// Other icons for some kinds. `.usual` keeps the icon.
+  property icon: (Kind) -> Mark = _ => .usual
+  /// Where a toast can be swiped to. Usually towards the edges of the window next to it.
+  property sides: List<Side>? = none
+  property hotkey: Hotkey? = Hotkey()
+  property label: string = "Notifications"
+  /// In place of `label` with the hotkey.
+  property full_label: string? = none
+  property close_label: string = "Close toast"
+  property close_icon: IconData = usual_close_icon
+  consume toast
+
+  /// The stack under the pointer.
+  state hovered: Position? = none
+  state opener: Opener? = none
+  /// The toast that a pointer holds, by its key.
+  state held: int? = none
+
+  computed entries = toast.entries.filter(e => e.toast.toaster == name)
+  /// This toaster's place is always there. Others are there while a toast needs them.
+  computed positions = [position].concat(entries.map(e => position_of(e))).unique()
+  computed open = opener != none || hovered != none
+  computed is_dark = match shade {
+    case light => false
+    case dark => true
+    case app => dark
+  }
+  computed region = full_label ?? "$label ${hotkey.map(k => k.name) ?? ""}".trim()
+
+  Column(fill: children != none, on key(k) => opens(k)) {
+    if let app = children { app }
+    if let by = opener {
+      // Nothing can be seen of this layer. But a press outside of it and Escape close it, and the stack with it. And
+      // because it takes the focus, the focus goes back to where it was before.
+      Layer(anchor: .window_bottom, on dismiss => opener = none) {
+        if by == .key {
+          Box(
+            role: .group,
+            label: region,
+            autofocus: true,
+            focusable: true,
+            tab_index: -1,
+            focus_ring: .clear,
+          )
+        }
+      }
+    }
+    for place in positions key place {
+      ToastList(
+        theme: if is_dark == dark { none } else if is_dark { dark_look } else { light_look },
+        other_theme: if is_dark { light_look } else { dark_look },
+        position: place,
+        entries: entries.filter(e => position_of(e) == place),
+        settings: Settings(
+          lifetime: lifetime,
+          close_button: close_button,
+          close_label: close_label,
+          close_icon: close_icon,
+          rich_colors: rich_colors,
+          icon: icon,
+          sides: sides ?? usual_sides(place),
+        ),
+        open: open || expand,
+        paused: open || entries.any(e => e.key == held),
+        visible: visible,
+        gap: gap,
+        offset: if window.width <= narrow_window { narrow_offset } else { offset },
+        label: region,
+        inverted: invert,
+        on hover(inside) {
+          hovered = if inside { place } else { none }
+          if !inside { opener = none }
+        },
+        on touch => opener = .finger,
+        on hold(key) => held = key,
+        // A key that is pressed in a layer never gets to the views around it.
+        on key(k) => opens(k),
+      )
+    }
+  }
+
+  func position_of(entry: Entry) -> Position = entry.toast.position ?? position
+
+  /// Whether this was the hotkey. Without any toasts there is nowhere to go, and the focus stays where it is.
+  func opens(key: Key) -> bool {
+    let wanted = hotkey else { return false }
+    if entries.is_empty || !wanted.fits(key) { return false }
+    opener = .key
+    return true
+  }
+
+  // One toast needs no stack. And a place that is gone doesn't say that the pointer has left it.
+  watch entries.map(e => e.key) {
+    if entries.count <= 1 { opener = none }
+    if let place = hovered, !positions.contains(place) { hovered = none }
+  }
+}

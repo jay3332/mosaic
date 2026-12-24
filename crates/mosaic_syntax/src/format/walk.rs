@@ -481,7 +481,11 @@ impl<'a> Walker<'a> {
     fn add_comment(&mut self, before: Before, after: After) {
         let span = self.comments[self.comment].span;
         // `raw .a` is not `raw.a`, and a comment is as good as a space. A line break is not.
-        let after = if after == After::Code && self.is_member_of_prefix() {
+        let is_last = self
+            .comments
+            .get(self.comment + 1)
+            .is_none_or(|c| c.span.start > self.next_start());
+        let after = if after == After::Code && is_last && self.is_member_of_prefix() {
             After::Line
         } else {
             after

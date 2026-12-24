@@ -1,0 +1,170 @@
+//! What a toast is, as a program describes it.
+
+/// Which face a toast has. A normal one has no icon of its own.
+export enum Kind {
+  case normal
+  case success
+  case info
+  case warning
+  case error
+  /// Never closes by itself, and can't be swiped away.
+  case loading
+}
+
+/// How long a toast stays.
+export enum Lifetime {
+  /// As long as the `Toaster` says.
+  case usual
+  case lasts(Duration)
+  /// Until somebody closes it.
+  case forever
+
+  /// No time at all counts as none given.
+  computed says_nothing: bool = match self {
+    case usual => true
+    case lasts(time) => time <= 0ms
+    case forever => false
+  }
+}
+
+/// What stands in front of the text.
+export enum Mark {
+  /// The icon for its kind.
+  case usual
+  case hidden
+  case icon(IconData)
+  case view(() -> View)
+}
+
+/// A button in a toast.
+export struct Action {
+  label: string
+  run: () -> void = () => {}
+  /// The toast stays after a press.
+  keeps_open: bool = false
+}
+
+/// Where the toasts stand in the window.
+export enum Position {
+  case top_start
+  case top_center
+  case top_end
+  case bottom_start
+  case bottom_center
+  case bottom_end
+
+  computed is_top: bool = self is .top_start | .top_center | .top_end
+}
+
+/// A side of a toast. Start is left where people read from left to right.
+export enum Side { case top  case end  case bottom  case start }
+
+/// What a `Toaster` says about all of its toasts, unless they say something else.
+export struct Settings {
+  lifetime: Lifetime = .usual
+  close_button: bool = false
+  close_label: string = "Close toast"
+  close_icon: IconData = .x
+  rich_colors: bool = false
+  icon: (Kind) -> Mark = _ => .usual
+  /// Where a toast can be swiped to.
+  sides: List<Side> = []
+}
+
+/// One toast. Programs don't make these themselves: `toast.show` and the others do, and give a function
+/// the chance to change them, as in `toast.show("Saved", t => t.with(description: "Just now"))`.
+export struct Toast {
+  id: string
+  kind: Kind = .normal
+  title: string = ""
+  description: string? = none
+  /// Shown in place of `title`, for what a text can't say.
+  heading: (() -> View)? = none
+  /// Shown in place of `description`.
+  detail: (() -> View)? = none
+  /// Replaces the whole toast, with its look. It gets the id, so that it can close itself.
+  body: ((string) -> View)? = none
+  icon: Mark = .usual
+  action: Action? = none
+  /// Stands before `action`, and is quieter.
+  cancel: Action? = none
+  lifetime: Lifetime = .usual
+  /// Whether the user can close it: by swiping, with the close button or with `cancel`.
+  dismissible: bool = true
+  close_button: bool? = none
+  /// Colors for its kind. Without them only the icon tells what kind it is.
+  rich_colors: bool? = none
+  invert: bool = false
+  position: Position? = none
+  /// The id of the `Toaster` that shows it, when there are several.
+  toaster: string? = none
+  /// It began with `toast.promise`, so its icon changes with a motion.
+  follows: bool = false
+  /// The user closed it, or the program did with `toast.dismiss`.
+  dismissed: (Toast) -> void = _ => {}
+  /// Its time was over.
+  expired: (Toast) -> void = _ => {}
+
+  /// Whether it has an icon, or a place for one.
+  computed has_mark: bool = match icon {
+    case hidden => false
+    case usual => !(kind is .normal) || follows
+    case _ => true
+  }
+}
+
+/// How long a toast stays, given what the `Toaster` says. `none` is for ever.
+export func time_of(toast: Toast, usual: Lifetime) -> Duration? {
+  if toast.kind is .loading { return none }
+  let lifetime = if toast.lifetime.says_nothing { usual } else { toast.lifetime }
+  return match lifetime {
+    case forever => none
+    case lasts(time) => if time > 0ms { time } else { default_time }
+    case usual => default_time
+  }
+}
+
+const default_time = 4s
+
+test "a toast stays for four seconds" {
+  expect time_of(Toast(id: "a"), .usual) == 4s
+  expect time_of(Toast(id: "a", kind: .error), .usual) == 4s
+}
+
+test "a toast's own time wins over the toaster's" {
+  let toast = Toast(id: "a", lifetime: .lasts(1s))
+  expect time_of(toast, .lasts(8s)) == 1s
+  expect time_of(toast.with(lifetime: .usual), .lasts(8s)) == 8s
+}
+
+test "no time at all counts as none given" {
+  let toast = Toast(id: "a", lifetime: .lasts(0ms))
+  expect time_of(toast, .usual) == 4s
+  expect time_of(toast, .lasts(8s)) == 8s
+  expect time_of(toast, .lasts(0ms)) == 4s
+  expect time_of(toast.with(lifetime: .lasts(-1s)), .lasts(8s)) == 8s
+}
+
+test "toast is not removed if duration is set to infinity" {
+  expect time_of(Toast(id: "a", lifetime: .forever), .usual) == none
+  expect time_of(Toast(id: "a"), .forever) == none
+}
+
+test "a loading toast never closes by itself, whatever its time" {
+  expect time_of(Toast(id: "a", kind: .loading, lifetime: .lasts(1s)), .usual) == none
+}
+
+test "a toast without a kind has no icon, unless it has one of its own" {
+  expect !Toast(id: "a").has_mark
+  expect Toast(id: "a", icon: .icon(.check)).has_mark
+  expect Toast(id: "a", kind: .success).has_mark
+  expect !Toast(id: "a", kind: .success, icon: .hidden).has_mark
+}
+
+test "a promise that ends without a kind keeps the place of its icon" {
+  expect Toast(id: "a", follows: true).has_mark
+}
+
+test "three of the places are at the top" {
+  expect Position.cases.filter(p => p.is_top) == [.top_start, .top_center, .top_end]
+}

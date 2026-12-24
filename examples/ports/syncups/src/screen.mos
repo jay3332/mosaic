@@ -1,0 +1,49 @@
+//! What all screens have in common.
+
+/// Goes to `parent`: back when people came from there, and otherwise in place of this screen, as after opening a link.
+export func leave(parent: string) needs { router } {
+  let before = router.history.get(router.history.count - 2)
+  if before == parent { router.back() } else { router.replace(parent) }
+}
+
+/// A screen in the middle of the window, with a title and the way back.
+export component Screen {
+  property title: string
+  /// The address of the screen that this one belongs to. The first screen has none.
+  property parent: string = ""
+  property parent_title: string = ""
+  property actions: View? = none
+  property widest: px = 640px
+  property children: View
+  consume router
+
+  Scroll(width: .fill, height: .fill, role: .main) {
+    Column(align: .center) {
+      Column(
+        width: 100%,
+        max_width: widest,
+        pad: space.xl,
+        gap: space.xl,
+        when self.width < 600px { set pad = space.lg },
+      ) {
+        Column(gap: space.sm, align: .start) {
+          if parent != "" {
+            // The words begin where the title does, and the surface under the pointer reaches further out.
+            Button(
+              use Quiet,
+              use Small,
+              icon: .chevron_left,
+              offset_x: -space.md,
+              on click => leave(parent),
+            ) { parent_title }
+          }
+          Row(width: .fill, gap: space.lg) {
+            Heading(title, level: 1, fill: true)
+            if let buttons = actions { buttons }
+          }
+        }
+        children
+      }
+    }
+  }
+}
