@@ -31,15 +31,18 @@ dependencies, and every format can be left out.
 
 - **PNG**: all color types and depths, palettes, `tRNS`, interlacing, APNG. Colors from `cICP` (Display P3) and `iCCP`.
   16 bits become 8. `gAMA` and `cHRM` are ignored. Checksums are not checked, as a wrong one says nothing about whether
-  the pixels are usable.
+  the pixels are usable, and compressed data may lack its end when all rows are there.
 - **JPEG**: baseline and progressive, any sampling factors, grayscale, YCbCr, RGB, CMYK and YCCK (inverted, as Adobe
-  programs write them), restart markers. Bit for bit what libjpeg-turbo gives. Not supported: 12 bits, arithmetic
-  coding, lossless.
-- **WebP**: bit for bit what libwebp gives.
+  programs write them), restart markers, and single pictures of a video, which lack the tables. Bit for bit what
+  libjpeg-turbo gives. Not supported: 12 bits, arithmetic coding, lossless. A progressive file that ends early is an
+  error, where others show a coarse picture.
+- **WebP**: bit for bit what libwebp gives, and like browsers in what counts: profile and transparency only when the
+  header announces them, and nothing behind the end of the file that it states.
 - **GIF**: missing rows of a damaged file stay transparent.
 - **Color profiles**: ICC profiles made of a matrix and curves, which covers Display P3 and Adobe RGB, are converted to
-  sRGB. Others are ignored.
-- **Orientation**: applied, for JPEG, PNG and WebP. `Info` has the size after that.
+  sRGB, as are gray pictures with a curve. Others are ignored.
+- **Orientation**: applied as in browsers: the first one in a JPEG, one before the pixels in a PNG, and none in a WebP.
+  `Info` has the size after that.
 - **Animations**: frames come out as they look when shown, with all ways of disposal and blending. A frame that lasts
   10 ms or less lasts 100 ms, as in browsers.
 - **SVG**: shapes, paths, groups, transforms, `use`, nested `svg`, strokes with all joins, caps and dashes, linear and
@@ -61,10 +64,12 @@ Catmull-Rom.
 
 ## Limits
 
-Files with more pixels than `Options::max_pixels` (2^26 unless changed) are refused before decoding. No input may make
-the crate panic. Decoding takes 4 to 10 bytes per pixel besides the file, and 16 at most, which a turned progressive
-CMYK JPEG needs. For SVG, where the size of the file and of the picture say little about the work, there are budgets for
-work and memory, after which it fails with `Error::Unsupported` or `Error::TooLarge`.
+Files with more pixels than `Options::max_pixels` (2^26 unless changed) are refused before decoding, and so are those
+that are so wide that a few rows take more memory than such a picture. No input may make the crate panic. JPEG files
+with many times more scans than programs write are refused, as each one costs time however small it is. Decoding takes
+4 to 10 bytes per pixel besides the file, and 16 at most, which a turned progressive CMYK JPEG needs. Pictures of a few
+pixels can take some megabytes for tables. For SVG, where the size of the file and of the picture say little about the
+work, there are budgets for work and memory, after which it fails with `Error::Unsupported` or `Error::TooLarge`.
 
 ## Own decoders or crates
 

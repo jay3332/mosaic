@@ -301,7 +301,8 @@ def add_meta(corpus, w, h):
     data = save(alpha, format="PNG", exif=exif(6))
     corpus.add("png-turned.png", data, ImageOps.exif_transpose(by_pillow(data)))
     data = save(alpha, format="WEBP", lossless=True, exact=True, exif=exif(8))
-    corpus.add("webp-turned.webp", data, ImageOps.exif_transpose(by_pillow(data)))
+    # Browsers show it as it is.
+    corpus.add("webp-turned.webp", data, by_pillow(data))
 
 
 # JPEG. Pillow and ImageMagick write most kinds. The rest comes from this small encoder.

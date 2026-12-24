@@ -10,7 +10,7 @@ mod yuv;
 use std::sync::Arc;
 
 use crate::anim::{Blend, Dispose, Patch, Playback};
-use crate::exif::{Orientation, orientation};
+use crate::exif::Orientation;
 use crate::icc::Convert;
 use crate::sink::{Meta, Sink};
 use crate::{Error, Format, Info, Options, Pixels, check_size};
@@ -38,6 +38,16 @@ impl<'a> Iterator for Chunks<'a> {
     }
 }
 
+/// The file without what is behind the end that it says it has.
+fn inside(bytes: &[u8]) -> &[u8] {
+    let len = bytes.get(4..8).and_then(|b| b.first_chunk());
+    match len.map(|len| u32::from_le_bytes(*len) as usize) {
+        // Less than a picture needs means that a program didn't know better.
+        Some(len @ 12..) => &bytes[..bytes.len().min(len.saturating_add(8))],
+        _ => bytes,
+    }
+}
+
 /// Three bytes, lowest first.
 fn le24(data: &[u8], at: usize) -> Option<u32> {
     let b = data.get(at..at + 3)?;
@@ -51,6 +61,8 @@ struct Picture<'a> {
     /// Transparency for the lossy ones.
     alpha: Option<&'a [u8]>,
     lossless: Option<&'a [u8]>,
+    /// The file says that no pixel is transparent, so what is stored for that means nothing.
+    is_opaque: bool,
 }
 
 impl<'a> Picture<'a> {
@@ -74,27 +86,29 @@ impl<'a> Picture<'a> {
     fn info(&self) -> Result<(u32, u32, bool), Error> {
         if let Some(data) = self.lossy {
             let (width, height) = lossy::size(data)?;
-            Ok((width, height, self.alpha.is_some()))
+            Ok((width, height, self.alpha.is_some() && !self.is_opaque))
         } else if let Some(data) = self.lossless {
-            lossless::size(data)
+            let (width, height, has_alpha) = lossless::size(data)?;
+            Ok((width, height, has_alpha && !self.is_opaque))
         } else {
             Err(Error::Truncated)
         }
     }
 
     fn decode(&self, options: &Options, meta: Meta) -> Result<Pixels, Error> {
-        let (width, height, _) = self.info()?;
-        // Lossless pictures say whether they have transparent pixels, but that is only a hint.
-        let opaque = self.lossless.is_none() && self.alpha.is_none();
+        let (width, height, has_alpha) = self.info()?;
+        // Browsers believe a file that says it has no transparent pixels, whatever is stored.
+        let opaque = !has_alpha;
         let mut sink = Sink::new(width, height, options, Meta { opaque, ..meta })?;
         if let Some(data) = self.lossy {
             let alpha = self
                 .alpha
+                .filter(|_| has_alpha)
                 .map(|data| lossless::decode_alpha(data, width, height))
                 .transpose()?;
             lossy::decode(data, alpha.as_deref(), &mut sink)?;
         } else if let Some(data) = self.lossless {
-            lossless::decode(data, &mut sink)?;
+            lossless::decode(data, has_alpha || options.raw, &mut sink)?;
         }
         sink.finish()
     }
@@ -106,25 +120,23 @@ struct File<'a> {
     height: u32,
     has_alpha: bool,
     animated: bool,
-    orientation: Orientation,
     profile: Option<&'a [u8]>,
     chunks: Chunks<'a>,
 }
 
 impl<'a> File<'a> {
     fn read(bytes: &'a [u8]) -> Result<File<'a>, Error> {
+        let bytes = inside(bytes);
         let chunks = Chunks {
             rest: bytes.get(12..).ok_or(Error::Truncated)?,
         };
         let Some((b"VP8X", header)) = chunks.clone().next() else {
             let (width, height, has_alpha) = Picture::find(chunks.clone()).info()?;
-            let orientation = Orientation::Normal;
             return Ok(File {
                 width,
                 height,
                 has_alpha,
                 animated: false,
-                orientation,
                 profile: None,
                 chunks,
             });
@@ -135,25 +147,27 @@ impl<'a> File<'a> {
             height: le24(header, 7).ok_or(Error::Truncated)? + 1,
             has_alpha: flags & 0x10 != 0,
             animated: false,
-            orientation: Orientation::Normal,
             profile: None,
             chunks: chunks.clone(),
         };
         for (name, data) in chunks {
             match name {
                 b"ANMF" => file.animated = flags & 2 != 0,
-                b"EXIF" => file.orientation = orientation(data),
-                b"ICCP" => file.profile = Some(data),
+                // Browsers don't turn pictures in this format, so `EXIF` means nothing.
+                b"ICCP" if flags & 0x20 != 0 => file.profile = Some(data),
                 _ => {}
             }
         }
         Ok(file)
     }
 
-    fn meta(&self, orientation: Orientation) -> Meta {
-        let convert = self.profile.and_then(Convert::from_profile).map(Arc::new);
+    fn meta(&self) -> Meta {
+        let convert = self
+            .profile
+            .and_then(|data| Convert::from_profile(data, false))
+            .map(Arc::new);
         Meta {
-            orientation,
+            orientation: Orientation::Normal,
             convert,
             opaque: false,
         }
@@ -173,7 +187,6 @@ pub(crate) fn is_animated(bytes: &[u8]) -> bool {
 
 pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
     let file = File::read(bytes).ok()?;
-    let (width, height) = file.orientation.turn((file.width, file.height));
     let frames = if file.animated {
         file.frames().max(1)
     } else {
@@ -181,24 +194,25 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
     };
     Some(Info {
         format: Format::WebP,
-        width,
-        height,
+        width: file.width,
+        height: file.height,
         // Frames may leave parts of the canvas empty.
-        has_alpha: file.has_alpha || frames > 1,
+        has_alpha: file.has_alpha || file.animated,
         frames,
-        orientation: file.orientation,
+        orientation: Orientation::Normal,
     })
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
     let file = File::read(bytes)?;
-    let picture = Picture::find(file.chunks.clone());
+    let mut picture = Picture::find(file.chunks.clone());
     let (width, height, _) = picture.info()?;
     if (width, height) != (file.width, file.height) {
         return Err(Error::Corrupt("the sizes of picture and canvas differ"));
     }
     check_size(width, height, options)?;
-    picture.decode(options, file.meta(file.orientation))
+    picture.is_opaque = !file.has_alpha;
+    picture.decode(options, file.meta())
 }
 
 /// Walks through the frames of an animation.
@@ -220,15 +234,15 @@ impl Frames {
             size,
             plays: u32::from(plays.unwrap_or(0)),
             frames: file.frames(),
-            orientation: file.orientation,
+            orientation: Orientation::Normal,
         };
-        let start = bytes.len() - file.chunks.rest.len();
+        let start = inside(bytes).len() - file.chunks.rest.len();
         Ok((
             Frames {
                 start,
                 at: start,
                 size,
-                meta: file.meta(Orientation::Normal),
+                meta: file.meta(),
             },
             playback,
         ))
@@ -240,6 +254,7 @@ impl Frames {
 
     /// Decodes the next frame, or returns `None` after the last.
     pub fn next(&mut self, bytes: &[u8]) -> Result<Option<Patch>, Error> {
+        let bytes = inside(bytes);
         let mut chunks = Chunks {
             rest: bytes.get(self.at..).unwrap_or(&[]),
         };
