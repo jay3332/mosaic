@@ -47,8 +47,12 @@ impl<'a> Checker<'a> {
     pub fn collect(&mut self) {
         self.built_in();
         let mut tree = ModuleTree::default();
+        let files = self.look.files;
+        let needed = files.map(|files| crate::needed::needed(self.project, files));
         for file in self.project.files() {
-            self.module(file, &mut tree);
+            if needed.as_ref().is_none_or(|n| n.contains(&file)) {
+                self.module(file, &mut tree);
+            }
         }
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let ast = self.modules[id].ast;
@@ -504,7 +508,10 @@ impl<'a> Checker<'a> {
                 Some(id)
             }
             None => {
-                self.unknown_module(module, item, import, whole, tree);
+                // Of what others import, only what matters is there.
+                if self.is_looked_at(module) {
+                    self.unknown_module(module, item, import, whole, tree);
+                }
                 None
             }
         };

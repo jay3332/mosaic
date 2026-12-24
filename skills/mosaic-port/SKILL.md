@@ -5,38 +5,34 @@ description: Turn existing interfaces written in React, Vue, Svelte, SwiftUI, Je
 
 # Porting to Mosaic
 
+Read the skill `mosaic` first. It has the most common ones, such as `useState`, `useEffect`, conditions and lists, and they aren't repeated here.
+
 Port what it **does and looks like**, not its structure. Wrappers for layout, memoization, effects that sync state, and class names mostly disappear.
 
 1. Take pictures of the original at 390 and 1280 px, in light and dark.
-2. List its colors, spacings, sizes and fonts. Make a `theme` from them first: usually `look` plus a few tokens.
+2. Make a `theme` from its colors, spacings, sizes and fonts: usually `look` plus a few tokens.
 3. Port from the smallest components up. After each: `mosaic check`, `mosaic tree`.
-4. Replace home-made controls by the library's, then adjust with templates.
-5. Compare: `mosaic render` at the same sizes, side by side with the originals.
-6. Port its tests as `test` blocks, or write some for what you noticed on the way.
+4. Replace home-made controls by the library's, and adjust them with templates.
+5. Compare: `mosaic render` at the same sizes, next to the originals.
+6. Port its tests as `test` blocks, or write some for what you noticed.
 
 ## React
 
 | React | Mosaic |
 |---|---|
-| `function Card({title, children})` | `component Card { property title: string  property children: View … }` |
-| `useState(0)` | `state count = 0` |
-| `useMemo`, derived values | `computed` |
+| `function Card({title, children})` | `component Card`, with `property title: string` and `property children: View` |
+| `useMemo` | `computed` |
 | `useCallback`, `memo` | nothing |
-| `useEffect(() => load(id), [id])` | `async computed item = load(id)` |
-| `useEffect(…, [x])` | `watch x { … }` |
 | `useEffect(() => { …; return () => … }, [])` | `mount { …  defer … }` |
 | `useRef` for a DOM node | `id:` with `focus.to("…")`, or not needed |
 | `useRef` for a value | `state` |
 | `useContext`, a store | `context`, or a `service` |
-| `useReducer` | functions of the component; an `enum` for the step |
+| `useReducer` | functions, and an `enum` for the step |
 | `onChange={e => setX(e.target.value)}` | `value: bind x` |
-| `{ok && <A/>}`, `{ok ? <A/> : <B/>}` | `if ok { A() } else { B() }` |
-| `{xs.map(x => <Row key={x.id}/>)}` | `for x in xs key x.id { Row() }` |
 | render props | `property row: (T) -> View` |
 | portals, z-index | `Layer`, `Dialog`, `Popover` |
-| `Suspense`, error boundaries | `match` on the `Load` |
+| `Suspense`, error boundaries | `match` on what an `async computed` gives |
 | react-router | `route` in `app`, `Router()`, `router.push` |
-| `className`, `style`, `styled` | arguments, templates |
 
 ## CSS and Tailwind
 
@@ -47,7 +43,6 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 | `flex: 1` | `flex-1` | `fill: true` |
 | `margin-left: auto` | `ml-auto` | `Spacer()` before it |
 | `margin: 0 auto; max-width` | `mx-auto max-w-2xl` | `max_width: 672px, align_self: .center, width: 100%` |
-| `gap: 8px` | `gap-2` | `gap: space.sm` |
 | `padding: 16px 24px` | `px-6 py-4` | `pad_x: space.xl, pad_y: space.lg` |
 | `margin-top` between children | `space-y-4`, `mt-4` | `gap` of the container; an extra container where one gap differs |
 | `grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))` | | `Grid(columns: .fit(min: 240px))` |
@@ -57,10 +52,10 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 | `overflow: auto` | `overflow-auto` | `Scroll` |
 | `text-overflow: ellipsis …` | `truncate` | `overflow: .ellipsis` |
 | `-webkit-line-clamp: 2` | `line-clamp-2` | `overflow: .ellipsis, max_lines: 2` |
-| `:hover`, `:focus-visible` | `hover:` | `when hovered { set … }` |
+| `:hover` | `hover:` | `when hovered { set … }` |
 | `@media (min-width: 768px)` | `md:` | `when self.width >= 768px { set … }`, or `if self.width >= 768px { … }` |
 | `@media (prefers-color-scheme: dark)` | `dark:` | the dark theme; `when dark` only for exceptions |
-| `transition: all 150ms` | `transition` | `animate: motion.quick` |
+| `transition` | `transition` | `animate: motion.quick` |
 | `rounded-lg shadow-md border` | | `radius: radius.lg, shadow: shadow.md, border: color.line` |
 | `text-gray-500` | | `color: color.text_muted` |
 | `inline-block` width by content | `w-fit` | `width: .hug` |
@@ -72,7 +67,6 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 | `HStack` | `Row` | `Row` | `Row` |
 | `VStack` | `Column` | `Column` | `Column` (stretches by default) |
 | `ZStack` | `Box` | `Stack` | `Box` |
-| `Spacer()` | `Spacer(Modifier.weight(1f))` | `Spacer()` | `Spacer()` |
 | `.frame(maxWidth: .infinity)` | `Modifier.fillMaxWidth()` | `Expanded` | `width: .fill`, or `fill: true` along the parent |
 | `.padding()` then `.background()` | order of modifiers | nested widgets | arguments; the background includes the padding |
 | `@State`, `@Binding` | `remember { mutableStateOf() }` | `setState` | `state`, `property` with `event change` and `bind` |
@@ -83,8 +77,9 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 | `.sheet`, `.alert` | `Dialog` | `showDialog` | `if open { Sheet(…) }`, `Dialog` |
 | `withAnimation` | `animate*AsState` | `Animated*` | `animate:` on the view that changes |
 | `.matchedGeometryEffect` | shared element | `Hero` | `shared: "name"` |
-| `GeometryReader` | `BoxWithConstraints` | `LayoutBuilder` | `self.width`, or a `layout` |
-| `Canvas` | `Canvas` | `CustomPaint` | `draw` |
+| `GeometryReader` | `BoxWithConstraints` | `LayoutBuilder` | `self.width` |
+| `Layout` | `Layout` | `CustomMultiChildLayout` | `layout`, in `layout.md` of `mosaic` |
+| `Canvas` | `Canvas` | `CustomPaint` | `draw`, in `style.md` of `mosaic` |
 | `UIViewRepresentable` | `AndroidView` | platform views | `platform` |
 
-There are no modifiers in Mosaic, so their order never matters. When the original relies on it (padding outside a border, for example), use two nested views.
+There are no modifiers, so their order never matters. Where the original relies on it, as with padding outside a border, use two nested views.

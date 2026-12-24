@@ -18,8 +18,8 @@ for made in bundle(&app, &programs, Kind::Dmg, &Options::default(), "dist".as_re
 ```
 
 Nearly everything is written here instead of by tools of the systems, so every kind but the `.ipa` can be made on macOS, Linux and Windows, whatever it
-is for. Which system and processor a program is for is read from its header. The same input gives the same package, byte for byte, unless a Java
-keystore signs it.
+is for. Which system and processor a program is for is read from its header. The same input gives the same package, byte for byte, unless a tool of
+another system signs it.
 
 To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg program…`
 
@@ -32,8 +32,8 @@ To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg p
 | `.exe` | each processor | the resource `LICENSES` of the kind `RCDATA` | |
 | `.msi` | each processor | `Licenses.txt` next to the program | |
 | `.deb` | each processor | `/usr/share/doc/…/copyright` | |
-| AppImage | each processor | `usr/share/doc/…/copyright` | `runtime-x86_64` or `runtime-aarch64` of the AppImage project |
-| `.apk`, `.aab` | all processors | `assets/Licenses.txt` | `classes.dex`, or a JDK and Android's SDK to make it |
+| AppImage | each processor | `usr/share/doc/…/copyright`, for its beginning `copyright-appimage` | its beginning, which is downloaded once |
+| `.apk`, `.aab` | all processors | `assets/Licenses.txt` | `classes.dex` from a release of Mosaic, or a JDK and Android's SDK to make it |
 | project for iOS | device and simulator | `Licenses.txt` in the app | Xcode, for the step to the `.ipa` |
 
 When something is missing, `Error::Missing` has its name and the command that installs it.
@@ -43,27 +43,48 @@ When something is missing, `Error::Missing` has its name and the command that in
 - **The icon** is an SVG or PNG. All sizes are drawn from it. iOS and Android get one without transparent places.
 - **`.deb`** finds out by itself from which glibc on the program runs, and which packages its libraries are in.
 - **`.msi`** installs for all users, replaces older versions, and refuses to replace a newer one. It has no pages with questions.
-- **AppImage** holds only the program and its files, no libraries of the system.
+- **AppImage** holds only the program and its files, no libraries of the system. It begins with a program of the AppImage project, 940 kB, which
+  `curl` gets from a fixed address when it is missing. Only the four files whose SHA-256 is in `src/linux/runtime.rs` get into a package, no
+  matter who has put them there. What they contain and where its source is stands in `src/linux/runtime-notices.txt`, which goes into every
+  AppImage, because a part of it, libfuse, is under the LGPL.
+- **`classes.dex`** is the Java part of `mosaic_shell`. [`tools/dex.sh`](tools/dex.sh) makes it for a release, with fixed versions of the tools and
+  so always the same. It isn't in the repository. With it, `Options::android_dex`, no `.apk` needs Java or Android's SDK.
+- **The project for iOS** has a `PrivacyInfo.xcprivacy`, in which Apple's store wants reasons for some functions of the system. Of those, what
+  Mosaic puts into a program only calls `stat`, `lstat`, `fstat` and `fstatat`, for files of the app (`C617.1`) and files that the user has chosen
+  (`3B52.1`). An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.
+  Apple doesn't ask for it on macOS, so an `.app` has none.
 
 ## Signatures
 
-| | |
-| --- | --- |
-| macOS | Ad hoc. That is enough to start on the computer that made it. Elsewhere macOS warns about it, until it is signed with a Developer ID and notarized, with Apple's `codesign` and `notarytool` |
-| Windows | None. SmartScreen warns about the program until it is signed with `signtool` |
-| Android | By the variables below, otherwise with a test key, which stores don't accept |
-| iOS | By Xcode, with the team that it is given |
+| | Without a variable | With one |
+| --- | --- | --- |
+| macOS | Ad hoc. That is enough to start on the computer that made it, and elsewhere macOS warns | Apple's `codesign`, `notarytool` and `stapler`, on a Mac |
+| Windows | None, and SmartScreen warns | Microsoft's `signtool`, on Windows |
+| Android | A test key, which stores don't accept | Your key, on every system |
+| iOS | By Xcode, with the team that it is given | |
 
 | Variable | |
 | --- | --- |
+| `MOSAIC_MACOS_IDENTITY` | A certificate in the keychain: `Developer ID Application: …`, or its hash. `-` is none, but with the hardened runtime that notarizing needs, to try the app with it |
+| `MOSAIC_MACOS_NOTARY_PROFILE` | The name that you gave to `xcrun notarytool store-credentials`. With it, packages are notarized |
+| `MOSAIC_WINDOWS_CERTIFICATE` | A certificate in your store of Windows, by its hash (SHA-1) or a part of its name |
+| `MOSAIC_WINDOWS_TIMESTAMP` | The server that confirms the time, instead of `http://timestamp.digicert.com` |
 | `MOSAIC_ANDROID_KEY` | A PEM file with an RSA key and its certificate |
 | `MOSAIC_ANDROID_KEYSTORE` | A store of Java's `keytool`, instead of the PEM file |
 | `MOSAIC_ANDROID_KEY_ALIAS` | The name of the key in the store |
 | `MOSAIC_ANDROID_KEYSTORE_PASSWORD` | Its password |
 | `MOSAIC_ANDROID_KEY_PASSWORD` | The password of the key, if it has another one |
 
-Passwords are never read here. `apksigner` and `jarsigner` get the name of the variable and look for themselves, so passwords are in no command, no
-file and no message. The test key is made once and kept in the user's folder for caches. An app can only be updated by one with the same key.
+With the hardened runtime, macOS only lets an app ask for the camera, the microphone, the place, photos, contacts and calendars when its signature
+says so. That follows from `App::permissions`. A `.dmg` is notarized as a whole, with the `.app` in it, and carries the answer. In an `.exe` or `.msi`,
+the program is signed before it is packed. When something fails there is no package.
+
+Signing goes online for the time of the signature, and notarizing sends the package to Apple. Both say so in one line before, and so does getting the
+beginning of an AppImage. Nothing else goes online.
+
+Passwords are never read here. `codesign`, `notarytool` and `signtool` have them in the keychain or the store. `apksigner` and `jarsigner` get the
+name of the variable and look for themselves, so passwords are in no command, no file and no message. Android's test key is made once and kept in
+the user's folder for caches. An app can only be updated by one with the same key.
 
 ## Sizes
 
@@ -81,8 +102,16 @@ M1 Max while other things were compiling, two of them compiling Java.
 | `.apk`, arm64 and x86-64 | 1,325,987 | 1,227,504 |
 | `.aab`, the same | 660,318 | 1,227,504 |
 
-About 940,000 bytes of an AppImage are the part that starts it. Libraries in an `.apk` aren't compressed, because Android then uses them where they
+About 940,000 bytes of an AppImage are the part that starts it. Its notices, which came later than this table, are 14,000 more. Libraries in an `.apk` aren't compressed, because Android then uses them where they
 are instead of copying them. What a store sends to a phone has one processor and is compressed on the way.
+
+## Tests
+
+`cargo test -p mosaic_bundle` stays offline and signs with nothing of yours. `codesign`, `notarytool`, `stapler`, `signtool` and `curl` are small scripts
+there that write down how they are called. On a Mac the real `codesign` also signs without an identity, and on Windows in CI the real `signtool` with
+a certificate that is made for the test.
+
+`cargo test -p mosaic_bundle -- --ignored` downloads the beginning of an AppImage.
 
 ## Dependencies
 

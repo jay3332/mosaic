@@ -42,8 +42,8 @@ product has the color that its designer gave it.
 ## glTF
 
 `.gltf` and `.glb`, with PNG and JPEG, and WebP with the feature `webp`. Extensions: instances, lights, varnish, stronger light, index of refraction,
-specular (as a number), transmission, plain materials, small numbers, visibility, moved textures. All 64 models of Khronos's `glTF-Sample-Assets` that were
-tried are painted, except one that needs meshopt.
+specular (as a number), transmission, plain materials, small numbers, visibility, moved textures. Of 64 models of Khronos's `glTF-Sample-Assets`, all are
+painted but one, which needs meshopt.
 
 What isn't there, and what happens instead:
 
@@ -54,7 +54,7 @@ What isn't there, and what happens instead:
 | Rough glass | It is as clear as smooth glass, only its reflections are rough |
 | Glass with holes from `MASK` | Its holes are clear, but still have a faint reflection |
 | Textures for varnish | Their mean counts |
-| Variants of materials | The first ones |
+| Variants of materials | Those that the file has without choosing one |
 
 Files may come from strangers. Whatever is in them, the result is a model or an error, and at most 1 GB is used. `file` is asked for names that the file
 chose, so check them.
@@ -66,11 +66,11 @@ so numbers stay exact far away from the origin. The formulas are in `shade.rs`, 
 
 - Reflections follow GGX, with the light that bounces more than once inside of rough surfaces. Tables for this are made by `examples/tables.rs`.
 - Rectangles are exact integrals (linearly transformed cosines). What is around is averaged for six roughnesses into one texture, folded from an octahedron.
-- All shadows share one texture. Closed meshes paint their far sides into it, others compare with the plane of the surface, so nothing shadows itself and
-  nothing floats. Shadows are painted again only when something changed that casts them.
+- All shadows share one texture. Closed meshes paint their far sides into it, and what is looked up is compared with the plane of the surface, so nothing
+  shadows itself and nothing floats. Shadows are painted again only when something changed that casts them.
 - On cards, the same mesh with the same material in many places is one draw call, also if they are things of their own. `mosaic_gpu` needs nothing beyond
   OpenGL ES 3.0 or WebGL 2 for it.
-- On the processor, a picture is divided into squares of 32 pixels for as many threads as there are, up to eight. Edges have four samples, and each pixel of a
+- On the processor, a picture is divided into squares of 64 pixels for as many threads as there are, up to eight. Edges have four samples, and each pixel of a
   triangle is shaded once. The result is the same for every number of threads and on every system.
 
 `Quality::LOW`, `MEDIUM` and `HIGH` differ in the size of the shadows' texture (1024, 2048 and 4096) and how often it is looked at. `LOW` gives all shadows
