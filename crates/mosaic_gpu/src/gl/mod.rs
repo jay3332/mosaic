@@ -487,6 +487,8 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         if self.state.cull.replace((cull, flipped)) == Some((cull, flipped)) {
             return;
         }
+        // Shaders can ask for it even if nothing is left out.
+        gl!(self.glFrontFace(if flipped { c::CCW } else { c::CW }));
         if cull == Cull::None {
             gl!(self.glDisable(c::CULL_FACE));
             return;
@@ -497,7 +499,6 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         } else {
             c::FRONT
         }));
-        gl!(self.glFrontFace(if flipped { c::CCW } else { c::CW }));
     }
 }
 

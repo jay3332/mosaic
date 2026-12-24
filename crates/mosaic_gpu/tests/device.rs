@@ -316,6 +316,84 @@ fn textures() {
     .unwrap();
 }
 
+/// Covers everything, from the right if `u[0].z` says so, in a color that tells which side is seen.
+const SIDES: Shader = Shader {
+    glsl: [
+        "void main() {
+             vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+             p.x = abs(u[0].z - p.x);
+             gl_Position = place(p * u[0].xy);
+         }",
+        "out vec4 result;
+         void main() { result = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }",
+    ],
+    metal: &["
+         vertex float4 vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {
+             float2 p = float2(i & 1, i >> 1);
+             p.x = abs(n.u[0].z - p.x);
+             return n.place(p * n.u[0].xy);
+         }
+         fragment float4 fragment_main(bool front [[front_facing]]) {
+             return front ? float4(0.0, 1.0, 0.0, 1.0) : float4(1.0, 0.0, 0.0, 1.0);
+         }"],
+};
+
+#[test]
+fn shaders_know_which_side_is_seen() {
+    // Each device is new, so that nothing was culled on it before.
+    for from_right in [0.0, 1.0] {
+        let Some(gpu) = common::gpu() else {
+            return;
+        };
+        gpu.with_renderer(|r| {
+            let d = r.device();
+            let shown = d.texture(&info(Format::Rgba8, 1));
+            let pipeline = d
+                .pipeline(&PipelineInfo {
+                    shader: SIDES,
+                    layouts: &[],
+                    primitive: Primitive::Strip,
+                    mix: Mix::Replace,
+                    depth: Depth::Ignore,
+                    cull: Cull::None,
+                    format: Format::Rgba8,
+                    samples: 1,
+                })
+                .unwrap();
+            d.begin(&Pass {
+                target: Target::Texture(shown),
+                depth: None,
+                resolve: None,
+                load: Load::Discard,
+                area: ALL,
+            });
+            d.draw(&Draw {
+                pipeline,
+                uniforms: &[[SIZE as f32, SIZE as f32, from_right, 0.0]],
+                textures: &[],
+                buffers: &[],
+                indices: None,
+                clip: ALL,
+                count: 4,
+                instances: 1,
+            });
+            d.end();
+            // Upper left, upper right, lower left is clockwise, so that is a back.
+            let right = if from_right == 1.0 {
+                0xff00_ff00
+            } else {
+                0xff00_00ff
+            };
+            let pixels = d.read(Target::Texture(shown), ALL);
+            assert!(pixels.iter().all(|&p| p == right), "{:08x}", pixels[0]);
+            d.free_pipeline(pipeline);
+            d.free_texture(shown);
+            assert_eq!(d.check(), None);
+        })
+        .unwrap();
+    }
+}
+
 #[test]
 fn edges_of_textures() {
     let Some(gpu) = common::gpu() else {
