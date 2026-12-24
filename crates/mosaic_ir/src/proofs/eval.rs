@@ -9,8 +9,8 @@ use super::record::Record;
 use super::value::{Loose, MOST_ITEMS, Shape, Types, Val};
 use super::whole::{SMALL, Slot, Whole};
 use crate::{
-    BinaryOp, CompId, CompUse, Const, Conversion, Expr, ExprKind,
-    JsonOp, Local, LocalId, Program, TyId, UnaryOp,
+    BinaryOp, CompId, CompUse, Const, Conversion, Expr, ExprKind, JsonOp, Local, LocalId, Program,
+    TyId, UnaryOp,
 };
 
 /// A way through some code: what is different at its end, and the value there.
@@ -106,7 +106,9 @@ impl<'p> Walker<'p> {
     }
 
     pub fn frame(&mut self) -> &mut Frame<'p> {
-        self.frames.last_mut().expect("a body is being gone through")
+        self.frames
+            .last_mut()
+            .expect("a body is being gone through")
     }
 
     // Ways
@@ -127,7 +129,9 @@ impl<'p> Walker<'p> {
         let mut list = ways.list.into_iter();
         let mut all = list.next()?;
         for next in list {
-            let joined = self.state.join(ways.parted, (&all.0, &all.1), (&next.0, &next.1), None);
+            let joined = self
+                .state
+                .join(ways.parted, (&all.0, &all.1), (&next.0, &next.1), None);
             let mark = self.state.mark();
             let value = self.state.adopt(&joined);
             all = (self.state.take(mark), value);
@@ -201,7 +205,8 @@ impl<'p> Walker<'p> {
             }
             Val::Truth(b) => self.record.choice(e, !b, *b),
             Val::Cases(cases) if matches!(self.types.shape(e.ty), Shape::Optional(_)) => {
-                self.record.choice(e, cases[0].is_some(), cases[1].is_some());
+                self.record
+                    .choice(e, cases[0].is_some(), cases[1].is_some());
             }
             Val::Any => match self.types.shape(e.ty) {
                 Shape::Bool | Shape::Optional(_) => self.record.choice(e, true, true),
@@ -363,7 +368,9 @@ impl<'p> Walker<'p> {
                 self.unary(e, *op, x)
             }
             ExprKind::Binary(op, a, b)
-                if [a.ty, b.ty, e.ty].iter().all(|ty| self.types.int(*ty).is_some()) =>
+                if [a.ty, b.ty, e.ty]
+                    .iter()
+                    .all(|ty| self.types.int(*ty).is_some()) =>
             {
                 let (x, y) = (self.eval(a), self.eval(b));
                 if !self.state.is_reached {
@@ -427,7 +434,9 @@ impl<'p> Walker<'p> {
                 }
                 let count = parts.len() as i128;
                 let is_list = matches!(
-                    self.program().types.get(crate::types_util::underlying(self.program(), e.ty)),
+                    self.program()
+                        .types
+                        .get(crate::types_util::underlying(self.program(), e.ty)),
                     crate::Ty::List(_)
                 );
                 let least = if is_list { count } else { count.min(1) };
@@ -694,7 +703,9 @@ impl<'p> Walker<'p> {
     /// The codes of an instance.
     pub fn comp_use(&mut self, usage: &'p CompUse) {
         let mut codes = Vec::new();
-        super::views::comp_use(self.comp, usage, &mut |_, code, slot| codes.push((code, slot)));
+        super::views::comp_use(self.comp, usage, &mut |_, code, slot| {
+            codes.push((code, slot))
+        });
         for (code, slot) in codes {
             // Each on its own: which ones run, and in which order, is up to the backend.
             let mark = self.state.mark();

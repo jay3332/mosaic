@@ -90,7 +90,9 @@ impl Meeting {
 
     pub fn bounds_with(&self, (lo, hi): (i128, i128), keep: impl Fn(&Shared) -> bool) -> Bounds {
         let mut bounds = Bounds {
-            not: self.not.filter(|not| lo < i128::from(*not) && i128::from(*not) < hi),
+            not: self
+                .not
+                .filter(|not| lo < i128::from(*not) && i128::from(*not) < hi),
             ..Bounds::within(lo, hi)
         };
         for s in self.shared.iter().filter(|s| keep(s)) {
@@ -294,10 +296,7 @@ impl Matcher {
             (Loose::Truth(x), Loose::Truth(y)) if x == y => a.clone(),
             (Loose::Never, Loose::Truth(_)) => b.clone(),
             (Loose::Truth(_), Loose::Never) => a.clone(),
-            (
-                Loose::Never | Loose::Items { .. },
-                Loose::Never | Loose::Items { .. },
-            ) => {
+            (Loose::Never | Loose::Items { .. }, Loose::Never | Loose::Items { .. }) => {
                 let never = Rc::new(Loose::Never);
                 let side = |x: &Loose| match x {
                     Loose::Items { count, item } => (Side::Some(count.clone()), item.clone()),
@@ -541,7 +540,10 @@ impl State {
         }
         if meetings.len() > count {
             // Once more, now with what came out for the numbers inside of values.
-            let found: Vec<_> = meetings[count..].iter().map(|m| Rc::new(m.bounds())).collect();
+            let found: Vec<_> = meetings[count..]
+                .iter()
+                .map(|m| Rc::new(m.bounds()))
+                .collect();
             matcher.found = Some(found.into_iter());
             joined.vars = self.match_vars(&mut matcher, a, b, old);
             joined.value = matcher.val(value_a, value_b, None);
@@ -791,7 +793,11 @@ fn rename_bounds(b: &Rc<Bounds>, names: &[Lin]) -> Rc<Bounds> {
         for e in edges.as_slice() {
             let name = name_of(e.to, names);
             // `x <= name + by`, or `name <= x + by`.
-            let more = if is_above { name.plus } else { name.plus.wrapping_neg() };
+            let more = if is_above {
+                name.plus
+            } else {
+                name.plus.wrapping_neg()
+            };
             if name.sym != ZERO
                 && let Some(by) = e.by.checked_add(more)
             {
@@ -817,9 +823,7 @@ fn rename_loose(value: &Loose, names: &[Lin]) -> Loose {
             count: rename_bounds(count, names),
             item: rename_shared(item, names),
         },
-        Loose::Parts(parts) => {
-            Loose::Parts(parts.iter().map(|p| rename_loose(p, names)).collect())
-        }
+        Loose::Parts(parts) => Loose::Parts(parts.iter().map(|p| rename_loose(p, names)).collect()),
         Loose::Cases(cases) => Loose::Cases(rename_cases(cases, names)),
     }
 }

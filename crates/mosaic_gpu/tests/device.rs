@@ -5,8 +5,8 @@
 mod common;
 
 use mosaic_gpu::device::{
-    Attribute, BufferKind, Cull, Depth, Draw, Filter, Format, Layout, Mix, Pass, PipelineInfo,
-    Primitive, Shader, TextureInfo,
+    Attribute, BufferKind, Cull, Depth, Draw, Edge, Filter, Format, Layout, Mix, Pass,
+    PipelineInfo, Primitive, Shader, TextureInfo,
 };
 use mosaic_gpu::{Device, Load, Target};
 use mosaic_paint::IRect;
@@ -99,12 +99,22 @@ fn info(format: Format, samples: u32) -> TextureInfo {
 
 /// Paints a texture all over a target, with some factors.
 fn cover(d: &mut dyn Device, from: mosaic_gpu::device::Texture, to: Target, u: [f32; 4]) {
+    cover_with(d, from, to, u, Mix::Replace);
+}
+
+fn cover_with(
+    d: &mut dyn Device,
+    from: mosaic_gpu::device::Texture,
+    to: Target,
+    u: [f32; 4],
+    mix: Mix,
+) {
     let pipeline = d
         .pipeline(&PipelineInfo {
             shader: FULL,
             layouts: &[],
             primitive: Primitive::Strip,
-            mix: Mix::Replace,
+            mix,
             depth: Depth::Ignore,
             cull: Cull::None,
             format: Format::Rgba8,
@@ -115,7 +125,7 @@ fn cover(d: &mut dyn Device, from: mosaic_gpu::device::Texture, to: Target, u: [
         target: to,
         depth: None,
         resolve: None,
-        load: Load::Discard,
+        load: Load::Keep,
         area: ALL,
     });
     d.draw(&Draw {
@@ -260,7 +270,7 @@ fn textures() {
             width: 256,
             height: 256,
             filter: Filter::Mipmaps,
-            repeat: true,
+            edges: [Edge::Repeat; 2],
             levels: 9,
             ..info(Format::Rgba8, 1)
         });
@@ -311,6 +321,171 @@ fn textures() {
         for texture in [stripes, shown, corner] {
             d.free_texture(texture);
         }
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+#[test]
+fn ways_to_mix() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let shown = d.texture(&info(Format::Rgba8, 1));
+        let texture = d.texture(&info(Format::Rgba8, 1));
+        // The new color, the old one, and what comes out: red, green, blue and opacity.
+        let (new, old) = ([51_u8, 102, 0, 102], [102_u8, 204, 153, 204]);
+        for (mix, right) in [
+            (Mix::Replace, new),
+            (Mix::Over, [112, 224, 92, 224]),
+            (Mix::Plus, [153, 255, 153, 255]),
+            (Mix::Screen, [133, 224, 153, 224]),
+            (Mix::Times, [20, 82, 0, 224]),
+        ] {
+            for (to, color) in [(shown, old), (texture, new)] {
+                let all: Vec<u8> = (0..SIZE * SIZE).flat_map(|_| color).collect();
+                d.write_texture(to, 0, ALL, &all);
+            }
+            cover_with(
+                d,
+                texture,
+                Target::Texture(shown),
+                [SIZE as f32, SIZE as f32, 1.0, 1.0],
+                mix,
+            );
+            for p in d.read(Target::Texture(shown), ALL) {
+                let near = p
+                    .to_le_bytes()
+                    .iter()
+                    .zip(right)
+                    .all(|(a, b)| a.abs_diff(b) <= 1);
+                assert!(near, "{mix:?}: {:?} instead of {right:?}", p.to_le_bytes());
+            }
+        }
+        d.free_texture(shown);
+        d.free_texture(texture);
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+/// Covers everything, from the right if `u[0].z` says so, in a color that tells which side is seen.
+const SIDES: Shader = Shader {
+    glsl: [
+        "void main() {
+             vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+             p.x = abs(u[0].z - p.x);
+             gl_Position = place(p * u[0].xy);
+         }",
+        "out vec4 result;
+         void main() { result = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }",
+    ],
+    metal: &["
+         vertex float4 vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {
+             float2 p = float2(i & 1, i >> 1);
+             p.x = abs(n.u[0].z - p.x);
+             return n.place(p * n.u[0].xy);
+         }
+         fragment float4 fragment_main(bool front [[front_facing]]) {
+             return front ? float4(0.0, 1.0, 0.0, 1.0) : float4(1.0, 0.0, 0.0, 1.0);
+         }"],
+};
+
+#[test]
+fn shaders_know_which_side_is_seen() {
+    // Each device is new, so that nothing was culled on it before.
+    for from_right in [0.0, 1.0] {
+        let Some(gpu) = common::gpu() else {
+            return;
+        };
+        gpu.with_renderer(|r| {
+            let d = r.device();
+            let shown = d.texture(&info(Format::Rgba8, 1));
+            let pipeline = d
+                .pipeline(&PipelineInfo {
+                    shader: SIDES,
+                    layouts: &[],
+                    primitive: Primitive::Strip,
+                    mix: Mix::Replace,
+                    depth: Depth::Ignore,
+                    cull: Cull::None,
+                    format: Format::Rgba8,
+                    samples: 1,
+                })
+                .unwrap();
+            d.begin(&Pass {
+                target: Target::Texture(shown),
+                depth: None,
+                resolve: None,
+                load: Load::Discard,
+                area: ALL,
+            });
+            d.draw(&Draw {
+                pipeline,
+                uniforms: &[[SIZE as f32, SIZE as f32, from_right, 0.0]],
+                textures: &[],
+                buffers: &[],
+                indices: None,
+                clip: ALL,
+                count: 4,
+                instances: 1,
+            });
+            d.end();
+            // Upper left, upper right, lower left is clockwise, so that is a back.
+            let right = if from_right == 1.0 {
+                0xff00_ff00
+            } else {
+                0xff00_00ff
+            };
+            let pixels = d.read(Target::Texture(shown), ALL);
+            assert!(pixels.iter().all(|&p| p == right), "{:08x}", pixels[0]);
+            d.free_pipeline(pipeline);
+            d.free_texture(shown);
+            assert_eq!(d.check(), None);
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn edges_of_textures() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let shown = d.texture(&info(Format::Rgba8, 1));
+        let colors = [0xff00_00ff_u32, 0xff00_ff00, 0xffff_0000, 0xffff_ffff];
+        let data: Vec<u8> = colors.iter().flat_map(|c| c.to_le_bytes()).collect();
+        let all = [Edge::Hold, Edge::Repeat, Edge::Mirror];
+        for edges in all.iter().flat_map(|&a| all.map(|b| [a, b])) {
+            let texture = d.texture(&TextureInfo {
+                width: 2,
+                height: 2,
+                filter: Filter::Nearest,
+                edges,
+                ..info(Format::Rgba8, 1)
+            });
+            d.write_texture(texture, 0, IRect::new(0, 0, 2, 2), &data);
+            // Four times the texture in both directions, so that each of its pixels covers 8.
+            let size = SIZE as f32;
+            cover(d, texture, Target::Texture(shown), [size, size, 4.0, 1.0]);
+            let place = |edge: Edge, i: usize| match edge {
+                Edge::Hold => i.min(1),
+                Edge::Repeat => i % 2,
+                Edge::Mirror => [0, 1, 1, 0][i % 4],
+            };
+            let pixels = d.read(Target::Texture(shown), ALL);
+            for (i, p) in pixels.into_iter().enumerate() {
+                let (x, y) = (i % SIZE as usize / 8, i / SIZE as usize / 8);
+                let is = place(edges[1], y) * 2 + place(edges[0], x);
+                assert_eq!(p, colors[is], "{edges:?} at {x}, {y}");
+            }
+            d.free_texture(texture);
+        }
+        d.free_texture(shown);
         assert_eq!(d.check(), None);
     })
     .unwrap();
