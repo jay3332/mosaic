@@ -1,6 +1,6 @@
 # What the review of the package builder found
-Status: working
-Updated: 2026-12-24 22:53 UTC
+Status: ready
+Updated: 2026-12-24 23:07 UTC
 Paths: as on the board (`crates/mosaic_bundle`), and small changes in `mosaic_image` and `mosaic_base`, see *For others*
 
 ## Done
@@ -71,12 +71,12 @@ Mac (M1 Max, macOS 26.3.1, Rust 1.98.1), and Windows and Ubuntu in CI.
 | `.apk`, `.aab` | `zipalign`, `apksigner`, `aapt`, and what bundletool makes from the `.aab` | accepted, and the same in both |
 | Damaged programs | 4,600 changed headers of four programs in each run of the tests | no panic, all end |
 | The same with 40,000 for each kind, once | `.app`, `.exe` and `.deb` got through. I stopped the run in the part for `.apk`, which was slow, so the test as a whole never ended | no panic until then |
-| CI, run `51680309513` | on Ubuntu and Windows all tests of the repository pass, with 70 + 19 of this crate on Windows | *Format and lint* and *Runtime library* fail |
-| The untouched shared branch, run `51679449935` | the same two jobs, for the same reasons: a lint in `mosaic_paint/src/png.rs`, and the same 20 tests of `mosaic_rt` | fail there too |
+| CI, run `51682159644`, the last code | all tests of the repository on Ubuntu and Windows pass | *Format and lint* and *Runtime library* fail |
+| The shared branch that is merged here, run `51681620703` | the same two jobs at the same places: six lints in `mosaic_interp`, and `a_screen_reader` and `services` in `mosaic_rt` | fail there too |
 
 **Nobody has tried:** a certificate in a cloud (only a script that writes down the call, compared with Microsoft's page). Opening a file of an own kind on an Android phone, and *Open in* on an iPhone. Bluetooth on Android 6 to 11. How Explorer shows a program with several icons. Whether Windows lists the app for `mailto` in its settings. A full disk: only a write that fails in the middle. Everything that needs a real Developer ID or certificate for Windows.
 
-The lint job of CI stops at `mosaic_paint`, so it doesn't reach this crate. That it is clean for all three systems is from the Mac.
+The lint job of CI stops at `mosaic_interp`, so it doesn't reach this crate. That it is clean for all three systems is from the Mac.
 
 **Not covered:** versions of other libraries than those of glibc, C++ and GCC. A program that needs a function that is new in OpenSSL 3.2 gets `libssl3` without a version.
 
