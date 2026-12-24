@@ -167,6 +167,12 @@ impl Frames {
 
     /// Draws a frame that will be seen at this time. False while the program is running already; the frame is still wanted then.
     pub(super) fn draw(&self, metrics: &Metrics, time: Option<f64>, period: f64) -> bool {
+        let is_external = self.presentation.get() == Presentation::External;
+        if cfg!(target_os = "ios") && self.stopped.get() && is_external {
+            // The graphics processor can't be used in the background, where the system still changes the size.
+            self.invalidate();
+            return false;
+        }
         let time = time.unwrap_or_else(|| now() + period);
         let done = reactor::with(|app, shell| {
             self.wanted.set(false);
@@ -183,7 +189,7 @@ impl Frames {
             // Animations never go back, nor stand still.
             let time = time.max(self.last.get().1 + 0.5);
             self.last.set((now(), time));
-            if self.presentation.get() == Presentation::External {
+            if is_external {
                 let target = Target {
                     pixels: &mut [],
                     width,

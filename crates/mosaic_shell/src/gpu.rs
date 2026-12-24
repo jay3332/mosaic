@@ -155,6 +155,9 @@ impl Graphics {
                 match self.windows[i].1.paint(width, height, &self.changed, draw) {
                     Ok(stats) => {
                         self.stats = stats;
+                        if self.windows[i].1.is_behind() {
+                            cx.request_frame(window);
+                        }
                         self.frames = self.frames.saturating_add(1);
                         if self.frames > A_WHILE {
                             self.losses = 0;
@@ -230,7 +233,9 @@ impl Graphics {
         self.windows.retain(|w| w.0 != window);
     }
 
-    /// Frees memory that is only needed when something is painted, for example when no window can be seen.
+    /// Frees memory that is only needed when something is painted, for example when no window can be seen. Phones want this
+    /// at [`Notice::Suspended`](crate::Notice::Suspended): it also makes sure that the last frame is on its way before the
+    /// system forbids it.
     pub fn trim(&self) {
         self.gpus.iter().for_each(Gpu::trim);
     }
