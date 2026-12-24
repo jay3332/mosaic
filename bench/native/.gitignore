@@ -1,5 +1,6 @@
 /build/
 /dist/
 /pictures/
+/apps/tauri/gen/
 /apps/mosaic/*
 !/apps/mosaic/README.md
