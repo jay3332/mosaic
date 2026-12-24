@@ -28,6 +28,21 @@ pub struct Text {
 /// `mos_str`
 pub type TextRef = *mut Text;
 
+/// The bytes of a string that the program lends.
+///
+/// # Safety
+/// `text` is a string of the program, or null, which is the empty one. The program keeps it while the result is used.
+pub unsafe fn borrow<'a>(text: TextRef) -> &'a str {
+    if text.is_null() {
+        return "";
+    }
+    // SAFETY: as many bytes as it says follow the header, and strings of programs are UTF-8.
+    unsafe {
+        let bytes = std::slice::from_raw_parts(text.add(1).cast::<u8>(), (*text).bytes as usize);
+        std::str::from_utf8_unchecked(bytes)
+    }
+}
+
 /// `mos_list`: the items follow.
 #[repr(C)]
 pub struct List<T> {

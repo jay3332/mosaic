@@ -8,10 +8,15 @@
 
 pub mod notices;
 
-#[cfg(feature = "runtime")]
+#[cfg(any(feature = "runtime", feature = "locale"))]
 pub mod abi;
 #[cfg(feature = "runtime")]
 mod canvas;
+/// The interface names it, and without the runtime nobody draws.
+#[cfg(all(feature = "locale", not(feature = "runtime")))]
+mod canvas {
+    pub enum Canvas {}
+}
 #[cfg(feature = "runtime")]
 mod convert;
 #[cfg(feature = "runtime")]
@@ -24,6 +29,8 @@ mod front;
 mod host;
 #[cfg(feature = "runtime")]
 mod images;
+#[cfg(feature = "locale")]
+mod locale;
 #[cfg(feature = "runtime")]
 mod look;
 #[cfg(feature = "runtime")]

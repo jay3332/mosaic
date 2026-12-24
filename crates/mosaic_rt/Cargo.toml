@@ -21,7 +21,10 @@ runtime = [
     "dep:mosaic_paint",
     "dep:mosaic_scene",
     "dep:mosaic_text",
+    "locale",
 ]
+# Numbers, dates, units and lists in the languages of a program. By itself it is all that functions without a window need.
+locale = ["dep:mosaic_locale"]
 # Windows, on every system. Linux and BSD need `x11`, `wayland` or both.
 desktop = ["runtime", "dep:mosaic_shell", "mosaic_scene?/fonts"]
 x11 = ["mosaic_shell?/x11"]
@@ -55,6 +58,7 @@ mosaic_abi = { workspace = true, optional = true }
 # Only for its functions about colors and letters, so that they are the same in constants and while a program runs.
 mosaic_ir = { workspace = true, optional = true }
 mosaic_paint = { workspace = true, optional = true }
+mosaic_locale = { workspace = true, optional = true }
 mosaic_image = { path = "../mosaic_image", default-features = false, optional = true }
 mosaic_text = { path = "../mosaic_text", default-features = false, optional = true }
 mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = true }

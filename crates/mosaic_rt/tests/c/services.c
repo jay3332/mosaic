@@ -28,6 +28,21 @@ static void say(const char *what, mos_str text) {
   else printf("%s: none\n", what);
 }
 
+// Texts in the languages of a program, with tables as the compiler writes them. The system speaks American English.
+static void say_languages(void) {
+  static const char tables[] = "usual en-Latn-US\nusual de-Latn-DE\nparent en-001 GB\n=en\nn.|,|-|%||||#%\n=de\nn,|.|-|%||||#\xC2\xA0%\nl und |, |, | und \n";
+  mos_str languages = literal(sizeof tables - 1, tables), here = mos_locale_here(languages), near = mos_locale_tag(T("de-DE"), languages);
+  mos_strs parts = mos_str_split(T("A B C"), T(" "));
+  mos_str texts[] = {
+    here, near, mos_locale_tag(T("ja-JP"), languages), mos_decimal(1234567.5049, 2), mos_number_text(T("1234567.5"), here, languages),
+    mos_number_text(T("1234567.5"), near, languages), mos_percent_text(T("0.5"), near, languages), mos_list_text(parts, false, near, languages),
+    mos_read_number(T("1.234,5"), near, languages), mos_read_number(T("many"), near, languages),
+  };
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) say("in a language", texts[i]);
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) mos_str_drop_some(texts[i]);
+  mos_strs_drop(parts);
+}
+
 static void items_keep(const void *items, uint32_t count) {
   for (const mos_drop_item *i = items, *end = i + count; i < end; i++) {
     mos_str_keep(i->as.text);
@@ -174,6 +189,7 @@ static bool Mount_run(mos_task *task) {
       printf("clock: %.0f, offset %.0f, time %.0f\n", mos_clock_now(), mos_clock_utc_offset(0), mos_time());
       mos_str upper = mos_unicode_upper(T("stra\xC3\x9F" "e"));
       say("upper", upper), mos_str_drop(upper);
+      say_languages();
       mos_window_set_title(T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
     }
       AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"))))

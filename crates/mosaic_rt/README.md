@@ -54,6 +54,7 @@ Nobody pays for what is left out.
 | `gpu` | painting with the graphics processor |
 | `shaping` | Arabic, Hindi and others, ligatures, text from right to left |
 | `picture-emoji` | emoji of fonts that have them as pictures, as on Linux and Android |
+| `locale` | numbers, dates, units and lists in the languages of the program. Always there with the others; by itself it is what tests of functions need |
 | `images` | all formats of pictures: `png`, `jpeg`, `webp`, `gif`, `svg` |
 | `bundled-fonts` | Inter and JetBrains Mono inside of the program |
 | `test-host` | only for the tests of this crate |
