@@ -10,7 +10,7 @@ use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
 use crate::outline::head;
 use crate::style::{Style, prose, table};
 
-use super::{Example, Library, Page, Topic};
+use super::{Entry, Example, Library, Page, Topic};
 
 /// An answer from the documentation.
 #[derive(Clone, Debug)]
@@ -57,14 +57,12 @@ impl<'a> Docs<'a> {
         named: Vec<Topic>,
         found: Vec<Topic>,
     ) -> Self {
-        let pages = named.iter().filter(|topic| matches!(topic, Topic::Page(_)));
-        let is_clear = !named.is_empty() && (pages.count() > 0 || named.len() <= 3);
+        let is_whole = |topic: &Topic| !matches!(topic, Topic::Part { .. });
+        let is_clear = !named.is_empty() && (named.iter().any(is_whole) || named.len() <= 3);
         let (shown, mut others) = if is_clear {
             let is_new = |topic: &Topic| {
-                let page = library.page(*topic);
-                !named
-                    .iter()
-                    .any(|known| std::ptr::eq(library.page(*known), page))
+                let whole = topic.whole();
+                !named.iter().any(|known| known.whole() == whole)
             };
             let others = found.into_iter().filter(is_new).collect();
             (named, others)
@@ -100,8 +98,13 @@ impl<'a> Docs<'a> {
 
     /// One line about a topic: how it is declared, and its first sentence.
     fn line(&self, topic: Topic, style: Style) -> (String, String) {
-        let page = self.library.page(topic);
         let name = style.name(&self.library.name(topic));
+        let Some(page) = self.library.page(topic) else {
+            let entry = self.library.entry(topic);
+            let (kind, docs) = entry.map_or(("", ""), |entry| (entry.kind, entry.docs));
+            let docs = prose(&first_sentence(docs), style);
+            return (format!("{name} {}", style.dim(kind)), docs);
+        };
         let (kind, docs) = match self.library.part(topic) {
             Some((_, part)) => (part.kind.name(), first_sentence(&part.docs)),
             None => {
@@ -136,9 +139,18 @@ impl<'a> Docs<'a> {
         out
     }
 
-    /// The names in each file, with what the file is about.
+    /// The names in the language and in each file, with what the file is about.
     fn areas(&self) -> Vec<(String, Vec<String>)> {
-        let mut areas: Vec<(String, Vec<String>)> = Vec::new();
+        let mut areas: Vec<(String, Vec<String>)> = vec![
+            ("Words of the language".into(), Vec::new()),
+            ("Types that are built into it".into(), Vec::new()),
+        ];
+        for entry in self.library.language {
+            let area = usize::from(entry.kind != "word");
+            areas[area]
+                .1
+                .extend(entry.names.iter().map(|name| (*name).to_owned()));
+        }
         for page in &self.library.pages {
             let file = page.declarations[0].file;
             let about = self.library.project.parsed(file).module.docs.as_deref();
@@ -191,10 +203,27 @@ impl<'a> Docs<'a> {
         out
     }
 
-    /// All about a topic.
-    fn page_text(&self, topic: Topic, quoted: &mut Vec<Example>, style: Style) -> String {
+    /// All about something in the language.
+    fn entry_text(&self, entry: &Entry, style: Style) -> String {
+        let mut out = format!(
+            "{} {}\n",
+            style.name(&entry.names.join(", ")),
+            style.dim("built into the language")
+        );
+        paragraphs(entry.docs, style, &mut out);
+        if let Some(example) = entry.example {
+            quote("for example", example, style, &mut out);
+        }
+        out
+    }
+
+    /// All about a topic. `quoted` has the examples so far, and `None` if there are enough.
+    fn page_text(&self, topic: Topic, quoted: Option<&mut Vec<Example>>, style: Style) -> String {
         let mut out = String::new();
-        let page = self.library.page(topic);
+        let Some(page) = self.library.page(topic) else {
+            let entry = self.library.entry(topic);
+            return entry.map_or(out, |entry| self.entry_text(entry, style));
+        };
         match self.library.part(topic) {
             Some((declaration, part)) => {
                 let owner = match part.kind {
@@ -226,17 +255,15 @@ impl<'a> Docs<'a> {
                 self.templates(page, style, &mut out);
             }
         }
-        if let Some(example) = self.library.example(topic)
+        if let Some(quoted) = quoted
+            && let Some(example) = self.library.example(topic)
             && !quoted.contains(&example)
         {
             let place = match &example.place {
                 Some((path, line)) => format!("{path}:{line}"),
                 None => "for example".into(),
             };
-            out.push_str(&format!("\n{}\n", style.dim(&place)));
-            for line in example.text.lines() {
-                out.push_str(&format!("  {line}\n"));
-            }
+            quote(&place, &example.text, style, &mut out);
             quoted.push(example);
         }
         out
@@ -259,7 +286,7 @@ impl<'a> Docs<'a> {
         let rows: Vec<_> = d
             .parts
             .iter()
-            .map(|part| (part.text.clone(), prose(&part.docs, style)))
+            .map(|part| (part.text.clone(), prose(&one_line(&part.docs), style)))
             .collect();
         out.push_str(&table(&rows, style, 2));
         if d.kind == Kind::Component && page.name != "View" {
@@ -295,7 +322,7 @@ impl<'a> Docs<'a> {
                 };
                 let text = &self.library.sources().file(theme.file).text;
                 let value = &text[value.start as usize..value.end as usize];
-                let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+                let value = one_line(value);
                 out.push_str(&format!(
                     "  {} {value}\n",
                     style.dim(&format!("{}:", theme.name))
@@ -306,8 +333,10 @@ impl<'a> Docs<'a> {
 
     fn topic_json(&self, topic: Topic, is_whole: bool) -> Json {
         let library = self.library;
-        let page = library.page(topic);
         let name = library.name(topic);
+        let Some(page) = library.page(topic) else {
+            return entry_json(library.entry(topic), is_whole);
+        };
         let mut fields: Vec<(String, Json)> = vec![("name".into(), name.into())];
         let mut add = |key: &str, value: Json| fields.push((key.into(), value));
         if let Some(package) = &page.package {
@@ -350,6 +379,46 @@ impl<'a> Docs<'a> {
         }
         Json::Obj(fields)
     }
+}
+
+/// Something in the language, for programs.
+fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
+    let Some(entry) = entry else {
+        return Json::Null;
+    };
+    let docs = if is_whole {
+        entry.docs.to_owned()
+    } else {
+        first_sentence(entry.docs)
+    };
+    let names = entry.names.iter().map(|name| (*name).into());
+    let mut answer = obj! {
+        "name" => entry.names[0],
+        "names" => Json::Arr(names.collect()),
+        "kind" => entry.kind,
+        "docs" => docs,
+    };
+    if is_whole
+        && let Some(example) = entry.example
+        && let Json::Obj(fields) = &mut answer
+    {
+        fields.push(("example".into(), obj! { "text" => example }));
+    }
+    answer
+}
+
+/// An example, under the place that it is from.
+fn quote(place: &str, text: &str, style: Style, out: &mut String) {
+    out.push_str(&format!("\n{}\n", style.dim(place)));
+    for line in text.lines() {
+        out.push_str(format!("  {line}").trim_end());
+        out.push('\n');
+    }
+}
+
+/// A text without its line breaks, for places that have a single paragraph.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// What a page is about: the first thing with the name that isn't only an addition to a type.
@@ -404,11 +473,17 @@ impl Answer for Docs<'_> {
         };
         let mut out = String::new();
         let mut quoted = Vec::new();
+        let has_language = shown
+            .iter()
+            .any(|topic| matches!(topic, Topic::Language(_)));
         for (i, topic) in shown.iter().enumerate() {
             if i > 0 {
                 out.push('\n');
             }
-            out.push_str(&self.page_text(*topic, &mut quoted, style));
+            // `Ratio` is explained with an example, so what is added to it doesn't need another one.
+            let is_enough = has_language && self.library.is_only_extended(*topic);
+            let quoted = (!is_enough).then_some(&mut quoted);
+            out.push_str(&self.page_text(*topic, quoted, style));
         }
         let rows: Vec<_> = others
             .iter()
@@ -435,9 +510,11 @@ impl Answer for Docs<'_> {
     fn json(&self) -> Json {
         match &self.view {
             View::Overview => {
+                let language = (0..self.library.language.len()).map(Topic::Language);
                 let pages = (0..self.library.pages.len()).map(Topic::Page);
-                let pages = pages.map(|topic| self.topic_json(topic, false));
-                obj! { "ok" => true, "found" => Json::Arr(pages.collect()) }
+                let found = language.chain(pages);
+                let found = found.map(|topic| self.topic_json(topic, false));
+                obj! { "ok" => true, "found" => Json::Arr(found.collect()) }
             }
             View::Tokens => {
                 let sources = self.library.sources();

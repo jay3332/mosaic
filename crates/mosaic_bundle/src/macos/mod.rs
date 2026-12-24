@@ -2,6 +2,7 @@
 
 mod dmg;
 mod hfs;
+mod identity;
 mod ios;
 mod sign;
 
@@ -11,15 +12,20 @@ use crate::icon::Icon;
 use crate::tree::{Tree, clear};
 use crate::xml::{Dict, Plist};
 use crate::{App, Error, FileType, Options, Package, Permission, Program};
+use identity::Identity;
 use std::path::Path;
 
 pub(crate) fn app(
     app: &App,
     programs: &[&Program],
-    _: &Options,
+    options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let tree = contents(app, programs)?;
+    let identity = Identity::new(options)?;
+    let mut tree = contents(app, programs)?;
+    if let Some(identity) = &identity {
+        identity.app(app, &mut tree, true)?;
+    }
     let path = out.join(app.file_name() + ".app");
     clear(&path, "Contents/Info.plist")?;
     tree.write(&path)?;
@@ -34,7 +40,11 @@ pub(crate) fn dmg(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let bundle = contents(app, programs)?;
+    let identity = Identity::new(options)?;
+    let mut bundle = contents(app, programs)?;
+    if let Some(identity) = &identity {
+        identity.app(app, &mut bundle, false)?;
+    }
     let parts = bundle.parts();
     let name = app.file_name();
     let mut tree = Tree::default();
@@ -43,12 +53,15 @@ pub(crate) fn dmg(
     }
     tree.link("Applications", "/Applications");
     let volume = hfs::volume(&name, &tree, options.time)?;
-    let image = dmg::image(&volume);
-    let path = out.join(format!("{name}-{}.dmg", app.version));
-    Ok(vec![crate::write(path, &image, parts)?])
+    let mut image = dmg::image(&volume);
+    let file = format!("{name}-{}.dmg", app.version);
+    if let Some(identity) = &identity {
+        image = identity.image(&file, &image)?;
+    }
+    Ok(vec![crate::write(out.join(file), &image, parts)?])
 }
 
-/// Everything in the `.app`, signed.
+/// Everything in the `.app`, with an ad-hoc signature.
 fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
     let icon = Icon::new(app)?;
     let mut tree = Tree::default();

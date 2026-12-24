@@ -232,3 +232,17 @@ kernel tenths(text: string) -> bool {
   impl portable = true  // unknown
   verify solver
 }
+
+kernel last_digit(x: int) -> int {
+  reference = x % 10
+  impl portable = x - x / 10 * 10  // proved
+  impl other = x.modulo(10)  // refuted x = -1: -1, 9
+  verify solver
+}
+
+kernel tenth(x: int) -> int {
+  reference = x / 10
+  impl portable = (((int64(x) * 1717986919) >> 34) - (int64(x) >> 63)).to_int() ?? 0  // proved
+  impl other = ((int64(x) * 1717986919) >> 34).to_int() ?? 0  // refuted x = -1: 0, -1
+  verify solver
+}

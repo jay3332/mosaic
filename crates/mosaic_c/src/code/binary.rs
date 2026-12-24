@@ -76,7 +76,7 @@ impl<'p> Fun<'_, 'p> {
             (_, Repr::Int(ty)) if ty.signed() && (self.cx.proofs.is_safe(whole) || self.is_above_least(a, *ty)) => {
                 let text = format!("-{}", val.at(prec::ONE));
                 let text = if is_small(*ty) { format!("({})({text})", int_name(*ty)) } else { text };
-                Val::new(text, prec::UNARY, val.fx)
+                Val::new(text, prec::UNARY, val.fx.and(Fx::RELIES))
             }
             (_, Repr::Int(ty)) => {
                 let fx = val.fx.and(self.stop("int.overflow", whole));
@@ -174,10 +174,13 @@ impl<'p> Fun<'_, 'p> {
     /// An operation on integers, checked unless `is_safe`.
     #[expect(clippy::too_many_arguments, reason = "both sides are needed as text and as what they come from")]
     pub(crate) fn int_op(&mut self, op: BinaryOp, ty: IntTy, a: &Val, b: &Val, right: &Expr, whole: &Expr, is_safe: bool) -> Val {
-        let fx = a.fx.and(b.fx);
+        let both = a.fx.and(b.fx);
         let name = int_name(ty);
-        let small = |val: Val| if is_small(ty) { Val::new(format!("({name})({})", val.text), prec::UNARY, fx) } else { val };
         let range = self.cx.proofs.range(right);
+        // What is known about a number that stands there needs nothing before it.
+        let is_constant = matches!(right.kind, ExprKind::Const(_)) && matches!(op, BinaryOp::Div | BinaryOp::Rem | BinaryOp::Shl | BinaryOp::Shr);
+        let fx = if is_constant { both } else { both.and(Fx::RELIES) };
+        let small = |val: Val| if is_small(ty) { Val::new(format!("({name})({})", val.text), prec::UNARY, fx) } else { Val { fx, ..val } };
         let is_other = |number: i128| range.is_some_and(|r| number < r.least || number > r.greatest);
         let divides = is_other(0) && (!ty.signed() || is_other(-1));
         let shifts = range.is_some_and(|r| r.is_within(0, i128::from(ty.bits()) - 1));
@@ -193,12 +196,13 @@ impl<'p> Fun<'_, 'p> {
                     let cut = if is_small(ty) && ty.signed() { format!("({name})({unsigned})") } else { format!("({name})") };
                     format!("{cut}(({wide}){} << {})", a.at(prec::UNARY), b.at(prec::UNARY))
                 } else {
-                    return join(a, op, b);
+                    return Val { fx, ..join(a, op, b) };
                 };
                 Val::new(text, prec::UNARY, fx)
             }
             BinaryOp::Shr if is_safe || shifts => small(join(a, op, b)),
             _ => {
+                let fx = both;
                 let (function, fx) = match op {
                     BinaryOp::Add => ("add", fx.and(self.stop("int.overflow", whole))),
                     BinaryOp::Sub => ("sub", fx.and(self.stop("int.overflow", whole))),
@@ -206,7 +210,7 @@ impl<'p> Fun<'_, 'p> {
                     BinaryOp::Div if !ty.signed() || is_other(-1) => ("div", fx.and(self.stop("int.divide_by_zero", whole))),
                     BinaryOp::Div if is_other(0) => ("div", fx.and(self.stop("int.overflow", whole))),
                     BinaryOp::Div => ("div", fx.and(Fx { stops: Stops::Any, ..Fx::NONE })),
-                    BinaryOp::Rem if is_other(0) => ("rem", fx),
+                    BinaryOp::Rem if is_other(0) => ("rem", fx.and(Fx::RELIES)),
                     BinaryOp::Rem => ("rem", fx.and(self.stop("int.divide_by_zero", whole))),
                     BinaryOp::Shl => ("shl", fx.and(self.stop("int.shift", whole))),
                     _ => ("shr", fx.and(self.stop("int.shift", whole))),

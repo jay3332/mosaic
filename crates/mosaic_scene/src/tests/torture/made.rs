@@ -177,10 +177,10 @@ pub(super) fn put(
 pub(super) fn draw(variant: u32, canvas: &mut Canvas<'_>, size: Size) {
     let color = COLORS[variant as usize % COLORS.len()];
     let area = crate::Rect::new(2.0, 2.0, size.width - 4.0, size.height / 2.0);
-    if variant % 3 != 0 {
+    if !variant.is_multiple_of(3) {
         canvas.fill_rect(area, &Paint::Solid(color), 4.0);
     }
-    if variant % 2 == 0 {
+    if variant.is_multiple_of(2) {
         let font = Rc::new(crate::Font::default());
         let at = Point::new(3.0, 20.0);
         canvas.text(&"Drawn".into(), at, &font, 0x0000_00ff, TextAlign::Start);
@@ -197,7 +197,7 @@ pub(super) fn arrange(
     cx: &mut ArrangeCx<'_>,
     limits: Size,
 ) -> Size {
-    if variant % 4 != 0 {
+    if !variant.is_multiple_of(4) {
         return stairs(host, cx, limits);
     }
     let mut height = 0.0f32;

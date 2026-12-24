@@ -1,6 +1,6 @@
 //! Bytes for a terminal, as few as possible.
 
-use crate::color::{Depth, OWN, ansi, brightness, indexed};
+use crate::color::{Depth, OWN, ansi, brightness, indexed, stands_out};
 use crate::draw::Look;
 use crate::grid::{Cell, attr, text};
 
@@ -23,13 +23,15 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
             if out.fg == out.bg && out.fg != OWN && cell.fg != cell.bg {
                 // Something that can hardly be told from what is behind it has to stay visible.
                 out.fg = if out.bg == NUMBERED { 8 << 8 } else { 0 } | NUMBERED;
+            } else if is_tone(out.fg, out.bg) && out.text != text::BLANK && !is_block(out.text) {
+                let is_lighter = brightness(cell.fg) > brightness(cell.bg);
+                out.fg = if is_lighter { 15 << 8 } else { 0 } | NUMBERED;
             }
         }
         Depth::None => {
             let bg = if cell.bg == OWN { look.bg } else { cell.bg };
             let page = if page == OWN { look.bg } else { page };
-            let stands_out = (brightness(bg) - brightness(page)).abs() > 56;
-            if stands_out || cell.attrs & attr::MARK != 0 {
+            if stands_out(bg, page) || cell.attrs & attr::MARK != 0 {
                 out.attrs |= attr::REVERSE;
             } else if cell.fg != OWN && (brightness(cell.fg) - brightness(bg)).abs() < 100 {
                 out.attrs |= attr::DIM;
@@ -45,6 +47,16 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
         }
     }
     out
+}
+
+/// Whether two of the 16 colors are the light and the dark form of one, so that letters could hardly be read.
+fn is_tone(a: u32, b: u32) -> bool {
+    a != OWN && b != OWN && a.abs_diff(b) == 8 << 8 && !matches!(a >> 8 & 7, 0 | 7)
+}
+
+/// Whether a character is a line or an area, which doesn't have to be read.
+fn is_block(text: u32) -> bool {
+    matches!(text, 0x2500..0x25A0 | 0x2800..0x2900)
 }
 
 fn numbered(color: u32, find: impl Fn(u32) -> u8) -> u32 {

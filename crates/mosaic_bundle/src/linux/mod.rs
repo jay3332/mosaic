@@ -1,5 +1,6 @@
 //! Packages for Linux: Debian's, and AppImage.
 
+mod runtime;
 mod squashfs;
 mod tar;
 
@@ -288,65 +289,58 @@ pub(crate) fn appimage(
             Arch::Arm => "armhf",
             Arch::Arm64 => "aarch64",
         };
-        let start = runtime(&options.appimage_runtimes, arch)?;
-        let mut tree = usr(app, program, icon.as_ref(), "")?;
-        let id = &app.id;
-        tree.link("AppRun", format!("usr/bin/{}", app.command));
-        tree.file(format!("{id}.desktop"), desktop(app, icon.is_some()));
-        if let Some(icon) = &icon {
-            tree.file(format!("{id}.png"), icon.png(256)?);
-            tree.link(".DirIcon", format!("{id}.png"));
-        }
-        let licenses = app.licenses();
-        if !licenses.is_empty() {
-            tree.file(format!("usr/share/doc/{}/copyright", app.command), licenses);
-        }
-        let mut parts = tree.parts();
-        parts.push(crate::Part {
-            name: "start of an AppImage".to_owned(),
-            size: start.len() as u64,
-        });
-        let mut data = start;
-        data.extend(
-            squashfs::image(&tree, options.time)
-                .ok_or_else(|| Error::invalid("files", "are too large for an AppImage"))?,
-        );
-        let path = out.join(format!("{}-{}-{arch}.AppImage", app.command, app.version));
-        let package = crate::write(path, &data, parts)?;
-        crate::tree::make_program(&package.path, true)
-            .map_err(|e| Error::file(&package.path, e))?;
-        all.push(package);
+        let start = runtime::read(&options.appimage_runtimes, arch)?;
+        all.push(image(
+            app,
+            program,
+            icon.as_ref(),
+            start,
+            arch,
+            options,
+            out,
+        )?);
     }
     Ok(all)
 }
 
-/// The program that an AppImage begins with. It is that of the AppImage project, because it has to be linked statically with parts for FUSE.
-fn runtime(folder: &Path, arch: &str) -> Result<Vec<u8>, Error> {
-    let name = format!("runtime-{arch}");
-    let path = folder.join(&name);
-    let mut data = match std::fs::read(&path) {
-        Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // A fixed version, so that packages don't change by themselves.
-            let from = "https://github.com/AppImage/type2-runtime/releases/download/20251108";
-            let install = format!(
-                "This gets it: curl -fL --create-dirs -o \"{}\" {from}/{name}",
-                path.display()
-            );
-            let tool = format!("The program `{name}`, which starts an AppImage,");
-            return Err(Error::Missing { tool, install });
-        }
-        Err(e) => return Err(Error::file(&path, e)),
-    };
-    // It looks for the files where its own header says that it ends.
-    let size = Elf::new(&data).map(|e| e.size as usize);
-    match size {
-        Some(size) if data.get(8..11) == Some(b"AI\x02") && size >= data.len() => {
-            data.resize(size, 0);
-            Ok(data)
-        }
-        _ => Err(Error::program(&path, "isn't the start of an AppImage")),
+/// An AppImage with the program with which it begins.
+fn image(
+    app: &App,
+    program: &Program,
+    icon: Option<&Icon>,
+    start: Vec<u8>,
+    arch: &str,
+    options: &Options,
+    out: &Path,
+) -> Result<Package, Error> {
+    let mut tree = usr(app, program, icon, "")?;
+    let id = &app.id;
+    tree.link("AppRun", format!("usr/bin/{}", app.command));
+    tree.file(format!("{id}.desktop"), desktop(app, icon.is_some()));
+    if let Some(icon) = icon {
+        tree.file(format!("{id}.png"), icon.png(256)?);
+        tree.link(".DirIcon", format!("{id}.png"));
     }
+    let folder = format!("usr/share/doc/{}", app.command);
+    let licenses = app.licenses();
+    if !licenses.is_empty() {
+        tree.file(format!("{folder}/copyright"), licenses);
+    }
+    tree.file(format!("{folder}/copyright-appimage"), runtime::NOTICES);
+    let mut parts = tree.parts();
+    parts.push(crate::Part {
+        name: "start of an AppImage".to_owned(),
+        size: start.len() as u64,
+    });
+    let mut data = start;
+    data.extend(
+        squashfs::image(&tree, options.time)
+            .ok_or_else(|| Error::invalid("files", "are too large for an AppImage"))?,
+    );
+    let path = out.join(format!("{}-{}-{arch}.AppImage", app.command, app.version));
+    let package = crate::write(path, &data, parts)?;
+    crate::tree::make_program(&package.path, true).map_err(|e| Error::file(&package.path, e))?;
+    Ok(package)
 }
 
 #[cfg(test)]
@@ -371,5 +365,38 @@ mod tests {
         assert!(text.contains("\nMimeType=application/x-todo;x-scheme-handler/todo;\n"));
         let types = mime_types(&app).unwrap();
         assert!(types.contains("List &amp; more") && types.contains("*.todo"));
+    }
+
+    #[test]
+    fn an_appimage_begins_with_a_program_and_has_its_notices() {
+        let app = App::new("To-do", "com.example.todo", "1");
+        let program = Program {
+            path: "todo".into(),
+            system: crate::System::Linux,
+            arch: Arch::Arm64,
+            oldest: None,
+            data: b"program".to_vec(),
+        };
+        let folder = crate::tool::Folder::new().unwrap();
+        let make = || {
+            let options = Options::default();
+            let start = b"start".to_vec();
+            let made = image(
+                &app,
+                &program,
+                None,
+                start,
+                "aarch64",
+                &options,
+                folder.path(),
+            );
+            let made = made.unwrap();
+            (std::fs::read(&made.path).unwrap(), made)
+        };
+        let (data, made) = make();
+        assert!(data.starts_with(b"starthsqs"));
+        assert_eq!((data, made.clone()), make());
+        let notices = |p: &crate::Part| p.name == "usr/share/doc/to-do/copyright-appimage";
+        assert!(made.parts.iter().any(notices));
     }
 }

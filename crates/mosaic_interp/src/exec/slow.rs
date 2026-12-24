@@ -443,22 +443,16 @@ impl Runtime {
             .last()
             .and_then(|frame| frame.task.clone())
             .filter(|_| awaited);
-        let owner = match &caller {
-            Some(caller) => caller.owner.clone(),
-            None => from.map(|scope| scope.instance().clone()),
-        };
-        let task = Task::new(owner);
-        match &caller {
-            Some(caller) => {
-                task.is_awaited.set(true);
-                caller.calls.borrow_mut().push(task.clone());
-            }
+        let task = match &caller {
+            Some(caller) => Task::call_of(caller),
             None => {
+                let task = Task::new(from.map(|scope| scope.instance().clone()));
                 if let Some(owner) = &task.owner {
                     owner.inst().tasks.borrow_mut().push(task.clone());
                 }
+                task
             }
-        }
+        };
         self.stack.reserve(at.n, at.v, &callee);
         self.capture(&callee, captures, (at.n, at.v));
         self.stack.frames.push(Frame {

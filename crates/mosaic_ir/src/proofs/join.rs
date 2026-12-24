@@ -55,6 +55,8 @@ pub(super) struct Meeting {
     old: Option<Rc<Bounds>>,
     /// Least and greatest on each way.
     ranges: [(i128, i128); 2],
+    /// What it isn't on either.
+    pub not: Option<i64>,
     pub shared: Vec<Shared>,
 }
 
@@ -64,6 +66,7 @@ impl Meeting {
             sides: [a, b],
             old,
             ranges: [(INF, -INF); 2],
+            not: None,
             shared: Vec::new(),
         }
     }
@@ -86,7 +89,10 @@ impl Meeting {
     }
 
     pub fn bounds_with(&self, (lo, hi): (i128, i128), keep: impl Fn(&Shared) -> bool) -> Bounds {
-        let mut bounds = Bounds::within(lo, hi);
+        let mut bounds = Bounds {
+            not: self.not.filter(|not| lo < i128::from(*not) && i128::from(*not) < hi),
+            ..Bounds::within(lo, hi)
+        };
         for s in self.shared.iter().filter(|s| keep(s)) {
             let Some(Ok(by)) = s.both().map(i64::try_from) else {
                 continue;
@@ -387,6 +393,28 @@ impl Way<'_> {
         }
     }
 
+    /// What a number isn't, on this way and those before.
+    fn exclude(&self, m: &Meeting, way: usize) -> Option<i64> {
+        let here = match &m.sides[way] {
+            Side::At(x) => Bounds {
+                not: self.state.is_not(*x),
+                ..Bounds::within(m.ranges[way].0, m.ranges[way].1)
+            },
+            Side::Some(b) => **b,
+            Side::Never => return m.not,
+        };
+        match (&m.sides[0], way) {
+            (_, 0) | (Side::Never, _) => here.not,
+            _ => {
+                let first = Bounds {
+                    not: m.not,
+                    ..Bounds::within(m.ranges[0].0, m.ranges[0].1)
+                };
+                Bounds::not_either(&first, &here)
+            }
+        }
+    }
+
     /// The least `c` with `x <= y + c`, or `y <= x + c`.
     fn gap(&self, x: &Side, y: Lin, is_above: bool) -> i128 {
         match x {
@@ -584,6 +612,7 @@ impl State {
             let fact = Bounds {
                 lo: x.lo.min(y.lo),
                 hi: x.hi.max(y.hi),
+                not: Bounds::not_either(x, y),
                 above: both(&x.above, &y.above, &here.above),
                 below: both(&x.below, &y.below, &here.below),
             };
@@ -637,6 +666,7 @@ impl State {
                 let x = &m.sides[way_at];
                 if !is_last {
                     m.ranges[way_at] = way.range(x);
+                    m.not = way.exclude(m, way_at);
                     let at = (i < phis.len()).then_some(i);
                     way.known(at, x, &mut m.shared);
                 }
@@ -690,6 +720,7 @@ impl State {
     fn introduce(&mut self, phis: &[Bounds]) -> Vec<Lin> {
         let names: Vec<Lin> = phis.iter().map(|b| self.fresh(b.lo, b.hi)).collect();
         for (x, bounds) in names.iter().zip(phis) {
+            self.assume_not(*x, bounds.not);
             for e in bounds.above.as_slice() {
                 self.assume_le(*x, name_of(e.to, &names), e.by.into());
             }
@@ -772,6 +803,7 @@ fn rename_bounds(b: &Rc<Bounds>, names: &[Lin]) -> Rc<Bounds> {
     Rc::new(Bounds {
         lo: b.lo,
         hi: b.hi,
+        not: b.not,
         above: edges(&b.above, true),
         below: edges(&b.below, false),
     })

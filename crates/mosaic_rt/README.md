@@ -22,10 +22,13 @@ What a linker needs besides, by system:
 | | |
 |---|---|
 | Linux, BSD | `-lm -lpthread -ldl` |
-| Windows | what `rustc --print native-static-libs` says: `kernel32 user32 gdi32 imm32 shell32 ole32 comdlg32 winhttp ws2_32 userenv ntdll` and others |
-| macOS, iOS | the frameworks `Foundation`, `AppKit` or `UIKit`, `CoreGraphics`, `CoreText`, `QuartzCore`, `UserNotifications`, and `-lobjc` |
-| Android | `-llog -landroid`, as a shared library |
+| Windows | `kernel32 ntdll userenv ws2_32 dbghelp`. All others are named in the library itself |
+| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `UserNotifications`, and `-lobjc -liconv` |
+| iOS | the same with `UIKit` for `AppKit` |
+| Android | `-landroid -llog -ldl -lm`, as a shared library |
 | Web | see below |
+
+`cargo rustc … -- --print native-static-libs` says it for other features and versions.
 
 For the web, `web/link.txt` has the options of the linker: what the page calls, and the functions that it gives. The headers of C come from `web/include`, because there is no system to bring any. The library needs `bundled-fonts` there: a page can't read the fonts of the system.
 
@@ -137,3 +140,13 @@ The web needs a browser and a library for WebAssembly, so its test is by hand. I
 ```sh
 node crates/mosaic_rt/tests/web.mjs todo.wasm todo.png /path/to/chrome
 ```
+
+What has run where, up to now:
+
+| | |
+|---|---|
+| Linux, x86-64 | everything |
+| Linux, ARM 64 | the examples in `qemu-aarch64`, with the same output and the same pixels |
+| Windows, x86-64 | the examples and all services in Wine, without a display and in a window |
+| Web | `todo.c` in Chromium, with the same pixels |
+| macOS, iOS, Android | only compiled. Nothing was linked, because that needs their SDKs |

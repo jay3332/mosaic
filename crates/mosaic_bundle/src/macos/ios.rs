@@ -41,6 +41,8 @@ pub(crate) fn ios_project(
             format!("{{\n  \"images\": [{image}],\n  {author}\n}}\n"),
         );
     }
+    tree.file("Files/PrivacyInfo.xcprivacy", privacy());
+    // An app that collects something, or uses more functions that need a reason, brings its own file with this name.
     for (name, data) in app.read_files()? {
         tree.file(format!("Files/{name}"), data);
     }
@@ -90,6 +92,22 @@ fn info(app: &App) -> Dict {
         info.set("LSSupportsOpeningDocumentsInPlace", true);
     }
     info
+}
+
+/// Why the program uses some functions of the system, which Apple's store wants to know. Of those on Apple's list, what Mosaic puts into a
+/// program only calls `stat` and its relatives: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+///
+/// What the app collects isn't known here, so nothing is said about it.
+fn privacy() -> Vec<u8> {
+    let files = Dict::new()
+        .with(
+            "NSPrivacyAccessedAPIType",
+            "NSPrivacyAccessedAPICategoryFileTimestamp",
+        )
+        // For files in the space of the app, and for files that the user has chosen.
+        .with("NSPrivacyAccessedAPITypeReasons", vec!["C617.1", "3B52.1"]);
+    let all = Dict::new().with("NSPrivacyAccessedAPITypes", vec![Plist::from(files)]);
+    Plist::from(all).file()
 }
 
 /// Text in the format of project files.

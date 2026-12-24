@@ -39,6 +39,7 @@ pub(crate) fn fx_of(cx: &Cx, func: FuncId) -> Fx {
         acts: waits || is_foreign || summary.impure || summary.prints || summary.acts || !summary.needs.is_empty(),
         sees: waits || is_foreign || summary.impure || !summary.reads.is_empty() || !summary.needs.is_empty() || !summary.service_reads.is_empty(),
         changes: waits || is_foreign || summary.impure || summary.acts || !summary.writes.is_empty() || !summary.needs.is_empty(),
+        relies: cx.analysis.relies[func],
         reads: 0,
         writes: 0,
     }
@@ -52,7 +53,7 @@ impl<'p> Fun<'_, 'p> {
 
     /// `(x) => x + n`
     pub(crate) fn closure(&mut self, func: FuncId, captures: &'p [Expr], e: &'p Expr) -> Val {
-        if self.cx.program.funcs[func].owner.is_some() {
+        if self.cx.has_instance(func) {
             let host = self.host;
             return match host.closure(self, func, captures, e) {
                 Some(val) => val,

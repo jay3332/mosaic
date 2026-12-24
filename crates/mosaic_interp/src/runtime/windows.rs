@@ -364,7 +364,7 @@ impl Runtime {
         let Some(task) = self.operations.remove(&id.0) else {
             return;
         };
-        if self.is_outside(&task) {
+        if task.is_outside.get() {
             if let Err(trap) = self.answer(&task, answer) {
                 self.stop(trap);
             }
@@ -378,7 +378,7 @@ impl Runtime {
         if self.stopped.is_some() {
             return;
         }
-        if self.is_outside(task) {
+        if task.is_outside.get() {
             // The body of a test is outside of all turns.
             if let Err(trap) = self.resume(task, Some(value)) {
                 self.stop(trap);
