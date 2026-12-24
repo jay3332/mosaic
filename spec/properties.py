@@ -46,6 +46,8 @@ UNSET = {
     "pad_bottom": "pad_y", "pad_start": "pad_x", "pad_end": "pad_x", "caret_color": "color", "label": "unset",
     "selection_color": "theme", "placeholder_color": "color", "level": "unset", "hint": "unset", "value_text": "unset",
 }  # fmt: skip
+# In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
+AHEAD = {"theme": {"docs": "", "kind": "Theme", "affects": "layout", "flags": []}}
 INHERITED = ["color", "font", "text_align", "focus_ring"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {
@@ -169,6 +171,9 @@ def prose(text):
 
 def generate():
     abi, all_components = abi_properties(), components(VIEWS)
+    if known := sorted(set(abi) & set(AHEAD)):
+        fail(f"mosaic_abi has it now, so it isn't ahead any more: {', '.join(known)}")
+    abi |= AHEAD
     universal = all_components["View"][0]
     rows, reached = {}, set()
 

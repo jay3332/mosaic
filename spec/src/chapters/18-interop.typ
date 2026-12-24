@@ -239,7 +239,7 @@ On a target without an `impl`, and always in a `terminal`, a platform view is an
 
 In tests and in pictures made by tools, it is an empty box with its label too. For a spec, its content can have any size.
 
-#open("The design names the classes themselves, as in `impl web \"maplibre-gl.Map\"`. Nothing says how a property `center` becomes a call of `setCenter([lng, lat])`, so a class with a fixed form is needed in between. The design doesn't say either how a program uses other code on another target. Chosen here: `system.platform()` in a condition is known when compiling, and a view that a target doesn't have is an empty box.")
+#open("The design names the classes themselves, as in `impl web \"maplibre-gl.Map\"`. Nothing says how a property `center` becomes a call of `setCenter([lng, lat])`, so a class with a fixed form is needed in between. That a view which a target doesn't have is an empty box is chosen here too.")
 
 == Exporting <interop-exporting>
 
@@ -259,7 +259,6 @@ A component whose name has one word gets the name of the package in front in a w
 - Values cross as #sec("interop-types") says, and are checked as #sec("interop-checks") says. If a property gets a wrong value from JavaScript, setting it throws an exception and the old value stays. In C the function returns `false`.
 - An attribute can set properties of the types `string`, `bool`, numbers and enums without payloads. A `bool` is `true` if the attribute is there and isn't `"false"`.
 - An event with one parameter has its value as `detail`; one with none has `null`, one with several an object with their names. It doesn't bubble. In React and C, the parameters are arguments.
-- An event that gives a value, such as `key`, can be cancelled in the browser: the `bool` is whether `preventDefault` was called. An event with another result can't be exported.
 - An instance is made when the element is in the document, or `track_row_new` is called, and all properties without a default have been set. It is removed when the element leaves the document or `track_row_free` is called.
 - Setting a property is a cause (#sec("execution-turns")). Several in a row count as one if nothing else happens in between.
 

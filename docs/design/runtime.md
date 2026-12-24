@@ -33,8 +33,8 @@ as far as the program is concerned; the scene shows an `exit` transition from wh
 
 "Differs" is structural inequality for equatable types, except that NaN is the same as itself, 0.0 and -0.0 differ, and the order of maps and sets counts. Values that contain functions or views always differ.
 
-**Waiting for a size.** While the size of an instance is unknown, an `if`, `match`, `for`, slot or component use whose code depends on it, directly or through `computed` and `let` cells, makes nothing. As soon as the first layout has given the size, they are made, once and with the right size, and layout runs again before
-anything is painted. So `if self.width >= 800px { Wide() } else { Narrow() }` never makes the wrong one. A watch on such a value remembers it then.
+**Waiting for a size.** While the size of an instance is unknown, an `if`, `match`, `for`, slot or component use whose code depends on it, directly or through `computed` and `let` cells, makes nothing. So do `provide`, `async computed` and `watch`. If the root view itself waits, an empty box stands in for it, with the size and limits that all possible roots share (they must be written alike, otherwise `layout.cyclic`).
+As soon as the first layout has given the size, they are made, once and with the right size, and layout runs again before anything is painted. Only the first value of a `state` keeps the window's size. So `if self.width >= 800px { Wide() } else { Narrow() }` never makes the wrong one. A watch on such a value remembers it then.
 
 **Inputs of `async computed`** are found when compiling: cells read by the call's arguments and functions, without cells that the call can write, and without what other services' functions read. Functions and views never count as changed there. `reload()` only asks for a new run, which starts in the step below, so the run itself may ask too.
 
@@ -147,7 +147,8 @@ used. `hover` goes to each node entered or left. Input that nothing uses does wh
 Chapters 12 (text) and 13 (input) of the specification (`spec/src/chapters/`) have the exact rules for hit testing, focus, gestures, dragging, layers and text fields, and chapter 10 for motion. They win over this summary.
 
 **Who owns a press.** `pointer_down` goes to everyone. A press can be claimed once: by a gesture with `claim()` at any time (`scene.claim(node)`, for all presses that began on the node), by the innermost view with `drag`, or a `Scroll` that can move that way with a finger, after 3px with a mouse and 10px with a finger or pen. Everyone else that
-got `pointer_down` then gets `pointer_cancel`, `drag` handlers get `.cancelled`, `pressed` ends, and there is no `click`. Moves go to the claiming node wherever the pointer is.
+got `pointer_down` then gets `pointer_cancel`, `drag` handlers get `.cancelled`, `pressed` ends, and there is no `click`. Moves go to the claiming node wherever the pointer is, and there only to the gesture that claimed: other gestures and the handlers of the node itself were cancelled too.
+A claim during `pointer_down` ends its way outward: views that weren't reached yet get neither `pointer_down` nor `pointer_cancel`. A press that is cancelled resets only gestures that haven't claimed another one.
 
 **Gestures** are instances that belong to the node they are attached to, made and removed with it. A node listens to what its gestures listen to in any phase. An event runs the gesture's handler in its current phase first, then the node's own handler, in one turn. `go` sets the phase and ends the handler. A `pointer_cancel` puts it back into its first phase afterwards.
 

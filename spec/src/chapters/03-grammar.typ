@@ -168,8 +168,6 @@ Body        = "=" Expr | Block
 After `func` every word is a name, also a hard keyword.
 Such a function can only be called after a `.`, as in `key.is(.enter)`.
 
-#open("The design calls hard keywords \"never identifiers\", but its own library declares `func is(key: NamedKey)` and calls `k.is(.enter)`. Here any word is a name directly after `func`, `.` and `?.`, because nothing else can stand there.")
-
 Modifiers may have any order. #Sec("statements-functions") says which of them go together, and which functions must have a body.
 
 #error-rule("syntax.modifier")[A modifier is written twice.]
@@ -197,8 +195,6 @@ IntrinsicType = "intrinsic" <same-line> "type" <same-line> name Generics?
 ```
 
 Fields, cases and members need nothing between them. A `,` can follow a field, but not a case or another member.
-
-#open("The design shows fields only on lines of their own. The example `invite_row.mos` has `struct Person { name: string, photo: image? = none }`, so a comma may follow a field.")
 
 #error-rule("syntax.separator")[A comma separates cases, members or match arms.]
 
@@ -241,7 +237,7 @@ Semantics   = "semantics" <same-line> Args
 
 Service     = "service" <same-line> name ("for" Path)? "{"
                 (";" | ServiceMember)* "}"
-ServiceMember = Property | State | Computed | Consume | Watch | Func
+ServiceMember = Property | State | Computed | Consume | Watch | Mount | Func
 
 Spec        = "spec" "{" (";" | Given | Assert | Budget)* "}"
 Given       = "given" Expr
@@ -252,7 +248,7 @@ Budget      = "budget" Expr ("on" Expr)?
 Members and views can be mixed in any order.
 What isn't a #nt("Member") is a statement, which #sec("views-blocks") limits to those that make views.
 
-#open("The design lists `state`, `computed`, `consume` and functions for services. The example `todo.mos` also has a `watch`, and `StripePayments` has a natural need for properties such as a key. Both are allowed here. `mount`, `event` and `semantics` aren't, because a service has no place on the screen.")
+A service has no events, no semantics, no spec and no views, because it has no place on the screen.
 
 #error-rule("syntax.event")[An event is declared without parentheses.]
 
@@ -275,7 +271,7 @@ ThemeUse    = Use "for" Type
 
 Tokens may share a line: `space { sm = 8px  md = 16px }`.
 
-#open("`use StudioButton for Button` in a theme is in the syntax tree, but the design doesn't mention it. It is part of the grammar here. Tokens outside a group, and groups in groups, are not: the design only speaks of groups of tokens.")
+A token always stands in a group, and a group can't hold another one.
 
 == Layouts, drawings, gestures and platform views <grammar-custom>
 
@@ -317,15 +313,13 @@ Keep        = "keep" "if" Expr
 
 A kernel has exactly one `reference`, and at most one `verify`, one `keep` and one `impl` of each name.
 
-#open("The design writes `close:` for the function that frees a handle, and the syntax tree `close f`. Here it is `close: f`, as in `type Database = \"sqlite3*\" close: sqlite3_close`. An `impl` may have a body with `=`, as in the example `kernels.mos`, because every other body may.")
-
 #error-rule("syntax.duplicate")[A part that a declaration has at most once is given twice.]
 #error-rule("syntax.extern")[A foreign function has a body other than its foreign name in quotes, or a foreign constant has a value.]
 
 == Tests, exploration and apps <grammar-tests>
 
 ```grammar
-Test        = "test" <same-line> string Block
+Test        = "test" <same-line> string With? Block
 Explore     = "explore" <same-line> Path "{" (";" | Vary | Judge)* "}"
 Vary        = ("vary" | "across") Range "in" Expr
 Judge       = "judge" Expr
@@ -363,18 +357,16 @@ AssignSign  = "=" | "+=" | "-=" | "*=" | "/=" | "%="
 `if` and `match` at the start of a statement are the whole statement: an operator or a `.` after the last `}` doesn't continue them.
 After `=>`, `=` and anywhere else they are operands like any other.
 
-#example[In a function that returns a `Result`, `.ok` stands alone after the `if`, but `f(x)` and `.ok` on two lines are one expression.
+#example[In the first block, `.ok` is an expression of its own after the inner `if`, and so the value of the block. After `f(x)` it would be a member of the result.
 ```mosaic
-func check(x: int) -> Result<void, string> {
+func check(x: int, strict: bool) -> Result<void, string> = if strict {
   if x < 0 { return .error("negative") }
   .ok
-}
+} else { .ok }
 ```
 ]
 
 #note[For the same reason, a statement that begins with `.` after anything but `if`, `match`, `for`, `while` or `provide` must be written differently, for example with `return`, or with the name of the type in front.]
-
-#open("The design says that a `.` on a new line always continues the line before it. After the `}` of a statement `if` or `match` that would turn the value `.ok` of a block into a member of the `if`. Here these statements end at their last `}`.")
 
 An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler or a match arm; the formatter writes the second.
 A block after `=>` is never a children block or a map.
@@ -402,7 +394,8 @@ Bits        = Shift (("|" | "^" | "&") Shift)*
 Shift       = Sum (("<<" | ">" <touching> ">") Sum)*
 Sum         = Product (("+" | <joined> "-") Product)*
 Product     = Unary (("*" | "/" | "%") Unary)*
-Unary       = ("-" | "!") Unary | Await | Postfix
+Unary       = !NegativeMember ("-" | "!") Unary | Await | Postfix
+NegativeMember = "-" number ("." | "?.")
 Await       = ("await" | "spawn") (Await | Operand (!LastTries Suffix)*) LastTries?
 LastTries   = (<same-line> "?")+ !Suffix
 ```
@@ -435,7 +428,7 @@ Some readings that follow from the productions:
 #table(
   columns: (1fr, 1fr, 1.2fr),
   table.header[Written][Read as][Because],
-  [`-5.abs()`], [`-(5.abs())`], [postfix binds tighter than prefix],
+  [`-x.abs()`], [`-(x.abs())`], [postfix binds tighter than prefix],
   [`!x is .done`], [`(!x) is .done`], [prefix binds tighter than `is`],
   [`x is .a | .b && y`], [`(x is (.a | .b)) && y`], [`is` takes a whole pattern],
   [`a ?? b || c`], [`a ?? (b || c)`], [`??` is the loosest operator],
@@ -443,10 +436,17 @@ Some readings that follow from the productions:
   [`await f()?`], [`(await f())?`], [see below],
 )
 
+By the same rule `-5.abs()` would be −5, which nobody expects. So a `-` directly before a number that has a member is an error, and parentheses say what is meant: `(-5).abs()` or `-(5.abs())`.
+Between two values, `-` is not a sign, and `x - 5.abs()` is right.
+
+#error-rule("syntax.negative")[A number with a `-` in front that isn't between two values is followed by `.` or `?.`.]
+
+```mosaic-error
+const a = -5.abs()
+```
+
 A postfix `?` at the very end of what `await` or `spawn` applies to belongs to the result, not to the call.
 A `?` that is followed by another suffix stays inside, so `await a()?[0]` waits for `(a()?)[0]`. In `await a()?.b()` there is no postfix `?`, but the token `?.`.
-
-#open("By the table of operators in the design, `await f()?` would be `await (f()?)`, which has no use, because `f()` is not a `Result` before it is awaited. The design's own examples need `(await f())?`. The production `Await` gives that reading.")
 
 === Operands and suffixes <grammar-operands>
 

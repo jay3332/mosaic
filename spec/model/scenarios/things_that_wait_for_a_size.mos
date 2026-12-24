@@ -1,0 +1,51 @@
+/// The last cell doesn't depend on the width, so it is made first. Everything else in the panel waits.
+component App {
+  state size = 200px
+  Column {
+    Text("grow", on click => size = 300px)
+    Box(width: size) { Panel() }
+  }
+}
+
+component Panel {
+  computed columns = (self.width / 100px).floor()
+  async computed content = load(columns)
+  Box(width: 100%) {
+    for i in 0..<columns { Cell(number: i) }
+    Cell(number: columns * 10)
+    Cell(number: 99)
+  }
+  async func load(count: int) -> int {
+    print("load $count columns")
+    return 0
+  }
+  watch self.width { print("now ${(self.width / 1px).round()} wide") }
+  mount { print("${(self.width / 1px).round()} wide") }
+}
+
+component Cell {
+  property number: int
+  async computed content = make()
+  Text("$number")
+  async func make() -> int {
+    print("make cell $number")
+    return 0
+  }
+}
+
+test "things wait for a size" {
+  let view = render App()
+  view.find(.button, "grow").click()
+}
+
+/* log
+make cell 99
+load 2 columns
+make cell 0
+make cell 1
+make cell 20
+200 wide
+now 300 wide
+load 3 columns
+make cell 2
+*/

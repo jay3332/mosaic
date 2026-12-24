@@ -648,33 +648,69 @@ def mount_changes_state():
 
 @scenario
 def sizes_that_depend_on_sizes():
-    """Each part reads its own width, and gives the next one less. Each gets one size per frame, so it takes some frames."""
+    """Each part reads its own width, and gives the next one less. After the click each gets one size per frame, so it takes some frames."""
     inner = None
     for name in "dcba":
         body = [text(lambda x: f"{x.width}")] + ([Use(inner)] if inner else [])
         told = lambda x, name=name: x.log(f"{name} is {x.width} wide")
         inner = Comp(name, watches=[(lambda x: x.width, told)], view=[Node("box", {"pad": lambda x: 10 if x.width > 500 else 20}, body)])
+    shrink = text("shrink", click=lambda x: x.set(size=520))
     m = Machine()
-    m.window.set(560)
-    m.open(inner)
+    m.open(Comp("App", state={"size": 600}, view=[Node("column", children=[shrink, Node("box", {"width": lambda x: x.size}, [Use(inner)])])]))
     m.run()
-    assert [n.values["text"] for n in m.all_nodes(m.windows[0]) if n.decl.kind == "text"] == ["560", "540", "520", "500"]
+    assert len(m.frames) == 1
+    m.click("shrink")
+    assert [n.values["text"] for n in m.all_nodes(m.windows[0]) if n.decl.kind == "text"][1:] == ["520", "500", "460", "420"]
     assert len(m.frames) == 3
     return m
 
 
-@scenario
-def branches_that_depend_on_the_width():
-    page = Comp(
+def page():
+    return Comp(
         "Page",
         props={"name": ""},
         loads={"content": Load((), lambda x: x.log(f"load the {x.name} page"))},
         view=[text(lambda x: x.name, disappear=lambda x: x.log(f"the {x.name} page goes"))],
     )
-    app = Comp("App", view=[Node("box", children=[If(lambda x: x.width >= 800, [Use(page, {"name": "wide"})], [Use(page, {"name": "narrow"})])])])
+
+
+@scenario
+def branches_that_depend_on_the_width():
+    wide, narrow = ([Node("box", children=[Use(page(), {"name": name})])] for name in ("wide", "narrow"))
     m = Machine()
-    m.open(app)
+    m.open(Comp("App", view=[If(lambda x: x.width >= 800, wide, narrow)]))
     m.run()
+    assert len(m.frames) == 1
+    return m
+
+
+@scenario
+def things_that_wait_for_a_size():
+    cell = Comp("Cell", props={"number": 0}, loads={"content": Load((), lambda x: x.log(f"make cell {x.number}"))}, view=[text(lambda x: x.number)])
+
+    def load(x):
+        x.log(f"load {x.columns} columns")
+
+    panel = Comp(
+        "Panel",
+        computed={"columns": lambda x: x.width // 100},
+        loads={"content": Load(("columns",), load)},
+        watches=[(lambda x: x.width, lambda x: x.log(f"now {x.width} wide"))],
+        mounts=[lambda x: x.log(f"{x.width} wide")],
+        view=[
+            Node("box", children=[
+                For(lambda x: range(x.columns), "i", [Use(cell, {"number": lambda x: x.i})]),
+                Use(cell, {"number": lambda x: x.columns * 10}),
+                Use(cell, {"number": 99}),
+            ])
+        ],
+    )  # fmt: skip
+    grow = text("grow", click=lambda x: x.set(size=300))
+    m = Machine()
+    m.open(Comp("App", state={"size": 200}, view=[Node("column", children=[grow, Node("box", {"width": lambda x: x.size}, [Use(panel)])])]))
+    m.run()
+    assert len(m.frames) == 1
+    m.click("grow")
     return m
 
 
@@ -895,6 +931,8 @@ class Checked(Machine):
         for i in self.instances():
             assert not i.gone
             for r in self.view_code(i):
+                if r.waits:
+                    continue
                 last, now = getattr(r, "last", None), self.evaluate(r)
                 assert identical(last, now, functions=True), (last, now)
 
@@ -948,6 +986,10 @@ def random_programs(seeds):
             ]
         if rng.random() < 0.5:
             parts.append(Slot(lambda x: x.children))
+        if rng.random() < 0.5:
+            limit = rng.randrange(1255, 1285)
+            narrow = [Use(leaf)] if rng.random() < 0.5 else []
+            parts.append(rng.choice([If(lambda x: x.width < limit, narrow, [text(lambda x: x.width), Use(leaf)]), For(lambda x: range(x.width % 3), "i", [Use(leaf)])]))
         return Comp(
             f"C{depth}",
             uses=("clock", "shared"),

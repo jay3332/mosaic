@@ -123,11 +123,11 @@
   let part(title, entries) = {
     heading(level: 2, numbering: none, outlined: false, title)
     for (name, pages) in entries {
-      block(above: 0.5em, below: 0.5em, grid(columns: (1fr, auto), column-gutter: 0.6em, name, pages))
+      block(above: 0.46em, below: 0.46em, grid(columns: (1fr, auto), column-gutter: 0.6em, name, pages))
     }
   }
   columns(3, gutter: 6mm, context {
-    part([Terms], query(<term>).sorted(key: m => m.value.key).map(m => (m.value.text, _page(m.location()))))
+    part([Terms], query(<term>).sorted(key: m => m.value.key).map(m => (m.value.key, _page(m.location()))))
     part([Productions], query(<grammar-name>)
       .sorted(key: m => lower(m.value))
       .map(m => (text(font: mono, 0.86em, m.value), _page(m.location()))))

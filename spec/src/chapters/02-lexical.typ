@@ -22,8 +22,6 @@ If the first character is U+FEFF, the byte order mark, it is left out.
 No character is changed or normalized.
 Two names are the same exactly if they have the same characters in the same order: `é` as one character and `é` as a letter with an accent after it are two names.
 
-#open("The design doesn't mention invalid UTF-8, the byte order mark or normalization.")
-
 == Reading characters <lexical-notation>
 
 Productions in this chapter have the notation of #sec("grammar-notation"), but match characters instead of tokens.
@@ -112,8 +110,6 @@ Where a word could be read as a keyword and as a name, the productions in #sec("
   [Imports, exploration and apps], words("as", "vary", "across", "judge", "targets", "route", "window"),
 )
 
-#open("The design's list of contextual keywords has `version` and `self`, which are ordinary names here, because no production needs them. It lacks `as`, `at`, `out` and `close`, which its own examples and library use.")
-
 #example[Contextual keywords as names.
 ```mosaic
 component Player {
@@ -144,7 +140,7 @@ A number starts with a digit; `.5` isn't one. A `.` belongs to a number only if 
 `_` can stand between two digits and nowhere else, and doesn't change the value.
 A sign is not part of a number.
 
-#error-rule("syntax.number")[A number has a `_` that isn't between two digits, `0x` or `0b` without a digit of its base after it, a unit after a number in base 16 or 2, or a value that is too large.]
+#error-rule("syntax.number")[A number has a `_` that isn't between two digits, `0x` or `0b` without a digit of its base after it, a unit after a number in base 16 or 2, or a value that is too large; or a number with `kb` or `mb` doesn't give a whole number of bytes.]
 #error-rule("syntax.unit")[A word that isn't a unit touches the end of a number, as in `1.5em`.]
 
 *Integers.* A number without fraction, exponent and unit is an integer literal. Its value is exact.
@@ -167,7 +163,7 @@ The number is first read as a `float`, also if it is written as an integer. Then
   [`kb` `mb`], [`ByteSize`], [the number × 1000, × 1 000 000, in bytes; it must be whole], [`4kb` is 4000 bytes],
 )
 
-#open("The design doesn't say whether `kb` is 1000 or 1024 bytes. It is 1000 here, as in the SI. A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.number`.")
+A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.number`.
 
 *The sign `%`.* Directly after a decimal number `%` is always the unit. Everywhere else it is the operator.
 
@@ -279,7 +275,7 @@ let b = """
 ```
 `a` is `"Dear …,\n\n  welcome.\n"`, and `b` is `"  one\ntwo"`.]
 
-#open("The design says that \"common indentation and the first newline are removed\". It doesn't say what happens to the last line break, to blank lines, or to mixed tabs and spaces, or whether the line with the closing quotes counts. The choice here keeps the last line break, ignores blank lines, compares characters, and counts the last line, so that the closing quotes can set the margin.")
+#open("The design doesn't say what happens to the last line break of such a string. It is kept here, because removing it would be a second exception next to the one for the first line break.")
 
 === The value of a string <lexical-string-value>
 

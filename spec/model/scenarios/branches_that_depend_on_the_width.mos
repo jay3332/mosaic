@@ -1,7 +1,9 @@
-/// `self.width` is 0 at first. So the narrow branch is made, and then removed again before anything is painted.
+/// The width isn't known when the program starts, so neither branch is made until the first layout has found it.
 component App {
-  Box(width: 100%) {
-    if self.width >= 800px { Page(name: "wide") } else { Page(name: "narrow") }
+  if self.width >= 800px {
+    Box(width: 100%) { Page(name: "wide") }
+  } else {
+    Box(width: 100%) { Page(name: "narrow") }
   }
 }
 
@@ -20,8 +22,6 @@ test "branches depend on the width" {
 }
 
 /* log
-load the narrow page
-the narrow page goes
 load the wide page
 the wide page goes
 */

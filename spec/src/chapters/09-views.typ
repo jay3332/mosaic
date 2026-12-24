@@ -105,13 +105,9 @@ Without `key`, a `for` is an error if its block can hold something that would th
 
 #error-rule("view.key")[A `for` whose block can hold something has no `key`.]
 
-Two items of one `for` with equal keys are a mistake in the program:
+As the table above says, equal keys in one `for` are told apart by counting: the first item with key 7 is $(7, 0)$, and the second is $(7, 1)$. The program goes on, but this is most likely a mistake:
 
-#stop-rule("view.duplicate_key")[In a development build, two items of the same `for` have equal keys when its views are made or updated.]
-
-In a release build the program goes on. As the table above says, equal keys are told apart by counting: the first item with key 7 is $(7, 0)$, and the second is $(7, 1)$.
-
-#open("The design asks for `key` also when the block holds focus. Every button can have the focus, and the library has several lists of buttons without a key, so only what loses something else counts here. The design also makes duplicate keys differ between development and release. That is against its own rule of one behavior everywhere. It is kept, as the only such difference in this chapter.")
+#error-rule("view.duplicate_key", severity: "warning")[Two items of the same `for` have equal keys when its views are made or updated. Development builds and tests report this while the program runs, once for each `for`.]
 
 #example[Without `key`, the text of the second row would move up when the first row is removed, but what was typed in it would stay behind with the row.
 ```mosaic
@@ -163,9 +159,7 @@ These are implemented by each target. Everything else in the standard library is
 
 Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer, in the order in which they were made.
 
-`Span` can only stand directly in a `Text`, also through `if`, `for` and `match`. A `Text` has either a `text` or children, and its children are spans and strings.
-
-#error-rule("view.span")[A `Span` stands outside a `Text`, something other than a span or a string stands in a `Text`, or a `Text` has both `text` and children.]
+A `Span` can only stand directly in a `Text`. #Sec("text-spans") says what else can.
 
 *Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. Once made, an item stays until it is removed as above. In all other places `lazy` has no effect.
 
@@ -186,6 +180,7 @@ Every view, built in or not, accepts the #term("universal argument")[universal a
   [Motion], [`animate`, `enter`, `exit`, `shared`],
   [Meaning], [`role`, `label`, `hint`, `value_text`, `value_now`, `value_min`, `value_max`, `level`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden`, `href`],
   [Focus], [`focusable`, `autofocus`, `tab_index`, `focus_group`, `focus_ring`],
+  [Theme], [`theme`],
   [Tools], [`id`],
   [Events], [those of "every view" in #sec("appendix-properties-events")],
   [Others], [`when c { … }`, `use` of a template (#sec("style-templates")) and `use` of a gesture (#sec("input-gestures"))],
@@ -215,8 +210,6 @@ component Example {
 }
 ```
 A click prints `tag`, then `example`.]
-
-#open("The design says that arguments \"apply to the root view and win over what the root view sets\". For handlers it says nothing. If the outer one replaced the inner one, `Button(on click => …)` around a component could switch off what the component does. Here both run.")
 
 == Motion <views-motion>
 
@@ -292,4 +285,4 @@ component Tasks {
 }
 ```]
 
-#open("The design describes motion in a few sentences. How values are mixed, when a spring ends, that a leaving view takes no space unless it collapses, that a gap collapses with its view, that a repeating `enter` always runs, and what `shared` paints are chosen here. Colors are mixed as CSS transitions do it, because web output uses them.")
+#open("The design says when motion happens, but not how it looks in detail. How values are mixed, when a spring ends, that a leaving view takes no space unless it collapses, that a gap collapses with its view, and what `shared` paints are chosen here. Colors are mixed as CSS transitions do it, because web output uses them.")

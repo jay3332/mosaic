@@ -243,6 +243,7 @@ These are checked in every component, without a spec:
   [`match` covers every value], [#code-ref("match.missing")],
   [Events that aren't optional have a handler], [#code-ref("event.unhandled")],
   [A control of the library isn't made too small], [`access.small_target`],
+  [Children fit into their line, a warning], [#code-ref("layout.overflow")],
 )
 
 #error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px.]
@@ -285,7 +286,7 @@ This error is about a change, not about a program. It is given when an old versi
 
 #choice[Which version is the old one. Usually it is the last one in version control, or the one that a change is to be merged into.]
 
-An approval is an action of a person, which an implementation must not let a program or a script perform without one. It holds for one component and one text of its spec, and is recorded with the program.
+An approval is an action of a person, which an implementation must not let a program or a script perform without one. It holds for one component and one text of its spec. `mosaic approve` records it in `mosaic.lock`, with a hash of the text and who has approved it.
 
 *The comparison* must be the same everywhere, so it follows rules and not a prover. First, each `given` and `assert` is put into a normal form:
 

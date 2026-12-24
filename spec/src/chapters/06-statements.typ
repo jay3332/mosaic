@@ -141,7 +141,7 @@ The first statement of `mount` prints `first` once, reads 10, takes out 20, and 
 #error-rule("assign.map_entry")[An entry of a map is followed by another step, or used with an operator such as `+=`. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`.]
 #error-rule("assign.refined")[A part of a value with a refinement type is assigned to. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
 
-#open[The design only says that places are "slots and paths into them", and that a map gives `V?`. The order of the steps, and what happens if the right side changes the same variable, is chosen here: from left to right, and nothing that the right side has done gets lost.]
+#open[The design gives this order for `=`. For `+=` and the others it doesn't say whether the old value is read before or after the right side. It is read before here, like the left side of every operator.]
 
 === Functions that change their value <statements-mutating>
 
@@ -188,11 +188,12 @@ The block can change the variable that `e` came from; the loop goes through the 
 == Leaving early <statements-leaving>
 
 `return e` evaluates `e`, which must fit the result type, and ends the innermost function, lambda, handler, `watch`, `mount` or test. `return` alone does so where the result type is `void`.
+The result type of a handler, a `watch`, a `mount` and a test is `void`. Only handlers of `key` can give a value (#sec("input-keys")).
 Postfix `?` (#sec("expressions-optionals")) does the same with the value that it returns.
 
 On the way out, the `defer`s of each block that is left run, from the innermost block to the outermost.
 
-#error-rule("statement.return")[`return` has a value where the result is `void`, or none where it isn't.]
+#error-rule("statement.return")[`return` has a value of another type than `void` where the result is `void`, or none where it isn't.]
 
 If the program stops, nothing runs any more, not even a `defer`.
 
@@ -261,7 +262,7 @@ A function has a body, except in a trait, a service or an `extern` block, and wi
 An #term[effect] is something that a piece of code does besides giving its value. These are effects:
 
 + writing a state of a component or service, by assignment or by a mutating function;
-+ calling an event, and `go` in a gesture;
++ calling an event, and `go` and `claim()` in a gesture;
 + calling a function that has an effect;
 + calling a function of a service that has no body, or that is `intrinsic`;
 + calling a foreign function that isn't marked `pure`;
@@ -292,8 +293,6 @@ A service that is used without any declaration is the error #code-ref("context.n
 *Where code must be pure:* in view blocks and arguments of views, except for the bodies of handlers; in computed values, defaults, constants, themes and templates; in the conditions of `when`, `watch` and refinement types; in specs and kernels; in functions that are pure by the list above.
 
 *The first value of a state* must be pure too, except that the effects 4 and 5 are allowed in it, also through functions. This is safe because it is evaluated exactly once. So `state items = load(storage.get("items"))` is right, and starting a task there is an error.
-
-#open[The design says that views may only call pure code, but nothing about the first value of a state. Two examples and the date picker of the library read `storage` or `clock` there, so calls to services are allowed.]
 
 === Functions as values <statements-function-values>
 
@@ -329,4 +328,4 @@ service numbers {
 }
 ```]
 
-#open[The design says that functions are pure unless they declare otherwise, but not how function values fit in. Without a rule, a view could call a function from a property that changes a state. `needs { }` for effects without a service is a consequence of the grammar, which allows it.]
+#open[The design has the rule about types of actions, but neither the exception for a lambda that is written as an argument, which `run(() => { … })` and `(1..n).map(_ => take())` need, nor `needs { }` for effects without a service.]

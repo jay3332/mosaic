@@ -1,8 +1,15 @@
-/// Each part reads its own width, and gives the next one less. Each gets one size per frame, so it takes three frames.
+/// Each part reads its own width, and gives the next one less. After the click, each gets one size per frame, so it takes two frames.
+/// The first sizes aren't changes: the watches remember them.
 component App {
-  Part(name: "a") {
-    Part(name: "b") {
-      Part(name: "c") { Part(name: "d") }
+  state size = 600px
+  Column {
+    Text("shrink", on click => size = 520px)
+    Box(width: size) {
+      Part(name: "a") {
+        Part(name: "b") {
+          Part(name: "c") { Part(name: "d") }
+        }
+      }
     }
   }
 }
@@ -15,16 +22,15 @@ component Part {
 }
 
 test "sizes depend on sizes" {
-  let view = render App() at (560px, 400px)
+  let view = render App()
+  view.find(.button, "shrink").click()
 }
 
 /* log
-a is 560 wide
-b is 520 wide
+a is 520 wide
+b is 500 wide
 c is 480 wide
-d is 440 wide
-b is 540 wide
-c is 520 wide
-d is 480 wide
-d is 500 wide
+d is 460 wide
+c is 460 wide
+d is 420 wide
 */

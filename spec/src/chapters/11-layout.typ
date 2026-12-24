@@ -25,7 +25,8 @@ For a view $v$:
 )
 
 In words: a minimum beats a maximum, and no box is smaller than its border and padding.
-Lengths, weights and percentages below 0 count as 0, and so does a number that isn't finite. `min_width`, `max_width`, `min_height`, `max_height`, `aspect` and `align_self` are unset unless the program sets them. Setting `min_width: 0px` isn't the same as leaving it out.
+Every length, weight and percentage that a program gives counts as 0 if it is NaN or below 0, and as $10^9$ if it is above that. No $w$ or $h$ in the table is above $10^9$ either.
+`min_width`, `max_width`, `min_height`, `max_height`, `aspect` and `align_self` are unset unless the program sets them; a limit that is NaN is unset too. Setting `min_width: 0px` isn't the same as leaving it out.
 
 An #term[extent] says how large a view wants to be along an axis:
 
@@ -67,7 +68,7 @@ Row {
 *Direction.* `start` is left when the writing direction is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Text and pictures aren't mirrored.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
-#open[The design says that `%` acts as `.auto` where the parent hugs. No box can follow from that alone: `.auto` children decide how wide the parent is. Here a percentage counts as the content's size while the parent finds its own width, and is then a part of the result. That is what CSS does, and what the layout crate does. For heights, #sec("layout-row-heights") says when a percentage is used.]
+*Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.
 
 == Intrinsic sizes <layout-intrinsic>
 
@@ -147,18 +148,22 @@ A row places each child up and down in one of these ways: at the top, in the mid
 ]
 
 #table(
-  columns: (1.6fr, 1fr, 1fr),
-  table.header[`Align`][Sideways][Upright],
-  [`.start`, `.top_start`], [start], [top],
-  [`.top`], [middle], [top],
-  [`.top_end`], [end], [top],
-  [`.center`], [middle], [middle],
-  [`.bottom_start`], [start], [bottom],
-  [`.bottom`], [middle], [bottom],
-  [`.end`, `.bottom_end`], [end], [bottom],
-  [`.stretch`], [stretched], [stretched],
-  [`.baseline`], [start], [baseline],
+  columns: (1.3fr, 1fr, 1fr, 1fr),
+  table.header[`Align`][Sideways][Upright][Upright in a cell],
+  [`.top_start`], [start], [top], [top],
+  [`.top`], [middle], [top], [top],
+  [`.top_end`], [end], [top], [top],
+  [`.start`], [start], [top], [middle],
+  [`.center`], [middle], [middle], [middle],
+  [`.end`], [end], [bottom], [middle],
+  [`.bottom_start`], [start], [bottom], [bottom],
+  [`.bottom`], [middle], [bottom], [bottom],
+  [`.bottom_end`], [end], [bottom], [bottom],
+  [`.stretch`], [stretched], [stretched], [stretched],
+  [`.baseline`], [start], [baseline], [top],
 )
+
+The last column is for the children of a `Box` or a `Grid` (#sec("layout-box")). There `.start` is the middle of the side at the start, so that the first nine names are nine places.
 
 Let $A$ be the largest distance from the top to the baseline (#sec("layout-baselines")) of the children that are placed by it, each with its own height, and $B$ the largest distance from the baseline to the bottom.
 The height of the line is the largest of $A + B$ and the own heights of the other children. $H$ of a row is that and $"inset"_y$.
@@ -190,7 +195,13 @@ The first child is at $a$, and each following one at the end of the one before, 
   [`.evenly`], [$f\/(k + 1)$], [$f\/(k + 1)$],
 )
 
-What doesn't fit sticks out at the end. It isn't cut, unless `clip` says so, and the parent doesn't grow.
+What doesn't fit sticks out at the end. It isn't cut, unless `clip` says so, and the parent doesn't grow. `mosaic check` reports it:
+
+#error-rule("layout.overflow", severity: "warning")[There are values and a size of the window for which the children of a `Row`, `Column` or `Flow` stick out at its end. The message shows them.]
+
+#choice[For which values and sizes an implementation looks for this. It only reports what happens when the program runs with those that it shows.]
+
+#open("The design says that `mosaic check` reports what doesn't fit, but not for which sizes. Only `mosaic check --strict` and a `spec` make sure that everything fits.")
 
 === Column <layout-column>
 
@@ -259,10 +270,10 @@ Widths are those of "Width alone" in the width of the cell.
 #algorithm("Place in a cell", takes: [a child $c$ and a cell with the size $(C_x, C_y)$], gives: [its height and place])[
   + If $Y$ is a percentage $p$, the height is $"limit"_y (c, p C_y)$. If $c$ is stretched up and down (#sec("layout-row-heights")), it is $"limit"_y (c, C_y)$. Otherwise it is the own height.
   + Take `align_self`, or if that is unset, the parent's `align`. $x$ is 0, $(C_x - w) \/ 2$ or $C_x - w$, by the sideways part.
-  + $y$ is 0, $(C_y - h) \/ 2$ or $C_y - h$, by the upright part. It is 0 if $c$ is stretched and $Y$ is `.auto`.
+  + $y$ is 0, $(C_y - h) \/ 2$ or $C_y - h$, by the upright part in a cell. It is 0 if $c$ is stretched and $Y$ is `.auto`.
 ]
 
-A child that fills but is limited by `max_height` is so placed by the alignment, in the space that it leaves.
+So a child that fills but is limited by `max_height` is placed by the alignment, in the space that it leaves.
 
 == Grid <layout-grid>
 
@@ -347,13 +358,14 @@ The position along an axis goes from 0 to the size of the content less the visib
 
 Content outside the visible part isn't painted and can't be hit.
 
-*Sticky views.* A view with `sticky` is moved to stay in sight while the nearest `Scroll` around it that scrolls along that axis is scrolled. The move is made when painting and hitting, and changes no box.
+*Sticky views.* A view with `sticky` is moved to stay in sight while the nearest `Scroll` around it is scrolled. The move is made when painting and hitting, and changes no box.
 Let the view reach from $a$ to $b$ along the axis, the content box of its parent from $p$ to $q$, and the visible part from $u$ to $v$, all in the coordinates of the content.
 
 - `.top` and `.start`: the view moves forward by $max(0, min(u - a, q - b))$.
 - `.bottom` and `.end`: it moves back by $max(0, min(b - v, a - p))$.
 
-In words: it stops at the edge of what is visible, but never leaves its parent. If the parent is the scroll itself, $p$ and $q$ are the ends of all content without the padding. Without such a scroll around it, `sticky` has no effect.
+In words: it stops at the edge of what is visible, but never leaves its parent. If the parent is the scroll itself, $p$ and $q$ are the ends of all content without the padding.
+`sticky` has no effect if there is no `Scroll` around the view in its window or layer, or if the nearest one doesn't scroll along the axis of the edge, even if another one further out does.
 
 == Layer <layout-layer>
 
@@ -389,7 +401,7 @@ A `Layer` takes no part in the layout of its parent. It doesn't count as a child
 
 *Staying inside.* At last $x$ becomes $max(0, min(x, W - w))$ for the width $W$ of the window, and $y$ likewise. If the layer is larger than the window, its top start corner is in sight.
 
-#open("The design says that percentages are of the anchor. The library uses `width: 100%` in this way for a list under a field, and also for a sheet along the edge of the window, where only the room makes sense. The layout crate uses the window for both. The library also says that `gap` is \"least space to the edges of the window\". That is taken here for `.window`, so that a dialog doesn't touch the edges on a phone, while the crate only uses it for the place. The crate ignores the `align` that the library declares.")
+#open("The design says that percentages are of the anchor. If that is the window, they are of the room here, so that a sheet with `width: 100%` keeps its `gap`. The library says that `gap` is \"least space to the edges of the window\". For `.window` it is taken off on all sides here, so that a dialog doesn't touch the edges on a phone.")
 
 == Pictures and icons <layout-pictures>
 
@@ -398,6 +410,8 @@ A view has a #term[ratio] $rho$, its width divided by its height, in these cases
 - `aspect` is set and more than 0: $rho$ is `aspect`, and applies to the whole box.
 - An `Image` whose size is known, without `aspect`: $rho$ is that of the picture, and applies to the content box.
 - An `Icon`: 1, unless `aspect` is set. It applies to the whole box.
+
+A ratio counts as at least $10^(-6)$ and at most $10^6$.
 
 Let $"wide"(h)$ be the width that goes with a height: $rho h$, or for the content box $rho dot.c max(0, h - "inset"_y) + "inset"_x$. Let $"high"(w)$ be the reverse.
 
@@ -437,7 +451,7 @@ Widths, heights, limits, tracks and borders that are more than 0 become at least
 
 == Container size <layout-container>
 
-In a component, `self.width` and `self.height` are the size of the box that its root view was given in the last layout. Both are `0px` before the first one.
+In a component, `self.width` and `self.height` are the size of the box that its root view was given in the last layout. #Sec("execution-size") says what they are before the first one.
 A component whose root statement shows nothing now has the size that it had last.
 
 They can be used only if the size along that axis can't depend on what the component shows:
@@ -445,14 +459,16 @@ They can be used only if the size along that axis can't depend on what the compo
 + For every root view that the root statement can show, $X$ is a length, a percentage or a weight, by its own arguments. For `self.height`, $Y$ is.
 + A call of the component doesn't replace this extent by `.auto` or `.hug`. `fill: true` replaces it by a weight.
 + If the root view is a call of another component, this must hold for it, with these arguments.
++ The arguments and rules that give the root view $X$, `min_width` or `max_width` don't need `self.width`, neither directly nor through `self.height`; likewise for the height.
++ If the condition or subject of the root statement needs the size, $X$, `min_width` and `max_width` are written in the same way for all root views that it can show; likewise for the height, if `self.height` is used.
 
 `fill: true` on the root view counts for both axes, because it is the parent that decides which one it is about; where it has no effect on an axis, that axis must be fixed in another way.
 
-#error-rule("layout.cyclic")[`self.width` or `self.height` is used, in the component or in a `when` of a template for it, although the size may depend on its content.]
+#error-rule("layout.cyclic")[`self.width` or `self.height` is used, in the component or in a `when` of a template for it, and one of these conditions doesn't hold.]
 
 After a layout, `self.width` and `self.height` are set for each component that uses them and whose root view has another size now. Everything that depends on them follows, and the tree is laid out again, all before anything is painted. #Sec("execution-layout") says how often this can happen in a frame.
 
-#open("The rule can't keep a size from depending on the content in all cases. A root that fills in a parent that hugs gets the parent's width, which comes from the content of all children. The design asks for the check only in the component itself. Here calls are checked too, since `width: .hug` in a call wins over the root's own width.")
+#open("The rule can't keep a size from depending on the content in all cases. A root that fills in a parent that hugs gets the parent's width, which comes from the content of all children. The design asks for the check only in the component itself. Here calls are checked too, since `width: .hug` in a call wins over the root's own width. The last two conditions are new. Without them, `if self.width > 400px { Box(width: 300px) } else { Box(width: 500px) }` would change its mind in every frame, forever.")
 
 == Custom layouts and drawing <layout-custom>
 
@@ -470,7 +486,7 @@ After a layout, `self.width` and `self.height` are set for each component that u
 
 In the children, weights and percentages give no size: the natural width and the own height are used instead. `align_self` has no effect either.
 A child that isn't placed is _hidden_: it has the box $(0, 0, 0, 0)$, isn't painted, can't be hit or have the focus, and isn't in the accessibility tree. It keeps its state.
-A number that isn't finite counts as 0, and a negative size too.
+A width or height that `arrange` gives is limited like every length (#sec("layout-extents")). A place that is NaN counts as 0, and none is further away than $10^9$.
 
 The function is run in three cases:
 

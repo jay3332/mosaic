@@ -28,7 +28,7 @@ const b: int = a - 1
 
 #limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
 
-#open[The design says "evaluated at compile time when possible". A stop in a constant is an error here even if nothing uses the constant, so that it can't depend on an implementation whether a program is right. Only constants beyond the limit are left.]
+#open[The design says that constants are evaluated while compiling and that one that would stop is an error. It doesn't say what happens with one that takes very long or needs foreign code. These two are the exceptions above.]
 
 == Order of evaluation <expressions-order>
 
@@ -113,9 +113,11 @@ If no list or set is expected, the type is the list of the join of the types of 
 
 #infer(name: "T-Name", $x : T in Gamma$, $Gamma tack x => T$)
 
+The name of a theme is a value of the type `Theme` (#sec("style-parts")).
+
 A function that is named without being called is a function value (#sec("types-functions")). This works for functions of a module and functions of a component or service, for `value.function`, which keeps the value that `value` has now, and for `Type.function`. It doesn't work for a generic function whose type arguments don't follow from the expected type, or for cases, types, components and `mutating` functions.
 
-#error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, or a case with a payload.]
+#error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, a template, a gesture, a group of tokens, or a case with a payload.]
 
 *Members.* `e.m` is found by these steps, where $T$ is the type of `e`:
 
@@ -188,7 +190,7 @@ In words: a call has the result type of the function if every argument fits its 
 
 #error-rule("call.default")[A default uses a parameter, a field or `self`.]
 
-#open[The design doesn't say when a default is evaluated or what it can use. With module names only, no order between parameters matters. Defaults of properties of components can use more; #sec("components-properties") defines them.]
+Defaults of properties of components can use more. #Sec("components-properties") defines them.
 
 A function whose result is `never` doesn't return. What follows it in the same block is never reached.
 
@@ -244,11 +246,13 @@ A result out of range stops with #code-ref("int.overflow"). This is so for each 
 `a % b` is $a - n b$ computed exactly, where $n$ is $a \/ b$ without its fraction. It has the sign of $a$, also if it is zero. It is NaN if $a$ is infinite or $b$ is 0, and $a$ if only $b$ is infinite.
 The rules for `float32` and dimensions are in #sec("types-numbers") and #sec("types-dimensions").
 
-#error-rule("type.operator")[An operator is used with types that it doesn't work on. For two texts the message suggests `"$a$b"`, for two lists `concat`, and for an `int` next to a `float` `float(…)`.]
+*Texts.* `a + b` of two texts is the text with the characters of `a` and then those of `b`. No other type is turned into a text: `"n = " + n` is an error, and `"n = $n"` is right.
+
+#infer(name: "T-Join", $Gamma tack a => code("string")$, $Gamma tack b => code("string")$, $Gamma tack a code("+") b => code("string")$)
+
+#error-rule("type.operator")[An operator is used with types that it doesn't work on. For a text next to something else the message suggests an interpolation, for two lists `concat`, and for an `int` next to a `float` `float(…)`.]
 
 Operators can't be declared for other types.
-
-#open[The design doesn't say whether `+` joins texts. Its table of operators and the library suggest that it doesn't, but the example `chat.mos` has `text += part`. Interpolation is enough, and there should be one way to write each thing, so `+` and `+=` on texts are errors here.]
 
 === Bits and shifts <expressions-bits>
 
@@ -416,7 +420,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 - After `=>`, an expression is the result. A block gives its result with `return`, like the body of a function. If the result type is `View`, a block is a view block (#sec("views-blocks")).
 - If the result type is known to be `void`, the body can have any type, and its value is dropped: `() => count += 1` and `() => list.pop()` both fit `() -> void`.
 - If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none.
-- `async` in front makes an `async` function value. A lambda fits an `async` type only with it, and other types only without.
+- `async` in front makes an `async` function value. A lambda fits an `async` type only with it, and other types only without. There is one short form: where an `async` type is expected, a lambda without `async` whose body is a call of an async function, as in `i => load(i)`, means `async i => await load(i)`.
 
 #error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]
 
@@ -436,8 +440,6 @@ func both() -> (int, int) {
 }
 ```
 The result is `(1, 2)`, and the second line of the body gives the warning.]
-
-#open[The design says "lambdas capture values, never `var` slots", which can mean two things: that a `var` can't be captured, or that its value is. It is the value here, with a warning where that is most likely a mistake.]
 
 == Conditions <expressions-conditions>
 
@@ -491,8 +493,6 @@ func label(count: int?) -> string = match count {
 #error-rule("match.missing")[A value of the type of `e` exists that no arm without a guard matches. The message lists such values: `case failed(_)`.]
 #error-rule("match.unreachable", severity: "warning")[Every value that an arm, or one alternative of it, matches is matched by an arm without a guard before it.]
 
-#open[The design doesn't say what a name matches when the value is an optional, and no program in the library or the examples does it. If `n` were an `int?` after `case none`, matching would be of little use, and it would differ from `if let`.]
-
 === Which matches are complete <expressions-complete>
 
 Both rules are decided by one question: given the patterns of some arms, is there a value that a further pattern matches and none of them does?
@@ -503,6 +503,7 @@ The _constructors_ of a type say how its values are made:
   columns: (auto, 1fr),
   table.header[Type][Constructors],
   [enum], [its cases, each with the parts of its payload],
+  [`never`], [none],
   [`T?`], [`none`; and a present value, with one part of type $T$],
   [`bool`], [`true`, `false`],
   [tuple], [one, with its parts],
@@ -526,7 +527,7 @@ A struct has one constructor that no pattern can look into. A refinement type ha
 
 - A `match` is complete if the row `_` isn't useful for the table of its arms without guards.
 - An arm is reached if its pattern is useful for the table of the arms without guards before it.
-- An enum without cases has no constructors, so a `match` on it is complete without arms.
+- `never` and an enum without cases have no constructors, so a `match` on them is complete without arms. For the same reason a `Load<T, never>` needs no arm for `failed`.
 
 This takes a finite number of steps, because patterns are finite and only pieces that occur in patterns are looked at.
 
@@ -616,4 +617,4 @@ const text = "Total: ${Money(1205)}, ${1.5 * 2} and ${1h}"
 ```
 `text` is `Total: 12.05, 3 and 3600000ms`.]
 
-#open[The design doesn't say how a `float` or a dimension is written. A whole `float` has no `.0`, as in the browser. `1h` gives milliseconds, so programs that show a duration to people use `clock_text()` or do it themselves.]
+#note[A `Duration` is always in milliseconds here. Programs that show one to people use `clock_text()` or write it themselves.]

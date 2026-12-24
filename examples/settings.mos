@@ -61,7 +61,7 @@ export component App {
     ) {
       Section(title: "Profile") {
         Card {
-          Grid(columns: .fit(min: 260px), gap: space.lg, align: .start) {
+          Grid(columns: .fit(min: 260px), gap: space.lg, align: .top_start) {
             TextField(label: "Name", value: bind draft.name, input: .name)
             TextField(label: "Email", value: bind draft.email, input: .email, error: problem, hint: "Only used to sign in")
           }

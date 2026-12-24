@@ -8,11 +8,12 @@ Neither is part of a program that is built. A test has the same outcome on every
 == Running tests <tests-running>
 
 `test "name" { … }` declares a test. Its block is the body of an `async` function without parameters and result, so it may use `await`.
+`test "name" with { … } { … }` gives it services and contexts of its own. The entries are written as for `render` (#sec("tests-render")), and are evaluated once, before the block runs.
 
 #error-rule("test.duplicate")[Two tests of a module have the same name.]
 
 #algorithm("Run a test", takes: [a test], gives: [_passed_ or _failed_])[
-  + Make a new program without windows. Nothing from other tests is in it, and its services are the ones in the table below.
+  + Make a new program without windows. Nothing from other tests is in it. Its services are those that the test has after `with`, and for all others the ones in the table below.
   + Run the body from the top. What it calls of the things that it has rendered are causes, each with its own turns (#sec("execution-turns")). The body itself is outside of all turns.
   + If the body waits, let the program go on with what is ready, one turn after the other. If nothing is left to do and the body still waits, the test fails.
   + When the body ends, remove what the test has rendered, the last first, and then its services, like at the end of a program.
@@ -29,27 +30,28 @@ A test fails at the first of these. The rest of it doesn't run:
 
 A stop of the program (#sec("execution-stopping")) fails the test too, with its own code. Tests can't influence each other, so an implementation may run them in any order and at the same time. It reports them in the order of the source.
 
-*Services in a test.* Where `with` gives nothing else, these take the place of the built-in ones:
+*Services in a test.* What the block calls itself, and what it renders, gets the services after the `with` of the test. The `with` of a `render` is a level inside of that (#sec("async-provide")). Where neither gives anything else, these take the place of the built-in ones:
 
 #table(
   columns: (auto, 1fr),
   table.header[Service][In a test],
   [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
   [`random`], [`TestRandom()`],
-  [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test],
+  [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
+  [`notifications`, `share`], [nothing happens, and the result is `false`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
 
-The body of a test can call functions with `needs`, without a declaration, and these services are used. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.
+The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.
 Foreign functions run as in the program. If one can't run where the tests run, that is `test.outside`.
 
 *Time.* Everything that this text measures in time, also the 400ms before a tooltip, uses the clock that `with` gives at the outermost place, or else the one in the table.
 Motion takes no time in a test: transitions, `enter` and `exit` are at their end in the frame in which they start, and repeating motion stays at its start.
 
-#open("The design says how fakes are given to a component, but not to a function with `needs` that a test calls directly. It gets the services above; a fake needs a small component around the function. That `http` fails, and that motion takes no time, are chosen here.")
+#open("The design doesn't say whether the services after the `with` of a test also count for what it renders. They do here. That `http` fails where nothing else is given, and that motion takes no time, are chosen here too.")
 
 === The test clock <tests-clock>
 
@@ -80,7 +82,7 @@ If two rendered components are given the same clock, its time passes in both, an
 
 `render C(args) with { … } at (w, h)` makes a live instance of `C` in a window that nobody sees. It can stand only in tests.
 
-- The arguments are those of a normal call, evaluated once. No handler is needed for events, also not for those that the component demands. An event without a handler does nothing; if it gives a value, that is `false`, `none` or 0, and for all other types a handler is needed.
+- The arguments are those of a normal call, evaluated once. No handler is needed for events, also not for those that the component demands.
 - The window has the size `w` by `h`, or 1280px by 800px. It has one device pixel per `px`, isn't dark, and goes from left to right. The theme is that of the app, or the one of a program without an `app`.
 - `with` lists services and contexts. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion` and `direction` can be given too. `theme` sets the theme.
 - An entry whose value is a call of a service makes a new instance, when it is first needed. One with an instance, such as `clock` above, uses this one.

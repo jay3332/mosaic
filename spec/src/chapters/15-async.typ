@@ -61,14 +61,16 @@ In words: calling an async function gives a task, `await` gives its result, and 
 A call $f(...)$ of an async function can stand in three places:
 
 + after `await`, also as a part of a tuple there;
-+ after `spawn`;
++ after `spawn`, or as the body of a lambda that is short for an async one (#sec("expressions-lambdas"));
 + alone as a statement, or as the body of a lambda whose result is `void`. The task is started and its result dropped. This is allowed only in code that doesn't wait: outside of `async` functions and lambdas, and outside of handlers, `watch`, `mount` and tests in which an `await` stands.
 
 A name with the type of a task, as in `let t = spawn f()`, can be awaited, any number of times, and can be used in lambdas. It can't be used for anything else.
 
-`await` can stand in `async` functions and lambdas, in tests, and in the blocks of `watch`, `mount` and handlers. It can't stand in a handler whose event expects a value, such as `key`, because the value is needed at once.
+`await` can stand in `async` functions and lambdas, in tests, and in the blocks of `watch`, `mount` and handlers. In a `key` handler that gives a value it can't, because the value is needed at once (#sec("input-keys")).
 
-#error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a handler that gives a value, or where code must be pure.]
+*Waiting for many.* `items.map_async(change, at_once: n)` is an async function of lists. It gives the list of the results of `change(item)`, in the order of the items. It works like this: $min(max(n, 1), code("items.count"))$ tasks are started one after the other. Each of them takes the next item that none has taken, awaits `change(item)`, and does the same again until there is no item left. The call ends when all of these tasks have ended. They belong to it, so they are cancelled with it.
+
+#error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a `key` handler that gives a value, or where code must be pure.]
 #error-rule("async.forgotten")[In code that waits, an async function is called without `await` and `spawn`. The compiler offers both as fixes.]
 #error-rule("async.operand")[`await` stands before something that isn't a task or a tuple of tasks, or `spawn` before something else than a call of an async function.]
 #error-rule("async.task_value")[A task is used as an argument, a result, a part of a value, or for an operator.]
@@ -95,7 +97,7 @@ component Backup {
 }
 ```]
 
-#open("The design says that a forgotten `await` is an error \"in async code\", and also that handlers, which may wait, count as other code. Here a handler counts as async code as soon as it waits. The type of a task can't be written, so tasks can't be put into a list: a program can't wait for one call per item of a list.")
+#open[The example `items.map_async(i => load(i), at_once: 4)` in the design has a lambda without `async` for an `async` parameter. The short form in #sec("expressions-lambdas") allows this, and nothing more: a lambda with a block, or with another expression, needs `async`.]
 
 === How tasks run <async-running>
 
@@ -282,8 +284,6 @@ async func fetch(page: int) -> Result<List<string>, string> needs { http } {
 }
 ```]
 
-#open("By the design, a run starts again when a cell in the call's dependencies \"has a different value than when the last run started\". Taken literally, `async func fetch() { tries += 1 … }` never stops, and a service that keeps answers in its state reloads everything whenever one arrives. So cells that the call writes, and state behind a service, don't count. The design cancels the old run in `reload()` itself. But `reload()` can be called by the very run that it would cancel, so here the cancelling waits until no code runs.")
-
 == Services <async-services>
 
 A #term[service] is a named set of functions and values that a program uses to reach something shared or something outside.
@@ -389,7 +389,7 @@ test "pays" {
 }
 ```]
 
-#open("The design doesn't say whether services in one list see each other, though its checkout example needs it, nor what a service gets that uses the service it implements, nor what happens with circles. The answers here are the ones with which no order in a list matters. A component that both consumes and provides a service gets the outer one, also in the text of the block that stands inside of `provide`; this is the same for contexts.")
+#open("The design doesn't say what a component gets that both consumes and provides a service. It gets the outer one here, also in the text of the block that stands inside of `provide`. This is the same for contexts.")
 
 == Built-in services <async-builtin>
 
@@ -403,11 +403,14 @@ These services are part of every target. Their functions without a body are call
   [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step], [`not_found`, `denied`, `failed`. `read` of bytes that aren't UTF-8 is `failed`],
+  [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
   [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
   [`window`], [`set_title`, `close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
-  [`system`], [`platform()`, `language()`: a BCP 47 tag such as `en-US`], [Never fail],
+  [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
+  [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`false` if the user has cancelled it],
+  [`system`], [`platform()`: fixed when the program is built. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 
@@ -426,13 +429,14 @@ These services are part of every target. Their functions without a body are call
   [keep something after the program ends], [`storage` or `files`],
   [read or change what other parts of the program share], [the service that holds it],
   [change the place in the app, the title, the focus], [`router`, `window`, `focus`],
+  [show something outside of the app], [`notifications`, `share`],
   [know the platform or the language of the user], [`system`],
   [call a foreign function that has effects], [`needs { … }` with what the foreign function declares],
 )
 
 The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code may read.
 
-#open("The design also lists `notifications` and `share`, but says nothing about their functions, and the library doesn't have them. They are left out here. What `focus.to` does when it is called for a view that doesn't exist yet, the limits of `storage` and the addresses for `open_url` are chosen here.")
+#open("What `focus.to` does when it is called for a view that doesn't exist yet, the limits of `storage` and the addresses for `open_url` are chosen here.")
 
 == Determinism <async-determinism>
 

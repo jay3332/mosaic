@@ -54,13 +54,13 @@ Settings have the form `name = e`, with a constant expression:
 A #term[route] is a pattern for places in the app, and the view that is shown there.
 
 The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it, and so do links.
-A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name.
+A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[
   + Cut off the place at the first `?` or `#`. If more than `/` is left and it ends with `/`, cut that off too.
-  + Split both at each `/`. If the numbers of parts differ, there is no match.
+  + Split both at each `/`. The numbers of parts must be equal. If the pattern ends with a `*` part, the parts before this one are matched with as many parts of the place, which can't have fewer.
   + Decode the `%` sequences in each part of the place. If one isn't valid UTF-8 afterwards, there is no match.
-  + A fixed part must be equal to the part of the place, also in upper and lower case. A name takes the part, which can't be empty.
+  + A fixed part must be equal to the part of the place, also in upper and lower case. A name after `:` takes the part, which can't be empty. A name after `*` takes all parts that are left, joined by `/`, or `""` if there are none.
 ]
 
 The first route of the app that matches the place is the _current_ one. The expression after `=>` is a call of a component. In it, `route.x` is the value of the name `x`, a `string`. Apart from this, the arguments are constant expressions.
@@ -71,7 +71,7 @@ The built-in component `Router` shows the view of the current route. It has no r
 - If the same route stays, but its values differ, the instance stays and gets the new properties. So a component for `/notes/:id` can load the next note with `async computed` alone.
 - If no route matches, `Router` shows nothing, and says so in a development build.
 
-#error-rule("route.pattern")[A pattern doesn't start with `/`, has an empty part, ends with `/`, has `?`, `#` or `%`, has a `:` in another place than at the start of a part, or has a name twice.]
+#error-rule("route.pattern")[A pattern doesn't start with `/`, has an empty part, ends with `/`, has `?`, `#` or `%`, has a `:` in another place than at the start of a part or a `*` in another place than at the start of the last one, or has a name twice. The pattern `/` is allowed.]
 #error-rule("route.value")[`route.x` is used for a name that the pattern doesn't have, or `route` outside of a route.]
 #error-rule("route.unreachable", severity: "warning")[An earlier pattern matches every place that this one matches.]
 #error-rule("route.none")[`Router` is used, and the app has no route.]
@@ -79,7 +79,12 @@ The built-in component `Router` shows the view of the current route. It has no r
 *On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
 *Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
 
-#open("The design has no words for a place that no route matches, for percent signs, or for when the same component stays. A pattern for \"everything else\" is missing; until there is one, an app that wants a page for unknown places must compare `router.path` itself.")
+#example[`/files` and `/files/a/b.txt` show `Folder`, with the paths `""` and `"a/b.txt"`. Every place that nothing else matches shows `NotFound`.
+```mosaic-part
+route "/" => Home()
+route "/files/*path" => Folder(path: route.path)
+route "/*rest" => NotFound()
+```]
 
 == Windows <apps-windows>
 
@@ -100,8 +105,6 @@ An app without a `window` has one with `Router()` as its content.
 - On `macos`, `windows` and `linux`, all windows are opened when the program starts, in order. This is the first turn. On the other targets there is only the first window. It has the size that the device or browser gives it, and the sizes above have no effect.
 - Each window has its own scene, focus, size, `dark` and `direction`. `window.width` and so on are those of the window in which the instance is. Services are common to all.
 - Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
-
-#open("The design names `title`, `width` and `min_width`; the list here is what follows from these. It allows several windows, but no way to open one later, and `service window` can only close. Whether an app ends with its first window differs between platforms by habit; here it is the same everywhere.")
 
 == Targets <apps-targets>
 
@@ -152,7 +155,7 @@ So with `.balanced`, boxes on two targets match within 1px as long as texts brea
 
 *What no level promises:* how many frames are painted and when; how the platform draws title bars, menus, file dialogs, the cursor, selections and the keyboard on the screen; how far a flick of a finger scrolls, except for `.exact`; and what `platform` views show.
 
-#open("The design promises boxes \"within 1px\" between targets. If a row holds many texts, their small differences add up, so the promise here is about each target and its own text widths, plus a limit for how much these differ. The tolerance for pixels isn't in the design, which only says \"same pixels\" and has two renderers.")
+#open("The design promises boxes \"within 1px\" as long as lines break at the same words. If a row holds many texts, their small differences add up, so the promise here is about each target and its own text widths, plus a limit for how much these differ. The tolerance for pixels isn't in the design, which has two renderers.")
 
 #note[`.balanced` is right for most apps. `.native` is for those that should look like the others on a device; their specs hold for all sizes of controls and texts, so test on each target. `.exact` costs more on the web: the page is larger, and text in it can't be found by the browser's search.]
 
@@ -186,9 +189,6 @@ There is one page for each route without names, at its pattern, and one for all 
 It is a wish and not a promise: it says what to prefer where speed, the size of the program and memory pull in different directions. It can't change the #t[observable behavior].
 So at each setting, overflows, indexes and other reasons to stop are checked, with the same codes, and calculations with `float` give the same bits. A check can be left out only where it can't fail.
 
-A build for release differs from a development build in these ways only:
-
-- Equal keys in a `for` stop a development build alone (#sec("views-identity")).
-- Messages for developers aren't shown. A stop shows less about its cause.
+A build for release differs from a development build in one way only: messages for developers aren't shown, and a stop shows less about its cause.
 
 #choice[A development build can go on with changed source files while the program runs. How much state it keeps isn't defined; it says when it starts anew. If the new version isn't valid, the old one goes on.]

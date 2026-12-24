@@ -377,7 +377,7 @@ Every view accepts these, including your own components, where they apply to the
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology) |
 | Focus | `focusable`, `autofocus`, `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
-| Theme | `theme: Theme`: everything inside uses another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
+| Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
 | Tooling | `id: string` for tests and tools |
 
 Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`. Containers add `gap: px`, `align` and `justify`.
@@ -441,45 +441,66 @@ component SaveBar {
 
 ## 10 Layout model
 
-Layout is defined by this section, not by a browser. It was chosen so that it can be computed in two linear passes, stated as linear arithmetic for proofs, and expressed exactly in CSS.
+Layout is defined by this section, not by a browser. It was chosen so that it can be computed in two linear passes, stated as linear arithmetic for proofs, and expressed exactly in CSS ([css-mapping.md](css-mapping.md)).
 
 **Extents.** `width` and `height` have type `Extent`: `.auto` (default), `.hug`, `.fill` / `2fr`, `320px`, `50%`.
 - `.hug` is the content's natural size, never stretched. `.auto` is the same but stretches when the parent's `align` is `.stretch`.
-- `.fill` shares the free space of the parent's main axis by weight, and equals the parent's content size on its cross axis.
-- `%` is of the parent's content box; where the parent hugs, it acts as `.auto`.
-- `min_*`/`max_*` clamp the result; a minimum beats a maximum.
-- An `.auto` container acts as `.fill` along an axis when it contains (through `.auto` containers) a child that fills that axis and is not inside a `Scroll` on that axis. So `Row { "Title" Spacer() Button… }` spans its parent.
+- `.fill` shares the free space of the parent's main axis by weight, and equals the parent's content size on its cross axis. `fill: true` and `fill: 2fr` do that for whatever the main axis is, whatever `width` or `height` says: the width in a `Row` or `Flow`, the height in a `Column` or `Layer`, both in a `Box` or `Grid`. In a `Scroll` it is `axis`, and the height for `.both`.
+- `%` is of the parent's content box, in a `Box` or `Grid` of the cell, and in a `Scroll` of the visible part. It counts as `.auto` while a parent that hugs finds its own size.
+- In a `Row`, `Column` or `Flow`, a height in `%` stays `.auto` where the parent's height follows from its content. It doesn't when that height is a length, fills or is stretched, follows from `aspect`, or when the parent is itself in a `Column` whose height doesn't follow from its content, as the outermost view is.
+- `min_*`/`max_*` clamp the result; a minimum beats a maximum. Nothing is smaller than its own padding and border.
+- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column`, `Box` and `Layer`, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
 
 **Boxes.** Size includes padding and border. There are no margins. Border thickness takes up space inside the box.
 
-**Intrinsic sizes.** Every view has a natural width (`max-content`) and a least width (`min-content`): for wrapping text, the longest unbreakable word; for ellipsized text, 0;
-for a `Scroll` along its axis, 0; for a fixed extent, that extent; for containers, the sum (main axis) or maximum (cross axis) of children plus gaps and padding.
+**Intrinsic sizes.** Every view has a natural width (`max-content`) and a least width (`min-content`): for wrapping text, the longest unbreakable word; for text that is cut, for pictures, and for a `Scroll` along its axis, 0;
+for a length, that length; for containers, the sum (main axis) or maximum (cross axis) of children plus gaps and padding. A `TextInput` has room for 160px of text by nature and may shrink to nothing.
 
 **Row** (Column is the same with axes swapped, except as noted).
-1. Start each child at its base: fixed → that size; `.auto`/`.hug` → natural width; `.fill` → 0.
-2. If the sum plus gaps is below the available width, share the rest among `.fill` children by weight, respecting min and max (freeze violators and repeat, as in CSS flexbox).
-3. If it is above, shrink `.auto`/`.hug` children in proportion to their natural width, down to their least width or `min_width`. Fixed children never shrink. `.fill` children are at their least width.
+1. Start each child at its base: a length or `%` → that size; `.auto`/`.hug` → natural width; `.fill` → its padding and border.
+2. If the sum plus gaps is below the available width, share the rest among `.fill` children by weight, respecting min, max and least width (freeze violators and repeat, as in CSS flexbox). Weights that add up to less than 1 leave the rest of the space free.
+3. If it is above, shrink `.auto`/`.hug` children in proportion to their natural width without padding and border, down to `min_width`, or to their least width when that isn't set. Lengths and percentages never shrink. `.fill` children are at their least width.
 4. What still doesn't fit overflows at the end. It is never silently clipped, and `mosaic check` reports it.
-5. `justify` places leftover space: `.start .center .end .between .around .evenly`. `align` places children across: `.start .center .end .stretch .baseline`.
+5. `justify` places leftover space: `.start .center .end .between .around .evenly`. `align` places children across: `.start .center .end .stretch .baseline`. A child that is higher than the row sticks out on both sides when it is centered.
 
-Row's default `align` is `.center`; Column's is `.stretch`. In a Column, only `Scroll`s, and containers that hold one, shrink.
+Row's default `align` is `.center`; Column's is `.stretch`. `align_self` replaces the parent's `align` for one child.
 
-**Box** lays every child in its content box, on top of each other. `align` is one of nine positions (`.top_start` … `.bottom_end`, `.center`, …) or `.stretch` (default). It hugs its largest child.
+**Column** differs from this in two ways.
+- Where its height follows from its content, nothing grows or shrinks, and `.fill` children have their natural height.
+- Otherwise only a `Scroll`, and a `Row`, `Column`, `Box` or horizontal `Scroll` that holds one, becomes lower than its content, down to 0, and only with a height of `.auto`, `.hug` or `.fill`. For all others the least height is the natural height at the width they have.
 
-**Grid** `columns:` is a count, `.fit(min: 240px)`, or a list of `px`, `fr`, `.hug`. Children fill cells in order; `column_span`/`row_span` widen them. Row heights hug.
+So that a vertical `Scroll` gets the space there is, one with the height `.auto`, or an `.auto` view that holds one, is as high as its `Row`, `Box`, cell or line whatever `align` is, unless it sets `align_self` or `max_height`.
 
-**Flow** wraps children onto new lines. `gap` applies both ways; `line_gap` overrides it between lines.
+**Baselines.** `.baseline` lines up the first line of text of the children of a `Row`, of a line of a `Flow`, or of a row of a `Grid`. A container has the baseline of its first child, or of the first one that takes part in lining up. A view without text stands on the line with its bottom edge.
+Views that are stretched or have a height in `%` don't take part. In a `Column` `.baseline` is `.start`, in a `Box` `.top_start`.
 
-**Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere.
+**Box** lays every child in its content box, on top of each other. `align` is `.stretch` (default) or one of nine positions: `.top_start .top .top_end`, `.start .center .end` for the middle of each side and the center, `.bottom_start .bottom .bottom_end`. It hugs its largest child, where a `min_width` counts in place of the least width of the child's content.
+In a `Row` and a `Column` only the part of these names that is across the axis counts.
 
-**Scroll** gives its content unlimited space along `axis` and the available space across it. With `stick_to_end: true` it follows new content while it is scrolled to the end.
+**Grid** `columns:` is a count, `.fit(min: 240px)`, or a list of `px`, `fr`, `.hug`.
+- Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children.
+- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and in a grid with `.fit` any span above 1 covers the whole line.
+- Row heights hug. If the grid is higher than its rows and `align` is `.stretch` (default), each row gets an equal part of the rest. A child is placed in its cell as in a `Box`, or lined up by baseline.
+
+**Flow** wraps children onto new lines, each at its natural width, or least width if it fills. Each line is then laid out like a `Row`, with the height of its highest child. `gap` applies both ways; `line_gap` overrides it between lines.
+
+**Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere. Without any text it is still one line high.
+
+**Ratio.** With `aspect: 1.5` and an `.auto` or `.hug` height, the height follows from the width, whatever the content needs, and isn't stretched. With a height in px and an `.auto` or `.hug` width, the width follows from the height. In the first case `min_height` and `max_height` limit the natural width too, through the ratio. A side that follows doesn't fill. Otherwise `aspect` does nothing.
+
+**Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
+
+**Scroll** gives its content unlimited space along `axis` and the available space across it. Its padding is part of what scrolls. Children that fill along the axis share the visible part, but none is smaller than its natural size.
+With `stick_to_end: true` it follows new content while it is scrolled to the end.
+
+**Sticky.** `sticky: .top` keeps a view at that edge of the nearest `Scroll` around it while its place is scrolled out, but never moves it out of its parent. Nothing happens if that `Scroll` doesn't scroll along the axis. The other views don't move.
 
 **Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size.
-Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to.
+Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Inside it is a `Column`.
 
 **Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end.
 
-**Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout.
+**Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 
 **Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content (the root fills or is fixed on that axis; otherwise `layout.cyclic`).
 Views under an `if`, `match` or `for` that depends on them are made after the first layout, when the size is known, so that the wrong ones are never made. When the size changes later, affected views update and layout runs again before anything is drawn.
@@ -531,7 +552,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise, also when it gives nothing, it goes on to the parent |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise, also when it gives nothing, it goes on to the parent. A handler with `await` can't give a value (`async.no_wait`) |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
@@ -614,7 +635,7 @@ component CartButton {
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
-and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.
+and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.
 
 ## 13 Turns: execution model
 
@@ -671,7 +692,7 @@ kernel fade(a: uint8, b: uint8, t: Weight) -> uint8 {
 func half_way(old: List<uint8>, new: List<uint8>) -> List<uint8> = fade.over(old, new, 128)
 ```
 
-- `reference` defines the result, for one set of values. `fade(10, 250, 128)` calls it for one, `fade.over(…)` for many: every parameter is a list, or one value used for all. Lists must have the same count.
+- `reference` defines the result, for one set of values. `fade(10, 250, 128)` calls it for one, `fade.over(…)` for many: every parameter is a list, or one value used for all. Lists must have the same count, otherwise the program stops (`kernel.counts`).
 - Each `impl` must match the reference. `portable` is another formula for one set of values. `simd` works on many at once: every parameter has the type `Lanes<T>`, and so has the result. The number of lanes depends on the processor and can't be seen, so the
   same code runs with AVX2, SSE, NEON and WebAssembly SIMD. `avx2`, `sse4`, `neon` and `wasm_simd` are like `simd` for one of them, and may also use its own operations (`std/core/simd.mos`).
 - A match is established by `verify exhaustive`, `verify solver` or `verify sampled(n)` (reported as tested, not proved). An `impl` gives the same bits and stops for the same inputs. `verify exhaustive` needs inputs of at most 32 bits together, counting refinement types (`Weight` has 257 values).
@@ -718,7 +739,7 @@ explore InviteRow {
 ```
 
 `render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
-and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
+and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
 
 ## 18 Apps, targets and fidelity
@@ -740,7 +761,7 @@ app Notes {
 
 A file with no `app` runs its only exported component, or the one called `App`.
 
-**Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
+**Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
 `system.platform()` is known when compiling, so code for other platforms isn't part of a build.
 
 **Fidelity** says how alike the targets must be:

@@ -21,7 +21,7 @@ How the glyphs look isn't defined here: that is up to the fonts.
 In words: the rules are the same everywhere, but their input, the width of each glyph, is only the same with `.exact`.
 With `.exact`, the fonts that come with the program are the only ones used, and all of the calculations in this chapter are made by the implementation itself.
 
-#open[The design says that with `.balanced` boxes match within 1px. That can't be promised. If a platform makes one word 0.1px wider, a line can break earlier, and everything below moves by a whole line. This much can be promised: if every line of text breaks at the same place, the boxes differ by no more than the widths of the text in them. The comparison of targets should report a line that breaks elsewhere as a finding of its own.]
+#note[If a platform makes one word 0.1px wider, a line can break earlier, and everything below moves by a whole line. #Sec("apps-fidelity") says what is promised for boxes in spite of that.]
 
 == Fonts <text-fonts>
 
@@ -115,13 +115,13 @@ What isn't shown is still there for assistive technology. `selectable` lets the 
 
 == Spans <text-spans>
 
-A `Text` shows either its `text` or its children. The children block of a `Text` can contain only strings, `Span` views, and `if`, `match` and `for` with these. A string is a `Span` with that `text`.
+A `Text` shows either its `text` or its children. The children block of a `Text` can contain only strings, `Span` views and `let`, and `if`, `match` and `for` with these. A string is a `Span` with that `text`.
 All of them are joined to a single text, in order and with nothing in between. So a line can only break between two spans where it could in the joined text.
 
 A `Span` can set `color`, `font`, `underline`, `strikethrough`, `href`, and `on click`. What it leaves out is that of the `Text`. `line` of its font counts for the lines that it is on.
 Other universal arguments have no effect on a `Span` and are the error below. A `Span` has no box: it is hit where its glyphs are, from the top to the bottom of the line. A `Span` with `href` or `on click` is a control (#sec("input-controls")).
 
-#error-rule("text.children")[Something other than strings and `Span`s is in the children block of a `Text`, or a `Text` has both `text` and children, or a `Span` is outside a `Text`, or it has an argument that has no effect.]
+#error-rule("text.children")[Something other than strings, `Span`s and `let` is in the children block of a `Text`, or a `Text` has both `text` and children, or a `Span` is outside a `Text`, or it has an argument that has no effect.]
 
 #example[Here "terms" can be clicked, and the full stop never starts a line.
 ```mosaic

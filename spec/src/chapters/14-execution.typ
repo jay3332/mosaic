@@ -45,7 +45,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 - the scene sends an event to one node (#sec("input-events"));
 - a timer is due, or another operation has finished (#sec("async-await"));
 - the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`;
-- layout has given new sizes, or there are new instances to mount (#sec("execution-layout"));
+- layout has found new sizes, or there are new instances to mount (#sec("execution-layout"));
 - a test calls something (#sec("tests-running")).
 
 #algorithm("Turn", takes: [a cause])[
@@ -98,7 +98,7 @@ component Twice {
 }
 ```]
 
-#open("The design doesn't say what `clock.now()` gives in the middle of a turn, or how an event and a timer that are due together are ordered. A constant time makes a turn a function of its cause. The order of different causes is left to the platform, because a browser gives a page no choice.")
+#open("The design doesn't say how an event and a timer that are due together are ordered. The order of different kinds of causes is left to the platform here, because a browser gives a page no choice.")
 
 == Cells and dependencies <execution-cells>
 
@@ -113,7 +113,7 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   [`async computed`], [`loading`, `failed(…)` or `ready(…)` (#sec("async-load")), and in a cell of its own `.value`],
   [`consume` of a context], [What the provider's expression gives now],
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
-  [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). `0px` before that],
+  [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). #Sec("execution-size") says what holds before that],
   [`window.width`, `window.height`, `dark`, `reduced_motion`, `direction`], [Set by the platform],
 )
 
@@ -133,6 +133,42 @@ In words: the cell has the new value afterwards. It counts as a change only if t
 - Handlers, functions, tasks, `mount` and the first value of a `state` never run again because of a change.
 
 #choice[Pure code may run more often than this, or less often if its result can't be different. Whatever stops the program must still stop it, at the same step. `print` in pure code may therefore print more or fewer times.]
+
+=== Waiting for a size <execution-size>
+
+The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`.
+
+Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs. Bodies of handlers and lambdas count as code of their own.
+
+While the size of an instance is unknown, these wait:
+
+- *Views.* An `if`, `match`, `for`, `provide` or slot shows nothing if its condition, subject, items, keys or value need the size. So does a call of a component, a `draw`, a `layout` or a platform view if an argument needs it.
+- *An `async computed`* whose call needs the size isn't started. Its value is `loading`.
+- *A `watch`* whose expression needs the size remembers no value, and isn't due.
+
+As soon as the size is known, the views count as #t[out of date], the `async computed` is due, and the `watch` remembers the value that its expression has then. Everything else, such as the argument of a built-in view, is evaluated with the size of the window, and again when the real one is known.
+
+So nothing is made for a wrong size, and nothing is painted with one. Only the first value of a `state` is never evaluated again: if it needs the size, it is made with that of the window.
+
+*The root view itself.* If the root statement of a component waits, there is no root view whose size could be found. Until there is one, layout puts an empty `Box` in its place. In each direction in which the component reads its size, the box has the extent, the minimum and the maximum that all of its root views have in common (#sec("layout-container")), or those that a call of the component gives instead.
+
+#example[When the program starts, neither branch is made. After the first layout the width is known, and one of them is made, once. Its components load their data once, and the frame that is painted first shows it.
+```mosaic
+component Shell {
+  property list: View
+  property page: View
+  if self.width >= 800px {
+    Row(width: .fill) {
+      list
+      page
+    }
+  } else {
+    Box(width: .fill) { page }
+  }
+}
+```]
+
+#open("The design makes `if`, `match`, `for`, slots and calls of components wait. Chosen here are that `provide` and `async computed` wait too, that the text of the code decides, and the box in place of a missing root view. Without this box, the size in the example, which is that of `SidebarLayout` in the library, would never be known.")
 
 == Watches <execution-watches>
 
@@ -186,7 +222,7 @@ A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
 *The end of the program.* When the last window is closed, or the platform asks the program to end, the windows are removed from the last to the first, and then the services, from the last made to the first. Each is a turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
 
-#open("In the design, nothing says in which order nodes of the same instance get `disappear`. Here it is the reverse of the order in which they were made, like everything else in a removal. That events of a removed instance do nothing is a choice too: the owner has already decided that it is gone.")
+#open("In the design, nothing says in which order nodes of the same instance get `disappear`. It is the reverse of the order in which they were made here, like everything else in a removal. That events of a removed instance do nothing is a choice too: the owner has already decided that it is gone.")
 
 == Updating views <execution-updates>
 
@@ -241,8 +277,6 @@ component Panel {
 
 #choice[An implementation may skip pieces that aren't out of date in any way it likes, may find out ahead of time which cells a piece can read, and may move nodes in any order. The order in which instances and block instances are made and removed is fixed, because their tasks and handlers can be observed.]
 
-#open("The design says \"parents before children\". That allows two orders: a child after everything of its parent, or before what follows it in the parent. The second is chosen here, because the program then makes and updates things in the same order.")
-
 == Layout and mounting <execution-layout>
 
 A #term[frame] is what brings the result of turns onto the screen. A frame is needed when one of these holds:
@@ -259,40 +293,20 @@ A #term[frame] is what brings the result of turns onto the screen. A frame is ne
   + Move all animations to the time of the frame.
   + Repeat this, at most 100 times:
     + Lay out the tree (#sec("layout")).
-    + Find the sizes that are new. An instance has a new size if it uses `self.width` or `self.height` and its root view has another size than these say. A node has one if it listens to `resize` and has another size than it was told last. Skip those that this step has found before in this frame.
-      If there are any, do one turn whose cause is: set `self.width` and `self.height` of all of them, then send `resize` to the nodes, in tree order. Go on with the next repetition.
+    + Find the sizes that are new. An instance with a root view, or with a box in its place, has a new size if it uses `self.width` or `self.height`, and these are unknown or another size than this view has. A node has a new size if it listens to `resize` and has another size than it was told last. Skip those that this step has found before in this frame, not counting the time when it was their first size.
+      If there are any, do one turn whose cause is: set `self.width` and `self.height` of all of them, let the watches that waited remember their values, then send `resize` to the nodes, in tree order. Go on with the next repetition.
     + If instances haven't been mounted or nodes haven't been sent `appear`, do one turn whose cause is: go through them in tree order. For an instance, run its `mount`s, in the order of the declarations. Send `appear` to a node. Go on with the next repetition.
     + Otherwise leave the repetition.
   + Paint what has changed, and tell assistive technology.
 ]
 
-In words: before anything is painted, every instance has got a size, has been mounted, and has been laid out again if this changed something. A size that changes a second time in the same frame is set in the next one.
+In words: before anything is painted, every instance that shows something has got a size, has been mounted, and has been laid out again if this changed something. After its first size, an instance or node is told at most one other in the same frame.
 
 - The `mount`s of services come before those of components, because services come first in tree order. In a component they come before the `appear` of its nodes, and before the `mount`s of the components in it.
 - An instance or node that was removed before its `mount` or `appear` could run doesn't get it, and doesn't get `disappear` later either.
 - Everything in one repetition of step 3 is one turn. The watches that a `mount` causes to start therefore run after all `mount`s and `appear`s of this repetition.
 
 *A `mount`* is called like an async function, and is a task of the instance. The `defer`s that stand directly in its block don't run at its end. They are kept until the instance is removed. If the task is cancelled, they run then, as in any task.
-
-#example[`self.width` is `0px` when the instance is made. The narrow layout is made first, then removed, and only the wide one is ever painted. But whatever the narrow one has started has been started.
-```mosaic
-component Shell {
-  property list: View
-  property page: View
-  Box(width: 100%) {
-    if self.width >= 800px {
-      Row {
-        list
-        page
-      }
-    } else {
-      page
-    }
-  }
-}
-```]
-
-#open("The design sets sizes \"once\" per frame, and lays out once more after `mount`. An instance that is made in this last part would be painted with the width 0. So here every instance gets its first size before it is painted. The example shows a problem that the design has and this text keeps: with `self.width` starting at 0, everything in `page` is made twice at the start, and its requests are sent twice. The library's `SidebarLayout` does this in every app.")
 
 == Stopping <execution-stopping>
 

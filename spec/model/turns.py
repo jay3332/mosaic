@@ -166,6 +166,7 @@ class Reaction:
     def __init__(self, code, x, apply=None):
         self.code, self.x, self.apply = code, x, apply
         self.reads, self.due = {}, False
+        self.waits = None  # the instance whose size it waits for
 
 
 class Computed(Cell):
@@ -191,7 +192,9 @@ class Instance(Frame):
         self.blocks = []  # live block instances of its blocks, wherever they are shown
         self.links, self.asked, self.inputs, self.runs = {}, set(), {}, {}
         self.watches, self.tasks, self.finished_mounts = [], [], []
-        self.width, self.sized = Cell("self.width", 0), False
+        self.width, self.known, self.sized = Cell("self.width"), False, False
+        self.room = 0  # what its place in the parent offers, for the time in which it has no root view
+        self.late = set()  # `async computed`s that wait for the size
         self.reactions = []  # that set its properties
 
 
@@ -260,7 +263,10 @@ class X:
 
     @property
     def width(self):
-        return self._m.read(self._frame.inst.width)
+        """`self.width`. As long as it is unknown, it reads as the width of the window."""
+        i = self._frame.inst
+        width = self._m.read(i.width)
+        return width if i.known else self._m.read(self._m.window)
 
     def use(self, name):
         i = self._frame.inst
@@ -346,16 +352,34 @@ class Machine:
 
     def evaluate(self, reaction):
         self.tracking.append({})
+        reaction.waits = None
         value = reaction.code(reaction.x) if callable(reaction.code) else reaction.code
         reaction.reads = self.tracking.pop()
         return value
 
     def stale(self, reaction):
-        """A cell that it read has another version now."""
+        """A cell that it read has another version now, or the size that it waited for is known."""
+        if reaction.waits:
+            return reaction.waits.known
         self.tracking.append({})  # looking isn't reading
         found = any((self.read(c), c.version)[1] != v for c, v in reaction.reads.items())
         self.tracking.pop()
         return found
+
+    def must_wait(self, i, *codes):
+        """Waiting for a size: the size is unknown, and one of the pieces of code needs it."""
+        return not i.known and any(self.needs_size(i, code) for code in codes)
+
+    def needs_size(self, i, code, seen=()):
+        """Its text has `x.width`, or the name of a computed value or function of the component whose text does."""
+        names, todo = set(), [getattr(code, "__code__", None)]
+        while todo:
+            c = todo.pop()
+            if c:
+                names.update(c.co_names)
+                todo += [k for k in c.co_consts if hasattr(k, "co_names")]
+        others = {n: c for n, c in {**i.comp.computed, **i.comp.funcs}.items() if n in names and n not in seen}
+        return "width" in names or any(self.needs_size(i, c, (*seen, n)) for n, c in others.items())
 
     # Running code ---------------------------------------------------------------------------------------------------
 
@@ -523,12 +547,19 @@ class Machine:
             i.cells[name], i.cells[name + ".value"] = Cell(name, "loading"), Cell(name + ".value")
         for name, code in c.state.items():  # 3
             i.cells[name] = Cell(name, code(x) if callable(code) else code)
-        for name in c.loads:  # 4
-            self.start_load(i, name)
+        for name, load in c.loads.items():  # 4
+            if self.must_wait(i, load.call, *(c.computed.get(cell) for cell in load.inputs)):
+                i.late.add(name)
+            else:
+                self.start_load(i, name)
         i.contents = self.make_all(c.view, i, i.scope)  # 5
         for value, body in c.watches:  # 6
             w = Reaction(value, x)
-            w.body, w.run, w.known = body, None, self.evaluate(w)
+            w.body, w.run, w.known = body, None, None
+            if self.must_wait(i, value):
+                w.waits = i
+            else:
+                w.known = self.evaluate(w)
             i.watches.append(w)
         if c.mounts:
             self.fresh.append(i)
@@ -539,6 +570,12 @@ class Machine:
     def make(self, decl, frame, scope):
         """Views from first to last, each completely before the next."""
         x = X(self, frame)
+        if self.must_wait(frame.inst, *self.choices(decl)):
+            spot = Spot(decl, frame, scope)
+            r = Reaction(None, x, lambda _: spot.contents.append(self.make(decl, frame, scope)))
+            r.waits = frame.inst
+            spot.reactions.append(r)
+            return spot
         if isinstance(decl, Node):
             n = SceneNode(decl, frame)
             for name, code in decl.attrs.items():
@@ -575,6 +612,13 @@ class Machine:
         spot.reactions.append(r)
         r.apply(self.evaluate(r))
         return spot
+
+    def choices(self, decl):
+        """The code on which it depends which instances there are, and what they get."""
+        if isinstance(decl, Use):
+            return decl.props.values()
+        code = {If: "cond", For: "items", Slot: "value", Provide: "value"}.get(type(decl))
+        return [getattr(decl, code)] if code else []
 
     def make_block(self, spot, block, frame, scope, **cells):
         b = Frame(frame.inst, frame, scope)
@@ -739,7 +783,7 @@ class Machine:
 
     def watch_is_due(self, w):
         """The watched value differs from the one that it remembers."""
-        if not self.stale(w):
+        if w.waits or not self.stale(w):
             return False
         reads, value = w.reads, self.evaluate(w)
         if identical(w.known, value):
@@ -760,6 +804,8 @@ class Machine:
             yield self.find(i.links[service] if service in i.links else i, member if service in i.links else cell)
 
     def load_is_due(self, i, name):
+        if name in i.late:
+            return i.known
         if name in i.asked:
             return True
         seen = i.inputs[name]
@@ -768,6 +814,7 @@ class Machine:
     def start_load(self, i, name):
         """Starts an async computed cell, in place of the run before."""
         i.asked.discard(name)
+        i.late.discard(name)
         if i.runs.get(name):
             self.cancel(i.runs[name])
         i.cells[name].set("loading")
@@ -855,14 +902,18 @@ class Machine:
                     item.width = item.values.get("width") or width
                     place(item, item.width - 2 * (item.values.get("pad") or 0))
                 else:
+                    item.room = width
                     place(item, width)
 
         for w in self.windows:
-            place(w, self.window.value)
+            w.room = self.window.value
+            place(w, w.room)
 
     def root_width(self, i):
+        """The width of the root view, or of the box that stands in for it while it waits for this very size."""
         root = next(self.all_nodes(i), None)
-        return root.width if root else i.width.value  # without a view it keeps the size that it had
+        waits = not i.known and any(r.waits is i for r in self.view_code(i))
+        return root.width if root else i.room if waits else self.told_width(i)  # without a view it keeps the size that it had
 
     def all_nodes(self, x):
         for item in x.contents:
@@ -877,11 +928,11 @@ class Machine:
                 yield x
 
     def resized(self):
-        """Those with another size than they were told, and that weren't told one in this frame."""
+        """Those with another size than they were told, and that weren't told one in this frame, not counting their first."""
         return [x for x in self.measured() if not x.sized and self.told_width(x) != self.new_width(x)]
 
     def told_width(self, x):
-        return x.width.value if isinstance(x, Instance) else x.sent_width
+        return (x.width.value if x.known else None) if isinstance(x, Instance) else x.sent_width
 
     def new_width(self, x):
         return self.root_width(x) if isinstance(x, Instance) else x.width
@@ -889,9 +940,12 @@ class Machine:
     def give_sizes(self):
         found = self.resized()
         for x in found:
-            x.sized = True
-            if isinstance(x, Instance):
-                x.width.set(self.root_width(x))
+            x.sized = self.told_width(x) is not None
+        for i in [x for x in found if isinstance(x, Instance)]:
+            i.width.set(self.root_width(i))
+            i.known = True
+        for w in [w for i in found if isinstance(i, Instance) for w in i.watches if w.waits]:
+            w.known = self.evaluate(w)
         for n in found:
             if isinstance(n, SceneNode):
                 n.sent_width = n.width

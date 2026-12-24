@@ -7,7 +7,7 @@ Nothing styles a view from elsewhere: everything that can decide a property of a
 
 == Tokens <style-tokens>
 
-A #term[token] is a named value in a group, written as `color.accent`. A token stands for the value that the theme has at the place where the code is shown. When the theme changes there, everything that uses the token follows.
+A #term[token] is a named value in a group, written as `color.accent`. A token stands for the value that it has in the #t[theme in force] at the place where the code is shown (#sec("style-parts")). When the theme changes there, everything that uses the token follows.
 
 - The groups `look`, `color`, `space`, `control`, `font`, `radius`, `shadow` and `motion` are in the standard theme `Base`. A theme can add tokens to them, and add other groups.
 - A name that is a group in any theme of the program or its dependencies is a group everywhere in the program. In a component it wins over a member and a name of the module, but not over a parameter or a `let` (#sec("components-instances")).
@@ -44,7 +44,7 @@ In words: under the theme $T$, a token has the value of its nearest definition, 
 - Values may use other tokens in any order, constants, pure functions and the theme's functions. They can't use members, contexts or services.
 - The `func`s of a theme can be called only in that theme and in themes that extend it. A theme that declares a function with the same name and type replaces it.
 - A replaced token keeps its type: the new value must fit.
-- A token that is not in `Base` must have a value in every theme that the program uses: `theme` and `dark_theme` of the app, those in tests and previews, and those that `provide theme` gives to a part of the screen.
+- A token that is not in `Base` must have a value in every theme that the program uses. These are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
 
 #error-rule("theme.cycle")[A token needs its own value, in a theme that the program uses.]
 #error-rule("theme.missing_token")[A theme that the program uses has no value for a token that code uses.]
@@ -61,15 +61,40 @@ theme Night: Orchard {
 ```
 Under `Orchard`, `color.surface` has the hue 140, though only `Base` says how it is made. Under `Night` it is dark as well, and `color.on_accent` fits the new accent.]
 
-*Light and dark.* A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second. Without it, the second one is made from the first: $T'$ extends $T$ and sets only `look.dark = true`.
-The dark one is in force while the system or the user asks for dark colors. The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
+=== Light and dark <style-dark>
 
-*Theme of a part.* `provide theme = Night { … }` puts another theme in force for the views in the block. The name `theme` is a context like others, whose value can only be a theme, and an `if` or `match` with themes. It has no light and dark forms: it is exactly the theme that is named.
+The name of a theme is a value of the type `Theme`. For a theme $T$, `T.dark` is a theme that extends $T$ and sets only `look.dark = true`. `T.light` does the same with `false`.
 
-*Templates of a theme.* `use T(…) for C` in a theme applies a template to every use of the component $C$ while the theme is in force. It is weaker than everything written in a call of $C$, and stronger than what $C$ sets itself.
+A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second, and is `theme.dark` without it. The dark one is in force while the system or the user asks for dark colors.
+The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
+
+=== The theme of a part <style-parts>
+
+At every place, one theme is #term("theme in force")[in force]. It is the program's light or dark theme, unless a call on the way there has the universal argument `theme`:
+
+- `theme: T` in the call of a view or component puts $T$ in force for it, for all of its own code, and for everything that is shown inside.
+- The other arguments and the block of this call use $T$ too. The expression after `theme:` itself uses the theme around the call.
+- $T$ is exactly the theme that is given. It doesn't follow what the system asks for. If it is `none`, nothing changes.
+- The computed values of a component use the theme that is in force where the component is, not that of the view that reads them. A function uses the theme of the code that calls it.
+- `theme` can only be an argument. A template or rule can't set it, because it depends on the theme which templates there are.
+
+#example[The name of the song is painted in the colors of `Night`, also when the app is light. The line around it has the color of the app's theme, because `line` is a value of `Player`.
+```mosaic
+theme Night { look { dark = true } }
+
+component Player {
+  property song: string
+  computed line = color.line
+  Column(theme: Night, background: color.surface, border: line) {
+    Text(song)
+  }
+}
+```]
+
+=== Templates of a theme <style-theme-templates>
+
+`use T(…) for C` in a theme applies a template to every use of the component $C$ while the theme is in force. It is weaker than everything written in a call of $C$, and stronger than what $C$ sets itself.
 The nearest theme that has a `use` for $C$ counts, and the others, further up, are left out.
-
-#open("`use X for C` in a theme and a theme for a part of the screen are in the syntax or in examples, but the design doesn't define them. The settings example says that changing the look changes the theme of everything inside, but contains no way to do it. `provide theme = …` is chosen because contexts already have the right meaning. The intermediate representation has neither.")
 
 == Contrast <style-contrast>
 
@@ -94,8 +119,6 @@ If a color isn't opaque, it is first painted over what is behind it. The color b
 #error-rule("theme.contrast")[A pair has less contrast than it needs. The diagnostic names the nearest color with the same hue that has enough.]
 #error-rule("theme.pair")[There is a color token `on_`$x$, but no $x$.]
 
-#open("The design also gives a limit of 3 for \"tokens the theme marks `large`\", but there is no way to write such a mark. Every pair with text needs 4.5 here.")
-
 == Templates <style-templates>
 
 A #term[template] is a named list of settings for one component. `template Primary for Button { … }` declares it, and `Button(use Primary)` applies it.
@@ -107,7 +130,7 @@ A #term[template] is a named list of settings for one component. `template Prima
 - A required property counts as given only if it is an argument of the call. A template can't replace that.
 
 #error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
-#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or its value doesn't fit.]
+#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`, or its value doesn't fit.]
 #error-rule("template.cycle")[A template uses itself, directly or through others.]
 #error-rule("template.duplicate")[A module declares two templates with the same name for the same component.]
 
@@ -202,7 +225,7 @@ Between two sources the order above counts, not how specific a name is: `pad` in
 *Not by precedence.* `disabled` is true for a view if it is true for the view or for one around it. `opacity`, `scale`, `rotate` and `blur` apply to what is painted, so they act on everything inside as well.
 
 *The window.* The outermost values of the inherited properties are `color: color.text`, `font: font.body`, `text_align: .start` and `focus_ring: color.focus`. Behind all views the window is filled with `color.surface`.
-The views in a `provide theme` get these values again, from the new theme.
+At a view with a `theme`, the inherited `color`, `font` and `focus_ring` start again with these values, taken from this theme. Its background isn't painted by that alone.
 
 *Borders.* Each edge is painted in the color and style of its own `Border`. Where two edges with different ones meet, the corner is divided along the line from the outer to the inner corner.
 

@@ -14,7 +14,7 @@ Most events are _offered_ to a chain in one of two ways:
 - to _all_: every view in the chain that has a handler gets it, from the inside out;
 - to the _first_: only the innermost view that has a handler gets it.
 
-Each handler runs as a turn of its own (#sec("execution-turns")). A view that is gone when its turn comes is left out.
+Each view that gets an event is one turn (#sec("execution-turns")). In it run the handlers of its gestures, in the order in which the gestures are written, and then its own (#sec("views-arguments")). A view that is gone when its turn comes is left out.
 If a view in the chain, or one around the layer, is `disabled`, then no view in the chain gets `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel`, `drop`, `key`, `increment`, `decrement` or a `pointer_` event.
 
 #table(
@@ -71,8 +71,6 @@ While something is dragged over a window, the innermost view of the chain that h
 
 A `Layer` with `hover_only` is shown while the innermost view around the pointer or the focus that such a layer is attached to is the one that it is attached to: 400ms after the pointer has come, or at once when the view gets the focus by a key. It goes away when the pointer or the focus leaves, and on any press.
 
-#open[The design doesn't say whether a view without handlers lets a press through. Here it doesn't, as on the web, so a transparent `Box` with `.fill` on top blocks what is below. Layers with `hover_only` can't be hit at all: a tooltip under the pointer would otherwise end the hovering that shows it, and flicker.]
-
 == Presses and claims <input-claims>
 
 A #term[press] is the time from `pointer_down` to `pointer_up` or `pointer_cancel` of one pointer. Each finger has its own.
@@ -81,26 +79,26 @@ During a press, everything goes to the chain that was hit at its start, wherever
 When a press starts:
 
 + `pointer_down` is offered to all.
-+ With the primary button or a finger, `drag` with the phase `.started` is offered to the first. A view takes part in one drag at a time.
++ With the primary button or a finger, and if nothing has claimed the press by now, `drag` with the phase `.started` is offered to the first. A view takes part in one drag at a time.
 + If no handler has called `focus.to` or `focus.clear` in the meantime, the innermost view of the chain that can be focused gets the focus. If there is none, nothing has it.
 
-Several things can want the same press: a scroll, a drag, a gesture, a click. One of them can _claim_ it, and only once:
+When the pointer has moved during a press:
 
-- As soon as the pointer is more than 3px away from the start, or 10px for a finger or a pen, go through the chain from the inside out. The first view that takes part in the drag, or that is a `Scroll` that can move in this direction, claims the press. A `Scroll` only claims those of fingers. "This direction" is the axis along which the pointer is farther away.
-- A gesture claims it when its handler for `pointer_move` goes to a phase other than the first (#sec("input-gestures")).
-- The system can claim it at any time, for example to switch to another window.
++ `pointer_move` is offered to all.
++ If nothing has claimed the press, and the pointer is more than 3px away from the start, or 10px for a finger or a pen, go through the chain from the inside out. The first view that takes part in the drag, or that is a `Scroll` that can move in this direction, claims the press. A `Scroll` only claims those of fingers. "This direction" is the axis along which the pointer is farther away.
++ The view that takes part in the drag gets `drag` with the phase `.moved`.
 
-What isn't claimed at the end can be a click. When a press is claimed:
+Several things can want the same press: a scroll, a drag, a gesture, a click. One of them can #term[claim] it, and only once: a view as above, a gesture with `claim()` (#sec("input-claim-call")), or the system at any time, for example to switch to another window. What isn't claimed at the end can be a click. When a press is claimed:
 
-- All other views in the chain get `pointer_cancel` and no more events of this press. A gesture or drag of theirs is cancelled: `drag` gets the phase `.cancelled`.
-- The view that has claimed it goes on getting its events. If it is a `Scroll`, it moves with the finger instead.
+- It belongs to the one that has claimed it, wherever the pointer goes. The view of a drag or a gesture goes on getting its events, and a `Scroll` moves with the finger.
+- Everyone else that `pointer_down` has reached gets `pointer_cancel`, from the inside out, and nothing more of this press. The view that took part in the drag then gets `drag` with the phase `.cancelled`, if it isn't the one that has claimed the press.
 - There is no `click`, `double_click`, `long_press` or `context_menu` for this press.
 
-With every `pointer_move` of a press, a view that takes part in the drag gets `.moved`, also before the claim, and with `pointer_up` it gets `.ended`, each after the `pointer_` event. `offset` counts from the start, `delta` from the last report, and `velocity` is the movement in the last 100ms, divided by the time that it took.
+With `pointer_up`, the view that takes part in the drag gets `.ended`, after the `pointer_` event. `offset` counts from the start, `delta` from the last report, and `velocity` is the movement in the last 100ms, divided by the time that it took.
 
 A view is `pressed` from `pointer_down` to the end of the press, if it is in the chain, the button is the primary one, and no other view has claimed the press.
 
-#open[The design says only that "entering a state that a recognizer claims captures the pointer". The rules here are the simplest that let a slider in a list, a list in a pane that can be dragged, and a tap in both work with a finger. The library's sliders need `.started` at the press itself, which the web runtime does, while the scene's documentation calls it "the first movement". The web runtime uses 3px for fingers too, which loses taps, and sends no `pointer_cancel` to other views after a claim.]
+#choice[Where the system scrolls by itself, as browsers do, it decides how far a finger must move before a `Scroll` claims the press, and it may do so before `pointer_move` is offered.]
 
 == Clicks and controls <input-controls>
 
@@ -155,7 +153,18 @@ How a scroll goes on after the finger is lifted, or bounces at its ends, is up t
 
 A key goes to the chain of the view that has the focus. If none has it, it goes to the layer in front, or if there is none, to the outermost view of the window.
 
-`key` is offered from the inside out until a handler returns `true`. A handler that returns nothing, or that waits before it returns, counts as `false`. Releasing a key isn't reported.
+=== Handlers for keys <input-keys>
+
+`key` is offered from the inside out until a handler gives `true`, which means that it has used the key. Releasing a key isn't reported.
+
+The handler of a `key` is the only one that can give a value, of the type `bool`:
+
+- After `=>`, an expression of the type `bool` is the value. Any other expression or statement gives `false`.
+- In a block, `return e` gives `e`. `return` alone and the end of the block give `false`.
+- A handler that contains `await` can't give a value, so it doesn't use the key (#code-ref("async.no_wait")). One that has to wait for something calls an async function without `await`, which starts a task, and gives `true`.
+
+=== Keys that nobody uses <input-key-defaults>
+
 If no handler has used the key, the first line of this table that fits applies. "Plain" is without Control, Alt and Meta.
 
 #table(
@@ -179,7 +188,7 @@ A key can so do one thing only. Left and Right are those of the keyboard. In a w
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
 
-#open[The design doesn't say what a `key` handler without a `return` gives, which `examples/sketch.mos` has, nor what happens with `await` in it. Both can only be `false`: the key must be decided before the next one.]
+#open[The design allows `await` in every handler, but the program must know whether a key is used before the next one comes. So a `key` handler can either wait or give a value here.]
 
 === What built-in controls do <input-builtin>
 
@@ -249,49 +258,61 @@ A #term[gesture] is a machine that turns input into events. `use G(…)` in the 
 Each view that is made gets a gesture of its own, with its own state. It lives as long as the view. Parameters have the values of the last update.
 `state`, `computed` and `func` mean the same as in a component, and events are called in the same way (#sec("components-events")).
 
-*Phases.* `when name { … }` declares a phase. A gesture is always in exactly one, and starts in the first one that is written. In the block are the handlers that count in this phase.
-They can be for `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`. For the rules above, the view has a handler for an event if one of its gestures has one in the phase that it is in. On the same view, gestures come first, in the order in which they are written, and then the view's own handler. A `key` that is used in one isn't offered to the next.
+*Phases.* `when name { … }` declares a #term[phase]. A gesture is always in exactly one, and starts in the first one that is written. In the block are the handlers that count in this phase.
+They can be for `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`. For the rules above, the view has a handler for an event if one of its gestures has one in the phase that it is in. A `key` that is used by one handler of the view isn't offered to the next.
 
 *`go`.* `go x` makes $x$ the phase and leaves the handler, as `return` does. State isn't reset. It can only stand in the handlers of a phase, not in a function or lambda.
 Handlers of the new phase are used from the next event on.
 
 $ (p, s) quad limits(-->)^(e(v)) quad (p', s') $
 
-In words: in the phase $p$ with the state $s$, the event $e$ with the values $v$ runs the handler of $p$ for $e$ to its end. $s'$ is what it has written, and $p'$ the target of the `go` that ended it, or $p$ if none did. Without such a handler nothing changes, with one exception: `pointer_cancel` then goes to the first phase, so that a gesture never waits for a press that is gone.
+In words: in the phase $p$ with the state $s$, the event $e$ with the values $v$ runs the handler of $p$ for $e$ to its end. $s'$ is what it has written, and $p'$ the target of the `go` that ended it, or $p$ if none did. Without such a handler nothing changes.
 
-*Claiming.* If the handler that did `go` was for `pointer_move`, the pointer is pressed, and the new phase isn't the first, the gesture claims the press (#sec("input-claims")). If something else has claimed it before, the gesture doesn't get the event in the first place.
+After a `pointer_cancel`, with or without a handler, $p'$ is always the first phase, so that a gesture never waits for a press that is gone. There is one exception: a gesture that has claimed another press, which isn't over, stays in its phase.
 
 A gesture sees all fingers that are pressed in its view. A program tells them apart by `p.id`.
+
+=== Claiming a press <input-claim-call>
+
+`claim()` can be called in any handler or function of a gesture. It #t("claim")[claims] every press that began in the view of the gesture, isn't over, and hasn't been claimed. If there is none, nothing happens. A finger that comes down later starts a new press, which the gesture must claim again if it wants to.
+
+From then on, no one but this gesture gets events of the press. The view's own handlers and its other gestures count as "everyone else" in #sec("input-claims"). They get `pointer_cancel` after the turn in which the press was claimed.
+
+If `claim()` is called while an event is being offered, the event goes no further. So a gesture that claims in `pointer_down` hides the press from the views around it: they get neither `pointer_down` nor `pointer_cancel`, and no drag starts.
 
 #error-rule("gesture.phase")[A gesture has no phase or two with the same name, or `go` names a phase that doesn't exist.]
 #error-rule("gesture.unreachable", severity: "warning")[No `go` leads to a phase that isn't the first.]
 #error-rule("gesture.handler")[A phase has a handler for another event than those above, or two for the same one, or a handler contains `await`.]
 #error-rule("gesture.go")[`go` is used outside the handlers of a gesture's phases.]
+#error-rule("gesture.claim")[`claim` is used outside of a gesture, or for something else than a call.]
 
-#example[A press that moves far enough sideways. A touch that scrolls the list around it ends in `pointer_cancel`, and the gesture is `idle` again.
+#example[A press that moves far enough sideways. If a finger scrolls the list around it instead, the list claims the press, and the gesture is `idle` again.
 ```mosaic
 gesture Swipe(threshold: px = 48px) {
-  event end(forward: bool)
-  state start = 0px
+  event end(direction: Direction)
+  state origin: Point = .zero
 
   when idle {
     on pointer_down(p) {
-      start = p.position.x
-      go ready
+      origin = p.position
+      go pressed
     }
   }
-  when ready {
-    on pointer_move(p) => if (p.position.x - start).abs() > 12px { go moving }
+  when pressed {
+    on pointer_move(p) => if (p.position.x - origin.x).abs() > 10px {
+      claim()
+      go swiping
+    }
     on pointer_up => go idle
   }
-  when moving {
+  when swiping {
     on pointer_up(p) {
-      let moved = p.position.x - start
-      if moved.abs() >= threshold { end(moved < 0px) }
+      let moved = (p.position.x - origin.x).abs()
+      if moved >= threshold { end(Direction.between(origin, p.position)) }
       go idle
     }
   }
 }
 ```]
 
-#open[`Swipe` in the design goes to its second phase on `pointer_down`, before any movement. By its own rule it never claims the press, so a list around it takes the finger away. That is why the example here has three phases. The design doesn't say whether `go` ends the handler, which handlers a phase can have, or what a cancelled press does.]
+#open[The design says that a claimed press belongs to the gesture alone, while its description of the runtime gives the press to the view of the gesture. The first is taken here: the view's own `pointer_move` handler gets nothing after a claim. The design also doesn't say what a claim does to views that `pointer_down` hasn't reached yet, or what a cancelled finger does to a gesture that has claimed another one.]

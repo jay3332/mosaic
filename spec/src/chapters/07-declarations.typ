@@ -7,22 +7,22 @@ This chapter says how a program is made of packages and modules, what they share
 == Packages and modules <declarations-modules>
 
 A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos`.
-Each `.mos` file is a module (#sec("lexical")). A package that is a single file has only this module.
+Each `.mos` file is a module (#sec("lexical")). A package that is a single file has only this module, and no dependencies.
 
 `mosaic.toml` is a TOML file:
 
 #table(
   columns: (auto, auto, 1fr),
   table.header[Key][Default][Meaning],
-  [`package.name`], [required], [the name of the package: lower-case letters, digits and `_`, starting with a letter],
-  [`package.version`], [required], [three numbers with dots, as in `1.0.0`],
-  [`package.source`], [`"src"`], [the _source root_: the folder with the modules, relative to the package],
-  [`dependencies.x`], [], [a package that imports find under the name `x`],
+  [`name`], [required], [the name of the package: lower-case letters, digits and `_`, starting with a letter],
+  [`version`], [required], [the #t("package version")[version] of the package, as a string],
+  [`source`], [`"src"`], [the _source root_: the folder with the modules, relative to the package],
+  [`dependencies.x`], [], [a package that imports find under the name `x` (#sec("declarations-dependencies"))],
 )
 
 Links to native libraries are in #sec("interop-extern"). An implementation can have more keys, and must reject the ones that it doesn't know.
 
-#error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, or has one that isn't known.]
+#error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, has one that isn't known, or has a value of the wrong form.]
 
 The path of a module is its place below the source root, with `.` between the names and without `.mos`: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
 
@@ -32,7 +32,38 @@ The program is the package that is built, its dependencies, their dependencies, 
 
 *Order.* Declarations in a module may have any order, and use each other freely. Nothing runs when a module is imported.
 
-#open[The design names the content of `mosaic.toml` in one sentence. The example `mail` has the keys `name`, `version` and `source` in `[package]`. How dependencies are found and versions chosen isn't designed yet, so `dependencies` stays without more rules here.]
+=== Dependencies and versions <declarations-dependencies>
+
+A dependency is a table with one of these two forms:
+
+```toml
+[dependencies]
+charts = { git = "https://github.com/ana/charts", version = "2.1" }
+shared = { path = "../shared" }
+```
+
+- `path` leads to the folder of another package, relative to this one. In a package that comes from a repository, it must stay inside of the repository.
+- `git` is the address of a repository with a package at its root, and `version` the least version that will do.
+
+A #term("package version")[version] is three numbers with dots: `2.1.0`. In a dependency, missing numbers at the end are 0. The files of a version are those of the commit with one of the tags `2.1.0` and `v2.1.0`, or, where the last numbers are 0, the same without them.
+Versions are compared number by number. Two are _compatible_ if their first numbers are equal.
+
+#algorithm("Choose versions", takes: [the package that is built], gives: [one commit for each dependency])[
+  + Collect every pair of a repository and a version that is asked for: by the package that is built, by the packages that its paths lead to, and by each version collected so far, until there are no new ones.
+  + For each repository and each first number, choose the newest version collected.
+  + A dependency means the version chosen for its repository and its first number.
+]
+
+In words: a build uses the newest version that somebody in it asks for, and never one that nobody asks for. So the same files always give the same build.
+Versions that aren't compatible are different packages, which can be used side by side; their types are different types.
+
+`mosaic.lock` stands next to `mosaic.toml` of the package that is built, and is written by the tools. It holds the commit and a hash of the files for each version chosen, what was measured for kernels (#sec("kernels-selection")), and the approvals of weaker specs (#sec("specs-weakening")). While it has an entry for a version, that commit is used.
+
+#error-rule("package.version")[A repository has no tag for a version that is asked for, or two tags for it that name different commits.]
+#error-rule("package.changed")[The files of a version don't have the hash in `mosaic.lock`.]
+#error-rule("package.cycle")[A package depends on itself, directly or through others.]
+
+#open[The design has the form of the file, the meaning of `version` and the choice of the newest one. The forms of tags, that `0.1` and `0.2` are compatible, and the three errors are chosen here.]
 
 == Imports <declarations-imports>
 
@@ -62,7 +93,7 @@ So a new version of a dependency or of the library never changes which module an
 The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
 In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
 
-#open[The design gives `json` as an example of a module that is imported, but the example programs and the guides use `json.decode` and `JsonError` without an import. As functions of the prelude, `encode` and `decode` alone would say too little.]
+#open[In the design, `json` is a standard module that is imported, but the example programs use `json.decode` and `JsonError` without an import.]
 
 == Exports <declarations-exports>
 
@@ -88,8 +119,6 @@ No import is needed. Two members with the same name for one type are an error if
 
 #error-rule("extend.clash")[An `extend` adds a member that the type already has where the `extend` can be seen.]
 #error-rule("extend.type")[`extend` is used on a type parameter, a function type, a tuple, `View`, `void`, `never` or an alias of one.]
-
-#open[The design says that traits need ownership, and nothing about plain `extend`s. If an exported one were visible in other packages, two packages that add `double()` to `int` couldn't be used together.]
 
 == Name lookup <declarations-lookup>
 
@@ -130,8 +159,6 @@ struct Box2 {
 
 func f() -> int = size          // the constant
 ```]
-
-#open[The design doesn't give an order. The library uses `max(…)` inside of `extend<T> List<T>`, where `max` is also a function of lists, but only of those with a `Comparable` type; it means the function of the prelude there. Its service `random` has the functions `int` and `float` and calls both without a dot, next to conversions like `float(high)`; it must write `self.float()` and `self.int(…)` by this rule.]
 
 == Constants <declarations-constants>
 

@@ -48,7 +48,7 @@ component Notice {
 component Pair { "one"  "two" }        // error component.root
 ```]
 
-#open("The design says \"exactly one root view\" and names `if`, `match` and `provide`. It doesn't say what happens with `for`, or with a slot such as `children`, as the root. Both can show any number of views, so arguments for the root view would have no place to go. They are errors here.")
+#open("The design says \"exactly one root view\" and names `if`, `match` and `provide`. A `for`, or a slot such as `children`, can show any number of views, so arguments for the root view would have no place to go. They are errors here.")
 
 === Making and removing instances <components-life>
 
@@ -56,12 +56,13 @@ component Pair { "one"  "two" }        // error component.root
   + Set the properties to the arguments. A property without one gets its default.
   + Connect every consumed name with its provider (#sec("components-contexts")).
   + Give each `state` its first value, in the order of the declarations.
+  + Start each `async computed`, in the order of the declarations (#sec("async-load")).
   + Show the root block: make its views from first to last. Each view is made completely, with everything inside it, before the next.
   + For each `watch`, remember what its expression is now.
   + After the next layout, run each `mount`, in the order of the declarations (#sec("components-effects")).
 ]
 
-Its `async computed` values start later in the same turn (#sec("execution-turns")).
+What needs the size of the instance waits until it is known (#sec("execution-size")).
 
 #algorithm("Remove an instance", takes: [an instance])[
   + Remove what its views show, from last to first, and each thing's contents before the thing itself.
@@ -76,7 +77,7 @@ Code of a removed instance can still run in two cases: a `defer` during the remo
 Such code reads the values that the cells had last, and can write them. Nothing shows them any more, no `watch` starts, and an event that it sends has no effect.
 A task that it starts runs until its first wait and is cancelled there.
 
-#open("The mail example stores `run: () => mail.move(id, to: \"inbox\")` in a service and then removes the component that wrote it. The design doesn't say what such a function sees afterwards. Here it sees the last values.")
+#open("The mail example stores `run: () => mail.move(id, to: \"inbox\")` in a service and then removes the component that wrote it. The design doesn't say what such a function sees afterwards. It sees the last values here.")
 
 == Properties and slots <components-properties>
 
@@ -108,12 +109,12 @@ Implicit conversions apply (#sec("types-conversions")).
 *Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot].
 
 - What stands in braces after the call is the argument for the property named `children`, whose type must be `View` or `View?`.
-- A slot of type `View` without an argument and without a default is empty: it shows nothing. This is the only type whose properties don't need a default.
-- `View?` has the default `none` when nothing else is written, and tells whether something was given.
+- A slot of type `View` without an argument and without a default is empty: it shows nothing. All other types need a default or an argument, also `View?`.
+- A slot of type `View?` with the default `none` tells whether something was given.
 - A slot is shown by naming it where a view can stand: `children`, or `row(track)` for a function.
 
 Code in a slot belongs to the component where it is written. It reads and writes that component's cells, and `self` means that component.
-But it is shown where the slot is: it gets the contexts, services and theme of that place, and inherits colors and fonts from there.
+But it is shown where the slot is: from that place, its views take the theme and inherit colors and fonts, and the components among them get their contexts and services. What the code itself consumes comes from the place of the component where it is written.
 
 #error-rule("component.no_children")[Braces with views follow a call of a component without a property `children`.]
 
@@ -152,6 +153,7 @@ A #term[handler] is the code after `on` in the arguments of a view: `on change(n
 - A handler may leave out parameters at the end: `on change => save()`. `_` skips one.
 - A handler belongs to the component where it is written. It sees the current values of that component's cells, not those from when the view was made.
 - At most one handler for an event can be in the arguments of one call.
+- A handler gives no value. The one exception is `key` (#sec("input-keys")).
 - `event change(…)` must have a handler wherever the component is used. `event change?(…)` is optional.
 
 A call of an event runs like this:
@@ -337,15 +339,15 @@ Services are consumed and provided in the same way. #Sec("async-services") and #
 `watch e { … }` runs its block after the value of `e` has changed. `mount { … }` runs its block once, after the instance has appeared.
 
 *Watch.*
-+ When the instance is made, the value of `e` is remembered, and nothing runs.
++ When the instance is made, the value of `e` is remembered, and nothing runs. If `e` needs the size of the instance, this happens as soon as the size is known (#sec("execution-size")).
 + When no other code is ready to run in a turn, `e` is evaluated. If the value differs from the one remembered, it is remembered instead, the previous run of the block is cancelled if it hasn't ended, and the block starts.
 + Several changes in between are seen as one. A value that changes and changes back isn't seen.
 
-Two values differ if `!=` says so. The type of `e` must be `Equatable`, which leaves out functions and views (#sec("types-traits")).
+#Sec("types-values") says when a value differs from another. The type of `e` must be `Equatable`, which leaves out functions and views (#sec("types-traits")).
 #Sec("execution-watches") defines the order in which the watches of several instances run, and how a chain of them that never ends is stopped.
 
 *Mount.*
-+ The block runs after the first layout that includes the instance, and before that frame is painted. `self.width` and `self.height` are known by then.
++ The block runs after the first layout that includes the instance, and before that frame is painted. `self.width` and `self.height` are known by then, unless the component shows nothing.
 + A `defer` that stands directly in the block runs when the instance is removed. Those in inner blocks run at the end of their block, as everywhere.
 + If the block is waiting when the instance is removed, it is cancelled, and its `defer`s run then.
 

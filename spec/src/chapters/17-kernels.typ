@@ -18,9 +18,19 @@ kernel fade(a: uint8, b: uint8, t: Weight) -> uint8 {
     return uint8.clamped((sum + 128) >> 8)
   }
   impl portable = uint8.clamped((int(a) * 256 + (int(b) - int(a)) * t + 128) >> 8)
+  impl simd {
+    let from = a.to_int()
+    let change = b.to_int().wrapping_sub(from).wrapping_mul(t)
+    let sum = from.shift_left(8).wrapping_add(change).wrapping_add(.all(128))
+    return sum.shift_right(8).to_uint8_clamped()
+  }
   verify exhaustive
   keep if self.speedup >= 1.05x
 }
+
+/// The picture in the middle between two others.
+func half_way(old: List<uint8>, new: List<uint8>) -> List<uint8> =
+  fade.over(old, new, 128)
 ```
 
 `kernel f(…) -> R { … }` declares a function of the module with the name `f`. It is called like any other (#sec("expressions-calls")), and it is pure.
@@ -36,29 +46,90 @@ A kernel without `impl` is an ordinary function. `verify` and `keep` then have n
 
 #error-rule("kernel.nothing_to_verify", severity: "warning")[A kernel has `verify` or `keep`, but no `impl`.]
 
+=== Many values at once <kernels-over>
+
+`f.over(e_1, …, e_n)` applies the kernel `f` to many sets of values. It has the parameters of `f`, with the same names, order and defaults.
+
+- For a parameter of type $T$, the argument is checked against `List<T>`. If it doesn't fit, it is checked against $T$, and is one value that is used for all. At least one argument must be a list.
+- All lists must have the same count $m$. The result is a `List<R>` with $m$ items. Item $i$ is the value of `f` for the items $i$ of the lists and the values that are used for all.
+- If `f` stops for some $i$, the program stops as it does for the least one.
+
+#error-rule("kernel.over")[A call of `over` has no list among its arguments, or `f.over` is used without being called.]
+#stop-rule("kernel.counts")[Two lists in a call of `over` have different counts.]
+
+#open[The design says that lists must have the same count, but not what happens otherwise. The counts aren't known while compiling, so the program stops.]
+
 == Implementations <kernels-implementations>
 
-`impl x` gives another body for the same parameters and the same result type. `x` says where it can run:
+`impl x` gives another body for the kernel. `x` says where it can run, and whether it works on one set of values or on many:
 
 #table(
-  columns: (auto, 1fr),
-  table.header[Name][Runs on],
-  [`portable`], [every target],
-  [`avx2` `sse4`], [x86-64 processors with AVX2, or with SSE4.1],
-  [`neon`], [64-bit ARM processors],
-  [`wasm_simd`], [WebAssembly with 128-bit vectors],
+  columns: (auto, 1fr, auto),
+  table.header[Name][Runs on][Works on],
+  [`portable`], [every target], [one set],
+  [`simd`], [every target], [lanes],
+  [`avx2` `sse4`], [x86-64 processors with AVX2, or with SSE4.1], [lanes],
+  [`neon`], [64-bit ARM processors], [lanes],
+  [`wasm_simd`], [WebAssembly with 128-bit vectors], [lanes],
 )
 
 The body is pure code in Mosaic, with the same rules as the reference. It can't call the kernel itself.
+In `portable`, the parameters and the result have the types from the declaration.
 
 #error-rule("kernel.target")[The name after `impl` isn't in this table.]
 
-#open[The design writes `impl avx2 { … }`, but names no vector types or operations. There are none in 0.1: such a body is ordinary code, which a compiler may turn into the instructions of the processor. The extensions in `gpu.md` (`impl gpu`, `within`, `f.over(…)`) aren't part of 0.1 either. The kernel `blend` in the design uses `+`, `*` and `/` on a `Pixel`, which can't be declared; it must work on single channels or on fields.]
+=== Lanes <kernels-lanes>
 
-*Matching.* An implementation $g$ #term("match")[matches] the reference $f$ if for every value $v$ of the types of the parameters one of these holds:
+A body that works on lanes gets several sets of values at once. A parameter of type $T$ has the type `Lanes<T>` in it, and the result is a `Lanes<R>`. If $T$ or $R$ is a refinement type, its base stands there instead.
+
+A `Lanes<T>` holds one value of $T$ in each #term[lane]. The number of lanes is the same for all values in one run of a body. A program can't find it out, and it can't take a value out of a lane or compare two `Lanes`: `Lanes` is an `intrinsic type`, and its functions are the only way to use it.
+
+#error-rule("kernel.lanes")[A kernel has an `impl` that works on lanes, and the type of a parameter or the result isn't one of `bool`, `uint8`, `int16`, `int` and `float32`, or a refinement type of one.]
+
+Each function works on every lane by itself. $x$ is the value in a lane before the dot, and $y$ the one in the same lane of the argument:
+
+#table(
+  columns: (1.1fr, 0.9fr, 1.5fr),
+  table.header[Function][For lanes of][Value in the lane],
+  [`Lanes<T>.all(v)`], [any], [$v$],
+  [`min` `max`], [any], [$y$ if $y < x$, otherwise $x$; #h(0.4em) $y$ if $x < y$, otherwise $x$],
+  [`clamp(low, high)`], [any], [`max(low)`, then `min(high)`],
+  [`equals` `is_less`], [any], [`x == y` #h(0.4em) `x < y`],
+  [`c.select(a, b)`], [`bool`], [that of `a` where `c` has `true`, and that of `b` elsewhere. `a` and `b` are lanes of any one type],
+  [`and` `or` `not`], [`bool`], [`x && y` #h(0.4em) `x || y` #h(0.4em) `!x`],
+  [`wrapping_add` `_sub`], [`uint8` `int16` `int`], [the number of the type that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
+  [`wrapping_mul`], [`int16` `int`], [the same],
+  [`saturating_add` `_sub`], [`uint8` `int16`], [the exact result, or the nearest end of the type],
+  [`average`], [`uint8`], [$floor((x + y + 1) \/ 2)$],
+  [`multiply_high`], [`int16`], [$floor(x y \/ 2^16)$],
+  [`bit_and` `bit_or` `bit_xor`], [`uint8` `int`], [`x & y` #h(0.4em) `x | y` #h(0.4em) `x ^ y`],
+  [`shift_left(n)` `shift_right(n)`], [`int16` `int`], [`x << n` #h(0.4em) `x >> n` with an `int` $n$],
+  [`to_int16`], [`uint8`], [the same number],
+  [`to_int`], [`uint8` `int16`], [the same number],
+  [`to_uint8_clamped`], [`int16` `int`], [$x$, or the nearest end of `uint8`],
+  [`to_int16_clamped`], [`int`], [$x$, or the nearest end of `int16`],
+  [`to_float32`], [`int`], [the nearest `float32`],
+  [`add` `sub` `mul` `div` `sqrt`], [`float32`], [the operation on `float32`],
+  [`abs`], [`float32`], [$x$ without its sign; NaN stays],
+  [`to_int_clamped`], [`float32`], [the nearest whole number, of two the even one; 0 for NaN; or the nearest end of `int`],
+)
+
+Only the argument $n$ of a shift can stop the program, with #code-ref("int.shift").
+In 0.1, `avx2`, `sse4`, `neon` and `wasm_simd` have the same functions as `simd` and none of their own.
+
+No function gives an ordinary value for a lane. So whether such a body stops, and how often its loops run, can't depend on the values: it stops for all of them or for none. And an implementation may use any number of lanes, also one, and fill lanes that aren't needed with any values.
+
+#open[Chosen here are what `min` and `max` do with NaN and with zeros of different signs, which types have lanes, and that a refinement type stands for its base. The design's own example multiplies by a `Weight` where a `Lanes<int>` is asked for.]
+
+=== Matching <kernels-matching>
+
+An implementation $g$ #term("match")[matches] the reference $f$ if for every value $v$ of the types of the parameters one of these holds:
 
 - $f(v)$ and $g(v)$ are #t[identical],
 - both stop.
+
+For a body that works on lanes, $g(v)$ is the value in a lane of the result when $v$ is in the same lane of the parameters. If $R$ is a refinement type, that value must be in $R$.
+So such a body can match only a reference that never stops.
 
 #judgment($g tilde.eq f$)[The implementation $g$ matches the reference $f$.]
 
@@ -66,8 +137,6 @@ The body is pure code in Mosaic, with the same rules as the reference. It can't 
 Values that a refinement type excludes aren't asked about.
 
 If a call stops, the code, the message and the place are those of the reference. An implementation of the language that runs $g$ can then run $f$ with the same arguments to find them.
-
-#open[The design doesn't say what happens where the reference stops, for example by an overflow in an extreme value that `g` avoids. `g` must stop as well here. Otherwise it would depend on the processor whether a program stops. A refinement type, as in the example above, leaves out inputs that nobody needs. In the example `kernels.mos`, `t` is a plain `int`; there the two bodies overflow for different `t`, so they don't match, and there are $2^48$ inputs to try.]
 
 == Verification <kernels-verification>
 
@@ -138,6 +207,8 @@ If an input is found for which an implementation doesn't match, the program isn'
 
 When a program starts, it chooses for each kernel one body: the reference, or an `impl` that the processor can run, that has been verified, and that `keep` hasn't ruled out.
 
-#choice[Which body runs, how and when `self.speedup` is measured, with which inputs, and what is assumed where it hasn't been measured. An implementation may also use the reference only, or change its choice between two calls.]
+`mosaic bench` measures, and writes the outcome of each `keep if` to `mosaic.lock` (#sec("declarations-dependencies")). An `impl` that isn't kept is left out of builds.
+
+#choice[Which body runs, how `self.speedup` is measured, with which inputs, and what is assumed where it hasn't been measured. An implementation may also use the reference only, or change its choice between two calls.]
 
 None of this can be observed except as time, because all bodies that may run give identical results. With `verify sampled(n)` this is only as sure as the samples. If an `impl` differs for an input that wasn't tried, a call with this input gives the result of one of the bodies, and the text doesn't say which.

@@ -44,9 +44,9 @@ func copies() -> int {
 *Equal and identical.* Two relations between values are used in this text.
 
 - Two values are _equal_ if `==` gives `true` for them (#sec("expressions-equality")). `0.0` and `-0.0` are equal, NaN isn't equal to anything, and the order of a map doesn't matter.
-- Two values of the same type are #term[identical] if no pure code without functions as parameters can tell them apart: numbers with the same value and the same sign, where NaN is identical to NaN; texts with the same characters; collections of the same length with identical parts in the same order; structs, tuples and cases with identical parts. A function, a view or a handle is identical only to itself, that is, to a value that came from the same evaluation of the same expression.
+- Two values of the same type are #term[identical] if they are made in the same way: numbers with the same value and the same sign, where NaN is identical to NaN; texts with the same characters; collections of the same length with identical parts in the same order; structs, tuples and cases with identical parts. An `image` is identical to one that is equal to it, and any other handle only to itself. A function or a view, and everything that contains one, is not identical to any value.
 
-#open[The design uses "differs" for states, properties and watched values, and "equal" for `==`. With `!=` alone, a watched value that is NaN would differ from itself in every round until the program stops, and changing only the order of a map wouldn't update the views that show it. The relation _identical_ is defined here so that chapters about updates can use it.]
+Everything in this text that happens when a value _changes_ or _differs_ from another goes by the second relation: a watched value that stays NaN doesn't change, and a map in another order does.
 
 == Judgments <types-judgments>
 
@@ -141,9 +141,10 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`x.floored()`], [`float`], [$floor(x)$ as a `float`; NaN, infinities and `-0.0` stay],
   [`x.sqrt()`], [`float`], [the square root, rounded like any operation; `-0.0` stays; NaN below zero],
   [`x.fixed(d)`], [`string`], [$x$ with exactly $d$ decimals, see below],
-  [`int.from(x)`], [`int?`], [$x$ if it is a whole number in the range of `int`; `-0.0` gives 0],
-  [`I.from(n)`], [`I?`], [for every integer type `I` and a value $n$ of any integer type: $n$ if it is in the range of `I`],
-  [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: the same as `int.from(n)`, and the nearest `float`],
+  [`int.from(x)` `int64.from(x)`], [`int?` `int64?`], [for a `float`: $x$ if it is a whole number in the range of the result; `-0.0` gives 0],
+  [`I.from(n)`], [`I?`], [for every other integer type `I` and an `int64` $n$: $n$ if it is in the range of `I`],
+  [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: $n$ if it is in the range of `int`, and the nearest `float`],
+  [`n.to_int64()`], [`int64?`], [for a `uint64`: $n$ if it is in the range of `int64`],
   [`uint8.clamped(n)`], [`uint8`], [for an `int`: 0 below 0, 255 above 255, otherwise $n$],
   [`wrapping_add` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
   [`saturating_add` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
@@ -156,18 +157,16 @@ An operation on `float32` gives the result of the same operation on binary64, ro
 #stop-rule("float.to_int")[`round`, `floor`, `ceil` or `truncate` is called on NaN, or the result isn't in the range of `int`.]
 #stop-rule("float.digits")[`fixed` is called with a number of decimals below 0 or above 100.]
 
-#open[The library has no way to go from `int` or `int64` to `int8`, `int16`, `uint16`, `uint32` or `uint64`, and none from `int` to `uint8` that can fail. The design only names `int.from(x)`. Here every integer type has `from`, for a value of any integer type.]
-
 === Calls of number types <types-number-calls>
 
 The name of a type can be called with one argument to convert a number:
 
-- `N(e)` for a number type `N` has the type `N`. The type of `e` must be one that converts to `N` without a word (#sec("types-conversions")), so nothing can be lost: `float(count)`, `int(byte)`, `int64(n)`. `float(e)` also takes an `int64` and any other integer, and gives the nearest `float`.
+- `N(e)` for a number type `N` has the type `N`. The type of `e` must be one that converts to `N` without a word (#sec("types-conversions")), so nothing can be lost: `float(count)`, `int(byte)`, `int64(n)`. `float(e)` also takes a `uint32`, which always fits. It takes no `int64` and no `uint64`: `n.to_float()` says that digits can get lost.
 - `px(e)`, `fr(e)` and `deg(e)` make a dimension of a value that fits `float`.
 
 #error-rule("type.conversion")[A type is called with a value that it doesn't take, such as `int(1.5)`. The message names the functions that say how to round, or `from`.]
 
-#open[The design says that everything that loses something is a named call, but doesn't mention calls such as `float(n)` and `int(byte)`, which its library uses. Seconds and milliseconds would be a guess in `Duration(5)`, so the other dimensions are made by multiplication: `1ms * x`, `1x * part`.]
+The other dimensions can't be called, because the unit would be a guess in `Duration(5)`. They are made by multiplication: `1ms * x`, `1x * part`.
 
 == Dimensions <types-dimensions>
 
@@ -205,7 +204,7 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 #stop-rule("int.overflow")[The result of `+`, `-`, `*`, `/` or unary `-` isn't in the range of an integer type, or that of a computation with a `ByteSize` isn't a number of bytes in the range of `int64`.]
 
-#open[The design doesn't say what `50% * 50%`, `50% * 2` and `1 - 50%` are. The theme of the library needs a `Ratio` times a number to be a `Ratio` again. A sum with a plain number is a `float`, because that is what "acts as a `float`" says.]
+#open[The design says that a `Ratio` "acts as a `float` in arithmetic", but not what type `50% * 50%`, `50% * 2` and `1 - 50%` have. The theme of the library needs a `Ratio` times a number to be a `Ratio` again. A sum with a plain number is a `float`.]
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
@@ -333,8 +332,6 @@ Two values are _the same key_ if they are equal, or if they are NaN; for keys wi
 
 This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow.
 
-#open[The design says "insertion order" and nothing about replacing. The choice here is what JavaScript does.]
-
 #table(
   columns: (auto, 1fr),
   table.header[Written][Value],
@@ -368,7 +365,7 @@ The other functions of these types are written in Mosaic.
 
 == void and never <types-void>
 
-`void` has a single value, which says nothing. It is the result of functions that don't give one. An expression of type `void` can stand only as a statement, as the body or last expression of something whose result is `void`.
+`void` has a single value, which says nothing. It is the result of functions that don't give one. An expression of type `void` can stand only as a statement, and as the body, the last expression or the value after `return` of something whose result is `void`.
 
 `never` has no values. An expression of this type never finishes: `panic("…")`, and a block that always leaves (#sec("statements-blocks")). It fits every type.
 
@@ -573,6 +570,7 @@ These types have the trait without an `extend`:
 )
 
 `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
+The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A refinement type has every trait of its base, and may have its own `Describable`.
 
@@ -665,7 +663,7 @@ func next(p: Percent) -> Percent = p + 1                      // error, for 100
 func area(a: Percent, b: Percent) -> Percent = a * b / 100    // error, not linear
 ```]
 
-#open[The design says that "the compiler proves the condition from what it knows", and `proving.md` describes a prover that also looks into functions and loops and approximates products. Which programs are right would then depend on how strong a prover is. Here the question is one that every implementation can answer in full. What is true for another reason needs `from` or `clamp`.]
+What is true for another reason, for example by a product of two variables or the body of a function, isn't proved. It needs `from`, `clamp` or an `if`.
 
 == Type aliases <types-aliases>
 
@@ -708,8 +706,8 @@ A call of a component already has the type `View`.
 At most one row of the table is used for a value, so an `int` doesn't become a `float` and then something else.
 Only the value itself is converted, not what is inside it: a `List<int>` never becomes a `List<float>`, and an `int?` never a `float?`. A literal with several items is checked item by item, so `[1, 2]` can be a `List<float>`.
 
-A `uint32`, `int64` or `uint64` doesn't become a `float` by itself, because it can lose digits. `float(n)` says so.
+A `uint32`, `int64` or `uint64` doesn't become a `float` by itself. #Sec("types-number-calls") says how it is done.
 
 *Operands aren't converted.* An operator expects no type for its operands, apart from what #sec("expressions-operators") says about literals. `count * 1.5` with an `int` is an error; `float(count) * 1.5` is right. `1.5px * count` is right, because a dimension is multiplied by a `float`, which an `int` fits.
 
-#open[The design's list of conversions leaves out `int` and `List<Extent>` to `Tracks`, which `Grid(columns: 3)` needs, and `float32` to `float`. It also doesn't say in which order `T?`, refinement types and the others are tried, or whether two can follow each other.]
+#open[The design gives the list, but not in which order `T?`, refinement types and the others are tried, or whether two of its rows can follow each other.]
