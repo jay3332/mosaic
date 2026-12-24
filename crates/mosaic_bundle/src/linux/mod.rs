@@ -10,7 +10,7 @@ use crate::tree::Tree;
 use crate::xml::escape;
 use crate::zip::gzip;
 use crate::{App, Arch, Error, Options, Package, Program};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// What the shell of Mosaic loads when it runs, if it is there. A desktop has these.
@@ -216,9 +216,63 @@ fn entry(text: &str) -> (Option<&str>, &str) {
     }
 }
 
+/// The package that has this version of a library, and since when. `None` when all have it that are still in use. For a version that isn't
+/// known, nobody can say on which systems the program starts.
+#[allow(clippy::type_complexity)]
+fn since(version: &str) -> Option<Option<(&'static str, (u32, u32))>> {
+    let (library, version) = version.split_once('_')?;
+    let mut numbers = version.split('.').map_while(|n| n.parse().ok());
+    let (first, second) = (numbers.next(), numbers.next());
+    let third: u32 = numbers.next().unwrap_or(0);
+    // GCC's manual has both lists, in "ABI Policy and Guidelines".
+    Some(match (library, first, second) {
+        ("GLIBC", Some(major), Some(minor)) => Some(("libc6", (major, minor))),
+        ("GLIBCXX", Some(3), Some(4)) => {
+            let gcc = match third {
+                ..29 => return Some(None),
+                29 => (11, 0),
+                30 => (12, 0),
+                31 => (13, 0),
+                32 => (13, 1),
+                33 => (14, 0),
+                34 => (15, 0),
+                _ => return None,
+            };
+            Some(("libstdc++6", gcc))
+        }
+        ("CXXABI", Some(1), Some(3)) => {
+            let gcc = match third {
+                ..13 => return Some(None),
+                13 => (11, 0),
+                14 => (13, 0),
+                15 => (14, 0),
+                16 => (15, 0),
+                17 => (16, 0),
+                _ => return None,
+            };
+            Some(("libstdc++6", gcc))
+        }
+        ("GLIBCXX" | "CXXABI", Some(_), _) => return None,
+        // The library of GCC itself counts like GCC.
+        ("GCC", Some(major @ 11..), _) => Some(("libgcc-s1", (major, 0))),
+        _ => None,
+    })
+}
+
 fn depends(app: &App, program: &Program, needs: &Needs) -> Result<Vec<String>, Error> {
     let mut depends = Vec::new();
-    if let Some((major, minor)) = needs.glibc {
+    let mut oldest = BTreeMap::new();
+    for (library, version) in &needs.versions {
+        let since = since(version).ok_or_else(|| {
+            let why = format!("needs {version} of {library}, which is newer than what Mosaic knows. Build it on an older system");
+            Error::program(&program.path, why)
+        })?;
+        if let Some((package, version)) = since {
+            let known = oldest.entry(package).or_insert(version);
+            *known = version.max(*known);
+        }
+    }
+    if let Some((major, minor)) = oldest.get("libc6") {
         depends.push(format!("libc6 (>= {major}.{minor})"));
     }
     for library in &needs.libraries {
@@ -238,7 +292,11 @@ fn depends(app: &App, program: &Program, needs: &Needs) -> Result<Vec<String>, E
             );
             return Err(Error::program(&program.path, why));
         };
-        depends.push(package.to_owned());
+        depends.push(match oldest.get(package) {
+            Some((major, 0)) => format!("{package} (>= {major})"),
+            Some((major, minor)) => format!("{package} (>= {major}.{minor})"),
+            None => package.to_owned(),
+        });
     }
     let others = app.debian_depends.iter().map(|d| entry(d));
     depends.extend(others.filter(|e| e.0.is_none()).map(|e| e.1.to_owned()));
@@ -398,6 +456,42 @@ mod tests {
         let text = String::from_utf8_lossy(&control);
         let line = text.lines().find_map(|l| l.strip_prefix("Depends: "));
         Ok(line.unwrap_or_default().to_owned())
+    }
+
+    #[test]
+    fn versions_of_libraries_become_versions_of_packages() {
+        let app = App::new("Time", "com.example.time", "1");
+        let cpp = "libstdc++.so.6";
+        let with = |versions: &[&str]| {
+            let versions = versions.iter().map(|v| (cpp, *v));
+            let versions: Vec<_> = versions.chain([("libc.so.6", "GLIBC_2.34")]).collect();
+            let sample = Sample {
+                libraries: &["libc.so.6", cpp, "libgcc_s.so.1"],
+                versions: &versions,
+            };
+            depends_of(&app, sample)
+        };
+        for (versions, cpp, gcc) in [
+            (
+                &["GLIBCXX_3.4.32", "GLIBCXX_3.4.9", "CXXABI_1.3.13"][..],
+                " (>= 13.1)",
+                "",
+            ),
+            (&["GLIBCXX_3.4.28", "CXXABI_1.3.12", "GCC_3.0"], "", ""),
+            (&["GLIBCXX_3.4", "CXXABI_1.3.15"], " (>= 14)", ""),
+            (
+                &["GLIBCXX_3.4.30", "CXXABI_FLOAT128", "GCC_12.0.0"],
+                " (>= 12)",
+                " (>= 12)",
+            ),
+        ] {
+            let wanted = format!("libc6 (>= 2.34), libstdc++6{cpp}, libgcc-s1{gcc}");
+            assert_eq!(with(versions), Ok(wanted), "{versions:?}");
+        }
+        for version in ["GLIBCXX_3.4.99", "CXXABI_1.3.99", "GLIBCXX_4.0"] {
+            let why = with(&[version]).unwrap_err();
+            assert!(why.contains(version), "{why}");
+        }
     }
 
     #[test]

@@ -211,8 +211,8 @@ struct Segment {
 pub(crate) struct Needs {
     /// The names of its libraries.
     pub libraries: Vec<String>,
-    /// The newest version of glibc from which it uses something.
-    pub glibc: Option<(u32, u32)>,
+    /// The versions that these have to have, each with the library.
+    pub versions: Vec<(String, String)>,
 }
 
 impl<'a> Elf<'a> {
@@ -306,14 +306,13 @@ impl<'a> Elf<'a> {
         if let (Some(at), Some(count)) = (value(0x6fff_fffe), value(0x6fff_ffff)) {
             let mut at = self.place(at)?;
             for _ in 0..count {
+                let library = name(u32_at(self.data, at + 4)?.into())?;
                 let mut one = at + u32_at(self.data, at + 8)? as usize;
                 for _ in 0..u16_at(self.data, at + 2)? {
                     let version = name(u32_at(self.data, one + 8)?.into())?;
-                    if let Some(version) = version.strip_prefix("GLIBC_") {
-                        let mut numbers = version.split('.').map_while(|n| n.parse().ok());
-                        let version = numbers.next().zip(numbers.next());
-                        needs.glibc = needs.glibc.max(version);
-                    }
+                    needs
+                        .versions
+                        .push((library.to_owned(), version.to_owned()));
                     one += u32_at(self.data, one + 12)? as usize;
                 }
                 at += u32_at(self.data, at + 12)? as usize;
@@ -338,8 +337,8 @@ pub(crate) mod sample {
     #[derive(Default)]
     pub struct Sample<'a> {
         pub libraries: &'a [&'a str],
-        /// Names of versions, as if all were of one library.
-        pub versions: &'a [&'a str],
+        /// Libraries, each with the name of a version.
+        pub versions: &'a [(&'a str, &'a str)],
     }
 
     impl Sample<'_> {
@@ -354,11 +353,9 @@ pub(crate) mod sample {
             let mut dynamic: Vec<(u64, u64)> =
                 self.libraries.iter().map(|l| (1, name(l))).collect();
             let mut versions = Vec::new();
-            for v in [1 | (self.versions.len() as u32) << 16, 0, 16, 0] {
-                versions.extend(v.to_le_bytes());
-            }
-            for version in self.versions {
-                for v in [0, 0, name(version) as u32, 16] {
+            for (library, version) in self.versions {
+                let (library, version) = (name(library) as u32, name(version) as u32);
+                for v in [1 | 1 << 16, library, 16, 32, 0, 0, version, 0] {
                     versions.extend(u32::to_le_bytes(v));
                 }
             }
@@ -368,7 +365,8 @@ pub(crate) mod sample {
             let end = table + names.len();
             dynamic.push((5, table as u64));
             if !self.versions.is_empty() {
-                dynamic.extend([(0x6fff_fffe, start as u64), (0x6fff_ffff, 1)]);
+                let count = self.versions.len() as u64;
+                dynamic.extend([(0x6fff_fffe, start as u64), (0x6fff_ffff, count)]);
             }
             dynamic.push((0, 0));
             let size = end + dynamic.len() * 16;
