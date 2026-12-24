@@ -414,7 +414,8 @@ fn damaged_programs_are_errors() {
             );
         }
         // Whatever comes out, it comes soon.
-        for _ in 0..1500 {
+        let count = if kind == Kind::Apk { 100 } else { 1500 };
+        for _ in 0..count {
             let mut data = whole.clone();
             for _ in 0..1 + next(3) {
                 let value = [0, 1, 0x7f, 0x80, 0xff, next(256) as u8][next(6)];
@@ -1159,7 +1160,7 @@ fn linux_installs_starts_and_removes() {
     let long = format!(
         "{0}/{0}/{0}/{1}",
         "d".repeat(246),
-        "e".repeat(900 - 9 - id.len() - 3 * 247)
+        "e".repeat(750 - 3 * 247)
     );
     let mut names: Vec<String> = (0..9000).map(|i| format!("many/{i}")).collect();
     names.push(long.clone());

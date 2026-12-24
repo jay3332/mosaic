@@ -15,11 +15,6 @@ pub(crate) fn msi(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let [major, minor, _] = app.numbers();
-    if major > 255 || minor > 255 {
-        let why = "can't be in an installer, whose first two numbers are at most 255";
-        return Err(Error::invalid("version", why));
-    }
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for program in programs {

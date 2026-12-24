@@ -61,6 +61,21 @@ impl<'a> Icon<'a> {
         Ok(Some(icon))
     }
 
+    /// What isn't an error and may still look wrong.
+    pub fn warnings(&self) -> Vec<String> {
+        if let Some(Pixels { width, .. }) = self.pixels.as_ref().filter(|p| p.width < 512) {
+            return vec![format!(
+                "The icon has {width} x {width} pixels and is blurred in larger sizes. 1024 x 1024 are enough for all"
+            )];
+        }
+        let text = String::from_utf8_lossy(self.source);
+        let mut names = vec!["filter", "pattern", "marker"];
+        names.retain(|n| self.pixels.is_none() && text.contains(&format!("<{n}")));
+        let warning =
+            |n| format!("The icon has a <{n}>, which isn't drawn here, so look at the result");
+        names.into_iter().map(warning).collect()
+    }
+
     /// The source, if it is a drawing.
     pub fn svg(&self) -> Option<&[u8]> {
         self.pixels.is_none().then_some(self.source)
@@ -331,6 +346,24 @@ mod tests {
         assert_eq!(out.len(), 1024);
         assert!(out[..256].iter().all(|a| *a == 255));
         assert!((0..256).all(|i| out[256 + i] == (i % 7) as u8 && out[768 + i] == 9));
+    }
+
+    #[test]
+    fn what_may_look_wrong_is_a_warning() {
+        let warnings = |icon: &[u8]| {
+            let app = App {
+                icon: Some(icon.to_vec()),
+                ..app("")
+            };
+            Icon::new(&app).unwrap().unwrap().warnings()
+        };
+        assert!(warnings(SVG.as_bytes()).is_empty());
+        let shadow = SVG.replace("<circle", r#"<filter id="a"/><circle filter="url(#a)""#);
+        assert!(warnings(shadow.as_bytes())[0].contains("<filter>"));
+        let source = app(SVG);
+        let icon = Icon::new(&source).unwrap().unwrap();
+        assert!(warnings(&icon.png(512).unwrap()).is_empty());
+        assert!(warnings(&icon.png(511).unwrap())[0].contains("511 x 511"));
     }
 
     #[test]

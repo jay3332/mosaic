@@ -1,8 +1,9 @@
 //! What an app is, independent of the system.
 
-use crate::Error;
 use crate::decompose::decompose;
-use std::collections::BTreeMap;
+use crate::icon::Icon;
+use crate::{Error, Kind};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// The description of an app. [`App::new`] fills in what most don't need.
@@ -227,7 +228,8 @@ impl App {
             .chars()
             .map(|c| if is_bad(c) { '-' } else { c })
             .collect();
-        name.trim_matches([' ', '.']).to_owned()
+        name.trim_matches(|c: char| is_empty(c) || c == '.')
+            .to_owned()
     }
 
     /// Reads the files that go with it.
@@ -240,14 +242,73 @@ impl App {
         self.files.iter().map(read).collect()
     }
 
-    pub(crate) fn check(&self) -> Result<(), Error> {
-        let wrong = |field, why: &str| Error::invalid(field, why);
+    /// Everything that is wrong with the description, one mistake for each part of it. With kinds of packages, also what only these can't hold, and
+    /// files that aren't there. [`bundle`](crate::bundle) stops at the first of them, so a program that takes long to compile should be checked
+    /// before.
+    pub fn check(&self, kinds: &[Kind]) -> Vec<Error> {
+        let checks = [
+            App::check_name,
+            App::check_id,
+            App::check_version,
+            App::check_command,
+            App::check_devices,
+            App::check_texts,
+            App::check_languages,
+            App::check_types,
+            App::check_schemes,
+            App::check_permissions,
+            App::check_files,
+            App::check_debian,
+        ];
+        let mut all: Vec<Error> = checks.iter().filter_map(|c| c(self).err()).collect();
+        let has = |kind| kinds.contains(&kind);
+        let [major, minor, _] = self.numbers();
+        if has(Kind::Msi) && (major > 255 || minor > 255) {
+            let why = "can't be in an installer, whose first two numbers are at most 255";
+            all.push(wrong("version", why));
+        }
+        // Without a part for the user, the whole path on Windows has 259 signs, with this in front.
+        let length =
+            |f: &File| r"C:\Program Files\\".len() + self.id.len() + f.name.encode_utf16().count();
+        if let Some(file) = self
+            .files
+            .iter()
+            .find(|f| has(Kind::Msi) && length(f) > 259)
+        {
+            let why = format!("has `{}`, a path that is too long for Windows", file.name);
+            all.push(wrong("files", &why));
+        }
+        if has(Kind::Exe) && !self.files.is_empty() {
+            let why = "don't fit into an `.exe`, which is only the program. An `.msi` has them";
+            all.push(wrong("files", why));
+        }
+        if has(Kind::Deb) && self.email.is_empty() {
+            let why = "is empty, and packages for Debian have to name an address";
+            all.push(wrong("email", why));
+        }
+        if !kinds.is_empty() {
+            let missing = |f: &File| Some(Error::file(&f.path, std::fs::metadata(&f.path).err()?));
+            all.extend(self.files.iter().filter_map(missing));
+            all.extend(Icon::new(self).err());
+        }
+        all
+    }
+
+    fn check_name(&self) -> Result<(), Error> {
         if self.file_name().is_empty() {
-            return Err(wrong("name", "is empty"));
+            return Err(wrong("name", "has nothing that can be seen"));
+        }
+        if self.file_name().len() > 200 {
+            let why = "has to have at most 200 bytes, because files are called like this";
+            return Err(wrong("name", why));
         }
         if self.name.chars().any(char::is_control) {
             return Err(wrong("name", "has signs that can't be shown"));
         }
+        Ok(())
+    }
+
+    fn check_id(&self) -> Result<(), Error> {
         let is_part = |p: &str| {
             p.starts_with(|c: char| c.is_ascii_alphabetic())
                 && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -257,6 +318,10 @@ impl App {
                        and `-`";
             return Err(wrong("id", why));
         }
+        Ok(())
+    }
+
+    fn check_version(&self) -> Result<(), Error> {
         let parts: Vec<&str> = self.version.split('.').collect();
         let is_number =
             |p: &&str| p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok();
@@ -267,6 +332,10 @@ impl App {
         if self.build == 0 || self.build > 2_100_000_000 {
             return Err(wrong("build", "has to be from 1 to 2100000000"));
         }
+        Ok(())
+    }
+
+    fn check_command(&self) -> Result<(), Error> {
         let is_command = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
         if !self
             .command
@@ -276,6 +345,13 @@ impl App {
             let why = "has to begin with a letter or digit and have only ASCII letters, digits, `-` and `_`";
             return Err(wrong("command", why));
         }
+        if self.command.len() > 100 {
+            return Err(wrong("command", "has to have at most 100 letters"));
+        }
+        Ok(())
+    }
+
+    fn check_devices(&self) -> Result<(), Error> {
         // The start menu, the folder in which it is installed, and the program.
         for (field, name) in [
             ("name", self.file_name()),
@@ -293,9 +369,10 @@ impl App {
                 return Err(wrong(field, &why));
             }
         }
-        if self.command.len() > 100 {
-            return Err(wrong("command", "has to have at most 100 letters"));
-        }
+        Ok(())
+    }
+
+    fn check_texts(&self) -> Result<(), Error> {
         // These go into files where a line is a field.
         for (field, text) in [
             ("summary", &self.summary),
@@ -307,7 +384,17 @@ impl App {
             if text.chars().any(char::is_control) {
                 return Err(wrong(field, "has to be one line"));
             }
+            if text.chars().count() > 1000 {
+                return Err(wrong(field, "has to have at most 1000 letters"));
+            }
+            if !text.is_empty() && text.chars().all(is_empty) {
+                return Err(wrong(field, "has nothing that can be seen"));
+            }
         }
+        Ok(())
+    }
+
+    fn check_languages(&self) -> Result<(), Error> {
         if self.languages.is_empty() {
             return Err(wrong("languages", "is empty"));
         }
@@ -324,17 +411,29 @@ impl App {
             let why = format!("has `{bad}`, which isn't like `en` or `pt-BR`");
             return Err(wrong("languages", &why));
         }
+        Ok(())
+    }
+
+    fn check_types(&self) -> Result<(), Error> {
         for kind in &self.file_types {
             let is_extension =
                 |e: &String| !e.is_empty() && e.bytes().all(|b| b.is_ascii_alphanumeric());
-            let is_mime = |c: char| c.is_ascii_alphanumeric() || "/.+-_".contains(c);
+            // As RFC 6838 allows them.
+            let is_mime = |p: &str| {
+                p.len() <= 127
+                    && p.starts_with(|c: char| c.is_ascii_alphanumeric())
+                    && p.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || ".+-_!#$&^".contains(c))
+            };
+            let is_whole = |m: &str| {
+                m.split_once('/')
+                    .is_some_and(|m| is_mime(m.0) && is_mime(m.1))
+            };
             if kind.extensions.is_empty() || !kind.extensions.iter().all(is_extension) {
                 let why = "needs endings of letters and digits, without a dot";
                 return Err(wrong("file_types", why));
             }
-            if kind.mime.split('/').filter(|p| !p.is_empty()).count() != 2
-                || !kind.mime.chars().all(is_mime)
-            {
+            if !is_whole(&kind.mime) {
                 let why = "needs a MIME type for each, like `application/x-todo`";
                 return Err(wrong("file_types", why));
             }
@@ -348,10 +447,30 @@ impl App {
                 let why = "has an identifier that isn't like `com.example.drawing`";
                 return Err(wrong("file_types", why));
             }
-            if kind.name.trim().is_empty() || kind.name.chars().any(char::is_control) {
+            if kind.name.chars().all(is_empty) || kind.name.chars().any(char::is_control) {
                 return Err(wrong("file_types", "needs a name for each, in one line"));
             }
         }
+        let extensions = self.file_types.iter().flat_map(|t| &t.extensions);
+        let mut known = BTreeSet::new();
+        for extension in extensions {
+            if !known.insert(extension.to_ascii_lowercase()) {
+                let why = format!("has the ending `{extension}` twice");
+                return Err(wrong("file_types", &why));
+            }
+        }
+        let own = self.file_types.iter().filter(|t| t.is_own);
+        let is_started = |e: &&String| STARTED.contains(&e.to_ascii_lowercase().as_str());
+        if let Some(bad) = own.flat_map(|t| &t.extensions).find(is_started) {
+            let why = format!(
+                "says that the app has invented `{bad}`, which is a kind of program on Windows"
+            );
+            return Err(wrong("file_types", &why));
+        }
+        Ok(())
+    }
+
+    fn check_schemes(&self) -> Result<(), Error> {
         let is_scheme = |s: &String| {
             s.starts_with(|c: char| c.is_ascii_lowercase())
                 && s.chars()
@@ -362,20 +481,42 @@ impl App {
                 "has to have lower-case letters, digits, `+`, `-` and `.`, and begin with a letter";
             return Err(wrong("url_schemes", why));
         }
+        let mut known = BTreeSet::new();
+        if let Some(two) = self.url_schemes.iter().find(|s| !known.insert(*s)) {
+            return Err(wrong("url_schemes", &format!("has `{two}` twice")));
+        }
         // Names below which Windows keeps other things. The app would replace them for everybody.
         let is_class = |s: &String| s.ends_with("file") || CLASSES.contains(&s.as_str());
         if let Some(bad) = self.url_schemes.iter().find(|s| is_class(s)) {
             let why = format!("has `{bad}`, which means something else on Windows");
             return Err(wrong("url_schemes", &why));
         }
-        let own = self.file_types.iter().filter(|t| t.is_own);
-        let is_started = |e: &&String| STARTED.contains(&e.to_ascii_lowercase().as_str());
-        if let Some(bad) = own.flat_map(|t| &t.extensions).find(is_started) {
-            let why = format!(
-                "says that the app has invented `{bad}`, which is a kind of program on Windows"
-            );
-            return Err(wrong("file_types", &why));
+        Ok(())
+    }
+
+    fn check_permissions(&self) -> Result<(), Error> {
+        for (i, (permission, reason)) in self.permissions.iter().enumerate() {
+            if self.permissions[..i].iter().any(|p| p.0 == *permission) {
+                let why = format!("has {permission:?} twice");
+                return Err(wrong("permissions", &why));
+            }
+            // Nobody sees a reason for these two.
+            let is_seen = !matches!(permission, Permission::Internet | Permission::Notifications);
+            if is_seen && reason.chars().all(is_empty) {
+                let why = format!(
+                    "needs a reason for {permission:?}, which people see when they are asked"
+                );
+                return Err(wrong("permissions", &why));
+            }
+            if reason.chars().any(|c| c.is_control() && c != '\n') {
+                let why = format!("has a reason for {permission:?} with signs that can't be shown");
+                return Err(wrong("permissions", &why));
+            }
         }
+        Ok(())
+    }
+
+    fn check_files(&self) -> Result<(), Error> {
         // What some systems take for the same: they don't tell apart upper and lower case, or two ways to write an accent.
         // Each letter for itself, because at the end of a word a sigma would become another one.
         let key = |path: &str| -> String {
@@ -397,29 +538,34 @@ impl App {
         ];
         let mut known: BTreeMap<String, (&str, bool)> = BTreeMap::new();
         for file in &self.files {
-            let is_good = |p: &str| {
-                !p.is_empty()
-                    && !p.starts_with('.')
-                    && !p.ends_with(['.', ' '])
-                    && !p.contains(|c: char| c.is_control() || "\\:*?\"<>|".contains(c))
-                    // Linux takes 255 bytes, of which Debian's `dpkg` needs 9 while it installs.
-                    && p.len() <= 246
+            let is_special = |c: char| c.is_control() || "\\:*?\"<>|".contains(c);
+            let problem = |p: &str| {
+                Some(match p {
+                    "" => "has a part without a name".to_owned(),
+                    _ if p.starts_with('.') => "has a part that begins with a dot".to_owned(),
+                    _ if p.ends_with(['.', ' ']) => {
+                        "has a part that ends with a dot or a space, which Windows leaves out"
+                            .to_owned()
+                    }
+                    _ if is_device(p) => format!("has `{p}`, which is a device on Windows"),
+                    // Linux takes 255, of which Debian's `dpkg` needs 9 while it installs.
+                    _ if p.len() > 246 => "has a part with more than 246 bytes".to_owned(),
+                    _ => {
+                        let special = p.chars().find(|c| is_special(*c))?;
+                        format!("has {special:?}, which Windows doesn't allow")
+                    }
+                })
             };
-            if !file.name.split('/').all(is_good) {
-                let why = format!(
-                    "has `{}`, which isn't a path that every system allows",
-                    file.name
-                );
-                return Err(wrong("files", &why));
-            }
-            if let Some(part) = file.name.split('/').find(|p| is_device(p)) {
-                let why = format!("has `{}`, but `{part}` is a device on Windows", file.name);
-                return Err(wrong("files", &why));
-            }
-            // An AppImage that unpacks itself has 1024 bytes for the path and the folder in front of it.
-            if "usr/lib//".len() + self.id.len() + file.name.len() > 900 {
-                let why = format!("has a path that is too long: `{}`", file.name);
-                return Err(wrong("files", &why));
+            // Systems allow about 1000 for all of it, with the folder in which the app is.
+            let problem = match file.name.len() > 750 {
+                true => Some("has more than 750 bytes".to_owned()),
+                false => file.name.split('/').find_map(problem),
+            };
+            if let Some(problem) = problem {
+                return Err(wrong(
+                    "files",
+                    &format!("has `{}`, but that {problem}", file.name),
+                ));
             }
             let first = file.name.split('/').next().unwrap_or_default();
             if own.contains(&key(first).as_str()) {
@@ -441,17 +587,26 @@ impl App {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn check_debian(&self) -> Result<(), Error> {
         for one in &self.debian_depends {
-            if one.trim().is_empty()
-                || one.trim().ends_with('=')
-                || one.contains(|c: char| c.is_control() || c == ',')
-            {
-                let why = "has to have one package in each entry";
-                return Err(wrong("debian_depends", why));
+            // Without the name of a library in front.
+            let package = crate::linux::package_of(one);
+            if !package.split('|').all(|p| is_debian(p.trim())) {
+                let why = format!(
+                    "has `{one}`. An entry is like `foo`, `foo (>= 1.2) | bar` or `libfoo.so.1=libfoo1`"
+                );
+                return Err(wrong("debian_depends", &why));
             }
         }
         Ok(())
     }
+}
+
+fn wrong(field: &'static str, why: &str) -> Error {
+    Error::invalid(field, why)
 }
 
 const CLASSES: [&str; 17] = [
@@ -479,6 +634,44 @@ const STARTED: [&str; 10] = [
     "exe", "com", "bat", "cmd", "scr", "msi", "lnk", "reg", "pif", "dll",
 ];
 
+/// Signs that can't be seen: spaces of all kinds, and some letters without a shape.
+fn is_empty(c: char) -> bool {
+    c.is_whitespace()
+        || c.is_control()
+        || matches!(c, '\u{ad}' | '\u{115f}' | '\u{1160}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}')
+        || matches!(c, '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}')
+}
+
+/// A package as the field `Depends` can name it: `foo`, `foo:any`, `foo (>= 1.2)`.
+fn is_debian(text: &str) -> bool {
+    let is_word = |t: &str, more: &str| {
+        t.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || more.contains(c))
+    };
+    let (name, version) = match text.split_once('(') {
+        Some((name, rest)) => (name.trim_end(), Some(rest)),
+        None => (text, None),
+    };
+    let (name, arch) = name.split_once(':').unwrap_or((name, "any"));
+    let is_version = |v: &str| {
+        let v = v.trim();
+        let number = ["<<", "<=", ">=", ">>", "="]
+            .iter()
+            .find_map(|o| v.strip_prefix(o));
+        number.map(str::trim_start).is_some_and(|n| {
+            n.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".+~:-".contains(c))
+        })
+    };
+    name.len() >= 2
+        && !name.starts_with(['+', '-', '.'])
+        && is_word(name, "+-.")
+        && !arch.is_empty()
+        && is_word(arch, "-")
+        && version.is_none_or(|v| v.strip_suffix(')').is_some_and(is_version))
+}
+
 /// Whether Windows takes this name of a file or folder for a device, with any ending. `mosaic_package` has the same rule.
 fn is_device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name).trim_end();
@@ -497,6 +690,39 @@ fn is_device(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn first(app: &App) -> Result<(), Error> {
+        app.check(&[]).into_iter().next().map_or(Ok(()), Err)
+    }
+
+    #[test]
+    fn all_mistakes_are_named_at_once() {
+        let app = App {
+            command: "../x".into(),
+            languages: Vec::new(),
+            ..App::new("To-do", "com.example.todo", "256.0")
+        };
+        assert_eq!(app.check(&[]).len(), 2);
+        assert_eq!(app.check(&[Kind::Msi]).len(), 3);
+        // And there is no address.
+        assert_eq!(app.check(&[Kind::Deb]).len(), 3);
+        assert_eq!(app.check(&[Kind::Msi, Kind::Deb]).len(), 4);
+        let long = File {
+            name: "x/".repeat(115) + "x",
+            path: "there is none".into(),
+        };
+        let app = App {
+            files: vec![long],
+            ..App::new("To-do", "com.example.todo", "1")
+        };
+        assert!(app.check(&[]).is_empty());
+        let found = app.check(&[Kind::Msi]);
+        assert!(
+            matches!(found[..], [Error::Invalid { .. }, Error::File(..)]),
+            "{found:?}"
+        );
+        assert_eq!(app.check(&[Kind::MacApp]).len(), 1);
+    }
+
     #[test]
     fn commands_come_from_names() {
         let command = |name| App::new(name, "com.example.Thing", "1").command;
@@ -504,9 +730,7 @@ mod tests {
         assert_eq!(command("Café Ü"), "cafe-u");
         assert_eq!(command("  A  "), "a");
         assert_eq!(command("予定"), "thing");
-        App::new("予定", "com.example.Thing", "1.0")
-            .check()
-            .unwrap();
+        first(&App::new("予定", "com.example.Thing", "1.0")).unwrap();
     }
 
     #[test]
@@ -520,7 +744,7 @@ mod tests {
                 files: names.iter().map(file).collect(),
                 ..App::new("To-do", "com.example.todo", "1.2.3")
             };
-            match app.check() {
+            match first(&app) {
                 Ok(()) => true,
                 Err(Error::Invalid { field: "files", .. }) => false,
                 other => panic!("{other:?}"),
@@ -538,11 +762,10 @@ mod tests {
             "nullable/a"
         ]));
         // Bytes count, not letters.
-        let long = |parts: usize, rest: usize| "x/".repeat(parts) + &"x".repeat(rest);
-        let path = 900 - "usr/lib/com.example.todo/".len();
+        let long = |rest: usize| "x/".repeat(300) + &"x".repeat(rest);
         assert!(check(&[&"x".repeat(246)]) && !check(&[&"x".repeat(247)]));
         assert!(check(&[&"予".repeat(82)]) && !check(&[&"予".repeat(83)]));
-        assert!(check(&[&long(400, path - 800)]) && !check(&[&long(400, path - 799)]));
+        assert!(check(&[&long(150)]) && !check(&[&long(151)]));
         for names in [
             ["a", "a"],
             ["ä.txt", "Ä.txt"],
@@ -578,9 +801,141 @@ mod tests {
     }
 
     #[test]
+    fn names_have_something_to_see() {
+        let is_good = |name: &str| first(&App::new(name, "com.example.todo", "1")).is_ok();
+        for name in [
+            "\u{a0}",
+            "\u{200b}",
+            "\u{3164}",
+            " .\u{2003}. ",
+            &"x".repeat(201),
+        ] {
+            let app = App {
+                command: "todo".into(),
+                ..App::new(name, "com.example.todo", "1")
+            };
+            let made = first(&app);
+            assert!(
+                matches!(made, Err(Error::Invalid { field: "name", .. })),
+                "{name:?}"
+            );
+        }
+        assert!(is_good("予定") && is_good("a"));
+        let app = App::new("\u{a0}To-do\u{200b}", "com.example.todo", "1");
+        assert_eq!(app.file_name(), "To-do");
+    }
+
+    #[test]
+    fn messages_say_what_is_wrong_with_a_path() {
+        for (name, why) in [
+            (".a", "begins with a dot"),
+            ("a:b", "':'"),
+            ("a /b", "ends with"),
+            ("a//b", "without a name"),
+            ("a/nul.txt", "device"),
+        ] {
+            let mut app = App::new("To-do", "com.example.todo", "1");
+            app.files = vec![File {
+                name: name.into(),
+                path: "x".into(),
+            }];
+            let error = first(&app).unwrap_err().to_string();
+            assert!(error.contains(why) && error.contains(name), "{error}");
+        }
+    }
+
+    #[test]
+    fn only_what_debian_understands_is_passed_on() {
+        for good in [
+            "foo",
+            "foo (>= 1.0)",
+            "foo | bar",
+            "foo:any",
+            "libc6 (>> 1:2.3~rc1-4+b1) | g++",
+            "libfoo.so.1=libfoo1 | libfoo1t64 (= 1)",
+        ] {
+            let package = crate::linux::package_of(good);
+            assert!(package.split('|').all(|p| is_debian(p.trim())), "{good}");
+        }
+        for bad in [
+            "!!! ???",
+            "bar; rm",
+            "foo (>= x y)",
+            "foo [amd64]",
+            "foo <!nocheck>",
+            "Foo",
+            "foo (1.0)",
+            "foo (>= 1.0",
+            "foo |",
+            "",
+            "libfoo.so.1=",
+        ] {
+            let package = crate::linux::package_of(bad);
+            assert!(!package.split('|').all(|p| is_debian(p.trim())), "{bad}");
+        }
+    }
+
+    #[test]
+    fn what_is_there_twice_or_has_no_reason_is_refused() {
+        let check = |permissions: &[(Permission, &str)], types: &[&[&str]]| {
+            let kind = |extensions: &&[&str]| FileType {
+                name: "A".into(),
+                extensions: extensions.iter().map(|e| (*e).to_owned()).collect(),
+                mime: "image/svg+xml".into(),
+                ..FileType::default()
+            };
+            let app = App {
+                permissions: permissions.iter().map(|p| (p.0, p.1.to_owned())).collect(),
+                file_types: types.iter().map(kind).collect(),
+                ..App::new("To-do", "com.example.todo", "1")
+            };
+            match first(&app) {
+                Ok(()) => "",
+                Err(Error::Invalid { field, .. }) => field,
+                other => panic!("{other:?}"),
+            }
+        };
+        let camera = (Permission::Camera, "To see\nyou.");
+        let quiet = [(Permission::Internet, ""), (Permission::Notifications, "")];
+        assert_eq!(
+            check(&[camera, quiet[0], quiet[1]], &[&["a", "b"], &["c"]]),
+            ""
+        );
+        for bad in [
+            &[camera, camera][..],
+            &[(Permission::Camera, "")],
+            &[(Permission::Photos, " ")],
+            &[(Permission::Photos, "a\0")],
+        ] {
+            assert_eq!(check(bad, &[]), "permissions");
+        }
+        for bad in [&[&["hello"][..], &["hello"]][..], &[&["hello", "HELLO"]]] {
+            assert_eq!(check(&[], bad), "file_types");
+        }
+    }
+
+    #[test]
+    fn mime_types_have_two_parts() {
+        let check = |mime: &str| {
+            let mut app = App::new("To-do", "com.example.todo", "1");
+            app.file_types = vec![FileType {
+                name: "A".into(),
+                extensions: vec!["a".into()],
+                mime: mime.into(),
+                ..FileType::default()
+            }];
+            first(&app).is_ok()
+        };
+        assert!(check("application/vnd.example.todo+json") && check("image/svg+xml"));
+        for bad in ["../..", "/a//b/", "a/b/c", "a/", ".a/b", "a", "a/b c"] {
+            assert!(!check(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn what_no_package_can_hold_is_refused() {
         type Change = fn(&mut App);
-        let cases: [(&str, Change); 23] = [
+        let cases: [(&str, Change); 25] = [
             ("name", |a| a.name = " . ".into()),
             ("id", |a| a.id = "todo".into()),
             ("id", |a| a.id = "com.1st.todo".into()),
@@ -597,6 +952,10 @@ mod tests {
             ("summary", |a| a.summary = "a\nDepends: b".into()),
             ("languages", |a| a.languages = vec!["English".into()]),
             ("url_schemes", |a| a.url_schemes = vec!["to do".into()]),
+            ("url_schemes", |a| {
+                a.url_schemes = vec!["todo".into(), "todo".into()]
+            }),
+            ("copyright", |a| a.copyright = "x".repeat(1001)),
             ("url_schemes", |a| a.url_schemes = vec!["exefile".into()]),
             ("url_schemes", |a| a.url_schemes = vec!["clsid".into()]),
             ("file_types", |a| {
@@ -628,9 +987,9 @@ mod tests {
         ];
         for (field, change) in cases {
             let mut app = App::new("To-do", "com.example.todo", "1.2.3");
-            app.check().unwrap();
+            first(&app).unwrap();
             change(&mut app);
-            match app.check() {
+            match first(&app) {
                 Err(Error::Invalid { field: found, .. }) => assert_eq!(found, field),
                 other => panic!("{field}: {other:?}"),
             }

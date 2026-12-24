@@ -196,6 +196,8 @@ pub struct Package {
     pub glibc: Option<(u32, u32)>,
     /// For an AppImage, the libraries that the system has to have, because it is linked with them and they aren't in [`App::files`].
     pub libraries: Vec<String>,
+    /// What isn't an error and may still be wrong, each a sentence for the developer.
+    pub warnings: Vec<String>,
 }
 
 impl Package {
@@ -206,6 +208,7 @@ impl Package {
             parts,
             glibc: None,
             libraries: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 }
@@ -229,10 +232,17 @@ pub fn bundle(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    app.check()?;
+    if let Some(error) = app.check(&[kind]).into_iter().next() {
+        return Err(error);
+    }
     let programs = program::choose(programs, kind.system())?;
+    if out.exists() && !out.is_dir() {
+        let why = "is a file, and the result needs a folder";
+        let error = std::io::Error::new(std::io::ErrorKind::NotADirectory, why);
+        return Err(Error::file(out, error));
+    }
     std::fs::create_dir_all(out).map_err(|e| Error::file(out, e))?;
-    match kind {
+    let mut made = match kind {
         Kind::MacApp => macos::app(app, &programs, options, out),
         Kind::Dmg => macos::dmg(app, &programs, options, out),
         Kind::Exe => windows::exe(app, &programs, options, out),
@@ -242,7 +252,10 @@ pub fn bundle(
         Kind::Apk => android::apk(app, &programs, options, out),
         Kind::Aab => android::aab(app, &programs, options, out),
         Kind::IosProject => macos::ios_project(app, &programs, out),
-    }
+    }?;
+    let warnings = icon::Icon::new(app)?.map_or(Vec::new(), |i| i.warnings());
+    made.iter_mut().for_each(|m| m.warnings = warnings.clone());
+    Ok(made)
 }
 
 /// Writes a package that is one file.

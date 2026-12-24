@@ -19,10 +19,6 @@ pub(crate) fn exe(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    if !app.files.is_empty() {
-        let why = "don't fit into an `.exe`, which is only the program. An `.msi` has them";
-        return Err(Error::invalid("files", why));
-    }
     let is_signed = sign::is_on(options)?;
     let icon = Icon::new(app)?;
     let mut all = Vec::new();

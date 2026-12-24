@@ -36,6 +36,10 @@ fn entry(text: &str) -> (Option<&str>, &str) {
     }
 }
 
+pub(crate) fn package_of(text: &str) -> &str {
+    entry(text).1
+}
+
 /// A library that none of the programs needs is a slip.
 pub(super) fn check_entries(app: &App, needs: &[Needs]) -> Result<(), Error> {
     for library in app.debian_depends.iter().filter_map(|d| entry(d).0) {

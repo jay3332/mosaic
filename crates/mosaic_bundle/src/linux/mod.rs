@@ -1,6 +1,8 @@
 //! Packages for Linux: Debian's, and AppImage.
 
 mod needs;
+
+pub(crate) use needs::package_of;
 mod runtime;
 mod squashfs;
 mod tar;
@@ -138,10 +140,6 @@ pub(crate) fn deb(
     let needs = programs.iter().map(|p| Needs::new(app, &files, p));
     let needs = needs.collect::<Result<Vec<_>, _>>()?;
     needs::check_entries(app, &needs)?;
-    if app.email.is_empty() {
-        let why = "is empty, and packages for Debian have to name an address";
-        return Err(Error::invalid("email", why));
-    }
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for (program, needs) in programs.iter().zip(needs) {
