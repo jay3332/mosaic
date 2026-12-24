@@ -519,10 +519,17 @@ impl App {
     fn check_files(&self) -> Result<(), Error> {
         // What some systems take for the same: they don't tell apart upper and lower case, or two ways to write an accent.
         // By way of the large letters, because `ß` and `ss` are one name on a Mac, and a sigma has two small forms.
+        // Only the Turkish `ı` isn't the same as `i`.
         let key = |path: &str| -> String {
             let path = decompose(path);
-            let large = path.chars().flat_map(char::to_uppercase);
-            large.flat_map(char::to_lowercase).collect()
+            let mut key = String::new();
+            for c in path.chars() {
+                match c {
+                    'ı' => key.push(c),
+                    _ => key.extend(c.to_uppercase().flat_map(char::to_lowercase)),
+                }
+            }
+            key
         };
         // What packages have at the place where the first part of a path is.
         let program = self.command.to_lowercase();
@@ -760,7 +767,9 @@ mod tests {
             "con x.txt",
             "console.txt",
             "com10",
-            "nullable/a"
+            "nullable/a",
+            "ı",
+            "i"
         ]));
         // Bytes count, not letters.
         let long = |rest: usize| "x/".repeat(300) + &"x".repeat(rest);
