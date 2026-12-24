@@ -7,7 +7,16 @@ rust-version.workspace = true
 license-file.workspace = true
 repository.workspace = true
 
+[features]
+# Reading and writing PNG files.
+png = ["dep:miniz_oxide"]
+
 [dependencies]
+miniz_oxide = { version = "0.8", optional = true, features = ["with-alloc"], default-features = false }
+
+[[example]]
+name = "compare"
+required-features = ["png"]
 
 [lints]
 workspace = true
