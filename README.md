@@ -48,14 +48,15 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | | |
 | --- | --- |
 | Language | [Designed](docs/design/language.md) and [formally specified](spec): grammar, types, execution, layout, proofs |
-| Parser | Done. A million lines a second, with recovery and fixes |
+| Parser and formatter | Done. The parser reads a million lines a second, recovers from mistakes and suggests fixes |
 | Type checker, interpreter, prover | Being written |
 | Layout | Done. The same results as Chromium for 60,000 random trees, and as the specification's model |
-| Text, painting, pictures | Done, on the processor. The graphics card is next |
+| Text, painting, pictures | Done on the processor. The renderer for graphics cards works with OpenGL and WebGL, but hasn't run on a real card yet |
+| Input, text editing, motion, accessibility | Written and tested with simulated input, being reviewed |
 | Windows and input | Linux works. macOS, Windows, iOS and Android are being tested on real systems |
 | Web | The runtime is done, the generator isn't. A page with a counter is 1.6 kB |
 | Native programs | The C runtime is done, the generator isn't |
-| Terminal | Designed |
+| Terminal | Being written |
 | Editors | Syntax for VS Code, Neovim, Helix, Zed and Sublime Text. The language server isn't there yet |
 | Coding agents | [Skills](skills) that teach the language, design and porting. The tools for them are designed |
 
