@@ -1,0 +1,23 @@
+[package]
+name = "mosaic_locale"
+description = "Numbers, dates, plural and lists in the languages of the world"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# All languages of CLDR, to make tables of the few that a program has. For tools, not for programs.
+data = []
+
+[lints]
+workspace = true
+
+[[test]]
+name = "icu"
+required-features = ["data"]
+
+[[test]]
+name = "web"
+required-features = ["data"]

@@ -1,0 +1,143 @@
+script kk-Arab AF CN IR MN
+script sr-Latn ME RO TR
+script yue-Hans CN
+script zh-Hant AU BN GB GF HK ID MO PA PF PH SR TH TW US VN
+usual af-Latn-ZA
+usual ak-Latn-GH
+usual am-Ethi-ET
+usual ar-Arab-EG
+usual as-Beng-IN
+usual az-Latn-AZ
+usual ba-Cyrl-RU
+usual be-Cyrl-BY
+usual bg-Cyrl-BG
+usual blo-Latn-BJ
+usual bn-Beng-BD
+usual br-Latn-FR
+usual bs-Latn-BA
+usual ca-Latn-ES
+usual ceb-Latn-PH
+usual chr-Cher-US
+usual cs-Latn-CZ
+usual cv-Cyrl-RU
+usual cy-Latn-GB
+usual da-Latn-DK
+usual de-Latn-DE
+usual dsb-Latn-DE
+usual el-Grek-GR
+usual en-Latn-US
+usual eo-Latn-001
+usual es-Latn-ES
+usual et-Latn-EE
+usual eu-Latn-ES
+usual fa-Arab-IR
+usual fi-Latn-FI
+usual fil-Latn-PH
+usual fo-Latn-FO
+usual fr-Latn-FR
+usual ga-Latn-IE
+usual gd-Latn-GB
+usual gl-Latn-ES
+usual gu-Gujr-IN
+usual ha-Latn-NG
+usual he-Hebr-IL
+usual hi-Deva-IN
+usual hi-Latn-IN
+usual hr-Latn-HR
+usual hsb-Latn-DE
+usual ht-Latn-HT
+usual hu-Latn-HU
+usual hy-Armn-AM
+usual ia-Latn-001
+usual id-Latn-ID
+usual ig-Latn-NG
+usual is-Latn-IS
+usual it-Latn-IT
+usual ja-Jpan-JP
+usual jv-Latn-ID
+usual ka-Geor-GE
+usual kk-Cyrl-KZ
+usual kk-Arab-CN
+usual km-Khmr-KH
+usual kn-Knda-IN
+usual ko-Kore-KR
+usual kok-Deva-IN
+usual ky-Cyrl-KG
+usual lo-Laoo-LA
+usual lt-Latn-LT
+usual lv-Latn-LV
+usual mi-Latn-NZ
+usual mk-Cyrl-MK
+usual ml-Mlym-IN
+usual mn-Cyrl-MN
+usual mr-Deva-IN
+usual ms-Latn-MY
+usual my-Mymr-MM
+usual nb-Latn-NO
+usual ne-Deva-NP
+usual nl-Latn-NL
+usual nn-Latn-NO
+usual no-Latn-NO
+usual or-Orya-IN
+usual pa-Guru-IN
+usual pcm-Latn-NG
+usual pl-Latn-PL
+usual ps-Arab-AF
+usual pt-Latn-BR
+usual qu-Latn-PE
+usual rm-Latn-CH
+usual ro-Latn-RO
+usual ru-Cyrl-RU
+usual sc-Latn-IT
+usual sd-Arab-PK
+usual shn-Mymr-MM
+usual si-Sinh-LK
+usual sk-Latn-SK
+usual sl-Latn-SI
+usual so-Latn-SO
+usual sq-Latn-AL
+usual sr-Cyrl-RS
+usual sr-Latn-RS
+usual sv-Latn-SE
+usual sw-Latn-TZ
+usual ta-Taml-IN
+usual te-Telu-IN
+usual tg-Cyrl-TJ
+usual th-Thai-TH
+usual ti-Ethi-ET
+usual tk-Latn-TM
+usual tr-Latn-TR
+usual tt-Cyrl-RU
+usual uk-Cyrl-UA
+usual ur-Arab-PK
+usual uz-Latn-UZ
+usual vec-Latn-IT
+usual vi-Latn-VN
+usual wo-Latn-SN
+usual xh-Latn-ZA
+usual yo-Latn-NG
+usual yue-Hant-HK
+usual yue-Hans-CN
+usual zh-Hans-CN
+usual zh-Hant-TW
+usual zu-Latn-ZA
+parent en-001 150 AG AI AU BB BM BS BW BZ CC CK CM CX CY DG DM ER FJ FK FM GB GD GG GH GI GM GS GY HK ID IE IL IM IN IO JE JM KE KI KN KY LC LR LS MG MO MS MT MU MV MW MY NA NF NG NR NU NZ PG PK PN PW RW SB SC SD SG SH SL SS SX SZ TC TK TO TT TV TZ UG VC VG VU WS ZA ZM ZW
+parent en-150 AT BE CH CZ DE DK EE ES FI FR GE HU IT LT LV NL NO PL PT RO SE SI SK UA
+parent es-419 AR BO BR BZ CL CO CR CU DO EC GT HN JP MX NI PA PE PR PY SV US UY VE
+parent pt-PT AO CH CV FR GQ GW LU MO MZ ST TL
+parent zh-Hant-HK MO
+old in id
+old iw he
+old jw jv
+old mo ro
+old sh sr-Latn
+old tl fil
+old tw ak
+near bs hr sh
+near de gsw lb
+near hr bs sh
+near nb nn no
+near no nb nn
+near sr sh sr-Latn
+near sr-Latn sr
+near zh-Hant yue
