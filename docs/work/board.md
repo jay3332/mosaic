@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 21:59 UTC
+Updated: 24 December 2026, 22:06 UTC
 
 ## Tasks for other machines
 
@@ -12,7 +12,7 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `mac-text`, `editors`, `metal-2`, `hunt` on arm64 | `bundle-2` first, because its mistakes are serious. Then `compute`, `real-windows`, and `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `mac-text`, `editors`, `metal-2`, `hunt` on arm64 | `bundle-2` first, because its mistakes are serious. Then `runtime-apple`, `compute`, `real-windows`, and `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `packages-2` | `media`, `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `rivals`, `languages` | `agents`, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
@@ -26,6 +26,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | --- | --- | --- |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`bundle-2`](#bundle-2) | A Mac for some of it | `crates/mosaic_bundle` |
+| [`runtime-apple`](#runtime-apple) | A Mac with Xcode, for macOS and the simulator of iOS | `crates/mosaic_rt` where it is about Apple, and its tests. `crates/mosaic_c/runtime` only for what the compilers of Apple refuse |
 | [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
 | [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
 | [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
@@ -92,6 +93,17 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 ### bundle-2
 
 What the review of `mosaic_bundle` found. Two readers looked at it who didn't write it: one searched, one tried to show that the first is wrong. What is left is in [`findings/bundle.md`](findings/bundle.md), with how to see it, a correction and the tests it needs. Apple and Windows are there now; Android, Linux and the interface follow. Take the ones marked *serious* first, each with its test and in a commit of its own. Where you know better, say why. `targetSdkVersion` stays the cloud's.
+
+### runtime-apple
+
+[`crates/mosaic_rt`](../../crates/mosaic_rt/README.md) is the library that every native program will be linked with: windows, layout, text, painting and services behind one C interface. On Linux it is tested, and a small program has 1.35 MB, starts in 15 ms and takes 10 MB. **For macOS and iOS it was only compiled, never linked or run**, because the container has no SDK.
+
+- Make the library with `tools/build.py` for arm64 and x86-64 Macs and for the simulator of iOS, link the programs in `crates/mosaic_c/runtime/examples` with it, and run them. The README lists the frameworks. Whatever is wrong or missing there, correct it.
+- Let `cargo test -p mosaic_rt --features test-host` pass on the Mac, with the same scripts and the same expected trees as on Linux. Pictures may differ only by the fonts. Then add `macos-latest` to the job *Runtime library* in `ci.yml`.
+- Try everything that a program calls: HTTP (`NSURLSession`), files, storage, clipboard, notifications, sharing, dialogs, light and dark while it runs, VoiceOver, input methods, closing and quitting. `mosaic_bundle` makes a signed `.app` of the result, and the app has to do the same.
+- Measure what the README measures: size stripped, from the start to the first picture, memory at most, with and without `gpu`. The targets are 1.5 MB, 50 ms and 14 MB. If something is larger than on Linux, say what it is.
+
+It gets more important with every week: as soon as the generator is finished, all programs go through it.
 
 ### compute
 

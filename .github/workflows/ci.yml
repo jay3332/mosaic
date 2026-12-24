@@ -74,6 +74,18 @@ jobs:
           cl /nologo /std:c11 /W3 /O2 /Iinclude /Itests /Feorder.exe tests\order.c tests\fake_scene.c src\*.c || exit /b 1
           order.exe
 
+  # macOS and Windows follow when somebody has seen it run there.
+  native-runtime:
+    name: Runtime library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y clang lld xvfb xdotool valgrind at-spi2-core python3-gi gir1.2-atspi-2.0
+      - run: cargo test -p mosaic_rt --features test-host --no-fail-fast
+      # The licenses of everything that ends up in a program.
+      - run: cargo fetch && python3 crates/mosaic_rt/tools/notices.py --check
+
   js-runtime:
     name: Browser runtime
     runs-on: ubuntu-latest
