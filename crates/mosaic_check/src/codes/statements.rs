@@ -332,10 +332,12 @@ component Save {
   property text: string
   consume files
   state problem = ""
-  Button(on click {
-    if let .error(e) = await files.write("note.txt", text) { problem = "Not saved: ${e.message}" }
-  }) { "Save" }
-  if problem != "" { Text(problem) }
+  Column {
+    Button(on click {
+      if await files.write("note.txt", text) is .error { problem = "This couldn't be saved." }
+    }) { "Save" }
+    Text(problem)
+  }
 }
 "#,
     ),

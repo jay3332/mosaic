@@ -636,8 +636,10 @@ component Search {
   consume clock
   state query = ""
   state shown = ""
-  TextField(label: "Search", value: bind query)
-  Text(shown)
+  Column {
+    TextField(label: "Search", value: bind query)
+    Text(shown)
+  }
   watch query {
     query = query.trim()
     await clock.sleep(300ms)
@@ -650,8 +652,10 @@ component Search {
   consume clock
   state query = ""
   state shown = ""
-  TextField(label: "Search", value: bind query)
-  Text(shown)
+  Column {
+    TextField(label: "Search", value: bind query)
+    Text(shown)
+  }
   watch query {
     await clock.sleep(300ms)
     shown = query.trim()
