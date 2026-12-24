@@ -284,14 +284,17 @@ fn an_input_method_composes_text_on_x11() {
         ibus(&["engine"]).trim() == "m17n:vi:telex"
     });
     let mut probe = x.probe(&[("PROBE_TEXT", "1"), ("XMODIFIERS", "@im=ibus")]);
-    std::thread::sleep(Duration::from_millis(500));
-    x.hands(&["key", "--delay", "60", "a"]);
-    probe.wait_for(&["Ime(Preedit", "\"a\""]);
+    // The engine is started for the first window, and nobody says when it is there. Until then keys are only what is on them.
+    until("the engine composes", || {
+        x.hands(&["key", "--delay", "60", "a"]);
+        let composed = probe.wait(&["Ime(Preedit", "\"a\""], Duration::from_secs(1));
+        composed.is_some()
+    });
     x.hands(&["key", "--delay", "60", "a"]);
     probe.wait_for(&["Ime(Preedit", "\"â\""]);
     x.hands(&["key", "--delay", "60", "space"]);
     probe.wait_for(&["Commit", "â"]);
-    probe.wait_for(&["text \"â"]);
+    probe.wait_for(&["text \"", "â"]);
     x.hands(&["key", "--delay", "60", "Return"]);
     probe.wait_for(&["pressed: true, named: Enter"]);
 }

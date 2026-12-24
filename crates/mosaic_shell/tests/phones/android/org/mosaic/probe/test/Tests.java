@@ -161,7 +161,11 @@ public final class Tests extends Instrumentation {
         until("the mark", () -> !lines().isEmpty() || shell("logcat -d -v raw -s Probe:I").contains(mark));
         front();
         waitFor("frame 1 ");
-        waitFor("Focus(true)");
+        if (find(3_000, "Focus(true)") == null) {
+            // The system asks what to do about another program that is slow, usually its launcher.
+            tapOnFirst("Wait");
+            waitFor("Focus(true)");
+        }
     }
 
     /** Brings it back. */
@@ -424,6 +428,15 @@ public final class Tests extends Instrumentation {
         return null;
     }
 
+    private AccessibilityWindowInfo keyboardWindow() {
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                return window;
+            }
+        }
+        return null;
+    }
+
     private static Rect place(AccessibilityNodeInfo node) {
         Rect place = new Rect();
         node.getBoundsInScreen(place);
@@ -648,14 +661,9 @@ public final class Tests extends Instrumentation {
         SystemClock.sleep(1500);
         picture("shown");
         StringBuilder windows = new StringBuilder();
-        AccessibilityWindowInfo keyboard = null;
-        for (AccessibilityWindowInfo window : ui.getWindows()) {
-            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
-                keyboard = window;
-                describe(window.getRoot(), "", windows);
-            }
-        }
+        AccessibilityWindowInfo keyboard = keyboardWindow();
         check(keyboard != null, "no keyboard among the windows");
+        describe(keyboard.getRoot(), "", windows);
         Log.i("Tests", windows.toString());
         for (String letter : new String[] {"h", "e", "l", "l", "o"}) {
             tapOn(letter);
@@ -894,6 +902,11 @@ public final class Tests extends Instrumentation {
         describe(ui.getRootInActiveWindow(), "", tree);
         Log.i("Tests", tree.toString());
         until("it is saved", () -> {
+            if (keyboardWindow() != null) {
+                // It may cover the button.
+                ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                SystemClock.sleep(1000);
+            }
             AccessibilityNodeInfo recent = anywhere("Recent");
             if (recent != null && recent.isVisibleToUser()) {
                 // Nothing can be saved there. The menu may stay open, until somebody taps next to it.

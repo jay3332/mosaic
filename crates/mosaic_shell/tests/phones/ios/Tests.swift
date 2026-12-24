@@ -224,28 +224,48 @@ final class Tests: XCTestCase {
         waitFor("Key(", "pressed: true, named: Left")
         app.typeKey("c", modifierFlags: .command)
         waitFor("Key(", "character: \"c\"", "shortcut: true")
+        waitFor("Modifiers(", "meta: false")
         app.typeKey("v", modifierFlags: .command)
         waitFor("notice Clipboard", "copied ")
     }
 
     func testDialogs() {
         start()
-        for (key, name) in [("o", "open"), ("s", "save")] {
-            app.typeKey(key, modifierFlags: .command)
+        app.typeKey("s", modifierFlags: .command)
+        waitFor("dialog RequestId")
+        press("Save", "save")
+        waitFor("notice Dialog", "probe.png")
+        // What was saved is among the last ones, which this shows first.
+        for name in ["Open", "Cancel"] {
+            app.typeKey("o", modifierFlags: .command)
             waitFor("dialog RequestId")
-            let cancel = app.buttons["Cancel"].firstMatch
-            let there = cancel.waitForExistence(timeout: 20)
-            Thread.sleep(forTimeInterval: 1)
-            picture(name)
-            guard there else {
-                print(app.debugDescription)
-                return XCTFail("no button to cancel it")
+            if name == "Open" {
+                let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'probe'")).firstMatch
+                if !file.waitForExistence(timeout: 20) {
+                    print(app.debugDescription)
+                    return XCTFail("the file isn't there")
+                }
+                file.tap()
             }
-            cancel.tap()
-            waitFor("notice Dialog", "[]")
+            press(name, name.lowercased())
+            waitFor("notice Dialog", name == "Open" ? "probe.png" : "[]")
         }
         Thread.sleep(forTimeInterval: 1)
         shows("after the dialogs")
+    }
+
+    /// A button of a dialog, after a picture of it.
+    private func press(_ name: String, _ picture: String) {
+        let button = app.buttons[name].firstMatch
+        let there = button.waitForExistence(timeout: 20)
+        Thread.sleep(forTimeInterval: 1)
+        self.picture(picture)
+        if there {
+            button.tap()
+        } else {
+            print(app.debugDescription)
+            XCTFail("no button \(name)")
+        }
     }
 
     func testTurning() {

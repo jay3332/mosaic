@@ -22,7 +22,7 @@ use super::view::{Controller, View, key};
 use crate::assist::{Activation, Status};
 use crate::event::{Button, Event, Key, PointerPhase, WindowState};
 use crate::geometry::{Insets, Metrics, Size};
-use crate::key::{Modifiers, NamedKey};
+use crate::key::{Modifiers, NamedKey, Physical};
 use crate::options::{TextInput, WindowId, WindowOptions};
 use crate::reactor::{self, Item};
 use crate::shell::RawWindow;
@@ -46,6 +46,8 @@ pub(super) struct Window {
     touches: RefCell<Vec<(*const UITouch, u32)>>,
     button: Cell<Option<Button>>,
     pub(super) modifiers: Cell<Modifiers>,
+    /// The modifier keys that are down, because the two sides are one for the system.
+    held: RefCell<Vec<Physical>>,
     /// The text system is getting keys that were dealt with here.
     passing: Cell<bool>,
     #[cfg(feature = "accessibility")]
@@ -101,6 +103,7 @@ impl Window {
             touches: RefCell::default(),
             button: Cell::new(None),
             modifiers: Cell::default(),
+            held: RefCell::default(),
             passing: Cell::new(false),
             #[cfg(feature = "accessibility")]
             adapter: RefCell::new(None),
@@ -386,6 +389,28 @@ impl Window {
         self.button.get().unwrap_or(Button::Primary)
     }
 
+    /// When a modifier key is released, the system still says that it is held, and nothing else comes after that.
+    fn hold(&self, key: &mut Key) {
+        use Physical::{
+            AltLeft, AltRight, ControlLeft, ControlRight, MetaLeft, MetaRight, ShiftLeft,
+            ShiftRight,
+        };
+        let (sides, flag) = match key.physical {
+            ShiftLeft | ShiftRight => ([ShiftLeft, ShiftRight], &mut key.modifiers.shift),
+            ControlLeft | ControlRight => ([ControlLeft, ControlRight], &mut key.modifiers.control),
+            AltLeft | AltRight => ([AltLeft, AltRight], &mut key.modifiers.alt),
+            MetaLeft | MetaRight => ([MetaLeft, MetaRight], &mut key.modifiers.meta),
+            _ => return,
+        };
+        let mut held = self.held.borrow_mut();
+        held.retain(|&k| k != key.physical);
+        if key.pressed {
+            held.push(key.physical);
+        }
+        *flag = sides.iter().any(|side| held.contains(side));
+        key.shortcut = key.modifiers.shortcut();
+    }
+
     /// Keys were pressed or released. With `typing` a text field has the focus. True if the system needn't see them.
     pub(super) fn on_presses(&self, presses: &NSSet<UIPress>, pressed: bool, typing: bool) -> bool {
         if self.passing.get() {
@@ -393,10 +418,11 @@ impl Window {
         }
         let mut done = true;
         for press in presses {
-            let Some(key) = key(self.mtm, press, pressed) else {
+            let Some(mut key) = key(self.mtm, press, pressed) else {
                 done = false;
                 continue;
             };
+            self.hold(&mut key);
             self.set_modifiers(key.modifiers);
             let types = matches!(
                 key.named,
@@ -445,6 +471,7 @@ impl Window {
     pub(super) fn on_focus(&self, on: bool) {
         if !on {
             super::repeat(None);
+            self.held.borrow_mut().clear();
             self.set_modifiers(Modifiers::default());
         }
         self.event(Event::Focus(on));

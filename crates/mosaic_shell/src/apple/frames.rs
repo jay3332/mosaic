@@ -65,8 +65,8 @@ impl Frames {
         self.link.replace(Some(link));
     }
 
-    /// How many pictures a second the display can show. Those that can do more than 60 only do it for programs that ask. This is possible from
-    /// iOS 15 on, which wants an entry in `Info.plist` too, and always where macOS has links.
+    /// How many pictures a second the display can show. A phone that can do more than 60 only does it for programs that ask, which is possible
+    /// from iOS 15 on and wants an entry in `Info.plist` too. Macs don't say what they do without being asked.
     pub(super) fn set_rate(&self, most: f32) {
         #[repr(C)]
         struct Rates(f32, f32, f32);

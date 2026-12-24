@@ -90,15 +90,15 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 | X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens, or in GNOME or KDE. |
 | Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
 | macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
-| iOS 26 simulator, an iPhone | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, dialogs that are cancelled, accessibility. Never on a real phone or an iPad. |
-| Android 7 and 15 emulators (API 24 and 35) | The same, and a pen, a mouse, sizes and scales that change, the back gesture, a process that the system ends, files that are chosen, exploring by touch. Never on a real phone. |
+| iOS 26 simulator, an iPhone | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on a real phone or an iPad. |
+| Android 7 and 15 emulators (API 24 and 35) | The same, and a pen, a mouse, sizes and scales that change, the back gesture, a process that the system ends, exploring by touch. Never on a real phone. |
 | Linux on arm64, riscv64, 32-bit x86, musl; FreeBSD | Type-checked. |
 
 The tests compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.25, 1.5, 2 and 3; count the work of a
 waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus on X11, the Wayland protocol
 on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, files dragged from a GTK window, two windows that
 animate, dialogs and preferences, light and dark, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
-Windows also has fingers and pens that the system plays, macOS a second display with 2 pixels in a point and 120 Hz.
+Windows also has fingers and pens that the system plays and a display whose scale changes, and macOS a second one with 2 pixels in a point.
 
 ### What still needs a person
 
@@ -111,7 +111,7 @@ lines list the environment variables that make it run by itself, and its keys.
 - **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
 - **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
 - **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with split screen, a mouse and
-  files, text and links dragged in, choosing files in dialogs.
+  files, text and links dragged in.
 - **Android**: a real phone with its speed and its vendor's changes, dragging files in, split screen, a folding screen (the tests only change the size).
 
 ### Running the tests
