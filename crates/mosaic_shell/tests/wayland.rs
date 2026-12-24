@@ -231,14 +231,19 @@ fn input_methods_compose_delete_and_commit() {
     user.compose(None, (0, 0), Some("你好"));
     probe.wait_for(&["Commit { text: \"你好\", replace: None }"]);
     probe.wait_for(&["text \"你好\""]);
-    until("the input method sees the new text", || {
-        user.sync();
-        user.surrounding == Some(("你好".into(), 6, 6))
-    });
+    // What it says before that is about the old text, and the server throws it away.
+    let sees = |user: &mut User, text: &str| {
+        until("the input method sees the new text", || {
+            user.sync();
+            user.surrounding == Some((text.into(), 6, 6))
+        });
+    };
+    sees(&mut user, "你好");
     // Deletes the last character and puts another in its place.
     user.compose(None, (3, 0), Some("们"));
     probe.wait_for(&["Commit { text: \"们\", replace: Some(3..6) }"]);
     probe.wait_for(&["text \"你们\""]);
+    sees(&mut user, "你们");
     user.compose(Some(("x", -1, -1)), (0, 0), None);
     probe.wait_for(&["Preedit { text: \"x\", cursor: None }"]);
     user.compose(None, (0, 0), None);
