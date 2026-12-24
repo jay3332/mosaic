@@ -6,8 +6,8 @@ This chapter says how a program is made of packages and modules, what they share
 
 == Packages and modules <declarations-modules>
 
-A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos`.
-Each `.mos` file is a module (#sec("lexical")). A package that is a single file has only this module, and no dependencies.
+A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos` or `.mosaic`.
+Each file whose name ends like this is a module (#sec("lexical")). A package that is a single file has only this module, and no dependencies.
 
 `mosaic.toml` is a TOML file:
 
@@ -25,9 +25,9 @@ An implementation can have more keys, and must reject the ones that it doesn't k
 
 #error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, has one that isn't known, or has a value of the wrong form.]
 
-The path of a module is its place below the source root, with `.` between the names and without `.mos`: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
+The path of a module is its place below the source root, with `.` between the names and without the ending: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
 
-#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case.]
+#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case, or only in their endings.]
 
 The program is the package that is built, its dependencies, their dependencies, and the standard library. All modules in it are checked, whether something imports them or not.
 
