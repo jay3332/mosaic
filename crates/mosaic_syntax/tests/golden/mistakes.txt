@@ -1757,6 +1757,16 @@ component A { event save  "a" }
 ---
 component A { event save()  "a" }
 
+=== watch of two with an arrow
+component A { watch a, b => c()
+"a" }
+---
+1:21 error syntax.watch at `a, b`: several values are watched together as `watch (a, b)`
+    fix (Certain): add parentheses
+---
+component A { watch (a, b) => c()
+"a" }
+
 === watch of two
 component A { watch a, b { c() }  "a" }
 ---

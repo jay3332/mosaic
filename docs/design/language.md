@@ -307,7 +307,7 @@ component TrackList {
 | `computed name[: T] = e` | Pure and cached; always up to date when read |
 | `async computed name = e` | `e` is a call to an async function. Gives `Load<T, E>` (`E` is `never` if the function returns no `Result`). Reruns when its inputs change, cancelling the old run. Has `.value` (the last `ready` value, kept while reloading) and `.reload()` |
 | `consume name` | Reads a context, or uses a service anywhere in the component |
-| `watch e [needs …] { … }` | Runs after `e` changes, cancelling its previous run. Doesn't run at creation |
+| `watch e [needs …] { … }` or `watch e => s` | Runs after `e` changes, cancelling its previous run. Doesn't run at creation |
 | `mount [needs …] { … }` | Runs once after the first layout. `defer` inside runs when the instance is removed |
 | `semantics(role: …, label: …)` | Accessibility of the root view |
 | `func`, `async func` | Local helpers that may read and write state |

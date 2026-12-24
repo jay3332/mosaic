@@ -369,6 +369,25 @@ component A {
   Text("$n")
 }
 
+## watch with one statement
+async func save(text: string) needs { clock } { await clock.sleep(1s) }
+component A {
+  consume clock
+  state size = 1
+  state twice = 2
+  state text = ""
+  watch size => twice = size * 2
+  watch (size, twice) => print("$size $twice")
+  watch text => await save(text)
+  watch text => save(text)
+  watch text => { twice += 1 }
+  watch text => size + 1
+  watch text => none_such()
+  Text("$twice $text", on click => size += 1)
+}
+>> warning statement.unused 12:17 `size + 1`: nothing uses this value, and making it does nothing else
+>> name.unknown 13:17 `none_such`: there is no name `none_such` here
+
 ## what can't be watched
 struct Action { run: () -> void }
 component A {

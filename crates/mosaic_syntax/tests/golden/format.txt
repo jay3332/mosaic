@@ -280,6 +280,9 @@ export component Player<T:Equatable>{
   async computed lyrics = await net.get(track.id)
   consume theme
   watch track.id { reload() }
+  watch  query=>open=true
+  watch (query,open) needs {net} =>{ b() }
+  watch track.id needs {net}=>b()
   mount { a() }
 
   mount needs {net} { b() }
@@ -301,6 +304,9 @@ export component Player<T: Equatable> {
   async computed lyrics = await net.get(track.id)
   consume theme
   watch track.id { reload() }
+  watch query => open = true
+  watch (query, open) needs { net } { b() }
+  watch track.id needs { net } => b()
   mount { a() }
 
   mount needs { net } { b() }

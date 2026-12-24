@@ -330,7 +330,7 @@ Services are consumed and provided in the same way. #Sec("async-services") and #
 
 == Watch and mount <components-effects>
 
-`watch e { … }` runs its block after the value of `e` has changed. `mount { … }` runs its block once, after the instance has appeared.
+`watch e { … }` or `watch e => s` runs its block or statement after the value of `e` has changed. `mount { … }` runs its block once, after the instance has appeared.
 
 *Watch.*
 + When the instance is made, the value of `e` is remembered, and nothing runs. If `e` needs the size of the instance, this happens as soon as the size is known (#sec("execution-size")).

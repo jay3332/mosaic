@@ -408,12 +408,16 @@ impl Parser<'_> {
             T::Watch if self.at_prefix() => {
                 self.bump();
                 let from = self.tok.span.start;
-                let mut value = self.beside(|p| p.head(|p| p.expr_after("`watch`")));
+                let mut value = self.watched("`watch`");
                 if self.at(T::Comma) && self.same_line() {
                     value = self.watch_several(value, from);
                 }
                 let needs = self.optional_needs();
-                let body = self.beside(Self::block);
+                let body = if self.eat(T::FatArrow) {
+                    self.arrow_body().0
+                } else {
+                    self.beside(Self::block)
+                };
                 let kind = MemberKind::Watch { value, needs, body };
                 out.push(self.finish_member(start, &mut docs, kind));
             }
@@ -790,12 +794,22 @@ impl Parser<'_> {
         true
     }
 
+    /// A value after `watch`, where `=>` starts what to do and never a lambda.
+    fn watched(&mut self, after: &str) -> crate::ast::Expr {
+        let ctx = super::Ctx {
+            head: true,
+            guard: true,
+            ..self.ctx
+        };
+        self.beside(|p| p.within(ctx, |p| p.expr_after(after)))
+    }
+
     /// `watch a, b { … }`, at `,`.
     #[cold]
     fn watch_several(&mut self, first: crate::ast::Expr, start: u32) -> crate::ast::Expr {
         let mut parts = vec![first];
         while self.eat(T::Comma) {
-            parts.push(self.beside(|p| p.head(|p| p.expr_after("`,`"))));
+            parts.push(self.watched("`,`"));
         }
         let end = self.prev.span.end;
         let edits = vec![self.edit(start, start, "("), self.edit(end, end, ")")];
