@@ -10,7 +10,8 @@ use crate::path::{MAX_LINES, Outline, TOLERANCE};
 use crate::raster::is_beside;
 use crate::wide::{Map, Pos};
 
-/// With more dashes than this, and less than a pixel for each, a line is drawn without gaps.
+/// With more dashes than this, a line is drawn without gaps where each has less than a pixel, or where so many are near
+/// enough to be seen.
 pub(crate) const MANY_DASHES: f64 = 100_000.0;
 
 /// The most dashes whose places can still be computed. Lines that are longer are drawn without gaps.
@@ -243,7 +244,15 @@ impl<'a> Stroker<'a> {
             direction = step * (1.0 / length);
             let start = end;
             end += length;
-            if dashes > MANY_DASHES && length / pattern.period > self.m.turn(step).length() {
+            // Where dashes may be seen. A little more, for rounding.
+            let (seen_from, seen_to) = self
+                .visible(from.at, to.at)
+                .map(|(a, b)| (start + a * length, start + b * length + 1e-12 * end))
+                .unwrap_or((end, start));
+            // Very thick lines can be seen from so far away that the second one is true.
+            let small = length / pattern.period > self.m.turn(step).length();
+            let many = (seen_to - seen_from) / pattern.period > MANY_DASHES;
+            if dashes > MANY_DASHES && (small || many) {
                 // No gaps along this part, and after it whatever comes there.
                 if !on {
                     dash.push(*from);
@@ -259,11 +268,6 @@ impl<'a> Stroker<'a> {
                 }
                 continue;
             }
-            // Where dashes may be seen. A little more, for rounding.
-            let (seen_from, seen_to) = self
-                .visible(from.at, to.at)
-                .map(|(a, b)| (start + a * length, start + b * length + 1e-12 * end))
-                .unwrap_or((end, start));
             loop {
                 if !on {
                     // Dashes that can't be seen are left out.
@@ -776,6 +780,15 @@ mod tests {
         for dash in [&[0.0_f32, 0.0][..], &[f32::NAN], &[f32::INFINITY], &[1e-9]] {
             check(&path, &stroke(dash, 0.0), 400.0);
         }
+        // So thick that all of its 600 million dashes could be seen. They must not be drawn one by one.
+        let far = line(&[(0.0, 0.0), (0.0, 3e9)], false);
+        let thick = Stroke {
+            width: 1e30,
+            ..stroke(&[5.0], 0.0)
+        };
+        let start = std::time::Instant::now();
+        area(&far, &thick);
+        assert!(start.elapsed().as_secs() < 5);
         let dots = Stroke {
             cap: Cap::Round,
             ..stroke(&[0.0, 25.0], 0.0)
