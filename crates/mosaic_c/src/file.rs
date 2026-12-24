@@ -63,11 +63,8 @@ impl Homes {
                 } else {
                     "std".to_owned()
                 };
-                let stem = path
-                    .rsplit(['/', '\\'])
-                    .next()
-                    .unwrap_or("")
-                    .trim_end_matches(".mos");
+                let name = path.rsplit(['/', '\\']).next().unwrap_or("");
+                let stem = mosaic_base::source::without_ending(name).unwrap_or(name);
                 let stem = crate::names::plain(stem);
                 names.push(if parts > 1 {
                     format!("{stem}_{}_{part}.c", file.0)

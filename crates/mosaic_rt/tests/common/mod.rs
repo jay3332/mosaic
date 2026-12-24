@@ -126,7 +126,24 @@ pub fn program(source: &Path) -> Option<PathBuf> {
         .arg(&out)
         .arg(source)
         .args(core_objects(compiler));
-    command.arg(library()).args(["-lm", "-ldl", "-lpthread"]);
+    command.arg(library());
+    if cfg!(target_os = "macos") {
+        command.args(["-liconv", "-lobjc"]);
+        for name in [
+            "AppKit",
+            "CoreFoundation",
+            "CoreGraphics",
+            "Foundation",
+            "IOSurface",
+            "Metal",
+            "QuartzCore",
+            "UserNotifications",
+        ] {
+            command.args(["-framework", name]);
+        }
+    } else {
+        command.args(["-lm", "-ldl", "-lpthread"]);
+    }
     run_compiler(&mut command, source);
     Some(out)
 }
