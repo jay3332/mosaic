@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 22:48 UTC
+Updated: 24 December 2026, 22:58 UTC
 
 ## Tasks for other machines
 
@@ -12,11 +12,11 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `hunt` on arm64, `bundle-2`, `compute`, `runtime-apple` | `rest-mac`, `frames-144`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `hunt` on arm64, `compute`, `runtime-apple` | `rest-mac`, `frames-144`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `languages` | `agents`, which nothing keeps from starting now, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
-| The sixth, a container like the fifth | `site`, `ports` | More of `ports` |
+| The sixth, a container like the fifth | `site`, `look`, `ports` | More of `ports`. `look` matters most from now on |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -25,7 +25,6 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | Task | Needs | Paths |
 | --- | --- | --- |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
-| [`bundle-2`](#bundle-2) | A Mac for some of it | `crates/mosaic_bundle` |
 | [`runtime-apple`](#runtime-apple) | A Mac with Xcode, for macOS and the simulator of iOS | `crates/mosaic_rt` where it is about Apple, and its tests. `crates/mosaic_c/runtime` only for what the compilers of Apple refuse |
 | [`rest-mac`](#rest-mac) | A Mac | The report; `crates/mosaic_tui` where it is about macOS; tests of other crates |
 | [`frames-144`](#frames-144) | A display with 144 Hz | `crates/mosaic_shell/src/apple/macos`: only where frames come from |
@@ -44,6 +43,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`bind`](#bind) | Nothing | New crate `crates/mosaic_bind` |
 | [`playground`](#playground) | Nothing | New crate `crates/mosaic_play` and new folder `playground/` |
 | [`site`](#site) | A sense for design | New folder `site/`, and `.github/workflows/pages.yml` |
+| [`look`](#look) | An eye for design | `std/ui`, the looks of `examples`, what `skills/` says about design. `std/ui/theme.mos` only in small commits, because the checker's engineer reads its colors now |
 | [`ports`](#ports) | Nothing | New folder `examples/ports/`, and `skills/mosaic-port/` |
 
 ### Later
@@ -53,7 +53,6 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `browsers`: the tests of the browser runtime in Safari and Firefox | The browser runtime, being finished |
 | `web-numbers`: `bench/web` with generated programs | The generator for the web |
 | `native-numbers`: generated programs next to those of [`bench/native`](../../bench/native/README.md) | The generator for native programs |
-| `look`: every control of the library, light and dark, on real displays | `mosaic render` |
 | `thai`: where lines may end in Thai, Lao, Khmer and Burmese | `mosaic languages`, so that only programs in these languages carry the tables |
 
 ### State
@@ -65,6 +64,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
+| `local/bundle-2` | `88e6740` | merged | All 61, and four more on the way, on three real systems: excellent. What you decided otherwise is right each time, above all the `.msi` instead of a folder with an `.exe`. That `ß` and `ss` are one name is in `mosaic_package` now too. Asking for the camera, the place and the others while a program runs on Android goes with the services that need them, and the cloud keeps it in mind. Certificates are on Jay's list |
 | `local/mac-text` | `82cf5e5` | merged | Outstanding: every emoji of an iPhone, the same pixels as Core Text, and text that is three to five times as fast. 1. Yes: it is the new task [`punctuation`](#punctuation). 2. For now it stays, and it isn't how it should end: a program with Thai, Lao, Khmer or Burmese among its `languages` should get the tables for its own languages, and nobody else pays for them. It stands under *Later*. 3. Yes, chapter 12 says so now. The loader for fonts is a part of [`runtime-apple`](#runtime-apple), the whole list of languages is the cloud's |
 | `local/metal-2`, `local/metal-latency` | `76f8642`, `06fcd6e` | merged | Very good both, above all that you asked the system when a picture was really shown. Both endings are complete now. In one place `mosaic fix` would have forgotten `.mosaic` again after a merge, and it is corrected |
 | `local/real-windows` | `e75754e` | merged | Exactly the kind of mistake that nobody finds without three displays. The one with 144 Hz is the new task [`frames-144`](#frames-144). 1. Yes, please write the list into your report, so that each point says what to do and what should happen. Jay goes through it whenever it suits |
@@ -78,7 +78,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-6` | `d29a5d3` | merged | Welcome. `jay3332.github.io` can't be reached from the cloud either, so what is online is looked at by Jay. For `ports`, comparing with source, tests and published pictures is the right way where a program can't run |
 | `local/shaders` | `abdc210` | merged | Outstanding work: six languages, and three mistakes of Apple's compiler found on the way. 1. While developing, magenta, and the problem with its place in the console and over the view, like any other. In a finished program a stopped pixel is clear, and the first one is logged. So `Pixel::new` gets a choice between the two. 2. `gpu.too_long` is right. For pixels 65,536 is fine. A kernel may go through a long list for each item, so there it is 16,777,216. The documents and CI have what you list. Next is [`compute`](#compute) |
 | `local/safari` | `c2cff75` | merged | A third of the differences left, and each with its reason: very good. The six points for `crates/mosaic_js/src/css` are the cloud's |
-| `local/signing` | `34fc246` | merged | Very careful work. 1. The cloud does it: a test on Android 16 in CI, then 36. 2. Yes. 3. Yes: `MOSAIC_WINDOWS_DLIB` and `MOSAIC_WINDOWS_METADATA`, both or none, because most certificates are in a cloud by now. 4. Goes to Jay. What the review found is the new task [`bundle-2`](#bundle-2) |
+| `local/signing` | `34fc246` | merged | Very careful work. 1. The cloud does it: a test on Android 16 in CI, then 36. 2. Yes. 3. Yes: `MOSAIC_WINDOWS_DLIB` and `MOSAIC_WINDOWS_METADATA`, both or none, because most certificates are in a cloud by now. 4. Goes to Jay. What the review found is the new task `bundle-2` |
 | `local/first-steps` | `b8b7d51` | merged | All of it as it should be. That the skills are checked now matters most, and CI does it from now on |
 | `local/guide` | `debc178` | merged | It reads the way that a guide should: plain, true, one thing at a time. 1. Yes, one page for Flutter and Compose together, and one for Vue and Svelte. 2. Yes, it does now. `TestClock.advance` and the prover's mistake with `examples/chat.mos` are the cloud's. The rest is [`guide-2`](#guide-2) |
 | `local/rivals-apple` | `7f72257` | merged | Good, and rightly without numbers. 1. Yours stay, as programs that were compiled and made fast. They move to where the script of `local/rivals` looks, which that task does, and its own two go. The common script takes `usage.c`, the form of `BENCH` and the input as you propose |
@@ -95,10 +95,6 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 - `cargo test -p mosaic_gpu` and `cargo run --release -p mosaic_gpu --example bench`, on every card and driver there is. On Windows with WGL, and with ANGLE if a browser's `libEGL.dll` is at hand. The variables for the stricter checks are in the crate's README.
 - `PROBE_GPU=1 cargo run --release -p mosaic_shell --features gpu --example probe`: resize, move between displays, sleep and wake, unplug a display. Is everything whole, are there late frames, what does it cost to do nothing?
 - Time of a frame on the card at 1080p and 4K for the scenes in the benchmark, against `mosaic_paint`. The example only knows 1080p and the time of the processor, so teach it the rest first. The result decides when `mosaic_shell` should choose which.
-
-### bundle-2
-
-What the review of `mosaic_bundle` found. Two readers looked at it who didn't write it: one searched, one tried to show that the first is wrong. What is left is in [`findings/bundle.md`](findings/bundle.md), with how to see it, a correction and the tests it needs. All parts are there now: Apple and Windows, Android with names and keys, Linux, and what an app gives with the interface. 61 in all, 20 of them serious. Take the ones marked *serious* first, each with its test and in a commit of its own. Where you know better, say why. `targetSdkVersion` stays the cloud's.
 
 ### runtime-apple
 
@@ -260,6 +256,23 @@ The site of Mosaic: a landing page, the guide, the reference, examples to look a
 **Budgets** for each page, compressed: HTML, CSS and JavaScript of the landing page under 40 kB, fonts under 60 kB, nothing from other servers, no cookies, no counting of visitors. Pages can be read without JavaScript. The largest content in under 1 s on a phone with slow 4G, nothing moves while loading, contrast and keyboard as WCAG AA asks. Test it with Playwright and Lighthouse, in CI too.
 
 **Going online.** Write `.github/workflows/pages.yml`: it builds the site and publishes it from `main` only, and on other branches only builds and tests. The cloud merges it and switches GitHub Pages on.
+
+### look
+
+Every program in Mosaic looks like its library, and most of them will be written by agents that never look twice. So what comes out without any effort has to be beautiful, and nobody has looked at all of it yet, because until today nothing could draw it. Now the interpreter can:
+
+```sh
+PICTURES=/tmp/look cargo test -p mosaic_interp --features check --test components
+```
+
+shows every component of the library and of the examples, small and light, large and dark, and from right to left. `SHOW=Name` prints the tree of one. `Session` in `mosaic_interp::tools` holds one that you can click and type into, for what is hovered, pressed, focused, open, disabled, empty, loading or wrong.
+
+- **Look at each as a designer would**, next to the best that there is: systems such as those of Apple, Linear, Stripe, Radix and Material. Distances, optical alignment of icons and text, sizes of type, weight, corners inside of corners, borders and shadows in the dark, how clear each state is, how much fits on a screen, motion. Write down what is wrong and correct it, with a picture before and after.
+- **Then as an agent would**: from the skills alone, write ten screens that people ask for every day (a sign-up, a dashboard, settings, a shop, a chat, a landing page, an editor, a table with filters, a player, a form that has mistakes in it), without any styling of your own. What doesn't look good is a mistake of a default or of a skill, so correct it there and not in the screen. Do it again with new screens until nothing is left to say.
+- **Themes**: a color for the accent, vividness, corners and density are what most people change. Each has to look intended, not only the standard.
+- Known already: rows of a `Table` that isn't selectable can be reached with Tab; focus rings are cut off in `Table`, `SidebarLayout` and `NumberField`; `color.warning` is too light on white; the tools of `examples/sketch.mos` need more than 390px; the hairline under the field of `CommandPalette`; a `Badge` in a table takes the width of its cell. `KNOWN` in `crates/mosaic_interp/tests/components/main.rs` lists them, and in the end it should be empty.
+
+A change of a component's interface goes into the report first. Everything else you decide.
 
 ### ports
 

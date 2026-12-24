@@ -56,11 +56,12 @@ fn compile_function(source: Source<'_>, id: FuncId, mount: bool) -> Result<Chunk
         let this = source.facts.repr(func.locals.raw[captures].ty);
         c.chunk.result_at = u16::from(this.is_number() == c.ret.is_number() && c.ret != Repr::Void);
     }
-    for local in captures..captures + params {
-        let register = c.local(LocalId(local as u32));
+    let locals = func.locals.iter_enumerated();
+    for (id, local) in locals.skip(captures).take(params) {
+        let register = c.local(id);
         c.chunk.params.push(match register {
             Register::None => Repr::Void,
-            _ => source.facts.repr(func.locals.raw[local].ty),
+            _ => source.facts.repr(local.ty),
         });
     }
     for local in 0..captures {
