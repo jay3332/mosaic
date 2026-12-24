@@ -64,6 +64,8 @@ pub(crate) struct Tag {
     pub region: Option<String>,
     /// The region as it was written.
     written: Option<String>,
+    /// Where the person lives, if that is another one: `FR` in `pt-PT-u-rg-frzzzz`.
+    home: Option<String>,
     hours: Option<String>,
     first_day: Option<String>,
 }
@@ -131,6 +133,7 @@ impl Tag {
             base,
             region,
             written,
+            home: keep("rg").and_then(|rg| Some(rg.get(..2)?.to_ascii_uppercase())),
             hours: keep("hc"),
             first_day: keep("fw"),
         })
@@ -170,7 +173,7 @@ impl Tag {
 
     /// The tag with the region of a person, and with what they have set for hours and weeks.
     fn in_region(&self, chosen: Option<&Tag>, wanted: &[Tag]) -> String {
-        let home = wanted.iter().find_map(|tag| tag.written.as_ref());
+        let home = (wanted.iter()).find_map(|tag| tag.home.as_ref().or(tag.written.as_ref()));
         let mut out = self.base.clone();
         let mut more = String::new();
         // Portuguese as in Portugal stays that for somebody in France: only weeks and hours are French.

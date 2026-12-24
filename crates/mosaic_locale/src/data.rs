@@ -1,6 +1,8 @@
 //! The tables of all languages, and making those of a program from them. For tools: a program has only its own.
 
+use crate::Languages;
 use crate::choose::Tag;
+use crate::table::base;
 
 const TABLES: &str = include_str!("../data/cldr.txt");
 const NAMES: &str = include_str!("../data/names.txt");
@@ -203,6 +205,57 @@ pub fn rules(languages: &[&str]) -> String {
     out
 }
 
+/// The names of languages in the form that [`Languages::name`] wants, to be added to their rules.
+pub fn names(languages: &[&str]) -> String {
+    let bases: Vec<&str> = languages
+        .iter()
+        .filter_map(|tag| language_of(tag))
+        .collect();
+    let mut out = String::new();
+    for (tag, name) in NAMES.lines().filter_map(|line| line.split_once('=')) {
+        if bases.contains(&base(tag)) {
+            out.push_str(&["name ", tag, " ", name, "\n"].concat());
+        }
+    }
+    out
+}
+
+/// Languages with everything that there is about them, for programs that run without being built. Those without a table are left
+/// out, and with none at all it is English.
+pub fn whole(languages: &[&str]) -> Languages {
+    let mut tags: Vec<&str> = languages.to_vec();
+    tags.retain(|tag| table(tag).is_some());
+    if tags.is_empty() {
+        tags.push("en");
+    }
+    let tables = tags
+        .iter()
+        .filter_map(|tag| Some((String::from(*tag).into(), table(tag)?)));
+    Languages::new(rules(&tags) + &names(&tags), tables.collect())
+}
+
+/// What a function of the standard library needs, by its name there. Nothing for those that need no table.
+pub fn uses_of(function: &str) -> &'static [Use<'static>] {
+    match function {
+        "number_text" | "read_number" | "percent_text" => &[Use::Numbers],
+        "compact_text" => &[Use::Compact],
+        "money_text" => &[Use::Money],
+        // The units themselves are found out by who asks.
+        "unit_text" => &[Use::Numbers, Use::Plural],
+        "duration_text" => &[Use::Durations],
+        "list_text" => &[Use::Lists],
+        "date_text" => &[Use::Dates],
+        "dates_text" => &[Use::DateRanges],
+        "time_text" | "locale_has_24_hours" => &[Use::Times],
+        "times_text" => &[Use::TimeRanges],
+        "moment_text" => &[Use::Dates, Use::Times],
+        "weekday_text" | "locale_first_weekday" | "locale_is_weekend" => &[Use::Weeks],
+        "month_text" => &[Use::Dates],
+        "ago_text" | "days_ago_text" => &[Use::Ago],
+        _ => &[],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +276,42 @@ mod tests {
         assert_eq!(name("de-AT"), Some("Österreichisches Deutsch"));
         assert_eq!(name("pt-BR"), Some("Português"));
         assert!(regions("de").contains(&"AT"));
+    }
+
+    /// `en-US` is written as `en`, and not as English is in the rest of the world.
+    #[test]
+    fn a_language_is_that_of_its_usual_region() {
+        let day = Date {
+            year: 2026,
+            month: 1,
+            day: 24,
+        };
+        let evening = crate::Time {
+            hour: 18,
+            minute: 5,
+            second: 0,
+        };
+        // Arabic without a region is that of the whole world, with other digits than in Egypt.
+        for language in languages().filter(|language| *language != "ar") {
+            let (own, script) = language.split_once('-').unwrap_or((language, ""));
+            let usual = RULES.lines().find_map(|line| {
+                let (script_there, region) = line
+                    .strip_prefix("usual ")?
+                    .strip_prefix(own)?
+                    .strip_prefix('-')?
+                    .split_once('-')?;
+                (script.is_empty() || script == script_there).then_some(region)
+            });
+            let tag = [language, "-", usual.unwrap_or("")].concat();
+            let whole = table(language).unwrap_or("");
+            let texts = |tag: &str| {
+                let locale = Locale::new(whole, tag);
+                let dates = DateStyle::ALL.map(|style| locale.moment(day, evening, style));
+                let money = locale.money("-1234567.50", "USD");
+                (dates, money, locale.first_weekday(), locale.weekend())
+            };
+            assert_eq!(texts(language), texts(&tag), "{tag}");
+        }
     }
 
     #[test]

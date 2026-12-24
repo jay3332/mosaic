@@ -156,6 +156,14 @@ pub(crate) fn region(tag: &str) -> Option<&str> {
         })
 }
 
+/// `zh-Hant` in `zh-Hant-HK`: the language with its script.
+pub(crate) fn base(tag: &str) -> &str {
+    region(tag).map_or(tag, |region| {
+        let end = region.as_ptr().addr() - tag.as_ptr().addr();
+        &tag[..end - 1]
+    })
+}
+
 /// What stands after a key in the part of a tag that begins with `-u-`: `h23` for `hc`.
 pub(crate) fn extension<'t>(tag: &'t str, key: &str) -> Option<&'t str> {
     let (_, rest) = tag.split_once("-u-")?;
@@ -197,6 +205,7 @@ mod tests {
         assert_eq!(region("zh-Hant-HK"), Some("HK"));
         assert_eq!(region("es-419"), Some("419"));
         assert_eq!(region("en-u-hc-h23"), None);
+        assert_eq!([base("de"), base("zh-Hant-HK")], ["de", "zh-Hant"]);
         assert_eq!(extension("en-US-u-fw-mon-hc-h23", "hc"), Some("h23"));
         assert_eq!(extension("en-US-u-fw-mon-hc-h23", "fw"), Some("mon"));
         assert_eq!(extension("en-US-u-fw-mon", "hc"), None);

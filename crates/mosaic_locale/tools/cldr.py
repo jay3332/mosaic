@@ -555,8 +555,11 @@ def main():
             tables[region] = Table(own[region])
             above = parent(region)
             groups.setdefault((above, tuple(difference(tables[region], tables[above]))), []).append(region)
+        # A region that isn't listed gets what is usual in the world, so where that is another one, those like the language are listed.
+        if "001" in own and usual_region(tag) not in own:
+            groups.setdefault((None, ()), []).append(usual_region(tag))
         for (above, changes), names in groups.items():
-            if changes or above:
+            if changes or above or "001" in own:
                 out.append(f"@{' '.join(names)}{'<' + above if above else ''}")
                 out += changes
     text = "\n".join(out) + "\n"
