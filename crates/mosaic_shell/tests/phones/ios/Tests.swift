@@ -202,14 +202,14 @@ final class Tests: XCTestCase {
         picture("typed")
         // The system would like to highlight the word that it may correct, but doesn't know where it is.
         if let difference = difference() { XCTFail("while typing: \(difference)") }
-        // Not all keyboards have names for the keys without letters.
-        func press(_ name: String, _ text: String) {
+        // Those of iPads have no names for these keys. There they are pressed on the other keyboard.
+        func press(_ name: String, _ other: XCUIKeyboardKey) {
             let key = app.keyboards.keys[name]
-            if key.exists { key.tap() } else { app.typeText(text) }
+            if key.exists { key.tap() } else { app.typeKey(other, modifierFlags: []) }
         }
-        press("space", " ")
+        press("space", .space)
         until("the text is there") { lines().contains { $0.lowercased().hasPrefix("text \"hello ") } }
-        press("delete", XCUIKeyboardKey.delete.rawValue)
+        press("delete", .delete)
         until("a letter is gone") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"hello\"" }
         shows("above the keyboard")
         // The caret is the program's, so the system mustn't draw one that blinks.
@@ -353,10 +353,14 @@ final class Tests: XCTestCase {
         waitFor("Resized")
         Thread.sleep(forTimeInterval: 2)
         picture("smaller")
-        XCTAssertLessThan(app.frame.width, width - 100)
-        XCTAssertEqual(number("width", in: metrics()), app.frame.width, accuracy: 1)
-        XCTAssertEqual(number("height", in: metrics()), app.frame.height, accuracy: 1)
-        at(100, 300).tap()
+        // It goes on a little after the finger, and has sizes that it prefers.
+        let window = app.windows.firstMatch
+        print("a window of \(window.frame), before \(width) x \(height)")
+        XCTAssertLessThan(number("width", in: metrics()), width - 200)
+        XCTAssertLessThan(number("height", in: metrics()), height - 200)
+        XCTAssertEqual(number("width", in: metrics()), window.frame.width, accuracy: 1)
+        XCTAssertEqual(number("height", in: metrics()), window.frame.height, accuracy: 1)
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: 300)).tap()
         let line = waitFor("Pointer", "phase: Down")
         XCTAssertEqual(number("x", in: line), 100, accuracy: 1)
         XCTAssertEqual(number("y", in: line), 300, accuracy: 1)
