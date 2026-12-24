@@ -71,8 +71,8 @@ pub(super) enum Does {
         which: usize,
         args: Vec<Fixed>,
     },
-    /// A function of a service answers.
-    Answer { method: FuncId, value: Fixed },
+    /// Functions of services answer, one after the other. The program goes on after the last of them.
+    Answers(Vec<(FuncId, Fixed)>),
     /// Time passes.
     Time,
 }
@@ -260,11 +260,10 @@ impl Stage {
                     world.plan.push_back((call.method, answer));
                 }
             }
-            let words = run.step(step, given).map_err(|failed| match failed {
+            let mut words = run.step(step, given).map_err(|failed| match failed {
                 Failed::Else(_) => Failed::Else(index),
                 other => other,
             })?;
-            let mut words: Vec<String> = words.into_iter().collect();
             for call in &step.calls {
                 if let Some(answer) = &call.answer
                     && call.is_early
@@ -414,16 +413,13 @@ impl<'a> Run<'a> {
                     && args.zip(&planned.args).all(|(arg, plan)| arg.is_near(plan))
             });
         let cells = self.cells();
-        if std::env::var_os("MOSAIC_TRACE").is_some() {
-            eprintln!("TRACE step {step:?}\n  calls {:?}\n  cells {cells:?}", world.calls);
-        }
         same_calls
             && cells.len() == step.cells.len()
             && cells.iter().zip(&step.cells).all(|(a, b)| a.is_near(b))
     }
 
     /// Does one step, and says in words what that was.
-    fn step(&mut self, step: &Planned, given: &Given) -> Result<Option<String>, Failed> {
+    fn step(&mut self, step: &Planned, given: &Given) -> Result<Vec<String>, Failed> {
         let program = self.stage.program.clone();
         match &step.does {
             Does::Start => {
@@ -452,11 +448,11 @@ impl<'a> Run<'a> {
                     scale: 1.0,
                     insets: [0.0; 4],
                 });
-                Ok(None)
+                Ok(Vec::new())
             }
             Does::Frame => {
                 self.frame();
-                Ok(None)
+                Ok(Vec::new())
             }
             Does::Event {
                 event,
@@ -466,19 +462,22 @@ impl<'a> Run<'a> {
             } => {
                 let node = self.find(view, *which).ok_or(Failed::Else(0))?;
                 let name = name_of(self.scene(), node);
-                self.event(*event, node, &name, args).map(Some)
+                Ok(vec![self.event(*event, node, &name, args)?])
             }
-            Does::Answer { method, value } => {
-                let id = {
-                    let open = &self.world.borrow().open;
-                    let found = open.iter().position(|(_, func)| func == method);
-                    found.ok_or(Failed::Else(0))?
-                };
-                let (id, _) = self.world.borrow_mut().open.remove(id);
-                let answer = to_interp(&program, value, program.funcs[*method].ret)?;
-                let words = self.stage.answers(*method, value);
-                self.runtime.finished(id, Answer::Foreign(Ok(answer)));
-                Ok(Some(words))
+            Does::Answers(all) => {
+                let mut words = Vec::new();
+                for (method, value) in all {
+                    let id = {
+                        let open = &self.world.borrow().open;
+                        let found = open.iter().position(|(_, func)| func == method);
+                        found.ok_or(Failed::Else(0))?
+                    };
+                    let (id, _) = self.world.borrow_mut().open.remove(id);
+                    let answer = to_interp(&program, value, program.funcs[*method].ret)?;
+                    words.push(self.stage.answers(*method, value));
+                    self.runtime.finished(id, Answer::Foreign(Ok(answer)));
+                }
+                Ok(words)
             }
             Does::Time => {
                 let before = self.now;
@@ -497,7 +496,7 @@ impl<'a> Run<'a> {
                     Dim::Duration,
                     self.now - before,
                 );
-                Ok(Some(format!("wait {time}")))
+                Ok(vec![format!("wait {time}")])
             }
         }
     }

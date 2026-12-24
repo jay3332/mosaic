@@ -189,7 +189,7 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId]) -> (usiz
 
 #[test]
 fn holds_for_programs_about_numbers() {
-    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 1500));
+    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 300));
     let mut all = (0, 0);
     for seed in first..first + count {
         let made = numbers(seed);

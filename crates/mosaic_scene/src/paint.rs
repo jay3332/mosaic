@@ -303,6 +303,10 @@ impl Walk<'_> {
         if look.shadow.is_some() {
             filler.shadows(self.painter, look, shape, false);
         }
+        // Next to an edge that is turned or scaled, a pixel of it would show something of what isn't inside.
+        if !overlap(&edges, &self.clip) {
+            return;
+        }
         let widths = self.geometry.borders(&node.layout);
         if !look.background.is_clear() {
             let inner = behind_border(look, widths, shape);
@@ -319,6 +323,7 @@ impl Walk<'_> {
     /// Paints what only some kinds of nodes have.
     fn content(&mut self, node: &Node, place: Place, shape: &RRect, edges: IRect) {
         match &node.content {
+            Content::Input(_) | Content::Image(_) if !overlap(&edges, &self.clip) => {}
             Content::Text(text) => self.text(node, text, place),
             Content::Input(input) => edit::paint(self, node, input, place, edges),
             Content::Image(image) => self.image(node, *image, shape),

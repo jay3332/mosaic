@@ -4,6 +4,7 @@
 
 mod common;
 #[path = "../../mosaic_ir/tests/common"]
+#[allow(dead_code)]
 mod ir {
     pub mod generate;
     pub mod reference;
