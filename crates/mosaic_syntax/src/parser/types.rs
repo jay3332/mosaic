@@ -61,7 +61,7 @@ impl Parser<'_> {
                     ty = self.array_suffix(ty, start);
                 }
                 T::Pipe if matches!(self.nth(1), T::None | T::Ident) => {
-                    ty = self.union(ty);
+                    ty = self.union(ty, start);
                 }
                 _ => return ty,
             }
@@ -433,7 +433,7 @@ impl Parser<'_> {
 
     /// `T | null`, from TypeScript.
     #[cold]
-    fn union(&mut self, ty: Type) -> Type {
+    fn union(&mut self, ty: Type, start: u32) -> Type {
         let bar = self.tok.span;
         self.bump();
         let empty = matches!(self.word(), "none" | "null" | "undefined" | "nil" | "None");
@@ -452,7 +452,7 @@ impl Parser<'_> {
                 vec![edit],
             ),
         );
-        self.optional(ty)
+        self.optional(ty, start)
     }
 
     /// `&T`, `&mut T`, `*T`
