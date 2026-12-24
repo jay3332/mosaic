@@ -799,3 +799,9 @@ func f() { match x { case (Some(
     fix (Certain): remove `Some`
 1:32 error syntax.unclosed at `(`: this `(` is never closed
     fix (Likely): add `)`
+
+=== an argument that is only bars and a sign
+const a = f(b, ||=
+---
+(module (const a (call f (() (arg b) (arg <error>)))))
+1:16 error syntax.expected at `||`: expected an expression, but found `||`
