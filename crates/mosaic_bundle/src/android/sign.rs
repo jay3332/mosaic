@@ -32,7 +32,8 @@ pub(super) const KEY_PASSWORD: &str = "MOSAIC_ANDROID_KEY_PASSWORD";
 
 impl Signing {
     /// What the environment says: `MOSAIC_ANDROID_KEY` is a file for [`Signing::Pem`], `MOSAIC_ANDROID_KEYSTORE` with
-    /// `MOSAIC_ANDROID_KEY_ALIAS` a store for [`Signing::Keystore`]. Without them, a test key in this folder.
+    /// `MOSAIC_ANDROID_KEY_ALIAS` a store for [`Signing::Keystore`]. Without them, a test key in this folder. When its name
+    /// is empty, signing is an error.
     pub fn from_env(folder: &Path) -> Signing {
         let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
         if let Some(path) = var("MOSAIC_ANDROID_KEY") {
@@ -45,7 +46,10 @@ impl Signing {
                 alias: alias.to_string_lossy().into_owned(),
             };
         }
-        Signing::Test(folder.join("android-test-key.pem"))
+        Signing::Test(match folder.as_os_str().is_empty() {
+            true => PathBuf::new(),
+            false => folder.join("android-test-key.pem"),
+        })
     }
 }
 
@@ -108,6 +112,9 @@ impl Signer {
 
     /// The test key in this file, or a new one.
     pub fn test(path: &Path) -> Result<Signer, Error> {
+        if path.as_os_str().is_empty() {
+            return Err(crate::no_folder("the test key for Android"));
+        }
         eprintln!(
             "Signs with a test key, so don't give this package to others. MOSAIC_ANDROID_KEY or MOSAIC_ANDROID_KEYSTORE names your own key"
         );

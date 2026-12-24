@@ -36,6 +36,9 @@ pub(super) const NOTICES: &str = include_str!("runtime-notices.txt");
 
 /// Reads it from this folder, where it is put first when it is missing.
 pub(super) fn read(folder: &Path, arch: &str) -> Result<Vec<u8>, Error> {
+    if folder.as_os_str().is_empty() {
+        return Err(crate::no_folder("the start of an AppImage"));
+    }
     let name = format!("runtime-{arch}");
     let path = folder.join(&name);
     let mut data = match std::fs::read(&path) {

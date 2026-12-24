@@ -627,6 +627,24 @@ mod stand_ins {
         }
     }
 
+    #[test]
+    fn nothing_is_taken_from_a_folder_for_everybody() {
+        let tools = Tools::new("nobody", &[]);
+        let shared = tools.0.0.join("mosaic");
+        std::fs::create_dir(&shared).unwrap();
+        let (said, _) = tools.make(Kind::Apk, &[]);
+        assert!(said.contains("it is made"), "{said}");
+        // Somebody has put a key there.
+        let home = ["Library/Application Support", ".local/share"].map(|f| tools.0.0.join(f));
+        let name = "mosaic/android-test-key.pem";
+        let key = home.iter().map(|h| h.join(name)).find(|k| k.exists());
+        std::fs::copy(key.unwrap(), shared.join("android-test-key.pem")).unwrap();
+        for kind in [Kind::Apk, Kind::Aab, Kind::AppImage] {
+            let (said, _) = tools.make(kind, &[("HOME", "")]);
+            assert!(said.contains("is missing. Set HOME"), "{said}");
+        }
+    }
+
     const APPLE: [(&str, &str); 3] = [
         (
             "codesign",

@@ -148,11 +148,25 @@ impl Default for Options {
     }
 }
 
+/// Only a folder of the user will do for this, and there is none.
+pub(crate) fn no_folder(what: &str) -> Error {
+    let name = if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "HOME"
+    };
+    Error::Missing {
+        tool: format!("A folder for {what}"),
+        install: format!("Set {name}, or name one in `Options`"),
+    }
+}
+
 fn var(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name).filter(|v| !v.is_empty())
 }
 
-/// A folder of the user for files of Mosaic: on macOS and Linux below the home folder, if no variable names another one.
+/// A folder of the user for files of Mosaic: on macOS and Linux below the home folder, if no variable names another one. Nothing when the
+/// environment doesn't have the home folder: in one for everybody, others could have put files.
 fn folder(mac: &str, name: &str, linux: &str) -> PathBuf {
     let home = || var("HOME").map(PathBuf::from);
     let base = if cfg!(windows) {
@@ -164,7 +178,7 @@ fn folder(mac: &str, name: &str, linux: &str) -> PathBuf {
             .map(PathBuf::from)
             .or_else(|| home().map(|h| h.join(linux)))
     };
-    base.unwrap_or_else(std::env::temp_dir).join("mosaic")
+    base.map(|b| b.join("mosaic")).unwrap_or_default()
 }
 
 /// Something that was made.
