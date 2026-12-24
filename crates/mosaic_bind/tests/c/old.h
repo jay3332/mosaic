@@ -60,6 +60,9 @@ float old_float(float x);
 enum old_color { OLD_RED = 1 << 2, OLD_GREEN = OLD_RED | 1, OLD_BLUE = 'b', OLD_HUGE = 0x7fffffff };
 enum old_color old_mix(enum old_color a, enum old_color b);
 enum { OLD_ONE = 1, OLD_NEGATIVE = -OLD_ONE, OLD_CHOICE = OLD_DEEP > 2 ? 10 : 20 };
+enum { OLD_BIT = 1u << 31, OLD_LOW = 3 };
+enum { OLD_BELOW = -1, OLD_ABOVE = 0xffffffff };
+#define OLD_LONG_PI 3.14159265358979323846L /* C has it more exactly than Mosaic */
 
 /* what Microsoft writes */
 HTHING OLD_CALL old_open_thing(_In_ const char *lpszName, _In_opt_ const char *lpszMode);

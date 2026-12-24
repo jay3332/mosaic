@@ -154,4 +154,12 @@ void notes_print(notes_book *book);
 /** Only on Windows. */
 void notes_registry(notes_book *book);
 
+/* The place of a length isn't the length. */
+unsigned char *notes_decode(const char *text, size_t *out_len);
+int notes_first(const unsigned char *text, int *len);
+int notes_fill(unsigned char *data, size_t *len);
+void notes_ids_free(unsigned char *ids);
+
+/* `const` behind a pointer to a pointer makes another type. */
+int notes_page_peek(notes_book *book, const notes_page **page);
 #endif

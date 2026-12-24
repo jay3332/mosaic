@@ -360,7 +360,10 @@ impl<'h> Decide<'h> {
         };
         let bare = tree.bare(of);
         let is_array = matches!(tree.bare(ty).kind, Kind::Array(_, Some(_)));
-        let has_count = !is_array && self.is_count(known, i + 1);
+        let is_followed = !is_array && self.is_count(known, i + 1);
+        // `g_base64_decode(text, &out_len)`: that isn't the length of the text.
+        let next = known.func.sig.params.get(i + 1);
+        let has_count = is_followed && next.is_some_and(|next| tree.inner(&next.ty).is_none());
         // `gzfwrite(buf, size, nitems, file)`: the bytes are as many as both together.
         let next = known.func.sig.params.get(i + 2);
         if has_count
@@ -369,6 +372,9 @@ impl<'h> Decide<'h> {
         {
             return refused(TWO_COUNTS);
         }
+        if known.func.sig.params.len() == 1 && self.only_frees(known) {
+            return refused("frees memory that Mosaic has no name for");
+        }
         let words = parts(&known.names[i]);
         match (bare.kind, bare.is_const) {
             (Kind::Func(_), _) => match self.constant_handle(ty) {
@@ -376,11 +382,6 @@ impl<'h> Decide<'h> {
                 Some(name) => one(Type::Named(name)),
                 None => refused(FUNCTION),
             },
-            (Kind::Char | Kind::Void, true)
-                if known.func.sig.params.len() == 1 && self.only_frees(known) =>
-            {
-                refused("frees memory that Mosaic has no name for")
-            }
             (Kind::Char, true) if self.is_own_text(ty) => refused(MORE_THAN_TEXT),
             (Kind::Char, true) => {
                 let is_data =
@@ -453,7 +454,7 @@ impl<'h> Decide<'h> {
                     && !name.ends_with("ss")
                     && !name.ends_with("us");
                 let is_many = is_array
-                    || has_count
+                    || is_followed
                     || self.is_count_before(known, i)
                     || is_plural && !has_word(&words, NOT_PLURAL)
                     || has_word(&words, MANY)
@@ -506,8 +507,16 @@ impl<'h> Decide<'h> {
             {
                 return Err("takes a place with a handle, and changes it".to_owned());
             }
-            if of.is_const {
-                return Err(POINTER.to_owned());
+            // `const` can differ for the pointer itself, but not for one in a place.
+            let is_const = self
+                .tree
+                .inner(of)
+                .is_some_and(|of| self.tree.bare(of).is_const);
+            if of.is_const || is_const != self.is_const_handle(of) {
+                return Err(
+                    "takes a place for a pointer to something `const`, which is another type"
+                        .to_owned(),
+                );
             }
             self.belongs(known, of, Some(i))?;
             return out(Type::Named(name));

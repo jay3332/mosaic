@@ -299,15 +299,20 @@ impl<'h> Decide<'h> {
             .iter()
             .any(|constant| constant.value.is_none_or(|value| value < 0));
         let is_large = it.constants.iter().any(|constant| {
+            constant.value.is_some_and(|value| {
+                value > i128::from(if has_sign { i32::MAX as u32 } else { u32::MAX })
+            })
+        });
+        let fits = it.constants.iter().all(|constant| {
             constant
                 .value
-                .is_some_and(|value| value > i128::from(u32::MAX))
+                .is_none_or(|value| value <= i128::from(i32::MAX))
         });
         let is_msvc = self.tree.macros.iter().any(|it| it.name == "_MSC_VER");
         Type::Int(match (has_sign, is_large) {
             (_, false) if is_msvc => Int::Int32,
             // Values of an enum without a name are just `int`.
-            (false, false) if it.tag.is_empty() && self.is_unnamed(id) => Int::Int32,
+            (false, false) if fits && it.tag.is_empty() && self.is_unnamed(id) => Int::Int32,
             (true, false) => Int::Int32,
             (false, false) => Int::Uint32,
             (true, true) => Int::Int64,
@@ -362,10 +367,12 @@ impl<'h> Decide<'h> {
     }
 }
 
-/// Whether a comment is a line of a table or a number of a requirement: `3rd ****** 4th ******`, `IMP: R-37514-35566`.
+/// Whether a comment is a line of a table or a number of a requirement: `3rd ****** 4th ******`, `IMP: R-37514-35566`,
+/// `C J M`.
 fn is_mark(text: &str) -> bool {
     let has = |is: fn(char) -> bool| text.contains(is);
     text.contains("***")
+        || text.split_whitespace().all(|word| word.len() == 1)
         || text.starts_with("TODO")
         || has(|c| c.is_ascii_digit()) && !has(char::is_lowercase)
 }

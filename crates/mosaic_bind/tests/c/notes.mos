@@ -154,6 +154,12 @@ export extern c "./notes.h" link "notes" {
   func notes_visit_all(book: NotesBook, visitor: NotesVisitor?, user: NotesPointer?, flags: int) -> int
 
   func notes_find(book: NotesBook, word: string, language: string? = none) -> int
+
+  // The place of a length isn't the length.
+
+  // Check: Does `len` get exactly one value, and is it never read? The header only says that it is a pointer.
+  // More than one value would destroy memory, and one that is read is always 0.
+  func notes_first(text: string, out len: int) -> int
 }
 
 export extern c "string.h" {
@@ -162,10 +168,10 @@ export extern c "string.h" {
 }
 
 // Left out:
+// - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`, `notes_fill`
 // - tells how the library was built: `HAVE_NOTES_H`, `SIZEOF_NOTES`
 // - is a macro that takes arguments: `notes_each`, `notes_find_any`
 // - takes a pointer to a value that it reads and changes: `notes_count`, `notes_lock`
-// - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`
 // - is a part of a text for `printf`: `NOTES_PRIu64`
 // - ends a handle that Mosaic closes by itself: `notes_book_destroy_v2`
 // - gives a handle that may belong to somebody else, and would be closed twice: `notes_page_from_number`
@@ -176,3 +182,6 @@ export extern c "string.h" {
 // - takes something that C has and Mosaic doesn't: `notes_vsay`
 // - is deprecated: `notes_print`
 // - is only there on Windows: `notes_registry`
+// - gives a pointer to something other than a text: `notes_decode`
+// - frees memory that Mosaic has no name for: `notes_ids_free`
+// - takes a place for a pointer to something `const`, which is another type: `notes_page_peek`

@@ -228,6 +228,22 @@ impl<'h> Decide<'h> {
         name
     }
 
+    /// Whether a handle is declared as a pointer to something `const`.
+    pub(super) fn is_const_handle(&self, ty: &Ty<'_>) -> bool {
+        let used = self.key(ty).and_then(|key| self.handles.get(&key));
+        used.is_some_and(|used| {
+            let name = used.foreign.trim_end_matches('*');
+            let of = self.tree.typedefs.get(name).map(|(ty, _)| ty);
+            used.foreign.starts_with("const ")
+                || if used.foreign.ends_with('*') {
+                    of.is_some_and(|ty| self.tree.bare(ty).is_const)
+                } else {
+                    of.and_then(|ty| self.tree.inner(ty))
+                        .is_some_and(|of| self.tree.bare(of).is_const)
+                }
+        })
+    }
+
     fn type_docs(&mut self, at: crate::c::lexer::At) -> String {
         let said = crate::c::said::read(self.sources.of(self.tree, at, at));
         self.docs(&said.text)

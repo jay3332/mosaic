@@ -125,6 +125,17 @@ impl Sources {
         self.file(tree, at.file).is_empty(at.line)
     }
 
+    /// The line of the last `#include` in a file, or 0.
+    pub(super) fn last_include(&mut self, tree: &Header<'_>, file: u32) -> u32 {
+        let lines = self.file(tree, file).lines.iter().zip(1..);
+        let is_include = |line: &str| {
+            let rest = line.trim_start().strip_prefix('#');
+            rest.is_some_and(|rest| rest.trim_start().starts_with("include"))
+        };
+        let all = lines.filter(|(line, _)| is_include(line));
+        all.map(|(_, line)| line).last().unwrap_or(0)
+    }
+
     /// The names in `#include "name.h"`.
     pub(super) fn quotes(&mut self, tree: &Header<'_>, file: u32) -> Vec<String> {
         let includes = self.file(tree, file).lines.iter().filter_map(|line| {

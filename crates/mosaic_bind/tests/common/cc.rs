@@ -40,17 +40,21 @@ pub fn compilers() -> Vec<&'static str> {
     ["gcc", "clang"].into_iter().filter(is_there).collect()
 }
 
-/// Says what is wrong with the declarations of a header, for one of the [`compilers`].
-pub fn problems(library: &Library, compiler: &str, folder: &Path) -> Option<String> {
+/// Says what is wrong with the declarations of a header, for one of the [`compilers`]. `more` are arguments for it.
+pub fn problems(
+    library: &Library,
+    compiler: &str,
+    folder: &Path,
+    more: &[String],
+) -> Option<String> {
     let mut child = Command::new(compiler)
         .args([
             "-std=gnu11",
             "-fsyntax-only",
             "-Wno-deprecated-declarations",
-            "-x",
-            "c",
-            "-",
         ])
+        .args(more)
+        .args(["-x", "c", "-"])
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())

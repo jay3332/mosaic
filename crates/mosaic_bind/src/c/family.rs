@@ -33,19 +33,68 @@ pub(super) fn own_files(
     let Some(&main) = main.first() else {
         return BTreeSet::new();
     };
-    let mut own = BTreeSet::from([main]);
-    // One that only includes others stands for them.
+    let own = family(tree, within, sources, &paths, BTreeSet::from([main]));
+    // One that only includes others stands for them. It can define something before that.
+    let last = sources.last_include(tree, main);
     let has_something = (tree.funcs.iter().map(|it| it.from.file))
         .chain(tree.typedefs.values().map(|(_, at)| at.file))
         .chain(
             (tree.macros.iter())
-                .filter(|it| !it.value.is_empty())
+                .filter(|it| !it.value.is_empty() && it.at.line > last)
                 .map(|it| it.at.file),
         )
         .any(|file| file == main);
-    if !has_something {
-        own.extend(included_by(&|file| file == main));
+    if has_something || own.len() > 1 {
+        return own;
     }
+    let mut parts = included_by(&|file| file == main);
+    // `#include <stdio.h>`, because the next one needs it.
+    let is_standard = |file: &u32| {
+        let name = paths[*file as usize].rsplit('/').next().unwrap_or("");
+        STANDARD.contains(&name)
+    };
+    if parts.iter().any(|file| !is_standard(file)) {
+        parts.retain(|file| !is_standard(file));
+    }
+    family(
+        tree,
+        within,
+        sources,
+        &paths,
+        own.into_iter().chain(parts).collect(),
+    )
+}
+
+/// Headers of C that others need.
+const STANDARD: &[&str] = &[
+    "assert.h",
+    "ctype.h",
+    "errno.h",
+    "inttypes.h",
+    "limits.h",
+    "math.h",
+    "signal.h",
+    "stdarg.h",
+    "stdbool.h",
+    "stddef.h",
+    "stdint.h",
+    "stdio.h",
+    "stdlib.h",
+    "string.h",
+    "time.h",
+    "types.h",
+    "windows.h",
+    "winsock2.h",
+];
+
+/// All files that belong to the same library as the ones that are known.
+fn family(
+    tree: &Header<'_>,
+    within: &[Option<u32>],
+    sources: &mut Sources,
+    paths: &[String],
+    mut own: BTreeSet<u32>,
+) -> BTreeSet<u32> {
     loop {
         let more: Vec<u32> = (0..paths.len() as u32)
             .filter(|file| !own.contains(file) && !paths[*file as usize].starts_with('<'))

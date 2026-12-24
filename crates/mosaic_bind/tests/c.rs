@@ -15,8 +15,13 @@ fn bind(line: &str) -> Result<Bound, Problem> {
 
 /// Each compiler has to accept what is declared.
 fn compiles(bound: &Bound) {
+    compiles_with(bound, &[]);
+}
+
+/// The same with arguments for the compiler: the folders of the headers, which `include` in `mosaic.toml` gives.
+fn compiles_with(bound: &Bound, more: &[String]) {
     for compiler in cc::compilers() {
-        if let Some(said) = cc::problems(&bound.library, compiler, &path("c")) {
+        if let Some(said) = cc::problems(&bound.library, compiler, &path("c"), more) {
             panic!("{}: {compiler} says\n{said}", bound.module);
         }
     }
@@ -86,22 +91,41 @@ fn zlib() {
     compiles(&bound);
 }
 
-/// Everything in the headers that are there. Nothing about them is known, except for what is always true.
+/// Everything in the headers that are there. Nothing about them is known, except for what is always true. All of them take
+/// minutes, so this takes a few. `MOSAIC_BIND_HEADER` asks for others: `all`, or a part of a name.
 #[test]
 fn whole_headers() {
-    for line in [
+    const USUAL: &[&str] = &[
         "zlib.h",
         "sqlite3.h",
-        "curl/curl.h",
-        "SDL2/SDL.h --include /usr/include/SDL2",
-        "lua5.4/lua.h",
+        "curl/",
+        "SDL2/",
+        "lua5.4/",
         "math.h",
         "png.h",
-    ] {
+    ];
+    let only = std::env::var("MOSAIC_BIND_HEADER").ok();
+    let is_wanted = |line: &&str| match only.as_deref() {
+        None => USUAL.iter().any(|name| line.starts_with(name)),
+        Some(only) => only == "all" || line.contains(only),
+    };
+    // One is made of macros that take another type than the function of the same name, and one doesn't work without
+    // `stdio.h` before it.
+    let is_library =
+        |line: &&str| !line.starts_with("stdatomic.h") && !line.starts_with("jpeglib.h");
+    let lines = include_str!("c/headers.txt").lines();
+    for line in lines.filter(is_wanted).filter(is_library) {
         match bind(line) {
             Ok(bound) => {
                 sound(&bound);
-                compiles(&bound);
+                let words: Vec<&str> = line.split_whitespace().collect();
+                let more = words.windows(2).filter_map(|pair| match pair[0] {
+                    "--include" => Some(format!("-I{}", pair[1])),
+                    // A header of one's own would do this.
+                    "--define" => Some(format!("-D{}", pair[1])),
+                    _ => None,
+                });
+                compiles_with(&bound, &more.collect::<Vec<_>>());
             }
             Err(problem) if problem.message.contains("isn't there") => {
                 eprintln!("{line}: not tested")

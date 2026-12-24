@@ -35,6 +35,10 @@ export extern c "./old.h" link "old" {
   const OLD_ONE: int
   const OLD_NEGATIVE: int
   const OLD_CHOICE: int
+  const OLD_BIT: uint32
+  const OLD_LOW: uint32
+  const OLD_BELOW: int64
+  const OLD_ABOVE: int64
 
   // constants
   const OLD_OCTAL: int
@@ -94,7 +98,7 @@ export extern c "./old.h" link "old" {
 // Left out:
 // - takes a pointer to memory that the caller owns: `old_name`, `old_fixed`, `old_pairs`, `old_data`,
 //   `old_take_any`
-// - is a macro whose value can't be found out: `OLD_SIZE`, `OLD_NOTHING_DIVIDED`
+// - is a macro whose value can't be found out: `OLD_LONG_PI`, `OLD_SIZE`, `OLD_NOTHING_DIVIDED`
 // - gives a struct that has more than numbers and texts: `old_get_bits`, `old_get_either`
 // - is a variable: `old_variable`
 // - gives a function of C: `old_gives_a_function`
