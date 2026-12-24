@@ -19,7 +19,7 @@ LINES = 60
 def show(folder):
     from PIL import Image
 
-    for path in sorted(pathlib.Path(folder).rglob("*")):
+    for path in sorted(pathlib.Path(folder).iterdir()):
         if path.suffix == ".log":
             lines = path.read_text(errors="replace").splitlines()
             print(f"=== {path.name}, {len(lines)} lines", *lines[-LINES:], sep="\n")

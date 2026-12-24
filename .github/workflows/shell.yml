@@ -40,21 +40,28 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils \
             sway swaybg grim labwc weston wl-clipboard dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n
-      # Without it the test of compositions is skipped.
-      - if: matrix.os == 'windows-latest'
-        name: An input method for Japanese
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Measure-Command { Add-WindowsCapability -Online -Name Language.Basic~~~ja-JP~0.0.1.0 | Out-Host } | Format-Table TotalSeconds
-          $languages = Get-WinUserLanguageList
-          $languages.Add("ja-JP")
-          Set-WinUserLanguageList $languages -Force
-          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
       - run: mkdir -p screen
       - if: matrix.os == 'macos-latest'
         run: sw_vers; system_profiler SPHardwareDataType SPDisplaysDataType | grep -v UUID; pmset -g assertions || true
       - run: cargo test -p mosaic_shell --no-fail-fast -- --show-output
+      # A quarter of an hour, so only by hand, or when the commit says that it is about an input method. Without it that test is skipped.
+      - if: >-
+          always() && matrix.os == 'windows-latest' &&
+          (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'input method'))
+        name: An input method for Japanese
+        shell: pwsh
+        run: |
+          Add-WindowsCapability -Online -Name Language.Basic~~~ja-JP~0.0.1.0
+          $languages = Get-WinUserLanguageList
+          $languages.Add("ja-JP")
+          Set-WinUserLanguageList $languages -Force
+          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
+          cargo test -p mosaic_shell --test windows an_input_method_composes -- --show-output
+          exit $LASTEXITCODE
+      - if: always()
+        name: Size, start, memory, and what waiting costs
+        run: |
+          ${{ matrix.os == 'ubuntu-latest' && 'xvfb-run -a -s "-noreset -screen 0 1024x768x24"' || '' }} $(command -v python3 || command -v python) crates/mosaic_shell/tools/measure.py
       # The tests check pictures by machine. This is for people to look at.
       - if: always() && matrix.os == 'macos-latest'
         run: |

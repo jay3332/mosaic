@@ -69,7 +69,7 @@ key=$out/debug.keystore
 package() {
   local name=$1 sources=$2 to=$work/$1
   mkdir -p "$to/classes"
-  javac -source 8 -target 8 -nowarn -Xlint:none -bootclasspath "$platform" -d "$to/classes" $(find "$sources" -name '*.java')
+  javac -source 8 -target 8 -nowarn -Xlint:none -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -d "$to/classes" $(find "$sources" -name '*.java')
   "$tools/d8" --min-api 23 --lib "$platform" --output "$to" $(find "$to/classes" -name '*.class')
   "$tools/aapt2" link -I "$platform" --manifest "$to/AndroidManifest.xml" -o "$to/unsigned.apk"
   (cd "$to" && zip -qr unsigned.apk classes.dex $(ls -d lib 2> /dev/null))

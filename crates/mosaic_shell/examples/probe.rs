@@ -11,6 +11,7 @@
 //! - `PROBE_AT=100,80`: where the content of the windows goes.
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
+//! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //!
 //! Android has no environment for programs. There they come from a property of the system: `adb shell setprop debug.mosaic.probe PROBE_TEXT=1;PROBE_FULL=1`.
@@ -88,6 +89,13 @@ fn say(line: &str) {
     // Nobody may be listening.
     let _ = writeln!(out, "{line}");
     let _ = out.flush();
+    if let Some(path) = variable("PROBE_LOG") {
+        let file = std::fs::File::options()
+            .append(true)
+            .create(true)
+            .open(path);
+        let _ = file.and_then(|mut f| writeln!(f, "{line}"));
+    }
 }
 
 /// To the log of the system: `adb logcat -s Probe`.

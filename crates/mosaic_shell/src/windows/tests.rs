@@ -17,10 +17,9 @@ use windows_sys::Win32::System::Ole::{
     CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_MOVE, OleGetClipboard,
 };
 use windows_sys::Win32::UI::Input::Ime::{
-    CPS_COMPLETE, ImmGetContext, ImmIsIME, ImmNotifyIME, ImmReleaseContext,
-    ImmSetCompositionStringW, NI_COMPOSITIONSTR, SCS_SETSTR,
+    CPS_COMPLETE, ImmGetContext, ImmNotifyIME, ImmReleaseContext, ImmSetCompositionStringW,
+    NI_COMPOSITIONSTR, SCS_SETSTR,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
 use windows_sys::Win32::UI::Shell::DROPFILES;
 
 use super::com::{Com, IDataObject};
@@ -94,8 +93,13 @@ fn in_wine() -> bool {
     }
 }
 
+/// Only Wine's input method lets a program write into it. `tests/windows.rs` types with the one of Windows.
 #[test]
 fn compositions() {
+    if !in_wine() {
+        eprintln!("skipped: this isn't Wine");
+        return;
+    }
     let possible = Rc::new(RefCell::new(true));
     let ok = possible.clone();
     let events = events(move |cx, id, window| {
@@ -125,9 +129,7 @@ fn compositions() {
                 null_mut(),
                 0,
             );
-            // Windows says yes and does nothing when the layout has none.
-            let layout = ImmIsIME(GetKeyboardLayout(0));
-            *ok.borrow_mut() = set != 0 && (layout != 0 || in_wine());
+            *ok.borrow_mut() = set != 0;
             ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
             ImmReleaseContext(window, context);
         }
@@ -165,7 +167,14 @@ fn compositions() {
 fn data(window: HWND, format: u16, bytes: &[u8]) -> Com<IDataObject> {
     // SAFETY: the memory is as large as the data, and the clipboard takes it.
     unsafe {
-        assert!(OpenClipboard(window) != 0);
+        // Programs of the system look into it after every change, and then nobody else can.
+        let open = (0..100).any(|_| {
+            OpenClipboard(window) != 0 || {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                false
+            }
+        });
+        assert!(open);
         EmptyClipboard();
         let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
         GlobalLock(memory)

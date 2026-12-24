@@ -1,0 +1,283 @@
+import XCTest
+
+/// Plays the user of the probe, reads what the probe writes, and compares what is on the screen with what it should have drawn.
+///
+/// `ios.sh` builds and runs it. Only for the simulator, whose programs can use the files of the Mac: the probe writes there, and the tests read it.
+final class Tests: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "org.mosaic.Probe")
+    private let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["OUT"] ?? NSTemporaryDirectory())
+    private var log: URL { folder.appendingPathComponent("\(name.filter { $0.isLetter }).log") }
+    /// So many lines have been seen.
+    private var read = 0
+    private static var pictures = 0
+
+    override func setUp() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    override func tearDown() {
+        if let run = testRun, !run.hasSucceeded {
+            picture("failed")
+            print("the probe has said:\n" + lines().suffix(30).joined(separator: "\n"))
+        }
+        app.terminate()
+    }
+
+    // The probe.
+
+    /// Starts it anew with these variables.
+    private func start(_ variables: [String: String] = [:]) {
+        try? FileManager.default.removeItem(at: log)
+        read = 0
+        app.launchEnvironment = variables.merging(["PROBE_LOG": log.path]) { a, _ in a }
+        app.launch()
+        waitFor("frame 1 ")
+        waitFor("Focus(true)")
+    }
+
+    private func lines() -> [String] {
+        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
+    }
+
+    private func find(_ parts: [String], _ patience: Double) -> String? {
+        let end = Date(timeIntervalSinceNow: patience)
+        repeat {
+            let all = lines()
+            if let i = all.indices.first(where: { i in i >= read && parts.allSatisfy(all[i].contains) }) {
+                read = i + 1
+                return all[i]
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < end
+        return nil
+    }
+
+    @discardableResult
+    private func waitFor(_ parts: String..., file: StaticString = #filePath, line: UInt = #line) -> String {
+        guard let found = find(parts, 20) else {
+            XCTFail("no line with \(parts) after line \(read)", file: file, line: line)
+            return ""
+        }
+        return found
+    }
+
+    private func until(_ what: String, _ patience: Double = 20, file: StaticString = #filePath, line: UInt = #line, _ holds: () -> Bool) {
+        let end = Date(timeIntervalSinceNow: patience)
+        while !holds() {
+            if Date() > end {
+                return XCTFail("never happened: \(what)", file: file, line: line)
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// The number behind this name in the line.
+    private func number(_ name: String, in line: String) -> Double {
+        guard let range = line.range(of: "\\b\(name)[:=] ?-?[0-9.]+", options: .regularExpression) else {
+            XCTFail("no \(name) in \(line)")
+            return .nan
+        }
+        return Double(line[range].drop { !"-0123456789".contains($0) }) ?? .nan
+    }
+
+    private func metrics() -> String {
+        lines().last { $0.contains("Metrics {") } ?? ""
+    }
+
+    // The screen.
+
+    /// Keeps a picture for people to look at.
+    private func picture(_ name: String) {
+        Self.pictures += 1
+        let file = String(format: "%02d-%@-%@.png", Self.pictures, log.deletingPathExtension().lastPathComponent, name)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(file))
+    }
+
+    /// Waits until the picture is there, everywhere but under the bars and the keyboard.
+    private func shows(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        var last: String?
+        for _ in 0..<20 {
+            last = difference()
+            if last == nil { return }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        XCTFail("\(what): \(last!)", file: file, line: line)
+    }
+
+    private func difference() -> String? {
+        let metrics = metrics()
+        let scale = number("scale", in: metrics)
+        let size = String(metrics.drop { $0 != "}" })
+        let (width, height) = (Int(number("width", in: size)), Int(number("height", in: size)))
+        guard var image = XCUIScreen.main.screenshot().image.cgImage else { return "no picture" }
+        let orientation = XCUIScreen.main.screenshot().image.imageOrientation
+        if orientation != .up {
+            // Turned by the way it is held.
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let upright = UIImage(cgImage: image, scale: 1, orientation: orientation)
+            image = UIGraphicsImageRenderer(size: upright.size, format: format).image { _ in upright.draw(at: .zero) }.cgImage!
+        }
+        guard image.width == width, image.height == height else {
+            return "the probe has \(width)x\(height), the picture \(image.width)x\(image.height)"
+        }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let inset = { (name: String) in Int((self.number(name, in: metrics) * scale).rounded()) }
+        let (left, top) = (inset("left"), inset("top"))
+        let (right, bottom) = (width - inset("right"), height - max(inset("bottom"), inset("keyboard")))
+        var (wrong, most, first) = (0, 0, "")
+        for y in top..<bottom {
+            for x in left..<right {
+                let wanted = [x * 255 / width, y * 255 / height, (x / 16 + y / 16) % 2 == 0 ? 200 : 120]
+                for (i, w) in wanted.enumerated() {
+                    let off = abs(Int(pixels[(y * width + x) * 4 + i]) - w)
+                    // The screen has more colors than the picture, so there and back again isn't exact.
+                    if off > 3 {
+                        if wrong == 0 { first = "\(pixels[((y * width + x) * 4)..<((y * width + x) * 4 + 3)]) instead of \(wanted) at \(x), \(y)" }
+                        wrong += 1
+                        most = max(most, off)
+                    }
+                }
+            }
+        }
+        return wrong == 0 ? nil : "\(first), \(wrong) are wrong, by \(most) at most"
+    }
+
+    private func at(_ x: Double, _ y: Double) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    // The tests.
+
+    func testPictures() {
+        start()
+        picture("start")
+        shows("the first picture")
+        XCTAssertEqual(number("scale", in: metrics()), Double(XCUIScreen.main.screenshot().image.scale))
+    }
+
+    func testFingers() {
+        start()
+        at(100, 300).tap()
+        var line = waitFor("Pointer", "kind: Touch", "phase: Down")
+        XCTAssertEqual(number("x", in: line), 100, accuracy: 0.5)
+        XCTAssertEqual(number("y", in: line), 300, accuracy: 0.5)
+        waitFor("Pointer", "phase: Up")
+        at(100, 300).press(forDuration: 0.1, thenDragTo: at(200, 500))
+        waitFor("Pointer", "phase: Down")
+        waitFor("Pointer", "phase: Move")
+        line = waitFor("Pointer", "phase: Up")
+        XCTAssertEqual(number("x", in: line), 200, accuracy: 2)
+        XCTAssertEqual(number("y", in: line), 500, accuracy: 2)
+        // Two of them.
+        app.pinch(withScale: 2, velocity: 1)
+        line = waitFor("Pointer", "phase: Down")
+        let other = waitFor("Pointer", "phase: Down")
+        XCTAssertNotEqual(number("id", in: line), number("id", in: other))
+    }
+
+    func testKeyboard() {
+        start(["PROBE_TEXT": "1"])
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 20))
+        // The first time, it explains itself.
+        let introduction = app.buttons["Continue"]
+        if introduction.waitForExistence(timeout: 2) { introduction.tap() }
+        until("the keyboard is known") { number("keyboard", in: metrics()) > 100 }
+        XCTAssertEqual(number("keyboard", in: metrics()), app.frame.height - app.keyboards.firstMatch.frame.minY, accuracy: 60)
+        for letter in ["h", "e", "l", "l", "o"] {
+            let key = app.keyboards.keys[letter]
+            (key.exists ? key : app.keyboards.keys[letter.uppercased()]).tap()
+        }
+        picture("typed")
+        app.keyboards.keys["space"].tap()
+        until("the text is there") { lines().contains { $0.lowercased().hasPrefix("text \"hello ") } }
+        app.keyboards.keys["delete"].tap()
+        until("a letter is gone") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"hello\"" }
+        shows("above the keyboard")
+    }
+
+    func testTurning() {
+        start()
+        let (width, height) = (app.frame.width, app.frame.height)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitFor("Resized", "width: \(height), height: \(width)")
+        Thread.sleep(forTimeInterval: 1)
+        picture("turned")
+        shows("on its side")
+        XCUIDevice.shared.orientation = .landscapeRight
+        Thread.sleep(forTimeInterval: 2)
+        shows("on the other side")
+        XCUIDevice.shared.orientation = .portrait
+        waitFor("Resized", "width: \(width), height: \(height)")
+        Thread.sleep(forTimeInterval: 1)
+        shows("upright again")
+    }
+
+    func testAppearance() {
+        XCUIDevice.shared.appearance = .light
+        start()
+        XCTAssert(lines()[0].contains("dark: false"), lines()[0])
+        XCUIDevice.shared.appearance = .dark
+        waitFor("appearance", "dark: true")
+        picture("dark")
+        XCUIDevice.shared.appearance = .light
+        waitFor("appearance", "dark: false")
+    }
+
+    func testBackground() {
+        start(["PROBE_ANIMATE": "1", "PROBE_LOG_FRAMES": "1"])
+        XCTAssertFalse(lines().contains("notice Resumed"), "it wasn't away")
+        XCUIDevice.shared.press(.home)
+        waitFor("notice Suspended")
+        Thread.sleep(forTimeInterval: 1)
+        read = lines().count
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertNil(find(["frame 1 "], 0), "it draws although nobody sees it")
+        app.activate()
+        waitFor("notice Resumed")
+        waitFor("frame 1 ")
+        waitFor("Focus(true)")
+        picture("back")
+    }
+
+    func testAddresses() {
+        start()
+        app.open(URL(string: "mosaic:hello?a=1")!)
+        waitFor("notice Open", "mosaic:hello?a=1")
+        // Started for it.
+        app.terminate()
+        app.open(URL(string: "mosaic:again")!)
+        waitFor("start Appearance")
+        waitFor("notice Open", "mosaic:again")
+    }
+
+    func testAccessibility() {
+        start()
+        let button = app.buttons["Press me"]
+        XCTAssert(button.waitForExistence(timeout: 20))
+        print(app.debugDescription)
+        let scale = Double(XCUIScreen.main.screenshot().image.scale)
+        XCTAssertEqual(button.frame.minX, 10 / scale, accuracy: 0.5)
+        XCTAssertEqual(button.frame.width, 100 / scale, accuracy: 0.5)
+        XCTAssert(app.descendants(matching: .any)["Check me"].exists)
+    }
+
+    func testAnimation() {
+        start(["PROBE_ANIMATE": "1", "PROBE_LOG_FRAMES": "1"])
+        Thread.sleep(forTimeInterval: 4)
+        let frames = lines().filter { $0.hasPrefix("frame 1 ") }
+        let times = frames.map { number("time", in: $0) }.suffix(frames.count / 2)
+        let rate = Double(times.count - 1) / (times.last! - times.first!) * 1000
+        print("\(rate) frames per second")
+        XCTAssertGreaterThan(rate, 10)
+        XCTAssertLessThan(rate, 125)
+        XCTAssert(zip(times, times.dropFirst()).allSatisfy { $0 < $1 })
+    }
+}

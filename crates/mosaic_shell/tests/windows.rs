@@ -16,8 +16,10 @@ use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::Threading::GetProcessTimes;
+use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Input::Pointer::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use support::*;
@@ -529,6 +531,60 @@ fn keys_and_text() {
     d.probe.wait_for(&["Key", r#"character: "ü", text: "ü""#]);
 }
 
+/// Types Japanese with the input method of Windows, if the user has it: `Add-WindowsCapability -Online -Name Language.Basic~~~ja-JP~0.0.1.0`.
+#[test]
+fn an_input_method_composes() {
+    const JAPANESE: usize = 0x11;
+    let _alone = alone();
+    let mut layouts = [null_mut(); 32];
+    // SAFETY: as much room as is said.
+    let count = unsafe { GetKeyboardLayoutList(32, layouts.as_mut_ptr()) };
+    let japanese = |l: &&HKL| **l as usize & 0x3ff == JAPANESE;
+    let Some(&layout) = layouts[..count as usize].iter().find(japanese) else {
+        eprintln!("skipped: there is no input method for Japanese");
+        return;
+    };
+    let mut d = Desktop::start(&[("PROBE_TEXT", "1")]);
+    // SAFETY: the window exists.
+    unsafe { PostMessageW(d.window, WM_INPUTLANGCHANGEREQUEST, 0, layout as LPARAM) };
+    // The input method is another program, and has to start.
+    std::thread::sleep(Duration::from_secs(5));
+    press(VK_IME_ON);
+    std::thread::sleep(Duration::from_secs(1));
+    d.probe.forget();
+    for k in [VK_N, VK_I, VK_H, VK_O, VK_N, VK_N] {
+        press(k);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if d.probe
+        .wait(&["Preedit", "にほん"], Duration::from_secs(10))
+        .is_none()
+    {
+        screen("nothing");
+        panic!("no composition: {:#?}", d.probe.lines());
+    }
+    // Twice, so that it shows what else there is.
+    press(VK_SPACE);
+    d.probe.wait_for(&["Preedit", "日本"]);
+    press(VK_SPACE);
+    std::thread::sleep(Duration::from_secs(1));
+    screen("candidates");
+    press(VK_RETURN);
+    let line = d.probe.wait_for(&["Commit"]);
+    let text = line.split('"').nth(1).unwrap().to_owned();
+    assert!(!text.is_empty(), "{line}");
+    d.probe.wait_for(&[&format!("text \"{text}\"")]);
+    // The keys belonged to it: no letter came as text, and the return key didn't, either.
+    let lines = d.probe.lines();
+    let keys = lines
+        .iter()
+        .filter(|l| l.contains("Key(") && l.contains("pressed: true"));
+    let leaked: Vec<_> = keys
+        .filter(|l| !l.contains("text: \"\"") || l.contains("Enter"))
+        .collect();
+    assert!(leaked.is_empty(), "{leaked:#?}");
+}
+
 fn paste() -> Option<String> {
     // SAFETY: the clipboard is open while its memory is read, and the text ends with zero.
     unsafe {
@@ -636,6 +692,151 @@ fn the_user_moves_the_window_while_it_draws() {
         assert!(in_wine(), "it didn't move");
         eprintln!("skipped: windows can't be dragged here");
     }
+}
+
+/// Resizes it by its corner, and looks at each size on the way: an old picture in a new frame would be seen.
+#[test]
+fn the_user_resizes_the_window() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    let (width, height) = d.size();
+    // The edge that can be held is just outside of the content.
+    let at = |dx: i32, dy: i32| move_to(LEFT + width + dx + 2, TOP + height + dy + 2);
+    at(0, 0);
+    std::thread::sleep(Duration::from_millis(100));
+    mouse(MOUSEEVENTF_LEFTDOWN, 0);
+    for step in 1..=5 {
+        for part in 1..=8 {
+            at((step - 1) * 16 + part * 2, (step - 1) * 8 + part);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let wanted = sized(width + step * 16, height + step * 8);
+        if d.probe
+            .wait(&["Resized", &wanted], Duration::from_secs(5))
+            .is_none()
+        {
+            mouse(MOUSEEVENTF_LEFTUP, 0);
+            assert!(in_wine(), "it isn't {wanted}");
+            eprintln!("skipped: windows can't be resized by hand here");
+            return;
+        }
+        let (x, y) = ((width + step * 16) as usize, (height + step * 8) as usize);
+        d.shows_probe(Some((x, y)));
+    }
+    mouse(MOUSEEVENTF_LEFTUP, 0);
+    // The user is done, and the window still works.
+    press(VK_A);
+    d.probe.wait_for(&["Key", r#"character: "a""#]);
+}
+
+/// A finger, or a pen: a device that doesn't exist, which Windows takes for a real one.
+struct Contact(HSYNTHETICPOINTERDEVICE, i32);
+
+impl Contact {
+    fn new(kind: i32) -> Option<Self> {
+        // SAFETY: no pointers.
+        let device = unsafe { CreateSyntheticPointerDevice(kind, 1, POINTER_FEEDBACK_NONE) };
+        (!device.is_null()).then_some(Self(device, kind))
+    }
+
+    /// Touches, or doesn't, at this place in the content.
+    fn at(&self, x: i32, y: i32, flags: u32) {
+        let place = POINT {
+            x: LEFT + x,
+            y: TOP + y,
+        };
+        // SAFETY: the structures are only numbers and handles.
+        unsafe {
+            let mut info: POINTER_TYPE_INFO = std::mem::zeroed();
+            info.r#type = self.1;
+            let about = if self.1 == PT_PEN {
+                let pen = &mut info.Anonymous.penInfo;
+                pen.penMask = PEN_MASK_PRESSURE | PEN_MASK_TILT_X | PEN_MASK_TILT_Y;
+                (pen.pressure, pen.tiltX, pen.tiltY) = (256, 30, -15);
+                &mut pen.pointerInfo
+            } else {
+                let touch = &mut info.Anonymous.touchInfo;
+                touch.touchMask = TOUCH_MASK_CONTACTAREA | TOUCH_MASK_PRESSURE;
+                touch.pressure = 512;
+                touch.rcContact = RECT {
+                    left: place.x - 2,
+                    top: place.y - 2,
+                    right: place.x + 2,
+                    bottom: place.y + 2,
+                };
+                &mut touch.pointerInfo
+            };
+            about.pointerType = self.1;
+            about.ptPixelLocation = place;
+            about.pointerFlags = flags;
+            let done = InjectSyntheticPointerInput(self.0, &raw const info, 1);
+            assert_ne!(done, 0, "{}", std::io::Error::last_os_error());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+impl Drop for Contact {
+    fn drop(&mut self) {
+        // SAFETY: it exists.
+        unsafe { DestroySyntheticPointerDevice(self.0) };
+    }
+}
+
+#[test]
+fn fingers_and_pens() {
+    const HOVER: u32 = POINTER_FLAG_INRANGE | POINTER_FLAG_UPDATE;
+    const DOWN: u32 = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT | POINTER_FLAG_DOWN;
+    const MOVE: u32 = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT | POINTER_FLAG_UPDATE;
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    // Wine has the functions, but does nothing in them.
+    if in_wine() {
+        eprintln!("skipped: Wine has no devices that don't exist");
+        return;
+    }
+    let part = |x: i32, y: i32| {
+        let (x, y) = (x as f32 / d.scale, y as f32 / d.scale);
+        format!("position: Point {{ x: {x:?}, y: {y:?} }}")
+    };
+    let (start, end) = (part(60, 80), part(160, 130));
+    let finger = Contact::new(PT_TOUCH).expect("a finger");
+    finger.at(60, 80, DOWN);
+    for step in 1..=10 {
+        finger.at(60 + step * 10, 80 + step * 5, MOVE);
+    }
+    finger.at(160, 130, POINTER_FLAG_UP);
+    for (phase, place) in [("Down", &start), ("Move", &end), ("Up", &end)] {
+        let line = d
+            .probe
+            .wait_for(&["Pointer", &format!("phase: {phase}"), place]);
+        assert!(line.contains("kind: Touch"), "{line}");
+    }
+    // It isn't a mouse as well.
+    std::thread::sleep(Duration::from_millis(500));
+    let lines = d.probe.lines();
+    let mouse = lines
+        .iter()
+        .find(|l| l.contains("kind: Mouse") && l.contains("phase: Down"));
+    assert_eq!(mouse, None);
+    drop(finger);
+
+    d.probe.forget();
+    let pen = Contact::new(PT_PEN).expect("a pen");
+    pen.at(60, 80, HOVER);
+    pen.at(60, 80, DOWN);
+    pen.at(160, 130, MOVE);
+    pen.at(160, 130, POINTER_FLAG_INRANGE | POINTER_FLAG_UP);
+    d.probe
+        .wait_for(&["kind: Pen", "phase: Move", &start, "pressure: 0.0"]);
+    let line = d.probe.wait_for(&["kind: Pen", "phase: Down", &start]);
+    assert!(
+        line.contains("pressure: 0.25") && line.contains("tilt: (30.0, -15.0)"),
+        "{line}"
+    );
+    d.probe
+        .wait_for(&["kind: Pen", "phase: Move", &end, "pressure: 0.25"]);
+    d.probe.wait_for(&["kind: Pen", "phase: Up", &end]);
 }
 
 /// Keeps a picture of all of the screen.
@@ -770,4 +971,58 @@ fn screen_readers_find_the_window() {
     d.probe.wait_for(&["accessibility 1"]);
     // Wine has only a part of this.
     assert!(answer != 0 || in_wine());
+}
+
+/// Reads the window as Narrator does, and presses the button: through UI Automation, from another process.
+#[test]
+fn narrator_sees_and_acts() {
+    let _alone = alone();
+    if !cfg!(feature = "accessibility") {
+        return;
+    }
+    if in_wine() {
+        eprintln!("skipped: Wine has no UI Automation for others");
+        return;
+    }
+    let mut d = Desktop::start(&[]);
+    let script = format!(
+        r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]{})
+$all = $window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
+foreach ($e in $all) {{
+    $c = $e.Current; $r = $c.BoundingRectangle
+    "$($c.ControlType.ProgrammaticName) '$($c.Name)' $($r.X),$($r.Y),$($r.Width),$($r.Height)"
+}}
+function Named($name) {{ $all | Where-Object {{ $_.Current.Name -eq $name }} | Select-Object -First 1 }}
+(Named 'Press me').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+$check = (Named 'Check me').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+"before $($check.Current.ToggleState)"
+$check.Toggle()
+Start-Sleep -Milliseconds 500
+"after $($check.Current.ToggleState)"
+$field = (Named 'Text').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+$field.SetValue('abc')
+Start-Sleep -Milliseconds 500
+"text $($field.Current.Value)"
+"#,
+        d.window as isize
+    );
+    let said = output(Command::new("powershell").args(["-NoProfile", "-Command", &script]));
+    eprintln!("{said}");
+    // The probe says places in pixels.
+    let place = format!("{},{},100,30", LEFT + 10, TOP + 10);
+    for wanted in [
+        &format!("ControlType.Button 'Press me' {place}"),
+        "ControlType.CheckBox 'Check me'",
+        "ControlType.Edit 'Text'",
+        "before Off",
+        "after On",
+        "text abc",
+    ] {
+        assert!(said.contains(wanted), "no {wanted:?}");
+    }
+    d.probe.wait_for(&["Accessibility", "Click", "#2"]);
 }

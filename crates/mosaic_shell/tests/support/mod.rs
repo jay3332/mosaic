@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 pub mod bus;
+#[cfg(target_os = "macos")]
+pub mod mac;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(target_os = "linux")]

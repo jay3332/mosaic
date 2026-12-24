@@ -1,18 +1,23 @@
-//! The probe on macOS, on the desktop of whoever runs the tests. It ends by itself, so machines without a person can run it.
+//! The probe on macOS, on the desktop of whoever runs the tests, who should leave mouse and keyboard alone meanwhile.
 //!
-//! Nothing is typed or clicked here, because macOS only lets programs do that which the user has allowed to control the computer.
+//! Typing and clicking needs the permission to control the computer, for the terminal that the tests run in. Without it those tests are skipped.
 #![cfg(target_os = "macos")]
 
 mod support;
 
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use support::mac::{self, COMMAND, OPTION, SHIFT, code};
 use support::*;
 
 /// Where the content of the window goes, in points.
 const LEFT: usize = 200;
 const TOP: usize = 150;
+/// The same, for the mouse.
+const X: f64 = LEFT as f64;
+const Y: f64 = TOP as f64;
 
 fn probe(variables: &[(&str, &str)]) -> Probe {
     let mut probe = Probe::start(Command::new(probe_path("")), variables);
@@ -151,17 +156,389 @@ fn the_clipboard_goes_both_ways() {
     copy.wait().unwrap();
 }
 
+/// The probe in the usual place, with the focus. None when nobody may type and click.
+fn used(variables: &[(&str, &str)]) -> Option<Probe> {
+    if !mac::allowed() {
+        return None;
+    }
+    // Out of the way.
+    mac::move_to(X - 100.0, Y - 60.0);
+    let at = format!("{LEFT},{TOP}");
+    let mut all = vec![("PROBE_AT", at.as_str())];
+    all.extend(variables);
+    let mut probe = probe(&all);
+    probe.read = 0;
+    probe.wait_for(&["Focus(true)"]);
+    std::thread::sleep(Duration::from_millis(500));
+    Some(probe)
+}
+
+/// Whether a picture shows the content of this size at this place, both in pixels. Where the window has round corners and the pointer may be, it may differ.
+fn shows(image: &Image, place: Place) -> Result<(), String> {
+    let Place(left, top, width, height) = place;
+    let mut most = 0;
+    for y in 0..height {
+        for x in 0..width {
+            let corner = |a: usize, all: usize| a < 32 || a + 32 >= all;
+            if corner(x, width) && corner(y, height) {
+                continue;
+            }
+            let (is, wanted) = (image.at(left + x, top + y), color(x, y, width, height));
+            let off = is.iter().zip(wanted).map(|(a, b)| a.abs_diff(b)).max();
+            most = most.max(off.unwrap());
+            if most > 48 {
+                return Err(format!("{is:?} instead of {wanted:?} at {x}, {y}"));
+            }
+        }
+    }
+    eprintln!("{place:?} is off by {most} at most");
+    Ok(())
+}
+
+/// Waits until the screen shows it.
+fn until_shown(place: Place) {
+    let folder = Folder::new("mac");
+    let mut last = Ok(());
+    for _ in 0..10 {
+        let Some(image) = screenshot(&folder) else {
+            return;
+        };
+        last = shows(&image, place);
+        if last.is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        if std::env::var_os("MOSAIC_SCREEN").is_some() {
+            image.keep("wrong");
+        }
+    }
+    panic!("{last:?}");
+}
+
+#[test]
+fn mouse_buttons_and_wheels() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[]) else { return };
+    let at = (X + 50.0, Y + 60.0);
+    mac::move_to(at.0, at.1);
+    probe.wait_for(&["Pointer", "phase: Move", "x: 50.0, y: 60.0"]);
+    for (button, name) in [
+        (mac::LEFT, "Primary"),
+        (mac::RIGHT, "Secondary"),
+        (mac::MIDDLE, "Middle"),
+    ] {
+        mac::press(button, at.0, at.1);
+        probe.wait_for(&["Pointer", "phase: Down", name]);
+        mac::release(button, at.0, at.1);
+        probe.wait_for(&["Pointer", "phase: Up", name]);
+    }
+    mac::scroll(false, 0, -3);
+    let line = probe.wait_for(&["Wheel"]);
+    assert!(
+        line.contains("unit: Lines") && line.contains("phase: Single"),
+        "{line}"
+    );
+    // Turned towards the user, the content goes up, and the numbers do, too.
+    assert!(!line.contains("y: -"), "{line}");
+    mac::scroll(true, 7, -20);
+    let line = probe.wait_for(&["Wheel", "unit: Pixels"]);
+    assert!(line.contains("x: -7.0, y: 20.0"), "{line}");
+    // Held outside, and let go there.
+    mac::press(mac::LEFT, at.0, at.1);
+    mac::drag_to(X - 40.0, Y + 60.0);
+    probe.wait_for(&["Pointer", "phase: Move", "x: -40.0, y: 60.0"]);
+    mac::release(mac::LEFT, X - 40.0, Y + 60.0);
+    probe.wait_for(&["Pointer", "phase: Up", "x: -40.0"]);
+    probe.wait_for(&["Pointer", "phase: Leave"]);
+}
+
+#[test]
+fn keys_accents_and_repetition() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[("PROBE_TEXT", "1")]) else {
+        return;
+    };
+    mac::tap(code('a'));
+    probe.wait_for(&["Key", "pressed: true", "text: \"a\"", "KeyA"]);
+    probe.wait_for(&["Key", "pressed: false", "KeyA"]);
+    mac::with(SHIFT, code('b'));
+    probe.wait_for(&["Modifiers", "shift: true"]);
+    probe.wait_for(&["text \"aB\""]);
+    // An accent, and the letter for it.
+    mac::with(OPTION, code('e'));
+    mac::tap(code('e'));
+    probe.wait_for(&["text \"aBé\""]);
+    const ARROW_LEFT: u16 = 123;
+    mac::tap(ARROW_LEFT);
+    probe.wait_for(&["Key", "named: ArrowLeft"]);
+    // Shortcuts come as keys, with their release.
+    mac::with(COMMAND, code('c'));
+    probe.wait_for(&[
+        "Key",
+        "pressed: true",
+        "character: \"c\", text: \"\"",
+        "shortcut: true",
+    ]);
+    probe.wait_for(&["Key", "pressed: false", "character: \"c\""]);
+    until("the text is on the clipboard", || {
+        output(Command::new("pbpaste").env("LC_CTYPE", "UTF-8")) == "copied aBé"
+    });
+}
+
+#[test]
+fn the_user_moves_and_resizes_the_window() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[]) else { return };
+    let scale = scale(&probe);
+    // By the title bar.
+    let bar = (X + 200.0, Y - 12.0);
+    mac::press(mac::LEFT, bar.0, bar.1);
+    for step in 1..=10 {
+        mac::drag_to(bar.0 + f64::from(step) * 6.0, bar.1 + f64::from(step) * 4.0);
+    }
+    mac::release(mac::LEFT, bar.0 + 60.0, bar.1 + 40.0);
+    probe.wait_for(&["Moved(Point { x: 260.0, y: 190.0 })"]);
+    // By its corner. Each picture on the way has to be whole: the frame of one size around the content of another would show here.
+    let corner = (X + 60.0 + 479.0, Y + 40.0 + 319.0);
+    mac::press(mac::LEFT, corner.0, corner.1);
+    let folder = Folder::new("mac-resizing");
+    for step in 1..=5 {
+        let (dx, dy) = (step * 24, step * 16);
+        for part in 1..=8 {
+            let part = f64::from(part) / 8.0 - 1.0;
+            mac::drag_to(
+                corner.0 + f64::from(dx) + 24.0 * part,
+                corner.1 + f64::from(dy) + 16.0 * part,
+            );
+        }
+        let (width, height) = (480 + dx as usize, 320 + dy as usize);
+        probe.wait_for(&["Resized", &format!("width: {width}.0, height: {height}.0")]);
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(image) = screenshot(&folder) {
+            image.keep(&format!("resizing-{step}"));
+            let place = Place(
+                (LEFT + 60) * scale,
+                (TOP + 40) * scale,
+                width * scale,
+                height * scale,
+            );
+            shows(&image, place).unwrap();
+        }
+    }
+    mac::release(mac::LEFT, corner.0 + 120.0, corner.1 + 80.0);
+    until_shown(Place(260 * scale, 190 * scale, 600 * scale, 400 * scale));
+}
+
+/// Pixels in a point, from the line about the first frame.
+fn scale(probe: &Probe) -> usize {
+    let lines = probe.lines().join("\n");
+    let scale = lines.split("scale: ").nth(1).unwrap();
+    let scale = scale.split(',').next().unwrap();
+    scale.parse::<f32>().unwrap() as usize
+}
+
+#[test]
+fn windows_change_their_state() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[]) else { return };
+    let scale = scale(&probe);
+    let normal = Place(LEFT * scale, TOP * scale, 480 * scale, 320 * scale);
+    for (key, name) in [('f', "fullscreen: true"), ('m', "maximized: true")] {
+        probe.forget();
+        mac::with(COMMAND, code(key));
+        probe.wait_for(&["State", name]);
+        std::thread::sleep(Duration::from_secs(2));
+        if let Some(image) = screenshot(&Folder::new("mac-state")) {
+            image.keep(&name.replace(": true", ""));
+        }
+        mac::with(COMMAND, code(key));
+        probe.wait_for(&["State", &name.replace("true", "false")]);
+        probe.wait_for(&["frame 1 480x320", "scale"]);
+        until_shown(normal);
+    }
+    // Minimized, it draws nothing.
+    let window = &mac::Element::program(probe.child.id()).list("AXWindows")[0];
+    assert!(window.set_flag("AXMinimized", true));
+    probe.wait_for(&["State", "hidden: true"]);
+    assert!(window.set_flag("AXMinimized", false));
+    probe.wait_for(&["State", "hidden: false"]);
+    until_shown(normal);
+}
+
+#[test]
+fn covered_windows_draw_nothing() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[
+        ("PROBE_WINDOWS", "2"),
+        ("PROBE_ANIMATE", "1"),
+        ("PROBE_LOG_FRAMES", "1"),
+    ]) else {
+        return;
+    };
+    probe.wait_for(&["frame 2 "]);
+    probe.read = 0;
+    probe.wait_for(&["event 1 State", "hidden: true"]);
+    std::thread::sleep(Duration::from_millis(500));
+    probe.forget();
+    std::thread::sleep(Duration::from_secs(1));
+    let lines = probe.lines().split_off(probe.read);
+    let count = |name: &str| lines.iter().filter(|l| l.starts_with(name)).count();
+    assert_eq!(count("frame 1 "), 0);
+    assert!(count("frame 2 ") > 10, "{lines:?}");
+    // The other one goes away.
+    mac::with(COMMAND, code('w'));
+    probe.wait_for(&["closed 2"]);
+    probe.wait_for(&["event 1 State", "hidden: false"]);
+    probe.wait_for(&["frame 1 "]);
+}
+
+#[test]
+fn screen_readers_see_and_act() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[]) else { return };
+    let program = mac::Element::program(probe.child.id());
+    let window = &program.list("AXWindows")[0];
+    until("the tree is there", || window.find("Press me").is_some());
+    let all = window.describe(0);
+    eprintln!("{all}");
+    let button = window.find("Press me").unwrap();
+    assert_eq!(button.text("AXRole"), "AXButton");
+    let (place, size) = button.place();
+    // The probe says places in pixels.
+    let scale = scale(&probe) as f64;
+    assert_eq!(
+        (
+            (place.x - X) * scale,
+            (place.y - Y) * scale,
+            size.x * scale,
+            size.y * scale
+        ),
+        (10.0, 10.0, 100.0, 30.0),
+        "{all}"
+    );
+    assert!(button.act("AXPress"));
+    probe.wait_for(&["Accessibility", "Click", "#2"]);
+    let check = window.find("Check me").unwrap();
+    assert_eq!(
+        (check.text("AXRole"), check.text("AXValue")),
+        ("AXCheckBox".into(), "0".into())
+    );
+    assert!(check.act("AXPress"));
+    until("it is checked", || check.text("AXValue") == "1");
+    let field = window.find("Text").unwrap();
+    assert_eq!(field.text("AXRole"), "AXTextField");
+    assert!(field.set_text("AXValue", "Größe"));
+    until("the text is there", || field.text("AXValue") == "Größe");
+}
+
+#[test]
+fn files_are_chosen_in_dialogs() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[]) else { return };
+    let folder = Folder::new("mac-dialog");
+    let file = std::fs::canonicalize(&folder.0).unwrap().join("probe.png");
+    std::fs::write(&file, "").unwrap();
+    mac::with(COMMAND, code('o'));
+    probe.wait_for(&["dialog RequestId"]);
+    std::thread::sleep(Duration::from_secs(2));
+    // This opens a field for a path.
+    mac::type_text(file.to_str().unwrap());
+    std::thread::sleep(Duration::from_secs(1));
+    let look = |name: &str| {
+        if let Some(image) = screenshot(&folder) {
+            image.keep(name);
+        }
+    };
+    look("path");
+    mac::tap(code('\r'));
+    std::thread::sleep(Duration::from_secs(1));
+    look("chosen");
+    mac::tap(code('\r'));
+    let line = probe.wait_for(&["notice Dialog"]);
+    assert!(line.contains(&format!("[{file:?}]")), "{line}");
+    mac::with(COMMAND, code('s'));
+    probe.wait_for(&["dialog RequestId"]);
+    std::thread::sleep(Duration::from_secs(2));
+    mac::tap(code('\u{1b}'));
+    let line = probe.wait_for(&["notice Dialog"]);
+    assert!(line.contains("[]"), "{line}");
+}
+
+#[test]
+fn the_appearance_changes() {
+    let _alone = alone();
+    let mut probe = probe(&[]);
+    let now = if probe.lines()[0].contains("dark: true") {
+        "false"
+    } else {
+        "true"
+    };
+    let Some(dark) = mac::Dark::new() else {
+        eprintln!("skipped: the appearance can't be changed");
+        return;
+    };
+    probe.wait_for(&["appearance", &format!("dark: {now}")]);
+    std::thread::sleep(Duration::from_secs(1));
+    if let Some(image) = screenshot(&Folder::new("mac-dark")) {
+        image.keep("other");
+    }
+    drop(dark);
+    probe.wait_for(&["appearance", "dark: "]);
+}
+
+#[test]
+fn displays_with_many_pixels() {
+    let _alone = alone();
+    let Some(display) = mac::Display::new(1280, 800, 60.0) else {
+        eprintln!("skipped: no other display is possible");
+        return;
+    };
+    std::thread::sleep(Duration::from_secs(3));
+    let (place, size) = display.bounds();
+    eprintln!("display {} at {place:?}, {size:?}", display.number);
+    let (x, y) = (place.x + 100.0, place.y + 90.0);
+    let mut probe = probe(&[("PROBE_AT", &format!("{x},{y}"))]);
+    probe.read = 0;
+    probe.wait_for(&["open 1", "width: 960, height: 640, scale: 2.0"]);
+    let folder = Folder::new("mac-display");
+    let png = folder.join("shot.png");
+    output(
+        Command::new("screencapture")
+            .args(["-x", "-D", "2"])
+            .arg(&png),
+    );
+    if let Some(image) = convert(&folder, &png) {
+        image.keep("second");
+        shows(&image, Place(200, 180, 960, 640)).unwrap();
+    }
+}
+
+#[test]
+fn the_program_ends_from_its_menu() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[]) else { return };
+    mac::with(COMMAND, code('q'));
+    probe.wait_for(&["event 1 CloseRequested"]);
+    probe.wait_for(&["end frames="]);
+    until("it has ended", || probe.child.try_wait().unwrap().is_some());
+}
+
 /// The main display, or nothing when that isn't allowed.
 fn screenshot(folder: &Folder) -> Option<Image> {
-    let (png, bmp) = (folder.join("shot.png"), folder.join("shot.bmp"));
+    let png = folder.join("shot.png");
     let mut command = Command::new("screencapture");
     let taken = command.arg("-x").arg(&png).status();
     if !taken.is_ok_and(|s| s.success()) || !png.exists() {
         eprintln!("skipped: screenshots aren't allowed");
         return None;
     }
+    convert(folder, &png)
+}
+
+fn convert(folder: &Folder, png: &Path) -> Option<Image> {
+    let bmp = folder.join("shot.bmp");
     let mut convert = Command::new("sips");
-    convert.args(["-s", "format", "bmp"]).arg(&png);
+    convert.args(["-s", "format", "bmp"]).arg(png);
     output(convert.arg("--out").arg(&bmp));
     Some(Image::read_bmp(&bmp))
 }
