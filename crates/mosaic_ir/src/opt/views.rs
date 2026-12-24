@@ -100,6 +100,7 @@ impl Views<'_> {
             match &mut view {
                 View::Node(node) => self.node(id, node),
                 View::Comp(usage) => self.usage(usage),
+                View::If { cond, then, .. } => self.never_shown(cond, *then),
                 _ => {}
             }
             match self.chosen(&view) {
@@ -121,6 +122,16 @@ impl Views<'_> {
             }
         }
         *views = out;
+    }
+
+    /// Empties a block whose names the condition can't set anymore, because it never holds, although it may still stop.
+    fn never_shown(&mut self, cond: &Code, then: BlockId) {
+        let block = &mut self.blocks[then.index()];
+        if !block.params.is_empty() && !sets_cells(&cond.expr) {
+            block.params.clear();
+            block.views.clear();
+            block.lets.clear();
+        }
     }
 
     /// What a view with a constant condition always shows.
@@ -182,6 +193,19 @@ impl Views<'_> {
     fn usage(&self, usage: &mut CompUse) {
         self.rules(&mut usage.outer, &mut usage.outer_rules);
     }
+}
+
+fn sets_cells(e: &Expr) -> bool {
+    struct Sets(bool);
+    impl crate::visit::Visitor for Sets {
+        fn expr(&mut self, e: &Expr) {
+            self.0 |= matches!(&e.kind, ExprKind::Is(_, p) if binds_cells(p));
+            crate::visit::read::walk_expr(self, e);
+        }
+    }
+    let mut sets = Sets(false);
+    crate::visit::Visitor::expr(&mut sets, e);
+    sets.0
 }
 
 /// Whether a node of this block hears when it disappears. The nodes of a block hear that after everything in the blocks inside of it, so

@@ -987,3 +987,56 @@ fn nothing_of_a_node_is_lost() {
     let after = run(b.finish(), &release());
     assert_eq!(attrs(&after, CompId::new(0)).len(), 2);
 }
+
+#[test]
+fn a_block_whose_names_nothing_sets_is_empty() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let count = b.state(page, "count", int(1));
+    let grow = b.method(page, ROOT, "grow", &[], T::VOID, |_| {
+        steps(vec![assign_cell(count, int(9))])
+    });
+    b.program.funcs[grow].is_async = true;
+    b.program.comps[page].mounts.push(grow);
+    let shown = b.block(page, ROOT);
+    let n = b.block_cell(page, shown, "n", T::INT, CellKind::Item);
+    let text = |id| {
+        let text = convert(Conversion::ToString, cell(id, T::INT), T::STR);
+        View::Node(Box::new(text_node(Code::constant(text))))
+    };
+    b.view(page, shown, text(n));
+    // The sum may be too large, so it stays. But nothing sets `n` after it.
+    let maybe = b.optional(T::INT);
+    let names = Pattern::Some(Box::new(Pattern::Bind(PatternVar::Cell(n))));
+    let never = make(
+        ExprKind::Is(Box::new(make(ExprKind::None, maybe)), Box::new(names)),
+        T::BOOL,
+    );
+    let two = eq(add(cell(count, T::INT), cell(count, T::INT)), int(2));
+    let branch = View::If {
+        cond: Code::constant(make(ExprKind::And(Box::new(two), Box::new(never)), T::BOOL)),
+        then: shown,
+        or_else: None,
+        span: Span::default(),
+    };
+    let root = column(vec![branch, text(count)]);
+    b.view(page, ROOT, View::Node(Box::new(root)));
+    let after = run(b.finish(), &release());
+    assert_eq!(
+        print::component(&after, CompId(0)),
+        r#"component Page export {
+  state @count: int = 1
+  mount grow#0
+  block 0() {
+    Column {
+      if ((@count + @count) == 2) && false deps {@count} => block 1
+      Text {
+        text = text(@count) deps {@count}
+      }
+    }
+  }
+  block 1 in 0() {}
+}
+"#
+    );
+}
