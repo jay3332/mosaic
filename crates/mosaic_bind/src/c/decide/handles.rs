@@ -594,10 +594,13 @@ impl<'h> Decide<'h> {
         if known.func.sig.params.len() != 1 || word >= FREEING && word != best {
             return Ok(());
         }
-        // `sqlite3_db_release_memory`, `gzclose_r`
-        let is_certain = word < FREEING - 2 || known.fate(None) != Fate::Unsaid;
         // `sqlite3_close` and `sqlite3_close_v2`, but not `SDL_DestroyWindow` and `SDL_DestroyWindowSurface`.
         let rest = |name: &str, word: usize| {
+            // `gzclose_r` and `gzclose_w`
+            let name = match name.rsplit_once('_') {
+                Some((before, last)) if last.len() == 1 => before,
+                _ => name,
+            };
             let name = name
                 .to_lowercase()
                 .replacen(ENDING[word], "", 1)
@@ -613,7 +616,13 @@ impl<'h> Decide<'h> {
         if rest(known.func.name, word) == rest(close, best) {
             return Err("ends a handle that Mosaic closes by itself".to_owned());
         }
-        if is_certain {
+        // `sqlite3_db_release_memory` and `SDL_DestroyWindowSurface` end something else.
+        let what = words
+            .iter()
+            .rposition(|word| has_word(std::slice::from_ref(word), ENDING));
+        let what = what.and_then(|at| words[at + 1..].last());
+        let is_it = what.is_none_or(|what| parts(&used.name).contains(what));
+        if is_it {
             doubts.push(Doubt::new(
                 format!("Does this end the `{}` itself?", used.name),
                 format!("Mosaic ends it with `{close}`, and nothing can be ended twice."),

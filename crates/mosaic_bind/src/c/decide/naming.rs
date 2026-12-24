@@ -29,6 +29,8 @@ impl<'h> Decide<'h> {
                     continue;
                 };
                 let name = without(name, POINTERS);
+                // `lua_State *L` stands for no word, and one other name among fifty isn't the usual one.
+                let name = if name.len() == 1 { String::new() } else { name };
                 let all = counts.entry(key).or_default();
                 match all.iter_mut().find(|(it, _)| *it == name) {
                     Some((_, count)) => *count += 1,
@@ -45,7 +47,7 @@ impl<'h> Decide<'h> {
         };
         let usual = counts
             .into_iter()
-            .filter_map(|(key, all)| Some((key, best(all)?)));
+            .filter_map(|(key, all)| Some((key, best(all).filter(|name| !name.is_empty())?)));
         Naming {
             usual: usual.collect(),
         }
@@ -67,6 +69,19 @@ impl<'h> Decide<'h> {
             Type::Optional(of) => of,
             ty => ty,
         };
+        let handle = match of {
+            Type::Named(name) if !name.is_empty() => Some(self.short(name)),
+            _ => None,
+        };
+        let is_kind = |param: &&crate::c::tree::Param<'h>| self.tree.is_same(given, &param.ty);
+        let is_alone = known.func.sig.params.iter().filter(is_kind).count() == 1;
+        if name.len() == 1
+            && is_alone
+            && let Some(handle) = &handle
+        {
+            let usual = self.key(given).and_then(|key| self.naming.usual.get(&key));
+            return usual.unwrap_or(handle).clone();
+        }
         if !name.is_empty() {
             let is_function = matches!(
                 self.tree.inner(given).map(|of| self.tree.bare(of).kind),
@@ -94,7 +109,7 @@ impl<'h> Decide<'h> {
             return noun;
         }
         match of {
-            Type::Named(name) if !name.is_empty() => self.short(name),
+            Type::Named(_) => handle.unwrap_or_default(),
             Type::String => "text".to_owned(),
             Type::Bytes | Type::List(_) => "data".to_owned(),
             _ => String::new(),

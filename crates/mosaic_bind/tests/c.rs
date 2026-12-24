@@ -111,6 +111,31 @@ fn whole_headers() {
     }
 }
 
+/// Programs that do with real libraries what one in Mosaic would do. The first line has the options.
+#[test]
+fn runs() {
+    for name in ["sqlite3", "zlib"] {
+        let program = std::fs::read_to_string(path(&format!("c/run/{name}.c"))).unwrap();
+        let line = program
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("// bind: "));
+        let bound = match bind(line.unwrap()) {
+            Ok(bound) => bound,
+            Err(problem) if problem.message.contains("isn't there") => {
+                eprintln!("{name}: not run, the header isn't there");
+                continue;
+            }
+            Err(problem) => panic!("{name}: {problem}"),
+        };
+        for compiler in cc::compilers() {
+            if let Some(printed) = cc::run(&bound.library, &program, compiler, name) {
+                assert_eq!(printed, "", "{name}: {compiler}");
+            }
+        }
+    }
+}
+
 #[test]
 fn mistakes() {
     let shown = |line: &str| bind(line).unwrap_err().to_string();

@@ -45,6 +45,10 @@ const POINTER: &str = "takes a pointer to a pointer";
 const BOTH: &str = "takes a pointer to a value that it reads and changes";
 /// `long long *` where `int64_t` is `long`: as values they are the same, but no compiler takes one pointer for the other.
 const OTHER_TYPE: &str = "takes a pointer to numbers of another type with the same size";
+/// `sqlite3_filename`: the library looks at what lies around the text, and Mosaic would give it a copy.
+const MORE_THAN_TEXT: &str = "takes a text that has to come from the library itself";
+const TO_FREE: &str = "gives a text that the caller has to free";
+const TWO_COUNTS: &str = "takes a pointer with a size and a number, as `fwrite` does";
 const UNKNOWN: &str = "takes something that C has and Mosaic doesn't";
 const ANY_NUMBER: &str = "takes any number of arguments";
 
@@ -135,7 +139,14 @@ impl<'h> Decide<'h> {
         let mut names = Params::default();
         let mut out: Vec<Param> = Vec::with_capacity(params.len());
         for (name, ty, pass) in params {
-            let name = names.name(&name);
+            // `sqlite3_blob_open(sqlite3 *db, const char *zDb, …)`
+            let is_text = matches!(&ty, Type::String) || ty == Type::String.optional();
+            let is_taken = |name: &str| out.iter().any(|it| it.name == name);
+            let name = if is_text && name != "text" && is_taken(&crate::names::snake(&name)) {
+                names.name(&format!("{name}_name"))
+            } else {
+                names.name(&name)
+            };
             let is_path = matches!(&ty, Type::String) && PATHS.contains(&name.as_str());
             if is_path && !needs.iter().any(|service| service == "files") {
                 needs.push("files".to_owned());
@@ -237,6 +248,7 @@ impl<'h> Decide<'h> {
             // What has no place in Mosaic, but doesn't have to be there. Without memory to fill, most functions do nothing.
             Err(_)
                 if can_be_none == Some(true)
+                    && !self.is_only_memory(known)
                     && self.tree.inner(ty).is_some()
                     && !self.fills(known, i) =>
             {
@@ -296,6 +308,14 @@ impl<'h> Decide<'h> {
         let bare = tree.bare(of);
         let is_array = matches!(tree.bare(ty).kind, Kind::Array(_, Some(_)));
         let has_count = !is_array && self.is_count(known, i + 1);
+        // `gzfwrite(buf, size, nitems, file)`: the bytes are as many as both together.
+        let next = known.func.sig.params.get(i + 2);
+        if has_count
+            && self.is_count(known, i + 2)
+            && next.is_some_and(|next| tree.inner(&next.ty).is_none())
+        {
+            return refused(TWO_COUNTS);
+        }
         let words = parts(&known.names[i]);
         match (bare.kind, bare.is_const) {
             (Kind::Func(_), _) => match self.constant_handle(ty) {
@@ -308,6 +328,7 @@ impl<'h> Decide<'h> {
             {
                 refused("frees memory that Mosaic has no name for")
             }
+            (Kind::Char, true) if self.is_own_text(ty) => refused(MORE_THAN_TEXT),
             (Kind::Char, true) => {
                 if has_count
                     && has_word(&words, DATA)
@@ -470,7 +491,10 @@ impl<'h> Decide<'h> {
         let bare = tree.bare(of);
         match (bare.kind, bare.is_const) {
             (Kind::Func(_), _) => Err("gives a function of C".to_owned()),
-            (Kind::Char, true) => Ok(Type::String.optional()),
+            (Kind::Char, true) => match known.fate(None) {
+                Fate::Free(by) if !by.is_empty() => Err(TO_FREE.to_owned()),
+                _ => Ok(Type::String.optional()),
+            },
             (Kind::Char, false)
             | (
                 Kind::Int {
@@ -486,7 +510,7 @@ impl<'h> Decide<'h> {
                         let free = (*bare.kind == Kind::Char).then(|| self.frees_text(&by)).flatten();
                         return match free {
                             Some(free) => Ok(self.text_handle(free).optional()),
-                            None => Err("gives a text that the caller has to free".to_owned()),
+                            None => Err(TO_FREE.to_owned()),
                         };
                     }
                     Fate::Unsaid => unsure.doubts.push(Doubt::new(
@@ -553,12 +577,7 @@ impl<'h> Decide<'h> {
                 if let Some(name) = self.handle(result) {
                     let ty = Type::Named(name.clone());
                     if own.as_ref() != Some(&ty) && !kinds.iter().any(|(_, it)| *it == ty) {
-                        let module = crate::names::upper_camel(&crate::names::module(self.header));
-                        let short = name
-                            .strip_prefix(&module)
-                            .filter(|rest| rest.starts_with(char::is_uppercase))
-                            .unwrap_or(&name);
-                        kinds.push((crate::names::snake(short), ty));
+                        kinds.push((crate::names::snake(&self.short(&name)), ty));
                     }
                 }
             }
@@ -589,6 +608,25 @@ impl<'h> Decide<'h> {
             ));
         }
         Ok(out)
+    }
+
+    /// Whether a text has a type of its own that the library also gives.
+    fn is_own_text(&self, ty: &Ty<'h>) -> bool {
+        let Kind::Named(name) = ty.kind else {
+            return false;
+        };
+        let gives =
+            |known: &Known<'h>| matches!(known.func.sig.result.kind, Kind::Named(it) if it == name);
+        self.known.iter().any(gives)
+    }
+
+    /// Whether memory is all that a function takes, as `sqlite3_msize` does. It has nothing to do without it.
+    fn is_only_memory(&self, known: &Known<'h>) -> bool {
+        let [param] = known.func.sig.params.as_slice() else {
+            return false;
+        };
+        let of = self.tree.inner(&param.ty).map(|of| self.tree.bare(of).kind);
+        matches!(of, Some(Kind::Void | Kind::Char))
     }
 
     /// Whether a function only frees what it is given.

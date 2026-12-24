@@ -14,6 +14,8 @@ struct Run {
     at: At,
     title: String,
     items: Vec<Item>,
+    /// How many items stand before the last empty line, and where the first one after it is.
+    before: (usize, At),
 }
 
 impl<'h> Decide<'h> {
@@ -55,7 +57,7 @@ impl<'h> Decide<'h> {
         }
         // `/* 0x01 */` and the name again say nothing.
         let said = said::read(docs);
-        let text = if said.text.trim_end_matches('.') == name {
+        let text = if said.text.trim_end_matches('.') == name || is_mark(&said.text) {
             String::new()
         } else {
             self.docs(&said.text)
@@ -129,14 +131,17 @@ impl<'h> Decide<'h> {
                 Some(run) => !title.is_empty() || is_apart && !run.title.is_empty(),
             };
             if is_new || is_apart {
-                self.title_below(runs.last_mut(), last);
+                self.title_below(&mut runs, last);
             }
             if is_new || is_apart && runs.last().is_some_and(|run| !run.title.is_empty()) {
                 runs.push(Run {
                     at: *at,
                     title,
                     items: Vec::new(),
+                    before: (0, *at),
                 });
+            } else if is_apart && let Some(run) = runs.last_mut() {
+                run.before = (run.items.len(), *at);
             }
             let behind = self.sources.behind(tree, *at).to_owned();
             let docs = if !behind.is_empty() {
@@ -152,19 +157,31 @@ impl<'h> Decide<'h> {
             }
             last = Some(*at);
         }
-        self.title_below(runs.last_mut(), last);
+        self.title_below(&mut runs, last);
         runs
     }
 
     /// zlib.h has the comment for a group below it.
-    fn title_below(&mut self, run: Option<&mut Run>, last: Option<At>) {
-        let (Some(run), Some(last)) = (run, last) else {
+    fn title_below(&mut self, runs: &mut Vec<Run>, last: Option<At>) {
+        let (Some(run), Some(last)) = (runs.last_mut(), last) else {
             return;
         };
-        if run.title.is_empty() && run.items.len() > 1 {
-            let below = self.sources.after(self.tree, last).to_owned();
-            run.title = self.title(&below);
+        let (before, at) = run.before;
+        if !run.title.is_empty() || run.items.len() < before + 2 {
+            return;
         }
+        let below = self.sources.after(self.tree, last).to_owned();
+        let title = self.title(&below);
+        if title.is_empty() {
+            return;
+        }
+        let items = run.items.split_off(before);
+        runs.push(Run {
+            at,
+            title,
+            items,
+            before: (0, at),
+        });
     }
 
     /// The title of a group, from its comment.
@@ -179,7 +196,8 @@ impl<'h> Decide<'h> {
             said.title
         };
         // A mark for a tool: `beginning-of-error-codes`.
-        if title.contains(' ') || title.starts_with(char::is_uppercase) {
+        let is_title = title.contains(' ') || title.starts_with(char::is_uppercase);
+        if is_title && !is_mark(&title) {
             title
         } else {
             String::new()
@@ -234,6 +252,7 @@ impl<'h> Decide<'h> {
             at: first.at,
             title,
             items,
+            before: (0, first.at),
         })
     }
 
@@ -305,10 +324,17 @@ impl<'h> Decide<'h> {
                 at: it.from,
                 title: String::new(),
                 items,
+                before: (0, it.from),
             });
         }
         runs
     }
+}
+
+/// Whether a comment is a line of a table or a number of a requirement: `3rd ****** 4th ******`, `IMP: R-37514-35566`.
+fn is_mark(text: &str) -> bool {
+    let has = |is: fn(char) -> bool| text.contains(is);
+    text.contains("***") || has(|c| c.is_ascii_digit()) && !has(char::is_lowercase)
 }
 
 /// A comment that isn't a line of code which somebody has switched off, or a mark for a tool: `beginning-of-error-codes`.

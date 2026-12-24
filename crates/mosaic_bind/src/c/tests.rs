@@ -417,13 +417,27 @@ fn other_systems() {
     );
 }
 
+/// Judging all headers takes a minute, so this does it only for some of them. With `MOSAIC_BIND_HEADER=all` it takes all,
+/// and with a part of a name in it those that have it.
 fn all(headers: &[&str], compilers: &[&str]) {
+    const USUAL: &[&str] = &[
+        "sqlite3.h",
+        "zlib.h",
+        "SDL2/SDL.h",
+        "stdlib.h",
+        "math.h",
+        "inttypes.h",
+        "winsock2.h",
+    ];
     let only = std::env::var("MOSAIC_BIND_HEADER").ok();
+    let is_wanted = |line: &&&str| match only.as_deref() {
+        None => USUAL
+            .iter()
+            .any(|name| line.split(' ').next() == Some(name)),
+        Some(only) => only == "all" || line.contains(only),
+    };
     let mut wrong = Vec::new();
-    for line in headers
-        .iter()
-        .filter(|line| only.as_ref().is_none_or(|only| line.contains(only)))
-    {
+    for line in headers.iter().filter(is_wanted) {
         for compiler in compilers {
             match judge(line, compiler) {
                 None => eprintln!("{line} with {compiler}: skipped"),

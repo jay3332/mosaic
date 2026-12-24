@@ -18,6 +18,8 @@ pub(super) struct Known<'h> {
     pub is_deprecated: bool,
     /// The names of the parameters, in the declaration or else in the comment. Empty if nobody says one.
     pub names: Vec<String>,
+    /// What the comment calls them when it shows a call: `sqlite3_txn_state(D,S)`. Empty if it shows none.
+    letters: Vec<String>,
     /// What the declaration itself has for each parameter.
     written: Vec<Written>,
     /// Sentences that are about this function and not about another one with the same comment.
@@ -95,6 +97,7 @@ pub(super) fn all<'h>(
                 .any(|word| word.contains("DEPRECATED"));
         out.push(Known {
             func,
+            letters: letters(&said.text, func.name, names.len()),
             said,
             is_shared,
             is_deprecated,
@@ -133,6 +136,23 @@ pub(super) fn all<'h>(
         from = to;
     }
     out
+}
+
+/// The names in the first call of a function that a text shows, if it has as many as the function takes.
+fn letters(text: &str, name: &str, count: usize) -> Vec<String> {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let calls = text.match_indices(name).filter_map(|(at, _)| {
+        let inside = text[at + name.len()..].strip_prefix('(')?;
+        let inside = &inside[..inside.find(')')?];
+        let all: Vec<String> = inside.split(',').map(|it| it.trim().to_owned()).collect();
+        let is_call = !text[..at].ends_with(is_part)
+            && all.len() == count
+            && all
+                .iter()
+                .all(|it| !it.is_empty() && it.chars().all(is_part));
+        is_call.then_some(all)
+    });
+    calls.into_iter().next().unwrap_or_default()
 }
 
 /// The parameters of a function as they are written.
@@ -236,6 +256,13 @@ impl Known<'_> {
             && let Some(at) = sentence
                 .iter()
                 .position(|word| word.trim_matches(['*', ',', '`']) == self.names[i])
+        {
+            return Some(at);
+        }
+        // "If S is NULL", but not "A call". More than a letter is mostly a name that is known already.
+        if let Some(letter) = self.letters.get(i).filter(|it| it.len() < 3 && **it != "I")
+            && let Some(at) = sentence.iter().position(|word| word == letter)
+            && (at > 0 || letter != "A")
         {
             return Some(at);
         }
@@ -525,7 +552,12 @@ impl Known<'_> {
         let mut fate = Fate::Unsaid;
         for words in all {
             let text = words.join(" ").to_lowercase();
-            if STAY.iter().any(|says| text.contains(says)) {
+            // "The caller should not SDL_free() the returned string."
+            let is_kept = words.windows(2).any(|two| {
+                matches!(plain(&two[0]).as_str(), "not" | "never" | "don't")
+                    && two[1].to_lowercase().contains("free")
+            });
+            if is_kept || STAY.iter().any(|says| text.contains(says)) {
                 return Fate::Stay;
             }
             let called = words.iter().filter_map(|word| word.split_once('('));
@@ -601,6 +633,14 @@ impl Known<'_> {
     pub(super) fn noun(&self, i: usize) -> Option<String> {
         self.sentences.iter().find_map(|sentence| {
             let at = self.mentions(sentence, i)?;
+            // "whether or not Z is …" says little.
+            if self
+                .letters
+                .get(i)
+                .is_some_and(|letter| *letter == sentence[at])
+            {
+                return None;
+            }
             let words: Vec<String> = sentence[at + 1..].iter().map(|word| plain(word)).collect();
             let start = words.iter().position(|word| word == "is")?;
             // "to each of these"
@@ -650,9 +690,14 @@ fn annotation(word: &str) -> Option<Way> {
 /// Whether words say that a parameter can be `NULL`, which is mentioned at `at`, or is what all of them are about.
 fn says_null(words: &[String], at: Option<usize>) -> Option<bool> {
     let words: Vec<String> = words.iter().map(|word| plain(word)).collect();
-    let is_null = |word: &String| matches!(word.as_str(), "null" | "nullptr" | "null-pointer");
+    // "zProc may be 0"
+    let is_null = |i: usize| match words[i].as_str() {
+        "null" | "nullptr" | "null-pointer" => true,
+        "0" | "zero" => i > 0 && matches!(words[i - 1].as_str(), "be" | "if" | "or"),
+        _ => false,
+    };
     let has = |all: &[&str]| words.iter().any(|word| all.contains(&word.as_str()));
-    let nulls: Vec<usize> = (0..words.len()).filter(|i| is_null(&words[*i])).collect();
+    let nulls: Vec<usize> = (0..words.len()).filter(|i| is_null(*i)).collect();
     if has(&["non-null", "nonnull"]) && has(&["must", "be"]) && nulls.is_empty() {
         return Some(false);
     }
@@ -751,6 +796,7 @@ mod tests {
                 .iter()
                 .map(|param| param.name.to_owned())
                 .collect(),
+            letters: letters(&said.text, func.name, func.sig.params.len()),
             written: params(code, func.name),
             sentences: sentences(&said.text).map(words).collect(),
             said,
@@ -833,6 +879,12 @@ mod tests {
             ),
             ("Returns the thing of call or NULL if there is none.", None),
             ("\\param call what to call, or NULL", Some(true)),
+            (
+                "f(C) calls it. If C is NULL, then nothing happens.",
+                Some(true),
+            ),
+            ("The call may be 0.", Some(true)),
+            ("The call gives 0.", None),
             ("\\param call what to call, cannot be NULL", Some(false)),
         ] {
             assert_eq!(
@@ -863,6 +915,10 @@ mod tests {
             ("The caller must free it with x_free().", free(&["x_free"])),
             ("Returns a new allocated string.", free(&[])),
             ("The string is static. Do not free it.", Fate::Stay),
+            (
+                "The caller should not x_free() the returned string.",
+                Fate::Stay,
+            ),
             ("\\returns a text that must be freed", free(&[])),
         ] {
             assert_eq!(
