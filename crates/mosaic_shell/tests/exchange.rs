@@ -127,7 +127,7 @@ fn leaves_its_text_behind(desk: &mut Desk) {
     desk.tap(A);
     probe.wait_for(&["text \"a\""]);
     desk.chord(CTRL, X);
-    probe.finish();
+    eprintln!("{}", probe.finish().join("\n"));
     until("somebody has kept the text", || clipboard(desk) == "last a");
 }
 
@@ -153,17 +153,28 @@ fn text_is_copied_in_gnome() {
     if installed(&["wl-copy", "wl-paste"])
         && let Some(mut desk) = Desk::gnome("gnome-clipboard", &[1.0])
     {
-        shares_the_clipboard(&mut desk);
         leaves_its_text_behind(&mut desk);
+        shares_the_clipboard(&mut desk);
     }
 }
 
 #[test]
 fn text_is_copied_in_kde() {
     let _alone = alone();
-    if installed(&["wl-copy", "wl-paste"])
+    if installed(&["gdbus", "klipper", "wl-copy", "wl-paste"])
         && let Some(mut desk) = Desk::kde("kde-clipboard", &[1.0])
     {
+        // It keeps the text of programs that end. In GNOME the shell does that itself.
+        let mut klipper = desk.command("klipper");
+        klipper.env("QT_QPA_PLATFORM", "wayland");
+        // Its reports of crashes are windows, and it doesn't always survive the long text.
+        desk.run(klipper.env("KDE_DEBUG", "1"));
+        let mut wait = desk.command("gdbus");
+        wait.args(["wait", "--session", "--timeout", "20", "org.kde.klipper"]);
+        assert!(wait.status().unwrap().success());
+        // It has the name before it listens.
+        std::thread::sleep(Duration::from_millis(1500));
+        leaves_its_text_behind(&mut desk);
         shares_the_clipboard(&mut desk);
     }
 }
