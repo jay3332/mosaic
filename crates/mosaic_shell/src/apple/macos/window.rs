@@ -175,6 +175,20 @@ impl Window {
         Ok(this)
     }
 
+    fn create_layer(&self) {
+        self.view.setWantsLayer(true);
+        // SAFETY: a plain query. There is a layer, because it was asked for.
+        if let Some(layer) = unsafe { self.view.layer() } {
+            self.frames.set_layer(&layer, !self.options.transparent);
+        }
+    }
+
+    pub(super) fn set_presentation(&self, presentation: Presentation) {
+        self.frames.set_presentation(presentation);
+        self.create_layer();
+        self.request_frame();
+    }
+
     fn prepare(
         &self,
         mtm: MainThreadMarker,
@@ -182,11 +196,7 @@ impl Window {
     ) {
         let options = &self.options;
         if options.presentation == Presentation::Pixels {
-            self.view.setWantsLayer(true);
-            // SAFETY: a plain query. There is a layer, because it was asked for.
-            if let Some(layer) = unsafe { self.view.layer() } {
-                self.frames.set_layer(&layer, !options.transparent);
-            }
+            self.create_layer();
         }
         #[cfg(feature = "accessibility")]
         self.create_adapter(wake);

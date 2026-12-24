@@ -107,7 +107,7 @@ Windows, the terminals of macOS, GNOME and KDE. The code for Windows is compiled
 
 ```sh
 cargo test -p mosaic_tui
-MOSAIC_PICTURES=/tmp/pictures cargo test -p mosaic_tui looks              # each screen as a PNG, to look at
+MOSAIC_PICTURES=/tmp/pictures cargo test -p mosaic_tui --features pictures looks     # each screen as a PNG, to look at
 MOSAIC_SEEDS=0..40000 cargo test --release -p mosaic_tui fuzz             # more random programs
 MOSAIC_REAL=tmux cargo test -p mosaic_tui others_show_the_same            # against a real one; xterm needs an X server
 ```

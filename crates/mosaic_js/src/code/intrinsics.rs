@@ -11,6 +11,7 @@ use super::expr::Held;
 use super::ops::fround;
 use super::{Gen, Want};
 use crate::js::tree::{Binary, FuncKind, StmtKind as Js, Unary};
+use crate::Entry;
 use crate::js::{self, Stmt};
 
 /// What is certain about a call.
@@ -116,7 +117,8 @@ impl<'p> Gen<'p> {
         let name = normalized(name);
         let name = name.as_str();
         // Those that the runtime has with the same arguments.
-        if let Some(same) = direct(name) {
+        let in_test = (self.options.entry == Entry::Tests).then(|| in_test(name));
+        if let Some(same) = in_test.flatten().or_else(|| direct(name)) {
             return self.call(same, args, at);
         }
         let int = js::Expr::int;
@@ -474,6 +476,28 @@ pub(super) fn big(value: i128) -> js::Expr {
     } else {
         digits
     }
+}
+
+/// What the outside is in tests: nothing but memory.
+fn in_test(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "http.send" => "testSend",
+        "storage.get" => "testGet",
+        "storage.set" => "testSet",
+        "storage.remove" => "testRemove",
+        "files.read" => "testRead",
+        "files.read_bytes" => "testReadBytes",
+        "files.write" | "files.write_bytes" => "testWrite",
+        "files.remove" => "testRemoveFile",
+        "files.list" => "testList",
+        "files.choose" => "testChoose",
+        "files.save_as" | "notifications.show" | "share.send" => "testRefuse",
+        "clipboard.read_text" => "testPaste",
+        "clipboard.write_text" => "testCopy",
+        "window.set_title" | "window.close" | "window.open_url" => "idle",
+        "system.language" => "testLanguage",
+        _ => return None,
+    })
 }
 
 /// Functions of the runtime that take the same arguments and give the same result.

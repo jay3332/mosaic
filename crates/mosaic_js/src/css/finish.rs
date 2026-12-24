@@ -10,7 +10,7 @@ use mosaic_ir::{CompId, Expr, ExprKind};
 use super::cascade::Cascade;
 use super::layout::frame;
 use super::look::{Setting, moved, would_move};
-use super::motion::Transition;
+use super::motion::{Normal, Opacity, Transition};
 use super::names::Names;
 use super::print::{self, Writer};
 use super::rules::{self, Classes, Used};
@@ -20,7 +20,7 @@ use super::slot::{Format, Part, Reading};
 use super::state::{Hole, Reader, State, Val};
 use super::symbol::{Owner, Symbol, Symbols};
 use super::theme::{Place, named_token};
-use super::value::{bare, parts, tabular, tracking};
+use super::value::{bare, float, parts, tabular, tracking};
 use super::view::{Block, Blocks, ViewId};
 use super::web::{AsksItself, Web};
 use super::when::{Fact, What};
@@ -97,10 +97,9 @@ fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'
     Web::new(&css.read, &css.views, &css.children, &css.window, &css.roots, blocks.collect())
 }
 
-/// The motion of the theme for `enter` or `exit`, if it is the same in all themes.
+/// The motion of the theme for `enter` or `exit`. If themes have different ones, it is that of the first.
 fn usual_motion<'c>(css: &'c Css<'_>, name: &str) -> Option<&'c Expr> {
     let token = named_token(css.program, name)?;
-    css.read.themes.constant(token)?;
     css.read.themes.value(css.read.themes.modes.first()?, token)
 }
 
@@ -159,6 +158,52 @@ fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> {
     out
 }
 
+/// What the views of one element look like in every state, as far as `enter` and `exit` add to it.
+fn normal(web: &Web<'_, '_>, group: &[ViewId]) -> Normal {
+    let always = |prop: PropId, usual: f64| {
+        let mut own = None;
+        for block in group.iter().flat_map(|view| &web.blocks[view.index()]) {
+            for (_, value) in block.values.iter().filter(|(p, _)| *p == prop) {
+                let Some(Val::Const(constant)) = value else {
+                    return None;
+                };
+                let value = float(constant.expr());
+                let is_first = own.is_none() && block.is_always();
+                if !value.is_finite() || !is_first && own != Some(value) {
+                    return None;
+                }
+                own = Some(value);
+            }
+        }
+        Some(own.unwrap_or(usual))
+    };
+    let opacity = always(PropId::Opacity, 1.0).map(|v| v.clamp(0.0, 1.0));
+    Normal {
+        opacity: opacity.map_or(Opacity::Varies, Opacity::Always),
+        scale: always(PropId::Scale, 1.0).unwrap_or(1.0),
+        rotate: always(PropId::Rotate, 0.0).unwrap_or(0.0),
+    }
+}
+
+/// Whether `enter` or `exit` of these views need the opacity that they have by themselves as a custom property.
+fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
+    let entries = group.iter().flat_map(|view| {
+        let style = &css.views[*view].own.style;
+        style.rules.iter().flat_map(|rule| &rule.values).chain(&style.base)
+    });
+    let mut played = entries.filter(|(prop, _)| matches!(prop, PropId::Enter | PropId::Exit));
+    played.any(|(_, value)| {
+        let constant = match value {
+            // The runtime makes the look for this one.
+            StyleValue::Slot(_) => return true,
+            StyleValue::Const(constant) => Some(constant.clone()),
+            StyleValue::Token(id) => css.read.themes.constant(*id),
+        };
+        let transition = constant.and_then(|constant| Transition::new(constant.expr(), None));
+        own == Opacity::Varies && transition.is_some_and(|transition| transition.asks_opacity())
+    })
+}
+
 /// What views look like because of others, or of the whole program.
 fn settings(
     css: &Css<'_>,
@@ -189,6 +234,8 @@ fn settings(
             let names = names.iter().map(|comp| css.read.mark(Hole::Container(comp.0)));
             names.collect::<Vec<_>>().join(" ")
         });
+        let normal = normal(web, group);
+        let says_opacity = asks_opacity(css, group, normal.opacity);
         let is_left = group.iter().any(|view| css.views[*view].meaning.has_leaving);
         let setting = Setting {
             can_mirror: css.options.can_mirror,
@@ -196,12 +243,14 @@ fn settings(
             has_figures,
             has_helper,
             has_edges: has_helper
-                && look::EDGES.iter().any(|edge| group.iter().any(|view| has(*view, *edge))),
+                && super::look::EDGES.iter().any(|edge| group.iter().any(|view| has(*view, *edge))),
             isolates,
             container,
             moves: moves(css, web, node),
             is_pressed: group.iter().any(|view| css.views[*view].meaning.is_pressed),
             is_left,
+            normal,
+            says_opacity,
         };
         out.insert(node, setting);
     }
@@ -510,8 +559,9 @@ impl Page<'_, '_, '_> {
         let is_enter = prop == PropId::Enter;
         let usual = usual_motion(self.css, if is_enter { "motion.enter" } else { "motion.exit" });
         let transition = Transition::new(constant.expr(), usual)?;
+        let normal = &self.settings[&self.web.node(view)].normal;
         (!is_enter || !transition.is_animation()).then(|| Played::Script {
-            text: transition.script(self.css.options.can_mirror),
+            text: transition.script(normal, self.css.options.can_mirror),
             with_parent: transition.with_parent,
         })
     }

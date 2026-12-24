@@ -1,0 +1,544 @@
+//! Values, types, arguments and everything else that the checker knows by name.
+
+use mosaic_base::Symbol;
+use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter};
+use mosaic_ir::{Ty, TyId, TypeTable};
+use mosaic_syntax::ast::{Item, ItemKind, Member, MemberKind};
+use mosaic_syntax::token::TokenKind;
+
+use super::entry::{Entry, Kind};
+use super::imports::{self, Wanted};
+use super::place::{Place, Probe};
+use super::{List, color_of};
+use crate::analysis::Analysis;
+use crate::declared::{item_at, name_of};
+use crate::theme::Look;
+
+impl List<'_> {
+    /// All names that the checker has found for the place.
+    pub fn values(&mut self, in_view: bool) {
+        let Some(analysis) = self.analysis.clone() else {
+            return;
+        };
+        let choices = std::mem::take(&mut self.here.choices);
+        let look = Look::of(&self.probe.project);
+        let before = self.before_dot();
+        for choice in &choices {
+            if self.is_wrong(choice) {
+                continue;
+            }
+            let kind = Kind::of(choice.kind, choice.origin);
+            let mut entry = Entry::new(choice.name.as_str(), kind, self.rank(&analysis, choice, in_view));
+            entry.definition = choice.definition;
+            if let Some(ty) = choice.ty.filter(|ty| *ty != TypeTable::VOID && *ty != TypeTable::VIEW) {
+                entry.detail = analysis.show(ty);
+            }
+            entry.color = match (choice.kind, before) {
+                (ChoiceKind::Token, Some(group)) => look.color(group, choice.name),
+                (ChoiceKind::Const, _) => choice.definition.and_then(|id| color_of(&analysis, id)),
+                _ => None,
+            };
+            if entry.color.is_some() {
+                entry.kind = Kind::Color;
+            }
+            entry.insert = self.call_of(&analysis, choice);
+            self.entries.push(entry);
+        }
+        self.here.choices = choices;
+    }
+
+    /// The name before the dot after which something is typed.
+    fn before_dot(&self) -> Option<Symbol> {
+        let tokens = &self.probe.project.parsed(self.probe.name.file).tokens;
+        let at = tokens.partition_point(|token| token.span.start < self.probe.name.start);
+        match tokens[..at] {
+            [.., name, dot] if dot.kind == TokenKind::Dot && name.kind.is_word() => {
+                Some(Symbol::new(self.probe.project.sources().slice(name.span)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether something that has a name in the place makes no sense there.
+    fn is_wrong(&self, choice: &Choice) -> bool {
+        match self.place {
+            Place::Service => {
+                !matches!(choice.kind, ChoiceKind::Service | ChoiceKind::Context | ChoiceKind::Module)
+            }
+            Place::Implemented => !matches!(
+                choice.kind,
+                ChoiceKind::Trait | ChoiceKind::Service | ChoiceKind::Module
+            ),
+            Place::Pattern => !matches!(choice.kind, ChoiceKind::Case { .. }),
+            _ => false,
+        }
+    }
+
+    fn rank(&self, analysis: &Analysis, choice: &Choice, in_view: bool) -> i32 {
+        let mut rank = match choice.origin {
+            Origin::Member | Origin::Local => 0,
+            Origin::Instance => 10,
+            Origin::Module => 20,
+            Origin::Library => 30,
+        };
+        if in_view {
+            rank += match choice.kind {
+                ChoiceKind::Component => -15,
+                // A text or a view of its own can stand in a view, but no other type can.
+                _ => match choice.ty {
+                    Some(TypeTable::STR | TypeTable::VIEW) => 0,
+                    _ => 25,
+                },
+            };
+        }
+        if let (Some(wanted), Some(ty)) = (self.here.wanted, choice.ty) {
+            let is_type = matches!(choice.kind, ChoiceKind::Type | ChoiceKind::Trait);
+            rank += match fits(analysis, ty, wanted) {
+                true if !is_type => -30,
+                // Its members can still fit.
+                _ => 5,
+            };
+        }
+        rank
+    }
+
+    /// How something is written: with parentheses if it is called.
+    fn call_of(&self, analysis: &Analysis, choice: &Choice) -> String {
+        let name = choice.name.as_str();
+        if self.is_called() || matches!(self.place, Place::Type | Place::Implemented | Place::Service) {
+            return name.to_owned();
+        }
+        let has_call = |params: Option<bool>| match params {
+            Some(false) => format!("{name}()"),
+            _ => format!("{name}($0)"),
+        };
+        match choice.kind {
+            ChoiceKind::Case { payload: true } => has_call(None),
+            ChoiceKind::Func => {
+                // Where a function is expected, it isn't called.
+                let wanted = self.here.wanted.map(|ty| below(analysis, ty));
+                let wants_func = wanted.is_some_and(|ty| {
+                    matches!(analysis.checked.program.types.get(ty), Ty::Func { .. })
+                });
+                if wants_func && !choice.ty.is_some_and(|ty| Some(below(analysis, ty)) == wanted) {
+                    return name.to_owned();
+                }
+                has_call(choice.definition.and_then(|id| takes_something(analysis, id)))
+            }
+            ChoiceKind::Event => has_call(choice.definition.and_then(|id| event_takes(analysis, id))),
+            ChoiceKind::Component => {
+                let item = choice.definition.and_then(|id| item_of(analysis, id));
+                item.map_or_else(|| has_call(None), |item| component(item, name))
+            }
+            ChoiceKind::Type if self.place == &Place::Value || self.place == &Place::Argument => {
+                let item = choice.definition.and_then(|id| item_of(analysis, id));
+                match item.map(|item| &item.kind) {
+                    Some(ItemKind::Struct(_)) => has_call(None),
+                    _ => name.to_owned(),
+                }
+            }
+            _ => name.to_owned(),
+        }
+    }
+
+    /// Whether parentheses follow already.
+    fn is_called(&self) -> bool {
+        is_called(self.probe)
+    }
+
+    /// Values of the expected type that can be written at once: its cases and constants, and tokens.
+    pub fn ready_values(&mut self) {
+        let Some(analysis) = self.analysis.clone() else {
+            return;
+        };
+        let look = Look::of(&self.probe.project);
+        let param = self.param_name();
+        for (i, choice) in std::mem::take(&mut self.here.implied).iter().enumerate() {
+            let name = choice.name.as_str();
+            let mut entry = Entry::new(format!(".{name}"), Kind::of(choice.kind, Origin::Member), -10);
+            entry.filter = Some(name.to_owned());
+            entry.rank += i32::from(i >= 40);
+            entry.definition = choice.definition;
+            entry.insert = format!(".{}", self.call_of(&analysis, choice));
+            entry.color = choice.definition.and_then(|id| color_of(&analysis, id));
+            if entry.color.is_some() {
+                entry.kind = Kind::Color;
+            }
+            self.entries.push(entry);
+        }
+        for (group, choice) in &std::mem::take(&mut self.here.tokens) {
+            let rank = if goes_with(param.as_deref(), group.as_str()) { -14 } else { -4 };
+            // `look` has what other tokens are made from, not what views use.
+            let rank = if group.as_str() == "look" { 40 } else { rank };
+            let mut entry = Entry::new(format!("{group}.{}", choice.name), Kind::Property, rank);
+            entry.definition = choice.definition;
+            entry.color = look.color(*group, choice.name);
+            if entry.color.is_some() {
+                entry.kind = Kind::Color;
+            } else if let Some(value) = look.value_span(*group, choice.name) {
+                let value = self.probe.project.sources().slice(value);
+                entry.detail = value.lines().next().unwrap_or_default().chars().take(40).collect();
+            }
+            self.entries.push(entry);
+        }
+    }
+
+    /// The name of the argument whose value is typed.
+    fn param_name(&self) -> Option<String> {
+        let tokens = &self.probe.project.parsed(self.probe.name.file).tokens;
+        let at = tokens.partition_point(|token| token.span.start < self.probe.name.start);
+        match tokens[..at] {
+            [.., name, colon] if colon.kind == TokenKind::Colon && name.kind.is_word() => {
+                Some(self.probe.project.sources().slice(name.span).to_owned())
+            }
+            _ => None,
+        }
+    }
+
+    /// Arguments of the call around the place that it doesn't have yet.
+    pub fn arguments(&mut self) {
+        let (Some(analysis), Some(call)) = (self.analysis.clone(), self.here.call.clone()) else {
+            return;
+        };
+        let is_view = call.gives.is_none();
+        let has_value = *self.place == Place::ArgumentName;
+        // The first argument of most calls is written without its name.
+        let mut rank = if is_view { -20 } else { 45 };
+        for (i, param) in call.params.iter().enumerate() {
+            if param.is_given || param.name.as_str().is_empty() {
+                continue;
+            }
+            if i == call.own_params {
+                rank = 32;
+            }
+            // Children stand in braces.
+            let is_children = is_view && param.name == "children";
+            let needed = if param.is_optional || i >= call.own_params { 0 } else { -15 };
+            let mut entry = self.parameter(&analysis, param, rank + needed);
+            entry.rank += i32::from(is_children) * 60;
+            if !has_value {
+                entry.insert.push_str(": ");
+            }
+            self.entries.push(entry);
+        }
+        if has_value {
+            return;
+        }
+        for (i, event) in call.events.iter().enumerate() {
+            if event.is_given {
+                continue;
+            }
+            let rank = match (i < call.own_events, event.is_optional) {
+                (true, false) => -34,
+                (true, true) => -18,
+                _ => 35,
+            };
+            let mut entry = self.event(&analysis, event, rank);
+            entry.label = format!("on {}", event.name);
+            entry.filter = Some(format!("on {}", event.name));
+            entry.insert = format!("on {}", entry.insert);
+            self.entries.push(entry);
+        }
+    }
+
+    fn parameter(&self, analysis: &Analysis, param: &Parameter, rank: i32) -> Entry {
+        let mut entry = Entry::new(param.name.as_str(), Kind::Property, rank);
+        entry.detail = param.ty.map(|ty| analysis.show(ty)).unwrap_or_default();
+        entry.definition = param.definition;
+        entry
+    }
+
+    fn event(&self, analysis: &Analysis, event: &Parameter, rank: i32) -> Entry {
+        let mut entry = Entry::new(event.name.as_str(), Kind::Event, rank);
+        entry.definition = event.definition;
+        let params = event.definition.and_then(|id| event_params(analysis, id));
+        let params = params.unwrap_or_default();
+        let names = match params.is_empty() {
+            true => String::new(),
+            false => format!("({})", params.join(", ")),
+        };
+        let after = self.probe.around.after.map(|token| token.kind);
+        entry.insert = match after {
+            Some(TokenKind::FatArrow | TokenKind::LBrace | TokenKind::LParen) => entry.label.clone(),
+            _ => format!("{}{names} => $0", entry.label),
+        };
+        entry.detail = names;
+        entry
+    }
+
+    /// Events that can be handled, after `on`.
+    pub fn events(&mut self) {
+        let (Some(analysis), Some(call)) = (self.analysis.clone(), self.here.call.clone()) else {
+            return;
+        };
+        for (i, event) in call.events.iter().enumerate() {
+            if !event.is_given {
+                let rank = i32::from(i >= call.own_events) * 10 - i32::from(!event.is_optional);
+                let entry = self.event(&analysis, event, rank);
+                self.entries.push(entry);
+            }
+        }
+    }
+
+    /// Properties that a template or rule can set.
+    pub fn properties(&mut self, of: Option<Symbol>) {
+        let Some(analysis) = self.analysis.clone() else {
+            return;
+        };
+        let own = of.filter(|name| *name != "View").and_then(|name| component_called(&analysis, name));
+        let every = component_called(&analysis, Symbol::new("View"));
+        for (i, item) in [own, every].into_iter().enumerate() {
+            for (name, ty, member) in item.into_iter().flat_map(properties_of) {
+                if name == "children" {
+                    continue;
+                }
+                let mut entry = Entry::new(name.as_str(), Kind::Property, i as i32 * 10);
+                entry.insert = self.with_equals(name.as_str());
+                entry.detail = analysis.text(ty).to_owned();
+                entry.docs = member.map(|docs| docs.trim().to_owned());
+                self.entries.push(entry);
+            }
+        }
+    }
+
+    /// Templates for a component.
+    pub fn templates(&mut self, of: Option<Symbol>) {
+        let project = self.probe.project.clone();
+        let own = self.question.file();
+        let of = of.or_else(|| {
+            let call = self.here.call.as_ref()?;
+            let name = project.sources().slice(call.name);
+            Some(Symbol::new(name.rsplit('.').next().unwrap_or(name)))
+        });
+        let mut known = std::collections::HashSet::new();
+        for file in project.files().filter(|file| *file == own || project.is_std(*file)) {
+            for item in &project.parsed(file).module.items {
+                if let Some(entry) = template(&project, item, of, 0) {
+                    if file == own || item.exported {
+                        known.extend(name_of(item).map(|name| name.name));
+                        self.entries.push(entry);
+                    }
+                }
+            }
+        }
+        let found = imports::elsewhere(&project, own, "", Wanted::Template, &known);
+        let (document, text) = (self.question.parsed(), self.question.text());
+        for one in &found {
+            let Some(entry) = template(&project, one.item, of, 5) else {
+                continue;
+            };
+            let imported = document.module.items.iter().any(|item| match &item.kind {
+                ItemKind::Import(import) => {
+                    let mut names = import.names.iter().flatten();
+                    names.any(|name| name.name.name == one.name.name)
+                }
+                _ => false,
+            });
+            let import = imports::with_import(document, text, one, own).import;
+            self.entries.push(Entry {
+                import: import.filter(|_| !imported),
+                ..entry
+            });
+        }
+    }
+}
+
+/// A template, if it can be used on a component.
+fn template(
+    project: &mosaic_check::Project,
+    item: &Item,
+    of: Option<Symbol>,
+    rank: i32,
+) -> Option<Entry> {
+    let ItemKind::Template(template) = &item.kind else {
+        return None;
+    };
+    let target = project.sources().slice(template.target.span);
+    if target != "View" && of.is_some_and(|of| of != target) {
+        return None;
+    }
+    let name = template.name.name.as_str();
+    let mut entry = Entry::new(name, Kind::Class, rank + i32::from(target == "View") * 10);
+    entry.detail = format!("for {target}");
+    entry.docs = item.docs.as_deref().map(|docs| docs.trim().to_owned());
+    if template.params.iter().any(|param| param.default.is_none()) {
+        entry.insert = format!("{name}($0)");
+    }
+    Some(entry)
+}
+
+fn is_called(probe: &Probe) -> bool {
+    let after = probe.around.after.filter(|token| token.span.start == probe.name.end);
+    after.is_some_and(|token| matches!(token.kind, TokenKind::LParen | TokenKind::Lt))
+}
+
+/// How an item of another module is written in a place.
+pub fn call_of_item(item: &Item, name: &str, probe: &Probe, place: &Place) -> String {
+    let is_value = matches!(
+        place,
+        Place::Value | Place::Argument | Place::Statement { .. } | Place::Member(_)
+    );
+    if is_called(probe) || !is_value {
+        return name.to_owned();
+    }
+    match &item.kind {
+        ItemKind::Func(func) if func.params.is_empty() => format!("{name}()"),
+        ItemKind::Func(_) | ItemKind::Kernel(_) | ItemKind::Struct(_) => format!("{name}($0)"),
+        ItemKind::Component(_) | ItemKind::Layout(_) | ItemKind::Draw(_) | ItemKind::Platform(_) => {
+            component(item, name)
+        }
+        _ => name.to_owned(),
+    }
+}
+
+/// How a component is used: with parentheses, or with braces if all that it needs is children.
+fn component(item: &Item, name: &str) -> String {
+    let ItemKind::Component(it) = &item.kind else {
+        return match &item.kind {
+            // Containers of their own always have children.
+            ItemKind::Layout(_) => format!("{name} {{\n  $0\n}}"),
+            _ => format!("{name}($0)"),
+        };
+    };
+    let mut has_children = false;
+    let mut is_needy = false;
+    let mut has_any = false;
+    for member in &it.members {
+        match &member.kind {
+            MemberKind::Property(param) if param.name.name == "children" => has_children = true,
+            MemberKind::Property(param) => {
+                has_any = true;
+                is_needy |= param.default.is_none();
+            }
+            MemberKind::Event { optional, .. } => {
+                has_any = true;
+                is_needy |= !optional;
+            }
+            _ => {}
+        }
+    }
+    match (has_children, is_needy, has_any) {
+        (true, false, _) => format!("{name} {{\n  $0\n}}"),
+        (false, false, false) => format!("{name}()"),
+        _ => format!("{name}($0)"),
+    }
+}
+
+fn item_of(analysis: &Analysis, id: DefinitionId) -> Option<&Item> {
+    let span = analysis.definition(id).span;
+    let items = &analysis.project.parsed(span.file).module.items;
+    item_at(items, span.start)
+}
+
+/// Whether a function has parameters.
+fn takes_something(analysis: &Analysis, id: DefinitionId) -> Option<bool> {
+    let program = &analysis.checked.program;
+    let mosaic_check::Meaning::Func(func) = analysis.definition(id).meaning else {
+        return None;
+    };
+    let func = &program.funcs[func];
+    let from = func.captures as usize;
+    let params = func.locals.raw.get(from..from + func.params as usize)?;
+    Some(params.iter().any(|param| param.name != "self"))
+}
+
+/// The names of the parameters of an event.
+fn event_params(analysis: &Analysis, id: DefinitionId) -> Option<Vec<String>> {
+    let span = analysis.definition(id).span;
+    let members = match &item_of(analysis, id)?.kind {
+        ItemKind::Component(it) => &it.members,
+        ItemKind::Platform(it) => &it.members,
+        ItemKind::Gesture(it) => &it.members,
+        _ => return None,
+    };
+    members.iter().find_map(|member| match &member.kind {
+        MemberKind::Event { name, params, .. } if name.span == span => {
+            Some(params.iter().map(|param| param.name.name.to_string()).collect())
+        }
+        _ => None,
+    })
+}
+
+fn event_takes(analysis: &Analysis, id: DefinitionId) -> Option<bool> {
+    event_params(analysis, id).map(|params| !params.is_empty())
+}
+
+/// The component with a name, in the file or the library first.
+fn component_called(analysis: &Analysis, name: Symbol) -> Option<&Item> {
+    let project = &analysis.project;
+    let all = project.files().flat_map(|file| &project.parsed(file).module.items);
+    let mut all = all.filter(|item| {
+        matches!(
+            item.kind,
+            ItemKind::Component(_) | ItemKind::Layout(_) | ItemKind::Draw(_) | ItemKind::Platform(_)
+        ) && name_of(item).is_some_and(|own| own.name == name)
+    });
+    all.next()
+}
+
+/// The properties of a component with their types and documentation.
+fn properties_of(item: &Item) -> Vec<(Symbol, mosaic_base::Span, Option<&str>)> {
+    let of_member = |member: &'_ Member| match &member.kind {
+        MemberKind::Property(param) => Some((param.name.name, param.ty.as_ref()?.span)),
+        _ => None,
+    };
+    match &item.kind {
+        ItemKind::Component(it) => it
+            .members
+            .iter()
+            .filter_map(|member| {
+                let (name, ty) = of_member(member)?;
+                Some((name, ty, member.docs.as_deref()))
+            })
+            .collect(),
+        ItemKind::Layout(it) | ItemKind::Draw(it) => {
+            let params = it.params.iter();
+            let params = params.filter_map(|param| Some((param.name.name, param.ty.as_ref()?.span, None)));
+            params.collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A type without `?` around it.
+fn below(analysis: &Analysis, ty: TyId) -> TyId {
+    match analysis.checked.program.types.get(ty) {
+        Ty::Optional(ty) => below(analysis, *ty),
+        _ => ty,
+    }
+}
+
+/// Whether a value of a type can stand where another one is expected.
+fn fits(analysis: &Analysis, ty: TyId, wanted: TyId) -> bool {
+    if ty == wanted {
+        return true;
+    }
+    let types = &analysis.checked.program.types;
+    match (types.get(ty), types.get(wanted)) {
+        (_, Ty::Optional(wanted)) => fits(analysis, ty, *wanted),
+        // A list of type parameters that nothing says anything about yet.
+        (Ty::List(a), Ty::List(b)) | (Ty::Set(a), Ty::Set(b)) => fits(analysis, *a, *b),
+        (Ty::Struct(a, _), Ty::Struct(b, _)) => a == b,
+        (Ty::Enum(a, _), Ty::Enum(b, _)) => a == b,
+        (Ty::Param(..), _) => false,
+        (_, Ty::Param(..)) => true,
+        _ => false,
+    }
+}
+
+/// Whether tokens of a group are what an argument usually has.
+fn goes_with(argument: Option<&str>, group: &str) -> bool {
+    let Some(argument) = argument else {
+        return false;
+    };
+    match group {
+        "space" => argument.contains("gap") || argument.contains("pad") || argument.contains("offset"),
+        "radius" => argument.contains("radius"),
+        "color" => true,
+        "font" => argument.contains("font"),
+        "shadow" => argument.contains("shadow"),
+        "motion" => argument.contains("motion") || argument.contains("enter") || argument.contains("exit"),
+        "control" => argument.contains("height") || argument.contains("size"),
+        _ => argument == group,
+    }
+}

@@ -152,12 +152,15 @@ impl Raster {
         [round(p.x) - self.clip.left * ONE, round(p.y)]
     }
 
+    /// Adds a line from the last point.
     #[inline]
-    fn join(&mut self, from: End, to: End) {
-        match (from.units, to.units) {
+    fn go(&mut self, to: End) {
+        // Not a copy of all of `last`: right after it was written in parts, processors have to wait for that.
+        match (self.last.units, to.units) {
             (Some(from), Some(to)) => self.edge(from, to),
-            _ => self.far_edge(from, to),
+            _ => self.far_edge(self.last, to),
         }
+        self.last = to;
     }
 
     /// Adds a line with an end that is beyond the limit.
@@ -453,13 +456,11 @@ impl Outline for Raster {
 
     fn line(&mut self, p: Pos, _smooth: bool) {
         let to = self.place(p);
-        self.join(self.last, to);
-        self.last = to;
+        self.go(to);
     }
 
     fn end(&mut self, _closed: bool) {
-        self.join(self.last, self.start);
-        self.last = self.start;
+        self.go(self.start);
     }
 
     fn is_hidden(&self, a: Pos, b: Pos, off: f64) -> bool {

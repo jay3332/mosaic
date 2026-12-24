@@ -13,6 +13,7 @@ use crate::device::{
     MAX_TEXTURES, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive, Target, Texture,
     TextureInfo,
 };
+use crate::slots::Slots;
 use api::{Api, Enum, Int, Name, c};
 
 /// The most attributes that a pipeline has: what every device offers.
@@ -92,48 +93,6 @@ struct GlAttribute {
     normalized: bool,
     stride: u32,
     offset: u32,
-}
-
-/// Things with numbers as names, which are used again.
-struct Slots<T> {
-    all: Vec<Option<T>>,
-    free: Vec<u32>,
-}
-
-impl<T> Slots<T> {
-    const fn new() -> Self {
-        Self {
-            all: Vec::new(),
-            free: Vec::new(),
-        }
-    }
-
-    fn add(&mut self, value: T) -> NonZeroU32 {
-        let i = match self.free.pop() {
-            Some(i) => {
-                self.all[i as usize] = Some(value);
-                i
-            }
-            None => {
-                self.all.push(Some(value));
-                self.all.len() as u32 - 1
-            }
-        };
-        NonZeroU32::MIN.saturating_add(i)
-    }
-
-    fn get(&mut self, name: NonZeroU32) -> Option<&mut T> {
-        self.all.get_mut(name.get() as usize - 1)?.as_mut()
-    }
-
-    fn take(&mut self, name: NonZeroU32) -> Option<T> {
-        let i = name.get() - 1;
-        let value = self.all.get_mut(i as usize)?.take();
-        if value.is_some() {
-            self.free.push(i);
-        }
-        value
-    }
 }
 
 /// A call of a function of OpenGL.
@@ -1138,18 +1097,5 @@ mod tests {
         ] {
             assert!(!is_software(name), "{name}");
         }
-    }
-
-    #[test]
-    fn slots_are_used_again() {
-        let mut slots = Slots::new();
-        let (a, b) = (slots.add('a'), slots.add('b'));
-        assert_eq!(slots.take(a), Some('a'));
-        assert_eq!(slots.take(a), None);
-        assert_eq!(slots.get(a), None);
-        let c = slots.add('c');
-        assert_eq!((a, slots.all.len()), (c, 2));
-        assert_eq!(slots.get(c), Some(&mut 'c'));
-        assert_eq!(slots.get(b), Some(&mut 'b'));
     }
 }

@@ -408,7 +408,7 @@ fn busy(n: usize) -> Spec {
         offset_y: 4.0,
         scale: 1.0,
         rotate: 0.0,
-        collapse: n % 2 == 0,
+        collapse: n.is_multiple_of(2),
         motion: Motion::Curve {
             duration: 100.0,
             points: [0.0, 0.0, 1.0, 1.0],

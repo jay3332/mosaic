@@ -645,6 +645,43 @@ all: 60 20 40 10
     );
 }
 
+/// Only the body of a test waits for its own `await`. The tasks that it has started go on when their time has come.
+#[test]
+fn tasks_of_a_test_go_on_with_its_clock() {
+    check(
+        "test_tasks",
+        r#"
+component App { "nothing" }
+
+test "tasks" {
+  let clock = TestClock()
+  let all = spawn [10, 20].map_async(async n => {
+    let inner = await [n].map_async(async m => {
+      await clock.sleep(1ms * m)
+      return m
+    }, 1)
+    print("${inner[0]} goes on")
+    return n
+  }, 2)
+  clock.advance(10ms)
+  print("10ms")
+  clock.advance(10ms)
+  print("20ms")
+  let done = await all
+  print("${done[0]} ${done[1]}")
+}
+
+/* log
+10 goes on
+10ms
+20 goes on
+20ms
+10 20
+*/
+"#,
+    );
+}
+
 #[test]
 fn layers_close_from_the_front_to_the_back() {
     check(

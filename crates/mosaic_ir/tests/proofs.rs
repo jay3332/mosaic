@@ -366,6 +366,27 @@ fn arithmetic() {
     });
     add_func(func, &[]);
 
+    // while y != 0 { (x, y) = (y, x % y) }
+    let func = b.func("divisor", &params, T::INT, |f| {
+        let ((x, first), (y, second)) = (f.var("x", f.param(1)), f.var("y", f.param(2)));
+        let (rest, third) = f.bind("rest", binary(BinaryOp::Rem, f.get(x), f.get(y)));
+        let round = vec![third, assign(x, f.get(y)), assign(y, f.get(rest))];
+        let all = while_loop(binary(BinaryOp::Ne, f.get(y), int(0)), round);
+        block(vec![first, second, all], f.get(x))
+    });
+    add_func(func, &[]);
+
+    // some = if b != 0 { b } else { 7 } is never 0, but if b != 0 { b } else { a } can be.
+    let func = b.func("either_way", &params, T::INT, |f| {
+        let is_first = binary(BinaryOp::Ne, f.param(2), int(0));
+        let (some, first) = f.bind("some", if_else(is_first.clone(), f.param(2), int(7)));
+        let (other, second) = f.bind("other", if_else(is_first, f.param(2), f.param(1)));
+        let one = binary(BinaryOp::Rem, int(100), f.get(some));
+        let two = binary(BinaryOp::Rem, int(100), f.get(other));
+        block(vec![first, second], binary(BinaryOp::BitXor, one, two))
+    });
+    add_func(func, &["100 % other"]);
+
     // A sum that stays below a limit.
     let func = b.func("limited", &params, T::INT, |f| {
         let (sum, declare) = f.var("sum", int(0));
