@@ -730,8 +730,8 @@ impl Outline for Stroker<'_> {
     }
 
     fn most_lines(&self) -> f64 {
-        // As nothing is left out with dashes, there must not be too many.
-        if self.stroke.dash.is_empty() {
+        // There must not be too many if nothing can be left out: with dashes, or if all of the line may be in sight.
+        if self.stroke.dash.is_empty() && self.reach < 4.0e6 {
             MAX_LINES
         } else {
             8192.0

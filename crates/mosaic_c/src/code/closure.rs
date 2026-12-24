@@ -4,7 +4,7 @@ use mosaic_ir::{Expr, FuncBody, FuncId, TyId};
 
 use super::Fun;
 use super::args::Want;
-use super::value::{Fx, Own, Stops, Val};
+use super::value::{Fx, Own, Stops, Val, prec};
 use crate::context::Cx;
 use crate::items::Item;
 
@@ -89,6 +89,6 @@ impl<'p> Fun<'_, 'p> {
         }
         // It is only called until the statement ends, and nothing that it borrows changes before that.
         let fx = Fx { reads: fx.reads, sees: fx.sees, ..Fx::NONE };
-        Val { own: Own::Static, fx, ..Val::constant(format!("(&{data}.fn)"), Own::Static) }
+        Val { own: Own::Static, fx, ..Val::new(format!("&{data}.fn"), prec::UNARY, Fx::NONE) }
     }
 }

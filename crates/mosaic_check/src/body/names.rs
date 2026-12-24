@@ -306,11 +306,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value that a context has for the code: it is passed along like an argument.
-    pub(super) fn context(
-        &mut self,
-        id: mosaic_ir::ContextId,
-        span: Span,
-    ) -> Option<Expr> {
+    pub(super) fn context(&mut self, id: mosaic_ir::ContextId, span: Span) -> Option<Expr> {
         if let Some((_, var)) = self.contexts.iter().find(|(c, _)| *c == id) {
             return Some(self.read(*var, span));
         }

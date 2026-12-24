@@ -6,11 +6,11 @@ use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::CompId;
 
-use super::look::needs_helper;
 use super::layout::{
     Form, Main, as_child, axis, has_own_height, has_ratio, has_width_limits, is_plain_column,
     main_axis, of_content,
 };
+use super::look::needs_helper;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
 use super::when::When;
@@ -126,11 +126,16 @@ impl<'a, 'p> Web<'a, 'p> {
     }
 
     pub fn children_of(&self, view: ViewId) -> &'a [Child] {
-        self.children.get(&self.node(view)).map_or(&[], Vec::as_slice)
+        self.children
+            .get(&self.node(view))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn form(&self, view: ViewId) -> Form {
-        self.forms.get(&self.node(view)).copied().unwrap_or_default()
+        self.forms
+            .get(&self.node(view))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The view and those it is made of, the innermost first.
@@ -154,7 +159,8 @@ impl<'a, 'p> Web<'a, 'p> {
             (&content.holds_scroll, Change::HoldsScroll),
         ];
         let some = all.into_iter().filter(|(when, _)| !when.is_never());
-        some.map(|(when, change)| Block::change(when.clone(), change)).collect()
+        some.map(|(when, change)| Block::change(when.clone(), change))
+            .collect()
     }
 
     /// What applies to a view, the weakest first.
@@ -167,11 +173,7 @@ impl<'a, 'p> Web<'a, 'p> {
     }
 
     /// The state in which these blocks apply.
-    pub fn state<'s>(
-        &self,
-        view: ViewId,
-        blocks: impl Iterator<Item = &'s Block>,
-    ) -> State<'s, 'p>
+    pub fn state<'s>(&self, view: ViewId, blocks: impl Iterator<Item = &'s Block>) -> State<'s, 'p>
     where
         'a: 's,
     {
@@ -205,7 +207,10 @@ impl<'a, 'p> Web<'a, 'p> {
             block.change.is_some() || block.values.iter().any(|(prop, _)| props.contains(prop))
         };
         let mut whens: Vec<When> = Vec::new();
-        for block in blocks.iter().filter(|block| !block.is_always() && matters(block)) {
+        for block in blocks
+            .iter()
+            .filter(|block| !block.is_always() && matters(block))
+        {
             let when = block.when();
             if !whens.contains(&when) && whens.len() < MOST {
                 whens.push(when);
@@ -214,7 +219,10 @@ impl<'a, 'p> Web<'a, 'p> {
         // Each row has one condition more than an earlier one.
         let mut together = vec![When::always()];
         for when in &whens {
-            let more: Vec<When> = together.iter().map(|other| other.clone().and(when)).collect();
+            let more: Vec<When> = together
+                .iter()
+                .map(|other| other.clone().and(when))
+                .collect();
             together.extend(more);
         }
         let rows = together.iter().enumerate().map(|(row, together)| {
@@ -249,7 +257,9 @@ impl<'a, 'p> Web<'a, 'p> {
         props: &[PropId],
         is_true: &dyn Fn(&State<'_, 'p>) -> bool,
     ) -> bool {
-        self.group[&node].iter().any(|view| self.can(*view, props, is_true))
+        self.group[&node]
+            .iter()
+            .any(|view| self.can(*view, props, is_true))
     }
 
     fn main(&self, node: ViewId) -> Main {
@@ -260,8 +270,13 @@ impl<'a, 'p> Web<'a, 'p> {
 
     /// Finds out what the content of every view does.
     pub fn find_content(&mut self) -> Result<(), AsksItself> {
-        let nodes: Vec<ViewId> = self.views.indices().filter(|id| self.children.contains_key(id)).collect();
-        let main: HashMap<ViewId, Main> = nodes.iter().map(|node| (*node, self.main(*node))).collect();
+        let nodes: Vec<ViewId> = self
+            .views
+            .indices()
+            .filter(|id| self.children.contains_key(id))
+            .collect();
+        let main: HashMap<ViewId, Main> =
+            nodes.iter().map(|node| (*node, self.main(*node))).collect();
         let mut known: HashMap<(ViewId, Main), Content> = HashMap::new();
         let mut changed: HashSet<ViewId> = nodes.iter().copied().collect();
         // Those inside usually come later.
@@ -281,7 +296,8 @@ impl<'a, 'p> Web<'a, 'p> {
                         .entry((child.view, main))
                         .or_insert_with(|| self.does(child.view, main));
                     let asks_itself = |comp| {
-                        let is_root = |(c, view): &(CompId, ViewId)| c.0 == comp && self.node(*view) == node;
+                        let is_root =
+                            |(c, view): &(CompId, ViewId)| c.0 == comp && self.node(*view) == node;
                         self.roots.iter().any(is_root)
                     };
                     let marker = child.view.marker();
@@ -292,7 +308,9 @@ impl<'a, 'p> Web<'a, 'p> {
                         (&does.holds_scroll, &mut content.holds_scroll),
                     ];
                     for (when, all) in pairs {
-                        let Some(seen) = when.from_content(marker, child.always, has_theme, &asks_itself) else {
+                        let Some(seen) =
+                            when.seen_around(marker, child.always, has_theme, &asks_itself)
+                        else {
                             let comp = when.facts().find_map(|fact| match fact {
                                 super::when::Fact::Container(comp, _) => Some(CompId(*comp)),
                                 _ => None,
@@ -337,7 +355,11 @@ impl<'a, 'p> Web<'a, 'p> {
 
     /// Finds out which elements every view needs. That never changes while the program runs.
     pub fn find_forms(&mut self) {
-        let nodes: Vec<ViewId> = self.views.indices().filter(|id| self.node(*id) == *id).collect();
+        let nodes: Vec<ViewId> = self
+            .views
+            .indices()
+            .filter(|id| self.node(*id) == *id)
+            .collect();
         for node in nodes {
             let form = match self.kind(node) {
                 NodeKind::TextInput => Form::Field,
@@ -360,7 +382,11 @@ impl<'a, 'p> Web<'a, 'p> {
                         let columns = state.columns().map(|(_, columns)| columns);
                         columns == Some(Columns::Fit) && has_width_limits(state)
                     };
-                    if self.group_can(node, &props, &is_limited) { Form::Limited } else { Form::One }
+                    if self.group_can(node, &props, &is_limited) {
+                        Form::Limited
+                    } else {
+                        Form::One
+                    }
                 }
                 NodeKind::Scroll => self.form_of_scroll(node),
                 _ => Form::One,
@@ -381,7 +407,9 @@ impl<'a, 'p> Web<'a, 'p> {
 
     /// Whether a node can have another theme than what is around it.
     pub fn has_theme(&self, node: ViewId) -> bool {
-        self.group[&node].iter().any(|view| self.views[*view].meaning.has_theme)
+        self.group[&node]
+            .iter()
+            .any(|view| self.views[*view].meaning.has_theme)
     }
 
     /// The kinds of what a node is in. `None` is the window.
@@ -399,7 +427,9 @@ impl<'a, 'p> Web<'a, 'p> {
 
     fn form_of_text(&self, node: ViewId) -> Form {
         let cuts = |state: &State<'_, 'p>| {
-            state.case(PropId::Overflow).is_some_and(|case| case != Overflow::Wrap as u8)
+            state
+                .case(PropId::Overflow)
+                .is_some_and(|case| case != Overflow::Wrap as u8)
         };
         if self.group_can(node, &[PropId::Overflow], &cuts) {
             return Form::Cut;
@@ -415,10 +445,15 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::MinHeight,
             PropId::MaxHeight,
         ];
-        let in_columns = self.around(node).iter().all(|kind| {
-            matches!(kind, None | Some(NodeKind::Column | NodeKind::Layer))
-        });
-        if in_columns && !self.group_can(node, &height, &has_own_height) { Form::One } else { Form::Cut }
+        let in_columns = self
+            .around(node)
+            .iter()
+            .all(|kind| matches!(kind, None | Some(NodeKind::Column | NodeKind::Layer)));
+        if in_columns && !self.group_can(node, &height, &has_own_height) {
+            Form::One
+        } else {
+            Form::Cut
+        }
     }
 
     fn form_of_scroll(&self, node: ViewId) -> Form {
@@ -432,7 +467,11 @@ impl<'a, 'p> Web<'a, 'p> {
             children.iter().any(&mut asks)
         };
         let main = main_axis(NodeKind::Scroll, &usual);
-        let by_width = || children.iter().any(|child| self.asks_width(child.view, main));
+        let by_width = || {
+            children
+                .iter()
+                .any(|child| self.asks_width(child.view, main))
+        };
         let scrolls_itself = match axis {
             Axis::Vertical => by_height(),
             Axis::Horizontal => by_width(),
@@ -442,9 +481,9 @@ impl<'a, 'p> Web<'a, 'p> {
                 };
                 let props = [PropId::AlignSelf, PropId::MinWidth];
                 children.len() > 1
-                    || children.iter().any(|child| {
-                        !child.always || self.can(child.view, &props, &is_placed)
-                    })
+                    || children
+                        .iter()
+                        .any(|child| !child.always || self.can(child.view, &props, &is_placed))
                     || by_height()
                     || by_width()
             }
@@ -474,7 +513,8 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::PadBottom,
             PropId::PadStart,
         ];
-        let is_padded = |state: &State<'_, 'p>| pads.iter().any(|pad| !state.length(*pad).is_zero());
+        let is_padded =
+            |state: &State<'_, 'p>| pads.iter().any(|pad| !state.length(*pad).is_zero());
         let is_around = axis == Axis::Vertical
             && !self.group_can(node, &pads, &is_padded)
             && matches!(children, [child] if child.always && self.can_be_content(child.view));
@@ -502,7 +542,10 @@ impl<'a, 'p> Web<'a, 'p> {
         ];
         let kind = self.kind(view);
         self.group[&self.node(view)].len() == 1
-            && self.parents.get(&view).is_some_and(|parents| parents.len() == 1)
+            && self
+                .parents
+                .get(&view)
+                .is_some_and(|parents| parents.len() == 1)
             && !self.window.contains(&view)
             && !self.can(view, &props, &|state| !is_plain_column(kind, state))
     }
@@ -611,7 +654,9 @@ impl<'a, 'p> Web<'a, 'p> {
         } else if kind == NodeKind::Layer || self.group_can(node, &props, &is_free) {
             false
         } else {
-            let in_window = self.group[&node].iter().any(|view| self.window.contains(view));
+            let in_window = self.group[&node]
+                .iter()
+                .any(|view| self.window.contains(view));
             let parents: HashSet<ViewId> = self.group[&node]
                 .iter()
                 .flat_map(|view| self.parents.get(view).into_iter().flatten().copied())
@@ -626,10 +671,12 @@ impl<'a, 'p> Web<'a, 'p> {
                         NodeKind::Column | NodeKind::Box => {
                             !self.group_can(parent, &[PropId::Align], &aligns)
                         }
-                        NodeKind::Scroll => self.main(parent) == Main::Y && {
-                            let sideways = |s: &State<'_, 'p>| axis(s) != Axis::Vertical;
-                            !self.group_can(parent, &[PropId::Axis], &sideways)
-                        },
+                        NodeKind::Scroll => {
+                            self.main(parent) == Main::Y && {
+                                let sideways = |s: &State<'_, 'p>| axis(s) != Axis::Vertical;
+                                !self.group_can(parent, &[PropId::Axis], &sideways)
+                            }
+                        }
                         _ => false,
                     };
                     stretches && self.is_given(parent, path)
@@ -694,7 +741,10 @@ fn shortest(whens: &[When], rows: &[Option<bool>]) -> When {
         let mut next = HashSet::new();
         for &(counts, holds) in &terms {
             let mut is_prime = true;
-            for bit in (0..whens.len()).map(|i| 1 << i).filter(|bit| counts & bit != 0) {
+            for bit in (0..whens.len())
+                .map(|i| 1 << i)
+                .filter(|bit| counts & bit != 0)
+            {
                 if terms.contains(&(counts, holds ^ bit)) {
                     next.insert((counts & !bit, holds & !bit));
                     is_prime = false;
@@ -707,12 +757,24 @@ fn shortest(whens: &[When], rows: &[Option<bool>]) -> When {
         terms = next;
     }
     // Few and positive ones first.
-    prime.sort_by_key(|(counts, holds)| (counts.count_ones(), (counts & !holds).count_ones(), *counts, *holds));
-    let mut left: Vec<usize> = (0..rows.len()).filter(|row| rows[*row] == Some(true)).collect();
+    prime.sort_by_key(|(counts, holds)| {
+        (
+            counts.count_ones(),
+            (counts & !holds).count_ones(),
+            *counts,
+            *holds,
+        )
+    });
+    let mut left: Vec<usize> = (0..rows.len())
+        .filter(|row| rows[*row] == Some(true))
+        .collect();
     let mut out = When::never();
     while !left.is_empty() {
         let covers = |(counts, holds): &(usize, usize), row: usize| row & counts == *holds;
-        let best = prime.iter().rev().max_by_key(|term| left.iter().filter(|row| covers(term, **row)).count());
+        let best = prime
+            .iter()
+            .rev()
+            .max_by_key(|term| left.iter().filter(|row| covers(term, **row)).count());
         let Some(&(counts, holds)) = best else {
             break;
         };
@@ -740,13 +802,17 @@ mod tests {
         let of = |name: &str| When::fact(Fact::Page(name.into()));
         let [a, b, c] = ["a", "b", "c"].map(of);
         let whens = [a.clone(), b.clone(), c];
-        let table = |f: fn(usize) -> Option<bool>| shortest(&whens, &(0..8).map(f).collect::<Vec<_>>());
+        let table =
+            |f: fn(usize) -> Option<bool>| shortest(&whens, &(0..8).map(f).collect::<Vec<_>>());
         assert!(table(|_| Some(true)).is_always());
         assert!(table(|_| Some(false)).is_never());
         assert_eq!(table(|row| Some(row & 1 != 0)), a);
         assert_eq!(table(|row| Some(row & 3 == 3)), a.clone().and(&b));
         assert_eq!(table(|row| Some(row & 3 != 0)), a.clone().or(b.clone()));
-        assert_eq!(table(|row| Some(row & 1 != 0 && row & 2 == 0)), a.clone().and(&b.not()));
+        assert_eq!(
+            table(|row| Some(row & 1 != 0 && row & 2 == 0)),
+            a.clone().and(&b.not())
+        );
         // What can't be doesn't make it longer.
         assert_eq!(table(|row| (row & 3 != 3).then_some(row & 1 != 0)), a);
     }

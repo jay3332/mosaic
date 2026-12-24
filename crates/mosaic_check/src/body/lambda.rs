@@ -640,12 +640,8 @@ impl<'a> Body<'_, 'a> {
             Renumber(&new).expr(&mut code);
         }
         let outer = self.frames.len() - 1;
-        let values = frame.captures.iter().map(|(var, _)| {
-            let ty = self.vars[*var].ty;
-            let local = self.local_in(*var, outer);
-            Expr::new(ExprKind::Local(local), ty, span)
-        });
-        let values: Vec<Expr> = values.collect();
+        let copies = frame.captures.iter();
+        let values: Vec<Expr> = copies.map(|(v, _)| self.copied(*v, outer, span)).collect();
         let id = self.new_closure(span);
         let func = &mut self.c.program.funcs[id];
         func.locals = locals;

@@ -11,10 +11,13 @@
 
 #include "mosaic/program.h"
 
+bool mos_case_wait(mos_task *call, void *result);
 extern void (*const mos_cases[])(mos_str *to);
 extern int64_t mos_blocks;
 static jmp_buf back;
 static bool is_quiet;
+static double cancel_at = INFINITY; // when an async function is cancelled
+static mos_inst owner;
 
 static void write_text(const char *sign, mos_str text) { // which may have zeros in it
   printf("%s %u\n", sign, text->bytes);
@@ -31,8 +34,39 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
   longjmp(back, 1);
 }
 
+typedef struct {
+  mos_run run;
+  void *result;
+  size_t size;
+  bool done;
+} case_wait;
+static void told(mos_run *run, void *result) {
+  case_wait *w = (case_wait *)run;
+  if (w->size) memcpy(w->result, result, w->size);
+  w->done = true;
+}
+// Lets the time go on until the call has finished or is cancelled.
+bool mos_case_wait(mos_task *call, void *result) {
+  if (!call) return true;
+  case_wait w = {.run = {.told = told}, .result = result, .size = call->kind->result_size};
+  double start = fake_time;
+  mos_run_go(&w.run, &owner, call, NULL);
+  while (!w.done) {
+    double due = mos_wake_at();
+    if (!(due - start < cancel_at)) {
+      if (!is_quiet) printf("> 9\ncancelled\n");
+      mos_run_stop(&w.run);
+      return false;
+    }
+    fake_time = due;
+    mos_wake(due);
+  }
+  return true;
+}
+
 int main(int argc, char **argv) {
-  if (argc != 3) return 2;
+  if (argc != 3 && argc != 4) return 2;
+  if (argc == 4) cancel_at = atof(argv[3]);
 #if !defined(__SANITIZE_ADDRESS__) && !defined(CHECKED)
   // Programs that want too much must stop, and not the computer.
   setrlimit(RLIMIT_AS, &(struct rlimit){(rlim_t)1 << 30, (rlim_t)1 << 30});
@@ -62,6 +96,8 @@ int main(int argc, char **argv) {
       }
       is_quiet = false;
       if (leaked != 0) printf("leak %d\n", (int)leaked);
+    } else if (owner.tasks || mos_wake_at() < INFINITY) {
+      return 0; // the next one needs a program without old tasks
     }
   }
   printf("end\n");

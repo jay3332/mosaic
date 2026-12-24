@@ -92,12 +92,12 @@ pub struct Cx<'p> {
     pub lane_names: HashSet<String>,
 }
 
-/// Endings of names that are made for types. Functions of the program with such a name get a `_`.
+/// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
 const MADE: &[&str] = &[
-    "at", "change", "close", "concat", "contains", "copy", "cut", "data", "decode", "drop", "drop_all", "drop_at", "entry", "eq", "eq_at", "find",
-    "free", "get", "hash", "hash_at", "insert", "keep", "keep_all", "keep_at", "keys", "kind", "list", "names", "new", "open", "order", "own", "push",
-    "put", "read", "read_key", "remove", "same", "same_at", "same_key", "same_key_at", "set", "show", "slice", "type", "values", "write",
-    "write_key",
+    "at", "change", "close", "concat", "contains", "copy", "cut", "data", "decode", "drop", "drop_all", "drop_at",
+    "entry", "eq", "eq_at", "find", "free", "get", "hash", "hash_at", "insert", "keep", "keep_all", "keep_at", "keys", "kind",
+    "list", "names", "new", "open", "order", "own", "push", "put", "read", "read_key", "remove", "same", "same_at", "same_key",
+    "same_key_at", "set", "show", "slice", "type", "values", "write", "write_key",
 ];
 
 impl<'p> Cx<'p> {
@@ -105,7 +105,7 @@ impl<'p> Cx<'p> {
     pub fn new(program: &'p Program, sources: &'p SourceMap, options: &'p Options) -> Self {
         let mut names = Names::default();
         let layouts = Layouts::new(program, &mut names);
-        let funcs = program.funcs.iter().map(|f| names.unique(func_name(f.name.as_str()))).collect();
+        let funcs = func_names(program, &mut names);
         let globals = program.globals.iter().map(|g| names.unique(func_name(g.name.as_str()))).collect();
         let calls = Calls::of(program);
         let proofs = Proofs::of(program);
@@ -125,6 +125,11 @@ impl<'p> Cx<'p> {
     /// Whether a function gets the instance of the component or service that it belongs to.
     pub fn has_instance(&self, func: FuncId) -> bool {
         self.services.has_instance(&self.program.funcs[func])
+    }
+
+    /// Whether a function is the built-in one with this name.
+    pub fn is_intrinsic(&self, func: FuncId, name: &str) -> bool {
+        matches!(&self.program.funcs[func].body, FuncBody::Intrinsic(of) if of.as_str().eq_ignore_ascii_case(name))
     }
 
     /// `MOS_AT(3, 14)`: a place in the source for messages.
@@ -180,6 +185,26 @@ impl<'p> Cx<'p> {
             FuncBody::Expr(body) => Some(body),
             FuncBody::Kernel(kernel) => self.body(self.program.kernels[*kernel].reference),
             _ => None,
+        }
+    }
+}
+
+/// Endings of names that are made for one function.
+const PARTS: &[&str] = &["accepts", "cancel", "case", "data", "drop", "frame", "kind", "run", "task_kind", "value"];
+
+/// The name of each function.
+fn func_names(program: &Program, names: &mut Names) -> IndexVec<FuncId, String> {
+    let mut all: IndexVec<FuncId, String> = program.funcs.iter().map(|f| names.unique(func_name(f.name.as_str()))).collect();
+    // A function `load_run` beside an async function `load`.
+    loop {
+        let known: HashSet<&str> = all.iter().map(String::as_str).collect();
+        let is_part = |name: &str| PARTS.iter().any(|part| name.strip_suffix(part).and_then(|n| n.strip_suffix('_')).is_some_and(|of| known.contains(of)));
+        let taken: Vec<FuncId> = all.iter_enumerated().filter(|(_, name)| is_part(name)).map(|(id, _)| id).collect();
+        if taken.is_empty() {
+            return all;
+        }
+        for id in taken {
+            all[id] = names.unique(all[id].clone());
         }
     }
 }

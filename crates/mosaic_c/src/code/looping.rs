@@ -333,6 +333,11 @@ impl<'p> Fun<'_, 'p> {
 
     /// `for x in xs`
     fn each(&mut self, pattern: &'p Pattern, of: &'p Expr, body: &'p Expr) {
+        // The characters of a text are read one after the other, without making a list of them.
+        let of = match &of.kind {
+            ExprKind::Call(func, _, args) if self.cx.is_intrinsic(*func, "string.chars") => &args[0],
+            _ => of,
+        };
         self.enter();
         let waits = self.flow.awaits(body);
         let val = self.expr(of);
