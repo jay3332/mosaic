@@ -203,14 +203,15 @@ final class Tests: XCTestCase {
         picture("typed")
         // The system would like to highlight the word that it may correct, but doesn't know where it is.
         if let difference = difference() { XCTFail("while typing: \(difference)") }
-        // Those of iPads have no names for these keys. There they are pressed on the other keyboard.
-        func press(_ name: String, _ other: XCUIKeyboardKey) {
-            let key = app.keyboards.keys[name]
-            if key.exists { key.tap() } else { app.typeKey(other, modifierFlags: []) }
+        let space = app.keyboards.keys["space"]
+        if space.exists {
+            space.tap()
+        } else {
+            // That of iPads has no name. It is in the middle of the lowest row.
+            at(app.frame.midX, app.keyboards.buttons["emoji"].frame.midY).tap()
         }
-        press("space", .space)
         until("the text is there") { lines().contains { $0.lowercased().hasPrefix("text \"hello ") } }
-        press("delete", .delete)
+        app.keyboards.keys["delete"].tap()
         until("a letter is gone") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"hello\"" }
         shows("above the keyboard")
         // The caret is the program's, so the system mustn't draw one that blinks.
