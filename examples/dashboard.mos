@@ -47,9 +47,15 @@ export component App {
     Page(
       title: "Overview",
       subtitle: "How the year is going",
-      actions: Segments(label: "Year", options: ["2025", "2026"], name: y => y, value: bind year),
+      actions: Segments(
+        label: "Year",
+        options: ["2025", "2026"],
+        name: y => y,
+        value: bind year,
+        width: 160px,
+      ),
     ) {
-      Grid(columns: .fit(min: 200px), gap: space.lg) {
+      Grid(columns: if self.width >= 900px { 3 } else { .fit(min: 200px) }, gap: space.lg) {
         Card {
           Stat(label: "Revenue", value: "$104.5k", change: "+12%", tone: .success)
           Sparkline([3.0, 4.0, 3.5, 5.0, 4.8, 6.1, 6.0, 7.2], height: 36px)
