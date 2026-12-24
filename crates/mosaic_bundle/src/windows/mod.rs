@@ -19,10 +19,11 @@ pub(crate) fn exe(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
+    let is_signed = sign::is_on(options)?;
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for program in programs {
-        let data = finished(app, program, icon.as_ref())?;
+        let data = finished(app, program, icon.as_ref(), options)?;
         let name = match programs.len() {
             1 => format!("{}.exe", app.command),
             _ => format!("{}-{}.exe", app.command, arch(program.arch)),
@@ -36,7 +37,7 @@ pub(crate) fn exe(
         let mut parts = vec![part("program", own), part("resources", resources)];
         let unsigned = data.len() as u64;
         let data = sign::sign(data, &name, &app.name, options)?;
-        if options.windows_certificate.is_some() {
+        if is_signed {
             let size = (data.len() as u64).saturating_sub(unsigned);
             parts.push(part("signature", size));
         }
@@ -56,26 +57,28 @@ fn arch(arch: Arch) -> &'static str {
 }
 
 /// The program with everything that Windows shows of it.
-fn finished(app: &App, program: &Program, icon: Option<&Icon>) -> Result<Vec<u8>, Error> {
-    let mut resources = pe::Resources::default();
-    if let Some(icon) = icon {
-        let pictures = icon.windows()?;
-        // The shell of Mosaic asks for number 1.
-        resources.set(pe::GROUP_ICON, 1, crate::icon::directory(&pictures, true));
-        for (i, (_, data)) in pictures.into_iter().enumerate() {
-            resources.set(pe::ICON, i as u32 + 1, data);
+fn finished(
+    app: &App,
+    program: &Program,
+    icon: Option<&Icon>,
+    options: &Options,
+) -> Result<Vec<u8>, Error> {
+    let pictures = icon.map(Icon::windows).transpose()?;
+    let change = |all: &mut pe::Resources| {
+        if let Some(pictures) = pictures {
+            all.set_icon(pictures)?;
         }
-    }
-    resources.set(pe::VERSION, 1, pe::version(app));
-    resources.set(
-        pe::MANIFEST,
-        1,
-        pe::manifest(app, program.arch).into_bytes(),
-    );
-    let licenses = app.licenses();
-    if !licenses.is_empty() {
-        resources.set_named(pe::DATA, "LICENSES", licenses.into_bytes());
-    }
-    pe::with_resources(&program.data, resources, app.has_console)
+        let rights = all.rights().ok_or("has a manifest that I can't read")?;
+        let manifest = pe::manifest(app, program.arch, rights);
+        all.set_only(pe::MANIFEST, manifest.into_bytes());
+        all.set_only(pe::VERSION, pe::version(app));
+        let licenses = app.licenses();
+        if !licenses.is_empty() {
+            all.set_named(pe::DATA, "LICENSES", licenses.into_bytes());
+        }
+        Ok(())
+    };
+    let is_signed_later = sign::is_on(options)?;
+    pe::with_resources(&program.data, app.has_console, is_signed_later, change)
         .map_err(|why| Error::program(&program.path, why))
 }
