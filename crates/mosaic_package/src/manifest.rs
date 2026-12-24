@@ -544,22 +544,42 @@ fn is_absolute(path: &str) -> bool {
 
 /// Whether `git` can get something from there without running a program that the address names.
 pub(crate) fn is_address(url: &str) -> bool {
-    let schemes = ["https://", "http://", "ssh://", "git://", "file://"];
-    // A name such as `-oProxyCommand=…` would be an option for `ssh`.
-    let is_plain = |host: &str| !host.starts_with('-') && !host.contains("@-");
-    let known = schemes.iter().any(|scheme| {
-        let rest = url.strip_prefix(scheme);
-        rest.is_some_and(|rest| {
-            !rest.is_empty() && is_plain(rest.split('/').next().unwrap_or_default())
-        })
-    });
-    // `user@host:path`
-    let short = url.split_once(':').is_some_and(|(host, path)| {
-        host.contains('@')
-            && is_plain(host)
-            && !host.contains('/')
-            && !path.starts_with(':')
-            && !path.is_empty()
-    });
-    (known || short) && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+    let known = match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let host = rest.split('/').next().unwrap_or_default();
+            match scheme {
+                "https" | "http" => is_host(host),
+                // `git` would turn `%24` into `$` before `ssh` gets it.
+                "ssh" | "git" => is_host(host) && !host.contains('%'),
+                "file" => host.is_empty() && rest.len() > 1 || is_host(host),
+                _ => false,
+            }
+        }
+        // `user@host:path`
+        None => url.split_once(':').is_some_and(|(host, path)| {
+            host.contains('@')
+                && is_host(host)
+                && !host.contains('%')
+                && !path.is_empty()
+                && !path.starts_with(':')
+        }),
+    };
+    known && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// Whether the name of a computer, with a user in front and a port behind, is nothing else to any program that gets it. A
+/// name such as `-oProxyCommand=…` would be an option for `ssh`, and settings for it can put names into lines for a shell.
+fn is_host(host: &str) -> bool {
+    let (user, host) = match host.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, host),
+    };
+    let is_plain = |text: &str, others: &str| {
+        !text.is_empty()
+            && !text.starts_with('-')
+            && text
+                .chars()
+                .all(|c| c.is_alphanumeric() || others.contains(c))
+    };
+    is_plain(host, "-._:[]") && user.is_none_or(|user| is_plain(user, "-._~+=:%"))
 }

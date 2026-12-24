@@ -149,6 +149,35 @@ fn places() {
     }
     // Only names of computers are a danger, not those of folders.
     assert!(is_address("https://a.b/-c@-d"));
+    // They go to `ssh`, and from there to other programs, which may ask a shell.
+    for host in [
+        "h$(touch${IFS}x)",
+        "h`id`",
+        "h;x",
+        "a%b",
+        "h'x",
+        "h&x",
+        "$x@h",
+        "a\\b",
+        // `git` turns these into other signs for `ssh`.
+        "%24%28id%29@h",
+    ] {
+        let url = format!("ssh://{host}/x/y");
+        assert!(!is_address(&url), "{url}");
+        assert!(!is_address(&format!("git@{host}:x/y")), "{host}");
+    }
+    for url in [
+        "ssh://git@git.a-b.example_1:2222/x",
+        "https://[::1]:8080/x",
+        "https://ana%40b.c:d%21e@a.b/x",
+        "https://münchen.example/x",
+        "git@a.b:~ana/x$y",
+        "file:///home/ana/x",
+        "file://server/x",
+    ] {
+        assert!(is_address(url), "{url}");
+    }
+    assert!(!is_address("https:///x"));
 }
 
 #[test]
