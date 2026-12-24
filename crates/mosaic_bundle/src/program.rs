@@ -235,15 +235,12 @@ fn pe(data: &[u8]) -> Option<Arch> {
 fn elf(data: &[u8]) -> Option<(System, Arch)> {
     let elf = Elf::new(data)?;
     let arch = elf.arch?;
-    let is_library = u16_at(data, 16)? == 3;
-    let starter = elf.segments.iter().find(|s| s.kind == 3);
     if elf.is_android() {
         // A program for its command line can't be an app.
-        return (is_library && starter.is_none()).then_some((System::Android, arch));
+        let is_library = u16_at(data, 16)? == 3 && !elf.has_starter();
+        return is_library.then_some((System::Android, arch));
     }
-    // Static programs have no starter either, but they do have a place where they begin.
-    let is_program = !is_library || starter.is_some() || elf.entry != 0;
-    is_program.then_some((System::Linux, arch))
+    elf.is_program().then_some((System::Linux, arch))
 }
 
 /// The parts of an ELF file that matter for packages.
@@ -334,6 +331,16 @@ impl<'a> Elf<'a> {
         let start = usize::try_from(segment.offset).ok()?;
         self.data
             .get(start..start.checked_add(usize::try_from(segment.size).ok()?)?)
+    }
+
+    fn has_starter(&self) -> bool {
+        self.segments.iter().any(|s| s.kind == 3)
+    }
+
+    /// Whether it can be started, and isn't only a library.
+    pub fn is_program(&self) -> bool {
+        // Static programs have no starter either, but they do have a place where they begin.
+        u16_at(self.data, 16) == Some(2) || self.has_starter() || self.entry != 0
     }
 
     /// A note in it says so.

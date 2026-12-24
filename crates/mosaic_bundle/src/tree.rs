@@ -1,5 +1,6 @@
 //! Files as they will be in a package.
 
+use crate::program::{Elf, u32_at};
 use crate::{Error, Part};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -85,14 +86,20 @@ impl Tree {
     }
 }
 
-/// Scripts, and programs and libraries for Linux and macOS.
+/// Scripts, and programs for Linux and macOS. Libraries of Linux and macOS begin in the same way, and aren't run.
 fn is_program(data: &[u8]) -> bool {
+    let is_mach_o = |data: &[u8]| {
+        matches!(data, [0xce | 0xcf, 0xfa, 0xed, 0xfe, ..]) && u32_at(data, 12) == Some(2)
+    };
     match data {
-        [b'#', b'!', ..] | [0x7f, b'E', b'L', b'F', ..] => true,
-        [0xce | 0xcf, 0xfa, 0xed, 0xfe, ..] => true,
-        // For several processors. Classes of Java begin like this too, and have a version here, which is above 44.
-        [0xca, 0xfe, 0xba, 0xbe | 0xbf, 0, 0, 0, count, ..] => *count < 20,
-        _ => false,
+        [b'#', b'!', ..] => true,
+        [0x7f, b'E', b'L', b'F', ..] => Elf::new(data).is_some_and(|e| e.is_program()),
+        // For several processors. Classes of Java begin like this too, and don't lead to a program.
+        [0xca, 0xfe, 0xba, 0xbe, ..] => {
+            let first = u32_at(data, 16).map(|at| at.swap_bytes() as usize);
+            first.and_then(|at| data.get(at..)).is_some_and(is_mach_o)
+        }
+        _ => is_mach_o(data),
     }
 }
 
@@ -115,22 +122,54 @@ mod tests {
 
     #[test]
     fn programs_are_known_by_their_content() {
-        for program in [
-            &b"#!/bin/sh\n"[..],
-            b"\x7fELF\x02",
-            b"\xcf\xfa\xed\xfe\x0c",
-            b"\xca\xfe\xba\xbe\0\0\0\x02\x01",
-        ] {
-            assert!(is_program(program), "{program:?}");
+        let elf = |kind: u8, entry: u8, starter: &str| {
+            let sample = crate::program::sample::Sample {
+                starter,
+                ..Default::default()
+            };
+            let mut data = sample.file();
+            (data[16], data[24]) = (kind, entry);
+            data
+        };
+        let mach_o = |kind: u8| {
+            let mut data = vec![0; 32];
+            data[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
+            data[12] = kind;
+            data
+        };
+        let universal = |kind: u8| {
+            let mut data = b"\xca\xfe\xba\xbe\0\0\0\x01\x01\0\0\x0c\0\0\0\0\0\0\0\x1c".to_vec();
+            data.resize(28, 0);
+            data.extend(mach_o(kind));
+            data
+        };
+        for (i, program) in [
+            b"#!/bin/sh\n".to_vec(),
+            elf(2, 1, ""),
+            elf(3, 0, "/lib64/ld-linux-x86-64.so.2"),
+            // Static, for any place in memory.
+            elf(3, 1, ""),
+            mach_o(2),
+            universal(2),
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(is_program(program), "{i}");
         }
-        for other in [
-            &b""[..],
-            b"#",
-            b"# !",
-            b"MZ",
-            b"\xca\xfe\xba\xbe\0\0\0\x34\0",
-        ] {
-            assert!(!is_program(other), "{other:?}");
+        for (i, other) in [
+            Vec::new(),
+            b"# !".to_vec(),
+            b"MZ".to_vec(),
+            elf(3, 0, ""),
+            mach_o(6),
+            universal(6),
+            b"\xca\xfe\xba\xbe\0\0\0\x34\0\x10\x0a\0\x02\0\x03\x07\0\x04\x0c\0".to_vec(),
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(!is_program(other), "{i}");
         }
     }
 }
