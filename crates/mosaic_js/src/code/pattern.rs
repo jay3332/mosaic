@@ -439,6 +439,11 @@ impl<'p> Gen<'p> {
 
     /// `if cond { then }`, whose parts stand in each other if they need statements.
     pub(super) fn when(&mut self, cond: &'p Expr, then: impl FnOnce(&mut Self)) {
+        match self.decided(cond) {
+            Some(true) => return then(self),
+            Some(false) => return,
+            None => {}
+        }
         let mut parts = Vec::new();
         conjuncts(cond, &mut parts);
         let mut levels: Vec<(js::Expr, Vec<Stmt>)> = Vec::new();

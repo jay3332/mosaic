@@ -43,7 +43,11 @@ impl VisitMut for Pass {
         flatten(stmts);
         inline::copies(stmts, &mut self.counts);
         write::stmts(self, stmts);
+        if decide(stmts) {
+            flatten(stmts);
+        }
         stmts.iter_mut().for_each(join::branches);
+        without_else(stmts);
         if settle::settle(stmts, &mut self.counts, self.finally == 0) {
             inline::copies(stmts, &mut self.counts);
         }
@@ -104,6 +108,44 @@ fn flatten(stmts: &mut Vec<Stmt>) {
     if let Some(end) = stmts.iter().position(leaves) {
         // Functions are values here, so that nothing in the rest is known before it.
         stmts.truncate(end + 1);
+    }
+}
+
+/// Puts the part that runs in the place of an `if` that always does the same. Says whether there was one.
+fn decide(stmts: &mut [Stmt]) -> bool {
+    let mut has_changed = false;
+    for s in stmts {
+        if let StmtKind::If(Expr::Bool(test), then, or_else) = &mut s.kind {
+            let part = if *test { then } else { or_else };
+            s.kind = StmtKind::Block(std::mem::take(part));
+            has_changed = true;
+        }
+    }
+    has_changed
+}
+
+/// `if (a) return b; else c;` is `if (a) return b; c;`.
+fn without_else(stmts: &mut Vec<Stmt>) {
+    let mut i = 0;
+    while i < stmts.len() {
+        if let StmtKind::If(test, then, or_else) = &mut stmts[i].kind
+            && !or_else.is_empty()
+        {
+            if !then.last().is_some_and(leaves) && or_else.last().is_some_and(leaves) {
+                *test = std::mem::replace(test, Expr::Undefined).not();
+                std::mem::swap(then, or_else);
+            }
+            if then.last().is_some_and(leaves) {
+                let rest = std::mem::take(or_else);
+                let ends = rest.last().is_some_and(leaves);
+                stmts.splice(i + 1..i + 1, rest);
+                if ends {
+                    let end = stmts.iter().skip(i + 1).position(leaves);
+                    stmts.truncate(i + 2 + end.expect("the last one leaves"));
+                }
+            }
+        }
+        i += 1;
     }
 }
 
