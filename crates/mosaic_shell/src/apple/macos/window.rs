@@ -228,6 +228,7 @@ impl Window {
             let link: Option<Retained<CADisplayLink>> = msg_send_id![&*self.view, displayLinkWithTarget: &*self.view, selector: sel!(mosaicFrame:)];
             if let Some(link) = link {
                 self.frames.set_link(link);
+                self.frames.set_rate(self.rate());
             }
         }
     }
@@ -462,6 +463,12 @@ impl Window {
         reactor::drain();
     }
 
+    /// It is on another display.
+    pub(super) fn on_screen(&self) {
+        self.frames.set_rate(self.rate());
+        self.on_resize();
+    }
+
     pub(super) fn on_move(&self) {
         let mtm = MainThreadMarker::from(&*self.view);
         let content = self.ns.contentRectForFrameRect(self.ns.frame());
@@ -534,15 +541,20 @@ impl Window {
         self.frames.due(self.period())
     }
 
-    /// Milliseconds from one picture of the display to the next.
-    fn period(&self) -> f64 {
+    /// Pictures per second of the display that the window is on.
+    fn rate(&self) -> f32 {
         // SAFETY: a plain query, which exists from macOS 12 on.
         let rate = self
             .ns
             .screen()
             .filter(|s| s.respondsToSelector(sel!(maximumFramesPerSecond)))
             .map_or(60, |s| unsafe { s.maximumFramesPerSecond() });
-        1000.0 / rate.clamp(24, 1000) as f64
+        rate.clamp(24, 1000) as f32
+    }
+
+    /// Milliseconds from one of them to the next.
+    fn period(&self) -> f64 {
+        1000.0 / f64::from(self.rate())
     }
 
     /// Draws and shows a frame now, unless the program is running already.

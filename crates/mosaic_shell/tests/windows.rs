@@ -1029,6 +1029,8 @@ impl Drop for DisplaySettings {
         Self::scale(0);
         // SAFETY: nothing means what is in the registry.
         unsafe { ChangeDisplaySettingsW(std::ptr::null(), 0) };
+        // All windows hear of it. Until then the next one may start with what was.
+        std::thread::sleep(Duration::from_secs(3));
     }
 }
 

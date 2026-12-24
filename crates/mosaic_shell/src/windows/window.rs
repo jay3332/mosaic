@@ -250,14 +250,14 @@ impl Window {
     fn place(&self) {
         let scale = self.scale();
         let size = self.options.size;
-        let (width, height) = self.outer(size.width * scale, size.height * scale);
+        let (width, height) = self.outer(size, self.dpi());
         // SAFETY: the window exists, and the structures are valid for writing.
         unsafe {
             let mut now: RECT = std::mem::zeroed();
             GetWindowRect(self.handle, &raw mut now);
             let (mut x, mut y) = (now.left, now.top);
             if let Some(position) = self.options.position {
-                let frame = self.frame();
+                let frame = self.frame(self.dpi());
                 x = (position.x * scale) as i32 + frame.left;
                 y = (position.y * scale) as i32 + frame.top;
             } else {
@@ -279,8 +279,7 @@ impl Window {
     }
 
     fn scale(&self) -> f32 {
-        // SAFETY: the window exists.
-        unsafe { GetDpiForWindow(self.handle) }.max(48) as f32 / 96.0
+        self.dpi() as f32 / 96.0
     }
 
     /// Whether the window has no frame although the system thinks so.
@@ -288,33 +287,41 @@ impl Window {
         !self.options.decorations && !is_layered(&self.options)
     }
 
-    /// What the frame adds on each side: negative on the left and at the top.
-    fn frame(&self) -> RECT {
+    /// What the frame adds on each side: negative on the left and at the top. 96 dots per inch are a scale of 1.
+    fn frame(&self, dpi: u32) -> RECT {
         // SAFETY: the window exists, and the rectangle is valid.
         unsafe {
             let mut r: RECT = std::mem::zeroed();
             if self.options.decorations && !self.state.get().fullscreen {
                 let style = GetWindowLongPtrW(self.handle, GWL_STYLE) as u32;
                 let extended = GetWindowLongPtrW(self.handle, GWL_EXSTYLE) as u32;
-                AdjustWindowRectExForDpi(
-                    &raw mut r,
-                    style,
-                    0,
-                    extended,
-                    GetDpiForWindow(self.handle),
-                );
+                AdjustWindowRectExForDpi(&raw mut r, style, 0, extended, dpi);
             }
             r
         }
     }
 
+    fn dpi(&self) -> u32 {
+        // SAFETY: the window exists.
+        unsafe { GetDpiForWindow(self.handle) }.max(48)
+    }
+
     /// The size with the frame for a size of the content, in pixels.
-    fn outer(&self, width: f32, height: f32) -> (i32, i32) {
-        let f = self.frame();
+    fn outer(&self, size: Size, dpi: u32) -> (i32, i32) {
+        let f = self.frame(dpi);
+        let px = |v: f32| (v * dpi as f32 / 96.0).round() as i32;
         (
-            width.round() as i32 + f.right - f.left,
-            height.round() as i32 + f.bottom - f.top,
+            px(size.width) + f.right - f.left,
+            px(size.height) + f.bottom - f.top,
         )
+    }
+
+    /// The size with the frame that leaves the content as large as it is for the user, on a display with another scale. The system alone would
+    /// scale the frame as well, whose parts don't grow evenly.
+    pub(super) fn size_at(&self, dpi: u32) -> Option<(i32, i32)> {
+        let state = self.state.get();
+        let normal = !state.maximized && !state.fullscreen && !state.hidden;
+        normal.then(|| self.outer(self.metrics.get().size, dpi))
     }
 
     pub(super) fn set_size(&self, size: Size) {
@@ -322,8 +329,7 @@ impl Window {
         if state.maximized || state.fullscreen {
             return;
         }
-        let scale = self.scale();
-        let (width, height) = self.outer(size.width * scale, size.height * scale);
+        let (width, height) = self.outer(size, self.dpi());
         // SAFETY: the window exists.
         unsafe {
             SetWindowPos(
@@ -713,17 +719,16 @@ impl Window {
     }
 
     pub(super) fn on_limits(&self, info: &mut MINMAXINFO) {
-        let scale = self.scale();
         let (min, max) = self.limits.get();
         if let Some(min) = min {
-            let (width, height) = self.outer(min.width * scale, min.height * scale);
+            let (width, height) = self.outer(min, self.dpi());
             info.ptMinTrackSize = POINT {
                 x: width,
                 y: height,
             };
         }
         if let Some(max) = max {
-            let (width, height) = self.outer(max.width * scale, max.height * scale);
+            let (width, height) = self.outer(max, self.dpi());
             info.ptMaxTrackSize = POINT {
                 x: width,
                 y: height,

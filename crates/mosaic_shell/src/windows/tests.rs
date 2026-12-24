@@ -189,7 +189,23 @@ fn data(window: HWND, format: u16, bytes: &[u8]) -> Com<IDataObject> {
     }
 }
 
-fn dropped(format: u16, bytes: Vec<u8>, allowed: u32) -> (Vec<Drop>, u32) {
+/// The clipboard's object only reads when it is asked, and at times another program has the clipboard open then. So until it could be read.
+fn dropped(format: u16, bytes: &[u8], allowed: u32) -> (Vec<Drop>, u32) {
+    let mut result = play(format, bytes.to_vec(), allowed);
+    for _ in 0..20 {
+        if matches!(
+            result.0[..],
+            [Drop::Over(_), Drop::Over(_), Drop::Dropped { .. }]
+        ) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        result = play(format, bytes.to_vec(), allowed);
+    }
+    result
+}
+
+fn play(format: u16, bytes: Vec<u8>, allowed: u32) -> (Vec<Drop>, u32) {
     let effect = Rc::new(RefCell::new(0));
     let result = effect.clone();
     let events = events(move |_, id, window| {
@@ -231,7 +247,7 @@ fn files_and_text_are_dropped() {
             .chain([0])
             .flat_map(u16::to_le_bytes),
     );
-    let (events, effect) = dropped(CF_HDROP, bytes, DROPEFFECT_COPY | DROPEFFECT_MOVE);
+    let (events, effect) = dropped(CF_HDROP, &bytes, DROPEFFECT_COPY | DROPEFFECT_MOVE);
     assert_eq!(effect, DROPEFFECT_COPY);
     let files = names.iter().map(PathBuf::from).collect();
     let end = Drop::Dropped {
@@ -241,11 +257,9 @@ fn files_and_text_are_dropped() {
     };
     assert_eq!(events, [Drop::Over(position), Drop::Over(position), end]);
 
-    let text = wide("a\r\nü")
-        .into_iter()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    let (events, _) = dropped(CF_UNICODETEXT, text, DROPEFFECT_COPY);
+    let text = wide("a\r\nü").into_iter().flat_map(u16::to_le_bytes);
+    let text: Vec<u8> = text.collect();
+    let (events, _) = dropped(CF_UNICODETEXT, &text, DROPEFFECT_COPY);
     let end = Drop::Dropped {
         position,
         files: Vec::new(),
@@ -255,6 +269,6 @@ fn files_and_text_are_dropped() {
 
     // A picture can't be used: nothing is said, and nothing accepted.
     const CF_DIB: u16 = 8;
-    let (events, effect) = dropped(CF_DIB, vec![0; 64], DROPEFFECT_COPY);
+    let (events, effect) = play(CF_DIB, vec![0; 64], DROPEFFECT_COPY);
     assert_eq!((events.contains(&Drop::Over(position)), effect), (false, 0));
 }

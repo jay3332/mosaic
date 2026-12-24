@@ -214,6 +214,65 @@ final class Tests: XCTestCase {
         }
     }
 
+    /// A keyboard with real keys.
+    func testKeys() {
+        start(["PROBE_TEXT": "1"])
+        app.typeKey("a", modifierFlags: [])
+        waitFor("Key(", "physical: KeyA")
+        until("the text is there") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"a\"" }
+        app.typeKey(.leftArrow, modifierFlags: [])
+        waitFor("Key(", "pressed: true, named: Left")
+        app.typeKey("c", modifierFlags: .command)
+        waitFor("Key(", "character: \"c\"", "shortcut: true")
+        waitFor("Modifiers(", "meta: false")
+        app.typeKey("v", modifierFlags: .command)
+        waitFor("notice Clipboard", "copied ")
+    }
+
+    func testDialogs() {
+        start()
+        app.typeKey("s", modifierFlags: .command)
+        waitFor("dialog RequestId")
+        press("Save", "save")
+        waitFor("notice Dialog", "probe.png")
+        for name in ["Open", "Cancel"] {
+            app.typeKey("o", modifierFlags: .command)
+            waitFor("dialog RequestId")
+            if name == "Open" {
+                // It shows the files that were used last, and this one may not be among them.
+                let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'probe'")).firstMatch
+                for _ in 0..<5 where !file.waitForExistence(timeout: 3) {
+                    let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
+                    app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+                }
+                guard file.exists else {
+                    picture("nothing")
+                    print(app.debugDescription)
+                    return XCTFail("the file isn't there")
+                }
+                file.tap()
+            }
+            press(name, name.lowercased())
+            waitFor("notice Dialog", name == "Open" ? "probe.png" : "[]")
+        }
+        Thread.sleep(forTimeInterval: 1)
+        shows("after the dialogs")
+    }
+
+    /// A button of a dialog, after a picture of it.
+    private func press(_ name: String, _ picture: String) {
+        let button = app.buttons[name].firstMatch
+        let there = button.waitForExistence(timeout: 20)
+        Thread.sleep(forTimeInterval: 1)
+        self.picture(picture)
+        if there {
+            button.tap()
+        } else {
+            print(app.debugDescription)
+            XCTFail("no button \(name)")
+        }
+    }
+
     func testTurning() {
         start()
         let (width, height) = (app.frame.width, app.frame.height)
@@ -232,7 +291,8 @@ final class Tests: XCTestCase {
     }
 
     func testBackground() {
-        start(["PROBE_ANIMATE": "1", "PROBE_LOG_FRAMES": "1"])
+        // Not an animation, because this waits minutes for programs to have nothing to do before it presses anything.
+        start(["PROBE_THREAD": "500", "PROBE_LOG_FRAMES": "1"])
         XCTAssertFalse(lines().contains("notice Resumed"), "it wasn't away")
         XCUIDevice.shared.press(.home)
         waitFor("notice Suspended")

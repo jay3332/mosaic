@@ -161,7 +161,11 @@ public final class Tests extends Instrumentation {
         until("the mark", () -> !lines().isEmpty() || shell("logcat -d -v raw -s Probe:I").contains(mark));
         front();
         waitFor("frame 1 ");
-        waitFor("Focus(true)");
+        if (find(3_000, "Focus(true)") == null) {
+            // The system asks what to do about another program that is slow, usually its launcher.
+            tapOnFirst("Wait");
+            waitFor("Focus(true)");
+        }
     }
 
     /** Brings it back. */
@@ -424,6 +428,15 @@ public final class Tests extends Instrumentation {
         return null;
     }
 
+    private AccessibilityWindowInfo keyboardWindow() {
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                return window;
+            }
+        }
+        return null;
+    }
+
     private static Rect place(AccessibilityNodeInfo node) {
         Rect place = new Rect();
         node.getBoundsInScreen(place);
@@ -520,8 +533,12 @@ public final class Tests extends Instrumentation {
     }
 
     @SuppressWarnings("deprecation")
+    private float display() {
+        return ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRefreshRate();
+    }
+
     private void animation() throws Exception {
-        float display = ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRefreshRate();
+        float display = display();
         float is = rate();
         say(is + " frames per second on a display with " + display);
         check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
@@ -533,7 +550,19 @@ public final class Tests extends Instrumentation {
             is = rate();
             say(is + " when it is small");
             check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
+            if (Build.VERSION.SDK_INT >= 30) {
+                // What the user sets for smooth pictures. Programs get 60 otherwise, also when the display can do more.
+                shell("settings put system peak_refresh_rate 120.0");
+                shell("settings put system min_refresh_rate 120.0");
+                SystemClock.sleep(1000);
+                display = display();
+                is = rate();
+                say(is + " frames per second on a display with " + display);
+                check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
+            }
         } finally {
+            shell("settings delete system peak_refresh_rate");
+            shell("settings delete system min_refresh_rate");
             shell("wm size reset");
             shell("wm density reset");
         }
@@ -632,14 +661,9 @@ public final class Tests extends Instrumentation {
         SystemClock.sleep(1500);
         picture("shown");
         StringBuilder windows = new StringBuilder();
-        AccessibilityWindowInfo keyboard = null;
-        for (AccessibilityWindowInfo window : ui.getWindows()) {
-            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
-                keyboard = window;
-                describe(window.getRoot(), "", windows);
-            }
-        }
+        AccessibilityWindowInfo keyboard = keyboardWindow();
         check(keyboard != null, "no keyboard among the windows");
+        describe(keyboard.getRoot(), "", windows);
         Log.i("Tests", windows.toString());
         for (String letter : new String[] {"h", "e", "l", "l", "o"}) {
             tapOn(letter);
@@ -878,12 +902,20 @@ public final class Tests extends Instrumentation {
         describe(ui.getRootInActiveWindow(), "", tree);
         Log.i("Tests", tree.toString());
         until("it is saved", () -> {
-            if (anywhere("Recent") != null) {
-                // Nothing can be saved there.
-                tapOnFirst("Downloads", "Show roots");
-            } else {
-                tapOnFirst("Save");
+            if (keyboardWindow() != null) {
+                // It may cover the button.
+                ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                SystemClock.sleep(1000);
             }
+            AccessibilityNodeInfo recent = anywhere("Recent");
+            if (recent != null && recent.isVisibleToUser()) {
+                // Nothing can be saved there. The menu may stay open, until somebody taps next to it.
+                tapOnFirst("Show roots");
+                tapOnFirst("Downloads");
+                tap(screen().x - 20, screen().y / 3f);
+                SystemClock.sleep(1500);
+            }
+            tapOnFirst("Save");
             return last("notice Dialog").contains("probe.png");
         });
         waitFor("Focus(true)");

@@ -154,6 +154,18 @@ pub fn with((modifier, flag): (u16, u64), key_code: u16) {
     key(modifier, false, 0);
 }
 
+/// Everything before the caret. This works without a menu, unlike the shortcut for all of the text.
+pub fn select_line() {
+    const LEFT: u16 = 123;
+    let flags = COMMAND.1 | SHIFT.1;
+    key(COMMAND.0, true, COMMAND.1);
+    key(SHIFT.0, true, flags);
+    key(LEFT, true, flags);
+    key(LEFT, false, flags);
+    key(SHIFT.0, false, COMMAND.1);
+    key(COMMAND.0, false, 0);
+}
+
 pub fn type_text(text: &str) {
     const SHIFTED: &str = "~_+{}|:\"<>?";
     const PLAIN: &str = "`-=[]\\;',./";
@@ -405,6 +417,23 @@ impl Display {
             }
             let number: u32 = msg_send![&object, displayID];
             Some(Self { object, number })
+        }
+    }
+
+    /// Pictures a second, as the system has understood it.
+    pub fn rate(&self) -> f64 {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGDisplayCopyDisplayMode(display: u32) -> Ref;
+            fn CGDisplayModeGetRefreshRate(mode: Ref) -> f64;
+        }
+        // SAFETY: the display has a mode, which is owned here.
+        unsafe {
+            let mode = CGDisplayCopyDisplayMode(self.number);
+            assert!(!mode.is_null());
+            let rate = CGDisplayModeGetRefreshRate(mode);
+            CFRelease(mode);
+            rate
         }
     }
 

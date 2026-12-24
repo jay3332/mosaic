@@ -47,10 +47,10 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 
 | | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,648 | 818,096 | 5.0 ms | | 6.6 MB, 3.0 |
-| Windows Server 2025 (msvc) | 103,936 | 178,176 | 360,960 | WIN ms | WINBARE ms | 29.8 MB, 6.6 |
-| macOS 26, arm64 | 285,904 | 389,168 | 527,904 | MAC ms | MACBARE ms | 81.7 MB, 17.3 |
-| iOS, arm64 | | 404,040 | 556,224 | | | |
+| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,648 | 818,096 | 5.6 ms | | 6.6 MB, 3.0 |
+| Windows Server 2025 (msvc) | 103,936 | 178,176 | 360,960 | 58 ms | 77 ms | 23.3 MB, 5.4 |
+| macOS 26, arm64 | 285,904 | 389,168 | 527,904 | 302 ms | 267 ms | 82.0 MB, 17.6 |
+| iOS, arm64 | | 404,048 | 556,232 | | | |
 | Android, arm64 (`.so`) | | 437,816 | 578,120 | | | |
 
 The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
@@ -90,15 +90,15 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 | X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens, or in GNOME or KDE. |
 | Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
 | macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
-| iOS 26 simulator, an iPhone | Pictures, fingers, the keyboard with its corrections, rotation, appearance, background, addresses, accessibility. Never on a real phone or an iPad. |
-| Android 7 and 15 emulators (API 24 and 35) | The same, and a pen, a mouse, keys, sizes and scales that change, the back gesture, a process that the system ends, dialogs, exploring by touch. Never on a real phone. |
+| iOS 26 simulators, an iPhone and an iPad | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on real ones. |
+| Android 7 and 15 emulators (API 24 and 35) | The same, and a pen, a mouse, sizes and scales that change, the back gesture, a process that the system ends, exploring by touch. Never on a real phone. |
 | Linux on arm64, riscv64, 32-bit x86, musl; FreeBSD | Type-checked. |
 
 The tests compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.25, 1.5, 2 and 3; count the work of a
 waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus on X11, the Wayland protocol
 on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, files dragged from a GTK window, two windows that
 animate, dialogs and preferences, light and dark, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
-Windows also has fingers and pens that the system plays, macOS a second display with 2 pixels in a point and 120 Hz.
+Windows also has fingers and pens that the system plays and a display whose scale changes, and macOS a second one with 2 pixels in a point.
 
 ### What still needs a person
 
@@ -110,8 +110,8 @@ lines list the environment variables that make it run by itself, and its keys.
 - **Linux**: GNOME and KDE, touch and pens, more than one display, fractional scales on X11 that change while a window moves between displays, kdialog.
 - **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
 - **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
-- **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, a hardware keyboard, an iPad with split screen, a
-  mouse and files, text and links dragged in, dialogs.
+- **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with several windows, a mouse and
+  files, text and links dragged in.
 - **Android**: a real phone with its speed and its vendor's changes, dragging files in, split screen, a folding screen (the tests only change the size).
 
 ### Running the tests
@@ -125,12 +125,12 @@ Phones need a simulator or emulator, and what builds apps for them. These build 
 `tests/phones/android` with UiAutomation), and leave pictures and logs in the folder:
 
 ```sh
-crates/mosaic_shell/tests/phones/ios.sh screen
+crates/mosaic_shell/tests/phones/ios.sh screen iPhone
 crates/mosaic_shell/tests/phones/emulator.sh 35 emulator.log && crates/mosaic_shell/tests/phones/android.sh screen
 ```
 
-In the workflow, the Japanese input method of Windows takes a quarter of an hour to install, so its test only runs there when the workflow is started by hand, or when
-the message of the commit has the words "input method".
+In the workflow, the Japanese input method of Windows takes ten minutes to install, so its test only runs there when the workflow is started by hand, or
+when the message of the commit has the words "input method".
 
 On Debian or Ubuntu everything is there after
 

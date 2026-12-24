@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the probe in the iOS simulator, and the tests in `ios` that play its user. Needs a Mac with Xcode.
 #
-#   crates/mosaic_shell/tests/phones/ios.sh out     # writes out/*.png and out/*.log
+#   crates/mosaic_shell/tests/phones/ios.sh out [iPad]     # writes out/*.png and out/*.log; an iPhone without the second
 #
 # The pictures are for people to look at.
 set -euo pipefail
@@ -43,7 +43,7 @@ python3 crates/mosaic_shell/tools/measure.py aarch64-apple-ios | tee "$out/hello
 
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
-print(next(d["udid"] for _, all in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in _ for d in all if "iPhone" in d["name"]))')
+print(next(d["udid"] for _, all in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in _ for d in all if sys.argv[1] in d["name"]))' "${2:-iPhone}")
 xcrun simctl bootstatus "$phone" -b > /dev/null
 trap 'xcrun simctl shutdown "$phone"' EXIT
 xcrun simctl install "$phone" "$app"
@@ -55,7 +55,7 @@ grep -q '^saved ' "$out/alone.log"
 cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
 TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
   > "$out/xcodebuild.txt" 2>&1 || failed=1
-grep -E "^Test |^the probe|error:|frames per second|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
+grep -E "^Test |^the probe|error:|frames per second|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
 # The user changes the settings meanwhile.
 settings=$out/settings.log
 rm -f "$settings"

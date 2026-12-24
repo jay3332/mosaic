@@ -3,8 +3,10 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
+use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
-use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes};
+use objc2::{msg_send, sel};
+use objc2_foundation::{NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes};
 use objc2_quartz_core::{CADisplayLink, CALayer};
 
 use super::now;
@@ -61,6 +63,28 @@ impl Frames {
             link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
         }
         self.link.replace(Some(link));
+    }
+
+    /// How many pictures a second the display can show. A phone that can do more than 60 only does it for programs that ask, which is possible
+    /// from iOS 15 on and wants an entry in `Info.plist` too. Macs don't say what they do without being asked.
+    pub(super) fn set_rate(&self, most: f32) {
+        #[repr(C)]
+        struct Rates(f32, f32, f32);
+        // SAFETY: this is how the structure is defined.
+        unsafe impl Encode for Rates {
+            const ENCODING: Encoding = Encoding::Struct(
+                "CAFrameRateRange",
+                &[f32::ENCODING, f32::ENCODING, f32::ENCODING],
+            );
+        }
+        let most = most.max(60.0);
+        if let Some(link) = &*self.link.borrow()
+            && link.respondsToSelector(sel!(setPreferredFrameRateRange:))
+        {
+            // SAFETY: the method exists and has this type.
+            let () =
+                unsafe { msg_send![link, setPreferredFrameRateRange: Rates(60.0, most, most)] };
+        }
     }
 
     /// The program has something new to show.
