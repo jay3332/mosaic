@@ -29,6 +29,9 @@ impl Machine<'_> {
         if let Some(value) = self.on_numbers(&name, func, &args) {
             return (value, None);
         }
+        if let Some(value) = self.on_locale(&name, &args) {
+            return (value, None);
+        }
         let info = intrinsics::info(&name);
         let what = format!("what `{}` gives", func.name);
         if info.stops {
@@ -209,6 +212,13 @@ impl Machine<'_> {
                 let inside = self.g.cx.le(&least, &result) & self.g.cx.le(&result, &most);
                 self.stop_if(!inside, "this number is too large for `int`");
                 Value::Num(result)
+            }
+            "float.fixed" => {
+                let digits = self.num(&args[1]);
+                let inside = self.g.cx.le(&Term::zero(), &digits)
+                    & self.g.cx.le(&digits, &100.into());
+                self.stop_if(!inside, "this many digits aren't possible");
+                self.any("a number with its digits", func.ret)
             }
             "float.floored" => {
                 let x = self.num(&args[0]);

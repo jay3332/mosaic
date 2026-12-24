@@ -13,6 +13,7 @@ mod callable;
 mod cells;
 mod expr;
 mod intrinsics;
+mod locale;
 mod loops;
 mod ops;
 mod pattern;
@@ -21,6 +22,7 @@ mod services;
 mod tasks;
 mod unknown;
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -266,6 +268,8 @@ pub struct Machine<'p> {
     pub(crate) awaited_calls: usize,
     /// What the call that was made last has to wait for.
     waits: Option<Waits>,
+    /// The languages of the program, once a function needs them.
+    languages: OnceCell<Rc<mosaic_locale::Languages>>,
 }
 
 impl<'p> Machine<'p> {
@@ -307,6 +311,7 @@ impl<'p> Machine<'p> {
             is_awaited: false,
             awaited_calls: 0,
             waits: None,
+            languages: OnceCell::new(),
         }
     }
 
