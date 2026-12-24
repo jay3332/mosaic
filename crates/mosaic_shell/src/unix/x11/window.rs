@@ -327,7 +327,7 @@ impl XWindow {
         (!buffer.busy).then_some(buffer)
     }
 
-    fn free_buffer(&mut self, c: &Connection) {
+    pub(super) fn free_buffer(&mut self, c: &Connection) {
         if let Some(buffer) = self.buffer.take()
             && let (Some(segment), Some(ext)) = (buffer.segment, &c.ext)
         {

@@ -14,7 +14,8 @@ pub trait App {
     fn event(&mut self, cx: &mut Shell, window: WindowId, event: Event);
 
     /// Draws a window. Called when [`Shell::request_frame`] was, when the display is ready for another picture, and whenever the system needs one.
-    /// Returns what differs from the last frame; what it doesn't mention may or may not be shown.
+    /// Returns what differs from the last frame; what it doesn't mention may or may not be shown. Without pixels, that is nothing exactly if the
+    /// program has shown nothing itself.
     fn frame(&mut self, cx: &mut Shell, window: WindowId, target: Target<'_>) -> Damage;
 
     /// The time given to [`Shell::wake_at`] came, or a [`Waker`](crate::Waker) was used, or both.

@@ -230,6 +230,8 @@ pub(crate) fn run(options: Options, mut app: Box<dyn App>) -> Result<(), Error> 
     let mut shell = Shell::new(connect(options)?);
     app.start(&mut shell);
     let result = turn_until_done(&mut shell, &mut *app);
+    // While there are still windows, which a GPU library may have to let go of.
+    drop(app);
     if result.is_ok() {
         shell.backend.finish();
     }

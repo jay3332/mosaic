@@ -20,7 +20,9 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, Xl
 use super::{Canvas, Common, Desktop};
 use crate::event::{Appearance, Event, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Point, Size};
-use crate::options::{Cursor, Dialog, Edge, Options, TextInput, WindowId, WindowOptions};
+use crate::options::{
+    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+};
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use connection::Connection;
 use ffi::*;
@@ -794,6 +796,15 @@ impl Backend for X11 {
         if let Some(w) = self.window_mut(id) {
             w.wants_frame = true;
         }
+    }
+
+    fn set_presentation(&mut self, id: WindowId, presentation: Presentation) {
+        if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) {
+            w.options.presentation = presentation;
+            // What a buffer from before has isn't on the screen any more.
+            w.free_buffer(&self.c);
+        }
+        self.request_frame(id);
     }
 
     fn raw_window(&self, id: WindowId) -> Option<RawWindow> {

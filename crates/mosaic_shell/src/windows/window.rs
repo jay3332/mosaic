@@ -42,6 +42,7 @@ pub(super) struct Window {
     pub(super) id: WindowId,
     pub(super) handle: HWND,
     options: WindowOptions,
+    presentation: Cell<Presentation>,
     pub(super) limits: Cell<(Option<Size>, Option<Size>)>,
     pub(super) metrics: Cell<Metrics>,
     pub(super) state: Cell<WindowState>,
@@ -161,6 +162,7 @@ impl Window {
             id,
             handle,
             limits: Cell::new((options.min_size, options.max_size)),
+            presentation: Cell::new(options.presentation),
             options,
             metrics: Cell::new(Metrics::default()),
             state: Cell::new(WindowState::default()),
@@ -523,6 +525,13 @@ impl Window {
         })
     }
 
+    pub(super) fn set_presentation(&self, presentation: Presentation) {
+        self.presentation.set(presentation);
+        self.content.set(None);
+        self.wants_frame.set(true);
+        self.urgent.set(true);
+    }
+
     /// Draws and shows a frame now. Does nothing while the program is running already; the frame is still wanted then.
     pub(super) fn draw(&self) {
         // First what the program may not know yet, such as the size.
@@ -536,7 +545,7 @@ impl Window {
         if self.destroyed.get() {
             return;
         }
-        let external = self.options.presentation == Presentation::External;
+        let external = self.presentation.get() == Presentation::External;
         let empty = width == 0 || height == 0;
         let result = reactor::with(|app, shell| {
             self.wants_frame.set(false);
@@ -674,7 +683,7 @@ impl Window {
         };
         if rect.is_some() {
             self.paint(None);
-        } else if self.options.presentation == Presentation::External {
+        } else if self.presentation.get() == Presentation::External {
             self.wants_frame.set(true);
         }
     }

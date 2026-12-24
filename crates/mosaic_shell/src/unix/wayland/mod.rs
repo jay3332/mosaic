@@ -26,7 +26,9 @@ use super::{Canvas, Common, Desktop, event_time, now};
 use crate::app::App;
 use crate::event::{Appearance, Event, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Size};
-use crate::options::{Cursor, Dialog, Edge, Options, TextInput, WindowId, WindowOptions};
+use crate::options::{
+    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+};
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use ffi::{Arg, Connection, Incoming, Interface, Proxy};
 use protocol::*;
@@ -556,6 +558,9 @@ impl Desktop for Wayland {
                 Damage::ALL
             };
             w.present(c, g, w.drawing, &damage);
+        } else if damage.is_none() {
+            // The program has shown nothing, but the time of the next frame was asked for.
+            c.call(w.surface, wl_surface::COMMIT, &[]);
         }
         c.flush();
     }
@@ -728,6 +733,15 @@ impl Backend for Wayland {
     fn request_frame(&mut self, id: WindowId) {
         if let Some(w) = self.window_mut(id) {
             w.wants_frame = true;
+        }
+    }
+
+    fn set_presentation(&mut self, id: WindowId, presentation: Presentation) {
+        if let Some(w) = self.windows.iter_mut().find(|w| w.id == id) {
+            w.options.presentation = presentation;
+            w.wants_frame = true;
+            // The time of the next frame was asked for together with a picture that didn't come.
+            w.urgent = true;
         }
     }
 

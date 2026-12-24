@@ -1,7 +1,7 @@
 # mosaic_shell
 
 Windows, input and presentation for a program that draws its own pixels: Linux and FreeBSD (Wayland and X11), Windows, macOS, iOS and Android. It
-depends on nothing else in this workspace.
+depends on nothing else in this workspace, unless its feature `gpu` is on.
 
 A program implements `App` and calls `run(options, app)`. The documentation of the crate has a complete example, and `examples/probe.rs` uses
 everything.
@@ -20,10 +20,12 @@ impl App for Program {
   brings it up to date, then only what changed has to be painted, and the returned `Damage` says what to present.
 - **GPU**: with `Presentation::External` the frame has no pixels, and `cx.raw_window(id)` gives the handles of `raw-window-handle`. The rhythm of
   frames is the same.
+- **Our own GPU renderer**: with the feature `gpu`, `gpu::Graphics` decides whether `mosaic_gpu` can paint a window, does so, and lets it go on with pixels
+  when it can't. The environment variable `MOSAIC_RENDERER` forces `cpu` or `gpu`. Linux, BSD and Windows only.
 - **Text input**: tell `set_text_input` about the focused field. Text then arrives as `Ime` events or as the `text` of keys, never as both.
 - **Waiting costs nothing**: a window without events doesn't wake the processor. The tests count that.
 
-Features: `accessibility` (on), `x11` and `wayland` (on; Linux needs at least one).
+Features: `accessibility` (on), `x11` and `wayland` (on; Linux needs at least one), `gpu` (off).
 
 ## What it is made of
 
@@ -107,8 +109,9 @@ sleep 2; screencapture -x screen.png; wait
 
 ### Running the tests
 
-`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass. They start their own display servers and message buses and leave the
-desktop alone, except on Windows and macOS, where they open windows and use the clipboard. On Debian or Ubuntu everything is there after
+`cargo test -p mosaic_shell`, and with `--features gpu` also the GPU renderer in windows, for which Mesa's software is enough. Tests whose programs are
+missing say `skipped` and pass. They start their own display servers and message buses and leave the desktop alone, except on Windows and macOS, where they
+open windows and use the clipboard. On Debian or Ubuntu everything is there after
 
 ```sh
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \

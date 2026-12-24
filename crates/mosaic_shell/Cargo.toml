@@ -21,11 +21,14 @@ accessibility = [
 # Linux and BSD: at least one of these.
 wayland = []
 x11 = []
+# Painting windows with OpenGL where there is a graphics processor: the module `gpu`.
+gpu = ["dep:mosaic_gpu"]
 
 [dependencies]
 # The common type for window handles, which GPU libraries accept.
 raw-window-handle = "0.6"
 accesskit = { version = "0.25", default-features = false, optional = true }
+mosaic_gpu = { path = "../mosaic_gpu", optional = true }
 
 [target.'cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))'.dependencies]
 libc = "0.2"

@@ -13,12 +13,19 @@
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
+//! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
+//! - `PROBE_LOSE=n`: the graphics processor is reset before frame n.
 //!
 //! Android has no environment for programs. There they come from a property of the system: `adb shell setprop debug.mosaic.probe PROBE_TEXT=1;PROBE_FULL=1`.
 //!
 //! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
 //! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held.
 
+#[cfg(feature = "gpu")]
+use mosaic_shell::gpu::{
+    Choice, Graphics, IRect, Painter,
+    mosaic_paint::{self, Pixmap},
+};
 use mosaic_shell::*;
 
 const TILE: u32 = 16;
@@ -34,6 +41,8 @@ struct Probe {
     save: bool,
     #[cfg(feature = "accessibility")]
     checked: bool,
+    #[cfg(feature = "gpu")]
+    graphics: Option<Graphics>,
 }
 
 struct Window {
@@ -45,6 +54,9 @@ struct Window {
     size: (u32, u32),
     format: PixelFormat,
     cursor: Cursor,
+    /// What the window shows without the pointer.
+    #[cfg(feature = "gpu")]
+    picture: Option<mosaic_paint::Image>,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -139,7 +151,7 @@ impl Probe {
         let size = variable("PROBE_SIZE");
         let size = size.as_deref().and_then(|s| s.split_once('x'));
         let size = size.and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
-        let result = cx.open_window(WindowOptions {
+        let options = WindowOptions {
             title: format!("Probe {}", self.windows.len() + 1),
             size: size.unwrap_or(Size::new(480.0, 320.0)),
             position: variable("PROBE_AT").and_then(|at| {
@@ -168,8 +180,19 @@ impl Probe {
                 Presentation::Pixels
             },
             ..WindowOptions::default()
-        });
-        match result {
+        };
+        #[cfg(feature = "gpu")]
+        let options = WindowOptions {
+            presentation: match &self.graphics {
+                Some(_) if flag("PROBE_GPU") && number("PROBE_GPU") == Some(2.0) => {
+                    Presentation::External
+                }
+                Some(graphics) => graphics.presentation(&options),
+                None => options.presentation,
+            },
+            ..options
+        };
+        match cx.open_window(options) {
             Ok(id) => {
                 log!("open {} {:?}", id.0, cx.metrics(id));
                 self.windows.push(Window {
@@ -181,6 +204,8 @@ impl Probe {
                     size: (0, 0),
                     format: PixelFormat::Bgra,
                     cursor: Cursor::Arrow,
+                    #[cfg(feature = "gpu")]
+                    picture: None,
                 });
                 cx.request_frame(id);
                 if self.input {
@@ -267,6 +292,10 @@ impl Probe {
     fn close(&mut self, cx: &mut Shell, id: WindowId) {
         log!("closed {}", id.0);
         if self.windows.len() > 1 {
+            #[cfg(feature = "gpu")]
+            if let Some(graphics) = &mut self.graphics {
+                graphics.close(id);
+            }
             cx.close_window(id);
             self.windows.retain(|w| w.id != id);
         } else {
@@ -285,9 +314,81 @@ impl Probe {
     }
 }
 
+#[cfg(feature = "gpu")]
+impl Window {
+    /// The same as with pixels.
+    fn paint(
+        &mut self,
+        cx: &mut Shell,
+        graphics: &mut Graphics,
+        target: &Target<'_>,
+        frame: u32,
+    ) -> Damage {
+        let (width, height) = (target.width, target.height);
+        let radius = (8.0 * target.scale) as i32;
+        let dot = self.pointer.map(|p| {
+            let (x, y) = ((p.x * target.scale) as i32, (p.y * target.scale) as i32);
+            PxRect::new(x - radius, y - radius, 2 * radius + 1, 2 * radius + 1)
+        });
+        let mut changed = self.drawn.map_or(Damage::NONE, Damage::rect);
+        dot.iter().for_each(|&r| changed.add(r));
+        let animate = flag("PROBE_ANIMATE");
+        if animate {
+            changed.add(PxRect::new(0, 0, width as i32, 4));
+        }
+        if self.size != (width, height) {
+            changed = Damage::ALL;
+            self.picture = None;
+        }
+        let alpha = if flag("PROBE_CLEAR") { 128 } else { 255 };
+        let picture = self.picture.get_or_insert_with(|| {
+            let color = |i| color(i % width, i / width, width, height);
+            let pixels = (0..width * height).map(|i| pack(color(i), alpha, PixelFormat::Rgba));
+            mosaic_paint::Image::new(Pixmap::from_pixels(width, height, pixels.collect()).unwrap())
+        });
+        let down = self.down;
+        let id = self.id;
+        let shown = graphics.paint(cx, id, target, &changed, &mut |p| {
+            let pixels = |r: IRect| {
+                let (x, y) = (r.left as f32, r.top as f32);
+                mosaic_paint::Rect::new(x, y, r.width() as f32, r.height() as f32)
+            };
+            let all = IRect::new(0, 0, width as i32, height as i32);
+            p.image(picture, pixels(all), 1.0);
+            if let Some(d) = dot {
+                for y in -radius..=radius {
+                    let x = ((radius * radius - y * y) as f32).sqrt() as i32;
+                    let line = IRect::new(d.x + radius - x, d.y + radius + y, 2 * x + 1, 1);
+                    let color = if down { 0xff0000ff } else { 0xffffffff };
+                    p.fill_rect(pixels(line), mosaic_paint::Color::hex(color));
+                }
+            }
+            if animate {
+                let gray = frame as u8;
+                let bar = IRect::new(0, 0, width as i32, 4);
+                let gray = mosaic_paint::Color::rgb(gray, gray, gray);
+                p.fill_rect(pixels(bar), gray);
+            }
+        });
+        if let Some(reason) = graphics.refused() {
+            log!("gpu refused: {reason}");
+        } else if frame <= 3 || flag("PROBE_LOG_FRAMES") {
+            let name = graphics.name().unwrap_or_default();
+            log!("gpu {name} {:?}", graphics.stats());
+        }
+        self.drawn = dot;
+        self.size = (width, height);
+        shown
+    }
+}
+
 impl App for Probe {
     fn start(&mut self, cx: &mut Shell) {
         self.start = cx.now();
+        #[cfg(feature = "gpu")]
+        if flag("PROBE_GPU") {
+            self.graphics = Some(Graphics::new(Choice::Best));
+        }
         self.input = flag("PROBE_TEXT");
         self.save = variable("PROBE_SAVE").is_some();
         log!("start {:?}", cx.appearance());
@@ -390,6 +491,15 @@ impl App for Probe {
                 cx.now() - self.start,
                 target.time - self.start
             );
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(graphics) = &mut self.graphics
+            && target.pixels.is_empty()
+        {
+            if number("PROBE_LOSE") == Some(f64::from(self.frames)) {
+                graphics.lose();
+            }
+            return w.paint(cx, graphics, &target, self.frames);
         }
         if target.pixels.is_empty() {
             log!("raw {:?}", cx.raw_window(id));

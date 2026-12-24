@@ -76,8 +76,9 @@ On Linux, 17 kB of it are tables for unwinding.
 ## Tests
 
 `cargo test -p mosaic_gpu` needs a driver for OpenGL, which may be Mesa's software (`apt-get install libegl1 libgl1-mesa-dri`); without one, tests say
-`skipped`. They compare all scenes of `mosaic_paint` and 450 random pictures with the software renderer, paint parts of windows, count allocations, and lose the context. `MOSAIC_RANDOM=4000` takes more of them, and
-`MOSAIC_PICTURES=<folder>` saves what is painted. For Windows they run in Wine, in a server with GLX. In a browser:
+`skipped`. They compare all scenes of `mosaic_paint` and 450 random pictures with the software renderer, paint parts of windows, count allocations, and
+lose the context. `MOSAIC_RANDOM=4000` takes more pictures, and `MOSAIC_PICTURES=<folder>` saves what is painted. For Windows they run in Wine, in an X server
+with GLX. In a browser:
 
 ```sh
 RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p mosaic_gpu --example web --target wasm32-unknown-unknown

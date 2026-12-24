@@ -42,6 +42,8 @@ mod event;
 #[cfg(any(target_vendor = "apple", target_os = "android", test))]
 mod field;
 mod geometry;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 mod key;
 mod options;
 #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]

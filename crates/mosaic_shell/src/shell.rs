@@ -6,7 +6,7 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
 use crate::event::{Appearance, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
-use crate::options::{Cursor, Dialog, Edge, TextInput, WindowId, WindowOptions};
+use crate::options::{Cursor, Dialog, Edge, Presentation, TextInput, WindowId, WindowOptions};
 use crate::platform;
 
 /// Why something didn't work, in words for a log.
@@ -72,6 +72,10 @@ pub(crate) trait Backend {
     fn start_resize(&mut self, window: WindowId, edge: Edge);
     fn request_frame(&mut self, window: WindowId);
     fn raw_window(&self, window: WindowId) -> Option<RawWindow>;
+    fn set_presentation(&mut self, window: WindowId, presentation: Presentation) {
+        // Phones and Macs decide this when the window opens.
+        let _ = (window, presentation);
+    }
     fn wake_at(&mut self, time: Option<f64>);
     fn waker(&self) -> Waker;
     fn quit(&mut self);
@@ -189,6 +193,13 @@ impl Shell {
     /// The window for a GPU renderer, or none while it has no surface.
     pub fn raw_window(&self, window: WindowId) -> Option<RawWindow> {
         self.backend.raw_window(window)
+    }
+
+    /// Changes how the window's pixels get onto the screen, beginning with the next frame, which this asks for. For programs that find out that
+    /// their GPU library doesn't work here. The library must have let go of the window. Linux, BSD and Windows only; a transparent window without
+    /// decorations on Windows doesn't become transparent again.
+    pub fn set_presentation(&mut self, window: WindowId, presentation: Presentation) {
+        self.backend.set_presentation(window, presentation);
     }
 
     /// Milliseconds on a clock that never goes back. Its zero is arbitrary.
