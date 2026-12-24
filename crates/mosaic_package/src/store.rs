@@ -21,7 +21,7 @@ use std::ffi::OsStr;
 use std::fs::TryLockError;
 use std::io::Write;
 use std::path::{self, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, io, process, thread};
 
@@ -50,31 +50,27 @@ pub struct Files {
 /// What all versions of a program may take together. Otherwise a few small repositories could ask for each other's versions
 /// without an end, and fill the disk.
 pub(crate) struct Room {
-    versions: AtomicU64,
-    bytes: AtomicU64,
+    /// How many versions and bytes there can still be.
+    left: Mutex<(u64, u64)>,
 }
 
 impl Room {
     pub fn new(versions: u64, bytes: u64) -> Self {
         Self {
-            versions: versions.into(),
-            bytes: bytes.into(),
+            left: Mutex::new((versions, bytes)),
         }
     }
 
     /// Takes the room for a version.
     fn take(&self, size: u64) -> Get<()> {
-        let take = |from: &AtomicU64, count| {
-            from.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
-                left.checked_sub(count)
-            })
-        };
-        let why = if take(&self.versions, 1).is_err() {
-            "the program has too many packages"
-        } else if take(&self.bytes, size).is_err() {
-            "the packages of the program are too large together"
-        } else {
-            return Ok(());
+        let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        let why = match (left.0.checked_sub(1), left.1.checked_sub(size)) {
+            (Some(versions), Some(bytes)) => {
+                *left = (versions, bytes);
+                return Ok(());
+            }
+            (None, _) => "the program has too many packages",
+            (_, None) => "the packages of the program are too large together",
         };
         Err(Problem::Refused(why.to_owned()))
     }
