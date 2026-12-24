@@ -5,7 +5,7 @@
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 
 /// The code of all errors in `mosaic.toml` and `mosaic.lock`.
-pub(super) const CODE: &str = "package.file";
+pub const CODE: &str = "package.file";
 
 /// How deep arrays and inline tables can be nested.
 const MOST_NESTED: u32 = 64;

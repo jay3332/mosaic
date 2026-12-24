@@ -173,7 +173,8 @@ fn json(packages: &Packages, package: &Package, diagnostic: &Diagnostic, client:
         if !related.is_empty() {
             fields.push(("relatedInformation".into(), related.into()));
         }
-        if diagnostic.code.contains("unused") {
+        // Editors make this code paler.
+        if matches!(diagnostic.code, "import.unused" | "name.unused" | "needs.unused") {
             fields.push(("tags".into(), vec![1].into()));
         }
     }
