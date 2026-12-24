@@ -23,9 +23,9 @@ export extend<T> List<T> {
 
   /// Adds an item at the end.
   mutating intrinsic func push(item: T)
-  /// Puts an item at `index`, moving the ones from there on. Stops when `index` is outside `0..count`.
+  /// Puts an item at the position `at`, moving the ones from there on. Stops when `at` is outside `0..count`.
   mutating intrinsic func insert(item: T, at: int)
-  /// Takes out the item at `index`. Stops when there is none.
+  /// Takes out the item at the position `at`. Stops when there is none.
   mutating intrinsic func remove(at: int) -> T
   /// Takes out the last item.
   mutating func pop() -> T? = if is_empty { none } else { remove(at: count - 1) }
@@ -157,7 +157,7 @@ export extend<T> List<T> {
     }
     return from
   }
-  /// Sorted by what `key` gives, smallest first. Equal items keep their order.
+  /// Sorted by what `by` gives for each item, smallest first. Equal items keep their order.
   func sorted<K: Comparable>(by: (T) -> K) -> List<T> = sorted_with((a, b) => by(a).compare(by(b)))
   /// Items in groups that share a key, in order of first appearance.
   func grouped<K>(by: (T) -> K) -> Map<K, List<T>> {
