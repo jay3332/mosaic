@@ -185,7 +185,10 @@ mod tests {
         assert_eq!(string("say \"it's\"", false), "`say \"it's\"`");
         assert_eq!(string("a\nb", false), "`a\nb`");
         assert_eq!(string("a\n${b", false), "\"a\\n${b\"");
-        assert_eq!(string("\0\u{31}</SCRIPT><!--", false), "\"\\x001<\\/SCRIPT><\\!--\"");
+        assert_eq!(
+            string("\0\u{31}</SCRIPT><!--", false),
+            "\"\\x001<\\/SCRIPT><\\!--\""
+        );
         assert_eq!(string("a\\b", true), "'a\\\\b'");
         assert_eq!(template("`${a}$"), "\\`\\${a}$");
     }

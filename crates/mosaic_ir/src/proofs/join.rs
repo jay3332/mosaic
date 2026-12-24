@@ -1,8 +1,8 @@
 //! Where ways through a body meet, and what stays true around a loop.
 //!
 //! A variable that points to different numbers on the two ways gets a new symbol. What is known about it is what holds on both:
-//! bounds, and differences to symbols that were there before and to the other new ones. Variables that differ by the same amount on both
-//! ways share a symbol, so that `i == out.count` stays known around a loop that adds one to each.
+//! bounds, and differences to symbols that were there before and to the other new ones. Variables that differ by the same
+//! amount on both ways share a symbol, so that `i == out.count` stays known around a loop that adds one to each.
 
 use std::rc::Rc;
 
@@ -506,7 +506,8 @@ impl Way<'_> {
 }
 
 impl State {
-    /// What is known where two ways from here meet, with a value that each gave. `base` is the number of symbols where they parted.
+    /// What is known where two ways from here meet, with a value that each gave. `base` is the number of symbols where they
+    /// parted.
     pub fn join(
         &mut self,
         base: Sym,

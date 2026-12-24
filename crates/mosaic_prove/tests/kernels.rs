@@ -14,6 +14,7 @@ use mosaic_ir::{
     Code, Const, Expr, ExprKind, Func, FuncBody, FuncId, Global, Kernel, KernelId, Program, Ty,
     Verify,
 };
+use mosaic_prove::check::{Checker, Options};
 use mosaic_prove::kernel::{Fit, How, KernelAnswer, Outcome, Ran};
 use mosaic_prove::prove::Prover;
 use mosaic_syntax::ast::{self, ItemKind};
@@ -44,6 +45,10 @@ fn project(code: &str) -> Project {
 
 /// A program with the kernels of a source.
 fn compile(source: &str) -> Program {
+    compiled(source).0
+}
+
+fn compiled(source: &str) -> (Program, Project) {
     let parsed = mosaic_syntax::parse(FileId(0), source);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let text = |span: Span| &source[span.start as usize..span.end as usize];
@@ -110,7 +115,7 @@ fn compile(source: &str) -> Program {
             keep: None,
         });
     }
-    program
+    (program, project)
 }
 
 fn functions<'a>(
@@ -294,6 +299,39 @@ fn kernels_of_the_examples_are_proved() {
         assert!(
             matches!(how, How::Tried { .. } | How::Form),
             "{name}: {how:?}"
+        );
+    }
+}
+
+/// What `mosaic check` says.
+#[test]
+fn errors_about_kernels() {
+    let (program, project) = compiled(CASES);
+    let prover = Prover::new(&program);
+    let checker = Checker::new(&prover, project.sources(), Options::default());
+    let found = checker.program();
+    let ids = program.kernels.indices();
+    let codes = ids.flat_map(|id| prover.kernel(id));
+    let codes: Vec<_> = codes.filter_map(|answer| answer.outcome.code()).collect();
+    assert!(codes.len() > 10, "{codes:?}");
+    assert_eq!(found.iter().map(|d| d.code).collect::<Vec<_>>(), codes);
+    let messages: Vec<String> = found
+        .iter()
+        .map(|d| {
+            [vec![d.message.clone()], d.notes.clone()]
+                .concat()
+                .join("; ")
+        })
+        .collect();
+    for message in [
+        "`portable` gives 0 when `a` is 0 and `b` is 128 and `t` is 1, where the reference gives 1",
+        "`other` gives 0 when `a` is 0 and `b` is 0, where the reference stops with a division by zero",
+        "18446744073709551616 inputs are too many to try them all",
+        "nothing shows that `portable` gives the same as the reference; the result of arithmetic with floats isn't known exactly",
+    ] {
+        assert!(
+            messages.iter().any(|m| m == message),
+            "{message}\n{messages:#?}"
         );
     }
 }

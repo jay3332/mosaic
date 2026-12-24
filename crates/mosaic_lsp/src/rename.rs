@@ -55,7 +55,9 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
         .find(|span| !question.package().can_edit(span.file))
     {
         let file = &before.source(span.file).path;
-        return refuse(format!("`{old}` is also in `{file}`, which isn't yours to change"));
+        return refuse(format!(
+            "`{old}` is also in `{file}`, which isn't yours to change"
+        ));
     }
     check(question, &before, &places, new)?;
     edits(question, &places, new)
@@ -72,11 +74,7 @@ fn named(question: &Question, analysis: &Analysis) -> Result<(Span, DefinitionId
     }
 }
 
-fn may_rename(
-    question: &Question,
-    analysis: &Analysis,
-    id: DefinitionId,
-) -> Result<(), Problem> {
+fn may_rename(question: &Question, analysis: &Analysis, id: DefinitionId) -> Result<(), Problem> {
     let definition = analysis.definition(id);
     let name = definition.name;
     if definition.kind == DefinitionKind::Module {
@@ -95,7 +93,9 @@ fn good_name(old: &str, new: &str) -> Result<(), Problem> {
     let parsed = parse(FileId(0), new);
     let is_name = match parsed.tokens.as_slice() {
         [token, end] => {
-            token.kind.is_name() && token.span.len() as usize == new.len() && end.kind == TokenKind::Eof
+            token.kind.is_name()
+                && token.span.len() as usize == new.len()
+                && end.kind == TokenKind::Eof
         }
         [token] => token.kind.is_name() && token.span.len() as usize == new.len(),
         _ => false,
@@ -109,8 +109,14 @@ fn good_name(old: &str, new: &str) -> Result<(), Problem> {
     // Names of types and components are told apart from others by their first letter.
     let is_upper = |name: &str| name.starts_with(char::is_uppercase);
     if is_upper(old) != is_upper(new) {
-        let size = if is_upper(old) { "an upper-case" } else { "a lower-case" };
-        return refuse(format!("like `{old}`, the new name has to start with {size} letter"));
+        let size = if is_upper(old) {
+            "an upper-case"
+        } else {
+            "a lower-case"
+        };
+        return refuse(format!(
+            "like `{old}`, the new name has to start with {size} letter"
+        ));
     }
     Ok(())
 }
@@ -175,7 +181,9 @@ fn check(
     let different = was.iter().find(|one| !is.contains(one));
     let different = different.or_else(|| is.iter().find(|one| !was.contains(one)));
     let place = different.map(|(span, _)| changed.project.sources().locate(*span));
-    let place = place.map(|place| format!(" in {place}")).unwrap_or_default();
+    let place = place
+        .map(|place| format!(" in {place}"))
+        .unwrap_or_default();
     refuse(format!("`{new}` already means something else{place}"))
 }
 

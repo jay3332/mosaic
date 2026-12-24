@@ -117,7 +117,9 @@ pub fn read_position(json: &Json) -> Result<EditorPosition, Problem> {
     };
     match (number("line"), number("character")) {
         (Some(line), Some(character)) => Ok(EditorPosition { line, character }),
-        _ => Err(Problem::Invalid("a position needs `line` and `character`".into())),
+        _ => Err(Problem::Invalid(
+            "a position needs `line` and `character`".into(),
+        )),
     }
 }
 

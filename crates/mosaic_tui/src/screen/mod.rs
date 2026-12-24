@@ -360,7 +360,8 @@ impl Screen {
             // Layers can be anywhere below that.
             let is_empty = |y: &i32| {
                 let row = self.back.row(*y, 0, self.back.width);
-                row.iter().all(|c| c.text == text::BLANK && c.bg == self.empty)
+                row.iter()
+                    .all(|c| c.text == text::BLANK && c.bg == self.empty)
             };
             let painted = (content.max(0)..most)
                 .rev()

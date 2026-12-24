@@ -8,10 +8,10 @@ use mosaic_base::json::Json;
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Runtime, Trap};
-use mosaic_ir::{ExprKind, FuncBody, FuncId, Program, Test, Ty};
 use mosaic_ir::builder::make;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+use mosaic_ir::{ExprKind, FuncBody, FuncId, Program, Test, Ty};
 use mosaic_js::{Entry, Options, generate};
 
 /// Runs every test in a module of its own, because a program that stopped stays stopped.
@@ -62,9 +62,21 @@ fn as_functions(source: &str, needs: &str) -> (String, Vec<String>) {
 
 /// Functions of services that tests call on an instance, which the checker doesn't know yet either. These stand for them until [`with_methods`].
 const METHODS: &[(&str, &str, &str)] = &[
-    ("test_clock", "advance", "func as_advance<T>(of: T, time: Duration) { }"),
-    ("test_clock", "sleep", "async func as_sleep<T>(of: T, time: Duration) { }"),
-    ("polite", "hello", "func as_hello<T>(of: T, name: string) -> string = \"\""),
+    (
+        "test_clock",
+        "advance",
+        "func as_advance<T>(of: T, time: Duration) { }",
+    ),
+    (
+        "test_clock",
+        "sleep",
+        "async func as_sleep<T>(of: T, time: Duration) { }",
+    ),
+    (
+        "polite",
+        "hello",
+        "func as_hello<T>(of: T, name: string) -> string = \"\"",
+    ),
     ("polite", "count", "func as_count<T>(of: T) -> int = 0"),
 ];
 
@@ -76,18 +88,26 @@ fn with_methods(program: &mut Program) {
             continue;
         };
         let name = name.split('<').next().unwrap_or(name).to_owned();
-        let locals: Vec<_> = func.locals.iter_enumerated().map(|(id, l)| (id, l.ty)).collect();
+        let locals: Vec<_> = func
+            .locals
+            .iter_enumerated()
+            .map(|(id, l)| (id, l.ty))
+            .collect();
         let (ret, is_async) = (func.ret, func.is_async);
         let Ty::Service(_, comp) = *program.types.get(locals[0].1) else {
             panic!("a function of a service");
         };
         let is_called = |id: &FuncId| {
             let f = &program.funcs[*id];
-            f.owner.is_some_and(|(owner, _)| owner == comp) && f.name.as_str().ends_with(&format!(".{name}"))
+            f.owner.is_some_and(|(owner, _)| owner == comp)
+                && f.name.as_str().ends_with(&format!(".{name}"))
         };
         let called = program.funcs.indices().find(is_called);
         let called = called.unwrap_or_else(|| panic!("no function {name}"));
-        let args = locals.iter().map(|(id, ty)| make(ExprKind::Local(*id), *ty)).collect();
+        let args = locals
+            .iter()
+            .map(|(id, ty)| make(ExprKind::Local(*id), *ty))
+            .collect();
         let call = ExprKind::Call(called, Vec::new(), args);
         let body = if is_async {
             let task = program.types.intern(Ty::Task(ret));
@@ -121,6 +141,8 @@ fn check(name: &str, source: &str, needs: &str) {
         .map(|((id, f), name)| Test {
             name,
             func: id,
+            services: Vec::new(),
+            contexts: Vec::new(),
             span: f.span,
         })
         .collect();
@@ -128,7 +150,11 @@ fn check(name: &str, source: &str, needs: &str) {
     with_methods(&mut program);
     for is_dev in [true, false] {
         let passes = OptOptions {
-            level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+            level: if is_dev {
+                OptLevel::Dev
+            } else {
+                OptLevel::Release
+            },
             ..Default::default()
         };
         run(name, &opt(program.clone(), &passes), is_dev);
@@ -144,7 +170,11 @@ fn run(name: &str, program: &Program, is_dev: bool) {
     let output = generate(program, None, &options);
     let output = output.unwrap_or_else(|missing| panic!("{missing:?}"));
     let folder = common::folder(&format!("tests_{name}_{is_dev}"));
-    std::fs::write(folder.join("app.mjs"), output.text("app.js").expect("a script")).unwrap();
+    std::fs::write(
+        folder.join("app.mjs"),
+        output.text("app.js").expect("a script"),
+    )
+    .unwrap();
     std::fs::write(folder.join("run.mjs"), DRIVER).unwrap();
     common::node(&folder, "run.mjs", &[]);
     let results = std::fs::read_to_string(folder.join("results.json")).expect("results");
@@ -156,12 +186,20 @@ fn run(name: &str, program: &Program, is_dev: bool) {
         let end = ends(runtime.run_test(i));
         let platform: &mut dyn std::any::Any = runtime.platform();
         let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
-        let found: Vec<&str> = found.as_arr().unwrap().iter().filter_map(Json::as_str).collect();
+        let found: Vec<&str> = found
+            .as_arr()
+            .unwrap()
+            .iter()
+            .filter_map(Json::as_str)
+            .collect();
         let [title, printed, stop] = found[..] else {
             panic!("three texts")
         };
         let wanted = (memory.printed.join("\n"), end);
-        let found = (printed.to_owned(), stop.split(':').next().unwrap_or("").to_owned());
+        let found = (
+            printed.to_owned(),
+            stop.split(':').next().unwrap_or("").to_owned(),
+        );
         assert_eq!(found, wanted, "{title:?}, {stop}, in {}", folder.display());
     }
 }

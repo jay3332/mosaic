@@ -25,10 +25,7 @@ pub fn make_small(script: &mut Script) {
     for (var, _) in &script.exports {
         counts.read(*var);
     }
-    let mut pass = Pass {
-        counts,
-        finally: 0,
-    };
+    let mut pass = Pass { counts, finally: 0 };
     for item in &mut script.items {
         pass.expr(&mut item.value);
     }
