@@ -6,7 +6,7 @@
 #include "mosaic.h"
 #include "mosaic/inst.h"
 
-static mos_task *running; // the one whose `run` was called by the queue
+uint32_t mos_task_order;
 static mos_task *ready_first, **ready_last = &ready_first;
 
 // Lists ---------------------------------------------------------------------------------------------------------------
@@ -16,6 +16,12 @@ static void link_first(mos_task **list, mos_task *t) {
   if (t->next) t->next->from = &t->next;
   t->from = list;
   *list = t;
+}
+// Among the tasks of an instance, the ones that were started last come first.
+static void link_task(mos_inst *owner, mos_task *t) {
+  mos_task **at = &owner->tasks;
+  while (*at && (int32_t)((*at)->order - t->order) > 0) at = &(*at)->next;
+  link_first(at, t);
 }
 static void unlink_task(mos_task *t) {
   if (!t->from) return;
@@ -72,7 +78,7 @@ static void finish(mos_task *t) {
   if (t->flags & MOS_TASK_RUN) {
     mos_run *run = (mos_run *)(void *)awaiter;
     run->task = NULL;
-    if (run->kind) run->kind->told(run, result_of(t));
+    if (run->told) run->told(run, result_of(t));
   } else if (awaiter) {
     if (kind->result_size) memcpy((char *)awaiter + t->place, result_of(t), kind->result_size);
     awaiter->got |= t->which;
@@ -97,68 +103,38 @@ static void end(mos_task *t) {
 
 void mos_task_cancel(mos_task *t) {
   unlink_task(t);
-  if (t->flags & MOS_TASK_RUN) {
-    ((mos_run *)(void *)t->awaiter)->task = NULL;
-    t->flags &= (uint8_t)~MOS_TASK_RUN;
-  }
-  t->awaiter = NULL;
-  for (mos_task *r = running; r; r = r->flags & MOS_TASK_RUN ? NULL : r->awaiter)
-    if (r == t) {
-      t->flags |= MOS_TASK_UNWANTED;
-      return;
-    }
+  if (t->flags & MOS_TASK_RUN) ((mos_run *)(void *)t->awaiter)->task = NULL;
   end(t);
 }
 
 void mos_tasks_run(void) {
   while (ready_first) {
-    mos_task *t = ready_first, *unwanted = NULL;
+    mos_task *t = ready_first;
     unready(t);
-    running = t;
-    bool done = t->kind->run(t);
-    running = NULL;
-    for (mos_task *a = t; a; a = a->flags & MOS_TASK_RUN ? NULL : a->awaiter)
-      if (a->flags & MOS_TASK_UNWANTED) unwanted = a;
-    if (!unwanted) {
-      if (done) finish(t);
-      continue;
-    }
-    if (done) {
-      unlink_task(t);
-      drop_result(t);
-      bool all = unwanted == t;
-      mos_free(t, t->kind->size);
-      if (all) continue;
-    }
-    end(unwanted);
+    if (t->kind->run(t)) finish(t);
   }
 }
 
 void mos_task_own(mos_inst *owner, mos_task *call) {
   if (!call) return;
   if (owner->frame.flags & MOS_FRAME_REMOVED) mos_task_cancel(call);
-  else link_first(&owner->tasks, call);
+  else link_task(owner, call);
 }
 
-uint32_t mos_run_start(mos_run *run) {
+void mos_run_stop(mos_run *run) {
   if (run->task) mos_task_cancel(run->task);
-  return ++run->starts;
 }
 
-void mos_run_go(mos_run *run, uint32_t start, mos_inst *owner, mos_task *call, void *result) {
-  // The call may have started the same run again.
-  bool replaced = run->starts != start;
+void mos_run_go(mos_run *run, mos_inst *owner, mos_task *call, void *result) {
   if (!call) {
-    if (!run->kind) return;
-    if (!replaced) run->kind->told(run, result);
-    else if (run->kind->drop_result) run->kind->drop_result(result);
-  } else if (replaced || owner->frame.flags & MOS_FRAME_REMOVED) {
+    if (run->told) run->told(run, result);
+  } else if (owner->frame.flags & MOS_FRAME_REMOVED) {
     mos_task_cancel(call);
   } else {
     run->task = call;
     call->awaiter = (mos_task *)(void *)run;
     call->flags |= MOS_TASK_RUN;
-    link_first(&owner->tasks, call);
+    link_task(owner, call);
   }
 }
 
@@ -173,35 +149,42 @@ static void copy_result(mos_handle h, void *out) {
   if (h->type->keep) h->type->keep(out, 1);
 }
 
-// A task that awaits a handle is in the list of its awaiter, and through `ready_next` in the list of the handle.
+// Waits for a handle, which it keeps. It is in the list of its awaiter, and through `ready_next` in the list of the handle.
+typedef struct {
+  mos_task task;
+  mos_handle handle;
+} handle_wait;
+
 static void handle_wait_cancel(mos_task *t) {
   *t->ready_from = t->ready_next;
   if (t->ready_next) t->ready_next->ready_from = t->ready_from;
+  mos_handle_drop(((handle_wait *)t)->handle);
 }
 
 static void handle_told(mos_run *run, void *result) {
   mos_handle h = (mos_handle)(void *)((char *)run - offsetof(struct mos_handle_data, run));
   h->done = true;
   if (h->type) memcpy(handle_result(h), result, h->type->size);
+  mos_keep(h);
   while (h->waiting) {
     mos_task *t = h->waiting;
+    if (h->type) copy_result(h, (char *)t->awaiter + t->place);
     handle_wait_cancel(t);
-    copy_result(h, (char *)t->awaiter + t->place);
     finish(t);
   }
+  mos_handle_drop(h);
 }
 
 mos_handle mos_handle_new(mos_inst *owner, mos_task *call, void *given, const mos_type *type) {
-  static const mos_run_kind told = {handle_told, NULL};
   mos_handle h = mos_alloc(aligned(sizeof *h) + (type ? type->size : 0));
-  *h = (struct mos_handle_data){1, !call, {NULL, &told, 0}, type, NULL};
-  if (call) mos_run_go(&h->run, 0, owner, call, NULL);
+  *h = (struct mos_handle_data){1, !call, {NULL, handle_told}, type, NULL};
+  if (call) mos_run_go(&h->run, owner, call, NULL);
   else if (type) memcpy(handle_result(h), given, type->size);
   return h;
 }
 
 mos_task *mos_handle_wait(mos_handle h, void *out) {
-  static const mos_task_kind kind = {sizeof(mos_task), 0, 0, NULL, handle_wait_cancel, NULL};
+  static const mos_task_kind kind = {sizeof(handle_wait), 0, 0, NULL, handle_wait_cancel, NULL};
   if (h->done) {
     copy_result(h, out);
     return NULL;
@@ -209,6 +192,7 @@ mos_task *mos_handle_wait(mos_handle h, void *out) {
   mos_task *t = mos_op_new(&kind), **last = &h->waiting;
   while (*last) last = &(*last)->ready_next;
   *last = t, t->ready_from = last;
+  ((handle_wait *)t)->handle = mos_handle_keep(h);
   return t;
 }
 
@@ -219,6 +203,102 @@ void mos_handle_free(mos_handle h) {
   }
   if (h->done && h->type && h->type->drop) h->type->drop(handle_result(h), 1);
   mos_free(h, aligned(sizeof *h) + (h->type ? h->type->size : 0));
+}
+
+// Many calls ----------------------------------------------------------------------------------------------------------
+
+typedef struct {
+  mos_task task;
+  const mos_map_kind *kind;
+  mos_list *items, *results;
+  mos_fn *change;
+  uint8_t *done; // for each item
+  uint32_t next;
+  mos_task_kind each; // of the tasks that take one item after the other
+} many;
+typedef struct {
+  mos_task task;
+  many *of;
+  uint32_t index;
+} one; // the result of the call follows
+
+static size_t item_place(uint32_t index, uint32_t size) {
+  return sizeof(mos_list) + (size_t)index * size;
+}
+static void *one_result(one *t) { return (char *)t + aligned(sizeof *t); }
+
+static bool one_run(mos_task *task) {
+  one *t = (one *)task;
+  many *m = t->of;
+  uint32_t size = m->kind->result->size;
+  if (task->state) goto finished;
+  while (m->next < m->items->count) {
+    t->index = m->next++;
+    mos_wait_start(task, 1);
+    const char *item = (const char *)m->items + item_place(t->index, m->kind->item->size);
+    mos_wait_for(task, 0, aligned(sizeof *t), m->kind->call(m->change, item, one_result(t)));
+    if (task->waiting) return false;
+  finished:
+    memcpy((char *)m->results + item_place(t->index, size), one_result(t), size);
+    m->done[t->index] = 1;
+  }
+  return true;
+}
+static void one_cancel(mos_task *task) {
+  one *t = (one *)task;
+  if (task->got && t->of->kind->result->drop) t->of->kind->result->drop(one_result(t), 1);
+}
+
+static void many_done(many *m) {
+  mos_free(m->done, m->items->count);
+  if (mos_left(m->items)) mos_list_free(m->items, m->kind->item);
+  if (mos_left(m->change)) mos_fn_free(m->change);
+}
+static bool many_run(mos_task *task) {
+  many *m = (many *)task;
+  m->results->count = m->items->count;
+  many_done(m);
+  return true;
+}
+static void many_cancel(mos_task *task) {
+  many *m = (many *)task;
+  const mos_type *type = m->kind->result;
+  for (uint32_t i = 0; type->drop && i < m->items->count; i++)
+    if (m->done[i]) type->drop((char *)m->results + item_place(i, type->size), 1);
+  mos_list_free(m->results, type);
+  many_done(m);
+}
+static void many_dropped(void *result) {
+  many *m = (many *)(void *)((char *)result - offsetof(many, results));
+  if (mos_left(m->results)) mos_list_free(m->results, m->kind->result);
+}
+
+mos_task *mos_map_async(const mos_map_kind *kind, mos_list *items, mos_fn *change, int32_t at_once, mos_list **out) {
+  static const mos_task_kind many_kind = {sizeof(many), offsetof(many, results), sizeof(mos_list *), many_run, many_cancel, many_dropped};
+  uint32_t count = items->count, tasks = at_once < 1 ? 1 : (uint32_t)at_once;
+  if (count == 0) {
+    if (mos_left(items)) mos_list_free(items, kind->item);
+    if (mos_left(change)) mos_fn_free(change);
+    *out = mos_list_new(0, kind->result->size);
+    return NULL;
+  }
+  many *m = (many *)mos_op_new(&many_kind);
+  m->kind = kind, m->items = items, m->change = change, m->next = 0;
+  m->results = mos_list_new(count, kind->result->size);
+  m->done = memset(mos_alloc(count), 0, count);
+  m->each = (mos_task_kind){(uint32_t)(aligned(sizeof(one)) + kind->result->size), 0, 0, one_run, one_cancel, NULL};
+  mos_wait_start(&m->task, 1);
+  for (; tasks > 0 && m->next < count; tasks--) {
+    one *t = (one *)mos_op_new(&m->each);
+    t->of = m;
+    if (one_run(&t->task)) mos_free(t, m->each.size);
+    else mos_wait_for(&m->task, 0, 0, &t->task);
+  }
+  if (m->task.waiting) return &m->task;
+  many_run(&m->task);
+  *out = m->results;
+  mos_free(m, sizeof *m);
+  return NULL;
 }
 
 // Timers --------------------------------------------------------------------------------------------------------------
@@ -267,6 +347,7 @@ mos_task *mos_sleep(double ms) {
   timer *t = mos_alloc(sizeof *t);
   memset(t, 0, sizeof *t);
   t->task.kind = &kind;
+  t->task.order = ++mos_task_order;
   t->due = mos_time() + (ms > 0 ? ms : 0);
   t->order = timer_order++;
   place_timer(t, timer_count++);
@@ -276,7 +357,9 @@ mos_task *mos_sleep(double ms) {
 double mos_wake_at(void) { return timer_count ? timers[0]->due : INFINITY; }
 
 void mos_wake(double now) {
-  while (timer_count && timers[0]->due <= now) {
+  // Timers that these turns start wait for the next call, so that the library can handle input and paint before.
+  uint64_t before = timer_order;
+  while (timer_count && timers[0]->due <= now && timers[0]->order < before) {
     timer *t = timers[0];
     take_timer(&t->task);
     finish(&t->task);
@@ -290,6 +373,7 @@ mos_task *mos_op_new(const mos_task_kind *kind) {
   mos_task *t = mos_alloc(kind->size);
   memset(t, 0, sizeof *t);
   t->kind = kind;
+  t->order = ++mos_task_order;
   return t;
 }
 

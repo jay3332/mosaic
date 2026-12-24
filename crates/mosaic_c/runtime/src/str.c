@@ -79,11 +79,17 @@ static uint32_t characters_of(mos_str whole, const char *p, size_t bytes) {
   return is_ascii(whole) ? (uint32_t)bytes : characters(p, bytes);
 }
 
-static MOS_NORETURN MOS_COLD void too_long(void) { mos_stop_text("a string is longer than 4 GB", 0); }
+static MOS_NORETURN MOS_COLD void too_long(void) { mos_stop_text("list.too_long", "a string is too long", 0); }
+// A length has 32 bits, and the number of characters must be an `int`.
+static void check_length(uint64_t bytes, uint32_t chars) {
+  if (MOS_UNLIKELY(bytes > UINT32_MAX - 64 || chars > INT32_MAX)) too_long();
+}
 
 mos_str mos_str_utf8(const char *text, size_t bytes) {
   if (bytes > UINT32_MAX - 64) too_long();
-  return copy_of(text, (uint32_t)bytes, characters(text, bytes));
+  uint32_t chars = characters(text, bytes);
+  check_length(bytes, chars);
+  return copy_of(text, (uint32_t)bytes, chars);
 }
 
 static uint32_t encode(char *out, mos_char c) {
@@ -179,7 +185,7 @@ static void measure(const mos_part *parts, uint32_t count, uint64_t *bytes, uint
     if (numbers < KEPT) kept->bytes[numbers++] = n;
     *bytes += n, *chars += p->kind == MOS_PART_CHAR ? 1 : n;
   }
-  if (*bytes > UINT32_MAX - 64) too_long();
+  check_length(*bytes, *chars);
 }
 
 static void write_parts(char *out, const mos_part *parts, uint32_t count, const written *kept) {
@@ -240,6 +246,29 @@ void mos_str_extend(mos_str *slot, const mos_part *parts, uint32_t count) {
   mos_str_drop(s);
 }
 
+void mos_str_append(mos_str *slot, mos_str part) {
+  mos_str s = *slot;
+  uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
+  if (more == 0) return;
+  if (before == 0) {
+    mos_str_set(slot, mos_str_keep(part));
+    return;
+  }
+  check_length((uint64_t)before + more, chars);
+  size_t room = mos_str_size(before);
+  if (s->owners == 1 && s != part) {
+    if (sizeof *s + before + more > room) *slot = s = mos_realloc(s, room, mos_str_size(before + more));
+    s->bytes = before + more, s->chars = chars;
+    memcpy(s->text + before, part->text, more);
+    return;
+  }
+  mos_str longer = mos_str_alloc(before + more, chars);
+  memcpy(longer->text, s->text, before);
+  memcpy(longer->text + before, part->text, more);
+  *slot = longer;
+  mos_str_drop(s);
+}
+
 // Text functions -----------------------------------------------------------------------------------------------------
 
 // The byte where the character at `position` starts, or the end.
@@ -261,7 +290,7 @@ mos_str mos_str_slice(mos_str s, int32_t start, int32_t end) {
 
 static const char *find(const char *p, const char *end, mos_str part) {
   uint32_t n = part->bytes;
-  if (n == 0) return p;
+  if (n <= 1) return n ? memchr(p, part->text[0], (size_t)(end - p)) : p;
   while ((size_t)(end - p) >= n) {
     p = memchr(p, part->text[0], (size_t)(end - p) - n + 1);
     if (!p) return NULL;
@@ -300,9 +329,11 @@ mos_str mos_str_replace(mos_str s, mos_str part, mos_str with) {
   uint32_t count = part->bytes ? occurrences(s, part) : 0;
   if (count == 0) return mos_str_keep(s);
   uint64_t bytes = s->bytes - (uint64_t)count * part->bytes + (uint64_t)count * with->bytes;
+  uint64_t chars = s->chars - (uint64_t)count * part->chars + (uint64_t)count * with->chars;
   if (bytes > UINT32_MAX - 64) too_long();
+  check_length(bytes, (uint32_t)chars);
   if (bytes == 0) return MOS_EMPTY;
-  mos_str r = mos_str_alloc((uint32_t)bytes, s->chars - count * part->chars + count * with->chars);
+  mos_str r = mos_str_alloc((uint32_t)bytes, (uint32_t)chars);
   char *out = r->text;
   const char *p = s->text, *end = p + s->bytes, *next;
   while ((next = find(p, end, part))) {
@@ -342,7 +373,7 @@ mos_str mos_strs_join(mos_strs parts, mos_str separator) {
   uint64_t bytes = (uint64_t)separator->bytes * (count - 1);
   uint32_t chars = separator->chars * (count - 1);
   MOS_EACH(mos_str, s, parts) bytes += (*s)->bytes, chars += (*s)->chars;
-  if (bytes > UINT32_MAX - 64) too_long();
+  check_length(bytes, chars);
   if (bytes == 0) return MOS_EMPTY;
   mos_str r = mos_str_alloc((uint32_t)bytes, chars);
   char *out = r->text;

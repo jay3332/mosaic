@@ -1,0 +1,10 @@
+log on
+click Less
+click More
+click More
+click Less
+tree
+styles
+dark on
+click More
+counts

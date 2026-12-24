@@ -93,21 +93,30 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     uint32_t i = m->head.count ? Name##_find(m, &key, HASH(&key)) : UINT32_MAX; \
     return i == UINT32_MAX ? NULL : &m->at[i].value; \
   } \
-  /* `m[key] = value`. The key is borrowed and the value given. */ \
-  MOS_LOCAL void Name##_put(Name *slot, K key, V given) { \
+  /* The place of the value for a key, to change. When `*found` is false it is new, and the caller must fill it at once. */ \
+  MOS_LOCAL V *Name##_open(Name *slot, K key, bool *found) { \
     uint32_t hash = HASH(&key), i = Name##_find(*slot, &key, hash); \
-    if (i != UINT32_MAX) { \
+    if ((*found = i != UINT32_MAX)) { \
       Name##_own(slot); \
-      V old = (*slot)->at[i].value; \
-      (*slot)->at[i].value = given; \
-      DROP_V(&old); \
-      MOS_UNUSED(old); \
-      return; \
+      return &(*slot)->at[i].value; \
     } \
     if ((*slot)->head.owners != 1 || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own(&(*slot)->head, 1, &Name##_type); \
     Name##_entry *e = (Name##_entry *)mos_map_append(&(*slot)->head, hash, sizeof(Name##_entry)); \
     KEEP_K(&key); \
-    e->hash = hash, e->key = key, e->value = given; \
+    e->hash = hash, e->key = key; \
+    return &e->value; \
+  } \
+  /* `m[key] = value`. The key is borrowed and the value given. */ \
+  MOS_INLINE void Name##_put(Name *slot, K key, V given) { \
+    bool found; \
+    V *value = Name##_open(slot, key, &found); \
+    if (found) { \
+      V old = *value; \
+      *value = given; \
+      DROP_V(&old); \
+    } else { \
+      *value = given; \
+    } \
   } \
   /* Takes an entry out and moves its value to `out`. False when there was none. */ \
   MOS_LOCAL bool Name##_remove(Name *slot, K key, V *out) { \
@@ -198,6 +207,32 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     if (a == b) return true; \
     if (a->head.count != b->head.count) return false; \
     MOS_ENTRIES(Name, e, a) if (Name##_find(b, &e->key, e->hash) == UINT32_MAX) return false; \
+    return true; \
+  }
+
+// Whether a cell has the same value as before: also in the same order. SAME_K and SAME_V are such comparisons.
+#define MOS_MAP_SAME(Name, SAME_K, SAME_V) \
+  MOS_LOCAL bool Name##_same(Name a, Name b) { \
+    if (a == b) return true; \
+    if (a->head.count != b->head.count) return false; \
+    const Name##_entry *y = b->at; \
+    MOS_ENTRIES(Name, x, a) { \
+      while (!y->hash) y++; \
+      if (x->hash != y->hash || !SAME_K(&x->key, &y->key) || !SAME_V(&x->value, &y->value)) return false; \
+      y++; \
+    } \
+    return true; \
+  }
+#define MOS_SET_SAME(Name, SAME_K) \
+  MOS_LOCAL bool Name##_same(Name a, Name b) { \
+    if (a == b) return true; \
+    if (a->head.count != b->head.count) return false; \
+    const Name##_entry *y = b->at; \
+    MOS_ENTRIES(Name, x, a) { \
+      while (!y->hash) y++; \
+      if (x->hash != y->hash || !SAME_K(&x->key, &y->key)) return false; \
+      y++; \
+    } \
     return true; \
   }
 

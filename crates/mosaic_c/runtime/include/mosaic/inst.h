@@ -22,21 +22,25 @@ typedef struct mos_kind {
   void (*remove)(mos_frame *f);
   // Releases the cells. Runs when nothing refers to the frame any more, which can be long after it was removed.
   void (*drop)(mos_frame *f);
-  // For frames whose outermost views aren't exactly one node or one component with one, which would be `root`. Views that can be empty or more than one node
-  // have positions, in the order of the source; the outermost first view has position 0.
-  // Gives the first node of the views at `pos` (from item `index` of a `for`) and after it in the same list; 0 when only the end of
-  // their parent node follows, and MOS_END at the end of the frame's own list.
+  // Where new nodes go. Each component, `if`, `match`, `for` and slot in a frame has a position. They rise in the order of the source, what is in a
+  // branch of an `if` included. One whose nodes can change (all but components that are always one node) also has the next number, which stands for
+  // what follows it, and comes before the positions of what is in it.
+  // Gives the first node from `pos` on in the same list, for a `for` from item `index` on; 0 when only the end of their parent node follows,
+  // and MOS_END at the end of the frame's own list. Null when nothing can change.
   mos_node (*at)(mos_frame *f, uint32_t pos, uint32_t index);
-  void (*nodes)(mos_frame *f, void (*each)(mos_node node)); // calls `each` with the outermost nodes in order
-  void (*mounted)(mos_frame *f);    // after its first layout: starts every `mount`, then sends `appear`
-  void (*disappear)(mos_frame *f);  // sends `disappear`, after the tasks were cancelled
+  // Only for frames whose outermost views aren't always one node, which would be `root`: calls `each` with the outermost nodes in order. Such
+  // a frame also needs `at`, where position 0 is the start of its own list.
+  void (*nodes)(mos_frame *f, void (*each)(mos_node node));
+  void (*mounted)(mos_frame *f);    // after its first layout: starts every `mount`
+  void (*disappear)(mos_frame *f);  // `on disappear` of its nodes, last to first, after the tasks were cancelled
   // Only for instances.
-  bool (*watch)(mos_inst *i); // starts each `watch` whose value differs; true when one started
-  bool (*fetch)(mos_inst *i); // the same for `async computed`
-  void (*spread)(mos_inst *i); // tells the followers of its sources which cells changed: mos_source_changed
+  bool (*watch)(mos_inst *i);  // starts each `watch` whose value differs; true when one started
+  bool (*fetch)(mos_inst *i);  // the same for each `async computed` whose inputs differ or that has to reload
+  bool (*spread)(mos_inst *i); // tells the followers of its sources which cells changed: gives what mos_source_changed gives
   void (*tell)(mos_inst *i, uint32_t cells); // these may have changed: mos_source_stale
   void (*resized)(mos_inst *i, mos_size size);
   const void *(*provided)(mos_frame *f, uint32_t pos, uint32_t id); // what views at `pos` get for a service or context
+  mos_visit *visit; // for frames that can be part of a circle: see there
 } mos_kind;
 #define MOS_END UINT32_MAX
 
@@ -58,6 +62,9 @@ enum {
   MOS_FRAME_QUEUED = 1,  // waits for an update; also set when it is removed, so that nothing is queued any more
   MOS_FRAME_REMOVED = 2,
   MOS_FRAME_INST = 4,
+  MOS_FRAME_AGAIN = 8,   // look at its watches in the next round
+  MOS_FRAME_ITEM = 16,   // of a `for`
+  MOS_FRAME_EMPTY = 32,  // its cells were released, though it still has owners
 };
 
 // An instance of a component or service.
@@ -76,20 +83,25 @@ typedef struct mos_block {
 
 // A frame with every cell and node 0. A frame made for an instance has MOS_FRAME_INST.
 void *mos_frame_new(const mos_kind *kind, uint8_t flags, mos_frame *up, uint32_t pos, mos_node parent);
+// A mos_block for item `index` of a `for` at `pos`.
+void *mos_item_new(const mos_kind *kind, mos_frame *up, uint32_t pos, mos_node parent, void *self, uint32_t index);
 // Takes it away with everything in it. `nodes` is false when a node around its nodes is removed too. Null does nothing.
 void mos_frame_remove(mos_frame *f, bool nodes);
 void mos_frame_free(mos_frame *f); // it has no owner any more
 MOS_INLINE void mos_frame_drop(mos_frame *f) {
   if (mos_left(f)) mos_frame_free(f);
 }
-// The node that follows position `pos` of a frame, to put new nodes before; 0 is the end.
+// The node that follows the view at `pos` of a frame, to put new nodes before; 0 is the end.
 mos_node mos_node_after(mos_frame *f, uint32_t pos);
 mos_node mos_node_first(mos_frame *f); // or 0
+void mos_frame_nodes(mos_frame *f, void (*each)(mos_node node)); // calls `each` with every outermost node; `f` may be null
+// For a node with `on appear`: calls `call(cx, NULL)` after its first layout. `pos` is the position of the node in the frame `at`; for a handler at the
+// use of a component, `at` is its instance and `pos` is 0.
+void mos_appear(mos_frame *at, uint32_t pos, bool (*call)(void *cx, const void *data), mos_frame *cx);
 
 // Changing cells ------------------------------------------------------------------------------------------------------
 
 void mos_queue(mos_frame *f);
-void mos_tell(mos_inst *i, uint32_t cells);
 // After writing cells: `cells` are their bits, and `computed` those of every computed cell that depends on them.
 MOS_INLINE void mos_changed(mos_inst *i, uint32_t cells, uint32_t computed) {
   if (!(i->frame.flags & MOS_FRAME_QUEUED)) mos_queue(&i->frame);
@@ -98,12 +110,23 @@ MOS_INLINE void mos_changed(mos_inst *i, uint32_t cells, uint32_t computed) {
   if (i->frame.kind->tell) i->frame.kind->tell(i, cells | computed);
 }
 
+// In `update`: an `if`, `match`, `for`, slot or component at `pos` is going to make, remove or update something. What changed by itself and comes
+// before it in the tree is updated first. Everything that can be observed happens in the order of the tree in this way.
+void mos_walk(mos_frame *f, uint32_t pos);
+
+// The same as mos_changed for properties, set by the parent while it updates. After all of them, mos_frame_update brings the child up to date at once.
+void mos_props_changed(mos_inst *i, uint32_t cells, uint32_t computed);
+void mos_frame_update(mos_frame *f);
+// Sets a property that is a string, if it differs.
+void mos_prop_str(mos_inst *i, mos_str *slot, mos_str given, uint32_t cell, uint32_t computed);
+
 // Lists of views ------------------------------------------------------------------------------------------------------
 
 // `for`
 typedef struct mos_each {
   mos_frame **items;
   uint32_t count, room;
+  uint32_t from; // the number of the first one: 0, except in a mos_lazy
   bool repeated; // some keys are equal
 } mos_each;
 // `cx` is a struct of the caller with the new items and whatever is needed to make them.
@@ -111,15 +134,30 @@ typedef struct mos_each_kind {
   uint32_t (*hash)(void *cx, uint32_t i);              // of the key of new item i. Null without `key`: then position is the key
   bool (*same)(void *cx, uint32_t i, mos_frame *item); // new item i has the key of this one
   mos_frame *(*make)(void *cx, uint32_t i, mos_node before);
-  void (*set)(void *cx, uint32_t i, mos_frame *item);  // sets the cells of a kept item and updates it
+  void (*set)(void *cx, uint32_t i, mos_frame *item);  // sets the cells of a kept item and updates it; after `make` of all new ones
+  mos_at at;                                           // for builds with MOS_DEVELOP, which report equal keys
 } mos_each_kind;
 void mos_each_update(mos_each *each, const mos_each_kind *kind, void *cx, uint32_t count, mos_frame *up, uint32_t pos);
 void mos_each_remove(mos_each *each, bool nodes);
 mos_node mos_each_at(const mos_each *each, uint32_t index); // the first node from this item on, or 0
 void mos_each_nodes(const mos_each *each, void (*visit)(mos_node));
+// For cells of the frames around that the items read, when the items themselves are the same: updates each.
+void mos_each_changed(mos_each *each, uint32_t dirty, mos_frame *up, uint32_t pos);
 #define MOS_EACH_ITEM(T, item, each) \
   for (mos_frame **item##_at = (each)->items, **item##_end = item##_at + (each)->count; item##_at < item##_end; item##_at++) \
     for (T *item = (T *)(void *)*item##_at; item; item = NULL)
+
+// A `for` directly in a Column with `lazy`: only the items that the library asks for exist.
+typedef struct mos_lazy {
+  mos_each each;
+  uint32_t count;   // all items
+  uint32_t *hashes; // of their keys; null without keys
+} mos_lazy;
+// The items may be others: updates those that exist, and tells the library through mos_node_splice.
+void mos_lazy_update(mos_lazy *lazy, const mos_each_kind *kind, void *cx, uint32_t count, mos_frame *up, uint32_t pos, mos_node node);
+// The library asks for the items `from` up to, but not including, `to`, through the function given to mos_node_lazy.
+void mos_lazy_ask(mos_lazy *lazy, const mos_each_kind *kind, void *cx, uint32_t from, uint32_t to, mos_frame *up, uint32_t pos);
+void mos_lazy_remove(mos_lazy *lazy, bool nodes);
 
 // View values ---------------------------------------------------------------------------------------------------------
 
@@ -135,6 +173,7 @@ struct mos_view_kind {
   mos_frame *(*show)(void *of, mos_frame *up, uint32_t pos, mos_node parent, mos_node before);
   // `shown` was made by the same kind. True when it now shows `of`, because it is the same block of the same frame; false when it must be replaced.
   bool (*change)(mos_frame *shown, void *of);
+  mos_visit *visit; // what `of` refers to: mos_frame_visit when it is a frame, or null when it can't be part of a circle
 };
 MOS_INLINE mos_view mos_view_keep(mos_view v) {
   if (v.of) mos_keep(v.of);
@@ -160,19 +199,55 @@ MOS_INLINE void mos_slot_remove(mos_slot *slot, bool nodes) {
   slot->shown = NULL;
 }
 
-// A block that is shown through a view value. The frame it belongs to has a mos_shows for each such block, to update what is shown of it.
+// A block written between the braces of a component, or in a function that gives a View. Its frame starts with a mos_shown, and the frame where it is
+// written has one mos_shows for all of them, to update what is shown.
+//
+//   static const mos_view_kind App_55_view = {mos_view_free, App_55_show, mos_view_same, mos_frame_visit};
+//   … (mos_view){&App_55_view, mos_frame_keep(f)} …
+//
+// With captured values `of` is a counted block of its own that starts with `uint32_t owners; mos_frame *self;`, and the three functions are generated.
 typedef struct mos_shown {
   mos_block block;
-  void *of; // the view value, counted
+  mos_view view;
   struct mos_shown *next, **from;
   struct mos_shows *in;
 } mos_shown;
 typedef struct mos_shows {
   mos_shown *first, **last;
 } mos_shows;
-void mos_shown_link(mos_shown *shown, mos_shows *in);
-void mos_shown_unlink(mos_shown *shown);           // in `remove`
-void mos_shows_changed(mos_shows *all, uint32_t dirty); // each updates in its turn, after what it is shown in
+MOS_INLINE void *mos_frame_keep(mos_frame *f) {
+  mos_keep(f);
+  return f;
+}
+void mos_view_free(void *frame);
+bool mos_view_same(mos_frame *shown, void *frame);
+// In `show`, with the arguments that it got: a frame that keeps `view`. `self` is the frame where the block is written.
+void *mos_shown_new(const mos_kind *kind, mos_view view, void *self, mos_shows *in, mos_frame *up, uint32_t pos, mos_node parent);
+void mos_shown_unlink(mos_shown *shown); // at the start of `remove`
+MOS_INLINE void mos_shown_drop(mos_shown *shown) { mos_view_drop(shown->view); } // at the end of `drop`
+void mos_shows_changed(mos_shows *all, uint32_t dirty); // at the start of `update`: each is updated when the pass comes to its place
+
+// Circles -------------------------------------------------------------------------------------------------------------
+
+// Values can't refer to each other in a circle, but a function or view keeps the frames that it uses, and a cell of such a frame, or of a service that
+// it consumes, can hold that function: `state undo = () => {}` … `undo = () => count += 1`. Counting alone would never free these. So removed frames
+// that still have owners are looked at from time to time, and freed when only circles own them.
+//
+// This needs a `visit` for the kinds that can be part of a circle, which most programs don't have. Draw an arrow from each kind of frame to every
+// service that it consumes and every type of its cells, from types to the types in them, and from each type of functions, and from View, to every frame
+// in which a function or view of that type is written: what is on a circle of arrows needs one. A `visit` calls mos_see for each counted block that its
+// block owns and that needs a `visit` itself. A missing one only means that a circle isn't found.
+void mos_see(mos_visitor *v, const void *block, mos_visit *contents); // `block` may be null
+void mos_frame_visit(const void *frame, mos_visitor *v);              // `contents` for a frame
+MOS_INLINE void mos_see_view(mos_visitor *v, mos_view view) {
+  if (view.kind) mos_see(v, view.of, view.kind->visit);
+}
+// For functions, whose captures are of any type.
+MOS_INLINE void mos_see_fn(mos_visitor *v, const mos_fn *fn) {
+  if (fn && fn->kind) mos_see(v, fn, fn->kind->visit);
+}
+void mos_circle_maybe(mos_frame *removed); // these two are for the core
+void mos_circles_free(bool all);
 
 // Services and contexts -----------------------------------------------------------------------------------------------
 
@@ -194,7 +269,7 @@ typedef struct mos_link {
 void mos_follow_start(mos_link *link, mos_source *to, mos_inst *who, const mos_follow *map);
 void mos_follow_end(mos_link *link);
 void mos_source_stale(mos_source *source, uint32_t cells);
-void mos_source_changed(mos_source *source, uint32_t cells);
+bool mos_source_changed(mos_source *source, uint32_t cells); // true when a follower didn't know
 // Before computing a cell that depends on a source: from then on, changes of the source are told again.
 MOS_INLINE void mos_look(mos_link *link) { link->to->told = 0; }
 

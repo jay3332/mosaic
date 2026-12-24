@@ -1,0 +1,1117 @@
+// See fake_scene.h. `mos_main` reads a script from the standard input, with one command in each line; `help` lists them.
+#include "fake_scene.h"
+
+#include <math.h>
+#include <stdlib.h>
+
+#include "names.h"
+
+#if defined(MOS_COUNT_BLOCKS)
+extern int64_t mos_blocks;
+#endif
+
+bool fake_log;
+double fake_time;
+uint32_t fake_nodes;
+uint64_t fake_made, fake_set, fake_same, fake_moved, fake_removed;
+
+static MOS_NORETURN void wrong(const char *what, uint32_t node) {
+  printf("wrong use of the scene: %s (node %u)\n", what, node);
+  fflush(stdout);
+  abort();
+}
+
+// Memory of the scene itself isn't counted with that of the program.
+static void *more(void *old, size_t size) {
+  void *p = realloc(old, size);
+  if (!p) wrong("out of memory", 0);
+  return p;
+}
+
+// Values --------------------------------------------------------------------------------------------------------------
+
+typedef struct {
+  enum { EMPTY, UNSET, NUMBER, WHOLE, BOOL, ENUM, COLOR, EXTENT, TOKEN, TEXT, OTHER } what;
+  uint8_t tag;
+  union {
+    double number;
+    uint32_t bits;
+    mos_str text; // TEXT, and OTHER as it is printed
+  } as;
+} value;
+
+static void out_number(double x) {
+  char text[MOS_NUMBER_ROOM];
+  printf("%.*s", (int)mos_write_f64(text, x), text);
+}
+static void out_color(mos_color c) {
+  mos_str s = mos_color_hex(c);
+  printf("%.*s", FAKE_TEXT(s));
+  mos_str_drop(s);
+}
+static void out_text(mos_str s) {
+  putchar('"');
+  for (uint32_t i = 0; i < s->bytes; i++) {
+    if (s->text[i] == '\n') printf("\\n");
+    else putchar(s->text[i]);
+  }
+  putchar('"');
+}
+static void out_extent(uint8_t tag, double x) {
+  if (tag == MOS_EXTENT_AUTO) printf("auto");
+  else if (tag == MOS_EXTENT_HUG) printf("hug");
+  else if (tag == MOS_EXTENT_PART) out_number(x * 100), putchar('%');
+  else out_number(x), printf(tag == MOS_EXTENT_WEIGHT ? "fr" : "");
+}
+static const char *const *cases_of(uint32_t prop) {
+  switch (prop) {
+    case MOS_P_ALIGN: case MOS_P_ALIGN_SELF: case MOS_P_TRANSFORM_ORIGIN: return align_names;
+    case MOS_P_JUSTIFY: return justify_names;
+    case MOS_P_AXIS: case MOS_P_FOCUS_GROUP: return axis_names;
+    case MOS_P_STICKY: return sticky_names;
+    case MOS_P_OVERFLOW: return overflow_names;
+    case MOS_P_TEXT_ALIGN: return text_align_names;
+    case MOS_P_BORDER_STYLE: return line_names;
+    case MOS_P_CURSOR: return cursor_names;
+    case MOS_P_BLEND: return blend_names;
+    case MOS_P_FIT: return fit_names;
+    case MOS_P_ANCHOR: return anchor_names;
+    case MOS_P_ROLE: return role_names;
+    case MOS_P_CHECKED: case MOS_P_EXPANDED: return tristate_names;
+    case MOS_P_LIVE: return live_names;
+    case MOS_P_INPUT: return input_names;
+    default: return NULL;
+  }
+}
+static void out_enum(uint32_t prop, uint32_t x) {
+  const char *const *names = cases_of(prop);
+  if (names) printf("%s", names[x]);
+  else printf("case %u", x);
+}
+static void out_value(uint32_t prop, const value *v) {
+  switch (v->what) {
+    case EMPTY: printf("(not set)"); break;
+    case UNSET: printf("unset"); break;
+    case NUMBER: out_number(v->as.number); break;
+    case WHOLE: printf("%d", (int32_t)v->as.bits); break;
+    case BOOL: printf(v->as.bits ? "true" : "false"); break;
+    case ENUM: out_enum(prop, v->as.bits); break;
+    case COLOR: out_color(v->as.bits); break;
+    case EXTENT: out_extent(v->tag, v->as.number); break;
+    case TOKEN: printf("token %u", v->as.bits); break;
+    case TEXT: out_text(v->as.text); break;
+    case OTHER: printf("%.*s", FAKE_TEXT(v->as.text)); break;
+  }
+}
+static void drop_value(value *v) {
+  if (v->what >= TEXT) mos_str_drop(v->as.text);
+  v->what = EMPTY;
+}
+static bool same_value(const value *a, const value *b) {
+  if (a->what != b->what || a->tag != b->tag) return false;
+  if (a->what >= TEXT) return mos_str_eq(a->as.text, b->as.text);
+  return a->what == NUMBER || a->what == EXTENT ? a->as.number == b->as.number : a->as.bits == b->as.bits;
+}
+
+// Text of the larger values, written into a buffer.
+static char buffer[4096];
+static uint32_t filled;
+static void put_bytes(const char *text, size_t n) {
+  if (filled + n >= sizeof buffer) wrong("a value is too long", 0);
+  memcpy(buffer + filled, text, n);
+  filled += (uint32_t)n;
+  buffer[filled] = 0;
+}
+static void put(const char *text) { put_bytes(text, strlen(text)); }
+static void put_text(mos_str s) { put_bytes(s->text, s->bytes); }
+static void put_number(double x) {
+  char text[MOS_NUMBER_ROOM + 1];
+  text[mos_write_f64(text, x)] = 0;
+  put(text);
+}
+static void put_numbers(const char *name, const double *x, int n) {
+  put(name);
+  for (int i = 0; i < n; i++) put(i ? " " : "("), put_number(x[i]);
+  put(")");
+}
+static void put_color(mos_color c) {
+  mos_str s = mos_color_hex(c);
+  put_text(s);
+  mos_str_drop(s);
+}
+MOS_LIST(mos_stops, mos_stop_at, mos_plain16)
+static const mos_type drop_item = {sizeof(mos_drop_item), NULL, NULL}; // only for empty lists
+MOS_LIST(mos_drop_items, mos_drop_item, drop_item)
+static void put_stops(mos_stops stops) {
+  MOS_EACH(mos_stop_at, s, stops) put(" "), put_color(s->color), put(" "), put_number(s->at);
+  put(")");
+}
+static const mos_type paint_type = {sizeof(mos_paint), NULL, NULL};
+MOS_LIST(mos_paints, mos_paint, paint_type)
+static void put_paint(const mos_paint *p) {
+  switch (p->tag) {
+    case MOS_PAINT_SOLID: put_color(p->as.solid); break;
+    case MOS_PAINT_LINEAR: put("linear("), put_number(p->as.linear.angle), put_stops(p->as.linear.stops); break;
+    case MOS_PAINT_RADIAL: put_numbers("radial", &p->as.radial.x, 3), put("("), put_stops(p->as.radial.stops); break;
+    case MOS_PAINT_CONIC: put_numbers("conic", &p->as.conic.x, 3), put("("), put_stops(p->as.conic.stops); break;
+    case MOS_PAINT_LAYERS: {
+      put("layers(");
+      MOS_EACH(mos_paint, x, p->as.layers) put(x == p->as.layers->at ? "" : " "), put_paint(x);
+      put(")");
+      break;
+    }
+    default: put("picture");
+  }
+}
+static void put_font(const mos_font *f) {
+  put("font(\""), put_text(f->family), put("\" "), put_number(f->size), put("/"), put_number(f->line), put(" "), put_number(f->weight);
+  if (f->tracking != 0) put(" tracking "), put_number(f->tracking);
+  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(")");
+}
+static const mos_type shadow_type = {sizeof(mos_shadow_layer), NULL, NULL};
+MOS_LIST(mos_shadow_layers, mos_shadow_layer, shadow_type)
+static void put_shadow(const mos_shadow *s) {
+  put("shadow(");
+  MOS_EACH(mos_shadow_layer, l, s->layers) put(l->inset ? "inset " : ""), put_numbers("", &l->x, 4), put_color(l->color);
+  put(")");
+}
+static void put_motion(const mos_motion *m) {
+  if (m->tag == MOS_MOTION_CURVE) put_numbers("curve", &m->as.curve.duration, 6);
+  else if (m->tag == MOS_MOTION_SPRING) put_numbers("spring", &m->as.spring.stiffness, 4);
+  else put("instant");
+}
+static void put_transition(const mos_transition *t) {
+  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), put_motion(&t->motion);
+  put(" delay "), put_number(t->delay), put(" "), put(repeat_names[t->repeats]), put(t->with_parent ? " with parent" : "");
+}
+static const mos_type extent_type = {sizeof(mos_extent), NULL, NULL};
+MOS_LIST(mos_extents, mos_extent, extent_type)
+static void put_tracks(const mos_tracks *t) {
+  put("tracks(");
+  if (t->tag == MOS_TRACKS_COUNT) put_number(t->as.count);
+  else if (t->tag == MOS_TRACKS_FIT) put("fit "), put_number(t->as.fit);
+  else MOS_EACH(mos_extent, e, t->as.list) put_number(e->value), put(e->tag == MOS_EXTENT_WEIGHT ? "fr " : " ");
+  put(")");
+}
+static void put_icon(const mos_icon *i) { put("icon("), put_text(i->name), put(" "), put_number(i->size), put(")"); }
+
+static void put_large(uint32_t prop, const void *p) {
+  filled = 0, buffer[0] = 0;
+  switch (prop_names[prop].kind) {
+    case KIND_PAINT: put_paint(p); break;
+    case KIND_FONT: put_font(p); break;
+    case KIND_SHADOW: put_shadow(p); break;
+    case KIND_MOTION: put_motion(p); break;
+    case KIND_TRANSITION: put_transition(p); break;
+    case KIND_TRACKS: put_tracks(p); break;
+    case KIND_ICON: put_icon(p); break;
+    default: put("image");
+  }
+}
+
+// Nodes ---------------------------------------------------------------------------------------------------------------
+
+#define LAYERS 6
+typedef struct {
+  const mos_handler *handlers;
+  uint32_t count;
+  void *cx;
+} listener;
+typedef struct {
+  bool alive;
+  bool sized; // was told of a second size in this frame
+  uint8_t kind, layers, listeners;
+  uint32_t parent, first, last, before, after;
+  mos_style *styles[LAYERS];
+  value *slots[LAYERS];
+  listener *listens;
+  mos_size told; // the size that the program knows, or 0
+  void *watcher, *painter, *arranger, *lister;
+  void (*items)(void *cx, uint32_t from, uint32_t to);
+  uint32_t total, from, to; // items
+  void (*paint)(void *cx, mos_canvas *canvas, mos_size size);
+  mos_size (*arrange)(void *cx, mos_children children, mos_limits limits);
+} node;
+static node *nodes;
+static uint32_t node_count, node_room, style_count;
+
+// Numbers aren't used again here, so that any use of a removed node is found.
+static node *at(mos_node n) {
+  if (n == 0 || n >= node_count || !nodes[n].alive) wrong("there is no such node", n);
+  return &nodes[n];
+}
+
+static void take_out(mos_node n) {
+  node *x = at(n);
+  if (x->before) nodes[x->before].after = x->after;
+  else if (x->parent) nodes[x->parent].first = x->after;
+  if (x->after) nodes[x->after].before = x->before;
+  else if (x->parent) nodes[x->parent].last = x->before;
+}
+static void put_in(mos_node n, mos_node parent, mos_node before) {
+  node *x = at(n), *p = at(parent);
+  if (before && at(before)->parent != parent) wrong("the node before which it goes is somewhere else", before);
+  x->parent = parent, x->after = before;
+  x->before = before ? nodes[before].before : p->last;
+  if (x->before) nodes[x->before].after = n;
+  else p->first = n;
+  if (before) nodes[before].before = n;
+  else p->last = n;
+}
+
+static mos_node add(uint32_t kind) {
+  if (node_count == node_room) nodes = more(nodes, (node_room = node_room ? node_room * 2 : 64) * sizeof *nodes);
+  if (node_count == 0) nodes[node_count++] = (node){0};
+  nodes[node_count] = (node){.alive = true, .kind = (uint8_t)kind};
+  fake_nodes++;
+  return node_count++;
+}
+
+static uint32_t add_layer(mos_node n, mos_style *style) {
+  node *x = at(n);
+  if (x->layers == LAYERS) wrong("too many styles", n);
+  if (!style->id) style->id = ++style_count;
+  for (uint32_t i = 1; i < style->prop_count; i++)
+    if (style->props[i - 1].prop >= style->props[i].prop) wrong("properties of a style are not in order", n);
+  x->styles[x->layers] = style;
+  x->slots[x->layers] = style->slot_count ? memset(more(NULL, style->slot_count * sizeof(value)), 0, style->slot_count * sizeof(value)) : NULL;
+  return x->layers++;
+}
+
+mos_node mos_node_new(mos_node parent, mos_node before, uint32_t kind, mos_style *style) {
+  mos_node n = add(kind);
+  add_layer(n, style);
+  put_in(n, parent, before);
+  fake_made++;
+  if (fake_log) {
+    printf("  %u: %s in %u", n, node_names[kind], parent);
+    if (before) printf(" before %u", before);
+    printf(", style %u\n", style->id);
+  }
+  return n;
+}
+uint32_t mos_node_layer(mos_node n, mos_style *style) {
+  uint32_t layer = add_layer(n, style);
+  if (fake_log) printf("  %u: also style %u\n", n, style->id);
+  return layer;
+}
+void mos_node_move(mos_node n, mos_node before) {
+  uint32_t parent = at(n)->parent;
+  take_out(n);
+  put_in(n, parent, before);
+  fake_moved++;
+  if (fake_log) before ? printf("  %u: moves before %u\n", n, before) : printf("  %u: moves to the end\n", n);
+}
+static void forget(mos_node n) {
+  node *x = at(n);
+  for (uint32_t c = x->first; c; c = nodes[c].after) forget(c);
+  for (int i = 0; i < x->layers; i++) {
+    for (int s = 0; s < x->styles[i]->slot_count; s++) drop_value(&x->slots[i][s]);
+    free(x->slots[i]);
+  }
+  free(x->listens);
+  x->alive = false;
+  fake_nodes--;
+}
+void mos_node_remove(mos_node n) {
+  if (fake_log) printf("  %u: removed\n", n);
+  take_out(n);
+  forget(n);
+  fake_removed++;
+}
+mos_node fake_window(void) {
+  static mos_style none;
+  mos_node n = add(MOS_NODE_BOX);
+  add_layer(n, &none);
+  return n;
+}
+void fake_reset(void) {
+  for (uint32_t i = 1; i < node_count; i++)
+    if (nodes[i].alive && !nodes[i].parent) forget(i);
+  free(nodes);
+  nodes = NULL, node_count = node_room = 0;
+  fake_made = fake_set = fake_same = fake_moved = fake_removed = 0;
+}
+
+// What a slot is for.
+static uint32_t prop_of(const mos_style *style, uint32_t slot) {
+  for (int i = 0; i < style->prop_count; i++)
+    if (style->props[i].from == MOS_SLOT && style->props[i].as.u32 == slot) return style->props[i].prop;
+  for (int r = 0; r < style->rule_count; r++)
+    for (int i = 0; i < style->rules[r].count; i++)
+      if (style->rules[r].props[i].from == MOS_SLOT && style->rules[r].props[i].as.u32 == slot) return style->rules[r].props[i].prop;
+  return UINT32_MAX; // a condition
+}
+
+static void set(mos_node n, uint32_t slot, value v) {
+  node *x = at(n);
+  uint32_t layer = slot >> 8;
+  slot &= 255;
+  if (layer >= x->layers || slot >= x->styles[layer]->slot_count) wrong("there is no such slot", n);
+  value *old = &x->slots[layer][slot];
+  bool same = same_value(old, &v);
+  fake_set++, fake_same += same;
+  if (fake_log) {
+    uint32_t prop = prop_of(x->styles[layer], slot);
+    if (prop == UINT32_MAX) printf("  %u: condition %u = ", n, slot);
+    else printf("  %u: %s = ", n, prop_names[prop].name);
+    out_value(prop, &v);
+    printf(same ? " (as before)\n" : "\n");
+  }
+  drop_value(old);
+  *old = v;
+}
+void mos_set_f32(mos_node n, uint32_t slot, double x) { set(n, slot, (value){NUMBER, 0, {.number = x}}); }
+void mos_set_i32(mos_node n, uint32_t slot, int32_t x) { set(n, slot, (value){WHOLE, 0, {.bits = (uint32_t)x}}); }
+void mos_set_bool(mos_node n, uint32_t slot, bool x) { set(n, slot, (value){BOOL, 0, {.bits = x}}); }
+void mos_set_enum(mos_node n, uint32_t slot, uint32_t x) { set(n, slot, (value){ENUM, 0, {.bits = x}}); }
+void mos_set_color(mos_node n, uint32_t slot, mos_color x) { set(n, slot, (value){COLOR, 0, {.bits = x}}); }
+void mos_set_extent(mos_node n, uint32_t slot, mos_extent x) { set(n, slot, (value){EXTENT, x.tag, {.number = x.tag >= MOS_EXTENT_WEIGHT ? x.value : 0}}); }
+void mos_set_token(mos_node n, uint32_t slot, uint32_t x) { set(n, slot, (value){TOKEN, 0, {.bits = x}}); }
+void mos_set_unset(mos_node n, uint32_t slot) { set(n, slot, (value){UNSET, 0, {.bits = 0}}); }
+void mos_set_str(mos_node n, uint32_t slot, mos_str given) { set(n, slot, (value){TEXT, 0, {.text = given}}); }
+static void set_large(mos_node n, uint32_t slot) { set(n, slot, (value){OTHER, 0, {.text = mos_str_utf8(buffer, filled)}}); }
+#define SET_LARGE(name, T) \
+  void mos_set_##name(mos_node n, uint32_t slot, const T *x) { \
+    filled = 0; \
+    put_##name(x); \
+    set_large(n, slot); \
+  }
+SET_LARGE(font, mos_font)
+SET_LARGE(paint, mos_paint)
+SET_LARGE(shadow, mos_shadow)
+SET_LARGE(motion, mos_motion)
+SET_LARGE(transition, mos_transition)
+SET_LARGE(tracks, mos_tracks)
+SET_LARGE(icon, mos_icon)
+void mos_set_image(mos_node n, uint32_t slot, mos_image x) {
+  filled = 0;
+  put(x ? "an image" : "no image");
+  set_large(n, slot);
+}
+
+void mos_node_on(mos_node n, const mos_handler *handlers, uint32_t count, void *cx) {
+  node *x = at(n);
+  x->listens = more(x->listens, (x->listeners + 1u) * sizeof *x->listens);
+  x->listens[x->listeners++] = (listener){handlers, count, cx};
+  if (fake_log) {
+    printf("  %u: listens to", n);
+    for (uint32_t i = 0; i < count; i++) printf(" %s", on_names[handlers[i].event]);
+    printf("\n");
+  }
+}
+void mos_node_watch_size(mos_node n, void *cx) { at(n)->watcher = cx; }
+void mos_node_claim(mos_node n) {
+  at(n);
+  printf("  %u: claims the press\n", n);
+}
+void mos_node_lazy(mos_node n, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx) { at(n)->items = items, at(n)->lister = cx; }
+void mos_node_splice(mos_node n, uint32_t from, uint32_t taken, uint32_t put) {
+  node *x = at(n);
+  if (from + taken > x->total) wrong("there are not so many items", n);
+  x->total = x->total - taken + put;
+  if (fake_log) printf("  %u: items at %u: %u taken out, %u put in\n", n, from, taken, put);
+}
+void fake_scroll(mos_node n, uint32_t from, uint32_t to) { at(n)->from = from, at(n)->to = to; }
+uint32_t fake_total(mos_node n) { return at(n)->total; }
+void mos_node_draw(mos_node n, void (*paint)(void *cx, mos_canvas *canvas, mos_size size), void *cx) { at(n)->paint = paint, at(n)->painter = cx; }
+void mos_node_redraw(mos_node n) {
+  at(n);
+  if (fake_log) printf("  %u: draws again\n", n);
+}
+void mos_node_arrange(mos_node n, mos_size (*arrange)(void *cx, mos_children children, mos_limits limits), void *cx) { at(n)->arrange = arrange, at(n)->arranger = cx; }
+void mos_node_rearrange(mos_node n) {
+  at(n);
+  if (fake_log) printf("  %u: arranges again\n", n);
+}
+
+// Looking at nodes ----------------------------------------------------------------------------------------------------
+
+// The value of a property without looking at rules. Constants are copied to `spare`.
+static const value *find_value(mos_node n, uint32_t prop, value *spare) {
+  const node *x = at(n);
+  for (int l = x->layers; l-- > 0;) {
+    const mos_style *s = x->styles[l];
+    for (int i = 0; i < s->prop_count; i++) {
+      const mos_prop *p = &s->props[i];
+      if (p->prop != prop) continue;
+      if (p->from == MOS_SLOT) {
+        if (x->slots[l][p->as.u32].what != UNSET) return &x->slots[l][p->as.u32];
+      } else if (p->from == MOS_LARGE && prop_names[prop].kind == KIND_STR) {
+        *spare = (value){TEXT, 0, {.text = (mos_str)(uintptr_t)mos_program->constants[p->as.u32]}};
+        return spare;
+      } else if (prop_names[prop].kind == KIND_EXTENT) {
+        *spare = (value){EXTENT, p->tag, {.number = (double)p->as.f32}};
+        return spare;
+      } else {
+        *spare = (value){WHOLE, 0, {.bits = p->as.u32}};
+        return spare;
+      }
+    }
+  }
+  return NULL;
+}
+mos_str fake_text(mos_node n, uint32_t prop) {
+  value spare;
+  const value *v = find_value(n, prop, &spare);
+  return v && v->what == TEXT ? v->as.text : NULL;
+}
+static bool is_disabled(mos_node n) {
+  value spare;
+  const value *v = find_value(n, MOS_P_DISABLED, &spare);
+  return v && v->as.bits;
+}
+mos_node fake_child(mos_node parent, uint32_t index) {
+  uint32_t c = at(parent)->first;
+  while (c && index--) c = nodes[c].after;
+  return c;
+}
+
+static void out_prop(const mos_prop *p) {
+  uint32_t bits = p->as.u32, kind = prop_names[p->prop].kind;
+  if (p->from == MOS_TOKEN) printf("token %u", bits);
+  else if (p->from == MOS_SLOT) printf("slot %u", bits);
+  else if (p->from == MOS_LARGE && kind == KIND_STR) out_text((mos_str)(uintptr_t)mos_program->constants[bits]);
+  else if (p->from == MOS_LARGE) put_large(p->prop, mos_program->constants[bits]), printf("%s", buffer);
+  else if (kind == KIND_EXTENT) out_extent(p->tag, (double)p->as.f32);
+  else if (kind == KIND_F32) out_number((double)p->as.f32);
+  else if (kind == KIND_BOOL) printf(bits ? "true" : "false");
+  else if (kind == KIND_ENUM) out_enum(p->prop, bits);
+  else if (kind == KIND_COLOR || kind == KIND_PAINT) out_color(bits);
+  else if (kind == KIND_TRACKS) printf("%u tracks", bits);
+  else printf("%d", p->as.i32);
+}
+static const mos_cond *out_cond(const mos_cond *c) {
+  const mos_cond *next = c + 1;
+  switch (c->what) {
+    case MOS_WHEN_INTERACTION: printf("%s", is_names[c->which]); break;
+    case MOS_WHEN_DARK: printf("dark"); break;
+    case MOS_WHEN_REDUCED_MOTION: printf("reduced motion"); break;
+    case MOS_WHEN_SELF_WIDTH: case MOS_WHEN_WINDOW_WIDTH:
+      out_number((double)c->from), printf(c->what == MOS_WHEN_SELF_WIDTH ? " <= self < " : " <= window < "), out_number((double)c->below);
+      break;
+    case MOS_WHEN_SLOT: printf("condition %u", c->which); break;
+    case MOS_WHEN_NOT: printf("not "), next = out_cond(next); break;
+    default:
+      printf("(");
+      for (int i = 0; i < c->which; i++) {
+        if (i) printf(c->what == MOS_WHEN_ALL ? " and " : " or ");
+        next = out_cond(next);
+      }
+      printf(")");
+  }
+  return next;
+}
+
+static void out_node(mos_node n, bool styles, int depth) {
+  const node *x = at(n);
+  printf("%*s%s", depth * 2, "", node_names[x->kind]);
+  for (int l = 0; l < x->layers; l++) {
+    const mos_style *s = x->styles[l];
+    if (styles && l) printf(" |");
+    for (int i = 0; i < s->prop_count; i++) {
+      const mos_prop *p = &s->props[i];
+      bool text = p->from == MOS_LARGE && prop_names[p->prop].kind == KIND_STR;
+      if (!styles && !text && p->from != MOS_SLOT && p->prop != MOS_P_ROLE) continue;
+      printf(" %s=", prop_names[p->prop].name);
+      if (p->from == MOS_SLOT) out_value(p->prop, &x->slots[l][p->as.u32]);
+      else out_prop(p);
+    }
+    for (int slot = 0; slot < s->slot_count; slot++)
+      if (prop_of(s, (uint32_t)slot) == UINT32_MAX) printf(" condition %d=", slot), out_value(0, &x->slots[l][slot]);
+    if (styles)
+      for (int r = 0; r < s->rule_count; r++) {
+        printf(" [");
+        out_cond(s->rules[r].cond);
+        printf(":");
+        for (int i = 0; i < s->rules[r].count; i++) printf(" %s=", prop_names[s->rules[r].props[i].prop].name), out_prop(&s->rules[r].props[i]);
+        printf("]");
+      }
+  }
+  if (styles && x->listeners) {
+    printf(" on");
+    for (int i = 0; i < x->listeners; i++)
+      for (uint32_t j = 0; j < x->listens[i].count; j++) printf(" %s", on_names[x->listens[i].handlers[j].event]);
+  }
+  printf("\n");
+  for (uint32_t c = x->first; c; c = nodes[c].after) out_node(c, styles, depth + 1);
+}
+void fake_tree(mos_node root, bool styles) {
+  for (uint32_t c = at(root)->first; c; c = nodes[c].after) out_node(c, styles, 0);
+}
+
+// Drawing -------------------------------------------------------------------------------------------------------------
+
+struct mos_canvas { int depth; };
+static void draws(mos_canvas *c, const char *what, const double *x, int n) {
+  printf("%*s%s", c->depth * 2 + 2, "", what);
+  for (int i = 0; i < n; i++) printf(" "), out_number(x[i]);
+}
+static void with_paint(const mos_paint *p) { filled = 0, put_paint(p), printf(" %s\n", buffer); }
+static void with_stroke(const mos_stroke *s) { printf(" stroke "), out_number(s->width), printf(" "), out_color(s->color), printf("\n"); }
+void mos_canvas_fill_rect(mos_canvas *c, const mos_rect *r, const mos_paint *p, double radius) { draws(c, "fill_rect", &r->x, 4), draws(c, " radius", &radius, 1), with_paint(p); }
+void mos_canvas_stroke_rect(mos_canvas *c, const mos_rect *r, const mos_stroke *s, double radius) { draws(c, "stroke_rect", &r->x, 4), draws(c, " radius", &radius, 1), with_stroke(s); }
+void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, const mos_paint *p) { draws(c, "fill_circle", (double[]){center.x, center.y, radius}, 3), with_paint(p); }
+void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *s) { draws(c, "stroke_circle", (double[]){center.x, center.y, radius}, 3), with_stroke(s); }
+void mos_canvas_line(mos_canvas *c, mos_point a, mos_point b, const mos_stroke *s) { draws(c, "line", (double[]){a.x, a.y, b.x, b.y}, 4), with_stroke(s); }
+void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *s) { draws(c, "arc", (double[]){center.x, center.y, radius, start, sweep}, 5), with_stroke(s); }
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *p) { MOS_UNUSED(path), draws(c, "fill_path", NULL, 0), with_paint(p); }
+void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *s) { MOS_UNUSED(path), draws(c, "stroke_path", NULL, 0), with_stroke(s); }
+void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
+  draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
+}
+double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
+void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
+void mos_canvas_save(mos_canvas *c) { draws(c, "save\n", NULL, 0), c->depth++; }
+void mos_canvas_restore(mos_canvas *c) { c->depth--, draws(c, "restore\n", NULL, 0); }
+void mos_canvas_translate(mos_canvas *c, mos_point by) { draws(c, "translate", &by.x, 2), printf("\n"); }
+void mos_canvas_rotate(mos_canvas *c, double degrees) { draws(c, "rotate", &degrees, 1), printf("\n"); }
+void mos_canvas_scale(mos_canvas *c, double by) { draws(c, "scale", &by, 1), printf("\n"); }
+void mos_canvas_clip(mos_canvas *c, const mos_rect *r, double radius) { draws(c, "clip", &r->x, 4), draws(c, " radius", &radius, 1), printf("\n"); }
+void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height) {
+  printf("  place %u at ", child), out_number(x), printf(" "), out_number(y);
+  if (width.has) printf(" width "), out_number(width.value);
+  if (height.has) printf(" height "), out_number(height.value);
+  printf("\n");
+}
+mos_size mos_child_measure(mos_child child, mos_opt_f64 width) { return MOS_UNUSED(child), (mos_size){width.has && width.value < 100 ? width.value : 100, 20}; }
+mos_size mos_child_size(mos_child child) { return MOS_UNUSED(child), (mos_size){100, 20}; }
+double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100; }
+
+// The platform --------------------------------------------------------------------------------------------------------
+
+typedef struct waiting {
+  mos_op *op;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES } what;
+  mos_str a, b;
+  struct waiting *next;
+} waiting;
+static waiting *pending;
+static mos_dict storage, files;
+static mos_str clipboard;
+
+static void later(mos_op *op, int what, mos_str a, mos_str b) {
+  waiting *w = more(NULL, sizeof *w), **last = &pending;
+  *w = (waiting){op, what, mos_str_keep_some(a), mos_str_keep_some(b), NULL};
+  while (*last) last = &(*last)->next;
+  *last = w;
+}
+static void take_waiting(waiting **p) {
+  waiting *w = *p;
+  *p = w->next;
+  mos_str_drop_some(w->a), mos_str_drop_some(w->b);
+  free(w);
+}
+void mos_op_dropped(mos_op *op) {
+  for (waiting **p = &pending; *p; p = &(*p)->next)
+    if ((*p)->op == op) {
+      if (fake_log) printf("  an operation is dropped\n");
+      take_waiting(p);
+      return;
+    }
+  wrong("an operation that finished is dropped", 0);
+}
+
+static void finish(waiting **p, void *result) {
+  mos_op *op = (*p)->op;
+  take_waiting(p);
+  mos_finished(op, result);
+  fake_layout();
+}
+static mos_dict dict(mos_dict *slot) {
+  if (!*slot) *slot = mos_dict_new(0);
+  return *slot;
+}
+static void finish_one(waiting **p) {
+  waiting *w = *p;
+  const mos_str *found = w->a && w->what >= FILE_TEXT ? mos_dict_get(dict(&files), w->a) : NULL;
+  switch (w->what) {
+    case FRAME: {
+      double ms = 16;
+      finish(p, &ms);
+      break;
+    }
+    case CLIPBOARD: {
+      mos_str text = mos_str_keep_some(clipboard);
+      finish(p, &text);
+      break;
+    }
+    case FILE_TEXT: {
+      mos_file_text r = {.tag = 1};
+      if (found) r.tag = 0, r.as.ok = mos_str_keep(*found);
+      finish(p, &r);
+      break;
+    }
+    case FILE_BYTES: {
+      mos_file_bytes r = {.tag = 1};
+      if (found) r.tag = 0, r.as.ok = mos_str_to_bytes(*found);
+      finish(p, &r);
+      break;
+    }
+    case FILE_WRITE: {
+      mos_file_done r = {.tag = 0};
+      mos_dict_put(&files, w->a, mos_str_keep(w->b));
+      finish(p, &r);
+      break;
+    }
+    case FILE_REMOVE: {
+      mos_file_done r = {.tag = !found};
+      mos_str old;
+      if (found && mos_dict_remove(&files, w->a, &old)) mos_str_drop(old);
+      finish(p, &r);
+      break;
+    }
+    case FILE_LIST: {
+      mos_file_names r = {.tag = 0};
+      r.as.ok = mos_strs_new(0);
+      MOS_ENTRIES(mos_dict, e, dict(&files)) if (mos_str_starts_with(e->key, w->a)) mos_strs_push(&r.as.ok, mos_str_keep(e->key));
+      finish(p, &r);
+      break;
+    }
+    case FILE_CHOOSE: {
+      mos_drop_items none = mos_drop_items_new(0);
+      finish(p, &none);
+      break;
+    }
+    case YES: {
+      bool yes = true;
+      finish(p, &yes);
+      break;
+    }
+    case HTTP: break;
+  }
+}
+
+double mos_time(void) { return fake_time; }
+double mos_clock_now(void) { return 1700000000000 + fake_time; }
+double mos_clock_utc_offset(double when) { return MOS_UNUSED(when), 3600000; }
+void mos_clock_frame(mos_op *op) { later(op, FRAME, NULL, NULL); }
+double mos_random_float(void) {
+  static uint32_t x = 1;
+  x = x * 1664525 + 1013904223;
+  return x / 4294967296.0;
+}
+mos_str mos_storage_get(mos_str key) {
+  const mos_str *found = mos_dict_get(dict(&storage), key);
+  return found ? mos_str_keep(*found) : NULL;
+}
+void mos_storage_set(mos_str key, mos_str text) {
+  printf("  storage %.*s = %.*s\n", FAKE_TEXT(key), FAKE_TEXT(text));
+  dict(&storage), mos_dict_put(&storage, key, mos_str_keep(text));
+}
+void mos_storage_remove(mos_str key) {
+  mos_str old;
+  printf("  storage %.*s removed\n", FAKE_TEXT(key));
+  if (dict(&storage) && mos_dict_remove(&storage, key, &old)) mos_str_drop(old);
+}
+void mos_clipboard_read_text(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
+void mos_clipboard_write_text(mos_str text) {
+  mos_str_drop_some(clipboard);
+  clipboard = mos_str_keep(text);
+  printf("  clipboard: %.*s\n", FAKE_TEXT(text));
+}
+void mos_window_set_title(mos_str title) { printf("  title: %.*s\n", FAKE_TEXT(title)); }
+void mos_window_close(void) { printf("  the window closes\n"); }
+void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
+void mos_focus_to(mos_node inside, mos_str id) { printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside); }
+void mos_focus_clear(void) { printf("  no focus\n"); }
+mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
+mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
+void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
+static mos_image new_image(void) {
+  mos_image i = mos_alloc(sizeof *i);
+  i->owners = 1;
+  return i;
+}
+mos_image mos_image_url(mos_str address) { return MOS_UNUSED(address), new_image(); }
+mos_image mos_image_bytes(mos_bytes data) { return MOS_UNUSED(data), new_image(); }
+void mos_image_free(mos_image image) { mos_free(image, sizeof *image); }
+void mos_http_send(mos_op *op, const mos_request *r) {
+  static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};
+  printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
+  later(op, HTTP, NULL, NULL);
+}
+void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
+void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
+void mos_files_write(mos_op *op, mos_str path, mos_str text) { dict(&files), later(op, FILE_WRITE, path, text); }
+void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data) {
+  mos_str text = mos_str_from_bytes(data);
+  dict(&files), later(op, FILE_WRITE, path, text ? text : MOS_EMPTY);
+  mos_str_drop_some(text);
+}
+void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
+void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
+void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
+void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
+void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
+void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, YES, NULL, NULL); }
+
+// Unicode: enough for the texts that tests use. The library has the whole tables.
+static mos_char cased(mos_char c, bool upper) {
+  bool pairs = (c >= 0x100 && c < 0x130) || (c >= 0x14A && c < 0x178) || (c >= 0x460 && c < 0x482);
+  if (c < 128) return upper ? c - 32 * (c >= 'a' && c <= 'z') : c + 32 * (c >= 'A' && c <= 'Z');
+  if (upper) {
+    if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return c - 32;
+    if (c == 0x3C2) return 0x3A3;
+    if (c >= 0x3B1 && c <= 0x3C9) return c - 32;
+    if (c >= 0x430 && c <= 0x44F) return c - 32;
+    if (c >= 0x450 && c <= 0x45F) return c - 80;
+    return pairs && (c & 1) ? c - 1 : c;
+  }
+  if (c >= 0xC0 && c <= 0xDE && c != 0xD7) return c + 32;
+  if (c >= 0x391 && c <= 0x3A9 && c != 0x3A2) return c + 32;
+  if (c >= 0x410 && c <= 0x42F) return c + 32;
+  if (c >= 0x400 && c <= 0x40F) return c + 80;
+  return pairs && !(c & 1) ? c + 1 : c;
+}
+static mos_str map_case(mos_str s, bool upper) {
+  mos_chars out = mos_chars_new(s->chars);
+  for (const char *p = s->text, *end = p + s->bytes; p < end;) {
+    mos_char c = mos_char_next(&p);
+    if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
+    mos_chars_push(&out, cased(c, upper));
+  }
+  mos_str r = mos_str_from_chars(out);
+  mos_chars_drop(out);
+  return r;
+}
+mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
+mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
+bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && c < 0x2000; }
+mos_strs mos_unicode_graphemes(mos_str s) {
+  mos_strs out = mos_strs_new(0);
+  const char *p = s->text, *end = p + s->bytes, *start = p;
+  mos_char last = 0;
+  uint32_t flags = 0;
+  while (p < end) {
+    const char *here = p;
+    mos_char c = mos_char_next(&p);
+    bool flag = c >= 0x1F1E6 && c <= 0x1F1FF, mark = (c >= 0x300 && c < 0x370) || c == 0x200D || c == 0xFE0F || (c >= 0x1F3FB && c <= 0x1F3FF);
+    bool joined = mark || last == 0x200D || (last == '\r' && c == '\n') || (flag && flags % 2 == 1);
+    if (here > start && !joined) mos_strs_push(&out, mos_str_utf8(start, (size_t)(here - start))), start = here;
+    flags = flag ? flags + 1 : 0;
+    last = c;
+  }
+  if (end > start) mos_strs_push(&out, mos_str_utf8(start, (size_t)(end - start)));
+  return out;
+}
+
+// Colors: not what the library computes.
+static double part(mos_color c, int shift) { return (c >> shift & 255) / 255.0; }
+mos_color mos_oklch(double l, double c, double h, double a) { return mos_color_from_channels(l, c, h / 360, a); }
+double mos_color_lightness(mos_color c) { return part(c, 24); }
+double mos_color_chroma(mos_color c) { return part(c, 16); }
+double mos_color_hue(mos_color c) { return part(c, 8) * 360; }
+mos_color mos_color_covered(mos_color c, mos_color top) { return mos_color_mix(c, top, part(top, 0)); }
+mos_color mos_color_mix(mos_color c, mos_color o, double x) {
+  double m[4];
+  for (int i = 0; i < 4; i++) m[i] = part(c, 24 - 8 * i) * (1 - x) + part(o, 24 - 8 * i) * x;
+  return mos_color_from_channels(m[0], m[1], m[2], m[3]);
+}
+double mos_color_contrast(mos_color c, mos_color o) { return fabs(part(c, 24) - part(o, 24)) * 20 + 1; }
+
+void mos_warned(const char *code, const char *message, const char *file, uint32_t line) { printf("%s: %s, at %s:%u\n", code, message, file ? file : "?", line); }
+
+void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn) {
+  printf("stopped: %s: %.*s", code, (int)bytes, message);
+  if (file) printf(", at %s:%u", file, line);
+  printf(" in turn %u\n", turn);
+  fflush(stdout);
+  exit(0);
+}
+
+// Turns ---------------------------------------------------------------------------------------------------------------
+
+static mos_surroundings around = {800, 600, false, false, false, 0};
+
+// Everything is as large as it says, or as what it is in.
+static double length_of(mos_node n, uint32_t prop) {
+  if (!nodes[n].parent) return prop == MOS_P_WIDTH ? around.window_width : around.window_height;
+  value spare;
+  const value *v = find_value(n, prop, &spare);
+  return v && v->what == EXTENT && v->tag == MOS_EXTENT_LENGTH ? v->as.number : length_of(nodes[n].parent, prop);
+}
+
+static mos_node *found;
+static uint32_t found_count, found_room;
+static void find_resized(mos_node n) {
+  node *x = &nodes[n];
+  bool listens = x->watcher;
+  for (uint32_t i = 0; i < x->listeners; i++)
+    for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == MOS_ON_RESIZE;
+  if (listens && !x->sized) {
+    mos_size size = {length_of(n, MOS_P_WIDTH), length_of(n, MOS_P_HEIGHT)};
+    if (size.width != x->told.width || size.height != x->told.height) {
+      x->sized = x->told.width != 0;
+      x->told = size;
+      if (found_count == found_room) found = more(found, (found_room = found_room ? found_room * 2 : 16) * sizeof *found);
+      found[found_count++] = n;
+    }
+  }
+  for (uint32_t c = x->first; c; c = nodes[c].after) find_resized(c);
+}
+
+static bool call_all(mos_node n, uint32_t event, const void *data) {
+  bool used = false;
+  uint32_t listeners = nodes[n].listeners;
+  for (uint32_t i = 0; i < listeners; i++) {
+    listener l = nodes[n].listens[i];
+    for (uint32_t j = 0; j < l.count; j++)
+      if (l.handlers[j].event == event) used |= l.handlers[j].call(l.cx, data);
+  }
+  return used;
+}
+
+void fake_layout(void) {
+  for (uint32_t i = 1; i < node_count; i++) nodes[i].sized = false;
+  for (int round = 0;; round++) {
+    if (round == 100) mos_stop_text("turn.endless", "each layout or `mount` makes more to lay out", 0);
+    for (uint32_t i = 1; i < node_count; i++) {
+      if (!nodes[i].alive || !nodes[i].items) continue;
+      node *x = &nodes[i];
+      uint32_t to = x->to ? x->to : 20;
+      x->items(x->lister, x->from < x->total ? x->from : x->total, to < x->total ? to : x->total);
+      mos_settle();
+    }
+    found_count = 0;
+    for (uint32_t i = 1; i < node_count; i++)
+      if (nodes[i].alive && !nodes[i].parent) find_resized(i);
+    if (found_count) {
+      for (uint32_t i = 0; i < found_count; i++)
+        if (nodes[found[i]].watcher) mos_resized(nodes[found[i]].watcher, nodes[found[i]].told);
+      for (uint32_t i = 0; i < found_count; i++) {
+        mos_size size = nodes[found[i]].told;
+        call_all(found[i], MOS_ON_RESIZE, &size);
+      }
+      mos_settle();
+    } else if (!mos_mounted()) {
+      return;
+    }
+  }
+}
+
+bool fake_send(mos_node n, uint32_t event, const void *data) {
+  while (n) {
+    node *x = at(n);
+    if (is_disabled(n) && event != MOS_ON_HOVER) return false;
+    bool listens = false;
+    uint32_t parent = x->parent;
+    for (uint32_t i = 0; i < x->listeners; i++)
+      for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == event;
+    bool used = call_all(n, event, data);
+    if (listens && (event != MOS_ON_KEY || used)) {
+      mos_settle();
+      fake_layout();
+      return true;
+    }
+    n = parent;
+  }
+  return false;
+}
+
+void fake_wait(double ms) {
+  double until = fake_time + ms;
+  for (;;) {
+    waiting **p = &pending;
+    while (*p && (*p)->what == HTTP) p = &(*p)->next;
+    if (*p) {
+      finish_one(p);
+      continue;
+    }
+    double next = mos_wake_at();
+    if (!(next <= until)) break;
+    if (next > fake_time) fake_time = next;
+    mos_wake(fake_time);
+    fake_layout();
+  }
+  fake_time = until;
+}
+
+// Scripts -------------------------------------------------------------------------------------------------------------
+
+static mos_node look_in(mos_node n, const char *what, int *skip) {
+  static const uint8_t texts[] = {MOS_P_TEXT, MOS_P_LABEL, MOS_P_PLACEHOLDER, MOS_P_VALUE};
+  for (int i = 0; i < 4; i++) {
+    const char *want = what + (what[0] == '#');
+    mos_str text = fake_text(n, what[0] == '#' ? MOS_P_ID : texts[i]);
+    if (text && text->bytes == strlen(want) && memcmp(text->text, want, text->bytes) == 0 && (*skip)-- == 0) return n;
+    if (what[0] == '#') break;
+  }
+  for (uint32_t c = nodes[n].first; c; c = nodes[c].after) {
+    mos_node found = look_in(c, what, skip);
+    if (found) return found;
+  }
+  return 0;
+}
+
+// The next word of a line, or what is in quotes.
+static char *word(char **line) {
+  char *p = *line, end = ' ';
+  while (*p == ' ') p++;
+  if (*p == '"') end = '"', p++;
+  char *start = p;
+  while (*p && *p != end) p++;
+  if (*p) *p++ = 0;
+  *line = p;
+  return start;
+}
+
+static uint32_t number_of(const char *const *names, const char *name) {
+  for (uint32_t i = 0; names[i]; i++)
+    if (strcmp(names[i], name) == 0) return i;
+  printf("there is no \"%s\"\n", name);
+  exit(1);
+}
+
+static void print_counts(void) {
+  printf("%u nodes; made %u, set %u, set as before %u, moved %u, removed %u\n", fake_nodes, (unsigned)fake_made, (unsigned)fake_set, (unsigned)fake_same, (unsigned)fake_moved,
+    (unsigned)fake_removed);
+  fake_made = fake_set = fake_same = fake_moved = fake_removed = 0;
+}
+
+static mos_node root;
+static struct mos_frame *window;
+
+static mos_node chosen(char **line) {
+  char *what = word(line);
+  int skip = 0;
+  if (*what >= '1' && *what <= '9' && what[1] == '.') skip = *what - '1', what += 2; // `2."Delete"` is the second
+  if (*what == '"') what++, what[strcspn(what, "\"")] = 0;
+  mos_node n = look_in(root, what, &skip);
+  if (!n) {
+    printf("nothing has \"%s\"\n", what);
+    exit(1);
+  }
+  return n;
+}
+
+static const char help[] =
+  "tree                    prints the nodes, their texts and what was set\n"
+  "styles                  prints the nodes with everything\n"
+  "log on|off              prints every operation, or no longer\n"
+  "counts                  prints how much was done since the last time\n"
+  "click WHERE             WHERE is #id, or a text, label or value, or 2.TEXT for the second one that has it\n"
+  "send EVENT WHERE        another event without data\n"
+  "hover WHERE on|off\n"
+  "type WHERE TEXT         changes a text field\n"
+  "key WHERE enter|escape|up|down|left|right|TEXT\n"
+  "wait MS                 lets time pass\n"
+  "answer STATUS TEXT      finishes the oldest http request\n"
+  "offline                 the same with an error\n"
+  "resize WIDTH HEIGHT, dark on|off, theme NUMBER\n"
+  "draw                    draws every canvas and arranges every custom layout\n";
+
+static bool run_line(char *line) {
+  char *what = word(&line);
+  bool on = strcmp(line, "off") != 0;
+  if (!*what || *what == '/') return true;
+  printf("> %s %s\n", what, line);
+  if (!strcmp(what, "help")) {
+    printf("%s", help);
+  } else if (!strcmp(what, "tree") || !strcmp(what, "styles")) {
+    fake_tree(root, *what == 's');
+  } else if (!strcmp(what, "log")) {
+    fake_log = on;
+  } else if (!strcmp(what, "counts")) {
+    print_counts();
+  } else if (!strcmp(what, "click")) {
+    mos_node n = chosen(&line);
+    mos_pointer pointer = {.position = {1, 1}, .view_size = {100, 20}, .clicks = 1};
+    if (!fake_send(n, MOS_ON_CLICK, &pointer)) printf("  nobody listens\n");
+  } else if (!strcmp(what, "send")) {
+    uint32_t event = number_of(on_names, word(&line));
+    if (!fake_send(chosen(&line), event, NULL)) printf("  nobody listens\n");
+  } else if (!strcmp(what, "hover")) {
+    mos_node n = chosen(&line);
+    on = strcmp(word(&line), "off") != 0;
+    if (!fake_send(n, MOS_ON_HOVER, &on)) printf("  nobody listens\n");
+  } else if (!strcmp(what, "type")) {
+    mos_node n = chosen(&line);
+    char *text = word(&line);
+    mos_str s = mos_str_utf8(text, strlen(text));
+    if (!fake_send(n, MOS_ON_CHANGE, &s)) printf("  nobody listens\n");
+    mos_str_drop(s);
+  } else if (!strcmp(what, "key")) {
+    mos_node n = chosen(&line);
+    char *name = word(&line);
+    mos_key key = {.text = MOS_EMPTY};
+    static const char *const names[] = {"", "enter", "tab", "space", "escape", "backspace", "delete", "up", "down", "left", "right"};
+    for (uint8_t i = 1; i < 11; i++)
+      if (!strcmp(names[i], name)) key.named = i;
+    if (!key.named) key.text = mos_str_utf8(name, strlen(name));
+    if (!fake_send(n, MOS_ON_KEY, &key)) printf("  nobody uses it\n");
+    mos_str_drop(key.text);
+  } else if (!strcmp(what, "wait")) {
+    fake_wait(atof(line));
+  } else if (!strcmp(what, "answer") || !strcmp(what, "offline")) {
+    waiting **p = &pending;
+    while (*p && (*p)->what != HTTP) p = &(*p)->next;
+    if (!*p) return printf("nobody waits for an answer\n"), false;
+    mos_http_result r = {.tag = 1};
+    if (*what == 'a') {
+      int status = atoi(word(&line));
+      mos_str body = mos_str_utf8(line, strlen(line));
+      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body};
+      else r.as.error.tag = 2, r.as.error.as.status.code = status, r.as.error.as.status.body = body;
+    }
+    finish(p, &r);
+  } else if (!strcmp(what, "resize") || !strcmp(what, "dark") || !strcmp(what, "theme")) {
+    if (*what == 'r') around.window_width = atof(word(&line)), around.window_height = atof(word(&line));
+    if (*what == 'd') around.dark = on, around.theme = on ? mos_program->dark_theme : mos_program->light_theme;
+    if (*what == 't') around.theme = (uint8_t)atoi(line);
+    mos_surroundings_set(window, &around);
+    mos_settle();
+    fake_layout();
+  } else if (!strcmp(what, "draw")) {
+    for (uint32_t i = 1; i < node_count; i++) {
+      if (!nodes[i].alive) continue;
+      mos_canvas canvas = {0};
+      if (nodes[i].paint) printf("  canvas %u\n", i), nodes[i].paint(nodes[i].painter, &canvas, (mos_size){100, 100});
+      if (nodes[i].arrange) {
+        mos_children children = mos_children_new(0);
+        for (uint32_t c = nodes[i].first; c; c = nodes[c].after) mos_children_push(&children, c);
+        printf("  layout %u\n", i);
+        mos_size size = nodes[i].arrange(nodes[i].arranger, children, (mos_limits){400, INFINITY});
+        printf("  size "), out_number(size.width), printf(" "), out_number(size.height), printf("\n");
+        mos_children_drop(children);
+      }
+    }
+  } else {
+    printf("there is no command \"%s\"\n", what);
+    return false;
+  }
+  return true;
+}
+
+int mos_main(const mos_app *app, int argc, char **argv) {
+  MOS_UNUSED(argc), MOS_UNUSED(argv);
+  char line[1024];
+  bool ok = true, opened = false;
+  mos_start(app);
+  around.theme = app->light_theme;
+  while (ok) {
+    char *read = fgets(line, sizeof line, stdin);
+    if (read) line[strcspn(line, "\r\n")] = 0;
+    if (!opened && !(read && (!strncmp(line, "log", 3) || line[0] == '/'))) {
+      root = fake_window();
+      window = mos_window_open(0, root, &around);
+      mos_settle();
+      fake_layout();
+      opened = true;
+    }
+    if (!read) break;
+    ok = run_line(line);
+  }
+  printf("> end\n");
+  mos_window_closed(window);
+  mos_end();
+  if (pending) printf("an operation was not dropped\n"), ok = false;
+  if (storage) mos_dict_drop(storage);
+  if (files) mos_dict_drop(files);
+  mos_str_drop_some(clipboard);
+  fake_reset();
+#if defined(MOS_COUNT_BLOCKS)
+  if (mos_blocks) printf("%d blocks were not freed\n", (int)mos_blocks), ok = false;
+#endif
+  return !ok;
+}

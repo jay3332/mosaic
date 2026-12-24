@@ -4,7 +4,8 @@
 #ifndef MOSAIC_TASK_H
 #define MOSAIC_TASK_H
 
-#include "base.h"
+#include "fn.h"
+#include "list.h"
 
 typedef struct mos_task mos_task;
 struct mos_inst;
@@ -25,22 +26,24 @@ struct mos_task {
   const mos_task_kind *kind;
   uint16_t state;   // the wait it is at; 0 at the start
   uint8_t flags;
-  uint8_t waiting;  // for how many calls
+  uint8_t unused;
+  uint32_t waiting; // for how many calls
   uint32_t got;     // which of the results of an `await` have arrived: one bit each
   uint32_t place;   // where in the struct of `awaiter` the result goes
   uint32_t which;   // its bit in `got` of `awaiter`
+  uint32_t order;   // rises with every task that is started
   mos_task *awaiter;
   mos_task *calls;               // what it waits for, newest first, linked by `next`
   mos_task *next, **from;        // in `calls` of the awaiter, or in the tasks of its instance
   mos_task *ready_next, **ready_from; // in the queue of tasks that can go on
 };
 enum {
-  MOS_TASK_READY = 1,     // is in the queue
-  MOS_TASK_RUNNING = 2,
-  MOS_TASK_UNWANTED = 4,  // was cancelled while it ran: ends at its next wait
-  MOS_TASK_RESTING = 8,   // a `mount` that finished and has `defer`s left for the end
-  MOS_TASK_RUN = 16,      // `awaiter` is a mos_run
+  MOS_TASK_READY = 1,   // is in the queue
+  MOS_TASK_RESTING = 2, // a `mount` that finished and has `defer`s left for the end
+  MOS_TASK_RUN = 4,     // `awaiter` is a mos_run
 };
+
+extern uint32_t mos_task_order;
 
 // The end of every async function: `return mos_task_go(&frame.task);` gives null when it finished, and the result is in `frame`. Otherwise
 // what it gives is the struct, moved to memory of its own, that finishes later.
@@ -49,6 +52,7 @@ MOS_INLINE mos_task *mos_task_go(mos_task *frame) {
   frame->flags = 0;
   frame->state = 0;
   frame->waiting = 0;
+  frame->order = ++mos_task_order;
   frame->calls = NULL;
   return MOS_LIKELY(frame->kind->run(frame)) ? NULL : mos_task_wait(frame);
 }
@@ -76,32 +80,28 @@ MOS_INLINE void mos_wait_for(mos_task *task, uint32_t which, size_t place, mos_t
 // Starts a call that nobody waits for: `mos_task_own(inst, call, …)` makes it a task of the instance. `call` may be null: then it has finished,
 // and the caller has released the result.
 void mos_task_own(struct mos_inst *owner, mos_task *call);
-// Ends a task or a call, from the inside out. Does nothing to one that is running, which ends at its next wait.
+// Ends a waiting task, from the inside out. Only watches that start again, `reload()` and removing do this, and no task runs then.
 void mos_task_cancel(mos_task *task);
 
 // One place for a call that is replaced when it starts again: a `watch` or an `async computed`. Part of a larger struct.
 //
-//   uint32_t start = mos_run_start(&self->tracks_run);                      // cancels the call before
+//   mos_run_stop(&self->tracks_run);                           // cancels the call before
 //   … the cell is `loading` …
 //   mos_task *call = fetch_tracks(self->album, &result);
-//   mos_run_go(&self->tracks_run, start, &self->inst, call, &result);       // call and result are taken over
+//   mos_run_go(&self->tracks_run, &self->inst, call, &result); // call and result are taken over
 typedef struct mos_run mos_run;
-typedef struct mos_run_kind {
-  void (*told)(mos_run *run, void *result); // takes the result over, at once when the call finishes
-  void (*drop_result)(void *result);        // for the result of a call that was replaced while it ran
-} mos_run_kind;
 struct mos_run {
-  mos_task *task;           // null when nothing is going on
-  const mos_run_kind *kind; // null when there is no result, as for a `watch`
-  uint32_t starts;
+  mos_task *task;                           // null when nothing is going on
+  void (*told)(mos_run *run, void *result); // takes the result over at once when the call finishes; null when there is none
 };
-uint32_t mos_run_start(mos_run *run);
-void mos_run_go(mos_run *run, uint32_t start, struct mos_inst *owner, mos_task *call, void *result);
+void mos_run_stop(mos_run *run);
+void mos_run_go(mos_run *run, struct mos_inst *owner, mos_task *call, void *result);
 
 // `mount`: the end of a function with `defer`s in its outermost block is `return mos_rest(task, state);`. They run when the instance is removed.
 MOS_INLINE bool mos_rest(mos_task *task, uint32_t state) {
   task->state = (uint16_t)state;
   task->flags |= MOS_TASK_RESTING;
+  task->order = ++mos_task_order; // the last one to end is the first to run its `defer`s
   return false;
 }
 
@@ -126,6 +126,13 @@ MOS_INLINE void mos_handle_drop(mos_handle handle) {
 
 // Timers: `clock.sleep(ms)`. Always waits, even for no time at all.
 mos_task *mos_sleep(double ms);
+
+// `xs.map_async(change, at_once: n)`: gives what every async function gives, and the list of results in `out`. A type `U` that is `void` is a uint8_t.
+typedef struct mos_map_kind {
+  const mos_type *item, *result;
+  mos_task *(*call)(mos_fn *change, const void *item, void *result); // calls `change` with an item
+} mos_map_kind;
+mos_task *mos_map_async(const mos_map_kind *kind, mos_list *given, mos_fn *given_change, int32_t at_once, mos_list **out);
 
 // Something that the library finishes, as in `mos_op *op = mos_op_new(&kind); mos_http_send(op, &request);`. MOS_OP_KIND makes the kind for a
 // type of result: `static const struct { … } … = MOS_OP_KIND(mos_str, drop)`.

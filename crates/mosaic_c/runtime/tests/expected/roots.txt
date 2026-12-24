@@ -1,0 +1,27 @@
+start
+Column
+  Text text="before"
+  Text text="a" | opacity=0.5 | gap=1 on click
+  Text text="after"
+clicked
+Column
+  Text text="before"
+  Text text="a!" | opacity=0.5 | gap=1 on click
+  Text text="after"
+round
+Column
+  Text text="before"
+  Box role=button | gap=1 on click
+    Text text="a!"
+  Text text="after"
+clicked, with another gap
+Column
+  Text text="before"
+  Box role=button | gap=2 on click
+    Text text="a!!"
+  Text text="after"
+not round, and another gap
+Column
+  Text text="before"
+  Text text="a!!" | opacity=0.5 | gap=3 on click
+  Text text="after"

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "fake_scene.h"
 #include "mosaic/program.h"
 
 MOS_LOCAL uint64_t random_state = 1;
@@ -38,7 +39,7 @@ MOS_LOCAL void report(const char *what) {
     if (!(condition)) { \
       printf("%s:%d: ", __FILE__, __LINE__); \
       printf(__VA_ARGS__); \
-      printf("\n"); \
+      printf("\n"), fflush(stdout); \
       exit(1); \
     } \
   } while (0)

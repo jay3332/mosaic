@@ -4,10 +4,18 @@
 
 #include "base.h"
 
+// See "Circles" in inst.h.
+typedef struct mos_visitor mos_visitor;
+typedef void mos_visit(const void *block, mos_visitor *v);
+
+typedef struct mos_fn_kind {
+  uint32_t size;            // of the whole block
+  void (*drop)(void *fn);   // releases the captures; null when they are plain
+  mos_visit *visit;         // null when it can't be part of a circle
+} mos_fn_kind;
 typedef struct mos_fn {
   uint32_t owners;
-  uint32_t size;        // of the whole block
-  void (*drop)(void *); // releases the captures; null when they are plain
+  const mos_fn_kind *kind;  // null when it is static
 } mos_fn;
 
 void mos_fn_free(mos_fn *fn); // it has no owner any more
@@ -37,17 +45,17 @@ void mos_fn_free(mos_fn *fn); // it has no owner any more
   }
 
 // The start of a closure. Without captures it is static: `static const struct fn_int_bool_data is_even = {MOS_FN_STATIC, is_even_call};`
-#define MOS_FN_STATIC {MOS_STATIC, 0, NULL}
-#define MOS_FN_OWNED(Closure, drop) {1, sizeof(Closure), drop}
+#define MOS_FN_STATIC {MOS_STATIC, NULL}
+#define MOS_FN_OWNED(kind) {1, kind}
 // A closure that the callee doesn't keep lives on the stack, and its captures stay borrowed. mos_fn_unkept checks that in test builds.
-#define MOS_FN_BORROWED(Closure) {1, sizeof(Closure), NULL}
+#define MOS_FN_BORROWED {1, NULL}
 #if defined(MOS_COUNT_BLOCKS)
-#define mos_fn_unkept(fn, at) ((fn)->head.owners == 1 ? (void)0 : mos_stop_text("a function on the stack was kept", at))
+#define mos_fn_unkept(fn, at) ((fn)->head.owners == 1 ? (void)0 : mos_stop_text("runtime.kept", "a function on the stack was kept", at))
 #else
 #define mos_fn_unkept(fn, at) ((void)0)
 #endif
 
 // Moves a closure from the stack to a block of its own.
-MOS_INLINE void *mos_fn_new(const void *closure, size_t size) { return memcpy(mos_alloc(size), closure, size); }
+MOS_INLINE void *mos_fn_new(const mos_fn *closure) { return memcpy(mos_alloc(closure->kind->size), closure, closure->kind->size); }
 
 #endif

@@ -1,0 +1,152 @@
+# 0
+order_of_making_and_removing
+outer: state
+outer: load starts
+a: state
+a: load starts
+b: state
+b: load starts
+outer: mount
+outer: task starts
+a: mount
+a: task starts
+a: appear
+b: mount
+b: task starts
+b: appear
+outer: appear
+--
+b: task ends
+b: load ends
+b: disappear
+b: column disappears
+b: second defer
+b: first defer
+text: disappear
+a: task ends
+a: load ends
+a: disappear
+a: column disappears
+a: second defer
+a: first defer
+outer: task ends
+outer: load ends
+outer: disappear
+outer: column disappears
+outer: second defer
+outer: first defer
+# 1
+disappearing_changes_what_comes_later
+make second
+make first
+# 2
+children_of_something_that_closes
+--
+made
+# 3
+items_of_a_list
+make a
+make b
+make c
+make d
+--
+remove c
+remove a
+make e
+make f
+d is at 1
+b is at 2
+remove f
+remove b
+remove d
+remove e
+# 4
+the_end_of_the_program
+window ends
+window: disappear
+window: defer of mount
+service ends
+# 5
+cancel_from_the_inside_out
+search r
+left waits
+right waits
+right ends
+left ends
+second defer
+first defer
+search rr
+left waits
+right waits
+left is done
+left ends
+right is done
+right ends
+second defer
+first defer
+# 6
+tasks_of_the_removed
+noted
+the draft starts
+the draft ends
+the copy starts
+the copy is saved
+the copy ends
+# 7
+two_awaits_in_one_turn
+loaded
+first has 7
+second has 7
+third has 7
+fourth has 7
+both: 14
+again: 7
+# 8
+callback_after_the_end
+undone 1
+late starts
+late ends
+undone 2
+late starts
+late ends
+# 9
+removed_while_another_is_ready
+closed
+the item goes on
+the item ends
+# 10
+reload_while_loading
+run 1
+asked while it is loading
+run 2
+now it is ready with 2, and the last value is 2
+asked while it is ready with 2
+run 3
+now it is loading, and the last value is 2
+now it is ready with 3, and the last value is 3
+# 11
+things_that_wait_for_a_size
+make cell 99
+load 2 columns
+make cell 0
+make cell 1
+make cell 20
+200 wide
+now 300 wide
+load 3 columns
+make cell 2
+# 12
+branches_that_depend_on_the_width
+load the wide page
+the wide page goes
+# 13
+watch_order
+a is 1, b is 1
+b is 11
+a is 2, b is 11
+b is 21
+a is 3, b is 21
+b is 31
+# 14
+mounts_that_never_end
+stopped: turn.endless: each layout or `mount` makes more to lay out in turn 103

@@ -3,27 +3,28 @@
 
 const mos_list mos_no_items = {MOS_STATIC, 0, 0, 0};
 
-static void keep_counted(const void *items, uint32_t count) {
-  const void *const *p = (const void *const *)items;
-  for (uint32_t i = 0; i < count; i++) mos_keep_some(p[i]);
-}
-const mos_type mos_counted = {sizeof(void *), keep_counted, NULL};
-
 static size_t block_size(uint32_t room, uint32_t item_size) { return sizeof(mos_list) + (size_t)room * item_size; }
 
 static char *items_of(const mos_list *xs) { return (char *)(uintptr_t)(xs + 1); }
 
 mos_list *mos_list_new(uint32_t room, uint32_t item_size) {
   if (room == 0) return (mos_list *)(uintptr_t)&mos_no_items;
-  if (room > INT32_MAX || room > (SIZE_MAX / 2 - sizeof(mos_list)) / item_size) mos_stop_text("a list has too many items", 0);
+  if (room > INT32_MAX || room > (SIZE_MAX / 2 - sizeof(mos_list)) / item_size) mos_stop_text("list.too_long", "a list has too many items", 0);
   mos_list *xs = mos_alloc(block_size(room, item_size));
   xs->owners = 1, xs->count = 0, xs->room = room, xs->unused = 0;
   return xs;
 }
 
-void mos_list_free(mos_list *xs, const mos_type *type) {
-  if (type->drop) type->drop(items_of(xs), xs->count);
+static void free_items(void *block, const void *how) {
+  mos_list *xs = block;
+  const mos_type *type = how;
+  type->drop(items_of(xs), xs->count);
   mos_free(xs, block_size(xs->room, type->size));
+}
+
+void mos_list_free(mos_list *xs, const mos_type *type) {
+  if (type->drop) mos_free_deep(xs, type, free_items);
+  else mos_free(xs, block_size(xs->room, type->size));
 }
 
 // Room for `count` items and some to spare: half as much again, and at least 4 items or 48 bytes.
@@ -35,11 +36,11 @@ static uint32_t roomy(uint32_t room, uint32_t count, uint32_t item_size) {
 
 mos_list *mos_list_own(mos_list *xs, uint32_t more, const mos_type *type) {
   uint32_t count = xs->count + more;
-  if (count > INT32_MAX) mos_stop_text("a list has too many items", 0);
+  if (count > INT32_MAX) mos_stop_text("list.too_long", "a list has too many items", 0);
   if (xs->owners == 1) {
     if (count <= xs->room) return xs;
     uint32_t room = roomy(xs->room, count, type->size);
-    if (room > (SIZE_MAX / 2 - sizeof *xs) / type->size) mos_stop_text("a list has too many items", 0);
+    if (room > (SIZE_MAX / 2 - sizeof *xs) / type->size) mos_stop_text("list.too_long", "a list has too many items", 0);
     xs = mos_realloc(xs, block_size(xs->room, type->size), block_size(room, type->size));
     xs->room = room;
     return xs;
@@ -100,15 +101,16 @@ mos_list *mos_list_slice(mos_list *xs, int32_t start, int32_t end, const mos_typ
   return part;
 }
 
-mos_list *mos_list_repeat(const void *item, int32_t count, const mos_type *type, mos_at at) {
-  if (count < 0) mos_stop_text("a list can't have fewer than 0 items", at);
-  mos_list *xs = mos_list_new((uint32_t)count, type->size);
-  char *to = items_of(xs);
-  for (int32_t i = 0; i < count; i++, to += type->size) {
-    memcpy(to, item, type->size);
-    if (type->keep) type->keep(item, 1);
-  }
-  if (count) xs->count = (uint32_t)count;
+mos_list *mos_list_repeat(const void *item, int32_t count, const mos_type *type) {
+  mos_list *xs = mos_list_new(count < 0 ? 0 : (uint32_t)count, type->size);
+  if (count <= 0) return xs;
+  char *items = items_of(xs);
+  size_t size = (size_t)count * type->size, done = type->size;
+  memcpy(items, item, done);
+  for (; done <= size / 2; done *= 2) memcpy(items + done, items, done);
+  memcpy(items + done, items, size - done);
+  if (type->keep) type->keep(items, (uint32_t)count);
+  xs->count = (uint32_t)count;
   return xs;
 }
 

@@ -101,6 +101,12 @@ static void fixed_like_library(double x, int decimals) {
   mos_str_drop(s);
 }
 
+static int64_t random_i64(void) {
+  uint64_t x = random_u64();
+  x >>= below(64);
+  return (int64_t)(below(2) ? x : 0 - x);
+}
+
 static void checked(void) {
   // Every operation on 8 bits against 64-bit arithmetic, except where it stops.
   for (int a = -128; a < 128; a++)
@@ -116,7 +122,7 @@ static void checked(void) {
       }
     }
   for (int i = 0; i < 200000; i++) {
-    int64_t a = (int64_t)(random_u64() >> below(64)) * (below(2) ? 1 : -1), b = (int64_t)(random_u64() >> below(64)) * (below(2) ? 1 : -1);
+    int64_t a = random_i64(), b = random_i64();
     int32_t x = (int32_t)a, y = (int32_t)b;
     if ((int64_t)x + y == (int32_t)((int64_t)x + y)) see_number((uint64_t)mos_add_i32(x, y, 0));
     if ((int64_t)x * y == (int32_t)((int64_t)x * y)) see_number((uint64_t)mos_mul_i32(x, y, 0));
@@ -221,8 +227,7 @@ int main(void) {
   }
   report("fixed decimals");
   for (int i = 0; i < 100000; i++) {
-    int64_t x = (int64_t)(random_u64() >> below(64)), back = 0;
-    if (below(2)) x = (int64_t)(0 - (uint64_t)x);
+    int64_t x = random_i64(), back = 0;
     uint32_t n = mos_write_i64(text, x);
     text[n] = 0;
     char library[32];
@@ -240,7 +245,7 @@ int main(void) {
     for (int i = 0; i < 100000; i++) {
       double x = from_bits(random_u64());
       if (x - x != 0) continue;
-      if (i % 2) x = (double)below(1000000000) / (double)(1 + below(100000));
+      if (i % 2) x = (double)below(1000000000), x /= (double)(1 + below(100000));
       text[mos_write_f64(text, x)] = 0;
       printf("%016llx %s\n", (unsigned long long)to_bits(x), text);
     }

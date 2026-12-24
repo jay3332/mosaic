@@ -1,0 +1,19 @@
+tree
+type "New item" "Buy milk"
+click Add
+type "New item" "Call Ana"
+send submit "New item"
+click "Buy milk"
+tree
+click Open
+click Done
+click All
+click "Edit Call Ana"
+tree
+type "Edit item" "Call Ana now"
+send submit "Edit item"
+click "Clear done"
+tree
+wait 4000
+click "Delete Call Ana now"
+tree

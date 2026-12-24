@@ -147,21 +147,21 @@ MOS_INLINE uint8_t mos_clamped_u8(int32_t x) { return x < 0 ? 0 : x > 255 ? 255 
 
 // `float` to `int`: the result, or the program stops. Halves go away from zero.
 MOS_INLINE int32_t mos_truncate(double x, mos_at at) {
-  if (MOS_UNLIKELY(!(x > -2147483649.0 && x < 2147483648.0))) mos_stop_range(at);
+  if (MOS_UNLIKELY(!(x > -2147483649.0 && x < 2147483648.0))) mos_stop_range(x, at);
   return (int32_t)x;
 }
 MOS_INLINE int32_t mos_round(double x, mos_at at) {
-  if (MOS_UNLIKELY(!(x > -2147483648.5 && x < 2147483647.5))) mos_stop_range(at);
+  if (MOS_UNLIKELY(!(x > -2147483648.5 && x < 2147483647.5))) mos_stop_range(x, at);
   // The number just below ½, because x + ½ can round up to the next whole number by itself.
   return (int32_t)(x < 0 ? x - 0.49999999999999994 : x + 0.49999999999999994);
 }
 MOS_INLINE int32_t mos_floor_i32(double x, mos_at at) {
-  if (MOS_UNLIKELY(!(x >= -2147483648.0 && x < 2147483648.0))) mos_stop_range(at);
+  if (MOS_UNLIKELY(!(x >= -2147483648.0 && x < 2147483648.0))) mos_stop_range(x, at);
   int32_t i = (int32_t)x;
   return i - (x < i);
 }
 MOS_INLINE int32_t mos_ceil(double x, mos_at at) {
-  if (MOS_UNLIKELY(!(x > -2147483649.0 && x <= 2147483647.0))) mos_stop_range(at);
+  if (MOS_UNLIKELY(!(x > -2147483649.0 && x <= 2147483647.0))) mos_stop_range(x, at);
   int32_t i = (int32_t)x;
   return i + (x > i);
 }
@@ -175,14 +175,36 @@ MOS_INLINE mos_opt_i32 mos_i32_from(double x) {
   }
   return r;
 }
-MOS_INLINE mos_opt_i32 mos_i64_to_i32(int64_t x) {
-  mos_opt_i32 r = {0, false};
-  if (x >= INT32_MIN && x <= INT32_MAX) {
-    r.value = (int32_t)x;
+// `int64.from`
+MOS_INLINE mos_opt_i64 mos_i64_from(double x) {
+  mos_opt_i64 r = {0, false};
+  if (x >= -9223372036854775808.0 && x < 9223372036854775808.0 && mos_floor(x) == x) {
+    r.value = (int64_t)x;
     r.has = true;
   }
   return r;
 }
+// `to_int()` of an `int64`, and `int8.from`, … of an `int64`
+#define MOS_NARROW(name, Opt, T, From, fits) \
+  MOS_INLINE Opt name(From x) { \
+    Opt r = {0, false}; \
+    if (fits) r.value = (T)x, r.has = true; \
+    return r; \
+  }
+MOS_NARROW(mos_i64_to_i32, mos_opt_i32, int32_t, int64_t, x >= INT32_MIN && x <= INT32_MAX)
+MOS_NARROW(mos_i8_from, mos_opt_i8, int8_t, int64_t, x >= INT8_MIN && x <= INT8_MAX)
+MOS_NARROW(mos_i16_from, mos_opt_i16, int16_t, int64_t, x >= INT16_MIN && x <= INT16_MAX)
+MOS_NARROW(mos_u8_from, mos_opt_u8, uint8_t, int64_t, x >= 0 && x <= UINT8_MAX)
+MOS_NARROW(mos_u16_from, mos_opt_u16, uint16_t, int64_t, x >= 0 && x <= UINT16_MAX)
+MOS_NARROW(mos_u32_from, mos_opt_u32, uint32_t, int64_t, x >= 0 && x <= UINT32_MAX)
+MOS_NARROW(mos_u64_from, mos_opt_u64, uint64_t, int64_t, x >= 0)
+MOS_NARROW(mos_u64_to_i64, mos_opt_i64, int64_t, uint64_t, x <= INT64_MAX)
+
+// `min` and `max` of other types are written out: `b < a ? b : a` and `a < b ? b : a`, each evaluated once.
+MOS_INLINE int32_t mos_min_i32(int32_t a, int32_t b) { return b < a ? b : a; }
+MOS_INLINE int32_t mos_max_i32(int32_t a, int32_t b) { return a < b ? b : a; }
+MOS_INLINE double mos_min_f64(double a, double b) { return b < a ? b : a; }
+MOS_INLINE double mos_max_f64(double a, double b) { return a < b ? b : a; }
 
 // `ByteSize` times or divided by a number: nearest whole byte, halves away from zero.
 int64_t mos_bytes_scale(int64_t bytes, double by, bool divide, mos_at at);
@@ -190,6 +212,13 @@ int64_t mos_bytes_scale(int64_t bytes, double by, bool divide, mos_at at);
 // `compare` of `float`: -1, 0 or 1, with NaN after everything else.
 MOS_INLINE int mos_compare_f64(double a, double b) {
   return a < b ? -1 : a > b ? 1 : a == b ? 0 : (a != a) - (b != b);
+}
+
+// Whether a cell has the same value as before, which isn't `==`: NaN is the same as NaN, and 0.0 is not the same as -0.0.
+MOS_INLINE bool mos_same_f64(double a, double b) {
+  uint64_t x, y;
+  memcpy(&x, &a, sizeof x), memcpy(&y, &b, sizeof y);
+  return x == y || (a != a && b != b);
 }
 
 // `Color` is 0xRRGGBBAA. Perceptual functions are in mosaic.h.

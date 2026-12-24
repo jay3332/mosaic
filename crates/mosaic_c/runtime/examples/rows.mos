@@ -1,0 +1,79 @@
+//! The program of js-framework-benchmark.
+
+struct Item {
+  id: int
+  label: string
+}
+
+const adjectives = [
+  "pretty", "large", "big", "small", "tall", "short", "long", "handsome", "plain", "quaint", "clean", "elegant", "easy", "angry", "crazy", "helpful", "mushy",
+  "odd", "unsightly", "adorable", "important", "inexpensive", "cheap", "expensive", "fancy",
+]
+const colours = ["red", "yellow", "blue", "green", "pink", "brown", "purple", "brown", "white", "black", "orange"]
+const nouns = ["table", "chair", "house", "bbq", "desk", "car", "pony", "cookie", "sandwich", "burger", "pizza", "mouse", "keyboard"]
+
+component App {
+  state rows: List<Item> = []
+  state selected: int? = none
+  state seed = 1
+  state last_id = 0
+
+  func pick(words: List<string>) -> string {
+    seed = seed * 2141 % 1000003
+    return words[seed % words.count]
+  }
+  func build(count: int) -> List<Item> {
+    var made: List<Item> = []
+    for _ in 0..<count {
+      last_id += 1
+      made.push(Item(id: last_id, label: "${pick(adjectives)} ${pick(colours)} ${pick(nouns)}"))
+    }
+    return made
+  }
+  func create(count: int) {
+    rows = build(count)
+    selected = none
+  }
+  func update() {
+    for i in 0..<rows.count { if i % 10 == 0 { rows[i].label += " !!!" } }
+  }
+  func swap() {
+    if rows.count < 999 { return }
+    let second = rows[1]
+    rows[1] = rows[998]
+    rows[998] = second
+  }
+
+  Scroll(width: .fill, height: .fill) {
+    Column(pad: space.lg, gap: space.lg) {
+      Heading("Rows", level: 1)
+      Flow(gap: space.sm) {
+        Action(text: "Create 1,000 rows", id: "run", on click => create(1000))
+        Action(text: "Create 10,000 rows", id: "runlots", on click => create(10000))
+        Action(text: "Append 1,000 rows", id: "add", on click => rows.append(build(1000)))
+        Action(text: "Update every 10th row", id: "update", on click => update())
+        Action(text: "Clear", id: "clear", on click => create(0))
+        Action(text: "Swap rows", id: "swaprows", on click => swap())
+      }
+      Column(role: .table, id: "tbody") {
+        for row in rows key row.id {
+          Row(role: .table_row, selected: row.id == selected, border_top: color.line, when selected { set background = color.danger_soft }) {
+            Text("${row.id}", width: 80px, pad: space.sm)
+            Box(role: .button, fill: true, pad: space.sm, color: color.text_accent, cursor: .pointer, on click => selected = row.id) { Text(row.label) }
+            Box(role: .button, label: "Remove", width: 80px, pad: space.sm, color: color.text_accent, cursor: .pointer, on click => rows.remove_where(r => r.id == row.id)) {
+              Icon(.x, size: 14px)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+component Action {
+  property text: string
+  event click()
+  Box(role: .button, height: 36px, pad_x: space.md, align: .center, radius: radius.sm, background: color.accent, color: color.on_accent, cursor: .pointer, on click => click()) {
+    Text(text, font: font.label)
+  }
+}

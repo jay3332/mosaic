@@ -1,0 +1,56 @@
+> tree 
+Scroll
+  Column
+    Text text="Rows" role=heading
+    Flow
+      Box role=button id="run"
+        Text text="Create 1,000 rows"
+      Box role=button id="runlots"
+        Text text="Create 10,000 rows"
+      Box role=button id="add"
+        Text text="Append 1,000 rows"
+      Box role=button id="update"
+        Text text="Update every 10th row"
+      Box role=button id="clear"
+        Text text="Clear"
+      Box role=button id="swaprows"
+        Text text="Swap rows"
+    Column role=table id="tbody"
+> click #run
+> counts 
+6018 nodes; made 6017, set 3007, set as before 0, moved 0, removed 0
+> click #update
+> counts 
+6018 nodes; made 0, set 100, set as before 0, moved 0, removed 0
+> click #swaprows
+> counts 
+6018 nodes; made 0, set 0, set as before 0, moved 2, removed 0
+> click #add
+> counts 
+12018 nodes; made 6000, set 3000, set as before 0, moved 0, removed 0
+> click #clear
+> counts 
+18 nodes; made 0, set 0, set as before 0, moved 0, removed 2000
+> click #runlots
+> counts 
+60018 nodes; made 60000, set 30000, set as before 0, moved 0, removed 0
+> click #clear
+> tree 
+Scroll
+  Column
+    Text text="Rows" role=heading
+    Flow
+      Box role=button id="run"
+        Text text="Create 1,000 rows"
+      Box role=button id="runlots"
+        Text text="Create 10,000 rows"
+      Box role=button id="add"
+        Text text="Append 1,000 rows"
+      Box role=button id="update"
+        Text text="Update every 10th row"
+      Box role=button id="clear"
+        Text text="Clear"
+      Box role=button id="swaprows"
+        Text text="Swap rows"
+    Column role=table id="tbody"
+> end

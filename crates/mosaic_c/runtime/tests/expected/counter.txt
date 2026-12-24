@@ -1,0 +1,59 @@
+> log on
+  2: Column in 1, style 2
+  3: Text in 2, style 3
+  4: Row in 2, style 4
+  5: Row in 4, style 5
+  5: listens to click
+  6: Icon in 5, style 6
+  6: data = icon(minus 24)
+  7: Text in 5, style 7
+  7: text = "Less"
+  5: also style 8
+  8: Row in 4, style 5
+  8: listens to click
+  9: Icon in 8, style 6
+  9: data = icon(plus 24)
+  10: Text in 8, style 7
+  10: text = "More"
+  8: also style 9
+  3: text = "0"
+  5: disabled = true
+> click Less
+  nobody listens
+> click More
+  3: text = "1"
+  5: disabled = false
+> click More
+  3: text = "2"
+  5: disabled = false (as before)
+> click Less
+  3: text = "1"
+  5: disabled = false (as before)
+> tree 
+Column
+  Text text="1"
+  Row
+    Row role=button disabled=false
+      Icon data=icon(minus 24)
+      Text text="Less"
+    Row role=button
+      Icon data=icon(plus 24)
+      Text text="More"
+> styles 
+Column width=100% height=100% gap=token 1 align=center justify=center
+  Text font=token 13 text="1" live=polite
+  Row gap=token 2
+    Row height=token 0 pad_end=token 1 pad_start=token 1 gap=token 2 justify=center background=token 3 border_top_width=1 border_end_width=1 border_bottom_width=1 border_start_width=1 border_color=token 4 radius_top_start=token 5 radius_top_end=token 5 radius_bottom_end=token 5 radius_bottom_start=token 5 shadow=token 6 cursor=pointer color=token 7 font=token 8 animate=token 9 role=button [hovered: background=token 10] [pressed: background=token 11 shadow=shadow()] [disabled: shadow=shadow() opacity=0.5 cursor=not_allowed] | disabled=false on click
+      Icon width=token 12 height=token 12 data=icon(minus 24)
+      Text text="Less"
+    Row height=token 0 pad_end=token 1 pad_start=token 1 gap=token 2 justify=center background=token 3 border_top_width=1 border_end_width=1 border_bottom_width=1 border_start_width=1 border_color=token 4 radius_top_start=token 5 radius_top_end=token 5 radius_bottom_end=token 5 radius_bottom_start=token 5 shadow=token 6 cursor=pointer color=token 7 font=token 8 animate=token 9 role=button [hovered: background=token 10] [pressed: background=token 11 shadow=shadow()] [disabled: shadow=shadow() opacity=0.5 cursor=not_allowed] | background=token 14 border_top_width=0 border_end_width=0 border_bottom_width=0 border_start_width=0 color=token 15 [hovered: background=token 16 color=token 17] [pressed: background=token 16 scale=0.9800000190734863 color=token 17] on click
+      Icon width=token 12 height=token 12 data=icon(plus 24)
+      Text text="More"
+> dark on
+> click More
+  3: text = "2"
+  5: disabled = false (as before)
+> counts 
+10 nodes; made 9, set 14, set as before 3, moved 0, removed 0
+> end
+  2: removed

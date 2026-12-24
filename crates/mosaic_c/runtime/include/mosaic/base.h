@@ -17,6 +17,7 @@
 #define MOS_LOCAL static __attribute__((unused))
 #define MOS_COLD __attribute__((cold, noinline))
 #define MOS_NOINLINE __attribute__((noinline))
+#define MOS_ALIASES __attribute__((may_alias)) // of a struct: can be in the place of anything
 #define MOS_NORETURN __attribute__((noreturn))
 #define MOS_LIKELY(x) __builtin_expect(!!(x), 1)
 #define MOS_UNLIKELY(x) __builtin_expect(!!(x), 0)
@@ -26,6 +27,7 @@
 #define MOS_LOCAL static
 #define MOS_COLD __declspec(noinline)
 #define MOS_NOINLINE __declspec(noinline)
+#define MOS_ALIASES
 #define MOS_NORETURN __declspec(noreturn)
 #define MOS_LIKELY(x) (x)
 #define MOS_UNLIKELY(x) (x)
@@ -36,6 +38,7 @@
 #define MOS_LOCAL static
 #define MOS_COLD
 #define MOS_NOINLINE
+#define MOS_ALIASES
 #define MOS_NORETURN
 #define MOS_LIKELY(x) (x)
 #define MOS_UNLIKELY(x) (x)
@@ -98,17 +101,86 @@ typedef struct mos_type {
   void (*drop)(void *items, uint32_t count);
 } mos_type;
 
-// Stopping -----------------------------------------------------------------------------------------------------------
-// Each ends the program with a message, the place in the source, and the number of the turn. Checks jump to them, so a
-// check costs one compare, one branch and a call that never returns.
+// A type made of others has `T_keep(const T *)` and `T_drop(T *)`, which do the same for each part. This makes `T_type` out of them.
+#define MOS_TYPE(T) \
+  MOS_LOCAL void T##_keep_all(const void *items, uint32_t count) { \
+    for (const T *x = (const T *)items; count > 0; count--) T##_keep(x++); \
+  } \
+  MOS_LOCAL void T##_drop_all(void *items, uint32_t count) { \
+    for (T *x = (T *)items; count > 0; count--) T##_drop(x++); \
+  } \
+  static const mos_type T##_type = {sizeof(T), T##_keep_all, T##_drop_all};
 
-MOS_NORETURN MOS_COLD void mos_stop(const char *message, size_t bytes, mos_at at);
+// Frees a block whose contents can lead to others of its kind, however deep they are inside each other: calls `free(block, how)` at once, or later when
+// too many such calls are active already, because each needs a piece of the stack.
+typedef void mos_freeing(void *block, const void *how);
+void mos_free_deep(void *block, const void *how, mos_freeing *free);
+
+// A counted box for a part of a type that contains itself, such as `indirect` cases of an enum. Declare T_keep and T_drop before.
+#define MOS_BOX(Name, T) \
+  typedef struct Name##_data { \
+    uint32_t owners; \
+    T value; \
+  } *Name; \
+  MOS_INLINE Name Name##_new(const T *given) { \
+    Name b = (Name)mos_alloc(sizeof *b); \
+    b->owners = 1; \
+    b->value = *given; \
+    return b; \
+  } \
+  MOS_INLINE Name Name##_keep(Name b) { \
+    mos_keep(b); \
+    return b; \
+  } \
+  MOS_LOCAL void Name##_free(void *block, const void *how) { \
+    MOS_UNUSED(how); \
+    T##_drop(&((Name)block)->value); \
+    mos_free(block, sizeof(struct Name##_data)); \
+  } \
+  MOS_INLINE void Name##_drop(Name b) { \
+    if (mos_left(b)) mos_free_deep(b, NULL, Name##_free); \
+  } \
+  /* What is in it, to change, after making the slot its only owner. */ \
+  MOS_INLINE T *Name##_change(Name *slot) { \
+    Name b = *slot; \
+    if (b->owners != 1) { \
+      T##_keep(&b->value); \
+      *slot = Name##_new(&b->value); \
+      Name##_drop(b); \
+    } \
+    return &(*slot)->value; \
+  }
+
+// Stopping -----------------------------------------------------------------------------------------------------------
+// Each ends the program with a code of appendix E of the specification, a message, the place in the source, and the number of the turn. Checks
+// jump to them, so a check costs one compare, one branch and a call that never returns.
+
+MOS_NORETURN MOS_COLD void mos_stop(const char *code, const char *message, size_t bytes, mos_at at);
+MOS_NORETURN MOS_COLD void mos_stop_text(const char *code, const char *message, mos_at at); // for messages known when compiling
 MOS_NORETURN MOS_COLD void mos_stop_overflow(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_zero(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_shift(mos_at at);
-MOS_NORETURN MOS_COLD void mos_stop_range(mos_at at);
+MOS_NORETURN MOS_COLD void mos_stop_range(double x, mos_at at);
+MOS_NORETURN MOS_COLD void mos_stop_deep(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_index(int32_t index, uint32_t count, mos_at at);
-MOS_NORETURN MOS_COLD void mos_stop_text(const char *message, mos_at at); // for messages known when compiling
+
+// At the start of functions that can call themselves, also through others: stops before the stack is full. The library sets the lowest address that
+// may be used; without it nothing is checked.
+extern const char *mos_stack_end;
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+#define MOS_CHECK_DEPTH(at) \
+  do { \
+    if (MOS_UNLIKELY((const char *)__builtin_frame_address(0) < mos_stack_end)) mos_stop_deep(at); \
+  } while (0)
+#elif defined(_MSC_VER)
+#define MOS_CHECK_DEPTH(at) \
+  do { \
+    char here; \
+    if ((const char *)&here < mos_stack_end) mos_stop_deep(at); \
+  } while (0)
+#else // the engine that runs WebAssembly has a stack of its own, and stops the program itself
+#define MOS_CHECK_DEPTH(at) ((void)0)
+#endif
 
 // Optionals of plain values ------------------------------------------------------------------------------------------
 
@@ -119,9 +191,14 @@ MOS_NORETURN MOS_COLD void mos_stop_text(const char *message, mos_at at); // for
     bool has; \
   } Name
 
+MOS_OPTIONAL(mos_opt_i8, int8_t);
+MOS_OPTIONAL(mos_opt_i16, int16_t);
 MOS_OPTIONAL(mos_opt_i32, int32_t);
 MOS_OPTIONAL(mos_opt_i64, int64_t);
-MOS_OPTIONAL(mos_opt_u32, uint32_t); // `char?` and `Color?`
+MOS_OPTIONAL(mos_opt_u8, uint8_t);
+MOS_OPTIONAL(mos_opt_u16, uint16_t);
+MOS_OPTIONAL(mos_opt_u32, uint32_t); // `char?` and `Color?` too
+MOS_OPTIONAL(mos_opt_u64, uint64_t);
 MOS_OPTIONAL(mos_opt_f64, double);
 // `bool?` is a `uint8_t` with 2 for `none`, and enums without payloads use MOS_NO_CASE.
 #define MOS_NO_BOOL 2
@@ -142,6 +219,7 @@ MOS_INLINE uint32_t mos_hash_and(uint32_t h, uint32_t next) {
 }
 MOS_INLINE uint32_t mos_hash_f64(double x) {
   uint64_t bits;
+  if (x != x) return 1; // every NaN is the same key
   x += 0.0; // -0.0 equals 0.0
   memcpy(&bits, &x, sizeof bits);
   return mos_hash_u64(bits ^ bits >> 32);

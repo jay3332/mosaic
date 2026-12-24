@@ -1,0 +1,219 @@
+> tree 
+Scroll
+  Column
+    Column
+      Flow
+        Column
+          Text font=token 21 text="To do" role=heading level=1
+          Text text="All done"
+      Row
+        Column
+          Row
+            TextInput label="New item" id="input" value="" placeholder="What needs doing?"
+        Row role=button disabled=true
+          Text text="Add"
+      Row role=radio_group label="Show"
+        Box background=token 3 shadow=token 6 color=token 7 role=radio label="All" checked=on
+          Text text="All"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Open" checked=off
+          Text text="Open"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Done" checked=off
+          Text text="Done"
+      Column
+        Box
+          Icon
+        Box
+        Text font=token 8 text="Nothing here" role=heading level=3
+        Text text="Items you add show up in this list."
+        Box
+> type "New item" "Buy milk"
+> click Add
+  storage todos = [{"id":"inszbn1uaxjp","text":"Buy milk","done":false}]
+> type "New item" "Call Ana"
+> send submit "New item"
+  storage todos = [{"id":"inszbn1uaxjp","text":"Buy milk","done":false},{"id":"v4i94lythdcl","text":"Call Ana","done":false}]
+> click "Buy milk"
+  storage todos = [{"id":"inszbn1uaxjp","text":"Buy milk","done":true},{"id":"v4i94lythdcl","text":"Call Ana","done":false}]
+> tree 
+Scroll
+  Column
+    Column
+      Flow
+        Column
+          Text font=token 21 text="To do" role=heading level=1
+          Text text="1 left"
+      Row
+        Column
+          Row
+            TextInput label="New item" id="input" value="" placeholder="What needs doing?"
+        Row role=button disabled=true
+          Text text="Add"
+      Row role=radio_group label="Show"
+        Box background=token 3 shadow=token 6 color=token 7 role=radio label="All" checked=on
+          Text text="All"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Open" checked=off
+          Text text="Open"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Done" checked=off
+          Text text="Done"
+      Column role=list
+        Row role=list_item
+          Row role=checkbox label="Buy milk" checked=on opacity=0.6
+            Box background=token 31 border_color=token 31
+              Icon
+            Column
+              Text text="Buy milk"
+          Box role=button label="Edit Buy milk"
+            Icon data=icon(pencil 24)
+            Layer
+              Row
+                Text text="Edit Buy milk"
+          Box role=button label="Delete Buy milk"
+            Icon data=icon(trash 24)
+            Layer
+              Row
+                Text text="Delete Buy milk"
+        Row role=list_item
+          Row role=checkbox label="Call Ana" checked=off opacity=1
+            Box background=token 3 border_color=token 28
+            Column
+              Text text="Call Ana"
+          Box role=button label="Edit Call Ana"
+            Icon data=icon(pencil 24)
+            Layer
+              Row
+                Text text="Edit Call Ana"
+          Box role=button label="Delete Call Ana"
+            Icon data=icon(trash 24)
+            Layer
+              Row
+                Text text="Delete Call Ana"
+      Row
+        Row role=button
+          Text text="Clear done"
+> click Open
+> click Done
+> click All
+> click "Edit Call Ana"
+> tree 
+Scroll
+  Column
+    Column
+      Flow
+        Column
+          Text font=token 21 text="To do" role=heading level=1
+          Text text="1 left"
+      Row
+        Column
+          Row
+            TextInput label="New item" id="input" value="" placeholder="What needs doing?"
+        Row role=button disabled=true
+          Text text="Add"
+      Row role=radio_group label="Show"
+        Box background=token 3 shadow=token 6 color=token 7 role=radio label="All" checked=on
+          Text text="All"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Open" checked=off
+          Text text="Open"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Done" checked=off
+          Text text="Done"
+      Column role=list
+        Row role=list_item
+          Row role=checkbox label="Buy milk" checked=on opacity=0.6
+            Box background=token 31 border_color=token 31
+              Icon
+            Column
+              Text text="Buy milk"
+          Box role=button label="Edit Buy milk"
+            Icon data=icon(pencil 24)
+            Layer
+              Row
+                Text text="Edit Buy milk"
+          Box role=button label="Delete Buy milk"
+            Icon data=icon(trash 24)
+            Layer
+              Row
+                Text text="Delete Buy milk"
+        Row role=list_item
+          Column
+            Row
+              TextInput label="Edit item" id="input" value="Call Ana" placeholder=""
+      Row
+        Row role=button
+          Text text="Clear done"
+> type "Edit item" "Call Ana now"
+> send submit "Edit item"
+  storage todos = [{"id":"inszbn1uaxjp","text":"Buy milk","done":true},{"id":"v4i94lythdcl","text":"Call Ana now","done":false}]
+> click "Clear done"
+  storage todos = [{"id":"v4i94lythdcl","text":"Call Ana now","done":false}]
+> tree 
+Scroll
+  Column
+    Column
+      Flow
+        Column
+          Text font=token 21 text="To do" role=heading level=1
+          Text text="1 left"
+      Row
+        Column
+          Row
+            TextInput label="New item" id="input" value="" placeholder="What needs doing?"
+        Row role=button disabled=true
+          Text text="Add"
+      Row role=radio_group label="Show"
+        Box background=token 3 shadow=token 6 color=token 7 role=radio label="All" checked=on
+          Text text="All"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Open" checked=off
+          Text text="Open"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Done" checked=off
+          Text text="Done"
+      Column role=list
+        Row role=list_item
+          Row role=checkbox label="Call Ana now" checked=off opacity=1
+            Box background=token 3 border_color=token 28
+            Column
+              Text text="Call Ana now"
+          Box role=button label="Edit Call Ana now"
+            Icon data=icon(pencil 24)
+            Layer
+              Row
+                Text text="Edit Call Ana now"
+          Box role=button label="Delete Call Ana now"
+            Icon data=icon(trash 24)
+            Layer
+              Row
+                Text text="Delete Call Ana now"
+  Layer
+    Column
+      Row pad_end=token 1 role=status
+        Text text="Cleared 1 done"
+> wait 4000
+> click "Delete Call Ana now"
+  storage todos = []
+> tree 
+Scroll
+  Column
+    Column
+      Flow
+        Column
+          Text font=token 21 text="To do" role=heading level=1
+          Text text="All done"
+      Row
+        Column
+          Row
+            TextInput label="New item" id="input" value="" placeholder="What needs doing?"
+        Row role=button disabled=true
+          Text text="Add"
+      Row role=radio_group label="Show"
+        Box background=token 3 shadow=token 6 color=token 7 role=radio label="All" checked=on
+          Text text="All"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Open" checked=off
+          Text text="Open"
+        Box background=#00000000 shadow=shadow() color=token 17 role=radio label="Done" checked=off
+          Text text="Done"
+      Column
+        Box
+          Icon
+        Box
+        Text font=token 8 text="Nothing here" role=heading level=3
+        Text text="Items you add show up in this list."
+        Box
+> end

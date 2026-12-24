@@ -1,0 +1,6 @@
+checked arithmetic           f114c62caba43ec9
+powers                       8e29a85fb4624e09
+shortest digits              1ac4ac5dbe0b93ef
+read digits                  0da5b4e25fb322ff
+fixed decimals               b8e4739cd93e969f
+whole numbers                d7da85c1364d6e1f

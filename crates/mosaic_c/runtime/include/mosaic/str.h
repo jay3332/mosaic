@@ -65,6 +65,12 @@ MOS_INLINE void mos_str_set(mos_str *slot, mos_str value) {
   mos_str_drop(old);
 }
 
+MOS_INLINE void mos_str_set_some(mos_str *slot, mos_str value) {
+  mos_str old = *slot;
+  *slot = value;
+  mos_str_drop_some(old);
+}
+
 mos_str mos_str_alloc(uint32_t bytes, uint32_t chars); // the text must be written before anything reads it
 mos_str mos_str_ascii(const char *text, uint32_t bytes);
 mos_str mos_str_utf8(const char *text, size_t bytes); // counts characters
@@ -109,6 +115,7 @@ mos_str mos_str_from(const mos_part *parts, uint32_t count);
 void mos_str_extend(mos_str *slot, const mos_part *parts, uint32_t count);
 #define MOS_FORMAT(...) mos_str_from((const mos_part[]){__VA_ARGS__}, (uint32_t)(sizeof((mos_part[]){__VA_ARGS__}) / sizeof(mos_part)))
 #define MOS_EXTEND(slot, ...) mos_str_extend(slot, (const mos_part[]){__VA_ARGS__}, (uint32_t)(sizeof((mos_part[]){__VA_ARGS__}) / sizeof(mos_part)))
+void mos_str_append(mos_str *slot, mos_str part); // the same with one string: `slot += part`
 mos_str mos_str_of_i64(int64_t x); // `"$x"`
 
 // std/core/text.mos and the text functions of std/core/numbers.mos ----------------------------------------------------

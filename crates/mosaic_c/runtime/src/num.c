@@ -297,7 +297,7 @@ static int big_bits(const big *b) {
 // Exactly `decimals` decimals ----------------------------------------------------------------------------------------
 
 mos_str mos_str_fixed(double x, int32_t decimals, mos_at at) {
-  if (decimals < 0 || decimals > 100) mos_stop_text("the number of decimals must be from 0 to 100", at);
+  if (decimals < 0 || decimals > 100) mos_stop_text("float.digits", "fixed() takes 0 to 100 digits", at);
   char text[416]; // 309 digits, a sign, a point and 100 decimals
   if (!(x - x == 0)) return mos_str_ascii(text, odd_number(text, x));
   uint64_t bits = bits_of(x);

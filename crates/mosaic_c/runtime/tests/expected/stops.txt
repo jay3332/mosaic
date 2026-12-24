@@ -1,0 +1,78 @@
+# 0
+stopped: int.overflow: the result is too large for its type, at stops.mos:101 in turn 1
+# 1
+stopped: int.overflow: the result is too large for its type, at stops.mos:102 in turn 1
+# 2
+stopped: int.overflow: the result is too large for its type, at stops.mos:103 in turn 1
+# 3
+stopped: int.overflow: the result is too large for its type, at stops.mos:104 in turn 1
+# 4
+stopped: int.overflow: the result is too large for its type, at stops.mos:105 in turn 1
+# 5
+stopped: int.divide_by_zero: division by 0, at stops.mos:106 in turn 1
+# 6
+stopped: int.divide_by_zero: division by 0, at stops.mos:107 in turn 1
+# 7
+stopped: int.overflow: the result is too large for its type, at stops.mos:108 in turn 1
+# 8
+stopped: int.overflow: the result is too large for its type, at stops.mos:109 in turn 1
+# 9
+stopped: int.overflow: the result is too large for its type, at stops.mos:110 in turn 1
+# 10
+stopped: int.overflow: the result is too large for its type, at stops.mos:111 in turn 1
+# 11
+stopped: int.overflow: the result is too large for its type, at stops.mos:112 in turn 1
+# 12
+stopped: int.overflow: the result is too large for its type, at stops.mos:113 in turn 1
+# 13
+stopped: int.overflow: the result is too large for its type, at stops.mos:114 in turn 1
+# 14
+stopped: int.overflow: the result is too large for its type, at stops.mos:115 in turn 1
+# 15
+stopped: int.overflow: the result is too large for its type, at stops.mos:116 in turn 1
+# 16
+stopped: int.overflow: the result is too large for its type, at stops.mos:117 in turn 1
+# 17
+stopped: int.overflow: the result is too large for its type, at stops.mos:118 in turn 1
+# 18
+stopped: int.overflow: the result is too large for its type, at stops.mos:119 in turn 1
+# 19
+stopped: int.divide_by_zero: division by 0, at stops.mos:120 in turn 1
+# 20
+stopped: int.shift: a shift by a negative amount, or by more bits than there are, at stops.mos:121 in turn 1
+# 21
+stopped: int.shift: a shift by a negative amount, or by more bits than there are, at stops.mos:122 in turn 1
+# 22
+stopped: int.shift: a shift by a negative amount, or by more bits than there are, at stops.mos:123 in turn 1
+# 23
+stopped: float.to_int: 2147483648 is not in the range of int, at stops.mos:124 in turn 1
+# 24
+stopped: float.to_int: 2147483647.5 is not in the range of int, at stops.mos:125 in turn 1
+# 25
+stopped: float.to_int: -2147483648.5 is not in the range of int, at stops.mos:126 in turn 1
+# 26
+stopped: float.to_int: NaN is not in the range of int, at stops.mos:127 in turn 1
+# 27
+stopped: float.to_int: Infinity is not in the range of int, at stops.mos:128 in turn 1
+# 28
+stopped: float.digits: fixed() takes 0 to 100 digits, at stops.mos:129 in turn 1
+# 29
+stopped: float.digits: fixed() takes 0 to 100 digits, at stops.mos:130 in turn 1
+# 30
+stopped: list.index: 3 is outside of a list with 3 items, at stops.mos:131 in turn 1
+# 31
+stopped: list.index: -1 is outside of a list with 3 items, at stops.mos:132 in turn 1
+# 32
+stopped: list.index: 5 is outside of a list with 3 items, at stops.mos:135 in turn 1
+# 33
+stopped: list.index: 4 is outside of a list with 3 items, at stops.mos:140 in turn 1
+# 34
+stopped: program.panic: the program says so, at stops.mos:143 in turn 1
+# 35
+stopped: program.too_deep: too many calls inside each other, at stops.mos:77 in turn 1
+# 36
+stopped: program.out_of_memory: out of memory in turn 1
+# 37
+stopped: list.too_long: a list has too many items in turn 1
+# 38
+stopped: turn.endless: watches keep changing what other watches look at in turn 1

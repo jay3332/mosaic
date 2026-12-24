@@ -1,0 +1,139 @@
+//! Things that take time: text, maps, sorting, numbers, trees, and functions as values.
+
+struct Word {
+  text: string
+  count: int
+}
+
+struct Body {
+  x: float
+  y: float
+  vx: float
+  vy: float
+  mass: float
+}
+
+/// Made of smaller ones.
+enum Expr {
+  case number(value: int)
+  case add(left: Expr, right: Expr)
+  case multiply(left: Expr, right: Expr)
+
+  func value() -> int = match self {
+    case number(value) => value
+    case add(left, right) => (left.value() + right.value()) % 10007
+    case multiply(left, right) => left.value() * right.value() % 10007
+  }
+}
+
+const syllables = ["ka", "to", "mi", "re", "su", "né", "lo", "vi"]
+
+func next(state: int) -> int = state * 2141 % 1000003
+
+func text(count: int) -> string {
+  var seed = 7
+  var out = ""
+  for i in 0..<count {
+    if i > 0 { out += " " }
+    seed = next(seed)
+    for _ in 0..seed % 3 {
+      seed = next(seed)
+      out += syllables[seed % syllables.count]
+    }
+  }
+  return out
+}
+
+func counted(words: List<string>) -> List<Word> {
+  var counts: Map<string, int> = [:]
+  for word in words { counts[word] = (counts[word] ?? 0) + 1 }
+  var out: List<Word> = []
+  for (text, count) in counts { out.push(Word(text: text, count: count)) }
+  return out.sorted_with((a, b) => if a.count == b.count { a.text.compare(b.text) } else { b.count.compare(a.count) })
+}
+
+func primes(limit: int) -> int {
+  var crossed: List<bool> = .filled(limit + 1, false)
+  var found = 0
+  for i in 2..limit {
+    if crossed[i] { continue }
+    found += 1
+    var k = i + i
+    while k <= limit {
+      crossed[k] = true
+      k += i
+    }
+  }
+  return found
+}
+
+/// How many characters must be added, removed or replaced.
+func distance(a: string, b: string) -> int {
+  let from = a.chars()
+  let to = b.chars()
+  var row = (0..to.count).map(i => i)
+  for i in 0..<from.count {
+    var corner = row[0]
+    row[0] = i + 1
+    for j in 0..<to.count {
+      let change = corner + if from[i] == to[j] { 0 } else { 1 }
+      corner = row[j + 1]
+      row[j + 1] = min(change, min(corner, row[j]) + 1)
+    }
+  }
+  return row[to.count]
+}
+
+func energy(count: int, steps: int) -> float {
+  var bodies = (0..<count).map(i => Body(x: float(i * 7 % 11), y: float(i * 5 % 13), vx: 0.0, vy: 0.0, mass: 1.0 + float(i % 3)))
+  for _ in 0..<steps {
+    for i in 0..<count {
+      for j in 0..<count {
+        if i == j { continue }
+        let dx = bodies[j].x - bodies[i].x
+        let dy = bodies[j].y - bodies[i].y
+        let square = dx * dx + dy * dy + 0.01
+        let pull = bodies[j].mass / (square * square.sqrt())
+        bodies[i].vx += dx * pull * 0.01
+        bodies[i].vy += dy * pull * 0.01
+      }
+    }
+    for i in 0..<count {
+      bodies[i].x += bodies[i].vx * 0.01
+      bodies[i].y += bodies[i].vy * 0.01
+    }
+  }
+  return bodies.fold(0.0, (sum, b) => sum + 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy))
+}
+
+func tree(depth: int, seed: int) -> Expr {
+  if depth == 0 { return .number(value: seed % 10) }
+  let left = tree(depth - 1, next(seed))
+  let right = tree(depth - 1, next(seed + depth))
+  return if seed % 2 == 0 { .add(left: left, right: right) } else { .multiply(left: left, right: right) }
+}
+
+func steps(count: int) -> List<(int) -> int> = (1..count).map(i => (x: int) => (x * 31 + i) % 1000003)
+func through(functions: List<(int) -> int>, start: int) -> int = functions.fold(start, (x, f) => f(x))
+
+component App {
+  state lines: List<string> = []
+
+  func run(size: int) {
+    let words = text(1000 * size).split(" ")
+    let best = counted(words)
+    lines = []
+    lines.push("${words.count} words, ${best.count} different, most often ${best.take(3).map(w => "${w.text} ${w.count}").join(", ")}")
+    lines.push("${primes(10000 * size)} primes")
+    lines.push("distance ${distance(text(20 * size), text(20 * size + 7).upper())}")
+    lines.push("energy ${energy(count: 20, steps: 10 * size).fixed(9)}")
+    lines.push("tree ${tree(depth: 10, seed: size).value()}")
+    let functions = steps(100)
+    lines.push("functions ${(1..size * 10).fold(1, (x, _) => through(functions, start: x))}")
+  }
+
+  Column(pad: 16px, gap: 8px) {
+    Box(role: .button, id: "run", on click => run(size: 10)) { Text("Run") }
+    for line in lines { Text(line) }
+  }
+}

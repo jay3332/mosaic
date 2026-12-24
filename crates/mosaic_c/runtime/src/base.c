@@ -11,7 +11,7 @@ const mos_type mos_plain8 = {8, NULL, NULL}, mos_plain16 = {16, NULL, NULL};
 
 static MOS_NORETURN MOS_COLD void no_memory(void) {
   static const char message[] = "out of memory";
-  mos_stop(message, sizeof message - 1, 0);
+  mos_stop("program.out_of_memory", message, sizeof message - 1, 0);
 }
 
 #if defined(MOS_COUNT_BLOCKS)
@@ -24,6 +24,7 @@ typedef struct {
 int64_t mos_blocks, mos_block_bytes, mos_blocks_made;
 
 void *mos_alloc(size_t size) {
+  if (size == 0) mos_stop_text("runtime.block", "a block without a size", 0); // some systems have no such thing
   block_head *b = malloc(sizeof *b + size);
   if (!b) no_memory();
   b->size = size, b->mark = MARK;
@@ -32,8 +33,8 @@ void *mos_alloc(size_t size) {
 }
 void mos_free(void *block, size_t size) {
   block_head *b = (block_head *)block - 1;
-  if (b->mark != MARK) mos_stop_text("a block was freed twice, or never made", 0);
-  if (b->size != size) mos_stop_text("a block was freed with another size", 0);
+  if (b->mark != MARK) mos_stop_text("runtime.block", "a block was freed twice, or never made", 0);
+  if (b->size != size) mos_stop_text("runtime.block", "a block was freed with another size", 0);
   b->mark = 0;
   mos_blocks--, mos_block_bytes -= (int64_t)size;
   free(b);
@@ -45,7 +46,7 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
   mos_free(block, old_size);
   return to;
 }
-#elif defined(MOS_POOLS)
+#elif !defined(MOS_PLAIN_MALLOC)
 #include "pools.h"
 #else
 void *mos_alloc(size_t size) {
@@ -67,28 +68,83 @@ void mos_free(void *block, size_t size) {
 
 // Stopping -----------------------------------------------------------------------------------------------------------
 
-void mos_stop(const char *message, size_t bytes, mos_at at) {
-  static bool stopping;
+static bool stopping;
+const char *mos_stack_end;
+
+void mos_start(const mos_app *app) {
+  mos_program = app;
+  stopping = false;
+}
+
+void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
   if (stopping) abort(); // while saying why it stops
   stopping = true;
   const char *file = NULL;
   if (mos_program && at) file = mos_program->files[at >> 20];
-  mos_stopped(message, bytes, file, at & 0xFFFFF, mos_turn);
+  mos_stopped(code, message, bytes, file, at & 0xFFFFF, mos_turn);
   abort();
 }
 
-void mos_stop_text(const char *message, mos_at at) { mos_stop(message, strlen(message), at); }
-void mos_stop_overflow(mos_at at) { mos_stop_text("the result is too large for its type", at); }
-void mos_stop_zero(mos_at at) { mos_stop_text("division by zero", at); }
-void mos_stop_shift(mos_at at) { mos_stop_text("shift by a negative amount or by more bits than there are", at); }
-void mos_stop_range(mos_at at) { mos_stop_text("the number is out of range for `int`", at); }
+void mos_stop_text(const char *code, const char *message, mos_at at) { mos_stop(code, message, strlen(message), at); }
+void mos_stop_overflow(mos_at at) { mos_stop_text("int.overflow", "the result is too large for its type", at); }
+void mos_stop_zero(mos_at at) { mos_stop_text("int.divide_by_zero", "division by 0", at); }
+void mos_stop_shift(mos_at at) { mos_stop_text("int.shift", "a shift by a negative amount, or by more bits than there are", at); }
+void mos_stop_deep(mos_at at) { mos_stop_text("program.too_deep", "too many calls inside each other", at); }
+
+void mos_stop_range(double x, mos_at at) {
+  char text[MOS_NUMBER_ROOM + 32];
+  size_t n = mos_write_f64(text, x);
+  memcpy(text + n, " is not in the range of int", 27);
+  mos_stop("float.to_int", text, n + 27, at);
+}
 
 void mos_stop_index(int32_t index, uint32_t count, mos_at at) {
-  char text[80] = "index ";
-  char *p = text + 6;
+  char text[80];
+  char *p = text;
   p += mos_write_i64(p, index);
-  memcpy(p, " is out of range: there are ", 28), p += 28;
+  memcpy(p, " is outside of a list with ", 27), p += 27;
   p += mos_write_u64(p, count);
   memcpy(p, " items", 6), p += 6;
-  mos_stop(text, (size_t)(p - text), at);
+  mos_stop("list.index", text, (size_t)(p - text), at);
+}
+
+// Deep values ---------------------------------------------------------------------------------------------------------
+
+enum { DEEPEST = 100 };
+typedef struct {
+  void *block;
+  const void *how;
+  mos_freeing *free;
+} freeing;
+static freeing *waiting;
+static uint32_t waiting_count, waiting_room, depth;
+
+static MOS_COLD void free_later(freeing one) {
+  if (waiting_count == waiting_room) {
+    uint32_t room = waiting_room ? waiting_room * 2 : 16;
+    waiting = waiting ? mos_realloc(waiting, waiting_room * sizeof *waiting, room * sizeof *waiting) : mos_alloc(room * sizeof *waiting);
+    waiting_room = room;
+  }
+  waiting[waiting_count++] = one;
+}
+
+static MOS_COLD void free_waiting(void) {
+  while (waiting_count) {
+    freeing one = waiting[--waiting_count];
+    depth = 1;
+    one.free(one.block, one.how);
+    depth = 0;
+  }
+  mos_free(waiting, waiting_room * sizeof *waiting);
+  waiting = NULL, waiting_room = 0;
+}
+
+void mos_free_deep(void *block, const void *how, mos_freeing *free) {
+  if (MOS_UNLIKELY(depth == DEEPEST)) {
+    free_later((freeing){block, how, free});
+    return;
+  }
+  depth++;
+  free(block, how);
+  if (--depth == 0 && MOS_UNLIKELY(waiting != NULL)) free_waiting();
 }

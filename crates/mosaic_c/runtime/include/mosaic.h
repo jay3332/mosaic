@@ -6,6 +6,12 @@
 #ifndef MOSAIC_H
 #define MOSAIC_H
 
+// Compilers for C++ know `T x[]` at the end of a struct too, but say that it isn't in the standard.
+#if defined(__cplusplus) && defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+#endif
+
 #include "mosaic/abi.h"
 #include "mosaic/map.h"
 #include "mosaic/str.h"
@@ -41,7 +47,15 @@ typedef struct mos_font {
   bool italic, tabular;
 } mos_font;
 
-typedef struct mos_image_data *mos_image; // counted, made by the library
+typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library
+void mos_image_free(mos_image image);
+MOS_INLINE mos_image mos_image_keep(mos_image image) {
+  mos_keep(image);
+  return image;
+}
+MOS_INLINE void mos_image_drop(mos_image image) {
+  if (mos_left(image)) mos_image_free(image);
+}
 
 typedef struct mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
 typedef struct mos_stops_data *mos_stops;       // MOS_LIST(mos_stops, mos_stop_at, …)
@@ -136,6 +150,15 @@ enum {
   MOS_SLOT,   // `as.u32` is a slot of this layer, set with mos_set_…
 };
 
+#define MOS_PROP_F32(prop, x) {prop, MOS_CONST, 0, 0, {.f32 = (x)}}
+#define MOS_PROP_I32(prop, x) {prop, MOS_CONST, 0, 0, {.i32 = (x)}}
+#define MOS_PROP_U32(prop, x) {prop, MOS_CONST, 0, 0, {.u32 = (x)}} // bool, enums, colors
+#define MOS_PROP_EXTENT(prop, tag, x) {prop, MOS_CONST, tag, 0, {.f32 = (x)}}
+#define MOS_PROP_LARGE(prop, constant) {prop, MOS_LARGE, 0, 0, {.u32 = (constant)}}
+#define MOS_PROP_TOKEN(prop, token) {prop, MOS_TOKEN, 0, 0, {.u32 = (token)}}
+#define MOS_PROP_LENGTH_TOKEN(prop, token) {prop, MOS_TOKEN, MOS_EXTENT_LENGTH, 0, {.u32 = (token)}}
+#define MOS_PROP_SLOT(prop, slot) {prop, MOS_SLOT, 0, 0, {.u32 = (slot)}}
+
 // Conditions, each followed by its parts: MOS_WHEN_ALL with count 2 is followed by two conditions.
 typedef struct mos_cond {
   uint8_t what;  // MOS_WHEN_…
@@ -168,8 +191,8 @@ typedef uint32_t mos_node; // 0 is none. Numbers of removed nodes may be used ag
 
 // A new node inside `parent`, before the node `before` or at the end.
 mos_node mos_node_new(mos_node parent, mos_node before, uint32_t kind, mos_style *style);
-// Another style over those the node has. Layers are counted from 1; 0 is the style it was made with.
-void mos_node_layer(mos_node node, mos_style *style);
+// Another style over those the node has. Gives the number of this layer: 0 is the style that the node was made with, and the next one 1.
+uint32_t mos_node_layer(mos_node node, mos_style *style);
 // Moves a node before another child of its parent, or to the end.
 void mos_node_move(mos_node node, mos_node before);
 // Takes a node and all inside away.
@@ -207,6 +230,14 @@ void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, voi
 
 // The node is the root of a component that asks for its size: after a layout that changed it, mos_resized is called.
 void mos_node_watch_size(mos_node node, void *cx);
+
+// `claim()` in a gesture that the node has: from now on what is pressed on the node belongs to it alone.
+void mos_node_claim(mos_node node);
+
+// A Column with `lazy`: during layout the library calls `items` for the part of its items that must exist, then mos_settle.
+void mos_node_lazy(mos_node node, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx);
+// `taken` of the items were taken out at `at`, and `put` others put in their place.
+void mos_node_splice(mos_node node, uint32_t at, uint32_t taken, uint32_t put);
 
 // `draw`. Called while painting, and only looks at the program.
 typedef struct mos_canvas mos_canvas;
@@ -251,8 +282,8 @@ double mos_child_natural_width(mos_child child);
 typedef struct mos_task mos_op;
 void mos_op_dropped(mos_op *op);
 
-double mos_time(void);                         // ms since some moment; never goes back. For timers
-double mos_clock_now(void);                    // ms since 1970
+double mos_time(void);                         // ms since some moment; never goes back, and stands still during a turn. For timers
+double mos_clock_now(void);                    // ms since 1970, when the turn began
 double mos_clock_utc_offset(double at);        // ms
 void mos_clock_frame(mos_op *op);              // result: double, ms since the frame before
 double mos_random_float(void);                 // 0 up to 1
@@ -293,6 +324,10 @@ void mos_files_write(mos_op *op, mos_str path, mos_str text);
 void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data);
 void mos_files_remove(mos_op *op, mos_str path);
 void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
+void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
+void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
+void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
+void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // bool
 
 // Unicode, for text that isn't ASCII ------------------------------------------------------------------------------------
 
@@ -342,8 +377,10 @@ typedef struct mos_app {
 // `main` of a program is `return mos_main(&app, argc, argv);`.
 int mos_main(const mos_app *app, int argc, char **argv);
 
-// Says why the program stops and ends it; tests may leave with longjmp. `file` is null when the place isn't known.
-MOS_NORETURN void mos_stopped(const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn);
+// Says why the program stops, with a code of appendix E of the specification, and ends it. `file` is null when the place isn't known.
+MOS_NORETURN void mos_stopped(const char *code, const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn);
+// Builds with MOS_DEVELOP: something that people should know of.
+void mos_warned(const char *code, const char *message, const char *file, uint32_t line);
 
 // What the library calls in the program ---------------------------------------------------------------------------------
 
@@ -359,11 +396,12 @@ struct mos_frame *mos_window_open(uint32_t window, mos_node root, const mos_surr
 void mos_window_closed(struct mos_frame *window);      // removes everything in it
 void mos_surroundings_set(struct mos_frame *window, const mos_surroundings *around); // then mos_settle
 void mos_settle(void);   // ends a turn: resumes tasks, starts watches, updates views
-void mos_resized(void *cx, mos_size size);             // after a layout, for each root that asked; then mos_settle
-bool mos_mounted(void);  // after a layout: runs `mount` and `appear` of what is new. True when something ran and may need another layout
+// After a layout, in tree order, for each root that asked and has another size; then the `resize` handlers of nodes, and then mos_settle, all in one turn.
+void mos_resized(void *cx, mos_size size);
+bool mos_mounted(void);  // after a layout without new sizes: a turn with `mount` and `appear` of what is new. True when something ran and may need another layout
 void mos_finished(mos_op *op, void *result);           // moves the result out of `result`; a whole turn
 double mos_wake_at(void);                              // when the next timer is due, by mos_time, or infinity
-void mos_wake(double now); // a turn for each timer that is due by then
+void mos_wake(double now); // a turn for each timer that is due by then, but not for those that these turns start
 void mos_end(void);        // removes services and everything that is left, for tests that look for leaks
 
 extern const mos_app *mos_program;
@@ -371,6 +409,10 @@ extern uint32_t mos_turn; // counts from 1
 
 #ifdef __cplusplus
 }
+#endif
+
+#if defined(__cplusplus) && defined(__GNUC__)
+#pragma GCC diagnostic pop
 #endif
 
 #endif
