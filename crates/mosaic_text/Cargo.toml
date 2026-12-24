@@ -10,7 +10,7 @@ repository.workspace = true
 [features]
 default = ["shaping"]
 # Complex scripts, ligatures and right-to-left text. Without it: character map, kerning and mark placement,
-# which is right for Latin, Greek, Cyrillic and CJK, and about 600 kB smaller.
+# which is right for Latin, Greek, Cyrillic and CJK, and about 550 kB smaller.
 shaping = ["dep:harfrust", "dep:unicode-bidi"]
 
 [dependencies]

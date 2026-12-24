@@ -4,8 +4,8 @@ mod block;
 mod edit;
 mod lines;
 mod runs;
-#[cfg(all(test, feature = "shaping"))]
-pub(crate) mod tests;
+#[cfg(test)]
+mod tests;
 
 pub use edit::{Affinity, Cursor};
 pub use lines::Line;

@@ -9,7 +9,7 @@
 //! # Features
 //!
 //! `shaping` (on by default) follows every rule of a font: ligatures, contextual forms, right-to-left and Indic
-//! scripts. Without it an app is about 600 kB smaller and lays all text out from left to right, with kerning and
+//! scripts. Without it an app is about 550 kB smaller and lays all text out from left to right, with kerning and
 //! accents, which is right for Latin, Greek, Cyrillic, Chinese, Japanese and Korean.
 
 pub mod assets;
