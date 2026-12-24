@@ -37,3 +37,4 @@ done
 until adb shell pm path android > /dev/null 2>&1; do sleep 1; done
 adb shell input keyevent KEYCODE_MENU
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r') after $SECONDS seconds"
+grep -i vsync "$log" || true

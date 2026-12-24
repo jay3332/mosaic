@@ -123,5 +123,6 @@ echo "10 seconds of waiting: $(($(used) - before)) ms of work" | tee -a "$out/he
 adb shell dumpsys meminfo $hello | grep -E "^ *(Native Heap|Dalvik Heap|Graphics|GL|EGL|Gfx|Code|TOTAL)" | tee -a "$out/hello.log"
 adb shell am force-stop $hello
 
+echo "the display: $(adb shell dumpsys display | grep -oE '(fps|refreshRate|vsyncRate)[ =][0-9.]+' | sort | uniq -c | tr -s ' \n' ' ')"
 timeout 900 adb shell am instrument -w $hidden org.mosaic.probe.test/.Tests | tee "$out/results.log"
 grep -q "^all tests passed" "$out/results.log"

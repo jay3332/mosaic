@@ -1001,6 +1001,81 @@ fn unusual_windows() {
     }
 }
 
+/// The settings of the display, which the user changes while programs run. Those of before come back with the end.
+struct DisplaySettings;
+
+impl DisplaySettings {
+    fn resolution(width: u32, height: u32) -> bool {
+        // SAFETY: a valid structure, which says which parts of it are filled in.
+        unsafe {
+            let mut mode: DEVMODEW = std::mem::zeroed();
+            mode.dmSize = size_of::<DEVMODEW>() as u16;
+            (mode.dmPelsWidth, mode.dmPelsHeight) = (width, height);
+            mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+            ChangeDisplaySettingsW(&raw const mode, CDS_FULLSCREEN) == DISP_CHANGE_SUCCESSFUL
+        }
+    }
+
+    /// So many steps above the scale that is recommended. The settings use this, which has no documentation.
+    fn scale(steps: u32) {
+        const SPI_SETLOGICALDPIOVERRIDE: u32 = 0x9f;
+        // SAFETY: no pointers.
+        unsafe { SystemParametersInfoW(SPI_SETLOGICALDPIOVERRIDE, steps, null_mut(), 1) };
+    }
+}
+
+impl Drop for DisplaySettings {
+    fn drop(&mut self) {
+        Self::scale(0);
+        // SAFETY: nothing means what is in the registry.
+        unsafe { ChangeDisplaySettingsW(std::ptr::null(), 0) };
+    }
+}
+
+#[test]
+fn the_display_gets_another_scale() {
+    let _alone = alone();
+    if in_wine() {
+        eprintln!("skipped: Wine has one scale");
+        return;
+    }
+    let _settings = DisplaySettings;
+    // Small ones only have 100 %.
+    if !DisplaySettings::resolution(1920, 1080) {
+        eprintln!("skipped: the display has no other resolution");
+        return;
+    }
+    let mut d = Desktop::start(&[]);
+    let first = d.scale;
+    for steps in [1, 2, 0] {
+        let before = d.scale;
+        DisplaySettings::scale(steps);
+        for _ in 0..100 {
+            // SAFETY: the window exists.
+            d.scale = unsafe { GetDpiForWindow(d.window) } as f32 / 96.0;
+            if d.scale != before {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if d.scale == before {
+            assert!(before == first, "it stays at {before}");
+            eprintln!("skipped: the display has no other scale than {before}");
+            return;
+        }
+        eprintln!("a scale of {}", d.scale);
+        // Everything is as large as before for the user.
+        let size = sized(d.px(480.0), d.px(320.0));
+        d.probe
+            .wait_for(&["Resized", &size, &format!("scale: {:?}", d.scale)]);
+        std::thread::sleep(Duration::from_secs(1));
+        d.place(None);
+        d.shows_probe(None);
+        screen(&format!("scale-{:?}", d.scale));
+    }
+    assert_eq!(d.scale, first);
+}
+
 #[test]
 fn screen_readers_find_the_window() {
     let _alone = alone();
