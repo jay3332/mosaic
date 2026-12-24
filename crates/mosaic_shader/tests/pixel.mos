@@ -1,0 +1,31 @@
+// A picture with everything that a shader can get: parameters of all kinds, and a token of the theme.
+
+export enum Look { case soft  case hard  case broken }
+
+func paint(at: Point, size: Size, time: Duration, low: Color, steps: int, style: Look, mask: uint32, high: Color) -> Color {
+  let x = at.x / size.width
+  let y = at.y / size.height
+  let wave = (x * 6.0 + time / 1s).sin() * 0.1
+  let share = (y + wave).clamp(0.0, 1.0)
+  let step = (share * float(steps)).floor()
+  if ((mask >> (step & 31)) & 1) == 0 { return low.faded(50%) }
+  return match style {
+    case soft => low.mix(high, 100% * share)
+    case hard => if step % 2 == 0 { low } else { high }
+    case broken => if step == 1 { panic("this step is broken") } else { high }
+  }
+}
+
+component Aurora {
+  property time: Duration
+  property low: Color
+  property steps: int
+  property style: Look
+  property mask: uint32
+
+  func pixel(at: Point, size: Size) -> Color = paint(at, size, time, low, steps, style, mask, color.accent)
+  Text("{pixel(Point(x: 0px, y: 0px), Size(width: 1px, height: 1px)).red}")
+}
+
+export func not_a_shader(at: Point) -> Color = #ffffff
+export func too_much(at: Point, size: Size) -> Color = #ffffff

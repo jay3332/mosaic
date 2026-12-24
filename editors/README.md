@@ -10,7 +10,7 @@
 | Websites | yes | | [below](#websites) |
 | Typst | yes | | [below](#typst) |
 
-Colors work without anything else. Completion, problems, renaming and formatting come from the language server, which is part of the `mosaic` program (`mosaic lsp`): put `mosaic` in your `PATH`.
+Colors work without anything else. Completion, problems, renaming and formatting come from the language server, which is part of the `mosaic` program (`mosaic lsp`): put `mosaic` in your `PATH`. Every other editor that speaks the Language Server Protocol can start it the same way, for files that end in `.mos`. Going to a definition in the standard library opens a copy that can only be read.
 
 ## Visual Studio Code
 
@@ -65,10 +65,21 @@ Copy `editors/sublime/mosaic.sublime-syntax` and `editors/sublime/Comments.tmPre
 ```json
 {
   "clients": {
-    "mosaic": { "enabled": true, "command": ["mosaic", "lsp"], "selector": "source.mosaic" }
+    "mosaic": {
+      "enabled": true,
+      "command": ["mosaic", "lsp"],
+      "selector": "source.mosaic",
+      "semantic_tokens": {
+        "component": "support.class.component.mosaic",
+        "state": "variable.other.state.mosaic",
+        "token": "support.type.property-name.mosaic"
+      }
+    }
   }
 }
 ```
+
+`"semantic_highlighting": true` beside `clients` turns on the colors that know what a name means.
 
 ## Websites
 
@@ -132,6 +143,6 @@ npm run build                                     # after any other
 npm test
 ```
 
-The tests compare all of them on every Mosaic file in the repository: they have to agree on what is a comment, a string and a keyword. Two of the tests need another program and are skipped without it: Neovim (`nvim`, or `NVIM_PROGRAM`) and the Python package `typst`.
+The tests compare all of them on every Mosaic file in the repository: they have to agree on what is a comment, a string and a keyword. Some of the tests need another program and are skipped without it: Neovim (`nvim`, or `NVIM_PROGRAM`), the Python package `typst`, and `mosaic` for those of the language server (built in `target/`, or `MOSAIC_PROGRAM`).
 
 When a word becomes a keyword or stops being one, change `grammar.js`, `queries/highlights.scm`, `textmate/build.mjs`, `highlightjs/mosaic.js` and `prism/mosaic.js`.

@@ -376,3 +376,98 @@ fn rendering_a_generic_component() {
     assert_valid(&p, Stage::Mono);
     assert_eq!(p.comps.raw[0].path, "Box<int>");
 }
+
+/// Tests use `TestClock` in the place of the clock, also when they don't name it.
+#[test]
+fn tests_keep_what_stands_in_for_the_platform() {
+    let mut b = Builder::new();
+    let service = b.program.services.push(Service {
+        name: "clock".into(),
+        span: Span::default(),
+        methods: vec![],
+        cells: vec![],
+        default: None,
+    });
+    for name in ["TestClock", "SlowClock"] {
+        let comp = b.component(name);
+        b.program.comps[comp].kind = CompKind::Service;
+        b.program.comps[comp].implements = Some(Implements {
+            service,
+            methods: vec![],
+            cells: vec![],
+        });
+    }
+    let without = b.finish();
+    let mut with = without.clone();
+    let mut b = Builder::new();
+    b.program = without.clone();
+    let test = b.func("test", &[], T::VOID, |_| steps(vec![]));
+    with.funcs = b.finish().funcs;
+    with.tests.push(Test {
+        name: "t".into(),
+        func: test,
+        span: Span::default(),
+    });
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    for (program, kept) in [(without, &[][..]), (with, &["TestClock"])] {
+        let p = mono_with(program, &options).unwrap();
+        let names: Vec<&str> = p.comps.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, kept);
+    }
+}
+
+/// Opaque types have their arguments only in their names. What generic code calls `Lanes<T>` is the `Lanes<int>` of the code around it.
+#[test]
+fn opaque_types_of_generic_code() {
+    let mut b = Builder::new();
+    let mut lanes = |name: &str| {
+        let id = b.program.opaques.push(Opaque {
+            name: name.into(),
+            foreign: None,
+            close: None,
+        });
+        b.ty(Ty::Opaque(id))
+    };
+    let [general, ints, floats] = ["Lanes<T>", "Lanes<int>", "Lanes<float32>"].map(&mut lanes);
+    let least = b.intrinsic("lanes.min", &[("a", general), ("b", general)], general);
+    b.generics(least, &["K", "T"]);
+    let params = vec![b.param(0, "K"), b.param(1, "T")];
+    let call = |func, types, a: Expr, ty| {
+        Expr::new(
+            ExprKind::Call(func, types, vec![a.clone(), a]),
+            ty,
+            Span::default(),
+        )
+    };
+    let twice = b.func("twice", &[("a", general), ("b", general)], general, |f| {
+        call(least, params, f.param(0), general)
+    });
+    b.generics(twice, &["K", "T"]);
+    b.func("main", &[("a", ints), ("b", floats)], ints, |f| {
+        let of_floats = call(twice, vec![T::BOOL, T::FLOAT32], f.param(1), floats);
+        let of_ints = call(twice, vec![T::BOOL, T::INT], f.param(0), ints);
+        block(vec![discard(of_floats)], of_ints)
+    });
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::default()
+    };
+    let p = mono_with(b.finish(), &options).unwrap();
+    let mut types: Vec<String> = p
+        .funcs
+        .iter()
+        .map(|f| format!("{}: {}", f.name, print::ty(&p, f.ret)))
+        .collect();
+    types.sort();
+    let expected = [
+        "lanes.min<bool, float32>: Lanes<float32>",
+        "lanes.min<bool, int>: Lanes<int>",
+        "main: Lanes<int>",
+        "twice<bool, float32>: Lanes<float32>",
+        "twice<bool, int>: Lanes<int>",
+    ];
+    assert_eq!(types, expected);
+}

@@ -1,0 +1,61 @@
+# mosaic_package
+
+Packages from folders and Git repositories, their versions, and `mosaic.lock`. Chapter 7 of the specification has the rules.
+
+```rust
+use mosaic_package::{Place, Resolver, Store, default_cache};
+
+let resolver = Resolver {
+    store: Store { cache: default_cache(), offline: false },
+    save_lock: true,
+};
+let found = resolver.packages(folder, &mut sources);        // All packages of a program, or diagnostics.
+resolver.add(folder, &Place::parse("github.com/ana/charts@2")?, None, &mut sources)?;
+resolver.update(folder, &[], false, &mut sources)?;         // To the newest versions that are compatible.
+resolver.remove(folder, &["charts"], &mut sources)?;
+```
+
+`Sources` is where texts of files go, so that the caller can show them with a message. The checker makes modules out of what `packages` gives; the command shows what `add`, `update` and `remove` changed.
+
+## What is where
+
+```
+~/.cache/mosaic/                 or the folder that the system has for this, or `$MOSAIC_CACHE`
+  packages/charts-1f0c2b9a4d11/  a repository: the end of its address, and a hash of all of it
+    2.1.0                        the commit that the tag named
+    2.1.0-9b1d6c3a5e7f/          the files of a commit
+    2.1.0-9b1d6c3a5e7f.commit    a note: the commit, the hash, the folder, and a stamp
+    lock                         held by who writes here
+  work/                          what isn't finished
+```
+
+- **Nothing to do is cheap.** The stamp is made of the names, sizes and times of all files. While it fits, no file is read. Otherwise they are hashed, and fetched again only if the hash is another one.
+- **A folder never changes.** Files are written in `work/` and moved to their place when all are there; then comes the note, without which the folder doesn't count. If somebody has changed files, the right ones get another folder, because a process may be reading the old one, which goes away after a day.
+- **Stopping is fine at any moment.** What a killed process leaves in `work/` is removed by the next one that is alone there.
+- **Several at once are fine.** Readers need no lock. Who fetches from the same repository waits for the other, so nothing is fetched twice.
+
+## What a repository can't do
+
+It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules, no other protocols than `https`, `http`, `ssh`, `git` and `file`. It never asks for a password.
+
+| Limit | |
+|---|---|
+| Files in a version | 20,000 |
+| All files together | 256 MiB |
+| Length of a path | 160 bytes |
+| What is downloaded | 512 MiB |
+
+A version is refused if one of its paths can't exist on every system: names such as `con` or `a:b`, a dot or a space at the end, two that differ only in upper and lower case. Links, submodules and everything whose name starts with a dot are left out, and don't count for the hash.
+A package from the network can't have a dependency with a `file://` address.
+
+## Changing `mosaic.toml`
+
+`edit` changes the text and nothing else: comments, order, spaces and line breaks stay. The five ways to write a dependency are understood. The result is read again and compared with what was wanted; if it isn't the same, nothing is written and the message says so.
+
+`add` and `update` write the file only if the packages could be found with it. If somebody else changes it in the meantime, they start again with the new text.
+
+## Tests
+
+`cargo test -p mosaic_package` needs `git`, but no network: the repositories are folders. It also kills processes that fetch, runs several at once, and answers as a server that sends too much.
+
+`cargo run --release -p mosaic_package --example idle <folder>` measures how long it takes to find that there is nothing to do: 0.35 ms for five packages with 500 files.

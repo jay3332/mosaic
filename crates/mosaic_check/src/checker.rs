@@ -20,6 +20,7 @@ use crate::finish::Broken;
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, SemanticIndex};
 use crate::lang::Lang;
+use crate::look::{Here, Look, Looked, look};
 use crate::project::Project;
 use crate::tokens::Tokens;
 
@@ -92,6 +93,10 @@ pub(crate) enum ServiceMember {
 /// Everything about the program that is being checked.
 pub(crate) struct Checker<'a> {
     pub project: &'a Project,
+    /// What an editor asks.
+    pub look: Look<'a>,
+    /// The answer.
+    pub here: Here,
     pub program: Program,
     pub diagnostics: Vec<Diagnostic>,
     pub index: SemanticIndex,
@@ -196,29 +201,16 @@ struct Flags {
 ///
 /// This always starts from the beginning, except that files which haven't changed aren't parsed again.
 pub fn check(project: &Project) -> Checked {
-    project.parse_all();
-    // WebAssembly has no threads. There the module says how large the one stack is.
-    #[cfg(target_family = "wasm")]
-    return Checker::new(project).run();
-    // Trees can be as deep as the parser allows, whatever thread this is called on.
-    #[cfg(not(target_family = "wasm"))]
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(STACK)
-            .spawn_scoped(scope, || Checker::new(project).run())
-            .expect("starting a thread")
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    })
+    let looked = look(project, &Look::default());
+    looked.expect("nothing stops it").checked
 }
 
-#[cfg(not(target_family = "wasm"))]
-const STACK: usize = 256 << 20;
-
 impl<'a> Checker<'a> {
-    pub fn new(project: &'a Project) -> Self {
+    pub fn new(project: &'a Project, look: Look<'a>) -> Self {
         Self {
             project,
+            look,
+            here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
             index: SemanticIndex::default(),
@@ -277,7 +269,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn run(mut self) -> Checked {
+    /// Does everything. `None` if it was stopped.
+    pub fn run(mut self) -> Option<Looked> {
         self.take_syntax();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
@@ -286,20 +279,28 @@ impl<'a> Checker<'a> {
         self.prepare_facts();
         self.bodies();
         self.component_bodies();
-        self.effects();
-        self.endless_copies();
-        self.constants();
-        self.unused_imports();
-        self.drop_shapes();
-        mosaic_ir::effects::compute(&mut self.program);
-        self.component_rules();
+        if self.is_stopped() {
+            return None;
+        }
+        // The rest is about the whole program.
+        if self.look.files.is_none() {
+            self.effects();
+            self.endless_copies();
+            self.constants();
+            self.unused_imports();
+            self.drop_shapes();
+            mosaic_ir::effects::compute(&mut self.program);
+            self.component_rules();
+        }
         self.index.finish();
         self.finish_diagnostics();
-        Checked {
+        let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,
             index: self.index,
-        }
+        };
+        let here = self.here;
+        Some(Looked { checked, here })
     }
 
     /// Facts at each place cost time, and only proofs for refinement types ask for them.

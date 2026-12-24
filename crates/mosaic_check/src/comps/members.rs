@@ -21,7 +21,8 @@ impl<'a> Checker<'a> {
         }
         // What was made for functions while they were checked is complete.
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
-            if self.comps[comp].sort != Sort::Made {
+            let is_looked_at = self.is_looked_at(self.comps[comp].module);
+            if self.comps[comp].sort != Sort::Made && is_looked_at && !self.is_stopped() {
                 self.member_code(comp);
             }
         }

@@ -243,11 +243,11 @@ export const motionOf = m => {
     ? { _ease: `cubic-bezier(${unit(m._1)},${m._2},${unit(m._3)},${m._4})`, _ms: m._0, _wait: wait, _spring: undefined }
     : { _ease: 'linear', _ms: 0, _wait: wait, _spring: undefined };
 };
-/** Turns a `Transition` that the program computed into the form above. `usual` is the theme's motion. */
+/** Turns a `Transition` that the program computed into the form above. `usual` is the theme's motion. A view with one has its opacity as `--fade`. */
 export const transitionOf = (t, usual) => {
   const m = t.$motion ? motionOf(t.$motion) : usual;
   return {
-    _look: { opacity: t.$opacity, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
+    _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
     _motion: { ...m, _wait: m._wait + t.$delay },
     _collapse: t.$collapse,
   };

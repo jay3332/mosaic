@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use mosaic_base::{Diagnostic, FileId, Span};
-use mosaic_syntax::token::TokenKind;
-
-use super::manifest::snake_case;
+use mosaic_package::{is_module_name, snake_case};
 
 /// A module of a package.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -51,22 +49,6 @@ fn collect(folder: &Path, prefix: &str, files: &mut Vec<ModuleFile>) -> io::Resu
         }
     }
     Ok(())
-}
-
-/// Whether a word can be a part of the path of a module: a name that starts with a lower-case letter.
-pub(super) fn is_module_name(word: &str) -> bool {
-    if !word.starts_with(|c: char| c.is_ascii_lowercase()) {
-        return false;
-    }
-    let lexed = mosaic_syntax::lex(FileId(0), word);
-    let mut tokens = lexed
-        .tokens
-        .iter()
-        .filter(|token| token.kind != TokenKind::Eof);
-    let is_name = tokens
-        .next()
-        .is_some_and(|token| token.kind.is_name() && token.span.len() as usize == word.len());
-    is_name && tokens.next().is_none()
 }
 
 /// Reports files whose paths aren't those of modules.

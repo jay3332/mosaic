@@ -2,62 +2,79 @@
 
 ## What comes for free
 
-- A view with `on click` is a control: it can be focused, reacts to Enter, Space and assistive technology, and shows a focus ring for keyboard users.
-- It needs a name: the text inside, or `label: "Close"`. Without one the program doesn't compile. Pictures too: `label: "Ana smiling"`, or `label: .decorative`.
-- Say what it is when it isn't a button: `role: .tab, selected: active`, `role: .checkbox, checked: on`. Library components do this already.
+- A view with `on click` is a control: it can be focused, reacts to Enter, Space and assistive technology, and shows a focus ring.
+- It must have a name: the text inside, or `label: "Close"`. Pictures too: `label: "Ana smiling"`, or `label: .decorative`.
+- Say so when it isn't a button: `role: .tab, selected: active`. Library components do.
 
 ## Events
 
-`on click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`.
+`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`.
+
+A card that opens with a click, and moves with a pointer or with Alt and an arrow key:
 
 ```mosaic
-component Seek {
-  property position: Ratio
-  event seek(to: Ratio)
+/// Where a key moves a card, or `none` if it is for somebody else.
+func way(k: Key) -> Direction? = match k.named {
+  case left if k.modifiers.alt => .left
+  case right if k.modifiers.alt => .right
+  case _ => none
+}
+
+component TaskCard {
+  property title: string
+  event open()
+  event put(by: Point)
+  event shift(to: Direction)
+  state held: Point? = none
+
   Box(
-    role: .slider, label: "Position", value_now: position * 100.0, value_min: 0.0, value_max: 100.0, focusable: true, height: 24px, align: .center, cursor: .pointer,
-    on drag(d) => seek(d.x_ratio),
-    on increment => seek(min(position + 5%, 100%)),
-    on decrement => seek(max(position - 5%, 0%)),
+    pad: space.md, radius: radius.md, background: color.surface_raised, border: color.line,
+    offset_x: held?.x ?? 0px, offset_y: held?.y ?? 0px, z: if held == none { 0 } else { 1 },
+    on click => open(),
+    on drag(d) {
+      held = if d.phase is .started | .moved { d.offset } else { none }
+      if d.phase is .ended { put(d.offset) }
+    },
     on key(k) {
-      if k.is(.right) { seek(min(position + 5%, 100%)) } else if k.is(.left) { seek(max(position - 5%, 0%)) } else { return false }
+      let to = way(k) else { return false }
+      shift(to)
       return true
     },
-  ) {
-    Box(height: 4px, width: position, align_self: .top_start, background: color.accent, radius: radius.full)
-  }
+  ) { title }
 }
 ```
 
 - The innermost view with `on click` gets the click. The ones around it don't.
-- A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it.
-- `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere. Put shortcuts of the whole app on its outermost view.
+- A `drag` goes from `.started`, which comes with the press, to `.ended`, also when it was only a click. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
+- A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
+- `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere. Shortcuts of the whole app belong on its outermost view.
 - Whatever can be done with a pointer must also work with the keyboard. `mosaic tree` reports what can't.
 
 ## Focus
 
 - Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
-- `autofocus: true` for the first field of a dialog or a search page, not on ordinary pages.
-- `focus.to("name")` with `consume focus` moves it to the view with `id: "name"` in this component, for example to the first field with a mistake.
-- Dialogs, sheets and menus take the focus and give it back by themselves.
-- Don't remove the ring. `focus_ring: .clear` is only for controls that show focus in another way.
+- `autofocus: true` is for the first field of a dialog or a search page.
+- `focus.to("name")` with `consume focus` moves it to the view with `id: "name"` in this component, such as the first field with a mistake.
+- Dialogs, sheets and menus take the focus and give it back.
 
 ## Words
 
 - Buttons say what happens: "Delete note", not "OK". Labels are nouns. Errors say what to do.
-- `live: .polite` on a text that changes makes assistive technology read it. `Toasts`, `ErrorNote` and `Field` do so.
+- `live: .polite` on a text that changes makes assistive technology read it.
 - `Heading(level: …)` in order: one 1 per page, then 2.
 
 ## Gestures of your own
+
+`drag` and `long_press` cover most needs. Offer another way too: not everyone can hold or swipe.
 
 ```mosaic
 gesture Hold {
   event done()
   consume clock
   state since: Instant = Instant(0.0)
-  when idle { on pointer_down(p) { since = clock.now()  go down } }
+  when idle { on pointer_down { since = clock.now(); go down } }
   when down {
-    on pointer_up(p) {
+    on pointer_up {
       if clock.now().since(since) > 500ms { done() }
       go idle
     }
@@ -66,12 +83,10 @@ gesture Hold {
 
 component Safe {
   event open()
-  Box(use Hold(on done => open()), role: .button, label: "Hold to open", pad: space.xl, background: color.surface_raised) { "Hold" }
+  Box(use Hold(on done => open()), role: .button, label: "Hold to open", pad: space.xl) { "Hold" }
 }
 ```
 
-- A gesture is a small machine: the first `when` is where it starts, `go name` changes the phase and ends the handler.
-- It sees every press on its view, together with clicks, drags and scrolling around it. `claim()` takes the press over: from then on nothing else gets it. A drawing surface claims in `pointer_down`, a swipe once the finger has moved 10px sideways.
-- When something else takes the press, the gesture goes back to its first phase by itself. Write `on pointer_cancel` only to clean up.
-
-Most needs are covered by `drag` and `long_press`. Offer another way too: not everyone can hold or swipe.
+- The first `when` is where it starts, `go name` changes the phase and ends the handler.
+- It sees every press on its view, as do clicks, drags and scrolling around it, until one of them takes it. `claim()` does that: a drawing surface in `pointer_down`, a swipe once the finger has moved 10px sideways.
+- When something else takes the press, the gesture goes back to its first phase.

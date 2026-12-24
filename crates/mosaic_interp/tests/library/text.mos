@@ -47,6 +47,9 @@ test "characters" {
   expect char.from_code(0x1f600) == '\u{1f600}'
   expect char.from_code(0xd800) == none
   expect char.from_code(-1) == none
+  expect 'é'.upper() == 'É' && 'É'.lower() == 'é' && '7'.upper() == '7'
+  expect 'ß'.upper() == 'ß' && "ß".upper() == "SS"
+  expect 'Σ'.lower() == 'σ'
 }
 
 test "values in texts" {

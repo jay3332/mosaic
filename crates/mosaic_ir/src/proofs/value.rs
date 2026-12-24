@@ -125,6 +125,7 @@ impl Loose {
             Rc::new(Bounds {
                 lo: a.lo.min(b.lo),
                 hi: a.hi.max(b.hi),
+                not: Bounds::not_either(a, b),
                 above: shared(&a.above, &b.above),
                 below: shared(&a.below, &b.below),
             })
@@ -223,7 +224,10 @@ impl Loose {
 impl State {
     /// What is known about a number, by naming what it is equal to.
     pub fn describe(&self, x: Lin) -> Rc<Bounds> {
-        let mut bounds = Bounds::within(self.lo(x), self.hi(x));
+        let mut bounds = Bounds {
+            not: self.is_not(x),
+            ..Bounds::within(self.lo(x), self.hi(x))
+        };
         if x.sym != ZERO {
             bounds.above.add(Edge {
                 to: x.sym,
@@ -253,7 +257,9 @@ impl State {
 
     /// Whether a value is one of those that `Loose` stands for at least by its bounds, and the same for all inside. Without symbols.
     pub fn is_within(value: &Loose, limit: &Loose) -> bool {
-        let inside = |a: &Bounds, b: &Bounds| b.lo <= a.lo && a.hi <= b.hi;
+        let inside = |a: &Bounds, b: &Bounds| {
+            b.lo <= a.lo && a.hi <= b.hi && b.not.is_none_or(|not| a.excludes(not))
+        };
         match (value, limit) {
             (Loose::Never, _) | (_, Loose::Any) => true,
             (Loose::Num(a), Loose::Num(b)) => inside(a, b),
@@ -378,7 +384,10 @@ impl<'p> Types<'p> {
     /// Adds what a refinement type says.
     fn limited(&self, state: &mut State, value: Val, known: &Loose, _base: TyId) -> Val {
         match (&value, known) {
-            (Val::Num(x), Loose::Num(b)) => state.assume_within(*x, b.lo, b.hi),
+            (Val::Num(x), Loose::Num(b)) => {
+                state.assume_within(*x, b.lo, b.hi);
+                state.assume_not(*x, b.not);
+            }
             (Val::Items { count, .. }, Loose::Items { count: b, .. }) => {
                 state.assume_within(*count, b.lo, b.hi);
             }
