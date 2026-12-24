@@ -122,7 +122,7 @@ img.ratio { width: fit-content; }
 .pic.w { max-width: none; }
 .R > .pic.fl, .B > .pic.fl { max-width: 100%; }
 .X > .pic.m, .Z > .pic.m { max-width: none; }
-.cover, .C > .pic.fl:not(.rel), .B > .pic.fl { contain: size; }
+.cover, :is(.B, .C) > .pic.fl:not(.rel) { contain: size; }
 .C > .pic.fl:not(.w, .icon), .C > .pic.fl.wr:not(.icon) { width: 100% !important; }
 .icon { contain: size; contain-intrinsic-size: var(--icon); }
 
@@ -249,7 +249,7 @@ Words used in the tables:
 | `.top_start` `.top` `.top_end` | `start` `center` `end` | `start` | `start` |
 | `.bottom_start` `.bottom` `.bottom_end` | `start` `center` `end` | `end` | `end` |
 
-`normal` stretches like `stretch`, but not pictures. For `align_self: .stretch`, an `Image` or `Icon` needs `--ay: start`, and `--ax: start` with `wr`; a `<canvas>` needs `--ay: stretch`.
+`normal` stretches like `stretch`, but not pictures. For `align_self: .stretch`, an `Image` or `Icon` needs `--ay: start`, and `--ax: start` with `wr`. An `Image` with `aspect` whose width is `.auto` and height its own needs `width: auto`. A `<canvas>` needs `--ay: stretch`.
 
 ### Containers
 

@@ -378,6 +378,10 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
                     if own(style.width) && matches!(style.height, Extent::Px(_)) {
                         x = "start";
                     }
+                    let ratio = image && style.aspect > 0.0;
+                    if ratio && style.width == Extent::Auto && own(style.height) {
+                        look.set("width", "auto");
+                    }
                 }
                 _ => {}
             }
