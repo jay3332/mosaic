@@ -7,6 +7,7 @@ that tests write.
 
 import base64
 import io
+import json
 import pathlib
 import re
 import sys
@@ -16,13 +17,28 @@ WIDTH = 120
 LINES = 60
 
 
+def crash(path):
+    """What macOS writes about a program that crashed: a line, and then everything as JSON."""
+    try:
+        about = json.loads(path.read_text(errors="replace").split("\n", 1)[1])
+        print(f"=== {path.name}: {about['procName']}, {about['exception']}, {about.get('asi')}")
+        thread = about["threads"][about["faultingThread"]]
+        for frame in thread["frames"][:40]:
+            image = about["usedImages"][frame["imageIndex"]].get("name")
+            print("   ", image, frame.get("symbol"), frame.get("sourceFile", ""), frame.get("sourceLine", ""))
+    except (KeyError, IndexError, ValueError) as error:
+        print(f"{path}: {error!r}")
+
+
 def show(folder):
     from PIL import Image
 
-    for path in sorted(pathlib.Path(folder).rglob("*")):
+    for path in sorted(pathlib.Path(folder).iterdir()):
         if path.suffix == ".log":
             lines = path.read_text(errors="replace").splitlines()
             print(f"=== {path.name}, {len(lines)} lines", *lines[-LINES:], sep="\n")
+        if path.suffix == ".ips":
+            crash(path)
         if path.suffix not in (".png", ".ppm", ".bmp") or not path.stat().st_size:
             continue
         try:

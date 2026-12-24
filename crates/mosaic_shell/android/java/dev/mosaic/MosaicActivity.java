@@ -360,9 +360,11 @@ public class MosaicActivity extends Activity
         int top = insets.getSystemWindowInsetTop();
         int right = insets.getSystemWindowInsetRight();
         int bottom = insets.getSystemWindowInsetBottom();
-        // The keyboard counts as part of the bars, but not of those that stay.
-        int bar = Math.min(bottom, insets.getStableInsetBottom());
-        int keyboard = bottom > insets.getStableInsetBottom() ? bottom : 0;
+        // The keyboard counts as part of the bars, but not of those that stay. Before Android 11 views aren't told of these, only the window is.
+        WindowInsets all = v.getRootWindowInsets();
+        int stays = (all != null ? all : insets).getStableInsetBottom();
+        int bar = Math.min(bottom, stays);
+        int keyboard = bottom > stays ? bottom : 0;
         int[] cutout = cutout(insets);
         insets(
                 getResources().getDisplayMetrics().density,

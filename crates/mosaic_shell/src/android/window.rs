@@ -78,21 +78,21 @@ impl Window {
         }
     }
 
-    /// Asks the activity for a time to draw, if there is something to draw into.
     pub(super) fn request_frame(&self, state: &State) {
         self.wanted.set(true);
         self.schedule(state);
     }
 
-    fn schedule(&self, state: &State) {
-        if self.wanted.get() && state.surface.borrow().is_some() {
+    /// Asks the activity for a time to draw, if a frame is wanted and somebody sees it. The surface may stay for a while when nobody does.
+    pub(super) fn schedule(&self, state: &State) {
+        if self.wanted.get() && !state.suspended.get() && state.surface.borrow().is_some() {
             state.activity.request_frame();
         }
     }
 
     /// Draws a frame if one is wanted.
     pub(super) fn on_frame(&self, state: &State, time: f64) {
-        if self.wanted.get() {
+        if self.wanted.get() && !state.suspended.get() {
             self.draw(state, time);
         }
     }

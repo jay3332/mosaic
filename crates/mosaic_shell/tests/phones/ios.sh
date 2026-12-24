@@ -1,9 +1,9 @@
 #!/bin/bash
-# Runs the probe in the iOS simulator and takes screenshots. Needs a Mac with Xcode.
+# Runs the probe in the iOS simulator, and the tests in `ios` that play its user. Needs a Mac with Xcode.
 #
 #   crates/mosaic_shell/tests/phones/ios.sh out     # writes out/*.png and out/*.log
 #
-# Fails when the program doesn't start, draws nothing, or ends with an error. The pictures are for people to look at.
+# The pictures are for people to look at.
 set -euo pipefail
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
 cd "$(dirname "$0")/../../../.."
@@ -30,12 +30,16 @@ cat > "$app/Info.plist" <<'PLIST'
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <key>UIApplicationSupportsIndirectInputEvents</key><true/>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>mosaic</string></array></dict></array>
   <key>UISupportedInterfaceOrientations</key><array>
     <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
   </array>
 </dict></plist>
 PLIST
 codesign --force --sign - "$app"
+
+# With the real libraries, and for a real phone.
+python3 crates/mosaic_shell/tools/measure.py aarch64-apple-ios | tee "$out/hello.log"
 
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -44,20 +48,35 @@ xcrun simctl bootstatus "$phone" -b > /dev/null
 trap 'xcrun simctl shutdown "$phone"' EXIT
 xcrun simctl install "$phone" "$app"
 
-# run NAME SECONDS VARIABLE=… …: lets the probe run that long, with a screenshot in the middle.
-run() {
-  local name=$1 seconds=$2
-  shift 2
-  env "${@/#/SIMCTL_CHILD_}" "SIMCTL_CHILD_PROBE_SECONDS=$seconds" "SIMCTL_CHILD_PROBE_SAVE=$out/$name-drawn.png" \
-    xcrun simctl launch --console-pty "$phone" org.mosaic.Probe > "$out/$name.log" 2>&1 &
-  local running=$!
-  sleep $((seconds / 2 + 2))
-  xcrun simctl io "$phone" screenshot "$out/$name-screen.png"
-  wait $running || true
-  grep -q '^frame 1 ' "$out/$name.log" || { echo "$name: no frame"; cat "$out/$name.log"; return 1; }
-  grep -q '^saved ' "$out/$name.log" || { echo "$name: ended early"; cat "$out/$name.log"; return 1; }
-  echo "$name: $(grep -c '^frame ' "$out/$name.log") frames"
+# By itself, with what it has drawn.
+SIMCTL_CHILD_PROBE_SECONDS=2 SIMCTL_CHILD_PROBE_SAVE=$out/drawn.png xcrun simctl launch --console-pty "$phone" org.mosaic.Probe | tee "$out/alone.log"
+grep -q '^saved ' "$out/alone.log"
+
+# The user changes the settings meanwhile.
+settings=$out/settings.log
+rm -f "$settings"
+expect() {
+  for _ in $(seq 100); do
+    if grep -q "$1" "$settings" 2> /dev/null; then echo "$1: ok"; return; fi
+    sleep 0.2
+  done
+  echo "no line with $1 in:"
+  cat "$settings"
+  failed=1
 }
-run plain 6 PROBE_LOG_FRAMES=1
-run animated 8 PROBE_LOG_FRAMES=1 PROBE_ANIMATE=1
-run typing 10 PROBE_LOG_FRAMES=1 PROBE_TEXT=1
+SIMCTL_CHILD_PROBE_LOG=$settings xcrun simctl launch "$phone" org.mosaic.Probe
+expect '^event 1 Focus(true)'
+xcrun simctl ui "$phone" appearance dark
+expect '^appearance .*dark: true'
+xcrun simctl io "$phone" screenshot "$out/dark.png"
+xcrun simctl ui "$phone" increase_contrast enabled
+expect '^appearance .*high_contrast: true'
+xcrun simctl ui "$phone" increase_contrast disabled
+xcrun simctl ui "$phone" appearance light
+xcrun simctl terminate "$phone" org.mosaic.Probe
+
+cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
+TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
+  > "$out/xcodebuild.txt" 2>&1 || failed=1
+grep -E "^Test |^the probe|error:|frames per second|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Other)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
+[ -z "${failed:-}" ]
