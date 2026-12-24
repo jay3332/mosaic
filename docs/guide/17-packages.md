@@ -92,6 +92,16 @@ Then `import covers.{Cover}` works like a file of your own. There is no central 
 
 `version = "2.1"` means: 2.1, or a later one that still fits, so 2.4 but not 3.0. If two packages ask for the same one, the newer of the two versions is taken, and never one that nobody has asked for. So your program doesn't change overnight because somebody published something.
 
+You don't have to write this by hand:
+
+```sh
+mosaic add github.com/ana/covers
+mosaic update
+mosaic remove covers
+```
+
+`mosaic update` takes the newest versions that still fit. It also says when there is one that doesn't, and `--newest` takes that one.
+
 Which versions these are, down to the last byte, is written in `mosaic.lock`. Put this file into Git too. Then everybody builds exactly the same.
 
 ## Give something away

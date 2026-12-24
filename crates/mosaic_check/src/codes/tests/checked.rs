@@ -85,6 +85,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("layout.overflow", "mosaic_prove"),
     ("package.cycle", "the loader"),
     ("package.file", "the loader"),
+    ("package.refused", "the loader"),
     ("package.version", "the loader"),
     ("module.name", "the loader"),
     ("spec.contradiction", "mosaic_prove"),
