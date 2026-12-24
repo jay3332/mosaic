@@ -92,6 +92,10 @@ fn clipboard_tools() -> Vec<Tool> {
 fn command(name: &str) -> Command {
     let mut command = Command::new(name);
     command.stderr(Stdio::null());
+    if cfg!(target_os = "macos") {
+        // Without any locale, `pbcopy` and `pbpaste` take text for that of a Mac from before 2001.
+        command.env("LC_ALL", "en_US.UTF-8");
+    }
     command
 }
 
