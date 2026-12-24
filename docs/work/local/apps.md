@@ -194,7 +194,7 @@ component A {
 }
 ```
 
-`no problems`. As I read section 7 of `language.md`, `remove` starts the watch again and stops the run that is going on, which has begun to send the second text by then. So the second one may be sent twice. I haven't seen it, since nothing runs yet. `notes` had this in the queue for saving; now it counts changes in a second state and watches that. A warning would help: "this changes `unsent`, which starts this `watch` again and stops what it still does".
+`no problems`. As I read sections 7 and 13 of `language.md`, `remove` starts the watch again and stops the run that is going on, which has begun to send the second text by then. So the second one may be sent twice. I haven't seen it, since nothing runs yet. `notes` had this in the queue for saving; now it counts changes in a second state and watches that. A warning would help: "this changes `unsent`, which starts this `watch` again and stops what it still does".
 
 `watch count { count += 1 }` has no problems either, and can only end in `turn.endless`.
 
@@ -233,7 +233,7 @@ component A {
 }
 ```
 
-"`for` can't go through a `Load<List<string>, FileError>`", "lists, sets, maps, texts and ranges of integers have items". `names.count` gives "`Load<List<string>, FileError>` has no member `count`", without any help. Everybody writes this at first. Both should say: "`names` is loading, loaded or failed: `match names { case loading => … case ready(names) => … case failed(e) => … }`, or `names.value ?? []`", with the names of the cases as they are.
+"`for` can't go through a `Load<List<string>, FileError>`", "lists, sets, maps, texts and ranges of integers have items". `names.count` gives "`Load<List<string>, FileError>` has no member `count`", without any help. Everybody writes this at first. Both should say: "`names` is loading, loaded or failed: `match names { case loading => … case ready(names) => … case failed(e) => … }`, or `names.value ?? []`".
 
 **3. An event with an answer gets a message that doesn't lead anywhere.**
 
