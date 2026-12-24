@@ -120,6 +120,17 @@ enum Program {
     Blur,
 }
 
+impl Program {
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    const ALL: [Self; 5] = [
+        Self::Over,
+        Self::Plus,
+        Self::Screen,
+        Self::Behind,
+        Self::Blur,
+    ];
+}
+
 /// Paints on a device.
 ///
 /// ```no_run
@@ -340,6 +351,34 @@ impl Renderer {
             sheet.clear(device);
         }
         device.rest();
+    }
+
+    /// Makes everything that takes long and that a picture may need, so that none has to wait for it.
+    ///
+    /// # Errors
+    /// What the compiler says about a shader.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn prepare(&mut self) -> Result<(), String> {
+        for program in Program::ALL {
+            self.pipeline(program);
+        }
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        // Metal has no command that clears only a part, so its device has a shader for that.
+        let device = &mut *self.device;
+        let texture = device.texture(&TextureInfo::new(2, 2, device.info().window));
+        device.begin(&Pass {
+            target: Target::Texture(texture),
+            depth: None,
+            resolve: None,
+            load: Load::Clear([0.0; 4]),
+            area: IRect::new(0, 0, 1, 1),
+        });
+        device.end();
+        device.submit();
+        device.free_texture(texture);
+        Ok(())
     }
 
     fn pipeline(&mut self, program: Program) -> Option<Pipeline> {
@@ -901,14 +940,7 @@ mod tests {
             Ok(gpu) => gpu,
             Err(reason) => return eprintln!("skipped: {reason}"),
         };
-        let all = [
-            Program::Over,
-            Program::Plus,
-            Program::Screen,
-            Program::Behind,
-            Program::Blur,
-        ];
-        let work = gpu.with_renderer(|r| all.map(|program| r.pipeline(program).is_some()));
+        let work = gpu.with_renderer(|r| Program::ALL.map(|program| r.pipeline(program).is_some()));
         let error = gpu.with_renderer(|r| r.error.take()).unwrap();
         assert_eq!((work.unwrap(), error), ([true; 5], None));
     }

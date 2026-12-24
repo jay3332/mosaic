@@ -5,6 +5,12 @@ mod api;
 use std::ffi::{CStr, c_char, c_void};
 use std::num::NonZeroU32;
 use std::ptr::null;
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
+    cell::RefCell,
+    hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
+};
 
 use mosaic_paint::IRect;
 
@@ -35,6 +41,27 @@ pub struct Gl {
     /// Holds index buffers while they are filled.
     spare_array: Name,
     state: State,
+    #[cfg(not(target_arch = "wasm32"))]
+    binaries: Option<api::Binaries>,
+    #[cfg(not(target_arch = "wasm32"))]
+    programs: Rc<RefCell<Programs>>,
+}
+
+/// Programs as the driver has compiled them. Another context can take them instead of compiling the same texts again.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+pub(crate) struct Programs {
+    /// For the texts with this hash, in a format of the driver's own.
+    all: Vec<(u64, Enum, Vec<u8>)>,
+    /// Whether what is compiled is added.
+    pub collects: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn hash(texts: &[&str]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    texts.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What the context was last told, so that it isn't told again.
@@ -145,7 +172,12 @@ impl Gl {
                 unsafe { set(0x8e4d) };
             }
         }
-        let status = name.map_or(null(), find);
+        let status = name.map_or(null(), &mut *find);
+        let gives = newer((3, 0), (4, 1)) || gl.has("GL_ARB_get_program_binary");
+        if gives && gl.number(c::NUM_PROGRAM_BINARY_FORMATS) > 0 {
+            // SAFETY: the caller promises the same.
+            gl.binaries = unsafe { api::Binaries::load(find) };
+        }
         // SAFETY: a function with one of these names has this type, and null is `None`.
         gl.api.glGetGraphicsResetStatus = unsafe {
             std::mem::transmute::<*const c_void, Option<unsafe extern "system" fn() -> Enum>>(
@@ -187,6 +219,10 @@ impl Gl {
                 scissor: None,
                 pass: None,
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            binaries: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            programs: Rc::default(),
         };
         let version = gl.text(c::VERSION);
         let embedded = version.starts_with("OpenGL ES");
@@ -291,8 +327,91 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         Err(String::from_utf8_lossy(&log).into_owned())
     }
 
+    /// Takes compiled programs from there, and adds new ones if that is wanted.
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    pub(crate) fn share(&mut self, programs: Rc<RefCell<Programs>>) {
+        self.programs = programs;
+    }
+
+    /// Makes a program that was compiled before. The driver may refuse it, for example after an update.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn known(&self, texts: &[&str]) -> Option<Name> {
+        let binaries = self.binaries?;
+        let programs = self.programs.borrow();
+        let wanted = hash(texts);
+        let (_, format, data) = programs.all.iter().find(|p| p.0 == wanted)?;
+        let program = gl!(self.glCreateProgram());
+        let mut ok = 0;
+        // SAFETY: the context is current, and the driver reads as many bytes as there are.
+        unsafe {
+            (binaries.glProgramBinary)(program, *format, data.as_ptr().cast(), data.len() as Int);
+        }
+        gl!(self.glGetProgramiv(program, c::LINK_STATUS, &raw mut ok));
+        if ok != 0 {
+            return Some(program);
+        }
+        gl!(self.glDeleteProgram(program));
+        // It isn't a mistake.
+        gl!(self.glGetError());
+        None
+    }
+
+    /// Asks the driver for a program that it has compiled, if somebody wants it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn collect(&self, texts: &[&str], program: Name) {
+        let mut programs = self.programs.borrow_mut();
+        let Some(binaries) = self.binaries.filter(|_| programs.collects) else {
+            return;
+        };
+        let (mut length, mut format) = (0, 0);
+        gl!(self.glGetProgramiv(program, c::PROGRAM_BINARY_LENGTH, &raw mut length));
+        let mut data = vec![0_u8; length.max(0) as usize];
+        if data.is_empty() {
+            return;
+        }
+        // SAFETY: the context is current, and there is room for `length` bytes.
+        unsafe {
+            (binaries.glGetProgramBinary)(
+                program,
+                length,
+                &raw mut length,
+                &raw mut format,
+                data.as_mut_ptr().cast(),
+            );
+        }
+        data.truncate(length.max(0) as usize);
+        programs.all.push((hash(texts), format, data));
+    }
+
+    fn program(&self, texts: [&str; 2]) -> Result<Name, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(program) = self.known(&texts) {
+            return Ok(program);
+        }
+        let vertex = self.compile(c::VERTEX_SHADER, texts[0])?;
+        let fragment = self.compile(c::FRAGMENT_SHADER, texts[1]);
+        let program = fragment.and_then(|fragment| {
+            let program = self.link(vertex, fragment);
+            gl!(self.glDeleteShader(fragment));
+            program
+        });
+        gl!(self.glDeleteShader(vertex));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Ok(program) = program {
+            self.collect(&texts, program);
+        }
+        program
+    }
+
     fn link(&self, vertex: Name, fragment: Name) -> Result<Name, String> {
         let program = gl!(self.glCreateProgram());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(binaries) = self.binaries.filter(|_| self.programs.borrow().collects) {
+            // SAFETY: the context is current, and the name is new.
+            unsafe {
+                (binaries.glProgramParameteri)(program, c::PROGRAM_BINARY_RETRIEVABLE_HINT, 1);
+            }
+        }
         gl!(self.glAttachShader(program, vertex));
         gl!(self.glAttachShader(program, fragment));
         gl!(self.glLinkProgram(program));
@@ -764,15 +883,7 @@ impl Device for Gl {
         if count > MAX_ATTRIBUTES {
             return Err("too many attributes".into());
         }
-        let vertex = self.compile(c::VERTEX_SHADER, info.shader.glsl[0])?;
-        let fragment = self.compile(c::FRAGMENT_SHADER, info.shader.glsl[1]);
-        let program = fragment.and_then(|fragment| {
-            let program = self.link(vertex, fragment);
-            gl!(self.glDeleteShader(fragment));
-            program
-        });
-        gl!(self.glDeleteShader(vertex));
-        let program = program?;
+        let program = self.program(info.shader.glsl)?;
         self.use_program(program);
         let place = |name: &CStr| gl!(self.glGetUniformLocation(program, name.as_ptr()));
         let (target, uniforms) = (place(c"target"), place(c"u"));
