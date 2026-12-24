@@ -1,10 +1,11 @@
-//! What is known about a whole program: the results of functions, and everything that is ever stored in fields, cells and parameters.
+//! What is known about a whole program: the results of functions, and everything that is ever stored in fields, cells and
+//! parameters.
 //!
 //! Three steps. First every function on its own, those that are called before those that call them, with nothing known about what
-//! others store: that gives results, and most answers. Then, for fields, cells and parameters that only this program writes, everything
-//! that is stored in them, starting with nothing and going over the bodies that read them again until nothing new comes. When that took
-//! a jump to the ends of a type, what is stored given all that is often less, and just as true. Last, those bodies once more that read
-//! one of them.
+//! others store: that gives results, and most answers. Then, for fields, cells and parameters that only this program writes,
+//! everything that is stored in them, starting with nothing and going over the bodies that read them again until nothing new
+//! comes. When that took a jump to the ends of a type, what is stored given all that is often less, and just as true. Last,
+//! those bodies once more that read one of them.
 
 use mosaic_base::{Idx, IndexVec};
 
@@ -143,7 +144,11 @@ impl Layout {
             count += n as u32;
             first
         };
-        let structs = program.structs.iter().map(|s| take(s.fields.len())).collect();
+        let structs = program
+            .structs
+            .iter()
+            .map(|s| take(s.fields.len()))
+            .collect();
         let cases = |e: &crate::Enum, take: &mut dyn FnMut(usize) -> u32| {
             e.cases.iter().map(|c| take(c.payload.len())).collect()
         };
@@ -221,7 +226,11 @@ impl Whole {
         };
         for (id, s) in program.structs.iter_enumerated() {
             for (i, field) in s.fields.iter().enumerate() {
-                open(Slot::Field(id, i as u32), field.ty, types_open.structs[id.index()]);
+                open(
+                    Slot::Field(id, i as u32),
+                    field.ty,
+                    types_open.structs[id.index()],
+                );
             }
         }
         for (id, e) in program.enums.iter_enumerated() {
@@ -238,7 +247,12 @@ impl Whole {
             }
         }
         for (id, f) in program.funcs.iter_enumerated() {
-            for (i, local) in f.locals.iter().take((f.captures + f.params) as usize).enumerate() {
+            for (i, local) in f
+                .locals
+                .iter()
+                .take((f.captures + f.params) as usize)
+                .enumerate()
+            {
                 let is_open = if i < f.captures as usize {
                     scan.open_captures[id.index()]
                 } else {
@@ -327,13 +341,13 @@ impl Whole {
         }
         let changes = &mut self.changes[at];
         *changes += 1;
-        self.values[at] = match *changes {
-            0..=PATIENCE => new,
-            ..=MOST_CHANGES => {
-                self.has_jumped = true;
-                new.beyond(&self.values[at])
-            }
-            _ => Loose::Any,
+        self.values[at] = if *changes <= PATIENCE {
+            new
+        } else if *changes <= MOST_CHANGES {
+            self.has_jumped = true;
+            new.beyond(&self.values[at])
+        } else {
+            Loose::Any
         };
         self.again.append(&mut self.readers[at]);
     }
@@ -437,7 +451,9 @@ pub(super) fn analyze(program: &Program) -> Record<'_> {
         }
         for i in members {
             let (value, this) = walker.go(i, bodies[i], true);
-            let Some((func, _)) = bodies[i].func else { continue };
+            let Some((func, _)) = bodies[i].func else {
+                continue;
+            };
             if !is_recursive {
                 walker.set_result(func, value, this);
                 let f = &program.funcs[func];
@@ -465,7 +481,9 @@ pub(super) fn analyze(program: &Program) -> Record<'_> {
         waiting[i] = false;
         walker.go(i, bodies[i], false);
         for reader in std::mem::take(&mut walker.whole.again) {
-            if is_storing[reader as usize] && !std::mem::replace(&mut waiting[reader as usize], true) {
+            if is_storing[reader as usize]
+                && !std::mem::replace(&mut waiting[reader as usize], true)
+            {
                 next.push(reader);
             }
         }
@@ -492,7 +510,8 @@ pub(super) fn analyze(program: &Program) -> Record<'_> {
 }
 
 impl<'p> Walker<'p> {
-    /// Goes through one body from its start. Gives what is known about its value, and about what it leaves in what it changes in place.
+    /// Goes through one body from its start. Gives what is known about its value, and about what it leaves in what it changes
+    /// in place.
     fn go(&mut self, at: usize, body: Body<'p>, is_recording: bool) -> (Loose, Loose) {
         self.whole.body = at as u32;
         (self.whole.is_reading, self.whole.is_storing) = (false, false);
@@ -501,7 +520,9 @@ impl<'p> Walker<'p> {
         self.state.clear();
         self.frames.clear();
         self.is_recording = is_recording;
-        let cells = body.comp.map_or(0, |comp| self.program().comps[comp].cells.len()) as u32;
+        let cells = body
+            .comp
+            .map_or(0, |comp| self.program().comps[comp].cells.len()) as u32;
         self.state.vars.resize(cells as usize, Val::Any);
         let frame = self.new_frame(body.locals, body.ret, true);
         self.state.vars.resize(frame.end as usize, Val::Any);
@@ -590,7 +611,11 @@ impl<'p> Walker<'p> {
             for (i, func) in &funcs {
                 let (value, this) = self.go(*i, bodies[*i], false);
                 let less = |new: Loose, old: &Loose| {
-                    if State::is_within(&new, old) { new } else { old.clone() }
+                    if State::is_within(&new, old) {
+                        new
+                    } else {
+                        old.clone()
+                    }
                 };
                 let value = less(value, &self.whole.results[func.index()]);
                 let this = less(this, &self.whole.these[func.index()]);

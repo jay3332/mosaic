@@ -150,7 +150,9 @@ impl Package {
     /// Whether something that comes from a repository isn't there yet.
     pub fn misses_packages(&self) -> bool {
         let problems = self.problems().iter();
-        problems.into_iter().any(|d| d.message.contains("while offline"))
+        problems
+            .into_iter()
+            .any(|d| d.message.contains("while offline"))
     }
 
     /// The folder or file that was opened.
@@ -383,13 +385,15 @@ impl Packages {
         while i < self.list.len() {
             let package = &self.list[i];
             let is_used = package.is_kept
-                || others.iter().any(|other| match (&package.content, &other.place) {
-                    (Content::Disk(workspace), Place::Disk(path)) => {
-                        workspace.is_open_in_editor(path)
-                    }
-                    (Content::Memory { uri, .. }, _) => *uri == other.uri,
-                    _ => false,
-                });
+                || others
+                    .iter()
+                    .any(|other| match (&package.content, &other.place) {
+                        (Content::Disk(workspace), Place::Disk(path)) => {
+                            workspace.is_open_in_editor(path)
+                        }
+                        (Content::Memory { uri, .. }, _) => *uri == other.uri,
+                        _ => false,
+                    });
             if is_used {
                 i += 1;
             } else {
@@ -451,7 +455,9 @@ impl Packages {
         let project = package.project();
         if project.is_std(file) {
             let shown = &project.sources().file(file).path;
-            return self.library_files.uri(shown, &project.sources().file(file).text);
+            return self
+                .library_files
+                .uri(shown, &project.sources().file(file).text);
         }
         match &package.content {
             Content::Disk(workspace) => {

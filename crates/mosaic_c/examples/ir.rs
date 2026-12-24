@@ -13,9 +13,22 @@ fn main() {
     for d in &checked.diagnostics {
         eprintln!("{}: {}", d.code, d.message);
     }
-    let options = mono::MonoOptions { keep_all: true, ..mono::MonoOptions::default() };
+    let options = mono::MonoOptions {
+        keep_all: true,
+        ..mono::MonoOptions::default()
+    };
     let program = mono::mono_with(checked.program, &options).unwrap_or_else(|e| panic!("{e:?}"));
-    let options = if release { opt::OptOptions::release(Optimize::Balanced) } else { opt::OptOptions::default() };
-    let program = opt::opt(program, &opt::OptOptions { keep_unused: true, ..options });
+    let options = if release {
+        opt::OptOptions::release(Optimize::Balanced)
+    } else {
+        opt::OptOptions::default()
+    };
+    let program = opt::opt(
+        program,
+        &opt::OptOptions {
+            keep_unused: true,
+            ..options
+        },
+    );
     println!("{}", print::program(&program));
 }

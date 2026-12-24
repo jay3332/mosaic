@@ -26,11 +26,16 @@ fn answers(program: &Program, func: FuncId) -> String {
     }
     let calls = Calls::of(program);
     let f = &program.funcs[func];
-    let FuncBody::Expr(body) = &f.body else { panic!("no body") };
+    let FuncBody::Expr(body) = &f.body else {
+        panic!("no body")
+    };
     let mut reads = Reads(f, Uses::of(&calls, Of::Func(func)), Vec::new());
     reads.expr(body);
     let Reads(_, uses, mut out) = reads;
-    let borrowers = f.locals.iter_enumerated().filter(|(id, _)| uses.local(*id).borrows);
+    let borrowers = f
+        .locals
+        .iter_enumerated()
+        .filter(|(id, _)| uses.local(*id).borrows);
     out.extend(borrowers.map(|(_, local)| format!("&{}", local.name)));
     out.join(" ")
 }
@@ -46,7 +51,9 @@ fn living_on(program: &Program, func: FuncId, uses: &Uses<'_>) -> Vec<bool> {
             read::walk_expr(self, e);
         }
     }
-    let FuncBody::Expr(body) = &program.funcs[func].body else { panic!("no body") };
+    let FuncBody::Expr(body) = &program.funcs[func].body else {
+        panic!("no body")
+    };
     let mut made = Made(uses, Vec::new());
     made.expr(body);
     made.1
@@ -70,7 +77,9 @@ fn last_reads() {
     let mut b = Builder::new();
     let print = print(&mut b);
     let strs = b.list(T::STR);
-    let two = b.func("two", &[("a", T::STR), ("b", T::STR)], T::STR, |f| f.param(0));
+    let two = b.func("two", &[("a", T::STR), ("b", T::STR)], T::STR, |f| {
+        f.param(0)
+    });
     let size = b.intrinsic("string.count", &[("self", T::STR)], T::INT);
     let mut list: Vec<(FuncId, &str)> = Vec::new();
     let params = [("s", T::STR), ("t", T::STR), ("c", T::BOOL)];
@@ -78,7 +87,10 @@ fn last_reads() {
     // two(s, s): nobody knows which one a backend evaluates first. print(s)
     let f = b.func("same", &params, T::VOID, |f| {
         let both = f.call(two, vec![f.param(0), f.param(0)]);
-        steps(vec![discard(both), discard(f.call(print, vec![f.param(0)]))])
+        steps(vec![
+            discard(both),
+            discard(f.call(print, vec![f.param(0)])),
+        ])
     });
     list.push((f, "s s s!"));
 
@@ -112,9 +124,19 @@ fn last_reads() {
     let f = b.func("renewed", &params, T::VOID, |f| {
         let (x, declare) = f.var("x", f.param(0));
         let (i, j) = (f.name("i", T::INT), f.name("j", T::INT));
-        let round = vec![discard(f.call(print, vec![f.get(x)])), assign(x, f.param(1))];
-        let once = vec![discard(f.call(print, vec![f.param(0)])), stmt(StmtKind::Break)];
-        steps(vec![for_range(j, int(0), int(3), once), declare, for_range(i, int(0), int(3), round)])
+        let round = vec![
+            discard(f.call(print, vec![f.get(x)])),
+            assign(x, f.param(1)),
+        ];
+        let once = vec![
+            discard(f.call(print, vec![f.param(0)])),
+            stmt(StmtKind::Break),
+        ];
+        steps(vec![
+            for_range(j, int(0), int(3), once),
+            declare,
+            for_range(i, int(0), int(3), round),
+        ])
     });
     list.push((f, "s s! x! t"));
 
@@ -142,9 +164,106 @@ fn last_reads() {
     });
     list.push((f, "xs xs xs! &x"));
 
+    // c && { x = t; true }, then print(x): when `c` is false, `x` still has its first value.
+    let f = b.func("short", &params, T::VOID, |f| {
+        let (x, declare) = f.var("x", f.param(0));
+        let first = discard(f.call(print, vec![f.get(x)]));
+        let renew = block(vec![assign(x, f.param(1))], boolean(true));
+        let both = make(
+            ExprKind::And(Box::new(f.param(2)), Box::new(renew)),
+            T::BOOL,
+        );
+        steps(vec![
+            declare,
+            first,
+            discard(both),
+            discard(f.call(print, vec![f.get(x)])),
+        ])
+    });
+    list.push((f, "s! x c! t! x!"));
+
+    // match m { some(_) if check(m) => print(t), _ => print(s) }: after the guard, the value is tested again.
+    let maybe = b.optional(T::STR);
+    let check = b.func("check", &[("m", maybe)], T::BOOL, |_| boolean(true));
+    let f = b.func(
+        "guarded",
+        &[("s", T::STR), ("t", T::STR), ("m", maybe)],
+        T::VOID,
+        |f| {
+            let guard = f.call(check, vec![f.param(2)]);
+            let arms = vec![
+                (
+                    Pattern::Some(Box::new(Pattern::Any)),
+                    f.call(print, vec![f.param(1)]),
+                ),
+                (Pattern::Any, f.call(print, vec![f.param(0)])),
+            ];
+            let mut all = match_on(f.param(2), arms);
+            if let ExprKind::Match(_, arms) = &mut all.kind {
+                arms[0].guard = Some(guard);
+            }
+            all
+        },
+    );
+    list.push((f, "m m t! s!"));
+
+    // var p = q; let all = p; p.name = t: changing a part needs the rest, so `p` can't have been given to `all`.
+    let person = b.strukt("Person", &[], &[("name", T::STR), ("age", T::INT)]);
+    let person = b.struct_ty(person);
+    let part = |p: LocalId| Place {
+        root: PlaceRoot::Local(p),
+        path: vec![PlaceStep::Field(0)],
+        ty: T::STR,
+    };
+    let f = b.func("part", &[("q", person), ("t", T::STR)], person, |f| {
+        let (p, first) = f.var("p", f.param(0));
+        let (all, second) = f.bind("all", f.get(p));
+        let change = stmt(StmtKind::Assign(part(p), f.param(1)));
+        block(vec![first, second, change], f.get(all))
+    });
+    list.push((f, "q! p t! all!"));
+
+    // var x = s; x += x: the first one is still there while the second is read. Then p.name += name, which may grow in place,
+    // so `name` can't point there.
+    let f = b.func("itself", &[("s", T::STR), ("q", person)], T::VOID, |f| {
+        let (x, first) = f.var("x", f.param(0));
+        let twice = assign_op(BinaryOp::Add, x, f.get(x));
+        let (p, second) = f.var("p", f.param(1));
+        let (name, third) = f.bind("name", f.field(f.get(p), 0));
+        let more = stmt(StmtKind::AssignOp(BinaryOp::Add, part(p), f.get(name)));
+        steps(vec![first, twice, second, third, more])
+    });
+    list.push((f, "s! x q! p name!"));
+
+    // let name = p.name; defer p = q; name: on both ways out, `p` changes after `name` was read, and before anybody uses it.
+    for returns in [false, true] {
+        let f = b.func(
+            "late change",
+            &[("q", person), ("r", person)],
+            T::STR,
+            |f| {
+                let (p, first) = f.var("p", f.param(0));
+                let (name, second) = f.bind("name", f.field(f.get(p), 0));
+                let last = defer(steps(vec![assign(p, f.param(1))]));
+                if returns {
+                    let leave = if_only(boolean(true), steps(vec![ret(f.get(name))]));
+                    block(vec![first, second, last, discard(leave)], string(""))
+                } else {
+                    block(vec![first, second, last], f.get(name))
+                }
+            },
+        );
+        list.push((f, "q! p! r name!"));
+    }
+
     let program = b.finish();
     for (func, expected) in list {
-        assert_eq!(answers(&program, func), expected, "{}", program.funcs[func].name);
+        assert_eq!(
+            answers(&program, func),
+            expected,
+            "{}",
+            program.funcs[func].name
+        );
     }
 }
 
@@ -155,7 +274,9 @@ fn captures_and_what_is_changed_in_place() {
     let strs = b.list(T::STR);
     let push = b.intrinsic("list.push", &[("self", strs), ("item", T::STR)], T::VOID);
     b.program.funcs[push].inout_self = true;
-    let say = b.func("say", &[("s", T::STR)], T::VOID, |f| f.call(print, vec![f.param(0)]));
+    let say = b.func("say", &[("s", T::STR)], T::VOID, |f| {
+        f.call(print, vec![f.param(0)])
+    });
     (b.program.funcs[say].captures, b.program.funcs[say].params) = (1, 0);
 
     // The value of `self` is still needed at the end. `let first = self` is a copy, as `self` changes before `first` is read.
@@ -201,11 +322,18 @@ fn borrowing_from_cells() {
         default: Some(CompId(0)),
     });
     let implementation = b.component("Shop");
-    let sold = b.cell(implementation, "sold", strs, CellKind::State(Code::constant(make(ExprKind::List(vec![]), strs))));
+    let sold = b.cell(
+        implementation,
+        "sold",
+        strs,
+        CellKind::State(Code::constant(make(ExprKind::List(vec![]), strs))),
+    );
     let buy_it = b.method(implementation, ROOT, "buy", &[], T::VOID, |f| {
         steps(vec![assign_cell(sold, f.list(T::STR, vec![]))])
     });
-    let look_at_it = b.method(implementation, ROOT, "look", &[], T::VOID, |f| f.call(print, vec![string("")]));
+    let look_at_it = b.method(implementation, ROOT, "look", &[], T::VOID, |f| {
+        f.call(print, vec![string("")])
+    });
     b.program.comps[implementation].implements = Some(Implements {
         service: shop,
         methods: vec![buy_it, look_at_it],
@@ -239,24 +367,58 @@ fn borrowing_from_cells() {
     let all = [items, other, given, first, second, bought];
     // What happens in between, and for each of the cells whether a local can still point into it.
     type Between<'a> = Box<dyn Fn(&mut Body<'_>) -> Expr + 'a>;
-    let service = |method| move |_: &mut Body<'_>| make(ExprKind::CallService(shop, method, vec![]), T::VOID);
+    let service =
+        |method| move |_: &mut Body<'_>| make(ExprKind::CallService(shop, method, vec![]), T::VOID);
     let cases: Vec<(&str, Between<'_>, [bool; 6])> = vec![
-        ("print", Box::new(|f| f.call(print, vec![string("")])), [true; 6]),
-        ("set", Box::new(|f| f.call(set, vec![])), [false, true, true, false, false, true]),
-        ("set later", Box::new(|f| f.call(set_later, vec![])), [false, true, true, false, false, true]),
-        ("event", Box::new(|_| make(ExprKind::Emit(0, vec![]), T::VOID)), [false, false, true, false, false, false]),
-        ("buy", Box::new(service(0)), [true, true, true, true, true, false]),
+        (
+            "print",
+            Box::new(|f| f.call(print, vec![string("")])),
+            [true; 6],
+        ),
+        (
+            "set",
+            Box::new(|f| f.call(set, vec![])),
+            [false, true, true, false, false, true],
+        ),
+        (
+            "set later",
+            Box::new(|f| f.call(set_later, vec![])),
+            [false, true, true, false, false, true],
+        ),
+        (
+            "event",
+            Box::new(|_| make(ExprKind::Emit(0, vec![]), T::VOID)),
+            [false, false, true, false, false, false],
+        ),
+        (
+            "buy",
+            Box::new(service(0)),
+            [true, true, true, true, true, false],
+        ),
         ("look", Box::new(service(1)), [true; 6]),
-        ("act", Box::new(|f| f.call_value(f.param(0), vec![])), [false, false, true, false, false, false]),
+        (
+            "act",
+            Box::new(|f| f.call_value(f.param(0), vec![])),
+            [false, false, true, false, false, false],
+        ),
         (
             "wait",
-            Box::new(|f| make(ExprKind::Await(Box::new(f.call(sleep, vec![int(1)]))), T::VOID)),
+            Box::new(|f| {
+                make(
+                    ExprKind::Await(Box::new(f.call(sleep, vec![int(1)]))),
+                    T::VOID,
+                )
+            }),
             [false; 6],
         ),
-        ("known act", Box::new(|f| {
-            let act = f.closure(set, vec![]);
-            f.call_value(act, vec![])
-        }), [false, true, true, false, false, true]),
+        (
+            "known act",
+            Box::new(|f| {
+                let act = f.closure(set, vec![]);
+                f.call_value(act, vec![])
+            }),
+            [false, true, true, false, false, true],
+        ),
     ];
     let mut tests = Vec::new();
     for (name, between, expected) in &cases {
@@ -276,12 +438,29 @@ fn borrowing_from_cells() {
     for (func, from, expected) in tests {
         let uses = Uses::of(&calls, Of::Func(func));
         let name = &program.funcs[func].name;
-        assert_eq!(uses.local(LocalId(1)).borrows, expected, "{name} and {}", program.comps[c].cells[from].name);
+        assert_eq!(
+            uses.local(LocalId(1)).borrows,
+            expected,
+            "{name} and {}",
+            program.comps[c].cells[from].name
+        );
         // The other way to ask says the same.
-        let FuncBody::Expr(Expr { kind: ExprKind::Block(stmts, _), .. }) = &program.funcs[func].body else { panic!() };
-        let StmtKind::Expr(between) = &stmts[1].kind else { panic!() };
+        let FuncBody::Expr(Expr {
+            kind: ExprKind::Block(stmts, _),
+            ..
+        }) = &program.funcs[func].body
+        else {
+            panic!()
+        };
+        let StmtKind::Expr(between) = &stmts[1].kind else {
+            panic!()
+        };
         assert_eq!(uses.changes(between).cell(from), !expected, "{name}");
-        assert_eq!(uses.changes_of_call(between).cell(from), !expected, "{name}");
+        assert_eq!(
+            uses.changes_of_call(between).cell(from),
+            !expected,
+            "{name}"
+        );
         if *name == "set" {
             assert_eq!(calls.changes(set).cell(from), !expected);
         }
@@ -325,18 +504,28 @@ fn borrowing_in_patterns_and_loops() {
         list.push((func, if changes { "p! m! n!" } else { "p! m! n! &n" }));
     }
 
-    // var name = p.name; p.age += 1; print(name): fields share their owner, so any change of `p` counts. A number is simply read again
-    // from `q`, as nobody changes it.
+    // var name = p.name; p.age += 1; print(name): fields share their owner, so any change of `p` counts. A number is simply
+    // read again from `q`, as nobody changes it.
     let func = b.func("fields", &[("q", person)], T::VOID, |f| {
         let (p, first) = f.var("p", f.param(0));
         let (name, second) = f.bind("name", f.field(f.get(p), 0));
         let (age, third) = f.bind("age", f.field(f.param(0), 1));
         let older = stmt(StmtKind::AssignOp(
             BinaryOp::Add,
-            Place { root: PlaceRoot::Local(p), path: vec![PlaceStep::Field(1)], ty: T::INT },
+            Place {
+                root: PlaceRoot::Local(p),
+                path: vec![PlaceStep::Field(1)],
+                ty: T::INT,
+            },
             f.get(age),
         ));
-        steps(vec![first, second, third, older, discard(f.call(print, vec![f.get(name)]))])
+        steps(vec![
+            first,
+            second,
+            third,
+            older,
+            discard(f.call(print, vec![f.get(name)])),
+        ])
     });
     list.push((func, "q p q! age! name! &age"));
 
@@ -365,7 +554,13 @@ fn borrowing_in_patterns_and_loops() {
         let n = f.name("n", T::INT);
         let (name, declare) = f.bind("name", f.field(f.param(0), 0));
         let (all, second) = f.bind("all", f.param(0));
-        let first = if_only(make(ExprKind::Is(Box::new(f.param(1)), Box::new(arm_some(n))), T::BOOL), steps(vec![]));
+        let first = if_only(
+            make(
+                ExprKind::Is(Box::new(f.param(1)), Box::new(arm_some(n))),
+                T::BOOL,
+            ),
+            steps(vec![]),
+        );
         let print = discard(f.call(print, vec![f.get(name)]));
         block(vec![declare, second, discard(first), print], f.get(all))
     });
@@ -373,7 +568,12 @@ fn borrowing_in_patterns_and_loops() {
 
     let program = b.finish();
     for (func, expected) in list {
-        assert_eq!(answers(&program, func), expected, "{}", program.funcs[func].name);
+        assert_eq!(
+            answers(&program, func),
+            expected,
+            "{}",
+            program.funcs[func].name
+        );
     }
 }
 
@@ -383,12 +583,17 @@ fn what_lives_on() {
     let ints = b.list(T::INT);
     let change = b.func_ty(&[T::INT], T::INT);
     let changes = b.list(change);
-    let one = b.func("one", &[("n", T::INT), ("x", T::INT)], T::INT, |f| add(f.param(0), f.param(1)));
+    let one = b.func("one", &[("n", T::INT), ("x", T::INT)], T::INT, |f| {
+        add(f.param(0), f.param(1))
+    });
     (b.program.funcs[one].captures, b.program.funcs[one].params) = (1, 1);
     let map = b.func("map", &[("xs", ints), ("change", change)], ints, |f| {
         let x = f.name("x", T::INT);
         let call = f.call_value(f.param(1), vec![f.get(x)]);
-        block(vec![for_each(x, f.param(0), vec![discard(call)])], f.param(0))
+        block(
+            vec![for_each(x, f.param(0), vec![discard(call)])],
+            f.param(0),
+        )
     });
     let through = b.func("through", &[("change", change)], change, |f| f.param(0));
     let wrapped = b.func("wrapped", &[("change", change)], changes, |f| {
@@ -397,7 +602,11 @@ fn what_lives_on() {
     });
     let apply = b.func("apply", &[("change", change), ("n", T::INT)], T::INT, |f| {
         let again = f.call(FuncId(4), vec![f.param(0), f.param(1)]);
-        if_else(lt(f.param(1), int(0)), again, f.call_value(f.param(0), vec![f.param(1)]))
+        if_else(
+            lt(f.param(1), int(0)),
+            again,
+            f.call_value(f.param(0), vec![f.param(1)]),
+        )
     });
     assert_eq!(apply, FuncId(4));
     let c = b.component("C");
@@ -405,31 +614,60 @@ fn what_lives_on() {
     let keep = b.method(c, ROOT, "keep", &[("change", change)], T::VOID, |f| {
         steps(vec![assign_cell(kept, f.param(0))])
     });
-    let start = b.func("start", &[("change", change)], T::INT, |f| f.call_value(f.param(0), vec![int(1)]));
+    let start = b.func("start", &[("change", change)], T::INT, |f| {
+        f.call_value(f.param(0), vec![int(1)])
+    });
     b.program.funcs[start].is_async = true;
 
     let mut list = Vec::new();
-    let mut check = |b: &mut Builder, name: &str, outlives: bool, go: &dyn Fn(&mut Body<'_>, Expr) -> Expr| {
-        let func = b.method(c, ROOT, name, &[("n", T::INT), ("xs", ints)], T::VOID, |f| {
-            let made = f.closure(one, vec![f.param(0)]);
-            let used = go(f, made);
-            steps(vec![discard(used)])
-        });
-        list.push((func, outlives));
-    };
-    check(&mut b, "to map", false, &|f, made| f.call(map, vec![f.param(1), made]));
-    check(&mut b, "called", false, &|f, made| f.call_value(made, vec![int(1)]));
-    check(&mut b, "through a function and called", false, &|f, made| {
-        let same = f.call(through, vec![made]);
-        f.call_value(same, vec![int(1)])
+    let mut check =
+        |b: &mut Builder, name: &str, outlives: bool, go: &dyn Fn(&mut Body<'_>, Expr) -> Expr| {
+            let func = b.method(
+                c,
+                ROOT,
+                name,
+                &[("n", T::INT), ("xs", ints)],
+                T::VOID,
+                |f| {
+                    let made = f.closure(one, vec![f.param(0)]);
+                    let used = go(f, made);
+                    steps(vec![discard(used)])
+                },
+            );
+            list.push((func, outlives));
+        };
+    check(&mut b, "to map", false, &|f, made| {
+        f.call(map, vec![f.param(1), made])
     });
-    check(&mut b, "to a function that calls itself", false, &|f, made| f.call(apply, vec![made, int(1)]));
-    check(&mut b, "in a list that a loop goes through", true, &|f, made| {
-        let list = f.list(change, vec![made]);
-        let item = f.name("item", change);
-        let call = f.call_value(f.get(item), vec![int(1)]);
-        steps(vec![for_each(item, list, vec![discard(call)])])
+    check(&mut b, "called", false, &|f, made| {
+        f.call_value(made, vec![int(1)])
     });
+    check(
+        &mut b,
+        "through a function and called",
+        false,
+        &|f, made| {
+            let same = f.call(through, vec![made]);
+            f.call_value(same, vec![int(1)])
+        },
+    );
+    check(
+        &mut b,
+        "to a function that calls itself",
+        false,
+        &|f, made| f.call(apply, vec![made, int(1)]),
+    );
+    check(
+        &mut b,
+        "in a list that a loop goes through",
+        true,
+        &|f, made| {
+            let list = f.list(change, vec![made]);
+            let item = f.name("item", change);
+            let call = f.call_value(f.get(item), vec![int(1)]);
+            steps(vec![for_each(item, list, vec![discard(call)])])
+        },
+    );
     check(&mut b, "named", true, &|f, made| {
         let (g, declare) = f.bind("g", made);
         steps(vec![declare, discard(f.call_value(f.get(g), vec![int(1)]))])
@@ -444,11 +682,15 @@ fn what_lives_on() {
         if_only(boolean(true), steps(vec![assign_cell(kept, g)]))
     });
     check(&mut b, "to an async function", true, &|f, made| {
-        make(ExprKind::Spawn(Box::new(f.call(start, vec![made]))), T::VOID)
+        make(
+            ExprKind::Spawn(Box::new(f.call(start, vec![made]))),
+            T::VOID,
+        )
     });
     let program = b.finish();
     let calls = Calls::of(&program);
-    let keeps = [map, through, wrapped, apply, keep, start].map(|f| calls.keeps(f, u32::from(f == map)));
+    let keeps =
+        [map, through, wrapped, apply, keep, start].map(|f| calls.keeps(f, u32::from(f == map)));
     assert_eq!(keeps, [false, true, true, false, true, true]);
     for (func, outlives) in list {
         let uses = Uses::of(&calls, Of::Func(func));
@@ -467,7 +709,10 @@ fn lambdas_with_effects() {
     let map = b.func("map", &[("xs", ints), ("change", change)], ints, |f| {
         let x = f.name("x", T::INT);
         let call = f.call_value(f.param(1), vec![f.get(x)]);
-        block(vec![for_each(x, f.param(0), vec![discard(call)])], f.param(0))
+        block(
+            vec![for_each(x, f.param(0), vec![discard(call)])],
+            f.param(0),
+        )
     });
     // Gives it on.
     let twice = b.func("twice", &[("xs", ints), ("change", change)], ints, |f| {
@@ -479,7 +724,10 @@ fn lambdas_with_effects() {
     let other = b.state(c, "other", int(0));
     let given = b.prop(c, "given", ints, None);
     let step = b.method(c, ROOT, "step", &[("x", T::INT)], T::INT, |f| {
-        block(vec![assign_cell(count, add(cell(count, T::INT), int(1)))], f.param(0))
+        block(
+            vec![assign_cell(count, add(cell(count, T::INT), int(1)))],
+            f.param(0),
+        )
     });
     let quiet = b.func("quiet", &[("x", T::INT)], T::INT, |f| f.param(0));
     let use_them = b.method(c, ROOT, "use_them", &[("xs", ints)], T::VOID, |f| {
@@ -498,13 +746,24 @@ fn lambdas_with_effects() {
     }
     assert!(calls.changes(quiet).is_nothing());
     let uses = Uses::of(&calls, Of::Func(use_them));
-    let FuncBody::Expr(Expr { kind: ExprKind::Block(stmts, _), .. }) = &program.funcs[use_them].body else { panic!() };
+    let FuncBody::Expr(Expr {
+        kind: ExprKind::Block(stmts, _),
+        ..
+    }) = &program.funcs[use_them].body
+    else {
+        panic!()
+    };
     let of = |i: usize| match &stmts[i].kind {
         StmtKind::Expr(e) => [uses.changes(e), uses.changes_of_call(e)],
         _ => panic!(),
     };
     for changes in of(0) {
-        assert!(changes.cell(count) && !changes.cell(other) && !changes.cell(given) && !changes.contexts());
+        assert!(
+            changes.cell(count)
+                && !changes.cell(other)
+                && !changes.cell(given)
+                && !changes.contexts()
+        );
     }
     assert!(of(1).iter().all(Changes::is_nothing));
 }
@@ -513,34 +772,61 @@ fn lambdas_with_effects() {
 #[test]
 fn codes_of_components() {
     let mut b = Builder::new();
-    let join = b.func("join", &[("a", T::STR), ("b", T::STR)], T::STR, |f| f.param(0));
+    let join = b.func("join", &[("a", T::STR), ("b", T::STR)], T::STR, |f| {
+        f.param(0)
+    });
     let c = b.component("C");
     let name = b.state(c, "name", string("a"));
     let shown = b.code(|f| {
         let (a, first) = f.bind("a", cell(name, T::STR));
         let (long, second) = f.bind("long", f.call(join, vec![f.get(a), string("b")]));
-        block(vec![first, second], f.call(join, vec![f.get(long), f.get(a)]))
+        block(
+            vec![first, second],
+            f.call(join, vec![f.get(long), f.get(a)]),
+        )
     });
     let shown = b.cell(c, "shown", T::STR, CellKind::Computed(shown));
     let child = b.component("Child");
     let text = b.prop(child, "text", T::STR, None);
-    let make_view = b.method(c, ROOT, "make_view", &[("s", T::STR), ("t", T::STR)], T::STR, |f| {
-        let (view, declare) = f.bind("view", make(
-            ExprKind::MakeView(Box::new(instance(child, vec![(text, f.param(0))]))),
-            T::VIEW,
-        ));
-        let (kept, second) = f.bind("kept", f.param(1));
-        block(vec![declare, second, discard(f.get(view))], f.call(join, vec![f.param(0), f.get(kept)]))
-    });
+    let make_view = b.method(
+        c,
+        ROOT,
+        "make_view",
+        &[("s", T::STR), ("t", T::STR)],
+        T::STR,
+        |f| {
+            let (view, declare) = f.bind(
+                "view",
+                make(
+                    ExprKind::MakeView(Box::new(instance(child, vec![(text, f.param(0))]))),
+                    T::VIEW,
+                ),
+            );
+            let (kept, second) = f.bind("kept", f.param(1));
+            block(
+                vec![declare, second, discard(f.get(view))],
+                f.call(join, vec![f.param(0), f.get(kept)]),
+            )
+        },
+    );
     let program = b.finish();
     let calls = Calls::of(&program);
-    let CellKind::Computed(code) = &program.comps[c].cells[shown].kind else { panic!() };
+    let CellKind::Computed(code) = &program.comps[c].cells[shown].kind else {
+        panic!()
+    };
     let uses = Uses::of(&calls, Of::Code(Some(c), code));
     let [a, long] = [LocalId(0), LocalId(1)].map(|id| uses.local(id));
     assert!(a.borrows && !long.borrows && !a.is_changed && !a.is_captured);
-    let ExprKind::Block(_, Some(value)) = &code.expr.kind else { panic!() };
-    let ExprKind::Call(_, _, args) = &value.kind else { panic!() };
-    assert_eq!([uses.is_last(&args[0]), uses.is_last(&args[1])], [true, true]);
+    let ExprKind::Block(_, Some(value)) = &code.expr.kind else {
+        panic!()
+    };
+    let ExprKind::Call(_, _, args) = &value.kind else {
+        panic!()
+    };
+    assert_eq!(
+        [uses.is_last(&args[0]), uses.is_last(&args[1])],
+        [true, true]
+    );
 
     assert_eq!(answers(&program, make_view), "s t! view! s kept!");
     let uses = Uses::of(&calls, Of::Func(make_view));

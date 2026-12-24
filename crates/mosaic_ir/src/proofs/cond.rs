@@ -4,9 +4,7 @@ use super::eval::{Outcome, Walker, Ways};
 use super::facts::{Delta, Lin, Mark};
 use super::value::{Cases, Loose, Shape, Val};
 use super::whole::Slot;
-use crate::{
-    Arm, BinaryOp, Const, Expr, ExprKind, Pattern, PatternVar, TyId, UnaryOp,
-};
+use crate::{Arm, BinaryOp, Const, Expr, ExprKind, Pattern, PatternVar, TyId, UnaryOp};
 
 /// How the state differs when something holds and when it doesn't. `None` when that can't be.
 pub(super) type Both = (Option<Delta>, Option<Delta>);
@@ -195,7 +193,11 @@ impl<'p> Walker<'p> {
         }
         if is_equality {
             let both = self.equality(a, &x, &y);
-            return if op == BinaryOp::Eq { both } else { (both.1, both.0) };
+            return if op == BinaryOp::Eq {
+                both
+            } else {
+                (both.1, both.0)
+            };
         }
         (Some(Delta::default()), Some(Delta::default()))
     }
@@ -215,14 +217,8 @@ impl<'p> Walker<'p> {
                 |w| w.state.assume_le(x, y, 0),
                 |w| w.state.assume_le(y, x, -1),
             ),
-            BinaryOp::Eq => self.split(
-                |w| w.state.assume_eq(x, y),
-                |w| w.state.assume_ne(x, y),
-            ),
-            BinaryOp::Ne => self.split(
-                |w| w.state.assume_ne(x, y),
-                |w| w.state.assume_eq(x, y),
-            ),
+            BinaryOp::Eq => self.split(|w| w.state.assume_eq(x, y), |w| w.state.assume_ne(x, y)),
+            BinaryOp::Ne => self.split(|w| w.state.assume_ne(x, y), |w| w.state.assume_eq(x, y)),
             _ => (Some(Delta::default()), Some(Delta::default())),
         }
     }
@@ -413,10 +409,7 @@ impl<'p> Walker<'p> {
         let both = match (value, c) {
             (Val::Num(x), Const::Int(c)) => {
                 let (x, c) = (*x, self.state.fresh(*c, *c));
-                self.split(
-                    |w| w.state.assume_eq(x, c),
-                    |w| w.state.assume_ne(x, c),
-                )
+                self.split(|w| w.state.assume_eq(x, c), |w| w.state.assume_ne(x, c))
             }
             (Val::Any, Const::Int(_)) if self.types.int(ty).is_some() => {
                 let value = self.unknown(ty);
@@ -450,13 +443,7 @@ impl<'p> Walker<'p> {
     }
 
     /// Tests for one case of an optional or enum, and what is in it. No patterns are the same as ones that always match.
-    pub fn test_case(
-        &mut self,
-        value: &Val,
-        ty: TyId,
-        case: usize,
-        ps: &'p [Pattern],
-    ) -> Tested {
+    pub fn test_case(&mut self, value: &Val, ty: TyId, case: usize, ps: &'p [Pattern]) -> Tested {
         let cases = self.types.cases(value, ty);
         let Some(Some(parts)) = cases.get(case) else {
             return (None, Some((Delta::default(), value.clone())));
@@ -483,7 +470,10 @@ impl<'p> Walker<'p> {
             let other = |(i, c): (usize, &Option<_>)| if i == case { None } else { c.clone() };
             cases.iter().enumerate().map(other).collect()
         };
-        let has_others = cases.iter().enumerate().any(|(i, c)| i != case && c.is_some());
+        let has_others = cases
+            .iter()
+            .enumerate()
+            .any(|(i, c)| i != case && c.is_some());
         if !self.state.is_reached {
             self.state.undo(mark);
             self.state.is_reached = true;

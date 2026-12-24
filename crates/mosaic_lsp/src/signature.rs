@@ -4,22 +4,28 @@ use mosaic_base::json::Json;
 use mosaic_base::{Span, obj};
 use mosaic_check::{Called, Parameter};
 use mosaic_syntax::ast::{Arg, ArgKind, ExprKind};
+use mosaic_syntax::token::TokenKind;
 
 use crate::analysis::Analysis;
-use crate::declared::{default_of, docs};
+use crate::declared::{default_of, docs, short};
 use crate::protocol::{Problem, Reply, markdown};
 use crate::question::Question;
 use crate::walk::{Node, visit};
 
-/// Defaults that are longer than this aren't shown.
-const LONGEST: usize = 24;
-
 /// Answers `textDocument/signatureHelp`.
 pub fn reply(question: &Question) -> Reply {
     let offset = question.offset()?;
-    let at = Span::new(question.file(), offset, offset);
-    let looked = Analysis::here(question.project.clone(), at, question.stop);
-    let (analysis, here) = looked.ok_or(Problem::Canceled)?;
+    let mut found = None;
+    for at in places(question, offset) {
+        let looked = Analysis::here(question.project.clone(), at, question.stop);
+        found = Some(looked.ok_or(Problem::Canceled)?);
+        if found.as_ref().is_some_and(|(_, here)| here.call.is_some()) {
+            break;
+        }
+    }
+    let Some((analysis, here)) = found else {
+        return Ok(Json::Null);
+    };
     let Some(called) = &here.call else {
         return Ok(Json::Null);
     };
@@ -85,6 +91,29 @@ pub fn reply(question: &Question) -> Reply {
 }
 
 /// `busy: bool = false`, with the type that it has in this call.
+/// Where to look for a call around a position.
+fn places(question: &Question, offset: u32) -> Vec<Span> {
+    let at = |start: u32, end: u32| Span::new(question.file(), start, end);
+    let tokens = question.parsed().tokens.iter().rev();
+    let mut before = tokens.filter(|token| token.span.end <= offset && !token.span.is_empty());
+    match before.next() {
+        // After its parentheses a call is over, and the one around it goes on.
+        Some(token) if token.kind == TokenKind::RParen && token.span.end == offset => {
+            vec![at(offset, offset + 1)]
+        }
+        // A call that isn't closed yet ends with its last token.
+        Some(token)
+            if matches!(
+                token.kind,
+                TokenKind::Comma | TokenKind::LParen | TokenKind::Colon
+            ) && token.span.end < offset =>
+        {
+            vec![at(offset, offset), at(token.span.end, token.span.end)]
+        }
+        _ => vec![at(offset, offset)],
+    }
+}
+
 fn text(analysis: &Analysis, param: &Parameter) -> String {
     let mut text = param.name.to_string();
     if let Some(ty) = param.ty {
@@ -95,22 +124,14 @@ fn text(analysis: &Analysis, param: &Parameter) -> String {
     }
     if param.is_optional {
         let default = default_of(&analysis.project, param.declared);
-        let default = default.map(|span| analysis.text(span)).unwrap_or("…");
-        // Long ones would hide the other parameters.
-        let is_short = default.len() <= LONGEST && !default.contains('\n');
         text.push_str(" = ");
-        text.push_str(if is_short { default } else { "…" });
+        text.push_str(default.map_or("…", |span| short(analysis.text(span))));
     }
     text
 }
 
 /// The parameter whose value stands at a position, or would.
-fn active(
-    question: &Question,
-    analysis: &Analysis,
-    called: &Called,
-    offset: u32,
-) -> Option<usize> {
+fn active(question: &Question, analysis: &Analysis, called: &Called, offset: u32) -> Option<usize> {
     let mut args: &[Arg] = &[];
     visit(&question.parsed().module, &mut |node| {
         if let Node::Expr(expr) = node
@@ -121,6 +142,10 @@ fn active(
         }
     });
     let mut params = called.params.iter();
+    let next = || {
+        let mut own = called.params.iter().take(called.own_params);
+        own.position(|param| !param.is_given)
+    };
     let arg = args.iter().find(|arg| {
         // A space after `gap:` still belongs to it, up to the next comma.
         let text = question.text();
@@ -133,15 +158,16 @@ fn active(
         }) => params.position(|param| param.name == name.name),
         Some(ArgKind::Value { value, .. }) => {
             let arguments = &analysis.index().arguments;
-            let of = arguments.iter().find(|(span, _)| *span == value.span)?.1;
-            let declared = analysis.definition(of).span;
+            let of = arguments.iter().find(|(span, _)| *span == value.span);
+            let Some((_, of)) = of else {
+                // It is still being written, and can become a name.
+                return next();
+            };
+            let declared = analysis.definition(*of).span;
             params.position(|param| param.declared == declared)
         }
         Some(_) => None,
-        None => {
-            let mut own = params.take(called.own_params);
-            own.position(|param| !param.is_given)
-        }
+        None => next(),
     }
 }
 

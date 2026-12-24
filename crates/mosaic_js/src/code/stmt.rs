@@ -93,7 +93,8 @@ impl<'p> Gen<'p> {
                         let test = self.test(pattern, &subject, value.ty);
                         if let Some(test) = test {
                             let (or_else, ()) = self.apart(|g| g.into(or_else, Dest::Discard));
-                            self.out.push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
+                            self.out
+                                .push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
                         }
                         self.settle_pattern(pattern);
                         self.name_parts(pattern);
@@ -154,7 +155,8 @@ impl<'p> Gen<'p> {
             before.push(Stmt::new(Js::If(test.not(), leave, Vec::new())));
         }
         before.extend(inner);
-        self.out.push(Stmt::new(Js::While(js::Expr::Bool(true), before)));
+        self.out
+            .push(Stmt::new(Js::While(js::Expr::Bool(true), before)));
     }
 
     /// `for i in a..b`
@@ -194,11 +196,7 @@ impl<'p> Gen<'p> {
             }
             g.into(body, Dest::Discard);
         });
-        let op = if is_exclusive {
-            Binary::Lt
-        } else {
-            Binary::Le
-        };
+        let op = if is_exclusive { Binary::Lt } else { Binary::Le };
         self.out.push(Stmt::new(Js::For(Box::new(For {
             first: Some(Stmt::new(Js::Let(Let::Let, parts))),
             test: Some(js::Expr::binary(op, i.into(), last)),
@@ -348,7 +346,9 @@ impl<'p> Gen<'p> {
                 body,
             })))];
         }
-        let all = body.pop().unwrap_or_else(|| Stmt::new(Js::Block(Vec::new())));
+        let all = body
+            .pop()
+            .unwrap_or_else(|| Stmt::new(Js::Block(Vec::new())));
         self.out.push(Stmt::new(Js::Label(out, Box::new(all))));
         found.into()
     }
