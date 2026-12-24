@@ -371,6 +371,40 @@ component App {
 }
 
 #[test]
+fn a_press_can_be_claimed_as_it_ends() {
+    let source = r#"
+gesture Tap(name: string) {
+  when idle {
+    on pointer_down { print("$name down"); go held }
+    on pointer_cancel => print("$name idle, cancelled")
+  }
+  when held {
+    on pointer_up { print("$name up"); claim(); go idle }
+    on pointer_cancel { print("$name cancelled"); go idle }
+  }
+}
+component App {
+  Box(width: 300px, height: 300px, on pointer_up => print("outer up"), on pointer_cancel => print("outer cancelled")) {
+    Box(
+      width: 200px, height: 200px, use Tap(name: "one"), use Tap(name: "two"),
+      on pointer_up => print("box up"), on pointer_cancel => print("box cancelled"), on click => print("clicked"),
+    )
+  }
+}
+"#;
+    let mut shown = Shown::new(source);
+    for _ in 0..2 {
+        shown.pointer(0, PointerAction::Down, 0, 50.0, 50.0);
+        assert_eq!(shown.printed(), "one down; two down");
+        shown.pointer(0, PointerAction::Up, 0, 50.0, 50.0);
+        assert_eq!(
+            shown.printed(),
+            "one up; two cancelled; box cancelled; outer cancelled"
+        );
+    }
+}
+
+#[test]
 fn a_program_that_stops_shows_its_last_picture() {
     let source = r#"
 component App {

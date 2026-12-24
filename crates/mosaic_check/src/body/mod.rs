@@ -420,7 +420,8 @@ impl<'c, 'a> Body<'c, 'a> {
             name: name.name,
             span: name.span,
             def,
-            frame: usize::MAX,
+            // Without a function around it, the name is only read by functions inside of its block.
+            frame: self.frames.len().wrapping_sub(1),
             local: LocalId(u32::MAX),
             cell: Some(cell),
             ty,
@@ -597,14 +598,40 @@ impl<'c, 'a> Body<'c, 'a> {
         local
     }
 
+    /// The value of a variable in the code of a function, for a function that is made there.
+    fn copied(&mut self, var: VarId, frame: usize, span: Span) -> Expr {
+        let variable = &self.vars[var];
+        let ty = variable.ty;
+        let kind = match variable.cell {
+            Some(cell) if variable.frame == frame => ExprKind::Cell(cell),
+            _ => ExprKind::Local(self.local_in(var, frame)),
+        };
+        Expr::new(kind, ty, span)
+    }
+
+    /// Whether the views around the code are in the block of a cell. In `if let x = a, f(() => x)` the cell of `x` is
+    /// for the block after the condition, which isn't there when the lambda is made: it gets a copy.
+    fn is_set(&self, cell: CellId) -> bool {
+        let Some((comp, inside)) = self.inside else {
+            return false;
+        };
+        let comp = &self.c.program.comps[comp];
+        let Some(block) = comp.cells[cell].block else {
+            return true;
+        };
+        std::iter::successors(Some(inside), |b| comp.blocks[*b].parent).any(|b| b == block)
+    }
+
     /// Reads a variable.
     fn read(&mut self, var: VarId, span: Span) -> Expr {
-        let variable = &mut self.vars[var];
-        variable.used = true;
-        if let Some(cell) = variable.cell {
+        self.vars[var].used = true;
+        let variable = &self.vars[var];
+        let home = variable.frame;
+        if let Some(cell) = variable.cell
+            && (home == self.frames.len().wrapping_sub(1) || self.is_set(cell))
+        {
             return Expr::new(ExprKind::Cell(cell), variable.ty, span);
         }
-        let home = variable.frame;
         if let Some(around) = self.shown.iter().position(|s| home < s.frame) {
             let (cell, ty) = self.captured_cell(around, var, span);
             return Expr::new(ExprKind::Cell(cell), ty, span);

@@ -17,6 +17,8 @@ const FULL: i32 = 2 * ONE * ONE;
 /// Runs of equal pixels shorter than this are stored as bytes among their neighbors.
 const SHORT: i32 = 8;
 const NONE: u32 = u32::MAX;
+/// Memory for more lines than this is given back after a shape.
+const KEPT: usize = 1 << 16;
 /// Nothing is painted farther from the origin than this many pixels. Lines are cut there, always at the same places, so
 /// that they don't depend on what can be seen.
 const LIMIT: f64 = 4.0e6;
@@ -297,6 +299,11 @@ impl Raster {
             }
             y = end;
         }
+        // Few shapes are that large.
+        self.edges.clear();
+        self.edges.shrink_to(KEPT);
+        self.active.clear();
+        self.active.shrink_to(KEPT);
     }
 
     /// Activates the edges that start in a row, or above it if it is the first visible one. Those that also end in it are

@@ -20,7 +20,7 @@ impl Folder {
 
     fn build(&self, options: &Options, files: &[File]) -> Result<Built, Error> {
         let extra: Vec<File> = files.to_vec();
-        let build = Build { options, output: &Output::default(), extra: &extra, link: &[], cache: &self.0.join("cache"), program: &self.0.join("program") };
+        let build = Build { options, output: &Output::default(), extra: &extra, link: &[], include: &[], folders: &[], cache: &self.0.join("cache"), program: &self.0.join("program") };
         build.run()
     }
 
@@ -73,6 +73,25 @@ fn only_what_changed_is_compiled_and_linked() {
     let changed = folder.build(&options, &program(&path, "b")).unwrap();
     assert!(changed.compiled >= 1 && changed.linked, "{changed:?}");
     assert_eq!(folder.says(), "2 b\n");
+}
+
+#[test]
+fn several_can_build_the_same_at_once() {
+    let folder = Folder::new("at_once");
+    let header = folder.0.join("number.h");
+    std::fs::write(&header, "#define NUMBER 3\n").expect("written");
+    let (options, files) = (Options::release(Target::host(), Optimize::Size), program(&header.display().to_string(), "c"));
+    std::thread::scope(|scope| {
+        for i in 0..4 {
+            let (folder, options, files) = (&folder, &options, &files);
+            scope.spawn(move || {
+                let program = folder.0.join(format!("program{i}"));
+                let build = Build { options, output: &Output::default(), extra: files, link: &[], include: &[], folders: &[], cache: &folder.0.join("cache"), program: &program };
+                build.run().unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(Command::new(program).output().expect("the program runs").stdout, b"3 c\n");
+            });
+        }
+    });
 }
 
 #[test]

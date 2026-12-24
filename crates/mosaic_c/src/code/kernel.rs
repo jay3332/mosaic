@@ -138,7 +138,8 @@ impl Cx<'_> {
         if lists.count_ones() == 1 {
             text.push_str("  MOS_UNUSED(at);\n");
         }
-        _ = write!(text, "  {result} out = {result}_new(count);\n  out->head.count = count;\n{start}  return out;\n}}\n");
+        // Empty lists are all the same one, which isn't written to.
+        _ = write!(text, "  {result} out = {result}_new(count);\n  if (count == 0) return out;\n  out->head.count = count;\n{start}  return out;\n}}\n");
         out.need_all(self, &needs);
         out.push_function(&text);
     }

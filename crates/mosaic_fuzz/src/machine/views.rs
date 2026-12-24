@@ -589,8 +589,18 @@ impl<'p> Eval<'p> {
         all
     }
 
-    /// "Updating the views": one walk over the tree, each thing before what is in it.
+    /// "Updating the views": one walk over the tree, each thing before what is in it. What is made on
+    /// the way isn't gone through.
     pub(super) fn update(&mut self, x: Content) -> Result<(), Exit> {
+        let [places, nodes, spots] = self.screen.there;
+        let is_new = match x {
+            Content::Place(place) => place >= places,
+            Content::Node(node) => node >= nodes,
+            Content::Spot(spot) => spot >= spots,
+        };
+        if is_new {
+            return Ok(());
+        }
         let reactions = match x {
             Content::Node(node) => self.screen.nodes[node].reactions.clone(),
             Content::Spot(spot) => self.screen.spots[spot].reactions.clone(),

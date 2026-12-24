@@ -140,7 +140,10 @@ impl<'a> Written<'a> {
     /// The code of an argument.
     pub(super) fn value(&self, name: &str) -> Option<&'a str> {
         let arg = self.named(name)?;
-        let (first, last) = (self.tokens.get(arg.first + 2)?.span, self.tokens[arg.last].span);
+        let (first, last) = (
+            self.tokens.get(arg.first + 2)?.span,
+            self.tokens[arg.last].span,
+        );
         Some(&self.text[first.start as usize..last.end as usize])
     }
 
@@ -259,12 +262,18 @@ mod tests {
         assert_eq!(set("Row { a }"), "Row(gap: 4px) { a }");
         assert_eq!(set("Row() { a }"), "Row(gap: 4px) { a }");
         assert_eq!(set("Row(gap: 8px, pad: 2px)"), "Row(gap: 4px, pad: 2px)");
-        assert_eq!(set("Row(pad: f(gap: 1, 2))"), "Row(pad: f(gap: 1, 2), gap: 4px)");
+        assert_eq!(
+            set("Row(pad: f(gap: 1, 2))"),
+            "Row(pad: f(gap: 1, 2), gap: 4px)"
+        );
         assert_eq!(
             set("Text(\"a ${f(x, y)}\", when hovered { set pad = 1px }, on click => a())"),
             "Text(\"a ${f(x, y)}\", gap: 4px, when hovered { set pad = 1px }, on click => a())"
         );
-        assert_eq!(set("Row(on click => a())"), "Row(gap: 4px, on click => a())");
+        assert_eq!(
+            set("Row(on click => a())"),
+            "Row(gap: 4px, on click => a())"
+        );
         assert_eq!(
             set("Row(\n    pad: 2px,\n    on click => a(),\n  )"),
             "Row(\n    pad: 2px,\n    gap: 4px,\n    on click => a(),\n  )"
@@ -279,6 +288,9 @@ mod tests {
         assert_eq!(renamed, "Row(max_width: 40px) { a }");
         let called = changed(source, |w| vec![w.call("Flow").unwrap()]);
         assert_eq!(called, "Flow(width: 40px) { a }");
-        assert_eq!(changed(source, |w| w.wrap("Scroll { ", " }")), "Scroll { Row(width: 40px) { a } }");
+        assert_eq!(
+            changed(source, |w| w.wrap("Scroll { ", " }")),
+            "Scroll { Row(width: 40px) { a } }"
+        );
     }
 }

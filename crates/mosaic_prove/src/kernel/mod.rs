@@ -83,7 +83,7 @@ impl Prover<'_> {
         };
         // Numbers are exact there.
         if floats::has_floats(self.program, funcs) {
-            return Outcome::Unknown(vec![because(Why::Loose("a float".into()))]);
+            return Outcome::Unknown(vec![because(floats::unknown())]);
         }
         let mut is_proved = true;
         let mut reasons = Vec::new();

@@ -237,3 +237,4 @@ component B {
 >>   fix (certain): remove `storage`: 7:3 `consume storage…` -> ``
 >> context.not_consumed 8:28 `clock`: the service `clock` is used, but nothing here says that it is needed
 >>   fix (certain): let `B` use `clock`: 7:18 `` -> `, clock`
+>> type.mismatch 8:28 `clock.now()`: this is an `Instant`, and a `string` is expected

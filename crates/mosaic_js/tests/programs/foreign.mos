@@ -1,0 +1,91 @@
+//! Functions of a JavaScript library: what goes there, and what comes back.
+
+struct Point {
+  x: int
+  y: float
+}
+
+enum Mode { case fast  case slow }
+
+type Percent = int where self >= 0 && self <= 100
+
+extern js "./library.mjs" {
+  type Counter close: stop_counter
+  func start_counter(from: int) -> Counter
+  func next(counter: Counter) -> int = "c => ++c.n"
+  func stop_counter(counter: Counter) = "stop"
+  pure func say(what: string, many: int64, mode: Mode, tint: Color, letter: char) -> string
+  pure func move(points: List<Point>, by: (int, px)) -> List<Point>
+  pure func count(words: List<string>) -> Map<string, int> = "words => module.countAll(words)"
+  pure func maybe(n: int?) -> string?
+  pure func bytes(data: Bytes) -> Bytes
+  pure func echo(value: float) -> int = "x => x"
+  pure func half(value: float) -> float32 = "x => x / 2"
+  pure func percent(value: int) -> Percent = "x => x"
+  pure func mode(name: string) -> Mode = "x => x"
+  pure func other_mode(m: Mode) -> Mode = "x => ({ fast: 'slow', slow: 'fast' })[x]"
+  func parse(text: string) -> Result<int, string>
+  func fail(text: string) -> int
+  func each(items: List<int>, change: (int) -> int) -> List<int>
+  async func later(n: int) -> int
+  async func later_or_not(n: int) -> Result<int, string> = "later"
+}
+
+func ok_values() -> string {
+  let moved = move([Point(1, 0.5), Point(2, -1.0)], (3, 2.5px))
+  let counted = count(["b", "a", "b"])
+  let missing = maybe(none) ?? "nothing"
+  let there = maybe(5) ?? "nothing"
+  let other = other_mode(.fast)
+  let sum = bytes("é".to_bytes()).fold(0, (a, b) => a + int(b))
+  return "${moved[1].x} ${moved[1].y} ${counted.keys.join(",")} ${counted["b"] ?? 0} $missing $there ${other == .slow} $sum ${float(half(5.0))}"
+}
+
+func ok_text() -> string = say("a\"b", 9007199254740993, .slow, #ff880080, '👩')
+func ok_counter() -> int needs { } {
+  let c = start_counter(5)
+  let _ = next(c)
+  let n = next(c)
+  stop_counter(c)
+  return n
+}
+func ok_result() -> string {
+  return match parse("12") {
+    case ok(n) => "$n"
+    case error(e) => e
+  }
+}
+func ok_error() -> string {
+  return match parse("x") {
+    case ok(n) => "$n"
+    case error(e) => e
+  }
+}
+func ok_each() -> string {
+  let step = 10
+  return each([1, 2, 3], n => n + step).map(n => "$n").join(" ")
+}
+func ok_whole() -> int = echo(5.0)
+func ok_percent() -> int = int(percent(100))
+func bad_fraction() -> int = echo(1.5)
+func bad_range() -> int = echo(4294967296.0)
+func bad_mode() -> bool = mode("medium") == .fast
+func bad_percent() -> int = int(percent(101))
+func bad_call() -> int = fail("no luck")
+func bad_closed() -> int needs { } {
+  let c = start_counter(1)
+  stop_counter(c)
+  return next(c)
+}
+func bad_change() -> int = each([1, 2147483647], n => n + 1).count
+async func test_later() needs { } {
+  let (a, b) = await (later(1), later(2))
+  print("${a * 10 + b}")
+}
+async func test_failed_later() needs { } {
+  match await later_or_not(-1) {
+    case ok(n) => print("$n")
+    case error(e) => print(e)
+  }
+  print("${await later(-1)}")
+}

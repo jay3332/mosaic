@@ -177,7 +177,9 @@ mod tests {
         };
         let text = approvals.write();
         assert_eq!(Approvals::read(&text), approvals);
-        let file = format!("# Written by a tool\n\n[[package]]\ngit = \"x\"\n\n{text}\n[kernel.blur]\nhash = \"y\"\n");
+        let file = format!(
+            "# Written by a tool\n\n[[package]]\ngit = \"x\"\n\n{text}\n[kernel.blur]\nhash = \"y\"\n"
+        );
         assert_eq!(Approvals::read(&file), approvals);
     }
 
