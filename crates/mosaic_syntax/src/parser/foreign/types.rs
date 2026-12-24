@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
-use super::super::items::Modifiers;
+use super::super::func::Modifiers;
 use super::super::naming::Case;
 use crate::ast::{Func, Ident, Type};
 use crate::token::TokenKind as T;
@@ -134,6 +134,8 @@ impl Parser<'_> {
                     "func ",
                 ),
             );
+            // As if `func` were in front of it.
+            self.tok.newline_before = false;
             funcs.push(self.func_after_word(docs, Modifiers::default(), span.start));
         } else {
             self.structural(|p| {

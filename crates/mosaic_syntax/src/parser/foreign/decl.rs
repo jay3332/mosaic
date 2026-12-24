@@ -24,6 +24,28 @@ const ITEM_WORDS: &[&str] = &[
     "module",
 ];
 
+/// Keywords that start a declaration.
+const ITEMS: &[T] = &[
+    T::Component,
+    T::Func,
+    T::Struct,
+    T::Enum,
+    T::Trait,
+    T::Extend,
+    T::Const,
+    T::Import,
+    T::Type,
+    T::Theme,
+    T::Template,
+    T::Service,
+    T::Context,
+    T::Kernel,
+    T::Gesture,
+    T::Platform,
+    T::Layout,
+    T::Draw,
+];
+
 /// Words that make a declaration visible elsewhere.
 const PUBLIC_WORDS: &[&str] = &["pub", "public", "open"];
 
@@ -231,7 +253,9 @@ impl Parser<'_> {
             "val" => self.read_as(T::Const),
             "view" | "widget" | "screen" | "page" if upper => self.read_as(T::Component),
             "action" | "procedure" | "method" if !upper => self.read_as(T::Func),
-            _ => {}
+            _ => {
+                self.misspelled(ITEMS);
+            }
         }
     }
 
@@ -358,7 +382,7 @@ impl Parser<'_> {
         let from = self.prev.span.end;
         let open = self.tok.span;
         let known = self.diagnostics.len();
-        let mut lines = Vec::new();
+        let mut lines: Vec<String> = Vec::new();
         let mut named = true;
         self.list("a field", |p| {
             if p.tok.kind.is_name()
@@ -368,9 +392,8 @@ impl Parser<'_> {
                 named = false;
                 return Some(p.ty()).map(|_| ());
             }
-            let start = p.tok.span.start;
             let param = p.param()?;
-            lines.push(p.slice(p.span_from(start)).to_owned());
+            lines.push(p.param_text(&param));
             fields.push(Field {
                 docs: None,
                 name: param.name,
@@ -379,7 +402,7 @@ impl Parser<'_> {
             });
             Some(())
         });
-        if self.diagnostics.len() > known {
+        if !self.only_params_changed(known) {
             return;
         }
         let mut diagnostic = Diagnostic::error(
@@ -414,7 +437,10 @@ impl Parser<'_> {
         };
         self.same_line_name(1)
             && self.tokens.get(after).is_some_and(|t| t.kind == T::Eq)
-            && self.tokens.get(after + 1).is_some_and(|t| t.kind == T::LBrace)
+            && self
+                .tokens
+                .get(after + 1)
+                .is_some_and(|t| t.kind == T::LBrace)
     }
 
     /// `type T = { a: int }`, from TypeScript, at `=`. `word` is the `type`.

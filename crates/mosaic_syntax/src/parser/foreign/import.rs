@@ -26,8 +26,29 @@ impl Parser<'_> {
     /// After `import`: `X from "…"` or `X, { Y } from "…"`.
     pub(in super::super) fn js_import(&self) -> bool {
         self.tok.kind.is_name()
-            && (self.nth(1) == T::Comma
+            && ((self.nth(1) == T::Comma && matches!(self.nth(2), T::LBrace | T::Star))
                 || (self.nth(1) == T::Ident && self.nth_word(1) == "from" && self.nth(2) == T::Str))
+    }
+
+    /// `import a, b`, from Python, at the `,`.
+    #[cold]
+    pub(in super::super) fn several_imports(&mut self) {
+        let start = self.tok.span;
+        let mut edits = Vec::new();
+        while self.at(T::Comma) && self.same_line() && self.same_line_name(1) {
+            let comma = self.tok.span;
+            edits.push(self.edit(comma.start, comma.end, "\nimport"));
+            self.bump();
+            self.path();
+        }
+        let span = start.to(self.prev.span);
+        self.report(
+            Diagnostic::error("syntax.import", span, "each `import` names one module").fix_edits(
+                FixStatus::Certain,
+                "import each on a line of its own",
+                edits,
+            ),
+        );
     }
 
     /// `import { A, B as C } from "a/b"` and the other forms of JavaScript, after `import`.

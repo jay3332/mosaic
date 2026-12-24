@@ -155,23 +155,29 @@ impl Lexer<'_> {
         self.push(T::Number, start, self.pos);
     }
 
-    /// True when the token before the last one ends at `at` and can have a member.
+    /// True when the token before the last one, a dot at `at`, can have a member.
     fn after_operand(&self, at: usize) -> bool {
-        let tokens = &self.out.tokens;
-        tokens.len() >= 2
-            && tokens[tokens.len() - 2].span.end as usize == at
-            && (tokens[tokens.len() - 2].kind.is_word()
-                || matches!(
-                    tokens[tokens.len() - 2].kind,
-                    T::Number
-                        | T::RParen
-                        | T::RBracket
-                        | T::RBrace
-                        | T::Str
-                        | T::StrEnd
-                        | T::Question
-                        | T::Not
-                ))
+        let mut before = self.out.tokens.iter().rev().skip(1);
+        let Some(last) = before.next() else {
+            return false;
+        };
+        let touches = last.span.end as usize == at;
+        match last.kind {
+            T::RParen | T::RBracket | T::RBrace | T::Number | T::Char | T::Color => true,
+            T::Str | T::StrEnd | T::True | T::False | T::None => true,
+            // `c ? .5 : 1` is far more likely than `x?.0` with a space in it.
+            T::Question | T::Not => touches,
+            // `raw .5`
+            T::Raw | T::Bind | T::Expect | T::Watch | T::When => touches,
+            kind if kind.is_name() => true,
+            // `key.is.0`, but `return .5`
+            kind => {
+                kind.is_word()
+                    && before
+                        .next()
+                        .is_some_and(|t| matches!(t.kind, T::Dot | T::QuestionDot))
+            }
+        }
     }
 
     /// `.5`
@@ -206,11 +212,36 @@ impl Lexer<'_> {
         }
         let digits = &self.text[start..digits_end];
         let suffix = &self.text[digits_end..self.pos];
-        if !suffix.is_empty() && unit(suffix).is_none() {
+        if suffix.is_empty() {
+        } else if unit(suffix).is_none()
+            || matches!(digits.as_bytes(), [b'0', b'x' | b'b', ..])
+            || (digits == "0" && suffix == "x")
+        {
             return self.bad_suffix(start, digits_end);
+        } else if suffix.ends_with('b') {
+            self.check_bytes(start, digits_end);
         }
         if digits.len() > 18 || digits.contains('_') || digits.contains('e') {
             self.check_digits(start, digits_end);
+        }
+    }
+
+    /// `1.0005kb` is not a whole number of bytes.
+    #[cold]
+    fn check_bytes(&mut self, start: usize, digits_end: usize) {
+        let text = &self.text[start..self.pos];
+        let value = match digits_value(&self.text[start..digits_end]) {
+            Some(NumberValue::Int(v)) => v as f64,
+            Some(NumberValue::Float(v)) => v,
+            None => return,
+        };
+        let bytes = value * if text.ends_with("kb") { 1e3 } else { 1e6 };
+        if bytes.fract() != 0.0 {
+            self.report(Diagnostic::error(
+                "syntax.number",
+                self.span(start, self.pos),
+                format!("`{text}` is not a whole number of bytes"),
+            ));
         }
     }
 
@@ -254,12 +285,9 @@ impl Lexer<'_> {
         let digits = &self.text[start..digits_end];
         let suffix = &self.text[digits_end..self.pos];
         let span = self.span(digits_end, self.pos);
-        if digits.starts_with("0x") || digits.starts_with("0b") {
-            let kind = if digits.starts_with("0x") {
-                "hexadecimal"
-            } else {
-                "binary"
-            };
+        let hex = digits.starts_with("0x") || (digits == "0" && suffix.starts_with('x'));
+        if hex || digits.starts_with("0b") || (digits == "0" && suffix.starts_with('b')) {
+            let kind = if hex { "hexadecimal" } else { "binary" };
             self.report(Diagnostic::error(
                 "syntax.number",
                 self.span(start, self.pos),

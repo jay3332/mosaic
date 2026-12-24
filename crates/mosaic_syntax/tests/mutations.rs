@@ -1,0 +1,357 @@
+//! Damaged sources: the parser never panics, always ends, and its spans and fixes stay usable.
+
+mod common;
+
+use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::time::Duration;
+
+use common::{Random, apply_fixes, check_invariants, mos_files, parse_text};
+use mosaic_base::FileId;
+use mosaic_syntax::{lex, parse_expr, parse_type};
+
+/// What people and agents write by habit, and what is easily lost or left over.
+const JUNK: &[&str] = &[
+    "(",
+    ")",
+    "[",
+    "]",
+    "{",
+    "}",
+    "<",
+    ">",
+    "\"",
+    "'",
+    "`",
+    "\"\"\"",
+    "${",
+    "$",
+    "\\",
+    "/*",
+    "*/",
+    "//",
+    "///",
+    "//!",
+    ",",
+    ";",
+    ":",
+    "::",
+    ".",
+    "..",
+    "...",
+    "..<",
+    "?",
+    "?.",
+    "??",
+    "!",
+    "!=",
+    "!==",
+    "=",
+    "==",
+    "===",
+    ":=",
+    "+=",
+    "??=",
+    "->",
+    "=>",
+    "<-",
+    "|",
+    "||",
+    "&",
+    "&&",
+    "@",
+    "#",
+    "#fff",
+    "%",
+    "~",
+    "^",
+    "++",
+    "--",
+    "**",
+    "…",
+    "\u{feff}",
+    "\0",
+    "é",
+    "𝒳",
+    "\r\n",
+    "\n",
+    "\n\n",
+    "\t",
+    " ",
+    "0x",
+    "1.",
+    "1e",
+    "1_",
+    "5min",
+    "50%",
+    "0b2",
+    "99999999999999999999",
+    "if",
+    "else",
+    "elif",
+    "for",
+    "while",
+    "match",
+    "switch",
+    "when",
+    "case",
+    "default",
+    "in",
+    "of",
+    "is",
+    "not",
+    "and",
+    "or",
+    "let",
+    "var",
+    "const",
+    "val",
+    "mut",
+    "func",
+    "fn",
+    "function",
+    "def",
+    "lambda",
+    "async",
+    "await",
+    "return",
+    "yield",
+    "class",
+    "struct",
+    "enum",
+    "interface",
+    "impl",
+    "trait",
+    "extend",
+    "extends",
+    "component",
+    "property",
+    "state",
+    "event",
+    "computed",
+    "watch",
+    "mount",
+    "spec",
+    "on",
+    "use",
+    "set",
+    "bind",
+    "raw",
+    "render",
+    "with",
+    "at",
+    "key",
+    "import",
+    "from",
+    "export",
+    "public",
+    "static",
+    "null",
+    "None",
+    "Some",
+    "undefined",
+    "true",
+    "self",
+    "this",
+    "new",
+    "delete",
+    "typeof",
+    "try",
+    "catch",
+    "throw",
+    "do",
+    "goto",
+    "namespace",
+    "range",
+    "print",
+    "<div>",
+    "</div>",
+    "<Text>",
+    "</Text>",
+    "<br/>",
+    "className=",
+    "onClick={",
+    "style={{",
+    "}}",
+    "() =>",
+    "x =>",
+    "f\"{",
+    "int",
+    "x",
+    "X",
+    "_",
+    "?:",
+    "...xs",
+    "```",
+    "```mosaic\n",
+    "\"$",
+];
+
+/// A source and the places where its tokens start and end.
+struct Source {
+    text: String,
+    tokens: Vec<(usize, usize)>,
+}
+
+fn sources() -> Vec<Source> {
+    let mut files = mos_files("std");
+    files.extend(mos_files("examples"));
+    files
+        .into_iter()
+        .map(|(_, text)| {
+            let lexed = lex(FileId(0), &text);
+            let tokens = lexed.tokens.iter().map(|t| t.span);
+            let tokens = tokens.map(|s| (s.start as usize, s.end as usize)).collect();
+            Source { text, tokens }
+        })
+        .collect()
+}
+
+/// Part of a source with some of its tokens deleted, repeated, swapped, replaced or cut off.
+fn damaged(random: &mut Random, sources: &[Source]) -> String {
+    let source = random.pick(sources);
+    let all = &source.tokens;
+    // Often from the start of an item, sometimes from anywhere.
+    let mut from = random.below(all.len());
+    if random.below(4) != 0 {
+        while from > 0 && !(all[from].0 == 0 || source.text.as_bytes()[all[from].0 - 1] == b'\n') {
+            from -= 1;
+        }
+    }
+    let count = 1 + random.below(200);
+    let to = (from + count).min(all.len());
+    let mut pieces: Vec<&str> = Vec::new();
+    for i in from..to {
+        if i > from {
+            pieces.push(&source.text[all[i - 1].1..all[i].0]);
+        }
+        pieces.push(&source.text[all[i].0..all[i].1]);
+    }
+    for _ in 0..1 + random.below(4) {
+        let i = random.below(pieces.len().max(1));
+        if pieces.is_empty() {
+            break;
+        }
+        match random.below(8) {
+            0 | 1 => _ = pieces.remove(i),
+            2 => pieces.insert(i, pieces[i]),
+            3 => {
+                let j = random.below(pieces.len());
+                pieces.swap(i, j);
+            }
+            4 | 5 => pieces.insert(i, random.pick(JUNK)),
+            6 => pieces[i] = random.pick(JUNK),
+            _ => {
+                let len = 1 + random.below(20);
+                pieces.drain(i..(i + len).min(pieces.len()));
+            }
+        }
+    }
+    let mut text = pieces.concat();
+    if random.below(3) == 0 {
+        let mut end = random.below(text.len() + 1);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text
+}
+
+/// Text made only of what goes wrong.
+fn soup(random: &mut Random) -> String {
+    let mut text = String::new();
+    for _ in 0..1 + random.below(60) {
+        text.push_str(random.pick(JUNK));
+        if random.below(3) != 0 {
+            text.push(' ');
+        }
+    }
+    text
+}
+
+fn check(text: &str) -> Result<(), String> {
+    let parsed = parse_text(text);
+    check_invariants(text, &parsed)?;
+    let fixed = apply_fixes(text, &parsed.diagnostics);
+    check_invariants(&fixed, &parse_text(&fixed)).map_err(|e| format!("after the fixes: {e}"))?;
+    parse_expr(FileId(0), text);
+    parse_type(FileId(0), text);
+    Ok(())
+}
+
+/// Runs `cases` generated texts and reports the first ones that go wrong, with their seeds.
+fn run(cases: u64, make: impl Fn(&mut Random) -> String + Send + 'static) {
+    let (started, progress) = channel();
+    let worker = std::thread::spawn(move || {
+        let mut wrong = String::new();
+        let mut failures = 0;
+        for seed in 0..cases {
+            let text = make(&mut Random::new(seed));
+            started.send(text.clone()).unwrap();
+            let result = catch_unwind(AssertUnwindSafe(|| check(&text)));
+            let problem = match result {
+                Ok(Ok(())) => continue,
+                Ok(Err(problem)) => problem,
+                Err(panic) => {
+                    let text = panic.downcast_ref::<String>().cloned();
+                    format!("it panics: {}", text.unwrap_or_default())
+                }
+            };
+            write!(wrong, "== {seed}: {problem}\n{text}\n\n").unwrap();
+            failures += 1;
+            if failures == 5 {
+                break;
+            }
+        }
+        wrong
+    });
+    let mut last = String::new();
+    loop {
+        match progress.recv_timeout(Duration::from_secs(60)) {
+            Ok(text) => last = text,
+            Err(RecvTimeoutError::Timeout) => panic!("parsing this doesn't end:\n{last}"),
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let wrong = worker.join().unwrap();
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// The number of cases, which `MUTATIONS=1000000 cargo test --release` changes.
+fn cases(usual: u64) -> u64 {
+    let given = std::env::var("MUTATIONS").ok();
+    given.map_or(usual, |n| n.parse().unwrap())
+}
+
+#[test]
+fn damaged_library() {
+    let sources = sources();
+    run(cases(20_000), move |random| damaged(random, &sources));
+}
+
+#[test]
+fn nothing_but_mistakes() {
+    run(cases(20_000), soup);
+}
+
+/// Every prefix of a small file that uses most of the language, as while it is typed.
+#[test]
+fn every_prefix() {
+    let blocks = common::code_blocks("docs/design/language.md");
+    let texts: Vec<String> = blocks.into_iter().map(|(_, text)| text).collect();
+    let mut wrong = Vec::new();
+    for text in &texts {
+        for (end, _) in text.char_indices() {
+            if let Err(problem) = check(&text[..end]) {
+                wrong.push(format!("{problem}\n{}\n", &text[..end]));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}",
+        wrong[..wrong.len().min(3)].join("\n")
+    );
+}

@@ -59,7 +59,14 @@ impl Parser<'_> {
                 return self.prefix_junk();
             }
             T::Dollar | T::AtSign => return self.sigil(),
-            T::Raw | T::Bind if self.at_prefix() => return self.misplaced_mode(),
+            // `x + raw (1)` calls something called `raw`, and `in raw key x.id` reads it.
+            T::Raw | T::Bind
+                if self.at_prefix()
+                    && !matches!(self.nth(1), T::LParen | T::LBracket | T::Dot | T::Minus)
+                    && !self.nth(1).is_contextual() =>
+            {
+                return self.misplaced_mode();
+            }
             kind if kind.is_name() => {
                 let name = self.ident();
                 return Expr {
@@ -141,30 +148,59 @@ impl Parser<'_> {
             let quote = if raw.starts_with("\"\"\"") { 3 } else { 1 };
             let end = raw.len() - if token.broken { 0 } else { quote };
             let raw = &raw[quote.min(end)..end];
-            let mut parts = Vec::new();
-            if !raw.is_empty() {
-                let text = if quote == 3 {
-                    let mut text = String::with_capacity(raw.len());
-                    unescape(&dedent(&[raw])[0], &mut text);
-                    text
-                } else if raw.contains('\\') {
-                    let mut text = String::with_capacity(raw.len());
-                    unescape(raw, &mut text);
-                    text
-                } else {
-                    raw.to_owned()
-                };
-                if !text.is_empty() {
-                    parts.push(StrPart::Text(text));
-                }
-            }
+            let text = if quote == 3 {
+                unescaped(&dedent(&[raw])[0])
+            } else {
+                unescaped(raw)
+            };
             return Expr {
                 span: token.span,
-                kind: ExprKind::Str(parts),
+                kind: ExprKind::Str(if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![StrPart::Text(text)]
+                }),
             };
         }
         let triple = self.tok.span.len() == 3;
         self.bump();
+        let parts = if triple {
+            self.parts_over_lines()
+        } else {
+            self.parts_on_line()
+        };
+        Expr {
+            span: self.span_from(start),
+            kind: ExprKind::Str(parts),
+        }
+    }
+
+    /// The parts of an interpolated string on one line, after its opening quote.
+    fn parts_on_line(&mut self) -> Vec<StrPart> {
+        let start = self.pool::<StrPart>().len();
+        loop {
+            let part = match self.tok.kind {
+                T::StrText => {
+                    let text = unescaped(self.word());
+                    self.bump();
+                    StrPart::Text(text)
+                }
+                T::StrName => StrPart::Expr(self.interpolated_name()),
+                T::StrOpen => StrPart::Expr(self.interpolation()),
+                kind => {
+                    // The lexer closes every string, so anything else is only a safeguard.
+                    if kind == T::StrEnd {
+                        self.bump();
+                    }
+                    return self.take_from(start);
+                }
+            };
+            self.pool().push(part);
+        }
+    }
+
+    /// The parts of an interpolated `"""` string, after its opening quotes.
+    fn parts_over_lines(&mut self) -> Vec<StrPart> {
         // Text pieces and the expressions between them: `pieces.len() == exprs.len() + 1`.
         let mut pieces = vec![""];
         let mut exprs = Vec::new();
@@ -188,34 +224,19 @@ impl Parser<'_> {
                     self.bump();
                     break;
                 }
-                // The lexer closes every string, so this is only a safeguard.
                 _ => break,
             }
         }
-        let texts = if triple {
-            dedent(&pieces)
-        } else {
-            pieces.iter().map(|p| (*p).to_owned()).collect()
-        };
         let mut parts = Vec::with_capacity(exprs.len() * 2 + 1);
         let mut exprs = exprs.into_iter();
-        for raw in texts {
-            let text = if raw.contains(['\\', '\r']) {
-                let mut text = String::with_capacity(raw.len());
-                unescape(&raw, &mut text);
-                text
-            } else {
-                raw
-            };
+        for raw in dedent(&pieces) {
+            let text = unescaped(&raw);
             if !text.is_empty() {
                 parts.push(StrPart::Text(text));
             }
             parts.extend(exprs.next().map(StrPart::Expr));
         }
-        Expr {
-            span: self.span_from(start),
-            kind: ExprKind::Str(parts),
-        }
+        parts
     }
 
     /// `$name` in a string.
@@ -296,10 +317,30 @@ impl Parser<'_> {
                 }
                 ExprKind::Error
             }
-            1 => ExprKind::Paren(Box::new(parts.swap_remove(0))),
+            1 => {
+                self.lonely_comma("a tuple has at least two parts");
+                ExprKind::Paren(Box::new(parts.swap_remove(0)))
+            }
             _ => ExprKind::Tuple(parts),
         };
         Expr { span, kind }
+    }
+
+    /// Reports the comma of `(a,)` or `[a,]` after the closing bracket.
+    pub(super) fn lonely_comma(&mut self, message: &str) {
+        if !matches!(self.prev.kind, T::RParen | T::RBracket)
+            || self.pos < 2
+            || self.tokens[self.pos - 2].kind != T::Comma
+        {
+            return;
+        }
+        let comma = self.tokens[self.pos - 2].span;
+        self.report(Diagnostic::error("syntax.unexpected", comma, message).fix(
+            FixStatus::Certain,
+            "remove the comma",
+            comma,
+            "",
+        ));
     }
 
     /// `[a, b]`, `[k: v]`, `[]` or `[:]`
@@ -314,9 +355,9 @@ impl Parser<'_> {
                 kind: ExprKind::Map(Vec::new()),
             };
         }
-        let mut values = Vec::new();
-        let mut entries = Vec::new();
-        self.list("a value", |p| {
+        let before = self.pool::<(Expr, Expr)>().len();
+        let mut has_values = false;
+        let values = self.list("a value", |p| {
             if !p.starts_operand() {
                 return None;
             }
@@ -324,20 +365,23 @@ impl Parser<'_> {
             if p.at(T::Colon) {
                 p.bump();
                 let value = p.expr_after("`:`");
-                if !values.is_empty() {
+                if has_values {
                     p.mixed_map(first.span);
                 }
-                entries.push((first, value));
-            } else if entries.is_empty() {
-                if p.at(T::For) {
-                    p.comprehension(start, &first);
-                }
-                values.push(first);
-            } else {
-                p.mixed_map(first.span);
+                p.pool().push((first, value));
+                return None;
             }
-            None::<()>
+            if p.pool::<(Expr, Expr)>().len() > before {
+                p.mixed_map(first.span);
+                return None;
+            }
+            if p.at(T::For) {
+                p.comprehension(start, &first);
+            }
+            has_values = true;
+            Some(first)
         });
+        let entries = self.take_from(before);
         Expr {
             span: self.span_from(start),
             kind: if entries.is_empty() {
@@ -354,7 +398,7 @@ impl Parser<'_> {
             return;
         }
         self.report(Diagnostic::error(
-            "syntax.expected",
+            "syntax.map",
             span,
             "either every entry has a `key:` or none has",
         ));
@@ -409,6 +453,9 @@ impl Parser<'_> {
     /// `{ … }` where a value is expected: a map from another language, or a misplaced block.
     #[cold]
     fn block_value(&mut self) -> Expr {
+        if let Some(fields) = self.object_pattern() {
+            return fields;
+        }
         let open = self.tok.span;
         let first = self.nth(1);
         if first == T::RBrace || (self.nth(2) == T::Colon && (first.is_name() || first == T::Str)) {
@@ -507,7 +554,7 @@ impl Parser<'_> {
         let open = self.pos;
         self.bump();
         let outer = std::mem::replace(&mut self.ctx, super::Ctx::BLOCK);
-        let mut arms = Vec::new();
+        let start = self.pool::<Arm>().len();
         loop {
             match self.tok.kind {
                 T::RBrace => {
@@ -542,7 +589,7 @@ impl Parser<'_> {
             }
             let before = self.pos;
             if let Some(arm) = self.beside(|p| p.arm(open)) {
-                arms.push(arm);
+                self.pool().push(arm);
             }
             let ends = matches!(self.tok.kind, T::Case | T::Comma | T::Semi | T::Else)
                 || is_closer(self.tok.kind)
@@ -559,23 +606,19 @@ impl Parser<'_> {
             }
         }
         self.ctx = outer;
-        arms
+        self.take_from(start)
     }
 
     /// `case p if g => s` or `case p { … }`
     fn arm(&mut self, group: usize) -> Option<Arm> {
         let start = self.tok.span.start;
-        let mut pattern = None;
-        if !self.eat(T::Case) {
-            pattern = self.arm_without_case(group)?;
-        }
-        let pattern = match pattern {
-            Some(pattern) => pattern,
-            None if self.starts_pattern() && self.same_line() => self.pattern(),
-            None => {
-                self.expected("a pattern after `case`");
-                self.missing_pattern()
-            }
+        let pattern = if !self.eat(T::Case) {
+            self.arm_without_case(group)?
+        } else if self.starts_pattern() && self.same_line() {
+            self.pattern()
+        } else {
+            self.expected("a pattern after `case`");
+            self.missing_pattern()
         };
         let guard = if self.at(T::If) && self.same_line() {
             self.bump();
@@ -596,7 +639,21 @@ impl Parser<'_> {
             T::LBrace => (self.beside(Self::block), false),
             T::Colon | T::Arrow | T::Eq if self.same_line() => self.odd_arm_separator(group),
             _ => {
-                self.expected("`=>` or `{` after the pattern");
+                self.structural(|p| {
+                    let operator = p.operator().is_some() && p.same_line();
+                    if operator && matches!(p.prev.kind, T::Number | T::Ident | T::RParen) {
+                        return Diagnostic::error(
+                            "syntax.pattern",
+                            p.tok.span,
+                            "a pattern can't compute a value; compare in a guard: `case x if x == …`",
+                        );
+                    }
+                    Diagnostic::error(
+                        "syntax.arm",
+                        p.here(),
+                        format!("expected `=>` or `{{` after the pattern, but {}", p.found()),
+                    )
+                });
                 (self.missing_block(), false)
             }
         };
@@ -615,7 +672,9 @@ impl Parser<'_> {
         if self.at(T::LBrace) {
             return (self.beside(Self::block), false);
         }
-        let stmt = self.beside(Self::arrow_stmt);
+        let Some(stmt) = self.beside(|p| p.deeper(Self::arrow_stmt)) else {
+            return (self.missing_block(), true);
+        };
         if let Stmt {
             kind:
                 StmtKind::Expr(Expr {
@@ -637,24 +696,31 @@ impl Parser<'_> {
         )
     }
 
+    /// `with { http: fake, clock }`
+    pub(super) fn with_list(&mut self) -> Vec<(Ident, Option<Expr>)> {
+        self.bump();
+        self.list("a service or context", |p| {
+            if !p.tok.kind.is_name() {
+                return None;
+            }
+            let name: Ident = p.ident();
+            let value = p.eat(T::Colon).then(|| p.expr_after("`:`"));
+            Some((name, value))
+        })
+    }
+
     /// `render C(…) with { … } at (w, h)`
     fn render(&mut self) -> Expr {
         let start = self.tok.span.start;
         self.bump();
-        let view = self.postfix();
+        let view = self
+            .deeper(Self::postfix)
+            .unwrap_or_else(|| self.missing_expr());
         let mut with = Vec::new();
         let mut at = None;
         loop {
             if self.at(T::With) && self.same_line() && self.nth(1) == T::LBrace {
-                self.bump();
-                with.extend(self.list("a service or context", |p| {
-                    if !p.tok.kind.is_name() {
-                        return None;
-                    }
-                    let name: Ident = p.ident();
-                    let value = p.eat(T::Colon).then(|| p.expr_after("`:`"));
-                    Some((name, value))
-                }));
+                with.extend(self.with_list());
             } else if self.at(T::At) && self.same_line() && self.nth(1) == T::LParen {
                 self.bump();
                 at = Some(self.beside(Self::paren));
@@ -667,4 +733,16 @@ impl Parser<'_> {
             kind: ExprKind::Render(Box::new(Render { view, with, at })),
         }
     }
+}
+
+/// The value of `raw`, part of a string.
+fn unescaped(raw: &str) -> String {
+    // Two searches for one byte are faster than one search for two.
+    let bytes = raw.as_bytes();
+    if !bytes.contains(&b'\\') && !bytes.contains(&b'\r') {
+        return raw.to_owned();
+    }
+    let mut text = String::with_capacity(raw.len());
+    unescape(raw, &mut text);
+    text
 }

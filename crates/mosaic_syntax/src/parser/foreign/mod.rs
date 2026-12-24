@@ -14,6 +14,7 @@ mod stmt;
 mod types;
 mod view;
 
+use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 pub(super) use block::Stray;
@@ -39,6 +40,26 @@ impl Parser<'_> {
                 better,
             ),
         );
+    }
+
+    /// At a name in front of another: reads a misspelled keyword as the one from `words` it resembles.
+    #[cold]
+    pub(super) fn misspelled(&mut self, words: &[T]) -> bool {
+        let word = self.word();
+        if !self.same_line_name(1) || word.len() < 3 {
+            return false;
+        }
+        // `closest` takes a while, and allows this much difference at most.
+        let limit = (word.len() / 3).max(1);
+        let known = words
+            .iter()
+            .filter_map(|w| w.text())
+            .filter(|w| w.len().abs_diff(word.len()) <= limit);
+        let Some(better) = closest(word, known) else {
+            return false;
+        };
+        self.read_as(T::of_word(better));
+        true
     }
 
     /// Reports the current token as another word for `kind` and reads it as `kind`.

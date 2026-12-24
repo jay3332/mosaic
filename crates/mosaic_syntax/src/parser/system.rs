@@ -3,10 +3,11 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
-use super::items::Modifiers;
+use super::expr::RANGE;
+use super::func::Modifiers;
 use super::naming::Case;
 use crate::ast::{
-    App, BinaryOp, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, StrLit,
+    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Ident, Kernel, StrLit,
     StrPart, Window,
 };
 use crate::token::TokenKind as T;
@@ -38,7 +39,9 @@ impl Parser<'_> {
                 self.bump();
             }
             let value = if self.starts_operand() && !self.at(T::LBrace) {
-                self.beside(|p| p.head(Self::postfix))
+                let value = self.beside(|p| p.head(Self::postfix));
+                self.check_option(&value);
+                value
             } else {
                 self.expected(&format!("a value after `{}`", name.name));
                 self.missing_expr()
@@ -56,6 +59,21 @@ impl Parser<'_> {
             source,
             options,
             items,
+        }
+    }
+
+    fn check_option(&mut self, value: &Expr) {
+        let plain = match &value.kind {
+            ExprKind::Str(parts) => parts.iter().all(|p| matches!(p, StrPart::Text(_))),
+            ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Error => true,
+            _ => false,
+        };
+        if !plain {
+            self.report(Diagnostic::error(
+                "syntax.extern",
+                value.span,
+                "the value of an option is a string, a number, `true` or `false`",
+            ));
         }
     }
 
@@ -108,7 +126,22 @@ impl Parser<'_> {
                     .then(|| self.str_lit("the foreign type in quotes"));
                 let close = if self.at(T::Close) && self.same_line() {
                     self.bump();
-                    self.eat(T::Colon);
+                    if !self.eat(T::Colon) && self.tok.kind.is_name() {
+                        let at = self.missing();
+                        self.report(
+                            Diagnostic::error(
+                                "syntax.extern",
+                                self.tok.span,
+                                format!("`close` is written `close: {}`", self.word()),
+                            )
+                            .fix(
+                                FixStatus::Certain,
+                                "add `:`",
+                                at,
+                                ":",
+                            ),
+                        );
+                    }
                     if self.tok.kind.is_name() {
                         Some(self.ident())
                     } else {
@@ -151,7 +184,9 @@ impl Parser<'_> {
                     FuncBody::Expr(e) => e.span,
                     FuncBody::Block(b) => b.span,
                 };
-                let end = self.text[..span.start as usize].trim_end_matches(['=', ' ', '\t']).len();
+                let end = self.text[..span.start as usize]
+                    .trim_end_matches(['=', ' ', '\t'])
+                    .len();
                 let edit = self.edit(end as u32, span.end, "");
                 self.report(
                     Diagnostic::error(
@@ -159,7 +194,11 @@ impl Parser<'_> {
                         span,
                         "a foreign function has no body here, only its foreign spelling in quotes",
                     )
-                    .fix_edits(FixStatus::Likely, "remove the body", vec![edit]),
+                    .fix_edits(
+                        FixStatus::Likely,
+                        "remove the body",
+                        vec![edit],
+                    ),
                 );
                 None
             }
@@ -193,7 +232,13 @@ impl Parser<'_> {
                 T::Impl => {
                     p.bump();
                     let name = p.name("`impl`", Case::Snake, "instruction set");
-                    impls.push((name, p.kernel_body()));
+                    let body = p.kernel_body();
+                    if impls.iter().any(|(other, _): &(Ident, _)| {
+                        other.name == name.name && !name.name.is_empty()
+                    }) {
+                        p.twice(name.span);
+                    }
+                    impls.push((name, body));
                 }
                 T::Verify => {
                     p.bump();
@@ -211,6 +256,18 @@ impl Parser<'_> {
                 _ => {}
             }
         });
+        if reference.is_none() && !name.name.is_empty() {
+            self.report(
+                Diagnostic::error(
+                    "syntax.missing_body",
+                    name.span,
+                    format!("kernel `{}` needs its `reference {{ … }}`", name.name),
+                )
+                .note(
+                    "It says what the kernel computes; every `impl` has to give the same result.",
+                ),
+            );
+        }
         Kernel {
             name,
             params,
@@ -280,17 +337,18 @@ impl Parser<'_> {
 
     /// `x in list`
     fn dimension(&mut self, after: &str) -> (Expr, Expr) {
-        let expr = self.expr_after(after);
-        match expr.kind {
-            ExprKind::Binary(BinaryOp::In, value, list) => (*value, *list),
-            _ => {
-                if !self.quiet() {
-                    self.expected("`in` and the values to try");
-                }
-                let list = self.missing_expr();
-                (expr, list)
-            }
-        }
+        let value = if self.starts_operand() {
+            self.beside(|p| p.binary(RANGE))
+        } else {
+            self.expr_after(after)
+        };
+        let list = if self.eat(T::In) {
+            self.expr_after("`in`")
+        } else {
+            self.expected("`in` and the values to try");
+            self.missing_expr()
+        };
+        (value, list)
     }
 
     /// `app A { … }`
@@ -353,7 +411,7 @@ impl Parser<'_> {
             }
             T::Provide => {
                 self.bump();
-                let name = self.name("`provide`", Case::Snake, "service");
+                let name = self.path();
                 let value = if self.expect(T::Eq) {
                     self.expr_after("`=`")
                 } else {

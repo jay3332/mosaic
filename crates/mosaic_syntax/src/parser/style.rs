@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
-use super::items::Modifiers;
+use super::func::Modifiers;
 use super::naming::Case;
 use crate::ast::{ArgMode, Style, StyleKind, Template, Theme, ThemeEntry, ThemeToken};
 use crate::token::TokenKind as T;
@@ -16,10 +16,10 @@ impl Parser<'_> {
         let params = self.optional_params();
         let target = if self.at(T::For) {
             self.bump();
-            self.ty_after("`for`")
+            self.ty_next("`for`")
         } else if self.at(T::Colon) && self.same_line() {
             self.colon_for("a template names its component with `for`");
-            self.ty_after("`for`")
+            self.ty_next("`for`")
         } else {
             self.expected("`for` and the component the template is for");
             self.missing_type()
@@ -55,7 +55,7 @@ impl Parser<'_> {
                 self.bump();
                 StyleKind::Use(self.use_rest())
             }
-            T::Set if named || next.kind.is_word() => {
+            T::Set if next.kind.is_word() && !next.newline_before => {
                 self.bump();
                 return Some(self.set_rest(open));
             }
@@ -127,7 +127,7 @@ impl Parser<'_> {
         if mode == ArgMode::Bind {
             self.structural(|p| {
                 Diagnostic::error(
-                    "syntax.binding",
+                    "syntax.mode",
                     p.prev.span,
                     "a style can't bind; it only gives values",
                 )
@@ -183,10 +183,25 @@ impl Parser<'_> {
         let next = self.nth_token(1);
         let same_line = !next.newline_before;
         if self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon) {
+            if outer {
+                let diagnostic = Diagnostic::error(
+                    "syntax.misplaced",
+                    self.tok.span,
+                    "the tokens of a theme stand in a group such as `color { … }` or `space { … }`",
+                );
+                self.grouped(open, diagnostic);
+            }
             out.push(ThemeEntry::Token(self.theme_token(docs, open)));
             return;
         }
         if self.tok.kind.is_name() && next.kind == T::LBrace && same_line {
+            if !outer {
+                self.report(Diagnostic::error(
+                    "syntax.misplaced",
+                    self.tok.span,
+                    "a group of tokens can't hold another group",
+                ));
+            }
             let name = self.ident();
             self.declare(name, Case::Snake, "token group");
             let mut entries = Vec::new();
@@ -200,7 +215,7 @@ impl Parser<'_> {
             self.bump();
             let template = self.use_rest();
             let target = if self.expect(T::For) {
-                self.ty_after("`for`")
+                self.ty_next("`for`")
             } else {
                 self.missing_type()
             };

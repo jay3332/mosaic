@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 use super::super::Parser;
 use super::super::args::foreign_event;
 use super::super::component::Owner;
-use super::super::items::Modifiers;
+use super::super::func::Modifiers;
 use super::super::naming::to_snake;
 use super::super::recover::is_closer;
 use super::decl::PRIVATE_WORDS;
@@ -29,6 +29,18 @@ const VIEW_BASES: &[&str] = &[
     "HTMLElement",
 ];
 
+/// Keywords that start a member of a component.
+const MEMBERS: &[T] = &[
+    T::Property,
+    T::Event,
+    T::State,
+    T::Computed,
+    T::Consume,
+    T::Watch,
+    T::Func,
+    T::Let,
+];
+
 /// True for words that name a base class of views.
 pub(super) fn is_view_base(word: &str) -> bool {
     VIEW_BASES.contains(&word)
@@ -39,9 +51,14 @@ impl Parser<'_> {
 
     /// Reads a function or constant that holds a view as a component.
     #[inline]
-    pub(in super::super) fn component_as_value(&mut self, modifiers: Modifiers) -> Option<Component> {
-        if !matches!(self.tok.kind, T::Ident | T::Func | T::Const | T::Let | T::Var)
-            || !self.same_line_name(1)
+    pub(in super::super) fn component_as_value(
+        &mut self,
+        modifiers: Modifiers,
+    ) -> Option<Component> {
+        if !matches!(
+            self.tok.kind,
+            T::Ident | T::Func | T::Const | T::Let | T::Var
+        ) || !self.same_line_name(1)
             || !self.nth_word(1).starts_with(char::is_uppercase)
         {
             return None;
@@ -163,7 +180,7 @@ impl Parser<'_> {
                     self.component_edit(arrow, "", edit);
                 }
             }
-            if let Some(stmt) = self.stmt_line() {
+            if let Some(stmt) = self.one_stmt() {
                 members.push(Member {
                     docs: None,
                     span: stmt.span,
@@ -198,7 +215,10 @@ impl Parser<'_> {
 
     /// `onClick: () -> Unit` among the properties: an event, with the line that declares it.
     #[cold]
-    pub(in super::super) fn callback_property(&mut self, param: &Param) -> Option<(MemberKind, String)> {
+    pub(in super::super) fn callback_property(
+        &mut self,
+        param: &Param,
+    ) -> Option<(MemberKind, String)> {
         let Some(Type {
             kind: TypeKind::Func { params: types, .. },
             ..
@@ -214,7 +234,8 @@ impl Parser<'_> {
             [one] => format!("value: {one}"),
             _ => {
                 let named = types.iter().enumerate();
-                let named: Vec<String> = named.map(|(i, t)| format!("value{}: {t}", i + 1)).collect();
+                let named: Vec<String> =
+                    named.map(|(i, t)| format!("value{}: {t}", i + 1)).collect();
                 named.join(", ")
             }
         };
@@ -301,14 +322,17 @@ impl Parser<'_> {
 
     /// At `title: string` in a component, without `property`.
     pub(in super::super) fn at_untyped_member(&self) -> bool {
-        if !(self.tok.kind.is_name() && self.nth(1) == T::Colon) || self.nth_token(1).newline_before {
+        if !(self.tok.kind.is_name() && self.nth(1) == T::Colon) || self.nth_token(1).newline_before
+        {
             return false;
         }
         let ty = self.nth_word(2);
         super::func::is_type_name(ty)
             && self.scan_type(self.pos + 2, 0).is_some_and(|end| {
                 let after = self.tokens[end];
-                after.newline_before || is_closer(after.kind) || matches!(after.kind, T::Eq | T::Semi)
+                after.newline_before
+                    || is_closer(after.kind)
+                    || matches!(after.kind, T::Eq | T::Semi)
             })
     }
 
@@ -536,7 +560,10 @@ impl Parser<'_> {
                     }
                     "derived" | "memo" | "get" if matches!(after, T::Colon | T::Eq) => T::Computed,
                     "inject" | "uses" | "requires" => T::Consume,
-                    _ => return false,
+                    _ => {
+                        self.misspelled(MEMBERS);
+                        return false;
+                    }
                 };
                 self.read_as(kind);
             }

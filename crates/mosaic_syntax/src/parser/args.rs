@@ -7,7 +7,7 @@ use super::expr::starts_operand;
 use super::naming::to_snake;
 use super::recover::is_closer;
 use crate::ast::{
-    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Handler, Ident, Stmt, StmtKind, Use,
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Handler, Ident, Lambda, Stmt, StmtKind, Use,
 };
 use crate::token::TokenKind as T;
 
@@ -118,6 +118,7 @@ impl Parser<'_> {
     }
 
     /// `name: value` or, as a mistake, `name = value`.
+    #[inline(never)]
     fn labeled_arg(&mut self, open: usize) -> Option<Arg> {
         let start = self.tok.span.start;
         if self.tok.kind == T::Ident
@@ -126,25 +127,13 @@ impl Parser<'_> {
         {
             return Some(self.foreign_handler(event));
         }
-        let name = self.ident();
+        let name = if self.tok.kind.is_keyword() {
+            self.reserved_name()
+        } else {
+            self.ident()
+        };
         if self.at(T::Eq) {
-            let span = self.tok.span;
-            let end = self.nth_token(1).span.start.max(span.end);
-            let touching_value = end == span.end && self.nth(1) != T::Eof;
-            let edit = if touching_value || end - span.end == 1 {
-                self.edit(name.span.end, end, ": ")
-            } else {
-                self.edit(name.span.end, span.end, ":")
-            };
-            self.grouped(
-                open,
-                Diagnostic::error(
-                    "syntax.argument",
-                    span,
-                    "arguments are written `name: value`, not `name = value`",
-                )
-                .fix_edits(FixStatus::Certain, "write `:`", vec![edit]),
-            );
+            self.equals_in_arg(open, name);
         }
         self.bump();
         let mode = self.arg_mode();
@@ -155,6 +144,29 @@ impl Parser<'_> {
             self.missing_expr()
         };
         Some(self.finish_arg(start, Some(name), mode, value))
+    }
+
+    /// `name = value`, at `=`.
+    #[cold]
+    #[inline(never)]
+    fn equals_in_arg(&mut self, open: usize, name: Ident) {
+        let span = self.tok.span;
+        let end = self.nth_token(1).span.start.max(span.end);
+        let touching_value = end == span.end && self.nth(1) != T::Eof;
+        let edit = if touching_value || end - span.end == 1 {
+            self.edit(name.span.end, end, ": ")
+        } else {
+            self.edit(name.span.end, span.end, ":")
+        };
+        self.grouped(
+            open,
+            Diagnostic::error(
+                "syntax.argument",
+                span,
+                "arguments are written `name: value`, not `name = value`",
+            )
+            .fix_edits(FixStatus::Certain, "write `:`", vec![edit]),
+        );
     }
 
     /// Consumes `bind` or `raw` in front of a value.
@@ -192,7 +204,7 @@ impl Parser<'_> {
         let span = self.tok.span;
         self.report(
             Diagnostic::error(
-                "syntax.binding",
+                "syntax.mode",
                 span,
                 "a two-way binding is written `bind name`",
             )
@@ -245,7 +257,9 @@ impl Parser<'_> {
 
     /// The rest of a handler, after `on`.
     pub(super) fn handler(&mut self, start: u32) -> Handler {
-        let event = if self.tok.kind.is_word() && self.same_line() {
+        let event = if self.tok.kind.is_keyword() && self.same_line() {
+            self.reserved_name()
+        } else if self.tok.kind.is_name() && self.same_line() {
             self.ident()
         } else {
             self.expected("the name of an event after `on`");
@@ -331,31 +345,37 @@ impl Parser<'_> {
             && let StmtKind::Expr(expr) = &stmt.kind
             && let ExprKind::Lambda(lambda) = &expr.kind
         {
-            // `on click => () => save()`
-            let edit = self.edit(start, lambda.body.span.start, "");
-            let mut diagnostic = Diagnostic::error(
-                "syntax.handler",
-                Span::new(self.file, start, lambda.body.span.start.max(start)),
-                "what follows `=>` runs when the event happens; it is not a function",
-            );
-            if lambda.params.is_empty() {
-                diagnostic = diagnostic.fix_edits(FixStatus::Certain, "remove `() =>`", vec![edit]);
-            } else {
-                let names: Vec<Ident> = lambda.params.iter().map(|p| p.name).collect();
-                let text = format!("{} => ", name_list(&names));
-                let edit = self.edit(event.span.end, lambda.body.span.start, text);
-                diagnostic = diagnostic.fix_edits(
-                    FixStatus::Certain,
-                    "name the parameters after the event",
-                    vec![edit],
-                );
-            }
-            self.report(diagnostic);
+            self.lambda_as_handler(start, event, lambda);
         }
         if arrow && self.at(T::Semi) && self.ctx.free {
             self.sequence_after_arrow(start);
         }
         (block, arrow)
+    }
+
+    /// `on click => () => save()`
+    #[cold]
+    #[inline(never)]
+    fn lambda_as_handler(&mut self, start: u32, event: Ident, lambda: &Lambda) {
+        let edit = self.edit(start, lambda.body.span.start, "");
+        let mut diagnostic = Diagnostic::error(
+            "syntax.handler",
+            Span::new(self.file, start, lambda.body.span.start.max(start)),
+            "what follows `=>` runs when the event happens; it is not a function",
+        );
+        if lambda.params.is_empty() {
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "remove `() =>`", vec![edit]);
+        } else {
+            let names: Vec<Ident> = lambda.params.iter().map(|p| p.name).collect();
+            let text = format!("{} => ", name_list(&names));
+            let edit = self.edit(event.span.end, lambda.body.span.start, text);
+            diagnostic = diagnostic.fix_edits(
+                FixStatus::Certain,
+                "name the parameters after the event",
+                vec![edit],
+            );
+        }
+        self.report(diagnostic);
     }
 
     /// `on click => a(); b()`
@@ -475,7 +495,11 @@ impl Parser<'_> {
     /// What follows `use`.
     pub(super) fn use_rest(&mut self) -> Use {
         let name = self.path();
-        let args = (self.at(T::LParen) && self.same_line()).then(|| self.args());
+        let args = if self.at(T::LParen) && self.same_line() {
+            self.deeper(Self::args)
+        } else {
+            None
+        };
         Use { name, args }
     }
 }

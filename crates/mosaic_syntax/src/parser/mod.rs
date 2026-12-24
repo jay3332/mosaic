@@ -5,12 +5,17 @@
 
 mod args;
 mod component;
+mod condition;
+mod data;
 mod expr;
 mod foreign;
+mod func;
 mod items;
 mod jsx;
+mod lambda;
 mod naming;
 mod pattern;
+mod pools;
 mod postfix;
 mod primary;
 mod recover;
@@ -27,6 +32,9 @@ use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 /// How deep expressions, blocks, types and patterns may nest. Every tree is at most this deep per item, so that
 /// recursive code can walk it on an ordinary stack.
+///
+/// The parser itself needs up to 1.2 MB of stack at this depth when optimized, 1.5 MB in the development profile of
+/// this workspace and more than 4 MB without any optimization. Ordinary files need a few dozen KB.
 pub const MAX_DEPTH: u32 = 256;
 
 /// What [`parse`] gives.
@@ -121,6 +129,7 @@ struct Parser<'a> {
     recovery: recover::State,
     naming: naming::State,
     names: NameCache<'a>,
+    pools: pools::Pools,
 }
 
 impl<'a> Parser<'a> {
@@ -153,6 +162,7 @@ impl<'a> Parser<'a> {
             recovery: recover::State::default(),
             naming: naming::State::default(),
             names: NameCache::new(),
+            pools: pools::Pools::default(),
         };
         parser.pass_errors();
         parser

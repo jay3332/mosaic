@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::naming::Case;
 use super::recover::is_closer;
 use super::{Ctx, Parser};
-use crate::ast::{BinaryOp, Block, Expr, ExprKind, Stmt, StmtKind};
+use crate::ast::{BinaryOp, Block, Expr, ExprKind, Path, Stmt, StmtKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -34,40 +34,73 @@ impl Parser<'_> {
     pub(super) fn stmts(&mut self, open: usize) -> Vec<Stmt> {
         let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
         let block = std::mem::replace(&mut self.recovery.block, open);
-        let mut stmts = Vec::new();
+        let start = self.pool::<Stmt>().len();
         while !self.block_ends(open) {
             if !self.eat(T::Semi) {
-                stmts.extend(self.stmt_line());
+                self.stmt_line();
             }
         }
         self.recovery.block = block;
         self.ctx = outer;
-        stmts
+        self.take_from(start)
     }
 
-    /// One statement and the end of its line. Always makes progress unless a bracket closes here.
-    pub(super) fn stmt_line(&mut self) -> Option<Stmt> {
+    /// One statement and the end of its line, added to the pool of statements. Always makes progress unless a bracket
+    /// closes here.
+    pub(super) fn stmt_line(&mut self) {
         let before = self.pos;
-        let mut stmt = self.beside(Self::stmt);
+        let read = self.beside(Self::stmt);
         if self.pos == before {
             self.expected("a statement");
             if !is_closer(self.tok.kind) {
                 self.skip_one();
                 self.skip_line();
             }
-            return None;
+            return;
         }
-        if stmt.is_none() && self.after_stray_arg() {
-            return None;
+        if !read && self.after_stray_arg() {
+            return;
         }
-        if self.at(T::LBrace)
-            && !self.same_line()
-            && let Some(view) = stmt.take_if(|s| self.brace_on_next_line(s))
-        {
-            stmt = Some(self.attach_next_line(view));
+        if read && self.at(T::LBrace) && !self.same_line() {
+            self.brace_on_next_line();
         }
         self.end_stmt();
-        stmt
+    }
+
+    /// Like [`Self::stmt_line`], for a statement that is not in a block.
+    pub(super) fn one_stmt(&mut self) -> Option<Stmt> {
+        let start = self.pool::<Stmt>().len();
+        self.stmt_line();
+        self.take_from(start).pop()
+    }
+
+    // Statements pass through the frames of these functions only, so that the others stay small: they are on the stack
+    // once for each level of nesting.
+
+    /// Adds what `read` gives to the pool of statements. True, for the caller to return.
+    #[inline(never)]
+    pub(super) fn add(&mut self, read: fn(&mut Self) -> Stmt) -> bool {
+        let stmt = read(self);
+        self.pool().push(stmt);
+        true
+    }
+
+    #[inline(never)]
+    pub(super) fn add_kind(&mut self, read: fn(&mut Self) -> StmtKind) -> bool {
+        let start = self.tok.span.start;
+        let kind = read(self);
+        let span = self.span_from(start);
+        self.pool().push(Stmt { span, kind });
+        true
+    }
+
+    /// Like [`Self::add`], for a statement that may stand for nothing.
+    #[inline(never)]
+    pub(super) fn add_some(&mut self, read: fn(&mut Self) -> Option<Stmt>) -> bool {
+        let stmt = read(self);
+        let read = stmt.is_some();
+        self.pool().extend(stmt);
+        read
     }
 
     /// In a brace opened at `open`: consumes its `}`, or reports what ends it instead. Stray closing brackets are
@@ -117,6 +150,13 @@ impl Parser<'_> {
         if self.tok.newline_before || matches!(self.tok.kind, T::Semi | T::RBrace) {
             return;
         }
+        if self
+            .recovery
+            .let_again
+            .is_some_and(|(at, _)| at == self.pos)
+        {
+            return;
+        }
         if is_closer(self.tok.kind) || self.quiet() {
             return self.after_broken_stmt();
         }
@@ -129,9 +169,12 @@ impl Parser<'_> {
             return self.stray_else();
         }
         let starts = self.starts_operand() || self.tok.kind.is_word();
-        let at = self.missing();
+        let percent = self.prev.kind == T::Number && self.slice(self.prev.span).ends_with('%');
+        if starts && !percent {
+            return self.crowded_line();
+        }
         self.structural(|p| {
-            if p.prev.kind == T::Number && p.slice(p.prev.span).ends_with('%') {
+            if percent {
                 let percent = p.prev.span;
                 return Diagnostic::error(
                     "syntax.expected",
@@ -148,20 +191,45 @@ impl Parser<'_> {
                     " % ",
                 );
             }
-            let diagnostic = Diagnostic::error(
+            Diagnostic::error(
                 "syntax.same_line",
                 p.tok.span,
                 format!("expected an operator or a new line, but {}", p.found()),
-            );
-            if starts {
-                diagnostic.fix(FixStatus::Likely, "separate the statements", at, ";")
-            } else {
-                diagnostic
-            }
+            )
         });
         if !starts {
             self.skip_line();
         }
+    }
+
+    /// Two statements with nothing in between. The first such place in a line speaks for all of them.
+    #[cold]
+    fn crowded_line(&mut self) {
+        let first = match self.recovery.crowded {
+            Some((first, last))
+                if self
+                    .tokens
+                    .get(last + 1..=self.pos)
+                    .is_some_and(|between| between.iter().all(|t| !t.newline_before)) =>
+            {
+                first
+            }
+            _ => self.pos,
+        };
+        self.recovery.crowded = Some((first, self.pos));
+        let diagnostic = Diagnostic::error(
+            "syntax.same_line",
+            self.tok.span,
+            format!("expected an operator or a new line, but {}", self.found()),
+        )
+        .fix(
+            FixStatus::Likely,
+            "separate the statements",
+            self.missing(),
+            ";",
+        );
+        self.grouped(first, diagnostic);
+        self.hush();
     }
 
     /// True for tokens that may start a statement after `)`, `}` or a string on the same line.
@@ -169,7 +237,8 @@ impl Parser<'_> {
         match self.tok.kind {
             T::Str | T::StrStart => true,
             T::Else | T::Is | T::In | T::Case => false,
-            T::Provide | T::Expect | T::Go => self.nth(1).is_name(),
+            T::Provide | T::Go => self.nth(1).is_name() && !self.nth_token(1).newline_before,
+            T::Expect => self.nth(1) == T::LParen || self.at_prefix(),
             kind if kind.is_keyword() => true,
             kind if kind.is_name() => self.word().starts_with(char::is_uppercase),
             T::Lt => self.at_jsx(),
@@ -184,21 +253,31 @@ impl Parser<'_> {
         }
     }
 
-    /// True when a `{` that starts a line was meant for the statement before it.
-    fn brace_on_next_line(&self, stmt: &Stmt) -> bool {
-        let StmtKind::Expr(expr) = &stmt.kind else {
-            return false;
+    /// Attaches a `{` that starts a line to the last statement if it was meant for it.
+    #[cold]
+    fn brace_on_next_line(&mut self) {
+        let Some(Stmt {
+            kind: StmtKind::Expr(expr),
+            ..
+        }) = self.pool::<Stmt>().last()
+        else {
+            return;
         };
         let name = match &expr.kind {
             ExprKind::Name(_) => expr.span,
             ExprKind::Call(call) if call.children.is_none() => match &call.callee.kind {
                 ExprKind::Name(_) => call.callee.span,
                 ExprKind::Member { name, .. } => name.span,
-                _ => return false,
+                _ => return,
             },
-            _ => return false,
+            _ => return,
         };
-        self.slice(name).starts_with(char::is_uppercase)
+        if self.slice(name).starts_with(char::is_uppercase)
+            && let Some(view) = self.pool::<Stmt>().pop()
+        {
+            let stmt = self.attach_next_line(view);
+            self.pool().push(stmt);
+        }
     }
 
     /// `Row(…)` with its `{` on the next line.
@@ -227,87 +306,111 @@ impl Parser<'_> {
 
     // Statements.
 
-    /// One statement, or `None` when nothing could be read or it was reported and left out.
-    pub(super) fn stmt(&mut self) -> Option<Stmt> {
-        let start = self.tok.span.start;
+    /// Adds one statement to the pool. False when nothing could be read or it was reported and left out.
+    pub(super) fn stmt(&mut self) -> bool {
         let next = self.nth(1);
-        let next_same_line = !self.nth_token(1).newline_before;
         if (next == T::Colon || self.tok.kind.is_contextual()) && self.at_stray_arg() {
-            return self.stray_arg();
+            return self.add_some(Self::stray_arg);
+        }
+        if self
+            .recovery
+            .let_again
+            .is_some_and(|(at, _)| at == self.pos)
+        {
+            return self.add(Self::let_again);
         }
         if self.tok.kind.is_contextual() && self.at_loose_member() {
             self.member_in_block();
-            return None;
+            return false;
         }
-        let kind = match self.tok.kind {
-            T::Let | T::Var => return Some(self.let_stmt()),
-            T::Return => self.return_stmt(),
-            T::If => StmtKind::Expr(self.if_expr()),
-            T::Match => StmtKind::Expr(self.match_expr()),
-            T::For => return Some(self.for_stmt()),
-            T::While => {
-                self.bump();
-                let cond = self.condition("`while`");
-                let body = self.beside(Self::block);
+        match self.tok.kind {
+            T::Let | T::Var => self.add(Self::let_stmt),
+            T::Ident => self
+                .foreign_stmt()
+                .unwrap_or_else(|| self.add(Self::expr_stmt)),
+            _ => self.keyword_stmt(next),
+        }
+    }
+
+    /// A statement that doesn't start with a name.
+    fn keyword_stmt(&mut self, next: T) -> bool {
+        let next_same_line = !self.nth_token(1).newline_before;
+        match self.tok.kind {
+            T::Return => self.add_kind(Self::return_stmt),
+            T::If => self.add_kind(|p| StmtKind::Expr(p.if_expr())),
+            T::Match => self.add_kind(|p| StmtKind::Expr(p.match_expr())),
+            T::For => self.add(Self::for_stmt),
+            T::While => self.add_kind(|p| {
+                p.bump();
+                let cond = p.condition("`while`");
+                let body = p.beside(Self::block);
                 StmtKind::While(cond, body)
-            }
-            T::Break => {
-                self.bump();
+            }),
+            T::Break => self.add_kind(|p| {
+                p.bump();
                 StmtKind::Break
-            }
-            T::Continue => {
-                self.bump();
+            }),
+            T::Continue => self.add_kind(|p| {
+                p.bump();
                 StmtKind::Continue
-            }
-            T::Defer => {
-                self.bump();
-                StmtKind::Defer(if self.starts_operand() {
-                    self.beside(Self::lambda_body_deeper)
+            }),
+            T::Defer => self.add_kind(|p| {
+                p.bump();
+                let statement = matches!(
+                    p.tok.kind,
+                    T::LBrace
+                        | T::Let
+                        | T::Var
+                        | T::Return
+                        | T::Break
+                        | T::Continue
+                        | T::While
+                        | T::For
+                        | T::Defer
+                );
+                StmtKind::Defer(if statement || p.starts_operand() {
+                    p.beside(Self::lambda_body_deeper)
                 } else {
-                    self.expr_after("`defer`")
+                    p.expr_after("`defer`")
                 })
+            }),
+            T::Provide if next.is_name() && next_same_line => self.add(Self::provide_stmt),
+            // A call of something called `expect`, unless it is `expect () => …`.
+            T::Expect
+                if next == T::LParen && self.nth(2) == T::RParen && self.nth(3) != T::FatArrow =>
+            {
+                self.add(Self::expr_stmt)
             }
-            T::Provide if next.is_name() && next_same_line => return Some(self.provide_stmt()),
-            T::Expect if self.at_prefix() => {
-                self.bump();
-                StmtKind::Expect(self.expr_here())
-            }
-            T::Expect if next == T::LParen => self.expect_call(),
-            T::Go if next.is_name() && next_same_line => {
-                self.bump();
-                StmtKind::Go(self.ident())
-            }
-            T::Const => return Some(self.const_in_block()),
-            T::Func if next.is_word() => return self.local_function(),
-            T::Async if next == T::Func => return self.local_function(),
+            T::Expect if self.at_prefix() => self.add_kind(|p| {
+                p.bump();
+                StmtKind::Expect(p.expr_here())
+            }),
+            T::Expect if next == T::LParen => self.add_kind(Self::expect_call),
+            T::Go if next.is_name() && next_same_line => self.add_kind(|p| {
+                p.bump();
+                StmtKind::Go(p.ident())
+            }),
+            T::Const => self.add(Self::const_in_block),
+            T::Func if next.is_word() => self.add_some(Self::local_function),
+            T::Async if next == T::Func => self.add_some(Self::local_function),
             T::Else => {
                 self.stray_else();
-                return None;
+                false
             }
             T::Case => {
                 self.expected("a statement; `case` belongs in `match` or `enum`");
                 self.skip_line();
-                return None;
+                false
             }
-            T::LBrace => return Some(self.bare_block()),
-            T::Underscore if next == T::Eq => return Some(self.discard()),
-            T::Ident => {
-                if let Some(stmt) = self.foreign_stmt() {
-                    return stmt;
-                }
-                return Some(self.expr_stmt());
-            }
+            T::LBrace => self.add(Self::bare_block),
+            T::Underscore if next == T::Eq => self.add(Self::discard),
             _ if self.starts_item() => {
                 self.misplaced_item();
-                return None;
+                false
             }
-            _ if self.starts_operand() => return Some(self.expr_stmt()),
-            _ => return None,
-        };
-        Some(Stmt {
-            span: self.span_from(start),
-            kind,
-        })
+            _ if self.starts_operand() => self.add(Self::expr_stmt),
+            _ => false,
+        }
     }
 
     /// The statement after `=>`: like [`Self::stmt`], but `if` and `match` are operands there.
@@ -325,7 +428,10 @@ impl Parser<'_> {
                 | T::Go
                 | T::Expect
         );
-        if statement && let Some(stmt) = self.stmt() {
+        if statement
+            && self.stmt()
+            && let Some(stmt) = self.pool().pop()
+        {
             return stmt;
         }
         if self.starts_operand() {
@@ -378,6 +484,13 @@ impl Parser<'_> {
             };
         }
         let sign = self.tok.kind.describe();
+        if !assignable(&expr) && !self.quiet() {
+            self.report(Diagnostic::error(
+                "syntax.assignment",
+                expr.span,
+                "only a name, a member or an element can get a new value",
+            ));
+        }
         self.bump();
         let value = self.beside(|p| {
             if p.starts_operand() {
@@ -386,6 +499,9 @@ impl Parser<'_> {
                 p.expr_after(sign)
             }
         });
+        if self.at(T::Eq) && self.same_line() {
+            self.second_assignment(start, op, &expr, &value);
+        }
         Stmt {
             span: self.span_from(start),
             kind: StmtKind::Assign {
@@ -406,8 +522,32 @@ impl Parser<'_> {
             self.let_mut(start);
             mutable = true;
         }
+        self.let_rest(start, word, mutable)
+    }
+
+    /// `b = 2` in `let a = 1, b = 2`.
+    #[cold]
+    fn let_again(&mut self) -> Stmt {
+        let start = self.tok.span.start;
+        let mutable = self.recovery.let_again.is_some_and(|(_, mutable)| mutable);
+        self.let_rest(start, if mutable { "`var`" } else { "`let`" }, mutable)
+    }
+
+    /// `p: T = e else { … }`
+    fn let_rest(&mut self, start: u32, word: &str, mutable: bool) -> Stmt {
         let pattern = if self.starts_pattern() && self.same_line() {
-            self.beside(Self::pattern)
+            let from = self.tok.span.start;
+            let first = self.beside(Self::pattern);
+            if self.at(T::Comma) && self.pair_follows() {
+                let form = if mutable {
+                    "`var (a, b) = …`"
+                } else {
+                    "`let (a, b) = …`"
+                };
+                self.unparenthesized_pair(first, from, form)
+            } else {
+                first
+            }
         } else if self.tok.kind.is_keyword() && self.same_line() {
             let name = self.reserved_name();
             crate::ast::Pattern {
@@ -437,7 +577,7 @@ impl Parser<'_> {
         } else {
             self.structural(|p| {
                 Diagnostic::error(
-                    "syntax.missing_value",
+                    "syntax.binding",
                     p.here(),
                     format!("{word} needs a value: `{} = …`", p.slice(pattern.span)),
                 )
@@ -450,8 +590,13 @@ impl Parser<'_> {
         } else {
             None
         };
-        if self.at(T::Comma) && self.same_line() {
-            self.second_let(word);
+        // In `f(() => let a = 1, b: 2)` and `while x => let a = 1, b` the comma belongs to what is around.
+        if self.at(T::Comma)
+            && self.same_line()
+            && !(self.ctx.free || self.ctx.head)
+            && !matches!(self.nth(1), T::Case | T::RBrace)
+        {
+            self.second_let(word, mutable);
         }
         Stmt {
             span: self.span_from(start),
@@ -495,7 +640,7 @@ impl Parser<'_> {
             self.missing_pattern()
         };
         if self.at(T::Comma) {
-            pattern = self.unparenthesized_pair(pattern, first);
+            pattern = self.unparenthesized_pair(pattern, first, "`for (a, b) in …`");
         }
         if self.at(T::Ident) && self.word() == "of" {
             self.foreign_of();
@@ -528,24 +673,69 @@ impl Parser<'_> {
     }
 
     fn starts_key(&self) -> bool {
-        self.same_line() || self.nth(1).is_name()
+        self.same_line() || (self.nth(1) != T::LBrace && super::expr::starts_operand(self.nth(1)))
     }
 
     /// `provide c = e { … }`
     fn provide_stmt(&mut self) -> Stmt {
         let start = self.tok.span.start;
         self.bump();
+        let (name, value) = self.provided();
+        let body = if self.at(T::Comma) && self.same_line_name(1) && !self.quiet() {
+            self.second_provide()
+        } else {
+            self.beside(Self::block)
+        };
+        Stmt {
+            span: self.span_from(start),
+            kind: StmtKind::Provide { name, value, body },
+        }
+    }
+
+    /// `name = value` of `provide`.
+    fn provided(&mut self) -> (Path, Expr) {
         let name = self.path();
         let value = if self.expect(T::Eq) {
             self.beside(|p| p.head(|p| p.expr_after("`=`")))
         } else {
             self.missing_expr()
         };
-        let body = self.beside(Self::block);
-        Stmt {
-            span: self.span_from(start),
-            kind: StmtKind::Provide { name, value, body },
+        (name, value)
+    }
+
+    /// At the `,` of `provide a = 1, b = 2 { … }`, which is read as one inside the other.
+    #[cold]
+    fn second_provide(&mut self) -> Block {
+        let comma = self.tok.span;
+        let mut provided = Vec::new();
+        let mut edits = Vec::new();
+        while self.at(T::Comma) && self.same_line_name(1) {
+            let start = self.tok.span;
+            edits.push(self.edit(start.start, start.end, " { provide"));
+            self.bump();
+            let (name, value) = self.provided();
+            provided.push((start.start, name, value));
         }
+        let mut block = self.beside(Self::block);
+        let end = self.prev.span.end;
+        edits.push(self.edit(end, end, " }".repeat(provided.len())));
+        self.report(
+            Diagnostic::error("syntax.separator", comma, "each `provide` sets one context")
+                .fix_edits(FixStatus::Certain, "put one inside the other", edits),
+        );
+        for (start, name, value) in provided.into_iter().rev() {
+            let span = self.span_from(start);
+            let kind = StmtKind::Provide {
+                name,
+                value,
+                body: block,
+            };
+            block = Block {
+                span,
+                stmts: vec![Stmt { span, kind }],
+            };
+        }
+        block
     }
 
     /// `expect(e)`, a call in other test frameworks.
@@ -564,13 +754,17 @@ impl Parser<'_> {
     #[cold]
     fn bare_block(&mut self) -> Stmt {
         let open = self.tok.span;
-        self.structural(|_| {
-            Diagnostic::error(
-                "syntax.bare_block",
-                open,
-                "a block needs something in front of it, such as `if` or a component",
-            )
-        });
+        // `{{{` is one mistake.
+        if self.recovery.bare_block != Some(self.pos) {
+            self.structural(|_| {
+                Diagnostic::error(
+                    "syntax.bare_block",
+                    open,
+                    "a block needs something in front of it, such as `if` or a component",
+                )
+            });
+        }
+        self.recovery.bare_block = Some(self.pos + 1);
         let block = self.block();
         Stmt {
             span: block.span,
@@ -609,4 +803,19 @@ impl Parser<'_> {
             .fix_edits(FixStatus::Certain, "remove them", edits),
         );
     }
+}
+
+/// Whether `expr` can stand before `=` as far as its form goes.
+fn assignable(expr: &Expr) -> bool {
+    !matches!(
+        expr.kind,
+        ExprKind::Binary(..)
+            | ExprKind::Unary(..)
+            | ExprKind::Is(..)
+            | ExprKind::Range { .. }
+            | ExprKind::Lambda(_)
+            | ExprKind::Quantifier(_)
+            | ExprKind::Await(_)
+            | ExprKind::Spawn(_)
+    )
 }

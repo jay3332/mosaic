@@ -199,7 +199,7 @@ impl Parser<'_> {
         let mut edits = vec![marker(comment.span.start)];
         edits.extend(late.map(|c| marker(c.span.start)));
         self.diagnostics.push(
-            Diagnostic::warning(
+            Diagnostic::error(
                 "syntax.module_doc",
                 comment.span,
                 "`//!` describes the whole file and is read only at its top",

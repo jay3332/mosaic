@@ -17,6 +17,66 @@ pub(in super::super) enum ClosureNames {
 }
 
 impl Parser<'_> {
+    /// At `{` in `({ id, name }) => …`: the names as a tuple.
+    #[cold]
+    pub(in super::super) fn object_pattern(&mut self) -> Option<Expr> {
+        if !matches!(self.prev.kind, T::LParen | T::Comma) {
+            return None;
+        }
+        let close = self.pair(self.pos)?;
+        // The end of the parameters, after a type if there is one.
+        let mut end = close + 1;
+        loop {
+            match self.tokens.get(end)?.kind {
+                T::RParen => break,
+                T::LParen | T::LBracket | T::LBrace => end = self.pair(end)? + 1,
+                T::RBracket | T::RBrace | T::Semi | T::Eof => return None,
+                _ => end += 1,
+            }
+        }
+        let kind = |i: usize| self.tokens.get(i).map_or(T::Eof, |t| t.kind);
+        if kind(end) != T::RParen || kind(end + 1) != T::FatArrow {
+            return None;
+        }
+        let open = self.tok.span;
+        let mut names = Vec::new();
+        for i in self.pos + 1..close {
+            // In `{ id: other = 1 }` the name is `other`.
+            if kind(i).is_name() && matches!(kind(i + 1), T::Comma | T::RBrace | T::Eq) {
+                let span = self.tokens[i].span;
+                names.push(Expr {
+                    span,
+                    kind: ExprKind::Name(self.slice(span).into()),
+                });
+            }
+        }
+        let field = names.first().map_or("name", |n| self.slice(n.span));
+        let note = format!("Take one value and read its fields: `item => item.{field}`.");
+        self.skip_one();
+        let span = self.span_from(open.start);
+        if self.eat(T::Colon) {
+            if self.at(T::LBrace) {
+                self.skip_one();
+            } else {
+                self.ty_after("`:`");
+            }
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.lambda",
+                span,
+                "a parameter can't take a value apart",
+            )
+            .note(note),
+        );
+        // The arrow would be reported again.
+        self.recovery.error_at = Some(end + 1);
+        Some(Expr {
+            span,
+            kind: ExprKind::Tuple(names),
+        })
+    }
+
     /// At an identifier in an operand's place: reads words that mean something in other languages.
     pub(in super::super) fn foreign_operand(&mut self) -> Option<Expr> {
         let word = self.word();
@@ -126,6 +186,7 @@ impl Parser<'_> {
         let before = self.prev.kind;
         self.bump();
         let open = self.tok.span;
+        let closed = self.pair(self.pos).is_some();
         let mut inner = self
             .list("a value", |p| p.starts_operand().then(|| p.expr()))
             .into_iter();
@@ -155,7 +216,7 @@ impl Parser<'_> {
         ) && (self.tok.newline_before
             || is_closer(self.tok.kind)
             || matches!(self.tok.kind, T::Comma | T::Semi));
-        let edits = if atom || alone {
+        let edits = if closed && (atom || alone) {
             vec![
                 self.edit(name.start, open.end, ""),
                 self.edit(close.start, close.end, ""),
@@ -219,7 +280,8 @@ impl Parser<'_> {
         let mut bytes = text.bytes().zip(start..).peekable();
         let mut depth = 0u32;
         while let Some((b, at)) = bytes.next() {
-            let doubled = bytes.next_if(|(next, _)| *next == b && matches!(b, b'{' | b'}') && depth == 0);
+            let doubled =
+                bytes.next_if(|(next, _)| *next == b && matches!(b, b'{' | b'}') && depth == 0);
             match b {
                 // `{{` is a plain brace.
                 _ if doubled.is_some() => edits.push(self.edit(at, at + 1, "")),
@@ -285,7 +347,7 @@ impl Parser<'_> {
             )
             .fix_edits(FixStatus::Certain, "write `=>`", edits),
         );
-        let body = self.beside(Self::lambda_body);
+        let body = self.beside(Self::lambda_body_deeper);
         self.make_lambda(start.start, params, body)
     }
 
@@ -335,7 +397,7 @@ impl Parser<'_> {
             )
             .fix_edits(FixStatus::Certain, "write `=>`", edits),
         );
-        let body = self.beside(Self::lambda_body);
+        let body = self.beside(Self::lambda_body_deeper);
         Some(self.make_lambda(start.start, params, body))
     }
 
@@ -401,7 +463,7 @@ impl Parser<'_> {
             )
             .fix_edits(FixStatus::Certain, "write `=>`", edits),
         );
-        let body = self.beside(Self::lambda_body);
+        let body = self.beside(Self::lambda_body_deeper);
         self.make_lambda(start.start, params, body)
     }
 
@@ -425,18 +487,62 @@ impl Parser<'_> {
         numbered.then_some(ClosureNames::Numbered)
     }
 
+    /// Reports the closure that ends here. `one_line` is where its body starts if that is one expression on the line
+    /// of the brace, `sign` the end of its `in` or `->`.
+    #[cold]
+    #[inline(never)]
+    fn report_closure(
+        &mut self,
+        brace: Span,
+        callee: &Expr,
+        params: &[Param],
+        one_line: Option<u32>,
+        sign: u32,
+    ) {
+        let mut diagnostic = closure_mistake(brace);
+        let close = self.prev.span;
+        if self.prev.kind == T::RBrace {
+            let args = match &callee.kind {
+                ExprKind::Call(call) if call.children.is_none() => call
+                    .args_span
+                    .map(|s| (s.end, call.args.as_ref().is_some_and(Vec::is_empty))),
+                _ => None,
+            };
+            let head = lambda_head(params);
+            let (start, before) = match args {
+                Some((end, true)) => (end - 1, ""),
+                Some((end, false)) => (end - 1, ", "),
+                None => (callee.span.end, "("),
+            };
+            let edits = if let Some(body) = one_line {
+                let body_end = self.tokens[self.pos - 2].span.end;
+                vec![
+                    self.edit(start, body, format!("{before}{head} => ")),
+                    self.edit(body_end, close.end, ")"),
+                ]
+            } else {
+                vec![
+                    self.edit(start, sign, format!("{before}{head} => {{")),
+                    self.edit(close.start, close.end, "})"),
+                ]
+            };
+            diagnostic =
+                diagnostic.fix_edits(FixStatus::Certain, "put it in the parentheses", edits);
+        }
+        self.report(diagnostic);
+    }
+
     /// `items.map { x in … }`, from Swift and Kotlin.
     #[cold]
     pub(in super::super) fn trailing_closure(&mut self, callee: Expr, names: ClosureNames) -> Expr {
         let brace = self.tok.span;
         let open = self.pos;
-        let mut diagnostic = Diagnostic::error(
-            "syntax.lambda",
-            brace,
-            "a function is passed between parentheses: `xs.map(x => …)`",
-        );
+        if self.depth >= super::super::MAX_DEPTH {
+            self.too_deep();
+            return callee;
+        }
         let ClosureNames::Named(count) = names else {
-            self.report(diagnostic.note("Name its parameter: `$0` is not available."));
+            self.report(closure_mistake(brace).note("Name its parameter: `$0` is not available."));
             self.skip_one();
             return callee;
         };
@@ -453,49 +559,27 @@ impl Parser<'_> {
         let first = self.pos;
         let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
         let body_start = self.tok.span.start;
-        let mut stmts = self.beside(|p| p.stmts(open));
+        let mut stmts = self
+            .beside(|p| p.deeper(|p| p.stmts(open)))
+            .unwrap_or_default();
         self.ctx = outer;
-        let close = self.prev.span;
+        let end = if self.prev.kind == T::RBrace {
+            self.prev.span.start
+        } else {
+            self.prev.span.end
+        };
         let one_line = stmts.len() == 1
             && !self.tokens[first..self.pos]
                 .iter()
                 .any(|t| t.newline_before);
-        if self.prev.kind == T::RBrace {
-            let args = match &callee.kind {
-                ExprKind::Call(call) if call.children.is_none() => call
-                    .args_span
-                    .map(|s| (s.end, call.args.as_ref().is_some_and(Vec::is_empty))),
-                _ => None,
-            };
-            let head = lambda_head(&params);
-            let (start, before) = match args {
-                Some((end, true)) => (end - 1, ""),
-                Some((end, false)) => (end - 1, ", "),
-                None => (callee.span.end, "("),
-            };
-            let (open_text, close_text) = if one_line { ("", ")") } else { (" {", "})") };
-            let from = if one_line { body_start } else { sign.end };
-            let gap = if one_line { " " } else { "" };
-            let close_from = if one_line {
-                self.tokens[self.pos - 2].span.end
-            } else {
-                close.start
-            };
-            diagnostic = diagnostic.fix_edits(
-                FixStatus::Certain,
-                "put it in the parentheses",
-                vec![
-                    self.edit(start, from, format!("{before}{head} =>{open_text}{gap}")),
-                    self.edit(close_from, close.end, close_text),
-                ],
-            );
-        }
-        self.report(diagnostic);
-        let span = Span::new(
-            self.file,
-            body_start.min(close.start),
-            close.start.max(body_start),
+        self.report_closure(
+            brace,
+            &callee,
+            &params,
+            one_line.then_some(body_start),
+            sign.end,
         );
+        let span = Span::new(self.file, body_start.min(end), end);
         let body = if one_line
             && let Some(crate::ast::Stmt {
                 kind: crate::ast::StmtKind::Expr(_),
@@ -630,4 +714,12 @@ fn lambda_head(params: &[Param]) -> String {
             format!("({})", names.join(", "))
         }
     }
+}
+
+fn closure_mistake(brace: Span) -> Diagnostic {
+    Diagnostic::error(
+        "syntax.lambda",
+        brace,
+        "a function is passed between parentheses: `xs.map(x => …)`",
+    )
 }

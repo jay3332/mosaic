@@ -1,0 +1,171 @@
+const a = - 5 % 3 + b%c
+---
+const a = b<c && d > e
+---
+const a = f(b < c, d > e)
+---
+const a = f(b<c, d>(e))
+---
+const a = json.decode<List<Map<string, int>>>(b)
+---
+const a = b >> 2 >= c
+---
+const a: List<int>= []
+---
+const a = p.0.1 + p?.0
+---
+const a = 1..<b.count
+---
+const a = 1.5.floor() + 2.abs()
+---
+const a = (-5).abs() - 5.abs() + -(5.abs()) - b.c
+---
+test "a" with { b: C(), d } { e() }
+---
+service A { mount { a() } }
+---
+const a = "${"${"b"}"}$c.d $$ 5$ $1 {e}"
+---
+const a = "${ if b { "}" } else { c } }"
+---
+const a = (b
+  - c)
+---
+const a = b
+  + c
+  .d
+  ?? e
+---
+const a = () => {}
+---
+const a = async (b: int, _) => await c(b)
+---
+const a: ((int) -> int?)? = none
+---
+const a: int?? = none
+---
+const a = -b is .c | .d && !e
+---
+const a = b * if c { 1 } else { 2 } + 3
+---
+const a = 0xff_00 + 0b10_1 + 1_000px + 2e-3 + 1.2x + 50%
+---
+const component = state + key + on + raw + expect
+---
+const a = raw - 1 + raw(2) + raw.b
+---
+component A { B(raw -1px, c: raw (d + e), on: 1, use: 2, when: 3, use, on, when) }
+---
+component A { state state = 1
+  Text("$state")
+  state
+  watch }
+---
+func f() { if a == B(1) { c() } }
+---
+func f() { match P(1, 2) { case (0, _) => a  case _ {} } }
+---
+func f() { match a { case b if c => d  case _ if (c) => e } }
+---
+func f() { g()
+  .h()
+  let a = 1 - 1; a = 2 }
+---
+func f() { return
+  -1 }
+---
+func f() { if a { } else { }
+  .b }
+---
+func f() { expect (a || b) && c
+  expect(a)
+  expect .a == b
+  expect = 1
+  expect.a() }
+---
+struct A { b: int, c: int }
+---
+func f() { g() let b = 2; g() return }
+---
+func f() { g() go b }
+---
+component A { B(c: raw if d { 1px } else { 2px }, raw d ?? e) }
+---
+template A for B { set c = raw 1px }
+---
+func f() { go = 1
+  go tracking
+  go(1) }
+---
+component A { provide b = () => c() { d } }
+---
+component A { for x in xs.filter(x => x) key key(x) { x } }
+---
+component A { Row { Icon(.star) Text("a") "b" if c { } let d = e } }
+---
+component A { if let .b(c) = d, let e = f, e > 3 { } }
+---
+struct A { is_b: int  c: int; d: int  static func is(e: int) -> bool = e.is(1) }
+---
+func f(a: int = 1)
+  -> int
+  needs { b }
+{ return await await c()?.d()? }
+---
+component A { state b = 1 property c: int func d() { } D() }
+---
+extern c "a.h" link "a" { type B = "b*" close: b_close  func b(out c: int, out: int) -> int }
+---
+const a = b.is<int>(1) + .is<(int, int)>(2)
+---
+const a = f(b: bind .is<int>(1))
+---
+const a = b<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<c<int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>(1)
+---
+const a = b.await() + p .0.1
+---
+const a = b ^ bind -count + raw (1).raw [2]
+---
+const a = Track?(id: 0, title: "")
+---
+const a = f(b: () => let c = 1, d: 2)
+---
+const a = await b()?
+  .c()
+const d = await e?.f()?
+---
+type A =
+  int
+---
+template A for
+  B { }
+---
+extend int { } pure func f() { }
+---
+enum A { case b case c(int) func d() -> int = 1 const e = 2 }
+---
+app A { provide b.c = d }
+---
+explore A { vary b.c in d || e  across 1..2 in f }
+---
+extern c "a.h" link "b" size 3 on true { type A = "a_t" close: free  func b(out c: int, out: int) = "d"  struct E { f: int, g: int } }
+---
+func f() { defer { a() }
+  defer break
+  defer b = 1 }
+---
+func f() { match a { case "a".."b" => c  case none | -1..<2 | 'a' => d } }
+---
+component A { state b = 1 computed c = b consume d func e() { } mount { } }
+---
+service A for b.c { property d: int = 1 state e = 2 func f() needs { g } }
+---
+test "a" with { } { }
+---
+theme A: b.C { d { e = 1 f: px = 2px } use G(1) for
+ H func i() { } }
+---
+const a = forall b, c in d where e { b
+}
+---
+const a = 1kb + 0.001kb + 1.5mb + 00x

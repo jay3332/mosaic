@@ -1,0 +1,313 @@
+const a = 1.5em
+---
+const a = 1__0
+---
+const a = 1_
+---
+const a = 0x
+---
+const a = 0xffpx
+---
+const a = 0b12
+---
+const a = 18446744073709551616
+---
+const a = 1e999
+---
+const a = #fff
+---
+const a = #12345g
+---
+const a = 1 @ 2
+---
+const a = b \ c
+---
+const a = 1
+---
+const a = 'ab'
+---
+const a = ''
+---
+const a = "\q"
+---
+const a = "\u{d800}"
+---
+const a = "\u{110000}"
+---
+const a = "abc
+"
+---
+const a = "${b
+}"
+---
+const a = """abc
+---
+/* a /* b */ const a = 1
+---
+const a = "$if"
+---
+const a = 10%3
+---
+const a = 10% 3
+---
+const a = .5
+---
+const a = 5.
+---
+const a = b == c == d
+---
+const a = b < c < d
+---
+const a = b is .c is .d
+---
+const a = 1..2..3
+---
+const a = b > = c
+---
+const a = b > > c
+---
+const a = +b
+---
+const a = -5.abs()
+---
+const a = b * -5px?.abs()
+---
+const a = - -5
+  .abs()
+---
+const a = b ?? x => x
+---
+const a = b + x => x
+---
+const a = b ? c : d
+---
+const a = ()
+---
+const a = (b,)
+---
+const a = [b: c, d]
+---
+const a = {}
+---
+const a = _
+---
+const a = b.(c)
+---
+const a = func (b) => c
+---
+func f() {
+  g
+  (1)[2] = 3 4
+}
+---
+func f() {
+  let a = b
+    - c - 
+}
+---
+func f() { a = 1 b = 2 }
+---
+func f() { g() b = 2 }
+---
+func f() { g() b() }
+---
+component A { Text("a") state b = 1 }
+---
+func f() { let a = raw 1px }
+---
+component A { B(c: if d { raw 1px } else { 2px }) }
+---
+component A { B(c: raw raw 1px) }
+---
+func f() { g(1) 2 }
+---
+func f() { a b }
+---
+func f() { a
+  = 1 }
+---
+func f() { let a }
+---
+component A {
+  Row
+  { "a" }
+}
+---
+component A { Row { a b } }
+---
+const a: int = f
+  ? b
+---
+component A { row { "a" } }
+---
+func f() { if A { b() } { c() } }
+---
+func f() { { a() } }
+---
+component A { for x in Row { "a" } { x } }
+---
+func f() { for x of xs { } }
+---
+func f() { for (var i = 0; i < 3; i += 1) { } }
+---
+func f() { if a { } else b }
+---
+func f() { if a = b { } }
+---
+func f() { match a { b => c } }
+---
+func f() { match a { case b: c } }
+---
+func f() { match a { case b => c, case d => e } }
+---
+func f() { match a { case let b => c } }
+---
+func f() { match a { case "$b" => c } }
+---
+func f() { let func = 1 }
+---
+func f() { func g() { } }
+---
+func f() { if a { b } + 1 }
+---
+func f(a, b) { }
+---
+func f(a: int = 1, b) { }
+---
+export import a
+---
+import a.*
+---
+import a as b
+---
+component A { state b }
+---
+component A { property b }
+---
+component A { property b = 1 }
+---
+component A { event b }
+---
+component A { const b = 1 }
+---
+struct A { b }
+---
+enum A { case b, case c }
+---
+struct A { is: bool }
+---
+enum A { b, c }
+---
+theme A { b = 1 }
+---
+template A { set b = c }
+---
+template A for B { b = c }
+---
+context a = 1
+---
+app A { route => B() }
+---
+kernel a(b: int) { reference = b }
+---
+let a = 1
+---
+test name { }
+---
+test "a"
+  with { b: C() } { }
+---
+service A { event b() }
+---
+component A { B(on click: c()) }
+---
+component A { B(on click = c()) }
+---
+component A { B(c: ) }
+---
+component A { B(,) }
+---
+type A = [int]
+---
+type A = ()
+---
+type A = int | none
+---
+type A = (a: int) -> int
+---
+const a = 0b
+---
+const a = 0xg
+---
+const a = 1.0005kb
+---
+const a = 0b10px
+---
+const a = await !b
+---
+const a = await -b
+---
+const a = forall _ in b { c }
+---
+const a = forall b in c { d
+ - e }
+---
+type A = (int,)
+---
+type A = List<>
+---
+type A = List<int,>
+---
+enum A< > { }
+---
+export test "a" { }
+---
+export app A { }
+---
+export explore A { }
+---
+async enum A { }
+---
+static const a = 1
+---
+extend int { static const a = 1 }
+---
+struct A { intrinsic computed b: int = 1 }
+---
+theme A { b { c { d = 1 } } }
+---
+service A { semantics(b) }
+---
+service A { spec { } }
+---
+service A { "b" }
+---
+gesture A { property b: int }
+---
+gesture A { mount { } }
+---
+platform A { state b = 1 }
+---
+kernel a() -> int { }
+---
+kernel a() -> int { reference = 1 impl b = 1 impl b = 1 }
+---
+extern c "a" { type A close free }
+---
+extern c "a" b c { }
+---
+extern c "a" b "$c" { }
+---
+func f() { a == b = c }
+---
+func f() { -a += 1 }
+---
+func f() { await a = 1 }
+---
+component A { state b = 1 if c { } }
+---
+component A { consume b pure }
+---
+import a.b as c
+---
+test { }

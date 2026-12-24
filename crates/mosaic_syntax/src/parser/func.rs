@@ -1,0 +1,267 @@
+//! Functions, their modifiers and parameters.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::Parser;
+use super::naming::Case;
+use crate::ast::{Func, FuncBody, Ident, Param};
+use crate::token::TokenKind as T;
+
+/// Words before `func`, `type`, `component` and `computed`.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Modifiers {
+    pub(super) is_async: bool,
+    pub(super) is_static: bool,
+    pub(super) is_mutating: bool,
+    pub(super) is_pure: bool,
+    pub(super) is_intrinsic: bool,
+    /// Where the first one starts.
+    pub(super) start: Option<u32>,
+}
+
+impl Parser<'_> {
+    /// Modifiers in any order. The formatter writes them in the order of the fields of [`Func`].
+    pub(super) fn modifiers(&mut self, mut found: Modifiers) -> Modifiers {
+        loop {
+            let next = self.nth_token(1);
+            if next.newline_before || !next.kind.is_word() {
+                return found;
+            }
+            let flag = match self.tok.kind {
+                T::Async => &mut found.is_async,
+                T::Static => &mut found.is_static,
+                T::Mutating => &mut found.is_mutating,
+                T::Pure => &mut found.is_pure,
+                T::Intrinsic => &mut found.is_intrinsic,
+                _ => return found,
+            };
+            let again = std::mem::replace(flag, true);
+            found.start.get_or_insert(self.tok.span.start);
+            if again {
+                let message = format!("`{}` is written twice", self.word());
+                self.drop_word("syntax.modifier", message, None);
+            } else {
+                self.bump();
+            }
+        }
+    }
+
+    /// Reports modifiers in front of something that isn't a function, where at most `intrinsic` can stand.
+    #[cold]
+    pub(super) fn odd_modifiers(&mut self, intrinsic: bool) {
+        let is_modifier = |kind| {
+            matches!(kind, T::Async | T::Static | T::Mutating | T::Pure)
+                || (kind == T::Intrinsic && !intrinsic)
+        };
+        let words: Vec<_> = self.tokens[..self.pos]
+            .iter()
+            .rev()
+            .take_while(|t| is_modifier(t.kind) || t.kind == T::Intrinsic)
+            .filter(|t| is_modifier(t.kind))
+            .map(|t| t.span)
+            .collect();
+        let Some(first) = words.last().copied() else {
+            return;
+        };
+        let edits = words
+            .iter()
+            .rev()
+            .map(|word| {
+                let after = &self.text[word.end as usize..];
+                let space = after.len() - after.trim_start_matches([' ', '\t']).len();
+                self.edit(word.start, word.end + space as u32, "")
+            })
+            .collect();
+        let word = self.slice(first);
+        self.report(
+            Diagnostic::error(
+                "syntax.modifier",
+                first,
+                format!("only functions can be `{word}`"),
+            )
+            .fix_edits(FixStatus::Certain, format!("remove `{word}`"), edits),
+        );
+    }
+
+    /// `func f<T>(x: T) -> U needs { a } { … }`, at a modifier or `func`.
+    pub(super) fn func(&mut self, docs: Option<String>, modifiers: Modifiers) -> Func {
+        let modifiers = self.modifiers(modifiers);
+        let start = modifiers.start.unwrap_or(self.tok.span.start);
+        self.expect(T::Func);
+        self.func_after_word(docs, modifiers, start)
+    }
+
+    /// A function after `func`.
+    pub(super) fn func_after_word(
+        &mut self,
+        docs: Option<String>,
+        modifiers: Modifiers,
+        start: u32,
+    ) -> Func {
+        let name = if self.tok.kind.is_word() && self.same_line() {
+            // After `func` every word is a name: `func is(key: NamedKey)` is called `k.is(.enter)`.
+            let name = self.ident();
+            self.declare(name, Case::Snake, "function");
+            name
+        } else {
+            self.expected("a name after `func`");
+            self.missing_ident()
+        };
+        let generics = self.generics();
+        let params = if self.at(T::LParen) && self.same_line() {
+            self.params()
+        } else {
+            if !name.name.is_empty() {
+                self.missing_params();
+            }
+            Vec::new()
+        };
+        let mut needs = Vec::new();
+        let mut needs_span = None;
+        if self.at(T::Needs) {
+            let start = self.tok.span.start;
+            needs = self.needs();
+            needs_span = Some(self.span_from(start));
+        }
+        if self.at(T::Ident) {
+            self.throws();
+        }
+        if self.at(T::Colon) && self.same_line() && !self.at_python_body() {
+            self.colon_result();
+        }
+        let ret = if self.eat(T::Arrow) {
+            Some(self.beside(|p| p.ty_after("`->`")))
+        } else {
+            None
+        };
+        if self.at(T::Needs) {
+            let start = self.tok.span.start;
+            needs.extend(self.needs());
+            needs_span = Some(self.span_from(start));
+        }
+        let body = match self.tok.kind {
+            T::Eq => {
+                self.bump();
+                if self.at(T::LBrace) && self.same_line() {
+                    self.equals_before_block();
+                    Some(FuncBody::Block(self.beside(Self::block)))
+                } else {
+                    Some(FuncBody::Expr(self.beside(|p| p.expr_after("`=`"))))
+                }
+            }
+            T::LBrace => Some(FuncBody::Block(self.beside(Self::block))),
+            T::Colon if self.at_python_body() => Some(FuncBody::Block(self.beside(Self::block))),
+            T::FatArrow => {
+                self.arrow_function();
+                if self.at(T::LBrace) {
+                    Some(FuncBody::Block(self.beside(Self::block)))
+                } else {
+                    Some(FuncBody::Expr(self.beside(|p| p.expr_after("`=`"))))
+                }
+            }
+            _ => None,
+        };
+        Func {
+            docs,
+            span: self.span_from(start),
+            is_async: modifiers.is_async,
+            is_static: modifiers.is_static,
+            is_mutating: modifiers.is_mutating,
+            is_pure: modifiers.is_pure,
+            is_intrinsic: modifiers.is_intrinsic,
+            name,
+            generics,
+            params,
+            ret,
+            needs,
+            needs_span,
+            body,
+        }
+    }
+
+    /// `needs { http, clock }`
+    pub(super) fn needs(&mut self) -> Vec<Ident> {
+        self.bump();
+        if !self.at(T::LBrace) {
+            return self.needs_without_braces();
+        }
+        self.list("the name of a service", |p| {
+            p.tok.kind.is_name().then(|| p.ident())
+        })
+    }
+
+    /// Reports a function without a body where one is required.
+    pub(super) fn need_body(&mut self, func: &Func) {
+        if func.body.is_some() || func.is_intrinsic || func.name.name.is_empty() {
+            return;
+        }
+        let name = func.name.name;
+        self.structural(|p| {
+            Diagnostic::error(
+                "syntax.missing_body",
+                p.here(),
+                format!("`{name}` needs a body: `= expression` or `{{ … }}`"),
+            )
+        });
+    }
+
+    /// `(a: T, b: U = e)`, at `(`.
+    pub(super) fn params(&mut self) -> Vec<Param> {
+        self.list("a parameter", |p| {
+            let param = p.param()?;
+            if param.ty.is_none() && !p.quiet() {
+                p.untyped_param(param.name);
+            }
+            Some(param)
+        })
+    }
+
+    /// `name: T = e`, `out name: T`. The type is missing when it was not written.
+    pub(super) fn param(&mut self) -> Option<Param> {
+        let is_out = self.at(T::Out) && self.nth(1).is_name();
+        if is_out {
+            self.bump();
+        }
+        if self.odd_param_start() {
+            return None;
+        }
+        if self.at_type_then_name() {
+            return Some(self.misordered_param(is_out));
+        }
+        let name = if self.tok.kind.is_name() {
+            let name = self.ident();
+            self.declare(name, Case::Snake, "parameter");
+            name
+        } else if self.tok.kind.is_keyword()
+            && matches!(self.nth(1), T::Colon | T::Comma | T::RParen)
+        {
+            self.reserved_name()
+        } else {
+            return None;
+        };
+        Some(self.param_rest(is_out, name))
+    }
+
+    /// What follows the name of a parameter or property.
+    pub(super) fn param_rest(&mut self, is_out: bool, name: Ident) -> Param {
+        let optional = self.question_before_colon();
+        let mut ty = self
+            .eat(T::Colon)
+            .then(|| self.beside(|p| p.ty_after("`:`")));
+        if optional && let Some(inner) = ty.take() {
+            ty = Some(crate::ast::Type {
+                span: inner.span,
+                kind: crate::ast::TypeKind::Optional(Box::new(inner)),
+            });
+        }
+        let default = self
+            .eat(T::Eq)
+            .then(|| self.beside(|p| p.expr_after("`=`")));
+        Param {
+            is_out,
+            name,
+            ty,
+            default,
+        }
+    }
+}

@@ -5,10 +5,11 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+pub mod codes;
 pub mod lexer;
 mod parser;
 pub mod token;
 pub mod tree;
 
-pub use lexer::lex;
+pub use lexer::{decode, lex};
 pub use parser::{MAX_DEPTH, Parsed, parse, parse_expr, parse_type};

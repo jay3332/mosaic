@@ -240,7 +240,8 @@ impl From<&Func> for Tree {
             .group("generics", &func.generics)
             .group("params", &func.params)
             .group("->", &func.ret)
-            .group("needs", &func.needs);
+            .group("needs", &func.needs)
+            .flag(func.needs.is_empty() && func.needs_span.is_some(), "needs");
         match &func.body {
             None => tree,
             Some(body) => tree.with(body),
@@ -587,7 +588,10 @@ impl From<&Kernel> for Tree {
 
 impl From<&Test> for Tree {
     fn from(item: &Test) -> Self {
-        Tree::new("test").with(&item.name).with(&item.body)
+        Tree::new("test")
+            .with(&item.name)
+            .group("with", item.with.iter().map(replacement))
+            .with(&item.body)
     }
 }
 
@@ -906,13 +910,15 @@ impl From<&Render> for Tree {
     fn from(render: &Render) -> Self {
         Tree::new("render")
             .with(&render.view)
-            .group(
-                "with",
-                render.with.iter().map(|(name, value)| match value {
-                    Some(value) => Tree::new(":").with(name).with(value),
-                    None => name.into(),
-                }),
-            )
+            .group("with", render.with.iter().map(replacement))
             .group("at", &render.at)
+    }
+}
+
+/// `clock: c` or `clock` after `with`
+fn replacement((name, value): &(Ident, Option<Expr>)) -> Tree {
+    match value {
+        Some(value) => Tree::new(":").with(name).with(value),
+        None => name.into(),
     }
 }

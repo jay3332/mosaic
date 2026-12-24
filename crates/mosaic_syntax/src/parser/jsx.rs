@@ -50,10 +50,36 @@ const TAGS: &[(&str, &str)] = &[
 impl Parser<'_> {
     /// At `<`: true when it starts a tag rather than comparing.
     pub(super) fn at_jsx(&self) -> bool {
+        if !self.at(T::Lt) || !self.second_touches_word_or_gt() {
+            return false;
+        }
+        if self.nth(1) == T::Gt {
+            return true;
+        }
+        let mut n = 2;
+        while self.nth(n) == T::Dot && self.nth(n + 1).is_word() && n < 16 {
+            n += 2;
+        }
+        let touches = self.nth_token(n).span.start == self.nth_token(n - 1).span.end;
+        match self.nth(n) {
+            T::Gt | T::Ge | T::Eof => true,
+            T::Slash => self.nth(n + 1) == T::Gt,
+            // `<my-element`
+            T::Minus => touches && self.nth_token(n + 1).span.start == self.nth_token(n).span.end,
+            T::LBrace => self.nth(n + 1) == T::Error,
+            kind if kind.is_word() => {
+                // `a` and on the next line `<await b` compares.
+                kind == T::Ident && !self.nth(1).is_keyword()
+                    || matches!(self.nth(n + 1), T::Eq | T::Minus | T::Gt | T::Slash)
+            }
+            T::AtSign | T::Colon => true,
+            _ => false,
+        }
+    }
+
+    fn second_touches_word_or_gt(&self) -> bool {
         let next = self.nth_token(1);
-        self.at(T::Lt)
-            && next.span.start == self.tok.span.end
-            && (next.kind.is_word() || next.kind == T::Gt)
+        next.span.start == self.tok.span.end && (next.kind.is_word() || next.kind == T::Gt)
     }
 
     /// `<A b={c}>…</A>` where a view is expected.

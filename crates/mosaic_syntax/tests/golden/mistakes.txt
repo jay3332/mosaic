@@ -242,7 +242,7 @@ func f() {
     fix (Certain): write `match`
 2:10 warning syntax.parens at `(`: the value of a `match` needs no parentheses
     fix (Certain): remove them
-3:11 error syntax.arm_arrow at `:`: a case is written `case p => value` or `case p { … }`
+3:11 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
     fix (Likely): use braces
 7:5 error syntax.arm at `default`: `default` is written `case _`
     fix (Certain): write `case _`
@@ -262,7 +262,7 @@ func f() { let y = match x { 1 -> "a"  else -> "b" } }
 ---
 1:30 error syntax.arm at `1`: each arm of a `match` starts with `case`
     fix (Certain): add `case`
-1:32 error syntax.arm_arrow at `->`: a case is written `case p => value` or `case p { … }`
+1:32 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
     fix (Certain): write `=>`
 1:40 error syntax.arm at `else`: `else` is written `case _`
     fix (Certain): write `case _`
@@ -366,7 +366,7 @@ fine
 === enumerate
 func f() { for i, x in enumerate(xs) { g(i, x) } }
 ---
-1:16 error syntax.for at `i, x`: a loop over pairs is written `for (a, b) in …`
+1:16 error syntax.pattern at `i, x`: several names take parentheses: `for (a, b) in …`
     fix (Certain): add parentheses
 1:24 error syntax.range at `enumerate(xs)`: items with their positions are `xs.enumerated()`
     fix (Certain): write `xs.enumerated()`
@@ -487,10 +487,8 @@ type P = { x: int, y: int }
 ---
 1:1 error syntax.struct at `type`: a type with fields is declared with `struct Name { field: T }`
     fix (Certain): make it a struct
-1:18 error syntax.separator at `,`: declarations are separated by line breaks, not commas
-    fix (Certain): remove the commas
 ---
-struct P { x: int y: int }
+struct P { x: int, y: int }
 
 === jsx
 component A {
@@ -950,7 +948,7 @@ func f() { let x: int = 1; let s: string = "a" }
 func f() { let a = 1, b = 2 }
 ---
 1:21 error syntax.declaration at `,`: each `let` declares one name
-    fix (Certain): start another `let`
+    fix (Certain): write `let` before each
 ---
 func f() { let a = 1; let b = 2 }
 
@@ -1395,17 +1393,13 @@ data class A(val x: int, val y: string)
     fix (Certain): remove `data`
 1:6 error syntax.keyword at `class`: `class` is written `struct`
     fix (Certain): write `struct`
-1:14 error syntax.parameter at `val`: a parameter is written `name: T`, without `val`
-    note: Parameters never change; copy one with `var` to change it.
-    fix (Certain): remove `val`
-1:26 error syntax.parameter at `val`: a parameter is written `name: T`, without `val`
-    note: Parameters never change; copy one with `var` to change it.
-    fix (Certain): remove `val`
----
-struct A(x: int, y: string)
---- LEFT
-1:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+1:13 error syntax.struct at `(`: the fields of a struct go in braces, one per line
     fix (Certain): use braces
+---
+struct A {
+  x: int
+  y: string
+}
 
 === theme with colons
 theme A { color { accent: #ffffff, text: #000000 } }
@@ -1785,7 +1779,7 @@ test "adds up" { expect a }
 const a: int = 1
 //! About this file
 ---
-2:1 warning syntax.module_doc at `//! About this file`: `//!` describes the whole file and is read only at its top
+2:1 error syntax.module_doc at `//! About this file`: `//!` describes the whole file and is read only at its top
     fix (Likely): write `///` to describe the next declaration
 ---
 const a: int = 1
@@ -2217,10 +2211,8 @@ type P<T> = { x: T, y: int }
 ---
 1:1 error syntax.struct at `type`: a type with fields is declared with `struct Name { field: T }`
     fix (Certain): make it a struct
-1:19 error syntax.separator at `,`: declarations are separated by line breaks, not commas
-    fix (Certain): remove the commas
 ---
-struct P<T> { x: T y: int }
+struct P<T> { x: T, y: int }
 
 === python function
 def f(x: int) -> int:
@@ -2442,3 +2434,590 @@ component A { event save: (int) -> void
   "a" }
 ---
 1:25 error syntax.event at `:`: an event lists its parameters: `event save(value: T)`
+
+=== misspelled words
+componet A {
+  propery title: string
+  stat x = 1
+  if x { retrun x }
+}
+---
+1:1 error syntax.keyword at `componet`: `componet` is written `component`
+    fix (Certain): write `component`
+2:3 error syntax.keyword at `propery`: `propery` is written `property`
+    fix (Certain): write `property`
+3:3 error syntax.keyword at `stat`: `stat` is written `state`
+    fix (Certain): write `state`
+4:10 error syntax.keyword at `retrun`: `retrun` is written `return`
+    fix (Certain): write `return`
+---
+component A {
+  property title: string
+  state x = 1
+  if x { return x }
+}
+
+=== quote inside an interpolation
+component A { Text("a ${name") }
+---
+1:23 error syntax.unclosed_string at `${`: this `${` is not closed before the string ends
+    fix (Likely): add `}`
+---
+component A { Text("a ${name}") }
+
+=== quotes inside an interpolation
+component A { Text("a ${f("b") c"); Text("d") }
+---
+1:23 error syntax.unclosed_string at `${`: this `${` is not closed before the string ends
+    fix (Likely): add `}`
+1:32 error syntax.expected at `c`: expected `}` after the value, but found `c`
+
+=== kotlin properties
+component A(val x: Int, var y?: string = "a", bool z) { "a" }
+---
+1:12 error syntax.component at `(`: a component declares its properties inside its braces: `property title: string`
+    fix (Certain): move them into the braces
+---
+component A {
+  property x: Int
+  property y: string? = "a"
+  property z: bool
+  "a" }
+
+=== lambda with a default
+func f() { g((a: int, b: List<int> = [1, (2)]) => a) }
+---
+1:36 error syntax.lambda at `= [1, (2)]`: parameters of a function without a name have no default values
+    fix (Likely): remove the value
+---
+func f() { g((a: int, b: List<int>) => a) }
+
+=== lambda with a pattern
+func f() { g(((a, b), c) => a) }
+---
+1:14 error syntax.lambda at `((a, b), c)`: the parameters of a function must be names
+    note: Take a tuple apart in the body: `pair => { let (a, b) = pair … }`.
+
+=== lambda that takes an object apart
+func f() { xs.map(({ id, name }) => id) }
+---
+1:20 error syntax.lambda at `{ id, name }`: a parameter can't take a value apart
+    note: Take one value and read its fields: `item => item.id`.
+
+=== payload with names in a pattern
+func f() { match a { case .b(c: d, e: .f) => 1 } }
+---
+1:30 error syntax.pattern at `c:`: the parts of a case are matched in order, without their names
+    fix (Certain): remove the name
+1:36 error syntax.pattern at `e:`: the parts of a case are matched in order, without their names
+    fix (Certain): remove the name
+---
+func f() { match a { case .b(d, .f) => 1 } }
+
+=== event without parentheses
+component A { event open
+  "a" }
+---
+1:21 error syntax.event at `open`: an event has parentheses: `event open()`
+    fix (Certain): add `()`
+---
+component A { event open()
+  "a" }
+
+=== two assumptions
+component A { spec { given a in 1..5, b > 1 }
+  "a" }
+---
+1:37 error syntax.separator at `,`: each `given` names one condition
+    fix (Certain): write `given` before each
+---
+component A { spec { given a in 1..5; given b > 1 }
+  "a" }
+
+=== function with an arrow
+func h() => 1
+---
+1:10 error syntax.operator at `=>`: a function is written `func f() = value` or `func f() { … }`; `=>` is for functions without a name
+    fix (Certain): write `=`
+---
+func h() = 1
+
+=== names in a function type
+type G = (a: int, b: int) -> void
+---
+1:11 error syntax.type at `a:`: parts of a tuple or function type have no names, so `a:` can't be here
+    fix (Certain): remove the name
+1:19 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
+    fix (Certain): remove the name
+---
+type G = (int, int) -> void
+
+=== type of nothing
+type H = ()
+---
+1:10 error syntax.type at `()`: the type of nothing is `void`, not `()`
+    fix (Certain): write `void`
+---
+type H = void
+
+=== two traits
+extend int: A + B { }
+---
+1:15 error syntax.conformance at `+`: each `extend` implements one trait
+
+=== module with another name
+import a as b
+---
+1:10 error syntax.import at `as`: only names in braces can be renamed: `import a.b.{C as D}`
+
+=== two modules
+import json, http
+---
+1:12 error syntax.import at `, http`: each `import` names one module
+    fix (Certain): import each on a line of its own
+---
+import json
+import http
+
+=== constant with a foreign name
+extern c "a.h" { const NAMED: int = "SQLITE_X" }
+---
+1:35 error syntax.extern at `=`: the value of a foreign constant comes from the foreign code
+    fix (Certain): remove the value
+---
+extern c "a.h" { const NAMED: int }
+
+=== two contexts at once
+component A { provide a = 1, b = 2, c = 3 { "x" } }
+---
+1:28 error syntax.separator at `,`: each `provide` sets one context
+    fix (Certain): put one inside the other
+---
+component A { provide a = 1 { provide b = 2 { provide c = 3 { "x" } } } }
+
+=== unknown character
+func f() { a§b; let ¤x = 1 }
+---
+1:13 error syntax.character at `§`: `§` has no meaning here
+    fix (Likely): remove it
+1:21 error syntax.character at `¤`: `¤` has no meaning here
+    fix (Likely): remove it
+---
+func f() { ab; let x = 1 }
+
+=== lambda that takes objects apart
+func f() { xs.map(({ id: a, name = "x" }: { id: int }, i) => a + i) }
+---
+1:20 error syntax.lambda at `{ id: a, name = "x" }`: a parameter can't take a value apart
+    note: Take one value and read its fields: `item => item.a`.
+
+=== three in one let
+func f() { let a = 1, b: int = 2, c = a + b
+  g(c) }
+---
+1:21 error syntax.declaration at `,`: each `let` declares one name
+    fix (Certain): write `let` before each
+---
+func f() { let a = 1; let b: int = 2; let c = a + b
+  g(c) }
+
+=== a pair without parentheses
+func f() { let a, b = c; var d, _, e = f() }
+---
+1:16 error syntax.pattern at `a, b`: several names take parentheses: `let (a, b) = …`
+    fix (Certain): add parentheses
+1:30 error syntax.pattern at `d, _, e`: several names take parentheses: `var (a, b) = …`
+    fix (Certain): add parentheses
+---
+func f() { let (a, b) = c; var (d, _, e) = f() }
+
+=== lists of lists in brackets
+struct S { a: [[int]], b: [string: [int?]], c: int[][], d: [int[]], e: string[]?[] }
+---
+1:15 error syntax.type at `[[int]]`: this type is written `List<List<int>>`
+    fix (Certain): write `List<List<int>>`
+1:27 error syntax.type at `[string: [int?]]`: this type is written `Map<string, List<int?>>`
+    fix (Certain): write `Map<string, List<int?>>`
+1:48 error syntax.type at `int[][]`: this type is written `List<List<int>>`
+    fix (Certain): write `List<List<int>>`
+1:60 error syntax.type at `[int[]]`: this type is written `List<List<int>>`
+    fix (Certain): write `List<List<int>>`
+1:72 error syntax.type at `string[]?[]`: this type is written `List<List<string>?>`
+    fix (Certain): write `List<List<string>?>`
+---
+struct S { a: List<List<int>>, b: Map<string, List<int?>>, c: List<List<int>>, d: List<List<int>>, e: List<List<string>?> }
+
+=== a block in a block
+func f() {
+  {
+    {
+      g()
+    }
+  }
+}
+---
+2:3 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
+
+=== several variables in one var
+func f() { var a = 1, b = 2 }
+---
+1:21 error syntax.declaration at `,`: each `var` declares one name
+    fix (Certain): write `var` before each
+---
+func f() { var a = 1; var b = 2 }
+
+=== a negative number with a member
+const a = -5.abs()
+---
+1:11 error syntax.negative at `-5`: `-5.abs` needs parentheses to say what the `-` belongs to
+    note: `(-5).abs` is about the negative number, and `-(5.abs)` about the result.
+    fix (Likely): write `(-5)`
+---
+const a = (-5).abs()
+
+=== a negative number with an optional member
+const a = b * -5px?.abs()
+---
+1:15 error syntax.negative at `-5px`: `-5px.abs` needs parentheses to say what the `-` belongs to
+    note: `(-5px).abs` is about the negative number, and `-(5px.abs)` about the result.
+    fix (Likely): write `(-5px)`
+---
+const a = b * (-5px)?.abs()
+
+=== a sign after await
+func f() { let a = await !ready()  let b = await -count() }
+---
+1:26 error syntax.operator at `!`: `!` goes in front of `await`
+    fix (Certain): move `!` to the front
+1:50 error syntax.operator at `-`: `-` goes in front of `await`
+    fix (Certain): move `-` to the front
+---
+func f() { let a = !await ready()  let b = -await count() }
+
+=== exported imports
+export import a.{B}
+export test "c" { }
+---
+1:1 error syntax.modifier at `export`: `import` can't be exported
+    note: Other modules import the names from where they are declared.
+    fix (Certain): remove `export`
+2:1 error syntax.modifier at `export`: `test` can't be exported
+    fix (Certain): remove `export`
+---
+import a.{B}
+test "c" { }
+
+=== modifiers of what is not a function
+async enum A { case b }
+extend int { static const c = 1  mutating pure computed d: int = 2 }
+---
+1:1 error syntax.modifier at `async`: only functions can be `async`
+    fix (Certain): remove `async`
+2:14 error syntax.modifier at `static`: only functions can be `static`
+    fix (Certain): remove `static`
+2:34 error syntax.modifier at `mutating`: only functions can be `mutating`
+    fix (Certain): remove `mutating`
+---
+enum A { case b }
+extend int { const c = 1  computed d: int = 2 }
+
+=== a value for something intrinsic
+extend int { intrinsic computed a: int = 1 }
+---
+1:40 error syntax.unexpected at `=`: what is `intrinsic` gets its value from the target, so it has no `=` here
+    fix (Likely): remove the value
+---
+extend int { intrinsic computed a: int }
+
+=== tokens outside a group
+theme A { accent = #336699  gap: px = 8px }
+---
+1:11 error syntax.misplaced at `accent`: the tokens of a theme stand in a group such as `color { … }` or `space { … }`
+
+=== a group in a group
+theme A { color { text { muted = #336699 } } }
+---
+1:19 error syntax.misplaced at `text`: a group of tokens can't hold another group
+
+=== events of a service
+service A { event done(value: int)  state b = 1 }
+---
+1:13 error syntax.misplaced at `event`: a service has no events
+    note: Components read what has changed from its `state` and `computed` values.
+
+=== views in a service
+service A { semantics(role: .button) }
+---
+1:13 error syntax.misplaced at `semantics`: a service has no place on the screen, so this belongs in a component
+    note: A service has `property`, `state`, `computed`, `consume`, `watch`, `mount` and `func`.
+
+=== properties of a gesture
+gesture A { property delay: Duration  state b = 1 }
+---
+1:13 error syntax.misplaced at `property`: a gesture takes its settings as parameters
+    note: For example `gesture Hold(delay: Duration = 500ms) { … }`.
+
+=== state of a platform view
+platform A { state b = 1 }
+---
+1:14 error syntax.misplaced at `state`: this belongs in a component
+    note: A platform view has only `property`, `event` and `impl`; a component around it can have the rest.
+
+=== a kernel without reference
+kernel sum(a: List<int>) -> int { impl avx2 = 1 }
+---
+1:8 error syntax.missing_body at `sum`: kernel `sum` needs its `reference { … }`
+    note: It says what the kernel computes; every `impl` has to give the same result.
+
+=== a kernel with two of one kind
+kernel k() -> int { reference = 1  impl neon = 1  impl neon = 2  verify a  verify b }
+---
+1:56 error syntax.duplicate at `neon`: `neon` is given twice
+1:76 error syntax.duplicate at `verify`: `verify` is given twice
+
+=== close without a colon
+extern c "a.h" { type Db close free }
+---
+1:32 error syntax.extern at `free`: `close` is written `close: free`
+    fix (Certain): add `:`
+---
+extern c "a.h" { type Db close: free }
+
+=== an option with a computed value
+extern c "a.h" version a.b { }
+---
+1:24 error syntax.extern at `a.b`: the value of an option is a string, a number, `true` or `false`
+
+=== a tuple with one part
+const a = (b,)
+type C = (int,)
+---
+1:13 error syntax.unexpected at `,`: a tuple has at least two parts
+    fix (Certain): remove the comma
+2:14 error syntax.unexpected at `,`: a tuple type has at least two parts
+    fix (Certain): remove the comma
+---
+const a = (b)
+type C = (int)
+
+=== a comma after an index
+func f() { a = b[0,] }
+---
+1:19 error syntax.unexpected at `,`: an index is a single value, without a comma
+    fix (Certain): remove the comma
+---
+func f() { a = b[0] }
+
+=== commas and nothing between angle brackets
+type A = List<int,>
+struct B<> { a: int }
+---
+1:18 error syntax.unexpected at `,`: there is no comma before `>`
+    fix (Certain): remove the comma
+2:10 error syntax.expected at `>`: expected a type parameter, but found `>`
+
+=== children of an implied name
+component A { .Card { "a" } }
+---
+1:21 error syntax.children at `{`: only a component takes children, which is named directly as in `Card { … }`
+    fix (Likely): write `Card`
+---
+component A { Card { "a" } }
+
+=== children of a result
+component A { find().Card { "a" } }
+---
+1:27 error syntax.children at `{`: only a component takes children, which is named directly as in `Card { … }`
+
+=== keywords as labels and events
+component A { B(case: 1, on return => c()) }
+---
+1:17 error syntax.reserved at `case`: `case` is a keyword and can't be a name
+    fix (Likely): write `case_`
+1:29 error syntax.reserved at `return`: `return` is a keyword and can't be a name
+    fix (Likely): write `return_`
+---
+component A { B(case_: 1, on return_ => c()) }
+
+=== keywords in paths
+import a.if
+type B = c.is
+---
+1:10 error syntax.reserved at `if`: `if` is a keyword and can't be a name
+    fix (Likely): write `if_`
+2:12 error syntax.reserved at `is`: `is` is a keyword and can't be a name
+    fix (Likely): write `is_`
+---
+import a.if_
+type B = c.is_
+
+=== assigning to a result
+func f() {
+  a + b = c
+  !d = e
+}
+---
+2:3 error syntax.assignment at `a + b`: only a name, a member or an element can get a new value
+3:3 error syntax.assignment at `!d`: only a name, a member or an element can get a new value
+
+=== comparing three and more
+func f() -> bool = a < b < c < d
+---
+1:26 error syntax.chained at `<`: comparisons can't be chained; join them with `&&`
+    fix (Likely): compare twice
+---
+func f() -> bool = a < b && b < c && c < d
+
+=== a list of ranges
+const a = 1..2..3..4
+---
+1:15 error syntax.chained at `..`: a range has two ends; it can't be continued with another `..`
+
+=== half a byte
+const a = 1.0005kb
+---
+1:11 error syntax.number at `1.0005kb`: `1.0005kb` is not a whole number of bytes
+
+=== numbers without digits
+const a = 0x
+const b = 0xffpx
+const c = 0b12
+---
+1:11 error syntax.number at `0x`: `0x` is not a hexadecimal number
+2:11 error syntax.number at `0xffpx`: `0xffpx` is not a hexadecimal number
+3:11 error syntax.number at `0b12`: `0b12` is not a binary number
+
+=== a stray character
+const a = 1 @ 2
+---
+1:13 error syntax.character at `@`: `@` has no meaning in Mosaic
+
+=== an ignored name in forall
+const a = forall _ in b { true }
+---
+1:18 error syntax.expected at `_`: expected a name for each value, but found `_`
+
+=== await after a value
+func f() {
+  let a = g().await
+  let b = h.await()
+}
+---
+2:15 error syntax.keyword at `await`: `await` is written before the call
+    fix (Certain): move `await` to the front
+---
+func f() {
+  let a = await g()
+  let b = h.await()
+}
+
+=== arithmetic after a pattern
+const a = b is .c + 1 * 2
+---
+1:19 error syntax.pattern at `+`: a pattern can't compute a value; compare with `==` instead of `is`
+
+=== a function without a body in a function
+func f() { func g() }
+---
+1:12 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+
+=== assigning twice at once
+func f() {
+  a = b = c + 1
+  a += b = c
+  a = b = c = d
+}
+---
+2:9 error syntax.assignment at `=`: an assignment has no value, so it can't be assigned again
+    fix (Likely): assign one after the other
+3:10 error syntax.assignment at `=`: an assignment has no value, so it can't be assigned again
+4:9 error syntax.assignment at `=`: an assignment has no value, so it can't be assigned again
+
+=== a binding without a value
+func f() {
+  let a
+  var b: int
+}
+---
+2:8 error syntax.binding at ``: `let` needs a value: `a = …`
+3:13 error syntax.binding at ``: `var` needs a value: `b = …`
+
+=== patterns that compute
+func f() {
+  match a {
+    case b + 1 => c
+    case .d e => f
+  }
+}
+---
+3:12 error syntax.pattern at `+`: a pattern can't compute a value; compare in a guard: `case x if x == …`
+4:13 error syntax.arm at `e`: expected `=>` or `{` after the pattern, but found `e`
+
+=== half a map
+const a = [b: c, d]
+const e = [f, g: h]
+---
+1:18 error syntax.map at `d`: either every entry has a `key:` or none has
+2:15 error syntax.map at `g`: either every entry has a `key:` or none has
+
+=== a lone underscore in a string
+const a = "$_ and $_b"
+---
+1:12 error syntax.interpolation at `$_`: `_` alone is not a name
+    fix (Likely): write a plain `$`
+---
+const a = "\$_ and $_b"
+
+=== module comments in the middle
+const a = 1
+//! b
+//! c
+const d = 2
+---
+2:1 error syntax.module_doc at `//! b`: `//!` describes the whole file and is read only at its top
+    fix (Likely): write `///` to describe the next declaration
+---
+const a = 1
+/// b
+/// c
+const d = 2
+
+=== a number without a digit in front
+const a = b ? .5 : 1
+---
+1:13 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+1:15 error syntax.number at `.5`: a number needs a digit before the point: `0.5`
+    fix (Certain): add `0`
+---
+const a = if b { 0.5 } else { 1 }
+
+=== go without a phase on its line
+gesture A { when b { on c { d() go
+e } } }
+---
+1:33 error syntax.same_line at `go`: expected an operator or a new line, but found `go`
+    fix (Likely): separate the statements
+---
+gesture A { when b { on c { d(); go
+e } } }
+
+=== many statements on a line
+func f() {
+  a = 1 b = 2 c = 3
+  d = 4 e = 5
+  please add the total here
+}
+---
+2:9 error syntax.same_line at `b`: expected an operator or a new line, but found `b`
+    fix (Likely): separate the statements
+3:9 error syntax.same_line at `e`: expected an operator or a new line, but found `e`
+    fix (Likely): separate the statements
+4:10 error syntax.same_line at `add`: expected an operator or a new line, but found `add`
+    fix (Likely): separate the statements
+---
+func f() {
+  a = 1; b = 2; c = 3
+  d = 4; e = 5
+  please; add; the; total; here
+}

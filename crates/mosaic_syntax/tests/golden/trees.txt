@@ -1,4 +1,1234 @@
 === empty
 
 ---
-(module)
+module
+
+=== comments only
+// line
+/* block /* nested */ */
+//! module docs
+---
+(module (docs "module docs"))
+
+=== precedence
+func f() {
+  let a = x ?? y || b && c == d + e * -f.g
+  let b = 1 + 2 - 3 * 4 / 5 % 6
+  let c = 1..<n + 1
+  let d = a | b ^ c & d << 2
+  let e = !a.b(c)[d]?.e?
+  let f = -(1.abs()) + await g() + spawn h()
+  let g = a in 1..5 && b is .x(_)
+  let h = await (f(), g())
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (?? x (|| y (&& b (== c (+ d (* e (neg (. f g)))))))))
+      (let b (- (+ 1 2) (% (/ (* 3 4) 5) 6)))
+      (let c (..< 1 (+ n 1)))
+      (let d (& (^ (| a b) c) (<< d 2)))
+      (let e (! (try (?. (index (call (. a b) (() (arg c))) d) e))))
+      (let
+        f
+        (+
+          (+ (neg (paren (call (. 1 abs) ()))) (await (call g ())))
+          (spawn (call h ()))))
+      (let g (&& (in a (.. 1 5)) (is b (case-of x (() _)))))
+      (let h (await (tuple (call f ()) (call g ())))))))
+
+=== lines continue
+func f() {
+  let a = b
+    .c()
+    ?.d
+    ?? e
+    + f
+    && g
+  let b = a
+  -c
+  (d)
+  [e]
+  if a { b }
+  else { c }
+  let c = (a
+    - b
+    + c)
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (?? (?. (call (. b c) ()) d) (&& (+ e f) g)))
+      (let b a)
+      (neg c)
+      (paren d)
+      (list [] e)
+      (if a (block b) (else (block c)))
+      (let c (paren (+ (- a b) c))))))
+
+=== comparison or type arguments
+func f() {
+  a < b
+  a < b && c > d
+  a<b>(c)
+  a<List<b>>(c)
+  g(a<b, c>(d))
+  g(a < b, c > d)
+  a.b<int, (c) -> d>(e)
+  A<int> { "x" }
+  a<b?>(c)
+  a >= b
+}
+---
+(module
+  (func
+    f
+    (block
+      (< a b)
+      (&& (< a b) (> c d))
+      (call a (<> b) (() (arg c)))
+      (call a (<> (<> List b)) (() (arg c)))
+      (call g (() (arg (call a (<> b c) (() (arg d))))))
+      (call g (() (arg (< a b)) (arg (> c d))))
+      (call (. a b) (<> int (-> c d)) (() (arg e)))
+      (call A (<> int) (block "x"))
+      (call a (<> (? b)) (() (arg c)))
+      (>= a b))))
+
+=== lambdas
+func f() {
+  g(x => x + 1)
+  g(_ => 0)
+  g(() => 0)
+  g((a, b) => a + b)
+  g((a: int, b: List<int>) => a)
+  g(async () => await h())
+  g(async x => x)
+  g(x => { let y = x * 2; return y })
+  g(x => y = x)
+  g(x => y += x, z)
+  g(x => y => x + y)
+  g((a, b))
+  g((a))
+}
+---
+(module
+  (func
+    f
+    (block
+      (call g (() (arg (=> (params x) (+ x 1)))))
+      (call g (() (arg (=> (params _) 0))))
+      (call g (() (arg (=> params 0))))
+      (call g (() (arg (=> (params a b) (+ a b)))))
+      (call
+        g
+        (() (arg (=> (params (param a (: int)) (param b (: (<> List int)))) a))))
+      (call g (() (arg (async=> params (await (call h ()))))))
+      (call g (() (arg (async=> (params x) x))))
+      (call g (() (arg (=> (params x) (block (let y (* x 2)) (return y))))))
+      (call g (() (arg (=> (params x) (block (= y x))))))
+      (call g (() (arg (=> (params x) (block (+= y x)))) (arg z)))
+      (call g (() (arg (=> (params x) (=> (params y) (+ x y))))))
+      (call g (() (arg (tuple a b))))
+      (call g (() (arg (paren a)))))))
+
+=== literals
+func f() {
+  [true, false, none, 1, 1_000, 0xff, 0b10, 1.5, 1e3, 1.5e-3]
+  [50%, 1.2x, 2fr, 16px, 90deg, 100ms, 2s, 5min, 1h, 4kb, 2mb]
+  ['a', '\n', '\u{1f600}', '"', '\'']
+  [#ff0000, #ff000080]
+  "a\tb$ $5 \$x"
+  "$name ${a.b(c)} and ${"in ${deep}"}"
+  10 % 3
+  5min + 5.min(3)
+}
+---
+(module
+  (func
+    f
+    (block
+      (list [] true false none 1 1000 255 2 1.5 1000.0 0.0015)
+      (list [] 50% 1.2x 2fr 16px 90deg 100ms 2s 5min 1h 4kb 2mb)
+      (list [] 'a' '\n' '😀' '"' '\'')
+      (list [] #ff0000ff #ff000080)
+      "a\tb$ $5 $x"
+      (str name " " (call (. a b) (() (arg c))) " and " (str "in " deep))
+      (% 10 3)
+      (+ 5min (call (. 5 min) (() (arg 3)))))))
+
+=== multi-line strings
+const a: string = """
+    one
+      "two" $x
+    three\n
+    """
+const b: string = """a"""
+const c: string = """
+  ${
+    f("""
+      nested
+      """)
+  }
+  """
+---
+(module
+  (const a (: string) (str "one\n  \"two\" " x "\nthree\n\n"))
+  (const b (: string) "a")
+  (const c (: string) (str (call f (() (arg "nested\n"))) "\n")))
+
+=== collections
+func f() {
+  []
+  [:]
+  [1, 2,]
+  ["a": 1, "b": [2: 3]]
+  (1, 2)
+  [
+    a
+    , b
+  ]
+}
+---
+(module
+  (func
+    f
+    (block
+      (list [])
+      (map [:])
+      (list [] 1 2)
+      (map [:] (: "a" 1) (: "b" (map [:] (: 2 3))))
+      (tuple 1 2)
+      (list [] a b))))
+
+=== implied names
+func f() {
+  .a
+  .b(1, c: 2)
+  .c().C("x")
+  .d.e
+  g(.f)
+  x == .y || z
+}
+---
+(module
+  (func
+    f
+    (block
+      (.
+        (.
+          (call
+            (. (call (. (call (. .a b) (() (arg 1) (: c 2))) c) ()) C)
+            (() (arg "x")))
+          d)
+        e)
+      (call g (() (arg .f)))
+      (|| (== x .y) z))))
+
+=== if and match as values
+func f() -> int {
+  let a = if b { 1 } else if c { 2 } else { 3 }
+  let d = match e {
+    case 1 => 2
+    case _ { 3 }
+  }
+  if let a = b { }
+  if let .x(a) = b, a > 3, let c = d { }
+  while let a = next() { }
+  return if a { b } else { c } + 1
+}
+---
+(module
+  (func
+    f
+    (-> int)
+    (block
+      (let a (if b (block 1) (else (block (if c (block 2) (else (block 3)))))))
+      (let d (match e (case=> 1 (block 2)) (case _ (block 3))))
+      (if (let a b) block)
+      (if (, (let (case-of x (() a)) b) (> a 3) (let c d)) block)
+      (while (let a (call next ())) block)
+      (return (+ (if a (block b) (else (block c))) 1)))))
+
+=== patterns
+func f() {
+  match x {
+    case 1 | -2 | "a" | 'b' | true => 0
+    case 1..5 | 'a'..<'z' | -5..-1 => 0
+    case none | _ => 0
+    case a => 0
+    case .b | .c(d) | E.f(g, h) | i(_) => 0
+    case (a, (b, _), 1) => 0
+    case p if p > 1 => p
+    case 5px | 50% | #ffffff => 0
+  }
+  let (a, b) = c
+  for (k, v) in m { }
+  x is .a(1) && y
+  x is none
+}
+---
+(module
+  (func
+    f
+    (block
+      (match
+        x
+        (case=> (| 1 (neg 2) "a" 'b' true) (block 0))
+        (case=> (| (.. 1 5) (..< 'a' 'z') (.. (neg 5) (neg 1))) (block 0))
+        (case=> (| none _) (block 0))
+        (case=> a (block 0))
+        (case=>
+          (|
+            (case-of b)
+            (case-of c (() d))
+            (case-of E f (() g h))
+            (case-of i (() _)))
+          (block 0))
+        (case=> (tuple a (tuple b _) 1) (block 0))
+        (case=> p (if (> p 1)) (block p))
+        (case=> (| 5px 50% #ffffffff) (block 0)))
+      (let (tuple a b) c)
+      (for (tuple k v) m block)
+      (&& (is x (case-of a (() 1))) y)
+      (is x none))))
+
+=== statements
+func f() {
+  var a = 1; let b: int = 2
+  a = 1
+  a.b[c].d += 2
+  a -= 1; a *= 1; a /= 1; a %= 1
+  for i in 0..<5 { continue }
+  for i in xs key i.id { break }
+  while a { return }
+  defer { g() }
+  defer g()
+  let c = d else { return }
+  let e = d else { return 1 }
+  return a + b
+  a == b
+  a in b
+  go(x)
+}
+---
+(module
+  (func
+    f
+    (block
+      (var a 1)
+      (let b (: int) 2)
+      (= a 1)
+      (+= (. (index (. a b) c) d) 2)
+      (-= a 1)
+      (*= a 1)
+      (/= a 1)
+      (%= a 1)
+      (for i (..< 0 5) (block continue))
+      (for i xs (key (. i id)) (block break))
+      (while a (block return))
+      (defer (block (call g ())))
+      (defer (call g ()))
+      (let c d (else (block return)))
+      (let e d (else (block (return 1))))
+      (return (+ a b))
+      (== a b)
+      (in a b)
+      (call go (() (arg x))))))
+
+=== statements on one line
+func f() { let a = g() let b = "x" "y" Text("z") if a { } return }
+---
+(module
+  (func
+    f
+    (block
+      (let a (call g ()))
+      (let b "x")
+      "y"
+      (call Text (() (arg "z")))
+      (if a block)
+      return)))
+
+=== children
+component A {
+  Row(gap: 8px) { "a" }
+  Row { }
+  Row(gap: 8px, a, b)
+  a.B(c) { "d" }
+  x.y.W(z) { "v" }
+  Row() { "a" "b"; Text("c") Icon(.d) }
+  Tabs(a) { b => "c" }
+  Row(a: (if b { C { "d" } } else { E() })) { "f" }
+  if (Row { "a" }).b { "c" }
+  if a == [B { "c" }] { "d" }
+  if A { "c" }
+  for x in Xs { "c" }
+  match A { case b { "c" } }
+}
+---
+(module
+  (component
+    A
+    (view (call Row (() (: gap 8px)) (block "a")))
+    (view (call Row block))
+    (view (call Row (() (: gap 8px) (arg a) (arg b))))
+    (view (call (. a B) (() (arg c)) (block "d")))
+    (view (call (. (. x y) W) (() (arg z)) (block "v")))
+    (view
+      (call
+        Row
+        ()
+        (block "a" "b" (call Text (() (arg "c"))) (call Icon (() (arg .d))))))
+    (view (call Tabs (() (arg a)) (block (=> (params b) "c"))))
+    (view
+      (call
+        Row
+        (()
+          (: a (paren (if b (block (call C (block "d"))) (else (block (call E ())))))))
+        (block "f")))
+    (view (if (. (paren (call Row (block "a"))) b) (block "c")))
+    (view (if (== a (list [] (call B (block "c")))) (block "d")))
+    (view (if A (block "c")))
+    (view (for x Xs (block "c")))
+    (view (match A (case b (block "c"))))))
+
+=== arguments
+component A {
+  B(
+    1, a: 2, .c, d: .e,
+    on click => f(), on change(v, w) { g(v) },
+    on x => y = 1,
+    use T, use T(1, a: 2), use a.T,
+    when hovered { set background = a; use B; when c { set d = e } },
+    animate: raw spring(1), bind_x: bind y.z,
+    raw 1
+  )
+}
+---
+(module
+  (component
+    A
+    (view
+      (call
+        B
+        (()
+          (arg 1)
+          (: a 2)
+          (arg .c)
+          (: d .e)
+          (on=> click (block (call f ())))
+          (on change (params v w) (block (call g (() (arg v)))))
+          (on=> x (block (= y 1)))
+          (use T)
+          (use T (args (arg 1) (: a 2)))
+          (use (path a T))
+          (when hovered (set background a) (use B) (when c (set d e)))
+          (: animate (raw (call spring (() (arg 1)))))
+          (: bind_x (bind (. y z)))
+          (arg (raw 1)))))))
+
+=== components
+/// About it.
+export component Picker<T: Equatable + Hashable, U> {
+  /// About options.
+  property options: List<T>
+  property title: string = "a"
+  property row: (T) -> View = x => Text("$x")
+  event change(value: T)
+  event close?()
+  event open()
+  state a = 1
+  state b: int? = none
+  computed c = a + 1
+  computed d: int = 1
+  async computed e = load(a)
+  async computed f: int = load(a)
+  consume locale, clock
+  func g(x: int) -> int = x
+  async func h() needs { clock } { }
+  watch a { g(1) }
+  watch (a, b) needs { clock, http } { }
+  mount { }
+  mount needs { audio } { }
+  semantics(role: .list, label: title)
+  Column { children }
+  spec {
+    given a in 1..5
+    assert forall v in self.children { v.left > 0px }
+    assert exists v in xs { v.a }
+    budget self.update_time <= 2ms on .mid_android
+  }
+}
+---
+(module
+  (component
+    export
+    Picker
+    (generics (bound T Equatable Hashable) U)
+    (property options (: (<> List T)) (docs "About options."))
+    (property title (: string) (= "a"))
+    (property row (: (-> T View)) (= (=> (params x) (call Text (() (arg (str x)))))))
+    (event change (params (param value (: T))))
+    (event close ?)
+    (event open)
+    (state a 1)
+    (state b (: (? int)) none)
+    (computed c (+ a 1))
+    (computed d (: int) 1)
+    (async-computed e (call load (() (arg a))))
+    (async-computed f (: int) (call load (() (arg a))))
+    (consume locale clock)
+    (func g (params (param x (: int))) (-> int) (= x))
+    (func async h (needs clock) block)
+    (watch a (block (call g (() (arg 1)))))
+    (watch (tuple a b) (needs clock http) block)
+    (mount block)
+    (mount (needs audio) block)
+    (semantics (: role .list) (: label title))
+    (view (call Column (block children)))
+    (spec
+      (given (in a (.. 1 5)))
+      (assert (forall (names v) (. self children) (> (. v left) 0px)))
+      (assert (exists (names v) xs (. v a)))
+      (budget (<= (. self update_time) 2ms) (on .mid_android)))
+    (docs "About it.")))
+
+=== words are names too
+component A {
+  property type: string
+  property state: int
+  property event: int
+  property on: bool
+  property key: int
+  state match_count = 1
+  Row(type: type, state: state, on: on, at: 1, use_x: 2, key: key) {
+    state.b
+    event
+    Text(self.type)
+  }
+}
+---
+(module
+  (component
+    A
+    (property type (: string))
+    (property state (: int))
+    (property event (: int))
+    (property on (: bool))
+    (property key (: int))
+    (state match_count 1)
+    (view
+      (call
+        Row
+        (()
+          (: type type)
+          (: state state)
+          (: on on)
+          (: at 1)
+          (: use_x 2)
+          (: key key))
+        (block (. state b) event (call Text (() (arg (. self type)))))))))
+
+=== members named like views
+component A {
+  event save()
+  semantics(label: "x")
+  save()
+}
+---
+(module (component A (event save) (semantics (: label "x")) (view (call save ()))))
+
+=== functions
+func a() { }
+func b() -> int = 1
+export async func c<T: A + B, U>(x: T, y: int = 1, z: (int) -> U) -> Result<T, E> needs { d, e } { }
+func d(x: int,) -> (int, string) = (1, "a")
+func e(a: int)
+  -> int
+  = 1
+pure func g() { }
+---
+(module
+  (func a block)
+  (func b (-> int) (= 1))
+  (func
+    export
+    async
+    c
+    (generics (bound T A B) U)
+    (params (param x (: T)) (param y (: int) (= 1)) (param z (: (-> int U))))
+    (-> (<> Result T E))
+    (needs d e)
+    block)
+  (func d (params (param x (: int))) (-> (tuple int string)) (= (tuple 1 "a")))
+  (func e (params (param a (: int))) (-> int) (= 1))
+  (func pure g block))
+
+=== constants
+const a: int = 1
+export const b = [1, 2]
+const c: Map<string, List<int?>> = [:]
+---
+(module
+  (const a (: int) 1)
+  (const export b (list [] 1 2))
+  (const c (: (<> Map string (<> List (? int)))) (map [:])))
+
+=== structs
+struct Empty { }
+export struct Track<T: Codable> {
+  id: int64
+  title: string = "a"; length: Duration
+  x: int y: int
+  const empty: Track = Track(id: 0)
+  static func demo() -> Track = empty
+  computed minutes: float = length / 1min
+  mutating func rename(to: string) { title = to }
+  mutating static async func odd() { }
+  /// Docs.
+  func describe() -> string = title
+}
+---
+(module
+  (struct Empty)
+  (struct
+    export
+    Track
+    (generics (bound T Codable))
+    (field id int64)
+    (field title string (= "a"))
+    (field length Duration)
+    (field x int)
+    (field y int)
+    (const empty (: Track) (call Track (() (: id 0))))
+    (func static demo (-> Track) (= empty))
+    (computed minutes float (= (/ length 1min)))
+    (func mutating rename (params (param to (: string))) (block (= title to)))
+    (func async static mutating odd block)
+    (func describe (docs "Docs.") (-> string) (= title))))
+
+=== enums
+enum Step { case one case two; case three }
+enum Load<T, E> {
+  case idle; case loading
+  case ready(T)
+  case failed(error: E, code: int?)
+  func f() -> int = 1
+  static func g() -> int = 1
+}
+---
+(module
+  (enum Step (case one) (case two) (case three))
+  (enum
+    Load
+    (generics T E)
+    (case idle)
+    (case loading)
+    (case ready T)
+    (case failed (param error E) (param code (? int)))
+    (func f (-> int) (= 1))
+    (func static g (-> int) (= 1))))
+
+=== types
+type A = (Track) -> void
+type B = async (int, string) -> List<int>?
+type C = ((int) -> int)?
+type D = (int, string)
+type E = a.b.C<int, D<E>>
+type F<T> = T??
+type Percent = int where self >= 0 && self <= 100
+type G = () -> void
+type I = (int)
+---
+(module
+  (type A (-> Track void))
+  (type B (async-> int string (? (<> List int))))
+  (type C (? (-> int int)))
+  (type D (tuple int string))
+  (type E (<> (path a b C) int (<> D E)))
+  (type F (generics T) (? (? T)))
+  (type Percent int (where (&& (>= self 0) (<= self 100))))
+  (type G (-> void))
+  (type I int))
+
+=== traits
+trait Shape {
+  func area() -> float
+  func twice() -> float = area() * 2
+  static func zero() -> Self
+  mutating func grow(by: float)
+}
+extend Track: Shape { func area() -> float = 1.0 }
+extend List<T> { func f() { } }
+extend Map<K, V> { }
+extend int: a.B<int> { }
+---
+(module
+  (trait
+    Shape
+    (func area (-> float))
+    (func twice (-> float) (= (* (call area ()) 2)))
+    (func static zero (-> Self))
+    (func mutating grow (params (param by (: float)))))
+  (extend Track (: Shape) (func area (-> float) (= 1.0)))
+  (extend (<> List T) (func f block))
+  (extend (<> Map K V))
+  (extend int (: (<> (path a B) int))))
+
+=== imports
+import icons
+import cards.track_row.{TrackRow, Track as T}
+import a.{
+  B,
+  C,
+}
+import json
+---
+(module
+  (import (path icons))
+  (import (path cards track_row) (names TrackRow (as Track T)))
+  (import (path a) (names B C))
+  (import (path json)))
+
+=== contexts and services
+context locale: string = "en"
+service cart {
+  state items: List<Product> = []
+  computed total = items.count
+  async func add(item: Product) { items.push(item) }
+  func bare() -> int
+}
+service StripePayments for payments { consume http }
+export service a { }
+---
+(module
+  (context locale string "en")
+  (service
+    cart
+    (state items (: (<> List Product)) (list []))
+    (computed total (. items count))
+    (func
+      async
+      add
+      (params (param item (: Product)))
+      (block (call (. items push) (() (arg item)))))
+    (func bare (-> int)))
+  (service StripePayments (for payments) (consume http))
+  (service export a))
+
+=== themes
+theme Studio {
+  color {
+    accent = oklch(0.62, 0.19, 259)
+    on_accent: Color = #ffffff
+  }
+  space { md = 16px sm = 8px; lg = 24px }
+  func f(x: float) -> float = x
+}
+export theme Dark: Studio { look { dark = true } }
+---
+(module
+  (theme
+    Studio
+    (group
+      color
+      (token accent (call oklch (() (arg 0.62) (arg 0.19) (arg 259))))
+      (token on_accent (: Color) #ffffffff))
+    (group space (token md 16px) (token sm 8px) (token lg 24px))
+    (func f (params (param x (: float))) (-> float) (= x)))
+  (theme export Dark (: Studio) (group look (token dark true))))
+
+=== templates
+template Primary for Button {
+  set background = color.accent
+  set a = 1; set b = 2
+  use Other
+  use Tinted(raw #ff0000)
+  when hovered && !disabled {
+    set scale = 0.98
+    when self.width < 480px { set scale = 1.0 }
+  }
+}
+export template Tinted(tint: Color, n: int = 1) for View { set background = tint }
+---
+(module
+  (template
+    Primary
+    (for Button)
+    (set background (. color accent))
+    (set a 1)
+    (set b 2)
+    (use Other)
+    (use Tinted (args (arg (raw #ff0000ff))))
+    (when
+      (&& hovered (! disabled))
+      (set scale 0.98)
+      (when (< (. self width) 480px) (set scale 1.0))))
+  (template
+    export
+    Tinted
+    (params (param tint (: Color)) (param n (: int) (= 1)))
+    (for View)
+    (set background tint)))
+
+=== layouts and drawings
+layout Masonry(columns: int, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size { }
+  func helper() -> int = 1
+}
+draw Ring(progress: Percent) { func paint(canvas: Canvas, size: Size) { } }
+draw Dot { func paint(canvas: Canvas, size: Size) { } }
+---
+(module
+  (layout
+    Masonry
+    (params (param columns (: int)) (param gap (: px)))
+    (func
+      arrange
+      (params (param children (: Children)) (param limits (: Limits)))
+      (-> Size)
+      block)
+    (func helper (-> int) (= 1)))
+  (draw
+    Ring
+    (params (param progress (: Percent)))
+    (func paint (params (param canvas (: Canvas)) (param size (: Size))) block))
+  (draw
+    Dot
+    (func paint (params (param canvas (: Canvas)) (param size (: Size))) block)))
+
+=== gestures
+gesture Swipe(threshold: px = 48px) {
+  event end(direction: Direction)
+  state origin: Point = .zero
+  when idle {
+    on pointer_down(p) { origin = p.position; go tracking }
+  }
+  when tracking {
+    on pointer_up(p) => go idle
+    on pointer_cancel => go idle
+  }
+  func f() { }
+}
+---
+(module
+  (gesture
+    Swipe
+    (params (param threshold (: px) (= 48px)))
+    (event end (params (param direction (: Direction))))
+    (state origin (: Point) .zero)
+    (func f block)
+    (when
+      idle
+      (on pointer_down (params p) (block (= origin (. p position)) (go tracking))))
+    (when
+      tracking
+      (on=> pointer_up (params p) (block (go idle)))
+      (on=> pointer_cancel (block (go idle))))))
+
+=== platforms
+export platform MapView {
+  property center: Coordinate
+  event move(center: Coordinate)
+  impl ios "MapKit.MKMapView"
+  impl web "maplibre-gl.Map"
+}
+---
+(module
+  (platform
+    export
+    MapView
+    (property center (: Coordinate))
+    (event move (params (param center (: Coordinate))))
+    (impl ios "MapKit.MKMapView")
+    (impl web "maplibre-gl.Map")))
+
+=== foreign code
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*" close: sqlite3_close
+  type Plain
+  func sqlite3_open(path: string, out db: Database) -> int needs { files }
+  struct Point { x: int; y: int }
+  const LIMIT: int
+}
+extern rust "image" version "0.25" {
+  pure func decode(bytes: Bytes) -> Result<Bitmap, string> = "|b| x(b)"
+  async func g()
+}
+extern js "marked" version "18" { }
+---
+(module
+  (extern
+    c
+    "sqlite3.h"
+    (option link "sqlite3")
+    (type Database (= "sqlite3*") (close sqlite3_close))
+    (type Plain)
+    (func
+      sqlite3_open
+      (params (param path (: string)) (param out db (: Database)))
+      (-> int)
+      (needs files))
+    (struct Point (field x int) (field y int))
+    (const LIMIT int))
+  (extern
+    rust
+    "image"
+    (option version "0.25")
+    (func
+      pure
+      decode
+      (params (param bytes (: Bytes)))
+      (-> (<> Result Bitmap string))
+      (= "|b| x(b)"))
+    (func async g))
+  (extern js "marked" (option version "18")))
+
+=== intrinsics
+intrinsic func a(x: int) -> int
+async intrinsic func b()
+intrinsic type TestView<E>
+intrinsic type Bytes
+extend A {
+  mutating intrinsic func c()
+  static intrinsic func d() -> int
+  intrinsic pure func e() -> int
+}
+---
+(module
+  (func intrinsic a (params (param x (: int))) (-> int))
+  (func async intrinsic b)
+  (intrinsic-type TestView (generics E))
+  (intrinsic-type Bytes)
+  (extend
+    A
+    (func mutating intrinsic c)
+    (func static intrinsic d (-> int))
+    (func pure intrinsic e (-> int))))
+
+=== kernels
+kernel blend(dst: Pixel, src: Pixel) -> Pixel {
+  reference = src
+  impl avx2 { return dst }
+  impl portable = src
+  verify sampled(100)
+  keep if self.speedup >= 1.2x
+}
+---
+(module
+  (kernel
+    blend
+    (params (param dst (: Pixel)) (param src (: Pixel)))
+    (-> Pixel)
+    (reference (= src))
+    (impl avx2 (block (return dst)))
+    (impl portable (= src))
+    (verify (call sampled (() (arg 100))))
+    (keep (>= (. self speedup) 1.2x))))
+
+=== tests
+test "a" {
+  let view = render SearchBox(a: 1) with { clock, b: C() } at (320px, 640px)
+  let other = render theme.Box { "x" }
+  render A() at (1px, 2px)
+  expect view.events == [.search("rust")]
+  view.find(.button).click()
+}
+explore InviteRow {
+  vary theme.color.accent in palette(around: #2bc0de, count: 4)
+  vary size in [1, 2]
+  across self.width in [320px, 768px]
+  judge hierarchy && balance
+}
+explore Card { }
+---
+(module
+  (test
+    "a"
+    (block
+      (let
+        view
+        (render
+          (call SearchBox (() (: a 1)))
+          (with clock (: b (call C ())))
+          (at (tuple 320px 640px))))
+      (let other (render (call (. theme Box) (block "x"))))
+      (render (call A ()) (at (tuple 1px 2px)))
+      (expect (== (. view events) (list [] (call .search (() (arg "rust"))))))
+      (call (. (call (. view find) (() (arg .button))) click) ())))
+  (explore
+    InviteRow
+    (vary
+      (. (. theme color) accent)
+      (call palette (() (: around #2bc0deff) (: count 4))))
+    (vary size (list [] 1 2))
+    (across (. self width) (list [] 320px 768px))
+    (judge (&& hierarchy balance)))
+  (explore Card))
+
+=== apps
+app Notes {
+  id = "com.example.notes"
+  theme = Studio
+  fidelity = .balanced
+  targets { web, macos }
+  provide payments = StripePayments()
+  route "/" => NoteList()
+  route "/notes/:id" => NoteEditor(id: route.id)
+  window Main(title: "Notes", width: 960px) { Router() }
+}
+---
+(module
+  (app
+    Notes
+    (set id "com.example.notes")
+    (set theme Studio)
+    (set fidelity .balanced)
+    (targets web macos)
+    (route "/" (call NoteList ()))
+    (route "/notes/:id" (call NoteEditor (() (: id (. route id)))))
+    (provide payments (call StripePayments ()))
+    (window Main (args (: title "Notes") (: width 960px)) (block (call Router ())))))
+
+=== provide
+component A {
+  provide locale = "fr" { provide clock = c { "x" } }
+}
+---
+(module
+  (component A (view (provide locale "fr" (block (provide clock c (block "x")))))))
+
+=== docs
+//! About the file.
+//! More.
+
+/// About a.
+///
+/// More about a.
+func a() { }
+
+// Not docs.
+/** About b. */
+func b() { }
+
+enum E {
+  /// About c.
+  case c
+}
+---
+(module
+  (docs "About the file.\nMore.")
+  (func a block (docs "About a.\n\nMore about a."))
+  (func b block)
+  (enum E (case c (docs "About c."))))
+
+=== self and arithmetic
+extend A {
+  func f() -> px = self.width / 2 - 3px * (1 - self.x.0)
+}
+---
+(module
+  (extend
+    A
+    (func
+      f
+      (-> px)
+      (= (- (/ (. self width) 2) (* 3px (paren (- 1 (. (. self x) 0)))))))))
+
+=== tuples and indexes
+func f() {
+  a.0.1
+  a.0.b
+  a[0][1]
+  a[1..<3]
+  a?[0]
+}
+---
+(module
+  (func
+    f
+    (block
+      (. (. a 0) 1)
+      (. (. a 0) b)
+      (index (index a 0) 1)
+      (index a (..< 1 3))
+      (index (try a) 0))))
+
+=== a small function
+func f() {
+  a()
+}
+---
+(module (func f (block (call a ()))))
+
+=== await and the question mark
+func f() {
+  let a = await g()?
+  let b = await g()?.h
+  let c = await g()?[0]
+  let d = await (g()?)
+  let e = spawn g()? ?
+  let f = !await g()?
+  let h = await await g()?
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (try (await (call g ()))))
+      (let b (await (?. (call g ()) h)))
+      (let c (await (index (try (call g ())) 0)))
+      (let d (await (paren (try (call g ())))))
+      (let e (try (try (spawn (call g ())))))
+      (let f (! (try (await (call g ())))))
+      (let h (await (try (await (call g ()))))))))
+
+=== type arguments after any name
+func f() {
+  let a = b.is<int>(1)
+  let c = .is<(int, int)>(2)
+  let d = b.await()
+  let e = b
+    <c && d > e
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (call (. b is) (<> int) (() (arg 1))))
+      (let c (call .is (<> (tuple int int)) (() (arg 2))))
+      (let d (call (. b await) ()))
+      (let e (&& (< b c) (> d e))))))
+
+=== contextual words where they mean nothing
+func f() {
+  let a = b ^ bind -count + raw (1)
+  for line in raw key line.id { g(line) }
+  expect()
+  expect () => g()
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (^ b (+ (- bind count) (call raw (() (arg 1))))))
+      (for line raw (key (. line id)) (block (call g (() (arg line)))))
+      (call expect ())
+      (expect (=> params (call g ()))))))
+
+=== replacements for a test
+test "a" with { http: Fake(), clock } {
+  expect true
+}
+---
+(module (test "a" (with (: http (call Fake ())) clock) (block (expect true))))
+
+=== foreign options and closing
+extern c "a.h" link "a" version 3 static true {
+  type Db = "sqlite3" close: free
+  struct Pair { a: int, b: int }
+}
+---
+(module
+  (extern
+    c
+    "a.h"
+    (option link "a")
+    (option version 3)
+    (option static true)
+    (type Db (= "sqlite3") (close free))
+    (struct Pair (field a int) (field b int))))
+
+=== declarations on one line
+struct A { a: int, b: int = 1, c: int d: int func e() -> int = 1 } enum B { case c case d(int) } pure func f() { }
+---
+(module
+  (struct
+    A
+    (field a int)
+    (field b int (= 1))
+    (field c int)
+    (field d int)
+    (func e (-> int) (= 1)))
+  (enum B (case c) (case d int))
+  (func pure f block))
+
+=== a type on the next line
+type A =
+  int
+template T for
+  B { }
+---
+(module (type A int) (template T (for B)))
+
+=== pattern ranges
+func f() {
+  match a {
+    case 1..<5 | -3..-1 => b
+    case 'a'..'z' => c
+    case "a".."b" => d
+  }
+}
+---
+(module
+  (func
+    f
+    (block
+      (match
+        a
+        (case=> (| (..< 1 5) (.. (neg 3) (neg 1))) (block b))
+        (case=> (.. 'a' 'z') (block c))
+        (case=> (.. "a" "b") (block d))))))
+
+=== what is deferred
+func f() {
+  defer { a() }
+  defer b = 1
+  defer if c { d() }
+}
+---
+(module
+  (func
+    f
+    (block
+      (defer (block (call a ())))
+      (defer (block (= b 1)))
+      (defer (if c (block (call d ())))))))
+
+=== explore and paths in an app
+explore A {
+  vary size in 1..3
+  across b.width in [1px, 2px]
+  judge c
+}
+app M { provide a.b = c }
+---
+(module
+  (explore
+    A
+    (vary size (.. 1 3))
+    (across (. b width) (list [] 1px 2px))
+    (judge c))
+  (app M (provide (path a b) c)))
+
+=== nothing needed
+func f() needs { } { }
+func g() { }
+---
+(module (func f needs block) (func g block))
+
+=== comparing with a word on the next line
+func f() {
+  let a = b
+    <await c + d
+}
+---
+(module (func f (block (let a (< b (+ (await c) d))))))

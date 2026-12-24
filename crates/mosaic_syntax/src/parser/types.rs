@@ -26,6 +26,15 @@ impl Parser<'_> {
         self.ty()
     }
 
+    /// Like [`Self::ty_after`], for a type that may be on the next line, where no declaration may start.
+    pub(super) fn ty_next(&mut self, after: &str) -> Type {
+        if !self.starts_type() || (self.tok.newline_before && self.starts_item()) {
+            self.expected(&format!("a type after {after}"));
+            return self.missing_type();
+        }
+        self.ty()
+    }
+
     pub(super) fn starts_type(&self) -> bool {
         self.tok.kind.is_name()
             || matches!(
@@ -105,9 +114,18 @@ impl Parser<'_> {
         parts.push(self.ident());
         while self.at(T::Dot) {
             self.bump();
-            parts.push(self.member_name());
+            parts.push(self.path_part());
         }
         Path { parts }
+    }
+
+    /// The name after a `.` in a path, which unlike that of a member can't be a keyword.
+    pub(super) fn path_part(&mut self) -> crate::ast::Ident {
+        if self.tok.kind.is_keyword() && self.same_line() {
+            self.reserved_name()
+        } else {
+            self.member_name()
+        }
     }
 
     fn named_type(&mut self) -> Type {
@@ -149,7 +167,7 @@ impl Parser<'_> {
             if p.eat(T::Colon) {
                 bounds.push(p.ty_after("`:`"));
                 while p.eat(T::Plus) {
-                    bounds.push(p.ty_after("`+`"));
+                    bounds.push(p.ty_next("`+`"));
                 }
             }
             Some(Generic { name, bounds })
@@ -164,8 +182,18 @@ impl Parser<'_> {
     ) -> Vec<R> {
         let open = self.pos;
         self.bump();
+        if matches!(self.tok.kind, T::Gt | T::Ge) {
+            self.expected(what);
+        }
         let mut out = Vec::new();
         loop {
+            if self.prev.kind == T::Comma && matches!(self.tok.kind, T::Gt | T::Ge) {
+                let comma = self.prev.span;
+                self.report(
+                    Diagnostic::error("syntax.unexpected", comma, "there is no comma before `>`")
+                        .fix(FixStatus::Certain, "remove the comma", comma, ""),
+                );
+            }
             match self.tok.kind {
                 T::Gt => {
                     self.bump();
@@ -243,7 +271,10 @@ impl Parser<'_> {
                     }
                     TypeKind::Error
                 }
-                1 => return parts.remove(0),
+                1 => {
+                    self.lonely_comma("a tuple type has at least two parts");
+                    return parts.remove(0);
+                }
                 _ => TypeKind::Tuple(parts),
             }
         };
@@ -280,44 +311,40 @@ impl Parser<'_> {
     fn bracket_type(&mut self) -> Type {
         let start = self.tok.span.start;
         let open = self.pos;
+        let outermost = self.recovery.type_edits.is_none();
+        let edits = self.recovery.type_edits.get_or_insert_default().len();
         self.bump();
         if self.starts_type() {
             let first = self.ty();
+            let colon = self.tok.span;
             let second = if self.eat(T::Colon) && self.starts_type() {
                 Some(self.ty())
             } else {
                 None
             };
             if self.eat(T::RBracket) {
-                let span = self.span_from(start);
-                let (text, name) = match &second {
-                    Some(value) => (
-                        format!(
-                            "Map<{}, {}>",
-                            self.slice(first.span),
-                            self.slice(value.span)
-                        ),
-                        "Map",
-                    ),
-                    None => (format!("List<{}>", self.slice(first.span)), "List"),
-                };
-                self.report(
-                    Diagnostic::error(
-                        "syntax.type",
-                        span,
-                        format!("this type is written `{text}`"),
-                    )
-                    .fix(
-                        FixStatus::Certain,
-                        format!("write `{text}`"),
-                        span,
-                        text.clone(),
-                    ),
-                );
+                let name = if second.is_some() { "Map" } else { "List" };
+                let first_edit = self.edit(start, start + 1, format!("{name}<"));
+                let last_edit = self.edit(self.prev.span.start, self.prev.span.end, ">");
+                let comma = self.edit(colon.start, colon.end, ",");
+                let edits = self.recovery.type_edits.get_or_insert_default();
+                edits.push(first_edit);
+                if second.is_some() {
+                    edits.push(comma);
+                }
+                edits.push(last_edit);
+                if outermost {
+                    self.report_type_edits(start);
+                }
                 let mut args = vec![first];
                 args.extend(second);
                 return self.generic_type(name, args, start);
             }
+        }
+        if outermost {
+            self.recovery.type_edits = None;
+        } else if let Some(all) = &mut self.recovery.type_edits {
+            all.truncate(edits);
         }
         self.expected("a type; lists are `List<T>`");
         if let Some(close) = self.pair(open) {
@@ -346,28 +373,61 @@ impl Parser<'_> {
 
     /// `T[]`, from TypeScript and Java.
     #[cold]
-    fn array_suffix(&mut self, ty: Type, start: u32) -> Type {
-        self.bump();
-        self.bump();
+    fn array_suffix(&mut self, mut ty: Type, start: u32) -> Type {
+        let outermost = self.recovery.type_edits.is_none();
+        let mut opening = String::new();
+        let mut edits = Vec::new();
+        loop {
+            // `T[]?[]` is one mistake as well.
+            if self.at(T::Question) && self.nth(1) == T::LBracket && self.nth(2) == T::RBracket {
+                self.bump();
+                ty = self.optional(ty);
+            }
+            if !(self.at(T::LBracket) && self.touching() && self.nth(1) == T::RBracket) {
+                break;
+            }
+            let from = self.tok.span.start;
+            self.bump();
+            self.bump();
+            opening.push_str("List<");
+            edits.push(self.edit(from, self.prev.span.end, ">"));
+            if self.wrap() {
+                ty = self.generic_type("List", vec![ty], start);
+            }
+        }
+        edits.insert(0, self.edit(start, start, opening));
+        self.recovery
+            .type_edits
+            .get_or_insert_default()
+            .append(&mut edits);
+        if outermost {
+            self.report_type_edits(start);
+        }
+        ty
+    }
+
+    /// Reports the type that ends here with the edits collected for it.
+    #[cold]
+    fn report_type_edits(&mut self, start: u32) {
+        let mut edits = self.recovery.type_edits.take().unwrap_or_default();
+        edits.sort_by_key(|e| (e.span.start, e.span.end));
         let span = self.span_from(start);
-        let text = format!("List<{}>", self.slice(ty.span));
+        let mut text = String::new();
+        let mut at = start;
+        for edit in &edits {
+            text.push_str(&self.text[at.min(edit.span.start) as usize..edit.span.start as usize]);
+            text.push_str(&edit.text);
+            at = edit.span.end;
+        }
+        text.push_str(&self.text[at as usize..span.end as usize]);
         self.report(
             Diagnostic::error(
                 "syntax.type",
                 span,
                 format!("this type is written `{text}`"),
             )
-            .fix(
-                FixStatus::Certain,
-                format!("write `{text}`"),
-                span,
-                text.clone(),
-            ),
+            .fix_edits(FixStatus::Certain, format!("write `{text}`"), edits),
         );
-        if !self.wrap() {
-            return ty;
-        }
-        self.generic_type("List", vec![ty], start)
     }
 
     /// `T | null`, from TypeScript.
@@ -422,7 +482,7 @@ impl Parser<'_> {
 
     /// If a complete type starts at token `at`, the index after it. Consumes and reports nothing.
     pub(super) fn scan_type(&self, at: usize, depth: u32) -> Option<usize> {
-        if depth > 32 {
+        if depth > super::MAX_DEPTH {
             return None;
         }
         let kind = |i: usize| self.tokens.get(i).map_or(T::Eof, |t| t.kind);

@@ -5,13 +5,14 @@
 
 mod numbers;
 mod strings;
+mod text;
 
-use mosaic_base::{Diagnostic, FileId, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FileId, FixStatus, Span, Symbol};
 
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 pub use numbers::{color_value, number_value};
-pub(crate) use strings::{dedent, unescape};
+pub(crate) use text::{dedent, unescape};
 
 /// What [`lex`] gives.
 #[derive(Clone, Debug, Default)]
@@ -66,6 +67,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         },
         strings: Vec::new(),
         unclosed_at: None,
+        lone_returns: None,
     };
     lexer.run()
 }
@@ -82,6 +84,20 @@ struct Lexer<'a> {
     strings: Vec<strings::OpenString>,
     /// Where the last string without a closing quote ends.
     unclosed_at: Option<usize>,
+    /// The diagnostic about carriage returns that end lines on their own.
+    lone_returns: Option<usize>,
+}
+
+/// The text of a file, or what is wrong with its encoding.
+pub fn decode(file: FileId, bytes: &[u8]) -> Result<&str, Box<Diagnostic>> {
+    std::str::from_utf8(bytes).map_err(|error| {
+        let at = u32::try_from(error.valid_up_to()).unwrap_or(u32::MAX);
+        Box::new(Diagnostic::error(
+            "syntax.encoding",
+            Span::new(file, at, at),
+            format!("this is not UTF-8 text: byte {at} can't be read"),
+        ))
+    })
 }
 
 /// ASCII bytes that continue a word.
@@ -104,6 +120,7 @@ impl Lexer<'_> {
         while let Some(&b) = self.bytes.get(self.pos) {
             match b {
                 b' ' | b'\t' => self.pos += 1,
+                b'\r' if self.at(1) != b'\n' => self.lone_return(),
                 b'\n' | b'\r' => {
                     if !self.strings.is_empty() {
                         self.break_strings();
@@ -133,6 +150,39 @@ impl Lexer<'_> {
         let end = self.bytes.len();
         self.push(T::Eof, end, end);
         self.out
+    }
+
+    /// A carriage return without a line feed, which ended lines on old Macs.
+    #[cold]
+    fn lone_return(&mut self) {
+        let span = self.span(self.pos, self.pos + 1);
+        let edit = Edit {
+            span,
+            text: "\n".to_owned(),
+        };
+        match self.lone_returns {
+            Some(index) => self.out.diagnostics[index].fixes[0].edits.push(edit),
+            None => {
+                self.lone_returns = Some(self.out.diagnostics.len());
+                self.report(
+                    Diagnostic::error(
+                        "syntax.character",
+                        span,
+                        "lines end with a line feed, not with a carriage return alone",
+                    )
+                    .fix_edits(
+                        FixStatus::Certain,
+                        "write line feeds",
+                        vec![edit],
+                    ),
+                );
+            }
+        }
+        if !self.strings.is_empty() {
+            self.break_strings();
+        }
+        self.newline = true;
+        self.pos += 1;
     }
 
     /// The byte `n` after the current one, or 0.
@@ -178,16 +228,18 @@ impl Lexer<'_> {
 
     /// Moves past letters, digits and underscores.
     fn skip_word(&mut self) {
-        while let Some(&b) = self.bytes.get(self.pos) {
-            if WORD[b as usize] {
-                self.pos += 1;
-            } else if b < 0x80 {
+        loop {
+            let rest = &self.bytes[self.pos..];
+            self.pos += rest
+                .iter()
+                .position(|b| !WORD[*b as usize])
+                .unwrap_or(rest.len());
+            if self.at(0) < 0x80 {
                 break;
-            } else {
-                match self.text[self.pos..].chars().next() {
-                    Some(c) if unicode_ident::is_xid_continue(c) => self.pos += c.len_utf8(),
-                    _ => break,
-                }
+            }
+            match self.text[self.pos..].chars().next() {
+                Some(c) if unicode_ident::is_xid_continue(c) => self.pos += c.len_utf8(),
+                _ => break,
             }
         }
     }

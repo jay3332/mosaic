@@ -295,7 +295,7 @@ func f() {
         (case (case-of a) block)
         (case=> (case-of b) block)
         (case=> (case-of c) (block 1))))))
-3:12 error syntax.expected at ``: expected `=>` or `{` after the pattern, but the line ends
+3:12 error syntax.arm at ``: expected `=>` or `{` after the pattern, but the line ends
 4:15 error syntax.expected at ``: expected a value or statement after `=>`, but the line ends
 
 === let
@@ -308,7 +308,7 @@ func f() { let }
 func f() { let x }
 ---
 (module (func f (block (let x <error>))))
-1:18 error syntax.missing_value at `}`: `let` needs a value: `x = …`
+1:18 error syntax.binding at `}`: `let` needs a value: `x = …`
 
 === let x equals
 func f() {
@@ -413,8 +413,7 @@ component A {
   Text("a")
 }
 ---
-(module (component A (view (call Text (() (arg "a"))))))
-2:11 error syntax.expected at ``: expected a name after `property`, but the line ends
+(module (component A (view property) (view (call Text (() (arg "a"))))))
 
 === property with a name
 component A {
@@ -439,8 +438,7 @@ component A {
   state
 }
 ---
-(module (component A))
-2:8 error syntax.expected at ``: expected a name after `state`, but the line ends
+(module (component A (view state)))
 
 === state with a name
 component A {
@@ -461,8 +459,7 @@ component A {
 === event
 component A { event }
 ---
-(module (component A))
-1:21 error syntax.expected at `}`: expected a name after `event`, but found `}`
+(module (component A (view event)))
 
 === computed
 component A { computed total }
@@ -473,8 +470,7 @@ component A { computed total }
 === consume
 component A { consume }
 ---
-(module (component A))
-1:23 error syntax.expected at `}`: expected a name after `consume`, but found `}`
+(module (component A (view consume)))
 
 === watch
 component A { watch }
@@ -621,13 +617,9 @@ component A { Text(" }
 === interpolation
 component A { Text("a ${ ") }
 ---
-(module (component A (view (call Text (() (arg (str "a " "")))))))
-1:20 error syntax.unclosed_string at `"`: this string is not closed on its line
-    note: Text over several lines goes between `"""`.
-    fix (Likely): add `"`
-1:26 error syntax.unclosed_string at `"`: this string is not closed on its line
-    note: Text over several lines goes between `"""`.
-    fix (Likely): add `"`
+(module (component A (view (call Text (() (arg (str "a " <error>)))))))
+1:23 error syntax.unclosed_string at `${`: this `${` is not closed before the string ends
+    fix (Likely): add `}`
 
 === interpolation with a name
 component A {
@@ -638,16 +630,10 @@ component A {
 (module
   (component
     A
-    (view (call Text (() (arg (str "a " "")))))
+    (view (call Text (() (arg (str "a " name)))))
     (view (call Text (() (arg "b"))))))
-2:11 error syntax.unclosed_string at `${`: this `${` is not closed before the string's line ends
-    fix (Likely): add `}"`
-2:13 error syntax.quotes at `name`: strings have no prefix such as `name`
-    note: Every string is written the same way; `\` starts an escape.
-    fix (Certain): remove `name`
-2:17 error syntax.unclosed_string at `"`: this string is not closed on its line
-    note: Text over several lines goes between `"""`.
-    fix (Likely): add `"`
+2:11 error syntax.unclosed_string at `${`: this `${` is not closed before the string ends
+    fix (Likely): add `}`
 
 === multi-line string
 component A {
@@ -771,6 +757,8 @@ app A { route "/" }
 kernel k(
 ---
 (module (kernel k (-> <error>)))
+1:8 error syntax.missing_body at `k`: kernel `k` needs its `reference { … }`
+    note: It says what the kernel computes; every `impl` has to give the same result.
 1:9 error syntax.unclosed at `(`: this `(` is never closed
     fix (Likely): add `)`
 

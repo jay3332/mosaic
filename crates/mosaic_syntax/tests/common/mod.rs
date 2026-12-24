@@ -2,10 +2,22 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, Edit, FileId, Severity, Span};
 use mosaic_syntax::tree::Tree;
 use mosaic_syntax::{Parsed, parse};
+
+/// The time this thread has had a processor since some moment, so that a busy machine doesn't count. Only Linux tells
+/// it without further dependencies; elsewhere it is the time that passes.
+pub fn thread_time() -> Duration {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()
+        .and_then(|text| text.split(' ').next()?.parse().ok())
+        .map_or_else(|| START.elapsed(), Duration::from_nanos)
+}
 
 /// The root of the repository.
 pub fn root() -> PathBuf {
@@ -34,22 +46,46 @@ pub fn mos_files(folder: &str) -> Vec<(String, String)> {
 
 /// Every ```` ```mosaic ```` block of a Markdown file with the line it starts on.
 pub fn code_blocks(file: &str) -> Vec<(usize, String)> {
+    marked_blocks(file, "mosaic")
+}
+
+/// Every block of `file` that is marked as `language`, with the line it starts on.
+pub fn marked_blocks(file: &str, language: &str) -> Vec<(usize, String)> {
+    let blocks = find_blocks(file, language);
+    assert!(!blocks.is_empty(), "no code in {file}");
+    blocks
+}
+
+/// Like [`marked_blocks`], for a file that may have none.
+pub fn find_blocks(file: &str, language: &str) -> Vec<(usize, String)> {
     let text = std::fs::read_to_string(root().join(file)).unwrap();
     let mut blocks = Vec::new();
     let mut current: Option<(usize, String)> = None;
     for (i, line) in text.lines().enumerate() {
         match &mut current {
-            None if line.trim() == "```mosaic" => current = Some((i + 2, String::new())),
+            None if line
+                .split_once("```")
+                .is_some_and(|(_, rest)| rest.trim_end() == language) =>
+            {
+                current = Some((i + 2, String::new()))
+            }
             None => {}
-            Some(_) if line.trim() == "```" => blocks.extend(current.take()),
+            Some(_) if line.trim_start().starts_with("```") => blocks.extend(current.take()),
             Some((_, block)) => {
                 block.push_str(line);
                 block.push('\n');
             }
         }
     }
-    assert!(!blocks.is_empty(), "no code in {file}");
     blocks
+}
+
+/// The programs in a file, which are separated by lines with `---`.
+pub fn programs(file: &str) -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    let text = std::fs::read_to_string(path).unwrap();
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    text.split("\n---\n").map(str::to_owned).collect()
 }
 
 pub fn parse_text(text: &str) -> Parsed {

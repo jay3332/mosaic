@@ -159,6 +159,8 @@ pub struct Func {
     pub ret: Option<Type>,
     /// `needs { http, clock }`
     pub needs: Vec<Ident>,
+    /// Where `needs { … }` is written, also with nothing between the braces: `needs { }` allows effects without a service.
+    pub needs_span: Option<Span>,
     /// `None` for signatures.
     pub body: Option<FuncBody>,
 }
@@ -593,9 +595,11 @@ pub struct Extern {
 }
 
 /// Something declared in an extern block.
+// Nearly all are functions, so a box would only cost.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum ExternItem {
-    /// `type T = "foreign name" close f`
+    /// `type T = "foreign name" close: f`
     Type {
         /// `///` lines.
         docs: Option<String>,
@@ -642,11 +646,13 @@ pub struct Kernel {
     pub keep: Option<Expr>,
 }
 
-/// `test "name" { … }`
+/// `test "name" with { clock: c, http } { … }`
 #[derive(Clone, Debug)]
 pub struct Test {
     /// Its name.
     pub name: StrLit,
+    /// What stands in for services and contexts in the whole test; `clock` alone means `clock: clock`.
+    pub with: Vec<(Ident, Option<Expr>)>,
     /// What it does.
     pub body: Block,
 }
@@ -676,7 +682,7 @@ pub struct App {
     /// `route "/x/:id" => View(id: route.id)`
     pub routes: Vec<(StrLit, Expr)>,
     /// `provide payments = StripePayments()`
-    pub provides: Vec<(Ident, Expr)>,
+    pub provides: Vec<(Path, Expr)>,
     /// `window Main(…) { … }`
     pub windows: Vec<Window>,
 }

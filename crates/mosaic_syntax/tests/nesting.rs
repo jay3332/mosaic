@@ -1,0 +1,415 @@
+//! Deep nesting is reported, never a stack overflow, and nothing takes time that grows with the square of the input.
+
+mod common;
+
+use std::time::Duration;
+
+use common::{Random, check_invariants, parse_text, thread_time};
+use mosaic_base::FileId;
+use mosaic_syntax::{MAX_DEPTH, parse_expr, parse_type};
+
+/// Pieces that put something inside something else, or could be read that way.
+const PIECES: &[&str] = &[
+    "(",
+    "[",
+    "{",
+    "<",
+    "((",
+    "([",
+    "(a, ",
+    "[a, ",
+    "[\"a\": ",
+    "{ a ",
+    "{ a: ",
+    "f(",
+    "f(a: ",
+    "a[",
+    "a<",
+    "f<f<",
+    "f<int>(",
+    "List<",
+    "List<List<",
+    "(int, ",
+    "a, ",
+    "a.",
+    ".a",
+    ".a(",
+    "a?.",
+    "a?",
+    "a ?? ",
+    "a + ",
+    "a - ",
+    "a ** ",
+    "a == ",
+    "a ? ",
+    "a ? b : ",
+    "a : ",
+    "a..",
+    "a is ",
+    "a in ",
+    "a not in ",
+    "!",
+    "-",
+    "- ",
+    "+",
+    "&",
+    "*",
+    "$",
+    "@",
+    "~",
+    "not ",
+    "await ",
+    "spawn ",
+    "raw ",
+    "bind ",
+    "async ",
+    "new ",
+    "typeof ",
+    "x => ",
+    "(x) => ",
+    "x => { ",
+    "() => { ",
+    "|x| ",
+    "|| ",
+    "x -> ",
+    "lambda x: ",
+    "func() { ",
+    "function() { ",
+    "forall x in a ",
+    "forall x in a { ",
+    "if ",
+    "if a ",
+    "if a { ",
+    "if a { } else ",
+    "if a { } else if ",
+    "if (",
+    "if a: ",
+    "(if a { ",
+    "match ",
+    "match a { case b => ",
+    "match a { case ",
+    "case ",
+    "case (",
+    "| ",
+    "for x in ",
+    "for x in a { ",
+    "for (",
+    "while ",
+    "while a { ",
+    "do { ",
+    "try { ",
+    "defer ",
+    "defer { ",
+    "return ",
+    "return (",
+    "let a = ",
+    "let (",
+    "let a: ",
+    "let a = if b { ",
+    "a = ",
+    "a += ",
+    "A { ",
+    "A(",
+    "A(a: ",
+    "A(on click => ",
+    "A(on click { ",
+    "A(when a { ",
+    "A(use ",
+    "A(b: raw ",
+    "on click => ",
+    "a: 1 ",
+    "Some(",
+    "\"${",
+    "\"${ \"",
+    "\"\"\"${",
+    "\"",
+    "f\"{",
+    "'",
+    "/*",
+    "/* ",
+    "#",
+    "`",
+    "<a>",
+    "<A b={",
+    "<A>{",
+    "<a",
+    "<A ",
+    "</a>",
+    "<></",
+    "{/* ",
+    "render ",
+    "render A(",
+    "render A with { a: ",
+    "component A { ",
+    "component A(",
+    "func f() { ",
+    "func f(",
+    "func f(a: ",
+    "struct A { ",
+    "struct A { x: ",
+    "enum A { case ",
+    "class A: ",
+    "class A:\n",
+    "namespace A { ",
+    "theme A { a { ",
+    "theme A { ",
+    "template A for B { when c { ",
+    "extern c \"a\" { ",
+    "spec { ",
+    "type A = ",
+    "async () -> ",
+    "(int) -> ",
+    "int?",
+    "int ",
+    "import a.",
+    "import a.{",
+    "import ",
+    "static ",
+    "export ",
+    "extend A { ",
+    "gesture A { when a { ",
+    "app A { ",
+    "test \"a\" { ",
+    "with ",
+    "at (",
+    "provide a = ",
+    "provide a = 1, ",
+    "watch ",
+    "mount { ",
+    "range(",
+    "range(1, ",
+    "for i in range(",
+    "print(",
+    "a.map(",
+    "a.map(x => ",
+    "x\n",
+    "\n",
+    ";",
+    ",",
+    ": ",
+    ":\n",
+    "=",
+    "=>",
+    "…",
+    "_ ",
+    "::",
+    "A::",
+    "int x, ",
+    "f(int x, ",
+    "```\n",
+    "<div style={{ ",
+    "&& ",
+    "|| ",
+    "a.map { x in ",
+    "a.map { x -> ",
+    "a { x in ",
+    "a.map { ",
+    "f(a) { ",
+    "switch a { case b: ",
+    "match a { case .b(",
+    "a is (",
+    "a is .b(",
+    "if let a = b, ",
+    "if let a = if ",
+    "if let a = ",
+    "let a = b else { ",
+    "let [",
+    "kernel a { impl x { ",
+    "kernel a(a: int) { ",
+    "@a(",
+    "@a ",
+    "#[",
+    "x: { ",
+    "a: { ",
+    "provide a = 1 { ",
+    "provide a = 1\n",
+    "platform web { ",
+    "platform \"a\" { ",
+    "draw a { ",
+    "layout a { ",
+    "explore a { ",
+    "explore a { vary b in ",
+    "trait A { ",
+    "trait A { func f() { ",
+    "service A { ",
+    "service A for B { ",
+    "context a: ",
+    "context a: int = ",
+    "computed a = ",
+    "computed a: int { ",
+    "state a: ",
+    "state a = ",
+    "state a = 1, ",
+    "property a: ",
+    "event a(",
+    "event a(b: ",
+    "consume a: ",
+    "semantics(",
+    "needs { ",
+    "func f() needs { ",
+    "func f<",
+    "func f<T: ",
+    "app A { route \"a\" { ",
+    "if let (",
+    "for (a, ",
+    "for a, ",
+    "let a, ",
+    "{ x in ",
+    "budget ",
+    "given ",
+    "given a in ",
+    "assert ",
+    "a is not ",
+    "elif a { ",
+    "else { ",
+    "else ",
+    "a if b else ",
+    "[x for x in ",
+    "{ ...a, ",
+    "...",
+    "a!",
+    "a!.",
+    "a->",
+    "a => { ",
+    "case a if ",
+    "case a => ",
+    "case a { ",
+    "go ",
+    "expect ",
+    "expect(",
+    "(a, b) => (",
+    "\"$a",
+    "'a",
+    "'\"",
+    "\"\"\"",
+    "$\"{",
+    "r\"",
+    "impl A for A { ",
+    "impl A { ",
+    "A.B { ",
+    "A<B> { ",
+    "A<",
+    "int[]",
+    "[int]",
+    "Map<string, ",
+    "(a: ",
+    "&mut ",
+    "*",
+];
+
+/// What nests in the middle of something that is open.
+const PREFIXES: &[&str] = &[
+    "",
+    "func f() { ",
+    "component A { ",
+    "const a: int = ",
+    "const a: ",
+];
+
+#[test]
+fn repeated_pieces() {
+    let mut slow = Vec::new();
+    for piece in PIECES {
+        for prefix in PREFIXES {
+            let time = |count: usize| {
+                let text = format!("{prefix}{}", piece.repeat(count));
+                if std::env::var_os("SHOW").is_some() {
+                    eprintln!("{prefix}{piece} × {count}");
+                }
+                let start = thread_time();
+                let parsed = parse_text(&text);
+                let time = thread_time() - start;
+                if let Err(problem) = check_invariants(&text, &parsed) {
+                    panic!("{prefix}{piece} × {count}: {problem}");
+                }
+                time
+            };
+            time(300);
+            // What grows with the square takes at least this long for 16,000 pieces.
+            if time(16_000) < Duration::from_millis(250) {
+                continue;
+            }
+            // Twice the input may take twice the time, with a margin. Other programs share the caches with this
+            // one, so the shortest of several runs counts.
+            let shortest = |count| (0..5).map(|_| time(count)).min().unwrap();
+            let (once, twice) = (shortest(8_000), shortest(16_000));
+            if twice > once * 3 {
+                slow.push(format!("{prefix}{piece}: {once:?}, then {twice:?}"));
+            }
+        }
+    }
+    assert!(slow.is_empty(), "{}", slow.join("\n"));
+}
+
+/// Two or three different pieces in turn, on the stack that threads have by default.
+#[test]
+fn mixed_pieces() {
+    let mut random = Random::new(7);
+    let mut failed = Vec::new();
+    let count = std::env::var("MIXED").map_or(3_000, |n| n.parse().unwrap());
+    for _ in 0..count {
+        let mut text = random.pick(PREFIXES).to_string();
+        let unit: String = (0..2 + random.below(2))
+            .map(|_| *random.pick(PIECES))
+            .collect();
+        text.push_str(&unit.repeat(MAX_DEPTH as usize * 4));
+        let parsed = parse_text(&text);
+        if let Err(problem) = check_invariants(&text, &parsed) {
+            failed.push(format!("{unit:?}: {problem}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+#[test]
+fn a_hundred_thousand() {
+    let count = 100_000;
+    for (open, close) in [
+        ("(", ")"),
+        ("{", "}"),
+        ("[", "]"),
+        ("(", ""),
+        ("{", ""),
+        ("", ")"),
+    ] {
+        for prefix in PREFIXES {
+            let text = format!("{prefix}{}{}", open.repeat(count), close.repeat(count));
+            let parsed = parse_text(&text);
+            check_invariants(&text, &parsed).unwrap();
+            assert!(!parsed.diagnostics.is_empty());
+            // One mistake, not a hundred thousand.
+            assert!(
+                parsed.diagnostics.len() <= 5 || close == ")" && open.is_empty(),
+                "{} diagnostics for {prefix}{open}",
+                parsed.diagnostics.len()
+            );
+        }
+        let text = format!("{}{}", open.repeat(count), close.repeat(count));
+        parse_expr(FileId(0), &text);
+        parse_type(FileId(0), &text);
+    }
+    for piece in PIECES {
+        for prefix in PREFIXES {
+            parse_text(&format!("{prefix}{}", piece.repeat(count / piece.len())));
+        }
+    }
+}
+
+#[test]
+fn the_limit() {
+    let nested =
+        |depth: usize| format!("const a: int = {}1{}", "(".repeat(depth), ")".repeat(depth));
+    let fine = parse_text(&nested(MAX_DEPTH as usize / 2));
+    assert!(fine.diagnostics.is_empty());
+    let deep = parse_text(&nested(MAX_DEPTH as usize * 2));
+    let codes: Vec<_> = deep.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["syntax.too_deep"]);
+    // What follows is read as usual.
+    let text = format!("{}\nfunc f() {{ a b }}\n", nested(MAX_DEPTH as usize * 2));
+    let codes: Vec<_> = parse_text(&text)
+        .diagnostics
+        .iter()
+        .map(|d| d.code)
+        .collect();
+    assert_eq!(codes, ["syntax.too_deep", "syntax.same_line"]);
+}

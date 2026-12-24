@@ -8,9 +8,21 @@ use crate::token::TokenKind as T;
 
 impl Parser<'_> {
     /// `for (…) {`, at `(`. `None` when the parentheses are a tuple pattern.
-    #[cold]
     pub(in super::super) fn paren_for(&mut self, start: u32) -> Option<Stmt> {
         let open = self.pos;
+        // The right form first, `for (a, (b, _)) in`: looking for the partner of a bracket needs a table of all.
+        let mut i = open + 1;
+        while self.tokens[i].kind.is_name()
+            || matches!(
+                self.tokens[i].kind,
+                T::Comma | T::Underscore | T::LParen | T::RParen
+            )
+        {
+            i += 1;
+        }
+        if self.tokens[i].kind == T::In && self.tokens[i - 1].kind == T::RParen {
+            return None;
+        }
         let close = self.pair(open)?;
         if self.tokens[close + 1].kind != T::LBrace {
             return None;
@@ -137,21 +149,26 @@ impl Parser<'_> {
             }
             None => {
                 let steps = &self.tokens[open..close];
-                if steps.iter().any(|t| matches!(t.kind, T::Minus | T::MinusEq)) {
+                if steps
+                    .iter()
+                    .any(|t| matches!(t.kind, T::Minus | T::MinusEq))
+                {
                     diagnostic = diagnostic.note(
                         "To count down, count up and use the distance from the end: `n - 1 - i`.",
                     );
                 } else {
                     diagnostic = diagnostic.note("Other steps are written with `while`.");
                 }
-                (Pattern {
-                    span: missing,
-                    kind: PatternKind::Error,
-                },
-                Expr {
-                    span: missing,
-                    kind: ExprKind::Error,
-                })
+                (
+                    Pattern {
+                        span: missing,
+                        kind: PatternKind::Error,
+                    },
+                    Expr {
+                        span: missing,
+                        kind: ExprKind::Error,
+                    },
+                )
             }
         };
         self.report(diagnostic);
@@ -169,7 +186,17 @@ impl Parser<'_> {
 
     /// `for a, b in`, at `,`.
     #[cold]
-    pub(in super::super) fn unparenthesized_pair(&mut self, first: Pattern, start: u32) -> Pattern {
+    pub(in super::super) fn unparenthesized_pair(
+        &mut self,
+        first: Pattern,
+        start: u32,
+        form: &str,
+    ) -> Pattern {
+        let start = if first.span.is_empty() {
+            first.span.start
+        } else {
+            start
+        };
         let mut parts = vec![first];
         while self.eat(T::Comma) {
             if !self.starts_pattern() {
@@ -182,9 +209,9 @@ impl Parser<'_> {
         let span = mosaic_base::Span::new(self.file, start, end);
         self.report(
             Diagnostic::error(
-                "syntax.for",
+                "syntax.pattern",
                 span,
-                "a loop over pairs is written `for (a, b) in …`",
+                format!("several names take parentheses: {form}"),
             )
             .fix_edits(FixStatus::Certain, "add parentheses", edits),
         );

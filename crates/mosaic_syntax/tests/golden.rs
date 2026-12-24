@@ -58,7 +58,8 @@ fn mistakes() {
         }
         out
     });
-    let text = include_str!("golden/mistakes.txt");
+    let path = common::root().join("crates/mosaic_syntax/tests/golden/mistakes.txt");
+    let text = std::fs::read_to_string(path).unwrap();
     assert!(!text.contains("--- LEFT"), "some fixes don't fix");
     assert!(!text.contains("\nBROKEN"), "some trees are broken");
 }

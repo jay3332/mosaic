@@ -4,14 +4,13 @@ use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
 use super::super::recover::is_closer;
-use crate::ast::{Block, Pattern, PatternKind};
+use crate::ast::{Block, Pattern, PatternKind, Stmt};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
-    /// An arm that doesn't start with `case`. `Some(None)` when its pattern follows, `Some(Some(_))` when the
-    /// pattern was read here, `None` when this is no arm.
+    /// The pattern of an arm that doesn't start with `case`, or `None` when this is no arm.
     #[cold]
-    pub(in super::super) fn arm_without_case(&mut self, group: usize) -> Option<Option<Pattern>> {
+    pub(in super::super) fn arm_without_case(&mut self, group: usize) -> Option<Pattern> {
         let span = self.tok.span;
         let any = self.at(T::Else) || (self.at(T::Ident) && self.word() == "default");
         if any && matches!(self.nth(1), T::FatArrow | T::Colon | T::Arrow | T::LBrace) {
@@ -25,13 +24,19 @@ impl Parser<'_> {
                 ),
             );
             self.bump();
-            return Some(Some(Pattern {
+            return Some(Pattern {
                 span,
                 kind: PatternKind::Any,
-            }));
+            });
         }
         if !self.starts_pattern() || !self.arm_follows() {
-            self.expected("`case`");
+            self.structural(|p| {
+                Diagnostic::error(
+                    "syntax.expected",
+                    span,
+                    format!("expected `case` or `}}`, but found {}", p.found_text()),
+                )
+            });
             return None;
         }
         self.grouped(
@@ -43,7 +48,7 @@ impl Parser<'_> {
             )
             .fix(FixStatus::Certain, "add `case`", span.at_start(), "case "),
         );
-        Some(None)
+        Some(self.pattern())
     }
 
     /// True when an arrow, colon or block follows on this line.
@@ -73,6 +78,8 @@ impl Parser<'_> {
         let sign = self.tok.span;
         let before = self.prev.span.end;
         self.bump();
+        // Apart from the missing `case`s, which have the same code.
+        let group = usize::MAX - group;
         let message = "a case is written `case p => value` or `case p { … }`";
         // One statement on the same line, or several below as in C and Swift.
         let several = self.tok.newline_before || {
@@ -86,7 +93,7 @@ impl Parser<'_> {
             let edit = self.edit(before, sign.end, " =>");
             self.grouped(
                 group,
-                Diagnostic::error("syntax.arm_arrow", sign, message).fix_edits(
+                Diagnostic::error("syntax.arm", sign, message).fix_edits(
                     FixStatus::Certain,
                     "write `=>`",
                     vec![edit],
@@ -95,7 +102,7 @@ impl Parser<'_> {
             return self.arrow_body();
         }
         let start = self.tok.span.start;
-        let mut stmts = Vec::new();
+        let first = self.pool::<Stmt>().len();
         let mut edits = vec![self.edit(before, sign.end, " {")];
         let mut end = sign.end;
         while !(is_closer(self.tok.kind)
@@ -113,7 +120,7 @@ impl Parser<'_> {
                 edits.push(self.edit(from, self.prev.span.end, ""));
                 continue;
             }
-            stmts.extend(self.beside(Self::stmt));
+            self.beside(Self::stmt);
             if self.pos == at {
                 break;
             }
@@ -124,13 +131,14 @@ impl Parser<'_> {
         edits.sort_by_key(|e| e.span.start);
         self.grouped(
             group,
-            Diagnostic::error("syntax.arm_arrow", sign, message).fix_edits(
+            Diagnostic::error("syntax.arm", sign, message).fix_edits(
                 FixStatus::Likely,
                 "use braces",
                 edits,
             ),
         );
         let span = mosaic_base::Span::new(self.file, start.min(end), end);
+        let stmts = self.take_from(first);
         (Block { span, stmts }, false)
     }
 }

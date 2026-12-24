@@ -274,9 +274,9 @@ impl TokenKind {
         self as u8 >= Self::Component as u8
     }
 
-    /// True for any word.
+    /// True for any word, which `_` alone isn't.
     pub const fn is_word(self) -> bool {
-        self.is_name() || self.is_keyword() || matches!(self, Self::Underscore)
+        self.is_name() || self.is_keyword()
     }
 }
 

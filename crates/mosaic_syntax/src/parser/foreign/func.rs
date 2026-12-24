@@ -23,6 +23,36 @@ pub(super) fn is_type_name(word: &str) -> bool {
 }
 
 impl Parser<'_> {
+    /// How `param` is written, for fixes that move it.
+    pub(in super::super) fn param_text(&self, param: &Param) -> String {
+        let mut text = self.slice(param.name.span).to_owned();
+        if let Some(ty) = &param.ty {
+            let written = self.slice(ty.span);
+            text.push_str(": ");
+            text.push_str(written);
+            if matches!(ty.kind, TypeKind::Optional(_)) && !written.ends_with('?') {
+                text.push('?');
+            }
+        }
+        if let Some(default) = &param.default {
+            text.push_str(" = ");
+            text.push_str(self.slice(default.span));
+        }
+        text
+    }
+
+    /// Drops the diagnostics after the first `known` when all are about how parameters are written, which a fix that
+    /// uses [`Self::param_text`] corrects as well. False when there are others.
+    pub(in super::super) fn only_params_changed(&mut self, known: usize) -> bool {
+        let only = self.diagnostics[known..]
+            .iter()
+            .all(|d| matches!(d.code, "syntax.parameter" | "syntax.type"));
+        if only {
+            self.keep_diagnostics(known);
+        }
+        only
+    }
+
     /// `func f {`
     #[cold]
     pub(in super::super) fn missing_params(&mut self) {
@@ -287,7 +317,13 @@ impl Parser<'_> {
             let name = self.ident();
             let ty = self.ident();
             let kind = TypeKind::Named(Path { parts: vec![ty] }, Vec::new());
-            (name, Type { span: ty.span, kind })
+            (
+                name,
+                Type {
+                    span: ty.span,
+                    kind,
+                },
+            )
         };
         let text = format!("{}: {}", self.slice(name.span), self.slice(ty.span));
         let both = self.span_from(first.start);
@@ -297,7 +333,12 @@ impl Parser<'_> {
                 both,
                 format!("the type follows the name: `{text}`"),
             )
-            .fix(FixStatus::Certain, format!("write `{text}`"), both, text.clone()),
+            .fix(
+                FixStatus::Certain,
+                format!("write `{text}`"),
+                both,
+                text.clone(),
+            ),
         );
         let default = self
             .eat(T::Eq)

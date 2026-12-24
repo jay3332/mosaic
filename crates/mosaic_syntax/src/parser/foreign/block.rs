@@ -80,7 +80,11 @@ impl Parser<'_> {
             let value = self.beside(|p| p.expr_after("`=`"));
             let span = self.span_from(start);
             let end = span.end.max(from);
-            let text = format!("{}: {}", ident.name, &self.text[from as usize..end as usize]);
+            let text = format!(
+                "{}: {}",
+                ident.name,
+                &self.text[from as usize..end as usize]
+            );
             let kind = ArgKind::Value {
                 name: Some(ident),
                 mode,
@@ -189,7 +193,11 @@ impl Parser<'_> {
                 let after = &self.text[stray.span.end as usize..];
                 let space = after.len() - after.trim_start().len();
                 let next = stray.span.end + space as u32;
-                let end = if after[space..].starts_with('}') { stray.span.end } else { next };
+                let end = if after[space..].starts_with('}') {
+                    stray.span.end
+                } else {
+                    next
+                };
                 edits.push(self.edit(stray.span.start, end, ""));
             }
         }
@@ -204,7 +212,10 @@ impl Parser<'_> {
         let diagnostic = Diagnostic::error(
             "syntax.argument",
             one.name,
-            format!("`{name}` goes in the parentheses: `{}({sign})`", self.slice(view)),
+            format!(
+                "`{name}` goes in the parentheses: `{}({sign})`",
+                self.slice(view)
+            ),
         )
         .fix_edits(FixStatus::Certain, "move it into the parentheses", edits);
         self.report(diagnostic);
@@ -255,7 +266,10 @@ impl Parser<'_> {
     pub(in super::super) fn member_in_block(&mut self) {
         self.loose_member();
         if let Some(diagnostic) = self.diagnostics.last_mut() {
-            diagnostic.notes.push("In a block, values are named with `let`, and with `var` when they change.".to_owned());
+            diagnostic.notes.push(
+                "In a block, values are named with `let`, and with `var` when they change."
+                    .to_owned(),
+            );
         }
     }
 
@@ -281,7 +295,7 @@ impl Parser<'_> {
         let known = self.diagnostics.len();
         let mut members = Vec::new();
         self.deeper(|p| p.member(Owner::Component, &mut members));
-        self.diagnostics.truncate(known);
+        self.keep_diagnostics(known);
         self.report(Diagnostic::error(
             "syntax.misplaced",
             span,
@@ -336,9 +350,13 @@ impl Parser<'_> {
     fn colon_block_stmts(&mut self) -> Vec<Stmt> {
         let base = self.colon_opens();
         let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
-        let mut stmts = Vec::new();
+        let start = self.pool::<Stmt>().len();
         let one_line = self.same_line();
-        while self.in_colon_block(base, one_line && stmts.is_empty()) {
+        loop {
+            let first = one_line && self.pool::<Stmt>().len() == start;
+            if !self.in_colon_block(base, first) {
+                break;
+            }
             if self.eat(T::Semi) {
                 continue;
             }
@@ -353,11 +371,11 @@ impl Parser<'_> {
                 self.bump();
                 continue;
             }
-            stmts.extend(self.stmt_line());
+            self.stmt_line();
         }
         self.ctx = outer;
         self.colon_closes(base, one_line);
-        stmts
+        self.take_from(start)
     }
 
     /// Reports the `:` at the current token and passes it. Gives the indentation of its line.

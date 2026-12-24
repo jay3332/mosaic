@@ -8,6 +8,7 @@
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
+use super::pools::Pooled;
 use crate::token::{Token, TokenKind as T};
 
 /// No matching bracket.
@@ -34,6 +35,14 @@ pub(super) struct State {
     pub(super) lost_strays: Vec<super::foreign::Stray>,
     /// Token of the `}` that closes a `namespace`.
     pub(super) namespace_end: Option<usize>,
+    /// The name after the `,` of `let a = 1, b = 2`, and whether it can change.
+    pub(super) let_again: Option<(usize, bool)>,
+    /// The first and the last token of one line that should have been on a line of their own.
+    pub(super) crowded: Option<(usize, usize)>,
+    /// The token after the last block that stood on its own.
+    pub(super) bare_block: Option<usize>,
+    /// What to change in the `[T]` or `T[]` being read, for one diagnostic about all that are in it.
+    pub(super) type_edits: Option<Vec<Edit>>,
     /// Token of the `)` after a view that was returned in parentheses.
     pub(super) view_end: Option<usize>,
     /// How many tags could not be converted to views.
@@ -73,7 +82,16 @@ impl Parser<'_> {
     /// Reports a structural error at the current token, unless it follows from an earlier one.
     pub(super) fn structural(&mut self, make: impl FnOnce(&Self) -> Diagnostic) {
         if !self.quiet() {
-            let diagnostic = make(self);
+            let mut diagnostic = make(self);
+            if self.at(T::AtSign)
+                && matches!(diagnostic.code, "syntax.expected" | "syntax.unexpected")
+            {
+                diagnostic = Diagnostic::error(
+                    "syntax.character",
+                    self.tok.span,
+                    "`@` has no meaning in Mosaic",
+                );
+            }
             self.diagnostics.push(diagnostic);
         }
         self.recovery.error_at = Some(self.pos);
@@ -327,7 +345,7 @@ impl Parser<'_> {
     // Lists.
 
     /// Parses `( item, item, … )` or the same with other brackets, starting at the opening one.
-    pub(super) fn list<R>(
+    pub(super) fn list<R: Pooled>(
         &mut self,
         what: &str,
         mut item: impl FnMut(&mut Self) -> Option<R>,
@@ -338,7 +356,7 @@ impl Parser<'_> {
         };
         self.bump();
         let outer = std::mem::replace(&mut self.ctx, super::Ctx::PAREN);
-        let mut out = Vec::new();
+        let start = self.pool::<R>().len();
         loop {
             if self.tok.kind == close {
                 self.bump();
@@ -354,7 +372,9 @@ impl Parser<'_> {
                 break;
             }
             let before = self.pos;
-            out.extend(self.beside(&mut item));
+            if let Some(value) = self.beside(&mut item) {
+                self.pool().push(value);
+            }
             if self.at(T::Comma) {
                 self.bump();
             } else if self.tok.kind != close && !self.separator(open, before, what) {
@@ -362,7 +382,7 @@ impl Parser<'_> {
             }
         }
         self.ctx = outer;
-        out
+        self.take_from(start)
     }
 
     /// True at a line that starts with something no list can hold.
@@ -492,12 +512,39 @@ impl Parser<'_> {
     /// Forgets what was reported between `start` and `end`, which turned out to be in another notation.
     #[cold]
     pub(super) fn drop_diagnostics(&mut self, start: u32, end: u32) {
-        let inside = |d: &Diagnostic| d.span.start >= start && d.span.end <= end;
-        for (_, _, index) in &mut self.recovery.groups {
-            let before = self.diagnostics[..*index].iter().filter(|d| inside(d));
-            *index -= before.count();
+        let mut kept = 0;
+        let new_index: Vec<Option<usize>> = self
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let inside = d.span.start >= start && d.span.end <= end;
+                (!inside).then(|| {
+                    kept += 1;
+                    kept - 1
+                })
+            })
+            .collect();
+        if kept == self.diagnostics.len() {
+            return;
         }
-        self.diagnostics.retain(|d| !inside(d));
+        self.recovery
+            .groups
+            .retain_mut(|(_, _, index)| match new_index[*index] {
+                Some(new) => {
+                    *index = new;
+                    true
+                }
+                None => false,
+            });
+        let mut keep = new_index.iter().map(Option::is_some);
+        self.diagnostics.retain(|_| keep.next().unwrap_or(true));
+    }
+
+    /// Forgets all but the first `count` diagnostics.
+    #[cold]
+    pub(super) fn keep_diagnostics(&mut self, count: usize) {
+        self.diagnostics.truncate(count);
+        self.recovery.groups.retain(|(_, _, index)| *index < count);
     }
 
     // Depth.

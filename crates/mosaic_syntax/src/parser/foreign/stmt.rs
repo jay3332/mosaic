@@ -2,12 +2,12 @@
 
 use mosaic_base::{Diagnostic, FixStatus};
 
+use super::super::Parser;
 use super::super::expr::starts_operand;
 use super::super::recover::is_closer;
-use super::super::Parser;
 use crate::ast::{
-    BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda,
-    Pattern, PatternKind, Stmt, StmtKind, UnaryOp,
+    BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda, Pattern,
+    PatternKind, Stmt, StmtKind, UnaryOp,
 };
 use crate::token::TokenKind as T;
 
@@ -16,39 +16,51 @@ const C_TYPES: &[&str] = &[
     "int", "float", "double", "string", "String", "bool", "boolean", "char", "px", "auto", "val",
 ];
 
+/// Keywords that start a statement and are followed by a name.
+const STATEMENTS: &[T] = &[
+    T::Let,
+    T::Var,
+    T::Return,
+    T::While,
+    T::For,
+    T::If,
+    T::Match,
+    T::Await,
+    T::Defer,
+    T::Spawn,
+];
+
 impl Parser<'_> {
-    /// At an identifier that starts a statement. `Some(None)` when it was reported and stands for nothing.
-    pub(in super::super) fn foreign_stmt(&mut self) -> Option<Option<Stmt>> {
+    /// At an identifier that starts a statement. `Some(false)` when it was reported and stands for nothing.
+    pub(in super::super) fn foreign_stmt(&mut self) -> Option<bool> {
         let next = self.nth_token(1);
         if next.newline_before {
             return None;
         }
-        let start = self.tok.span.start;
         let word = self.word();
         let word_follows = next.kind.is_word() || next.kind == T::Underscore;
         match word {
             "mut" | "val" | "auto" if word_follows => {
                 self.read_as(if word == "mut" { T::Var } else { T::Let });
-                Some(Some(self.let_stmt()))
+                Some(self.add(Self::let_stmt))
             }
             "elif" | "elseif" | "elsif" => {
                 self.stray_else();
-                Some(None)
+                Some(false)
             }
             "loop" if next.kind == T::LBrace => {
                 self.keyword_mistake(self.tok.span, "while true");
-                let span = self.tok.span;
-                self.bump();
-                let body = self.beside(Self::block);
-                let cond = Condition {
-                    parts: vec![ConditionPart::Expr(Expr {
-                        span,
-                        kind: ExprKind::Bool(true),
-                    })],
-                };
-                Some(Some(Stmt {
-                    span: self.span_from(start),
-                    kind: StmtKind::While(cond, body),
+                Some(self.add_kind(|p| {
+                    let span = p.tok.span;
+                    p.bump();
+                    let body = p.beside(Self::block);
+                    let cond = Condition {
+                        parts: vec![ConditionPart::Expr(Expr {
+                            span,
+                            kind: ExprKind::Bool(true),
+                        })],
+                    };
+                    StmtKind::While(cond, body)
                 }))
             }
             "try" | "do" if next.kind == T::LBrace => {
@@ -72,47 +84,52 @@ impl Parser<'_> {
                         self.beside(Self::block);
                     }
                 }
-                Some(None)
+                Some(false)
             }
-            "throw" | "raise" if starts_operand(next.kind) => {
-                let span = self.tok.span;
-                self.bump();
-                let value = self.beside(Self::expr);
-                let edits = vec![
-                    self.edit(start, value.span.start, "return .error("),
-                    self.edit(value.span.end, value.span.end, ")"),
-                ];
-                self.report(
-                    Diagnostic::error(
-                        "syntax.try",
-                        span,
-                        format!("errors are returned, not thrown with `{word}`"),
-                    )
-                    .fix_edits(FixStatus::Likely, "return the error", edits),
-                );
-                Some(Some(Stmt {
-                    span: self.span_from(start),
-                    kind: StmtKind::Expr(value),
-                }))
-            }
-            "guard" if word_follows || starts_operand(next.kind) => Some(Some(self.guard())),
+            "throw" | "raise" if starts_operand(next.kind) => Some(self.add_kind(Self::throw)),
+            "guard" if word_follows || starts_operand(next.kind) => Some(self.add(Self::guard)),
             "foreach" if word_follows || next.kind == T::LParen => {
                 self.read_as(T::For);
                 Some(self.stmt())
             }
             "fn" | "def" | "function" | "fun" if word_follows && next.kind.is_name() => {
                 self.read_as(T::Func);
-                Some(self.local_function())
+                Some(self.add_some(Self::local_function))
             }
             _ if next.kind.is_name() && self.nth(2) == T::Eq && C_TYPES.contains(&word) => {
-                Some(Some(self.c_declaration()))
+                Some(self.add(Self::c_declaration))
             }
             _ if self.starts_item() => {
                 self.misplaced_item();
-                Some(None)
+                Some(false)
             }
+            _ if next.kind.is_name() && self.misspelled(STATEMENTS) => Some(self.stmt()),
             _ => None,
         }
+    }
+
+    /// `throw e` or `raise e`
+    #[cold]
+    fn throw(&mut self) -> StmtKind {
+        let word = self.tok.span;
+        self.bump();
+        let value = self.beside(Self::expr);
+        let edits = vec![
+            self.edit(word.start, value.span.start, "return .error("),
+            self.edit(value.span.end, value.span.end, ")"),
+        ];
+        self.report(
+            Diagnostic::error(
+                "syntax.try",
+                word,
+                format!(
+                    "errors are returned, not thrown with `{}`",
+                    self.slice(word)
+                ),
+            )
+            .fix_edits(FixStatus::Likely, "return the error", edits),
+        );
+        StmtKind::Expr(value)
     }
 
     /// `int x = 5`
@@ -281,26 +298,77 @@ impl Parser<'_> {
         self.bump();
     }
 
+    /// `a = b = c`, at the second `=`.
+    #[cold]
+    pub(in super::super) fn second_assignment(
+        &mut self,
+        start: u32,
+        op: Option<BinaryOp>,
+        target: &Expr,
+        value: &Expr,
+    ) {
+        let sign = self.tok.span;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.assignment",
+            sign,
+            "an assignment has no value, so it can't be assigned again",
+        );
+        self.bump();
+        self.beside(|p| p.expr_after("`=`"));
+        if op.is_none() && !(self.at(T::Eq) && self.same_line()) {
+            let end = self.prev.span.end;
+            let second = format!("; {} = {}", self.slice(target.span), self.slice(value.span));
+            let edits = vec![
+                self.edit(start, value.span.start, ""),
+                self.edit(end, end, second),
+            ];
+            diagnostic =
+                diagnostic.fix_edits(FixStatus::Likely, "assign one after the other", edits);
+        }
+        self.report(diagnostic);
+        while self.at(T::Eq) && self.same_line() {
+            self.bump();
+            self.beside(|p| p.expr_after("`=`"));
+        }
+    }
+
     /// `let a = 1, b = 2`, at `,`.
     #[cold]
-    pub(in super::super) fn second_let(&mut self, word: &str) {
+    pub(in super::super) fn second_let(&mut self, word: &str, mutable: bool) {
         let span = self.tok.span;
         let word = word.trim_matches('`');
-        let mut diagnostic = Diagnostic::error(
+        let diagnostic = Diagnostic::error(
             "syntax.declaration",
             span,
             format!("each `{word}` declares one name"),
         );
         if self.nth(1).is_name() && matches!(self.nth(2), T::Eq | T::Colon) {
-            diagnostic = diagnostic.fix(
-                FixStatus::Certain,
-                format!("start another `{word}`"),
-                span,
-                format!("; {word}"),
+            self.grouped(
+                self.recovery.item,
+                diagnostic.fix(
+                    FixStatus::Certain,
+                    format!("write `{word}` before each"),
+                    span,
+                    format!("; {word}"),
+                ),
             );
+            self.bump();
+            self.recovery.let_again = Some((self.pos, mutable));
+        } else {
+            self.structural(|_| diagnostic);
+            self.skip_line();
         }
-        self.structural(|_| diagnostic);
-        self.skip_line();
+    }
+
+    /// At `,` after a name: true for `let a, b = pair`, from Python or Go.
+    pub(in super::super) fn pair_follows(&self) -> bool {
+        let mut i = 0;
+        while self.nth(i) == T::Comma
+            && (self.nth(i + 1).is_name() || self.nth(i + 1) == T::Underscore)
+        {
+            i += 2;
+        }
+        i > 0 && self.nth(i) == T::Eq && (i > 2 || !self.nth_token(i).newline_before)
     }
 
     /// `const x = 1` where statements are.
@@ -330,7 +398,10 @@ impl Parser<'_> {
             start,
             "a function inside a function is a value: `let f = (x) => …`",
         );
-        let body = func.body?;
+        let Some(body) = func.body else {
+            self.report(diagnostic);
+            return None;
+        };
         let (body_start, body_span) = match &body {
             FuncBody::Expr(e) => (e.span.start, e.span),
             FuncBody::Block(b) => (b.span.start, b.span),
@@ -549,6 +620,4 @@ impl Parser<'_> {
             },
         }
     }
-
-
 }

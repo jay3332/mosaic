@@ -1,9 +1,9 @@
 //! Components, services, gestures, platform views, layouts and drawings: everything with members.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::Parser;
-use super::items::Modifiers;
+use super::func::Modifiers;
 use super::naming::Case;
 use super::recover::is_closer;
 use crate::ast::{
@@ -180,6 +180,63 @@ impl Parser<'_> {
 
     /// Reads a member, or several where one line declares more than one by mistake.
     pub(super) fn member(&mut self, owner: Owner, out: &mut Vec<Member>) {
+        let first = self.tok.span;
+        let known = out.len();
+        self.any_member(owner, out);
+        if owner != Owner::Component
+            && let Some(member) = out.get(known)
+        {
+            self.check_owner(owner, &member.kind, first);
+        }
+    }
+
+    /// Reports a member that only something else can have.
+    fn check_owner(&mut self, owner: Owner, kind: &MemberKind, word: Span) {
+        let (message, note) = match (owner, kind) {
+            (Owner::Component, _)
+            | (
+                Owner::Service,
+                MemberKind::Property(_)
+                | MemberKind::State(_)
+                | MemberKind::Computed { .. }
+                | MemberKind::Consume(_)
+                | MemberKind::Watch { .. }
+                | MemberKind::Mount { .. }
+                | MemberKind::Func(_),
+            )
+            | (
+                Owner::Gesture,
+                MemberKind::Event { .. }
+                | MemberKind::State(_)
+                | MemberKind::Computed { .. }
+                | MemberKind::Func(_),
+            )
+            | (Owner::Platform, MemberKind::Property(_) | MemberKind::Event { .. }) => return,
+            (Owner::Service, MemberKind::Event { .. }) => (
+                "a service has no events",
+                "Components read what has changed from its `state` and `computed` values.",
+            ),
+            (Owner::Service, _) => (
+                "a service has no place on the screen, so this belongs in a component",
+                "A service has `property`, `state`, `computed`, `consume`, `watch`, `mount` and `func`.",
+            ),
+            (Owner::Gesture, MemberKind::Property(_)) => (
+                "a gesture takes its settings as parameters",
+                "For example `gesture Hold(delay: Duration = 500ms) { … }`.",
+            ),
+            (Owner::Gesture, _) => (
+                "this belongs in a component",
+                "A gesture has `event`, `state`, `computed`, `func` and `when`.",
+            ),
+            (Owner::Platform, _) => (
+                "this belongs in a component",
+                "A platform view has only `property`, `event` and `impl`; a component around it can have the rest.",
+            ),
+        };
+        self.report(Diagnostic::error("syntax.misplaced", word, message).note(note));
+    }
+
+    fn any_member(&mut self, owner: Owner, out: &mut Vec<Member>) {
         let mut docs = self.docs();
         self.member_words();
         if matches!(
@@ -190,7 +247,7 @@ impl Parser<'_> {
                 return;
             }
             if self.foreign_member(out) {
-                return self.end_member();
+                return self.end_member(owner);
             }
         }
         let start = self.tok.span.start;
@@ -313,7 +370,10 @@ impl Parser<'_> {
                 let kind = MemberKind::Func(func);
                 out.push(self.finish_member(start, &mut docs, kind));
             }
-            T::Property | T::Event | T::State | T::Computed | T::Consume if self.word_alone() => {
+            // In a component, a word alone is the name of a value.
+            T::Property | T::Event | T::State | T::Computed | T::Consume
+                if owner != Owner::Component && self.word_alone() =>
+            {
                 let word = self.tok.kind.describe();
                 self.bump();
                 self.expected(&format!("a name after {word}"));
@@ -334,7 +394,7 @@ impl Parser<'_> {
                 if self.at(T::Return) && !self.nth_token(1).newline_before {
                     self.returned_view();
                 }
-                if let Some(stmt) = self.stmt_line() {
+                if let Some(stmt) = self.one_stmt() {
                     out.push(Member {
                         docs,
                         span: stmt.span,
@@ -347,7 +407,7 @@ impl Parser<'_> {
             _ => return,
         }
         if self.pos > before {
-            self.end_member();
+            self.end_member(owner);
         }
     }
 
@@ -381,12 +441,15 @@ impl Parser<'_> {
     }
 
     /// At `func` or modifiers in front of it.
-    fn at_func(&self) -> bool {
+    pub(super) fn at_func(&self) -> bool {
+        // There are five modifiers; a long row of them is something else.
         let mut n = 0;
-        while matches!(
-            self.nth(n),
-            T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
-        ) && self.nth(n + 1).is_word()
+        while n < 8
+            && matches!(
+                self.nth(n),
+                T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
+            )
+            && self.nth(n + 1).is_word()
             && !self.nth_token(n + 1).newline_before
         {
             n += 1;
@@ -403,12 +466,30 @@ impl Parser<'_> {
     }
 
     /// Checks that a member is followed by a new line or something that may share the line.
-    fn end_member(&mut self) {
+    fn end_member(&mut self, owner: Owner) {
         let kind = self.tok.kind;
-        if kind == T::Comma || kind.is_keyword() || kind.is_contextual() {
+        if kind == T::Comma || self.at_member() {
+            return;
+        }
+        // Without views, whatever else follows is a mistake of its own.
+        if owner != Owner::Component && (kind.is_keyword() || kind.is_contextual()) {
             return;
         }
         self.end_stmt();
+    }
+
+    /// At the first token of a member of a component that isn't a view.
+    fn at_member(&self) -> bool {
+        match self.tok.kind {
+            T::Property | T::Event | T::State | T::Computed | T::Consume => self.declares(),
+            T::Watch => self.at_prefix(),
+            T::Mount => matches!(self.nth(1), T::LBrace | T::Needs),
+            T::Semantics => self.nth(1) == T::LParen,
+            T::Spec => self.nth(1) == T::LBrace,
+            T::Async if self.nth(1) == T::Computed => true,
+            T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic => self.at_func(),
+            _ => false,
+        }
     }
 
     // Specs.
@@ -419,12 +500,22 @@ impl Parser<'_> {
         self.bump();
         let mut clauses = Vec::new();
         self.members("`given`, `assert`, `budget` or `}`", |p, _| {
-            let start = p.tok.span.start;
+            let mut start = p.tok.span.start;
             let word = p.tok.kind.describe();
             let kind = match p.tok.kind {
                 T::Given => {
                     p.bump();
-                    SpecClauseKind::Given(p.expr_after(word))
+                    let mut value = p.expr_after(word);
+                    while p.at(T::Comma) && p.same_line() && !p.quiet() {
+                        clauses.push(SpecClause {
+                            span: p.span_from(start),
+                            kind: SpecClauseKind::Given(value),
+                        });
+                        p.second_given();
+                        start = p.tok.span.start;
+                        value = p.expr_after("`,`");
+                    }
+                    SpecClauseKind::Given(value)
                 }
                 T::Assert => {
                     p.bump();
@@ -459,6 +550,27 @@ impl Parser<'_> {
 
     // Mistakes.
 
+    /// At the `,` of `given a, b`.
+    #[cold]
+    fn second_given(&mut self) {
+        let comma = self.tok.span;
+        self.bump();
+        self.grouped(
+            self.recovery.item,
+            Diagnostic::error(
+                "syntax.separator",
+                comma,
+                "each `given` names one condition",
+            )
+            .fix(
+                FixStatus::Certain,
+                "write `given` before each",
+                comma,
+                "; given",
+            ),
+        );
+    }
+
     /// `component C(title: string) { … }`
     #[cold]
     pub(super) fn properties_in_parens(&mut self, members: &mut Vec<Member>) {
@@ -467,6 +579,7 @@ impl Parser<'_> {
         let mut lines = String::new();
         let mut complete = true;
         let mut destructured = false;
+        let known = self.diagnostics.len();
         self.list("a property", |p| {
             let start = p.tok.span.start;
             if p.at(T::LBrace) || (p.word() == "props" && !matches!(p.nth(1), T::Colon)) {
@@ -490,7 +603,7 @@ impl Parser<'_> {
                 event
             } else {
                 lines.push_str("\n  property ");
-                lines.push_str(p.slice(span));
+                lines.push_str(&p.param_text(&param));
                 MemberKind::Property(param)
             };
             members.push(Member {
@@ -503,13 +616,18 @@ impl Parser<'_> {
         if self.quiet() {
             return;
         }
+        self.only_params_changed(known);
         let end = self.prev.span.end;
         if self.same_line() && matches!(self.tok.kind, T::Arrow | T::Colon) {
             self.component_result();
         }
         if members.is_empty() && !destructured {
             let edit = self.edit(from, end, "");
-            return self.component_edit(open, "a component has no parentheses after its name", edit);
+            return self.component_edit(
+                open,
+                "a component has no parentheses after its name",
+                edit,
+            );
         }
         let mut diagnostic = Diagnostic::error(
             "syntax.component",
@@ -526,10 +644,7 @@ impl Parser<'_> {
                 lines.push_str("\n ");
             }
             let brace = self.tok.span.end;
-            let edits = vec![
-                self.edit(from, end, ""),
-                self.edit(brace, brace, lines),
-            ];
+            let edits = vec![self.edit(from, end, ""), self.edit(brace, brace, lines)];
             diagnostic =
                 diagnostic.fix_edits(FixStatus::Certain, "move them into the braces", edits);
         }
@@ -572,7 +687,7 @@ impl Parser<'_> {
     fn another(&mut self, word: T) -> bool {
         if !(self.at(T::Comma)
             && self.same_line()
-            && self.nth(1).is_name()
+            && self.same_line_name(1)
             && matches!(self.nth(2), T::Colon | T::Eq))
         {
             return false;

@@ -1,0 +1,319 @@
+//! Structs, enums, traits and extensions.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::Parser;
+use super::func::Modifiers;
+use super::naming::Case;
+use crate::ast::{Case as EnumCase, Enum, Extend, Field, Ident, Struct, Trait, TypeMember};
+use crate::token::TokenKind as T;
+
+impl Parser<'_> {
+    /// `struct S<T> { … }`
+    pub(super) fn structure(&mut self) -> Struct {
+        let word = self.tok;
+        self.bump();
+        let name = self.type_name("`struct`", "struct");
+        let generics = self.generics();
+        if word.kind == T::Type {
+            self.object_type(word.span);
+        }
+        let mut fields = Vec::new();
+        let mut members = Vec::new();
+        if self.at(T::LParen) && self.same_line() {
+            self.fields_in_parens(&mut fields);
+            if !self.at(T::LBrace) {
+                return Struct {
+                    name,
+                    generics,
+                    fields,
+                    members,
+                };
+            }
+        }
+        self.conformance(name);
+        self.members("a field, a function or `}`", |p, _| {
+            let docs = p.docs();
+            p.member_words();
+            let labeled = match p.nth(1) {
+                T::Colon => true,
+                T::Question => p.nth(2) == T::Colon,
+                _ => false,
+            };
+            if p.tok.kind.is_word() && labeled {
+                fields.extend(p.field(docs));
+                p.eat(T::Comma);
+            } else if matches!(p.tok.kind, T::Let | T::Var) && p.nth(1).is_word() {
+                p.drop_field_word();
+                fields.extend(p.field(docs));
+                p.eat(T::Comma);
+            } else if let Some(member) = p.type_member(docs) {
+                members.push(member);
+            } else if p.at_type_then_name() {
+                fields.push(p.misordered_field());
+                p.eat(T::Comma);
+            }
+        });
+        Struct {
+            name,
+            generics,
+            fields,
+            members,
+        }
+    }
+
+    /// True when the token `n` after the current one is a name on the same line.
+    pub(super) fn same_line_name(&self, n: usize) -> bool {
+        let next = self.nth_token(n);
+        next.kind.is_name() && !next.newline_before
+    }
+
+    /// `name: T = e`
+    fn field(&mut self, docs: Option<String>) -> Option<Field> {
+        let name = if self.tok.kind.is_name() {
+            let name = self.ident();
+            self.declare(name, Case::Snake, "field");
+            name
+        } else {
+            self.reserved_name()
+        };
+        let optional = self.question_before_colon();
+        self.expect(T::Colon);
+        let mut ty = self.beside(|p| p.ty_after("`:`"));
+        if optional {
+            ty = crate::ast::Type {
+                span: ty.span,
+                kind: crate::ast::TypeKind::Optional(Box::new(ty)),
+            };
+        }
+        let default = self
+            .eat(T::Eq)
+            .then(|| self.beside(|p| p.expr_after("`=`")));
+        Some(Field {
+            docs,
+            name,
+            ty,
+            default,
+        })
+    }
+
+    /// A constant, computed value or function in a type or `extend`.
+    pub(super) fn type_member(&mut self, docs: Option<String>) -> Option<TypeMember> {
+        let modifiers = self.modifiers(Modifiers::default());
+        if self.at(T::Ident) {
+            self.foreign_func_word();
+        }
+        match self.tok.kind {
+            T::Func => {
+                let func = self.func(docs, modifiers);
+                self.need_body(&func);
+                Some(TypeMember::Func(func))
+            }
+            T::Const => {
+                if modifiers.start.is_some() {
+                    self.odd_modifiers(false);
+                }
+                Some(TypeMember::Const(docs, self.constant()))
+            }
+            T::Computed if self.nth(1).is_word() => {
+                if modifiers.start.is_some() {
+                    self.odd_modifiers(true);
+                }
+                self.bump();
+                let name = self.name("`computed`", Case::Snake, "computed value");
+                let ty = self
+                    .eat(T::Colon)
+                    .then(|| self.beside(|p| p.ty_after("`:`")));
+                let value = if modifiers.is_intrinsic {
+                    if self.at(T::Eq) {
+                        self.intrinsic_value();
+                    }
+                    None
+                } else if self.expect(T::Eq) {
+                    Some(self.beside(|p| p.expr_after("`=`")))
+                } else {
+                    None
+                };
+                let ty = ty.unwrap_or_else(|| {
+                    self.untyped("a computed value of a type", name, value.as_ref());
+                    crate::ast::Type {
+                        span: name.span.at_end(),
+                        kind: crate::ast::TypeKind::Error,
+                    }
+                });
+                Some(TypeMember::Computed {
+                    docs,
+                    is_intrinsic: modifiers.is_intrinsic,
+                    name,
+                    ty,
+                    value,
+                })
+            }
+            _ => {
+                if modifiers.start.is_some() {
+                    self.expected("`func`");
+                    self.skip_line();
+                }
+                None
+            }
+        }
+    }
+
+    /// `intrinsic computed x: T = e`, at `=`.
+    #[cold]
+    fn intrinsic_value(&mut self) {
+        let from = self.prev.span.end;
+        let sign = self.tok.span;
+        self.bump();
+        self.beside(|p| p.expr_after("`=`"));
+        let edit = self.edit(from, self.prev.span.end, "");
+        self.report(
+            Diagnostic::error(
+                "syntax.unexpected",
+                sign,
+                "what is `intrinsic` gets its value from the target, so it has no `=` here",
+            )
+            .fix_edits(FixStatus::Likely, "remove the value", vec![edit]),
+        );
+    }
+
+    /// `enum E<T> { … }`
+    pub(super) fn enumeration(&mut self) -> Enum {
+        self.bump();
+        self.enum_class();
+        let name = self.type_name("`enum`", "enum");
+        let generics = self.generics();
+        self.conformance(name);
+        let mut cases = Vec::new();
+        let mut members = Vec::new();
+        self.members("`case`, a function or `}`", |p, open| {
+            let docs = p.docs();
+            if p.at(T::Case) {
+                p.bump();
+                let name = p.name("`case`", Case::Snake, "case");
+                cases.push(p.enum_case(docs, name));
+                // `case a, b`, from Swift.
+                while p.at(T::Comma) && p.nth(1).is_name() {
+                    p.several_cases(open);
+                    let name = p.ident();
+                    p.declare(name, Case::Snake, "case");
+                    cases.push(p.enum_case(None, name));
+                }
+                return;
+            }
+            p.member_words();
+            if let Some(member) = p.type_member(docs.clone()) {
+                members.push(member);
+            } else if p.tok.kind.is_name() && !matches!(p.nth(1), T::Colon | T::Dot) {
+                p.missing_case_word(open);
+                let name = p.ident();
+                p.declare(name, Case::Snake, "case");
+                cases.push(p.enum_case(docs, name));
+                if p.at(T::Comma) {
+                    p.comma_after_case(open);
+                }
+            }
+        });
+        Enum {
+            name,
+            generics,
+            cases,
+            members,
+        }
+    }
+
+    /// The payload of a case, after its name.
+    fn enum_case(&mut self, docs: Option<String>, name: Ident) -> EnumCase {
+        let mut payload = Vec::new();
+        if self.at(T::LParen) && self.same_line() {
+            payload = self.list("a type", |p| {
+                let label = if p.tok.kind.is_word() && p.nth(1) == T::Colon {
+                    let label = if p.tok.kind.is_name() {
+                        let label = p.ident();
+                        p.declare(label, Case::Snake, "payload");
+                        label
+                    } else {
+                        p.reserved_name()
+                    };
+                    p.bump();
+                    Some(label)
+                } else {
+                    None
+                };
+                if label.is_none() && !p.starts_type() {
+                    return None;
+                }
+                Some((label, p.ty_after("`:`")))
+            });
+        } else if self.at(T::LBrace) && self.same_line() {
+            payload = self.braces_payload();
+        }
+        if self.at(T::Eq) && self.same_line() {
+            self.raw_value();
+        }
+        EnumCase {
+            docs,
+            name,
+            payload,
+        }
+    }
+
+    /// `trait T { … }`
+    pub(super) fn trait_item(&mut self) -> Trait {
+        self.bump();
+        let name = self.type_name("`trait`", "trait");
+        let generics = self.generics();
+        self.conformance(name);
+        let mut funcs = Vec::new();
+        self.members("`func` or `}`", |p, _| {
+            let docs = p.docs();
+            p.member_words();
+            let modifiers = p.modifiers(Modifiers::default());
+            if p.at(T::Ident) {
+                p.foreign_func_word();
+            }
+            if p.at(T::Func) {
+                funcs.push(p.func(docs, modifiers));
+            } else if modifiers.start.is_some() {
+                p.expected("`func`");
+                p.skip_line();
+            } else if p.tok.kind.is_name() {
+                p.trait_member(&mut funcs, docs);
+            }
+        });
+        Trait {
+            name,
+            generics,
+            funcs,
+        }
+    }
+
+    /// `extend<T> S: Trait { … }`
+    pub(super) fn extend(&mut self) -> Extend {
+        self.bump();
+        let generics = self.generics();
+        let ty = self.ty_after("`extend`");
+        let implements = self.implemented_trait();
+        self.extend_body(generics, ty, implements)
+    }
+
+    pub(super) fn extend_body(
+        &mut self,
+        generics: Vec<crate::ast::Generic>,
+        ty: crate::ast::Type,
+        implements: Option<crate::ast::Type>,
+    ) -> Extend {
+        let mut members = Vec::new();
+        self.members("`func`, `const`, `computed` or `}`", |p, _| {
+            let docs = p.docs();
+            p.member_words();
+            members.extend(p.type_member(docs));
+        });
+        Extend {
+            generics,
+            ty,
+            implements,
+            members,
+        }
+    }
+}

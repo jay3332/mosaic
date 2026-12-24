@@ -55,13 +55,14 @@ impl Parser<'_> {
                         break;
                     }
                 },
-                T::Lt if self.touching() && self.prev.kind.is_name() => {
+                T::Lt if self.touching() && self.prev.kind.is_word() => {
                     let Some(types) = self.call_type_args() else {
                         break;
                     };
                     expr = if self.at(T::LParen) {
                         self.call(expr, types)
                     } else {
+                        self.check_component_path(&expr);
                         self.children_after(expr, types)
                     };
                 }
@@ -107,7 +108,7 @@ impl Parser<'_> {
     fn member_access(&mut self, object: Expr) -> Expr {
         let optional = self.at(T::QuestionDot);
         self.bump();
-        if self.at(T::Await) && self.same_line() {
+        if self.at(T::Await) && self.same_line() && self.nth(1) != T::LParen {
             return self.postfix_await(object);
         }
         let name = if self.at(T::Number) && self.touching() {
@@ -130,6 +131,7 @@ impl Parser<'_> {
 
     /// `x.await`, from Rust.
     #[cold]
+    #[inline(never)]
     fn postfix_await(&mut self, object: Expr) -> Expr {
         let dot = self.prev.span;
         let word = self.tok.span;
@@ -169,9 +171,13 @@ impl Parser<'_> {
         }
     }
 
+    #[inline(never)]
     fn index(&mut self, object: Expr) -> Expr {
         let open = self.pos;
         let mut parts = self.list("an index", |p| p.starts_operand().then(|| p.expr()));
+        if parts.len() == 1 {
+            self.lonely_comma("an index is a single value, without a comma");
+        }
         if parts.len() > 1 {
             let span = self.tokens[open].span.to(self.prev.span);
             self.report(Diagnostic::error(
@@ -208,6 +214,7 @@ impl Parser<'_> {
     // Type arguments.
 
     /// At `<` right after a name: the type arguments of a call, or `None` when it is a comparison.
+    #[inline(never)]
     fn call_type_args(&mut self) -> Option<Vec<Type>> {
         let end = self.scan_type_args(self.pos, 0)?;
         let next = self.tokens.get(end)?;
@@ -251,12 +258,56 @@ impl Parser<'_> {
             return Err(callee);
         };
         if self.slice(name).starts_with(char::is_uppercase) {
+            self.check_component_path(&callee);
             return Ok(self.children_after(callee, Vec::new()));
         }
         if name.is_empty() {
             return Err(callee);
         }
         Ok(self.odd_children(callee, name))
+    }
+
+    /// What takes children is named by a path such as `Card` or `charts.Bar`.
+    fn check_component_path(&mut self, callee: &Expr) {
+        let mut path = match &callee.kind {
+            ExprKind::Call(call) => &call.callee,
+            _ => callee,
+        };
+        let mut last = true;
+        loop {
+            match &path.kind {
+                ExprKind::Name(_) => {
+                    if !last && self.slice(path.span).starts_with(char::is_uppercase) {
+                        break;
+                    }
+                    return;
+                }
+                ExprKind::Member {
+                    object,
+                    name,
+                    optional: false,
+                } if last || !self.slice(name.span).starts_with(char::is_uppercase) => {
+                    path = object;
+                    last = false;
+                }
+                _ => break,
+            }
+        }
+        let brace = self.tok.span;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.children",
+            brace,
+            "only a component takes children, which is named directly as in `Card { … }`",
+        );
+        if let ExprKind::Implied(name) = &path.kind {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                format!("write `{}`", name.name),
+                Span::new(self.file, path.span.start, name.span.start),
+                "",
+            );
+        }
+        self.report(diagnostic);
     }
 
     /// `f { x in … }` or `row { … }`
@@ -345,6 +396,10 @@ impl Parser<'_> {
     /// At `?`: true for `a ? b : c`.
     pub(super) fn at_ternary(&self) -> bool {
         let first = self.nth_token(1);
+        if self.touching() && first.kind == T::LParen && first.span.start == self.tok.span.end {
+            // `Track?(id: 0)`
+            return false;
+        }
         let operand = starts_operand(first.kind)
             && !matches!(
                 first.kind,
@@ -397,7 +452,11 @@ impl Parser<'_> {
                 .diagnostics
                 .last()
                 .is_some_and(|d| d.code == "syntax.ternary" && d.span.start > no.span.start);
-        let inner = if chained { self.diagnostics.pop() } else { None };
+        let inner = if chained {
+            self.diagnostics.pop()
+        } else {
+            None
+        };
         let test = match &cond.kind {
             ExprKind::Paren(inner) => self.slice(inner.span),
             _ => self.slice(cond.span),
@@ -443,6 +502,7 @@ impl Parser<'_> {
 
     /// `x!`, from Swift and TypeScript.
     #[cold]
+    #[inline(never)]
     fn force_unwrap(&mut self) {
         let span = self.tok.span;
         let mut diagnostic = Diagnostic::error(
@@ -465,6 +525,7 @@ impl Parser<'_> {
 
     /// `x ** 2`, from Python and JavaScript, at the first `*`.
     #[cold]
+    #[inline(never)]
     fn double_star(&mut self, base: Expr) -> Expr {
         let sign = self.tok.span.to(self.nth_token(1).span);
         let from = self.prev.span.end;
@@ -485,8 +546,11 @@ impl Parser<'_> {
             self.edit(exponent.span.end, exponent.span.end, ")"),
         ];
         self.report(
-            Diagnostic::error("syntax.operator", sign, "a power is written `x.pow(y)`")
-                .fix_edits(FixStatus::Certain, "write `pow`", edits),
+            Diagnostic::error("syntax.operator", sign, "a power is written `x.pow(y)`").fix_edits(
+                FixStatus::Certain,
+                "write `pow`",
+                edits,
+            ),
         );
         if !self.wrap() {
             return base;
@@ -530,21 +594,23 @@ impl Parser<'_> {
 
     /// `a->b`, from C++ and PHP. Leaves the current token at `.`.
     #[cold]
+    #[inline(never)]
     fn pointer_access(&mut self) {
         let span = self.tok.span;
         self.report(
-            Diagnostic::error("syntax.operator", span, "members are read with `.`, not `->`").fix(
-                FixStatus::Certain,
-                "write `.`",
+            Diagnostic::error(
+                "syntax.operator",
                 span,
-                ".",
-            ),
+                "members are read with `.`, not `->`",
+            )
+            .fix(FixStatus::Certain, "write `.`", span, "."),
         );
         self.tok.kind = T::Dot;
     }
 
     /// `A::b` and `f::<T>(x)`, from Rust and C++. Leaves the current token at `.` or `<`.
     #[cold]
+    #[inline(never)]
     fn double_colon(&mut self) -> bool {
         let span = self.tok.span.to(self.nth_token(1).span);
         let after = self.nth(2);

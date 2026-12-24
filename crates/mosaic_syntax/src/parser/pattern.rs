@@ -80,10 +80,8 @@ impl Parser<'_> {
                 }
             }
             T::LParen => return self.tuple_pattern(),
-            T::Number | T::Minus => return self.number_pattern(),
-            T::Str | T::StrStart | T::Char | T::Color | T::True | T::False | T::None => {
-                return self.literal_pattern();
-            }
+            T::Minus => return self.value_pattern(),
+            kind if is_literal(kind) => return self.value_pattern(),
             T::Let | T::Var => return self.let_in_pattern(),
             T::LBracket => return self.list_pattern(),
             kind if kind.is_name() => return self.name_pattern(),
@@ -272,9 +270,9 @@ impl Parser<'_> {
         }
     }
 
-    /// `5`, `-5`, `1..5`
-    fn number_pattern(&mut self) -> Pattern {
-        let first = self.signed_number();
+    /// `5`, `-5`, `"a"`, `1..5` or `'a'..'z'`
+    fn value_pattern(&mut self) -> Pattern {
+        let first = self.pattern_value();
         let exclusive = match self.tok.kind {
             T::DotDot => false,
             T::DotDotLt => true,
@@ -286,8 +284,8 @@ impl Parser<'_> {
             }
         };
         self.bump();
-        let end = if matches!(self.tok.kind, T::Number | T::Minus) {
-            self.signed_number()
+        let end = if self.at(T::Minus) || is_literal(self.tok.kind) {
+            self.pattern_value()
         } else {
             self.expected("the end of the range");
             self.missing_expr()
@@ -302,36 +300,23 @@ impl Parser<'_> {
         }
     }
 
-    fn signed_number(&mut self) -> Expr {
-        let start = self.tok.span.start;
-        let negative = self.eat(T::Minus);
-        if !self.at(T::Number) {
-            self.expected("a number");
-            return self.missing_expr();
-        }
-        let number = Expr {
-            span: self.tok.span,
-            kind: ExprKind::Number(number_value(self.word())),
-        };
-        self.bump();
-        if !negative {
-            return number;
-        }
-        Expr {
-            span: self.span_from(start),
-            kind: ExprKind::Unary(UnaryOp::Neg, Box::new(number)),
-        }
-    }
-
-    fn literal_pattern(&mut self) -> Pattern {
-        let start = self.tok.span;
+    /// A literal or a negative number.
+    fn pattern_value(&mut self) -> Expr {
+        let span = self.tok.span;
         let kind = match self.tok.kind {
-            T::True => ExprKind::Bool(true),
-            T::False => ExprKind::Bool(false),
-            T::None => ExprKind::None,
-            T::Color => ExprKind::Color(color_value(self.word())),
-            T::Char => ExprKind::Char(self.char_value()),
-            _ => {
+            T::Minus => {
+                self.bump();
+                if !self.at(T::Number) {
+                    self.expected("a number");
+                    return self.missing_expr();
+                }
+                let number = self.pattern_value();
+                return Expr {
+                    span: span.to(number.span),
+                    kind: ExprKind::Unary(UnaryOp::Neg, Box::new(number)),
+                };
+            }
+            T::Str | T::StrStart => {
                 let string = self.string();
                 let interpolated = matches!(&string.kind, ExprKind::Str(parts)
                     if parts.iter().any(|p| matches!(p, StrPart::Expr(_))));
@@ -342,50 +327,17 @@ impl Parser<'_> {
                         "a string in a pattern can't have values in it; compare in a guard: `case s if s == …`",
                     ));
                 }
-                return self.char_range(Pattern {
-                    span: string.span,
-                    kind: PatternKind::Literal(Box::new(string)),
-                });
+                return string;
             }
+            T::Number => ExprKind::Number(number_value(self.word())),
+            T::True => ExprKind::Bool(true),
+            T::False => ExprKind::Bool(false),
+            T::Color => ExprKind::Color(color_value(self.word())),
+            T::Char => ExprKind::Char(self.char_value()),
+            _ => ExprKind::None,
         };
         self.bump();
-        self.char_range(Pattern {
-            span: start,
-            kind: PatternKind::Literal(Box::new(Expr { span: start, kind })),
-        })
-    }
-
-    /// `'a'..'z'`
-    fn char_range(&mut self, first: Pattern) -> Pattern {
-        let exclusive = match self.tok.kind {
-            T::DotDot => false,
-            T::DotDotLt => true,
-            _ => return first,
-        };
-        let PatternKind::Literal(low) = first.kind else {
-            return first;
-        };
-        self.bump();
-        let high = if self.at(T::Char) {
-            let span = self.tok.span;
-            let value = self.char_value();
-            self.bump();
-            Expr {
-                span,
-                kind: ExprKind::Char(value),
-            }
-        } else {
-            self.expected("the end of the range");
-            self.missing_expr()
-        };
-        Pattern {
-            span: self.span_from(first.span.start),
-            kind: PatternKind::Range {
-                exclusive,
-                start: low,
-                end: Box::new(high),
-            },
-        }
+        Expr { span, kind }
     }
 
     /// The name bound by a pattern that is only a name.
@@ -395,4 +347,11 @@ impl Parser<'_> {
             _ => None,
         }
     }
+}
+
+fn is_literal(kind: T) -> bool {
+    matches!(
+        kind,
+        T::Number | T::Str | T::StrStart | T::Char | T::Color | T::True | T::False | T::None
+    )
 }
