@@ -847,9 +847,10 @@ impl FontDb {
         if self.use_system {
             directories.extend(system::directories());
         }
+        let mut known = Map::default();
         for path in system::font_files(&directories) {
             // Directories may contain each other.
-            if !self.files.iter().any(|f| f.path.as_ref() == Some(&path)) {
+            if known.insert(path.clone(), ()).is_none() {
                 self.files.push(File {
                     path: Some(path),
                     data: None,
