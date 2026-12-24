@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="ItemView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBinLayout"/>
+    </property>
+    <child>
+      <object class="GtkStack" id="stack">
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">show</property>
+            <property name="child">
+              <object class="GtkBox">
+                <property name="spacing">8</property>
+                <child>
+                  <object class="GtkCheckButton" id="done">
+                    <property name="hexpand">1</property>
+                    <signal name="toggled" handler="toggled" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton">
+                    <property name="label">Edit</property>
+                    <signal name="clicked" handler="edit" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton">
+                    <property name="label">Delete</property>
+                    <signal name="clicked" handler="delete" swapped="yes"/>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">edit</property>
+            <property name="child">
+              <object class="GtkEntry" id="editor">
+                <signal name="activate" handler="save" swapped="yes"/>
+                <child>
+                  <object class="GtkEventControllerFocus">
+                    <signal name="leave" handler="cancel" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkShortcutController">
+                    <child>
+                      <object class="GtkShortcut">
+                        <property name="trigger">Escape</property>
+                        <property name="action">action(item.cancel)</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>
