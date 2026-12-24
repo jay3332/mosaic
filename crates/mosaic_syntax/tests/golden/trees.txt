@@ -1277,3 +1277,27 @@ struct S {
     (field a int (= (try b)))
     (field c int (= (index (try d) 1)))
     (field e int)))
+
+=== docs after another comment on the same line
+/* a */ /// b
+struct A {
+  /* c */ // d
+  /// e
+  x: int
+  y: int /* f */
+  /// g
+  z: int
+}
+struct B { /// h
+  /* i
+  */ /// j
+  x: int
+}
+struct C { /* k */ /// l
+  x: int
+}
+---
+(module
+  (struct A (field x (docs "e") int) (field y int) (field z (docs "g") int))
+  (struct B (field x (docs "h") int))
+  (struct C (field x int)))

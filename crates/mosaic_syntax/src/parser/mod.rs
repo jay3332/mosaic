@@ -390,15 +390,26 @@ impl<'a> Parser<'a> {
     /// The `///` lines between the previous token and the current one.
     fn docs(&mut self) -> Option<String> {
         let mut docs = None;
+        // Where the comment before ends. With one on the same line, `///` documents nothing.
+        let mut before = None;
         while let Some(comment) = self.comments.get(self.comment)
             && comment.span.start < self.tok.span.start
         {
             if comment.kind == CommentKind::Doc
                 && comment.span.start >= self.prev.span.end
                 && (comment.newline_before || self.prev.kind == T::LBrace)
+                && before.is_none_or(|end| {
+                    let between = Span {
+                        start: end,
+                        end: comment.span.start,
+                        ..comment.span
+                    };
+                    self.slice(between).contains(['\n', '\r'])
+                })
             {
                 add_doc_line(&mut docs, self.slice(comment.span));
             }
+            before = Some(comment.span.end);
             self.comment += 1;
         }
         docs
