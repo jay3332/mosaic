@@ -27,7 +27,7 @@ component InviteRow {
 Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to native programs. It is made for people, and for coding agents that work with them: whatever a program promises is code that the compiler can check, and everything on the screen can be asked for as text.
 
 > [!IMPORTANT]
-> This is a new language with the name of an old one. The first Mosaic is on the branch [`legacy`](https://github.com/jay3332/mosaic/tree/legacy). The new one is being built in the open and can't run programs yet: see [Where things stand](#where-things-stand).
+> This is a new language with the name of an old one. The first Mosaic is on the branch [`legacy`](https://github.com/jay3332/mosaic/tree/legacy). The new one is being built in the open. Its command checks, corrects and formats programs, but can't run them yet: see [Where things stand](#where-things-stand).
 
 ## Why another one
 
@@ -49,15 +49,17 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | --- | --- |
 | Language | [Designed](docs/design/language.md) and [formally specified](spec): grammar, types, execution, layout, proofs |
 | Parser and formatter | Done. The parser reads a million lines a second, recovers from mistakes and suggests fixes |
-| Type checker, interpreter, prover | Being written |
+| Type checker | Accepts all programs in `examples/` and most of the library, and finds mistakes with a fix. Themes, `app`, tests and `spec` blocks are next |
+| Interpreter, prover | Being written and tested against each other |
 | Layout | Done. The same results as Chromium for 60,000 random trees, and as the specification's model |
-| Text, painting, pictures | Done on the processor. The renderer for graphics cards works with OpenGL and WebGL, but hasn't run on a real card yet |
+| Text, painting, pictures | Done on the processor. The renderer for graphics cards works with Metal on Macs and iPhones, and with OpenGL and WebGL, which haven't run on a real card yet |
 | Input, text editing, motion, accessibility | Written and tested with simulated input, being reviewed |
 | Windows and input | Linux works. macOS, Windows, iOS and Android are being tested on real systems |
 | Web | The runtime is done, the generator isn't. A page with a counter is 1.6 kB |
+| Packages | Dependencies from Git repositories work. Programs can be packed as `.app`, `.dmg`, `.exe`, `.msi`, `.deb`, AppImage, `.apk` and `.aab`; what a review found there is being corrected |
 | Native programs | The C runtime is done, the generator isn't |
 | Terminal | Being written |
-| Editors | Syntax for VS Code, Neovim, Helix, Zed and Sublime Text. The language server isn't there yet |
+| Editors | Syntax for VS Code, Neovim, Helix, Zed and Sublime Text. The language server is being tested |
 | Coding agents | [Skills](skills) that teach the language, design and porting. The tools for them are designed |
 
 ## Finding your way
@@ -75,9 +77,13 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | [`docs/work/`](docs/work) | Who works on what at the moment |
 
 ```sh
-cargo test --workspace                                          # needs Rust 1.90 or newer
-cargo run --release -p mosaic_syntax --example parse -- examples/*.mos
+cargo install --path crates/mosaic_cli      # needs Rust 1.90 or newer
+mosaic new garden --template app
+mosaic check garden
+mosaic docs button
 ```
+
+The branch `main` always builds, and its finished parts pass their tests. Parts that are being written are in it too. They are the ones that the table above says so of, and their tests can fail.
 
 ## License
 
