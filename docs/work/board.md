@@ -122,6 +122,7 @@ In this order, as far as one thing waits for another:
 4. `run` with hot reload, `build` for every target, packages with a lock file, libraries for C, Rust and JavaScript.
 5. Shaders, `Scene3D` and kernels as parts of the language.
 6. The guide, the site, numbers against other tools, and `main`.
+7. Machine code without C, with [Cranelift and LLVM](../design/native.md#later-without-c). This waits for all of the above.
 
 ## Known and open
 
