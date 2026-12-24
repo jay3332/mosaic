@@ -116,10 +116,16 @@ pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) 
     Ok(ran)
 }
 
+/// Where a test keeps what it failed with.
+fn failed() -> PathBuf {
+    let to = folder().join("failed").join(std::thread::current().name().unwrap_or("test"));
+    _ = std::fs::create_dir_all(&to);
+    to
+}
+
 /// Keeps the C files of a failure, and says where.
 fn keep(output: &mosaic_c::Output, message: &str) -> String {
-    let to = folder().join("failed");
-    _ = std::fs::create_dir_all(&to);
+    let to = failed();
     for file in &output.files {
         _ = std::fs::write(to.join(&file.name), &file.text);
     }
@@ -129,8 +135,7 @@ fn keep(output: &mosaic_c::Output, message: &str) -> String {
 
 /// Keeps the program of a failure too.
 pub fn keep_source(source: &str) -> String {
-    let to = folder().join("failed").join("program.mos");
-    _ = std::fs::create_dir_all(folder().join("failed"));
+    let to = failed().join("program.mos");
     _ = std::fs::write(&to, source);
     to.display().to_string()
 }

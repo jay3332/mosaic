@@ -39,7 +39,8 @@ fn compile(name: &str, source: &str, is_dev: bool) -> String {
     let mut g = Gen::new(&facts, &options);
     let file = project.find(name);
     for (id, f) in program.funcs.iter_enumerated() {
-        if Some(f.span.file) == file && f.name.as_str().starts_with("main") {
+        let name = f.name.as_str();
+        if Some(f.span.file) == file && name.starts_with("main") && !name.contains('.') {
             let var = g.func_var(id);
             g.script.exports.push((var, f.name));
         }

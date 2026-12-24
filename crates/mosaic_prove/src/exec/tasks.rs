@@ -241,11 +241,6 @@ impl Machine<'_> {
         self.write_cell_quietly(scope, id, value);
     }
 
-    /// The cells that were set since there were so many of them.
-    pub(crate) fn touched_since(&self, count: usize) -> &[(Scope, mosaic_ir::CellId)] {
-        &self.touched[count.min(self.touched.len())..]
-    }
-
     /// Waits for the call of an `async computed`.
     pub(crate) fn load(&mut self, call: &Code, scope: &Scope) -> Value {
         let mut frame = Frame::new(&call.locals, Some(scope.clone()));

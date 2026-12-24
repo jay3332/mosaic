@@ -12,6 +12,7 @@ use mosaic_ir::{
 };
 
 use crate::context::Param;
+use crate::services::Services;
 use crate::types::layout::{Layouts, Repr};
 
 /// Facts about functions. See the [module](self).
@@ -22,6 +23,8 @@ pub struct Analysis {
     pub recursive: IndexVec<FuncId, bool>,
     /// Can stop the program, or never end.
     pub stops: IndexVec<FuncId, bool>,
+    /// Leaves out checks because something before it was checked, perhaps in who calls it.
+    pub relies: IndexVec<FuncId, bool>,
     /// The type of functions that are used as values.
     pub values: HashMap<FuncId, TyId>,
     /// Is called by its name somewhere.
@@ -41,18 +44,27 @@ struct Sites {
     calls_values: Vec<TyId>,
     globals: Vec<GlobalId>,
     stops: bool,
+    /// A check is left out.
+    relies: bool,
 }
 
 struct Scan<'a, 'p> {
     program: &'p Program,
     proofs: &'a Proofs<'p>,
     layouts: &'a Layouts,
+    services: &'a Services,
     sites: Sites,
 }
 
 impl Scan<'_, '_> {
     fn is_int(&self, ty: TyId) -> bool {
         matches!(self.layouts.get(ty).repr, Repr::Int(_))
+    }
+
+    /// There is something that the language checks.
+    fn check(&mut self, is_safe: bool) {
+        self.sites.stops |= !is_safe;
+        self.sites.relies |= is_safe;
     }
 }
 
@@ -61,7 +73,8 @@ impl Visitor for Scan<'_, '_> {
         match &e.kind {
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
                 match &self.program.funcs[*func].body {
-                    FuncBody::Intrinsic(name) => self.sites.stops |= intrinsics::info(name.as_str()).stops && !self.proofs.is_safe(e),
+                    FuncBody::Intrinsic(name) if intrinsics::info(name.as_str()).stops => self.check(self.proofs.is_safe(e)),
+                    FuncBody::Intrinsic(_) => {}
                     FuncBody::Expr(_) | FuncBody::Kernel(_) => {}
                     _ => self.sites.stops = true,
                 }
@@ -73,7 +86,7 @@ impl Visitor for Scan<'_, '_> {
             }
             ExprKind::Closure(func, _) => self.sites.values.push((*func, e.ty)),
             ExprKind::Global(id) => self.sites.globals.push(*id),
-            ExprKind::Unary(UnaryOp::Neg, _) if self.is_int(e.ty) => self.sites.stops |= !self.proofs.is_safe(e),
+            ExprKind::Unary(UnaryOp::Neg, _) if self.is_int(e.ty) => self.check(self.proofs.is_safe(e)),
             ExprKind::Binary(op, a, _) if self.is_int(a.ty) => {
                 let can_stop = !matches!(
                     op,
@@ -87,14 +100,19 @@ impl Visitor for Scan<'_, '_> {
                         | BinaryOp::BitOr
                         | BinaryOp::BitXor
                 );
-                self.sites.stops |= can_stop && !self.proofs.is_safe(e);
+                if can_stop {
+                    self.check(self.proofs.is_safe(e));
+                }
+            }
+            ExprKind::CallService(service, method, _) => {
+                self.sites.stops = true;
+                self.sites.calls.extend(self.services.function(self.program, *service, *method));
             }
             ExprKind::CheckRefined(id, _) => self.sites.calls.push(self.program.refined[*id].condition),
             ExprKind::Json(JsonOp::Encode | JsonOp::Decode, _)
             | ExprKind::Panic(_)
             | ExprKind::Await(_)
             | ExprKind::Spawn(_)
-            | ExprKind::CallService(..)
             | ExprKind::ServiceCell(..)
             | ExprKind::Emit(..)
             | ExprKind::Cell(_)
@@ -107,7 +125,7 @@ impl Visitor for Scan<'_, '_> {
     }
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
-            StmtKind::AssignOp(_, place, _) => self.sites.stops |= self.is_int(place.ty) && !self.proofs.is_update_safe(s),
+            StmtKind::AssignOp(_, place, _) if self.is_int(place.ty) => self.check(self.proofs.is_update_safe(s)),
             StmtKind::While(..) => self.sites.stops = true, // it may never end
             _ => {}
         }
@@ -116,7 +134,7 @@ impl Visitor for Scan<'_, '_> {
     fn place(&mut self, place: &mosaic_ir::Place) {
         for step in &place.path {
             if let PlaceStep::Index(e) = step {
-                self.sites.stops |= !self.proofs.is_index_safe(e);
+                self.check(self.proofs.is_index_safe(e));
             }
         }
         read::walk_place(self, place);
@@ -133,9 +151,9 @@ pub fn target(program: &Program, func: FuncId) -> FuncId {
 
 impl Analysis {
     /// Looks at every function. `exports` are called from outside.
-    pub fn of(program: &Program, calls: &Calls, proofs: &Proofs, layouts: &Layouts, exports: &[FuncId]) -> Self {
+    pub fn of(program: &Program, calls: &Calls, proofs: &Proofs, layouts: &Layouts, services: &Services, exports: &[FuncId]) -> Self {
         let scan = |body: Option<&Expr>| {
-            let mut scan = Scan { program, proofs, layouts, sites: Sites::default() };
+            let mut scan = Scan { program, proofs, layouts, services, sites: Sites::default() };
             if let Some(body) = body {
                 scan.expr(body);
             }
@@ -148,7 +166,7 @@ impl Analysis {
         let mut values = HashMap::new();
         let mut called: IndexVec<FuncId, bool> = program.funcs.iter().map(|_| false).collect();
         let mut others = Sites::default();
-        let mut rest = Scan { program, proofs, layouts, sites: Sites::default() };
+        let mut rest = Scan { program, proofs, layouts, services, sites: Sites::default() };
         for field in program.structs.iter().flat_map(|s| s.fields.iter()) {
             field.default.iter().for_each(|code| rest.expr(&code.expr));
         }
@@ -168,6 +186,8 @@ impl Analysis {
         let edges = edges(program, layouts, &funcs, &globals, &values);
         let recursive: IndexVec<FuncId, bool> = crate::types::layout::circles(edges.clone()).into_iter().map(|g| g != 0).collect();
         let stops = stops(program, &funcs, &globals, &recursive, &edges);
+        let relies = funcs.iter().map(|sites| sites.relies || sites.globals.iter().any(|g| globals[*g].relies)).collect();
+        let relies = spread(program, relies, &edges);
         let params = params(program, calls, layouts, &values, &called);
         let names = |sites: &Sites| {
             let mut all: Vec<usize> = sites.calls.iter().map(|f| target(program, *f).index()).collect();
@@ -179,7 +199,7 @@ impl Analysis {
         let mentions = funcs.iter().map(names).collect();
         let by_global = globals.iter().map(|sites| (names(sites), sites.globals.clone())).collect();
         let globals = funcs.iter().map(|sites| sites.globals.clone()).collect();
-        Self { params, recursive, stops, values, called, mentions, by_global, globals }
+        Self { params, recursive, stops, relies, values, called, mentions, by_global, globals }
     }
 
     /// Every function that `roots` may need, in the order of the program.
@@ -260,7 +280,7 @@ fn stops(
     edges: &[Vec<usize>],
 ) -> IndexVec<FuncId, bool> {
     let by_global = |sites: &Sites| sites.globals.iter().any(|g| globals[*g].stops || !globals[*g].calls.is_empty());
-    let mut stops: IndexVec<FuncId, bool> = program
+    let stops = program
         .funcs
         .iter_enumerated()
         .map(|(id, f)| match &f.body {
@@ -270,27 +290,32 @@ fn stops(
             _ => true,
         })
         .collect();
+    spread(program, stops, edges)
+}
+
+/// What is true for a function is true for everyone who calls it.
+fn spread(program: &Program, mut found: IndexVec<FuncId, bool>, edges: &[Vec<usize>]) -> IndexVec<FuncId, bool> {
     let mut from: Vec<Vec<usize>> = vec![Vec::new(); edges.len()];
     for (caller, callees) in edges.iter().enumerate() {
         // Whether a call of a library function can stop is known for each call.
         callees.iter().filter(|c| matches!(program.funcs[FuncId(**c as u32)].body, FuncBody::Expr(_))).for_each(|c| from[*c].push(caller));
     }
-    let mut waiting: Vec<usize> = stops.iter().enumerate().filter(|(_, s)| **s).map(|(i, _)| i).collect();
+    let mut waiting: Vec<usize> = found.iter().enumerate().filter(|(_, s)| **s).map(|(i, _)| i).collect();
     while let Some(callee) = waiting.pop() {
         for caller in &from[callee] {
             let caller_id = FuncId(*caller as u32);
-            if !stops[caller_id] {
-                stops[caller_id] = true;
+            if !found[caller_id] {
+                found[caller_id] = true;
                 waiting.push(*caller);
             }
         }
     }
     for (id, f) in program.funcs.iter_enumerated() {
         if let FuncBody::Kernel(kernel) = f.body {
-            stops[id] = stops[program.kernels[kernel].reference];
+            found[id] = found[program.kernels[kernel].reference];
         }
     }
-    stops
+    found
 }
 
 /// Whether a function of the library takes over the owner of this argument, counted from `self`.

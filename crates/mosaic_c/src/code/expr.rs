@@ -505,20 +505,7 @@ impl<'p> Fun<'_, 'p> {
                 }
             }
             _ if val.fx.is_active() => self.stmt(&format!("(void){}", val.at(super::value::prec::UNARY)), val.fx),
-            _ => {
-                // Compilers warn about variables that nothing reads.
-                let mut words: Vec<&str> = words_in(&val.text).chain(val.pointer.as_deref().into_iter().flat_map(words_in)).collect();
-                words.dedup();
-                words.retain(|word| {
-                    let is_temp = word.strip_prefix('t').is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
-                    let is_local = || self.vars.iter().flatten().any(|var| var.place.trim_start_matches('*') == *word);
-                    (is_temp || is_local()) && !self.slots.iter().any(|slot| slot.place == *word)
-                });
-                let text: Vec<String> = words.iter().map(|word| format!("(void){word}")).collect();
-                if !text.is_empty() {
-                    self.line(&format!("{};", text.join(", ")));
-                }
-            }
+            _ => {}
         }
     }
 
@@ -553,9 +540,4 @@ impl<'p> Fun<'_, 'p> {
         self.stmt(&text, fx);
         self.slots[id].is_live = true;
     }
-}
-
-/// The names and keywords in a text.
-fn words_in(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').filter(|word| !word.is_empty())
 }
