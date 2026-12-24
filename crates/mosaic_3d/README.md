@@ -92,7 +92,7 @@ What it adds to a program for Linux with x86-64, in kB, with fat LTO, one codege
 The lines for `GpuPainter` don't count `mosaic_gpu`, which most programs with a window have anyway. Without the features `gpu` and `gltf` nothing of them
 is built. Materials, meshes, movement and particles belong to the first two lines, because a scene can't know what isn't used in it.
 
-`cargo run --release -p mosaic_3d --example bench card` paints with a device that takes everything and does nothing, so this is what the crate itself needs
+`cargo run --release -p mosaic_3d --example speed card` paints with a device that takes everything and does nothing, so this is what the crate itself needs
 for each frame. The middle of 51 frames on one core of a virtual machine with four cores of a 2.1 GHz Xeon. Little else was running, but others share the
 processor:
 
@@ -109,7 +109,7 @@ What moves casts a shadow only among the boxes. Nobody has measured a real graph
 A picture of 1920 by 1080 pixels with `MEDIUM` takes 88 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, 4 MB for a
 texture of colors that nobody looks at, because `Device` has no passes without one, and 1 MB for what is around.
 
-`bench` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
+`speed` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
 
 | Scene | `LOW` | `MEDIUM` | `HIGH` |
 | --- | ---: | ---: | ---: |

@@ -1,5 +1,5 @@
-//! How long pictures take: `bench [<name>]` for the processor, with the middle of several runs in milliseconds, and
-//! `bench card` for what this crate itself needs to paint with graphics cards.
+//! How long pictures take: `speed [<name>]` for the processor, with the middle of several runs in milliseconds, and
+//! `speed card` for what this crate itself needs to paint with graphics cards.
 
 use std::sync::Arc;
 use std::time::Instant;

@@ -26,7 +26,9 @@ On the fourth machine, with Mesa's software (llvmpipe), after taking in the shar
 - I looked at most of these models next to the pictures that Khronos publishes. That found three mistakes, which are corrected. About 25 simple ones were only compared between the painters.
 - 60,000 damaged glTF files without a panic.
 
-Not tested: a real graphics card, Metal (CI's Macs may be the first to run it), Windows, a browser. Only the changes in `web/gl.js` ran in Chromium. No numbers for the graphics card's own time exist.
+On Windows, CI ran all tests of the crate; what needs OpenGL was skipped there. The other failures in that run were there before: they came with the shared branch at `81eb71f`.
+
+Not tested: a real graphics card, Metal, a browser. CI has no Mac for `local/` branches. Only the changes in `web/gl.js` ran in Chromium. No numbers for the graphics card's own time exist.
 
 ## Questions
 
