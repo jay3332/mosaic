@@ -4104,7 +4104,7 @@
     "named": true,
     "fields": {
       "size": {
-        "multiple": true,
+        "multiple": false,
         "required": false,
         "types": [
           {
@@ -4301,7 +4301,7 @@
       }
     },
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": false,
       "types": [
         {

@@ -65,9 +65,7 @@ impl Runtime {
         });
         task.map.replace(Some(map.clone()));
         for _ in 0..at_once.min(count) {
-            let worker = Task::new(task.owner.clone());
-            worker.is_awaited.set(true);
-            task.calls.borrow_mut().push(worker.clone());
+            let worker = Task::call_of(task);
             map.workers.borrow_mut().push(worker.clone());
             self.work_on_map(&worker, &map)?;
         }

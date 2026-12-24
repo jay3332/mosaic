@@ -110,9 +110,10 @@ async function main() {
   const pages = run.stdout.trim().split('\n');
   const browser = await launch(options.browser);
   let wrong = [];
-  let compared = 0, trees = 0;
+  let compared = 0, trees = 0, version;
   const work = async () => {
     const page = await browser.newPage();
+    ({ version } = page);
     for (let file = pages.pop(); file; file = pages.pop()) {
       await page.goto('file://' + file);
       await page.run(() => Promise.all([...document.images].map(i => i.decode())).then(() => {}));
@@ -124,7 +125,7 @@ async function main() {
     }
     await page.close();
   };
-  await Promise.all(Array.from({ length: options.jobs }, work));
+  await Promise.all(Array.from({ length: Math.min(options.jobs, browser.pages) }, work));
   await browser.close();
   fs.rmSync(directory, { recursive: true });
 
@@ -137,7 +138,7 @@ async function main() {
   }
   if (options.list && wrong.length) console.log('differing seeds ' + wrong.map(t => t.seed).join(' '));
   if (rounded.length) console.log(`lines that exactly fit wrapped because the browser rounds, seeds ${rounded.map(t => t.seed).join(' ')}`);
-  console.log(`${trees} trees, ${compared} boxes, ${wrong.length} trees differ`);
+  console.log(`${version}: ${trees} trees, ${compared} boxes, ${wrong.length} trees differ`);
   process.exit(wrong.length ? 1 : 0);
 }
 

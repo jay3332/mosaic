@@ -428,7 +428,8 @@ impl Gen<'_, '_> {
                     BinaryOp::Div,
                     BinaryOp::Rem,
                 ]);
-                binary(op, self.int(d), self.int(d))
+                let by = if self.rng.chance(50) { 0 } else { d };
+                binary(op, self.int(d), self.int(by))
             }
             8 => {
                 let op = *self.rng.pick(&[BinaryOp::Shl, BinaryOp::Shr]);
@@ -486,7 +487,7 @@ impl Gen<'_, '_> {
 
     fn cond(&mut self, depth: u32) -> Expr {
         let d = depth.saturating_sub(1);
-        match self.rng.below(12) {
+        match self.rng.below(13) {
             0..=3 => {
                 let ops = [
                     BinaryOp::Lt,
@@ -499,6 +500,12 @@ impl Gen<'_, '_> {
                 ];
                 let op = *self.rng.pick(&ops);
                 binary(op, self.int(d), self.int(0))
+            }
+            // Not this one number.
+            12 => {
+                let v = self.var_of(T::INT, false).expect("numbers are parameters");
+                let other = if self.rng.chance(70) { int(0) } else { self.small_int() };
+                binary(BinaryOp::Ne, self.f.get(v.id), other)
             }
             // Inside of a list.
             4..=6 => {

@@ -235,6 +235,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return (Pattern::Any, PatKind::Any);
         }
+        self.cases_here(name.span, ty);
         let below = self.c.below_optionals(self.c.underlying(ty));
         let below = self.c.underlying(below);
         if let Ty::Enum(id, _) = *self.c.kind(below) {
@@ -548,6 +549,7 @@ impl<'a> Body<'_, 'a> {
         ty: TyId,
         names: &mut Names,
     ) -> (Pattern, PatKind) {
+        self.cases_here(name.span, ty);
         let shown = self.show(ty);
         let Ty::Enum(id, type_args) = self.c.kind(ty).clone() else {
             let mut diagnostic = Diagnostic::error(

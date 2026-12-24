@@ -1,0 +1,104 @@
+// What the services have in tests in place of the outside: storage, files and the clipboard are in memory, and nobody answers.
+import { stop } from './stop.js';
+import { task, wait, wake } from './task.js';
+import { fromBytes, toBytes } from './text.js';
+import { turn } from './tree.js';
+
+/** Files are bytes by their paths. `_done` has the operations that are finished, each as a function that makes the turn for it, and `_open` counts foreign ones. */
+export const inside = { _kept: new Map, _files: new Map, _copied: undefined, _done: [], _open: 0 };
+/** As it is when a test begins. */
+export const emptyInside = () => {
+  inside._kept = new Map;
+  inside._files = new Map;
+  inside._copied = undefined;
+  inside._done = [];
+};
+/** Lets the program go on with what is ready, one turn after the other. */
+export const untilIdle = () => {
+  turn(idle);
+  for (let n = 0; inside._done.length;) {
+    if (n++ === 10000) stop('turn.endless', 'the program starts one operation after the other, without an end');
+    inside._done.shift()();
+  }
+};
+export const idle = () => {};
+export const finish = f => {
+  inside._done.push(f);
+  return () => {
+    const i = inside._done.indexOf(f);
+    if (i >= 0) inside._done.splice(i, 1);
+  };
+};
+/** Gives a value in a turn of its own, like the outside. */
+export const later = value => wait(done => finish(() => done(value)));
+/** Steps that wait for foreign functions. The test knows of them, and goes on with their results only when nothing else runs. */
+export function* counted(steps) {
+  let r = steps.next();
+  while (!r.done) {
+    const start = r.value;
+    r = steps.next(yield t => {
+      let drop;
+      const stopWaiting = start(standIn(value => {
+        inside._open--;
+        drop = finish(() => wake(t, value));
+      }));
+      inside._open++;
+      return () => drop ? drop() : (inside._open--, stopWaiting?.());
+    });
+  }
+  return r.value;
+}
+/** What waits for something in place of a task: `take` gets the result. */
+export const standIn = take => task({}, { next: value => (take(value), { value: idle }), return: idle });
+
+export const testGet = key => inside._kept.get(key);
+export const testSet = (key, value) => { inside._kept.set(key, value) };
+export const testRemove = key => { inside._kept.delete(key) };
+
+export const pathOf = path => {
+  const steps = [];
+  for (const step of path.split('/')) step === '..' ? steps.pop() : step && step !== '.' && steps.push(step);
+  return steps.join('/');
+};
+/** Names of everything below a folder. */
+export const below = path => {
+  const paths = [...inside._files.keys()];
+  return path ? paths.filter(p => p.startsWith(path + '/')).map(p => p.slice(path.length + 1)) : paths;
+};
+export const isFolder = path => !path || below(path).length > 0;
+/** Cases of the std's `FileError`: 0 not_found, 2 failed */
+export const noFile = path => ({ _tag: 1, _0: isFolder(path) ? { _tag: 2, _0: `"${path}" is a folder` } : { _tag: 0 } });
+export const fileResult = value => ({ _tag: 0, _0: value });
+export function* testReadBytes(path) {
+  const data = inside._files.get(path = pathOf(path));
+  return yield later(data ? fileResult([...data]) : noFile(path));
+}
+export function* testRead(path) {
+  const data = inside._files.get(path = pathOf(path)), text = data && fromBytes(data);
+  return yield later(!data ? noFile(path) : text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : fileResult(text));
+}
+/** `data` is text or bytes. */
+export function* testWrite(path, data) {
+  path = pathOf(path);
+  const steps = path.split('/'), file = steps.map((_, i) => steps.slice(0, i).join('/')).find(p => inside._files.has(p));
+  if (isFolder(path)) return yield later(noFile(path));
+  if (file !== undefined) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${file}" is a file, not a folder` } });
+  inside._files.set(path, typeof data === 'string' ? toBytes(data) : [...data]);
+  return yield later(fileResult());
+}
+export function* testRemoveFile(path) {
+  return yield later(inside._files.delete(path = pathOf(path)) ? fileResult() : noFile(path));
+}
+export function* testList(path) {
+  path = pathOf(path);
+  const names = new Set(below(path).map(p => p.split('/')[0]));
+  return yield later(isFolder(path) ? fileResult([...names].sort((a, b) => a < b ? -1 : 1))
+    : inside._files.has(path) ? { _tag: 1, _0: { _tag: 2, _0: `"${path}" is a file` } } : noFile(path));
+}
+export function* testChoose() { return yield later([]) }
+/** Whoever is asked for something says no. */
+export function* testRefuse() { return yield later(false) }
+export function* testPaste() { return yield later(inside._copied) }
+export const testCopy = text => { inside._copied = text };
+export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
+export const testLanguage = () => 'en-US';

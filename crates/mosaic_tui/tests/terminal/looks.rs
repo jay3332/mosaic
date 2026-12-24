@@ -113,6 +113,19 @@ fn other_colors() {
         };
         let selected: Vec<usize> = (0..12).filter(|c| behind(*c) != behind(0)).collect();
         assert_eq!(selected, [4, 5, 6], "{name}");
+        // What is on is not the same as what is off.
+        let (_, on) = world.terminal.find("Dark colors").expect("a switch");
+        let (_, off) = world.terminal.find("Sounds").expect("another");
+        let thumb = |y| (58..62).map(move |x| (x, y));
+        let looks = |(x, y)| {
+            let cell = world.terminal.cell(x, y);
+            (cell.text.clone(), cell.pen.bg, cell.pen.reverse)
+        };
+        assert_ne!(
+            thumb(on).map(looks).collect::<Vec<_>>(),
+            thumb(off).map(looks).collect::<Vec<_>>(),
+            "{name}"
+        );
         let palette = if is_light { &LIGHT_COLORS } else { &DARK_COLORS };
         world.save_with(&format!("controls_{name}"), palette);
     }

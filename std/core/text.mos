@@ -68,4 +68,11 @@ export extend char {
   intrinsic func is_letter() -> bool
   /// Space, tab or line break.
   intrinsic func is_space() -> bool
+  /// In upper case. A character that becomes several stays as it is: `'ß'.upper()` is `'ß'`, but `"ß".upper()` is `"SS"`.
+  func upper() -> char = only_char("$self".upper(), self)
+  /// In lower case. A character that becomes several stays as it is.
+  func lower() -> char = only_char("$self".lower(), self)
 }
+
+/// The character of a text that has just one, or `other`.
+func only_char(text: string, other: char) -> char = if text.count == 1 { text.chars()[0] } else { other }

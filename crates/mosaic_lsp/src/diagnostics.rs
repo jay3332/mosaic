@@ -1,6 +1,6 @@
 //! What is wrong, as the client shows it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mosaic_base::json::Json;
 use mosaic_base::source::SourceFile;
@@ -15,6 +15,8 @@ use crate::protocol::{Client, range};
 pub struct Published {
     /// For every package, what is wrong in its files, by their addresses.
     packages: HashMap<u64, BTreeMap<String, Vec<Json>>>,
+    /// The versions of open documents that were told about last.
+    versions: HashMap<String, i64>,
 }
 
 impl Published {
@@ -45,9 +47,14 @@ impl Published {
                 found.entry(uri).or_default().push(shown);
             }
         }
-        // A client forgets what it was told about a document when that is closed or opened, so documents that are open
-        // always hear something, even that all is well.
-        self.replace(number, found, documents)
+        // Every version of an open document hears something, even that nothing is different.
+        let mut versions: HashMap<&str, i64> = HashMap::new();
+        if package.full().is_some() {
+            let documents = documents.values();
+            let own = documents.filter(|document| packages.number_of(document) == Some(number));
+            versions.extend(own.map(|document| (document.uri.as_str(), document.version)));
+        }
+        self.replace(number, found, &versions)
     }
 
     /// Forgets a package, and gives the messages that take back what was said about its files.
@@ -57,17 +64,27 @@ impl Published {
         messages
     }
 
+    /// Forgets a document that was closed.
+    pub fn close(&mut self, uri: &str) {
+        self.versions.remove(uri);
+    }
+
     fn replace(
         &mut self,
         number: u64,
         found: BTreeMap<String, Vec<Json>>,
-        documents: &HashMap<String, Document>,
+        versions: &HashMap<&str, i64>,
     ) -> Vec<Json> {
         let old = self.packages.insert(number, found.clone()).unwrap_or_default();
-        let mut changed: Vec<&String> = Vec::new();
+        let mut changed: BTreeSet<&str> = BTreeSet::new();
         for uri in old.keys().chain(found.keys()) {
-            if old.get(uri) != found.get(uri) && !changed.contains(&uri) {
-                changed.push(uri);
+            if old.get(uri) != found.get(uri) {
+                changed.insert(uri);
+            }
+        }
+        for (uri, version) in versions {
+            if self.versions.insert((*uri).to_owned(), *version) != Some(*version) {
+                changed.insert(uri);
             }
         }
         let messages = changed.into_iter().map(|uri| {
@@ -78,11 +95,11 @@ impl Published {
                     all.push(one.clone());
                 }
             }
-            let mut message = obj! { "uri" => uri.as_str(), "diagnostics" => all };
-            if let Some(document) = documents.get(uri)
+            let mut message = obj! { "uri" => uri, "diagnostics" => all };
+            if let Some(version) = versions.get(uri)
                 && let Json::Obj(fields) = &mut message
             {
-                fields.push(("version".into(), document.version.into()));
+                fields.push(("version".into(), (*version).into()));
             }
             message
         });
@@ -156,7 +173,8 @@ fn json(packages: &Packages, package: &Package, diagnostic: &Diagnostic, client:
         if !related.is_empty() {
             fields.push(("relatedInformation".into(), related.into()));
         }
-        if diagnostic.code.contains("unused") {
+        // Editors make this code paler.
+        if matches!(diagnostic.code, "import.unused" | "name.unused" | "needs.unused") {
             fields.push(("tags".into(), vec![1].into()));
         }
     }

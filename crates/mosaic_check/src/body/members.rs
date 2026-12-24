@@ -116,6 +116,7 @@ impl<'a> Body<'_, 'a> {
             Some(Prefix::Service(id)) => return self.service_member(id, object.span, name),
             Some(Prefix::Group(group)) => return self.token(group, name),
             Some(Prefix::Window) => {
+                self.window_here(name.span);
                 let fact = match name.name.as_str() {
                     "width" => "window.width",
                     "height" => "window.height",
@@ -133,6 +134,7 @@ impl<'a> Body<'_, 'a> {
             }
             Some(Prefix::Other(id)) => return self.component_member(id, name),
             Some(Prefix::Instance) => {
+                self.instance_here(name.span);
                 return match self.instance_name(name.name) {
                     Some(member) => self.instance_member(&member, name.span),
                     None => {
@@ -219,6 +221,7 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         self.uses_service(id);
+        self.service_members_here(name.span, id);
         let service = &self.c.services[id];
         match service.members.get(&name.name).copied() {
             Some(ServiceMember::Method(method)) => {
@@ -293,6 +296,7 @@ impl<'a> Body<'_, 'a> {
 
     /// A member of a value.
     fn value_member(&mut self, value: Expr, object: &'a ast::Expr, name: Ident) -> Target<'a> {
+        self.members_here(name.span, &value);
         if let ExprKind::Cell(cell) = value.kind
             && let Some(target) = self.load_member(cell, name)
         {
@@ -536,6 +540,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
+        self.type_members_here(name.span, of);
         if let TypeOrName::Type(ty) = of
             && let Ty::Refined(id) = *self.c.kind(ty)
         {
@@ -669,6 +674,7 @@ impl<'a> Body<'_, 'a> {
         } else {
             ty
         };
+        self.type_members_here(name.span, TypeOrName::Type(ty));
         let found = self
             .c
             .type_members(TypeOrName::Type(ty), name.name, &self.env);

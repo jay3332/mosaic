@@ -7,7 +7,7 @@ use mosaic_ir::uses::{Body, Uses};
 use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, GlobalId, Local, LocalId, StructId, TyId};
 
 use super::value::bit;
-use super::{Dest, Fun, Key, Problem, Var};
+use super::{Dest, Fun, Key, Problem, Var, tidy};
 use crate::analysis::target;
 use crate::context::{Cx, Param};
 use crate::host::Host;
@@ -54,7 +54,7 @@ impl<'p> Shape<'p> {
             captures: f.captures,
             params: cx.params(func).to_vec(),
             value: cx.analysis.is_lambda(cx.program, func).then(|| cx.analysis.values[&func]),
-            instance: if f.owner.is_some() { host.instance_param(needs, func) } else { None },
+            instance: if cx.has_instance(func) { host.instance_param(needs, func) } else { None },
             ret: f.ret,
             is_async: f.is_async,
             is_public: cx.is_public(func),
@@ -69,6 +69,13 @@ impl<'p> Shape<'p> {
     /// Names of the parameters.
     fn names(&self) -> (Names, Vec<String>) {
         let mut names = Names::default();
+        // `fn` is the function value, `c` the same with what it captures, and `out` gets the result of a task.
+        if self.value.is_some() || self.is_async {
+            ["fn", "c", "out"].iter().for_each(|name| names.reserve(name));
+        }
+        if self.instance.is_some() {
+            names.reserve("self");
+        }
         let of = |p: usize| match self.locals[self.local(p)].name.as_str() {
             "" => "it".to_owned(),
             name => names::local(name),
@@ -326,7 +333,7 @@ pub fn lower(cx: &Cx, host: &dyn Host, func: FuncId) -> Made {
         needs.add(Item::Closure(func));
     }
     made.needs = needs;
-    if f.owner.is_some() && shape.instance.is_none() {
+    if cx.has_instance(func) && shape.instance.is_none() {
         made.problems.push(Problem { span: f.span, text: "this function needs a component".into() });
     }
     made
@@ -360,7 +367,7 @@ fn lower_shape<'p>(cx: &Cx<'p>, host: &dyn Host, shape: &Shape<'p>, body: &'p Ex
         } else if cx.is_unit(shape.ret) && fun.out == "  return;\n" {
             fun.out.clear();
         }
-        text.push_str(&fun.out);
+        text.push_str(&tidy::unread(&fun.out));
         text.push_str("}\n");
         return Made { text, needs: fun.needs, problems: fun.problems };
     }
@@ -384,7 +391,7 @@ pub(crate) fn lazy(cx: &Cx, host: &dyn Host, id: GlobalId) -> Made {
         if fun.again() {
             continue;
         }
-        let text = format!("{}const {ty} *{name}(void) {{\n  static {ty} value;\n  static bool made;\n  if (made) return &value;\n{}}}\n", if cx.options.develop { "" } else { "static " }, fun.out);
+        let text = format!("{}const {ty} *{name}(void) {{\n  static {ty} value;\n  static bool made;\n  if (made) return &value;\n{}}}\n", if cx.options.develop { "" } else { "static " }, tidy::unread(&fun.out));
         return Made { text, needs: fun.needs, problems: fun.problems };
     }
 }
@@ -400,9 +407,6 @@ impl<'p> Fun<'_, 'p> {
         self.enter();
         let (names, all) = shape.names();
         self.names = names;
-        for reserved in ["fn", "out"] {
-            self.names.reserve(reserved);
-        }
         if shape.captures > 0
             && let Some(func) = shape.func
         {

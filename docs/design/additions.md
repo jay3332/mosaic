@@ -1,0 +1,682 @@
+# Additions
+
+What eight real programs asked for ([the report](../work/local/apps.md)), and how it will be built. **Everything here is designed, and nothing is built.**
+Until an addition is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit, and the skills too.
+
+Each part was designed, then judged by somebody who wrote programs with it on paper, and by somebody who planned the building. This is what was left after that. No program here went through `mosaic check`, because the syntax doesn't exist yet. "Tried" means: run in Chromium, and in WebKitGTK where it says so. Safari, Firefox, a real phone and a real screen reader weren't there: try them before a part that depends on them counts as built.
+
+| | Addition | State | Order | Size |
+| --- | --- | --- | --- | --- |
+| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | designed, not built | 1 | medium |
+| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | designed, not built | 1 | small |
+| [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | designed, not built | 1 | small |
+| [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | designed, not built | 1 | small |
+| [5](#5-the-date-of-today) | `clock.today` | designed, not built | 1 | small |
+| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | designed, not built | 1 | small |
+| [7](#7-a-key-for-one-view) | `key room.id { … }` | designed, not built | 1 | small |
+| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | designed, not built | 1 | small |
+| [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | designed, not built | 2 | large |
+| [10](#10-storage-keeps-values) | `storage` keeps values, not only text | designed, not built | 2 | small |
+| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | designed, not built | 2 | medium |
+| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | designed, not built | 3 | large |
+| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | designed, not built | 3 | small |
+| [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | designed, not built | 3 | medium |
+| [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | designed, not built | 4 | large |
+| [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
+
+*Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
+Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
+
+## 1 Keys
+
+**What for.** Handlers of all views come before what the focused control does. So `on key` with the letter "n" around a page takes the "n" out of every field in it: typing "new one" gives "ewoe", and Space doesn't press the focused button when the page uses it (tried). And `return true` with `return false` around it is the largest block of noise: 37 lines in the eight programs.
+
+```mosaic
+Column(
+  on key(k) if k.types("n") => add(),
+  on key(k) if k.shortcut("z") => board.undo(),
+  on key(k) if let to = way(k) => shift(to),
+) { SearchField(value: bind query) }
+```
+
+**Order.** A key is an *own key* of what has the focus if this table says so. Each has an *edge*, a view around it or itself.
+
+| Focus in | Own keys | Edge |
+| --- | --- | --- |
+| a `TextInput` | all that chapter 12 gives a meaning in *Editing*: what types a character, the keys and shortcuts for the caret, deleting, copying and undo. In one line not Up, Down and Enter. Never Escape and Tab | the root view of the component that writes the `TextInput` |
+| a view with a handler for `click` | plain Enter and Space | the view itself |
+| a view with a handler for `increment` or `decrement` | the plain arrows that call it | the view itself |
+| an item of a focus group | the plain arrows, Home and End that move the focus in it | the view with `focus_group` |
+
+1. Handlers get the key from the focused view outward, as today. For an own key this ends at the edge, with the edge included.
+2. If none has used an own key, the control does its thing, and nobody further out hears of it. If two lines fit, the one with the inner edge counts.
+3. For all other keys nothing changes: all handlers, then the table of chapter 13.
+
+- So `TextField(on key(k) if k.is(.down) => …)`, `TextArea(on key(k) if k.is(.enter) => send())` and the handlers inside of `TextField` come before typing. Those of the page come after it.
+- Up, Down and Enter of a field with one line go outward because a list around it needs them (`Combobox`, `CommandPalette`).
+- A component *writes* the `TextInput` that stands in its own text, also in a slot that it fills. A function that returns a `View` counts as part of the component that calls it.
+
+**Guards.**
+
+- `on key(k) if g => …` or `{ … }`. `g` is a pure `bool`, or `let p = e`, joined with commas, as after `if`. It may read state, and is evaluated for each key.
+- If the guard holds, the handler runs and the key is used. The body gives no value, so it may `await`. If not, the next handler is asked.
+- A call can have any number of them, and after them at most one `on key` without a guard, which gives a `bool` as today. They are tried in order. The root view's own ones all come before those of the call.
+- Guards are for `key` and `drop` ([12](#12-carrying-views)) only, in views and in phases of gestures. These are the two events that somebody else can take instead.
+- `k.types("n")`: this character is typed, without the shortcut key, Control and Meta. Alt is fine, because some keyboards need it for "@". `k.shortcut("z")` isn't true for Shift any more: that is `k.shortcut("z", shift: true)`. Today Redo undoes in `board`.
+
+**Targets.** `Handler` in the grammar gets `("if" <head> Condition)?` after its parameters. All `key` handlers of a call become one function that gives a `bool`; a body with `await` starts a task and gives `true`. The compiler sets the new property `key_edge` on the root view of each component that writes a `TextInput`. Scene: `offer_key` in `input/keys.rs` stops at the edge. DOM: `onKeyDown` in `focus.js` does too, and then leaves the key to the browser. The terminal has the scene.
+
+**Messages.**
+
+- `event.guard`: a guard on another event. "Only `key` and `drop` have a condition, because others are asked when it is false. Write `on click { if ready { … } }`."
+- `event.duplicate`: a `key` handler after one without a guard. "This never runs, because the one above takes every key."
+- `key.typed` (warning): `k.types(…)`, or plain Space, on a view between a `TextInput` and its edge. "This takes the letter from the `TextInput` in `Main`. Use a `TextField`, or put the field into a component of its own."
+
+**Tests.** `view.type("new one")` sends each character as a key, so a shortcut that eats letters is found. `view.press(.space)` and `view.shortcut("z")` as today, and new `view.shortcut("z", shift: true)`.
+
+**Rejected.** A field `Key.wanted` that says "the focused control needs this key", with a warning for those who don't ask: everybody would have to know it. Compose has two events for it, one before the control and one after it. Flutter has our old rule, and there a letter that is a shortcut [can't be typed](https://gist.github.com/loic-sharma/7570365e06dee849868f9dad0419ba3f) in a field. `on key(.escape)`: it can't say a letter, a shortcut or a condition, so there would be two forms. Guards for all events: for `click` they would be a second way to write `if`.
+
+## 2 Focus finds the control inside
+
+**What for.** `TextField(autofocus: true)` gives the argument to its root view, a `Column`, which can't have the focus. The browser runtime finds the field inside, the scene does nothing. `focus.to("x")` with a wrong `id` does nothing either, without a word.
+
+- **Rule.** `autofocus` and `focus.to` give the focus to the view, or if it can't have it, to the first view in it that can, in the order of the tree. A `Layer` in it counts only if the view is in the same layer or is the layer itself.
+- `focus.to` acts after layout and before painting, not after the turn. So it finds a row that a lazy column makes in this frame because of `position` ([9](#9-scrolling-to-a-place)), and views under an `if` with `self.width`.
+- **Targets.** Scene: `focus_wanted` in `input/focus.rs` takes the first that can have it, in place of `can_focus(ix)`. DOM: `giveFocus` does it already; only the moment changes.
+- **Message.** `focus.no_view` (warning): `focus.to("emial")` with a constant that no view has which this component writes. "An `id` belongs to the component that writes it. This one has `email`." In `mosaic run` and tests the same is said when it happens with a computed `id`.
+- **Test.** `expect view.find(.text_field, "Email").focused`
+
+```mosaic
+component SignIn {
+  event done(email: string)
+  consume focus
+  state email = ""
+  state problem = ""
+  func send() {
+    if email.contains("@") { done(email) } else {
+      problem = "An address has an @ in it"
+      focus.to("email")
+    }
+  }
+  Column(gap: space.md) {
+    TextField(id: "email", label: "Email", value: bind email, error: problem, autofocus: true, on submit => send())
+    Button(on click => send()) { "Go on" }
+  }
+}
+```
+
+**Rejected.** A property of `TextField` that passes `autofocus` on: every component around a field would need it again.
+
+## 3 The share of two numbers
+
+**What for.** `float(done) / float(count) * 1x` is long, `done / count * 1x` is 0% until everything is done, and 0 of 0 becomes a width that isn't a number.
+
+```mosaic
+Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
+```
+
+- `Ratio.of<T: Quantity>(part: T, whole: T) -> Ratio` is `part / whole` as a share. It is 0% when `whole` is 0, whatever `part` is. Nothing is limited: 4 of 3 is 133%.
+- `Quantity` is a built-in constraint for numbers and dimensions. It has no members and can't be given with `extend`, like `Equatable`. Integers become `float`s first.
+- Where an `Extent` is expected, the name is written out: `width: Ratio.of(1, lanes)`.
+- **A quotient of integers has lost its rest.** So has a `+`, `-`, `*` or prefix `-` of integers with such an operand. It isn't converted to `float`, `float32` or `Ratio`, and can't be multiplied with a `Ratio`. Literals are computed exactly, as today: `const half: float = 1 / 2` is 0.5. `px`, `fr`, `deg` and `Duration` may be multiplied with it, because `row_height * (i / columns)` is right.
+- **Message.** `type.whole_division` (error): "`done / count` has no fraction: between `int`s, 2 / 3 is 0." Fixes: `Ratio.of(done, count)` where a `Ratio` is expected, and the factor `* 1x` or `* 100%` goes away; `float(a) / float(b)` where a `float` is; second, `float(a / b)`. This is number 2 of the task `messages` with a code of its own.
+- **Targets, tests.** Library and checker. Nothing in the ABI.
+
+**Rejected.** `int / int` gives a `float`: then every index needs a conversion. A warning: there is no program in which the silent conversion is meant.
+
+## 4 Offsets in parts of the parent
+
+**What for.** Events side by side in a calendar, pins on a picture, a playhead. Today they read `self.width`, are made after the first layout, and code runs whenever the window changes.
+
+```mosaic
+for placed in arranged(events) key placed.event.id {
+  EventBox(
+    event: placed.event,
+    offset_x: Ratio.of(placed.lane, placed.lanes),
+    width: Ratio.of(1, placed.lanes),
+    offset_y: height_of(placed.event.start),
+    height: height_of(placed.event.length),
+  )
+}
+```
+
+- `offset_x` and `offset_y` have the type `Distance`, `enum Distance { case length(px)  case part(Ratio) }`, with the conversions `px | Ratio → Distance`.
+- `offset_x: p` moves by the length that `width: p` would give without limits, and `offset_y: p` by that of `height: p`. Where `height: p` counts as `.auto`, because the height of the parent follows from its content, it moves by 0px.
+- It moves as `px` do: no box of another view changes, and `+` is toward the end, so it is mirrored from right to left. With `animate`, a change between `px` and `%` moves gradually.
+- `Transition` keeps `px`. In a terminal the edge is rounded when painted.
+- **Targets.** Two properties are appended, `offset_x_part` and `offset_y_part`; the scene adds both. So nothing that exists changes its form, and a change from one to the other needs no conversion. CSS: `px` stay `translate`, a part is `position: relative; inset-inline-start: 33%` and `top` (tried in Chromium and WebKitGTK). In a parent whose height follows from its content, WebKit gives 0 and Chromium a part: there the compiler leaves `top` out.
+- **For specs.** Chapter 11 says that no box changes, and the prover adds the offset. New in chapter 16: "`left`, `right`, `top` and `bottom` contain `offset_x` and `offset_y` of the view and of everything around it, but not scale, rotation and motion."
+- **Messages.** `layout.offset_sticky` (error): `%` together with `sticky`. "Put the view into a `Box` that sticks." `layout.measured` (warning): `self.width * a / b` in `offset_x` or `width` of a child of the root view; the fix is `Ratio.of(a, b)`.
+- **Tests.** `Found.bounds` has the offset in it.
+
+**Rejected.** `x:` and `y:` for children of a `Box`, or a new container: two ways to do what an offset does. Parts of the view itself, as `translate` in CSS: everywhere else in Mosaic `%` is of the parent.
+
+## 5 The date of today
+
+**What for.** `board` reads the date once, and after midnight marks cards by the date of yesterday. `calendar` has a loop for it. `Calendar` in the library has the mistake too.
+
+```mosaic
+component Due {
+  property day: Date
+  consume clock
+  Text(day.short, color: if day < clock.today { color.text_danger } else { color.text_muted })
+}
+```
+
+- `clock` gets `intrinsic computed today: Date`: the date where the person is. It is a cell, as `dark` is, so views, `computed` and `watch` follow it. A change is a turn of its own.
+- It changes at midnight, when the time zone changes, and when the program comes to the front or the device wakes. The runtime sets a timer only while something reads it. A timer in Mosaic would be late by the time that a laptop slept, which is every morning.
+- `clock.time() -> Time` is the time of day now. It is no cell, so a view that calls it gets `effect.not_pure`, as with `clock.now()`: nobody shows a time that stands still.
+- A page that is made at build time treats `today` as something that depends on the visitor.
+- **Targets.** `setTimeout` and `visibilitychange` on the web, `wake_at` and the notices of the shell elsewhere. Nothing in the ABI. The grammar allows `intrinsic computed` in services of the library.
+- **Tests.** `TestClock(at: …)` has it, and `clock.advance(24h)` changes it. For the prover it is any date.
+- **Message.** `Date.at(clock.now(), offset: …)` gets the warning `clock.old_date`: "This date is read once, and is wrong after midnight." The fix is `clock.today`.
+
+**Rejected.** The same in Mosaic with a loop in a `mount`: see above, and it wakes every program that uses `clock`.
+
+## 6 Events that are passed on
+
+**What for.** `on open(e) => open(e)` is every seventh handler in the programs. And who writes `event step(k: Key) -> bool` gets "expected an operator".
+
+```mosaic
+DayCell(day: day, on open, on create, on choose)
+```
+
+- `on open` without `=>` calls the event `open` of the component where it is written. It means exactly `on open(a, b) => open(a, b)`. The parameters are the first ones of the event that arrives, and their types must fit (`event.parameters`). So `on click` passes a click on to `event click()`.
+- `mosaic fmt` writes the long form as the short one when the component declares the event and no local name hides it.
+- Not for `key`, which needs an answer: a handler at the call of a component reaches its root view anyway. Not for `drop` with types.
+- **Events have no result.** They tell the owner that something happened, maybe nobody listens, a handler may wait, and in React and in a DOM event there is no place for an answer. The owner answers with a property. For keys, the component that reads the key decides, with a guard:
+
+```mosaic
+CardButton(on click => open(), on key(k) if let to = way(k) => shift(to)) { task.title }
+```
+
+- **Messages.** `event.forward` (error): "`MonthView` has no event `open` to pass this on to. Say what happens: `on open(event) => …`". `syntax.event_result` (error, the parser goes on without the type): "An event has no result. The owner answers with what it gives as a property. For keys, write `on key(k) if …` and an event." `effect.hidden` for a property of a component names the event that it needs.
+- **Targets, tests.** The checker takes it apart. Nothing else changes.
+
+**Rejected.** Results for events, for the reasons above. A handler `on *` that passes on everything: nobody would see what a component tells.
+
+## 7 A key for one view
+
+**What for.** A view that shows another thing keeps its state: the draft for one room stands in the next one. Today the way out is a loop with one item, `for id in [chosen] key id { … }`.
+
+```mosaic
+key room.id { RoomView(room: room) }
+```
+
+- It is exactly `for _ in [e] key e { … }`: when `e` changes, everything inside is removed and made anew, with `exit` and `enter`. `e` has a type that can be a key.
+- `key` stands where a view can stand, and joins `if`, `match`, `for` and `provide` in the rule for lines ([8](#8-three-rules-made-exact)). Grammar: `KeyView = "key" <same-line> <head> Expr Block`.
+- **Messages.** `RoomView(room: room) key room.id` is `syntax.same_line`, with this form as the fix. A `for` over a list literal with one item gets it too, as a proposal.
+- **Targets, tests.** Lowered as the `for`. Nothing else changes.
+
+**Rejected.** A universal argument `key:`: every view has an event of this name. A warning for each component with state whose `id` changes: often that is meant.
+
+## 8 Three rules made exact
+
+**Lambdas that are kept.** `effect.hidden` and `lambda.stale` use the same words from now on. A lambda is *used at once* if it is an argument of a call, and:
+
+1. the parameter is declared with a function type, before type arguments are put in;
+2. the function that is called is pure, and if it is `async`, `await` stands before the call;
+3. nothing that is left after the call can hold it: neither the result type nor, for a `mutating` function, the type of the value it is called on contains a function type or `View`.
+
+Every other lambda can be kept. A lambda with effects fits a type without effects only if it is used at once. `lambda.stale` warns only for one that can be kept. `sizes.map(n => n * group.count)` is used at once; `toasts.show("Gone", run: () => add(n))`, `fs.push(() => n)` and `let f = () => n` can be kept.
+Point 3 closes a hole: today a `mutating` function can store a lambda with effects in a struct, and a `computed` value that calls it changes a state whenever it is read.
+
+**Two statements on a line** need a `;` between them. Only views stand side by side without one: after a call of a component, a string, an `if`, `match`, `for`, `provide` or `key`, another of these may follow.
+
+```mosaic
+on pointer_down(p) { since = clock.now(); go down }
+Row { Icon(.star) Text("Starred") if new { Badge("New") } }
+```
+
+Today it depends on the last character of the first statement, which nobody can remember. A function that gives a `View` counts as a function, not as a view. Cases, members, `set`, `when` and tokens need nothing between them, as today. The formatter writes statements on lines of their own. `syntax.same_line` has the fix `;`. No line in `std`, `examples` and the eight programs breaks; two examples in chapter 6 and three lines of `grammar/right.txt` do.
+
+**The help for a missing `key`** (number 4 of `messages`). The first line that fits:
+
+| Items | Proposal |
+| --- | --- |
+| a struct with an `id` that can be compared, or a tuple with one such struct | `key item.id`, also by `mosaic fix --all` |
+| a struct in which exactly one field is such a struct | `key item.song.id`, also by `mosaic fix --all` |
+| an integer, `string`, `char`, `Date`, `Time` or enum without payloads, if the block has no `TextInput`, also not inside of its components | `key item`, as a choice |
+| anything else | the position, `(i, item) in items.enumerated() key i`, as a choice, with "when items can move or go away, give `Step` an `id`" |
+
+`mosaic fix` never writes the position by itself: it silences the error and keeps the mistake that the error is about. A whole struct is never proposed, because it is another key after every change.
+
+**Targets, tests.** The parser, the grammars of the editors, and the checker. Nothing else changes. One case for each line above in `tests/cases`.
+
+## 9 Scrolling to a place
+
+**What for.** A calendar opens at eight o'clock, a chat goes to the message that was quoted, a list keeps the chosen entry in sight, a page is where it was when one comes back.
+
+```mosaic
+component Thread {
+  property messages: List<Message>
+  /// Loads older messages.
+  event older()
+  state position: ScrollPosition = .end
+
+  Box(width: .fill, height: .fill) {
+    Scroll(
+      position: bind position,
+      stick_to_end: true,
+      height: .fill,
+      animate: motion.settle,
+      on change(p) => if p.offset.y < 400px { older() },
+    ) {
+      Column(lazy: true, role: .list) {
+        for message in messages key message.id {
+          MessageRow(message: message, on quote(id) => position = .item(id, align: .center))
+        }
+      }
+    }
+    if !position.at_end {
+      Button(icon: .arrow_down, align_self: .bottom_end, on click => position = .end) { "Newest" }
+    }
+  }
+}
+```
+
+**Written.** `Scroll` gets `property position: ScrollPosition? = none`. Its event is `event change?(position: ScrollPosition)` in place of `scroll`, so `bind` works by the rule that exists. `ScrollPosition` is an intrinsic struct:
+
+| Made by a program: a *wish* | Told by a `Scroll`: a *report* |
+| --- | --- |
+| `.start`, `.end` | `offset` (from the start side and the top, never negative), `viewport`, `content`, `axis` |
+| `.at(x: 0px, y: 400px)`, both with the default 0px | `names`: the keys and `id`s around the first view in sight and its own, the outermost first; `past: Point`: how far the last of them is scrolled out |
+| `.item(name, align: none)`, a `key` or an `id` | `by_person: bool`: a person caused the last movement, not the program |
+
+Both have `at_start`, `at_end` (within 1px, or on the way there), `progress` along the main axis, and `is_at(name)`. It is `Equatable`, and a wish is never equal to a report. It is `Codable`: a report keeps `names`, `past`, `offset`, `at_start` and `at_end`, a wish itself. So a reader opens where one stopped:
+
+```mosaic
+state place: ScrollPosition = storage.get("place") ?? .start
+watch place.names { await clock.sleep(1s); storage.set("place", place) }
+```
+
+**Rules.** The main axis of a `.both` scroll is the vertical one.
+
+1. *Only new values do something.* A value is new if it differs from the one that `position` had last and from the one that the `Scroll` told last. A program that updates for another reason never pulls anybody back.
+2. *Without `position`* a new `Scroll` is at its home: the start, or with `stick_to_end` the end. The first value of `position` counts as new, except when the page was made from HTML and somebody has scrolled it before the script ran. Then the place where it is counts as told.
+3. *Where a wish leads*, limited to what can be scrolled. `.start` and `.end` concern the main axis. `.item(name)` moves as little as needed to show all of the item, or its start if it is too large. With `align: .start`, `.center` or `.end` the item is there in the visible part. What sticky views cover isn't part of the visible part.
+4. *Which item.* The first in the order of the tree whose `id` is the name, or whose `key` is it, written as `"${key}"`. An `id` counts if a component outside of the `Scroll` wrote it. What is in a layer, or in another `Scroll` with the same axis, isn't looked at. An item of a lazy column is found whether it is made or not, but nothing inside of it is.
+5. *When.* After layout and before painting, in the first frame too: nobody sees the start first. In a frame: layout, wishes, holding on (rule 8), items of lazy columns, again until nothing changes; then `change`, at most once for each `Scroll`, in the order of the tree.
+6. *What isn't there yet* is waited for. `.item` stays where it is, `.at` and `.end` go as far as they can, and each layout tries again, until it is there, a person scrolls, the focus moves the `Scroll`, or a new value comes. So it doesn't matter whether a program loads or wishes first.
+7. *Reports that are given back* are followed at once, without motion and without `change`. Each axis by itself, and only those that both scroll: at the start or end there means the same here; else the last of `names` that exists here, scrolled out by `past`; else `offset`, and it waits for the name. So two scrolls can share one state: a head that goes sideways with its table, two texts side by side.
+8. *Holding on.* When something changes its size, a `Scroll` at home stays at home. Elsewhere the *held view* stays where it is on the screen, along each axis:
+   - It is the item of the last `.item` wish, if nobody has scrolled since and it is in sight. Otherwise go from the content inward, each time to the first child that ends more than 1px after the start of the visible part, and stop at a view that begins after that start, has no children, or is a `Text`. Views with `sticky` and layers are left out.
+   - If it is removed, the next view beside it takes its place, or else the view around it. If two items that a `for` had before have changed their order, no item of this `for` is held, but what is around it. So sorting carries nobody away.
+   - This is so for every `Scroll`, with or without `position`, and leaves no choice to a target.
+9. *A person and the program.* A new value counts at once, also while a finger is down; the finger goes on from there. When a person scrolls, a motion toward a wish ends, and so does waiting. Fingers, wheel, bar, keys, assistive technology and the search of a browser are a person.
+10. *Motion.* `animate` of the `Scroll` holds for wishes, not for the first one, reports and rule 8. From more than two visible parts away it begins two of them before the goal. With reduced motion it jumps.
+11. `position` moves this `Scroll` only, and not the focus. `focus.to` moves all of them.
+
+**Targets.** ABI: `PropId::Position` with the new `ValueKind::Position`. The checker turns `on change` of a `Scroll` into `EventId::Scroll`, which stays: for the prover, `Change` is something that a person can always do, and a scroll must not be a way out of a state. `EventData::Scroll` gets the new fields. `Host` gets two functions that are only called when needed: `item(scroll, name)`, which gives a node or the number of a lazy item, and is asked again only when items were added; and `names(node)`.
+Scene: `scroll.rs` has offsets, gliding and an anchor for lazy columns. The wish, holding on in all scrolls, and names are new. It must send `offset.x` from 0 up from right to left, and send the first frame as the web does.
+DOM: `scrollTop` and `scrollLeft` in the phase after layout. `overflow-anchor: none` everywhere, and one function of our own for rule 8: note the held view and its place before the turn updates views, and correct after layout. The browser's own way jumps by 136px when padding, a margin, a height or a `translate` changes in the same task (tried), and never works sideways. The runtime tells `change` in the frame in which it moved something, and ignores the browser's `scroll` event that follows with the same offset. A program without `position` and `change` contains only rule 8.
+
+**In the library.** `Combobox`, `CommandPalette`: `position: .item("$at")` and `key i`, because Down moves the mark out of sight today; and `on pointer_move` in place of `on hover`, so that a list that scrolls under a still mouse doesn't move the mark. `Tabs`: the chosen tab. `SidebarLayout`: shows `children` in one place only, so that a page keeps its state when the window passes 800px, and keeps a position for each entry of `router.history`. A new page opens at the start, and going back leads to the old place, also when its content is loaded again.
+
+**Messages.**
+
+- `scroll.unbound` (warning): a state of this type without `bind` and without `on change`, or the constant `.start`. "This happens once. To go there again, keep the position in a state and write `position: bind position`." Other constants are fine: `position: .at(y: hour * 8)` opens a calendar at eight.
+- `scroll.no_item` (warning): a constant name that nothing in the `Scroll` can have, with the closest one. While a program runs in development, and at the end of a test: it still waits after 2 s.
+- `scroll.align` (error): `align` is another value than these three. `scroll.compare` (warning): `position == .start`. "Ask `position.at_start`."
+- `on scroll`, `scroll_to`, `initial_offset`, `ScrollViewReader`, `contentOffset` lead to `position`.
+
+**Tests.** `Found.in_sight`: all of it, or its start if it is too large, can be seen without scrolling. `expect view.by_id("8:00").in_sight`. `Found.scroll(by)` is a person.
+
+**Rejected.** A service `scroll.to("id")`: a `Scroll` would need a name, a first place a `mount`, and coming back a second function. A property `reveal` on the item: an item that isn't made can't say it. Only a distance in `px`: in a lazy list the heights are guesses.
+
+## 10 Storage keeps values
+
+**What for.** All eight programs that keep something (six of the new ones and two examples) turn it into text by hand, in five different ways.
+
+```mosaic
+service todos {
+  consume storage
+  state items: List<Todo> = storage.get("todos") ?? []
+  watch items { storage.set("todos", items) }
+}
+```
+
+- `get<T: Codable>(key: string) -> T?` and `set<T: Codable>(key: string, value: T)` keep the value as JSON. `read(key) -> string?` and `write(key, text)` are for a text as it is. `remove(key)` stays.
+- `T` comes from the type that is expected. Without one it is `type.unknown`, with a declared type as the help.
+- A field with a default may be missing in the text, and fields that the struct doesn't have are ignored, as in `json`. So a new field in something that is kept needs a default.
+- *If the text doesn't fit*, `get` gives `none`, writes the text to `"$key.old"`, and says it with `log.error`, with the key and the place in the text, in release builds too. Otherwise the next `set` would write an empty list over what somebody has made.
+- **`service.generic`** (error): a function of a service with type parameters has a body, and an implementation can't replace it. The message comes where one tries. It is lowered as a plain function that calls `read` and `write`, because a call of a service has no place for types in the IR. A replacement in a test has `read`, `write` and `remove`.
+- **Targets.** The two functions that exist are renamed to `read` and `write`. Nothing else.
+- **Tests.** Each `render` begins with an empty storage. `with { storage: … }` gives another.
+
+**Rejected.** `saved state x = …`: it would read and write something outside without a word in `consume`. Failing with a `Result`: there is nothing a program could do except what `get` does.
+
+## 11 Contexts without a default
+
+**What for.** `context today: Date = Date(1970, 1, 1)` shows a wrong date where nobody provides one. For services there is `service.missing` in the specification, which isn't built.
+
+```mosaic
+context chosen: string
+context choose: (string) -> void
+
+export component OptionGroup {
+  property label: string
+  property value: string
+  property children: View
+  event change(value: string)
+  provide chosen = value {
+    provide choose = v => change(v) {
+      Column(role: .radio_group, label: label, focus_group: .vertical) { children }
+    }
+  }
+}
+
+export component Option {
+  property value: string
+  property children: View
+  consume chosen, choose
+  Row(role: .radio, checked: chosen == value, on click => choose(value)) { children }
+}
+```
+
+- `context name: T [= e]`. The type is always written. Without `= e` it is *required*, also for `T?`.
+- `app` can provide contexts too: `provide currency = .euro`, evaluated once when the program starts. A default implementation of a service sees them.
+- **What is needed** is found in the text, through all branches, for contexts and services in one analysis. `needs(C)` is what the code of `C` names, and what its views need. For `D(…)`: `needs(D)`, and for each slot what is given to it less what `D` provides around *every* place where it shows the slot. `provide x = e { … }`: what is inside, without `x`, and what `e` needs. `Router()`: all routes. Take the smallest solution; both are sets of names, so it ends.
+- **Functions that return `View` can escape.** Such a function *escapes* if it is put into a state, an event, or a call of a service, directly or in another value. It can then be shown outside of the `provide` where it was written. What it needs must be provided by `app` as well. For a property it is part of the interface of the component.
+- Whoever is the root must provide it: `app`, or in a test `with { today: … }`. A package without an `app` gets no error: `mosaic docs` shows `needs today`, and the program that uses it gets the error. One exception: an exported component needs something that isn't exported and that no exported component provides. `mosaic render`, `explore` and previews take a sample value, and say so in one line.
+- **`context.missing`** (error), at the last call in the user's own package on the shortest way, with that way: "`TaskCard` needs `today`, and nothing around it provides it." If a component provides it for its slot, the help is only: "`OptionGroup` provides it for what is inside of it. Put `Option` into one." `service.missing` gets the same texts. As a net below both, a use that finds nothing stops the program with a place in the source.
+- **`provide.outer`** (warning): inside of the block of `provide x = …`, the component that writes it uses `x`. A component doesn't see what it provides itself, so this is the one outside. "`player` here isn't the one that this block provides. Put what is inside into a component of its own." If the outer one is meant: `let outer = level` before the block.
+- **Targets, tests.** `Context.default` in the IR becomes an option, and `App` gets a list of contexts. Nothing in the ABI. `render Option("s") { "Small" } with { chosen: "m", choose: v => {} }` gives them in a test.
+
+**Rejected.** `none` or a stop where it is missing, as everywhere else: SwiftUI, Compose and Flutter find it only when the view runs. Contexts found by type: two dates can't be told apart.
+
+## 12 Carrying views
+
+**What for.** Cards to another column, songs into a queue, rows in order, files into a folder. The board of the newcomer measures every card for it, has 130 lines more than it needs, and still loses the focus, lands one place too low, and can't scroll.
+
+A view says what it carries, another says what it takes, and the runtime does everything between. **Drag** stays a press that moves (`on drag`). **Carry** is new: a view brings a value to a place, by mouse, finger, pen, keys or a click.
+
+```mosaic
+service board {
+  state tasks: List<Task> = []
+  func place(task: Task, stage: Stage, before: Task?) {
+    tasks.place(task.with(stage: stage), before: before, by: t => t.id)
+  }
+}
+
+component StageColumn {
+  property stage: Stage
+  consume board
+  Column(
+    height: .fill,
+    gap: space.sm,
+    role: .group,
+    label: stage.title,
+    when targeted { set background = color.accent_soft },
+    on drop(task: Task, before: Task?) => board.place(task, stage, before),
+  ) {
+    Heading(stage.title, level: 2)
+    for task in board.tasks.filter(t => t.stage == stage) key task.id {
+      Row(carry: task, gap: space.sm, when carried { set rotate = 2deg  set shadow = shadow.lg }) {
+        Grip(label: "Move ${task.title}")
+        Text(task.title, fill: true, overflow: .ellipsis)
+      }
+    }
+  }
+}
+```
+
+**Words.**
+
+| Written | Means |
+| --- | --- |
+| `carry: value` | Universal argument. This view can be carried and brings `value`, of a type that is `Equatable`. `none`: not now |
+| `on drop(task: Task) => …` | Takes a `Task` onto the view as a whole |
+| `on drop(task: Task, before: Task?) => …` | Takes it at a place between its items. `before` is the item after the place, `none` is the end. The two may have different types |
+| `on drop(task: Task) if !full => …` | Takes it only while the condition holds: pure, `bool` or `let p = e`, may read the parameters |
+| `on drop(items: List<DropItem>) => …` | Files and text from other programs. The type is written now |
+| `when carried`, `when targeted` | It is on its way. What is on its way would go here if it were let go now, also from outside |
+| `grip: true` | Universal argument. A press on it picks up the innermost view around it with `carry`, also out of a layer: `MenuItem("Move…", grip: true)` |
+| `Grip(label: "Move")` | An icon with `grip: true` in std/ui |
+| `list.place(item, before: before, by: t => t.id)` | `mutating func place<K: Equatable>(item: T, before: T?, by: (T) -> K)`. Takes out every item with the same `by`, and puts `item` before the one with that of `before`, or at the end if there is none. If `before` is the item itself, it stays in its place |
+
+`by` is always written: without it, a card that has changed isn't equal to the old one, and would be there twice. `List.move(from:, to:)` goes away: only two tests use it, `mosaic_c/tests/std.mos` and `mosaic_js/tests/programs/library.mos`.
+
+**Picking up.**
+
+1. A press on a view with `carry` picks it up after 3px with a mouse and 10px with a pen. The innermost of `drag`, `carry`, selectable text and `Scroll` wins, as today. This claims the press, so no `click` follows. If nothing moves, it is a click as before.
+2. A finger picks up after resting for 500ms, or on a grip after 10px. This claims the press: nothing scrolls and no `click` follows. If it is let go within 10px of where it began, the view goes back, and `long_press` runs, or else `context_menu`, or else nothing. On a view with `carry` these two always run when the finger is let go.
+3. A click on a grip, Enter or Space on it, Alt with Up or Down on a view with the focus in or on a view with `carry`, and the action "Move" of assistive technology pick up as well. The view is then *kept*: no button is held, until the next press or key. Alt with an arrow is a new line in the table of chapter 13, so handlers come first. What a grip picks up is decided when it is pressed, and it is picked up at the end of the turn, after layers have closed and the focus has gone back.
+4. In a window at most one view is carried. `disabled` views are neither picked up nor targets. A view with `carry` can have the focus; if it has a grip outside of layers and is no control, the grip has it instead.
+5. If the view stands in an item of a list that belongs to a target for its type (rule 8), the whole item is lifted, with a line above it for example.
+
+**On the way.**
+
+6. The view itself moves, not a picture of it: in front of everything, cut by nothing, not hit by the pointer. It keeps its state, its focus, and the size, scale and rotation that it had on the screen. If no target that it stands in takes its type, a still picture stays in its old place: a song in the library.
+7. *The target* is the innermost view under the pointer with a `drop` for exactly this type and a condition that holds. It isn't inside of the carried view, and not behind a modal layer. If a view doesn't take it, the next one outward is asked. If one view has several, the root view's own come first, and the first that fits takes it.
+8. *The items* of a target with places are those of the one `for` in it whose items carry the type of `before`, at any depth, but not inside of another target for the same types. Its block makes one view for each item. The view that has them as children is the *list*: a `Column`, `Row`, `Flow` or `Grid`. There the places are. The target stays the view with `drop`, so a heading and the empty part below count too.
+9. *Resting layout.* Targets are found in the layout in which the carried view is still in its old place, nothing makes room, nobody is `targeted`, and nothing moves. It is computed when the view is picked up, and again when the tree, a size or a scroll offset changes. What is shown while carrying never decides anything, so nothing can flicker. (Looking into what is shown gave a target that came and went with each pixel. Tried.)
+10. *The place.* Take the list without the carried item. The corner of a place is the start corner of the item after it, and for the end the one where the next item would begin. The corner of the carried item's old place is its own old corner. The place whose corner is nearest to the start corner of the carried view counts, the first if two are. An empty list has one place. In words: it goes where it has the shortest way to. The same rule holds for all four containers and both writing directions.
+11. *Room.* The list is laid out with an empty box at the place, as large as the carried view, and stretched if the list stretches. The others move there with their `animate`, or with `motion.settle` if they have none.
+12. Within 48px of an edge of the innermost `Scroll` under the pointer that can go on, it scrolls by `1.2 * (48 - distance) / 48` px per millisecond. If a fifth of the visible part is less than 48px, that counts. At its end, the next one outward does.
+13. Carrying calls no handler. Its room and its scrolling are layout and scrolling like any other, with `resize`, `change` and `mount`. The facts of a view in specs are those without the room.
+
+**Letting go.**
+
+14. Target, condition and place are found once more. Then one turn runs one `drop`, with the value that the view carries now. At its old place or without a target nothing runs, and it goes back.
+15. After the turn the view moves to its box. If it was made anew, the item of the target with the same `key` takes over, with the focus. If there is none, it fades out, and the focus goes by the usual rule for removed views.
+16. Escape cancels. So does it when the view is removed, its `carry` becomes `none`, the window loses the pointer, closes or isn't shown any more, a modal layer opens that doesn't hold it, or code moves the focus. Then no `drop` runs.
+
+**Kept by keys.** Until it ends, all keys go to the window's carrying, before every handler. The arrows, with Alt or without: Up and Down go to the nearest place in the next line, Left and Right to the place before or after on the screen; at the edge of the target, to the nearest place of the nearest target in that direction. Tab and Shift Tab: next and previous target. Home, End: first and last place. Enter, Space: put down. Escape: cancel. All others do nothing. Each step scrolls the place into sight, and is announced: "Offline maps, In progress, 3/5".
+The pointer moves the view too, and a press puts it down, or cancels where no target is. A finger that moves scrolls, and a tap puts down.
+
+**From outside.** Rules 7, 12 and 13 hold for files and text too. The view is `targeted` and not `hovered`: this changes chapter 13, `onDrop` in `event.js` and `DropZone`, which lights up for an empty mouse today. A condition can't read the items, because systems don't give them before they are let go.
+
+**Targets.** Values never cross the ABI. The compiler gives each type in a `drop` a number. `PropId::Carry` is that number, 0 for `none`; `PropId::Grip`; `Interaction::Carried` and `Targeted`; for each node with `drop` a list of `{ type, type of before, has a condition }` in the order of rule 7, given to the scene beside `listen(node, Drop)`; its place in the list is the `handler`, and files from outside are an entry with a number of their own. `Host::may_drop(target, handler, from) -> bool` asks a condition. `EventId::Drop` has the new data `Carried { from, before, handler }`, and the generated code reads the values from these nodes. `AssistAction::Move`.
+Scene: a new file beside `input/press.rs`. The carried node belongs to the window while it is carried, like a layer. Its container gets `room: { before, size }`, which `mosaic_layout` adds as it does the pads of lazy columns. In a lazy column the item is `away`: it exists, is in no range, and has no height.
+DOM (tried): the element goes to the top layer with `popover="manual"` and `position: fixed`, and keeps pointer, focus and state. Boxes are read at the moments of rule 9, not with each move. `dragstart` is prevented on everything with `carry` or `on drag`, or the browser takes links and pictures away. "Move" is a hidden button beside the view, never inside of a control, whose name it would change; for options, tabs and tree items only `aria-keyshortcuts`. All behind a flag, so a page without `carry` pays nothing.
+Terminal: 3px are one cell, 48px three rows. Where the terminal keeps Alt with arrows for itself, a `Grip` with Enter does the same.
+
+**In the library.** `Table` gets `event move?(row: T, before: T?)` and `Tree` `event move?(id: string, into: string?, before: string?)`. With a handler, their rows carry themselves. `RowList` needs nothing: `on drop` at its call, `carry` in the row.
+
+**Messages.**
+
+| Code | When, and what it says |
+| --- | --- |
+| `drop.type` | `on drop(items)`: "`drop` takes what the type says", with `: List<DropItem>` as the fix. Also `List<Task>`, until several can be carried |
+| `drop.place` | The second parameter isn't optional: "After the last item there is no item." |
+| `drop.items` | No `for` in the target can be its list, there are two, the block makes several views for an item, or it is in a `Box` or `Scroll` directly. An error where the text shows it, otherwise while running in development |
+| `event.duplicate` | Two `drop`s of a call take the same type, and the first has no condition |
+| `carry.type`, `carry.drag` | The value has functions or a `View` in it. `carry` and `on drag` stand on one view: "Both want the same movement." |
+| `grip.alone` | Nothing around it carries something, and it isn't exported. A layer that isn't inside of a view with `carry` counts |
+| `carry.nowhere`, `drop.nothing` (warnings) | Nothing in the program takes a `Task`, or carries one. Names what is close, such as `Task.Id` |
+| `carry.plain` (warning) | Two places of the program carry the same plain type: "All `string`s go to the same places. Carry the thing itself." |
+| `drop.copies` (warning) | A `drop` with `before` and no condition changes only a `state` of its own component, whose items carry the same type: "A `Step` from another `Steps` can be let go here, and stays there too. Write `if steps.contains(step)`, or keep both lists in one place." |
+
+`draggable`, `onDragStart`, `ReorderableListView`, `onMove` lead to `carry` and `on drop(item: T, before: T?)`.
+
+**Tests.** `Found.drag(by: Point = .zero, to: Found? = none)`: with `to`, the mouse goes to the middle of the other view, plus `by`. `Found.drop(items)` comes from outside. `view.press(.up, modifiers: Modifiers(alt: true))` and `view.press(.enter)` move by keys. `view.announced` has what was said. Edges scroll only with `clock.advance`. For the runtime, on random programs: every place can be reached, a view that isn't moved is at its own place, Escape calls no `drop`, and no box jumps after letting go.
+
+**Rejected.** A component `Reorderable`: with `carry`, a list is one line more, and it would have to know rows, grids, sections and trees. A number in place of `before`: wrong by one when moving down (Flutter had to replace its event for this), and wrong with a filter. Events on the way: other libraries flicker because the layout changes the state and the state the layout. An event for the source: two handlers for one change. A color of its own for marks: `color.accent` is right.
+
+## 13 Fields for numbers and times
+
+**What for.** Nobody can type 1250 into `NumberField`. For a time of day, `calendar` has a `Combobox` with 96 entries. `TimeField` is also in the task `first-steps`; this is what it should be.
+
+```mosaic
+NumberField(label: "Guests", value: bind guests, low: 1, high: 400)
+TimeField(label: "Begins", value: bind start, step: 15min)
+```
+
+- `NumberField` keeps its properties and gets `step: int = 1`. The text can be edited. While it is, it stays as typed, and each text that is a whole number from `low` to `high` calls `change`. On Enter and when the focus leaves, a number outside goes to the nearest limit, and something else goes back to the last value. Spaces and marks between thousands are ignored.
+- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down opens a list with a time for each `step`, scrolled to the nearest one; times between the steps can be typed.
+- Both: Up and Down are one `step`, Page Up and Page Down ten. The wheel does nothing. In fields with one line these keys go outward ([1](#1-keys)), so this is an ordinary handler. The `TextInput` has the role `.stepper` with its values, and the buttons are skipped by Tab.
+- **Targets, messages, tests.** Library only. `find(.stepper, "Guests").type("12")`.
+
+**Rejected.** Fractions and 12 hours by language now: they need the comma and the habits of a language, which is the task `languages`. A second component for prices: the same.
+
+## 14 Is anybody looking, and keys that are let go
+
+**What for.** Marking a message as read when it was seen, pausing a game, hiding a bank balance. A game that moves while a key is held.
+
+```mosaic
+component Game {
+  state speed = 0.0
+  state paused = false
+  Column(
+    focusable: true,
+    autofocus: true,
+    label: "Game",
+    on key(k) if k.is(.right) => speed = 1.0,
+    on key_up(k) => if k.is(.right) { speed = 0.0 },
+  ) { Road(speed: if paused { 0.0 } else { speed }) }
+  watch window.active { paused = !window.active }
+}
+```
+
+- `window.visible` and `window.active` are cells beside `window.width`, for `if`, `when`, `watch` and `computed`. *Visible*: not minimized, not in a tab or program in the background. A window behind another one is visible. *Active*: it has the keyboard; this implies visible. In a service they are true if they are for any window.
+- On phones `visible` becomes false, and the turn that this causes ends, before the system stops the program. So a `watch` can save with `storage`. In a terminal both are true, unless it reports the focus. In a page made at build time both are true.
+- `on key_up(k: Key)`: the view whose `key` handler used the key gets it once, when the key is let go, or before that when the window loses the keyboard, the focus leaves the view, or the view becomes `disabled`. So no key stays held. A removed view gets nothing. It has no answer and no guard.
+- Terminals that don't report it send it right after `key`. The documentation of the event says so.
+- **Targets.** `EventId::KeyUp` is appended. `mosaic_shell` has all of this already; `front/desktop.rs` and `front/keys.rs` of `mosaic_rt` drop it. Web: `visibilitychange`, `focus`, `blur`, `keyup`.
+- **Message.** `key_up.unused` (warning): `on key_up` on a view without `on key`. "Only the view that used the key hears when it is let go."
+- **Tests.** `view.hide()`, `view.show()`, `view.hold(.right)`, `view.release(.right)`. `press` does both.
+
+**Rejected.** Events `on suspend` and `on resume`: a cell works with `if` and `watch` as they are. `k.held(.right)` as a question: a view that reads it wouldn't follow.
+
+## 15 Sound
+
+**What for.** `mosaic docs audio` finds nothing, and the newcomer's player only pretends to play. This step makes it play in the browser and in tests. The rest is in [16](#16-later-steps).
+
+**A player is an instance of a service.** So it has state that everybody can follow, functions, and `provide` for one of its own. No new syntax, no kind of view, no object to close.
+
+```mosaic
+component SongRow {
+  property song: Song
+  property songs: List<Song>
+  property at: int
+  consume player
+  computed current = player.media == song.media
+  Row(gap: space.sm, when current { set background = color.accent_soft }) {
+    IconButton(
+      icon: if current && player.playing { .pause } else { .play },
+      label: if current && player.playing { "Pause ${song.title}" } else { "Play ${song.title}" },
+      on click => if current { player.toggle() } else { player.play_all(songs.map(s => s.media), from: at) },
+    )
+    Text(song.title, fill: true, overflow: .ellipsis)
+  }
+}
+
+app Needle {
+  id = "com.example.needle"
+  provide player = Player(background: true)
+  window Main(title: "Needle") { Main() }
+}
+```
+
+**`asset(path)`** is a constant for a file of the package. The path is a string without computed parts, from the folder of `mosaic.toml`. The ending says the type, without regard to capital letters, and one table in one place has them: `png jpg jpeg webp gif svg` give `image`; `mp3 wav flac m4a ogg opus mp4 webm` give `Media`; `vtt` gives `string`; `glb` gives `Bytes`. For a `Media`, the tool reads `length` and `size` while it builds. `image` and `asset` for pictures come first, as entry 26 needs them.
+
+**`Media`** has `address: string`, `title`, `by`, `album`, `cover: image?`, `length: Duration?`, `size: Size?`, and `Media.url("https://…")`. Two with the same address are the same recording, whatever their titles are.
+
+**`sounds`** is for short sounds that may overlap: `sounds.play(asset("coin.wav"), volume: 60%, speed: 1.1, side: -0.5)` and `set_volume`. No result and no `stop`. If the data isn't there within 200ms, the sound is left out, because a late click is worse than none. At most 32 at once; the oldest ends. While no window is visible, nothing sounds: on a phone the program doesn't run then, and it should be the same everywhere. For a timer that rings in the pocket, `notifications.show(…, at: when)` is needed ([below](#what-is-still-missing)).
+
+**`player`** is `service player`, and `Player` its implementation.
+
+| | |
+| --- | --- |
+| Properties | `mix: bool = false` (sounds together with others), `background: bool = false` |
+| States | `queue: List<Media>`, `at: int`, `playing`, `waiting`, `blocked`, `ended`, `muted: bool`, `problem: PlayError?` (`.offline .not_found .unsupported .failed(string)`, with a `message`), `position: Duration`, `length: Duration?`, `size: Size?`, `volume: Ratio`, `speed: float`, `repeat: Repeat` (`.off .all .one`), and `has_volume: bool`, which is `false` in browsers on iPhone and iPad |
+| Computed | `media: Media?`, `progress: Ratio` (0% without a length), `has_next: bool` |
+| Functions | `play(media)`, `play_all(queue, from: int = 0)`, `set_queue(queue)`, `toggle()`, `pause()`, `resume()`, `seek(to)`, `next()`, `previous()`, `stop()` (pauses and empties the queue), `set_volume(to)`, `set_muted(to)`, `set_speed(to)`, `set_repeat(to)`, `async finished()` |
+
+1. `playing` says what the person wants; the icon of a button follows it. `waiting`: it should play, but there is no data yet. `problem`: why it doesn't. `ended`: the last item is over. Three facts and not one enum, because "paused and still loading" exists.
+2. `play_all(q, from: i)` begins the item `i`, limited to the list, at 0s, also if it is what plays now. `play(m)` is `play_all([m])`.
+3. `set_queue(q)`: if `q` has an item with the address of the one at `at`, the nearest one becomes `at`, takes the new title and cover, and plays on without a break. Otherwise the item with the old number, or the last one, is there from 0s. `playing` stays, or is `false` with an empty queue.
+4. `next()` begins the next item, the first after the last with `repeat == .all`, or does nothing. `previous()` begins the one before if `position` is under 3s and there is one, else it goes to 0s. At the end of an item, `.one` begins it again; otherwise the next one begins; otherwise `playing` is `false`, `ended` is `true` and `position` is the length.
+5. `resume()` also tries again after a `problem`, and begins again after the end. With an empty queue it does nothing. `seek(t)` is limited, and `position` is `t` at once.
+6. `position` is brought up to date every 100ms while a window is visible, else every second. For a smooth bar: `animate: linear(100ms)`.
+7. Of all players without `mix` that aren't muted, one sounds: the last that was asked. The others get `playing == false`. The library keeps this in one internal state, so the last call in a turn wins. A phone call or another program does the same.
+8. Without `background`, a player pauses while no window is visible, and goes on afterwards. `playing` doesn't change.
+9. If the browser refuses to begin because nobody has pressed anything yet, `playing` becomes `false` and `blocked` `true`, muted or not (Safari refuses silent video too in Low Power Mode). It doesn't begin by itself later: a play button does it.
+10. `await player.finished()` goes on when what plays now is over: at the end of the queue, after `stop()`, on a `problem`, or when something else is begun. With nothing playing, at once. Cancelling it doesn't stop the sound.
+11. An instance ends its sound when it is removed. Nothing is loaded before `play`, `resume`, or a view that reads a `length` that isn't known.
+
+**`PlayerBar { … }`** has the controls of the nearest `player`, as far as there is room; what is written inside comes at the end. The bar is a `Slider` whose words are "1:05 of 3:20". While it has the focus, its words change only after a key or a drag, or a screen reader would talk over the music.
+
+**Targets.** `mosaic_abi`: nothing. The rules above are Mosaic code in `std/core/media.mos`, the same everywhere. Below it is an internal service that plays one thing: load, run, move, set, and "the next news", which tests replace by one that goes by the clock. Web: a `<video>` element for each player, Web Audio for `sounds`; 1,020 and 410 bytes with brotli in a draft. The others, until step 2 of [16](#16-later-steps): `sounds` is silent and `player.problem` is `.unsupported`, with one line in the log.
+
+**Messages.** Errors: `asset.missing`, with files of similar names; `asset.kind`, for an ending that isn't in the table; `asset.constant`. Warnings: `media.long`, a sound of over 30 s in `sounds.play`: "This is 3:12 long. `player` plays long things." `media.format`, for a target that can't play the file. `access.unasked_sound`: `play`, `play_all` or `resume` without `set_muted(true)` in a `mount` that runs at the start of the program. `provide.outer` ([11](#11-contexts-without-a-default)) finds the usual mistake with a player of one's own.
+
+**Tests.** Nothing is heard, and time is that of the `clock`: an item lasts as long as its `length`, or 1min. `TestSounds()` has `played`, a list of `Media`. `TestPlayer(fails: .offline, waits: 3s)` answers every item with that.
+
+**Rejected.** An object with `play()` and `close()`: a view can't follow it, and it gets lost. A view `Audio(src)` that sounds while it is shown: music outlives its screen. One service for both: every system has two, because a click must start in milliseconds and overlap, and a song is loaded bit by bit. `sounds.play` that can be awaited: it would belong to the button and be cut when a dialog closes.
+
+## 16 Later steps
+
+In this order, each after two real programs have used what comes before it.
+
+1. **Carrying, second half.** Lines in place of room where items take the type too, such as folders: the first and last quarter mean before and after, the middle the item itself. Several at once: `carry: Carry(entry, chosen: …)` and `on drop(entries: List<Entry>, before: Entry?)`, always one call; if several are carried, only a `drop` for a list is a target. It is designed together with `Chosen<K>` below. Files that go out to other programs (`out`) come last, system by system; until then, `files.save_as` and `share`.
+2. **Sound on native systems.** A new crate `mosaic_media`: a mixer and small decoders for WAV, MP3 and FLAC, and for the rest what the system has: AVFoundation, Media Foundation, `MediaPlayer`, on Linux GStreamer if it is there. Then the lock screen and media keys, which need no line in a program: they show `title`, `by`, `album` and `cover`, and call `toggle`, `next`, `previous` and `seek`. `background` of a reachable `Player` tells the bundler what to declare.
+3. **Video.** `player.picture` is an `image`, so `Image(player.picture, label: …)` shows a video with corners, motion and shaders. In the first version only `Image` moves; elsewhere it is the cover, with the warning `media.picture`. `Video(source, label:, muted: false, repeat: false)` and `Captions` with a warning for a video without them. There is no `Clip`: a silent `Video` that repeats is one. Needs `window.set_full_screen`.
+4. **Microphone.** `await microphone.record(at_most: 2min)` gives a `Media`; when it is cancelled, nothing is kept, and a permission that comes later opens nothing. `reason` is required, so [11](#11-contexts-without-a-default) comes first. Tests give `TestMicrophone()`. Data in memory gets an address, `Media.bytes(data)`, and `Bytes` must first be a `Uint8Array` in the web runtime: 40 MB as a list of numbers took 31 s on a busy machine.
+5. **Camera and calls** are packages, over an image that others paint.
+
+## What is appended to the ABI
+
+Numbers are in compiled programs: append, never reorder. Whoever builds first appends first.
+
+| Kind | New |
+| --- | --- |
+| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning) |
+| `ValueKind` | `Position` |
+| `EventId` | `KeyUp`. `Scroll` stays, although it is called `change` in a program |
+| `Interaction` | `Carried`, `Targeted` |
+| `AssistAction` | `Move` |
+| `Host` and scene | `item`, `names`, `may_drop`; the list of types beside `listen(node, Drop)` |
+| Data of events | `Scroll` gets `names`, `past`, `axis`, `by_person`, `at_start`, `at_end`. `Drop` gets `Carried { from, before, handler }` |
+
+## Decisions to look at
+
+Each is decided as written above. These are the ones that change what people feel, or that are hard to change later.
+
+1. **The focused control gets its keys before handlers around it** ([1](#1-keys)). It reverses a rule of chapter 13. *Recommended*: with the old rule, two of the eight programs do the wrong thing, and Flutter has the same trouble.
+2. **The words `carry`, `carried`, `targeted`, `grip`** ([12](#12-carrying-views)). `drag:` isn't possible, because the event has this name. *Recommended*; read the board example aloud and see if they fit.
+3. **`on scroll` of a `Scroll` becomes `on change`** ([9](#9-scrolling-to-a-place)). *Recommended* now: one program uses it. With the old name, `bind` would need an exception.
+4. **Sound stops while no window is visible** ([15](#15-sound)), also for a minimized window on a desktop, unless a player has `background: true`. *Recommended*, because it is the same everywhere. Ask again after the first real music program.
+5. **`int / int` isn't converted to `float` or `Ratio`**, as an error and not a warning ([3](#3-the-share-of-two-numbers)). *Recommended.* The first build with it will show whether the library depends on the conversion.
+6. **`;` between statements is always needed**, except between views ([8](#8-three-rules-made-exact)). *Recommended.* Only five examples in the specification and the tests of the grammar change, and a few lines in the skills.
+7. **`storage.get` and `set` keep values, and text moves to `read` and `write`** ([10](#10-storage-keeps-values)). *Recommended* before anything is released: later it would lose what people have stored.
+8. **Moving without dragging.** WCAG 2.5.7 wants a way with single presses for whatever can be carried. A `Grip` or a menu entry with `grip: true` is one. *Recommended*: a warning only with `mosaic check --strict`, and a line in the skill. As an ordinary warning it would be in the way of every first try.
+9. **Linux plays AAC and H.264 only if GStreamer is installed** ([16](#16-later-steps)). *Recommended*: own decoders mean patents and security work.
+
+## What is still missing
+
+Only the real ones, ranked by what they are worth for what they cost. Size in brackets. `mosaic_shell` has much of it already, so several are a few words in `std` and a wire.
+
+**Next**
+
+1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Today a program can't send a picture.
+2. **Large tables** (medium): `Table` makes all rows. Lazy rows, a head that stays, arrow keys. No new syntax.
+3. **`UnsavedChanges(when: changed, on save => …)`** (small): asks before a window closes or a route changes. Browsers show only their own question.
+4. **Real files** (medium): `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
+5. **Notifications** (small): `at:` a time, `to:` a route. A timer on a phone needs it.
+6. **Arrow keys by place in a `.both` group** (small): Down in a grid of photos goes to the next one sideways today. One paragraph in chapter 13.
+7. **The text size that the user has chosen** (medium): a cell `text_scale` that `font.*` and `control.*` follow, `given text_scale in 1..2` in proofs, and shells that read it.
+8. **Languages** (large): on the board as `languages`. The texts of `std/ui` belong to it, and `language()` isn't a cell yet.
+
+**Then**
+
+9. **Caret and selection of a field** (medium): `selection: bind selection` on `TextInput`, for mentions and smileys. Positions count scalar values like `slice`, and are always between two clusters.
+10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
+11. **Choosing several rows** (medium): a value `Chosen<K>` with keys, for `Table`, `Tree` and `RowList`: click, Shift, arrows, long press.
+12. **HTTP that lasts** (medium): `await http.send(request, part: bytes => …)`. A socket is an instance of a service, `provide socket = Socket(url) { … }`, with `send`, `next` and `connected`. No handles in states.
+13. **`InputKind`** (small): user name, street, postal code, city, country, card. Without `username`, password managers guess.
+14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
+15. **Shortcuts that are written once** (medium): `Keys("n")` as a value that shows itself for the system, and one `Command` for menu, palette, tooltip and key. The menu bar of macOS later.
+16. **Saying something that isn't on the screen** (small): one function that reads a text to a screen reader. `stack` has a line of 0px height for it.
+17. **Full screen, and keeping the screen awake** (small): `window.set_full_screen`, `window.keep_awake`.
+18. **Marks in text** (medium): `background` for a `Span`, and colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).
+19. **High contrast** (small): the shell knows it, the `Base` theme should follow.
+20. **Programs for the command line** (small): arguments, input from a pipe, an exit code, and a window below the prompt.
+21. **More controls** (large, one at a time): menu at the pointer and submenus, field with chips, date range, bar at the bottom for phones, code field, row actions by swiping, color, carousel, pull to refresh.
+
+**Can wait**
+
+22. Paste of pictures and files; pinch and zoom; facts of a page for search engines; `secrets` in the system's keychain; signing in; `History<T>` for undo; pictures and PDF of a view, and printing.
+
+**Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system, sensors and vibration: packages over `extern`, because no two systems have the same.

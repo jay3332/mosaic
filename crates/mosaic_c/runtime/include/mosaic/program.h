@@ -9,6 +9,19 @@
 #include "json.h"
 #include "map.h"
 
+// What a program says on purpose, such as `x == x` or a constant that isn't used, is no mistake in its C.
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Wtautological-compare"
+#pragma clang diagnostic ignored "-Wunused-const-variable"
+#pragma clang diagnostic ignored "-Wtautological-constant-compare"
+#pragma clang diagnostic ignored "-Wtautological-constant-out-of-range-compare"
+#elif defined(__GNUC__) && __GNUC__ >= 6
+#pragma GCC diagnostic ignored "-Wtautological-compare"
+#pragma GCC diagnostic ignored "-Wunused-const-variable"
+#pragma GCC diagnostic ignored "-Wbool-compare"
+#pragma GCC diagnostic ignored "-Wtype-limits"
+#endif
+
 #if defined(MOS_COUNT_BLOCKS)
 extern int64_t mos_blocks, mos_block_bytes, mos_blocks_made;
 #endif

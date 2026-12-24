@@ -269,7 +269,7 @@ impl<'a> Pieces<'a> {
         for func in roots {
             let func = crate::analysis::target(cx.program, *func);
             let f = &cx.program.funcs[func];
-            if f.params > 0 || f.is_async || f.owner.is_some() {
+            if f.params > 0 || f.is_async || cx.has_instance(func) {
                 continue;
             }
             self.need(cx, Item::Func(func));

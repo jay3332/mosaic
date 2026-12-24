@@ -1,0 +1,364 @@
+//! One function.
+
+use mosaic_base::{IndexVec, Span, Symbol};
+use mosaic_ir::{CompId, Expr, FuncBody, FuncId, Local, LocalId, PlaceRoot, StmtKind};
+use mosaic_ir::{ExprKind, visit};
+
+use super::{Instance, Lower, Origin};
+use crate::Site;
+use crate::shape::{Shape, plain};
+
+/// A value that is written as a constant.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Known {
+    Int(i64),
+    Float(f32),
+}
+
+/// A value: a text that only computes. Everything that can be noticed has been written before it, as statements.
+#[derive(Clone, Debug)]
+pub(super) struct Val {
+    pub text: String,
+    pub shape: Shape,
+    /// Reads something that can still change.
+    pub varies: bool,
+    pub known: Option<Known>,
+}
+
+impl Val {
+    pub fn new(text: impl Into<String>, shape: Shape) -> Self {
+        Self {
+            text: text.into(),
+            shape,
+            varies: false,
+            known: None,
+        }
+    }
+
+    /// Made of others.
+    pub fn of(text: impl Into<String>, shape: Shape, parts: &[&Self]) -> Self {
+        Self {
+            varies: parts.iter().any(|part| part.varies),
+            ..Self::new(text, shape)
+        }
+    }
+
+    pub fn error() -> Self {
+        Self::new("", Shape::Error)
+    }
+
+    pub fn void() -> Self {
+        Self::new("", Shape::Void)
+    }
+
+    pub fn never() -> Self {
+        Self::new("", Shape::Never)
+    }
+
+    /// Whether there is something to compute with.
+    pub fn is_there(&self) -> bool {
+        !matches!(self.shape, Shape::Error | Shape::Never)
+    }
+
+    /// A name, a member of one, or a constant: writing it twice costs nothing.
+    pub fn is_short(&self) -> bool {
+        self.known.is_some()
+            || self
+                .text
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+    }
+}
+
+/// The function that is being translated.
+pub(super) struct Body<'a, 'l> {
+    pub cx: &'l mut Lower<'a>,
+    pub locals: &'a IndexVec<LocalId, Local>,
+    pub owner: Option<CompId>,
+    /// Shapes of the locals that have been introduced.
+    pub shapes: IndexVec<LocalId, Option<Shape>>,
+    /// Declarations at the start.
+    pub top: String,
+    /// The statements being written.
+    pub out: String,
+    /// Nothing gets here, so nothing is written.
+    pub dead: bool,
+    pub span: Span,
+    /// Constant lists that this function uses, by the function that makes them.
+    pub constants: Vec<(String, String)>,
+    pub rounds: u32,
+    ret: Option<Shape>,
+    /// The first parameter, if its last value is part of the result.
+    this: Option<Shape>,
+    temps: u32,
+}
+
+/// Stands for the result of a function whose result isn't known yet.
+const NO_RESULT: &str = "NO_RESULT";
+
+impl<'a, 'l> Body<'a, 'l> {
+    pub fn new(
+        cx: &'l mut Lower<'a>,
+        locals: &'a IndexVec<LocalId, Local>,
+        owner: Option<CompId>,
+    ) -> Self {
+        Self {
+            cx,
+            locals,
+            owner,
+            shapes: locals.iter().map(|_| None).collect(),
+            top: String::new(),
+            out: String::new(),
+            dead: false,
+            span: Span::default(),
+            constants: Vec::new(),
+            rounds: 0,
+            ret: None,
+            this: None,
+            temps: 0,
+        }
+    }
+
+    /// Whether a function is one that shaders can call. Says so if not.
+    pub fn can_call(cx: &mut Lower<'a>, func: FuncId, span: Span) -> bool {
+        let func = &cx.program.funcs[func];
+        let what = format!("`{}`", func.name);
+        let why = match &func.body {
+            _ if func.is_async => "It can't wait for anything.",
+            _ if !func.generics.is_empty() => "It has type parameters.",
+            _ if func.captures > 0 => "It is a function value.",
+            FuncBody::Extern(..) => "It belongs to a library that isn't written in Mosaic.",
+            FuncBody::None => "It is a function of a service, and shaders can only compute.",
+            FuncBody::Expr(_) | FuncBody::Intrinsic(_) | FuncBody::Kernel(_) => return true,
+        };
+        cx.problem(span, &what, why);
+        false
+    }
+
+    /// Translates everything, and gives the text of the function.
+    pub fn function(
+        mut self,
+        origin: Origin<'a>,
+        params: Vec<Shape>,
+        number: usize,
+    ) -> Option<(Instance, String)> {
+        let problems = self.cx.problems.len();
+        self.this = origin.changes_self.then(|| params[0]);
+        let mut header = Vec::new();
+        let mut copies = String::new();
+        for (i, shape) in params.iter().enumerate() {
+            let local = LocalId(i as u32);
+            self.shapes[local] = Some(*shape);
+            if matches!(shape, Shape::Void | Shape::Never) {
+                continue;
+            }
+            let (ty, name) = (self.cx.shapes.name(*shape).to_owned(), self.name(local));
+            // Parameters can't be changed in WGSL, and lists in them can't be read at a position that isn't constant everywhere.
+            if (origin.changes_self && i == 0) || self.cx.shapes.has_list(*shape) {
+                header.push(format!("{ty} {name}_in"));
+                copies += &format!("{ty} {name} = {name}_in;\n");
+            } else {
+                header.push(format!("{ty} {name}"));
+            }
+        }
+        let value = self.expr(origin.body);
+        if !self.dead {
+            self.leave(&value);
+        }
+        if self.cx.problems.len() > problems {
+            return None;
+        }
+        let ret = self.ret.unwrap_or(Shape::Never);
+        if ret == Shape::Error {
+            return None;
+        }
+        let whole = self.whole(ret);
+        let name = format!("f{number}_{}", plain(origin.name.as_str()));
+        let ty = self.cx.shapes.name(whole).to_owned();
+        let mut text = copies + &self.top + &self.out;
+        // Some languages want to see that every way through ends with a result.
+        let last = text.trim_end().lines().next_back();
+        if ty != "void" && !last.is_some_and(|line| line.starts_with("return ")) {
+            text += &format!("return {NO_RESULT};\n");
+        }
+        text = text.replace(NO_RESULT, &self.cx.shapes.zero(whole));
+        let uses_run = text.contains("RUN") || text.contains("run.");
+        if uses_run {
+            header.insert(0, "RUN".into());
+        }
+        text = format!("{ty} {name}({}) {{\n{text}}}\n", header.join(", "));
+        let instance = Instance {
+            name,
+            params,
+            ret,
+            whole,
+            uses_run,
+            rounds: self.rounds,
+        };
+        Some((instance, text))
+    }
+
+    /// What the function gives in the shader, if it gives `ret` in the program.
+    fn whole(&mut self, ret: Shape) -> Shape {
+        match (self.this, ret) {
+            (Some(this), Shape::Void | Shape::Never) => this,
+            (Some(this), ret) => self.cx.shapes.tuple(vec![this, ret]),
+            (None, ret) => ret,
+        }
+    }
+
+    /// Ends the function with a value.
+    pub fn leave(&mut self, value: &Val) {
+        if value.shape == Shape::Never {
+            return;
+        }
+        let ret = self.same(self.ret.unwrap_or(value.shape), value.shape);
+        self.ret = Some(ret);
+        let whole = self.whole(ret);
+        let text = match (self.this, ret) {
+            (_, Shape::Error) => String::new(),
+            (None, _) => value.text.clone(),
+            (Some(_), Shape::Void) => self.name(LocalId(0)),
+            (Some(_), _) => format!(
+                "make_{}({}, {})",
+                self.cx.shapes.name(whole),
+                self.name(LocalId(0)),
+                value.text
+            ),
+        };
+        // A structure that nothing says anything about is still a value.
+        let text = if text.is_empty() {
+            "return;".into()
+        } else {
+            format!("return {text};")
+        };
+        self.emit(&text);
+        self.dead = true;
+    }
+
+    /// Ends the function after something has stopped.
+    pub fn leave_stopped(&mut self) {
+        self.emit(&format!("return {NO_RESULT};"));
+        self.dead = true;
+    }
+
+    /// The shape of something that is `a` or `b`.
+    pub fn same(&mut self, a: Shape, b: Shape) -> Shape {
+        match (a, b) {
+            (Shape::Error, _) | (_, Shape::Error) => Shape::Error,
+            (Shape::Never, other) | (other, Shape::Never) => other,
+            _ if a == b => a,
+            _ => {
+                let span = self.span;
+                self.cx.problem(
+                    span,
+                    "a list whose number of items changes",
+                    "It has no memory that grows. Everything that can be here needs the same number of items.",
+                );
+                Shape::Error
+            }
+        }
+    }
+
+    /// Writes a statement.
+    pub fn emit(&mut self, line: &str) {
+        if !self.dead {
+            self.out += line;
+            self.out.push('\n');
+        }
+    }
+
+    /// Runs `f` with an empty text, and gives what it wrote, and whether nothing gets to its end.
+    pub fn apart<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (String, bool, T) {
+        let out = std::mem::take(&mut self.out);
+        let dead = self.dead;
+        let result = f(self);
+        let out = std::mem::replace(&mut self.out, out);
+        let ends = std::mem::replace(&mut self.dead, dead);
+        (out, ends, result)
+    }
+
+    pub fn temp(&mut self) -> String {
+        self.temps += 1;
+        format!("t{}", self.temps)
+    }
+
+    /// Puts a value into a variable of its own, so that it is computed here.
+    pub fn pin(&mut self, value: Val) -> Val {
+        match value.shape {
+            Shape::Error | Shape::Never => value,
+            Shape::Void => {
+                if !value.text.is_empty() {
+                    self.emit(&format!("{};", value.text));
+                }
+                Val::void()
+            }
+            shape => {
+                let name = self.temp();
+                self.declare(&name, shape, &value.text);
+                Val::new(name, shape)
+            }
+        }
+    }
+
+    /// Something that can be written more than once.
+    pub fn short(&mut self, value: Val) -> Val {
+        if value.is_short() {
+            value
+        } else {
+            self.pin(value)
+        }
+    }
+
+    pub fn declare(&mut self, name: &str, shape: Shape, text: &str) {
+        let ty = self.cx.shapes.name(shape).to_owned();
+        self.emit(&format!("{ty} {name} = {text};"));
+    }
+
+    /// The name of a local in the shader.
+    pub fn name(&self, local: LocalId) -> String {
+        format!("{}_l{}", plain(self.locals[local].name.as_str()), local.0)
+    }
+
+    /// The number of a new place where the run can stop.
+    pub fn site(&mut self, message: Option<Symbol>) -> String {
+        self.cx.sites.push(Site {
+            span: self.span,
+            message,
+        });
+        format!("{}u", (self.cx.sites.len() - 1) * 8)
+    }
+
+    /// The values of expressions, computed in their order.
+    pub fn operands(&mut self, all: &[&'a Expr]) -> Vec<Val> {
+        let mut values = Vec::with_capacity(all.len());
+        for (i, e) in all.iter().enumerate() {
+            let value = self.expr(e);
+            let changes = value.varies && all[i + 1..].iter().any(|e| changes_locals(e));
+            values.push(if changes { self.pin(value) } else { value });
+        }
+        values
+    }
+}
+
+/// Whether an expression changes a local. What it calls can't.
+pub(super) fn changes_locals(e: &Expr) -> bool {
+    struct Find(bool);
+    impl visit::Visitor for Find {
+        fn expr(&mut self, e: &Expr) {
+            self.0 |= matches!(&e.kind, ExprKind::CallMut(_, _, place, _) if matches!(place.root, PlaceRoot::Local(_)));
+            if !self.0 {
+                visit::read::walk_expr(self, e);
+            }
+        }
+        fn stmt(&mut self, s: &mosaic_ir::Stmt) {
+            self.0 |= matches!(s.kind, StmtKind::Assign(..) | StmtKind::AssignOp(..));
+            if !self.0 {
+                visit::read::walk_stmt(self, s);
+            }
+        }
+    }
+    let mut find = Find(false);
+    visit::Visitor::expr(&mut find, e);
+    find.0
+}

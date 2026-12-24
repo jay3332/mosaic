@@ -5,12 +5,11 @@ use mosaic_ir::Expr;
 
 use super::layout::Look;
 use super::length::Length;
-use super::motion::Transition;
+use super::motion::{Normal, Transition};
 use super::print::two;
 use super::rules::{Classes, split_list};
 use super::slot::{Format, Part, Test};
 use super::state::{Hole, Size, State, Val};
-use super::text::number;
 use super::value::{Longer, case, goes_outward};
 
 const CURSORS: &[&str] = &[
@@ -90,6 +89,10 @@ pub(crate) struct Setting {
     pub is_pressed: bool,
     /// Something in it can show its exit when it is gone, and is placed in it then.
     pub is_left: bool,
+    /// What `enter` and `exit` add to.
+    pub normal: Normal,
+    /// These ask for its opacity.
+    pub says_opacity: bool,
 }
 
 /// Widths of the border.
@@ -125,8 +128,6 @@ pub(crate) fn add(
     copy(PropId::Opacity, "opacity", Format::Number);
     copy(PropId::Cursor, "cursor", Format::Word(CURSORS));
     copy(PropId::Blend, "mix-blend-mode", Format::Word(BLENDS));
-    copy(PropId::Scale, "scale", Format::SignedNumber);
-    copy(PropId::Rotate, "rotate", Format::Degrees);
     copy(PropId::Z, "z-index", Format::Whole);
     copy(PropId::Color, "color", Format::Color);
     copy(PropId::TextAlign, "text-align", Format::Word(TEXT_ALIGNS));
@@ -138,6 +139,19 @@ pub(crate) fn add(
     if kind == NodeKind::Image {
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
     }
+    for (prop, name, format, usual) in [
+        (PropId::Scale, "scale", Format::SignedNumber, "1"),
+        (PropId::Rotate, "rotate", Format::Degrees, "0deg"),
+    ] {
+        if let Some(text) = state.text(prop, format).filter(|text| text != usual) {
+            look.set(name, text);
+        }
+    }
+    let mut copy = |prop: PropId, name: &'static str, format: Format| {
+        if let Some(text) = state.text(prop, format) {
+            look.set(name, text);
+        }
+    };
     if setting.has_tracking {
         copy(PropId::Font, "letter-spacing", Format::Tracking);
     }
@@ -172,6 +186,10 @@ pub(crate) fn add(
     if let Some(selects) = selects {
         look.set("-webkit-user-select", selects);
         look.set("user-select", selects);
+    }
+    if setting.says_opacity {
+        let opacity = state.text(PropId::Opacity, Format::Number);
+        look.set("--fade", opacity.unwrap_or_else(|| "1".into()));
     }
     motion(look, state, setting, enter);
     offset(look, state, setting);
@@ -298,13 +316,12 @@ pub(crate) fn needs_helper(kind: NodeKind, state: &State<'_, '_>) -> bool {
 }
 
 fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
-    if !state.has(PropId::OffsetX) && !state.has(PropId::OffsetY) {
-        return;
-    }
     let text = |prop| state.text(prop, Format::SignedPx).unwrap_or_else(|| "0".into());
     let (x, y) = (text(PropId::OffsetX), text(PropId::OffsetY));
     let x = if setting.can_mirror && x != "0" { format!("calc({x}*var(--dir,1))") } else { x };
-    look.set("translate", if y == "0" { x } else { format!("{x} {y}") });
+    if x != "0" || y != "0" {
+        look.set("translate", if y == "0" { x } else { format!("{x} {y}") });
+    }
 }
 
 /// `animate`, and `enter` where it is an animation of the style sheet. Such a one isn't there for people who want less motion, but for a fade.
@@ -328,13 +345,13 @@ fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Opti
         return;
     };
     let sideways = state.place.parent.has(Classes::ROW);
-    if let Some(frames) = transition.keyframes(setting.can_mirror, sideways) {
+    let normal = &setting.normal;
+    if let Some(frames) = transition.keyframes(normal, setting.can_mirror, sideways) {
         let name = state.read.mark(Hole::Keyframes(frames));
         look.set("animation", format!("{} {name}", transition.animation()));
     }
-    if transition.repeats == 0 && transition.opacity != 1.0 {
-        let frames = format!("0%{{opacity:{}}}", number(transition.opacity));
-        let name = state.read.mark(Hole::Keyframes(frames));
+    if let Some(opacity) = transition.opacity(normal).filter(|_| transition.repeats == 0) {
+        let name = state.read.mark(Hole::Keyframes(format!("0%{{opacity:{opacity}}}")));
         look.set(LESS_MOTION, format!("{} {name}", transition.animation()));
     }
 }

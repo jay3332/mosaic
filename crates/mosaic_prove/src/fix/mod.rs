@@ -16,7 +16,7 @@ use mosaic_ir::{Attr, Code, CompId, Const, ExprKind, Program, TokenId};
 use crate::answer::{Fact, Refutation, Shown, Side, ViewBox};
 use crate::check::Places;
 use crate::prove::{Assumed, Prover};
-use change::{Change, apply, name_of_string};
+use change::{Change, apply, is_string, name_of_string};
 use text::Written;
 
 /// How many fixes are offered.
@@ -27,6 +27,9 @@ const MOST_TRIED: usize = 16;
 
 /// Steps that the solver may take for one question about a change. A fix that is hard to prove isn't worth the wait.
 const STEPS: u64 = 200_000;
+
+/// The most texts for which it is tried to change only one.
+const MOST_ALONE: usize = 4;
 
 /// The most texts that are changed together.
 const MOST_TOGETHER: usize = 6;
@@ -127,7 +130,9 @@ pub(crate) fn fixes(
 /// Whether a changed program says what is wanted.
 fn helps(prover: &Prover<'_>, wanted: &Wanted<'_>, changes: &[(String, Change)]) -> bool {
     let mut program = prover.program.clone();
-    for (view, change) in changes {
+    // Strings become a `Text` of their own, which would give the others new numbers.
+    let (strings, others): (Vec<_>, _) = changes.iter().partition(|(view, _)| is_string(view));
+    for (view, change) in others.into_iter().chain(strings) {
         if !apply(&mut program, wanted.comp, view, change) {
             return false;
         }
@@ -160,10 +165,31 @@ struct Search<'a> {
     r: &'a Refutation,
 }
 
+/// What a refutation is about.
+struct Involved<'b> {
+    /// The views that it names, then the others, the nearest first.
+    views: Vec<&'b ViewBox>,
+    /// How many of them it names.
+    main: usize,
+    /// Where one sticks out.
+    side: Option<Side>,
+}
+
+/// Keeps the first of each. Returns how many there are.
+fn without_repeats(views: &mut Vec<&ViewBox>) -> usize {
+    let mut seen: Vec<&str> = Vec::new();
+    views.retain(|view| {
+        let is_new = !seen.contains(&&*view.path);
+        seen.push(&view.path);
+        is_new
+    });
+    views.len()
+}
+
 impl Search<'_> {
     /// Changes to try, the most usual remedies first.
     fn candidates(&self) -> Vec<Candidate> {
-        let (views, side) = self.involved();
+        let Involved { views, main, side } = self.involved();
         let targets = self.targets(&views);
         let sideways = !matches!(side, Some(Side::Top | Side::Bottom));
         let upright = !matches!(side, Some(Side::Start | Side::End));
@@ -191,7 +217,7 @@ impl Search<'_> {
                 one(text, Change::MayBeNarrow, title)
             }));
         }
-        all.extend(texts.iter().skip(1).map(|text| ellipsis(text)));
+        all.extend(texts.iter().take(MOST_ALONE).skip(1).map(|text| ellipsis(text)));
         if (2..=MOST_TOGETHER).contains(&texts.len()) {
             let each = texts.iter().map(|text| ellipsis(text));
             all.push(each.collect::<Option<Vec<_>>>().map(|each| {
@@ -231,21 +257,21 @@ impl Search<'_> {
                 }
                 false
             };
-            target.is_own && views.iter().any(|view| is_around(view))
+            target.is_own && views[..main].iter().any(|view| is_around(view))
         });
         let around: Vec<_> = around.collect();
-        for target in &around {
-            if sideways && target.kind == "Row" {
-                let title = "continue on the next line: `Flow` instead of `Row`".to_owned();
-                all.push(one(target, Change::Flow, title));
-            }
-        }
         for target in &around {
             for (what, props) in [("gap", GAP), ("pad", PAD), ("pad_x", PAD_X)] {
                 if let Some((token, name)) = self.smaller(target, props) {
                     let title = format!("use a smaller `{what}` for the `{}`: `{name}`", target.kind);
                     all.push(one(target, Change::Token(props, token), title));
                 }
+            }
+        }
+        for target in &around {
+            if sideways && target.kind == "Row" {
+                let title = "continue on the next line: `Flow` instead of `Row`".to_owned();
+                all.push(one(target, Change::Flow, title));
             }
         }
         for target in &around {
@@ -266,8 +292,8 @@ impl Search<'_> {
         all.into_iter().flatten().collect()
     }
 
-    /// The views that a refutation is about, the most important first, and the side where one sticks out.
-    fn involved(&self) -> (Vec<&ViewBox>, Option<Side>) {
+    /// The views that a refutation is about.
+    fn involved(&self) -> Involved<'_> {
         let boxes = &self.r.boxes;
         let find = |path: &str| Places::find(boxes, path);
         let mut views: Vec<&ViewBox> = Vec::new();
@@ -290,30 +316,23 @@ impl Search<'_> {
                 _ => {}
             }
         }
+        if views.is_empty() {
+            views.extend(boxes);
+        }
+        let main = without_repeats(&mut views);
         let mut near = Vec::new();
         for view in &views {
-            let at = boxes.iter().position(|b| b.path == view.path);
-            // What is inside of it, then what is beside it with what is inside of that.
-            for around in [at, view.parent].into_iter().flatten() {
+            // What is inside of it, then what is beside it with what is inside of that, and so on.
+            let mut at = boxes.iter().position(|b| b.path == view.path);
+            while let Some(around) = at {
                 near.extend(boxes.iter().filter(|b| self.is_inside(b, around)));
+                at = boxes[around].parent;
+                near.extend(at.map(|parent| &boxes[parent]));
             }
-            let mut parent = view.parent;
-            while let Some(at) = parent {
-                near.push(&boxes[at]);
-                parent = boxes[at].parent;
-            }
-        }
-        if views.is_empty() {
-            near.extend(boxes);
         }
         views.extend(near);
-        let mut seen: Vec<&str> = Vec::new();
-        views.retain(|view| {
-            let is_new = !seen.contains(&&*view.path);
-            seen.push(&view.path);
-            is_new
-        });
-        (views, side)
+        without_repeats(&mut views);
+        Involved { views, main, side }
     }
 
     fn is_inside(&self, view: &ViewBox, around: usize) -> bool {

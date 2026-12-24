@@ -4,7 +4,7 @@
 //! all windows share it as far as possible. A [`Window`] shows pictures.
 //!
 //! On Linux and BSD this uses EGL, for X11 and for Wayland; on Windows a copy of ANGLE next to the program, or WGL. In
-//! browsers, the page has one canvas, which `web/gl.js` connects to the program. On macOS and iOS there is nothing yet.
+//! browsers, the page has one canvas, which `web/gl.js` connects to the program. On macOS and iOS it is Metal.
 
 #[cfg(any(windows, all(unix, not(target_vendor = "apple"))))]
 mod egl;
@@ -32,6 +32,9 @@ use platform::{Context, Surface};
 
 /// Frames that are remembered, for windows whose buffers come back. They have two to four of them.
 const HISTORY: usize = 4;
+
+#[cfg(target_vendor = "apple")]
+pub(crate) use metal::Screen;
 
 /// What makes contexts on this platform.
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -66,15 +69,14 @@ impl std::error::Error for Lost {}
 /// Whether it is worth trying: a quick look that finds computers which certainly have no graphics processor, because loading
 /// a driver that is only software takes time and memory. [`Info::software`] is what really tells.
 pub fn has_processor() -> bool {
-    if cfg!(any(
-        windows,
-        target_vendor = "apple",
-        target_os = "android",
-        target_arch = "wasm32"
-    )) {
+    #[cfg(target_vendor = "apple")]
+    return metal::exists();
+    #[cfg(not(target_vendor = "apple"))]
+    if cfg!(any(windows, target_os = "android", target_arch = "wasm32")) {
         return true;
     }
     // Everything with a free driver, NVIDIA's own driver, and Linux inside of Windows.
+    #[cfg(not(target_vendor = "apple"))]
     ["/dev/dri", "/dev/nvidiactl", "/dev/dxg"]
         .iter()
         .any(|path| std::path::Path::new(path).exists())
@@ -145,10 +147,12 @@ impl Gpu {
         }
         // SAFETY: the context is current now, and before everything else that uses the device. Functions are looked up by
         // their names in the driver that it comes from.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
         let device = unsafe { crate::Gl::load(&mut |name| context.find(name)) }?;
         #[cfg(target_arch = "wasm32")]
         let device = crate::Gl::web()?;
+        #[cfg(target_vendor = "apple")]
+        let device = context.metal()?;
         let renderer = Renderer::new(wrap(Box::new(device)))?;
         Ok(Self(Rc::new(RefCell::new(Inner {
             renderer: Some(renderer),
@@ -258,6 +262,8 @@ pub struct Window {
     parts: Vec<IRect>,
     /// The picture, for windows whose buffers don't keep theirs.
     kept: Option<(Texture, (u32, u32))>,
+    /// Whether the last picture is only there, and not in the window.
+    behind: bool,
 }
 
 impl Window {
@@ -284,7 +290,14 @@ impl Window {
             history: Vec::new(),
             parts: Vec::new(),
             kept: None,
+            behind: false,
         })
+    }
+
+    /// Whether the last frame couldn't be shown because the display still uses all those before it. Then
+    /// [`paint`](Self::paint) has to be called again soon, even if nothing changes.
+    pub fn is_behind(&self) -> bool {
+        self.behind
     }
 
     /// The graphics processor.
@@ -297,7 +310,8 @@ impl Window {
     /// Only `changed` differs from the last frame, but `draw` may be asked for more, because the buffer may be an older
     /// one: [`Painter::clip_bounds`](mosaic_paint::Painter::clip_bounds) tells how much. After the size has changed, that
     /// is always everything. It is called again if something that blurs its backdrop would have been cut. What isn't
-    /// painted is transparent. If nothing has changed, nothing happens.
+    /// painted is transparent. If nothing has changed, nothing happens. Some windows can't have more pixels than
+    /// [`Info::max_texture`](crate::Info::max_texture) in a row or column; the rest of them stays empty.
     ///
     /// # Errors
     /// If the context is gone. Then this and the [`Gpu`] have to be made again.
@@ -311,9 +325,19 @@ impl Window {
         if width == 0 || height == 0 {
             return Ok(Stats::default());
         }
+        let (width, height) = if self.surface.has_ages() {
+            (width, height)
+        } else {
+            // The picture is a texture.
+            let gpu = self.gpu.0.borrow();
+            let most = gpu.renderer.as_ref().ok_or(Lost)?.info().max_texture;
+            (width.min(most), height.min(most))
+        };
         let all = IRect::new(0, 0, width as i32, height as i32);
         let resized = self.size != (width, height);
-        if !resized && changed.iter().all(|r| r.intersect(&all).is_empty()) {
+        #[cfg(target_vendor = "apple")]
+        let resized = resized || self.surface.is_rescaled();
+        if !resized && !self.behind && changed.iter().all(|r| r.intersect(&all).is_empty()) {
             return Ok(Stats::default());
         }
         // The oldest one makes room.
@@ -380,6 +404,14 @@ impl Window {
                 now.clear();
                 now.push(whole);
             }
+            if parts.is_empty() {
+                // Only the last picture is missing, of which there is a copy.
+                let area = all.intersect(&whole);
+                renderer.device().copy(target, area, window, (0, 0));
+                #[cfg(target_vendor = "apple")]
+                renderer.device().submit();
+                return surface.show(&[whole], real.1).then(Stats::default);
+            }
             renderer.record(width, height, parts, draw);
             if !moved {
                 renderer.complete(&mut now, &all);
@@ -403,8 +435,20 @@ impl Window {
                 let area = all.intersect(&whole);
                 renderer.device().copy(target, area, window, (0, 0));
             }
+            // What shows windows with Metal is a command like all others.
+            #[cfg(target_vendor = "apple")]
+            {
+                renderer.device().submit();
+                if renderer.device().is_lost() {
+                    return None;
+                }
+            }
             surface.show(&now, real.1).then_some(stats)
         });
+        #[cfg(target_vendor = "apple")]
+        {
+            self.behind = surface.has_missed();
+        }
         history.insert(0, now);
         shown?.ok_or(Lost)
     }

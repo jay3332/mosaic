@@ -13,7 +13,7 @@ use crate::types::Wanted;
 
 impl Wanted {
     /// Whether a declaration can stand where this is wanted.
-    fn accepts(self, def: Def) -> bool {
+    pub fn accepts(self, def: Def) -> bool {
         match self {
             Self::Type => matches!(def, Def::Type(_)),
             Self::Trait => matches!(def, Def::Trait(_)),
