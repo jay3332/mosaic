@@ -11,6 +11,11 @@ impl<'v, 'a> Body<'v, 'a> {
                 if f.inout_self {
                     self.error(e, "a function that changes `self` needs a place");
                 }
+                if values.len() == f.params as usize + 1 {
+                    self.call_on_service(e, f, &values[0]);
+                    self.call(e, f, args, &values[1..], 0);
+                    return;
+                }
                 self.callable(e, *func);
                 self.call(e, f, args, values, 0);
             }
@@ -154,6 +159,15 @@ impl<'v, 'a> Body<'v, 'a> {
             self.error(e, "a function without behavior is called directly");
         }
         self.same_instance(e, f);
+    }
+
+    /// A function of a service implementation, called on a value of it.
+    fn call_on_service(&mut self, e: &Expr, f: &Func, service: &'a Expr) {
+        self.expr(service);
+        let fine = matches!((self.ty(service.ty), f.owner), (Ty::Service(_, comp), Some((owner, BlockId(0)))) if *comp == owner);
+        if !fine {
+            self.error(e, "the wrong number of arguments");
+        }
     }
 
     /// A function that runs in an instance can only be used from that instance, where its cells exist.

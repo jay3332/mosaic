@@ -508,6 +508,10 @@ impl<'a> Body<'a> {
             ExprKind::Call(_, _, args) | ExprKind::CallValue(_, args) => args,
             _ => &[],
         };
+        // A call on a value of a service implementation runs elsewhere.
+        if args.len() > self.cx.program.funcs[func].params as usize {
+            return self.hoist(e);
+        }
         let Some(Inlined { locals, body }) = self.inlined(func, args, captures.is_some()) else {
             return self.hoist(e);
         };

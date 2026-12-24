@@ -395,6 +395,11 @@ impl<'a> Scan<'a> {
     }
 }
 
+/// Whether values of this type are instances of a service implementation, whose fields are cells.
+pub(crate) fn is_service(program: &Program, ty: TyId) -> bool {
+    matches!(program.types.get(ty), Ty::Service(..))
+}
+
 /// Whether a function value is taken out of a cell.
 fn from_cell(e: &Expr) -> bool {
     let mut found = false;
@@ -408,6 +413,16 @@ impl Visitor for Scan<'_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Cell(id) => self.read(*id),
+            // A cell of another instance, which may be different the next time.
+            ExprKind::Field(of, _) if is_service(self.program, of.ty) => {
+                self.direct.impure = true;
+            }
+            // On a value of a service implementation: another instance, with cells of its own.
+            ExprKind::Call(func, _, args)
+                if args.len() > self.program.funcs[*func].params as usize =>
+            {
+                self.direct.impure = true;
+            }
             ExprKind::Call(func, _, args) => {
                 self.call(*func);
                 // Not awaiting the call starts a task, and awaiting it waits.

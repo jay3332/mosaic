@@ -361,7 +361,11 @@ impl<'a> Eval<'a> {
         let mut trap = |r: std::result::Result<i128, c::Stop>| {
             r.map(Value::Int).map_err(|_| {
                 let is_division = matches!(op, Div | Rem) && is_zero;
-                *why = Some(if is_division { Why::DividesByZero } else { Why::Overflow });
+                *why = Some(if is_division {
+                    Why::DividesByZero
+                } else {
+                    Why::Overflow
+                });
                 Stop::Trap
             })
         };

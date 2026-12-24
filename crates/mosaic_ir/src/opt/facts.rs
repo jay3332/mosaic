@@ -249,10 +249,14 @@ impl Facts {
                 (stops || never_stops(program, *op, a.ty)) && ends(a) && ends(b)
             }
             ExprKind::And(a, b) | ExprKind::Or(a, b) => ends(a) && ends(b),
-            ExprKind::Convert(_, a)
-            | ExprKind::Field(a, _)
-            | ExprKind::Some(a)
-            | ExprKind::Json(_, a) => ends(a),
+            ExprKind::Field(a, i) => {
+                let never_fails = match program.types.get(a.ty) {
+                    Ty::Service(_, comp) => !self.failing.cells[*comp].contains(*i as usize),
+                    _ => true,
+                };
+                (stops || never_fails) && ends(a)
+            }
+            ExprKind::Convert(_, a) | ExprKind::Some(a) | ExprKind::Json(_, a) => ends(a),
             ExprKind::Struct(parts)
             | ExprKind::Tuple(parts)
             | ExprKind::Variant(_, parts)

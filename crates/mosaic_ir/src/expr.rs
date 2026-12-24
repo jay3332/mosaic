@@ -99,7 +99,7 @@ pub enum ExprKind {
 
     /// Every field, in declaration order.
     Struct(Vec<Expr>),
-    /// `a.field`, also tuple parts.
+    /// `a.field`, also tuple parts. For a value of type [`crate::Ty::Service`], the number is that of a cell of the implementation.
     Field(Box<Expr>, u32),
     /// `(a, b)`
     Tuple(Vec<Expr>),
@@ -117,6 +117,9 @@ pub enum ExprKind {
     Concat(Vec<Expr>),
 
     /// A call with every argument. Type arguments are empty after `mono`.
+    ///
+    /// For a function of a service implementation called on a value of it, as in `clock.advance(1s)` with a `TestClock`, that value
+    /// (of type [`crate::Ty::Service`]) is one more argument, in front of the others. The function runs in that instance.
     Call(FuncId, Vec<TyId>, Vec<Expr>),
     /// Calls a function whose first parameter is changed in place ([`crate::Func::inout_self`]): a `mutating func`.
     /// The positions in the path are evaluated once, before the arguments; the value is read after them.

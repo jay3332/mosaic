@@ -803,6 +803,86 @@ fn unused_functions_stay_when_asked_for() {
     assert_eq!(names(opt(make_program(), &keep)), ["unused"]);
 }
 
+/// Another instance has cells of its own, which its functions change.
+#[test]
+fn reads_of_a_service_stay_in_order() {
+    let mut b = Builder::new();
+    // service Clock { state time: int; func advance() { time += 1 }; computed inverse = 1 / time }
+    let advance = b.declare("clock.advance", &[], T::VOID);
+    let service = b.program.services.push(Service {
+        name: "clock".into(),
+        span: Span::default(),
+        methods: vec![advance],
+        cells: vec![],
+        default: Some(CompId(0)),
+    });
+    let comp = b.component("Clock");
+    // Nobody reads this one, so the others get new numbers.
+    b.state(comp, "unused", int(0));
+    let time = b.state(comp, "time", int(0));
+    let inverse = b.code(|_| binary(BinaryOp::Div, int(1), cell(time, T::INT)));
+    b.cell(comp, "inverse", T::INT, CellKind::Computed(inverse));
+    let advance = b.method(comp, ROOT, "advance", &[], T::VOID, |_| {
+        steps(vec![assign_cell(time, add(cell(time, T::INT), int(1)))])
+    });
+    b.program.comps[comp].kind = CompKind::Service;
+    b.program.comps[comp].implements = Some(Implements {
+        service,
+        methods: vec![advance],
+        cells: vec![],
+    });
+    let clock = b.ty(Ty::Service(service, comp));
+    let made = || make(ExprKind::MakeService(comp, vec![]), clock);
+    let read = |of: Expr, i| make(ExprKind::Field(Box::new(of), i), T::INT);
+    let call = |of: Expr| make(ExprKind::Call(advance, vec![], vec![of]), T::VOID);
+
+    b.func("directly", &[], T::INT, |f| {
+        let (clock, start) = f.bind("clock", made());
+        let (before, bind) = f.bind("before", read(f.get(clock), 1));
+        block(
+            vec![start, bind, discard(call(f.get(clock)))],
+            f.get(before),
+        )
+    });
+    // The same through a function that is too large to be put in place.
+    let get = b.func("get", &[("clock", clock)], T::INT, |f| {
+        let mut stmts = vec![];
+        let (sum, declare) = f.var("sum", int(0));
+        stmts.push(declare);
+        for _ in 0..200 {
+            stmts.push(assign_op(BinaryOp::Add, sum, read(f.param(0), 1)));
+        }
+        block(stmts, f.get(sum))
+    });
+    b.func("through", &[], T::INT, |f| {
+        let (clock, start) = f.bind("clock", made());
+        let (before, bind) = f.bind("before", f.call(get, vec![f.get(clock)]));
+        block(
+            vec![start, bind, discard(call(f.get(clock)))],
+            f.get(before),
+        )
+    });
+    // Nobody wants the value, but the division stops the program.
+    b.func("stops", &[], T::VOID, |f| {
+        let (clock, start) = f.bind("clock", made());
+        steps(vec![
+            start,
+            discard(read(f.get(clock), 2)),
+            discard(read(f.get(clock), 1)),
+        ])
+    });
+    let after = run(b.finish(), &keeping());
+    assert_eq!(
+        body(&after, "directly"),
+        "{\n  let clock = make Clock()\n  let before = clock.0\n  advance#1(clock)\n  before\n}"
+    );
+    assert_eq!(
+        body(&after, "through"),
+        "{\n  let clock = make Clock()\n  let before = get#3(clock)\n  advance#1(clock)\n  before\n}"
+    );
+    assert_eq!(body(&after, "stops"), "{\n  make Clock().1\n}");
+}
+
 /// Deep nesting must not make anything take quadratic time or more.
 #[test]
 fn long_code_is_fast_enough() {

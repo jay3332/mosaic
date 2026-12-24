@@ -471,7 +471,7 @@ impl<'a> Validator<'a> {
                 let cell = &decl.cells[prop.cell];
                 let given = pattern
                     .split('/')
-                    .any(|part| part.strip_prefix(':') == Some(cell.name.as_str()));
+                    .any(|part| part.strip_prefix([':', '*']) == Some(cell.name.as_str()));
                 self.ensure(prop.default.is_some() || given, || {
                     format!("route {pattern:?} doesn't give `{}`", cell.name)
                 });

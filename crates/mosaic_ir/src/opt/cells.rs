@@ -6,7 +6,7 @@ use super::facts::Facts;
 use super::value::{Value, from_expr, is_constant};
 use crate::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Expr,
-    ExprKind, Func, FuncBody, FuncId, Program, Provided, View,
+    ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -225,6 +225,8 @@ pub(super) fn remove_unused(program: &mut Program, facts: &Facts) {
     let open = open_comps(program);
     // A property can only go when nothing that computes it for any use could be noticed.
     let needed = needed_props(program, facts);
+    let services = service_types(program);
+    let read_elsewhere = read_elsewhere(program, &services);
     let mut by_block: IndexVec<CompId, Vec<Vec<&Func>>> = program
         .comps
         .iter()
@@ -254,6 +256,9 @@ pub(super) fn remove_unused(program: &mut Program, facts: &Facts) {
             live.block_id(&BlockId(0));
         }
         members(&mut live, comp);
+        for cell in read_elsewhere[id].iter() {
+            live.cell(&CellId::new(cell));
+        }
         for prop in &comp.props {
             if open.contains(id.index()) || needed[id].contains(prop.cell.index()) {
                 live.cell(&prop.cell);
@@ -308,10 +313,46 @@ pub(super) fn remove_unused(program: &mut Program, facts: &Facts) {
     }
     let mut rename = Rename {
         renamed: &renamed,
+        services: &services,
         inside: None,
         next: 0,
     };
     write::walk_program(&mut rename, program);
+}
+
+/// For every type, which component its values are instances of, if they are services.
+fn service_types(program: &Program) -> Vec<Option<CompId>> {
+    let mut comps = vec![None; program.types.len()];
+    for (id, ty) in program.types.iter() {
+        if let Ty::Service(_, comp) = ty {
+            comps[id.index()] = Some(*comp);
+        }
+    }
+    comps
+}
+
+/// Cells of services that are read through a value, as in `clock.time`.
+fn read_elsewhere(program: &Program, services: &[Option<CompId>]) -> IndexVec<CompId, BitSet> {
+    struct Read<'a> {
+        services: &'a [Option<CompId>],
+        cells: IndexVec<CompId, BitSet>,
+    }
+    impl Visitor for Read<'_> {
+        fn expr(&mut self, e: &Expr) {
+            if let ExprKind::Field(of, cell) = &e.kind
+                && let Some(comp) = self.services[of.ty.index()]
+            {
+                self.cells[comp].insert(*cell as usize);
+            }
+            read::walk_expr(self, e);
+        }
+    }
+    let mut read = Read {
+        services,
+        cells: program.comps.iter().map(|_| BitSet::new()).collect(),
+    };
+    read::walk_program(&mut read, program);
+    read.cells
 }
 
 /// Visits everything about a component except cells and blocks.
@@ -438,6 +479,7 @@ fn shrink(comp: &mut Component, names: &Renamed) {
 
 struct Rename<'a> {
     renamed: &'a IndexVec<CompId, Option<Renamed>>,
+    services: &'a [Option<CompId>],
     /// The component whose code this is.
     inside: Option<CompId>,
     next: u32,
@@ -502,6 +544,13 @@ impl VisitorMut for Rename<'_> {
             ExprKind::Render(render) => {
                 let comp = render.comp;
                 render.props.retain(|(cell, _)| self.has(comp, *cell));
+            }
+            ExprKind::Field(of, i) => {
+                if let Some(comp) = self.services[of.ty.index()] {
+                    let mut cell = CellId(*i);
+                    self.foreign_cell(comp, &mut cell);
+                    *i = cell.0;
+                }
             }
             _ => {}
         }

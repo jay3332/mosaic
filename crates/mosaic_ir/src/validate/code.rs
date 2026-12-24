@@ -371,6 +371,11 @@ impl<'v, 'a> Body<'v, 'a> {
                         .get(i)
                         .map(|f| (f.ty, Env::of(args))),
                     Ty::Tuple(parts) => parts.get(i).map(|t| (*t, Env::SAME)),
+                    Ty::Service(_, comp) => program.comps[*comp]
+                        .cells
+                        .raw
+                        .get(i)
+                        .map(|cell| (cell.ty, Env::SAME)),
                     Ty::Error | Ty::Never => return,
                     _ => None,
                 };

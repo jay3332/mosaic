@@ -2,6 +2,9 @@
 //!
 //! [`crate::FuncBody::Intrinsic`] names one as `type.function` with the type's name as in source, `list.push` and `List.push` being the
 //! same, or just `function` outside of a type.
+//!
+//! One of them isn't in the standard library: `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing.
+//! The component `Router` is a slot with `router.view(router.path)`.
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,6 +94,7 @@ const TOTAL: &[&str] = &[
     "map.remove",
     "map.values",
     "oklch",
+    "router.view",
     "saturating_add",
     "saturating_sub",
     "set.contains",

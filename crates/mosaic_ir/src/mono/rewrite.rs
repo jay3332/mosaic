@@ -4,8 +4,8 @@ use mosaic_base::Span;
 
 use super::{App, Args, Dimension, Explore, JsonOp, Mono, Service, Token};
 use crate::{
-    CellId, Code, CompId, ContextId, Expr, ExprKind, ExternId, Func, FuncId, GlobalId, KernelId,
-    LocalId, RefinedId, ServiceId, Stmt, StmtKind, Ty, TyId, View,
+    CellId, Code, CompId, ContextId, Expr, ExprKind, ExternId, Func, FuncId, GlobalId, Iter,
+    KernelId, LocalId, RefinedId, ServiceId, Stmt, StmtKind, Ty, TyId, View,
     visit::{VisitorMut, write},
 };
 
@@ -91,6 +91,13 @@ impl<'m, 'a> Rewrite<'m, 'a> {
         for (service, provided) in &mut app.provides {
             self.service_id(service);
             self.provided(provided);
+        }
+    }
+
+    /// Makes the type of the items of a loop through a map, which nothing else may mention.
+    fn entries(&mut self, ty: TyId) {
+        if let Ty::Map(key, value) = *self.m.new.types.get(ty) {
+            self.m.new.types.intern(Ty::Tuple(vec![key, value]));
         }
     }
 
@@ -274,6 +281,13 @@ impl VisitorMut for Rewrite<'_, '_> {
         {
             self.rendered.push((*id, value.ty));
         }
+        if let StmtKind::For {
+            iter: Iter::Value(value),
+            ..
+        } = &s.kind
+        {
+            self.entries(value.ty);
+        }
     }
 
     fn view(&mut self, block: crate::BlockId, view: &mut View) {
@@ -284,6 +298,9 @@ impl VisitorMut for Rewrite<'_, '_> {
             _ => {}
         }
         write::walk_view(self, block, view);
+        if let View::For { iter, .. } = view {
+            self.entries(iter.expr.ty);
+        }
         self.at = outside;
     }
 }

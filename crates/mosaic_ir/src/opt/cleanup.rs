@@ -8,6 +8,7 @@ use super::shape::{binds, block, each_operand, has_defer, has_only_operands, tak
 use crate::{
     Expr, ExprKind, Iter, Local, LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Stmt,
     StmtKind, TyId, UnaryOp,
+    effects::is_service,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -79,7 +80,12 @@ impl Clean<'_> {
                 self.1 &= !self.0.changes || (func.reads.is_empty() && func.needs.is_empty());
             }
             fn expr(&mut self, e: &Expr) {
-                self.1 &= !matches!(e.kind, ExprKind::ServiceCell(..)) || !self.0.changes;
+                let elsewhere = match &e.kind {
+                    ExprKind::ServiceCell(..) => true,
+                    ExprKind::Field(of, _) => is_service(self.2, of.ty),
+                    _ => false,
+                };
+                self.1 &= !elsewhere || !self.0.changes;
                 if self.1 {
                     read::walk_expr(self, e);
                 }
@@ -268,11 +274,12 @@ impl Clean<'_> {
             | ExprKind::Variant(..)
             | ExprKind::List(_)
             | ExprKind::Some(_)
-            | ExprKind::Field(..)
             | ExprKind::Convert(..)
             | ExprKind::Concat(_)
             | ExprKind::Closure(..)
             | ExprKind::Unary(UnaryOp::Not, _) => true,
+            // Reading a cell of a service can stop the program.
+            ExprKind::Field(of, _) => !is_service(self.cx.program, of.ty),
             ExprKind::Is(_, p) => !binds(p),
             ExprKind::Binary(op, a, _) => never_stops(self.cx.program, *op, a.ty),
             ExprKind::If(_, then, or_else) => {
