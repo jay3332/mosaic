@@ -224,9 +224,7 @@ impl<'a> Body<'_, 'a> {
         let value = self.bound_value(value, ty);
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
-        if let PatternKind::Name(name) = &pattern.kind
-            && self.case_named(found, *name).is_none()
-        {
+        if let PatternKind::Name(name) = &pattern.kind {
             let name = Ident {
                 name: *name,
                 span: pattern.span,

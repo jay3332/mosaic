@@ -1,6 +1,6 @@
 //! Patterns: which names they bind, and what they match.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, EnumId, ExprKind, Pattern, PatternVar, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
@@ -30,6 +30,8 @@ pub(super) struct Lowered {
 /// Names that a pattern has bound so far.
 struct Names {
     role: Role,
+    /// It is fine if the pattern doesn't match.
+    can_fail: bool,
     /// The whole pattern.
     whole: Span,
     bound: Vec<Bound>,
@@ -43,6 +45,13 @@ struct Bound {
     ty: TyId,
     place: PatternVar,
     var: VarId,
+}
+
+impl Names {
+    /// Whether a word without a dot is a case there: at the top of an arm or after `is`.
+    fn is_case_place(&self, top: bool) -> bool {
+        top && matches!(self.role, Role::Arm | Role::Test(_))
+    }
 }
 
 impl Checker<'_> {
@@ -105,6 +114,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Lowered {
         let mut names = Names {
             role,
+            can_fail: opens,
             whole: p.span,
             bound: Vec::new(),
             first: None,
@@ -131,7 +141,7 @@ impl<'a> Body<'_, 'a> {
                 (Pattern::None, PatKind::None)
             }
             PatternKind::Or(all) => {
-                self.alternatives(all, names, |s, p, names| s.opened(p, ty, names))
+                self.alternatives(all, ty, true, names, |s, p, names| s.opened(p, ty, names))
             }
             _ => {
                 let (ir, kind) = self.one(p, inner, true, names);
@@ -158,7 +168,8 @@ impl<'a> Body<'_, 'a> {
                 return self.name_or_case(name, ty, top, names);
             }
             PatternKind::Or(all) => {
-                return self.alternatives(all, names, |s, p, names| s.one(p, ty, top, names));
+                return self
+                    .alternatives(all, ty, top, names, |s, p, names| s.one(p, ty, top, names));
             }
             _ => {}
         }
@@ -178,6 +189,13 @@ impl<'a> Body<'_, 'a> {
         }
         match &p.kind {
             PatternKind::Case { path, name, args } => {
+                if path.is_none()
+                    && name.span.start == p.span.start
+                    && !names.is_case_place(top)
+                    && matches!(self.c.kind(base), Ty::Enum(..))
+                {
+                    self.missing_dot(*name, &[name.span]);
+                }
                 self.case_pattern(p, path.as_ref(), *name, args.as_deref(), base, names)
             }
             PatternKind::Literal(e) => self.literal(e, base),
@@ -235,28 +253,100 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return (Pattern::Any, PatKind::Any);
         }
-        let below = self.c.below_optionals(self.c.underlying(ty));
-        let below = self.c.underlying(below);
-        if let Ty::Enum(id, _) = *self.c.kind(below) {
-            if let Some(case) = self.case_of(id, name.name) {
-                self.refer_case(id, case, name.span);
-                let (mut ir, mut kind) = self.any_payload(id, case);
-                let mut at = self.c.underlying(ty);
-                while let Ty::Optional(inner) = *self.c.kind(at) {
-                    (ir, kind) = some(name.span, ir, kind);
-                    at = self.c.underlying(inner);
-                }
-                return (ir, kind);
+        let is_case_place = names.is_case_place(top);
+        let found = self.enum_case(ty, name.name);
+        if let Some((id, case)) = found {
+            // Nothing could use a name there, so it is meant as the case.
+            let is_test = matches!(names.role, Role::Test(_));
+            if is_test && !is_case_place {
+                self.missing_dot(name, &[name.span]);
             }
-            if top && names.role == Role::Arm {
+            if is_test || is_case_place {
+                return self.bare_case(id, case, ty, name.span);
+            }
+        } else if top && names.role == Role::Arm {
+            let below = self.c.below_optionals(self.c.underlying(ty));
+            let below = self.c.underlying(below);
+            if let Ty::Enum(id, _) = *self.c.kind(below) {
                 self.unknown_case(id, below, name);
                 return (Pattern::Any, PatKind::Any);
             }
         }
-        match self.bind(name, ty, names) {
-            Some(var) => (Pattern::Bind(var), PatKind::Any),
+        match self.bind(name, ty, top, names) {
+            Some(var) => {
+                if found.is_some()
+                    && names.can_fail
+                    && let Some(bound) = names.bound.last()
+                {
+                    self.vars[bound.var].like_case = true;
+                }
+                (Pattern::Bind(var), PatKind::Any)
+            }
             None => (Pattern::Any, PatKind::Any),
         }
+    }
+
+    /// A case that is written as a single word.
+    fn bare_case(&mut self, id: EnumId, case: u32, ty: TyId, span: Span) -> (Pattern, PatKind) {
+        self.refer_case(id, case, span);
+        let (mut ir, mut kind) = self.any_payload(id, case);
+        let mut at = self.c.underlying(ty);
+        while let Ty::Optional(inner) = *self.c.kind(at) {
+            (ir, kind) = some(span, ir, kind);
+            at = self.c.underlying(inner);
+        }
+        (ir, kind)
+    }
+
+    /// Whether words among alternatives can only be meant as cases, where they would be new names: alternatives bind the
+    /// same names, and these are different. That is reported.
+    fn cases_in_alternatives(
+        &mut self,
+        all: &[ast::Pattern],
+        ty: TyId,
+        top: bool,
+        names: &Names,
+    ) -> bool {
+        if names.is_case_place(top) {
+            return false;
+        }
+        let word = |p: &ast::Pattern| match p.kind {
+            PatternKind::Name(name) if name != Symbol::EMPTY => Some(name),
+            _ => None,
+        };
+        let first = word(&all[0]);
+        if first.is_some() && all.iter().all(|p| word(p) == first) {
+            return false;
+        }
+        let cases = all.iter().filter_map(|p| {
+            let name = word(p)?;
+            self.enum_case(ty, name)?;
+            Some(Ident { name, span: p.span })
+        });
+        let cases: Vec<Ident> = cases.collect();
+        let Some(first) = cases.first() else {
+            return false;
+        };
+        let spans: Vec<Span> = cases.iter().map(|case| case.span).collect();
+        self.missing_dot(*first, &spans);
+        true
+    }
+
+    /// A case without its dot, where only a new name can stand without one.
+    fn missing_dot(&mut self, name: Ident, all: &[Span]) {
+        let edits = all.iter().map(|span| Edit {
+            span: span.at_start(),
+            text: ".".into(),
+        });
+        self.report(
+            Diagnostic::error(
+                "match.missing_dot",
+                name.span,
+                format!("the case is written `.{}` here, with a dot", name.name),
+            )
+            .note("without one, a word is a case only at the top of a `case` and after `is`")
+            .fix_edits(FixStatus::Certain, "add the dot", edits.collect()),
+        );
     }
 
     /// `value is pattern` in a condition, as `let pattern = value`.
@@ -282,7 +372,7 @@ impl<'a> Body<'_, 'a> {
         Some((whole, new))
     }
 
-    fn bind(&mut self, name: Ident, ty: TyId, names: &mut Names) -> Option<PatternVar> {
+    fn bind(&mut self, name: Ident, ty: TyId, top: bool, names: &mut Names) -> Option<PatternVar> {
         if let Role::Test(value) = names.role {
             let mut diagnostic = Diagnostic::error(
                 "match.binds_nothing",
@@ -299,12 +389,15 @@ impl<'a> Body<'_, 'a> {
             };
             diagnostic = diagnostic.note("`if let … = …` tests a value and names its parts");
             diagnostic = match similar(name.name.as_str(), cases) {
-                Some(better) => diagnostic.fix(
-                    FixStatus::Likely,
-                    format!("use `{better}`"),
-                    name.span,
-                    better,
-                ),
+                Some(better) => {
+                    let better = if top {
+                        better.to_owned()
+                    } else {
+                        format!(".{better}")
+                    };
+                    let title = format!("use `{better}`");
+                    diagnostic.fix(FixStatus::Likely, title, name.span, better)
+                }
                 None => match self.as_binding(value, names.whole) {
                     Some((whole, new)) => diagnostic.fix(
                         FixStatus::Likely,
@@ -394,7 +487,7 @@ impl<'a> Body<'_, 'a> {
                     name: *name,
                     span: p.span,
                 };
-                self.bind(name, TypeTable::ERROR, names);
+                self.bind(name, TypeTable::ERROR, false, names);
             }
             PatternKind::Case { args, .. } => {
                 for p in args.iter().flatten() {
@@ -419,9 +512,12 @@ impl<'a> Body<'_, 'a> {
     fn alternatives(
         &mut self,
         all: &'a [ast::Pattern],
+        ty: TyId,
+        top: bool,
         names: &mut Names,
         mut each: impl FnMut(&mut Self, &'a ast::Pattern, &mut Names) -> (Pattern, PatKind),
     ) -> (Pattern, PatKind) {
+        let are_cases = self.cases_in_alternatives(all, ty, top, names);
         let mut patterns = Vec::with_capacity(all.len());
         let mut pats = Vec::with_capacity(all.len());
         let from = names.bound.len();
@@ -437,7 +533,14 @@ impl<'a> Body<'_, 'a> {
                 names.first = Some(first.clone());
             }
             let errors = self.c.diagnostics.len();
-            let (ir, kind) = each(self, p, names);
+            let case = match p.kind {
+                PatternKind::Name(name) if are_cases => self.enum_case(ty, name),
+                _ => None,
+            };
+            let (ir, kind) = match case {
+                Some((id, case)) => self.bare_case(id, case, ty, p.span),
+                None => each(self, p, names),
+            };
             if i > 0 && errors == self.c.diagnostics.len() {
                 let missing = first.iter().find(|b| {
                     let mut here = names.bound[from..].iter();
@@ -477,11 +580,11 @@ impl<'a> Body<'_, 'a> {
 
     // Cases
 
-    /// The case that a single name in a pattern stands for.
-    pub(super) fn case_named(&self, ty: TyId, name: Symbol) -> Option<u32> {
+    /// The case with a name, if values of the type are of an enum that has it, or can be `none`.
+    fn enum_case(&self, ty: TyId, name: Symbol) -> Option<(EnumId, u32)> {
         let below = self.c.below_optionals(self.c.underlying(ty));
-        match self.c.kind(self.c.underlying(below)) {
-            Ty::Enum(id, _) => self.case_of(*id, name),
+        match *self.c.kind(self.c.underlying(below)) {
+            Ty::Enum(id, _) => Some((id, self.case_of(id, name)?)),
             _ => None,
         }
     }
@@ -814,7 +917,10 @@ impl<'a> Body<'_, 'a> {
             "this pattern doesn't match every value",
         );
         if let Some(missing) = coverage.missing.first() {
-            diagnostic = diagnostic.note(format!("for example, not `{}`", missing.example));
+            let example = &missing.example;
+            let is_case = matches!(self.c.kind(self.c.underlying(ty)), Ty::Enum(..));
+            let dot = if is_case && example != "_" { "." } else { "" };
+            diagnostic = diagnostic.note(format!("for example, not `{dot}{example}`"));
         }
         diagnostic = diagnostic.note(if is_let {
             "`let … = … else { … }` says what happens otherwise, with a block that leaves"

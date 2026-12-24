@@ -86,6 +86,8 @@ struct Variable {
     mentions: Vec<Span>,
     /// What can be written if nothing uses it, where `_` would mean something else.
     instead: Option<(Span, String)>,
+    /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
+    like_case: bool,
     /// The whole number that it starts with, which alone says that it is an `int`.
     start: Option<Span>,
 }
@@ -412,6 +414,7 @@ impl<'c, 'a> Body<'c, 'a> {
             used: false,
             mentions: Vec::new(),
             instead: None,
+            like_case: false,
             start: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
@@ -462,6 +465,7 @@ impl<'c, 'a> Body<'c, 'a> {
             used: false,
             mentions: Vec::new(),
             instead: None,
+            like_case: false,
             start: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
@@ -509,6 +513,22 @@ impl<'c, 'a> Body<'c, 'a> {
                 var.kind,
                 VarKind::Let | VarKind::Var | VarKind::Pattern | VarKind::LambdaParam
             );
+            if var.like_case {
+                let of = self.c.below_optionals(self.c.underlying(var.ty));
+                let of = self.c.show(self.c.underlying(of));
+                let diagnostic = Diagnostic::warning(
+                    "match.new_name",
+                    var.span,
+                    format!("`{name}` is a new name here, and not the case `.{name}` of `{of}`"),
+                );
+                self.c.report(if var.used {
+                    diagnostic.note("with another name, nobody takes it for the case")
+                } else {
+                    let title = "match the case";
+                    diagnostic.fix(FixStatus::Likely, title, var.span.at_start(), ".")
+                });
+                continue;
+            }
             // A value with a mistake is used once that is corrected.
             if !var.used && counts && name != Symbol::EMPTY && !self.c.has_error(var.ty) {
                 let what = if var.kind == VarKind::LambdaParam {

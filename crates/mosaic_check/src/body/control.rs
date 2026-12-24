@@ -562,8 +562,14 @@ impl<'a> Body<'_, 'a> {
             return (heads, all_right);
         }
         let coverage = self.c.coverage(ty, &arms);
+        // The first arm that a new name instead of a case may have made too wide.
+        let too_wide = heads.iter().position(|head: &Head| {
+            let mut names = head.branch.names.iter();
+            names.any(|(_, name)| matches!(name, LocalName::Var(var) if self.vars[*var].like_case))
+        });
         for unreachable in &coverage.unreachable {
-            self.never_reached(m, unreachable);
+            let is_right = too_wide.is_none_or(|first| unreachable.arm <= first);
+            self.never_reached(m, unreachable, is_right);
         }
         if coverage.missing.is_empty() && !coverage.more {
             return (heads, true);
@@ -572,7 +578,13 @@ impl<'a> Body<'_, 'a> {
         (heads, false)
     }
 
-    fn never_reached(&mut self, m: &'a ast::Match, what: &patterns::Unreachable) {
+    /// An arm or alternative that nothing gets to. If the arms before it are as they are meant, it can go.
+    fn never_reached(
+        &mut self,
+        m: &'a ast::Match,
+        what: &patterns::Unreachable,
+        before_is_right: bool,
+    ) {
         let arm = &m.arms[what.arm];
         let mut diagnostic = Diagnostic::warning(
             "match.unreachable",
@@ -588,7 +600,7 @@ impl<'a> Body<'_, 'a> {
         if let Some(by) = what.covered_by {
             diagnostic = diagnostic.label(m.arms[by].pattern.span, "this matches them");
         }
-        if what.whole {
+        if what.whole && before_is_right {
             let line = self.c.whole_line(arm.span);
             diagnostic = diagnostic.fix(FixStatus::Likely, "remove the arm", line, "");
         }

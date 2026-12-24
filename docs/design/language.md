@@ -190,8 +190,11 @@ func label(load: Load<int, HttpError>) -> string = match load {
 }
 ```
 
-  Patterns: literals, ranges, `_`, `none`, enum cases (with or without the dot), names (which bind), tuples, and `a | b`. A bare name that matches a
-  case of the expected enum is that case. At the top level of an enum match, a bare name that is not a case is an error, so a misspelled case can't become a catch-all.
+  Patterns: literals, ranges, `_`, `none`, enum cases (`.failed`), names (which bind), tuples, and `a | b`. Without a dot, a word is a case only at
+  the top of an arm, with its alternatives behind `|`, and after `is`: `case failed(e)`, `x is failed`. Everywhere else, that is after `let`, `var` and `for`,
+  in conditions and inside of parentheses, it is a new name, and a case has its dot: `if let .failed(e) = load`, `case failed(.timeout)`, `case (.idle, _)`.
+  A new name that is called like a case of the type gets a warning where the pattern may fail (`match.new_name`). At the top of an arm for an enum,
+  a word that is not a case is an error, so a misspelled case can't become a catch-all.
   A guard is never a lambda, so its `=>` starts the arm. In a `match` on an optional, `case x` binds the value inside. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
   has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later), and they can't assign it.

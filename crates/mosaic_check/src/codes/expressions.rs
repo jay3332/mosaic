@@ -254,6 +254,44 @@ func title(phase: Phase) -> string = match phase {
 "#,
     ),
     error(
+        "match.missing_dot",
+        "The case needs its dot",
+        "At the top of a `case` and after `is`, a word can be the case itself. In all other patterns, a word is a new name for the value, so a case has its dot: after `let`, `for` and inside of parentheses.",
+        r#"
+func failed(result: Result<int, string>) -> string {
+  if let error(reason) = result { return reason }
+  return ""
+}
+"#,
+        r#"
+func failed(result: Result<int, string>) -> string {
+  if let .error(reason) = result { return reason }
+  return ""
+}
+"#,
+    ),
+    warning(
+        "match.new_name",
+        "A new name is called like a case",
+        "After `if let` and inside of parentheses, a word without a dot is a new name, which fits every value that is there. The type has a case with the same name. If that is meant, it needs a dot. If not, another name keeps readers from taking it for the case.",
+        r#"
+enum Size { case small  case large }
+
+func is_small(size: Size?) -> bool {
+  if let small = size { return true }
+  return false
+}
+"#,
+        r#"
+enum Size { case small  case large }
+
+func is_small(size: Size?) -> bool {
+  if let .small = size { return true }
+  return false
+}
+"#,
+    ),
+    error(
         "match.pattern_type",
         "The pattern can't fit any value here",
         "The pattern is for another type than the value: a text for a number, a pair for three parts, or a case for something that isn't an enum.",

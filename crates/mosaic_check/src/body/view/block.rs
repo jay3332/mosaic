@@ -343,9 +343,7 @@ impl<'a> Body<'_, 'a> {
             _ => b.value(value, None),
         });
         let found = value.ty;
-        if let PatternKind::Name(name) = &pattern.kind
-            && self.case_named(found, *name).is_none()
-        {
+        if let PatternKind::Name(name) = &pattern.kind {
             let term = self.term_of(&value);
             let code = self.end_code(value);
             let ty = match ty {
