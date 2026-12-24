@@ -1,0 +1,156 @@
+//! The part of Markdown that notes need: headings, lists, tasks, quotes, code, and words that stand out.
+
+/// Something that takes the whole width.
+export enum Block {
+  case heading(level: int, text: string)
+  case paragraph(string)
+  case bullet(string)
+  /// `line` is the line of the note, so that it can be checked off.
+  case task(text: string, done: bool, line: int)
+  case quote(string)
+  case code(string)
+  case rule
+}
+
+export enum Look {
+  case plain
+  case strong
+  case slanted
+  case code
+  case link(to: string)
+}
+
+/// Words with one look.
+export struct Piece {
+  text: string
+  look: Look = .plain
+}
+
+export func blocks(text: string) -> List<Block> {
+  var out: List<Block> = []
+  var words: List<string> = []
+  var code: List<string>? = none
+  for (i, line) in text.lines().enumerated() {
+    let trimmed = line.trim()
+    if let inside = code {
+      if trimmed.starts_with("```") {
+        out.push(.code(inside.join("\n")))
+        code = none
+      } else {
+        code = inside.concat([line])
+      }
+      continue
+    }
+    if let block = single(trimmed, line: i) {
+      if !words.is_empty { out.push(.paragraph(words.join(" "))) }
+      words = []
+      out.push(block)
+    } else if trimmed.starts_with("```") {
+      if !words.is_empty { out.push(.paragraph(words.join(" "))) }
+      words = []
+      code = []
+    } else if trimmed.is_empty {
+      if !words.is_empty { out.push(.paragraph(words.join(" "))) }
+      words = []
+    } else {
+      words.push(trimmed)
+    }
+  }
+  if let inside = code { out.push(.code(inside.join("\n"))) }
+  if !words.is_empty { out.push(.paragraph(words.join(" "))) }
+  return out
+}
+
+/// A block that is one line, or `none`.
+func single(text: string, line: int) -> Block? {
+  for level in 1..3 {
+    let mark = "${"#".repeated(level)} "
+    if text.starts_with(mark) { return .heading(level: level, text: text.trim_prefix(mark)) }
+  }
+  if text.starts_with("- [ ] ") { return .task(text: text.slice(6), done: false, line: line) }
+  if text.starts_with("- [x] ") { return .task(text: text.slice(6), done: true, line: line) }
+  if text.starts_with("- ") { return .bullet(text.slice(2)) }
+  if text.starts_with("> ") { return .quote(text.slice(2)) }
+  if text == "---" { return .rule }
+  return none
+}
+
+/// The text with the task on `line` checked off, or not any more.
+export func toggled(text: string, line: int) -> string = text
+  .split("\n")
+  .enumerated()
+  .map(e => {
+    let (i, words) = e
+    if i != line { return words }
+    if words.contains("[ ]") { return words.replace("[ ]", with: "[x]") }
+    return words.replace("[x]", with: "[ ]")
+  })
+  .join("\n")
+
+const marks: List<(string, Look)> = [("**", .strong), ("*", .slanted), ("`", .code)]
+
+/// Splits a line into words with the same look. Marks without an end are left as they are.
+export func pieces(text: string) -> List<Piece> {
+  var out: List<Piece> = []
+  var rest = text
+  var plain = ""
+  while !rest.is_empty {
+    if let (piece, length) = marked(rest) {
+      if plain != "" { out.push(Piece(plain)) }
+      plain = ""
+      out.push(piece)
+      rest = rest.slice(length)
+    } else {
+      plain = "$plain${rest.slice(0, 1)}"
+      rest = rest.slice(1)
+    }
+  }
+  if plain != "" { out.push(Piece(plain)) }
+  return out
+}
+
+/// The piece at the start of the text, and how many characters it takes with its marks.
+func marked(text: string) -> (Piece, int)? {
+  for (mark, look) in marks {
+    if !text.starts_with(mark) { continue }
+    if let end = text.index_of(mark, from: mark.count), end > mark.count {
+      return (Piece(text.slice(mark.count, end), look), end + mark.count)
+    }
+  }
+  if text.starts_with("["), let middle = text.index_of("]("), let end = text.index_of(")", from: middle) {
+    return (Piece(text.slice(1, middle), .link(to: text.slice(middle + 2, end))), end + 1)
+  }
+  return none
+}
+
+test "reads blocks" {
+  let text = "# Bread\n\nMix and\nwait.\n- flour\n- [x] water\n---\n```\na\n\nb\n```"
+  expect blocks(text)
+    == [
+      .heading(level: 1, text: "Bread"),
+      .paragraph("Mix and wait."),
+      .bullet("flour"),
+      .task(text: "water", done: true, line: 5),
+      .rule,
+      .code("a\n\nb"),
+    ]
+}
+
+test "reads words that stand out" {
+  expect pieces("a **b** *c* [d](e)")
+    == [
+      Piece("a "),
+      Piece("b", .strong),
+      Piece(" "),
+      Piece("c", .slanted),
+      Piece(" "),
+      Piece("d", .link(to: "e")),
+    ]
+  expect pieces("2 * 3 = 6") == [Piece("2 * 3 = 6")]
+  expect pieces("").is_empty
+}
+
+test "checks off a task" {
+  expect toggled("a\n- [ ] b\n- [ ] c", line: 1) == "a\n- [x] b\n- [ ] c"
+  expect toggled("- [x] b", line: 0) == "- [ ] b"
+}
