@@ -1076,7 +1076,7 @@ fn linux_installs_starts_and_removes() {
     let source = folder.file("main.c", source);
     let shared = folder.0.join("libmine.so");
     run(Command::new("cc")
-        .args(["-shared", "-fPIC", "-o"])
+        .args(["-shared", "-fPIC", "-Wl,-soname,libmine.so", "-o"])
         .args([&shared, &library]));
     let link = |name: &str, more: &[&str]| {
         let path = folder.0.join(name);
