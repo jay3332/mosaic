@@ -696,7 +696,7 @@ contexts:
         - include: argument
         - include: main
     - include: use
-    - match: '(?<![\w.$])(case)[ \t]+((?!\p{Lu})[\p{L}_]\w*)(\()(?=[^()]*(?:\([^()]*\)[^()]*)*"[^\n]*=>)'
+    - match: '(?<![\w.$])(case)[ \t]+((?!\p{Lu})[\p{L}_]\w*)(\()(?=[^()]*(?:\([^()]*\)[^()]*)*["''][^\n]*=>)'
       captures:
         1: keyword.control.conditional.mosaic
         2: variable.other.enummember.mosaic
@@ -775,7 +775,7 @@ contexts:
         2: variable.other.enummember.mosaic
 
   expressions:
-    - match: '(?=\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>)'
+    - match: '(?!\([^()"'']*(?:\([^()"'']*\)[^()"'']*)*\(?[^()"'']*["''])(?=\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>)'
       push:
         - match: '(?<=\))|{{top}}'
           pop: true

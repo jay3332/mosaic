@@ -1596,7 +1596,7 @@
         },
         {
           "name": "meta.section.parens.mosaic",
-          "begin": "(?<![\\w.$])(case)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(\\()(?=[^()]*(?:\\([^()]*\\)[^()]*)*\"[^\\n]*=>)",
+          "begin": "(?<![\\w.$])(case)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(\\()(?=[^()]*(?:\\([^()]*\\)[^()]*)*[\"'][^\\n]*=>)",
           "beginCaptures": {
             "1": {
               "name": "keyword.control.conditional.mosaic"
@@ -1774,7 +1774,7 @@
     "expressions": {
       "patterns": [
         {
-          "begin": "(?=\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)\\s*=>)",
+          "begin": "(?!\\([^()\"']*(?:\\([^()\"']*\\)[^()\"']*)*\\(?[^()\"']*[\"'])(?=\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)\\s*=>)",
           "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {

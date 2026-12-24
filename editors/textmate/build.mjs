@@ -518,7 +518,7 @@ const repository = {
       {
         // `case call("a", b) => …`, which has no parameters although an arrow follows.
         name: 'meta.section.parens.mosaic',
-        begin: re`${START}(case)[ \t]+(${LOWER})(\()(?=[^()]*(?:\([^()]*\)[^()]*)*"[^\n]*=>)`,
+        begin: re`${START}(case)[ \t]+(${LOWER})(\()(?=[^()]*(?:\([^()]*\)[^()]*)*["'][^\n]*=>)`,
         beginCaptures: captures('keyword.control.conditional', 'variable.other.enummember', 'punctuation.section.parens.begin'),
         end: re`\)|${TOP}`,
         endCaptures: { 0: { name: 'punctuation.section.parens.end.mosaic' } },
@@ -583,9 +583,9 @@ const repository = {
   },
   expressions: {
     patterns: [
-      // `(a: int, b) => …`
+      // `(a: int, b) => …`. With a string or a character it is a pattern, `case (.get, "tags") => …`, or a call after an `if` in one.
       {
-        begin: re`(?=\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>)`,
+        begin: re`(?!\([^()"']*(?:\([^()"']*\)[^()"']*)*\(?[^()"']*["'])(?=\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>)`,
         end: re`(?<=\))|${TOP}`,
         patterns: include('#parameters'),
       },

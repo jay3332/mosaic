@@ -48,7 +48,7 @@
     anyOf('app assert component draw enum event expect explore func gesture given judge kernel key layout on platform ' +
       'raw route service struct template test theme trait type verify when') + '(?=[ \\t]+$)',
     'extern(?=[ \\t]+' + LOWER + '[ \\t]+$)',
-    '(?<=^[ \\t]+)close(?=[ \\t]+' + NAME + '[ \\t]*(?:\\n|$))'
+    '(?<=^[ \\t]+)close(?=:?[ \\t]+' + NAME + '[ \\t]*(?:\\n|$))'
   ];
 
   // Code in `${…}` may hold strings that hold code, and comments hold comments. Expressions can't count, so four levels
