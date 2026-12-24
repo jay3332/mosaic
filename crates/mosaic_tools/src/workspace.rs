@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::{env, fs};
 
 use mosaic_base::{Diagnostic, FileId, SourceMap};
-use mosaic_check::package::{Loaded, LoadedPackage, Loader};
+use mosaic_check::package::{Loaded, LoadedPackage, Loader, Version};
 use mosaic_check::{Checked, Project};
 
 use crate::answer::Failure;
@@ -70,6 +70,78 @@ impl Workspace {
             unsaved: BTreeMap::new(),
             checked: OnceCell::new(),
         })
+    }
+
+    /// A package that is nowhere on a disk, as in a browser. [`Self::set_modules`] says what is in it.
+    ///
+    /// ```
+    /// # use mosaic_tools::{View, Workspace};
+    /// let mut workspace = Workspace::in_memory("app");
+    /// workspace.set_modules(&[("main.mos", "import cards.row.{size}\nexport const twice = size * 2\n"), ("cards/row.mos", "export const size = 1\n")]);
+    /// assert!(workspace.report(View::default()).is_ok());
+    /// ```
+    pub fn in_memory(name: &str) -> Self {
+        let mut loaded = Loaded::default();
+        let id = loaded.project.add_package(name, "");
+        loaded.packages.push(LoadedPackage {
+            id,
+            name: name.into(),
+            version: Some(Version::default()),
+            // Everything is below the empty path.
+            folder: PathBuf::new(),
+            source: PathBuf::new(),
+            manifest: None,
+            git: None,
+            links: Vec::new(),
+        });
+        Self {
+            path: PathBuf::new(),
+            loader: Loader {
+                cache: PathBuf::new(),
+                offline: true,
+                save_lock: false,
+            },
+            loaded,
+            texts: BTreeMap::new(),
+            unsaved: BTreeMap::new(),
+            checked: OnceCell::new(),
+        }
+    }
+
+    /// Makes these all the modules of a package in memory: their paths, such as `cards/track_row.mos`, and their texts.
+    /// What was there and isn't among them goes.
+    pub fn set_modules(&mut self, modules: &[(&str, &str)]) {
+        let before: Vec<FileId> = self.files().collect();
+        let mut has_changed = false;
+        let mut now = Vec::new();
+        for (path, text) in modules {
+            let place = Path::new(path);
+            let file = match self.unsaved.get(place).copied() {
+                Some(file) => {
+                    has_changed |=
+                        !before.contains(&file) || *self.sources().file(file).text != **text;
+                    self.loaded.project.set_file(file, *text);
+                    file
+                }
+                None => {
+                    has_changed = true;
+                    let package = self.package().id;
+                    let file = self.loaded.project.add_file(package, path, *text);
+                    self.unsaved.insert(place.to_owned(), file);
+                    file
+                }
+            };
+            now.push(file);
+        }
+        for file in before {
+            if !now.contains(&file) {
+                has_changed = true;
+                self.loaded.project.remove_file(file);
+            }
+        }
+        if has_changed {
+            self.checked = OnceCell::new();
+        }
     }
 
     /// The packages, as they were loaded.
