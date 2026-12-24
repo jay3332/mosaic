@@ -27,12 +27,13 @@ impl<'a> Checker<'a> {
             if self.is_stopped() {
                 return;
             }
-            if self.is_looked_at(self.funcs[id].module) {
+            if self.is_looked_at(self.funcs[id].module) && !self.func_waits(id) {
                 self.function_body(id);
             }
         }
         for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
-            if self.is_looked_at(self.globals[id].module) {
+            let module = self.globals[id].module;
+            if self.is_looked_at(module) && !self.is_known_right(module) {
                 self.global(id);
             }
         }
@@ -85,7 +86,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks the code of a function, unless that has been done.
-    pub(super) fn function_body(&mut self, id: FuncId) {
+    pub(crate) fn function_body(&mut self, id: FuncId) {
         if !matches!(self.program.funcs[id].body, FuncBody::None) {
             return;
         }

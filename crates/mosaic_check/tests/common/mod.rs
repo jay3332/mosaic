@@ -5,7 +5,7 @@
 pub mod asked;
 
 use mosaic_base::Fix;
-use mosaic_check::{Checked, Project, check, codes};
+use mosaic_check::{Checked, Project, check, codes, diagnose};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::validate::{Stage, validate};
@@ -30,6 +30,17 @@ pub fn check_all(project: &Project) -> Checked {
         panic!("the library has a mistake: {shown}");
     }
     checked
+}
+
+/// Whether checking only what is used of the library says the same. If not, the first thing that is different.
+pub fn same_with_less(project: &Project, checked: &Checked) -> Result<(), String> {
+    let (all, less) = (&checked.diagnostics, diagnose(project).diagnostics);
+    if *all == less {
+        return Ok(());
+    }
+    let mut pairs = (0..all.len().max(less.len())).map(|i| (all.get(i), less.get(i)));
+    let pair = pairs.find(|(a, b)| a != b);
+    Err(format!("`check` and `diagnose` differ: {pair:#?}"))
 }
 
 /// What is wrong with the code for a program without errors, before and after the next steps.

@@ -70,6 +70,8 @@ enum NoPage {
 impl Play {
     /// Makes the page, readable for people with `dev`.
     pub fn compile(&self, dev: bool) -> Json {
+        // More than what is wrong is needed here, so everything is checked at once.
+        self.workspace.checked();
         let report = self.workspace.report(View::default());
         if !report.is_ok() {
             return problems(&report);

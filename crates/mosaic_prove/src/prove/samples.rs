@@ -177,7 +177,14 @@ pub fn strings_for(
     let mut known = wide_enough(known.map(String::from).collect(), width, font, measure);
     // Longer than any of them: an address, or more words of a sentence.
     let (mut text, between, parts): (String, char, Vec<&str>) = if is_word {
-        let parts = ["reports", "2026", "quarterly", "summary", "final", "version"];
+        let parts = [
+            "reports",
+            "2026",
+            "quarterly",
+            "summary",
+            "final",
+            "version",
+        ];
         ("https://example.com".into(), '/', parts.into())
     } else {
         ("The".into(), ' ', SENTENCE.split_whitespace().collect())
@@ -192,8 +199,15 @@ pub fn strings_for(
         }
     }
     let mut made = wide_enough(made, width, font, measure);
-    let is_close = |all: &[(f64, String)]| all.first().is_some_and(|(w, _)| *w <= width * 1.5 + 64.0);
-    if !is_close(&known) {
+    let is_close =
+        |all: &[(f64, String)]| all.first().is_some_and(|(w, _)| *w <= width * 1.5 + 64.0);
+    // One word is a strange title where several can be.
+    let is_closer = |a: &[(f64, String)], b: &[(f64, String)]| match (a.first(), b.first()) {
+        (Some(a), Some(b)) => a.0 < b.0,
+        _ => false,
+    };
+    let wants_more_words = !is_word && list == WORDS && is_closer(&made, &known);
+    if !is_close(&known) || wants_more_words {
         std::mem::swap(&mut known, &mut made);
     }
     let all = known.into_iter().chain(made);
@@ -207,7 +221,9 @@ fn wide_enough(
     font: &UsedFont,
     measure: &dyn Measure,
 ) -> Vec<(f64, String)> {
-    let all = all.into_iter().map(|text| (measure.width(&text, font), text));
+    let all = all
+        .into_iter()
+        .map(|text| (measure.width(&text, font), text));
     let mut wide: Vec<_> = all.filter(|(wide, _)| *wide >= width).collect();
     wide.sort_by(|a, b| a.0.total_cmp(&b.0));
     wide

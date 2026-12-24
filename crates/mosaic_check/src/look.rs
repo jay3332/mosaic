@@ -176,19 +176,26 @@ pub struct Parameter {
 /// ```
 pub fn look(project: &Project, look: &Look) -> Option<Looked> {
     project.parse_all();
-    // WebAssembly has no threads. There the module says how large the one stack is.
-    #[cfg(target_family = "wasm")]
-    return Checker::new(project, *look).run();
-    // Trees can be as deep as the parser allows, whatever thread this is called on.
-    #[cfg(not(target_family = "wasm"))]
+    on_large_stack(|| Checker::new(project, *look).run())
+}
+
+/// Trees can be as deep as the parser allows, whatever thread this is called on.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK)
-            .spawn_scoped(scope, || Checker::new(project, *look).run())
+            .spawn_scoped(scope, work)
             .expect("starting a thread")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+/// WebAssembly has no threads. There the module says how large the one stack is.
+#[cfg(target_family = "wasm")]
+pub(crate) fn on_large_stack<T>(work: impl FnOnce() -> T) -> T {
+    work()
 }
 
 #[cfg(not(target_family = "wasm"))]

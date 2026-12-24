@@ -251,7 +251,7 @@ fn by_id(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 }
 
 /// The cases of `NamedKey`, in their order.
-const KEYS: [NamedKey; 30] = {
+pub(crate) const KEYS: [NamedKey; 30] = {
     use NamedKey::*;
     [
         Character, Enter, Tab, Space, Escape, Backspace, Delete, Up, Down, Left, Right, Home, End,

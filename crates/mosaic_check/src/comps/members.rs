@@ -21,14 +21,16 @@ impl<'a> Checker<'a> {
         }
         // What was made for functions while they were checked is complete.
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
-            let is_looked_at = self.is_looked_at(self.comps[comp].module);
+            let module = self.comps[comp].module;
+            let is_looked_at = self.is_looked_at(module) && !self.is_known_right(module);
             if self.comps[comp].sort != Sort::Made && is_looked_at && !self.is_stopped() {
                 self.member_code(comp);
             }
         }
     }
 
-    fn member_code(&mut self, comp: CompId) {
+    /// Checks everything in a component, service or drawing except for its functions.
+    pub fn member_code(&mut self, comp: CompId) {
         let written = self.comps[comp].written.clone();
         for cell in (0..self.comps[comp].cells.len()).map(|i| CellId(i as u32)) {
             self.cell_code(comp, cell, Span::default());

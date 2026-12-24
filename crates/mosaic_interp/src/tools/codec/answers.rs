@@ -1,0 +1,225 @@
+//! What a program hears from outside.
+
+use super::*;
+
+fn trap(trap: &Trap) -> Json {
+    list([trap.code().name().into(), trap.message().into()])
+}
+
+fn read_trap(json: &Json) -> Option<Trap> {
+    let [code, message] = json.as_arr()? else {
+        return None;
+    };
+    let code = code.as_str()?;
+    let code = Code::ALL.into_iter().find(|known| known.name() == code)?;
+    Some(Trap::new(code, message.as_str()?))
+}
+
+fn result<T, E>(result: &Result<T, E>, ok: impl Fn(&T) -> Json, bad: impl Fn(&E) -> Json) -> Json {
+    match result {
+        Ok(value) => obj! { "ok" => ok(value) },
+        Err(error) => obj! { "error" => bad(error) },
+    }
+}
+
+fn read_result<T, E>(
+    json: &Json,
+    ok: impl Fn(&Json) -> Option<T>,
+    bad: impl Fn(&Json) -> Option<E>,
+) -> Option<Result<T, E>> {
+    match json.get("ok") {
+        Some(value) => ok(value).map(Ok),
+        None => bad(json.get("error")?).map(Err),
+    }
+}
+
+fn value(value: &Value) -> Json {
+    Data::untyped(value).map_or(Json::Null, |data| list([data.to_json()]))
+}
+
+fn read_value(json: &Json) -> Option<Value> {
+    Data::from_json(json.as_arr()?.first()?)?.to_untyped()
+}
+
+pub(in crate::tools) fn outside(outside: &Outside) -> Json {
+    let one = |kind: &str, value: Json| list([kind.into(), value]);
+    match outside {
+        Outside::Epoch(at) => one("epoch", num(*at)),
+        Outside::UtcOffset(by) => one("utc_offset", num(*by)),
+        Outside::Random(number) => one("random", num(*number)),
+        Outside::Started(done) => one("started", result(done, |()| Json::Null, trap)),
+        Outside::Finished(call, id, answer) => list([
+            "finished".into(),
+            (*call).into(),
+            (*id).into(),
+            self::answer(answer),
+        ]),
+        Outside::Stored(text) => one("stored", text.as_deref().into()),
+        Outside::Name(name) => one("name", name.as_str().into()),
+        Outside::Language(language) => one("language", language.as_str().into()),
+        Outside::Matches(done) => one("matches", result(done, |same| (*same).into(), trap)),
+        Outside::Picture(None) => one("picture", Json::Null),
+        Outside::Picture(Some(picture)) => {
+            let pixels = picture.image.pixmap();
+            let bytes = pixels.pixels().iter().flat_map(|p| p.to_ne_bytes());
+            one(
+                "picture",
+                list([
+                    pixels.width().into(),
+                    pixels.height().into(),
+                    size(picture.size),
+                    hex(&bytes.collect::<Vec<_>>()).into(),
+                ]),
+            )
+        }
+        Outside::Foreign(done) => one("foreign", result(done, value, trap)),
+        Outside::Lost(why) => one("lost", why.as_str().into()),
+    }
+}
+
+pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
+    let (kind, rest) = json.as_arr()?.split_first()?;
+    let first = rest.first()?;
+    Some(match kind.as_str()? {
+        "epoch" => Outside::Epoch(read_num(first)?),
+        "utc_offset" => Outside::UtcOffset(read_num(first)?),
+        "random" => Outside::Random(read_num(first)?),
+        "started" => Outside::Started(read_result(first, |_| Some(()), read_trap)?),
+        "finished" => Outside::Finished(
+            first.as_i64()?.try_into().ok()?,
+            rest.get(1)?.as_i64()?.try_into().ok()?,
+            read_answer(rest.get(2)?)?,
+        ),
+        "stored" => Outside::Stored(text(first)),
+        "name" => Outside::Name(string(first)?),
+        "language" => Outside::Language(string(first)?),
+        "matches" => Outside::Matches(read_result(first, Json::as_bool, read_trap)?),
+        "picture" => Outside::Picture(match first.as_arr() {
+            Some([width, height, size, bytes]) => Some(outside::picture(
+                read_count(width)?,
+                read_count(height)?,
+                read_size(size)?,
+                &from_hex(bytes.as_str()?)?,
+            )?),
+            _ => None,
+        }),
+        "foreign" => Outside::Foreign(read_result(first, read_value, read_trap)?),
+        "lost" => Outside::Lost(string(first)?),
+        _ => return None,
+    })
+}
+
+fn pairs(pairs: &[(Str, Str)]) -> Json {
+    list(
+        pairs
+            .iter()
+            .map(|(name, value)| list([(&**name).into(), (&**value).into()])),
+    )
+}
+
+fn read_pairs(json: &Json) -> Option<Vec<(Str, Str)>> {
+    let pairs = read_named(json, text)?;
+    Some(pairs.into_iter().map(|(a, b)| (Str::new(&a), b)).collect())
+}
+
+fn file_failure(failure: &FileFailure) -> Json {
+    match failure {
+        FileFailure::NotFound => "not_found".into(),
+        FileFailure::Denied => "denied".into(),
+        FileFailure::Other(why) => list([why.as_str().into()]),
+    }
+}
+
+fn read_file_failure(json: &Json) -> Option<FileFailure> {
+    Some(match json.as_str() {
+        Some("not_found") => FileFailure::NotFound,
+        Some("denied") => FileFailure::Denied,
+        _ => FileFailure::Other(string(json.as_arr()?.first()?)?),
+    })
+}
+
+fn http_failure(failure: &HttpFailure) -> Json {
+    match failure {
+        HttpFailure::Offline => "offline".into(),
+        HttpFailure::Timeout => "timeout".into(),
+        HttpFailure::Other(why) => list([why.as_str().into()]),
+    }
+}
+
+fn read_http_failure(json: &Json) -> Option<HttpFailure> {
+    Some(match json.as_str() {
+        Some("offline") => HttpFailure::Offline,
+        Some("timeout") => HttpFailure::Timeout,
+        _ => HttpFailure::Other(string(json.as_arr()?.first()?)?),
+    })
+}
+
+fn answer(answer: &Answer) -> Json {
+    let one = |kind: &str, value: Json| list([kind.into(), value]);
+    match answer {
+        Answer::Http(done) => {
+            let response = |response: &HttpResponse| {
+                obj! {
+                    "status" => u32::from(response.status),
+                    "headers" => pairs(&response.headers),
+                    "body" => &*response.body,
+                }
+            };
+            one("http", result(done, response, http_failure))
+        }
+        Answer::Bytes(done) => {
+            let bytes = |bytes: &Vec<u8>| hex(bytes).into();
+            one("bytes", result(done, bytes, file_failure))
+        }
+        Answer::Done(done) => one("done", result(done, |()| Json::Null, file_failure)),
+        Answer::Names(done) => {
+            let names = |names: &Vec<Str>| list(names.iter().map(|name| (&**name).into()));
+            one("names", result(done, names, file_failure))
+        }
+        Answer::Files(files) => one(
+            "files",
+            list(files.iter().map(|(name, kind, content)| {
+                list([(&**name).into(), (&**kind).into(), hex(content).into()])
+            })),
+        ),
+        Answer::Agreed(agreed) => one("agreed", (*agreed).into()),
+        Answer::Text(text) => one("text", text.as_deref().into()),
+        Answer::Foreign(done) => one("foreign", result(done, value, trap)),
+    }
+}
+
+fn read_answer(json: &Json) -> Option<Answer> {
+    let [kind, value] = json.as_arr()? else {
+        return None;
+    };
+    Some(match kind.as_str()? {
+        "http" => {
+            let response = |json: &Json| {
+                Some(HttpResponse {
+                    status: json.get("status")?.as_i64()?.try_into().ok()?,
+                    headers: read_pairs(json.get("headers")?)?,
+                    body: text(json.get("body")?)?,
+                })
+            };
+            Answer::Http(read_result(value, response, read_http_failure)?)
+        }
+        "bytes" => {
+            let bytes = |json: &Json| from_hex(json.as_str()?);
+            Answer::Bytes(read_result(value, bytes, read_file_failure)?)
+        }
+        "done" => Answer::Done(read_result(value, |_| Some(()), read_file_failure)?),
+        "names" => Answer::Names(read_result(
+            value,
+            |names| all(names, text),
+            read_file_failure,
+        )?),
+        "files" => Answer::Files(all(value, |file| match file.as_arr()? {
+            [name, kind, content] => Some((text(name)?, text(kind)?, from_hex(content.as_str()?)?)),
+            _ => None,
+        })?),
+        "agreed" => Answer::Agreed(value.as_bool()?),
+        "text" => Answer::Text(text(value)),
+        "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
+        _ => return None,
+    })
+}

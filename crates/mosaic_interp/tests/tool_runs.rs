@@ -1,0 +1,363 @@
+//! Running tests, exploring states, and making variants.
+
+mod common;
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+use mosaic_base::SourceMap;
+use mosaic_interp::Code;
+use mosaic_interp::data::Data;
+use mosaic_interp::platform::{Memory, Platform};
+use mosaic_interp::tools::{
+    Changes, Dimension, Exploration, Explored, Limits, Outcome, Report, Setup, TestOptions,
+    explore, run_tests, variants,
+};
+use mosaic_ir::Program;
+use mosaic_scene::Size;
+
+fn world() -> Box<dyn Platform> {
+    Box::new(Memory::default())
+}
+
+fn setup(component: &str) -> Setup {
+    Setup {
+        component: Some(component.to_owned()),
+        size: Size::new(300.0, 300.0),
+        ..Setup::default()
+    }
+}
+
+const TESTS: &str = r#"
+component Counter {
+  property from: int = 0
+  state count: int = from
+  Column {
+    Text("$count")
+    Button(on click => count += 1) { "More" }
+  }
+}
+test "adds one" {
+  let view = render Counter(from: 3)
+  view.find(.button, "More").click()
+  expect view.text() == "4\nMore"
+}
+test "adds two" {
+  let view = render Counter()
+  view.find(.button, "More").click()
+  print("clicked once")
+  expect view.has(.button, "More") && view.text() == "2\nMore"
+}
+test "finds nothing" {
+  let view = render Counter()
+  view.find(.button, "Less").click()
+}
+test "never ends" {
+  var n = 0
+  while n >= 0 { n = 1 }
+}
+test "looks the same" {
+  let view = render Counter() at (60px, 60px)
+  expect view.matches_picture("counter")
+}
+"#;
+
+fn run(source: &str, options: &TestOptions) -> Report {
+    let program = common::lower(source);
+    let mut sources = SourceMap::new();
+    sources.add("app.mos", source);
+    let mut count = 0;
+    let report = run_tests(&program, &sources, options, &mut |_| count += 1);
+    assert_eq!(count, report.results.len());
+    report
+}
+
+fn folder(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("mosaic-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[test]
+fn failures_say_everything() {
+    let folder = folder("pictures");
+    let files: Vec<_> = common::lower(TESTS)
+        .tests
+        .iter()
+        .map(|t| t.span.file)
+        .collect();
+    let options = TestOptions {
+        time_limit: Duration::from_millis(300),
+        folders: HashMap::from([(files[0], folder.clone())]),
+        ..TestOptions::default()
+    };
+    let report = run(TESTS, &options);
+    let names: Vec<_> = report.results.iter().map(|r| r.name.as_str()).collect();
+    let all = [
+        "adds one",
+        "adds two",
+        "finds nothing",
+        "never ends",
+        "looks the same",
+    ];
+    assert_eq!(names, all);
+    assert_eq!(report.failed(), 3, "{}", report.to_text());
+    let failure = |at: usize| match &report.results[at].outcome {
+        Outcome::Failed(failure) => failure,
+        Outcome::Passed => panic!("{} passed", all[at]),
+    };
+    let two = failure(1);
+    assert_eq!(two.trap.code(), Code::TestExpect);
+    assert_eq!(
+        two.trap.sides().unwrap(),
+        &["\"1\\nMore\"".to_owned(), "\"2\\nMore\"".to_owned()]
+    );
+    assert_eq!(two.source, "view.text() == \"2\\nMore\"");
+    assert_eq!(report.results[1].printed, ["clicked once"]);
+    assert_eq!(two.screens.len(), 1);
+    assert!(two.screens[0].contains("Text \"1\""), "{}", two.screens[0]);
+    let text = report.to_text();
+    for part in ["left:  \"1\\nMore\"", "clicked once", "2 passed, 3 failed"] {
+        assert!(text.contains(part), "{text}");
+    }
+    assert_eq!(failure(2).trap.code(), Code::TestNotFound);
+    assert_eq!(failure(3).trap.code(), Code::Interrupted);
+    assert!(failure(3).trap.message().contains("longer than 0.3 s"));
+    // The picture is right from now on.
+    assert_eq!(report.results[4].new_pictures, [folder.join("counter.png")]);
+    let only = TestOptions {
+        filter: Some("looks".to_owned()),
+        ..options
+    };
+    let again = run(TESTS, &only);
+    assert_eq!(
+        (again.failed(), again.results.len(), again.left_out),
+        (0, 1, 4)
+    );
+    assert!(again.results[0].new_pictures.is_empty());
+    let other = run(
+        &TESTS.replace("Text(\"$count\")", "Text(\"$count!\")"),
+        &only,
+    );
+    let Outcome::Failed(failure) = &other.results[0].outcome else {
+        panic!("the picture is another one")
+    };
+    assert_eq!(failure.pictures, [folder.join("counter.new.png")]);
+    assert!(folder.join("counter.new.png").exists());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn many_tests_run_at_the_same_time() {
+    let mut source = TESTS[..TESTS.find("test \"adds one\"").unwrap()].to_owned();
+    for i in 0..40 {
+        source += &format!(
+            "test \"number {i}\" {{\n  let view = render Counter(from: {i})\n  \
+             view.find(.button, \"More\").click()\n  expect view.text() == \"{}\\nMore\"\n}}\n",
+            i + 1
+        );
+    }
+    let threads = TestOptions {
+        threads: 4,
+        ..TestOptions::default()
+    };
+    let report = run(&source, &threads);
+    assert_eq!(report.failed(), 0, "{}", report.to_text());
+    let names: Vec<_> = report.results.iter().map(|r| r.name.clone()).collect();
+    let wanted: Vec<_> = (0..40).map(|i| format!("number {i}")).collect();
+    assert_eq!(names, wanted);
+}
+
+const DIALOG: &str = r#"
+component App {
+  state is_open = false
+  state name = ""
+  state saved = ""
+  Column(width: 200px) {
+    Button(on click => is_open = true) { "Edit" }
+    if saved != "" { Text("Saved $saved") }
+    if is_open {
+      TextInput(label: "Name", value: name, on change(v) => name = v)
+      Button(disabled: name == "", on click { saved = name; is_open = false; name = "" }) { "Save" }
+      Button(on click => is_open = false) { "Cancel" }
+    }
+  }
+}
+"#;
+
+fn explored(source: &str, limits: &Limits) -> Explored {
+    let program = Rc::new(common::lower(source));
+    explore(&program, &world, &setup("App"), &common::options(), limits).unwrap()
+}
+
+#[test]
+fn finds_every_state() {
+    let limits = Limits {
+        depth: 10,
+        ..Limits::default()
+    };
+    let found = explored(DIALOG, &limits);
+    assert!(found.is_complete);
+    let ways: Vec<_> = found
+        .states
+        .iter()
+        .map(|state| {
+            let way: Vec<_> = state.way.iter().map(ToString::to_string).collect();
+            way.join("; ")
+        })
+        .collect();
+    // Closed, open, open with a name, each also after something was saved, and closed with a name that isn't saved.
+    assert!(ways.contains(&String::new()));
+    assert!(
+        ways.contains(&"click button \"Edit\"".to_owned()),
+        "{ways:#?}"
+    );
+    assert!(
+        ways.contains(
+            &"click button \"Edit\"; type textbox \"Name\" \"Sample\"; click button \"Save\""
+                .to_owned()
+        ) || ways
+            .iter()
+            .any(|way| way.ends_with("click button \"Save\"")),
+        "{ways:#?}"
+    );
+    assert_eq!(found.states.len(), 8, "{ways:#?}");
+    let state = &found.states[1];
+    assert!(state.picture.is_some() && state.tree.contains("Cancel"));
+    assert!(
+        found
+            .edges
+            .iter()
+            .any(|edge| edge.from == 0 && edge.to == 1)
+    );
+    let few = explored(
+        DIALOG,
+        &Limits {
+            states: 3,
+            pictures: false,
+            ..Limits::default()
+        },
+    );
+    assert!(!few.is_complete);
+    assert_eq!(few.states.len(), 3);
+}
+
+#[test]
+fn explores_stops_time_and_lists() {
+    let found = explored(
+        r#"
+component App {
+  consume clock
+  state left: int = 2
+  state is_late = false
+  mount { await clock.sleep(5s); is_late = true }
+  Column(width: 200px) {
+    for i in 0..<20 key i { Button(on click => left = 7 % left - 1) { "Row $i" } }
+    if is_late { Text("late") }
+  }
+}
+"#,
+        &Limits {
+            problems: false,
+            ..Limits::default()
+        },
+    );
+    let stopped: Vec<_> = found
+        .states
+        .iter()
+        .filter_map(|s| s.stopped.as_ref())
+        .collect();
+    assert!(!stopped.is_empty());
+    assert!(
+        stopped
+            .iter()
+            .all(|trap| trap.code() == Code::IntDivideByZero)
+    );
+    assert!(found.states.iter().any(|state| state.tree.contains("late")));
+    let from_start: Vec<_> = found.edges.iter().filter(|edge| edge.from == 0).collect();
+    assert_eq!(from_start.len(), 3, "{from_start:#?}");
+}
+
+#[test]
+fn shows_variants() {
+    let source = r#"
+component App {
+  property space: px = 8px
+  property label: string
+  Column(gap: space, width: 100px) {
+    Text(label, color: if dark { #eeeeee } else { #111111 })
+    Text("Second", color: #111111)
+    Text("$space", color: #111111, height: 0px, overflow: .hidden)
+  }
+}
+"#
+    .replace(", height: 0px, overflow: .hidden", "");
+    let program = Rc::new(common::lower(&source));
+    let px = |values: &[f64]| values.iter().copied().map(Data::Float).collect::<Vec<_>>();
+    let exploration = Exploration {
+        vary: vec![
+            Dimension {
+                what: Changes::Dark,
+                values: vec![Data::Bool(false), Data::Bool(true)],
+            },
+            Dimension {
+                what: Changes::Property("space".to_owned()),
+                values: px(&[3.0, 8.0, 8.0]),
+            },
+        ],
+        across: vec![Dimension {
+            what: Changes::Width,
+            values: px(&[200.0, 300.0]),
+        }],
+        judge: vec!["rhythm".to_owned(), "contrast".to_owned()],
+    };
+    let found = variants(
+        &program,
+        &world,
+        &setup("App"),
+        &common::options(),
+        &exploration,
+    )
+    .unwrap();
+    let numbers: Vec<_> = found.variants.iter().map(|v| v.number).collect();
+    assert_eq!(numbers, [2, 1], "{:?}", found.left_out);
+    assert_eq!(found.left_out.len(), 4);
+    assert!(
+        found.left_out[0].1.contains("same as number 2"),
+        "{:?}",
+        found.left_out
+    );
+    let best = &found.variants[0];
+    assert_eq!(best.shown.len(), 2);
+    assert_eq!(best.shown[1].picture.width(), 300);
+    assert_eq!(best.measures.rhythm, 1.0);
+    assert!(best.score > found.variants[1].score);
+    let wrong = |exploration: &Exploration| {
+        let found = variants(
+            &program,
+            &world,
+            &setup("App"),
+            &common::options(),
+            exploration,
+        );
+        found.err().unwrap().0
+    };
+    let taste = Exploration {
+        judge: vec!["taste".to_owned()],
+        ..exploration.clone()
+    };
+    assert!(wrong(&taste).contains("These can: contrast"));
+    let mut many = exploration;
+    many.across[0].values = px(&[1.0; 100]);
+    assert!(wrong(&many).contains("At most 256"));
+}
+
+#[test]
+fn threads_can_share_programs() {
+    fn shared<T: Send + Sync>() {}
+    shared::<Program>();
+    shared::<TestOptions>();
+    shared::<Report>();
+}

@@ -107,7 +107,10 @@ pub(crate) fn columns(e: &Expr) -> (String, Option<u32>) {
         1 => {
             let least = px(positive(float(part)));
             let least = if least == "0" { "0px".into() } else { least };
-            (format!("repeat(auto-fill,minmax(min({least},100%),1fr))"), None)
+            (
+                format!("repeat(auto-fill,minmax(min({least},100%),1fr))"),
+                None,
+            )
         }
         _ => {
             let list = self::parts(part);
@@ -130,7 +133,10 @@ pub(crate) fn columns_fill(e: &Expr) -> bool {
     match case(e) {
         Some((2, list)) => {
             let columns = list.first().map_or(&[][..], parts);
-            columns.is_empty() || columns.iter().any(|c| matches!(extent(c), Extent::Weight(_)))
+            columns.is_empty()
+                || columns
+                    .iter()
+                    .any(|c| matches!(extent(c), Extent::Weight(_)))
         }
         _ => true,
     }
@@ -147,7 +153,11 @@ fn short_list(texts: &[String]) -> String {
     let long = texts.join(" ");
     let short = format!("repeat({},{})", texts.len(), texts[0]);
     let same = texts.iter().all(|text| *text == texts[0]);
-    if same && short.len() < long.len() { short } else { long }
+    if same && short.len() < long.len() {
+        short
+    } else {
+        long
+    }
 }
 
 /// How the longer side of the box is written in a gradient that goes outward.
@@ -191,10 +201,18 @@ pub(crate) fn paint(e: &Expr, longer: Longer, address: &dyn Fn(&str) -> String) 
     let last = layers.len().saturating_sub(1);
     let text = |(i, (text, _)): (usize, (String, bool))| {
         let is_color = !text.contains('(');
-        if is_color && i < last { format!("linear-gradient({text} 0 0)") } else { text }
+        if is_color && i < last {
+            format!("linear-gradient({text} 0 0)")
+        } else {
+            text
+        }
     };
     let texts: Vec<String> = layers.into_iter().enumerate().map(text).collect();
-    if texts.is_empty() { "0 0".into() } else { texts.join(",") }
+    if texts.is_empty() {
+        "0 0".into()
+    } else {
+        texts.join(",")
+    }
 }
 
 /// Texts of the layers of a paint, and whether each is a color that hides all behind it.
@@ -239,7 +257,11 @@ fn paint_layers(
         }
         (2, [x, y, radius, list]) => {
             let radius = positive(float(radius));
-            let guess = || float(x).max(1.0 - float(x)).max(float(y).max(1.0 - float(y)));
+            let guess = || {
+                float(x)
+                    .max(1.0 - float(x))
+                    .max(float(y).max(1.0 - float(y)))
+            };
             let farthest = match longer {
                 Longer::Px(_) => None,
                 Longer::Asked => farthest(float(x), float(y)),
@@ -247,7 +269,9 @@ fn paint_layers(
             };
             if let Some(farthest) = farthest {
                 let first = format!("circle farthest-side{},", at(x, y));
-                out.extend(gradient("radial-gradient", first, list, radius / farthest).map(as_layer));
+                out.extend(
+                    gradient("radial-gradient", first, list, radius / farthest).map(as_layer),
+                );
                 return;
             }
             let radius = match longer {
@@ -256,7 +280,12 @@ fn paint_layers(
             };
             // A circle without a size would be as large as the box.
             let radius = if radius == "0" { "0px".into() } else { radius };
-            gradient("radial-gradient", format!("{radius}{},", at(x, y)), list, 1.0)
+            gradient(
+                "radial-gradient",
+                format!("{radius}{},", at(x, y)),
+                list,
+                1.0,
+            )
         }
         (3, [x, y, angle, list]) => {
             let angle = match number(float(angle)).as_str() {
@@ -291,7 +320,11 @@ fn as_layer(text: String) -> (String, bool) {
 
 fn unquoted_address(address: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-:?&=%~+,;@!*".contains(c);
-    if address.chars().all(plain) { address.into() } else { quoted(address) }
+    if address.chars().all(plain) {
+        address.into()
+    } else {
+        quoted(address)
+    }
 }
 
 fn stops(list: &[Expr], scale: f64) -> String {
@@ -302,16 +335,28 @@ fn stops(list: &[Expr], scale: f64) -> String {
         };
         let (color, at) = (color(rgba(rgba_at)), float(at) * scale);
         let usual = i == 0 && at == 0.0 || i == last && at == 1.0;
-        if usual { color } else { format!("{color} {}", percent(at)) }
+        if usual {
+            color
+        } else {
+            format!("{color} {}", percent(at))
+        }
     };
-    list.iter().enumerate().map(text).collect::<Vec<_>>().join(",")
+    list.iter()
+        .enumerate()
+        .map(text)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// `Shadow` as `box-shadow`.
 pub(crate) fn shadow(e: &Expr) -> String {
     let layers = parts(e).first().map(parts).unwrap_or_default();
     let texts: Vec<String> = layers.iter().filter_map(shadow_layer).collect();
-    if texts.is_empty() { "none".into() } else { texts.join(",") }
+    if texts.is_empty() {
+        "none".into()
+    } else {
+        texts.join(",")
+    }
 }
 
 fn shadow_layer(e: &Expr) -> Option<String> {
@@ -322,7 +367,11 @@ fn shadow_layer(e: &Expr) -> Option<String> {
     if tint & 0xff == 0 {
         return None;
     }
-    let mut text = if boolean(inset) { "inset ".to_string() } else { String::new() };
+    let mut text = if boolean(inset) {
+        "inset ".to_string()
+    } else {
+        String::new()
+    };
     text += &format!("{} {}", px(float(x)), px(float(y)));
     let (blur, spread) = (px(positive(float(blur))), px(float(spread)));
     if (blur.as_str(), spread.as_str()) != ("0", "0") {
@@ -382,13 +431,30 @@ pub(crate) fn family(name: &str) -> String {
             && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
     };
     let words = [
-        "serif", "sans-serif", "monospace", "cursive", "fantasy", "math", "emoji", "inherit",
-        "initial", "unset", "revert", "revert-layer", "default", "none",
+        "serif",
+        "sans-serif",
+        "monospace",
+        "cursive",
+        "fantasy",
+        "math",
+        "emoji",
+        "inherit",
+        "initial",
+        "unset",
+        "revert",
+        "revert-layer",
+        "default",
+        "none",
     ];
     let lower = name.to_ascii_lowercase();
-    let reserved = words.contains(&lower.as_str()) || lower.starts_with("ui-") || lower == "system-ui";
+    let reserved =
+        words.contains(&lower.as_str()) || lower.starts_with("ui-") || lower == "system-ui";
     let plain = !name.is_empty() && !name.contains("  ") && name.split(' ').all(is_name);
-    if plain && !reserved { name.into() } else { quoted(name) }
+    if plain && !reserved {
+        name.into()
+    } else {
+        quoted(name)
+    }
 }
 
 #[cfg(test)]
@@ -440,25 +506,48 @@ pub(super) mod tests {
         assert_eq!(painted(&linear(90.0)), "linear-gradient(90deg,red,#00f)");
         let late = list(vec![stop(0xff0000ff, 0.25), stop(0x0000ff80, 0.5)]);
         let radial = variant(2, vec![float(0.5), float(0.0), float(0.5), late]);
-        assert_eq!(painted(&radial), "radial-gradient(50cqmax at 50% 0,red 25%,#0000ff80 50%)");
+        assert_eq!(
+            painted(&radial),
+            "radial-gradient(50cqmax at 50% 0,red 25%,#0000ff80 50%)"
+        );
         let known = paint(&radial, Longer::Px(200f32.to_bits()), &|_| String::new());
-        assert_eq!(known, "radial-gradient(100px at 50% 0,red 25%,#0000ff80 50%)");
+        assert_eq!(
+            known,
+            "radial-gradient(100px at 50% 0,red 25%,#0000ff80 50%)"
+        );
         // From the middle, the farthest side is half of the longer one away.
         let even = |x: f64, r: f64| variant(2, vec![float(x), float(x), float(r), two()]);
-        assert_eq!(painted(&even(0.5, 0.5)), "radial-gradient(circle farthest-side,red,#00f)");
-        assert_eq!(painted(&even(0.5, 0.25)), "radial-gradient(circle farthest-side,red,#00f 50%)");
-        assert_eq!(painted(&even(0.0, 1.0)), "radial-gradient(circle farthest-side at 0 0,red,#00f)");
+        assert_eq!(
+            painted(&even(0.5, 0.5)),
+            "radial-gradient(circle farthest-side,red,#00f)"
+        );
+        assert_eq!(
+            painted(&even(0.5, 0.25)),
+            "radial-gradient(circle farthest-side,red,#00f 50%)"
+        );
+        assert_eq!(
+            painted(&even(0.0, 1.0)),
+            "radial-gradient(circle farthest-side at 0 0,red,#00f)"
+        );
         assert!(goes_outward(&radial) && !goes_outward(&even(0.0, 1.0)));
         let conic = variant(3, vec![float(0.5), float(0.5), float(0.0), two()]);
         assert_eq!(painted(&conic), "conic-gradient(red,#00f)");
         // A color in front of something is a gradient of itself, and nothing behind an opaque one is painted.
-        let layers = vec![color(0x00000080), linear(180.0), color(0xffffffff), linear(90.0)];
+        let layers = vec![
+            color(0x00000080),
+            linear(180.0),
+            color(0xffffffff),
+            linear(90.0),
+        ];
         let layers = variant(4, vec![list(layers)]);
         assert_eq!(
             painted(&layers),
             "linear-gradient(#00000080 0 0),linear-gradient(red,#00f),#fff"
         );
-        assert!(goes_outward(&variant(4, vec![list(vec![linear(0.0), radial])])));
+        assert!(goes_outward(&variant(
+            4,
+            vec![list(vec![linear(0.0), radial])]
+        )));
         assert!(!goes_outward(&layers));
         let picture = variant(5, vec![string("a b.png")]);
         assert_eq!(painted(&picture), "url(\"assets/a b.png\") 50%/cover");
@@ -474,11 +563,20 @@ pub(super) mod tests {
         let shadow_of = |layers| shadow(&structure(vec![list(layers)]));
         assert_eq!(shadow_of(vec![]), "none");
         assert_eq!(
-            shadow_of(vec![layer(0.0, 2.0, 0.0, false), layer(1.0, 0.0, -2.0, true)]),
+            shadow_of(vec![
+                layer(0.0, 2.0, 0.0, false),
+                layer(1.0, 0.0, -2.0, true)
+            ]),
             "0 1px 2px #00000080,inset 1px 1px 0 -2px #00000080"
         );
-        assert_eq!(font(&font_of(14.0, 500, 0.0)), "500 14px/21px system-ui,sans-serif");
-        assert_eq!(font(&font_of(16.0, 400, 0.0)), "16px/24px system-ui,sans-serif");
+        assert_eq!(
+            font(&font_of(14.0, 500, 0.0)),
+            "500 14px/21px system-ui,sans-serif"
+        );
+        assert_eq!(
+            font(&font_of(16.0, 400, 0.0)),
+            "16px/24px system-ui,sans-serif"
+        );
         assert_eq!(tracking(&font_of(16.0, 400, -0.5)), "-.5px");
         assert_eq!(family("Inter Display"), "Inter Display");
         assert_eq!(family("serif"), "\"serif\"");
@@ -491,12 +589,21 @@ pub(super) mod tests {
         assert_eq!(count(1), ("minmax(0,1fr)".into(), Some(1)));
         assert_eq!(count(3), ("repeat(3,minmax(0,1fr))".into(), Some(3)));
         let fit = columns(&variant(1, vec![float(240.0)]));
-        assert_eq!(fit, ("repeat(auto-fill,minmax(min(240px,100%),1fr))".into(), None));
-        let list = variant(2, vec![list(vec![
-            float(200.0),
-            variant(1, vec![]),
-            variant(2, vec![float(2.0)]),
-        ])]);
-        assert_eq!(columns(&list), ("200px max-content minmax(0,2fr)".into(), Some(3)));
+        assert_eq!(
+            fit,
+            ("repeat(auto-fill,minmax(min(240px,100%),1fr))".into(), None)
+        );
+        let list = variant(
+            2,
+            vec![list(vec![
+                float(200.0),
+                variant(1, vec![]),
+                variant(2, vec![float(2.0)]),
+            ])],
+        );
+        assert_eq!(
+            columns(&list),
+            ("200px max-content minmax(0,2fr)".into(), Some(3))
+        );
     }
 }

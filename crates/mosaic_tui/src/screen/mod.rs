@@ -9,7 +9,7 @@ use mosaic_scene::{Frame, Scene};
 use mosaic_text::{Cells, FontDb};
 
 use crate::caps::{Capabilities, Graphics};
-use crate::color::{Depth, OWN};
+use crate::color::{Depth, OWN, is_dark};
 use crate::draw::{Drawer, Look, Pictures};
 use crate::grid::{Cell, Grid, Names, text};
 
@@ -45,6 +45,9 @@ pub struct Screen {
     pictures: Pictures,
     /// The color behind everything.
     page: u32,
+    /// What the program wants behind everything, and what is there for it.
+    surface: Option<u32>,
+    empty: u32,
     /// The cells of what has the focus, and those around it.
     focus: IRect,
     /// Cells next to those that are painted, kept for the next time.
@@ -76,6 +79,8 @@ impl Screen {
             links: Names::default(),
             pictures: Pictures::default(),
             page: OWN,
+            surface: None,
+            empty: OWN,
             dirty: Vec::new(),
             scrolls: Vec::new(),
             cursor: None,
@@ -132,6 +137,30 @@ impl Screen {
         self.pictures.cell = cell;
         self.capabilities = capabilities;
         self.is_stale = true;
+        self.empty = self.find_empty();
+    }
+
+    /// The color that the program made its texts for, `0xRRGGBBAA`: `color.surface` of its theme.
+    ///
+    /// The terminal keeps its own background where that is as dark, or as light. Otherwise everything is filled with the
+    /// color, because nobody could read dark text on a dark terminal. Without a call, the terminal's own is there.
+    pub fn set_surface(&mut self, color: Option<u32>) {
+        if self.surface != color {
+            self.surface = color;
+            let empty = self.find_empty();
+            self.is_stale |= self.empty != empty;
+            self.empty = empty;
+        }
+    }
+
+    fn find_empty(&self) -> u32 {
+        let own = self.capabilities.is_dark();
+        match self.surface {
+            Some(color) if self.capabilities.colors != Depth::None && is_dark(color) != own => {
+                color | 0xff
+            }
+            _ => OWN,
+        }
     }
 
     /// Columns and rows.
@@ -255,7 +284,7 @@ impl Screen {
             self.touch(area);
             if area == self.back.bounds() {
                 // Maybe nothing fills the window anymore.
-                self.page = OWN;
+                self.page = self.empty;
             }
             let names = [&mut self.clusters, &mut self.links];
             let mut drawer = Drawer::new(
@@ -287,7 +316,7 @@ impl Screen {
                 drawer
                     .grid
                     .row_mut(y, wide.left, wide.right)
-                    .fill(Cell::blank(OWN));
+                    .fill(Cell::blank(self.empty));
             }
             let px = IRect {
                 left: wide.left * 8,
@@ -331,7 +360,7 @@ impl Screen {
             // Layers can be anywhere below that.
             let is_empty = |y: &i32| {
                 let row = self.back.row(*y, 0, self.back.width);
-                row.iter().all(|c| c.text == text::BLANK && c.bg == OWN)
+                row.iter().all(|c| c.text == text::BLANK && c.bg == self.empty)
             };
             let painted = (content.max(0)..most)
                 .rev()

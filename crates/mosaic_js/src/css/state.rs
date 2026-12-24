@@ -112,7 +112,9 @@ impl<'p> Reader<'p> {
                 let values = self.themes.values(*id);
                 let mut numbers = values.iter().map(|e| float(part.of(e)));
                 let first = numbers.next()?;
-                numbers.all(|n| n.to_bits() == first.to_bits()).then_some(first)
+                numbers
+                    .all(|n| n.to_bits() == first.to_bits())
+                    .then_some(first)
             }
             Val::Slot { .. } => None,
         }
@@ -287,13 +289,17 @@ impl<'a, 'p> State<'a, 'p> {
     /// `size` of the data of an icon.
     pub fn icon_size(&self) -> Length {
         let data = self.get(PropId::Data);
-        data.map_or(Length::Px(24.0), |val| self.measure(val, Part::IconSize, Format::Px))
+        data.map_or(Length::Px(24.0), |val| {
+            self.measure(val, Part::IconSize, Format::Px)
+        })
     }
 
     /// The columns of a grid, and how many there are if that is given.
     pub fn columns(&self) -> Option<(String, Columns)> {
         let val = self.get(PropId::Columns)?;
-        let text = self.read.text(val, Reading::new(Part::Whole, Format::Columns))?;
+        let text = self
+            .read
+            .text(val, Reading::new(Part::Whole, Format::Columns))?;
         let known = |e: &Expr| match (case(e).map(|(case, _)| case), value::columns(e).1) {
             (Some(1), _) => Columns::Fit,
             (_, Some(n)) => Columns::Count(n),
@@ -302,9 +308,14 @@ impl<'a, 'p> State<'a, 'p> {
         let columns = match val {
             Val::Const(constant) => known(constant.expr()),
             Val::Token(id) => {
-                let mut all: Vec<Columns> = self.read.themes.values(*id).iter().map(known).collect();
+                let mut all: Vec<Columns> =
+                    self.read.themes.values(*id).iter().map(known).collect();
                 all.dedup();
-                if all.len() == 1 { all[0] } else { Columns::Unknown }
+                if all.len() == 1 {
+                    all[0]
+                } else {
+                    Columns::Unknown
+                }
             }
             Val::Slot { test, .. } if *test == Some(Test::Tag(1)) => Columns::Fit,
             Val::Slot { .. } => Columns::Unknown,

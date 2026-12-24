@@ -348,6 +348,12 @@ pub(crate) fn by_id(scene: &Scene, id: &str) -> Result<NodeId, Trap> {
     }
 }
 
+/// The one view that was found, as [`Found::only`] has it.
+pub(crate) fn only(scene: &Scene, found: Vec<NodeId>, what: &str) -> Result<NodeId, Trap> {
+    let items = items(scene);
+    Found { found, items }.only(what)
+}
+
 /// Most views that a message lists.
 const MOST_LISTED: usize = 100;
 

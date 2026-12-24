@@ -1,0 +1,184 @@
+//! What people do, as a window hears of it.
+
+use super::*;
+
+const POINTER_ACTIONS: [PointerAction; 5] = [
+    PointerAction::Down,
+    PointerAction::Move,
+    PointerAction::Up,
+    PointerAction::Cancel,
+    PointerAction::Leave,
+];
+const POINTER_KINDS: [PointerKind; 3] = [PointerKind::Mouse, PointerKind::Touch, PointerKind::Pen];
+const BUTTONS: [Button; 3] = [Button::Primary, Button::Secondary, Button::Middle];
+
+pub(super) fn input(input: &Input) -> Json {
+    let texts = |kind: &str, text: &Str| list([kind.into(), (&**text).into()]);
+    match input {
+        Input::Pointer {
+            time,
+            action,
+            position,
+            kind,
+            id,
+            button,
+            pressure,
+            modifiers,
+        } => list([
+            "pointer".into(),
+            num(*time),
+            place(&POINTER_ACTIONS, action),
+            point(*position),
+            place(&POINTER_KINDS, kind),
+            (*id).into(),
+            place(&BUTTONS, button),
+            num((*pressure).into()),
+            super::modifiers(*modifiers),
+        ]),
+        Input::Wheel {
+            time,
+            position,
+            delta,
+            precise,
+            modifiers,
+        } => list([
+            "wheel".into(),
+            num(*time),
+            point(*position),
+            point(*delta),
+            (*precise).into(),
+            super::modifiers(*modifiers),
+        ]),
+        Input::Key { time, key } => list([
+            "key".into(),
+            num(*time),
+            key_number(key.named),
+            (&*key.text).into(),
+            super::modifiers(key.modifiers),
+            key.repeated.into(),
+            key.command.into(),
+        ]),
+        Input::Text(text) => texts("text", text),
+        Input::Compose { text, selection } => list([
+            "compose".into(),
+            (&**text).into(),
+            match selection {
+                Some((from, to)) => list([(*from).into(), (*to).into()]),
+                None => Json::Null,
+            },
+        ]),
+        Input::Select(from, to) => list(["select".into(), (*from).into(), (*to).into()]),
+        Input::WindowFocus(has) => list(["window_focus".into(), (*has).into()]),
+        Input::Resize {
+            size,
+            scale,
+            insets,
+        } => list([
+            "resize".into(),
+            self::size(*size),
+            num((*scale).into()),
+            list(insets.map(|inset| num(inset.into()))),
+        ]),
+        Input::DragOver(at) => list(["drag_over".into(), at.map_or(Json::Null, self::point)]),
+        Input::Drop { position, items } => list([
+            "drop".into(),
+            point(*position),
+            list(items.iter().map(|item| match item {
+                DropItem::Text(text) => (&**text).into(),
+                DropItem::File { name, data } => list([(&**name).into(), hex(data).into()]),
+            })),
+        ]),
+        Input::Paste(text) => texts("paste", text),
+        Input::Assist { node, action } => {
+            let (kind, text) = match action {
+                AssistAction::Press => ("press", None),
+                AssistAction::Focus => ("focus", None),
+                AssistAction::Increment => ("increment", None),
+                AssistAction::Decrement => ("decrement", None),
+                AssistAction::SetText(text) => ("set_text", Some(text.to_string())),
+                AssistAction::ScrollIntoView => ("scroll_into_view", None),
+            };
+            list([
+                "assist".into(),
+                node.to_string().into(),
+                kind.into(),
+                text.into(),
+            ])
+        }
+    }
+}
+
+pub(super) fn read_input(json: &Json) -> Option<Input> {
+    let (kind, rest) = json.as_arr()?.split_first()?;
+    Some(match (kind.as_str()?, rest) {
+        ("pointer", [time, action, position, kind, id, button, pressure, held]) => Input::Pointer {
+            time: read_num(time)?,
+            action: read_place(&POINTER_ACTIONS, action)?,
+            position: read_point(position)?,
+            kind: read_place(&POINTER_KINDS, kind)?,
+            id: id.as_i64()?.try_into().ok()?,
+            button: read_place(&BUTTONS, button)?,
+            pressure: read_small(pressure)?,
+            modifiers: read_modifiers(held)?,
+        },
+        ("wheel", [time, position, delta, precise, held]) => Input::Wheel {
+            time: read_num(time)?,
+            position: read_point(position)?,
+            delta: read_point(delta)?,
+            precise: precise.as_bool()?,
+            modifiers: read_modifiers(held)?,
+        },
+        ("key", [time, named, typed, held, repeated, command]) => Input::Key {
+            time: read_num(time)?,
+            key: Key {
+                named: read_place(&KEYS, named)?,
+                text: text(typed)?,
+                modifiers: read_modifiers(held)?,
+                repeated: repeated.as_bool()?,
+                command: command.as_bool()?,
+            },
+        },
+        ("text", [typed]) => Input::Text(text(typed)?),
+        ("compose", [typed, selection]) => Input::Compose {
+            text: text(typed)?,
+            selection: match selection.as_arr() {
+                Some([from, to]) => Some((read_count(from)?, read_count(to)?)),
+                _ => None,
+            },
+        },
+        ("select", [from, to]) => Input::Select(read_count(from)?, read_count(to)?),
+        ("window_focus", [has]) => Input::WindowFocus(has.as_bool()?),
+        ("resize", [size, scale, insets]) => Input::Resize {
+            size: read_size(size)?,
+            scale: read_small(scale)?,
+            insets: all(insets, read_small)?.try_into().ok()?,
+        },
+        ("drag_over", [Json::Null]) => Input::DragOver(None),
+        ("drag_over", [at]) => Input::DragOver(Some(read_point(at)?)),
+        ("drop", [position, items]) => Input::Drop {
+            position: read_point(position)?,
+            items: all(items, |item| match item.as_arr() {
+                None => Some(DropItem::Text(text(item)?)),
+                Some([name, data]) => Some(DropItem::File {
+                    name: text(name)?,
+                    data: Rc::from(from_hex(data.as_str()?)?),
+                }),
+                _ => None,
+            })?,
+        },
+        ("paste", [typed]) => Input::Paste(text(typed)?),
+        ("assist", [node, kind, typed]) => Input::Assist {
+            node: node.as_str()?.parse().ok()?,
+            action: match kind.as_str()? {
+                "press" => AssistAction::Press,
+                "focus" => AssistAction::Focus,
+                "increment" => AssistAction::Increment,
+                "decrement" => AssistAction::Decrement,
+                "set_text" => AssistAction::SetText(text(typed)?),
+                "scroll_into_view" => AssistAction::ScrollIntoView,
+                _ => return None,
+            },
+        },
+        _ => return None,
+    })
+}

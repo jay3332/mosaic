@@ -100,9 +100,16 @@ fn reach(arena: &Arena, id: u32, x: f32, y: f32) -> [f32; 3] {
             let lines = node.words.lines(width);
             let wide = lead + node.words.widths().least;
             let right = x + rect.width;
-            add([right - wide, x + wide, y + pad.top + border.top + lines.height]);
+            add([
+                right - wide,
+                x + wide,
+                y + pad.top + border.top + lines.height,
+            ]);
         }
-        _ => node.children.iter().for_each(|&child| add(reach(arena, child, x, y))),
+        _ => node
+            .children
+            .iter()
+            .for_each(|&child| add(reach(arena, child, x, y))),
     }
     far
 }

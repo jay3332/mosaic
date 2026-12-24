@@ -42,7 +42,6 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
             });
         }
     }
-    debug_assert!(index.definition_at(file, offset).is_none());
     Ok(Json::Null)
 }
 

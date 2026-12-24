@@ -29,7 +29,7 @@ They are written the way that the toolkit is meant to be used. For the rows this
 
 The programs know nothing of being measured. [`shared/probe.m`](shared/probe.m) is linked into a second copy of each, the same for both toolkits, and starts, types and scrolls when `BENCH` is in the environment. It is in the same process, so it can send events to its own window without asking anybody.
 
-It also sees to it that the conditions are the same every time: the window has its size and its place on the first display, floats above others, can't be resized (so managers of windows leave it alone), is light, doesn't take the keyboard or the pointer from you, and nothing is restored from last time. A program that was covered, or had another size, gives a result that isn't valid.
+It also sees to it that the conditions are the same every time: the window has its size and its place on the first display, floats above others, can't be resized (so managers of windows leave it alone), is light, doesn't take the keyboard or the pointer from you, and nothing is restored from last time. A program that was covered, had another size, or got the keyboard after all, gives a result that isn't valid.
 
 `BENCH=start`, `idle`, `scroll`, `type` and `steps` are described at the top of `probe.m`. Each prints lines that begin with `bench ` and go on with JSON.
 

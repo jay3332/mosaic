@@ -1,5 +1,12 @@
 //! Turns Mosaic IR into JavaScript, HTML and CSS.
+//!
+//! [`generate`] is the whole generator. `README.md` in this crate says how it is divided.
 
+pub mod code;
 pub mod css;
 pub mod js;
+mod output;
 pub mod runtime;
+mod small;
+
+pub use output::{Entry, Fidelity, File, Options, Output, generate};

@@ -390,3 +390,25 @@ component Page {
   Column { if children == other { "x" } }
 }
 >> type.not_equatable 4:15 `children == other`: two values of type `View` can't be compared with `==`
+
+## lambdas in the condition of a view, about names that the condition binds
+struct Room { id: string, size: int }
+func shown(value: string, view: () -> View) -> View? = if value == "a" { none } else { view() }
+component Rooms {
+  property rooms: List<Room>
+  state chosen: string? = none
+  Column {
+    if let id = chosen, let room = rooms.find(r => r.id == id), rooms.any(r => rooms.any(s => s.id != id && s.size > r.size)) {
+      Text("room ${room.size}")
+      Button(on click => chosen = rooms.find(r => r.id > id)?.id) { "next" }
+    } else { "nothing" }
+    match chosen {
+      case id if rooms.all(r => r.id != id) => "gone"
+      case id => Text("$id is there")
+      case none => "none"
+    }
+    if let id = chosen, let view = shown(id, () => Text("view of $id")) { view }
+    for room in rooms key rooms.count_where(r => r.size < room.size) { Button(on click => chosen = room.id) { room.id } }
+    Button(on click => chosen = "z") { "z" }
+  }
+}
