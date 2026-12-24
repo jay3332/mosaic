@@ -1,0 +1,50 @@
+// Translated from Jetsnack, `ui/home/cart/CartViewModel.kt` and `model/SnackCollection.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! What is in the cart.
+
+import snacks.{Snack, snacks}
+
+export struct OrderLine {
+  snack: Snack
+  count: int
+}
+
+/// In cents.
+export const shipping = 369
+
+/// A cart in which every fifth request to change an amount fails, so that people see how the shop tells them.
+export struct Order {
+  lines: List<OrderLine>
+  requests: int = 0
+
+  /// In cents.
+  computed subtotal: int = lines.map(l => l.snack.price * l.count).sum()
+
+  /// Whether it worked.
+  mutating func increase(id: int) -> bool = change(id, by: 1)
+  /// Whether it worked. The last one takes the snack out of the cart.
+  mutating func decrease(id: int) -> bool = change(id, by: -1)
+  mutating func remove(id: int) { lines.remove_where(l => l.snack.id == id) }
+
+  mutating func change(id: int, by: int) -> bool {
+    requests += 1
+    if requests % 5 == 0 { return false }
+    if let i = lines.find_index(l => l.snack.id == id) {
+      lines[i].count += by
+      if lines[i].count == 0 { lines.remove(at: i) }
+    }
+    return true
+  }
+}
+
+/// The cart with which everybody starts.
+export const first_order =
+  Order(lines: [OrderLine(snacks[4], 2), OrderLine(snacks[6], 3), OrderLine(snacks[8], 1)])
+
+export service cart {
+  state order = first_order
+  func increase(id: int) -> bool = order.increase(id)
+  func decrease(id: int) -> bool = order.decrease(id)
+  func remove(id: int) { order.remove(id) }
+}

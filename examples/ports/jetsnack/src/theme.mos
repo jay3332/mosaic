@@ -1,0 +1,113 @@
+// Translated from Jetsnack, `ui/theme/{Color,Theme,Type,Shape}.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! The look of the shop: a palette, what its colors are for, and sizes of text.
+
+const shadow_1 = #ded6fe
+const shadow_2 = #c8bbfd
+const shadow_3 = #9b86fa
+const shadow_4 = #7057f5
+const shadow_5 = #4b30ed
+const shadow_9 = #0009b3
+const shadow_11 = #001787
+
+const ocean_2 = #bbfdfd
+const ocean_3 = #86f7fa
+const ocean_4 = #57eff5
+const ocean_7 = #00b9d7
+const ocean_8 = #00a1c7
+const ocean_11 = #005687
+
+const lavender_3 = #c186fa
+const lavender_7 = #5500d7
+
+const rose_2 = #fdbbcf
+const rose_3 = #f985aa
+const rose_4 = #f4568b
+const rose_8 = #c30060
+const rose_11 = #7f0054
+
+/// Most gradients are lists of colors and not paints, because a card or a header shows only a part of one.
+export theme Nibble {
+  color {
+    /// Titles, prices and the bar at the bottom.
+    brand: Color = if look.dark { shadow_1 } else { shadow_5 }
+    on_brand: Color = if look.dark { #000000de } else { #ffffff }
+    /// What is not chosen in the bar at the bottom.
+    on_brand_quiet: Color = if look.dark { #00000099 } else { #ffffffbd }
+    /// Filters that are on.
+    brand_secondary: Color = if look.dark { ocean_2 } else { ocean_3 }
+    on_brand_secondary: Color = #000000
+
+    surface = if look.dark { #121212 } else { #ffffff }
+    /// Search fields, and the filters in front of a page.
+    surface_raised = if look.dark { #2e2e2e } else { #f6f6f6 }
+    surface_sunken = if look.dark { #1d1d1d } else { #f6f6f6 }
+    text = if look.dark { #ffffff } else { #000000de }
+    text_muted = if look.dark { #ffffffbd } else { #00000099 }
+    text_accent = if look.dark { ocean_2 } else { ocean_11 }
+    text_danger = if look.dark { #ea6d7e } else { #d00036 }
+    accent = color.brand
+    on_accent = color.on_brand
+    line = if look.dark { #ffffff1f } else { #0000001f }
+    focus = if look.dark { ocean_3 } else { shadow_4 }
+    scrim = #00000080
+  }
+
+  /// Colors that go over into each other.
+  blend {
+    /// Behind the highlighted snacks of every first and second collection.
+    ocean: List<Color> = if look.dark {
+      [shadow_5, ocean_7, shadow_9, ocean_7, shadow_5]
+    } else {
+      [shadow_4, ocean_3, shadow_2, ocean_3, shadow_4]
+    }
+    /// Behind those of every third and fourth.
+    rose: List<Color> = if look.dark {
+      [rose_11, lavender_7, rose_8, lavender_7, rose_11]
+    } else {
+      [rose_4, lavender_3, rose_2, lavender_3, rose_4]
+    }
+    /// The header of a snack.
+    tornado: List<Color> = [shadow_4, ocean_3]
+    /// Buttons.
+    primary: Paint =
+      gradient(if look.dark { [ocean_3, shadow_3] } else { [shadow_4, shadow_11] }, angle: 90deg)
+    on_primary: Color = if look.dark { #000000de } else { #ffffff }
+    /// Rings around small controls.
+    secondary: List<Color> = if look.dark { [ocean_4, shadow_2] } else { [ocean_3, shadow_3] }
+    /// The icons inside of these rings, which have to be seen better than the rings.
+    ink: List<Color> = if look.dark { [ocean_4, shadow_2] } else { [ocean_8, shadow_4] }
+    /// Every second category of the search.
+    warm: List<Color> = if look.dark { [lavender_3, rose_3] } else { [lavender_3, rose_2] }
+  }
+
+  font {
+    /// The name of a snack on its own page.
+    title = Font(look.title_font, size: 30px, line: 37px, weight: 600)
+    /// Names of collections and pages.
+    heading = Font(look.title_font, size: 20px, line: 24px, weight: 600)
+    /// Names of snacks and choices.
+    name: Font = Font(look.font, size: 16px, line: 24px, weight: 600, tracking: 0.15px)
+    body = Font(look.font, size: 16px, line: 28px, tracking: 0.15px)
+    /// Buttons, in upper case.
+    button: Font = Font(look.font, size: 14px, line: 16px, weight: 600, tracking: 1.25px)
+    chip: Font = Font(look.font, size: 12px, line: 16px, weight: 700, tracking: 0.4px)
+    /// Names of small parts.
+    overline: Font = Font(look.font, size: 12px, line: 16px, weight: 600, tracking: 1px)
+  }
+
+  radius {
+    /// Cards, and the filters in front of a page.
+    card: px = 20px
+    /// Categories of the search.
+    tile: px = 10px
+  }
+
+  motion {
+    /// Things that move or change their size: they swing a little.
+    settle = spring(stiffness: 380.0, damping: 31.2)
+    /// Things that only change their color or opacity.
+    blend: Motion = spring(stiffness: 1600.0, damping: 80.0)
+  }
+}
