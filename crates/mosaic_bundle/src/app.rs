@@ -34,7 +34,7 @@ pub struct App {
     pub copyright: String,
     /// Where menus and stores put it.
     pub category: Category,
-    /// An SVG or PNG file, square, at best an SVG or with 1024 pixels.
+    /// An SVG or PNG file, square, at best an SVG or with 1024 pixels. Text in an SVG has to be paths.
     pub icon: Option<Vec<u8>>,
     /// Red, green and blue behind the icon, for iOS and Android, whose icons have no transparent places. White without it, or the color of
     /// the icon's corner if that isn't transparent.
