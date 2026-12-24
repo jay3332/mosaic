@@ -1,0 +1,328 @@
+// The compiler for the page: every function gives a promise, and the work is done on another thread.
+//
+//   import { start } from './compiler/index.js';
+//   const mosaic = start();
+//   const found = await mosaic.check({ 'main.mos': 'const a = b\n' });
+//   if (found) for (const problem of found.diagnostics) …
+
+/** The form of requests and answers that this file knows. */
+const INTERFACE = 1;
+
+/**
+ * The texts of a program by their paths: `{ 'main.mos': '…', 'cards/row.mos': '…' }`.
+ * @typedef {Record<string, string>} Files
+ */
+/**
+ * A place in a file. `text.slice(from, to)` is what is there.
+ * @typedef {object} Place
+ * @property {string} file
+ * @property {number} line From 1.
+ * @property {number} column From 1, in characters as people count them.
+ * @property {number} from
+ * @property {number} to
+ */
+/**
+ * A piece of a text with what comes there.
+ * @typedef {object} Edit
+ * @property {string} file
+ * @property {number} from
+ * @property {number} to
+ * @property {string} text
+ */
+/**
+ * @typedef {object} Fix
+ * @property {string} title What it does: ``Write `320px` ``.
+ * @property {boolean} certain Whether it is what was meant. The others are guesses.
+ * @property {Edit[]} edits They don't overlap. All of them are needed, and they can be in several files.
+ */
+/**
+ * @typedef {object} ProblemParts
+ * @property {string} code `type.mismatch`. `explain` says more about it.
+ * @property {'error' | 'warning' | 'info'} severity
+ * @property {string} message One sentence, starting lower-case, with code between `` ` ``.
+ * @property {number} end_line
+ * @property {number} end_column
+ * @property {string[]} [notes] More to know, one sentence each.
+ * @property {(Place & { message: string })[]} [related] Other places that explain it. They can be in the library, in `std/…`.
+ * @property {Fix[]} [fixes] The best one first.
+ * @typedef {Place & ProblemParts} Problem
+ */
+/**
+ * @typedef {object} Problems
+ * @property {boolean} ok There are no errors, though there may be warnings.
+ * @property {number} errors
+ * @property {number} warnings
+ * @property {number} fixable How many `fix` can mend without guessing.
+ * @property {Problem[]} diagnostics The most basic ones first, so not in the order of their places.
+ * @property {number} [omitted] How many there are besides these.
+ */
+/**
+ * A file that is different now.
+ * @typedef {object} Changed
+ * @property {string} file
+ * @property {string} text All of its new text.
+ * @property {{ from: number, to: number, text: string }[]} changes How it came out of the old one: small pieces in order, with places in the old text.
+ */
+/** @typedef {{ file: string, line: number, column: number, code: string, title: string }} Done */
+/** @typedef {Problems & { fixed: Done[], changed: Changed[] }} Fixed */
+/** @typedef {Problems & { changed: Changed[] }} Formatted */
+/**
+ * @typedef {object} Part
+ * @property {string} kind `property`, `event`, `field`, `case`, `state`, `computed`, `const`, `func` or `token`.
+ * @property {string} name
+ * @property {string} signature `busy: bool = false`
+ * @property {string} [docs]
+ * @property {number} from Where its name is.
+ * @property {number} to
+ */
+/**
+ * @typedef {object} Declaration
+ * @property {string} kind The keyword: `component`, `func`, `struct` and so on.
+ * @property {string} name
+ * @property {string} signature `component Row`
+ * @property {boolean} exported
+ * @property {number} line
+ * @property {number} from Where its name is.
+ * @property {number} to
+ * @property {string} [docs]
+ * @property {Part[]} [parts]
+ */
+/** @typedef {{ ok: true, name: string, files: { file: string, docs?: string, declarations: Declaration[], tests: number }[] }} Outline */
+/** @typedef {{ ok: true, code: string, severity: string, title: string, text: string, wrong: string, right: string }} Explanation */
+/**
+ * What a browser gets.
+ * @typedef {object} Page
+ * @property {true} ok
+ * @property {string} html What is in the body before the script runs.
+ * @property {string} css
+ * @property {string} js An ES module.
+ * @property {string} page All three as one document that needs nothing else, for `srcdoc`.
+ * @property {string[]} packages What the script imports from others.
+ * @property {{ html: number, css: number, js: number }} sizes In bytes.
+ */
+/**
+ * Why there is no page although the program has no mistakes.
+ * @typedef {object} NotYet
+ * @property {false} ok
+ * @property {string} reason
+ * @property {(Place & { what: string })[]} missing
+ */
+/**
+ * What the module is.
+ * @typedef {object} Version
+ * @property {string} version
+ * @property {number} interface
+ * @property {boolean} web Whether `compile` can give a page.
+ * @property {string[]} requests
+ */
+
+/**
+ * Why there is no answer. `kind` is
+ * - `start`: the compiler couldn't be loaded, and nothing works,
+ * - `question`: the question makes no sense, which is a mistake in the page,
+ * - `stopped`: the compiler has a mistake, or the program is nested too deeply,
+ * - `time`: it took too long,
+ * - `closed`: `close` was called.
+ *
+ * After `stopped` and `time` everything goes on with the next question.
+ */
+export class CompilerError extends Error {
+  name = 'CompilerError';
+  /**
+   * @param {'start' | 'question' | 'stopped' | 'time' | 'closed'} kind
+   * @param {string} message
+   * @param {string[]} [hints]
+   */
+  constructor(kind, message, hints = []) {
+    super(message);
+    this.kind = kind;
+    this.hints = hints;
+  }
+}
+
+/** Starts the compiler. There is one for a page. */
+export const start = options => new Compiler(options);
+
+export class Compiler {
+  /** @type {{ question: object, kind?: string, done: Function, failed: Function }[]} Not asked yet. */
+  #waiting = [];
+  /** The one that is being answered. */
+  #asked;
+  #worker;
+  #module;
+  #isReady = false;
+  #failure;
+  #count = 0;
+  #clock;
+  #options;
+  /** What the module is, once it is there. Rejects if it can't be loaded. @type {Promise<Version>} */
+  ready;
+
+  /**
+   * @param {object} [options]
+   * @param {string | URL} [options.address] Where the module is: next to the page, if nothing is said.
+   * @param {number} [options.longest] Milliseconds that a question may take. After that the thread is stopped, and another one started.
+   * @param {() => Worker} [options.worker] Makes the thread, for tests.
+   */
+  constructor({ address = new URL('../mosaic.wasm', import.meta.url), longest = 10_000, worker = () => new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'mosaic' }) } = {}) {
+    this.#options = { address: String(address), longest, worker };
+    this.#open();
+    this.ready = this.#ask({ do: 'version' });
+    this.ready.then(({ interface: number }) => {
+      if (number !== INTERFACE) this.#fail(new CompilerError('start', 'the page and the compiler are of different versions: load the page again'));
+    }, () => {});
+  }
+
+  /**
+   * What is wrong with a program. `undefined` if `check` was called again before the answer was there: then only the last one counts.
+   * @param {Files} files
+   * @param {{ limit?: number, first?: string }} [options] `limit`: how many problems, 50 without it. `first`: the file whose problems come first.
+   * @returns {Promise<Problems | undefined>}
+   */
+  check(files, { limit, first } = {}) {
+    return this.#ask({ do: 'check', files: list(files), limit, first }, 'check');
+  }
+
+  /**
+   * What a program declares. `undefined` if there is a newer question, as with `check`.
+   * @param {Files} files
+   * @param {{ file?: string }} [options] Only this file.
+   * @returns {Promise<Outline | undefined>}
+   */
+  outline(files, { file } = {}) {
+    return this.#ask({ do: 'outline', files: list(files), file }, 'outline');
+  }
+
+  /**
+   * The page that a program becomes, what is wrong with it, or why it can't be made yet. `undefined` if there is a newer question, as with `check`.
+   * @param {Files} files
+   * @param {{ dev?: boolean }} [options] `dev`: code for people to read.
+   * @returns {Promise<Page | Problems | NotYet | undefined>}
+   */
+  compile(files, { dev } = {}) {
+    return this.#ask({ do: 'compile', files: list(files), dev }, 'compile');
+  }
+
+  /**
+   * Makes every fix that is certain, and those that follow from them, until nothing is left to do.
+   * @param {Files} files
+   * @param {{ likely?: boolean }} [options] `likely`: also the best guess for each of the others.
+   * @returns {Promise<Fixed>}
+   */
+  fix(files, { likely } = {}) {
+    return this.#ask({ do: 'fix', files: list(files), likely });
+  }
+
+  /**
+   * Makes one fix. What was formatted stays so.
+   * @param {Files} files The texts that the problem was found in.
+   * @param {Fix} fix
+   * @returns {Promise<{ ok: true, changed: Changed[] }>}
+   */
+  apply(files, { edits }) {
+    return this.#ask({ do: 'apply', files: list(files), edits });
+  }
+
+  /**
+   * Formats a program. Files with syntax errors stay as they are, and the errors are in the answer.
+   * @param {Files} files
+   * @param {{ file?: string }} [options] Only this file.
+   * @returns {Promise<Formatted>}
+   */
+  format(files, { file } = {}) {
+    return this.#ask({ do: 'format', files: list(files), file });
+  }
+
+  /**
+   * What a code means, with a wrong and a right example.
+   * @param {string} code
+   * @returns {Promise<Explanation>}
+   */
+  explain(code) {
+    return this.#ask({ do: 'explain', code });
+  }
+
+  /** Stops the compiler as a mistake in it would, to try what the page does then. It rejects with `stopped`, and everything goes on. */
+  stop() {
+    return this.#ask({ do: 'stop' });
+  }
+
+  /** Ends the thread. Whoever still waits gets an error. */
+  close() {
+    this.#fail(new CompilerError('closed', 'the compiler was closed'));
+  }
+
+  /** @returns {Promise<any>} */
+  #ask(question, kind) {
+    if (this.#failure) return Promise.reject(this.#failure);
+    return new Promise((done, failed) => {
+      if (kind) {
+        // Nobody needs the answers to older questions any more.
+        for (const old of this.#waiting) if (old.kind === kind) old.done();
+        this.#waiting = this.#waiting.filter(old => old.kind !== kind);
+        if (this.#asked?.kind === kind) this.#asked.done();
+      }
+      this.#waiting.push({ question, kind, done, failed });
+      this.#next();
+    });
+  }
+
+  #open() {
+    this.#isReady = false;
+    const { address, worker } = this.#options;
+    const thread = this.#worker = worker();
+    thread.onmessage = ({ data }) => {
+      // One that was stopped can have said something just before.
+      if (thread === this.#worker) this.#hear(data);
+    };
+    thread.onerror = event => {
+      event.preventDefault?.();
+      this.#fail(new CompilerError('start', event.message || "the compiler's thread can't be started"));
+    };
+    thread.postMessage(this.#module ? { module: this.#module } : { address });
+  }
+
+  #next() {
+    if (this.#asked || !this.#isReady || !this.#waiting.length) return;
+    this.#asked = this.#waiting.shift();
+    const { longest } = this.#options;
+    this.#clock = setTimeout(() => {
+      this.#worker.terminate();
+      this.#answered().failed(new CompilerError('time', `the compiler took longer than ${longest / 1000} s`));
+      this.#open();
+    }, longest);
+    this.#worker.postMessage({ id: ++this.#count, question: this.#asked.question });
+  }
+
+  #answered() {
+    clearTimeout(this.#clock);
+    const asked = this.#asked;
+    this.#asked = undefined;
+    return asked;
+  }
+
+  #hear({ module, failure, id, answer, stopped }) {
+    if (failure !== undefined) return this.#fail(new CompilerError('start', failure));
+    if (module) {
+      this.#module = module;
+      this.#isReady = true;
+    } else if (id === this.#count && this.#asked) {
+      const { done, failed } = this.#answered();
+      if (stopped !== undefined) failed(new CompilerError('stopped', stopped));
+      else if (answer.error !== undefined) failed(new CompilerError('question', answer.error, answer.hints));
+      else done(answer);
+    }
+    this.#next();
+  }
+
+  /** For good. */
+  #fail(error) {
+    if (this.#failure) return;
+    this.#failure = error;
+    this.#worker.terminate();
+    if (this.#asked) this.#answered().failed(error);
+    for (const { failed } of this.#waiting.splice(0)) failed(error);
+  }
+}
+
+const list = files => Object.entries(files).map(([path, text]) => ({ path, text }));

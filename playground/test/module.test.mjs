@@ -1,0 +1,65 @@
+// The module by itself: `node build.mjs`, then `node --test test/*.test.mjs`.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Stopped, open } from '../compiler/module.js';
+
+const module = new WebAssembly.Module(readFileSync(new URL('../mosaic.wasm', import.meta.url)));
+const example = name => readFileSync(new URL(`../../examples/${name}.mos`, import.meta.url), 'utf8');
+const files = text => [{ path: 'main.mos', text }];
+
+test('the module needs nothing', () => {
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const version = open(module).ask({ do: 'version' });
+  assert.equal(version.interface, 1);
+});
+
+test('every example is all right', () => {
+  const compiler = open(module);
+  for (const name of ['album', 'chat', 'checkout', 'counter', 'dashboard', 'files', 'hello', 'invite_row', 'kernels', 'pomodoro', 'settings', 'sketch', 'todo']) {
+    const found = compiler.ask({ do: 'check', files: files(example(name)) });
+    assert.deepEqual(found, { ok: true, errors: 0, warnings: 0, fixable: 0, diagnostics: [] }, name);
+    assert.deepEqual(compiler.ask({ do: 'format' }).changed, [], name);
+    assert.ok(compiler.ask({ do: 'outline' }).files[0].declarations.length, name);
+  }
+});
+
+test('places fit the strings of JavaScript', () => {
+  const compiler = open(module), text = '// 😀 é\nconst größe: string = "😀" + wrod\nconst word = "a"\n';
+  const { diagnostics: [problem] } = compiler.ask({ do: 'check', files: files(text) });
+  assert.equal(problem.code, 'name.unknown');
+  assert.equal(text.slice(problem.from, problem.to), 'wrod');
+  const { changed: [changed] } = compiler.ask({ do: 'apply', edits: problem.fixes[0].edits });
+  assert.equal(changed.text, text.replace('wrod', 'word'));
+  // Half of a character, which a string can have and a file can't.
+  const half = '// \ud83d\nconst a = wrod\n', { diagnostics: [other] } = compiler.ask({ do: 'check', files: files(half) });
+  assert.equal(half.slice(other.from, other.to), 'wrod');
+});
+
+test('requests of any size', () => {
+  const compiler = open(module);
+  assert.match(compiler.ask({}).error, /no `do`/);
+  assert.match(compiler.ask({ do: 'x'.repeat(10_000_000) }).error, /there is no request/);
+  assert.equal(compiler.ask({ do: 'check', files: files('') }).ok, true);
+  const text = Array.from({ length: 20_000 }, (_, i) => `export const c${i} = ${i}\n`).join('');
+  assert.equal(compiler.ask({ do: 'check', files: files(text) }).ok, true);
+});
+
+test('a compiler that has stopped says why, and another one works', () => {
+  const compiler = open(module);
+  const stops = message => error => error instanceof Stopped && message.test(error.message);
+  assert.throws(() => compiler.ask({ do: 'stop' }), stops(/play\.rs:\d+:\d+:\nsomebody asked for it/));
+  assert.throws(() => compiler.ask({ do: 'check' }), stops(/somebody asked for it/));
+  assert.equal(open(module).ask({ do: 'check', files: files('const a = 1\n') }).errors, 0);
+});
+
+test('it can be asked for a long time', () => {
+  const compiler = open(module), text = example('todo');
+  let before;
+  for (let i = 0; i < 300; i++) {
+    compiler.ask({ do: 'check', files: files(`${text}// ${i}\nconst name_${i} = ${i}\n`) });
+    if (i === 50) before = compiler.memory;
+  }
+  // Names stay in memory, and nothing else.
+  assert.ok(compiler.memory - before < 2 ** 20, `${before}, then ${compiler.memory}`);
+});
