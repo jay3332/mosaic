@@ -8,7 +8,7 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncId, Optimize};
 
-/// What a file becomes. In a release build only functions are kept that `export` is in front of, or that they need.
+/// What a file becomes, with files called by their names alone: their numbers depend on how many there are in `std`. In a release build only functions are kept that `export` is in front of, or that they need.
 fn made(name: &str, source: &str, is_release: bool) -> String {
     let mut project = Project::new();
     let app = project.add_package("app", "");
@@ -30,7 +30,9 @@ fn made(name: &str, source: &str, is_release: bool) -> String {
     for file in &output.files {
         text.push_str(&format!("// ===== {}\n{}\n", file.name, file.text));
     }
-    text
+    let stem = name.trim_end_matches(".mos");
+    let number = file.0;
+    text.replace(&format!("MOS_AT({number}, "), "MOS_AT(0, ").replace(&format!("{stem}_{number}.c"), &format!("{stem}.c"))
 }
 
 #[test]

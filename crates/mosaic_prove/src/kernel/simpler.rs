@@ -1,8 +1,11 @@
 //! Simpler inputs, for examples that show nothing but what goes wrong.
 
+use mosaic_ir::const_intrinsics as c;
+
 use super::domain::Leaf;
 use super::graph::Graph;
 use super::op::Scalar;
+use super::show::{is_single, single_to_string};
 use super::value::Value;
 use super::values::Values;
 
@@ -24,7 +27,12 @@ pub(super) fn simpler(g: &mut Graph, value: &Value) -> Vec<Value> {
                 let kept = chars.filter(|(i, _)| *i < from || *i >= to);
                 Value::text(kept.map(|(_, ch)| ch).collect::<String>())
             };
-            parts(count).map(|(from, to)| without(from, to)).collect()
+            let mut all: Vec<Value> = parts(count).map(|(from, to)| without(from, to)).collect();
+            for at in text.char_indices().filter(|(_, ch)| *ch != 'a') {
+                let (before, after) = (&text[..at.0], &text[at.0 + at.1.len_utf8()..]);
+                all.push(Value::text(format!("{before}a{after}")));
+            }
+            all
         }
         Value::List(items) => {
             let mut all: Vec<Value> = parts(items.len())
@@ -64,11 +72,11 @@ pub(super) fn simpler(g: &mut Graph, value: &Value) -> Vec<Value> {
     }
 }
 
-/// Stretches to leave out: everything, halves, quarters, down to single ones.
+/// Stretches to leave out: everything, all but one, halves, quarters, down to single ones.
 fn parts(count: usize) -> impl Iterator<Item = (usize, usize)> {
-    let sizes = std::iter::successors((count > 0).then_some(count), |size| {
-        (*size > 1).then_some(size / 2)
-    });
+    let halves = std::iter::successors(Some(count / 2), |size| Some(size / 2));
+    let sizes = [count, count.saturating_sub(1)].into_iter().chain(halves);
+    let sizes = sizes.take_while(|size| *size > 0);
     sizes.flat_map(move |size| {
         (0..count)
             .step_by(size)
@@ -76,7 +84,7 @@ fn parts(count: usize) -> impl Iterator<Item = (usize, usize)> {
     })
 }
 
-/// Numbers that are closer to zero, the simplest one first.
+/// Numbers that are closer to zero or shorter, the simplest one first.
 fn simpler_numbers(value: Scalar) -> Vec<Scalar> {
     match value {
         Scalar::Int(value) => {
@@ -91,15 +99,28 @@ fn simpler_numbers(value: Scalar) -> Vec<Scalar> {
             all.dedup();
             all.into_iter().map(Scalar::Int).collect()
         }
-        Scalar::Real(value) => {
-            let size = |v: f64| (v.fract() != 0.0, v.abs(), v.is_sign_negative());
-            let all = [0.0, 1.0, value.signum(), -value, value.trunc(), value / 2.0];
-            all.into_iter()
-                .filter(|v| !value.is_nan() && size(*v) < size(value))
-                .map(Scalar::Real)
-                .collect()
-        }
+        Scalar::Real(value) => simpler_floats(value).map(Scalar::Real).collect(),
     }
+}
+
+fn simpler_floats(value: f64) -> impl Iterator<Item = f64> {
+    let is_single = is_single(value);
+    let rounded = (0..3).filter_map(move |digits| format!("{value:.digits$e}").parse().ok());
+    let all = [0.0, 1.0, value.signum(), -value, value.trunc()];
+    let all = all.into_iter().chain(rounded).chain([value / 2.0]);
+    let all = all.map(move |v| match is_single {
+        true => f64::from(v as f32),
+        false => v,
+    });
+    // Those with fewer digits first, then whole ones, then those closer to zero.
+    let size = move |v: f64| {
+        let text = match is_single {
+            true => single_to_string(v),
+            false => c::float_to_string(v),
+        };
+        (text.len(), v.fract() != 0.0, v.abs(), v.is_sign_negative())
+    };
+    all.filter(move |v| !v.is_nan() && (value.is_nan() || size(*v) < size(value)))
 }
 
 /// The value closest to zero.

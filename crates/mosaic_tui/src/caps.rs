@@ -1,6 +1,6 @@
 //! What a terminal can do: guessed from the environment, then asked.
 
-use crate::color::{Depth, brightness};
+use crate::color::{Depth, is_dark};
 use crate::input::Reply;
 
 /// How a terminal shows pictures.
@@ -147,7 +147,7 @@ impl Capabilities {
 
     /// Whether what is behind letters is dark.
     pub fn is_dark(&self) -> bool {
-        brightness(self.background) < 128
+        is_dark(self.background)
     }
 
     /// Takes in an answer. Whether it changed something.

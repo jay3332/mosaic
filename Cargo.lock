@@ -421,6 +421,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_scene",
  "mosaic_syntax",
  "unicode-ident",
 ]

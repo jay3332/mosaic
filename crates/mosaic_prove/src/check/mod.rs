@@ -21,8 +21,8 @@ use mosaic_ir::{Code, CompId, Spec};
 use crate::answer::{Fact, Reason, Refutation, Verdict};
 use crate::fix::{Wanted, fixes};
 use crate::prove::{Assumed, Prover, SpecAnswer};
-pub(crate) use place::Places;
 use crate::spec::place_name;
+pub(crate) use place::Places;
 use strict::{Asked, WIDTHS, without};
 use words::{Words, px};
 
@@ -120,7 +120,6 @@ impl<'a, 'p> Checker<'a, 'p> {
             places: Places::new(self.prover, comp),
         }
     }
-
 }
 
 /// One component that is looked at.
@@ -207,8 +206,7 @@ impl<'p> Look<'_, '_, 'p> {
             1 => "no input meets this condition, so nothing is checked",
             _ => "no input meets these conditions together, so nothing is checked",
         };
-        let mut found =
-            Diagnostic::error("spec.contradiction", span.unwrap_or_default(), message);
+        let mut found = Diagnostic::error("spec.contradiction", span.unwrap_or_default(), message);
         let others = needed.len().saturating_sub(1);
         for given in &needed[..others] {
             found = found.label(given.expr.span, "together with this one");
@@ -304,7 +302,9 @@ impl<'p> Look<'_, '_, 'p> {
         let note = format!(
             "`--strict` asks this for widths from {least} to {most}. A `given self.width in …` in a `spec` says what the component is made for"
         );
-        all.into_iter().map(|said| said.note(note.clone())).collect()
+        all.into_iter()
+            .map(|said| said.note(note.clone()))
+            .collect()
     }
 
     /// The warnings for lines whose children need more space than there is, with texts of usual length.

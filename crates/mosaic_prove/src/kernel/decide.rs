@@ -3,17 +3,19 @@
 use std::sync::Arc;
 
 use mosaic_base::Span;
-use mosaic_ir::{FuncId, Program, Ty, TyId, Verify};
+use mosaic_ir::{Dim, FuncId, Program, Ty, TyId, Verify};
 
 use super::answer::{Difference, How, Outcome};
 use super::blast::{Blasted, blast};
 use super::columns::{self, Digit};
 use super::cover::{self, Condition, Covered};
 use super::domain::{Domain, Shape};
+use super::floats;
 use super::graph::Graph;
 use super::normal::normalize;
 use super::op::{Bits, Id, Op, Scalar};
 use super::sample::{self, Random};
+use super::show::is_single;
 use super::simpler::{simpler, simpler_in, simplest};
 use super::sweep::{Effort, Swept, sweep};
 use super::trace::Gap;
@@ -299,7 +301,7 @@ impl<'p> Question<'p> {
     }
 }
 
-/// Whether a value meets the conditions of its type.
+/// Whether something is a value of a type: numbers are in its range, and conditions are met.
 fn fits(program: &Program, runner: &mut Runner<'_>, ty: TyId, value: &Value) -> Option<bool> {
     let mut all = |parts: &mut dyn Iterator<Item = (TyId, &Value)>| {
         for (ty, value) in parts {
@@ -335,7 +337,27 @@ fn fits(program: &Program, runner: &mut Runner<'_>, ty: TyId, value: &Value) -> 
                 types.zip(parts.iter().flatten())
             }))
         }
+        (ty, Value::Num(id)) => runner.tracer.g.constant(*id).map(|v| is_of(ty, v)),
         _ => Some(true),
+    }
+}
+
+/// Whether a number is one of a type.
+fn is_of(ty: &Ty, value: Scalar) -> bool {
+    match (ty, value) {
+        (Ty::Bool, Scalar::Int(value)) => matches!(value, 0 | 1),
+        (Ty::Int(int), Scalar::Int(value)) => {
+            let (least, most) = int.range();
+            (least..=most).contains(&value)
+        }
+        (Ty::Char, Scalar::Int(value)) => {
+            u32::try_from(value).is_ok_and(|ch| char::from_u32(ch).is_some())
+        }
+        (Ty::Color, Scalar::Int(value)) => u32::try_from(value).is_ok(),
+        (Ty::Dim(Dim::Bytes), Scalar::Int(value)) => i64::try_from(value).is_ok(),
+        (Ty::Float32, Scalar::Real(value)) => is_single(value),
+        (Ty::Float | Ty::Dim(_), Scalar::Real(_)) => true,
+        _ => false,
     }
 }
 
@@ -450,13 +472,18 @@ impl Check<'_, '_> {
             return same(How::Form);
         }
         // What the program asks for in the end is known not to depend on how the answer is found, so the faster way is taken.
-        let answer = self.tried(FEW);
-        let answer = answer.or_else(|| self.searched(form, roots));
-        let answer = answer.or_else(|| self.tried(if is_solver { ALL } else { u128::MAX }));
-        answer.unwrap_or_else(|| {
+        if let Some(answer) = self.tried(FEW) {
+            return answer;
+        }
+        let why = match self.searched(form, roots) {
+            Ok(answer) => return answer,
+            Err(why) => why,
+        };
+        let most = if is_solver { ALL } else { u128::MAX };
+        self.tried(most).unwrap_or_else(|| {
             Part::Unknown(vec![Reason {
                 span: self.question.span(),
-                why: Why::TooHard,
+                why,
             }])
         })
     }
@@ -533,8 +560,8 @@ impl Check<'_, '_> {
         }
     }
 
-    /// Asks circuits. `None` if they don't know.
-    fn searched(&mut self, mut form: Graph, roots: Vec<Id>) -> Option<Part> {
+    /// Asks circuits, which may not know.
+    fn searched(&mut self, mut form: Graph, roots: Vec<Id>) -> Result<Part, Why> {
         let mut root = form.and(roots[0], roots[1]);
         for (at, leaf) in self.shape.leaves.iter().enumerate() {
             if let Some(Values::Spans(spans)) = &leaf.values
@@ -551,22 +578,26 @@ impl Check<'_, '_> {
                 root = form.and(root, inside);
             }
         }
-        let blasted = blast(&form, root)?;
+        let blasted = blast(&form, root).ok_or(Why::TooHard)?;
+        // Something may stand for any number there where the program computes a certain one.
+        let unsure = || match blasted.is_loose {
+            true => floats::unknown(),
+            false => Why::TooHard,
+        };
         match sweep(blasted.circuit.clone(), blasted.root, Effort::default()) {
-            Swept::Never => Some(Part::Same {
+            Swept::Never => Ok(Part::Same {
                 inputs: None,
                 how: How::Circuits,
             }),
             Swept::Holds(bits) => {
-                let input = self.input_of(&blasted, &bits)?;
+                let input = self.input_of(&blasted, &bits).ok_or_else(unsure)?;
                 match self.difference(input.clone()) {
-                    Some(difference) => Some(Part::Differs(difference.into())),
-                    // Something stands for any number there where the program computes a certain one.
-                    None if blasted.is_loose => None,
-                    None => Some(self.confirmed(input)),
+                    Some(difference) => Ok(Part::Differs(difference.into())),
+                    None if blasted.is_loose => Err(unsure()),
+                    None => Ok(self.confirmed(input)),
                 }
             }
-            Swept::Open => None,
+            Swept::Open => Err(Why::TooHard),
         }
     }
 

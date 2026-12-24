@@ -3,8 +3,10 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-use mosaic_base::IndexVec;
+use mosaic_abi::PropId;
+use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::{ThemeId, TokenId};
+use mosaic_scene::{StyleDef, StyleValue};
 
 use super::Runtime;
 use super::convert::{kind_of, motion, to_scene};
@@ -43,6 +45,43 @@ pub(super) struct Table {
     tokens: OnceCell<Vec<mosaic_scene::Value>>,
     /// Its number in each window that uses it for a part.
     scenes: RefCell<Vec<(u32, mosaic_scene::ThemeId)>>,
+}
+
+/// The tokens with the outermost values of a window.
+#[derive(Clone, Copy)]
+pub(super) struct Outermost {
+    color: Option<TokenId>,
+    font: Option<TokenId>,
+    focus_ring: Option<TokenId>,
+    surface: Option<TokenId>,
+}
+
+impl Outermost {
+    pub(super) fn new(token: impl Fn(&str) -> Option<TokenId>) -> Self {
+        Self {
+            color: token("color.text"),
+            font: token("font.body"),
+            focus_ring: token("color.focus"),
+            surface: token("color.surface"),
+        }
+    }
+
+    /// The style for the root of a window.
+    pub(super) fn style(&self) -> StyleDef {
+        let values = [
+            (PropId::Color, self.color),
+            (PropId::Font, self.font),
+            (PropId::FocusRing, self.focus_ring),
+        ];
+        let base = values
+            .into_iter()
+            .filter_map(|(prop, token)| Some((prop, StyleValue::Token(token?.index() as u32))))
+            .collect();
+        StyleDef {
+            base,
+            rules: Vec::new(),
+        }
+    }
 }
 
 impl Runtime {
@@ -155,6 +194,9 @@ impl Runtime {
         if let (Some(dark), true) = (table.theme.dark, self.dark_token == Some(token)) {
             return Ok(Value::Bool(dark));
         }
+        if let Some((_, value)) = self.usual.tokens.iter().find(|(id, _)| *id == token) {
+            return Ok(table.values[token].get_or_init(|| value.clone()).clone());
+        }
         if table.running.borrow().contains(&token) {
             let message = format!(
                 "the token `{}` needs itself",
@@ -217,7 +259,21 @@ impl Runtime {
         let table = self.table(self.window_theme(window));
         let tokens = self.scene_tokens(&table);
         let dark = self.is_dark_table(&table)?;
-        self.scene_of(window).set_theme(tokens, dark);
+        let settle = (self.settle_token)
+            .and_then(|token| self.token_in(&table, token).ok())
+            .map(|value| motion(&value));
+        let surface = match self.outermost.surface.map(|token| &tokens[token.index()]) {
+            Some(mosaic_scene::Value::Color(color)) => Some(*color),
+            _ => None,
+        };
+        let scene = self.scene_of(window);
+        scene.set_theme(tokens, dark);
+        if let Some(surface) = surface {
+            scene.set_backdrop(surface);
+        }
+        if let Some(settle) = settle {
+            scene.set_settle_motion(settle);
+        }
         self.themes_changed = self.now.next();
         Ok(())
     }

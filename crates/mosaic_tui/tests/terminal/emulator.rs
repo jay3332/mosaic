@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::widths::{NONE, WIDE};
 
 /// A color of a cell.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Color {
     /// Whatever the terminal has.
     #[default]

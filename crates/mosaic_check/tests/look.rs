@@ -20,7 +20,7 @@ fn package(files: &[(&str, &str)]) -> Project {
 fn at(text: &str) -> Looked {
     let start = text.find('«').expect("a place");
     let end = text.find('»').expect("a place") - '«'.len_utf8();
-    let project = Project::single("a.mos", &text.replace(['«', '»'], ""));
+    let project = Project::single("a.mos", text.replace(['«', '»'], ""));
     let file = project.find("a.mos").expect("it was added");
     let looked = look(
         &project,

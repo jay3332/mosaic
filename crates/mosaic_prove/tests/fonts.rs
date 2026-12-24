@@ -10,10 +10,18 @@ use mosaic_text::{Family, FontDb, Paragraph, TextStyle};
 fn letters_are_not_wider_than_assumed() {
     let mut db = FontDb::bundled();
     let mono = db.family("monospace");
-    let usual: Vec<char> = ('\0'..='\u{ffff}').filter(|c| widest(*c).is_some()).collect();
+    let usual: Vec<char> = ('\0'..='\u{ffff}')
+        .filter(|c| widest(*c).is_some())
+        .collect();
     assert!(usual.len() > 500, "only {} letters", usual.len());
     for family in [Family::SYSTEM, mono] {
-        for (weight, italic) in [(100, false), (400, false), (400, true), (900, false), (900, true)] {
+        for (weight, italic) in [
+            (100, false),
+            (400, false),
+            (400, true),
+            (900, false),
+            (900, true),
+        ] {
             for size in [8.0, 14.0, 100.0] {
                 let style = TextStyle {
                     family,
