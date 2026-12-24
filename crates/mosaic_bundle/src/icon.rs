@@ -148,8 +148,8 @@ impl<'a> Icon<'a> {
     }
 }
 
-/// The directory in front of the pictures of an `.ico` file. In a program, each entry ends with a number instead of an offset.
-pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], in_program: bool) -> Vec<u8> {
+/// The directory in front of the pictures of an `.ico` file. In a program, each entry ends with the number of its picture instead of an offset.
+pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], numbers: Option<&[u16]>) -> Vec<u8> {
     let mut out = vec![0, 0, 1, 0];
     out.extend((pictures.len() as u16).to_le_bytes());
     let mut offset = 6 + 16 * pictures.len() as u32;
@@ -157,9 +157,9 @@ pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], in_program: bool) -> Vec<u8
         // 256 is written as 0. No palette, one plane, 32 bits.
         out.extend([*size as u8, *size as u8, 0, 0, 1, 0, 32, 0]);
         out.extend((data.len() as u32).to_le_bytes());
-        match in_program {
-            true => out.extend((i as u16 + 1).to_le_bytes()),
-            false => out.extend(offset.to_le_bytes()),
+        match numbers {
+            Some(numbers) => out.extend(numbers[i].to_le_bytes()),
+            None => out.extend(offset.to_le_bytes()),
         }
         offset += data.len() as u32;
     }
@@ -167,7 +167,7 @@ pub(crate) fn directory(pictures: &[(u32, Vec<u8>)], in_program: bool) -> Vec<u8
 }
 
 pub(crate) fn ico(pictures: &[(u32, Vec<u8>)]) -> Vec<u8> {
-    let mut out = directory(pictures, false);
+    let mut out = directory(pictures, None);
     pictures.iter().for_each(|(_, data)| out.extend(data));
     out
 }

@@ -62,26 +62,22 @@ fn finished(
     icon: Option<&Icon>,
     options: &Options,
 ) -> Result<Vec<u8>, Error> {
-    let mut resources = pe::Resources::default();
-    if let Some(icon) = icon {
-        let pictures = icon.windows()?;
-        // The shell of Mosaic asks for number 1.
-        resources.set(pe::GROUP_ICON, 1, crate::icon::directory(&pictures, true));
-        for (i, (_, data)) in pictures.into_iter().enumerate() {
-            resources.set(pe::ICON, i as u32 + 1, data);
+    let pictures = icon.map(Icon::windows).transpose()?;
+    let change = |all: &mut pe::Resources| {
+        if let Some(pictures) = pictures {
+            all.set_icon(pictures)?;
         }
-    }
-    resources.set(pe::VERSION, 1, pe::version(app));
-    resources.set(
-        pe::MANIFEST,
-        1,
-        pe::manifest(app, program.arch).into_bytes(),
-    );
-    let licenses = app.licenses();
-    if !licenses.is_empty() {
-        resources.set_named(pe::DATA, "LICENSES", licenses.into_bytes());
-    }
+        let rights = all.rights().ok_or("has a manifest that I can't read")?;
+        let manifest = pe::manifest(app, program.arch, rights);
+        all.set_only(pe::MANIFEST, manifest.into_bytes());
+        all.set_only(pe::VERSION, pe::version(app));
+        let licenses = app.licenses();
+        if !licenses.is_empty() {
+            all.set_named(pe::DATA, "LICENSES", licenses.into_bytes());
+        }
+        Ok(())
+    };
     let is_signed_later = options.windows_certificate.is_some();
-    pe::with_resources(&program.data, resources, app.has_console, is_signed_later)
+    pe::with_resources(&program.data, app.has_console, is_signed_later, change)
         .map_err(|why| Error::program(&program.path, why))
 }

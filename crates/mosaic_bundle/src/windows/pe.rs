@@ -1,13 +1,14 @@
 //! The resources of a program for Windows: icon, version and manifest.
 
+use crate::icon::directory;
 use crate::program::{u16_at, u32_at};
 use crate::xml::escape;
 use crate::{App, Arch};
 use std::collections::BTreeMap;
 
-pub(crate) const ICON: u32 = 3;
+const ICON: u32 = 3;
 pub(crate) const DATA: u32 = 10;
-pub(crate) const GROUP_ICON: u32 = 14;
+const GROUP_ICON: u32 = 14;
 pub(crate) const VERSION: u32 = 16;
 pub(crate) const MANIFEST: u32 = 24;
 /// English as in the United States, which stands for every language here.
@@ -24,14 +25,109 @@ enum Name {
 #[derive(Default)]
 pub(crate) struct Resources(BTreeMap<Name, BTreeMap<Name, BTreeMap<u32, Vec<u8>>>>);
 
+/// What a program may do: the `level` and the `uiAccess` of its manifest.
+pub(crate) type Rights = [&'static str; 2];
+
 impl Resources {
-    pub fn set(&mut self, kind: u32, number: u32, data: Vec<u8>) {
-        self.put(Name::Number(kind), Name::Number(number), LANGUAGE, data);
+    /// The only one of its kind. Those that are there go.
+    pub fn set_only(&mut self, kind: u32, data: Vec<u8>) {
+        self.0.remove(&Name::Number(kind));
+        self.set(kind, 1, data);
     }
 
     pub fn set_named(&mut self, kind: u32, name: &str, data: Vec<u8>) {
         let name = Name::Text(name.encode_utf16().collect());
+        self.names(kind).remove(&name);
         self.put(Name::Number(kind), name, LANGUAGE, data);
+    }
+
+    fn set(&mut self, kind: u32, number: u32, data: Vec<u8>) {
+        self.names(kind).remove(&Name::Number(number));
+        self.put(Name::Number(kind), Name::Number(number), LANGUAGE, data);
+    }
+
+    fn names(&mut self, kind: u32) -> &mut BTreeMap<Name, BTreeMap<u32, Vec<u8>>> {
+        self.0.entry(Name::Number(kind)).or_default()
+    }
+
+    /// Makes these pictures the icon of the program. It gets number 1, for which the shell of Mosaic asks. Other icons stay.
+    pub fn set_icon(&mut self, pictures: Vec<(u32, Vec<u8>)>) -> Result<(), &'static str> {
+        let one = Name::Number(1);
+        let groups = self.names(GROUP_ICON);
+        let old = groups.remove(&one).unwrap_or_default();
+        // Windows shows the first one, and sorts them like this.
+        if groups.range(..one).next().is_some() {
+            return Err(
+                "has an icon with a name or with the number 0, which Windows would show instead of the app's. Give it a number above 1, or \
+                 leave out the icon of the app",
+            );
+        }
+        // An entry has 14 bytes, and the number of its picture at the end.
+        let numbers = |group: &BTreeMap<u32, Vec<u8>>| -> Vec<u32> {
+            let entries = group
+                .values()
+                .flat_map(|g| g.get(6..).unwrap_or(&[]).as_chunks::<14>().0);
+            entries
+                .filter_map(|e| u16_at(e, 12).map(u32::from))
+                .collect()
+        };
+        let kept: Vec<u32> = groups.values().flat_map(numbers).collect();
+        let all = self.names(ICON);
+        for number in numbers(&old).iter().filter(|n| !kept.contains(n)) {
+            all.remove(&Name::Number(*number));
+        }
+        let is_free = |n: &u16| !all.contains_key(&Name::Number(u32::from(*n)));
+        let free: Vec<u16> = (1..=u16::MAX)
+            .filter(is_free)
+            .take(pictures.len())
+            .collect();
+        if free.len() < pictures.len() {
+            return Err("has too many icons");
+        }
+        self.set(GROUP_ICON, 1, directory(&pictures, Some(&free)));
+        for (number, (_, data)) in free.into_iter().zip(pictures) {
+            self.set(ICON, number.into(), data);
+        }
+        Ok(())
+    }
+
+    /// What the manifest of the program asks for. `None` when it can't be read.
+    pub fn rights(&self) -> Option<Rights> {
+        let mut rights = ["asInvoker", "false"];
+        let manifests = self.0.get(&Name::Number(MANIFEST));
+        let Some(data) = manifests.and_then(|m| m.values().next()?.values().next()) else {
+            return Some(rights);
+        };
+        let text = match data.strip_prefix(&[0xff, 0xfe]) {
+            Some(units) => {
+                let units = units.as_chunks().0.iter().map(|u| u16::from_le_bytes(*u));
+                String::from_utf16(&units.collect::<Vec<_>>()).ok()?
+            }
+            None => String::from_utf8_lossy(data).into_owned(),
+        };
+        // Without comments.
+        let mut parts = text.split("<!--");
+        let mut text = parts.next()?.to_owned();
+        parts.for_each(|p| text.push_str(p.split_once("-->").map_or("", |p| p.1)));
+        let Some((_, element)) = text.split_once("requestedExecutionLevel") else {
+            return Some(rights);
+        };
+        let element = element.split('>').next()?;
+        let known: [(&str, &[&str]); 2] = [
+            (
+                "level",
+                &["asInvoker", "highestAvailable", "requireAdministrator"],
+            ),
+            ("uiAccess", &["false", "true"]),
+        ];
+        for (right, (name, values)) in rights.iter_mut().zip(known) {
+            if let Some((_, value)) = element.split_once(name) {
+                let value = value.trim_start().strip_prefix('=')?.trim_start();
+                let value = value.split(['"', '\'']).nth(1)?.trim();
+                *right = values.iter().find(|v| v.eq_ignore_ascii_case(value))?;
+            }
+        }
+        Some(rights)
     }
 
     fn put(&mut self, kind: Name, name: Name, language: u32, data: Vec<u8>) {
@@ -166,13 +262,13 @@ struct Section {
     size: u32,
 }
 
-/// The program with these resources instead of its own of the same kinds. Others stay. A signature would be wrong afterwards, so it is an error
+/// The program with changed resources. A signature would be wrong afterwards, so it is an error
 /// when it isn't replaced by another one, and is removed.
 pub(crate) fn with_resources(
     program: &[u8],
-    resources: Resources,
     has_console: bool,
     is_signed_later: bool,
+    change: impl FnOnce(&mut Resources) -> Result<(), &'static str>,
 ) -> Result<Vec<u8>, &'static str> {
     let damaged = "is damaged";
     let mut data = program.to_vec();
@@ -234,7 +330,6 @@ pub(crate) fn with_resources(
         return Err(damaged);
     }
 
-    // Its own resources, below those that are new.
     let own = get32(&data, resource_folder)?;
     let place = sections.iter().position(|s| s.address == own && own != 0);
     let mut all = Resources::default();
@@ -244,9 +339,7 @@ pub(crate) fn with_resources(
             .ok_or(damaged)?;
         all = Resources::read(bytes, s.address).ok_or("has damaged resources")?;
     }
-    for (kind, names) in resources.0 {
-        all.0.insert(kind, names);
-    }
+    change(&mut all)?;
 
     // The section with resources is the last one, or only the one follows that says what changes when the program is moved in memory. Only the
     // header points to these two, so they can change their places. In any other order the old section stays, and a new one is added.
@@ -422,7 +515,7 @@ fn block(key: &str, value: &[u8], length: usize, is_text: bool, children: &[Vec<
 }
 
 /// Without it, Windows would draw old controls in dialogs, stretch windows on sharp displays, and take text for that of an old code page.
-pub(crate) fn manifest(app: &App, arch: Arch) -> String {
+pub(crate) fn manifest(app: &App, arch: Arch, [level, ui_access]: Rights) -> String {
     let [major, minor, patch] = app.numbers();
     let arch = match arch {
         Arch::X86 => "x86",
@@ -436,7 +529,7 @@ pub(crate) fn manifest(app: &App, arch: Arch) -> String {
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
 <assemblyIdentity type="win32" name="{id}" version="{major}.{minor}.{patch}.0" processorArchitecture="{arch}"/>
 <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
-<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="{level}" uiAccess="{ui_access}"/></requestedPrivileges></security></trustInfo>
 <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}}"/></application></compatibility>
 <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
 <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
@@ -465,8 +558,15 @@ mod tests {
         assert!(Resources::read(&bytes[..40], 0x5000).is_none());
     }
 
+    fn old() -> Resources {
+        let mut old = Resources::default();
+        old.set(ICON, 9, vec![9; 3]);
+        old.set(99, 1, vec![5; 3]);
+        old
+    }
+
     /// A program with only headers and three sections: code, resources and moves.
-    fn program() -> Vec<u8> {
+    fn program(old: &Resources) -> Vec<u8> {
         let mut data = vec![0; 0x400];
         data[..2].copy_from_slice(b"MZ");
         put32(&mut data, 0x3c, 0x40);
@@ -478,9 +578,6 @@ mod tests {
         for (at, v) in [(32, 0x1000), (36, 0x200), (60, 0x400), (108, 16)] {
             put32(&mut data, optional + at, v);
         }
-        let mut old = Resources::default();
-        old.set(ICON, 9, vec![9; 3]);
-        old.set(99, 1, vec![5; 3]);
         let old = old.write(0x2000);
         put32(&mut data, optional + 128, 0x2000);
         put32(&mut data, optional + 128 + 24, 0x3000);
@@ -500,6 +597,7 @@ mod tests {
                 put32(&mut data, line + at, v);
             }
         }
+        assert!(old.len() <= 0x200);
         for bytes in [&[1; 0x10][..], &old, &[3; 0x10]] {
             data.extend(bytes);
             data.resize(data.len().next_multiple_of(0x200), 0);
@@ -513,9 +611,11 @@ mod tests {
 
     #[test]
     fn sections_behind_the_resources_move() {
-        let mut new = Resources::default();
-        new.set(ICON, 1, vec![4; 0x1200]);
-        let data = with_resources(&program(), new, false, false).unwrap();
+        let change = |all: &mut Resources| {
+            all.set(ICON, 1, vec![4; 0x1200]);
+            Ok(())
+        };
+        let data = with_resources(&program(&old()), false, false, change).unwrap();
         let optional = 0x58;
         let word = |at| u32_at(&data, at).unwrap();
         assert_eq!(u16_at(&data, 0x46), Some(3));
@@ -533,17 +633,77 @@ mod tests {
         );
         let (start, size) = (word(line - 40 + 20) as usize, word(line - 40 + 16) as usize);
         let all = Resources::read(&data[start..start + size], 0x2000).unwrap();
-        // The old icon is gone, and what is of another kind has stayed.
         assert_eq!(all.0.len(), 2);
-        assert_eq!(all.0[&Name::Number(ICON)].len(), 1);
+        assert_eq!(all.0[&Name::Number(ICON)].len(), 2);
         assert_eq!(all.0[&Name::Number(99)].len(), 1);
     }
 
     #[test]
+    fn icons_and_data_of_the_program_stay() {
+        let picture = |v: u8| vec![(16, vec![v; 40])];
+        let mut all = Resources::default();
+        // Group 1 and group 5 share picture 2, and only group 1 has picture 1.
+        all.set(ICON, 1, vec![1; 40]);
+        all.set(ICON, 2, vec![2; 40]);
+        let two = [picture(1), picture(2)].concat();
+        all.set(GROUP_ICON, 1, directory(&two, Some(&[1, 2])));
+        all.set(GROUP_ICON, 5, directory(&picture(2), Some(&[2])));
+        all.set_icon([picture(7), picture(8)].concat()).unwrap();
+        let groups = &all.0[&Name::Number(GROUP_ICON)];
+        assert_eq!(
+            groups.keys().collect::<Vec<_>>(),
+            [&Name::Number(1), &Name::Number(5)]
+        );
+        let mut shown = Vec::new();
+        for group in groups.values() {
+            for entry in group[&LANGUAGE][6..].chunks(14) {
+                let number = Name::Number(u16_at(entry, 12).unwrap().into());
+                shown.push(all.0[&Name::Number(ICON)][&number][&LANGUAGE][0]);
+            }
+        }
+        assert_eq!(shown, [7, 8, 2]);
+        assert_eq!(all.0[&Name::Number(ICON)].len(), 3);
+
+        all.set(GROUP_ICON, 0, Vec::new());
+        assert!(all.set_icon(picture(7)).is_err());
+        all.names(GROUP_ICON).remove(&Name::Number(0));
+        all.set_named(GROUP_ICON, "MAINICON", Vec::new());
+        assert!(all.set_icon(picture(7)).is_err());
+
+        all.set_named(DATA, "MYDATA", vec![1]);
+        all.set_named(DATA, "LICENSES", vec![2]);
+        assert_eq!(all.0[&Name::Number(DATA)].len(), 2);
+    }
+
+    #[test]
+    fn a_program_keeps_its_rights() {
+        let rights = |text: &str| {
+            let mut all = Resources::default();
+            all.set_only(MANIFEST, text.into());
+            let one = all.rights();
+            let units = text.encode_utf16().flat_map(u16::to_le_bytes);
+            all.set_only(MANIFEST, [0xff, 0xfe].into_iter().chain(units).collect());
+            assert_eq!(all.rights(), one);
+            one
+        };
+        let usual = Some(["asInvoker", "false"]);
+        assert_eq!(Resources::default().rights(), usual);
+        assert_eq!(rights("<assembly/>"), usual);
+        let level =
+            "<a:requestedExecutionLevel\n level = 'requireAdministrator' uiAccess=\"true\"/>";
+        assert_eq!(rights(level), Some(["requireAdministrator", "true"]));
+        assert_eq!(rights(&format!("a<!--{level}-->b")), usual);
+        assert_eq!(rights("<requestedExecutionLevel level=\"all\"/>"), None);
+        let app = App::new("A", "org.example.a", "1");
+        let ours = manifest(&app, Arch::X86_64, ["highestAvailable", "false"]);
+        assert_eq!(rights(&ours), Some(["highestAvailable", "false"]));
+    }
+
+    #[test]
     fn damaged_programs_are_no_reason_to_panic() {
-        let whole = program();
+        let whole = program(&old());
         for end in 0..whole.len() {
-            let _ = with_resources(&whole[..end], Resources::default(), true, true);
+            let _ = with_resources(&whole[..end], true, true, |_| Ok(()));
         }
     }
 }

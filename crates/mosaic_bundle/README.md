@@ -42,6 +42,9 @@ When something is missing, `Error::Missing` has its name and the command that in
   which aren't files there: they have to be read through Android's `AssetManager`.
 - **The icon** is an SVG or PNG. All sizes are drawn from it. iOS and Android get one without transparent places.
 - **`.deb`** finds out by itself from which glibc on the program runs, and which packages its libraries are in.
+- **`.exe`**, also the one in an `.msi`, gets the version of the app, a manifest, and `LICENSES`, instead of its own. From its own manifest, only
+  what it asks for stays (`requestedExecutionLevel`). The app's icon becomes number 1. Everything else that the program has stays in it, other
+  icons too. An icon with a name instead of a number would be shown before the app's, so that is an error.
 - **`.msi`** installs for all users, replaces older versions, and refuses to replace a newer one. It has no pages with questions.
 - **AppImage** holds only the program and its files, no libraries of the system. It begins with a program of the AppImage project, 940 kB, which
   `curl` gets from a fixed address when it is missing. Only the four files whose SHA-256 is in `src/linux/runtime.rs` get into a package, no
