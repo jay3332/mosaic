@@ -346,3 +346,25 @@ func o() -> int = C.zero + C.zero()
 >>   16:9 `zero`: the first one is here
 >> type.duplicate_member 18:15 `zero`: there is already a member with the name `zero`
 >>   16:9 `zero`: the first one is here
+
+## the parts of a result
+struct Colors { back: Color = #000000 }
+func a(text: string) -> Colors? = json.decode<Colors>(text).ok()
+func b(text: string) -> Colors? = json.decode<Colors>(text).ok
+func c(text: string) {
+  let found = json.decode<Colors>(text)
+  if let .error(reason) = found { print("$reason") }
+  print("${found.error} ${found.err()}")
+}
+>> type.unknown_member 2:61 `ok`: `Result<Colors, JsonError>` has no member `ok`
+>>   note: `value` is what it holds, or `none` after a failure
+>>   fix (certain): use `value`: 2:61 `ok()` -> `value`
+>> type.unknown_member 3:61 `ok`: `Result<Colors, JsonError>` has no member `ok`
+>>   note: `value` is what it holds, or `none` after a failure
+>>   fix (likely): use `value`: 3:61 `ok` -> `value`
+>> type.not_describable 6:43 `reason`: a `JsonError` has no text
+>>   note: `extend JsonError: Describable { … }` gives it
+>> type.unknown_member 7:18 `error`: `Result<Colors, JsonError>` has no member `error`
+>>   note: `if let .error(reason) = … { … }` takes the error out of it
+>> type.unknown_member 7:33 `err`: `Result<Colors, JsonError>` has no member `err`
+>>   note: `if let .error(reason) = … { … }` takes the error out of it
