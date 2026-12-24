@@ -3,6 +3,9 @@
 
 mod support;
 
+use std::path::Path;
+use std::process::Command;
+
 use support::desk::{self, Desk, Found, LEFT, MIDDLE, RIGHT};
 use support::*;
 
@@ -207,4 +210,149 @@ fn edges_and_corners_resize_a_window() {
     desk.point_in(narrow, 130.0 + CLOSE.0, CLOSE.1);
     desk.click();
     probe.finish();
+}
+
+#[test]
+fn a_display_goes_away_and_comes_back() {
+    let _alone = alone();
+    if let Some(mut desk) = Desk::gnome("gnome-off", &[1.0, 1.5]) {
+        desk::survives_without_its_display(&mut desk);
+    }
+}
+
+#[test]
+fn a_window_fills_the_screen_and_hides() {
+    let _alone = alone();
+    if let Some(mut desk) = Desk::gnome("gnome-states", &[1.0]) {
+        // The bar of the screen and ours.
+        desk::fills_the_screen_and_hides(&mut desk, 32.0 + 36.0);
+    }
+}
+
+#[test]
+fn half_of_the_screen_has_one_edge_to_drag() {
+    const SUPER: u32 = 125;
+    const ARROW_LEFT: u32 = 105;
+    const ARROW_DOWN: u32 = 108;
+    let _alone = alone();
+    let Some(mut desk) = Desk::gnome("gnome-half", &[1.0]) else {
+        return;
+    };
+    let mut probe = desk.probe(&[]);
+    let start = desk.find(480.0, 320.0);
+    desk.chord(SUPER, ARROW_LEFT);
+    probe.wait_for(&["State", "maximized: true"]);
+    let height = f64::from(desk::SCREEN.1) - 32.0 - 36.0;
+    let half = desk.find(960.0, height);
+    assert_eq!((half.left, half.top), (0, 68));
+    desk.drag((963.0, 600.0), (1063.0, 600.0));
+    assert_eq!(desk.find(1060.0, height), half);
+    // The others have no shadow, and no pointer that promises something.
+    let image = desk.picture(0);
+    assert_eq!(image.at(0, 40), [0xeb; 3], "the corner isn't round");
+    desk.chord(SUPER, ARROW_DOWN);
+    probe.wait_for(&["State", "maximized: false"]);
+    assert_eq!(desk.find(480.0, 320.0), start);
+}
+
+#[test]
+fn a_window_fits_on_a_small_display() {
+    let _alone = alone();
+    let Some(mut desk) = Desk::gnome("gnome-small", &[2.0]) else {
+        return;
+    };
+    let display = desk.displays[0];
+    let height = display.height - 32.0 - 36.0;
+    let wide = desk.probe(&[("PROBE_SIZE", "1900x300")]);
+    let place = desk.find(display.width, 300.0);
+    assert_eq!((place.left, place.top), (0, 68 * 2));
+    drop(wide);
+    let mut high = desk.probe(&[("PROBE_SIZE", "300x2000")]);
+    desk.find(300.0, height);
+    // Its buttons can be reached.
+    let place = desk.find(300.0, height);
+    desk.point_in(place, 300.0 + CLOSE.0, CLOSE.1);
+    desk.click();
+    high.wait_for(&["CloseRequested"]);
+}
+
+#[test]
+fn preferences_come_without_a_portal() {
+    let _alone = alone();
+    let Some(mut desk) = Desk::gnome("gnome-dconf", &[1.0]) else {
+        return;
+    };
+    let service = Path::new("/usr/libexec/dconf-service");
+    if !service.exists() || !installed(&["gsettings"]) {
+        eprintln!("skipped: no {}", service.display());
+        return;
+    }
+    let with_dconf = |mut command: Command| {
+        command.env("GSETTINGS_BACKEND", "dconf");
+        command
+    };
+    let mut command = desk.command(service);
+    desk.run(&mut command);
+    let set = |desk: &Desk, group: &str, key: &str, value: &str| {
+        let mut command = with_dconf(desk.command("gsettings"));
+        output(command.args(["set", &format!("org.gnome.desktop.{group}"), key, value]));
+    };
+    set(&desk, "interface", "color-scheme", "prefer-dark");
+    set(&desk, "wm.preferences", "button-layout", "close:");
+    let mut probe = Probe::start(with_dconf(desk.command(probe_path(""))), &[]);
+    // It doesn't wait for them with its first picture.
+    probe.wait_for(&["appearance", "dark: true"]);
+    let window = desk.find(480.0, 320.0);
+    until("the button is there", || {
+        buttons(&mut desk, window, 480) == "x....."
+    });
+    set(&desk, "a11y.interface", "high-contrast", "true");
+    probe.wait_for(&["appearance", "dark: true", "high_contrast: true"]);
+    set(&desk, "interface", "color-scheme", "default");
+    probe.wait_for(&["appearance", "dark: false", "high_contrast: true"]);
+    set(&desk, "wm.preferences", "button-layout", ":minimize,close");
+    until("the buttons are on the other side", || {
+        buttons(&mut desk, window, 480) == "....xx"
+    });
+}
+
+#[test]
+fn fingers_use_the_title_bar() {
+    let _alone = alone();
+    let Some(mut desk) = Desk::gnome("gnome-fingers", &[1.0]) else {
+        return;
+    };
+    let mut probe = desk.probe(&[]);
+    let window = desk.find(480.0, 320.0);
+    let from = desk.global(window, 200.0, -18.0);
+    desk.finger(1, Some(from));
+    for step in 1..=8 {
+        let by = f64::from(step) * 25.0;
+        desk.finger(1, Some((from.0 + by, from.1 + by)));
+    }
+    desk.finger(1, None);
+    let moved = desk.find(480.0, 320.0);
+    assert_eq!(
+        (moved.left, moved.top),
+        (window.left + 200, window.top + 200)
+    );
+    let close = desk.global(moved, 480.0 + CLOSE.0, CLOSE.1);
+    desk.finger(1, Some(close));
+    desk.finger(1, Some((close.0 - 200.0, close.1)));
+    desk.finger(1, None);
+    desk.finger(1, Some(close));
+    desk.finger(1, None);
+    let line = probe.wait_for(&["CloseRequested"]);
+    let lines = probe.finish();
+    let requests = lines.iter().filter(|l| **l == line).count();
+    assert_eq!(requests, 1);
+    assert!(!lines.iter().any(|l| l.contains("Pointer(")), "{lines:?}");
+}
+
+#[test]
+fn programs_of_x11_work_too() {
+    let _alone = alone();
+    if let Some(mut desk) = Desk::gnome("gnome-x11", &[1.0]) {
+        desk::x11_works(&mut desk, 1.0);
+    }
 }
