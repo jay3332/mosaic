@@ -35,6 +35,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `equal.rs`, `json.rs`, `externs.rs` | Functions that are made for a type: equality, order, keys, texts for tests, JSON, foreign values |
 | `tasks.rs` | Async functions, tasks, tests, and who gets the hidden parameter `o` |
 | `members.rs` | Cells, functions and effects of components and services, and whole services |
+| `locale.rs` | Functions that need the tables of languages, and the constant with those that a program uses |
 | `constants.rs`, `types.rs` | Constants of modules, questions about types |
 | `views.rs` | The door to the generator of views |
 
