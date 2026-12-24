@@ -124,6 +124,8 @@ struct Painting {
     pipeline: Option<Pipeline>,
     numbers: Option<Numbers>,
     textures: [Option<Texture>; MAX_TEXTURES],
+    /// Where there is a sampler.
+    sampled: [bool; MAX_TEXTURES],
     buffers: [Option<(Buffer, u32)>; MAX_LAYOUTS],
     scissor: Option<IRect>,
 }
@@ -562,6 +564,7 @@ impl Metal {
             pipeline: None,
             numbers: None,
             textures: [None; MAX_TEXTURES],
+            sampled: [false; MAX_TEXTURES],
             buffers: [None; MAX_LAYOUTS],
             scissor: None,
         })
@@ -991,6 +994,7 @@ impl Device for Metal {
             return;
         }
         let now = self.now();
+        let spare = self.sampler(Filter::Nearest, [Edge::Hold; 2]);
         let Self {
             encoder: Encoder::Paint(painting),
             pipelines,
@@ -1018,6 +1022,15 @@ impl Device for Metal {
         painting.tell(draw.uniforms);
         let encoder = &painting.encoder;
         for (i, texture) in draw.textures.iter().take(MAX_TEXTURES).enumerate() {
+            if texture.is_none() && !painting.sampled[i] {
+                // Shaders that name one need it even if they don't use it.
+                painting.sampled[i] = true;
+                // SAFETY: there are more places than this.
+                unsafe {
+                    encoder.setFragmentSamplerState_atIndex(spare.as_deref(), i);
+                    encoder.setVertexSamplerState_atIndex(spare.as_deref(), i);
+                }
+            }
             if texture.is_none() || painting.textures[i] == *texture {
                 continue;
             }
@@ -1025,6 +1038,7 @@ impl Device for Metal {
                 continue;
             };
             painting.textures[i] = *texture;
+            painting.sampled[i] = true;
             let (picture, sampler) = (t.texture.as_deref(), t.sampler.as_deref());
             // SAFETY: there are more places than this.
             unsafe {
