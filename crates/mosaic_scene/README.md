@@ -20,7 +20,7 @@ What it has to do is written in `docs/design/runtime.md` (sections 3 to 7) and, 
 | `geometry.rs`, `place.rs` | Where nodes are on the screen, now and when last painted; rounding to device pixels |
 | `present.rs`, `damage.rs` | What has to be painted again, and which pixels can be moved instead |
 | `paint.rs`, `fill.rs`, `glyphs.rs`, `emoji.rs` | Painting |
-| `input.rs`, `edit/`, `motion.rs`, `access.rs`, `dump.rs` | Parts with their own state, see [below](#parts) |
+| `input.rs`, `edit/`, `motion/`, `access/`, `dump/` | Parts with their own state, see [below](#parts) |
 
 ## From a change to pixels
 
@@ -102,7 +102,7 @@ Fields that are typed into, and selecting in a `Text` with `selectable`. `mod.rs
 
 | Called | From | Purpose |
 | --- | --- | --- |
-| `press`, `drag`, `release`, `deselect`, `grab`, `is_text`, `scroll_by` | `input` | Pointers |
+| `press`, `drag`, `release`, `deselect`, `grab`, `is_text`, `can_scroll`, `scroll_by` | `input` | Pointers and wheels |
 | `key`, `insert`, `compose`, `select`, `select_all`, `replace`, `focused` | `input` | Keys, input methods, assistive technology, the focus |
 | `update(ix)`, `update_paragraph(ix)` | `restyle.rs`, `text.rs` | Values of a `TextInput` changed; its text or font did, before layout |
 | `advance(now)`, `after_layout()`, `finish()`, `next()` | `frame` | Blinking and scrolling while a pointer is beyond an edge; bringing the caret into view; what changes just before painting, and `Ask::TextInput`; when the next frame is needed |
@@ -115,24 +115,75 @@ A change goes like this: the new text is made, the program gets it in a turn of 
 
 After changing the text call `stale_text`, for the caret or the selection alone `selection_changed`. The blinking caret is painted by itself.
 
-### `motion.rs`
+### `motion/`
+
+`animate`, `enter` and `exit`, `shared`, repeats, and scrolling that goes on by itself.
+
+| Module | What it does |
+| --- | --- |
+| `curve.rs` | How far a Bézier curve or a spring is at a time, and how long it takes |
+| `flight.rs` | One motion of some numbers, from its delay until it rests |
+| `mix.rs` | Values between two others |
+| `values.rs` | Changes of a view's own values |
+| `comings.rs` | `enter` and `exit`, what repeats, layers that open and close, `Scene::continue_from` |
+| `places.rs` | Views that change places among their siblings, and `shared` |
+| `scrolls.rs` | Flinging, bouncing, and scrolling to a place |
 
 | Called | From | Purpose |
 | --- | --- | --- |
-| `advance(now)` | start of `frame` | Move everything to its place at `now` |
+| `advance(now)` | start of `frame` | Move everything to its place at `now`, and remove what has left |
 | `next()` | end of `frame` | When the next frame is needed |
-| `shown(ix, prop, target)` | `restyle.rs`, for each animatable value of a node that has `animate`, or for which `is_moving` | The value to use now. Call `dirty` for the node to be asked again |
-| `leave(ix)` | `Scene::remove` | True to keep a node on the screen for its `exit`. End with `remove_now` |
+| `shown(ix, prop, target)` | `restyle.rs`, for each animatable value of a node that has `animate`, or for which `is_moving` | The value to use now |
+| `goes(ix, yes)` | `restyle.rs` | It has `enter`, `exit` or `shared`, or doesn't anymore |
+| `leave(ix)` | `Scene::remove` | True to keep a node on the screen for its `exit` |
+| `start_exits()`, `start_enters()`, `measured()` | `arrange`, before styles, before layout and after it | Transitions start once it is known what is around them, and before anything is painted. `measured` is for changes to a size that only layout knows |
+| `note_reorder(ix, by)` | `scene.rs`, `lazy.rs` | Children came, went or changed places, and how far scrolling made up for that |
 | `is_out_of_layout(ix)` | `frame.rs`, when children of a node with `LIST_CHANGED` are listed for layout | Whether a leaving node takes up room |
-| `after_layout()` | `frame`, step 3 | Look at nodes in `repaint`. Those with `FRESH` are new: `enter`. For others compare `Node::shown` with `Node::rect`: siblings that changed places, `shared` |
-| `detached(ix)` | `scene.rs` | Forget it |
-| `fling(ix, velocity)`, `glide(ix, to)`, `aim(ix)`, `hold(ix)` | `input` | Scrolling that goes on after a finger is lifted, or that is gradual |
+| `layer_stays_open(ix, wanted)` | `layer.rs` | A `hover_only` layer closes after its `exit` |
+| `after_layout()` | `frame`, step 3 | Views that changed places, and `shared` ones, start from where others or they themselves were |
+| `detached(ix)` | `scene.rs`, for a node that `has_motion` | Forget it |
+| `fling(ix, velocity)`, `glide(ix, to)`, `push(ix, by)`, `hold(ix)`, `aim(ix)` | `input` | Scrolling that goes on after a finger is lifted, that is gradual, or that comes from a touchpad |
 
-`set_extra` puts opacity, offset, scale, rotation and room on top of the style of a node, without computing styles. `room` is for `collapse`. It is a fixed size now, so the gap next to the node stays until it is gone.
+What moves about a node is in `Moving`, in its `Own`, and only while it moves. `MotionState::active` lists these nodes. Every position comes from the time since the start, never from the last frame, so frames that come late or not at all change nothing. When a motion starts, it is known when it ends: a curve after its duration, a spring when less than a thousandth of the way is left for good. After that, `next` asks for nothing.
 
-### `access.rs`, `dump.rs`
+Only a moving value of a view goes through its styles again, and only the group that it belongs to: one that is painted and nothing else causes no layout. Everything else is an `Extra` on top of the style, set with `set_extra`: opacity, offset, scale, rotation, `stretch` for `shared`, and `room` for `collapse`. `room` is the part of its own size and of one gap that a node takes up. Its content is laid out as if it had all of it (`Node::full_rect`), and cut.
 
-`changed(ix)` and `removed(ix)` are called for everything that assistive technology may care about: meaning, text, state, box, children. They cost nothing until `take_access_changes` was called once. `Scene::dump` is for people and tests; it isn't called by anything here.
+A node that is leaving has the flag `LEAVING`, as has everything inside it. `Nodes::find` doesn't find it, so it is gone for the program, for input and for accessibility. `Nodes::find_any` does.
+
+`chromium.txt` has values of `cubic-bezier` as Chromium computes them. `chromium.js` makes it.
+
+### `access/`
+
+What assistive technology sees: chapter 19 of the specification.
+
+| Module | What it does |
+| --- | --- |
+| `walk.rs` | Which views are items, their order and boxes, and what is behind a modal layer |
+| `meaning.rs` | What a view says about itself: role, words, states, what can be done to it |
+| `around.rs` | What others say about it: the label of a field next to it, positions, live regions, the chosen option of a list that a text field is used with |
+| `text.rs` | Letters, words, caret and selection of fields |
+| `kit.rs` | Updates for AccessKit, and what it asks for as `Input`. Only with the feature `accesskit` |
+
+`access_tree` makes the tree from scratch. `access_update` gives what is different since the last call, for hosts that speak to a system. The first call starts to note changes, which costs nothing before. `changed(ix)` is called when the meaning, the text, the state, the box or the children of a node changed, `moved()` when only places, the focus or the window did. An update goes through all shown views, but looks closer only at those with changes: about 2 ms for a window with 10,000 nodes. A new property that matters here has to be in `Group::Meaning`, or needs a call of `changed` where it is computed. `tests/access.rs` finds what was forgotten.
+
+A program that uses AccessKit calls `accesskit_tree` when its adapter asks for the whole tree, `accesskit_update` after each frame, and gives `scene.input` what `accesskit_input` makes of a request.
+
+### `dump/`
+
+For people, tests and tools. `Scene::dump` and `dump_with` are the scene as text. `Scene::problems` finds mistakes in it, in 20 to 40 ms for a window of 1200x800 px.
+
+| Module | What it does |
+| --- | --- |
+| `mod.rs` | The text |
+| `problems.rs` | `Problem`, what to say about each kind, and which ones have the same reason and are told once |
+| `sight.rs` | Views that can be seen, in the order they are painted, and what they cover |
+| `boxes.rs` | Outside, overlapping, cut and empty |
+| `controls.rs` | Small, without a name, only for pointers, focus rings |
+| `contrast.rs` | Contrast, measured on pixels |
+
+For contrast the window is painted three times: without letters and icons, with boxes in place of them in their colors, and with the same boxes in another color. `Walk::letters` makes `paint.rs` do that. Where the last two differ something is written, and the first two say in which colors. So gradients, pictures, opacity and what is in front of a text all count.
+
+A check that is wrong once isn't used again, so each has to be sure. When it can't be, it says nothing: views in motion, decoration that sticks out, the next page of several, disabled controls. `tests/interfaces.rs` has whole windows that are made well, in light and dark. Add what a new check is about to them, and to `tests/problems.rs` a window in which just that is broken.
 
 ## More than `runtime.md` says
 

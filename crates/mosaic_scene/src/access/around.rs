@@ -99,17 +99,14 @@ fn needs_name(role: Role) -> bool {
 
 /// Gives controls without a name the one that is written next to them.
 pub(super) fn name(scene: &Scene, known: &mut Known, items: &mut [AccessNode], places: &[u32]) {
-    for at in 0..items.len() {
-        if !items[at].label.is_empty() || !needs_name(items[at].role) {
+    for item in items {
+        if !item.label.is_empty() || !needs_name(item.role) {
             continue;
         }
-        let Some(ix) = scene.nodes.find(items[at].node) else {
+        let Some(ix) = scene.nodes.find(item.node) else {
             continue;
         };
-        let after = matches!(
-            items[at].role,
-            Role::Checkbox | Role::Switch | Role::Radio
-        );
+        let after = matches!(item.role, Role::Checkbox | Role::Switch | Role::Radio);
         let Some(found) = written_around(scene, known, ix, after) else {
             continue;
         };
@@ -117,7 +114,6 @@ pub(super) fn name(scene: &Scene, known: &mut Known, items: &mut [AccessNode], p
             let node: NodeId = scene.nodes.id(ix);
             number_at(places, node).map(|_| node)
         };
-        let item = &mut items[at];
         item.labelled_by = as_item(found.name);
         item.label = known.texts(scene, found.name);
         if let Some(more) = found.more
@@ -229,7 +225,8 @@ fn only_texts(scene: &Scene, known: &mut Known, ix: u32) -> Option<(u32, Option<
         }
         let is_text = node.kind == NodeKind::Text;
         let meaning = known.fact(scene, at).meaning.clone();
-        if meaning.is_some_and(|m| m.is_control || (m.role != Role::Text && m.role != Role::Image)) {
+        if meaning.is_some_and(|m| m.is_control || (m.role != Role::Text && m.role != Role::Image))
+        {
             return None;
         }
         if !is_text {

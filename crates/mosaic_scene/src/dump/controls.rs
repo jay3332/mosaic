@@ -1,0 +1,308 @@
+//! What can't be hit, reached or named, and focus rings that can't be seen.
+
+use mosaic_abi::{Axis, EventId, Interaction, NodeKind, PropId, Role};
+use mosaic_layout::Rect;
+use mosaic_paint::IRect;
+
+use super::boxes::inside;
+use super::contrast::Pictures;
+use super::problems::{Detail, Found, ProblemKind};
+use super::sight::Sight;
+use crate::Value;
+use crate::node::bit;
+use crate::present::RING;
+use crate::sheet::Group;
+
+/// Least size of a control for a mouse and for a finger, in px.
+const FOR_MOUSE: f32 = 24.0;
+const FOR_FINGER: f32 = 44.0;
+
+/// A ring with less contrast to what is around it can't be seen.
+const FAINT: f32 = 1.5;
+
+fn role(sight: &Sight<'_>, n: usize) -> Role {
+    let id = sight.scene.nodes.id(sight.all[n].ix);
+    sight.tree.get(id).map_or(Role::None, |item| item.role)
+}
+
+/// Finds controls that are too small to hit.
+pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
+    let needed = if touch { FOR_FINGER } else { FOR_MOUSE };
+    // The boxes of all controls, in px of the window.
+    let mut targets: Vec<(usize, Rect)> = Vec::new();
+    for n in 0..sight.all.len() {
+        if sight.all[n].is_used() {
+            let around = target(sight, n);
+            let r = sight.whole_box(around, &sight.own_box(around));
+            targets.push((n, in_px(&r, sight.scene.window.scale)));
+        }
+    }
+    for &(n, r) in &targets {
+        let seen = &sight.all[n];
+        let size = r.width.min(r.height);
+        // Everybody knows the thin lines between panes, and the pointer changes over them.
+        if seen.is_moving || size >= needed - 0.5 || role(sight, n) == Role::Separator {
+            continue;
+        }
+        let is_text = seen.has_words && !sight.is_painted(n);
+        if is_text && has_space(sight, n, &r, needed, &targets) {
+            continue;
+        }
+        out.push(Found::new(ProblemKind::Small, n, size, needed));
+    }
+}
+
+fn in_px(r: &IRect, scale: f32) -> Rect {
+    let [left, top] = [r.left, r.top].map(|v| v as f32 / scale);
+    Rect::new(
+        left,
+        top,
+        r.width() as f32 / scale,
+        r.height() as f32 / scale,
+    )
+}
+
+/// The outermost view where pressing does something to a control, and to no other: a text field is often a small part
+/// of what looks like one.
+fn target(sight: &Sight<'_>, n: usize) -> usize {
+    let mut found = n;
+    for around in sight.around(n) {
+        let mut inside = around + 1..sight.all[around].end;
+        if inside.any(|at| at != n && sight.all[at].is_used()) {
+            break;
+        }
+        if sight.node(around).listens(EventId::PointerDown) {
+            found = around;
+        }
+    }
+    found
+}
+
+/// Whether a small control has so much space around it that nothing else is hit instead.
+fn has_space(
+    sight: &Sight<'_>,
+    n: usize,
+    own: &Rect,
+    needed: f32,
+    targets: &[(usize, Rect)],
+) -> bool {
+    let (x, y) = (own.x + own.width / 2.0, own.y + own.height / 2.0);
+    let layer = sight.outermost(n);
+    let is_near = |&&(other, ref r): &&(usize, Rect)| {
+        let is_related = (n..sight.all[n].end).contains(&other)
+            || (other..sight.all[other].end).contains(&n)
+            || sight.outermost(other) != layer;
+        if is_related {
+            return false;
+        }
+        let dx = (r.x - x).max(x - r.right()).max(0.0);
+        let dy = (r.y - y).max(y - r.bottom()).max(0.0);
+        dx * dx + dy * dy < needed * needed / 4.0
+    };
+    !targets.iter().any(|target| is_near(&target))
+}
+
+/// Finds controls that don't say what they are.
+pub(super) fn nameless(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        if !seen.is_used() || seen.is_hidden {
+            continue;
+        }
+        let id = sight.scene.nodes.id(seen.ix);
+        let Some(item) = sight.tree.get(id) else {
+            continue;
+        };
+        let is_called_by_texts = !matches!(
+            item.role,
+            Role::TextField | Role::SearchField | Role::Slider | Role::Stepper | Role::ComboBox
+        );
+        let is_named = !item.label.is_empty() || (is_called_by_texts && has_name_inside(sight, n));
+        if !is_named {
+            out.push(Found::new(ProblemKind::NoName, n, 0.0, 0.0));
+        }
+    }
+}
+
+/// Whether something in a view can be read out, like a text or a picture with a label.
+fn has_name_inside(sight: &Sight<'_>, n: usize) -> bool {
+    (n + 1..sight.all[n].end).any(|at| {
+        let id = sight.scene.nodes.id(sight.all[at].ix);
+        let item = sight.tree.get(id);
+        item.is_some_and(|item| !item.label.is_empty())
+    })
+}
+
+/// Finds views that only a pointer can use.
+pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    /// Those that do something. A view that only looks different under the pointer is fine.
+    const EVENTS: [EventId; 7] = [
+        EventId::DoubleClick,
+        EventId::LongPress,
+        EventId::ContextMenu,
+        EventId::Drag,
+        EventId::Drop,
+        EventId::PointerDown,
+        EventId::PointerUp,
+    ];
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        if seen.is_off || seen.is_hidden {
+            continue;
+        }
+        let node = sight.node(n);
+        let event = match seen.control {
+            // Tab goes there.
+            Some(control) if control.takes_keys && !control.is_skipped => None,
+            Some(control) if control.takes_keys && !is_in_group(sight, n) => Some(EventId::Click),
+            Some(_) => None,
+            None => EVENTS.into_iter().find(|&event| node.listens(event)),
+        };
+        if let Some(event) = event
+            && !is_reached(sight, n)
+        {
+            let mut found = Found::new(ProblemKind::Keyboard, n, 0.0, 0.0);
+            found.event = Some(event);
+            out.push(found);
+        }
+    }
+}
+
+/// Whether arrow keys go to the view.
+fn is_in_group(sight: &Sight<'_>, n: usize) -> bool {
+    sight.all_around(n).any(|at| {
+        let mut is_group = false;
+        let ix = sight.all[at].ix;
+        sight.scene.each_value(ix, Group::Meaning, |prop, value| {
+            is_group |= prop == PropId::FocusGroup && matches!(value, Value::Enum(_));
+        });
+        is_group
+    })
+}
+
+/// Whether there is something with the keyboard focus in or around a view, or next to it, that is likely to do the
+/// same.
+fn is_reached(sight: &Sight<'_>, n: usize) -> bool {
+    let is_stop = |at: usize| {
+        let control = sight.all[at].control;
+        control.is_some_and(|control| control.takes_keys && !control.is_skipped)
+    };
+    if (n + 1..sight.all[n].end).any(is_stop) {
+        return true;
+    }
+    let window = sight.own_box(sight.outermost(n));
+    sight.all_around(n).any(|at| {
+        // Shortcuts of the whole window say nothing about one view.
+        let r = sight.own_box(at);
+        let is_everything = r.width * r.height > window.width * window.height * 0.9;
+        is_stop(at) || (!is_everything && sight.node(at).listens(EventId::Key))
+    })
+}
+
+/// Finds controls whose focus ring can't be seen, or not all of it.
+pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>) {
+    let needed = RING.0 + RING.1;
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        let node = sight.node(n);
+        if !seen.takes_keys() || seen.is_moving {
+            continue;
+        }
+        let color = node.inherited.focus_ring;
+        if color & 0xff == 0 {
+            // Text fields have a caret.
+            if node.kind != NodeKind::TextInput && !changes_with_focus(sight, n) {
+                let found = Found::new(ProblemKind::FocusRing, n, 0.0, 0.0);
+                out.push(found.detail(Detail::NoRing));
+            }
+            continue;
+        }
+        if seen.is_tilted {
+            continue;
+        }
+        if let Some((space, cutter)) = ring_cut(sight, n, needed) {
+            let mut found = Found::new(ProblemKind::FocusRing, n, space.max(0.0), needed);
+            found.other = Some(cutter);
+            out.push(found.detail(Detail::CutRing));
+            continue;
+        }
+        // While it is painted, it is a part of what is behind it.
+        if !node.has_ring()
+            && let Some(contrast) = pictures.ring(
+                &sight.whole_box(n, &sight.own_box(n)),
+                &seen.found.clip,
+                color,
+            )
+            && contrast < FAINT
+            && !changes_with_focus(sight, n)
+        {
+            let found = Found::new(ProblemKind::FocusRing, n, contrast, FAINT);
+            out.push(found.detail(Detail::FaintRing));
+        }
+    }
+}
+
+/// Whether something else than a ring shows where the focus is: a rule of the view, or of one in or around it.
+fn changes_with_focus(sight: &Sight<'_>, n: usize) -> bool {
+    let changes = |at: usize| {
+        let node = sight.node(at);
+        let asks = sight.scene.sheets.stacks[node.stack as usize].asks.state;
+        asks & (bit(Interaction::Focused) | bit(Interaction::FocusVisible)) != 0
+            || node.listens(EventId::Focus)
+    };
+    (n..sight.all[n].end).any(changes) || sight.around(n).any(changes)
+}
+
+/// The least space around a view, if that isn't enough for its ring, and what cuts that. `needed` is in px.
+fn ring_cut(sight: &Sight<'_>, n: usize, needed: f32) -> Option<(f32, usize)> {
+    let node = sight.node(n);
+    // Plain rows from one edge to the other keep the line above or below them. That looks intended.
+    let is_plain = node.look.radii == [0.0; 4] && !sight.has_border(n);
+    let least = needed - 0.5;
+    let mut r = sight.own_box(n);
+    let mut at = n;
+    for outer in sight.around(n) {
+        let own = sight.node(at).rect();
+        r = Rect::new(r.x + own.x, r.y + own.y, r.width, r.height);
+        at = outer;
+        let node = sight.node(outer);
+        let is_window = sight.all[outer].parent == outer && !node.is_layer();
+        if !node.clips() && !is_window {
+            continue;
+        }
+        let inside = inside(sight, outer);
+        let mut sides = [
+            (r.x - inside.x, inside.right() - r.right()),
+            (r.y - inside.y, inside.bottom() - r.bottom()),
+        ];
+        // Along its axis, only the ends of what is in it cut something.
+        if let Some(scroll) = node.scroll() {
+            let axis = node.layout.axis;
+            if axis != Axis::Vertical {
+                sides[0].1 = scroll.content.width.max(inside.width) - r.right();
+            }
+            if axis != Axis::Horizontal {
+                sides[1].1 = scroll.content.height.max(inside.height) - r.bottom();
+            }
+        }
+        let has_space = |space: f32| space >= least;
+        let is_full = !has_space(sides[0].0) && !has_space(sides[0].1);
+        let keeps_line = has_space(sides[1].0) || has_space(sides[1].1);
+        let mut worst = f32::INFINITY;
+        for (before, after) in sides {
+            // What isn't there at all is no problem of the ring.
+            let is_outside = before < -1.0 || after < -1.0;
+            if is_outside || (is_plain && (is_window || (is_full && keeps_line))) {
+                continue;
+            }
+            worst = worst.min(before).min(after);
+        }
+        if worst < least {
+            return Some((worst, outer));
+        }
+        if node.scroll().is_some() {
+            return None;
+        }
+    }
+    None
+}

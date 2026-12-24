@@ -18,11 +18,13 @@ impl Window {
         world.add(spec);
         let log = Log::default();
         let heard = log.clone();
-        world.host.event = Some(Box::new(move |scene, node, event, data| match (event, data) {
-            (EventId::Change, EventData::Text(text)) => {
-                scene.set(node, 0, 0, Value::Str(text.clone()));
+        world.host.event = Some(Box::new(move |scene, node, event, data| {
+            match (event, data) {
+                (EventId::Change, EventData::Text(text)) => {
+                    scene.set(node, 0, 0, Value::Str(text.clone()));
+                }
+                _ => heard.borrow_mut().push(format!("{event:?}")),
             }
-            _ => heard.borrow_mut().push(format!("{event:?}")),
         }));
         world.check();
         Self { world, log }
@@ -152,9 +154,15 @@ fn filling_in_a_form() {
     };
     for (shift, first, second) in [(false, "onx|e", "|"), (true, "^onxe|", "|")] {
         let time = window.world.now;
-        window.world.input(Input::Key { time, key: tab(shift) });
+        window.world.input(Input::Key {
+            time,
+            key: tab(shift),
+        });
         window.world.check();
-        assert_eq!((window.state(0), window.state(1)), (first.into(), second.into()));
+        assert_eq!(
+            (window.state(0), window.state(1)),
+            (first.into(), second.into())
+        );
     }
     window.key("a");
     assert_eq!(window.state(0), "a|");
@@ -169,7 +177,9 @@ fn filling_in_a_form() {
 #[test]
 fn a_mouse_selects() {
     let mut window = Window::new(form());
-    window.world.set(window.node(0), 0, string("some words here"));
+    window
+        .world
+        .set(window.node(0), 0, string("some words here"));
     window.wait(16.0);
     let at = window.letter(0, 7);
     window.click(at);
@@ -186,7 +196,10 @@ fn a_mouse_selects() {
     window.pointer(PointerAction::Move, PointerKind::Mouse, (to.0 - 2.0, 200.0));
     window.pointer(PointerAction::Up, PointerKind::Mouse, (to.0 - 2.0, 200.0));
     let selected = window.state(0);
-    assert!(selected.starts_with("s|ome wo") && selected.contains('^'), "{selected}");
+    assert!(
+        selected.starts_with("s|ome wo") && selected.contains('^'),
+        "{selected}"
+    );
     window.pointer(PointerAction::Move, PointerKind::Mouse, at);
     assert_eq!(window.state(0), selected);
 
@@ -198,7 +211,10 @@ fn a_mouse_selects() {
     window.asks();
     assert!(window.key("Control-c"));
     let asks = window.asks();
-    assert!(matches!(&asks[..], [Ask::Copy(text)] if &**text == "that"), "{asks:?}");
+    assert!(
+        matches!(&asks[..], [Ask::Copy(text)] if &**text == "that"),
+        "{asks:?}"
+    );
     window.click((20.0, 130.0));
     assert!(!window.key("Control-c"));
 }
@@ -206,14 +222,24 @@ fn a_mouse_selects() {
 #[test]
 fn a_finger_selects() {
     let mut window = Window::new(form());
-    window.world.set(window.node(0), 0, string("some words here"));
+    window
+        .world
+        .set(window.node(0), 0, string("some words here"));
     window.wait(16.0);
     let at = window.letter(0, 7);
     window.pointer(PointerAction::Down, PointerKind::Touch, at);
     window.pointer(PointerAction::Up, PointerKind::Touch, at);
     let caret = window.state(0);
-    assert!(caret == "some wo|rds here" || caret == "some wor|ds here", "{caret}");
-    assert!(window.asks().iter().any(|ask| matches!(ask, Ask::TextInput(Some(_)))));
+    assert!(
+        caret == "some wo|rds here" || caret == "some wor|ds here",
+        "{caret}"
+    );
+    assert!(
+        window
+            .asks()
+            .iter()
+            .any(|ask| matches!(ask, Ask::TextInput(Some(_))))
+    );
     window.wait(1000.0);
     window.pointer(PointerAction::Down, PointerKind::Touch, at);
     window.wait(1000.0);
@@ -225,7 +251,11 @@ fn a_finger_selects() {
     let grip = (end.0 + 12.0, end.1 + 20.0);
     window.pointer(PointerAction::Down, PointerKind::Touch, grip);
     let by = window.letter(0, 12).0 - end.0;
-    window.pointer(PointerAction::Move, PointerKind::Touch, (grip.0 + by, grip.1));
+    window.pointer(
+        PointerAction::Move,
+        PointerKind::Touch,
+        (grip.0 + by, grip.1),
+    );
     window.pointer(PointerAction::Up, PointerKind::Touch, (grip.0 + by, grip.1));
     assert_eq!(window.state(0), "some ^words he|re");
     assert_eq!(window.state(1), "|");

@@ -364,14 +364,16 @@ impl Scene {
         let rect = node.rect();
         let offset = self.geometry().pose(ix, When::Now).offset;
         let [top, right, bottom, left] = node.over.map(reach);
-        // However thin it is, it covers a whole pixel.
-        let pixel = 1.0 / self.window.scale;
-        let covers = |v: f32| if v > 0.0 { v.max(pixel) } else { v };
+        // However thin it is, it covers a whole pixel or cell.
+        let covers = |v: f32, least: u8| match v > 0.0 {
+            true => v.max(f32::from(least) / self.window.scale),
+            false => v,
+        };
         PxRect {
             left: rect.x + offset.x - left,
             top: rect.y + offset.y - top,
-            right: rect.x + covers(rect.width) + offset.x + right,
-            bottom: rect.y + covers(rect.height) + offset.y + bottom,
+            right: rect.x + covers(rect.width, self.grid.x) + offset.x + right,
+            bottom: rect.y + covers(rect.height, self.grid.y) + offset.y + bottom,
         }
     }
 

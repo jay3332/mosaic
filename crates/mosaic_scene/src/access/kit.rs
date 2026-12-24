@@ -300,7 +300,11 @@ fn run(input: NodeId, text: &AccessText, at: usize) -> Node {
     place.origin.y += text.at.y;
     node.set_bounds(rect(&place));
     let on_line = |at: Option<usize>| {
-        let at = at.filter(|&at| text.runs.get(at).is_some_and(|other| other.line == run.line))?;
+        let at = at.filter(|&at| {
+            text.runs
+                .get(at)
+                .is_some_and(|other| other.line == run.line)
+        })?;
         Some(run_id(input, at))
     };
     if let Some(before) = on_line(at.checked_sub(1)) {
@@ -401,7 +405,7 @@ impl Scene {
             }
             (Action::SetTextSelection, Some(ActionData::SetTextSelection(selection))) => {
                 let (from, to) = (&selection.anchor, &selection.focus);
-                match (self.place_of(node, from), self.place_of(node, to)) {
+                match (self.chars_before(node, from), self.chars_before(node, to)) {
                     (Some(from), Some(to)) => {
                         vec![assist(AssistAction::Focus), Input::Select(from, to)]
                     }
@@ -413,7 +417,7 @@ impl Scene {
     }
 
     /// A place in a run as a number of characters of the text.
-    fn place_of(&self, node: NodeId, at: &TextPosition) -> Option<u32> {
+    fn chars_before(&self, node: NodeId, at: &TextPosition) -> Option<u32> {
         let item = self.access.last.as_ref()?.get(node)?;
         if item.field.is_none_or(|field| field.secure) {
             return None;

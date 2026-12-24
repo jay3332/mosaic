@@ -10,6 +10,38 @@ pub(crate) fn round(v: f32) -> i32 {
     (v + ROUND).floor() as i32
 }
 
+/// What positions are rounded to, in device pixels: 1 by 1, or the cells of a terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Grid {
+    pub x: u8,
+    pub y: u8,
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Self { x: 1, y: 1 }
+    }
+}
+
+impl Grid {
+    /// Rounds a position from the left.
+    pub fn round_x(self, v: f32) -> i32 {
+        Self::side(v, self.x)
+    }
+
+    /// Rounds a position from the top.
+    pub fn round_y(self, v: f32) -> i32 {
+        Self::side(v, self.y)
+    }
+
+    fn side(v: f32, step: u8) -> i32 {
+        match step {
+            1 => round(v),
+            step => round(v / f32::from(step)).saturating_mul(i32::from(step)),
+        }
+    }
+}
+
 /// A position in device pixels: a whole pixel, and the rest, which is about half a pixel at most.
 ///
 /// Positions of nodes are added up along the tree in this form. That way everything in a scroll keeps its exact shape
@@ -20,18 +52,29 @@ pub(crate) struct Place {
     pub y: i32,
     pub rest_x: f32,
     pub rest_y: f32,
+    /// What it is rounded to.
+    pub grid: Grid,
 }
 
 impl Place {
+    /// The corner of a window.
+    pub fn corner(grid: Grid) -> Self {
+        Self {
+            grid,
+            ..Self::default()
+        }
+    }
+
     /// The place at a distance in device pixels.
     pub fn step(self, x: f32, y: f32) -> Self {
         let (x, y) = (self.rest_x + x, self.rest_y + y);
-        let (left, top) = (round(x), round(y));
+        let (left, top) = (self.grid.round_x(x), self.grid.round_y(y));
         Self {
             x: self.x.saturating_add(left),
             y: self.y.saturating_add(top),
             rest_x: x - left as f32,
             rest_y: y - top as f32,
+            grid: self.grid,
         }
     }
 
@@ -47,13 +90,14 @@ impl Place {
     /// The pixels of a box given in device pixels relative to this place. Boxes that share an edge still do
     /// afterwards. One that isn't empty keeps at least one pixel.
     pub fn edges(self, left: f32, top: f32, right: f32, bottom: f32) -> IRect {
-        let side = |rest: f32, from: f32, to: f32| {
-            let low = round(rest + from);
-            let high = round(rest + to);
-            (low, if to > from { high.max(low + 1) } else { low })
+        let side = |step: u8, rest: f32, from: f32, to: f32| {
+            let low = Grid::side(rest + from, step);
+            let high = Grid::side(rest + to, step);
+            let least = low.saturating_add(i32::from(step));
+            (low, if to > from { high.max(least) } else { low })
         };
-        let (l, r) = side(self.rest_x, left, right);
-        let (t, b) = side(self.rest_y, top, bottom);
+        let (l, r) = side(self.grid.x, self.rest_x, left, right);
+        let (t, b) = side(self.grid.y, self.rest_y, top, bottom);
         IRect {
             left: self.x.saturating_add(l),
             top: self.y.saturating_add(t),

@@ -63,7 +63,8 @@ pub(super) fn key(scene: &mut Scene, ix: u32, key: &Key, host: &mut dyn Host) ->
         Command::Break => change::insert(scene, ix, &"\n".into(), host),
         Command::Submit => {
             let node = &scene.nodes[ix];
-            let submits = node.listens(EventId::Submit) && !node.is(mosaic_abi::Interaction::Disabled);
+            let submits =
+                node.listens(EventId::Submit) && !node.is(mosaic_abi::Interaction::Disabled);
             if submits {
                 let id = scene.nodes.id(ix);
                 host.event(scene, id, EventId::Submit, &EventData::None);

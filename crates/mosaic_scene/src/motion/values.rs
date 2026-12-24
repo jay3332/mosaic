@@ -243,6 +243,7 @@ fn drop_track(scene: &mut Scene, ix: u32, track: Option<usize>) {
         && let Some(moving) = super::moving_mut(scene, ix)
     {
         moving.tracks.swap_remove(at);
+        super::tidy(scene, ix);
     }
 }
 

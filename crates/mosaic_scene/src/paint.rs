@@ -1,13 +1,14 @@
 //! Paints nodes, back to front.
 //!
-//! For each node: a blur of what is behind it, shadows, background, shadows inside, border, content, children by `z`,
-//! and the focus ring. Layers come after everything else, each with its scrim.
+//! For each node: a blur of what is behind it, shadows, background, shadows inside, border, content, children by `z`.
+//! The focus ring comes after the siblings. Layers come after everything else, each with its scrim.
 
 use mosaic_abi::{Blend, NodeKind, Overflow};
 use mosaic_paint::{Affine, Border, Color, IRect, Layer, LineStyle, Painter, PlacedGlyph, RRect};
 use mosaic_text::FontDb;
 
 use crate::canvas::Replay;
+use crate::dump::{self, Letters};
 use crate::fill::{Filler, behind_border};
 use crate::geometry::{Geometry, When, blur_reach, grown};
 use crate::glyphs::{Drawn, Glyphs, paint_icon};
@@ -28,8 +29,15 @@ enum Step {
         to: u32,
         inner: Place,
     },
-    /// The same for some that were sorted by `z`, in `Walk::sorted`.
-    Sorted { from: u32, to: u32, inner: Place },
+    /// The same for some that were sorted by `z`, in `Walk::sorted`. `more` says that others after them are left there.
+    Sorted {
+        from: u32,
+        to: u32,
+        inner: Place,
+        more: bool,
+    },
+    /// The focus ring of a node, which lies over its siblings.
+    Ring { node: u32, edges: IRect },
     /// A node's children are done.
     End(End),
 }
@@ -58,6 +66,7 @@ pub(crate) struct Walk<'a> {
     pub clip: IRect,
     /// Something around the node is turned or scaled.
     pub turned: bool,
+    pub letters: Letters,
     work: Vec<Step>,
     sorted: Vec<u32>,
 }
@@ -68,6 +77,10 @@ impl Scene {
     ///
     /// Painting a part gives exactly the same pixels as painting everything, if it is a part that `frame` gave.
     pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
+        self.paint_with(painter, area, Letters::Real);
+    }
+
+    pub(crate) fn paint_with(&mut self, painter: &mut dyn Painter, area: IRect, letters: Letters) {
         let layers: Vec<u32> = self.layers_in_order().collect();
         let clip = area
             .intersect(&painter.clip_bounds())
@@ -84,6 +97,7 @@ impl Scene {
             nodes: &self.nodes,
             old: &self.old,
             scale: self.window.scale,
+            grid: self.grid,
             rtl: self.rtl,
         };
         let mut walk = Walk {
@@ -98,6 +112,7 @@ impl Scene {
             },
             clip,
             turned: false,
+            letters,
             work: Vec::new(),
             sorted: Vec::new(),
         };
@@ -114,7 +129,7 @@ impl Scene {
 impl Walk<'_> {
     /// Paints a node that is placed from the corner of the window, and everything in it.
     fn tree(&mut self, ix: u32) {
-        self.node(ix, Place::default());
+        self.node(ix, Place::corner(self.geometry.grid));
         while let Some(step) = self.work.pop() {
             match step {
                 Step::Children {
@@ -137,19 +152,26 @@ impl Walk<'_> {
                         self.node(child, inner);
                     }
                 }
-                Step::Sorted { from, to, inner } => {
+                Step::Sorted {
+                    from,
+                    to,
+                    inner,
+                    more,
+                } => {
                     let child = self.sorted[from as usize];
                     if from + 1 < to {
                         self.work.push(Step::Sorted {
                             from: from + 1,
                             to,
                             inner,
+                            more,
                         });
-                    } else {
+                    } else if !more {
                         self.sorted.truncate(from as usize);
                     }
                     self.node(child, inner);
                 }
+                Step::Ring { node, edges } => self.ring(node, edges),
                 Step::End(end) => self.end(&end),
             }
         }
@@ -246,7 +268,7 @@ impl Walk<'_> {
             self.clip = self.clip.intersect(&inside);
             end.clipped = true;
         }
-        if folds {
+        if node.room() != 1.0 {
             let (_, edges) = geometry.step(from, node.full_rect(geometry.rtl), pose.offset);
             self.content(node, place, &geometry.shape(look, edges), edges);
         } else {
@@ -289,6 +311,7 @@ impl Walk<'_> {
                     glyphs: self.glyphs,
                     filler: self.filler,
                     turned: self.turned,
+                    letters: None,
                 };
                 replay.draw(drawing, at);
             }
@@ -364,6 +387,9 @@ impl Walk<'_> {
             at.edges(left, top, right, bottom)
         });
         let paragraph = block.paragraph.borrow();
+        if self.letters != Letters::Real {
+            return dump::stand_in(self, &paragraph, at, limits, ink);
+        }
         let mut text = TextPainter {
             painter: &mut *self.painter,
             db: self.fonts,
@@ -407,6 +433,10 @@ impl Walk<'_> {
         let lines = icon.lines * scale;
         let x = inside.left + (inside.width() as i32 - side as i32) / 2;
         let y = inside.top + (inside.height() as i32 - side as i32) / 2;
+        if self.letters != Letters::Real {
+            let most = dump::most_of(IRect::new(x, y, side as i32, side as i32));
+            return dump::paint_area(self, most, node.inherited.color);
+        }
         if self.turned || side > 256 {
             self.painter.save();
             self.painter
@@ -454,6 +484,7 @@ impl Walk<'_> {
                     from: from as u32,
                     to: to as u32,
                     inner,
+                    more: false,
                 });
             }
             return;
@@ -478,9 +509,6 @@ impl Walk<'_> {
         if end.clipped {
             self.painter.restore();
         }
-        if node.has_ring() {
-            self.ring(node, end.edges);
-        }
         if end.group {
             self.painter.pop_layer();
         }
@@ -490,10 +518,61 @@ impl Walk<'_> {
         self.clip = end.clip;
         self.turned = end.turned;
         self.filler.opacity = end.opacity;
+        if node.has_ring() {
+            self.ring_after_siblings(end.node, end.edges);
+        }
     }
 
-    fn ring(&mut self, node: &Node, edges: IRect) {
-        let color = node.inherited.focus_ring;
+    /// Leaves a step for the focus ring of a node after those for its siblings, except for siblings with a higher `z`.
+    fn ring_after_siblings(&mut self, node: u32, edges: IRect) {
+        let nodes = self.geometry.nodes;
+        let around = nodes.parent(node);
+        let ring = Step::Ring { node, edges };
+        match self.work.pop() {
+            Some(step @ Step::Children { parent, .. }) if around == Some(parent) => {
+                self.work.extend([ring, step]);
+            }
+            Some(Step::Sorted {
+                from,
+                to,
+                inner,
+                more,
+            }) if around == nodes.parent(self.sorted[from as usize]) => {
+                let z = nodes[node].look.z;
+                let rest = &self.sorted[from as usize..to as usize];
+                let above = from + rest.partition_point(|&ix| nodes[ix].look.z <= z) as u32;
+                let mut push = |from: u32, to: u32, more: bool| {
+                    if from < to {
+                        self.work.push(Step::Sorted {
+                            from,
+                            to,
+                            inner,
+                            more,
+                        });
+                    }
+                };
+                push(above, to, more);
+                push(from, above, more || above < to);
+                let under = usize::from(from < above);
+                self.work.insert(self.work.len() - under, ring);
+            }
+            // It is the last one.
+            step => {
+                self.work.extend(step);
+                self.ring(node, edges);
+            }
+        }
+    }
+
+    /// Paints the focus ring of a node, from around it.
+    fn ring(&mut self, ix: u32, edges: IRect) {
+        let node = &self.geometry.nodes[ix];
+        let pose = self.geometry.pose(ix, When::Now);
+        let turn = self.geometry.turn(&node.look, &pose, edges);
+        if let Some(turn) = &turn {
+            self.painter.save();
+            self.painter.transform(turn);
+        }
         let s = self.geometry.scale;
         let (width, gap) = (thickness(RING.0 * s), (RING.1 * s).round());
         let shape = self.geometry.shape(&node.look, edges);
@@ -501,9 +580,15 @@ impl Walk<'_> {
             widths: [width; 4],
             style: LineStyle::Solid,
         };
-        let color = self.filler.color(color);
+        let opacity = self.filler.opacity;
+        self.filler.opacity *= pose.opacity;
+        let color = self.filler.color(node.inherited.focus_ring);
+        self.filler.opacity = opacity;
         self.painter
             .border(&shape.spread(width + gap), &border, &color.into());
+        if turn.is_some() {
+            self.painter.restore();
+        }
     }
 }
 

@@ -168,9 +168,10 @@ fn long_presses() {
     let events = [EventId::LongPress, EventId::Click];
     let mut stage = Stage::new(hears(block(200.0, 100.0, RED), &events));
     stage.down(10.0, 10.0);
-    assert_eq!(stage.frame().next, Some(500.0));
+    let since = stage.now;
+    assert_eq!(stage.frame().next, Some(since + 500.0));
     stage.moved(18.0, 10.0);
-    stage.now = 480.0;
+    stage.now = since + 480.0;
     stage.frame();
     assert!(stage.log().is_empty());
     stage.frame();
@@ -245,8 +246,8 @@ fn several_buttons_are_one_press() {
 fn a_press_that_never_ended() {
     let mut stage = Stage::new(hears(block(50.0, 50.0, RED), &POINTER));
     stage.finger(1, PointerAction::Down, 10.0, 10.0);
-    stage.finger(1, PointerAction::Down, 20.0, 10.0);
-    stage.finger(1, PointerAction::Up, 20.0, 10.0);
+    stage.finger(1, PointerAction::Down, 40.0, 10.0);
+    stage.finger(1, PointerAction::Up, 40.0, 10.0);
     assert_eq!(
         stage.log(),
         [
@@ -322,7 +323,7 @@ fn pressed() {
 /// What is pressed is removed by a handler, while events are on their way out.
 #[test]
 fn removing_what_is_pressed() {
-    let inner = hears(block(50.0, 50.0, RED), &POINTER).on(EventId::Click);
+    let inner = hears(block(50.0, 100.0, RED), &POINTER).on(EventId::Click);
     let middle = hears(row(), &POINTER).on(EventId::Click).with([inner]);
     let outer = hears(row().size(200.0, 100.0), &POINTER).on(EventId::Click);
     let mut stage = Stage::new(outer.with([middle]));
@@ -349,7 +350,7 @@ fn removing_what_is_pressed() {
 /// A view that is moved to another place in the tree while it is pressed is still pressed.
 #[test]
 fn moving_what_is_pressed() {
-    let inner = hears(block(50.0, 50.0, RED), &POINTER).on(EventId::Click);
+    let inner = hears(block(50.0, 100.0, RED), &POINTER).on(EventId::Click);
     let list = |inside: Option<_>| hears(row().size(100.0, 100.0), &POINTER).with(inside);
     let mut stage = Stage::new(row().with([list(Some(inner)), list(None)]));
     let (inner, other) = (stage.node("c"), stage.node("d"));

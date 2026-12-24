@@ -5,7 +5,18 @@ use crate::test_util::Random;
 
 /// Characters as people see them, which never join each other.
 const PIECES: [&str; 12] = [
-    "a", "b", "Z", " ", " ", "!", "e\u{301}", "👍🏽", "漢", "ß", "7", "👨‍👩‍👧",
+    "a",
+    "b",
+    "Z",
+    " ",
+    " ",
+    "!",
+    "e\u{301}",
+    "👍🏽",
+    "漢",
+    "ß",
+    "7",
+    "👨‍👩‍👧",
 ];
 
 /// A text as a list of characters.
@@ -44,7 +55,11 @@ impl Model {
     }
 
     fn marked(&self) -> String {
-        with_marks(&self.joined(), self.index(self.anchor), self.index(self.caret))
+        with_marks(
+            &self.joined(),
+            self.index(self.anchor),
+            self.index(self.caret),
+        )
     }
 
     fn range(&self) -> std::ops::Range<usize> {
@@ -54,7 +69,10 @@ impl Model {
     fn put(&mut self, range: std::ops::Range<usize>, new: &[&str]) {
         let size = |p: &str| p.chars().count();
         let kept: usize = self.text.iter().map(|p| size(p)).sum::<usize>()
-            - self.text[range.clone()].iter().map(|p| size(p)).sum::<usize>();
+            - self.text[range.clone()]
+                .iter()
+                .map(|p| size(p))
+                .sum::<usize>();
         let mut room = self.most.saturating_sub(kept);
         let mut taken: Vec<String> = Vec::new();
         for &piece in new {
@@ -210,7 +228,11 @@ fn random_edits_are_those_of_a_simple_model() {
                 0..=3 => {
                     let key = MOVES[random.below(8) as usize];
                     let extend = random.below(2) == 0;
-                    what = if extend { format!("Shift-{key}") } else { key.into() };
+                    what = if extend {
+                        format!("Shift-{key}")
+                    } else {
+                        key.into()
+                    };
                     desk.key(&what);
                     model.go(key, extend);
                 }
@@ -249,7 +271,11 @@ fn random_edits_are_those_of_a_simple_model() {
             }
             log.push(what);
             log.push(model.marked());
-            assert_eq!(desk.state(), model.marked(), "seed {seed}, step {step}: {before:?} {log:#?}");
+            assert_eq!(
+                desk.state(),
+                model.marked(),
+                "seed {seed}, step {step}: {before:?} {log:#?}"
+            );
             assert_eq!(desk.value(), model.joined());
             if step % 16 == 0 {
                 desk.world.check();
@@ -308,7 +334,7 @@ fn random_programs() {
             let least = count.saturating_sub(after.len());
             // Never inside of a character.
             assert!(now >= least && now <= least + 5, "seed {seed} step {step}");
-            if wanted.chars().all(|c| c.is_ascii()) {
+            if wanted.is_ascii() {
                 assert_eq!(now, least, "seed {seed} step {step}");
             }
         }
@@ -320,20 +346,39 @@ fn random_programs() {
 /// caret stays inside, and the text is right.
 #[test]
 fn random_pictures() {
-    let words = ["one", "two ", " and", "שלום", "שלום עולם ", "3.5", "漢字", "\n", "👍🏽"];
+    let words = [
+        "one",
+        "two ",
+        " and",
+        "שלום",
+        "שלום עולם ",
+        "3.5",
+        "漢字",
+        "\n",
+        "👍🏽",
+    ];
     for seed in 0..40 * thorough() {
         let mut random = Random::new(seed);
         let multiline = random.below(3) > 0;
         let base = if multiline { area() } else { field() };
-        let (width, height) = (60.0 + random.below(80) as f32, 40.0 + random.below(40) as f32);
+        let (width, height) = (
+            60.0 + random.below(80) as f32,
+            40.0 + random.below(40) as f32,
+        );
         let mut spec = base
             .size(width, height)
             .pad(random.below(3) as f32 * 3.5)
             .p(PropId::Placeholder, string("Nothing yet, and that is long"));
         spec = match random.below(5) {
             0 => spec.p(PropId::Secure, Value::Bool(true)),
-            1 => spec.p(PropId::TextAlign, Value::Enum(mosaic_abi::TextAlign::Center as u8)),
-            2 => spec.p(PropId::TextAlign, Value::Enum(mosaic_abi::TextAlign::End as u8)),
+            1 => spec.p(
+                PropId::TextAlign,
+                Value::Enum(mosaic_abi::TextAlign::Center as u8),
+            ),
+            2 => spec.p(
+                PropId::TextAlign,
+                Value::Enum(mosaic_abi::TextAlign::End as u8),
+            ),
             3 => spec.fill(0xeeee_ddff).border(1.0, 0x0000_00ff),
             _ => spec,
         };
@@ -345,10 +390,32 @@ fn random_pictures() {
         desk.world.scene.system =
             [System::Apple, System::Windows, System::Other][random.below(3) as usize];
         let keys = [
-            "Left", "Right", "Up", "Down", "Home", "End", "Control-Home", "Control-End", "PageUp",
-            "PageDown", "Control-Up", "Control-Down", "Control-Left", "Control-Right",
-            "Control-Backspace", "Backspace", "Delete", "Control-z", "Control-y", "Command-z",
-            "Command-Left", "Alt-Right", "Alt-Backspace", "Command-Down", "Control-t", "Control-k",
+            "Left",
+            "Right",
+            "Up",
+            "Down",
+            "Home",
+            "End",
+            "Control-Home",
+            "Control-End",
+            "PageUp",
+            "PageDown",
+            "Control-Up",
+            "Control-Down",
+            "Control-Left",
+            "Control-Right",
+            "Control-Backspace",
+            "Backspace",
+            "Delete",
+            "Control-z",
+            "Control-y",
+            "Command-z",
+            "Command-Left",
+            "Alt-Right",
+            "Alt-Backspace",
+            "Command-Down",
+            "Control-t",
+            "Control-k",
         ];
         let mut log = Vec::new();
         for step in 0..60 {
@@ -376,11 +443,17 @@ fn random_pictures() {
                     log.push(format!("press at {at:?} {pointer:?}"));
                     desk.press_with(at.0, at.1, pointer);
                 }
-                6 => desk.drag(random.below(300) as f32 - 100.0, random.below(200) as f32 - 50.0),
+                6 => desk.drag(
+                    random.below(300) as f32 - 100.0,
+                    random.below(200) as f32 - 50.0,
+                ),
                 7 => desk.world.now += f64::from(random.below(1000)),
                 8 => {
                     let ix = desk.ix();
-                    let by = Point::new(random.below(40) as f32 - 20.0, random.below(40) as f32 - 20.0);
+                    let by = Point::new(
+                        random.below(40) as f32 - 20.0,
+                        random.below(40) as f32 - 20.0,
+                    );
                     crate::edit::scroll_by(&mut desk.world.scene, ix, by);
                 }
                 _ => {
@@ -421,7 +494,12 @@ fn random_pictures() {
         fresh.world.resize(300.0, 200.0, scale);
         fresh.world.scene.set_rtl(rtl);
         fresh.world.check();
-        assert_eq!(places(&desk), places(&fresh), "seed {seed}: {}", desk.state());
+        assert_eq!(
+            places(&desk),
+            places(&fresh),
+            "seed {seed}: {}",
+            desk.state()
+        );
         for desk in [&mut desk, &mut fresh] {
             // Where they are scrolled to is history too.
             let ix = desk.ix();
@@ -429,7 +507,12 @@ fn random_pictures() {
             desk.focus(false);
             desk.world.check();
         }
-        assert_eq!(desk.world.whole(), fresh.world.whole(), "seed {seed}: {}", desk.state());
+        assert_eq!(
+            desk.world.whole(),
+            fresh.world.whole(),
+            "seed {seed}: {}",
+            desk.state()
+        );
     }
 }
 
@@ -439,8 +522,18 @@ fn places(desk: &Desk) -> Vec<[f32; 6]> {
     let text = input.block.paragraph.borrow();
     (0..=text.len())
         .map(|at| {
-            let (after, before) = (text.caret(at.into()), text.caret(mosaic_text::Cursor::after(at)));
-            [after.x, after.y, after.height, before.x, before.y, before.height]
+            let (after, before) = (
+                text.caret(at.into()),
+                text.caret(mosaic_text::Cursor::after(at)),
+            );
+            [
+                after.x,
+                after.y,
+                after.height,
+                before.x,
+                before.y,
+                before.height,
+            ]
         })
         .collect()
 }
@@ -448,7 +541,14 @@ fn places(desk: &Desk) -> Vec<[f32; 6]> {
 /// Selecting in texts that move, change, appear and go: the pictures are right, and what is copied is what is selected.
 #[test]
 fn random_texts() {
-    let words = ["one", "two and three", "שלום עולם", "", "a longer text that wraps", "👍🏽 漢字"];
+    let words = [
+        "one",
+        "two and three",
+        "שלום עולם",
+        "",
+        "a longer text that wraps",
+        "👍🏽 漢字",
+    ];
     let label = |random: &mut Random| {
         let text = words[random.below(words.len() as u32) as usize];
         view(NodeKind::Text)
@@ -460,7 +560,11 @@ fn random_texts() {
         let mut random = Random::new(seed);
         let mut world = World::new(200.0, 160.0);
         world.resize(200.0, 160.0, [1.0, 1.5][random.below(2) as usize]);
-        let page = world.add(view(NodeKind::Scroll).size(180.0, 140.0).with([crate::tests::column()]));
+        let page = world.add(
+            view(NodeKind::Scroll)
+                .size(180.0, 140.0)
+                .with([crate::tests::column()]),
+        );
         let list = world.child(page, 0);
         let row = world.add_to(list, crate::tests::row().f(PropId::Gap, 5.0));
         for n in 0..8 {
@@ -476,14 +580,18 @@ fn random_texts() {
                 .filter(|&node| node != row)
                 .collect();
             let any = texts[random.below(texts.len() as u32) as usize];
-            let at = Point::new(random.below(260) as f32 - 30.0, random.below(220) as f32 - 30.0);
+            let at = Point::new(
+                random.below(260) as f32 - 30.0,
+                random.below(220) as f32 - 30.0,
+            );
             match random.below(12) {
                 0..=1 => {
                     let ix = world.scene.nodes.find(any).unwrap();
                     if crate::edit::is_text(&world.scene, ix) {
                         let pointer = Pointer {
                             clicks: 1 + random.below(3) as i32,
-                            kind: [PointerKind::Mouse, PointerKind::Touch][random.below(2) as usize],
+                            kind: [PointerKind::Mouse, PointerKind::Touch]
+                                [random.below(2) as usize],
                             ..Pointer::default()
                         };
                         crate::edit::press(&mut world.scene, ix, at, &pointer);
@@ -496,7 +604,13 @@ fn random_texts() {
                     }
                 }
                 6 => {
-                    let keys = ["Shift-Left", "Shift-Right", "Shift-Down", "Shift-Up", "Control-a"];
+                    let keys = [
+                        "Shift-Left",
+                        "Shift-Right",
+                        "Shift-Down",
+                        "Shift-Up",
+                        "Control-a",
+                    ];
                     let name = keys[random.below(5) as usize];
                     let key = parse_key(name, System::Other);
                     crate::edit::key(&mut world.scene, None, &key, &mut world.host);
@@ -554,7 +668,11 @@ fn random_texts() {
                 Some(Ask::Copy(text)) => text.replace([' ', '\n'], ""),
                 _ => String::new(),
             };
-            assert_eq!(copied, wanted.concat().replace(' ', ""), "seed {seed}, step {step}");
+            assert_eq!(
+                copied,
+                wanted.concat().replace(' ', ""),
+                "seed {seed}, step {step}"
+            );
         }
     }
 }

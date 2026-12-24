@@ -18,7 +18,7 @@ const BLUE: u32 = 0x3b82_f6ff;
 const FAINT: u32 = 0x4d;
 
 /// What is selected while the window doesn't have the keyboard.
-const GRAY: u32 = 0x8080_804d;
+pub(super) const GRAY: u32 = 0x8080_804d;
 
 /// The color for what belongs to the system more than to the text.
 pub(super) fn accent(node: &Node) -> u32 {
@@ -26,7 +26,7 @@ pub(super) fn accent(node: &Node) -> u32 {
     if ring & 0xff != 0 { ring } else { BLUE }
 }
 
-fn or_faint(own: u32, node: &Node) -> u32 {
+pub(super) fn or_faint(own: u32, node: &Node) -> u32 {
     if own & 0xff != 0 {
         own
     } else {
@@ -47,12 +47,7 @@ fn selection(
     let color = walk.filler.color(color);
     for rect in block.paragraph.borrow().selection(range) {
         let area = at
-            .edges(
-                rect.x * s,
-                rect.y * s,
-                rect.right() * s,
-                rect.bottom() * s,
-            )
+            .edges(rect.x * s, rect.y * s, rect.right() * s, rect.bottom() * s)
             .intersect(&cut);
         if !area.intersect(&walk.clip).is_empty() {
             walk.painter.fill_rect(to_px(area), color);
@@ -142,7 +137,12 @@ pub(crate) fn paint(
     }
     if input.editor.as_ref().is_some_and(|editor| editor.caret_on) {
         let caret = caret_rect(input, node.inherited.text.size, width, height);
-        let area = start.edges(caret.left * s, caret.top * s, caret.right * s, caret.bottom * s);
+        let area = start.edges(
+            caret.left * s,
+            caret.top * s,
+            caret.right * s,
+            caret.bottom * s,
+        );
         let area = IRect {
             right: area.left.saturating_add(thickness(CARET * s) as i32),
             ..area
@@ -183,7 +183,9 @@ fn clause(
         let top = line.baseline() + size * 0.1;
         let area = at.edges(rect.x * s, top * s, rect.right() * s, top * s);
         let area = IRect {
-            bottom: area.top.saturating_add(thickness((size * 0.125).max(2.0) * s) as i32),
+            bottom: area
+                .top
+                .saturating_add(thickness((size * 0.125).max(2.0) * s) as i32),
             ..area
         };
         let area = area.intersect(&cut);

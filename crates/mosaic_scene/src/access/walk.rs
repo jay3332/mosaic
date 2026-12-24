@@ -72,7 +72,8 @@ impl Known {
         let mut work = vec![ix];
         while let Some(at) = work.pop() {
             let node = &scene.nodes[at];
-            if at != ix && (node.is_layer() || !is_shown(scene, at) || self.fact(scene, at).hidden) {
+            if at != ix && (node.is_layer() || !is_shown(scene, at) || self.fact(scene, at).hidden)
+            {
                 continue;
             }
             let part = match node.kind {
@@ -144,9 +145,9 @@ pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
     known.round = known.round.wrapping_add(1);
     let window = scene.window.pixels();
     let outside = Located {
-        place: Place::default(),
+        place: Place::corner(scene.grid),
         edges: window,
-        inner: Place::default(),
+        inner: Place::corner(scene.grid),
         clip: window,
         m: None,
         turn: None,
@@ -193,9 +194,8 @@ pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
         if node.kind != NodeKind::Span {
             geometry.enter(&mut around.found, ix, When::Now);
         }
-        let meaning = meaning.filter(|m| {
-            !around.is_behind && (!around.is_labelled || m.is_control)
-        });
+        let meaning =
+            meaning.filter(|m| !around.is_behind && (!around.is_labelled || m.is_control));
         if is_root || meaning.is_some() {
             let bounds = match node.kind {
                 NodeKind::Span => span_bounds(scene, ix, &around.found),
@@ -364,9 +364,7 @@ fn span_bounds(scene: &Scene, ix: u32, found: &Located) -> Rect {
         .position(|&child| child == ix);
     let [top, right, _, left] = geometry.insets(&text.layout);
     let width = text.rect().width - left - right;
-    content
-        .block
-        .settle(&mut scene.fonts.borrow_mut(), width);
+    content.block.settle(&mut scene.fonts.borrow_mut(), width);
     let s = geometry.scale;
     let start = found.place.step(left * s, top * s);
     let paragraph = content.block.paragraph.borrow();

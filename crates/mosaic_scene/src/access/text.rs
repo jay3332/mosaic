@@ -109,7 +109,9 @@ pub(super) fn runs(scene: &Scene, ix: u32) -> Option<Rc<[AccessRun]>> {
     let lines = paragraph.lines();
     for (n, line) in lines.iter().enumerate() {
         // The line break, or what doesn't fit, goes with the line before it.
-        let end = lines.get(n + 1).map_or(made.chars.len(), |l| l.range().start);
+        let end = lines
+            .get(n + 1)
+            .map_or(made.chars.len(), |l| l.range().start);
         let exact = n.abs_diff(caret) <= NEAR && line.range().len() <= LONG;
         made.line(n, line, end, exact);
     }
@@ -190,7 +192,13 @@ impl Runs<'_> {
             {
                 to += 1;
             }
-            self.run(number, line, letters[from].chars.start, &letters[from..to], rtl);
+            self.run(
+                number,
+                line,
+                letters[from].chars.start,
+                &letters[from..to],
+                rtl,
+            );
             from = to;
         }
     }
@@ -229,9 +237,8 @@ impl Runs<'_> {
         let edge = if rtl { right } else { left };
         let places = letters.iter().map(|letter| {
             // A line break has no width.
-            let (lead, trail) = letter
-                .place
-                .unwrap_or_else(|| (right + left - edge, right + left - edge));
+            let end = right + left - edge;
+            let (lead, trail) = letter.place.unwrap_or((end, end));
             ((lead - edge).abs(), (trail - lead).abs())
         });
         let first = self.words.partition_point(|&at| at < start);
@@ -247,7 +254,11 @@ impl Runs<'_> {
             rect: Rect::new(left, line.top(), right - left, line.height()),
             rtl,
             letters: lengths.into(),
-            places: if is_exact { places.collect() } else { Rc::default() },
+            places: if is_exact {
+                places.collect()
+            } else {
+                Rc::default()
+            },
             words: words.collect(),
         });
     }

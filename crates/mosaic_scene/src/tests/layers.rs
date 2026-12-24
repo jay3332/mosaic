@@ -243,23 +243,29 @@ fn hints_show_for_the_innermost_view_at_the_pointer() {
     let outer = world.add(
         column()
             .size(100.0, 50.0)
-            .with([hint(RED), block(20.0, 20.0, 0xff).with([hint(BLUE)])]),
+            .with([hint(RED), block(20.0, 20.0, 0xff).p(PropId::Focusable, Value::Bool(true)).with([hint(BLUE)])]),
     );
+    // They come after a while.
+    let rest = |world: &mut World| {
+        world.check();
+        world.now += 400.0;
+        world.check();
+    };
     world.check();
     let first = world.child(outer, 0);
     let second = world.child(world.child(outer, 1), 0);
     let shown = |world: &World| [first, second].map(|n| world.scene.rect(n).is_some());
     assert_eq!(shown(&world), [false, false]);
     world.point_at(50.0, 10.0);
-    world.check();
+    rest(&mut world);
     assert_eq!(shown(&world), [true, false]);
     assert_eq!(pixel(&world, 5, 55), 0xff0000);
     world.point_at(5.0, 5.0);
-    world.check();
+    rest(&mut world);
     assert_eq!(shown(&world), [false, true]);
     // What is behind a hint can be reached.
     world.point_at(5.0, 25.0);
-    world.check();
+    rest(&mut world);
     assert_eq!(shown(&world), [true, false]);
     world.point_at(150.0, 5.0);
     world.check();
@@ -299,7 +305,8 @@ fn nothing_is_open_inside_what_is_closed() {
     let hint = layer(Anchor::Below)
         .p(PropId::HoverOnly, Value::Bool(true))
         .with([block(10.0, 10.0, GREEN).with([inner])]);
-    let views = [block(50.0, 20.0, RED).with([hint]), block(50.0, 20.0, RED)];
+    let focusable = block(50.0, 20.0, RED).p(PropId::Focusable, Value::Bool(true));
+    let views = [focusable.with([hint]), block(50.0, 20.0, RED)];
     let row = world.add(row().with(views));
     let [with_hint, other] = [0, 1].map(|n| world.child(row, n));
     let hint = world.child(with_hint, 0);

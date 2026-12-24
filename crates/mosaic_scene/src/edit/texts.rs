@@ -34,10 +34,6 @@ pub(crate) struct Marked {
 }
 
 impl Marked {
-    pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty()
-    }
-
     /// Whether the selection has something to do with a node.
     pub fn is_in(&self, ix: u32) -> bool {
         self.anchor.node == ix || self.caret.node == ix || self.nodes.contains(&ix)

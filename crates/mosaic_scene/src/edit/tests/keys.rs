@@ -244,7 +244,10 @@ fn both_directions_in_a_line() {
                 desk.key(if key == "Right" { "Left" } else { "Right" });
             }
             let moves: Vec<f32> = x.windows(2).map(|w| w[1] - w[0]).collect();
-            let still = moves.iter().skip_while(|m| **m * towards < 0.0).all(|m| *m == 0.0);
+            let still = moves
+                .iter()
+                .skip_while(|m| **m * towards < 0.0)
+                .all(|m| *m == 0.0);
             assert!(still, "{text}: {x:?}");
             let count = moves.iter().filter(|m| **m != 0.0).count();
             assert!(count >= text.chars().count(), "{text}: {x:?}");
@@ -298,7 +301,13 @@ fn undo_and_redo() {
     }
     assert_eq!(seen, ["one tx|", "one t|", "one two|", "one |", "|", "|"]);
     let mut seen = Vec::new();
-    for key in ["Control-y", "Shift-Control-z", "Control-y", "Control-y", "Control-y"] {
+    for key in [
+        "Control-y",
+        "Shift-Control-z",
+        "Control-y",
+        "Control-y",
+        "Control-y",
+    ] {
         desk.key(key);
         seen.push(desk.state());
     }
@@ -336,7 +345,7 @@ fn programs_that_change_what_is_typed() {
         let digits: Vec<char> = text.chars().filter(char::is_ascii_digit).collect();
         let mut out = String::new();
         for (at, c) in digits.iter().enumerate() {
-            if at > 0 && (digits.len() - at) % 3 == 0 {
+            if at > 0 && (digits.len() - at).is_multiple_of(3) {
                 out.push(' ');
             }
             out.push(*c);
@@ -393,7 +402,9 @@ fn values_from_the_program() {
     for (before, value, after) in rows {
         let mut desk = Desk::new(before, field());
         desk.run("Shift-Left Shift-Right");
-        desk.world.scene.select(desk.field, marks(before).1, marks(before).2);
+        desk.world
+            .scene
+            .select(desk.field, marks(before).1, marks(before).2);
         desk.world.set(desk.field, 0, string(value));
         desk.world.check();
         assert_eq!(desk.state(), after, "{before} to {value}");
@@ -472,7 +483,11 @@ fn texts_that_only_can_be_read() {
         let asks = desk.asks();
         assert!(asks.contains(&Ask::Copy("two".into())), "{asks:?}");
         assert!(!asks.contains(&Ask::Paste));
-        assert!(!asks.iter().any(|ask| matches!(ask, Ask::TextInput(Some(_)))));
+        assert!(
+            !asks
+                .iter()
+                .any(|ask| matches!(ask, Ask::TextInput(Some(_))))
+        );
         desk.run("End Shift-Home");
         assert_eq!(desk.state(), "|one two three^");
         assert!(desk.changes.borrow().is_empty());

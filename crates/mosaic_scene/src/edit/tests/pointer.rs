@@ -114,7 +114,9 @@ fn a_menu_for_what_is_selected() {
 
 #[test]
 fn secrets_have_no_words() {
-    let spec = field().size(300.0, 30.0).p(PropId::Secure, Value::Bool(true));
+    let spec = field()
+        .size(300.0, 30.0)
+        .p(PropId::Secure, Value::Bool(true));
     let mut desk = Desk::new("|one two", spec);
     click(&mut desk, 5, 2);
     assert_eq!(desk.state(), "^one two|");
@@ -175,7 +177,17 @@ fn a_field_scrolls() {
 
     let lines = "1\n2\n3\n4\n5\n6\n7\n8\n9";
     let mut desk = Desk::new(&format!("|{lines}"), area().size(100.0, 70.0).pad(6.0));
-    for key in ["Down", "Down", "Down", "Down", "Down", "Up", "Control-End", "PageUp", "PageDown"] {
+    for key in [
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Down",
+        "Up",
+        "Control-End",
+        "PageUp",
+        "PageDown",
+    ] {
         desk.key(key);
         desk.world.check();
         inside(&desk, 70.0);
@@ -191,7 +203,11 @@ fn a_field_scrolls() {
     desk.world.check();
     inside(&desk, 70.0);
     // Shift with a wheel, or a field that shows everything.
-    assert!(!crate::edit::scroll_by(&mut desk.world.scene, ix, Point::new(5.0, 0.0)));
+    assert!(!crate::edit::scroll_by(
+        &mut desk.world.scene,
+        ix,
+        Point::new(5.0, 0.0)
+    ));
 }
 
 /// What was typed is visible in the page around, also when the field grows with its lines.
@@ -206,7 +222,10 @@ fn a_page_scrolls() {
         desk.world.check();
         let [_, y, _, height] = desk.world.at(desk.field);
         let bottom = desk.world.at(page)[1] + 100.0;
-        assert!((y + height - bottom).abs() <= 1.0 || y + height < bottom, "line {n}: {y} {height} {bottom}");
+        assert!(
+            (y + height - bottom).abs() <= 1.0 || y + height < bottom,
+            "line {n}: {y} {height} {bottom}"
+        );
     }
     desk.key("Control-Home");
     desk.world.check();
@@ -355,15 +374,26 @@ fn the_caret_has_a_handle() {
 #[test]
 fn handles_over_a_page_that_scrolls() {
     let mut world = World::new(300.0, 200.0);
-    let page = world.add(view(NodeKind::Scroll).grow().wide().fill(0xffff_ffff).with([
-        crate::tests::text("a line"),
-        crate::tests::block(200.0, 60.0, 0xddee_ffff),
-        crate::tests::text("some more words").p(PropId::Selectable, Value::Bool(true)),
-        crate::tests::block(200.0, 600.0, 0xffee_ddff),
-    ]));
+    let page = world.add(
+        view(NodeKind::Scroll)
+            .grow()
+            .wide()
+            .fill(0xffff_ffff)
+            .with([
+                crate::tests::text("a line"),
+                crate::tests::block(200.0, 60.0, 0xddee_ffff),
+                crate::tests::text("some more words").p(PropId::Selectable, Value::Bool(true)),
+                crate::tests::block(200.0, 600.0, 0xffee_ddff),
+            ]),
+    );
     world.check();
     let label = world.scene.nodes.find(world.child(page, 2)).unwrap();
-    assert!(crate::edit::press(&mut world.scene, label, Point::new(5.0, 5.0), &finger(2)));
+    assert!(crate::edit::press(
+        &mut world.scene,
+        label,
+        Point::new(5.0, 5.0),
+        &finger(2)
+    ));
     crate::edit::release(&mut world.scene, label);
     world.check();
     for y in [3.0, 20.0, 22.5, 70.0, 100.0, 60.0, 0.0] {

@@ -7,6 +7,7 @@
 //! else, such as blinking, selecting beyond the edges and the handles for fingers, happens in frames.
 
 mod caret;
+mod cells;
 mod change;
 mod commands;
 mod field;
@@ -30,6 +31,7 @@ use crate::sheet::Group;
 use crate::text::{paragraph_style, string};
 use crate::{Host, Key, NodeId, Point, Pointer, Scene, Str, TextInputState};
 
+pub(crate) use cells::{paint as paint_cells, selected_color};
 pub(crate) use field::InputNode;
 pub(crate) use handles::paint as paint_handles;
 pub(crate) use paint::{paint, paint_selected};
@@ -282,7 +284,10 @@ pub(crate) fn finish(scene: &mut Scene) {
 /// When something changes without anything happening.
 pub(crate) fn next(scene: &Scene) -> Option<f64> {
     let blink = caret::next(scene);
-    pointer::next(scene).into_iter().chain(blink).reduce(f64::min)
+    pointer::next(scene)
+        .into_iter()
+        .chain(blink)
+        .reduce(f64::min)
 }
 
 /// Adds what [`paint_handles`] paints, in device pixels: it doesn't move when a scroll does.

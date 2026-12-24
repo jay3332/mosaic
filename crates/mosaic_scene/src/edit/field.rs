@@ -80,15 +80,11 @@ pub(super) fn after_cluster(text: &Str, index: usize) -> usize {
         return index + usize::from(inside);
     }
     let mut graphemes = Graphemes::new();
-    let mut starts = text.chars().map(|c| graphemes.starts_cluster(Props::of(c)));
-    let mut at = 0;
-    while let Some(start) = starts.next() {
-        if at >= index && start {
-            return at;
-        }
-        at += 1;
-    }
-    len
+    text.chars()
+        .map(|c| graphemes.starts_cluster(Props::of(c)))
+        .enumerate()
+        .find(|&(at, starts)| starts && at >= index)
+        .map_or(len, |(at, _)| at)
 }
 
 impl InputNode {

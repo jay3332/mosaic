@@ -69,8 +69,6 @@ pub(super) struct Press {
     pub path: Path,
     /// How many views of the chain have heard of the press.
     reached: usize,
-    /// How many of them have heard of its end.
-    ended: usize,
     pub start: Point,
     since: f64,
     pub now: Moment,
@@ -120,7 +118,6 @@ impl Press {
             buttons: 1 << button as u8,
             path,
             reached: 0,
-            ended: 0,
             start: now.position,
             since: now.time,
             now,
@@ -416,7 +413,6 @@ impl Scene {
             match event {
                 EventId::PointerDown => press.reached = n + 1,
                 _ if n >= press.reached => break,
-                EventId::PointerUp => press.ended = n,
                 _ => {}
             }
             let press = &self.input.presses[at];
@@ -436,10 +432,6 @@ impl Scene {
                 self.deliver(host);
                 return;
             }
-        }
-        if event == EventId::PointerUp {
-            let press = &mut self.input.presses[at];
-            press.ended = press.reached;
         }
     }
 
@@ -552,7 +544,7 @@ impl Scene {
             Claim::Gesture(_) => None,
             _ => claim.view(),
         };
-        for &id in &press.path.chain()[press.ended..press.reached] {
+        for &id in &press.path.chain()[..press.reached] {
             if keeps != Some(id) {
                 self.raise_cancel(&press, id);
             }

@@ -143,10 +143,11 @@ fn what_views_are() {
                 .label("Find")
                 .p(PropId::Input, Value::Enum(InputKind::Search as u8)),
             // Two controls: one in the other.
-            row()
-                .role(Role::Option)
-                .p(PropId::Selected, yes())
-                .with([text("Inbox"), text("12"), button("Archive")]),
+            row().role(Role::Option).p(PropId::Selected, yes()).with([
+                text("Inbox"),
+                text("12"),
+                button("Archive"),
+            ]),
         ]),
     );
     world.frame();
@@ -232,13 +233,14 @@ fn what_is_not_there() {
         &world,
         r#"
         dialog "Sure?" modal
-          button "Yes"
+          button "Yes" focus
           text "Menu"
         text "Toast"
         "#,
     );
     world.set(dialog, 0, Value::Bool(false));
     world.set(hidden, 0, Value::Bool(false));
+    world.scene.focus(None, false);
     world.frame();
     check(
         &world,
@@ -260,33 +262,35 @@ fn what_is_not_there() {
 #[test]
 fn names_from_what_is_around() {
     let mut world = World::new(400.0, 1000.0);
-    world.add(column().with([
-        // As `Field` does it: the label is hidden, and what is wrong stands below.
+    world.add(
         column().with([
-            text("Email").p(PropId::Hidden, yes()),
-            row().with([view(NodeKind::Icon), input()]),
-            row()
-                .p(PropId::Live, Value::Enum(Live::Polite as u8))
-                .with([view(NodeKind::Icon), text("Has no @")]),
+            // As `Field` does it: the label is hidden, and what is wrong stands below.
+            column().with([
+                text("Email").p(PropId::Hidden, yes()),
+                row().with([view(NodeKind::Icon), input()]),
+                row()
+                    .p(PropId::Live, Value::Enum(Live::Polite as u8))
+                    .with([view(NodeKind::Icon), text("Has no @")]),
+            ]),
+            column().with([text("First name"), input(), text("Last name"), input()]),
+            // The text belongs to both.
+            column().with([text("Range"), row().with([input(), input()])]),
+            row().with([
+                column().with([text("Dark mode"), text("Easy on the eyes")]),
+                row().f(PropId::Fill, 1.0),
+                row().role(Role::Switch).on(EventId::Click),
+            ]),
+            row().with([
+                row().role(Role::Checkbox).on(EventId::Click),
+                text("Remember me"),
+                row().role(Role::Checkbox).on(EventId::Click),
+                text("Tell me more"),
+            ]),
+            // A heading isn't a name, and neither is one of a button.
+            column().with([text("Search").p(PropId::Level, Value::I32(2)), input()]),
+            column().with([button("Go"), input()]),
         ]),
-        column().with([text("First name"), input(), text("Last name"), input()]),
-        // The text belongs to both.
-        column().with([text("Range"), row().with([input(), input()])]),
-        row().with([
-            column().with([text("Dark mode"), text("Easy on the eyes")]),
-            row().f(PropId::Fill, 1.0),
-            row().role(Role::Switch).on(EventId::Click),
-        ]),
-        row().with([
-            row().role(Role::Checkbox).on(EventId::Click),
-            text("Remember me"),
-            row().role(Role::Checkbox).on(EventId::Click),
-            text("Tell me more"),
-        ]),
-        // A heading isn't a name, and neither is one of a button.
-        column().with([text("Search").p(PropId::Level, Value::I32(2)), input()]),
-        column().with([button("Go"), input()]),
-    ]));
+    );
     world.frame();
     check(
         &world,
@@ -355,7 +359,17 @@ fn numbers_in_lists() {
     let numbers: Vec<(u32, u32)> = tree.items.iter().filter_map(|i| i.position).collect();
     assert_eq!(
         numbers,
-        [(1, 3), (2, 3), (3, 3), (1, 1), (1, 2), (1, 2), (2, 2), (2, 2), (1, 1)]
+        [
+            (1, 3),
+            (2, 3),
+            (3, 3),
+            (1, 1),
+            (1, 2),
+            (1, 2),
+            (2, 2),
+            (2, 2),
+            (1, 1)
+        ]
     );
     let counts: Vec<Option<u32>> = tree
         .items
@@ -369,16 +383,21 @@ fn numbers_in_lists() {
 #[test]
 fn numbers_in_lazy_lists() {
     let mut world = World::new(200.0, 100.0);
-    let scroll = world.add(view(NodeKind::Scroll).size(200.0, 100.0).with([column()
-        .role(Role::List)
-        .p(PropId::Lazy, yes())]));
+    let scroll = world.add(
+        view(NodeKind::Scroll)
+            .size(200.0, 100.0)
+            .with([column().role(Role::List).p(PropId::Lazy, yes())]),
+    );
     let list = world.child(scroll, 0);
     world.host.items = Some(Box::new(|scene, node, range| {
         for old in scene.children(node).collect::<Vec<_>>() {
             scene.remove(old);
         }
         for _ in range {
-            let item = row().size(200.0, 20.0).role(Role::ListItem).with([text("x")]);
+            let item = row()
+                .size(200.0, 20.0)
+                .role(Role::ListItem)
+                .with([text("x")]);
             let item = item.build(scene);
             scene.insert(node, item, None);
         }
@@ -401,7 +420,12 @@ fn numbers_in_lazy_lists() {
     world.scene.set_items(list, 1001);
     world.frame();
     let update = world.scene.access_update().expect("there is one more");
-    assert!(update.changed.iter().any(|i| i.role == Role::List && i.count == Some(1001)));
+    assert!(
+        update
+            .changed
+            .iter()
+            .any(|i| i.role == Role::List && i.count == Some(1001))
+    );
 }
 
 #[test]
@@ -457,24 +481,31 @@ fn shortcuts_choose_nothing() {
     world.scene.focus(Some(field), true);
     world.frame();
     let tree = world.scene.access_tree();
-    assert_eq!(tree.get(field).map(|i| (i.controls, i.active)), Some((None, None)));
+    assert_eq!(
+        tree.get(field).map(|i| (i.controls, i.active)),
+        Some((None, None))
+    );
 }
 
 #[test]
 fn what_can_be_done() {
     let mut world = World::new(400.0, 400.0);
-    world.add(column().with([
-        button("Go"),
-        button("No").p(PropId::Disabled, yes()),
-        row().role(Role::Group).p(PropId::Focusable, yes()),
-        row()
-            .role(Role::Slider)
-            .on(EventId::Increment)
-            .on(EventId::Decrement),
-        input(),
-        input().p(PropId::ReadOnly, yes()),
-        view(NodeKind::Scroll).size(100.0, 100.0).with([button("In")]),
-    ]));
+    world.add(
+        column().with([
+            button("Go"),
+            button("No").p(PropId::Disabled, yes()),
+            row().role(Role::Group).p(PropId::Focusable, yes()),
+            row()
+                .role(Role::Slider)
+                .on(EventId::Increment)
+                .on(EventId::Decrement),
+            input(),
+            input().p(PropId::ReadOnly, yes()),
+            view(NodeKind::Scroll)
+                .size(100.0, 100.0)
+                .with([button("In")]),
+        ]),
+    );
     world.frame();
     let tree = world.scene.access_tree();
     let actions: Vec<AccessActions> = tree.items[1..].iter().map(|i| i.actions).collect();
@@ -587,14 +618,16 @@ fn letters_of_a_field() {
 #[test]
 fn the_selection() {
     let mut world = World::new(400.0, 300.0);
-    let node = world.add(column().with([
-        input().p(PropId::Value, string("Hello")),
-        input()
-            .p(PropId::Value, string("e\u{301}a\u{301}b"))
-            .p(PropId::Secure, yes()),
-        text("Copy me").p(PropId::Selectable, yes()),
-        text("Not me"),
-    ]));
+    let node = world.add(
+        column().with([
+            input().p(PropId::Value, string("Hello")),
+            input()
+                .p(PropId::Value, string("e\u{301}a\u{301}b"))
+                .p(PropId::Secure, yes()),
+            text("Copy me").p(PropId::Selectable, yes()),
+            text("Not me"),
+        ]),
+    );
     world.frame();
     world.scene.access_update();
     let [field, secret] = [0, 1].map(|n| world.child(node, n));
@@ -647,7 +680,11 @@ impl Mirror {
 fn updates_have_only_what_changed() {
     let mut world = World::new(400.0, 400.0);
     let lines = (0..100).map(|_| row().with([text("x").slot(PropId::Text, 0)]));
-    let node = world.add(column().with(lines).with([row().fill(0xff).slot(PropId::Width, 0)]));
+    let node = world.add(
+        column()
+            .with(lines)
+            .with([row().fill(0xff).slot(PropId::Width, 0)]),
+    );
     for n in 0..100 {
         let line = world.child(world.child(node, n), 0);
         world.set(line, 0, string("x"));
@@ -674,7 +711,9 @@ fn updates_have_only_what_changed() {
     let inside = world.child(line, 0);
     world.scene.remove(line);
     // Those below keep their places.
-    let new = column().size(400.0, world.at(last)[1] / 100.0).build(&mut world.scene);
+    let new = column()
+        .size(400.0, world.at(last)[1] / 100.0)
+        .build(&mut world.scene);
     let next = world.child(node, 9);
     world.scene.insert(node, new, Some(next));
     world.frame();
@@ -767,7 +806,17 @@ impl Program {
 
     fn value(&mut self, prop: PropId) -> Value {
         let r = &mut self.random;
-        let words = ["", "", "a", "Name", "two words", "ab\ncd", "e\u{301}", "שלום", "•"];
+        let words = [
+            "",
+            "",
+            "a",
+            "Name",
+            "two words",
+            "ab\ncd",
+            "e\u{301}",
+            "שלום",
+            "•",
+        ];
         let mut word = || string(words[r.below(words.len() as u32) as usize]);
         match prop {
             PropId::Role => role(ROLES[r.below(ROLES.len() as u32) as usize]),

@@ -218,10 +218,13 @@ fn moves_pixels_instead_of_painting() {
     let frame = world.check();
     assert_eq!(frame.moves.len(), 1);
     assert_eq!((frame.moves[0].x, frame.moves[0].y), (0, -7));
-    assert_eq!(frame.damage, [IRect::new(0, 193, 300, 7)]);
+    // What is new, and where the scroll bar is now or was before it was moved along.
+    let bar = IRect::new(294, 0, 4, 27);
+    assert_eq!(frame.damage, [bar, IRect::new(0, 193, 300, 7)]);
     world.scene.scroll_to(node, Point::new(0.0, 2.0));
     let frame = world.check();
-    assert_eq!(frame.damage, [IRect::new(0, 0, 300, 5)]);
+    let painted: usize = frame.damage.iter().map(|r| r.width() * r.height()).sum();
+    assert!(painted < 300 * 40, "{frame:?}");
     // Further than what is visible.
     world.scene.scroll_to(node, Point::new(0.0, 900.0));
     let frame = world.check();

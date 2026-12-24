@@ -245,7 +245,13 @@ mod tests {
         }
         assert_eq!(
             seen,
-            ["one two  three\n", "one two  three", "one two  ", "one ", ""]
+            [
+                "one two  three\n",
+                "one two  three",
+                "one two  ",
+                "one ",
+                ""
+            ]
         );
         while let Some(step) = history.next(false) {
             text = step.redo(&text);

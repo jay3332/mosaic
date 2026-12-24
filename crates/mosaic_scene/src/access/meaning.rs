@@ -107,14 +107,14 @@ pub(crate) fn paragraph(scene: &Scene, node: &Node) -> Str {
         Content::Span(span) => return span.text.clone(),
         _ => return Str::default(),
     };
-    let mut spans = node
-        .children
-        .for_layout()
-        .iter()
-        .filter_map(|&ix| match &scene.nodes[ix].content {
-            Content::Span(span) => Some(&span.text),
-            _ => None,
-        });
+    let mut spans =
+        node.children
+            .for_layout()
+            .iter()
+            .filter_map(|&ix| match &scene.nodes[ix].content {
+                Content::Span(span) => Some(&span.text),
+                _ => None,
+            });
     let Some(first) = spans.next() else {
         return own.clone();
     };

@@ -76,7 +76,7 @@ fn scrolling_is_not_coming() {
     assert!(world.scene.is_at_rest());
     for to in [300.0, 5000.0, 10.0, 19_000.0] {
         world.scene.scroll_to(scroll, Point::new(0.0, to));
-        assert_eq!(world.check().next, None, "to {to}");
+        assert_eq!(world.step(), None, "to {to}");
         assert!(world.scene.is_at_rest());
         assert!(list.borrow().views.len() < 60);
     }

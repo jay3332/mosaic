@@ -10,7 +10,7 @@ use crate::Point;
 use crate::glyphs::QuickMap;
 use crate::look::{Look, origin_of};
 use crate::node::{Extra, Flags, NIL, Node, Nodes, Order};
-use crate::place::{Place, thickness, to_px};
+use crate::place::{Grid, Place, thickness, to_px};
 
 /// What a node looked like when it was last painted, apart from its box, which is in the node.
 #[derive(Clone, Debug)]
@@ -71,6 +71,7 @@ pub(crate) struct Geometry<'a> {
     pub old: &'a QuickMap<u32, Old>,
     /// Device pixels per px.
     pub scale: f32,
+    pub grid: Grid,
     pub rtl: bool,
 }
 
@@ -265,9 +266,9 @@ impl<'a> Geometry<'a> {
             at = node.parent;
         }
         let mut found = Located {
-            place: Place::default(),
+            place: Place::corner(self.grid),
             edges: window,
-            inner: Place::default(),
+            inner: Place::corner(self.grid),
             clip: window,
             m: None,
             turn: None,
@@ -316,7 +317,7 @@ impl<'a> Geometry<'a> {
             found.spread = Some((before.saturating_add(by), clip));
             found.clip = found.clip.grow(by);
         }
-        let folded = self.extra(ix, when).is_some_and(Extra::folds);
+        let folded = self.extra(ix, when).is_some_and(|extra| extra.room < 1.0);
         if look.clip || folded || node.kind == NodeKind::Scroll {
             let inside = self.inside(&node.layout, found.edges);
             let inside = match m {
@@ -333,14 +334,25 @@ impl<'a> Geometry<'a> {
         let (order, further) = node.children.order();
         let nodes = self.nodes;
         let s = self.scale;
-        // One pixel more, for rounding.
-        let (origin, low, high) = match order {
+        // One pixel or cell more, for rounding.
+        let (origin, low, high, more) = match order {
             Order::Unknown => return (0, list.len() as u32),
-            Order::Down => (inner.y as f32 + inner.rest_y, clip.top, clip.bottom),
-            Order::Right => (inner.x as f32 + inner.rest_x, clip.left, clip.right),
+            Order::Down => (
+                inner.y as f32 + inner.rest_y,
+                clip.top,
+                clip.bottom,
+                self.grid.y,
+            ),
+            Order::Right => (
+                inner.x as f32 + inner.rest_x,
+                clip.left,
+                clip.right,
+                self.grid.x,
+            ),
         };
-        let low = (low as f32 - 1.0 - origin) / s - further;
-        let high = (high as f32 + 1.0 - origin) / s + further;
+        let more = f32::from(more);
+        let low = (low as f32 - more - origin) / s - further;
+        let high = (high as f32 + more - origin) / s + further;
         let side = |ix: u32| {
             let r = nodes[ix].rect();
             match order {

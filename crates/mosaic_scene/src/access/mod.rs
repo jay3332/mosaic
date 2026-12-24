@@ -289,8 +289,7 @@ impl Scene {
                 .collect(),
             focus: new.focus,
         };
-        let same =
-            update.changed.is_empty() && update.removed.is_empty() && old.focus == new.focus;
+        let same = update.changed.is_empty() && update.removed.is_empty() && old.focus == new.focus;
         state.last = Some(new);
         self.access = state;
         (!same).then_some(update)

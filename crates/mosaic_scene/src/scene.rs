@@ -7,6 +7,7 @@ use mosaic_layout::{Layout, NodeCache, Rect};
 use mosaic_paint::IRect;
 use mosaic_text::FontDb;
 
+use crate::cells::CellStyles;
 use crate::damage::Damage;
 use crate::edit::EditState;
 use crate::geometry::{Geometry, Old, When};
@@ -15,6 +16,7 @@ use crate::input::InputState;
 use crate::motion::MotionState;
 use crate::node::{Content, Flags, NIL, Nodes, bit, dirty};
 use crate::picture::Pictures;
+use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
 use crate::theme::Theme;
 use crate::{
@@ -48,6 +50,10 @@ pub struct Scene {
     pub(crate) nodes: Nodes,
     pub(crate) root: u32,
     pub(crate) window: Window,
+    /// What positions on the screen are rounded to.
+    pub(crate) grid: Grid,
+    /// Only for terminals.
+    pub(crate) cells: CellStyles,
     pub(crate) sheets: Sheets,
     /// The first is that of the window.
     pub(crate) themes: Vec<Theme>,
@@ -107,9 +113,13 @@ pub struct Scene {
 
 impl Scene {
     /// An empty window of no size. [`Scene::input`] with [`crate::Input::Resize`] gives it one.
+    ///
+    /// With [`FontDb::cells`] it is one of a terminal: all lengths are rounded to cells, and [`Scene::paint_cells`]
+    /// takes the place of [`Scene::paint`].
     pub fn new(fonts: FontDb) -> Self {
         let mut nodes = Nodes::default();
         let root = nodes.add(NodeKind::Column, 0);
+        let grid = crate::cells::grid(&fonts);
         let mut scene = Self {
             nodes,
             root,
@@ -118,6 +128,8 @@ impl Scene {
                 scale: 1.0,
                 insets: [0.0; 4],
             },
+            grid,
+            cells: CellStyles::default(),
             sheets: Sheets::default(),
             themes: vec![Theme::default()],
             reduced_motion: false,
@@ -639,6 +651,7 @@ impl Scene {
             nodes: &self.nodes,
             old: &self.old,
             scale: self.window.scale,
+            grid: self.grid,
             rtl: self.rtl,
         }
     }
@@ -727,12 +740,15 @@ impl Scene {
         }
     }
 
-    /// Draws a `Canvas` node again before the next frame is painted.
+    /// Draws a `Canvas` node again before the next frame is painted, or places the children of a `Custom` node again.
     pub fn redraw(&mut self, node: NodeId) {
-        if let Some(ix) = self.nodes.find(node)
-            && self.nodes[ix].kind == NodeKind::Canvas
-        {
-            self.mark_redraw(ix);
+        let Some(ix) = self.nodes.find(node) else {
+            return;
+        };
+        match self.nodes[ix].kind {
+            NodeKind::Canvas => self.mark_redraw(ix),
+            NodeKind::Custom => self.mark_layout(ix, false),
+            _ => {}
         }
     }
 

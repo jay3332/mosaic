@@ -1,0 +1,426 @@
+//! What a problem is, and how it is put into words.
+
+use std::fmt::Write;
+
+use mosaic_abi::{EventId, NodeKind, Role};
+
+use super::boxes::Side;
+use super::sight::Sight;
+use super::{boxes, contrast, controls, quote, short};
+use crate::{NodeId, Scene};
+
+/// What [`Scene::problems`] goes by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Checks {
+    /// People use fingers, for which controls have to be larger.
+    pub touch: bool,
+}
+
+/// What is wrong.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum ProblemKind {
+    /// Something reaches out of what is around it, or out of the window.
+    Outside,
+    /// Texts are on top of each other.
+    Overlap,
+    /// A text ends early without "…".
+    CutText,
+    /// A control is too small to hit.
+    Small,
+    /// Something can hardly be told from what is behind it.
+    Contrast,
+    /// A control doesn't say what it is.
+    NoName,
+    /// Something can only be used with a pointer.
+    Keyboard,
+    /// A container takes up space with nothing in it.
+    Empty,
+    /// The focus ring can't be seen, or not all of it.
+    FocusRing,
+}
+
+impl ProblemKind {
+    /// A short name for lists.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Outside => "outside",
+            Self::Overlap => "overlap",
+            Self::CutText => "cut text",
+            Self::Small => "too small",
+            Self::Contrast => "contrast",
+            Self::NoName => "no name",
+            Self::Keyboard => "keyboard",
+            Self::Empty => "empty",
+            Self::FocusRing => "focus ring",
+        }
+    }
+}
+
+/// Something that people will have trouble with.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Problem {
+    /// What is wrong.
+    pub kind: ProblemKind,
+    /// The view with the problem.
+    pub node: NodeId,
+    /// The other view that is part of it: what is reached out of, covered, or cuts.
+    pub other: Option<NodeId>,
+    /// What was measured: a contrast, or a length in px.
+    pub found: f32,
+    /// The least that it should be, or for [`Outside`](ProblemKind::Outside), [`Overlap`](ProblemKind::Overlap) and
+    /// [`CutText`](ProblemKind::CutText) the most, which is 0.
+    pub needed: f32,
+    /// How many more views have the same problem for the same reason, like the other rows of a list.
+    pub more: u32,
+    /// The problem in words, with a way to solve it.
+    pub message: String,
+}
+
+impl Problem {
+    /// Problems as text, below a [`Scene::dump`].
+    pub fn list(problems: &[Self]) -> String {
+        if problems.is_empty() {
+            return "problems: none\n".to_owned();
+        }
+        let mut out = String::from("problems:\n");
+        for problem in problems {
+            let _ = writeln!(out, "  {}: {}", problem.kind.name(), problem.message);
+        }
+        out
+    }
+}
+
+/// What exactly is wrong, where one kind has several.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Detail {
+    None,
+    Letters,
+    Icon,
+    Outline,
+    NoRing,
+    FaintRing,
+    CutRing,
+}
+
+/// A problem before it is put into words. Views are given by their numbers in a [`Sight`].
+#[derive(Clone, Debug)]
+pub(super) struct Found {
+    pub kind: ProblemKind,
+    pub detail: Detail,
+    pub at: usize,
+    pub other: Option<usize>,
+    pub found: f32,
+    pub needed: f32,
+    pub side: Option<Side>,
+    /// The span of the text that it is about.
+    pub span: Option<u32>,
+    /// The color of the letters and of what is behind them.
+    pub colors: Option<(u32, u32)>,
+    pub event: Option<EventId>,
+    more: u32,
+}
+
+impl Found {
+    pub fn new(kind: ProblemKind, at: usize, found: f32, needed: f32) -> Self {
+        Self {
+            kind,
+            detail: Detail::None,
+            at,
+            other: None,
+            found,
+            needed,
+            side: None,
+            span: None,
+            colors: None,
+            event: None,
+            more: 0,
+        }
+    }
+
+    pub fn with(mut self, other: usize) -> Self {
+        self.other = Some(other);
+        self
+    }
+
+    pub fn detail(mut self, detail: Detail) -> Self {
+        self.detail = detail;
+        self
+    }
+
+    /// Whether it is worse than another one of the same kind.
+    fn is_worse(&self, other: &Self) -> bool {
+        match self.kind {
+            ProblemKind::Small | ProblemKind::Contrast => self.found < other.found,
+            _ => self.found > other.found,
+        }
+    }
+
+    /// Whether both most likely have the same reason, like views made in the same place of the program, so that one
+    /// change solves both.
+    fn is_like(&self, other: &Self, sight: &Sight<'_>) -> bool {
+        if (self.kind, self.detail) != (other.kind, other.detail) {
+            return false;
+        }
+        let ring = |found: &Self| sight.node(found.at).inherited.focus_ring;
+        match self.detail {
+            Detail::NoRing => return true,
+            Detail::CutRing => return self.other == other.other,
+            Detail::FaintRing => return ring(self) == ring(other),
+            _ => {}
+        }
+        if self.colors.is_some() && self.colors == other.colors && self.needed == other.needed {
+            return true;
+        }
+        let stacks = |found: &Self| {
+            let own = match found.span {
+                Some(span) => sight.scene.nodes[span].stack,
+                None => sight.node(found.at).stack,
+            };
+            (own, sight.node(sight.all[found.at].parent).stack)
+        };
+        stacks(self) == stacks(other)
+    }
+}
+
+impl Scene {
+    /// Finds what people will have trouble with, as of the last frame, first what comes first in the tree. What is
+    /// behind a modal layer isn't looked at, and neither is what is just appearing, moving or disappearing.
+    ///
+    /// Colors are compared as they are painted. That takes about as long as painting the window three times.
+    pub fn problems(&mut self, checks: Checks) -> Vec<Problem> {
+        let pictures = contrast::Pictures::paint(self);
+        let sight = Sight::new(self);
+        let mut found = Vec::new();
+        boxes::cut_texts(&sight, &mut found);
+        boxes::outside(&sight, &mut found);
+        boxes::overlaps(&sight, &mut found);
+        boxes::empty(&sight, &mut found);
+        controls::small(&sight, checks.touch, &mut found);
+        controls::nameless(&sight, &mut found);
+        controls::unreachable(&sight, &mut found);
+        controls::rings(&sight, &pictures, &mut found);
+        contrast::faint(&sight, &pictures, &mut found);
+        forget_astray(&sight, &mut found);
+        found.sort_by_key(|found| (found.at, found.kind));
+        let mut all: Vec<Found> = Vec::new();
+        for found in found {
+            let Some(first) = all.iter_mut().find(|other| found.is_like(other, &sight)) else {
+                all.push(found);
+                continue;
+            };
+            let more = first.more + 1;
+            if found.is_worse(first) {
+                *first = found;
+            }
+            first.more = more;
+        }
+        let id = |n: usize| self.nodes.id(sight.all[n].ix);
+        all.iter()
+            .map(|found| Problem {
+                kind: found.kind,
+                node: found.span.map_or(id(found.at), |ix| self.nodes.id(ix)),
+                other: found.other.map(id),
+                found: found.found,
+                needed: found.needed,
+                more: found.more,
+                message: message(&sight, found),
+            })
+            .collect()
+    }
+}
+
+/// Leaves out what is only wrong because something is where it doesn't belong, like the contrast of a text that sticks
+/// out of its card.
+fn forget_astray(sight: &Sight<'_>, found: &mut Vec<Found>) {
+    let whole = |n: usize| sight.whole_box(n, &sight.own_box(n));
+    let left: Vec<usize> = found
+        .iter()
+        .filter(|found| found.kind == ProblemKind::Outside)
+        .map(|found| found.other.unwrap_or(found.at))
+        .collect();
+    found.retain(|found| {
+        let follows = matches!(
+            found.kind,
+            ProblemKind::Contrast | ProblemKind::FocusRing | ProblemKind::Overlap
+        );
+        let is_astray = |&around: &usize| {
+            (around + 1..sight.all[around].end).contains(&found.at)
+                && !whole(around).contains(&whole(found.at))
+        };
+        !follows || !left.iter().any(is_astray)
+    });
+}
+
+/// What to call a view: its kind, role and words.
+fn called(sight: &Sight<'_>, n: usize) -> String {
+    let scene = sight.scene;
+    let ix = sight.all[n].ix;
+    let node = &scene.nodes[ix];
+    if ix == scene.root {
+        return "the window".to_owned();
+    }
+    let mut out = String::from(node.kind.name());
+    let item = sight.tree.get(scene.nodes.id(ix));
+    if let Some(item) = item
+        && !matches!(item.role, Role::Text | Role::None | Role::TextField)
+    {
+        let _ = write!(out, " {}", item.role.name());
+    }
+    if let crate::Value::Str(id) = scene.value(ix, mosaic_abi::PropId::Id)
+        && !id.is_empty()
+    {
+        let _ = write!(out, " #{id}");
+    }
+    let mut words = crate::access::paragraph(scene, node);
+    if words.is_empty()
+        && let Some(item) = item
+    {
+        words = item.label.clone();
+    }
+    if words.is_empty() {
+        let mut inside = n + 1..sight.all[n].end;
+        let first = inside
+            .find(|&at| sight.node(at).kind == NodeKind::Text && !sight.all[at].lines.is_empty());
+        if let Some(first) = first {
+            let first = crate::access::paragraph(scene, sight.node(first));
+            quote(&mut out, " with ", &cut(&first));
+        }
+    } else {
+        quote(&mut out, " ", &cut(&words));
+    }
+    out
+}
+
+/// Enough of a text to find it.
+fn cut(text: &str) -> String {
+    const ENOUGH: usize = 40;
+    let mut all = text.chars();
+    let mut out: String = all.by_ref().take(ENOUGH).collect();
+    if all.next().is_some() {
+        out.push('…');
+    }
+    out
+}
+
+fn message(sight: &Sight<'_>, found: &Found) -> String {
+    let mut out = String::new();
+    let me = called(sight, found.at);
+    let other = found.other.map(|other| called(sight, other));
+    let other = other.as_deref().unwrap_or("the window");
+    let by = short(found.found);
+    let least = short(found.needed);
+    let node = sight.node(found.at);
+    // Writing to a string never fails.
+    let _ = match found.kind {
+        ProblemKind::Outside => {
+            let side = found.side.map_or("", Side::name);
+            let edge = match side {
+                "" => "the edge".to_owned(),
+                side => format!("the {side} edge"),
+            };
+            let _ = write!(out, "{me} reaches {by}px beyond {edge} of {other}. ");
+            let is_across = matches!(found.side, Some(Side::Left | Side::Right));
+            let in_row = found
+                .other
+                .is_some_and(|n| sight.node(n).kind == NodeKind::Row);
+            out.write_str(match node.kind {
+                NodeKind::Text if in_row => {
+                    "Give it `fill: true`, so that it gets the space that is left and wraps."
+                }
+                _ if is_across && in_row => {
+                    "Let something in the row shrink with `fill` or `min_width: 0px`, or use a `Flow`."
+                }
+                _ if is_across => "Make it narrower, or use `max_width` instead of `width`.",
+                _ => "Put it into a `Scroll`, or don't limit the height around it.",
+            })
+        }
+        ProblemKind::Overlap => write!(
+            out,
+            "{me} is on top of {other}, by {by}px. Put both into a `Row` or `Column`, or give one of them more space."
+        ),
+        ProblemKind::CutText => match found.other {
+            Some(_) => write!(
+                out,
+                "{by}px of {me} are cut off by {other}. Give it more space, let it wrap, or use `overflow: .ellipsis`."
+            ),
+            None => write!(
+                out,
+                "{me} ends before it is over, without a sign of that. Use `overflow: .ellipsis`, or let it wrap."
+            ),
+        },
+        ProblemKind::Small => {
+            let r = node.rect();
+            let (w, h) = (short(r.width), short(r.height));
+            write!(
+                out,
+                "{me} is {w}x{h}px, too small to hit. Make it at least {least}px in both directions, with `pad` or `min_width` and `min_height`."
+            )
+        }
+        ProblemKind::Contrast => contrast_message(&mut out, found, &me),
+        ProblemKind::NoName => {
+            let has_placeholder = sight
+                .tree
+                .get(sight.scene.nodes.id(sight.all[found.at].ix))
+                .is_some_and(|item| !item.placeholder.is_empty());
+            let _ = write!(out, "{me} has no name");
+            if has_placeholder {
+                out.push_str(", and its placeholder goes away when people type");
+            }
+            out.write_str(". Say what it is with `label`.")
+        }
+        ProblemKind::Keyboard => {
+            let event = found.event.map_or("a pointer", EventId::name);
+            write!(
+                out,
+                "{me} listens to `{event}`, but can't be reached with the keyboard. Put a button for the same into it, or make it `focusable` and listen to `key`."
+            )
+        }
+        ProblemKind::Empty => {
+            let r = node.rect();
+            let (w, h) = (short(r.width), short(r.height));
+            write!(
+                out,
+                "{me} takes up {w}x{h}px with nothing in it. Say why it is empty, or leave it out."
+            )
+        }
+        ProblemKind::FocusRing => match found.detail {
+            Detail::NoRing => write!(
+                out,
+                "Nothing shows that {me} has the keyboard focus. Set `focus_ring` on it or around it, or change it `when focus_visible`."
+            ),
+            Detail::FaintRing => write!(
+                out,
+                "The focus ring of {me} can hardly be seen: its contrast is {by}:1. Use another `focus_ring` color."
+            ),
+            _ => write!(
+                out,
+                "{other} cuts off the focus ring of {me}, which needs {least}px around it. Give {other} some `pad`."
+            ),
+        },
+    };
+    if found.more > 0 {
+        let _ = write!(out, " (And {} more like it.)", found.more);
+    }
+    out
+}
+
+fn contrast_message(out: &mut String, found: &Found, me: &str) -> std::fmt::Result {
+    let what = match found.detail {
+        Detail::Outline => "The outline of ",
+        _ => "",
+    };
+    // Rounded down, or it could say that 4.5 is less than 4.5.
+    let ratio = (found.found * 100.0).floor() / 100.0;
+    let least = short(found.needed);
+    let _ = write!(out, "{what}{me} has a contrast of {ratio}:1");
+    if let Some((front, behind)) = found.colors {
+        let _ = write!(out, " (#{:06x} on #{:06x})", front >> 8, behind >> 8);
+    }
+    let _ = write!(out, ", less than {least}:1.");
+    if let Some((front, behind)) = found.colors
+        && let Some(better) = contrast::enough(front, behind, found.needed)
+    {
+        let _ = write!(out, " #{:06x} would be enough.", better >> 8);
+    }
+    Ok(())
+}

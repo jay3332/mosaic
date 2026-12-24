@@ -163,6 +163,20 @@ impl Scene {
         }
     }
 
+    /// If only modal layers keep a view from having the focus, it gets it when they are gone.
+    fn note_modals_over(&mut self, ix: u32) {
+        let Some(modal) = self.front_modal().filter(|_| self.is_reachable(ix, None)) else {
+            return;
+        };
+        let id = self.nodes.id(ix);
+        for at in 0..=modal {
+            let layer = self.layers[at];
+            if self.is_modal(layer) && !self.contains(layer, ix) {
+                self.note_entering(layer, Some(id));
+            }
+        }
+    }
+
     pub(super) fn window_focus(&mut self, on: bool) {
         if std::mem::replace(&mut self.input.focus.away, !on) == !on {
             return;
@@ -264,17 +278,8 @@ impl Scene {
             wants && self.is_reachable(ix, modal)
         });
         let Some(ix) = found else {
-            if let Some(ix) = self.there(id).filter(|&ix| self.is_reachable(ix, None)) {
-                // Only layers are in the way. When they are gone, it gets the focus back.
-                for at in 0..self.layers.len() {
-                    let layer = self.layers[at];
-                    if modal.is_some_and(|modal| at <= modal)
-                        && self.is_modal(layer)
-                        && !self.contains(layer, ix)
-                    {
-                        self.note_entering(layer, Some(id));
-                    }
-                }
+            if let Some(ix) = self.there(id) {
+                self.note_modals_over(ix);
             }
             self.note_place();
             return self.give_focus(None, false);
@@ -312,16 +317,14 @@ impl Scene {
     fn settle_layers(&mut self, wanted: &[NodeId]) {
         let shown: Vec<NodeId> = self.shown_layers().collect();
         let known = std::mem::replace(&mut self.input.focus.known, shown.clone());
+        let entered = std::mem::take(&mut self.input.focus.entered);
+        let (here, gone): (Vec<_>, Vec<_>) = entered
+            .into_iter()
+            .partition(|entered| shown.contains(&entered.layer));
+        self.input.focus.entered = here;
         // The last one first, because the one before it may get the focus back.
-        while let Some(at) = self
-            .input
-            .focus
-            .entered
-            .iter()
-            .rposition(|entered| !shown.contains(&entered.layer))
-        {
-            let gone = self.input.focus.entered.remove(at);
-            self.leave_layer(&gone);
+        for gone in gone.iter().rev() {
+            self.leave_layer(gone);
         }
         let new: Vec<u32> = shown
             .iter()
@@ -377,12 +380,15 @@ impl Scene {
             (None, _) => true,
             _ => false,
         };
-        if inside
-            && let Some(ix) = gone.before.and_then(|id| self.there(id))
-            && self.can_focus(ix)
-        {
+        let before = gone.before.and_then(|id| self.there(id));
+        let Some(ix) = before.filter(|_| inside) else {
+            return;
+        };
+        if self.can_focus(ix) {
             self.give_focus(Some(ix), self.input.by_key);
             self.reveal_later(ix);
+        } else {
+            self.note_modals_over(ix);
         }
     }
 }

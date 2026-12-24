@@ -251,6 +251,44 @@ fn application() {
     }
 }
 
+/// Rings lie over siblings that come later, but not over those with a higher `z`.
+#[test]
+fn rings_over_siblings() {
+    const RING: u32 = 0x3b5bfd;
+    let tile = |color| {
+        block(40.0, 40.0, color)
+            .p(PropId::Focusable, Value::Bool(true))
+            .slot(PropId::Z, 0)
+            .slot(PropId::Rotate, 1)
+            .p(PropId::Focusable, Value::Bool(true))
+    };
+    let mut world = World::new(200.0, 80.0);
+    let node = world.add(
+        row()
+            .pad(20.0)
+            .p(PropId::FocusRing, Value::Color(RING << 8 | 0xff))
+            .with([tile(0xff00_00ff), tile(0x00ff_00ff), tile(0x0000_ffff)]),
+    );
+    let tiles = [0, 1, 2].map(|n| world.child(node, n));
+    let sides = |world: &World| [57, 102].map(|x| pixel(world, x, 40));
+    world.scene.focus(Some(tiles[1]), true);
+    world.check();
+    assert_eq!(sides(&world), [RING, RING]);
+    // Turned by a half, it is the same from outside.
+    world.set(tiles[1], 1, Value::F32(180.0));
+    world.check();
+    assert_eq!(sides(&world), [RING, RING]);
+    world.set(tiles[2], 0, Value::I32(1));
+    world.check();
+    assert_eq!(sides(&world), [RING, 0x0000ff]);
+    world.set(tiles[1], 0, Value::I32(1));
+    world.check();
+    assert_eq!(sides(&world), [RING, RING]);
+    world.set(tiles[0], 0, Value::I32(2));
+    world.check();
+    assert_eq!(sides(&world), [0xff0000, RING]);
+}
+
 #[test]
 fn effects() {
     let mut world = World::new(620.0, 470.0);

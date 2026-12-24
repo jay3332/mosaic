@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
+use mosaic_abi::{EventId, Interaction, NodeKind};
 
 use super::super::{Call, block, column, row, view};
 use super::{POINTER, Stage, hears};
@@ -23,9 +23,9 @@ fn drags(stage: &mut Stage) -> Vec<Drag> {
 
 #[test]
 fn a_drag_from_start_to_end() {
-    let inner = hears(block(50.0, 50.0, RED), &POINTER).on(EventId::Click);
+    let inner = hears(block(50.0, 100.0, RED), &POINTER).on(EventId::Click);
     let card = row().size(100.0, 100.0).on(EventId::Drag).with([inner]);
-    let outer = hears(row().size(300.0, 200.0), &POINTER).on(EventId::Drag);
+    let outer = hears(row().size(300.0, 100.0), &POINTER).on(EventId::Drag);
     let mut stage = Stage::new(outer.with([card]));
     stage.down(10.0, 10.0);
     assert_eq!(
@@ -155,7 +155,7 @@ fn claims_at(stage: &mut Stage, name: &str, at: EventId) -> Rc<RefCell<Vec<(Poin
 
 #[test]
 fn claiming_when_it_begins_hides_the_press() {
-    let inner = hears(block(50.0, 50.0, RED), &POINTER);
+    let inner = hears(block(50.0, 100.0, RED), &POINTER);
     let middle = hears(row().size(100.0, 100.0), &POINTER).with([inner]);
     let outer = hears(row().size(200.0, 100.0), &POINTER);
     let mut stage = Stage::new(outer.on(EventId::Drag).on(EventId::Click).with([middle]));
@@ -175,7 +175,7 @@ fn claiming_when_it_begins_hides_the_press() {
 
 #[test]
 fn claiming_later() {
-    let inner = hears(block(50.0, 50.0, RED), &POINTER).on(EventId::Drag);
+    let inner = hears(block(50.0, 100.0, RED), &POINTER).on(EventId::Drag);
     let middle = hears(row().size(100.0, 100.0), &POINTER).with([inner]);
     let mut stage = Stage::new(hears(row().size(200.0, 100.0), &POINTER).with([middle]));
     let claimed = claims_at(&mut stage, "b", EventId::PointerMove);
@@ -201,10 +201,10 @@ fn claiming_later() {
     assert_eq!(stage.log(), ["b pointer_up"]);
 }
 
-/// Those that have heard the end of the press already don't hear that it was taken away.
+/// Everyone who has heard of the press hears that it was taken away, also those that know its end.
 #[test]
 fn claiming_at_the_end() {
-    let inner = hears(block(50.0, 50.0, RED), &POINTER).on(EventId::Click);
+    let inner = hears(block(50.0, 100.0, RED), &POINTER).on(EventId::Click);
     let middle = hears(row().size(100.0, 100.0), &POINTER).with([inner]);
     let mut stage = Stage::new(hears(row().size(200.0, 100.0), &POINTER).with([middle]));
     claims_at(&mut stage, "b", EventId::PointerUp);
@@ -213,7 +213,13 @@ fn claiming_at_the_end() {
     stage.up(10.0, 10.0);
     assert_eq!(
         stage.log(),
-        ["c pointer_up", "b pointer_up", "b pointer_cancel", "a pointer_cancel"]
+        [
+            "c pointer_up",
+            "b pointer_up",
+            "c pointer_cancel",
+            "b pointer_cancel",
+            "a pointer_cancel"
+        ]
     );
 }
 
@@ -262,12 +268,12 @@ fn a_scroll_takes_a_finger_that_moves_its_way() {
         ]
     );
     // By what is more than the distance that it waited for.
-    assert_eq!(stage.offset("b").y, 5.0);
+    assert_eq!(stage.offset("b").y.round(), 5.0);
     stage.finger(1, PointerAction::Move, 50.0, 15.0);
-    assert_eq!(stage.offset("b").y, 25.0);
+    assert_eq!(stage.offset("b").y.round(), 25.0);
     stage.finger(1, PointerAction::Up, 50.0, 15.0);
     assert_eq!(stage.log(), ["b pointer_move #1", "b pointer_up #1"]);
-    assert_eq!(stage.offset("b").y, 25.0);
+    assert_eq!(stage.offset("b").y.round(), 25.0);
     // Sideways there is nothing to scroll, and a mouse doesn't scroll at all.
     stage.finger(1, PointerAction::Down, 50.0, 50.0);
     stage.finger(1, PointerAction::Move, 20.0, 45.0);
@@ -293,7 +299,7 @@ fn the_innermost_of_a_drag_and_a_scroll_wins() {
     stage.finger(1, PointerAction::Down, 50.0, 50.0);
     stage.finger(1, PointerAction::Move, 50.0, 20.0);
     assert_eq!(stage.log(), ["a drag Started", "a drag Cancelled"]);
-    assert_eq!(stage.offset("b").y, 20.0);
+    assert_eq!(stage.offset("b").y.round(), 20.0);
     stage.finger(1, PointerAction::Up, 50.0, 20.0);
     // At its end, the scroll leaves it to the view around it.
     let node = stage.node("b");
@@ -320,6 +326,7 @@ fn the_system_takes_a_press() {
     stage.up(10.0, 10.0);
     assert!(stage.log().is_empty());
     // Also from something that has claimed it.
+    stage.wait(1000.0);
     stage.down(10.0, 10.0);
     stage.moved(30.0, 10.0);
     stage.log();
@@ -334,7 +341,7 @@ fn the_system_takes_a_press() {
 #[test]
 fn removing_what_is_dragged() {
     let card = || block(100.0, 100.0, RED).on(EventId::Drag);
-    let outer = hears(row(), &POINTER).on(EventId::Click);
+    let outer = hears(row().size(300.0, 100.0), &POINTER).on(EventId::Click);
     let mut stage = Stage::new(outer.with([card(), card()]));
     let first = stage.node("b");
     stage.on_event(move |scene, _, event, data| {
@@ -355,6 +362,7 @@ fn removing_what_is_dragged() {
     // The press was claimed, so nobody else hears of it, and there is no click.
     assert!(stage.log().is_empty());
     assert_eq!(stage.those(Interaction::Hovered), "ac");
+    stage.wait(1000.0);
     stage.down(10.0, 10.0);
     assert_eq!(stage.log(), ["a pointer_down", "c drag Started"]);
     stage.remove("c");

@@ -87,7 +87,9 @@ fn page() -> Page {
         column().pad(10.0).with([
             label("first line"),
             text("not this"),
-            row().f(PropId::Gap, 10.0).with([label("name"), label("value")]),
+            row()
+                .f(PropId::Gap, 10.0)
+                .with([label("name"), label("value")]),
             column().with([label("the last one")]),
         ]),
     )
@@ -182,13 +184,15 @@ fn keys_select_texts() {
 
 #[test]
 fn texts_that_change_or_go() {
-    let mut page = Page::new(column().with([
-        label("one"),
-        view(NodeKind::Text)
-            .slot(PropId::Text, 0)
-            .p(PropId::Selectable, Value::Bool(true)),
-        label("three"),
-    ]));
+    let mut page = Page::new(
+        column().with([
+            label("one"),
+            view(NodeKind::Text)
+                .slot(PropId::Text, 0)
+                .p(PropId::Selectable, Value::Bool(true)),
+            label("three"),
+        ]),
+    );
     let middle = page.nodes[1];
     page.world.set(middle, 0, string("two"));
     page.world.check();
@@ -211,7 +215,10 @@ fn texts_that_change_or_go() {
 #[test]
 fn a_text_that_is_cut() {
     let cut = label("a rather long text that doesn't fit")
-        .p(PropId::Overflow, Value::Enum(mosaic_abi::Overflow::Ellipsis as u8))
+        .p(
+            PropId::Overflow,
+            Value::Enum(mosaic_abi::Overflow::Ellipsis as u8),
+        )
         .p(PropId::MaxLines, Value::I32(1))
         .size(100.0, 20.0);
     let mut page = Page::new(column().with([cut, label("next")]));
@@ -227,9 +234,15 @@ fn a_text_that_is_cut() {
 #[test]
 fn spans_are_parts_of_their_text() {
     let span = |words: &str| view(NodeKind::Span).p(PropId::Text, string(words));
-    let mut page = Page::new(column().with([view(NodeKind::Text)
-        .p(PropId::Selectable, Value::Bool(true))
-        .with([span("some "), span("bold").font(14.0, 20.0, 700), span(" words")])]));
+    let mut page = Page::new(
+        column().with([view(NodeKind::Text)
+            .p(PropId::Selectable, Value::Bool(true))
+            .with([
+                span("some "),
+                span("bold").font(14.0, 20.0, 700),
+                span(" words"),
+            ])]),
+    );
     page.press(0, 6, click(2));
     page.world.check();
     assert_eq!(page.copied().as_deref(), Some("bold"));
@@ -273,7 +286,11 @@ fn fields_and_texts() {
 #[test]
 fn a_page_scrolls_while_selecting() {
     let lines = (0..30).map(|n| label(&format!("line {n}")));
-    let mut page = Page::new(view(NodeKind::Scroll).size(200.0, 100.0).with([column().with(lines)]));
+    let mut page = Page::new(
+        view(NodeKind::Scroll)
+            .size(200.0, 100.0)
+            .with([column().with(lines)]),
+    );
     page.press(0, 2, click(1));
     let ix = page.ix(0);
     crate::edit::drag(&mut page.world.scene, ix, Point::new(20.0, 130.0));
@@ -281,10 +298,16 @@ fn a_page_scrolls_while_selecting() {
         page.world.check();
     }
     let copied = page.copied().unwrap();
-    assert!(copied.starts_with("ne 0\nline 1\n") && copied.ends_with("\nline 28\nlin"), "{copied}");
+    assert!(
+        copied.starts_with("ne 0\nline 1\n") && copied.ends_with("\nline 28\nlin"),
+        "{copied}"
+    );
     crate::edit::release(&mut page.world.scene, ix);
     // Handles for a finger, at two texts.
-    page.world.scene.scroll_to(page.world.child(page.world.scene.root(), 0), Point::default());
+    page.world.scene.scroll_to(
+        page.world.child(page.world.scene.root(), 0),
+        Point::default(),
+    );
     page.press(1, 6, finger(2));
     crate::edit::release(&mut page.world.scene, ix);
     page.world.check();

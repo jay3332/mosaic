@@ -10,7 +10,7 @@ use mosaic_abi::{NodeKind, PropId};
 
 use crate::geometry::When;
 use crate::look::yes;
-use crate::node::{Content, Flags};
+use crate::node::{Content, Flags, Node};
 use crate::sheet::Group;
 use crate::{Host, NodeId, Point, Scene};
 
@@ -41,6 +41,8 @@ pub(crate) struct LazyNode {
     anchor: Option<(u32, f32)>,
     /// Space between items.
     gap: f32,
+    /// Items that are leaving and still take up room, how much of it, and whether they are above what is visible.
+    folding: Vec<(u32, f32, bool)>,
     /// Items that the program added since it was asked last. Others that come were there all the time, for whoever
     /// looks.
     added: Vec<Range<u32>>,
@@ -164,6 +166,15 @@ impl LazyNode {
     }
 }
 
+/// The room that an item takes up, without a whole gap.
+fn height_of(node: &Node, gap: f32) -> f32 {
+    if node.is_layer() {
+        // It takes no room here.
+        return 0.0;
+    }
+    node.rect().height - gap * (1.0 - node.room())
+}
+
 fn sum_block(block: &[f32]) -> (f32, u32) {
     block.iter().fold((0.0, 0), |(sum, unknown), h| {
         if h.is_nan() {
@@ -244,6 +255,7 @@ impl Scene {
             return;
         };
         let range = lazy.range.clone();
+        self.unfold_heights(ix, range.clone(), &(0..0));
         if range.len() != self.item_nodes(ix).count() {
             return;
         }
@@ -338,26 +350,26 @@ impl Scene {
         let mut content = std::mem::take(&mut self.nodes[ix].content);
         let mut shift = 0.0;
         if let Content::Lazy(lazy) = &mut content {
-            let anchor = lazy.anchor.take().or_else(|| lazy.at_top(top));
+            let above = lazy.folding.iter().filter(|(_, _, above)| *above);
+            let above: f32 = above.map(|(_, height, _)| height).sum();
+            let anchor = lazy.anchor.take().or_else(|| lazy.at_top(top - above));
             lazy.gap = gap;
             let mut sum = (0.0, 0u32);
             for (item, child) in lazy.range.clone().zip(self.item_nodes(ix)) {
                 let child = &self.nodes[child];
-                // A layer takes no space here.
-                let height = if child.is_layer() {
-                    0.0
-                } else {
-                    child.rect().height
-                };
+                let height = height_of(child, gap);
                 lazy.heights.set(item as usize, height);
                 sum = (sum.0 + height, sum.1 + 1);
             }
+            shift = self.folded_by(ix, lazy, anchor.map_or(0, |(item, _)| item), gap);
             if lazy.heights.estimate.is_nan() && sum.1 > 0 {
                 // Whole, so that replacing one by a real height moves nothing by a part of a pixel.
                 lazy.heights.estimate = (sum.0 / sum.1 as f32).round();
             }
             if let Some((item, start)) = anchor {
-                shift = lazy.heights.start_of(item as usize, gap) - start;
+                shift += lazy.heights.start_of(item as usize, gap) - start;
+            } else {
+                shift = 0.0;
             }
         }
         self.nodes[ix].content = content;
@@ -374,6 +386,35 @@ impl Scene {
             let now = self.nodes[scroll].scroll().map_or(from, |s| s.offset);
             self.note_reorder(ix, now.y - from.y);
         }
+    }
+
+    /// How much longer everything before an item got because of items that are leaving, which count for nothing else.
+    fn folded_by(&self, ix: u32, lazy: &mut LazyNode, item: u32, gap: f32) -> f32 {
+        if lazy.folding.is_empty() && !self.nodes[ix].has(Flags::HAS_LEAVING) {
+            return 0.0;
+        }
+        let before = std::mem::take(&mut lazy.folding);
+        let mut by = 0.0;
+        let mut next = lazy.range.start;
+        for &child in self.nodes[ix].children.for_layout() {
+            let node = &self.nodes[child];
+            if !node.has(Flags::LEAVING) {
+                next += 1;
+                continue;
+            }
+            let (now, above) = (height_of(node, gap) + gap, next <= item);
+            lazy.folding.push((child, now, above));
+            let known = before.iter().find(|(other, _, _)| *other == child);
+            if above {
+                by += now - known.map_or(0.0, |(_, height, _)| *height);
+            }
+        }
+        for (child, height, above) in before {
+            if above && !lazy.folding.iter().any(|(other, _, _)| *other == child) {
+                by -= height;
+            }
+        }
+        by
     }
 
     /// Leaves space for the items that don't exist.
@@ -450,7 +491,11 @@ impl Scene {
             return;
         }
         lazy.stale = false;
-        lazy.range = range.clone();
+        let before = std::mem::replace(&mut lazy.range, range.clone());
+        self.unfold_heights(ix, before, &range);
+        let Some(lazy) = self.nodes[ix].lazy_mut() else {
+            return;
+        };
         let added = std::mem::take(&mut lazy.added);
         // What comes and goes by scrolling does so without transitions.
         let new = self.nodes[ix].has(Flags::FRESH);
@@ -471,6 +516,28 @@ impl Scene {
             }
             self.update_pads(ix);
             self.mark_layout(ix, false);
+        }
+    }
+
+    /// Items that go out of sight while they come, and take up only a part of their room, will have all of it when they
+    /// are there again.
+    fn unfold_heights(&mut self, ix: u32, before: Range<u32>, after: &Range<u32>) {
+        let folded: Vec<(u32, f32)> = before
+            .zip(self.item_nodes(ix))
+            .filter(|(item, child)| {
+                !after.contains(item) && self.nodes[*child].room() != 1.0
+            })
+            .map(|(item, child)| (item, self.nodes[child].cache.full_size().height))
+            .collect();
+        if folded.is_empty() {
+            return;
+        }
+        let (_, (top, _), _) = self.lazy_view(ix);
+        if let Some(lazy) = self.nodes[ix].lazy_mut() {
+            lazy.anchor = lazy.anchor.or_else(|| lazy.at_top(top));
+            for (item, height) in folded {
+                lazy.heights.set(item as usize, height);
+            }
         }
     }
 

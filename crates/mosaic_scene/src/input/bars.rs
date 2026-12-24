@@ -4,6 +4,7 @@
 use mosaic_paint::{IRect, Point as PxPoint, RRect};
 
 use super::press::{Claim, Press};
+use crate::cells::{CellWalk, CellsBar};
 use crate::geometry::{Geometry, When};
 use crate::node::{Flags, Node};
 use crate::paint::Walk;
@@ -430,5 +431,37 @@ pub(crate) fn paint_over(walk: &mut Walk<'_>, node: &Node, edges: IRect) {
         let radius = rail.bar.width().min(rail.bar.height()) as f32 / 2.0;
         let shape = RRect::uniform(to_px(rail.bar), radius);
         walk.painter.fill_rrect(&shape, &color.into());
+    }
+}
+
+/// Hands out the bars of a scroll with these edges in a terminal.
+pub(crate) fn bars_in_cells(walk: &mut CellWalk<'_>, node: &Node, edges: IRect) {
+    let Some(scroll) = node.scroll() else {
+        return;
+    };
+    let grid = walk.geometry.grid;
+    for (sideways, bar) in [false, true].into_iter().zip(scroll.bars.each) {
+        if bar.opacity == 0.0 {
+            continue;
+        }
+        let Some(rail) = rail(&walk.geometry, node, edges, sideways) else {
+            continue;
+        };
+        let (from, to, step) = match sideways {
+            true => (rail.bar.left, rail.bar.right, grid.x),
+            false => (rail.bar.top, rail.bar.bottom, grid.y),
+        };
+        let bar = CellsBar {
+            area: walk.cells(walk.geometry.inside(&node.layout, edges)),
+            from: from as f32 / f32::from(step),
+            to: to as f32 / f32::from(step),
+            sideways,
+            rtl: walk.geometry.rtl,
+            wide: bar.wide,
+            clip: walk.cells(walk.clip),
+            opacity: walk.opacity * bar.opacity,
+            color: node.inherited.color,
+        };
+        walk.out.bar(&bar);
     }
 }

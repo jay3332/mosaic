@@ -1,0 +1,368 @@
+//! Views and texts that don't fit where they are, and texts on top of each other.
+
+use mosaic_abi::{Axis, NodeKind, Overflow};
+use mosaic_layout::Rect;
+use mosaic_paint::IRect;
+
+use super::problems::{Found, ProblemKind};
+use super::sight::{Sight, union};
+use crate::node::Content;
+
+/// So much may be beyond an edge, for rounding.
+const SLACK: f32 = 1.0;
+
+/// Letters of two texts have to be in each other by more than this, up and down and to the side, to get in each other's
+/// way.
+const TOUCH: f32 = 2.0;
+
+/// Finds texts that end before they are over, without a sign of that.
+pub(super) fn cut_texts(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        let node = sight.node(n);
+        let Content::Text(text) = &node.content else {
+            continue;
+        };
+        if seen.lines.is_empty() || seen.is_moving {
+            continue;
+        }
+        let paragraph = text.block.paragraph.borrow();
+        if paragraph.is_truncated() && text.overflow != Overflow::Ellipsis {
+            let line = paragraph.lines().last().map_or(0.0, |line| line.height());
+            out.push(Found::new(ProblemKind::CutText, n, line, 0.0));
+            continue;
+        }
+        if text.overflow == Overflow::Clip {
+            let [_, right, _, left] = sight.geometry().insets(&node.layout);
+            let width = node.rect().width - left - right;
+            let widest = paragraph.lines().iter().map(|line| line.width());
+            let beyond = widest.fold(0.0, f32::max) - width;
+            if beyond > SLACK {
+                out.push(Found::new(ProblemKind::CutText, n, beyond, 0.0));
+                continue;
+            }
+        }
+        let lines = &sight.lines[seen.lines.clone()];
+        let Some(ink) = lines.iter().copied().reduce(|a, b| union(&a, &b)) else {
+            continue;
+        };
+        if let Some((by, cutter)) = cut_by(sight, n, ink) {
+            out.push(Found::new(ProblemKind::CutText, n, by, 0.0).with(cutter));
+        }
+    }
+}
+
+/// How much of something in a view, given in px from its corner, can never be seen because a view around it cuts it,
+/// and which one does. Nothing if none of it can.
+fn cut_by(sight: &Sight<'_>, n: usize, ink: Rect) -> Option<(f32, usize)> {
+    let mut ink = ink;
+    let mut at = n;
+    for outer in sight.around(n) {
+        let r = sight.node(at).rect();
+        ink = Rect::new(ink.x + r.x, ink.y + r.y, ink.width, ink.height);
+        at = outer;
+        let node = sight.node(outer);
+        if !node.clips() {
+            continue;
+        }
+        let inside = inside(sight, outer);
+        let (mut x, mut y) = (true, true);
+        if node.kind == NodeKind::Scroll {
+            match node.layout.axis {
+                Axis::Horizontal => x = false,
+                Axis::Vertical => y = false,
+                Axis::Both => return None,
+            }
+        }
+        let beyond_x = (inside.x - ink.x).max(ink.right() - inside.right());
+        let beyond_y = (inside.y - ink.y).max(ink.bottom() - inside.bottom());
+        // Something that is out of sight altogether waits there on purpose, like the next page of several.
+        if (x && beyond_x >= ink.width) || (y && beyond_y >= ink.height) {
+            return None;
+        }
+        let beyond = f32::max(
+            if x { beyond_x } else { 0.0 },
+            if y { beyond_y } else { 0.0 },
+        );
+        if beyond > SLACK {
+            return Some((beyond, outer));
+        }
+        if node.kind == NodeKind::Scroll {
+            // The rest is up to the scroll.
+            return None;
+        }
+    }
+    None
+}
+
+/// The box of a view without its borders, from its corner.
+pub(super) fn inside(sight: &Sight<'_>, n: usize) -> Rect {
+    let node = sight.node(n);
+    let b = &node.layout.border;
+    let (left, right) = if sight.scene.rtl {
+        (b.end, b.start)
+    } else {
+        (b.start, b.end)
+    };
+    let r = node.rect();
+    Rect::new(
+        left,
+        b.top,
+        (r.width - left - right).max(0.0),
+        (r.height - b.top - b.bottom).max(0.0),
+    )
+}
+
+/// Finds views that reach out of what is around them, or out of the window. `out` has the cut texts already.
+pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    let cut: Vec<(usize, usize)> = out
+        .iter()
+        .filter(|found| found.kind == ProblemKind::CutText)
+        .filter_map(|found| Some((found.at, found.other?)))
+        .collect();
+    let window = sight.scene.window_size();
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        let node = sight.node(n);
+        if seen.is_moving {
+            continue;
+        }
+        if node.is_layer() && !seen.is_tilted {
+            let s = sight.scene.window.scale;
+            let r = seen.found.edges;
+            let beyond = (-r.left).max(-r.top) as f32 / s;
+            let beyond = beyond
+                .max(r.right as f32 / s - window.width)
+                .max(r.bottom as f32 / s - window.height);
+            if beyond > SLACK && seen.ink.is_some() {
+                out.push(Found::new(ProblemKind::Outside, n, beyond, 0.0));
+            }
+        }
+        let own = sight.own_box(n);
+        let (mut x, mut y) = (true, true);
+        if node.kind == NodeKind::Scroll {
+            x = node.layout.axis == Axis::Vertical;
+            y = node.layout.axis == Axis::Horizontal;
+        }
+        let mut worst: Option<(f32, usize, Side)> = None;
+        for child in sight.children(n) {
+            let inner = &sight.all[child];
+            let r = sight.node(child).rect();
+            let Some(ink) = inner.ink.filter(|_| !inner.is_moving) else {
+                continue;
+            };
+            let has_use =
+                inner.has_words || (child..inner.end).any(|inside| sight.all[inside].is_used());
+            // Decoration may stick out, and pictures may be cut.
+            if !has_use && (node.kind == NodeKind::Box || node.clips()) {
+                continue;
+            }
+            // One reason is enough.
+            let is_cut = cut.iter().any(|&(text, by)| {
+                (child..inner.end).contains(&text) && (by..sight.all[by].end).contains(&n)
+            });
+            if is_cut {
+                continue;
+            }
+            // Its box has to be outside, and what can be seen of it. A box is only as large as it is told to be, and
+            // letters may reach a little out of theirs.
+            let sides = [
+                (x, -r.x, -(r.x + ink.x), Side::Left),
+                (y, -r.y, -(r.y + ink.y), Side::Top),
+                (
+                    x,
+                    r.right() - own.width,
+                    r.x + ink.right() - own.width,
+                    Side::Right,
+                ),
+                (
+                    y,
+                    r.bottom() - own.height,
+                    r.y + ink.bottom() - own.height,
+                    Side::Bottom,
+                ),
+            ];
+            // The next page of several waits next to what can be seen.
+            let is_away =
+                r.x >= own.width || r.y >= own.height || r.right() <= 0.0 || r.bottom() <= 0.0;
+            if node.clips() && is_away {
+                continue;
+            }
+            for (counts, by, seen_by, side) in sides {
+                let beyond = by.min(seen_by);
+                if counts && beyond > SLACK && worst.is_none_or(|(most, ..)| beyond > most) {
+                    worst = Some((beyond, child, side));
+                }
+            }
+        }
+        if let Some((by, child, side)) = worst {
+            let mut found = Found::new(ProblemKind::Outside, child, by, 0.0).with(n);
+            found.side = Some(side);
+            out.push(found);
+        }
+    }
+}
+
+/// An edge of a box.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Side {
+    Left,
+    Top,
+    Right,
+    Bottom,
+}
+
+impl Side {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Top => "top",
+            Self::Right => "right",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+/// Finds texts whose letters are on top of each other.
+pub(super) fn overlaps(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    struct Line {
+        n: usize,
+        layer: usize,
+        area: IRect,
+    }
+    let mut lines: Vec<Line> = Vec::new();
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        if seen.lines.is_empty() || seen.is_moving || seen.is_tilted {
+            continue;
+        }
+        let layer = sight.outermost(n);
+        for line in &sight.lines[seen.lines.clone()] {
+            let area = sight.visible_box(n, line);
+            if !area.is_empty() {
+                lines.push(Line { n, layer, area });
+            }
+        }
+    }
+    lines.sort_by_key(|line| line.area.top);
+    let touch = (TOUCH * sight.scene.window.scale).ceil() as i32;
+    let mut pairs: Vec<(usize, usize, i32)> = Vec::new();
+    // Lines that reach as far down as those that are next.
+    let mut open: Vec<usize> = Vec::new();
+    for at in 0..lines.len() {
+        let line = &lines[at];
+        open.retain(|&other| lines[other].area.bottom > line.area.top + touch);
+        for &other in &open {
+            let other = &lines[other];
+            let both = line.area.intersect(&other.area);
+            let (width, height) = (both.width() as i32, both.height() as i32);
+            let is_far = both.is_empty() || width <= touch || height <= touch;
+            if is_far || other.n == line.n || other.layer != line.layer {
+                continue;
+            }
+            let (first, second) = (line.n.min(other.n), line.n.max(other.n));
+            if is_covered(sight, first, &both) {
+                continue;
+            }
+            let by = width.min(height);
+            match pairs
+                .iter_mut()
+                .find(|(a, b, _)| (*a, *b) == (first, second))
+            {
+                Some((.., most)) => *most = by.max(*most),
+                None => pairs.push((first, second, by)),
+            }
+        }
+        open.push(at);
+    }
+    for (first, second, by) in pairs {
+        let by = by as f32 / sight.scene.window.scale;
+        out.push(Found::new(ProblemKind::Overlap, second, by, 0.0).with(first));
+    }
+}
+
+/// Whether something painted after a view hides a part of it, given in pixels of the window.
+pub(super) fn is_covered(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+    let layer = sight.outermost(n);
+    let end = sight.all[layer].end;
+    (sight.all[n].end..end).any(|later| {
+        sight.covers(later) && {
+            let own = sight.own_box(later);
+            sight.visible_box(later, &own).contains(area)
+        }
+    })
+}
+
+/// Finds containers that take up space for nothing.
+pub(super) fn empty(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    /// Less than this is a place for something that isn't always there, like a mark in a menu.
+    const PLACE: f32 = 32.0;
+    let mut n = 0;
+    while n < sight.all.len() {
+        let seen = &sight.all[n];
+        let node = sight.node(n);
+        let is_container = matches!(
+            node.kind,
+            NodeKind::Row
+                | NodeKind::Column
+                | NodeKind::Box
+                | NodeKind::Grid
+                | NodeKind::Flow
+                | NodeKind::Scroll
+        );
+        let own = sight.own_box(n);
+        let is_large = own.width.min(own.height) >= 8.0 && own.width.max(own.height) > PLACE;
+        let is_empty = is_container && is_large && !seen.is_moving && is_blank(sight, n);
+        if !is_empty {
+            n += 1;
+            continue;
+        }
+        if !has_reason(sight, n) {
+            let mut found = Found::new(ProblemKind::Empty, n, own.width.min(own.height), 0.0);
+            found.other = (seen.parent != n).then_some(seen.parent);
+            out.push(found);
+        }
+        // What is inside is empty for the same reason.
+        n = seen.end;
+    }
+}
+
+/// Whether there is nothing in a view, although it looks as if there should be.
+fn is_blank(sight: &Sight<'_>, n: usize) -> bool {
+    let seen = &sight.all[n];
+    let mut inside = n + 1..seen.end;
+    if inside.any(|at| sight.is_painted(at) || sight.all[at].ink.is_some()) {
+        return false;
+    }
+    // A color alone is a picture. Space for something inside means that something should be there.
+    let pad = &sight.node(n).layout.pad;
+    let has_pad = pad.top + pad.bottom > 0.0 && pad.start + pad.end > 0.0;
+    !sight.is_painted(n) || has_pad
+}
+
+/// Whether an empty view does something else than to show what is inside.
+fn has_reason(sight: &Sight<'_>, n: usize) -> bool {
+    let node = sight.node(n);
+    let seen = &sight.all[n];
+    if n == 0 || seen.is_hidden || (n..seen.end).any(|at| sight.node(at).events != 0) {
+        return true;
+    }
+    // Space that others leave, or that keeps them apart.
+    let style = node.base_layout();
+    let auto = mosaic_abi::Extent::Auto;
+    let is_spacer = node.kind == NodeKind::Box
+        && style.fill > 0.0
+        && style.width == auto
+        && style.height == auto;
+    let is_item = sight.tree.get(sight.scene.nodes.id(seen.ix)).is_some();
+    is_spacer || is_item || has_layer(sight, seen.ix)
+}
+
+/// Whether there is a layer directly in a view, which is there for its place then.
+fn has_layer(sight: &Sight<'_>, ix: u32) -> bool {
+    let nodes = &sight.scene.nodes;
+    nodes
+        .children(ix)
+        .iter()
+        .any(|&child| nodes[child].is_layer())
+}

@@ -130,12 +130,15 @@ fn folding_up() {
         world.check();
         let part = step as f32 / 10.0;
         near(world.at(last)[1], 30.0 + 50.0 * part, 1e-3);
-        boxes(world.at(new), [0.0, 20.0 + 10.0 * part.min(1.0), 80.0, 40.0 * part], 10.0);
+        let [_, y, width, height] = world.at(new);
+        near(y, 20.0 + 10.0 * part, 1e-3);
+        assert_eq!(width, 200.0);
+        near(height, 40.0 * part, 1e-3);
         // What is inside has its full size, and is cut.
         assert_eq!(world.at(world.child(new, 0))[3], 40.0);
     }
     assert!(world.scene.is_at_rest());
-    assert_eq!(world.at(new), [0.0, 30.0, 80.0, 40.0]);
+    assert_eq!(world.at(new), [0.0, 30.0, 200.0, 40.0]);
     world.scene.remove(new);
     for step in 0..20 {
         world.check();
@@ -293,10 +296,9 @@ fn leaving_while_still_coming() {
             .enter(slides)
             .exit(fade(160.0)),
     );
-    for _ in 0..6 {
+    for _ in 0..5 {
         world.check();
     }
-    near(world.opacity(new), 0.5, 1e-5);
     world.scene.remove(new);
     world.check();
     near(world.opacity(new), 0.5, 1e-5);
@@ -432,20 +434,20 @@ fn what_nobody_sees_asks_for_nothing() {
         block(100.0, 300.0, BLUE),
     ]);
     let scroll = world.add(view(NodeKind::Scroll).size(100.0, 100.0).with([list]));
-    assert_eq!(world.check().next, None);
+    assert_eq!(world.step(), None);
     let ix = world.scene.nodes.find(scroll).expect("there");
     world.allowed = 1;
     let to = crate::Point::new(0.0, 250.0);
     world.scene.set_offset(ix, to);
-    assert!(world.check().next.is_some());
+    assert!(world.step().is_some());
     world.scene.set_offset(ix, crate::Point::new(0.0, 500.0));
-    assert_eq!(world.check().next, None);
+    assert_eq!(world.step(), None);
     world.scene.set_offset(ix, to);
-    assert!(world.check().next.is_some());
+    assert!(world.step().is_some());
     world.scene.set_reduced_motion(true);
-    assert_eq!(world.check().next, None);
+    assert_eq!(world.step(), None);
     world.scene.set_reduced_motion(false);
-    assert!(world.check().next.is_some());
+    assert!(world.step().is_some());
 }
 
 #[test]

@@ -61,7 +61,7 @@ fn tab_goes_through_the_tree() {
 
 #[test]
 fn a_press_moves_the_focus() {
-    let mut stage = Stage::new(hears(row().size(300.0, 50.0), &FOCUS).with([
+    let mut stage = Stage::new(hears(row().size(300.0, 20.0), &FOCUS).with([
         hears(stop(), &FOCUS).with([block(10.0, 10.0, RED)]),
         hears(stop(), &FOCUS),
     ]));
@@ -247,6 +247,7 @@ fn removing_what_has_the_focus() {
     let mut stage = Stage::new(hears(column(), &FOCUS).with([item(), item(), item()]));
     let node = stage.node("f");
     stage.scene.focus(Some(node), false);
+    stage.check();
     stage.log();
     stage.remove("e");
     stage.check();
@@ -336,6 +337,7 @@ fn what_gets_the_focus_is_scrolled_into_view() {
     };
     let list = column().with([stop(), block(100.0, 300.0, RED), inner(), stop()]);
     let mut stage = Stage::new(view(NodeKind::Scroll).size(200.0, 150.0).with([list]));
+    stage.scene.set_reduced_motion(true);
     stage.key(NamedKey::Tab);
     stage.key(NamedKey::Tab);
     stage.check();

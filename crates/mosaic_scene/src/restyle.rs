@@ -352,6 +352,7 @@ impl Scene {
             });
             Rc::new(style)
         };
+        let style = self.fit_cells(ix, style);
         let node = &mut self.nodes[ix];
         let before = node.base_layout();
         if Rc::ptr_eq(before, &style) || same_layout(before, &style) {

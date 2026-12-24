@@ -195,13 +195,6 @@ pub(crate) struct Extra {
     pub stretch: (f32, f32),
 }
 
-impl Extra {
-    /// Whether it is smaller than what is inside it.
-    pub fn folds(&self) -> bool {
-        self.room < 1.0
-    }
-}
-
 impl Default for Extra {
     fn default() -> Self {
         Self {
@@ -402,9 +395,14 @@ impl Node {
         self.look.clip || self.kind == NodeKind::Scroll || self.folds()
     }
 
-    /// Whether it takes up less room than it needs, because it comes or goes.
+    /// Part of the room it needs that it takes up. Not 1 while it comes or goes, more only if a spring swings.
+    pub fn room(&self) -> f32 {
+        self.extra().map_or(1.0, |extra| extra.room)
+    }
+
+    /// Whether it takes up less room than it needs.
     pub fn folds(&self) -> bool {
-        self.extra().is_some_and(Extra::folds)
+        self.room() < 1.0
     }
 
     /// Its box, its edges included. Relative to its parent's.
@@ -412,10 +410,10 @@ impl Node {
         self.cache.rect()
     }
 
-    /// The box that its content is made for: larger than [`rect`](Self::rect) if it [`folds`](Self::folds).
+    /// The box that its content is made for: that of layout, but with all the [`room`](Self::room) it needs.
     pub fn full_rect(&self, rtl: bool) -> Rect {
         let mut rect = self.rect();
-        if self.folds() {
+        if self.room() != 1.0 {
             let size = self.cache.full_size();
             // Lines start at the right then, and that is the side that stays.
             if rtl {

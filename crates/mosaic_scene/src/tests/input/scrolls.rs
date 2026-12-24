@@ -176,6 +176,7 @@ fn a_scroll_goes_on_when_a_finger_lets_go() {
         stage.check();
         stage.check();
         let at = stage.offset("a").y;
+        assert!(at > 5.0, "{at}");
         stage.finger(1, Down, 50.0, 50.0);
         stage.check();
         stage.finger(1, Up, 50.0, 50.0);
@@ -399,11 +400,11 @@ fn what_keys_scroll() {
         move |stage: &mut Stage| {
             let node = stage.node(name);
             stage.scene.focus(Some(node), false);
+            stage.check();
         }
     };
+    // What has the focus is scrolled into view first.
     then(&focus("d"), (40.0, 40.0));
-    // It was scrolled to what has the focus first.
-    assert_eq!(offsets(&stage), (40.0, 40.0));
     // Behind a dialog, nothing moves.
     let dialog = view(NodeKind::Layer)
         .p(PropId::Anchor, Value::Enum(Anchor::Window as u8))

@@ -106,6 +106,12 @@ impl World {
         [r.x, r.y, r.width, r.height]
     }
 
+    /// A frame, and when `motion` needs the next one. Scroll bars, for example, need some too.
+    fn step(&mut self) -> Option<f64> {
+        self.check();
+        crate::motion::next(&self.scene)
+    }
+
     /// Goes on for as long as the scene asks for frames, and says how long that was.
     fn rest(&mut self) -> f64 {
         let start = self.now;

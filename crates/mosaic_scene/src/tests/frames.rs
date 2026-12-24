@@ -205,7 +205,8 @@ fn handlers_can_change_anything() {
     world.host.event = Some(Box::new(move |scene, at, _, _| {
         if at == node {
             scene.remove(middle);
-            let new = block(30.0, 30.0, BLUE).build(scene);
+            let new = block(30.0, 30.0, BLUE).p(PropId::Focusable, Value::Bool(true));
+            let new = new.build(scene);
             scene.insert(node, new, None);
         }
     }));

@@ -41,7 +41,7 @@ use crate::{
     Scene, Value, edit,
 };
 
-pub(crate) use bars::{Bars, over_scroll, paint_over, update_bars};
+pub(crate) use bars::{Bars, bars_in_cells, over_scroll, paint_over, update_bars};
 pub(crate) use hint::layer_is_open;
 
 /// What is known about pointers and the keyboard.
@@ -137,12 +137,15 @@ impl Scene {
                 }
             }
             Input::Wheel {
+                time,
                 position,
                 delta,
                 precise,
                 modifiers,
-                ..
-            } => return self.wheel(finite(position), finite(delta), precise, modifiers, host),
+            } => {
+                let (position, delta) = (finite(position), finite(delta));
+                return self.wheel(time, position, delta, precise, modifiers, host);
+            }
             Input::Key { key, .. } => return self.key(&key, host),
             Input::Text(text) | Input::Paste(text) => match self.text_input() {
                 Some(ix) => edit::insert(self, ix, &text, host),

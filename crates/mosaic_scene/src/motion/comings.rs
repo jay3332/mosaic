@@ -514,6 +514,7 @@ pub(crate) fn layer_stays_open(scene: &mut Scene, ix: u32, wanted: bool) -> bool
                     moving.going.take_if(|going| !going.repeats());
                 }
                 super::apply(scene, at);
+                super::tidy(scene, at);
             }
             false
         }

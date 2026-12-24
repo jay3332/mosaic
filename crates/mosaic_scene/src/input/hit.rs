@@ -98,7 +98,7 @@ impl Scene {
         let mut found = None;
         let mut work = vec![(
             root,
-            Place::default(),
+            Place::corner(self.grid),
             PxPoint::new(point.x * s, point.y * s),
         )];
         let mut inside = Vec::new();

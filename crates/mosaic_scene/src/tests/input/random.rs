@@ -16,10 +16,10 @@ use crate::{
     PointerKind, Scene, Value,
 };
 
-/// How many windows to try, if `MOSAIC_RANDOM` doesn't say more.
+/// How many times to try something, more if `MOSAIC_THOROUGH` says so.
 fn count(normal: u32) -> u32 {
-    let more = std::env::var("MOSAIC_RANDOM").ok();
-    more.and_then(|v| v.parse().ok()).unwrap_or(normal)
+    let times = std::env::var("MOSAIC_THOROUGH").ok();
+    normal * times.and_then(|v| v.parse().ok()).unwrap_or(1)
 }
 
 fn pick<T: Copy>(r: &mut Random, of: &[T]) -> T {
@@ -27,6 +27,11 @@ fn pick<T: Copy>(r: &mut Random, of: &[T]) -> T {
 }
 
 // What is hit is what is painted there.
+
+/// One that isn't likely to come from mixing others.
+fn color(n: u32) -> u32 {
+    n.wrapping_mul(0x9e37_79b1) | 0xff
+}
 
 /// Views of different colors that cover each other, stick out, are cut off, turned, scaled and scrolled.
 fn colored(r: &mut Random, depth: u32, next: &mut u32) -> Spec {
@@ -40,7 +45,7 @@ fn colored(r: &mut Random, depth: u32, next: &mut u32) -> Spec {
     ];
     let kind = if depth == 0 { NodeKind::Column } else { pick(r, &kinds) };
     *next += 1;
-    let mut spec = view(kind).fill(*next << 11 | 0xff);
+    let mut spec = view(kind).fill(color(*next));
     if r.below(3) > 0 || kind == NodeKind::Scroll {
         let side = |r: &mut Random| 10.0 + r.below(600) as f32 / 4.0;
         spec = spec.size(side(r), side(r));
@@ -66,7 +71,11 @@ fn colored(r: &mut Random, depth: u32, next: &mut u32) -> Spec {
         let anchors = [Anchor::Below, Anchor::After, Anchor::Window, Anchor::WindowEnd];
         spec = spec.p(PropId::Anchor, Value::Enum(pick(r, &anchors) as u8));
         if r.below(3) == 0 {
-            spec = spec.p(PropId::Modal, Value::Bool(true));
+            // What is behind has other colors.
+            let scrim = Value::Color(0x0000_0080);
+            spec = spec
+                .p(PropId::Modal, Value::Bool(true))
+                .p(PropId::Scrim, scrim);
         }
     }
     let children = if depth < 5 { r.below(4) } else { 0 };
@@ -102,7 +111,8 @@ fn what_is_hit_is_what_is_painted() {
         let first = world.add(spec.size(380.0, 290.0));
         world.frame();
         let nodes = all_in(&world.scene, first);
-        assert_eq!(nodes.len(), next as usize);
+        let colors: HashMap<u32, NodeId> = (1..=next).map(color).zip(nodes.clone()).collect();
+        assert_eq!((nodes.len(), colors.len()), (next as usize, next as usize));
         for &node in &nodes {
             if world.scene.kind(node) == Some(NodeKind::Scroll) {
                 let to = Point::new(around_zero(r), r.below(100) as f32);
@@ -114,15 +124,14 @@ fn what_is_hit_is_what_is_painted() {
         world.now += 5000.0;
         world.frame();
         let picture = world.whole();
+        let node_at = |x: i32, y: i32| {
+            let color = u32::from_be_bytes(picture.get(x, y).to_le_bytes());
+            colors.get(&color).copied()
+        };
         for y in 0..picture.height() as i32 {
             for x in 0..picture.width() as i32 {
-                let [red, green, blue, _] = picture.get(x, y).to_le_bytes();
-                let color = u32::from_be_bytes([0, red, green, blue]);
-                // Pixels that belong to several views have a color that no view has, mostly.
-                if color & 7 != 0 || color == 0 || color >> 3 > next {
-                    continue;
-                }
-                let node = nodes[(color >> 3) as usize - 1];
+                // Pixels that belong to several views have a color that none has.
+                let Some(node) = node_at(x, y) else { continue };
                 let at = Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
                 let hit = world.scene.hit(at).map(|ix| world.scene.nodes.id(ix));
                 compared += 1;
@@ -239,37 +248,58 @@ fn make(scene: &mut Scene, r: &mut Random, depth: u32, disabling: bool) -> NodeI
 }
 
 /// What a program does to its views.
-fn change(scene: &mut Scene, r: &mut Random, disabling: bool, claims: &mut Vec<Claimed>) {
+fn change(
+    scene: &mut Scene,
+    r: &mut Random,
+    disabling: bool,
+    claims: &mut Vec<Claimed>,
+) -> String {
     let root = scene.root();
     let all = all_in(scene, root);
     let node = pick(r, &all);
     match r.below(12) {
-        0 | 1 if node != root => scene.remove(node),
+        0 | 1 if node != root => {
+            scene.remove(node);
+            format!("remove {node:?}")
+        }
         2 | 3 if node != root => {
             let inside = all_in(scene, node);
             let to = pick(r, &all);
-            if !inside.contains(&to) && scene.kind(to) != Some(NodeKind::TextInput) {
-                let children: Vec<NodeId> = scene.children(to).filter(|&n| n != node).collect();
-                let place = r.below(children.len() as u32 + 1) as usize;
-                scene.insert(to, node, children.get(place).copied());
+            if inside.contains(&to) || scene.kind(to) == Some(NodeKind::TextInput) {
+                return String::new();
             }
+            let children: Vec<NodeId> = scene.children(to).filter(|&n| n != node).collect();
+            let place = r.below(children.len() as u32 + 1) as usize;
+            scene.insert(to, node, children.get(place).copied());
+            format!("move {node:?} to {to:?} at {place}")
         }
         4 | 5 if scene.kind(node) != Some(NodeKind::TextInput) && all.len() < 80 => {
             let new = make(scene, r, 2, disabling);
             scene.insert(node, new, None);
+            format!("add {new:?} to {node:?}")
         }
         6 | 7 if node != root => {
             let slot = r.below(SLOTS.len() as u32) as usize;
-            scene.set(node, 0, slot as u8, value(r, slot, disabling));
+            let value = value(r, slot, disabling);
+            scene.set(node, 0, slot as u8, value.clone());
+            format!("set {:?} of {node:?} to {value:?}", SLOTS[slot])
         }
-        8 => scene.focus((r.below(4) != 0).then_some(node), r.below(2) == 0),
+        8 => {
+            let to = (r.below(4) != 0).then_some(node);
+            scene.focus(to, r.below(2) == 0);
+            format!("focus {to:?}")
+        }
         9 => {
-            for (kind, id) in scene.claim(node) {
-                claims.push((node, kind, id));
-            }
+            let claimed = scene.claim(node);
+            claims.extend(claimed.iter().map(|&(kind, id)| (node, kind, id)));
+            format!("{node:?} claims {claimed:?}")
         }
-        10 => scene.scroll_to(node, Point::new(0.0, r.below(100) as f32)),
-        _ => {}
+        10 => {
+            let to = Point::new(0.0, r.below(100) as f32);
+            scene.scroll_to(node, to);
+            format!("scroll {node:?} to {to:?}")
+        }
+        _ => String::new(),
     }
 }
 
@@ -279,6 +309,8 @@ type Claimed = (NodeId, PointerKind, i32);
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Told {
     Down,
+    /// It is over, unless a gesture claims it in the last moment.
+    Lifted,
     /// It is over for all but the gesture that has claimed it.
     Cancelled,
 }
@@ -332,7 +364,7 @@ impl Story {
                 let key = (*node, p.kind, p.id);
                 let told = self.presses.get(&key).copied();
                 let claimed = claims.contains(&key);
-                let hears = told == Some(Told::Down) || told.is_some() && claimed;
+                let hears = told == Some(Told::Down) || told == Some(Told::Cancelled) && claimed;
                 match event {
                     EventId::PointerDown => {
                         self.presses.insert(key, Told::Down);
@@ -343,12 +375,16 @@ impl Story {
                         (hears || rests).then_some(()).ok_or("moved after the end")
                     }
                     EventId::PointerUp => {
-                        self.presses.remove(&key);
+                        self.presses.insert(key, Told::Lifted);
                         hears.then_some(()).ok_or("lifted after the end")
                     }
                     EventId::PointerCancel => {
                         self.presses.insert(key, Told::Cancelled);
-                        hears.then_some(()).ok_or("cancelled after the end")
+                        let mut claims = claims.iter();
+                        let late = claims.any(|&(_, kind, id)| (kind, id) == (p.kind, p.id));
+                        (hears || told == Some(Told::Lifted) && late)
+                            .then_some(())
+                            .ok_or("cancelled after the end")
                     }
                     _ => Ok(()),
                 }
@@ -373,8 +409,14 @@ const KEYS: [NamedKey; 12] = [
     NamedKey::F1,
 ];
 
-fn input(r: &mut Random, now: f64, down: &mut Vec<(PointerKind, i32)>) -> Input {
-    let position = Point::new(r.below(400) as f32, r.below(300) as f32);
+/// Pointers mostly move a little, and often are lifted where they went down.
+fn input(r: &mut Random, now: f64, down: &mut Vec<(PointerKind, i32)>, last: &mut Point) -> Input {
+    let position = match r.below(4) {
+        0 => Point::new(r.below(400) as f32, r.below(300) as f32),
+        1 => Point::new(last.x + r.below(40) as f32 - 20.0, last.y + r.below(40) as f32 - 20.0),
+        _ => *last,
+    };
+    *last = position;
     let modifiers = Modifiers {
         shift: r.below(4) == 0,
         ..Modifiers::default()
@@ -465,28 +507,35 @@ fn run(seed: u64, disabling: bool) {
     // Handlers do something every few times.
     world.host.event = Some(Box::new(move |scene, _, _, _| {
         if inner.below(6) == 0 {
-            change(scene, &mut inner, disabling, &mut out.borrow_mut());
+            let what = change(scene, &mut inner, disabling, &mut out.borrow_mut());
+            if std::env::var_os("MOSAIC_LOG").is_some() {
+                eprintln!("handler: {what}");
+            }
         }
     }));
     let mut story = Story::default();
+    let mut last = Point::new(50.0, 50.0);
     let mut log: Vec<String> = Vec::new();
     for step in 0..150 {
         world.host.take();
         match r.below(10) {
             0 => {
                 let claims = &mut claims.borrow_mut();
-                change(&mut world.scene, r, disabling, claims);
-                log.push(format!("{step}: a change"));
+                let what = change(&mut world.scene, r, disabling, claims);
+                log.push(format!("{step}: {what}"));
             }
             1..=2 => {
                 world.now += r.below(500) as f64;
+                if std::env::var_os("MOSAIC_LOG").is_some() {
+                    eprintln!("{}\n{}", log.join("\n"), world.scene.dump(world.scene.root()));
+                }
                 world.check();
                 log.push(format!("{step}: a frame at {}", world.now));
                 check_state(&world, &log, seed);
             }
             _ => {
                 let mut down = story.down.clone();
-                let next = input(r, world.now, &mut down);
+                let next = input(r, world.now, &mut down, &mut last);
                 log.push(format!("{step}: {next:?}"));
                 if let Input::Pointer {
                     action: PointerAction::Down,

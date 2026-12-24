@@ -30,10 +30,10 @@ fn hints() {
     world.check();
     assert!(open(&world));
     assert_eq!(world.opacity(hint), 0.0);
-    for _ in 0..5 {
+    for _ in 0..4 {
         world.check();
     }
-    near(world.opacity(hint), 0.5, 1e-5);
+    near(world.opacity(hint), 0.4, 1e-5);
     // It goes before it is there, from where it is.
     world.point_at(200.0, 150.0);
     world.check();

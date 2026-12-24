@@ -49,6 +49,7 @@ fn along(by: Point) -> Point {
 impl Scene {
     pub(super) fn wheel(
         &mut self,
+        time: f64,
         position: Point,
         delta: Point,
         precise: bool,
@@ -56,8 +57,10 @@ impl Scene {
         host: &mut dyn Host,
     ) -> bool {
         self.input.pointer = position;
-        if let Some(at) = &mut self.input.hover.at {
-            *at = position;
+        if self.input.hover.at.is_some_and(|at| at != position) {
+            self.input.hover.at = Some(position);
+            self.update_hover(time);
+            self.deliver(host);
         }
         let path = self.path_at(position);
         let off = self.is_path_off(&path);
@@ -196,11 +199,13 @@ impl Scene {
 
     // Keys.
 
-    /// Scrolls what is around the focus. If nothing has it, what was pressed last, or else the first scroll there is.
+    /// Scrolls what is around the focus. If nothing has it, or only a layer because nothing in there can, it is what was
+    /// pressed last, or else the first scroll there is.
     pub(super) fn scroll_by_key(&mut self, key: &Key) -> bool {
         let front = self.key_layer();
         let around = |ix: u32| self.layer_of(ix) == self.layer_of(front);
-        let from = match self.focused_ix() {
+        let focused = self.focused_ix().filter(|&ix| !self.nodes[ix].is_layer());
+        let from = match focused {
             Some(ix) => Some(ix),
             None => self
                 .input
@@ -213,7 +218,7 @@ impl Scene {
                 .find_map(|ix| Some((ix, self.step_for(ix, key)?)))
         });
         let found = match found {
-            None if self.input.focus.first().is_none() => self.first_scroll_for(front, key),
+            None if focused.is_none() => self.first_scroll_for(front, key),
             found => found,
         };
         match found {
@@ -296,17 +301,26 @@ impl Scene {
             if self.nodes[at].kind != NodeKind::Scroll {
                 continue;
             }
-            let Some((to, now)) = self.offset_to_see(at, ix, moved) else {
+            let Some(to) = self.offset_to_see(at, ix, moved) else {
                 return;
             };
             self.glide_to(at, to);
-            let end = motion::aim(self, at);
-            moved = plus(moved, minus(now, end));
+            let left = minus(self.offset_shown(at), motion::aim(self, at));
+            moved = plus(moved, left);
         }
     }
 
-    /// Where a scroll has to go so that a view inside it can be seen, and where it is now.
-    fn offset_to_see(&self, scroll: u32, view: u32, moved: Point) -> Option<(Point, Point)> {
+    /// How far a scroll is scrolled on the screen.
+    fn offset_shown(&self, ix: u32) -> Point {
+        let s = self.window.scale;
+        let pixels = self.nodes[ix].scroll().map(|scroll| scroll.pixels(s));
+        pixels.map_or(Point::default(), |(x, y)| {
+            Point::new(x as f32 / s, y as f32 / s)
+        })
+    }
+
+    /// Where a scroll has to go so that a view inside it can be seen. That view will be `moved` further than now.
+    fn offset_to_see(&self, scroll: u32, view: u32, moved: Point) -> Option<Point> {
         let geometry = self.geometry();
         let from = geometry.window_of(view, When::Now);
         let to = geometry.window_of(scroll, When::Now).invert()?;
@@ -321,8 +335,7 @@ impl Scene {
         let state = node.scroll()?;
         let s = self.window.scale;
         let [top, _, _, left] = geometry.borders(&node.layout).map(|v| v / s);
-        let (x, y) = state.pixels(s);
-        let now = Point::new(x as f32 / s, y as f32 / s);
+        let now = self.offset_shown(scroll);
         let aim = motion::aim(self, scroll);
         let r = Rect {
             x: r.left - left + now.x + moved.x,
@@ -330,11 +343,10 @@ impl Scene {
             width: r.right - r.left,
             height: r.bottom - r.top,
         };
-        let to = Point {
+        Some(Point {
             x: least_move(aim.x, state.viewport.width, r.x, r.width, self.rtl),
             y: least_move(aim.y, state.viewport.height, r.y, r.height, false),
-        };
-        Some((to, now))
+        })
     }
 }
 
@@ -393,7 +405,7 @@ mod tests {
         // Too large: its start counts, and that may be visible.
         assert_eq!(least_move(100.0, 200.0, 50.0, 300.0, false), 50.0);
         assert_eq!(least_move(100.0, 200.0, 150.0, 300.0, false), 100.0);
-        assert_eq!(least_move(-300.0, 200.0, -500.0, 300.0, true), -400.0);
+        assert_eq!(least_move(-700.0, 200.0, -500.0, 300.0, true), -400.0);
         // Exactly as large as the view.
         assert_eq!(least_move(0.0, 200.0, 10.0, 200.0, false), 10.0);
     }

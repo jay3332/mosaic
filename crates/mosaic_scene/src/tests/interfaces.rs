@@ -73,7 +73,6 @@ pub(super) fn photo() -> Picture {
     Picture::new(mosaic_paint::Image::new(pixels))
 }
 
-
 fn yes() -> Value {
     Value::Bool(true)
 }
@@ -260,9 +259,7 @@ impl Look {
 
     fn field(&self, label: &str, input: Spec) -> Spec {
         column().gap(6.0).with([
-            text(label)
-                .font(13.0, 18.0, 550)
-                .p(PropId::Hidden, yes()),
+            text(label).font(13.0, 18.0, 550).p(PropId::Hidden, yes()),
             input,
         ])
     }
@@ -371,8 +368,8 @@ impl Look {
         let name = self.field("Name", self.input("Name", "", "Ana de Vries"));
         let password = self.field("Password", {
             let mut input = self.input("Password", "secret", "");
-            input.children[0] = std::mem::replace(&mut input.children[0], row())
-                .p(PropId::Secure, yes());
+            input.children[0] =
+                std::mem::replace(&mut input.children[0], row()).p(PropId::Secure, yes());
             input
         });
         let about = self.field(
@@ -393,10 +390,11 @@ impl Look {
             .p(PropId::Underline, yes())
             .color(self.accent);
         let span = |words: &str| view(NodeKind::Span).p(PropId::Text, string(words));
-        self.window().with([view(NodeKind::Scroll)
-            .grow()
-            .wide()
-            .with([column().wide().pad(24.0).middle().with([self
+        self.window()
+            .with([view(NodeKind::Scroll)
+                .grow()
+                .wide()
+                .with([column().wide().pad(24.0).middle().with([self
                 .card()
                 .is(Role::Form)
                 .called("New account")
@@ -428,18 +426,19 @@ impl Look {
                         true,
                     ),
                     self.checkbox("Remember me", false),
-                    view(NodeKind::Text)
-                        .color(self.muted)
-                        .with([span("By going on you agree to "), link, span(".")]),
+                    view(NodeKind::Text).color(self.muted).with([
+                        span("By going on you agree to "),
+                        link,
+                        span("."),
+                    ]),
                     self.divider(),
-                    row()
-                        .gap(8.0)
-                        .justify(Justify::End)
-                        .with([
-                            self.quiet_button("Cancel"),
-                            self.button("Create account"),
-                            self.button("Not yet").p(PropId::Disabled, yes()).f(PropId::Opacity, 0.5),
-                        ]),
+                    row().gap(8.0).justify(Justify::End).with([
+                        self.quiet_button("Cancel"),
+                        self.button("Create account"),
+                        self.button("Not yet")
+                            .p(PropId::Disabled, yes())
+                            .f(PropId::Opacity, 0.5),
+                    ]),
                 ])])])])
     }
 
@@ -541,9 +540,12 @@ impl Look {
             .on(EventId::Drag)
             .on(EventId::Increment)
             .on(EventId::Decrement)
-            .with([view(NodeKind::Box).grow().high(4.0).radius(2.0).fill(self.strong).with([
-                block(40.0, 4.0, self.accent).radius(2.0),
-            ])]);
+            .with([view(NodeKind::Box)
+                .grow()
+                .high(4.0)
+                .radius(2.0)
+                .fill(self.strong)
+                .with([block(40.0, 4.0, self.accent).radius(2.0)])]);
         let chart = self.card().named("chart").with([
             row().middle().gap(12.0).with([
                 text("Income").font(15.0, 22.0, 600).grow(),
@@ -565,7 +567,11 @@ impl Look {
         ]);
         let rows = [
             ("Ana de Vries", "Yearly", "120.00"),
-            ("Bogdan Ionescu-Constantinescu of the Danube", "Monthly", "12.00"),
+            (
+                "Bogdan Ionescu-Constantinescu of the Danube",
+                "Monthly",
+                "12.00",
+            ),
             ("Chloé", "Yearly", "120.00"),
         ];
         let table = column()
@@ -733,16 +739,11 @@ impl Look {
                 self.message("See you at the station, I'm on track 4", "10:24", false),
                 row().wide().is(Role::ListItem).with([picture]),
             ]);
-        let composer = row()
-            .pad(12.0)
-            .gap(8.0)
-            .middle()
-            .fill(self.surface)
-            .with([
-                self.icon_button("Attach", HOUSE),
-                self.input("Message", "", "Write something").grow(),
-                self.icon_button("Send", SEND),
-            ]);
+        let composer = row().pad(12.0).gap(8.0).middle().fill(self.surface).with([
+            self.icon_button("Attach", HOUSE),
+            self.input("Message", "", "Write something").grow(),
+            self.icon_button("Send", SEND),
+        ]);
         let hint = view(NodeKind::Layer)
             .p(PropId::Anchor, Value::Enum(Anchor::Above as u8))
             .p(PropId::HoverOnly, yes())

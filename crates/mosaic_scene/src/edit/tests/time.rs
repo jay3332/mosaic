@@ -19,7 +19,10 @@ fn run(desk: &mut Desk, until: f64) -> Vec<(f64, bool)> {
         assert!(at > world.scene.now, "it asks for the same time again");
         frame = world.scene.frame(at, &mut world.host);
         for area in &frame.damage {
-            assert!(area.width() <= 8 && area.height() <= 40, "too much: {area:?}");
+            assert!(
+                area.width() <= 8 && area.height() <= 40,
+                "too much: {area:?}"
+            );
         }
         let ix = world.scene.nodes.find(desk.field).unwrap();
         let input = crate::edit::field::field(&world.scene, ix).unwrap();
@@ -107,7 +110,10 @@ fn told(desk: &mut Desk) -> Vec<Option<TextInputState>> {
 #[test]
 fn the_window_knows_what_is_typed() {
     let spec = field()
-        .p(PropId::Input, Value::Enum(mosaic_abi::InputKind::Email as u8))
+        .p(
+            PropId::Input,
+            Value::Enum(mosaic_abi::InputKind::Email as u8),
+        )
         .size(100.0, 30.0)
         .pad(5.0);
     let mut desk = Desk::new("ab|c", spec);
@@ -118,7 +124,10 @@ fn the_window_knows_what_is_typed() {
     assert!(!state.multiline);
     let (at, size) = state.caret;
     let place = desk.place(2);
-    assert!((at.x - place.0).abs() <= 1.0 && at.y >= 5.0, "{at:?} {place:?}");
+    assert!(
+        (at.x - place.0).abs() <= 1.0 && at.y >= 5.0,
+        "{at:?} {place:?}"
+    );
     assert!(size.height > 5.0);
     // Nothing is new.
     desk.world.now += 5000.0;

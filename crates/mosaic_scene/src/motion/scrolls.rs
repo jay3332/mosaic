@@ -21,6 +21,9 @@ const CLOSE: f64 = 0.4;
 const BACK: f64 = 2.0 * std::f64::consts::PI / 0.575;
 const GLIDE: f64 = 20.0;
 
+/// Time between two frames, in ms. When nothing moved before, a movement is this old in its first frame.
+const FRAME: f64 = 1000.0 / 60.0;
+
 /// Constants of Android's `OverScroller`, for a screen with 160 pixels per inch, which is what a px is there.
 mod android {
     /// `ln(0.78) / ln(0.9)`
@@ -61,6 +64,8 @@ pub(super) struct Roll {
     y: Course,
     /// The offset that it was given last. If it has another one, something else moved it, and the course goes along.
     set: Point,
+    /// There was no frame since it started.
+    is_new: bool,
 }
 
 impl Course {
@@ -168,6 +173,14 @@ impl Course {
                 // Without swinging, the rest of the way isn't longer than this.
                 (at - to).abs() + speed.abs() / GLIDE < CLOSE
             }
+        }
+    }
+
+    /// Starts later than it thought, if it started long before `now`. Input comes between two frames, and the time that
+    /// is known then is that of the last one, which can be long ago.
+    fn catch_up(&mut self, now: f64) {
+        if let Self::Slide { start, .. } | Self::Spring { start, .. } = self {
+            *start = start.max(now - FRAME);
         }
     }
 
@@ -320,7 +333,12 @@ impl Scene {
                 moving.roll = None;
             }
         } else {
-            super::start(self, ix).roll = Some(Roll { x, y, set });
+            super::start(self, ix).roll = Some(Roll {
+                x,
+                y,
+                set,
+                is_new: true,
+            });
         }
     }
 
@@ -339,8 +357,12 @@ pub(super) fn advance(scene: &mut Scene, ix: u32, now: f64) {
     let Some(roll) = super::moving_mut(scene, ix).and_then(|moving| moving.roll.as_mut()) else {
         return;
     };
+    let is_new = std::mem::take(&mut roll.is_new);
     let side = |course: &mut Course, is: f32, set: f32, low: f32, high: f32| {
         course.shift(f64::from(is) - f64::from(set));
+        if is_new {
+            course.catch_up(now);
+        }
         if *course == Course::Rest {
             return (is, 0.0);
         }
@@ -416,9 +438,15 @@ pub(crate) fn fling(scene: &mut Scene, ix: u32, velocity: Point) {
             Course::spring(at, within, speed, now, true)
         }
     };
+    // The end may be further away than when it was pulled.
+    let is = offset(
+        (x.0 as f32).clamp(low.x, high.x),
+        (y.0 as f32).clamp(low.y, high.y),
+    );
     let x = side(x.0, velocity.x, low.x, high.x);
     let y = side(y.0, velocity.y, low.y, high.y);
     if (x, y) == (Course::Rest, Course::Rest) {
+        scene.set_offset(ix, is);
         scene.set_pull(ix, Point::default());
     }
     scene.roll(ix, x, y);

@@ -6,7 +6,7 @@ use mosaic_layout::{content_size, sticky_shift};
 use crate::input::Bars;
 use crate::look::yes;
 use crate::node::{Content, Flags};
-use crate::place::round;
+use crate::place::Grid;
 use crate::sheet::Group;
 use crate::tree::View;
 use crate::{EventData, NodeId, Point, Scene, Size, motion};
@@ -29,15 +29,16 @@ pub(crate) struct ScrollNode {
     /// What the program last heard.
     told: (Point, Size, Size),
     pub bars: Bars,
+    /// What its position on the screen is rounded to.
+    pub grid: Grid,
 }
 
 impl ScrollNode {
     /// How far what is inside is moved to the left and up, in device pixels.
     pub fn pixels(&self, scale: f32) -> (i32, i32) {
-        let side = |v: f32| round(v * scale);
         (
-            side(self.offset.x + self.pull.x),
-            side(self.offset.y + self.pull.y),
+            self.grid.round_x((self.offset.x + self.pull.x) * scale),
+            self.grid.round_y((self.offset.y + self.pull.y) * scale),
         )
     }
 
@@ -77,12 +78,14 @@ impl Scene {
                 sticks = yes(value);
             }
         });
+        let grid = self.grid;
         let node = &mut self.nodes[ix];
         if let Some(scroll) = node.scroll_mut() {
             scroll.sticks = sticks;
         } else {
             node.content = Content::Scroll(Box::new(ScrollNode {
                 sticks,
+                grid,
                 at_end: true,
                 ..ScrollNode::default()
             }));
@@ -139,45 +142,46 @@ impl Scene {
 
     /// Scrolls to an offset, or as close to it as possible. True if that changed anything.
     pub(crate) fn set_offset(&mut self, ix: u32, to: Point) -> bool {
-        let (scale, rtl) = (self.window.scale, self.rtl);
+        let rtl = self.rtl;
         let axis = self.nodes[ix].layout.axis;
-        let Some(scroll) = self.nodes[ix].scroll() else {
+        let Some(scroll) = self.nodes[ix].scroll_mut() else {
             return false;
         };
         let to = scroll.clamped(to, rtl);
         let end = scroll.end(axis, rtl);
         let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
         let at_end = near(to.x, end.x) && near(to.y, end.y);
-        let (changed, before) = (scroll.offset != to, scroll.pixels(scale));
-        if changed {
-            self.remember(ix);
-        }
-        let Some(scroll) = self.nodes[ix].scroll_mut() else {
-            return false;
-        };
+        let (changed, pull) = (scroll.offset != to, scroll.pull);
         scroll.at_end = at_end;
-        scroll.offset = to;
-        if scroll.pixels(scale) != before {
-            self.scrolled(ix);
-        }
+        self.move_content(ix, to, pull);
         changed
     }
 
     /// Pulls a scroll beyond its end, or lets it go back.
     pub(crate) fn set_pull(&mut self, ix: u32, pull: Point) {
-        let scale = self.window.scale;
-        self.remember(ix);
-        let Some(scroll) = self.nodes[ix].scroll_mut() else {
-            return;
-        };
-        let before = scroll.pixels(scale);
-        scroll.pull = pull;
-        if scroll.pixels(scale) != before {
-            self.scrolled(ix);
+        if let Some(scroll) = self.nodes[ix].scroll() {
+            let offset = scroll.offset;
+            self.move_content(ix, offset, pull);
         }
     }
 
-    fn scrolled(&mut self, ix: u32) {
+    fn move_content(&mut self, ix: u32, offset: Point, pull: Point) {
+        let scale = self.window.scale;
+        let Some(scroll) = self.nodes[ix].scroll_mut() else {
+            return;
+        };
+        let before = (scroll.offset, scroll.pull);
+        let pixels = scroll.pixels(scale);
+        (scroll.offset, scroll.pull) = (offset, pull);
+        if scroll.pixels(scale) == pixels {
+            return;
+        }
+        // Only now, because what is remembered has to be painted again.
+        (scroll.offset, scroll.pull) = before;
+        self.remember(ix);
+        if let Some(scroll) = self.nodes[ix].scroll_mut() {
+            (scroll.offset, scroll.pull) = (offset, pull);
+        }
         self.mark_paint(ix, Flags::SCROLLED);
         self.scroll_moved = true;
     }

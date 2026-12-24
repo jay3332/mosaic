@@ -71,9 +71,13 @@ pub(super) fn focused(scene: &mut Scene, ix: u32, on: bool) {
 
 /// Whether the caret is there, apart from blinking.
 fn has_caret(scene: &Scene, ix: u32) -> bool {
-    field(scene, ix)
-        .is_some_and(|input| input.selection().is_empty() || input.composed().is_some())
+    field(scene, ix).is_some_and(|input| input.selection().is_empty() || input.composed().is_some())
         && rights(scene, ix).is_some()
+}
+
+/// A terminal lets its own cursor blink.
+fn blinks(scene: &Scene) -> bool {
+    !scene.reduced_motion && !scene.in_cells()
 }
 
 /// Lets the caret blink.
@@ -103,7 +107,7 @@ pub(super) fn next(scene: &Scene) -> Option<f64> {
     if scene.edit.restart {
         return Some(scene.now);
     }
-    if scene.reduced_motion || !has_caret(scene, ix) {
+    if !blinks(scene) || !has_caret(scene, ix) {
         return None;
     }
     scene.edit.blink.next
@@ -125,7 +129,7 @@ pub(super) fn caret_rect(input: &InputNode, size: f32, width: f32, height: f32) 
 pub(super) fn finish(scene: &mut Scene) {
     let state = scene.edit.active.map(|ix| {
         let has_caret = has_caret(scene, ix);
-        let on = has_caret && (scene.reduced_motion || !scene.edit.blink.off);
+        let on = has_caret && (!blinks(scene) || !scene.edit.blink.off);
         let shown = field(scene, ix).is_some_and(|i| i.editor.as_ref().is_some_and(|e| e.caret_on));
         if on != shown {
             if let Some(editor) = editor(scene, ix) {
@@ -166,12 +170,7 @@ fn repaint_caret(scene: &mut Scene, ix: u32) {
     let place = found.place.step(inner.x * s, inner.y * s);
     // However it is rounded, it is inside of this.
     let area = place
-        .edges(
-            rect.left * s,
-            rect.top * s,
-            rect.right * s,
-            rect.bottom * s,
-        )
+        .edges(rect.left * s, rect.top * s, rect.right * s, rect.bottom * s)
         .grow(2);
     let area = found.in_window(area);
     scene.damage.add(area);

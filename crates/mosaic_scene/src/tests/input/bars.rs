@@ -77,7 +77,7 @@ fn wide_at_the_pointer() {
     stage.moved(195.0, 50.0);
     stage.check();
     let bar = shown(&stage).expect("a bar");
-    // 86 px long without the corner, a quarter of that would be less than the least.
+    // 86 px long without the corner, an eighth of that would be less than the least.
     assert_eq!(bar, [190, 2, 198, 26]);
     // It stays as long as the pointer is there.
     stage.wait(5000.0);
@@ -87,7 +87,7 @@ fn wide_at_the_pointer() {
     stage.check();
     stage.wait(2000.0);
     stage.check();
-    assert_eq!(shown(&stage), Some([2, 90, 48, 98]));
+    assert_eq!(shown(&stage), Some([2, 90, 49, 98]));
     stage.mouse(PointerAction::Leave, 0.0, 0.0);
     stage.check();
     stage.wait(2000.0);
@@ -109,7 +109,7 @@ fn from_right_to_left() {
     stage.wait(2000.0);
     stage.check();
     // The other one starts at the right.
-    assert_eq!(shown(&stage), Some([352, 90, 398, 98]));
+    assert_eq!(shown(&stage), Some([352, 90, 399, 98]));
 }
 
 #[test]

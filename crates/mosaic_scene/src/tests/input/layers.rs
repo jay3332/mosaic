@@ -258,13 +258,14 @@ fn a_dialog_that_stays() {
 #[test]
 fn layers_that_open_during_a_press() {
     let menu = || layer(Anchor::Window).on(EventId::Dismiss).with([stop()]);
-    let mut stage = Stage::new(row().with([block(40.0, 40.0, RED).on(EventId::PointerDown)]));
-    let root = stage.scene.root();
+    let button = block(40.0, 40.0, RED).on(EventId::PointerDown);
+    let mut stage = Stage::new(row().with([button, block(1.0, 1.0, RED)]));
+    let beside = stage.node("c");
     let mut made: Option<NodeId> = None;
     stage.on_event(move |scene, _, event, _| {
         if event == EventId::PointerDown && made.is_none() {
             let node = menu().build(scene);
-            scene.insert(root, node, None);
+            scene.insert(beside, node, None);
             made = Some(node);
         }
     });
@@ -279,13 +280,16 @@ fn layers_that_open_during_a_press() {
 /// A drag or a scroll isn't a press beside something.
 #[test]
 fn a_claimed_press_closes_nothing() {
-    let mut stage = Stage::new(row().with([block(100.0, 100.0, RED).on(EventId::Drag)]));
-    stage.put(layer(Anchor::Window).on(EventId::Dismiss).with([stop()]));
+    let card = block(100.0, 100.0, RED).on(EventId::Drag);
+    let mut stage = Stage::new(row().with([card, block(1.0, 1.0, RED)]));
+    stage.put_in("c", layer(Anchor::Window).on(EventId::Dismiss).with([stop()]));
     stage.check();
     stage.down(10.0, 10.0);
     stage.moved(50.0, 10.0);
     stage.up(50.0, 10.0);
-    assert!(!stage.log().contains(&"c dismiss".to_owned()));
+    assert_eq!(stage.log(), ["b drag Started", "b drag Moved", "b drag Ended"]);
+    stage.click(200.0, 290.0);
+    assert_eq!(stage.log(), ["d dismiss"]);
 }
 
 /// Keys go to the layer in front when nothing has the focus.

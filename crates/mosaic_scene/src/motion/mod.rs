@@ -1,4 +1,4 @@
-//! Motion: `animate`, `enter`, `exit`, `shared`, repeats and scrolling that goes on. Chapter 10 of the specification has
+//! Motion: `animate`, `enter`, `exit`, `shared`, repeats and scrolling that goes on. Chapter 9 of the specification has
 //! the rules.
 //!
 //! | Module | What it does |
@@ -212,7 +212,10 @@ fn advance_one(scene: &mut Scene, ix: u32, now: f64) -> bool {
     };
     if moving.exit.as_ref().is_some_and(|exit| exit.until <= now) {
         if scene.nodes[ix].has(Flags::LEAVING) {
+            // It took no room at the end, so nothing changes its place because of this.
+            let quiet = std::mem::replace(&mut scene.motion.quiet, true);
             scene.remove_now(ix);
+            scene.motion.quiet = quiet;
             return false;
         }
         // A layer that closes. `place_layers` does the rest.
@@ -364,7 +367,11 @@ impl Scene {
             return;
         }
         self.remember(ix);
-        self.nodes[ix].own().extra = extra.map(Box::new);
+        match (&mut self.nodes[ix].own().extra, extra) {
+            // In every frame of a movement.
+            (Some(slot), Some(extra)) => **slot = extra,
+            (slot, extra) => *slot = extra.map(Box::new),
+        }
         let room = |extra: Option<Extra>| extra.map_or(1.0, |extra| extra.room);
         if room(before) != room(extra) {
             self.mark_layout(ix, true);

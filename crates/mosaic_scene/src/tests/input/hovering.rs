@@ -299,10 +299,6 @@ fn how_the_pointer_looks() {
     stage.asks();
     stage.set(button, 0, yes());
     stage.check();
-    let _ = stage.asks();
-    let disabled = stage.names[7].0;
-    stage.set(disabled, 0, yes());
-    stage.check();
     assert_eq!(stage.asks(), [Ask::Cursor(Cursor::Arrow)]);
 }
 

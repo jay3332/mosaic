@@ -266,7 +266,8 @@ impl Scene {
         let stays = |ix: &u32| !motion::is_out_of_layout(self, *ix);
         let staying: Vec<u32> = all.iter().copied().filter(stays).collect();
         let some_leave = staying.len() < all.len();
-        self.nodes[ix].put(Flags::HAS_LEAVING, some_leave);
+        let leaving = all.iter().any(|&ix| self.nodes[ix].has(Flags::LEAVING));
+        self.nodes[ix].put(Flags::HAS_LEAVING, leaving);
         self.nodes[ix]
             .children
             .set_staying(some_leave.then_some(staying));

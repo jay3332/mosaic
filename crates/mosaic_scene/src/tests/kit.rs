@@ -63,11 +63,14 @@ fn written(tree: &Tree) -> String {
 
 fn find<'a>(tree: &'a Tree, role: KitRole, label: &str) -> NodeRef<'a> {
     fn search<'a>(node: NodeRef<'a>, role: KitRole, label: &str) -> Option<NodeRef<'a>> {
-        if node.role() == role && node.label().unwrap_or_default() == label {
+        let name = match role {
+            KitRole::Label => node.value(),
+            _ => node.label(),
+        };
+        if node.role() == role && name.unwrap_or_default() == label {
             return Some(node);
         }
-        node.children()
-            .find_map(|child| search(child, role, label))
+        node.children().find_map(|child| search(child, role, label))
     }
     search(tree.state().root(), role, label).unwrap_or_else(|| panic!("no {role:?} {label:?}"))
 }
@@ -128,17 +131,19 @@ fn asked(node: KitId, action: Action, data: Option<ActionData>) -> ActionRequest
 #[test]
 fn what_is_asked_becomes_input() {
     let mut world = World::new(400.0, 300.0);
-    let node = world.add(column().with([
-        row()
-            .on(EventId::Click)
-            .p(PropId::Expanded, Value::Enum(Tristate::Off as u8))
-            .with([text("More")]),
-        view(NodeKind::TextInput)
-            .size(200.0, 60.0)
-            .p(PropId::Multiline, Value::Bool(true))
-            .p(PropId::Value, string("One\ne\u{301}t two")),
-        row().is(Role::Group).called("Old"),
-    ]));
+    let node = world.add(
+        column().with([
+            row()
+                .on(EventId::Click)
+                .p(PropId::Expanded, Value::Enum(Tristate::Off as u8))
+                .with([text("More")]),
+            view(NodeKind::TextInput)
+                .size(200.0, 60.0)
+                .p(PropId::Multiline, Value::Bool(true))
+                .p(PropId::Value, string("One\ne\u{301}t two")),
+            row().is(Role::Group).called("Old"),
+        ]),
+    );
     world.frame();
     let update: TreeUpdate = world.scene.accesskit_tree();
     let [button, field, old] = [0, 1, 2].map(|n| world.child(node, n));
@@ -155,27 +160,27 @@ fn what_is_asked_becomes_input() {
     }
     check(
         ask(id(button), Action::Expand, None),
-        [assist(button, AssistAction::Press)]
+        [assist(button, AssistAction::Press)],
     );
     check(
         ask(id(button), Action::ScrollIntoView, None),
-        [assist(button, AssistAction::ScrollIntoView)]
+        [assist(button, AssistAction::ScrollIntoView)],
     );
     check(
         ask(
             id(field),
             Action::SetValue,
-            Some(ActionData::Value("New".into()))
+            Some(ActionData::Value("New".into())),
         ),
-        [assist(field, AssistAction::SetText("New".into()))]
+        [assist(field, AssistAction::SetText("New".into()))],
     );
     check(
         ask(
             id(field),
             Action::ReplaceSelectedText,
-            Some(ActionData::Value("x".into()))
+            Some(ActionData::Value("x".into())),
         ),
-        [assist(field, AssistAction::Focus), Input::Text("x".into())]
+        [assist(field, AssistAction::Focus), Input::Text("x".into())],
     );
     // From the start of the second line to behind the letter with an accent.
     let runs: Vec<KitId> = update
@@ -198,23 +203,23 @@ fn what_is_asked_becomes_input() {
         ask(
             id(field),
             Action::SetTextSelection,
-            selection((1, 0), (1, 1))
+            selection((1, 0), (1, 1)),
         ),
-        [assist(field, AssistAction::Focus), Input::Select(4, 6)]
+        [assist(field, AssistAction::Focus), Input::Select(4, 6)],
     );
     // Behind a line break is the next line.
     check(
         ask(
             id(field),
             Action::SetTextSelection,
-            selection((0, 4), (0, 0))
+            selection((0, 4), (0, 0)),
         ),
-        [assist(field, AssistAction::Focus), Input::Select(4, 0)]
+        [assist(field, AssistAction::Focus), Input::Select(4, 0)],
     );
     // Some ask runs.
     check(
         ask(runs[0], Action::Focus, None),
-        [assist(field, AssistAction::Focus)]
+        [assist(field, AssistAction::Focus)],
     );
     // Views that are gone, and what makes no sense.
     check(ask(KitId(12345), Action::Click, None), []);
@@ -223,14 +228,17 @@ fn what_is_asked_becomes_input() {
         ask(
             id(field),
             Action::SetTextSelection,
-            selection((1, 0), (1, 99))
+            selection((1, 0), (1, 99)),
         ),
-        []
+        [],
     );
     world.scene.remove(old);
     world.frame();
     let scene = &world.scene;
-    check(scene.accesskit_input(&asked(id(old), Action::Click, None)), []);
+    check(
+        scene.accesskit_input(&asked(id(old), Action::Click, None)),
+        [],
+    );
 }
 
 /// The consumer panics when an update mentions items that aren't there, so this also checks that none does.

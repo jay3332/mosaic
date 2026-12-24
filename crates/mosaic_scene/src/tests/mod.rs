@@ -7,10 +7,14 @@ mod access;
 mod frames;
 mod hooks;
 mod input;
+mod interfaces;
+#[cfg(feature = "accesskit")]
+mod kit;
 mod layers;
 mod lists;
 mod motion;
 mod pictures;
+mod problems;
 mod random;
 mod scrolling;
 mod styles;

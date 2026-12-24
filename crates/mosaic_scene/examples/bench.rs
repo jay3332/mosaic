@@ -5,14 +5,15 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use mosaic_abi::{Anchor, EventId, Extent, Interaction, NodeKind, PropId};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, Cond, EventData, Host, Input, Modifiers, NodeId, Point, PointerAction,
-    Scene, Size, StyleDef, StyleId, StyleRule, StyleValue, Value,
+    ArrangeCx, Canvas, Checks, Cond, EventData, Host, Input, Modifiers, Motion, NodeId, Point,
+    PointerAction, Scene, Size, StyleDef, StyleId, StyleRule, StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
@@ -325,6 +326,14 @@ fn main() {
             w.scene.set(title, 0, 0, Value::Str(text.as_str().into()));
             w.frame();
         });
+        w.scene.access_update();
+        measure("the same, for assistive technology too", 300, |n| {
+            let text = format!("Title number {n}");
+            w.scene.set(title, 0, 0, Value::Str(text.as_str().into()));
+            w.frame();
+            assert!(w.scene.access_update().is_some());
+        });
+        w.scene.end_access();
         measure("hover the next row", 300, |n| {
             w.point_at(300.0, 20.0 + (n % 12) as f32 * 60.0);
             w.frame();
@@ -388,6 +397,19 @@ fn main() {
     }
 
     let mut w = Window::new(1.0);
+    w.list(200);
+    w.frame();
+    measure("the accessibility tree of 1,000 nodes", 100, |_| {
+        w.scene.access_tree();
+    });
+    measure("look for problems in 1,000 nodes", 20, |_| {
+        w.scene.problems(Checks::default());
+    });
+    measure("write 1,000 nodes as text", 40, |_| {
+        w.scene.dump(w.scene.root());
+    });
+
+    let mut w = Window::new(1.0);
     let (scroll, _, rows) = w.list(2000);
     let tooltip = w.scene.define_style(StyleDef {
         base: vec![
@@ -436,7 +458,72 @@ fn main() {
         nodes.iter().for_each(|&node| w.scene.remove(node));
         w.frame();
     });
+    moving();
     typing();
+}
+
+/// Views that move, a long way so that they still do in the end. Each number is for one frame.
+fn moving() {
+    let slow = Motion::Curve {
+        duration: 1e6,
+        points: [0.4, 0.0, 0.6, 1.0],
+        delay: 0.0,
+    };
+    let base = |prop, animate| {
+        let mut base = vec![
+            (PropId::Animate, StyleValue::Const(animate)),
+            (prop, StyleValue::Slot(1)),
+        ];
+        base.sort_by_key(|(prop, _)| *prop);
+        base
+    };
+    let animate = Value::Motion(Rc::new(slow));
+    for (name, prop, from, to) in [
+        ("fade", PropId::Opacity, 1.0, 0.0),
+        ("move", PropId::OffsetX, 0.0, 300.0),
+        ("get higher", PropId::PadTop, 8.0, 60.0),
+    ] {
+        for count in [1, 12, 2000] {
+            // More than what is seen in the window.
+            let mut w = Window::new(1.0);
+            let (_, _, rows) = w.list(2000);
+            let style = w.scene.define_style(StyleDef {
+                base: base(prop, animate.clone()),
+                rules: vec![],
+            });
+            for &row in &rows[..count] {
+                let layer = w.scene.add_layer(row, style);
+                w.scene.set(row, layer, 1, Value::F32(from));
+            }
+            w.frame();
+            for &row in &rows[..count] {
+                w.scene.set(row, 1, 1, Value::F32(to));
+            }
+            w.frame();
+            w.now += 3e5;
+            w.frame();
+            measure(&format!("{count} of 2,000 rows {name}"), 100, |_| w.frame());
+        }
+    }
+    // Everything below one that was added moves to its new place.
+    let mut w = Window::new(1.0);
+    let (_, list, rows) = w.list(2000);
+    let style = w.scene.define_style(StyleDef {
+        base: vec![(PropId::Animate, StyleValue::Const(animate))],
+        rules: vec![],
+    });
+    for &row in &rows {
+        w.scene.add_layer(row, style);
+    }
+    w.frame();
+    let styles = Styles::new(&mut w.scene);
+    measure("add a row, 2,000 others start to move", 20, |n| {
+        let row = styles.row(&mut w.scene, n as u32);
+        w.scene.insert(list, row, Some(rows[0]));
+        w.frame();
+    });
+    w.now += 3e5;
+    measure("2,000 rows go to their new places", 100, |_| w.frame());
 }
 
 /// A field that is typed into in the middle of its text.
@@ -444,14 +531,21 @@ fn typing() {
     let paragraph = "Some words that are long enough to wrap in a window, and then a few more. ";
     for (name, multiline, text) in [
         ("a field with one line", false, "someone@example.com".into()),
-        ("50 KB of text", true, format!("{}\n", paragraph.repeat(4)).repeat(170)),
+        (
+            "50 KB of text",
+            true,
+            format!("{}\n", paragraph.repeat(4)).repeat(170),
+        ),
     ] {
         let mut w = Window::new(1.0);
         let extent = |v| StyleValue::Const(Value::Extent(v));
         let style = w.scene.define_style(StyleDef {
             base: vec![
                 (PropId::Width, extent(Extent::Px(600.0))),
-                (PropId::Height, extent(Extent::Px(if multiline { 700.0 } else { 40.0 }))),
+                (
+                    PropId::Height,
+                    extent(Extent::Px(if multiline { 700.0 } else { 40.0 })),
+                ),
                 (PropId::Value, StyleValue::Slot(0)),
                 (PropId::Multiline, StyleValue::Const(Value::Bool(multiline))),
             ],
@@ -471,7 +565,8 @@ fn typing() {
             w.scene.input(Input::Text(letter.into()), &mut w.program);
             w.frame();
         });
-        measure(&format!("the caret blinks in {name}"), 200, |_| {
+        // Later than that it is tired.
+        measure(&format!("the caret blinks in {name}"), 40, |_| {
             w.now += 600.0;
             w.frame();
         });

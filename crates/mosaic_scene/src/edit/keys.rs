@@ -62,13 +62,11 @@ pub(crate) fn command(key: &Key, system: System, multiline: bool) -> Option<Comm
             Command::Show(how)
         }
         (_, Some(how)) => Command::Go(how),
-        (NamedKey::Insert, None) if !apple && !m.alt && !m.meta => {
-            match (m.control, m.shift) {
-                (true, false) => Command::Copy,
-                (false, true) => Command::Paste,
-                _ => return None,
-            }
-        }
+        (NamedKey::Insert, None) if !apple && !m.alt && !m.meta => match (m.control, m.shift) {
+            (true, false) => Command::Copy,
+            (false, true) => Command::Paste,
+            _ => return None,
+        },
         _ => return None,
     };
     // An old way to cut.

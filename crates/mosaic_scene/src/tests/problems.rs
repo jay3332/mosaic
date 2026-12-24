@@ -89,15 +89,15 @@ fn well_made_interfaces_have_no_problems() {
             };
             for (width, height, scale) in [
                 (least, 640.0, 1.0),
-                (1280.0, 800.0, 1.0),
-                (1024.0, 760.0, 1.5),
-                (900.0, 1200.0, 2.0),
+                (1024.0, 600.0, 1.0),
+                (900.0, 700.0, 1.5),
+                (least + 40.0, 800.0, 2.0),
             ] {
                 let mut world = shown(&spec, width, height, scale);
                 expect(&format!("{theme}-{name}-{width}"), &mut world, &[]);
                 world.save(&format!("{theme}-{name}-{width}"));
             }
-            let mut world = shown(&spec, 1000.0, 700.0, 1.0);
+            let mut world = shown(&spec, 900.0, 600.0, 1.0);
             world.scene.set_rtl(true);
             world.frame();
             expect(&format!("{theme}-{name}-rtl"), &mut world, &[]);
@@ -121,6 +121,8 @@ fn well_made_interfaces_have_no_problems_while_used() {
             world.frame();
             expect(&format!("used-{name}"), &mut world, &[]);
         }
+        // Looking for problems painted something else, but that changes nothing.
+        world.check();
     }
 }
 
@@ -161,25 +163,25 @@ fn broken_forms() {
         ),
         case(
             "lines too close",
-            form().change("It takes a minute, and you can change everything later.", |t| {
-                t.f(PropId::OffsetY, -14.0)
-            }),
+            form().change(
+                "It takes a minute, and you can change everything later.",
+                |t| t.f(PropId::OffsetY, -14.0),
+            ),
             Kind::Overlap,
             "It takes a minute",
         ),
         case(
             "cut button",
-            form().change("Create account", |t| {
-                clipped(t).p(PropId::Width, px(60.0))
-            }),
+            form().change("Create account", |t| clipped(t).p(PropId::Width, px(60.0))),
             Kind::CutText,
             "Create account",
         ),
         case(
             "pale text",
-            form().change("It takes a minute, and you can change everything later.", |t| {
-                t.color(0x9a9a_a4ff)
-            }),
+            form().change(
+                "It takes a minute, and you can change everything later.",
+                |t| t.color(0x9a9a_a4ff),
+            ),
             Kind::Contrast,
             "It takes a minute",
         ),
@@ -238,9 +240,7 @@ fn broken_forms() {
         ),
         case(
             "no ring",
-            form().change("card", |card| {
-                card.p(PropId::FocusRing, Value::Color(0))
-            }),
+            form().change("card", |card| card.p(PropId::FocusRing, Value::Color(0))),
             Kind::FocusRing,
             "",
         ),
@@ -255,9 +255,9 @@ fn broken_forms() {
         case(
             "cut rings",
             form().change("card", |card| {
-                card.with([view(NodeKind::Scroll).wide().high(60.0).with([
-                    column().wide().with([LIGHT.button("Close to the edge").wide()]),
-                ])])
+                card.with([view(NodeKind::Scroll).wide().high(60.0).with([column()
+                    .wide()
+                    .with([LIGHT.button("Close to the edge").wide()])])])
             }),
             Kind::FocusRing,
             "Close to the edge",
@@ -321,10 +321,8 @@ fn broken_dashboards() {
         case(
             "large number",
             dashboard().change("€12,480", |t| {
-                clipped(t.font(72.0, 80.0, 650)).p(
-                    PropId::Overflow,
-                    Value::Enum(Overflow::Clip as u8),
-                )
+                clipped(t.font(72.0, 80.0, 650))
+                    .p(PropId::Overflow, Value::Enum(Overflow::Clip as u8))
             }),
             Kind::CutText,
             "€12,480",
@@ -336,9 +334,11 @@ fn broken_dashboards() {
                     .wide()
                     .pad(12.0)
                     .paint(gradient(90.0, 0x1d3f_b0ff, 0xdfe7_ffff))
-                    .with([text("A line of white text that goes to the bright end of it")
-                        .color(0xffff_ffff)
-                        .short()])])
+                    .with([
+                        text("A line of white text that goes to the bright end of it")
+                            .color(0xffff_ffff)
+                            .short(),
+                    ])])
             }),
             Kind::Contrast,
             "A line of white",
@@ -370,9 +370,7 @@ fn broken_dialogs() {
     let cases = [
         case(
             "wider than the window",
-            dialog().change("dialog", |d| {
-                d.p(PropId::MinWidth, Value::F32(1200.0))
-            }),
+            dialog().change("dialog", |d| d.p(PropId::MinWidth, Value::F32(1200.0))),
             Kind::Outside,
             "Delete the project?",
         ),
@@ -407,9 +405,7 @@ fn broken_chats() {
         ),
         case(
             "time over the message",
-            chat().change("Hi! Are you there already?", |t| {
-                t.f(PropId::OffsetY, 14.0)
-            }),
+            chat().change("Hi! Are you there already?", |t| t.f(PropId::OffsetY, 14.0)),
             Kind::Overlap,
             "10:21",
         ),
@@ -478,9 +474,7 @@ fn plain(views: impl IntoIterator<Item = Spec>) -> World {
 fn numbers_and_suggestions() {
     let mut world = plain([
         text("Pale").color(0x9999_99ff),
-        row().with([text("Wide")
-            .p(PropId::Width, px(300.0))
-            .fill(0xeeee_eeff)]),
+        row().with([text("Wide").p(PropId::Width, px(300.0)).fill(0xeeee_eeff)]),
         view(NodeKind::Box)
             .size(12.0, 20.0)
             .fill(LIGHT.accent)
@@ -489,7 +483,11 @@ fn numbers_and_suggestions() {
     ]);
     let found = problems(&mut world);
     let kinds: Vec<Kind> = found.iter().map(|p| p.kind).collect();
-    assert_eq!(kinds, [Kind::Contrast, Kind::Outside, Kind::Small], "{found:?}");
+    assert_eq!(
+        kinds,
+        [Kind::Contrast, Kind::Outside, Kind::Small],
+        "{found:?}"
+    );
     let [pale, wide, small] = &found[..] else {
         unreachable!()
     };
@@ -500,12 +498,18 @@ fn numbers_and_suggestions() {
         "Text \"Pale\" has a contrast of 2.84:1 (#999999 on #ffffff), less than 4.5:1. #767676 would be enough."
     );
     assert_eq!((wide.found, wide.needed), (40.0, 0.0));
-    assert!(wide.message.contains("reaches 40px beyond the right edge of Row"));
+    assert!(
+        wide.message
+            .contains("reaches 40px beyond the right edge of Row")
+    );
     assert_eq!((small.found, small.needed), (12.0, 24.0));
     assert!(small.message.contains("Box button \"Dot\" is 12x20px"));
     let list = Problem::list(&found);
     assert_eq!(list.lines().count(), 4);
-    assert!(list.starts_with("problems:\n  contrast: Text \"Pale\""), "{list}");
+    assert!(
+        list.starts_with("problems:\n  contrast: Text \"Pale\""),
+        "{list}"
+    );
     assert_eq!(Problem::list(&[]), "problems: none\n");
 }
 
@@ -517,7 +521,12 @@ fn large_text_needs_less_contrast() {
             .font(size, size * 1.4, weight)
             .color(0x8c8c_8cff)
     };
-    let mut world = plain([gray(24.0, 400), gray(19.0, 700), gray(19.0, 400), gray(14.0, 700)]);
+    let mut world = plain([
+        gray(24.0, 400),
+        gray(19.0, 700),
+        gray(19.0, 400),
+        gray(14.0, 700),
+    ]);
     let found = problems(&mut world);
     // Both have the same colors, so that is one problem.
     assert_eq!(found.len(), 1, "{found:?}");
@@ -607,19 +616,30 @@ fn what_is_scrolled_is_not_outside() {
         view(NodeKind::Scroll)
             .size(200.0, 40.0)
             .p(PropId::Axis, Value::Enum(Axis::Horizontal as u8))
-            .with([row().with([text("Much too long for that, but it can be scrolled to its end")])]),
+            .with([row().with([text(
+                "Much too long for that, but it can be scrolled to its end",
+            )])]),
         // It only goes up and down.
-        view(NodeKind::Scroll).size(200.0, 40.0).with([
-            text("Much too long for that, and nobody can get there").p(PropId::Width, px(400.0)),
-        ]),
+        view(NodeKind::Scroll)
+            .size(200.0, 40.0)
+            .with([text("Much too long for that, and nobody can get there")
+                .p(PropId::Width, px(400.0))]),
     ]);
-    expect("scrolls", &mut world, &[(Kind::CutText, "and nobody can get there")]);
+    expect(
+        "scrolls",
+        &mut world,
+        &[(Kind::CutText, "and nobody can get there")],
+    );
     let list = world.child(world.scene.root(), 0);
     let scroll = world.child(list, 0);
     // Half of a line at the edge is fine.
     world.scene.scroll_to(scroll, Point::new(0.0, 33.0));
     world.frame();
-    expect("scrolled", &mut world, &[(Kind::CutText, "and nobody can get there")]);
+    expect(
+        "scrolled",
+        &mut world,
+        &[(Kind::CutText, "and nobody can get there")],
+    );
 }
 
 /// Decoration may stick out, and pages may wait out of sight.
@@ -627,9 +647,10 @@ fn what_is_scrolled_is_not_outside() {
 fn outside_on_purpose() {
     let mut world = plain([
         // A dot at the corner of a picture.
-        view(NodeKind::Box).size(40.0, 40.0).fill(LIGHT.soft).with([
-            block(60.0, 60.0, 0x2457_e022).radius(30.0),
-        ]),
+        view(NodeKind::Box)
+            .size(40.0, 40.0)
+            .fill(LIGHT.soft)
+            .with([block(60.0, 60.0, 0x2457_e022).radius(30.0)]),
         // Pages side by side.
         row()
             .size(200.0, 40.0)
@@ -640,10 +661,10 @@ fn outside_on_purpose() {
                     .with([text(["One", "Two", "Three"][n])])
             })),
         // Nothing is there to see.
-        row().size(100.0, 30.0).fill(LIGHT.soft).with([
-            text("Here"),
-            view(NodeKind::Box).size(120.0, 6.0),
-        ]),
+        row()
+            .size(100.0, 30.0)
+            .fill(LIGHT.soft)
+            .with([text("Here"), view(NodeKind::Box).size(120.0, 6.0)]),
     ]);
     expect("on purpose", &mut world, &[]);
 }
@@ -657,7 +678,10 @@ fn texts_that_only_look_as_if_they_overlap() {
         over(text("Left"), end(text("Right"))),
         over(text("Below"), card.with([text("Above")])),
         over(text("Gone").f(PropId::Opacity, 0.0), text("There")),
-        over(text("This is read"), text("And this too").f(PropId::OffsetX, 30.0)),
+        over(
+            text("This is read"),
+            text("And this too").f(PropId::OffsetX, 30.0),
+        ),
     ]);
     expect("overlap", &mut world, &[(Kind::Overlap, "And this too")]);
 }
@@ -684,8 +708,13 @@ fn reached_by_keyboard() {
     let focusable = |s: Spec| s.p(PropId::Focusable, Value::Bool(true));
     let mut world = plain([
         focusable(hot(EventId::Drag)),
-        hot(EventId::Drop).with([LIGHT.button("Choose")]).wide().high(50.0),
-        row().on(EventId::Key).with([focusable(block(30.0, 30.0, 0xff)), hot(EventId::Drag)]),
+        hot(EventId::Drop)
+            .with([LIGHT.button("Choose")])
+            .wide()
+            .high(50.0),
+        row()
+            .on(EventId::Key)
+            .with([focusable(block(30.0, 30.0, 0xff)), hot(EventId::Drag)]),
         // Looking different is no use.
         hot(EventId::Hover),
         hot(EventId::DoubleClick).called("Twice"),
@@ -702,11 +731,10 @@ fn reached_by_keyboard() {
 fn space_that_is_empty() {
     let mut world = plain([
         // Between two others.
-        row().wide().high(40.0).with([
-            text("Left"),
-            view(NodeKind::Box).grow(),
-            text("Right"),
-        ]),
+        row()
+            .wide()
+            .high(40.0)
+            .with([text("Left"), view(NodeKind::Box).grow(), text("Right")]),
         // A mark that isn't there now.
         row().with([view(NodeKind::Box).size(16.0, 16.0), text("Option")]),
         // A color.
@@ -760,7 +788,9 @@ fn dumps() {
             .gap(12.0)
             .p(PropId::Align, Value::Enum(Align::Center as u8))
             .with([
-                view(NodeKind::Image).size(40.0, 40.0).called("Ana \"A\" de Vries"),
+                view(NodeKind::Image)
+                    .size(40.0, 40.0)
+                    .called("Ana \"A\" de Vries"),
                 text("Ana de Vries").grow(),
                 LIGHT.button("Invite").size(88.0, 44.0).named("invite"),
                 view(NodeKind::TextInput)

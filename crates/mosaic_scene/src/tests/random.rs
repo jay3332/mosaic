@@ -100,7 +100,6 @@ struct Model {
     size: (f32, f32),
     scale: f32,
     pointer: Option<Point>,
-    focus: Option<(usize, bool)>,
     clock: u32,
 }
 
@@ -300,6 +299,7 @@ fn styles(random: &mut Random) -> Vec<StyleDef> {
             .iter()
             .enumerate()
             .map(|(n, &prop)| (prop, StyleValue::Slot(n as u8)))
+            .chain([(PropId::Focusable, StyleValue::Const(Value::Bool(true)))])
             .collect::<std::collections::BTreeMap<_, _>>()
             .into_iter()
             .collect(),
@@ -461,13 +461,17 @@ impl Model {
             let ix = scene.nodes.find(id(at)).expect("made");
             scene.set_extra(ix, self.view(at).extra);
         }
-        if let Some((at, visible)) = self.focus {
-            scene.focus(Some(id(at)), visible);
-        }
         if let Some(p) = self.pointer {
             world.point_at(p.x, p.y);
         }
         world.frame();
+        // Hints are shown after a while.
+        world.now += 400.0;
+        // New modal layers have taken the focus.
+        let focused = from.focused();
+        let at = focused.and_then(|node| { let mut alive = self.alive().into_iter(); alive.find(|&at| self.view(at).node == node) });
+        let visible = focused.is_some_and(|node| from.is(node, Interaction::FocusVisible));
+        world.scene.focus(at.map(id), visible);
         for _ in 0..3 {
             for at in self.alive() {
                 if let Some((offset, _, _)) = from.scroll_state(self.view(at).node) {
@@ -476,6 +480,9 @@ impl Model {
             }
             world.frame();
         }
+        // Without scroll bars that were only shown because something moved.
+        world.now += 2000.0;
+        world.frame();
         for at in self.alive() {
             let (box_there, box_here) = (from.rect(self.view(at).node), world.scene.rect(id(at)));
             if box_there != box_here {
@@ -540,7 +547,6 @@ fn run(seed: u64, edits: usize, gentle: bool) {
         size,
         scale,
         pointer: None,
-        focus: None,
         clock: 0,
     };
     world.scene.set_theme(model.tokens.clone(), false);
@@ -622,9 +628,6 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                     while let Some(at) = work.pop() {
                         let view = model.views[at].take().expect("a view");
                         work.extend(view.children);
-                        if model.focus.is_some_and(|(focus, _)| focus == at) {
-                            model.focus = None;
-                        }
                         assert!(!world.scene.is_alive(view.node));
                     }
                     log.push(format!("{step}: remove {at}"));
@@ -663,14 +666,6 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                     model.views[at].as_mut().expect("a view").parent = to;
                     if own != to {
                         model.came(at, true);
-                        let mut focus = model.focus.map(|(at, _)| at);
-                        while let Some(n) = focus {
-                            if n == at {
-                                model.focus = None;
-                                break;
-                            }
-                            focus = model.view(n).parent;
-                        }
                     }
                     let before = before.map(|b| model.view(b).node);
                     let parent = to.map_or(world.scene.root(), |p| model.view(p).node);
@@ -720,7 +715,6 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                 }
                 (20, Some(at)) => {
                     let new = (r.below(3) != 0).then_some((at, r.below(3) != 0));
-                    model.focus = new;
                     let node = new.map(|(at, _)| model.view(at).node);
                     world
                         .scene
@@ -771,42 +765,59 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                 _ => {}
             }
         }
-        let frame = world.frame();
-        assert!(
-            frame.next.is_none(),
-            "never settles at {step}, seed {seed}\n{}",
-            log.join("\n")
-        );
-        let flags = Flags::STYLE_QUEUED
-            .and(Flags::LAYOUT_QUEUED)
-            .and(Flags::PAINT_QUEUED);
-        assert!(
-            world
-                .scene
-                .nodes
-                .alive()
-                .all(|ix| !world.scene.nodes[ix].any(flags))
-        );
-        let turned = |ix| {
-            let node = &world.scene.nodes[ix];
-            let more = node
-                .extra()
-                .is_some_and(|e| (e.scale, e.stretch) != (1.0, (1.0, 1.0)));
-            node.look.transforms() || more
-        };
-        if !frame.moves.is_empty() && world.scene.nodes.alive().any(turned) {
-            world.allowed = 1;
+        // Scroll bars go away a while after something moved, and hints come.
+        let mut frame = world.frame();
+        let focused = world.scene.focused().and_then(|node| world.scene.kind(node));
+        if focused == Some(NodeKind::TextInput) {
+            // Its caret blinks.
+            world.scene.focus(None, false);
+            frame = world.frame();
         }
-        let whole = world.whole();
-        let wrong = difference_beyond(&world.pixels, &whole, world.allowed);
-        if let Some(what) = wrong {
-            save(&format!("wrong-{seed}"), &world.pixels);
-            save(&format!("right-{seed}"), &whole);
-            panic!(
-                "damage: {what} at step {step}, seed {seed}\n{frame:?}\n{}\n{}",
-                log.join("\n"),
-                looks(&model, &world.scene, |at| model.view(at).node)
+        let mut whole;
+        let mut frames = 1;
+        loop {
+            let flags = Flags::STYLE_QUEUED
+                .and(Flags::LAYOUT_QUEUED)
+                .and(Flags::PAINT_QUEUED);
+            assert!(
+                world
+                    .scene
+                    .nodes
+                    .alive()
+                    .all(|ix| !world.scene.nodes[ix].any(flags))
             );
+            let turned = |ix| {
+                let node = &world.scene.nodes[ix];
+                let more = node
+                    .extra()
+                    .is_some_and(|e| (e.scale, e.stretch) != (1.0, (1.0, 1.0)));
+                node.look.transforms() || more
+            };
+            if !frame.moves.is_empty() && world.scene.nodes.alive().any(turned) {
+                world.allowed = 1;
+            }
+            whole = world.whole();
+            let wrong = difference_beyond(&world.pixels, &whole, world.allowed);
+            if let Some(what) = wrong {
+                save(&format!("wrong-{seed}"), &world.pixels);
+                save(&format!("right-{seed}"), &whole);
+                panic!(
+                    "damage: {what} at step {step}, seed {seed}\n{frame:?}\n{}\n{}",
+                    log.join("\n"),
+                    looks(&model, &world.scene, |at| model.view(at).node)
+                );
+            }
+            if frame.next.is_none() {
+                break;
+            }
+            assert!(
+                frames < 6,
+                "never settles at {step}, seed {seed}\n{}",
+                log.join("\n")
+            );
+            frames += 1;
+            world.now += 1000.0;
+            frame = world.frame();
         }
         if step == edits - 1 && seed % 10 < 3 {
             save(&format!("random-{seed}"), &whole);

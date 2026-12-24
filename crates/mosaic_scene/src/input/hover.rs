@@ -24,41 +24,9 @@ impl Scene {
     /// Finds out which views the pointer is on. Raises `hover` for those that it has entered or left.
     pub(super) fn update_hover(&mut self, now: f64) {
         self.update_drop_target();
-        if self.input.presses.iter().any(super::press::Press::is_claimed) {
-            return;
-        }
-        let hit = self.input.hover.at.and_then(|at| self.hit(at));
-        self.update_bar_hover();
-        let same = match hit {
-            Some(ix) => {
-                let mut old = self.input.hover.chain.iter();
-                self.chain(ix)
-                    .all(|ix| old.next() == Some(&self.nodes.id(ix)))
-                    && old.next().is_none()
-            }
-            None => self.input.hover.chain.is_empty(),
-        };
-        if !same {
-            let new: Vec<NodeId> = hit
-                .into_iter()
-                .flat_map(|ix| self.chain(ix))
-                .map(|ix| self.nodes.id(ix))
-                .collect();
-            let old = std::mem::take(&mut self.input.hover.chain);
-            // Those that were left hear of it from the inside out, then those that were entered from the outside in.
-            for id in old.iter().filter(|id| !new.contains(id)) {
-                let Some(ix) = self.there(*id) else { continue };
-                if self.input.hover.target != Some(*id) {
-                    self.set_state(ix, Interaction::Hovered, false);
-                }
-                self.raise(ix, EventId::Hover, EventData::Hover(false));
-            }
-            for id in new.iter().rev().filter(|id| !old.contains(id)) {
-                if let Some(ix) = self.there(*id) {
-                    self.raise(ix, EventId::Hover, EventData::Hover(true));
-                }
-            }
-            self.input.hover.chain = new;
+        let mut presses = self.input.presses.iter();
+        if !presses.any(super::press::Press::is_claimed) {
+            self.find_hovered();
         }
         for at in 0..self.input.hover.chain.len() {
             // Those that were somewhere else in the meantime have lost it.
@@ -68,6 +36,41 @@ impl Scene {
         }
         self.update_hints(now);
         self.update_cursor();
+    }
+
+    fn find_hovered(&mut self) {
+        let hit = self.input.hover.at.and_then(|at| self.hit(at));
+        self.update_bar_hover();
+        if self.is_hovered_chain(hit) {
+            return;
+        }
+        let new: Vec<NodeId> = hit
+            .into_iter()
+            .flat_map(|ix| self.chain(ix))
+            .map(|ix| self.nodes.id(ix))
+            .collect();
+        let old = std::mem::take(&mut self.input.hover.chain);
+        // Those that were left hear of it from the inside out, then those that were entered from the outside in.
+        for id in old.iter().filter(|id| !new.contains(id)) {
+            let Some(ix) = self.there(*id) else { continue };
+            if self.input.hover.target != Some(*id) {
+                self.set_state(ix, Interaction::Hovered, false);
+            }
+            self.raise(ix, EventId::Hover, EventData::Hover(false));
+        }
+        for id in new.iter().rev().filter(|id| !old.contains(id)) {
+            if let Some(ix) = self.there(*id) {
+                self.raise(ix, EventId::Hover, EventData::Hover(true));
+            }
+        }
+        self.input.hover.chain = new;
+    }
+
+    /// Whether what is known to be hovered is this view and those around it.
+    fn is_hovered_chain(&self, hit: Option<u32>) -> bool {
+        let mut known = self.input.hover.chain.iter();
+        let mut now = hit.into_iter().flat_map(|ix| self.chain(ix));
+        now.all(|ix| known.next() == Some(&self.nodes.id(ix))) && known.next().is_none()
     }
 
     /// The pointer has left the window.

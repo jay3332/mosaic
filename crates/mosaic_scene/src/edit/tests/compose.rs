@@ -79,7 +79,10 @@ fn how_long_it_may_be_counts_in_the_end() {
     desk.compose("nihongo", None);
     assert_eq!(desk.state(), "abnihongo|");
     desk.insert("日本語");
-    assert_eq!((desk.state().as_str(), &*desk.value()), ("ab日本|", "ab日本"));
+    assert_eq!(
+        (desk.state().as_str(), &*desk.value()),
+        ("ab日本|", "ab日本")
+    );
     let spec = field().p(PropId::MaxLength, Value::I32(4));
     let mut desk = Desk::new("ab|", spec);
     desk.compose("nihongo", None);

@@ -335,7 +335,12 @@ pub(crate) struct Replay<'a> {
     pub filler: Filler<'a>,
     /// Something around it is turned or scaled.
     pub turned: bool,
+    /// Gets the text instead of the painter, in terminals.
+    pub letters: Option<&'a mut Letters<'a>>,
 }
+
+/// Takes a paragraph, where it starts, and its color.
+pub(crate) type Letters<'a> = dyn FnMut(&Paragraph, Place, u32) + 'a;
 
 impl Replay<'_> {
     /// Paints a drawing with its origin at `at`. The painter's clip is that of the node.
@@ -474,6 +479,12 @@ impl Replay<'_> {
                 scale,
             )
         };
+        if let Some(letters) = &mut self.letters {
+            if !upright.turned {
+                letters(&label.paragraph, place, label.color);
+            }
+            return;
+        }
         self.painter.save();
         if upright.turned {
             self.painter
