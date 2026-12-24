@@ -363,7 +363,12 @@ impl<'h> Decide<'h> {
         let is_followed = !is_array && self.is_count(known, i + 1);
         // `g_base64_decode(text, &out_len)`: that isn't the length of the text.
         let next = known.func.sig.params.get(i + 1);
-        let has_count = is_followed && next.is_some_and(|next| tree.inner(&next.ty).is_none());
+        let is_wide = self
+            .number(of)
+            .is_some_and(|of| !matches!(of, Type::Int(Int::Uint8 | Int::Int8) | Type::Bool));
+        let has_count = is_followed
+            && next.is_some_and(|next| tree.inner(&next.ty).is_none())
+            && self.is_its_count(known, i, is_wide);
         // `gzfwrite(buf, size, nitems, file)`: the bytes are as many as both together.
         let next = known.func.sig.params.get(i + 2);
         if has_count
@@ -377,6 +382,13 @@ impl<'h> Decide<'h> {
             return refused("frees memory that Mosaic has no name for");
         }
         let words = parts(&known.names[i]);
+        // `png_set_keep_unknown_chunks(…, chunk_list, num_chunks)` has five bytes for each.
+        if has_count && !is_wide && counts_things(&known.names[i + 1]) {
+            unsure.doubts.push(Doubt::new(
+                format!("Is `{}` the number of bytes?", crate::names::snake(&known.names[i + 1])),
+                "Mosaic gives the number of bytes there. If each of them is more than one, others would be read beyond the end.",
+            ));
+        }
         match (bare.kind, bare.is_const) {
             (Kind::Func(_), _) => match self.constant_handle(ty) {
                 // Without the constant, the library would keep a text that Mosaic takes back.
@@ -471,6 +483,12 @@ impl<'h> Decide<'h> {
                         refused(BOTH)
                     }
                     Some(Way::In) => refused(HOW_MANY),
+                    // `unsigned char *md` is memory for a digest, unless something says that it is one number.
+                    None if matches!(number, Type::Int(Int::Uint8 | Int::Int8))
+                        && !self.is_for_one(known, i) =>
+                    {
+                        refused(MEMORY)
+                    }
                     _ if !self.is_exactly(of) => refused(OTHER_TYPE),
                     way => {
                         if way.is_none() && !self.is_for_one(known, i) {
@@ -761,6 +779,49 @@ impl<'h> Decide<'h> {
             && !(i > 1 && is_pointer(&known.func.sig.params[i - 2].ty))
     }
 
+    /// Whether the count behind a pointer is that of its items: `key, key_len` and `data, size`, but not `pcm, frame_size`,
+    /// which has as many numbers for each frame as there are channels. A wrong one would be read beyond the end.
+    fn is_its_count(&self, known: &Known<'h>, i: usize, is_wide: bool) -> bool {
+        const PLAIN: &[&str] = &[
+            "max", "maximum", "min", "in", "out", "input", "output", "total", "buf", "buffer",
+            "data", "byte", "octet", "char", "src", "source", "content", "array", "list",
+            "element", "item", "value", "entry", "entrie",
+        ];
+        let (name, next) = (&known.names[i], &known.names[i + 1]);
+        let ty = match known.func.sig.params[i + 1].ty.kind {
+            Kind::Named(name) => name,
+            _ => "",
+        };
+        let is_other = |name: &str| {
+            has_word(&parts(name), &["frames", "samples"])
+                || !is_wide && has_word(&parts(name), &["nitems", "nmemb", "items", "elements"])
+        };
+        if is_other(ty) || is_other(next) {
+            return false;
+        }
+        let about: Vec<String> = parts(next)
+            .into_iter()
+            .map(|word| {
+                let short = COUNTS.iter().filter(|count| count.len() > 2);
+                let short = short.filter_map(|count| word.strip_suffix(count));
+                let short = short.min_by_key(|rest| rest.len()).unwrap_or(&word);
+                short.strip_suffix('s').unwrap_or(short).to_owned()
+            })
+            .filter(|word| word.len() > 1 && !COUNTS.contains(&word.as_str()))
+            .filter(|word| !PLAIN.contains(&word.as_str()))
+            .collect();
+        let plain = name.replace('_', "").to_lowercase();
+        let of = parts(name);
+        plain.is_empty()
+            || about.is_empty()
+            || about.iter().any(|word| {
+                plain.contains(word.as_str())
+                    || of
+                        .iter()
+                        .any(|of| of.len() > 2 && word.starts_with(of.trim_end_matches('s')))
+            })
+    }
+
     /// Whether a parameter is the length of the only text before it, as in `lua_pushlstring(L, s, len)`: then a wrong one is
     /// read beyond the end, and none means "up to the 0". In `strncmp(a, b, n)` it is only a limit.
     fn is_length(&self, known: &Known<'h>, i: usize) -> bool {
@@ -796,6 +857,18 @@ impl<'h> Decide<'h> {
                     && matches!(param.ty.kind, Kind::Named("size_t"))
         }
     }
+}
+
+/// Whether a name is about a number of things that have a name of their own: `num_chunks`, but not `n_bytes`.
+fn counts_things(name: &str) -> bool {
+    let words = parts(name);
+    words.len() > 1
+        && matches!(words[0].as_str(), "n" | "num" | "nb" | "number")
+        && words.last().is_some_and(|last| {
+            last.len() > 2
+                && last.ends_with('s')
+                && !has_word(std::slice::from_ref(last), &["bytes", "chars", "octets"])
+        })
 }
 
 /// Whether bytes are a text: their type or the name of what they are for says so.

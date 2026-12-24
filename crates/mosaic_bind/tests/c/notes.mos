@@ -157,6 +157,11 @@ export extern c "./notes.h" link "notes" {
   func notes_visit_all(book: NotesBook, visitor: NotesVisitor?, user: NotesPointer?, flags: int) -> int
 
   func notes_find(book: NotesBook, word: string, language: string? = none) -> int
+
+  // Check: Is `num_chunks` the number of bytes? Mosaic gives the number of bytes there. If each of them is
+  // more than one, others would be read beyond the end.
+  func notes_page_keep(page: NotesPage, chunk_list: Bytes) -> int
+
   func notes_mark_new() -> NotesMark?
   func notes_mark_free(it: NotesMark)
 
@@ -173,17 +178,18 @@ export extern c "string.h" {
 }
 
 // Left out:
+// - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`, `notes_page_play`,
+//   `notes_page_digest`, `notes_fill`
 // - ends a handle that Mosaic closes by itself: `notes_book_destroy_v2`, `notes_tag_free`,
 //   `notes_mark_clear_free`
-// - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`, `notes_fill`
 // - tells how the library was built: `HAVE_NOTES_H`, `SIZEOF_NOTES`
 // - is a macro that takes arguments: `notes_each`, `notes_find_any`
 // - takes a pointer to a value that it reads and changes: `notes_count`, `notes_lock`
+// - takes a pointer, and it isn't clear to how many values: `notes_unknown`, `notes_page_encode`
 // - is a part of a text for `printf`: `NOTES_PRIu64`
 // - gives a handle that may belong to somebody else, and would be closed twice: `notes_page_from_number`
 // - takes a text that has to come from the library itself: `notes_title_print`
 // - takes a pointer with a size and a number, as `fwrite` does: `notes_fwrite`
-// - takes a pointer, and it isn't clear to how many values: `notes_unknown`
 // - takes any number of arguments: `notes_say`
 // - takes something that C has and Mosaic doesn't: `notes_vsay`
 // - is deprecated: `notes_print`

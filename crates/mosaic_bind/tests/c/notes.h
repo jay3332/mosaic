@@ -154,6 +154,13 @@ void notes_print(notes_book *book);
 /** Only on Windows. */
 void notes_registry(notes_book *book);
 
+/* A number behind a pointer that isn't the number of its bytes or items. */
+typedef unsigned long notes_frames_t;
+int notes_page_play(notes_page *page, const void *sound, notes_frames_t size);
+int notes_page_encode(notes_page *page, const short *pcm, int frame_size);
+int notes_page_keep(notes_page *page, const unsigned char *chunk_list, int num_chunks);
+int notes_page_digest(notes_page *page, unsigned char *md, unsigned int *s);
+
 /* One type with two names, each with a function that ends it. */
 typedef struct notes_mark notes_mark, notes_tag;
 notes_mark *notes_mark_new(void);
