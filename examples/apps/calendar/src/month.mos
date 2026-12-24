@@ -95,7 +95,14 @@ component DayCell {
     width: .fill,
     min_height: 72px,
     clip: true,
-    background: if chosen { color.accent_soft } else if outside { color.surface_sunken } else { .clear },
+    // Fainter than an event, so that one on this day can still be told from it.
+    background: if chosen {
+      color.accent_soft.faded(45%)
+    } else if outside {
+      color.surface_sunken
+    } else {
+      .clear
+    },
     border_bottom: color.line,
     border_end: color.line,
     on click => choose(day),
@@ -103,11 +110,19 @@ component DayCell {
   ) {
     Text(
       "${day.day}",
-      font: if today { font.small.numeric.bold } else { font.small.numeric },
-      color: if today { color.text_accent } else if outside { color.text_muted } else { color.text },
+      font: font.small.numeric,
+      color: if today { color.on_accent } else if outside { color.text_muted } else { color.text },
+      background: if today { color.accent } else { .clear },
+      radius: radius.full,
+      width: 24px,
+      pad_y: space.xxs,
+      text_align: .center,
+      align_self: .start,
     )
     if self.width < 80px {
-      if !events.is_empty { Dot(tone: .accent) }
+      Row(gap: space.xxs, pad_x: space.xs) {
+        for event in events.take(shown) key event.id { Dot(tone: event.kind.tone) }
+      }
     } else {
       for event in events.take(shown) key event.id {
         Row(
