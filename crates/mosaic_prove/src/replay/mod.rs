@@ -131,6 +131,22 @@ impl<'p> Replay<'p> {
         }
     }
 
+    /// A cell that code changes and that the run asked for, if these values don't say what it is.
+    pub(crate) fn missing_cell(&self, leaves: &Leaves) -> Option<String> {
+        let m = &self.machine;
+        let names = m.changing.iter().map(|(home, id)| {
+            let instance = home.instance();
+            instance.name(m.program.comps[instance.comp].cells[*id].name.as_str())
+        });
+        let is_known = |name: &str| {
+            leaves.keys().any(|path| {
+                let rest = path.strip_prefix(name);
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[', '?']))
+            })
+        };
+        names.into_iter().find(|name| !is_known(name))
+    }
+
     /// The parts of a statement that make it wrong.
     pub fn explain(&mut self, statement: &Code, slack: &Rational) -> Vec<Part> {
         let scope = self.scope.clone();

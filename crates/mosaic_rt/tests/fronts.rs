@@ -1,0 +1,187 @@
+//! Windows and terminals, with somebody who presses keys.
+
+#![cfg(unix)]
+
+mod common;
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use common::{command, example, has};
+
+/// Ends a program when the test is over, whatever happens.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Waits until something is so.
+fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !is_so() {
+        assert!(start.elapsed() < Duration::from_secs(60), "waited too long: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Whether the program has kept a text.
+fn has_kept(data: &Path, text: &str) -> bool {
+    let kept = std::fs::read(data.join("storage")).unwrap_or_default();
+    kept.windows(text.len()).any(|part| part == text.as_bytes())
+}
+
+/// A display of its own, that nobody sees.
+fn display() -> Option<(Running, String)> {
+    if !has("Xvfb") {
+        return None;
+    }
+    let mut server = Command::new("Xvfb")
+        .args(["-displayfd", "1", "-screen", "0", "800x600x24", "-nolisten", "tcp"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("Xvfb starts");
+    let mut number = String::new();
+    let out = server.stdout.take().expect("it is a pipe");
+    let server = Running(server);
+    BufReader::new(out).read_line(&mut number).expect("it says its number");
+    Some((server, format!(":{}", number.trim())))
+}
+
+#[test]
+fn a_window() {
+    let Some((_server, display)) = display() else {
+        return;
+    };
+    let Some(program) = example("todo") else {
+        return;
+    };
+    // It ends by itself after its first picture.
+    let mut once = command(&program);
+    let done = once
+        .env("DISPLAY", &display)
+        .env("MOSAIC_ONCE", "1")
+        .env("MOSAIC_DATA", common::folder().join("window-once"))
+        .output()
+        .expect("it starts");
+    common::output("todo", &done);
+
+    if !has("xdotool") {
+        return;
+    }
+    let tool = |arguments: &[&str]| {
+        let done = Command::new("xdotool").env("DISPLAY", &display).args(arguments).output();
+        let done = done.expect("xdotool starts");
+        String::from_utf8_lossy(&done.stdout).trim().to_owned()
+    };
+    let data = common::folder().join("window-data");
+    let mut command = command(&program);
+    command.env("DISPLAY", &display).env("MOSAIC_DATA", &data);
+    let mut running = Running(command.spawn().expect("it starts"));
+    until("the window", || !tool(&["search", "--name", "^todo$"]).is_empty());
+    until("keys that reach the text field", || {
+        tool(&["mousemove", "200", "135", "click", "1"]);
+        tool(&["type", "Water the plants"]);
+        tool(&["key", "Return"]);
+        has_kept(&data, "Water the plants")
+    });
+    assert!(running.0.try_wait().expect("it can be asked").is_none(), "it still runs");
+}
+
+/// A terminal with a program in it.
+struct Terminal {
+    keys: std::fs::File,
+    seen: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+impl Terminal {
+    fn new(command: &mut Command) -> (Self, Running) {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        let (mut ours, mut theirs) = (0, 0);
+        let size = libc::winsize {
+            ws_row: 24,
+            ws_col: 80,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        // SAFETY: both are places for a number, and nothing else is given.
+        let opened = unsafe {
+            let nothing = std::ptr::null_mut();
+            libc::openpty(&raw mut ours, &raw mut theirs, nothing, std::ptr::null(), &raw const size)
+        };
+        assert_eq!(opened, 0, "there are terminals");
+        // SAFETY: `openpty` made both, and nobody else has them.
+        let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+        let copy = || Stdio::from(theirs.try_clone().expect("it can be copied"));
+        let child = command.stdin(copy()).stdout(copy()).stderr(copy()).spawn();
+        let running = Running(child.expect("it starts"));
+        let keys = std::fs::File::from(ours);
+        let mut screen = keys.try_clone().expect("it can be copied");
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let writer = seen.clone();
+        std::thread::spawn(move || {
+            let mut bytes = [0; 4096];
+            while let Ok(count @ 1..) = screen.read(&mut bytes) {
+                let text = String::from_utf8_lossy(&bytes[..count]);
+                writer.lock().expect("no panics").push_str(&text);
+            }
+        });
+        (Self { keys, seen }, running)
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.keys.write_all(keys.as_bytes()).expect("it reads");
+    }
+
+    fn until(&self, text: &str) {
+        until(text, || self.seen.lock().expect("no panics").contains(text));
+    }
+}
+
+#[test]
+fn a_terminal() {
+    let Some(program) = example("todo") else {
+        return;
+    };
+    let data = common::folder().join("terminal-data");
+    let mut command = command(&program);
+    command.env("TERM", "xterm-256color").env("MOSAIC_DATA", &data);
+    // There is no display, so nothing has to be said.
+    let (mut terminal, mut running) = Terminal::new(&mut command);
+    terminal.until("What needs doing?");
+    terminal.press("\t");
+    terminal.press("Feed the cat");
+    terminal.until("cat");
+    terminal.press("\r");
+    until("the item", || has_kept(&data, "Feed the cat"));
+    // Control and C end it, and the terminal is as it was.
+    terminal.press("\x03");
+    let mut ended = None;
+    until("the end", || {
+        ended = running.0.try_wait().expect("it can be asked");
+        ended.is_some()
+    });
+    assert_eq!(ended.and_then(|status| status.code()), Some(0));
+    terminal.until("\x1b[?1049l");
+}
+
+#[test]
+fn without_a_terminal_and_a_display() {
+    let Some(program) = example("hello") else {
+        return;
+    };
+    // Into a file or another program goes text.
+    let done = command(&program).stdin(Stdio::null()).output().expect("it starts");
+    assert!(common::output("hello", &done).contains("Hello, world"));
+    // Who asks for a window learns that there can't be one.
+    let done = command(&program).env("MOSAIC_RUN", "window").output().expect("it starts");
+    assert_eq!(done.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&done.stderr);
+    assert!(errors.contains("platform.none"), "{errors}");
+}

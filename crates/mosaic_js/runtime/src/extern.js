@@ -1,0 +1,94 @@
+// Calls of JavaScript that wasn't generated: what goes there is made for the call, and what comes back is checked and copied.
+import { stop, stopped } from './stop.js';
+import { wait } from './task.js';
+import { turn } from './tree.js';
+import { holds } from './value.js';
+
+/** What a `take…` throws for a value that isn't of the type. */
+export const refused = {};
+export const refuse = () => { throw refused };
+export const takeBool = v => typeof v === 'boolean' ? v : refuse();
+export const takeInt = (v, least, greatest) => typeof v === 'number' && v % 1 === 0 && v >= least && v <= greatest ? v + 0 : refuse();
+export const takeBig = (v, least, greatest) => typeof v === 'bigint' && v >= least && v <= greatest ? v : refuse();
+export const takeNumber = v => typeof v === 'number' ? v : refuse();
+export const takeNarrow = v => typeof v === 'number' && Object.is(Math.fround(v), v) ? v : refuse();
+export const takeText = v => typeof v === 'string' ? v.toWellFormed() : refuse();
+export const takeChar = v => [...takeText(v)].length === 1 ? takeText(v).codePointAt() : refuse();
+export const takeBytes = v => v instanceof Uint8Array ? [...v] : takeList(v, x => takeInt(x, 0, 255));
+export const takeList = (v, take) => Array.isArray(v) ? Array.from(v, x => take(x)) : refuse();
+export const takeTuple = (v, n) => Array.isArray(v) && v.length === n ? v : refuse();
+export const takeSet = (v, take) => v instanceof Set ? Array.from(v, x => take(x)) : refuse();
+export const takeMap = (v, takeKey, take) => v instanceof Map ? Array.from(v, ([key, x]) => [takeKey(key), take(x)]) : refuse();
+export const takeObject = v => v && typeof v === 'object' ? v : refuse();
+export const takeCase = (v, names) => names.includes(v) ? names.indexOf(v) : refuse();
+export const takeFunction = v => typeof v === 'function' ? v : refuse();
+/** `v` if the condition of its refinement type is true. */
+export const takeIf = (v, test) => holds(test, v) ? v : refuse();
+export const takeThing = v => v === undefined || v === null ? refuse() : v;
+/** For a type with `close:`, the program holds an object around the foreign value, which can be closed. */
+export const takeHandle = (v, close) => {
+  const handle = { _of: takeThing(v), _open: true };
+  unused.register(handle, [close, v], handle);
+  return handle;
+};
+/** Closes what nobody closed when no variable has it any more. */
+export const unused = new FinalizationRegistry(([close, v]) => { stopped._by || close(v) });
+export const giveHandle = handle => handle._open ? handle._of : stop('extern.closed', 'a closed handle was given to a foreign function');
+/** After a call of the function that closes a handle. */
+export const closed = handle => {
+  handle._open = false;
+  unused.unregister(handle);
+};
+
+/** A value for people. */
+export const looks = v => {
+  try { return typeof v === 'string' ? JSON.stringify(v) : typeof v === 'function' ? 'a function' : Array.isArray(v) || Object(v) === v && v.constructor === Object ? JSON.stringify(v) : String(v) } catch { return 'an object' }
+};
+/** Something from outside as a value of a type. */
+export const admit = (name, type, v, take) => {
+  try { return take(v) } catch (e) {
+    if (e !== refused) throw e;
+    stop('extern.result', `the foreign function \`${name}\` gave ${looks(v)}, which isn't a \`${type}\``);
+  }
+};
+/** What `Result` gets of an exception. */
+export const reason = e => String(e?.message ?? e).toWellFormed();
+/**
+ * Calls a foreign function. `call` gets `lend`, for the functions among the arguments: they are a part of the turn during the call, and later each call is a turn
+ * of its own. Without `take`, the result doesn't matter. `fallible` if an exception is an error of the result.
+ */
+export const foreign = (name, type, call, take, fallible) => {
+  let going = true, v;
+  try {
+    v = call(lending(name, () => going));
+  } catch (e) {
+    return failed(name, e, fallible);
+  } finally {
+    going = false;
+  }
+  v = take && admit(name, type, v, take);
+  return fallible ? { _tag: 0, _0: v } : v;
+};
+export const failed = (name, e, fallible) => {
+  // A function of the program has stopped it.
+  if (stopped._by) throw stopped._by;
+  return fallible ? { _tag: 1, _0: reason(e) } : stop('extern.failed', `the foreign function \`${name}\` failed: ${reason(e)}`);
+};
+export const lending = (name, isGoing) => (f, gives) => (...args) =>
+  isGoing() ? f(...args) : gives ? stop('extern.callback', `\`${name}\` called a function that gives a result after its own call`) : void turn(f, ...args);
+/** The same for an async one. It is started at once, and nobody tells it when the task is cancelled: then its result is dropped, and handles in it are closed. */
+export function* foreignLater(name, type, call, take, fallible) {
+  let going = true, wanted = true;
+  const drop = v => { try { take?.(v) } catch {} }, steps = async () => {
+    try { return call(lending(name, () => going)) } finally { going = false }
+  };
+  const [failure, v] = yield wait(done => {
+    steps().then(v => wanted ? done([, v]) : drop(v), e => done([{ _of: e }]));
+    return () => { wanted = false };
+  });
+  if (failure) return failed(name, failure._of, fallible);
+  const taken = take && admit(name, type, v, take);
+  return fallible ? { _tag: 0, _0: taken } : taken;
+}
+/** Something without parameters is a function, or a value. */
+export const ofForeign = f => typeof f === 'function' ? f() : f;

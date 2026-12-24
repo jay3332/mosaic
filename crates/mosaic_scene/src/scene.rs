@@ -101,6 +101,8 @@ pub struct Scene {
     pub(crate) window_changed: bool,
     pub(crate) old: QuickMap<u32, Old>,
     pub(crate) damage: Damage,
+    /// How far any blur here has reached so far, in px.
+    pub(crate) widest_blur: f32,
     /// Events for the program that wait for the next moment when it can run.
     pub(crate) raised: Vec<(NodeId, EventId, EventData)>,
     pub(crate) asks: Vec<Ask>,
@@ -165,6 +167,7 @@ impl Scene {
             window_changed: true,
             old: QuickMap::default(),
             damage: Damage::everything(),
+            widest_blur: 0.0,
             raised: Vec::new(),
             asks: Vec::new(),
             input: InputState::default(),
@@ -214,7 +217,7 @@ impl Scene {
         self.window_changed = true;
         access::moved(self);
         self.damage.all();
-        self.fonts_changed();
+        self.texts_changed();
         for at in 0..self.scrolls.len() {
             let ix = self.scrolls[at];
             if let Some(scroll) = self.nodes[ix].scroll_mut() {
@@ -279,7 +282,7 @@ impl Scene {
             return;
         };
         let node = &mut self.nodes[ix];
-        let stack = &self.sheets.stacks[node.stack as usize];
+        let stack = self.sheets.stack(node.stack);
         let Some(at) = stack.slot(layer, slot) else {
             return;
         };
@@ -347,7 +350,7 @@ impl Scene {
                 return;
             }
             if let Some(at) = at {
-                self.nodes[parent].children.list().remove(at);
+                self.nodes[parent].children.remove(at);
             }
             self.mark_paint(child, Flags::MOVED);
         } else if self.nodes[child].parent != NIL {
@@ -356,10 +359,10 @@ impl Scene {
                 self.remove_now(ix);
             }
         }
-        let list = self.nodes[parent].children.list();
+        let list = self.nodes.children(parent);
         // Most views are added at the end.
         let at = before.and_then(|b| position(list, b)).unwrap_or(list.len());
-        list.insert(at, child);
+        self.nodes[parent].children.insert(at, child);
         self.nodes[child].parent = parent;
         if self.nodes[child].look.z != 0 {
             self.nodes[parent].set(Flags::HAS_Z);
@@ -400,8 +403,9 @@ impl Scene {
         let node = &self.nodes[ix];
         let see_through =
             node.look.opacity < 1.0 || node.extra().is_some_and(|extra| extra.opacity < 1.0);
-        // Its opacity is painted in another way with children than without, which rounds differently.
-        let repaint = see_through && node.children.as_slice().len() <= 1;
+        // Its opacity is painted in another way with children than without, which rounds differently. In a terminal, one
+        // without children can end between cells.
+        let repaint = (see_through || self.in_cells()) && self.nodes.inside(ix).nth(1).is_none();
         self.mark_paint(
             ix,
             if repaint {
@@ -452,9 +456,8 @@ impl Scene {
         };
         let parent = std::mem::replace(&mut self.nodes[ix].parent, NIL);
         if parent != NIL {
-            let list = self.nodes[parent].children.list();
-            if let Some(at) = position(list, ix) {
-                list.remove(at);
+            if let Some(at) = position(self.nodes.children(parent), ix) {
+                self.nodes[parent].children.remove(at);
             }
             self.children_changed(parent);
         }
@@ -464,9 +467,8 @@ impl Scene {
     /// Everything inside `ix` is now in the window.
     fn attach(&mut self, ix: u32) {
         let mut work = std::mem::take(&mut self.work);
-        let mut nodes = std::mem::take(&mut self.nodes);
         let mut special = Vec::new();
-        nodes.walk(ix, &mut work, |nodes, ix| {
+        self.nodes.walk(ix, &mut work, |nodes, ix| {
             let node = &mut nodes[ix];
             node.set(Flags::ATTACHED.and(Flags::FRESH));
             node.clear(Flags::STYLE_QUEUED.and(Flags::SILENT));
@@ -501,7 +503,6 @@ impl Scene {
                 special.push(ix);
             }
         });
-        self.nodes = nodes;
         self.work = work;
         // `list` also runs when styles are computed, but a node that was in the tree before may have the same ones.
         for ix in special {
@@ -544,6 +545,10 @@ impl Scene {
                     .and(Flags::LISTED)
                     .and(Flags::RESIZED),
             );
+            if let Some(scroll) = node.scroll_mut() {
+                // Nothing would let it go back.
+                scroll.pull = Point::default();
+            }
             if node.state != 0 || node.kind == NodeKind::TextInput || self.edit.watches(ix) {
                 crate::input::detached(self, ix);
                 crate::edit::detached(self, ix);
@@ -722,7 +727,7 @@ impl Scene {
         node.state ^= bit(what);
         self.access.stale |= what == Interaction::Focused;
         let ring = what == Interaction::FocusVisible && node.inherited.focus_ring & 0xff != 0;
-        let asks = self.sheets.stacks[node.stack as usize].asks.state;
+        let asks = self.sheets.stack(node.stack).asks.state;
         if asks & bit(what) != 0 {
             self.dirty(ix, dirty::RULES);
         }
@@ -753,28 +758,6 @@ impl Scene {
             }
             if own || drawn || crate::fill::shows(&self.nodes[ix].look, image) {
                 self.mark_paint(ix, Flags::REPAINT);
-            }
-        }
-    }
-
-    /// The fonts. Call [`fonts_changed`](Self::fonts_changed) after adding some.
-    pub fn fonts(&mut self) -> &mut FontDb {
-        self.fonts.get_mut()
-    }
-
-    /// Lays out all text again.
-    pub fn fonts_changed(&mut self) {
-        let nodes: Vec<u32> = self.nodes.alive().collect();
-        for ix in nodes {
-            match self.nodes[ix].kind {
-                NodeKind::Text | NodeKind::TextInput => self.stale_text(ix),
-                NodeKind::Canvas => {
-                    if let Content::Canvas(drawing) = &mut self.nodes[ix].content {
-                        drawing.outdate();
-                    }
-                    self.mark_redraw(ix);
-                }
-                _ => {}
             }
         }
     }

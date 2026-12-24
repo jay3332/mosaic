@@ -12,7 +12,7 @@
 #undef main
 #include "null_scene.h"
 void mos_focus_to(mos_node n, mos_str id) { MOS_UNUSED(n), MOS_UNUSED(id); }
-void mos_node_claim(mos_node n) { MOS_UNUSED(n); }
+void mos_node_claim(mos_node n, const void *gesture) { MOS_UNUSED(n), MOS_UNUSED(gesture); }
 
 MOS_FN0(Fn_void, void)
 typedef struct Holder {

@@ -23,15 +23,16 @@ An assertion holds if it holds in every frame that is painted, in every run, for
 - **Tiny differences of lengths.** The engine computes in 32 bits, so an edge can be off by up to 1/64 px. Comparisons of `px` are judged in favor of the program: *proved* allows 1/32 px, *refuted* needs 1/16 px in the run, and among the examples one that is off by 1 px is preferred. Sizes that the window gives are exact, since they are multiples of 1/64. Numbers without a unit are compared exactly.
 - **Runs that don't get to the end.** A handler or loop that never ends paints nothing. A component that stops the program while it is made paints nothing either; an assertion whose own code stops is wrong.
 
-An assertion that is only wrong in a state that isn't the first one is *refuted* only if the state graph knows a way there. Until then it is *unknown* and names the state.
+An assertion that is only wrong in a later state is *refuted* with the steps that lead there, see [States](#states). If no run gets there, it is *unknown* and names the state.
 
 ## What is assumed
 
 Every item is either covered by a containment test or is a limit of this list, not of the program.
 
 - Numbers from outside are finite and at most 2¹⁰⁰ in size; windows are at most 16,384 px in each direction.
+- Lists and strings from outside have at most 2²⁴ items and characters. No window shows more, and a program that adds a few to such a count stays within `int`.
 - `px` are exact real numbers in code. `float` and `float32` are rounded after each operation, and a result that doesn't fit is *unknown*.
-- A font can make any text as wide as it wants, but equal texts in the same font have the same width, the least width is at most the natural one, and the baseline is within one size of the middle of the line.
+- A font can make a text as wide as it wants within limits: a letter that is usual in texts of the program (Latin, Greek, Cyrillic, digits, punctuation) is at most 1.5 times as wide as its size, or 8 px if that is more. So `"99+"` at 12 px surely fits into 54 px, and a text from outside, which can have any letters and any number of them, has no limit. Equal texts in the same font have the same width, the least width is that of the longest word or less, and the baseline is within one size of the middle of the line. `tests/fonts.rs` asks the bundled fonts about the letters; a font that somebody brings along and that is wider than that is a limit of the model.
 - What a component gets as `children` can be any views of any size. Their boxes are among `children` and `descendants`. What they are and what is inside of them belongs to whoever passes them in, so `texts`, `images` and `controls` don't have them.
 - Without an `app`, every theme of the program may be in use; with one, only its themes.
 
@@ -87,6 +88,8 @@ A condition on data, such as `given forall p in people { p.age >= 18 }`, is reme
 
 **Other components.** The view of a used component is entered, with its properties as given at the call and its state unknown (within its type and, for library components, any value). At a depth of 12 or for recursion, a component is a box of any size.
 
+What a summary has in common is kept: a sum of items of which each is as wide as another one, or at most as wide, is as large as the other sum, or at most as large. The solver is asked for this about the item that stands for all. Without that, a row of tags whose widths are their natural widths wouldn't be known to fit its own natural width.
+
 **Slots** (`children`, `View` properties) of the component itself are boxes that behave like any view: natural and least size unknown, filling or not, in one box per slot, or a list of them when it stands directly in a container.
 
 ## What specs can say
@@ -97,32 +100,117 @@ A condition on data, such as `given forall p in people { p.age >= 18 }`, is reme
 
 ## States
 
-`self.states`, `self.transitions`, `s.reaches(p)`.
+`self.states`, `self.transitions`, `s.reaches(p)`. All of it is in `mosaic_prove::states`.
 
-A **state** is a valuation of the component's own state cells, split into finitely many **classes**: one per combination of the cases of its enums, optionals and booleans (nested up to 2 levels), and for each comparison `cell op constant` that occurs in a condition of the program or the spec, whether it holds. Counts of lists are split into 0, 1, more. At most 4,096 classes, otherwise *unknown* with a hint which cell to simplify.
+A **state** is what a component is between two turns: the values of its own cells that code changes (`state`, `async computed` and their last values), and which of its tasks wait where. A **transition** is a turn: one cause, and everything that runs because of it until nothing is due any more. (A step that ends at each `await` was the first plan. It isn't what the language says: a service may answer at once, and then the code goes on in the same turn.)
 
-**Transitions** come from running a handler, watch, mount, or the continuation of a task after an `await`, symbolically from a class:
+### Classes
 
-- An event can happen only if a view with that handler exists in that class, is not disabled, and is not behind a modal layer.
-- Library controls are used through what a person can do with them (`Button`: click; `TextField`: any string; `Checkbox`: the other value), by entering their code like that of any component.
-- An `await` ends the step. Waiting tasks are part of the class (which await point, at most 2 of the same kind). Their continuation runs later with any result of its type; `cancel` and removal of the instance end it.
-- A step from class *A* to *B* is **possible** when the solver finds inputs for some state in *A*, and **certain** when from every state in *A* there are inputs that lead to *B* (the state's variables are universal, event data and results of services existential; decided by checking that the path condition doesn't restrict the state's variables beyond *A*).
+States are put into finitely many **classes** by *aspects*:
 
-`forall s … { s.reaches(p) }` needs, for every class reachable by possible steps, a path of certain steps to *p*. Assertions that something never happens use possible steps. A refutation is a shortest sequence of actions, replayed in the interpreter with a scripted service, and printed in the language of `mosaic try`.
+- the case of every enum and optional, the value of every `bool`, and whether a list or string is empty, for cells and two levels deep in their values,
+- whether a condition on cells and constants holds that is written in the component or in the statement, such as `count < 100`,
+- how many tasks wait at each point: none, one, or several.
 
-The graph is also a tool: `mosaic explore --states C` draws it, and `mosaic tree` can show every class once.
+The options of an aspect are formulas about the state. So a class is a condition too, and nothing is lost by what it doesn't say. If there are more than 4,096 classes, conditions of the component are left out, then what is deeper in values. If that isn't enough, the answer is *unknown*.
+
+### Turns
+
+Each turn is run once, symbolically, from a state about which nothing is known. That gives the cells afterwards as terms, and what it does (calls, events that it sends, tasks that wait or end) with conditions. The solver then says from which class it leads to which.
+
+| Cause | What the model allows |
+|---|---|
+| The component is made | Its cells get their values, and loads start |
+| `mount` and `on appear` | The first `mount` comes before every event of a person. Those of components inside can come at any time |
+| Event of a view | Only if the view is there, isn't disabled (or `read_only`, for a change of text) and isn't behind a modal layer. A text is any text, and an item any item. Gestures see the event first, in any phase |
+| A task goes on | From where it waits, with any result of its type. Before that point, it ran at some time in the past, of which only the locals are known, as far as they don't come from cells. Tasks that are awaited together go on in the turn in which the last of them ends |
+| Something outside changes | Properties, contexts, cells of services, size and theme get any other values that meet the `given`s |
+
+- **Answers at once.** A function of a service may answer before anybody waits. The turn has both ways. A foreign function never does, and neither does `clock`.
+- **Watches and loads** run again until nothing is due, at most 8 rounds. A second start cancels the task of the first. Whether something that a load reads has changed is exact for cells that it reads for sure, and open for the others.
+- **Components inside** are entered like the library's controls: `TextField` is what a person can do with the `TextInput` in it. Their cells have any value of their type at the start of a turn, so an event that they send is one that they could send in some state.
+- What isn't followed (a function that is given away and changes cells, `defer` in a task that is cancelled, several items of a list that appear in one turn) makes the graph *open* where the solver finds that it can happen. With an open graph nothing is *proved* about "never", and the reason is in the answer.
+
+### Possible and certain
+
+A step from class *A* to *B* is **possible** if the solver finds a state in *A* and things from outside for which the turn leads to *B*. It is **certain** if there are things from outside, chosen once, with which that is so for *every* state in *A*: the solver finds a candidate (`.ok(order)`, the text `"a"`), fixes it, and has to prove the rest. Up to 3 candidates are tried, and several turns together may cover a class. Only what somebody can choose counts: events of a person on a view that isn't hidden, answers and time. A property that would have to change doesn't, since `reaches` leaves them as they are.
+
+`forall s … { s.reaches(p) }` needs a path of certain steps to *p* from every class. Assertions that something never happens use possible steps. An assertion about states that isn't about time itself (`self.height <= 100px`) is asked for any state first, and then for those that have a class.
+
+### Statements
+
+`forall s in self.states`, `exists`, and two of them inside each other are decided class by class, with the statement itself as a formula about the state. So `t.to.count == t.from.count + 1` is exact, although `count` has no end. `s == t.from` compares the values of all cells.
+
+What the IR of these facts looks like: `s is p` is `SpecStateIs(s, cell, pattern)`, and `s.reaches(p)` is `SpecCall(s, "reaches", [SpecStateIs(s, cell, pattern)])`, a condition about the later state written as one about *s*. In `t.calls(payments.charge)`, the argument is `Closure(f, [])` with the function of the service's interface. In `s.handles(click)`, it is the constant string `"click"`, and `t.event` is a string.
+
+### Runs
+
+*Refuted* needs a run. The graph only says that there may be one, since a state of a class isn't every state of it. So a search goes from the start with known values: in each step the solver gets the values of all cells, says what a turn makes of them, and chooses what comes from outside with the next class in mind. The way that is shortest in turns comes first; an answer at once counts as a turn, plus a little, because nobody expects it. What it finds is a plan, and `mosaic_interp` runs it in a world that does what the plan says: services with the answers of the plan, a clock, a person who clicks. After each step, calls and cells have to be those of the plan. At the end the assertion is asked again with the values of the run.
+
+```text
+refuted
+  cents = 1
+  then click button "Pay"
+  then payments.charge answers .error(.declined)
+  where s is {step: .failed(.declined)}
+```
+
+Limits: 3 choices of what the component gets, 1,500 questions, 12 runs. Nothing changes the properties, contexts or service cells in such a run yet, nor answers foreign functions, so an assertion that is only wrong after that is *unknown*. If the graph has a way and no run is found, the answer says so.
+
+### For tools
+
+`Prover::states` gives the graph as data, with `to_json`, `to_dot` and `to_mermaid`. Classes that look alike from outside are one node there: those with the same cases and waiting tasks, from which the same turns lead to the same nodes. The graph of `examples/checkout.mos` has the four nodes that its author thinks of. `mosaic explore --states C` draws it, and `mosaic tree` can show every node once.
 
 ## Refinement types
 
-Obligations `value ∈ type` come from the checker with the facts of the path (conditions, loop bounds, types). The checker's own interval analysis settles most. What it can't, it hands over here as a formula. The answer *refuted* shows the smallest values for the local variables, after running the code before that place and the condition on them, worded as "if `x` is 101 here".
+Which programs are accepted doesn't depend on a prover: the language says that a value fits if that follows in linear arithmetic, and `mosaic_check::refine` decides exactly this. What it can't show is `refine.unproved`, always.
+
+`Checked::obligations` hands these places over as a type and a span, and `Prover::fits` says more about each. That only changes the error: *refuted* gives arguments of the function with which it was run and the value that didn't fit, in place of an example that linear arithmetic made up; *proved* says that the value always fits, so that a `clamp` would change nothing.
+
+The question is asked as one about kernels. The function around the place is copied twice; where the value doesn't fit, one copy returns `none` and the other the value, and everywhere else both do what the function does and then return `none`. They differ for exactly those arguments with which it goes wrong. Places outside of functions and in functions that use variables from around them are *unknown*.
 
 ## Kernels
 
-- `verify exhaustive`: all inputs, when there are at most 2³² combinations, on the native build with all cores; independent bytes of a pixel are recognized and tried separately (so `blend` needs 2²⁴, not 2⁶⁴).
-- `verify solver`: bit-vectors. Reference and implementation become circuits over the input bits (adders, multipliers by constants, saturating operations, shifts, comparisons), joined, and handed to a CDCL search with structural hashing. Multiplications of two unknown bytes are tables.
-- `verify sampled(n)`: random and boundary inputs, reported as *tested*.
+`Prover::kernel` compares each `impl` with the `reference` as the `verify` of the kernel says. All of it is in `mosaic_prove::kernel`.
 
-Both are asked with the same function as assertions: `Prover::question` for a place in a function, `Prover::same` and `always` for whole functions. Their examples are replayed by running the code on constants.
+### From code to a graph
+
+The arguments are taken apart into numbers. A struct is its fields. An optional, and an enum whose cases have parts, is looked at once for each case (at most 1,024 combinations). For a refinement type, the condition is run on an unknown number: comparisons in it narrow the range, up to 2²⁴ values are tried, and what is left stays as a condition on the input.
+
+Both versions run on these numbers at the same time. That gives a graph of operations on integers and floats in which equal calculations are one node, a value for the result, and a condition for each way to stop. Calls are followed, `if` and `match` take both ways and join them, and loops run while their condition can hold, up to 300 rounds if the input decides how many there are. Every eight rounds, inputs and a short search show whether any input gets that far. Values of `Lanes<T>` are the value in one lane, because no function of `Lanes` lets lanes know of each other. Nothing is approximated. What can't be followed, such as a list whose length depends on the input, makes the graph *open* for the inputs that get there, and these are run one by one.
+
+The same code runs a function for one input: its arguments are constants, so the graph has only constants.
+
+Two versions differ where one stops and the other doesn't, or where neither stops and a part of the results differs: a field, or one byte of a larger number.
+
+### Trying all inputs
+
+For each part of the result, the graph says which bits of which inputs it depends on. Parts with the same bits are tried together, and the others one by one, so a sum of two colors by channel is 4 · 2¹⁶ inputs, not 2⁶⁴. `verify exhaustive` accepts a kernel if its types have at most 2³² values together, or if the sum over the parts is at most 2³². For the second, the results of both versions count and not their difference. Otherwise `a + b` against `b + a` would be fine and other kernels of the same type wouldn't.
+
+The graph is evaluated on columns of 1,024 inputs, with numbers of 32 or 64 bits where the ranges allow it, by all cores. This happens inside of the prover instead of in a native build: the compiler of the language gives the same answer on every machine, needs no toolchain, and is fast enough (see the README for numbers).
+
+### The solver
+
+1. **Form.** Sums and products are written as polynomials with whole coefficients, also modulo 2ⁿ, in one order. If the condition becomes *false*, the versions are the same calculation.
+2. **Few inputs.** Up to 2²⁴ inputs are tried.
+3. **Circuits.** The condition becomes gates: adders, multipliers, shifts, comparisons, tables. 512 random inputs sort the gates into groups that may be equal. Going from the inputs up, each gate is compared with the first one of its group by a CDCL search (watched literals, first unique implication point, activities, restarts) and replaced by it when they are equal. Then the search looks at the condition itself. Its steps are a list of clauses, each of which follows by unit propagation. `kernel::proof` checks that on its own, against the gates as they were before anything was replaced. Without that, the answer isn't *proved*.
+4. **Many inputs.** Up to 2³² inputs are tried.
+
+Operations on floats aren't taken apart in circuits. A result stands for any number, except that equal operands give equal results. So *proved* is right, and an example that uses this freedom fails its run and isn't shown.
+
+Functions with strings and lists can't be proved this way. For them the solver asks `Prover::same` in both directions, whose answer counts if no float is taken or given.
+
+### Sampling
+
+`verify sampled(n)` tries every combination of the least and the greatest value, zero and one of each number, then values that are mixed from all, small ones, those near the ends and near powers of two. The numbers come from a fixed seed, so the answer is the same each time. Strings and lists are made and run one by one. All other ways to verify start with 4,096 such inputs, because that is where most mistakes show.
+
+### Examples
+
+An input that shows a difference is made simpler: each number goes toward zero, and strings and lists lose items, as long as the versions differ. Then both versions are run, and only what comes out of these runs is shown.
+
+## Taking apart
+
+An assertion is a tree of `&&`, `||` and quantifiers, and with a few views it soon says a hundred things. Each part of a conjunction is asked on its own, up to 200 of them, because many small questions are cheaper than a large one and what one of them learned helps the next. The assertion is *proved* if all are.
 
 ## Smallest examples
 
@@ -130,9 +218,28 @@ A case in which an assertion is wrong is made concrete, and run by `mosaic_layou
 Among the cases the simplest is taken: first the violation is made visible (at least 1 px if there is such an example), then the fewest list items and shortest path through conditions, then the smallest `|self.width - w₀|` where *w₀* is the nearest of 320, 768, 1280 px, then natural widths. Numbers are rounded to whole pixels if the replay still fails. In a run, unmentioned items of a list are like the ones that are known.
 Texts are shown as an example string whose width in the theme's font is closest above the number: *"a name of 311 px, such as "Wolfeschlegelstein…"*.
 
+## What people read
+
+`Checker` turns answers into diagnostics. A sentence says **what fails, then for which input**, and the labels in the source say **why**, with numbers that add up:
+
+```text
+error[spec.refuted]: `Text` sticks out of its `Row` by 23px when `self` is 320px wide and `name` is 143px wide
+```
+
+- Sizes are named with the property whose text has them, not with a variable of the solver. A text from outside is shown as a string that has about this width in a usual font, made of names, words and sentences, and the shortest that still fails.
+- Of the inputs, those are named that decide the answer: an input that can be left out without changing what fails isn't mentioned.
+- A contradiction in the `given`s points at a smallest set of them that excludes each other.
+- *unknown* says at which expression the model gives up, and what to write to help.
+
+`tests/messages` has the exact words for a set of programs, so that a change of the wording is seen in a review.
+
 ## Fixes
 
-For a refuted layout assertion the prover tries a fixed list of small edits at the views involved, and offers the first two that make the whole spec hold (**each is checked by proving it**, so a fix is never a guess): `overflow: .ellipsis`; `fill: true` on the longest text; `min_width: 0px` or a smaller one; `max_width`; `Row` → `Flow`; wrapping in `Scroll(axis: .horizontal)`; `gap`/`pad` one step smaller; the missing `label`.
+For a refuted layout assertion the prover tries a fixed list of small edits at the views involved, nearest first: `overflow: .ellipsis` for a text, or for all texts of a line; `min_width: 0px`; `width: 200px` → `width: .fill, max_width: 200px`; `height` → `min_height`; `Row` → `Flow`; the next smaller token for `gap` and `pad`; wrapping in `Scroll`. It offers the first two with which the assertion **is proved** and every assertion of the component that was proved before still is, so a fix is never a guess about the component. It says nothing about other components that use this one; `mosaic check` does when it runs again.
+
+A fix is found on a copy of the IR and written as an edit of the source. `tests/fixes.rs` applies the edits, compiles the result and asks again, so the two can't drift apart. At most 16 edits are tried, with a tenth of the usual number of steps for the solver.
+
+Where only a person knows the answer, there is no fix: a missing `label` can't be made up.
 
 ## Always on
 
@@ -142,18 +249,33 @@ Independent of specs, and cheap because it asks the same model:
 |---|---|
 | Labels, required events, exhaustive matches | By the checker, no solver |
 | Contrast of theme pairs | By the checker, exact |
-| Target size of library controls | One question per use with a changed size |
-| `mosaic check --strict` | `fits(self)`: no child is outside its parent's content box, and no text is cut without an ellipsis, for widths 320 px to 7680 px |
+| Target size of library controls | `access.small_target`: a call that sets a constant size below 24 px. No solver, since the size is in the IR |
+| Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown* |
+| `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for widths 320 px to 7680 px and any text. *refuted* and *unknown* are errors |
+
+The last two take for granted that what is passed as `children` fits where the component puts it. Whoever passes it is asked as well, with its real size.
 
 `accessible(c)`, `fits(c)` and `no_dead_ends(c)` are ordinary spec functions in `std/ui/specs.mos`.
 
 ## Weakening
 
-When a spec changes, the old and the new version are compared under the new program: *new assertions ⇒ old assertion*, for the old `given`s. If that isn't proved, the change is a weakening. Accepted ones are recorded by `mosaic approve` in `mosaic.lock` with the hash of the spec and who approved.
+When a spec changes, `weaken::weakened` asks whether everything that the old version demanded is still demanded. It compares the statements themselves, after bringing both into one form (names of bound variables, order of `&&`, `||`, `==`, `a > b` and `b < a`, `in 1..5` and two comparisons), and not what follows from them for the program at hand: a program for which a weaker spec happens to be as good can change tomorrow. An old statement is still demanded if a new one says the same or more for the same inputs or more of them: an equal one, a tighter constant, a larger range in a `given`, a dropped `given`, one more part of an `&&`, one part less of an `||`. Everything else is a weakening and names what is missing.
+
+`mosaic approve` records an accepted one in `mosaic.lock`:
+
+```toml
+[approval.spec."app.checkout.Checkout"]
+hash = "9f2c41d0b7a3e865"
+by = "mira"
+on = "2025-11-03"
+```
+
+The hash is that of the meaning of the new specs, so an approval ends with the next change of them, but not with a change of comments or places.
 
 ## Testing
 
 - **Containment** (keeps *proved* right): random trees with random styles are laid out by `mosaic_layout`; the resulting boxes, put into the constraints, must satisfy them, for known texts and for texts of unknown width. Random functions run in the reference evaluator of `mosaic_ir`; what they give, change, and where they stop must be among what the model allows. Same for steps against the state graph.
 - **Agreement**: a *proved* assertion must hold in random runs of the component (150 per assertion by default, any number on request), and a *refuted* one comes with a replay that fails. Answers about random functions are compared with the reference evaluator.
 - **Precision**: about 180 assertions on hand-made components, each with the answer that a person would give. *unknown* there is a failure, unless a person would say so too.
+- **Kernels**: the simplifying graph, its columns, the normal form, the bits that a part depends on, circuits and the search are each compared with trying all inputs of random calculations. The checker of proofs gets wrong ones. Runs of random functions are compared with the reference evaluator, and the graph for all inputs with single runs. Each function of `Lanes` is compared with the table in the specification. Every kernel of the examples gets mistakes, and each has to be found.
 - **Speed**: `InviteRow` with its five assertions in under 10 ms, any component in the library with `fits` in under 100 ms.

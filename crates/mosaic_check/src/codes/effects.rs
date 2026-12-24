@@ -229,7 +229,7 @@ component Double {
     error(
         "service.cycle",
         "The services need each other to begin",
-        "To make the first value of one, the other has to be there already, and the other way round. Give one of them a first value that needs nobody, and ask later, in a function.",
+        "A service gets all others that it uses before its own first values. If two use each other, neither can be the first. Move what both need into a third one, or pass it as an argument.",
         r#"
 service left {
   consume right
@@ -279,36 +279,37 @@ service FakePayments for payments {
         "Nobody provides the service",
         "The service has functions without a body, so it only works with an implementation, and none is given on the way to this place. Provide one in the `app`, or around the views that need it: `provide payments = ShopPayments() { … }`.",
         r#"
-service greeting {
-  func text(name: string) -> string
+service payments {
+  func charge(cents: int)
 }
 
-component Hello {
-  consume greeting
-  Text(greeting.text("Ana"))
+component Pay {
+  consume payments
+  Button(on click => payments.charge(900)) { "Pay" }
 }
 
-app Greeter {
-  window Main(title: "Hello") { Hello() }
+app Shop {
+  window Main(title: "Shop") { Pay() }
 }
 "#,
         r#"
-service greeting {
-  func text(name: string) -> string
+service payments {
+  func charge(cents: int)
 }
 
-service GermanGreeting for greeting {
-  func text(name: string) -> string = "Hallo, $name"
+service ShopPayments for payments {
+  state total = 0
+  func charge(cents: int) { total += cents }
 }
 
-component Hello {
-  consume greeting
-  Text(greeting.text("Ana"))
+component Pay {
+  consume payments
+  Button(on click => payments.charge(900)) { "Pay" }
 }
 
-app Greeter {
-  provide greeting = GermanGreeting()
-  window Main(title: "Hello") { Hello() }
+app Shop {
+  provide payments = ShopPayments()
+  window Main(title: "Shop") { Pay() }
 }
 "#,
     ),

@@ -161,6 +161,18 @@ impl<'a> Body<'_, 'a> {
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Dim(dim)) => {
                 self.number_to_dimension(diagnostic, dim, target, &text, &object, span)
             }
+            (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Enum(..) | Ty::Struct(..))
+                if self.fits(TypeTable::PX, target) =>
+            {
+                let px = TypeTable::PX;
+                self.number_to_dimension(diagnostic, Dim::Px, px, &text, &object, span)
+            }
+            (Ty::Str, _) if let Some(bare) = self.without_quotes(&text, target) => replace(
+                diagnostic,
+                FixStatus::Certain,
+                "write it without quotes".into(),
+                bare,
+            ),
             (Ty::Dim(_), Ty::Float | Ty::Int(IntTy::I32)) => {
                 let unit = unit_word(base);
                 let number = format!("{object} / {unit}");
@@ -174,7 +186,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 replace(diagnostic, FixStatus::Likely, title, new)
             }
-            (_, Ty::Str) if self.c.is_describable(base, &self.env) => {
+            (_, Ty::Str | Ty::View) if self.c.is_describable(base, &self.env) => {
                 let plain = text.chars().all(|c| c.is_alphanumeric() || c == '_')
                     && text.starts_with(|c: char| c.is_lowercase());
                 let new = if plain {
@@ -192,15 +204,30 @@ impl<'a> Body<'_, 'a> {
                     new,
                 )
             }
+            (Ty::Enum(id, _), _) if self.c.is_load(id) => {
+                let note = self.how_to_read(span);
+                diagnostic.note(note)
+            }
             (Ty::Str, Ty::Int(_) | Ty::Float) => diagnostic.note(format!(
                 "`{name}.parse({text})` reads a number, and gives `none` for other texts"
             )),
-            (_, Ty::List(item)) if self.fits(from, item) => replace(
-                diagnostic,
-                FixStatus::Likely,
-                "make a list with this one item".into(),
-                format!("[{text}]"),
-            ),
+            (_, Ty::List(item)) if self.fits(from, item) => {
+                let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
+                if let Some(before) = before.strip_suffix("append(")
+                    && before.ends_with('.')
+                {
+                    let word = Span::new(span.file, before.len() as u32, span.start - 1);
+                    return diagnostic
+                        .note("`append` adds all items of another list")
+                        .fix(FixStatus::Certain, "add one item with `push`", word, "push");
+                }
+                replace(
+                    diagnostic,
+                    FixStatus::Likely,
+                    "make a list with this one item".into(),
+                    format!("[{text}]"),
+                )
+            }
             (Ty::List(a), Ty::List(b)) if self.fits(a, b) => {
                 let item = self.show(b);
                 match (self.c.kind(a), self.c.kind(b)) {
@@ -242,6 +269,28 @@ impl<'a> Body<'_, 'a> {
             }),
             _ => diagnostic,
         }
+    }
+
+    /// The literal in a text such as `"10px"` or `"#ff0000"`, if one of its type fits.
+    fn without_quotes(&mut self, text: &str, to: TyId) -> Option<String> {
+        let bare = text.strip_prefix('"')?.strip_suffix('"')?;
+        let ty = if let Some(digits) = bare.strip_prefix('#') {
+            let is_color = matches!(digits.len(), 3 | 4 | 6 | 8)
+                && digits.chars().all(|c| c.is_ascii_hexdigit());
+            is_color.then_some(TypeTable::COLOR)?
+        } else {
+            let at = bare.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+            bare[..at].parse::<f64>().ok()?;
+            match &bare[at..] {
+                "px" => TypeTable::PX,
+                "fr" => TypeTable::FR,
+                "deg" => TypeTable::DEG,
+                "ms" | "s" | "min" | "h" => TypeTable::DURATION,
+                "%" | "x" => TypeTable::RATIO,
+                _ => return None,
+            }
+        };
+        self.fits(ty, to).then(|| bare.to_string())
     }
 
     fn number_to_dimension(

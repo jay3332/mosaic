@@ -84,11 +84,6 @@ impl Sheet {
         self.rules.extend(stronger.rules);
     }
 
-    /// Adds rules, which win over everything that is there.
-    pub fn add_rules(&mut self, rules: Vec<Rule>) {
-        self.rules.extend(rules);
-    }
-
     /// Makes everything depend on a condition.
     pub fn when(self, cond: &StyleCond) -> Self {
         let mut rules = Vec::with_capacity(self.rules.len() + 1);

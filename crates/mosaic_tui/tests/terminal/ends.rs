@@ -424,6 +424,58 @@ fn resizes() {
     assert!(resize(60, 20).contains("Water the"));
 }
 
+/// What people do with a mouse, and with text that they copy.
+#[test]
+fn mouse_and_clipboard() {
+    let mut session = Session::start("tasks", &[], (90, 26));
+    session.wait_for("Water the plants");
+    let find = |session: &Session, words: &str| {
+        let found = session.terminal.find(words);
+        found.unwrap_or_else(|| panic!("no {words:?} in\n{}", session.terminal.text()))
+    };
+    let mut mouse = |session: &mut Session, button: u32, times: usize, words: &str| {
+        let (x, y) = find(session, words);
+        let (x, y) = (x + 2, y + 1);
+        for _ in 0..times {
+            let up = if button < 64 {
+                format!("\x1b[<{button};{x};{y}m")
+            } else {
+                String::new()
+            };
+            session.type_in(format!("\x1b[<{button};{x};{y}M{up}").as_bytes());
+        }
+    };
+    mouse(&mut session, 0, 1, "Book the train");
+    let (x, y) = find(&session, "Book the train");
+    let row = |session: &Session, y: usize| session.terminal.cell(x, y).pen.bg;
+    assert_ne!(row(&session, y), row(&session, y + 1), "it isn't selected");
+    // The wheel moves the text at the right.
+    assert!(session.terminal.find("Everything about it").is_some());
+    mouse(&mut session, 65, 1, "lines as it takes");
+    session.wait_until("a scrolled text", |t| t.find("Everything about it").is_none());
+    mouse(&mut session, 64, 3, "This text is longer");
+    session.wait_for("Everything about it");
+    // A double click selects a word, which is copied.
+    mouse(&mut session, 0, 1, "What is there");
+    session.type_in("one zwölf three".as_bytes());
+    mouse(&mut session, 0, 2, "zwölf");
+    session.type_in(b"\x03");
+    session.wait_until("a copied word", |t| t.clipboard == "zwölf".as_bytes());
+    // It is pasted over all of it. The terminal doesn't tell what is on its clipboard, but the program knows.
+    session.type_in(b"\x01\x16");
+    let start = Instant::now();
+    while session.terminal.find("one").is_some() {
+        session.pump(Duration::from_millis(100));
+        assert!(start.elapsed() < Duration::from_secs(30), "nothing was pasted");
+    }
+    session.wait_for("▏ zwölf");
+    // With nothing to copy, the same key ends the program.
+    std::thread::sleep(Duration::from_millis(1100));
+    session.type_in(b"\x03");
+    assert!(session.end().success());
+    session.is_clean();
+}
+
 /// A terminal that says nothing at all, and one that calls itself dumb.
 #[test]
 fn silent_and_dumb() {

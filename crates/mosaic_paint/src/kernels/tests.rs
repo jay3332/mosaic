@@ -505,12 +505,7 @@ fn sampling_is_bilinear() {
 }
 
 /// Lines with their pixels interleaved the way a kernel wants them, and the result put back into order.
-fn blurred(
-    k: &Kernels,
-    lines: &[Vec<u32>],
-    n: usize,
-    run: impl Fn(&Kernels, &[u32], &mut [u32], usize),
-) -> Vec<Vec<u32>> {
+fn blurred(k: &Kernels, lines: &[Vec<u32>], n: usize, weights: &Weights) -> Vec<Vec<u32>> {
     lines
         .chunks_exact(k.lines())
         .flat_map(|group| {
@@ -518,8 +513,9 @@ fn blurred(
                 .flat_map(|i| group.iter().map(move |l| l[i]))
                 .collect();
             let stride = k.lines() + 3;
+            let mut wide = vec![0; 2 * interleaved.len()];
             let mut out = vec![0; n * stride];
-            run(k, &interleaved, &mut out, stride);
+            k.weigh_lines(&interleaved, &mut wide, &mut out, stride, n, weights);
             (0..k.lines())
                 .map(|l| (0..n).map(|i| out[i * stride + l]).collect())
                 .collect::<Vec<_>>()
@@ -531,98 +527,59 @@ fn blurred(
 fn blurs_match_the_definition() {
     let mut random = Random::new(70);
     for (n, _) in shapes().filter(|s| s.0 > 0) {
-        for sigma in [2.5, 3.0, 7.7, 11.1, 16.0] {
-            let plan = BoxPlan::new(sigma);
-            let reach = plan.reach();
-            let lines: Vec<Vec<u32>> = (0..2)
-                .map(|_| (0..n + 2 * reach).map(|_| random.premultiplied()).collect())
-                .collect();
-            let weights = combined(&plan);
-            let total: u64 = weights.iter().sum();
-            let expected: Vec<Vec<u32>> = lines
-                .iter()
-                .map(|line| {
-                    line.windows(weights.len())
-                        .map(|w| {
-                            pixel(std::array::from_fn(|c| {
-                                let sum: u64 = w
-                                    .iter()
-                                    .zip(&weights)
-                                    .map(|(&p, w)| u64::from(channels(p)[c]) * w)
-                                    .sum();
-                                ((sum * 2 + total) / (total * 2)) as u32
-                            }))
+        for reach in [0, 1, 2, 7, 18, Weights::MAX_REACH] {
+            let sigma = reach.max(1) as f64 / 3.0;
+            let weight = |x: usize| (-0.5 * (x as f64 / sigma).powi(2)).exp();
+            let weights = Weights::new(reach, weight);
+            assert_eq!(weights.reach(), reach);
+            // A line of anything, and one that is all white and black.
+            let lines: Vec<Vec<u32>> = (0..8)
+                .map(|i| {
+                    (0..n + 2 * reach)
+                        .map(|_| match i % 2 {
+                            0 => random.premultiplied(),
+                            _ => [0, u32::MAX][random.below(2) as usize],
                         })
                         .collect()
                 })
                 .collect();
-            let reference = blurred(&SCALAR, &lines, n, |k, line, dst, stride| {
-                k.blur_lines(line, dst, stride, n, &plan);
+            let around: Vec<f64> = (0..=2 * reach).map(|i| weight(i.abs_diff(reach))).collect();
+            let sum: f64 = around.iter().sum();
+            let expected = lines.iter().flat_map(|line| {
+                line.windows(around.len()).map(|w| {
+                    std::array::from_fn::<f64, 4, _>(|c| {
+                        let products = w.iter().zip(&around);
+                        products
+                            .map(|(&p, w)| f64::from(channels(p)[c]) * w / sum)
+                            .sum()
+                    })
+                })
             });
-            for (a, b) in reference.iter().flatten().zip(expected.iter().flatten()) {
-                let (a, b) = (channels(*a), channels(*b));
-                // The scale is rounded, so exact halves may go the other way.
-                assert!((0..4).all(|c| a[c].abs_diff(b[c]) <= 1 && a[c] <= a[3]));
+            let reference = blurred(&SCALAR, &lines, n, &weights);
+            for (is, expected) in reference.iter().flatten().zip(expected) {
+                let is = channels(*is);
+                for (is, expected) in is.into_iter().zip(expected) {
+                    assert!((f64::from(is) - expected).abs() < 0.62, "{is} {expected}");
+                }
+                assert!(is.iter().all(|c| *c <= is[3]));
             }
             for k in vectors() {
-                let out = blurred(k, &lines, n, |k, line, dst, stride| {
-                    k.blur_lines(line, dst, stride, n, &plan);
-                });
-                assert_eq!(out, reference, "{} {n} {sigma}", k.name());
+                assert_eq!(blurred(k, &lines, n, &weights), reference, "{}", k.name());
             }
         }
-        let weights: Vec<f32> = (0..1 + 2 * random.below(5))
-            .map(|_| random.range(0.0, 0.3))
-            .collect();
-        let lines: Vec<Vec<u32>> = (0..2)
-            .map(|_| {
-                (0..n + weights.len())
-                    .map(|_| random.premultiplied())
-                    .collect()
-            })
-            .collect();
-        let run = |k: &Kernels| {
-            blurred(k, &lines, n, |k, line, dst, stride| {
-                k.weigh_lines(line, dst, stride, n, &weights);
-            })
-        };
-        let reference = run(&SCALAR);
-        for k in vectors() {
-            assert_eq!(run(k), reference, "{} {n}", k.name());
-        }
     }
-}
-
-/// The weights of three box filters after one another, as one filter.
-fn combined(plan: &BoxPlan) -> Vec<u64> {
-    let mut weights = vec![1];
-    for size in plan.sizes {
-        let mut next = vec![0; weights.len() + size - 1];
-        for (i, w) in weights.iter().enumerate() {
-            next[i..i + size].iter_mut().for_each(|v| *v += w);
-        }
-        weights = next;
-    }
-    weights
 }
 
 #[test]
-fn boxes_come_close_to_a_gaussian() {
-    for i in 0..=135 {
-        let sigma = 2.5 + 0.1 * f64::from(i);
-        let plan = BoxPlan::new(sigma as f32);
-        let weights = combined(&plan);
-        assert_eq!(weights.len(), 2 * plan.reach() + 1);
-        let total: u64 = weights.iter().sum();
-        // Compared as blurred edges, which is what people see: the difference is a few levels at most.
-        let (mut edge, mut ideal) = (0.0, 0.0);
-        for (x, &w) in (-(plan.reach() as i32)..).zip(&weights) {
-            edge += w as f64 / total as f64;
-            for step in 0..16 {
-                let x = (f64::from(x) - 0.5 + (f64::from(step) + 0.5) / 16.0) / sigma;
-                ideal += (-x * x / 2.0).exp() / (sigma * std::f64::consts::TAU.sqrt()) / 16.0;
+fn blurs_keep_even_colors() {
+    for reach in 0..=Weights::MAX_REACH {
+        // Also weights that are far from a gaussian.
+        for slope in [0.0, 0.05, 3.0] {
+            let weights = Weights::new(reach, |x| (-slope * x as f64).exp());
+            for v in 0..=255 {
+                let line = vec![v * 0x0101_0101; 1 + 2 * reach];
+                assert_eq!(blurred(&SCALAR, &[line], 1, &weights), [[v * 0x0101_0101]]);
             }
-            assert!((edge - ideal).abs() < 0.026, "{sigma} {x}: {edge} {ideal}");
         }
     }
 }

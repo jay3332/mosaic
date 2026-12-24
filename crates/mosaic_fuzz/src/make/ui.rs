@@ -1,4 +1,5 @@
-//! Programs with an interface: components, services, contexts, tasks, and a script of what somebody does with them.
+//! Programs with an interface: components, services, contexts, tasks, and a script of what somebody
+//! does with them.
 
 use super::{Case, Gen, Local, prediction};
 use crate::ast::*;
@@ -33,13 +34,19 @@ impl Gen {
     /// Something for people to read.
     fn label(&mut self) -> Expr {
         if self.chance(45) {
-            const WORDS: &[&str] = &["Add", "Save", "Next", "Open", "Remove", "Up", "Down", "More", "Go"];
+            const WORDS: &[&str] = &[
+                "Add", "Save", "Next", "Open", "Remove", "Up", "Down", "More", "Go",
+            ];
             return Expr::text(self.rng.pick(WORDS));
         }
         let word = *self.rng.pick(&["at", "is", "now", "with", "of"]);
-        let ty = self.matching_type(|g, t| g.is_describable(t) && !matches!(t, Type::Str | Type::Char));
+        let ty =
+            self.matching_type(|g, t| g.is_describable(t) && !matches!(t, Type::Str | Type::Char));
         let value = self.alone_of(&ty, 1);
-        Expr::new(Kind::Interpolation(vec![Piece::Text(format!("{word} ")), Piece::Value(value)]), Type::Str)
+        Expr::new(
+            Kind::Interpolation(vec![Piece::Text(format!("{word} ")), Piece::Value(value)]),
+            Type::Str,
+        )
     }
 
     fn view(&mut self, depth: u32) -> View {
@@ -57,7 +64,10 @@ impl Gen {
             n(is_open, 7),
             n(is_open, 9),
             3,
-            n(is_open && (!self.contexts.is_empty() || !self.implementations.is_empty()), 6),
+            n(
+                is_open && (!self.contexts.is_empty() || !self.implementations.is_empty()),
+                6,
+            ),
             n(self.around.as_ref().is_some_and(|a| !a.loads.is_empty()), 8),
             2,
         ]);
@@ -69,17 +79,31 @@ impl Gen {
                     args.push((Some("disabled"), NodeArg::Value(self.expr(&Type::Bool, 1))));
                 }
                 let body = self.reaction(3, true);
-                let handler = Handler { event: EventName::Library("click"), params: Vec::new(), body };
+                let handler = Handler {
+                    event: EventName::Library("click"),
+                    params: Vec::new(),
+                    body,
+                };
                 let children = Some(vec![View::Text(label)]);
-                View::Node(Node { name: "Button", args, handlers: vec![handler], children })
+                View::Node(Node {
+                    name: "Button",
+                    args,
+                    handlers: vec![handler],
+                    children,
+                })
             }
             2 => self.toggle(),
             3 => self.text_field(),
             4 => {
                 let name = *self.rng.pick(&["Column", "Row", "Column", "Box", "Card"]);
-                let args = self.look_args();
+                let args = self.look_args(matches!(name, "Column" | "Row"));
                 let children = Some(self.view_block(depth - 1));
-                View::Node(Node { name, args, handlers: Vec::new(), children })
+                View::Node(Node {
+                    name,
+                    args,
+                    handlers: Vec::new(),
+                    children,
+                })
             }
             5 => {
                 let part = *self.rng.pick(&components);
@@ -100,15 +124,23 @@ impl Gen {
             11 => {
                 let text = self.label();
                 let level = Expr::int(self.rng.range(1, 3));
-                let args = vec![(None, NodeArg::Value(text)), (Some("level"), NodeArg::Value(level))];
-                View::Node(Node { name: "Heading", args, handlers: Vec::new(), children: None })
+                let args = vec![
+                    (None, NodeArg::Value(text)),
+                    (Some("level"), NodeArg::Value(level)),
+                ];
+                View::Node(Node {
+                    name: "Heading",
+                    args,
+                    handlers: Vec::new(),
+                    children: None,
+                })
             }
             _ => View::Text(self.interpolation(2)),
         }
     }
 
     /// Arguments that have no influence on what is printed.
-    pub(super) fn look_args(&mut self) -> Vec<(Option<&'static str>, NodeArg)> {
+    pub(super) fn look_args(&mut self, has_gap: bool) -> Vec<(Option<&'static str>, NodeArg)> {
         const LOOKS: &[(&str, &str)] = &[
             ("background", "color.surface"),
             ("gap", "space.md"),
@@ -125,33 +157,56 @@ impl Gen {
         if !self.has.looks {
             return Vec::new();
         }
-        let mut all = LOOKS.to_vec();
+        let mut all: Vec<_> = LOOKS.iter().filter(|(name, _)| has_gap || *name != "gap").copied().collect();
         self.rng.shuffle(&mut all);
         let count = self.rng.below(3);
         all.truncate(count);
-        all.into_iter().map(|(name, text)| (Some(name), NodeArg::Raw(text.into()))).collect()
+        all.into_iter()
+            .map(|(name, text)| (Some(name), NodeArg::Raw(text.into())))
+            .collect()
     }
 
     /// A state that can be bound, of a type.
     fn bindable(&mut self, ty: &Type) -> Option<Place> {
-        let all: Vec<Local> = self.locals().filter(|l| l.is_member && l.is_var).cloned().collect();
+        let all: Vec<Local> = self
+            .locals()
+            .filter(|l| l.is_member && l.is_var)
+            .cloned()
+            .collect();
         let mut found = Vec::new();
         for local in all {
             let root = Root::State(local.id);
             if local.ty == *ty {
-                found.push(Place { root, path: Vec::new(), ty: ty.clone() });
+                found.push(Place {
+                    root,
+                    path: Vec::new(),
+                    ty: ty.clone(),
+                });
             } else if let Type::Named(def, args) = &local.ty
                 && let Shape::Struct(fields) = &self.p.types[*def].shape
             {
-                let given: Vec<_> = self.p.types[*def].params.iter().copied().zip(args.iter().cloned()).collect();
+                let given: Vec<_> = self.p.types[*def]
+                    .params
+                    .iter()
+                    .copied()
+                    .zip(args.iter().cloned())
+                    .collect();
                 for (i, field) in fields.iter().enumerate() {
                     if field.ty.with(&given) == *ty {
-                        found.push(Place { root, path: vec![Step::Field(*def, i)], ty: ty.clone() });
+                        found.push(Place {
+                            root,
+                            path: vec![Step::Field(*def, i)],
+                            ty: ty.clone(),
+                        });
                     }
                 }
             }
         }
-        if found.is_empty() { None } else { Some(self.rng.pick(&found).clone()) }
+        if found.is_empty() {
+            None
+        } else {
+            Some(self.rng.pick(&found).clone())
+        }
     }
 
     fn toggle(&mut self) -> View {
@@ -167,7 +222,11 @@ impl Gen {
 
     fn control(&mut self, name: &'static str, label: Expr, prop: &'static str, ty: Type) -> View {
         let mut args = vec![(Some("label"), NodeArg::Value(label))];
-        let place = if self.chance(75) { self.bindable(&ty) } else { None };
+        let place = if self.chance(75) {
+            self.bindable(&ty)
+        } else {
+            None
+        };
         let mut handlers = Vec::new();
         if let Some(place) = place.filter(|_| self.has.bindings) {
             args.push((Some(prop), NodeArg::Bind(place)));
@@ -182,7 +241,12 @@ impl Gen {
         if name == "TextField" && self.chance(30) {
             args.push((Some("placeholder"), NodeArg::Value(Expr::text("type here"))));
         }
-        View::Node(Node { name, args, handlers, children: None })
+        View::Node(Node {
+            name,
+            args,
+            handlers,
+            children: None,
+        })
     }
 
     fn change_handler(&mut self, ty: Type) -> Handler {
@@ -194,7 +258,11 @@ impl Gen {
                 body.push(Stmt::Assign(place, None, Expr::var(id, ty)));
             }
             body.extend(g.reaction(1, false));
-            Handler { event: EventName::Library("change"), params: vec![Some(id)], body }
+            Handler {
+                event: EventName::Library("change"),
+                params: vec![Some(id)],
+                body,
+            }
         })
     }
 
@@ -203,23 +271,31 @@ impl Gen {
         let mut props = Vec::new();
         let mut handlers = Vec::new();
         let mut bound = None;
-        let mut is_named = false;
         for (i, field) in of.props.iter().enumerate() {
             if field.ty == Type::View {
                 continue;
             }
             let event = crate::machine::bound_event(&self.p, part, i);
-            let place = if event.is_some() && self.chance(70) { self.bindable(&field.ty) } else { None };
+            let place = if event.is_some() && self.chance(70) {
+                self.bindable(&field.ty)
+            } else {
+                None
+            };
             if let Some(place) = place {
                 bound = event;
-                props.push(Prop { prop: i, named: true, value: PropValue::Bind(place) });
-                is_named = true;
+                props.push(Prop {
+                    prop: i,
+                    named: true,
+                    value: PropValue::Bind(place),
+                });
             } else if field.default.is_none() || self.chance(50) {
                 let value = self.expr(&field.ty, 2);
-                is_named |= self.chance(75);
-                props.push(Prop { prop: i, named: is_named, value: PropValue::Value(value) });
-            } else {
-                is_named = true;
+                props.push(Prop {
+                    prop: i,
+                    // Only the first one that is declared may be without its name.
+                    named: i > 0 || self.chance(75),
+                    value: PropValue::Value(value),
+                });
             }
         }
         for (i, event) in of.events.iter().enumerate() {
@@ -234,15 +310,30 @@ impl Gen {
                         Some(id)
                     })
                     .collect();
-                let count = if g.chance(80) { params.len() } else { g.rng.below(params.len() + 1) };
+                let count = if g.chance(80) {
+                    params.len()
+                } else {
+                    g.rng.below(params.len() + 1)
+                };
                 g.scopes.last_mut().expect("a block").truncate(count);
                 let body = g.reaction(2, true);
-                Handler { event: EventName::Own(i), params: params[..count].to_vec(), body }
+                Handler {
+                    event: EventName::Own(i),
+                    params: params[..count].to_vec(),
+                    body,
+                }
             }));
         }
         let has_slot = of.props.iter().any(|p| p.ty == Type::View);
-        let children = (has_slot && self.chance(80)).then(|| self.view_block(depth.saturating_sub(1)));
-        View::Use(Use { part, props, handlers, extra: Vec::new(), children })
+        let children =
+            (has_slot && self.chance(80)).then(|| self.view_block(depth.saturating_sub(1)));
+        View::Use(Use {
+            part,
+            props,
+            handlers,
+            extra: Vec::new(),
+            children,
+        })
     }
 
     pub(super) fn branches(&mut self, depth: u32) -> View {
@@ -255,7 +346,11 @@ impl Gen {
                 views.push(g.view_block(inner));
                 Block::new()
             });
-            let arms = arms.into_iter().zip(views).map(|(arm, views)| (arm.pat, arm.guard, views)).collect();
+            let arms = arms
+                .into_iter()
+                .zip(views)
+                .map(|(arm, views)| (arm.pat, arm.guard, views))
+                .collect();
             return View::Match(value, arms);
         }
         self.scoped(|g| {
@@ -281,7 +376,11 @@ impl Gen {
             } else {
                 let ty = g.matching_type(|g, t| g.is_equatable(t));
                 let key = g.alone_of(&ty, 1);
-                if crate::walk::uses(&key).contains(&id) || !g.is_equatable(&item) { key } else { read }
+                if crate::walk::uses(&key).contains(&id) || !g.is_equatable(&item) {
+                    key
+                } else {
+                    read
+                }
             };
             let views = g.view_block(depth - 1);
             View::For(Pat::Name(id), list, Some(key), views)
@@ -294,7 +393,9 @@ impl Gen {
         let inner = depth.saturating_sub(1);
         if which < self.contexts.len() {
             let context = self.contexts[which];
-            let PartKind::Context(ty, _) = self.p.parts[context].kind.clone() else { unreachable!("a context") };
+            let PartKind::Context(ty, _) = self.p.parts[context].kind.clone() else {
+                unreachable!("a context")
+            };
             let value = self.expr(&ty, 2);
             return View::Provide(context, Provided::Value(value), self.view_block(inner));
         }
@@ -303,7 +404,11 @@ impl Gen {
             .filter(|(_, p)| p.default.is_none())
             .map(|(prop, field)| {
                 let value = self.expr(&field.ty, 1);
-                Prop { prop, named: true, value: PropValue::Value(value) }
+                Prop {
+                    prop,
+                    named: true,
+                    value: PropValue::Value(value),
+                }
             })
             .collect();
         View::Provide(of, Provided::Service(part, props), self.view_block(inner))
@@ -314,9 +419,15 @@ impl Gen {
         let loads = self.around.as_ref().expect("a part").loads.clone();
         let (id, ty) = self.rng.pick(&loads).clone();
         let load = Expr::new(Kind::Member(id), ty.clone());
-        let Type::Named(_, args) = &ty else { unreachable!("a load") };
+        let Type::Named(_, args) = &ty else {
+            unreachable!("a load")
+        };
         let mut arms = Vec::new();
-        arms.push((Pat::Case(LOAD, LOADING, None), None, vec![View::Text(Expr::text("loading"))]));
+        arms.push((
+            Pat::Case(LOAD, LOADING, None),
+            None,
+            vec![View::Text(Expr::text("loading"))],
+        ));
         let mut arm = |g: &mut Self, case: usize, ty: &Type| {
             g.scoped(|g| {
                 let id = g.name();
@@ -326,7 +437,11 @@ impl Gen {
                 if g.chance(30) {
                     views.extend(g.view_block(0));
                 }
-                arms.push((Pat::Case(LOAD, case, Some(vec![Pat::Name(id)])), None, views));
+                arms.push((
+                    Pat::Case(LOAD, case, Some(vec![Pat::Name(id)])),
+                    None,
+                    views,
+                ));
             });
         };
         if !matches!(args[1], Type::Text(_)) {
@@ -369,18 +484,27 @@ impl Gen {
         let items = &mut self.p.items;
         self.rng.shuffle(items);
         let mut script = self.script(app);
-        if self.has.scenes && self.chance(30) {
+        if self.has.scenes && self.chance(40) {
             let count = self.rng.below(size + 1) + 1;
             self.show_scenes(app, count, &mut script);
         }
         let expected = prediction(&self.p, app, &script);
-        Case { program: std::mem::take(&mut self.p), app, main: None, script, expected }
+        Case {
+            program: std::mem::take(&mut self.p),
+            app,
+            main: None,
+            script,
+            expected,
+        }
     }
 
-    /// Puts parts without a prediction into the program, and what is done with them into its script.
+    /// Puts parts without a prediction into the program, and what is done with them into its
+    /// script.
     fn show_scenes(&mut self, app: usize, count: usize, script: &mut Vec<Action>) {
         let (items, calls, steps) = self.add_scenes(count);
-        self.p.items.extend(items.into_iter().map(|text| Item::Raw(text.into())));
+        self.p
+            .items
+            .extend(items.into_iter().map(|text| Item::Raw(text.into())));
         let views = innermost(&mut self.p.parts[app].root);
         for call in calls {
             let at = self.rng.below(views.len() + 1);
@@ -408,11 +532,17 @@ impl Gen {
             if !is_known {
                 break;
             }
-            let Some(action) = self.action(&eval) else { continue };
+            let Some(action) = self.action(&eval) else {
+                continue;
+            };
             is_known = eval.act(&action).is_ok();
             script.push(action);
             if self.chance(75) {
-                script.push(if self.chance(75) { Action::Text } else { Action::Spoken });
+                script.push(if self.chance(75) {
+                    Action::Text
+                } else {
+                    Action::Spoken
+                });
             }
         }
         script
@@ -428,20 +558,28 @@ impl Gen {
             }
             let at = g.rng.below(all.len());
             let same = all.iter().filter(|i| i.label == all[at].label).count();
-            let is_plain = same == 1 && !all[at].label.is_empty() && all[at].label.trim() == all[at].label;
+            let is_plain =
+                same == 1 && !all[at].label.is_empty() && all[at].label.trim() == all[at].label;
             Some(if is_plain && g.chance(80) {
                 Action::Click(role, all[at].label.clone())
             } else {
                 Action::ClickAt(role, at)
             })
         };
-        match self.rng.weighted([12, 3, 3, 5, if has_timers { 8 } else { 0 }, 1]) {
+        match self
+            .rng
+            .weighted([12, 3, 3, 5, if has_timers { 8 } else { 0 }, 1])
+        {
             0 => click(self, "button"),
             1 => click(self, "checkbox"),
             2 => click(self, "switch"),
             3 => {
                 let all: Vec<_> = items.iter().filter(|i| i.role == "text_field").collect();
-                let one = if all.is_empty() { return None } else { all[self.rng.below(all.len())] };
+                let one = if all.is_empty() {
+                    return None;
+                } else {
+                    all[self.rng.below(all.len())]
+                };
                 let is_only = all.iter().filter(|i| i.label == one.label).count() == 1;
                 if !is_only || one.label.trim() != one.label || one.label.is_empty() {
                     return None;
@@ -452,7 +590,11 @@ impl Gen {
                     Action::Value(one.label.clone())
                 })
             }
-            4 => Some(Action::Advance(*self.rng.pick(&[0.0, 1.0, 5.0, 10.0, 15.0, 20.0, 50.0, 100.0, 1000.0]))),
+            4 => {
+                Some(Action::Advance(*self.rng.pick(&[
+                    0.0, 1.0, 5.0, 10.0, 15.0, 20.0, 50.0, 100.0, 1000.0,
+                ])))
+            }
             _ => {
                 let width = f64::from(self.rng.below(12) as u32 * 100 + 200);
                 Some(Action::Resize(width, 700.0))
@@ -468,7 +610,10 @@ fn innermost(views: &mut Vec<View>) -> &mut Vec<View> {
         return views;
     }
     match &mut views[0] {
-        View::Node(Node { children: Some(inside), .. }) => innermost(inside),
+        View::Node(Node {
+            children: Some(inside),
+            ..
+        }) => innermost(inside),
         _ => unreachable!("it was looked at above"),
     }
 }

@@ -1,0 +1,342 @@
+//! A view in one state: the values that its properties have there, and their text.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use mosaic_abi::PropId;
+use mosaic_ir::style::Constant;
+use mosaic_ir::{Expr, TokenId};
+
+use super::length::Length;
+use super::rules::Place;
+use super::slot::{Format, Kinds, Part, Reading, Test, kinds, test};
+use super::text::number;
+use super::theme::Themes;
+use super::value::{self, bare, case, float, positive};
+use super::when::Marker;
+
+/// The value of a property.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Val {
+    Const(Rc<Constant>),
+    /// The token of the theme in use.
+    Token(TokenId),
+    /// What the program computes.
+    Slot {
+        owner: Marker,
+        slot: u8,
+        /// What it is, for properties for which that matters.
+        test: Option<Test>,
+        /// A number stands for itself and not for the case of an enum that holds one.
+        plain: bool,
+    },
+}
+
+/// A text that isn't known yet: which custom property or inline style it will be.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Hole {
+    Token(TokenId, Reading),
+    Slot(Marker, u8, Reading),
+    /// The name of `@keyframes` with this in them.
+    Keyframes(String),
+    /// The name of the elements that the width of this component is asked of.
+    Container(Marker),
+}
+
+/// The marks around the number of a hole in a text.
+pub(crate) const OPEN: char = '\u{e000}';
+pub(crate) const CLOSE: char = '\u{e001}';
+
+/// Reads values as text.
+pub(crate) struct Reader<'p> {
+    pub themes: Themes<'p>,
+    pub address: Rc<dyn Fn(&str) -> String + 'p>,
+    holes: RefCell<Vec<Hole>>,
+}
+
+impl<'p> Reader<'p> {
+    pub fn new(themes: Themes<'p>, address: Rc<dyn Fn(&str) -> String + 'p>) -> Self {
+        Self {
+            themes,
+            address,
+            holes: RefCell::default(),
+        }
+    }
+
+    pub fn hole(&self, number: usize) -> Hole {
+        self.holes.borrow()[number].clone()
+    }
+
+    pub fn mark(&self, hole: Hole) -> String {
+        let mut holes = self.holes.borrow_mut();
+        let number = holes.iter().position(|h| *h == hole).unwrap_or_else(|| {
+            holes.push(hole);
+            holes.len() - 1
+        });
+        format!("{OPEN}{number}{CLOSE}")
+    }
+
+    /// The text of a constant. `None` is unset.
+    pub fn constant(&self, e: &Expr, reading: &Reading) -> Option<String> {
+        reading.constant(e, &*self.address)
+    }
+
+    /// The text of a value, with a mark for what isn't known. `None` is unset.
+    pub fn text(&self, val: &Val, reading: Reading) -> Option<String> {
+        match val {
+            Val::Const(constant) => self.constant(constant.expr(), &reading),
+            Val::Token(id) => {
+                let mut texts = self.themes.modes.iter().map(|mode| {
+                    let value = self.themes.value(mode, *id)?;
+                    self.constant(value, &reading)
+                });
+                let first = texts.next().flatten();
+                if texts.all(|text| text == first) {
+                    return first;
+                }
+                Some(self.mark(Hole::Token(*id, reading)))
+            }
+            Val::Slot { owner, slot, .. } => Some(self.mark(Hole::Slot(*owner, *slot, reading))),
+        }
+    }
+
+    /// The number of a value that is the same in all themes.
+    fn known(&self, val: &Val, part: Part) -> Option<f64> {
+        match val {
+            Val::Const(constant) => Some(float(part.of(constant.expr()))),
+            Val::Token(id) => {
+                let values = self.themes.values(*id);
+                let mut numbers = values.iter().map(|e| float(part.of(e)));
+                let first = numbers.next()?;
+                numbers.all(|n| n.to_bits() == first.to_bits()).then_some(first)
+            }
+            Val::Slot { .. } => None,
+        }
+    }
+
+    /// What a value is, if that matters for its property.
+    fn test(&self, prop: PropId, val: &Val) -> Option<Test> {
+        let of = |e: &Expr| test(kinds(prop)?, e);
+        match val {
+            Val::Const(constant) => of(constant.expr()),
+            Val::Token(id) => of(self.themes.values(*id).first()?),
+            Val::Slot { test, .. } => *test,
+        }
+    }
+}
+
+/// What a view says about its content to the views around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Inside {
+    pub fills_x: bool,
+    pub fills_y: bool,
+    pub holds_scroll: bool,
+}
+
+/// How large a view is along one axis.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Size {
+    Auto,
+    Hug,
+    /// The weight, a number without a unit.
+    Fill(Length),
+    Px(Length),
+    /// The same part as a percentage, and as a number.
+    Part(Length, Length),
+}
+
+impl Size {
+    pub const fn is_own(&self) -> bool {
+        matches!(self, Self::Auto | Self::Hug)
+    }
+}
+
+/// Values of all properties.
+pub(crate) struct State<'a, 'p> {
+    pub read: &'a Reader<'p>,
+    pub values: Vec<Option<&'a Val>>,
+    /// What the content of the view does.
+    pub inside: Inside,
+    /// Whether a child fills the height. What the content of a scroll does is something else.
+    pub children_fill_y: bool,
+    pub place: Place,
+}
+
+impl<'a, 'p> State<'a, 'p> {
+    pub fn new(read: &'a Reader<'p>) -> Self {
+        Self {
+            read,
+            values: vec![None; PropId::ALL.len()],
+            inside: Inside::default(),
+            children_fill_y: false,
+            place: Place::default(),
+        }
+    }
+
+    pub fn set(&mut self, prop: PropId, val: Option<&'a Val>) {
+        self.values[prop as usize] = val;
+    }
+
+    pub fn get(&self, prop: PropId) -> Option<&'a Val> {
+        self.values[prop as usize]
+    }
+
+    pub fn part(&self, prop: PropId, part: Part, format: Format) -> Option<String> {
+        self.read.text(self.get(prop)?, Reading::new(part, format))
+    }
+
+    pub fn text(&self, prop: PropId, format: Format) -> Option<String> {
+        self.part(prop, Part::Whole, format)
+    }
+
+    pub fn has(&self, prop: PropId) -> bool {
+        self.get(prop).is_some()
+    }
+
+    pub fn test(&self, prop: PropId) -> Option<Test> {
+        self.read.test(prop, self.get(prop)?)
+    }
+
+    /// The number of an enum's case.
+    pub fn case(&self, prop: PropId) -> Option<u8> {
+        match self.test(prop)? {
+            Test::Case(case) => Some(case),
+            _ => None,
+        }
+    }
+
+    pub fn flag(&self, prop: PropId) -> bool {
+        self.test(prop) == Some(Test::True)
+    }
+
+    /// Whether a number is above 0.
+    pub fn is_positive(&self, prop: PropId) -> bool {
+        self.test(prop) == Some(Test::Positive)
+    }
+
+    fn measure(&self, val: &Val, part: Part, format: Format) -> Length {
+        match self.read.known(val, part) {
+            Some(v) if format == Format::Percent => Length::Part(positive(v)),
+            Some(v) => Length::Px(positive(v)),
+            None => {
+                let text = self.read.text(val, Reading::new(part, format));
+                text.map_or(Length::ZERO, Length::Text)
+            }
+        }
+    }
+
+    /// A length that isn't negative, 0 if it isn't set.
+    pub fn length(&self, prop: PropId) -> Length {
+        let measure = |val| self.measure(val, Part::Whole, Format::Px);
+        self.get(prop).map_or(Length::ZERO, measure)
+    }
+
+    /// A number that isn't negative, without a unit.
+    pub fn number(&self, prop: PropId) -> Option<Length> {
+        Some(self.measure(self.get(prop)?, Part::Whole, Format::Number))
+    }
+
+    /// `max_lines`
+    pub fn number_of_lines(&self) -> Option<Length> {
+        let val = self.get(PropId::MaxLines)?;
+        Some(match self.read.known(val, Part::Whole) {
+            Some(n) => Length::Px(n.clamp(1.0, 1000.0)),
+            None => Length::Text(self.text(PropId::MaxLines, Format::Count)?),
+        })
+    }
+
+    /// A length that can be missing.
+    pub fn limit(&self, prop: PropId) -> Option<Length> {
+        (self.test(prop)? == Test::Some).then(|| self.length(prop))
+    }
+
+    pub fn size(&self, prop: PropId) -> Size {
+        let Some(val) = self.get(prop) else {
+            return Size::Auto;
+        };
+        let plain = match val {
+            Val::Slot { plain, .. } => *plain,
+            Val::Const(constant) => case(constant.expr()).is_none(),
+            Val::Token(id) => {
+                let values = self.read.themes.values(*id);
+                values.first().is_some_and(|e| case(e).is_none())
+            }
+        };
+        let part = if plain { Part::Whole } else { Part::Payload };
+        match self.test(prop) {
+            Some(Test::Tag(1)) => Size::Hug,
+            Some(Test::Tag(2)) => Size::Fill(self.measure(val, part, Format::Number)),
+            Some(Test::Tag(3)) => Size::Px(self.measure(val, part, Format::Px)),
+            Some(Test::Tag(4)) => Size::Part(
+                self.measure(val, part, Format::Percent),
+                self.measure(val, part, Format::Number),
+            ),
+            _ => Size::Auto,
+        }
+    }
+
+    /// `size` of the data of an icon.
+    pub fn icon_size(&self) -> Length {
+        let data = self.get(PropId::Data);
+        data.map_or(Length::Px(24.0), |val| self.measure(val, Part::IconSize, Format::Px))
+    }
+
+    /// The columns of a grid, and how many there are if that is given.
+    pub fn columns(&self) -> Option<(String, Columns)> {
+        let val = self.get(PropId::Columns)?;
+        let text = self.read.text(val, Reading::new(Part::Whole, Format::Columns))?;
+        let known = |e: &Expr| match (case(e).map(|(case, _)| case), value::columns(e).1) {
+            (Some(1), _) => Columns::Fit,
+            (_, Some(n)) => Columns::Count(n),
+            _ => Columns::Unknown,
+        };
+        let columns = match val {
+            Val::Const(constant) => known(constant.expr()),
+            Val::Token(id) => {
+                let mut all: Vec<Columns> = self.read.themes.values(*id).iter().map(known).collect();
+                all.dedup();
+                if all.len() == 1 { all[0] } else { Columns::Unknown }
+            }
+            Val::Slot { test, .. } if *test == Some(Test::Tag(1)) => Columns::Fit,
+            Val::Slot { .. } => Columns::Unknown,
+        };
+        Some((text, columns))
+    }
+
+    /// Whether a column of a grid takes what is free.
+    pub fn columns_fill(&self) -> bool {
+        match self.get(PropId::Columns) {
+            Some(Val::Const(constant)) => value::columns_fill(constant.expr()),
+            Some(Val::Token(id)) => self.read.themes.values(*id).iter().any(value::columns_fill),
+            Some(Val::Slot { test, .. }) => *test != Some(Test::Fixed),
+            None => true,
+        }
+    }
+}
+
+/// What is known about the columns of a grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Columns {
+    Fit,
+    Count(u32),
+    /// The program knows it.
+    Unknown,
+}
+
+/// A number without a unit as text.
+pub(crate) fn plain(length: &Length) -> String {
+    match length {
+        Length::Px(v) => number(*v),
+        other => other.text(),
+    }
+}
+
+/// Whether a constant is there at all.
+pub(crate) fn is_none(e: &Expr) -> bool {
+    matches!(bare(e).kind, mosaic_ir::ExprKind::None)
+}
+
+/// Whether what a value is matters for the classes of a view.
+pub(crate) const fn matters(prop: PropId) -> Option<Kinds> {
+    kinds(prop)
+}

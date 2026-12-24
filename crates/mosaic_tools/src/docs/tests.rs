@@ -12,12 +12,18 @@ fn text(library: &Library, question: &str) -> String {
 /// The names of what a question finds.
 fn names(library: &Library, question: &str) -> Vec<String> {
     let docs = library.answer(question).unwrap();
-    docs.topics().iter().map(|topic| library.name(*topic)).collect()
+    docs.topics()
+        .iter()
+        .map(|topic| library.name(*topic))
+        .collect()
 }
 
 #[test]
 fn everything_with_other_words_exists() {
-    assert!(words::WORDS.is_sorted(), "`WORDS` is searched by halves, so it has to be sorted");
+    assert!(
+        words::WORDS.is_sorted(),
+        "`WORDS` is searched by halves, so it has to be sorted"
+    );
     let project = Project::new();
     let library = Library::new(&project);
     for (name, _) in words::WORDS {
@@ -80,7 +86,9 @@ fn questions_find_what_they_mean() {
     ] {
         let found = names(&library, question);
         if !found.iter().take(3).any(|name| name == expected) {
-            wrong.push(format!("{question:?} should find {expected}, but finds {found:?}"));
+            wrong.push(format!(
+                "{question:?} should find {expected}, but finds {found:?}"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -125,9 +133,20 @@ fn a_type_has_all_its_functions() {
         assert!(page.contains(part), "{part:?} is missing in\n{page}");
     }
     let page = text(&library, "List.sorted");
-    assert!(page.contains("func sorted() -> List<T> in extend<T: Comparable> List<T>"), "{page}");
+    assert!(
+        page.contains("func sorted() -> List<T> in extend<T: Comparable> List<T>"),
+        "{page}"
+    );
     // One example is enough for both.
     assert_eq!(page.matches("examples/").count(), 1, "{page}");
+}
+
+#[test]
+fn services_are_shown_at_work() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let example = library.example(library.named("clock")[0]).unwrap();
+    assert!(example.text.contains("clock."), "{example:?}");
 }
 
 #[test]
@@ -138,7 +157,10 @@ fn tokens_with_their_values() {
     assert!(page.contains("look.hue: float = 260.0"), "{page}");
     assert!(page.contains("color.accent: Color"), "{page}");
     let page = text(&library, "color.accent");
-    assert!(page.contains("The main action, and what is switched on."), "{page}");
+    assert!(
+        page.contains("The main action, and what is switched on."),
+        "{page}"
+    );
     assert!(page.contains("Base: if look.dark {"), "{page}");
 }
 
@@ -150,10 +172,13 @@ fn every_component_can_be_shown() {
     for (i, page) in library.pages.iter().enumerate() {
         let topic = Topic::Page(i);
         let text = text(&library, &page.name);
-        assert!(text.contains(&page.name), "{text}");
+        assert!(
+            text.contains(&page.name) && !text.contains("(abi)") && !text.contains(" abi\n"),
+            "{text}"
+        );
         if page.declarations[0].kind == Kind::Component && page.name != "View" {
             match library.example(topic) {
-                Some(example) => assert!(example.text.starts_with(&page.name), "{example:?}"),
+                Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
                 None => without_example.push(page.name.as_str()),
             }
         }
@@ -163,6 +188,29 @@ fn every_component_can_be_shown() {
         without_example.is_empty(),
         "no example program uses {without_example:?}. Show them in `src/docs/gallery.mos`"
     );
+}
+
+/// What is shown as an example has to work.
+#[test]
+fn the_gallery_is_right() {
+    let text = examples::GALLERY;
+    assert_eq!(crate::format::format_text(text).as_deref(), Ok(text));
+    let project = Project::single("gallery.mos", text);
+    let problems = mosaic_check::check(&project).diagnostics;
+    assert!(problems.is_empty(), "{problems:#?}");
+    let library = Library::new(&project);
+    let titles = text
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("// "));
+    for name in titles.flat_map(|names| names.split(", ")) {
+        let topic = library.named(name)[0];
+        let example = library.example(topic).unwrap();
+        assert_eq!(example.place, None, "{name}");
+        assert!(
+            example.text.lines().count() <= 14 && !example.text.starts_with(' '),
+            "{example:?}"
+        );
+    }
 }
 
 #[test]
@@ -179,9 +227,18 @@ fn an_overview_of_everything() {
 #[test]
 fn a_package_comes_before_the_library() {
     let folder = TestFolder::new(&[
-        ("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\n[dependencies]\nother = { path = \"other\" }\n"),
-        ("other/mosaic.toml", "name = \"other\"\nversion = \"0.1.0\"\n"),
-        ("other/src/x.mos", "/// Shown for a whale.\nexport component Whale {}\ncomponent Hidden {}\n"),
+        (
+            "mosaic.toml",
+            "name = \"small\"\nversion = \"1.0.0\"\n[dependencies]\nother = { path = \"other\" }\n",
+        ),
+        (
+            "other/mosaic.toml",
+            "name = \"other\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "other/src/x.mos",
+            "/// Shown for a whale.\nexport component Whale {}\ncomponent Hidden {}\n",
+        ),
         (
             "src/main.mos",
             "/// Our own button.\ncomponent Button { property size_of_whale: int = 1 }\n\ncomponent Main { Button(size_of_whale: 3) }\n",
@@ -190,7 +247,10 @@ fn a_package_comes_before_the_library() {
     let workspace = Workspace::open(folder.path()).unwrap();
     let library = Library::of(&workspace);
     let page = text(&library, "Button");
-    assert!(page.starts_with("component Button in small\nOur own button.\n"), "{page}");
+    assert!(
+        page.starts_with("component Button in small\nOur own button.\n"),
+        "{page}"
+    );
     assert!(page.contains("Does something when pressed."), "{page}");
     assert_eq!(names(&library, "whale")[0], "Whale");
     assert_eq!(names(&library, "size of a whale")[0], "Button");
@@ -199,7 +259,10 @@ fn a_package_comes_before_the_library() {
     let json = library.answer("Whale").unwrap().json();
     let get = |path: &str| json.at(path).and_then(Json::as_str);
     assert_eq!(get("shown.0.package"), Some("other"));
-    assert_eq!(get("shown.0.declarations.0.docs"), Some("Shown for a whale."));
+    assert_eq!(
+        get("shown.0.declarations.0.docs"),
+        Some("Shown for a whale.")
+    );
 }
 
 #[test]

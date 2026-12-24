@@ -59,6 +59,9 @@ pub(crate) struct Shares {
     growing: Formula,
 }
 
+/// The most views with weights that are compared with each other.
+const MOST_COMPARED: usize = 6;
+
 impl Geometry {
     /// A child of a row or column, before sharing.
     pub(crate) fn item(&mut self, id: NodeId, sideways: bool) -> Rc<Item> {
@@ -389,6 +392,8 @@ impl Geometry {
             .note("how several views share the space that is left");
         let growth = self.cx.loose_real(why, Range::from(0));
         let mut first_free = space.clone();
+        let (mut all_weights, mut all_more) = (Term::zero(), Term::zero());
+        let mut each_more = Vec::new();
         for (i, child) in children.iter().enumerate() {
             let Child::One(id) = *child else {
                 // At least its items are never above what they had.
@@ -410,10 +415,17 @@ impl Geometry {
             let start = self.cx.ite(&stays, item.held.clone(), item.base.clone());
             first_free -= self.cx.only_if(&when, start);
             let more = self.cx.mul(&growth, &item.grow);
+            all_weights += &item.grow;
+            all_more += &more;
+            each_more.push((item.grow.clone(), more.clone()));
             let grown = self.limited(&item, &item.base + more);
             let size = self.cx.ite(&stays, item.held.clone(), grown);
             sizes[i] = self.cx.only_if(&when, size);
         }
+        // Less is known about each product than about their sum, if the weights are parts of a whole such as `x` and `1 - x`.
+        let together = self.cx.mul(&growth, &all_weights);
+        self.cx.fact(all_more.eq(&together));
+        self.larger_gets_more(&each_more);
         let sum: Term = sizes.iter().sum();
         self.cx.fact_when(growing, sum.le(space));
         let has_group = growers
@@ -444,6 +456,22 @@ impl Geometry {
         let takes_all = Formula::or(takes_all);
         self.cx.fact_when(growing, takes_all.implies(sum.eq(space)));
         sizes
+    }
+
+    /// `shares` has pairs of a weight and its product with a growth that isn't negative. Between two weights that aren't constant this is
+    /// more than what is known about each product.
+    fn larger_gets_more(&mut self, shares: &[(Term, Term)]) {
+        if shares.len() > MOST_COMPARED {
+            return;
+        }
+        for (i, (a, more_a)) in shares.iter().enumerate() {
+            for (b, more_b) in &shares[i + 1..] {
+                if (a - b).as_constant().is_none() {
+                    self.cx.fact(a.le(b).implies(more_a.le(more_b)));
+                    self.cx.fact(b.le(a).implies(more_b.le(more_a)));
+                }
+            }
+        }
     }
 
     fn nodes_of(&self, children: &[Child]) -> Vec<NodeId> {

@@ -338,6 +338,27 @@ pub(crate) fn after_layout(scene: &mut Scene) {
     scene.update_cursor();
 }
 
+/// Called when a frame doesn't look again, although the program changed something after the last time. What it took out
+/// of the tree and put back into it still has the pointer, a press or the focus.
+pub(crate) fn keep_states(scene: &mut Scene) {
+    scene.update_pressed();
+    let (hover, focus) = (&scene.input.hover, &scene.input.focus);
+    let (hovered, focused) = (hover.chain.clone(), focus.chain.clone());
+    let visible = focus.first().filter(|_| focus.visible);
+    let states = [
+        (Interaction::Hovered, &hovered[..]),
+        (Interaction::Focused, &focused[..]),
+        (Interaction::FocusVisible, visible.as_slice()),
+    ];
+    for (state, views) in states {
+        for &id in views {
+            if let Some(ix) = scene.there(id) {
+                scene.set_state(ix, state, true);
+            }
+        }
+    }
+}
+
 /// When something will happen without input: a long press, a hint, or scroll bars that go away.
 pub(crate) fn next(scene: &Scene) -> Option<f64> {
     [scene.next_hold(), scene.next_hint(), scene.next_bars()]

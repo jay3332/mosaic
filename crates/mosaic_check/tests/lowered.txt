@@ -1,0 +1,626 @@
+What the checker makes of components. After `=>` stands the component `Page`.
+
+## arguments that stand for several properties
+component Page {
+  property tight: bool = false
+  Box(size: 20px, height: 30px, pad: space.md, pad_x: space.sm, pad_start: 0px, border: color.line, border_top: .off, radius: radius.md)
+}
+=>
+component main.Page {
+  property @tight: bool = false
+  block 0() {
+    Box root {
+      width = .length(20.0px)
+      pad_top = Insets.all(space.md).top
+      pad_bottom = Insets.all(space.md).bottom
+      border_end_width = 1.0px
+      border_bottom_width = 1.0px
+      border_start_width = 1.0px
+      border_color = color.line
+      border_style = .solid
+      radius_top_start = Corners.all(radius.md).top_start
+      radius_top_end = Corners.all(radius.md).top_end
+      radius_bottom_end = Corners.all(radius.md).bottom_end
+      radius_bottom_start = Corners.all(radius.md).bottom_start
+      height = .length(30.0px)
+      pad_end = space.sm
+      border_top_width = Border.off.width
+      pad_start = 0.0px
+      when all() {
+        border_color = if Border.off.width > 0.0px then some(Border.off.color) else none
+      }
+      when all() {
+        border_style = if Border.off.width > 0.0px then some(Border.off.style) else none
+      }
+    }
+  }
+}
+
+## the more specific argument wins, whatever the order
+component Page { Box(width: 10px, size: 20px, pad_top: raw 1px, pad_y: space.xs, pad: space.lg) }
+=>
+component main.Page {
+  block 0() {
+    Box root {
+      height = .length(20.0px)
+      pad_end = Insets.all(space.lg).end
+      pad_start = Insets.all(space.lg).start
+      width = .length(10.0px)
+      pad_bottom = space.xs
+      pad_top = 1.0px
+    }
+  }
+}
+
+## values that several properties share
+component Page {
+  property big: bool
+  Box(pad: if big { Insets.all(space.lg) } else { Insets() }, border: if big { Border(color.line, width: 2px) } else { .off })
+}
+=>
+component main.Page {
+  property @big: bool
+  block 0() {
+    Box root {
+      pad_top = if @big then Insets.all(space.lg).top else 0.0px deps {@big}
+      pad_end = if @big then Insets.all(space.lg).end else 0.0px deps {@big}
+      pad_bottom = if @big then Insets.all(space.lg).bottom else 0.0px deps {@big}
+      pad_start = if @big then Insets.all(space.lg).start else 0.0px deps {@big}
+      border_top_width = if @big then 2.0px else Border.off.width deps {@big}
+      border_end_width = if @big then 2.0px else Border.off.width deps {@big}
+      border_bottom_width = if @big then 2.0px else Border.off.width deps {@big}
+      border_start_width = if @big then 2.0px else Border.off.width deps {@big}
+      border_color = if @big then color.line else Border.off.color deps {@big}
+      border_style = if @big then .solid else Border.off.style deps {@big}
+    }
+  }
+}
+
+## sizes
+component Page {
+  property wide: bool
+  Column {
+    Box(width: 100px, height: .fill)
+    Box(width: .hug, height: if wide { .fill } else { 10px })
+    Box(fill: true)
+    Box(fill: 2fr)
+  }
+}
+=>
+component main.Page {
+  property @wide: bool
+  block 0() {
+    Column root {
+      Box {
+        width = .length(100.0px)
+        height = Extent.fill
+      }
+      Box {
+        width = .hug
+        height = if @wide then Extent.fill else .length(10.0px) deps {@wide}
+      }
+      Box {
+        fill = 1.0fr
+      }
+      Box {
+        fill = 2.0fr
+      }
+    }
+  }
+}
+
+## texts and their parts
+component Page {
+  property n: int
+  Column {
+    "a"
+    "$n b"
+    Text { "By "; Span("terms", href: "/t"); if n > 1 { "!" } }
+  }
+}
+=>
+component main.Page {
+  property @n: int
+  block 0() {
+    Column root {
+      Text {
+        text = "a"
+      }
+      Text {
+        text = concat(text(@n), " b") deps {@n}
+      }
+      Text {
+        Span {
+          text = "By "
+        }
+        Span {
+          text = "terms"
+          href = "/t"
+        }
+        if @n > 1 deps {@n} => block 1
+      }
+    }
+  }
+  block 1 in 0() {
+    Span {
+      text = "!"
+    }
+  }
+}
+
+## labels
+component Page {
+  property name: string
+  Column {
+    Icon(.check)
+    Icon(.check, label: "Done")
+    Image(image.url("a.png"), label: .decorative)
+    Image(image.url("a.png"), label: name)
+  }
+}
+=>
+component main.Page {
+  property @name: string
+  block 0() {
+    Column root {
+      Icon {
+        data = IconData.check
+      }
+      Icon {
+        label = "Done"
+        data = IconData.check
+      }
+      Image {
+        hidden = true
+        source = image.url("a.png")
+      }
+      Image {
+        label = @name deps {@name}
+        source = image.url("a.png")
+      }
+    }
+  }
+}
+
+## rules
+component Page {
+  property open: bool
+  Row(
+    width: .fill,
+    when hovered { set opacity = 90% },
+    when pressed && !disabled { set pad = 0px; set scale = 0.9 },
+    when open || focused { set opacity = 80%; when dark { set background = color.accent } },
+    when self.width < 300px { set gap = space.sm },
+    when window.width >= 300px && window.width < 600px { set gap = space.xs },
+  ) { "x" }
+}
+=>
+component main.Page {
+  property @open: bool
+  environment @dark: bool of dark
+  self.width @self.width: px
+  environment @window.width: px of window.width
+  block 0() {
+    Row root {
+      width = Extent.fill
+      when hovered {
+        opacity = 0.9x
+      }
+      when all(pressed, !disabled) {
+        pad_top = Insets.all(0.0px).top
+        pad_end = Insets.all(0.0px).end
+        pad_bottom = Insets.all(0.0px).bottom
+        pad_start = Insets.all(0.0px).start
+        scale = 0.9
+      }
+      when any(focused, @open deps {@open}) {
+        opacity = 0.8x
+      }
+      when all(any(focused, @open deps {@open}), dark) {
+        background = .solid(color.accent)
+      }
+      when self.width None..<Some(300.0) {
+        gap = space.sm
+      }
+      when all(window.width Some(300.0)..<None, window.width None..<Some(600.0)) {
+        gap = space.xs
+      }
+      Text {
+        text = "x"
+      }
+    }
+  }
+}
+
+## components with properties, events and arguments of every view
+component Field {
+  property value: string
+  property color: Color = color.accent
+  property size: int = 1
+  event change(value: string)
+  event done?()
+  Row(on click => change(value)) { Text(value, color: self.color) }
+}
+component Page {
+  state text = ""
+  Column {
+    Field("a", on change(v) => text = v)
+    Field(value: bind text, size: 3, on done => text = "", on key => text = "k", pad: space.md, color: color.text, when hovered { set opacity = 50% })
+  }
+}
+=>
+component main.Page {
+  state @text: string = ""
+  block 0() {
+    Column root {
+      main.Field {
+        @value: "a"
+        on change => Page.on_change
+      }
+      main.Field {
+        @value: @text deps {@text}
+        @color: color.text
+        @size: 3
+        on change => Page.on_change
+        on done => Page.on_done
+        pad_top = Insets.all(space.md).top
+        pad_end = Insets.all(space.md).end
+        pad_bottom = Insets.all(space.md).bottom
+        pad_start = Insets.all(space.md).start
+        when hovered {
+          opacity = 0.5x
+        }
+        on key => Page.on_key
+      }
+    }
+  }
+}
+
+## bind to a part, and to an event
+struct Person { name: string, tags: List<string> }
+component Page {
+  property open: bool
+  event open_change(open: bool)
+  state all = [Person(name: "a", tags: ["b"])]
+  Column {
+    TextInput(value: bind all[0].name, label: "a")
+    Inner(open: bind open)
+  }
+}
+component Inner { property open: bool; event open_change?(open: bool); Row(on click => open_change(!open)) { "x" } }
+=>
+component main.Page {
+  property @open: bool
+  state @all: List<Person> = [Person(name: "a", tags: ["b"])]
+  event open_change(open: bool)
+  block 0() {
+    Column root {
+      TextInput {
+        label = "a"
+        value = list.at<Person>(@all, 0).name deps {@all}
+        on change => Page.on_change
+      }
+      main.Inner {
+        @open: @open deps {@open}
+        on open_change => Page.on_open_change
+      }
+    }
+  }
+}
+
+## slots
+component Card {
+  property title: View
+  property icon: View? = none
+  property row: (int) -> View = n => "$n"
+  property children: View
+  Column { title; if let icon = icon { icon }; row(1); children }
+}
+component Page {
+  property children: View
+  property n: int
+  Column {
+    Card("a") { "b"; "c" }
+    Card(title: Text("a", max_lines: 1), icon: Icon(.check), row: i => Text("$i $n")) { children }
+  }
+}
+=>
+component main.Page {
+  property @children: View = block 6
+  property @n: int
+  slot @i: int in 4
+  block 0() {
+    Column root {
+      main.Card {
+        @title: view("a")
+        @children: block 1
+      }
+      main.Card {
+        @title: block 2
+        @icon.1: wrap(block 3)
+        @row: block 4
+        @children: block 5
+      }
+    }
+  }
+  block 1 in 0() {
+    Text {
+      text = "b"
+    }
+    Text {
+      text = "c"
+    }
+  }
+  block 2 in 0() {
+    Text {
+      text = "a"
+      max_lines = 1
+    }
+  }
+  block 3 in 0() {
+    Icon {
+      data = IconData.check
+    }
+  }
+  block 4 in 0(@i) {
+    Text {
+      text = concat(text(@i), " ", text(@n)) deps {@n, @i}
+    }
+  }
+  block 5 in 0() {
+    slot @children deps {@children}
+  }
+  block 6 in 0() {}
+}
+
+## what is shown when
+enum Shape { case circle(px); case square; case line(px, px) }
+component Page {
+  property shape: Shape
+  property names: List<string>
+  property note: string? = none
+  Column {
+    if let text = note, names.count > 1 { text } else if names.is_empty { "none" } else { "some" }
+    match shape { case circle(r) if r > 3px => "$r"; case line(a, _) { Text("$a") }; case _ { } }
+    for (i, name) in names.enumerated() key name { let both = "$i $name"; both }
+    for i in 0..<3 { "$i" }
+  }
+}
+=>
+component main.Page {
+  property @shape: Shape
+  property @names: List<string>
+  property @note: string? = none
+  bound @text: string in 1
+  bound @r: px in 5
+  bound @a: px in 6
+  item @i.6: int in 8
+  item @name: string in 8
+  let @both: string in 8 = concat(text(@i.6), " ", @name) deps {@i.6, @name}
+  item @i.9: int in 9
+  block 0() {
+    Column root {
+      if (@note is some(@text)) && (List.count<string>(@names) > 1) deps {@names, @note} => block 1 else block 2
+      match @shape deps {@shape} {
+        .circle(@r) if @r > 3.0px deps {@r} => block 5
+        .line(@a, _) => block 6
+        _ => block 7
+      }
+      for (@i.6, @name) in List.enumerated<string>(@names) deps {@names} key @name deps {@name} => block 8
+      for @i.9 in range (end excluded) (0, 3) => block 9
+    }
+  }
+  block 1 in 0(@text) {
+    Text {
+      text = @text deps {@text}
+    }
+  }
+  block 2 in 0() {
+    if List.is_empty<string>(@names) deps {@names} => block 3 else block 4
+  }
+  block 3 in 2() {
+    Text {
+      text = "none"
+    }
+  }
+  block 4 in 2() {
+    Text {
+      text = "some"
+    }
+  }
+  block 5 in 0(@r) {
+    Text {
+      text = concat(text(@r)) deps {@r}
+    }
+  }
+  block 6 in 0(@a) {
+    Text {
+      text = concat(text(@a)) deps {@a}
+    }
+  }
+  block 7 in 0() {}
+  block 8 in 0(@i.6, @name) let @both {
+    Text {
+      text = @both deps {@i.6, @name, @both}
+    }
+  }
+  block 9 in 0(@i.9) {
+    Text {
+      text = concat(text(@i.9)) deps {@i.9}
+    }
+  }
+}
+
+## the root is a condition
+component Page {
+  property big: bool
+  if big { Row(pad: space.md) { "a" } } else { provide size = 3 { Inner() } }
+}
+context size: int = 1
+component Inner { "x" }
+=>
+component main.Page {
+  property @big: bool
+  block 0() {
+    if @big deps {@big} => block 1 else block 2
+  }
+  block 1 in 0() {
+    Row root {
+      pad_top = Insets.all(space.md).top
+      pad_end = Insets.all(space.md).end
+      pad_bottom = Insets.all(space.md).bottom
+      pad_start = Insets.all(space.md).start
+      Text {
+        text = "a"
+      }
+    }
+  }
+  block 2 in 0() {
+    provide size = 3 => block 3
+  }
+  block 3 in 2() {
+    main.Inner {}
+  }
+}
+
+## what is provided
+context size: int = 1
+service store { state name = "" }
+service Fixed for store { property first: string; state name = "x"; func f() -> string = first }
+component Page {
+  consume store, size
+  provide size = size + 1 {
+    Column { provide store = Fixed(first: store.name) { "$size ${store.name}" } }
+  }
+}
+=>
+component main.Page {
+  context @size: int of size
+  service @store.name: string of store.name
+  consumes store
+  block 0() {
+    provide size = @size + 1 deps {@size} => block 1
+  }
+  block 1 in 0() {
+    Column root {
+      provide store = main.Fixed(@first: @store.name deps {@store.name}) => block 2
+    }
+  }
+  block 2 in 1() {
+    Text {
+      text = concat(text(@size), " ", @store.name) deps {@size, @store.name}
+    }
+  }
+}
+
+## states and everything that follows
+async func load(id: int) -> Result<string, string> needs { clock } { await clock.sleep(1s); return .ok("$id") }
+component Page {
+  property id: int
+  consume clock
+  state n = id
+  computed twice = n * 2
+  async computed name = load(id)
+  watch n { print("n") }
+  mount { n = 1 }
+  func add(by: int = 1) { n += by }
+  async func later() { add() }
+  Row(on click => later(), on key(k) => k.is(.enter)) {
+    match name { case loading => "…"; case ready(name) => name; case failed(e) => Text(e, on click => name.reload()) }
+    "$twice ${name.value ?? ""}"
+  }
+}
+=>
+component main.Page {
+  property @id: int
+  state @n: int = @id deps {@id}
+  computed @twice: int = @n * 2 deps {@n}
+  async fallible @name.3: Load<string, string> = load(@id) deps {@id}
+  bound @name.4: string in 2
+  bound @e: string in 3
+  last @name.value: string? of @name.3
+  consumes clock
+  func add = Page.add
+  func later = Page.later
+  watch @n deps {@n} => Page.watch
+  mount Page.mount
+  block 0() {
+    Row root {
+      on click => Page.on_click
+      on key => Page.on_key
+      match @name.3 deps {@name.3} {
+        .loading => block 1
+        .ready(@name.4) => block 2
+        .failed(@e) => block 3
+      }
+      Text {
+        text = concat(text(@twice), " ", match @name.value {
+          some(%0) => %0
+          none => ""
+        }) deps {@n, @twice, @name.value}
+      }
+    }
+  }
+  block 1 in 0() {
+    Text {
+      text = "…"
+    }
+  }
+  block 2 in 0(@name.4) {
+    Text {
+      text = @name.4 deps {@name.4}
+    }
+  }
+  block 3 in 0(@e) {
+    Text {
+      text = @e deps {@e}
+      on click => Page.on_click
+    }
+  }
+}
+
+## functions that give views
+func tag(name: string, strong: bool = false) -> View = Row(pad: space.xs) { Text(name, font: if strong { font.label } else { font.body }) }
+component Page {
+  func item(name: string) -> View = tag(name + "!", strong: true)
+  Column { tag("a"); item("b") }
+}
+=>
+component main.Page {
+  slot @name: string in 1
+  func item = Page.item
+  block 0() {
+    Column root {
+      main.tag {
+        @name: "a"
+        @strong: false
+      }
+      slot Page.item("b")
+    }
+  }
+  block 1 in 0(@name) {
+    main.tag {
+      @name: concat(@name, "!") deps {@name}
+      @strong: true
+    }
+  }
+}
+
+## generic components
+component Listing<T> { property items: List<T>; property children: (T) -> View; Column { for i in items key 1 { children(i) } } }
+component Page { Listing(["a"], children: name => Text(name)) }
+=>
+component main.Page {
+  slot @name: string in 1
+  block 0() {
+    main.Listing<string> {
+      @items: ["a"]
+      @children: block 1
+    }
+  }
+  block 1 in 0(@name) {
+    Text {
+      text = @name deps {@name}
+    }
+  }
+}

@@ -26,7 +26,12 @@ impl Eval<'_> {
     }
 
     /// Matches a pattern where an optional is opened first. Binds its names.
-    pub fn matches_opened(&mut self, f: &mut Frame, pat: &Pat, value: &Value) -> Result<bool, Exit> {
+    pub fn matches_opened(
+        &mut self,
+        f: &mut Frame,
+        pat: &Pat,
+        value: &Value,
+    ) -> Result<bool, Exit> {
         match (pat, value) {
             (Pat::Any, _) | (Pat::None, Value::None) => Ok(true),
             (Pat::Or(all), _) => {
@@ -47,14 +52,17 @@ impl Eval<'_> {
 
     /// Matches a pattern and binds its names.
     pub fn matches(&mut self, f: &mut Frame, pat: &Pat, value: &Value) -> Result<bool, Exit> {
-        // A name and `_` take an optional as it is. Everything else is for what is in it.
-        let opened = match (pat, value) {
-            (Pat::Any | Pat::Name(_) | Pat::None | Pat::Or(_), _) => None,
-            (_, Value::None) => return Ok(false),
-            (_, Value::Some(inner)) => Some((**inner).clone()),
-            _ => None,
-        };
-        let value = opened.as_ref().unwrap_or(value);
+        // A name and `_` take an optional as it is. Everything else is for what is in it, and in what is
+        // in that.
+        let mut value = value;
+        if !matches!(pat, Pat::Any | Pat::Name(_) | Pat::None | Pat::Or(_)) {
+            while let Value::Some(inner) = value {
+                value = inner;
+            }
+            if matches!(value, Value::None) {
+                return Ok(false);
+            }
+        }
         Ok(match pat {
             Pat::Any => true,
             Pat::Name(id) => {
@@ -67,10 +75,14 @@ impl Eval<'_> {
                 let a = self.eval(f, a)?;
                 let b = self.eval(f, b)?;
                 self.operator(Op::Le, &a, value)?.as_bool()
-                    && self.operator(if *closed { Op::Le } else { Op::Lt }, value, &b)?.as_bool()
+                    && self
+                        .operator(if *closed { Op::Le } else { Op::Lt }, value, &b)?
+                        .as_bool()
             }
             Pat::Case(_, case, parts) => {
-                let Value::Enum(_, is, values) = value else { panic!("a case for {value:?}") };
+                let Value::Enum(_, is, values) = value else {
+                    panic!("a case for {value:?}")
+                };
                 if is != case {
                     return Ok(false);
                 }
@@ -82,7 +94,9 @@ impl Eval<'_> {
                 true
             }
             Pat::Tuple(parts) => {
-                let Value::Tuple(values) = value else { panic!("a tuple for {value:?}") };
+                let Value::Tuple(values) = value else {
+                    panic!("a tuple for {value:?}")
+                };
                 for (part, value) in parts.iter().zip(values.iter()) {
                     if !self.matches(f, part, value)? {
                         return Ok(false);
@@ -103,7 +117,8 @@ impl Eval<'_> {
         })
     }
 
-    /// Runs a block, then its `defer`s. The value is that of its last statement, if this is an expression.
+    /// Runs a block, then its `defer`s. The value is that of its last statement, if this is an
+    /// expression.
     pub fn block(&mut self, f: &mut Frame, block: &Block) -> Outcome {
         let count = f.vars.len();
         let mut defers = Vec::new();
@@ -124,7 +139,12 @@ impl Eval<'_> {
     }
 
     /// Runs statements, and notes the `defer`s that are reached.
-    pub fn statements<'a>(&mut self, f: &mut Frame, block: &'a Block, defers: &mut Vec<&'a Block>) -> Outcome {
+    pub fn statements<'a>(
+        &mut self,
+        f: &mut Frame,
+        block: &'a Block,
+        defers: &mut Vec<&'a Block>,
+    ) -> Outcome {
         let mut last = Value::Unit;
         for stmt in block {
             last = Value::Unit;
@@ -141,7 +161,9 @@ impl Eval<'_> {
     pub fn stmt(&mut self, f: &mut Frame, stmt: &Stmt) -> Result<(), Exit> {
         self.step()?;
         match stmt {
-            Stmt::Let { pat, value, other, .. } => {
+            Stmt::Let {
+                pat, value, other, ..
+            } => {
                 let value = self.eval(f, value)?;
                 match other {
                     None => {
@@ -170,13 +192,19 @@ impl Eval<'_> {
                 let mut value = self.eval(f, value)?;
                 if let (Some(op), Some(before)) = (op, before) {
                     let result = self.operator(*op, &before, &value)?;
-                    // The result of the operator fits the place by a conversion, as for `r += 0.5` on a float.
+                    // The result of the operator fits the place by a conversion, as for `r += 0.5`
+                    // on a float.
                     value = result;
                 }
                 let whole = self.root(f, place.root)?;
                 self.set_root(f, place.root, write(&whole, &steps, value)?)?;
             }
-            Stmt::Mutate { on, name, args, into } => {
+            Stmt::Mutate {
+                on,
+                name,
+                args,
+                into,
+            } => {
                 let steps = self.steps(f, on)?;
                 let args = self.lib_args(f, args)?;
                 let whole = self.root(f, on.root)?;
@@ -189,14 +217,24 @@ impl Eval<'_> {
                     f.vars.push((*id, result));
                 }
             }
-            Stmt::MutateOwn { on, func, args, into } => {
+            Stmt::MutateOwn {
+                on,
+                func,
+                args,
+                into,
+            } => {
                 let steps = self.steps(f, on)?;
                 let args = self.args(f, args, &self.program.funcs[*func].params)?;
                 let whole = self.root(f, on.root)?;
                 let before = read(&whole, &steps)?;
-                let (result, after) = self.call_and_self(f, *func, Vec::new(), args, Some(before))?;
+                let (result, after) =
+                    self.call_and_self(f, *func, Vec::new(), args, Some(before))?;
                 let whole = self.root(f, on.root)?;
-                self.set_root(f, on.root, write(&whole, &steps, after.expect("self has a value"))?)?;
+                self.set_root(
+                    f,
+                    on.root,
+                    write(&whole, &steps, after.expect("self has a value"))?,
+                )?;
                 if let Some((id, _)) = into {
                     f.vars.push((*id, result));
                 }
@@ -212,7 +250,11 @@ impl Eval<'_> {
                 self.step()?;
                 let count = f.vars.len();
                 let holds = self.conds(f, conds)?;
-                let result = if holds { self.block(f, body).map(|_| ()) } else { Err(Exit::Break) };
+                let result = if holds {
+                    self.block(f, body).map(|_| ())
+                } else {
+                    Err(Exit::Break)
+                };
                 f.vars.truncate(count);
                 match result {
                     Ok(()) | Err(Exit::Continue) => {}
@@ -258,9 +300,10 @@ impl Eval<'_> {
         }
         Ok(match self.eval(f, over)? {
             Value::List(items) | Value::Set(items) => (*items).clone(),
-            Value::Map(entries) => {
-                entries.iter().map(|(k, v)| Value::Tuple(Rc::new(vec![k.clone(), v.clone()]))).collect()
-            }
+            Value::Map(entries) => entries
+                .iter()
+                .map(|(k, v)| Value::Tuple(Rc::new(vec![k.clone(), v.clone()])))
+                .collect(),
             Value::Str(text) => text.chars().map(Value::Char).collect(),
             other => panic!("for in {other:?}"),
         })
@@ -282,7 +325,12 @@ impl Eval<'_> {
     pub fn root(&mut self, f: &mut Frame, root: Root) -> Outcome {
         match root {
             Root::Local(id) => Ok(f.var(id).cloned().expect("the variable exists")),
-            Root::This => Ok(f.vars.iter().rev().find_map(|(id, v)| self.is_self(*id).then(|| v.clone())).expect("self")),
+            Root::This => Ok(f
+                .vars
+                .iter()
+                .rev()
+                .find_map(|(id, v)| self.is_self(*id).then(|| v.clone()))
+                .expect("self")),
             Root::State(id) => self.member(f, id),
         }
     }
@@ -297,7 +345,11 @@ impl Eval<'_> {
         let var = match root {
             Root::State(id) => return self.set_member(f, id, value),
             Root::Local(id) => f.vars.iter_mut().rev().find(|(name, _)| *name == id),
-            Root::This => f.vars.iter_mut().rev().find(|(name, _)| program.name(*name) == "self"),
+            Root::This => f
+                .vars
+                .iter_mut()
+                .rev()
+                .find(|(name, _)| program.name(*name) == "self"),
         };
         var.expect("the variable exists").1 = value;
         Ok(())

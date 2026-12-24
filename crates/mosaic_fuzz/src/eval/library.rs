@@ -1,42 +1,51 @@
-//! Functions of the library: the built-in ones by their tables in the specification, the others by their source, so that
-//! functions with effects are called in the same order.
+//! Functions of the library: the built-in ones by their tables in the specification, the others by
+//! their source, so that functions with effects are called in the same order.
 
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use super::{Eval, Exit, Outcome, find_key, json, ops, put, set, stop};
+use super::{Eval, Exit, Outcome, find_key, json, ops, set, stop};
 use crate::ast::{Dim, IntKind, Op, Type};
 use crate::program::{ERROR, LESS, OK, ORDER, RESULT};
 use crate::value::{FuncValue, Value, color_text, fixed};
 
 /// Arguments with the names that are written.
-type Args = Vec<(Option<&'static str>, Value)>;
+pub(super) type Args = Vec<(Option<&'static str>, Value)>;
 
 /// The argument with a name, or at a position.
-fn arg<'a>(args: &'a Args, position: usize, name: &str) -> Option<&'a Value> {
+pub(super) fn arg<'a>(args: &'a Args, position: usize, name: &str) -> Option<&'a Value> {
     args.iter()
         .enumerate()
         .find(|(i, (label, _))| label.map_or(*i == position, |label| label == name))
         .map(|(_, (_, value))| value)
 }
 
-fn first(args: &Args) -> &Value {
+pub(super) fn first(args: &Args) -> &Value {
     &args[0].1
 }
 
 /// Moves two positions into 0 to a count.
-fn cut(args: &Args, count: usize) -> std::ops::Range<usize> {
-    let inside = |v: Option<&Value>| v.map_or(count, |v| v.as_int().clamp(0, count as i128) as usize);
+pub(super) fn cut(args: &Args, count: usize) -> std::ops::Range<usize> {
+    let inside =
+        |v: Option<&Value>| v.map_or(count, |v| v.as_int().clamp(0, count as i128) as usize);
     let (start, end) = (inside(arg(args, 0, "start")), inside(arg(args, 1, "end")));
     start..end.max(start)
 }
 
-fn order(order: Ordering) -> Value {
-    Value::Enum(ORDER, LESS + (order as i8 + 1) as usize, Rc::new(Vec::new()))
+pub(super) fn order(order: Ordering) -> Value {
+    Value::Enum(
+        ORDER,
+        LESS + (order as i8 + 1) as usize,
+        Rc::new(Vec::new()),
+    )
 }
 
 fn int_of(x: f64) -> Outcome {
-    if (-2_147_483_648.0..=2_147_483_647.0).contains(&x) { Ok(Value::int(x as i64)) } else { stop("float.to_int") }
+    if (-2_147_483_648.0..=2_147_483_647.0).contains(&x) {
+        Ok(Value::int(x as i64))
+    } else {
+        stop("float.to_int")
+    }
 }
 
 /// The positions of a text in another one, without overlaps.
@@ -92,10 +101,13 @@ fn replace(text: &str, part: &str, with: &str) -> String {
 
 /// Extended grapheme clusters, for the characters that the generator uses.
 fn graphemes(text: &str) -> Vec<Value> {
-    let is_control = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200b}' | '\u{feff}');
+    let is_control =
+        |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200b}' | '\u{feff}');
     let extends = |c: char| matches!(c, '\u{300}'..='\u{36f}' | '\u{fe0f}' | '\u{200d}' | '\u{1f3fb}'..='\u{1f3ff}');
     let is_flag = |c: char| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c);
-    let is_picture = |c: char| ('\u{1f300}'..='\u{1faff}').contains(&c) || ('\u{2600}'..='\u{27bf}').contains(&c);
+    let is_picture = |c: char| {
+        ('\u{1f300}'..='\u{1faff}').contains(&c) || ('\u{2600}'..='\u{27bf}').contains(&c)
+    };
     let mut all: Vec<Vec<char>> = Vec::new();
     for c in text.chars() {
         let joins = all.last().is_some_and(|last| {
@@ -109,7 +121,12 @@ fn graphemes(text: &str) -> Vec<Value> {
             let joined = before == '\u{200d}'
                 && is_picture(c)
                 && !extends(c)
-                && last.iter().rev().skip(1).find(|c| !extends(**c)).is_some_and(|c| is_picture(*c));
+                && last
+                    .iter()
+                    .rev()
+                    .skip(1)
+                    .find(|c| !extends(**c))
+                    .is_some_and(|c| is_picture(*c));
             extends(c) || joined || is_flag(before) && is_flag(c) && last.len() == 1
         });
         if joins {
@@ -122,7 +139,7 @@ fn graphemes(text: &str) -> Vec<Value> {
 }
 
 impl Eval<'_> {
-    fn test(&mut self, func: &Value, args: Vec<Value>) -> Result<bool, Exit> {
+    pub(super) fn test(&mut self, func: &Value, args: Vec<Value>) -> Result<bool, Exit> {
         Ok(self.apply(func, args)?.as_bool())
     }
 
@@ -137,11 +154,19 @@ impl Eval<'_> {
             Value::Enum(RESULT, case, parts) => self.result(*case, parts, name, &args)?,
             Value::Enum(def, case, _) => match name {
                 "name" => {
-                    let crate::ast::Shape::Enum(cases) = &self.program.types[*def].shape else { panic!("not an enum") };
+                    let crate::ast::Shape::Enum(cases) = &self.program.types[*def].shape else {
+                        panic!("not an enum")
+                    };
                     Some(Value::text(self.program.name(cases[*case].0)))
                 }
-                "reversed" => Some(order([Ordering::Greater, Ordering::Equal, Ordering::Less][*case])),
-                "then" => Some(if *case == LESS + 1 { first(&args).clone() } else { on.clone() }),
+                "reversed" => Some(order(
+                    [Ordering::Greater, Ordering::Equal, Ordering::Less][*case],
+                )),
+                "then" => Some(if *case == LESS + 1 {
+                    first(&args).clone()
+                } else {
+                    on.clone()
+                }),
                 _ => None,
             },
             Value::Char(c) => Some(match name {
@@ -186,14 +211,24 @@ impl Eval<'_> {
                 _ => return stop("float.digits"),
             },
             "is_nan" => Value::Bool(x.is_nan()),
-            "abs" => again(if matches!(on, Value::Dim(..)) && x == 0.0 { x } else { x.abs() }),
+            "abs" => again(if matches!(on, Value::Dim(..)) && x == 0.0 {
+                x
+            } else {
+                x.abs()
+            }),
             "clamp" => {
-                let (low, high) = (arg(args, 0, "low").expect("low"), arg(args, 1, "high").expect("high"));
+                let (low, high) = (
+                    arg(args, 0, "low").expect("low"),
+                    arg(args, 1, "high").expect("high"),
+                );
                 let least = self.least(on, high)?;
                 return self.greatest(low, &least);
             }
             "lerp" => {
-                let (to, t) = (arg(args, 0, "to").expect("to").as_float(), arg(args, 1, "t").expect("t").as_float());
+                let (to, t) = (
+                    arg(args, 0, "to").expect("to").as_float(),
+                    arg(args, 1, "t").expect("t").as_float(),
+                );
                 Value::Float(x + (to - x) * t)
             }
             "rounded" => return Ok(again(int_of(x.round())?.as_float())),
@@ -205,16 +240,27 @@ impl Eval<'_> {
                     let text = n.to_string();
                     format!("{}{text}", "0".repeat(2usize.saturating_sub(text.len())))
                 };
-                Value::text(&if h > 0 { format!("{h}:{}:{}", padded(m), padded(s)) } else { format!("{m}:{}", padded(s)) })
+                Value::text(&if h > 0 {
+                    format!("{h}:{}:{}", padded(m), padded(s))
+                } else {
+                    format!("{m}:{}", padded(s))
+                })
             }
             _ => panic!("{on:?}.{name}"),
         })
     }
 
     fn whole(&mut self, kind: IntKind, n: i128, name: &str, args: &Args) -> Outcome {
-        let number = |i: usize, name: &str| arg(args, i, name).expect("the argument is there").as_int();
+        let number =
+            |i: usize, name: &str| arg(args, i, name).expect("the argument is there").as_int();
         Ok(match name {
-            "abs" => return if n < 0 { ops::int(kind, -n) } else { Ok(Value::Int(kind, n)) },
+            "abs" => {
+                return if n < 0 {
+                    ops::int(kind, -n)
+                } else {
+                    Ok(Value::Int(kind, n))
+                };
+            }
             "sign" => Value::int(n.signum()),
             "modulo" => {
                 let by = Value::Int(kind, number(0, "by"));
@@ -272,31 +318,52 @@ impl Eval<'_> {
             "alpha" => Value::int(alpha),
             "hex" => Value::text(&color_text(color)),
             "covered" => {
-                let Value::Color(top) = first(args) else { panic!("covered() without a color") };
+                let Value::Color(top) = first(args) else {
+                    panic!("covered() without a color")
+                };
                 let over = top.to_be_bytes();
                 let q = f64::from(over[3]) / 255.0;
                 let p = f64::from(alpha) / 255.0 * (1.0 - q);
                 if p + q == 0.0 {
                     return Value::Color(0);
                 }
-                let mix = |x: u8, y: u8| ((f64::from(y) * q + f64::from(x) * p) / (p + q) + 0.5).floor() as u8;
+                let mix = |x: u8, y: u8| {
+                    ((f64::from(y) * q + f64::from(x) * p) / (p + q) + 0.5).floor() as u8
+                };
                 let opacity = (255.0 * (p + q).clamp(0.0, 1.0) + 0.5).floor() as u8;
-                Value::Color(u32::from_be_bytes([mix(red, over[0]), mix(green, over[1]), mix(blue, over[2]), opacity]))
+                Value::Color(u32::from_be_bytes([
+                    mix(red, over[0]),
+                    mix(green, over[1]),
+                    mix(blue, over[2]),
+                    opacity,
+                ]))
             }
             _ => panic!("Color.{name}"),
         }
     }
 
     fn least(&mut self, a: &Value, b: &Value) -> Outcome {
-        Ok(if self.compare(b, a)?.is_lt() { b.clone() } else { a.clone() })
+        Ok(if self.compare(b, a)?.is_lt() {
+            b.clone()
+        } else {
+            a.clone()
+        })
     }
 
     fn greatest(&mut self, a: &Value, b: &Value) -> Outcome {
-        Ok(if self.compare(a, b)?.is_lt() { b.clone() } else { a.clone() })
+        Ok(if self.compare(a, b)?.is_lt() {
+            b.clone()
+        } else {
+            a.clone()
+        })
     }
 
     fn optional(&mut self, on: &Value, name: &str, args: &Args) -> Result<Option<Value>, Exit> {
-        let inner = if let Value::Some(value) = on { Some((**value).clone()) } else { None };
+        let inner = if let Value::Some(value) = on {
+            Some((**value).clone())
+        } else {
+            None
+        };
         Ok(Some(match name {
             "or" => inner.unwrap_or_else(|| first(args).clone()),
             "map" => match inner {
@@ -311,60 +378,37 @@ impl Eval<'_> {
         }))
     }
 
-    fn result(&mut self, case: usize, parts: &Rc<Vec<Value>>, name: &str, args: &Args) -> Result<Option<Value>, Exit> {
+    fn result(
+        &mut self,
+        case: usize,
+        parts: &Rc<Vec<Value>>,
+        name: &str,
+        args: &Args,
+    ) -> Result<Option<Value>, Exit> {
         let same = || Value::Enum(RESULT, case, parts.clone());
         Ok(Some(match name {
             "value" => Value::optional((case == OK).then(|| parts[0].clone())),
             "or" => if case == OK { &parts[0] } else { first(args) }.clone(),
-            "map" | "map_error" if (name == "map") == (case == OK) => {
-                Value::Enum(RESULT, case, Rc::new(vec![self.apply(first(args), vec![parts[0].clone()])?]))
-            }
+            "map" | "map_error" if (name == "map") == (case == OK) => Value::Enum(
+                RESULT,
+                case,
+                Rc::new(vec![self.apply(first(args), vec![parts[0].clone()])?]),
+            ),
             "map" | "map_error" => same(),
             _ => return Ok(None),
         }))
     }
 
-    fn map(&mut self, entries: &Rc<Vec<(Value, Value)>>, name: &str, args: &Args) -> Result<Option<Value>, Exit> {
-        Ok(Some(match name {
-            "count" => Value::int(entries.len() as i64),
-            "is_empty" => Value::Bool(entries.is_empty()),
-            "keys" => Value::list(entries.iter().map(|(k, _)| k.clone()).collect()),
-            "values" => Value::list(entries.iter().map(|(_, v)| v.clone()).collect()),
-            "entries" => Value::list(
-                entries.iter().map(|(k, v)| Value::Tuple(Rc::new(vec![k.clone(), v.clone()]))).collect(),
-            ),
-            "contains" => Value::Bool(find_key(entries, first(args)).is_some()),
-            "map_values" => {
-                let mut out = Vec::new();
-                for (k, v) in entries.iter() {
-                    out.push((k.clone(), self.apply(first(args), vec![v.clone()])?));
-                }
-                Value::Map(Rc::new(out))
-            }
-            _ => return Ok(None),
-        }))
-    }
-
-    fn of_set(&mut self, items: &Rc<Vec<Value>>, name: &str, args: &Args) -> Option<Value> {
-        let has = |items: &[Value], value: &Value| items.iter().any(|x| x.same_key(value));
-        Some(match name {
-            "count" => Value::int(items.len() as i64),
-            "is_empty" => Value::Bool(items.is_empty()),
-            "to_list" => Value::List(items.clone()),
-            "contains" => Value::Bool(has(items, first(args))),
-            "union" => set(items.iter().chain(first(args).items().iter()).cloned().collect()),
-            "intersection" => {
-                let other = first(args).items();
-                Value::Set(Rc::new(items.iter().filter(|x| has(other, x)).cloned().collect()))
-            }
-            _ => return None,
-        })
-    }
-
     fn text(&mut self, text: &Rc<str>, name: &str, args: &Args) -> Result<Option<Value>, Exit> {
         let count = text.chars().count();
-        let other = |i: usize, name: &str| arg(args, i, name).expect("the argument is there").as_str().to_string();
-        let slice = |from: usize, to: usize| -> String { text.chars().take(to).skip(from).collect() };
+        let other = |i: usize, name: &str| {
+            arg(args, i, name)
+                .expect("the argument is there")
+                .as_str()
+                .to_string()
+        };
+        let slice =
+            |from: usize, to: usize| -> String { text.chars().take(to).skip(from).collect() };
         let words = || -> Vec<String> {
             split(&text.replace(['\n', '\t'], " "), " ")
                 .iter()
@@ -385,12 +429,17 @@ impl Eval<'_> {
                 let part = chars(&other(0, "part"));
                 let from = arg(args, 1, "from").map_or(0, Value::as_int).max(0);
                 let all = chars(text);
-                let found = (from..=all.len() as i128).find(|k| all[*k as usize..].starts_with(&part));
+                let found =
+                    (from..=all.len() as i128).find(|k| all[*k as usize..].starts_with(&part));
                 Value::optional(found.map(Value::int))
             }
             "upper" => Value::text(&text.to_uppercase()),
             "lower" => Value::text(&text.to_lowercase()),
-            "to_bytes" => Value::list(text.bytes().map(|b| Value::Int(IntKind::U8, b.into())).collect()),
+            "to_bytes" => Value::list(
+                text.bytes()
+                    .map(|b| Value::Int(IntKind::U8, b.into()))
+                    .collect(),
+            ),
             "replace" => Value::text(&replace(text, &other(0, "part"), &other(1, "with"))),
             "split" => Value::list(split(text, &other(0, "separator"))),
             "trim" => Value::text(text.trim()),
@@ -409,7 +458,8 @@ impl Eval<'_> {
                 Value::text(&text.repeat(times as usize))
             }
             "pad_start" | "pad_end" => {
-                let missing = (arg(args, 0, "width").expect("width").as_int() - count as i128).max(0);
+                let missing =
+                    (arg(args, 0, "width").expect("width").as_int() - count as i128).max(0);
                 if missing > 10_000 {
                     return Err(Exit::Fuel);
                 }
@@ -418,9 +468,17 @@ impl Eval<'_> {
                     _ => ' ',
                 };
                 let pad = with.to_string().repeat(missing as usize);
-                Value::text(&if name == "pad_start" { format!("{pad}{text}") } else { format!("{text}{pad}") })
+                Value::text(&if name == "pad_start" {
+                    format!("{pad}{text}")
+                } else {
+                    format!("{text}{pad}")
+                })
             }
-            "capitalized" => Value::text(&format!("{}{}", slice(0, 1).to_uppercase(), slice(1, count))),
+            "capitalized" => Value::text(&format!(
+                "{}{}",
+                slice(0, 1).to_uppercase(),
+                slice(1, count)
+            )),
             "initials" => {
                 let limit = arg(args, 0, "limit").map_or(2, Value::as_int).max(0) as usize;
                 let first = |w: &String| w.chars().take(1).collect::<String>().to_uppercase();
@@ -430,240 +488,21 @@ impl Eval<'_> {
         }))
     }
 
-    #[allow(clippy::too_many_lines)]
-    fn list(&mut self, on: &Value, items: &Rc<Vec<Value>>, name: &str, args: &Args) -> Result<Option<Value>, Exit> {
-        let count = items.len();
-        Ok(Some(match name {
-            "count" => Value::int(count as i64),
-            "is_empty" => Value::Bool(items.is_empty()),
-            "first" => Value::optional(items.first().cloned()),
-            "last" => Value::optional(items.last().cloned()),
-            "get" => Value::optional(usize::try_from(first(args).as_int()).ok().and_then(|i| items.get(i).cloned())),
-            "slice" => Value::list(items[cut(args, count)].to_vec()),
-            "take" => Value::list(items[..first(args).as_int().clamp(0, count as i128) as usize].to_vec()),
-            "drop" => Value::list(items[first(args).as_int().clamp(0, count as i128) as usize..].to_vec()),
-            "concat" => Value::list(items.iter().chain(first(args).items().iter()).cloned().collect()),
-            "map" => {
-                let mut out = Vec::new();
-                for x in items.iter() {
-                    out.push(self.apply(first(args), vec![x.clone()])?);
-                }
-                Value::list(out)
-            }
-            "filter" => {
-                let mut out = Vec::new();
-                for x in items.iter() {
-                    if self.test(first(args), vec![x.clone()])? {
-                        out.push(x.clone());
-                    }
-                }
-                Value::list(out)
-            }
-            "compact_map" => {
-                let mut out = Vec::new();
-                for x in items.iter() {
-                    if let Value::Some(y) = self.apply(first(args), vec![x.clone()])? {
-                        out.push((*y).clone());
-                    }
-                }
-                Value::list(out)
-            }
-            "flat_map" => {
-                let mut out = Vec::new();
-                for x in items.iter() {
-                    out.extend(self.apply(first(args), vec![x.clone()])?.items().iter().cloned());
-                }
-                Value::list(out)
-            }
-            "fold" => {
-                let (mut out, combine) = (args[0].1.clone(), &args[1].1);
-                for x in items.iter() {
-                    out = self.apply(combine, vec![out, x.clone()])?;
-                }
-                out
-            }
-            "enumerated" => Value::list(
-                items.iter().enumerate().map(|(i, x)| Value::Tuple(Rc::new(vec![Value::int(i as i64), x.clone()]))).collect(),
-            ),
-            "zip" => Value::list(
-                items
-                    .iter()
-                    .zip(first(args).items().iter())
-                    .map(|(a, b)| Value::Tuple(Rc::new(vec![a.clone(), b.clone()])))
-                    .collect(),
-            ),
-            "find" | "find_index" | "any" => {
-                for (i, x) in items.iter().enumerate() {
-                    if self.test(first(args), vec![x.clone()])? {
-                        return Ok(Some(match name {
-                            "find" => Value::optional(Some(x.clone())),
-                            "any" => Value::Bool(true),
-                            _ => Value::optional(Some(Value::int(i as i64))),
-                        }));
-                    }
-                }
-                if name == "any" { Value::Bool(false) } else { Value::None }
-            }
-            "all" => {
-                for x in items.iter() {
-                    if !self.test(first(args), vec![x.clone()])? {
-                        return Ok(Some(Value::Bool(false)));
-                    }
-                }
-                Value::Bool(true)
-            }
-            "count_where" => {
-                let mut n = 0;
-                for x in items.iter() {
-                    n += i64::from(self.test(first(args), vec![x.clone()])?);
-                }
-                Value::int(n)
-            }
-            "reversed" => Value::list(items.iter().rev().cloned().collect()),
-            "sorted_with" => {
-                let by = first(args).clone();
-                Value::list(self.sorted(items, &mut |this, a, b| match this.apply(&by, vec![a.clone(), b.clone()])? {
-                    Value::Enum(ORDER, case, _) => Ok(case),
-                    other => panic!("an order that is {other:?}"),
-                })?)
-            }
-            "sorted" if args.is_empty() => {
-                Value::list(self.sorted(items, &mut |this, a, b| Ok((this.compare(a, b)? as i8 + 1) as usize))?)
-            }
-            "sorted" => {
-                let by = first(args).clone();
-                Value::list(self.sorted(items, &mut |this, a, b| {
-                    let a = this.apply(&by, vec![a.clone()])?;
-                    let b = this.apply(&by, vec![b.clone()])?;
-                    Ok((this.compare(&a, &b)? as i8 + 1) as usize)
-                })?)
-            }
-            "grouped" => {
-                let mut out: Vec<(Value, Value)> = Vec::new();
-                for x in items.iter() {
-                    let key = self.apply(first(args), vec![x.clone()])?;
-                    let mut group = find_key(&out, &key).map_or(Vec::new(), |i| (**out[i].1.items()).clone());
-                    group.push(x.clone());
-                    put(&mut out, key, Value::list(group));
-                }
-                Value::Map(Rc::new(out))
-            }
-            "chunked" => {
-                let size = first(args).as_int();
-                let mut out = Vec::new();
-                let mut i = 0i128;
-                while i < count as i128 {
-                    if size <= 0 {
-                        return Err(Exit::Fuel);
-                    }
-                    let end = (i + size).min(count as i128);
-                    if i + size > i128::from(i32::MAX) {
-                        return stop("int.overflow");
-                    }
-                    out.push(Value::list(items[i as usize..end as usize].to_vec()));
-                    i += size;
-                }
-                Value::list(out)
-            }
-            "min_by" => self.pick(items, first(args), Ordering::Less)?,
-            "max_by" => self.pick(items, first(args), Ordering::Greater)?,
-            "min" | "max" => {
-                let want = if name == "min" { Ordering::Less } else { Ordering::Greater };
-                let Some(mut best) = items.first().cloned() else { return stop("program.panic") };
-                for x in items.iter() {
-                    if self.compare(x, &best)? == want {
-                        best = x.clone();
-                    }
-                }
-                best
-            }
-            "contains" => Value::Bool(items.iter().any(|x| x.equals(first(args)))),
-            "index_of" => Value::optional(items.iter().position(|x| x.equals(first(args))).map(|i| Value::int(i as i64))),
-            "unique" => {
-                let mut out: Vec<Value> = Vec::new();
-                for x in items.iter() {
-                    if !out.iter().any(|y| y.equals(x)) {
-                        out.push(x.clone());
-                    }
-                }
-                Value::list(out)
-            }
-            "sum" => {
-                let mut items = items.iter();
-                // The type says what 0 is, and an empty list has no items to show it: the generator writes none.
-                let Some(first) = items.next() else { panic!("sum() of an empty list") };
-                let zero = match first {
-                    Value::Int(kind, _) => Value::Int(*kind, 0),
-                    Value::Dim(dim, _) => Value::Dim(*dim, 0.0),
-                    _ => Value::Float(0.0),
-                };
-                let mut sum = ops::binary(Op::Add, &zero, first)?;
-                for x in items {
-                    sum = ops::binary(Op::Add, &sum, x)?;
-                }
-                sum
-            }
-            "join" => {
-                let separator = arg(args, 0, "separator").map_or("", Value::as_str);
-                let all: Vec<&str> = on.items().iter().map(Value::as_str).collect();
-                Value::text(&all.join(separator))
-            }
-            _ => return Ok(None),
-        }))
-    }
-
-    fn pick(&mut self, items: &[Value], key: &Value, want: Ordering) -> Outcome {
-        let Some(mut best) = items.first().cloned() else { return Ok(Value::None) };
-        let mut best_key = self.apply(key, vec![best.clone()])?;
-        for x in items {
-            let k = self.apply(key, vec![x.clone()])?;
-            if self.compare(&k, &best_key)? == want {
-                best = x.clone();
-                best_key = k;
-            }
-        }
-        Ok(Value::optional(Some(best)))
-    }
-
-    /// The merge sort of `sorted_with`. The order is the number of a case of `Order`.
-    fn sorted(
-        &mut self,
-        items: &[Value],
-        order: &mut dyn FnMut(&mut Self, &Value, &Value) -> Result<usize, Exit>,
-    ) -> Result<Vec<Value>, Exit> {
-        let count = items.len();
-        let (mut from, mut to) = (items.to_vec(), items.to_vec());
-        let mut width = 1;
-        while width < count {
-            let mut start = 0;
-            while start < count {
-                let middle = (start + width).min(count);
-                let end = (middle + width).min(count);
-                let (mut a, mut b) = (start, middle);
-                for slot in &mut to[start..end] {
-                    if a < middle && (b >= end || order(self, &from[a], &from[b])? != LESS + 2) {
-                        *slot = from[a].clone();
-                        a += 1;
-                    } else {
-                        *slot = from[b].clone();
-                        b += 1;
-                    }
-                }
-                start = end;
-            }
-            std::mem::swap(&mut from, &mut to);
-            width *= 2;
-        }
-        Ok(from)
-    }
-
     /// A function of the library that belongs to a type, or to none.
-    pub fn library_static(&mut self, of: Option<&Type>, name: &str, args: Args, result: &Type) -> Outcome {
+    pub fn library_static(
+        &mut self,
+        of: Option<&Type>,
+        name: &str,
+        args: Args,
+        result: &Type,
+    ) -> Outcome {
         let one = args.first().map(|(_, v)| v);
         let one = || one.expect("the function has an argument");
         Ok(match (of, name) {
             (Some(Type::Int(kind)), "from") => match one() {
-                Value::Float(x) if x.fract() == 0.0 => Value::optional(ops::int(*kind, *x as i128).ok()),
+                Value::Float(x) if x.fract() == 0.0 => {
+                    Value::optional(ops::int(*kind, *x as i128).ok())
+                }
                 Value::Float(_) => Value::None,
                 n => Value::optional(ops::int(*kind, n.as_int()).ok()),
             },
@@ -671,16 +510,32 @@ impl Eval<'_> {
                 let text = one().as_str();
                 let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
                 let is_number = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
-                let number = text.strip_prefix('+').unwrap_or(text).parse::<i128>().ok().filter(|_| is_number);
+                let number = text
+                    .strip_prefix('+')
+                    .unwrap_or(text)
+                    .parse::<i128>()
+                    .ok()
+                    .filter(|_| is_number);
                 Value::optional(number.and_then(|n| ops::int(*kind, n).ok()))
             }
-            (Some(Type::Int(_)), "clamped") => Value::Int(IntKind::U8, one().as_int().clamp(0, 255)),
-            (Some(Type::Float), "parse") => Value::optional(parse_float(one().as_str()).map(Value::Float)),
-            (Some(Type::Char), "from_code") => {
-                Value::optional(u32::try_from(one().as_int()).ok().and_then(char::from_u32).map(Value::Char))
+            (Some(Type::Int(_)), "clamped") => {
+                Value::Int(IntKind::U8, one().as_int().clamp(0, 255))
             }
+            (Some(Type::Float), "parse") => {
+                Value::optional(parse_float(one().as_str()).map(Value::Float))
+            }
+            (Some(Type::Char), "from_code") => Value::optional(
+                u32::try_from(one().as_int())
+                    .ok()
+                    .and_then(char::from_u32)
+                    .map(Value::Char),
+            ),
             (Some(Type::Str), "from_chars") => {
-                let text: String = one().items().iter().map(|c| if let Value::Char(c) = c { *c } else { panic!() }).collect();
+                let text: String = one()
+                    .items()
+                    .iter()
+                    .map(|c| if let Value::Char(c) = c { *c } else { panic!() })
+                    .collect();
                 Value::text(&text)
             }
             (Some(Type::Str), "from_bytes") => {
@@ -692,17 +547,31 @@ impl Eval<'_> {
                 if count > 10_000 {
                     return Err(Exit::Fuel);
                 }
-                Value::list(vec![arg(&args, 1, "value").expect("value").clone(); count as usize])
+                Value::list(vec![
+                    arg(&args, 1, "value").expect("value").clone();
+                    count as usize
+                ])
             }
             (Some(Type::Set(_)), "from") => set((**one().items()).clone()),
             (Some(Type::Color), "from_channels") => {
-                let bytes: Vec<u8> = args.iter().map(|(_, v)| v.as_int().clamp(0, 255) as u8).collect();
+                let bytes: Vec<u8> = args
+                    .iter()
+                    .map(|(_, v)| v.as_int().clamp(0, 255) as u8)
+                    .collect();
                 Value::Color(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
             }
-            (Some(Type::Color), "parse") => Value::optional(parse_color(one().as_str()).map(Value::Color)),
+            (Some(Type::Color), "parse") => {
+                Value::optional(parse_color(one().as_str()).map(Value::Color))
+            }
             (Some(Type::Named(def, _)), "cases") => {
-                let crate::ast::Shape::Enum(cases) = &self.program.types[*def].shape else { panic!("not an enum") };
-                Value::list((0..cases.len()).map(|case| Value::Enum(*def, case, Rc::new(Vec::new()))).collect())
+                let crate::ast::Shape::Enum(cases) = &self.program.types[*def].shape else {
+                    panic!("not an enum")
+                };
+                Value::list(
+                    (0..cases.len())
+                        .map(|case| Value::Enum(*def, case, Rc::new(Vec::new())))
+                        .collect(),
+                )
             }
             (None, "min") => return self.least(&args[0].1, &args[1].1),
             (None, "max") => return self.greatest(&args[0].1, &args[1].1),
@@ -717,7 +586,9 @@ impl Eval<'_> {
                 Value::text(&json::encode(self.program, one(), pretty))
             }
             (None, decode) if decode.starts_with("json.decode") => {
-                let Type::Named(RESULT, types) = result else { panic!("json.decode gives a Result") };
+                let Type::Named(RESULT, types) = result else {
+                    panic!("json.decode gives a Result")
+                };
                 json::decode(self, one().as_str(), &types[0])
             }
             (None, wrapping) => {
@@ -728,11 +599,17 @@ impl Eval<'_> {
                     "wrapping_mul" => (a * b, true),
                     "saturating_add" => (a + b, false),
                     "saturating_sub" => (a - b, false),
-                    "int" | "float" | "px" | "fr" | "deg" | "int64" => panic!("conversions are of their own kind"),
+                    "int" | "float" | "px" | "fr" | "deg" | "int64" => {
+                        panic!("conversions are of their own kind")
+                    }
                     _ => panic!("{wrapping}()"),
                 };
                 let (low, high) = IntKind::Int.range();
-                Value::int(if wraps { ops::wrap(IntKind::Int, exact) } else { exact.clamp(low, high) })
+                Value::int(if wraps {
+                    ops::wrap(IntKind::Int, exact)
+                } else {
+                    exact.clamp(low, high)
+                })
             }
             (Some(ty), _) => {
                 // `N(e)`, written with the name of the type.
@@ -748,8 +625,14 @@ impl Eval<'_> {
     }
 
     /// A mutating function of the library: its result, and what the place holds afterwards.
-    pub fn library_mutating(&mut self, on: Value, name: &str, args: Args) -> Result<(Value, Value), Exit> {
-        let position = |v: &Value, last: usize| usize::try_from(v.as_int()).ok().filter(|i| *i < last);
+    pub fn library_mutating(
+        &mut self,
+        on: Value,
+        name: &str,
+        args: Args,
+    ) -> Result<(Value, Value), Exit> {
+        let position =
+            |v: &Value, last: usize| usize::try_from(v.as_int()).ok().filter(|i| *i < last);
         match on {
             Value::List(items) => {
                 let mut items = (*items).clone();
@@ -759,7 +642,8 @@ impl Eval<'_> {
                         Value::Unit
                     }
                     "insert" => {
-                        let Some(at) = position(arg(&args, 1, "at").expect("at"), items.len() + 1) else {
+                        let Some(at) = position(arg(&args, 1, "at").expect("at"), items.len() + 1)
+                        else {
                             return stop("list.index");
                         };
                         items.insert(at, arg(&args, 0, "item").expect("item").clone());
@@ -785,11 +669,14 @@ impl Eval<'_> {
                         Value::Unit
                     }
                     "move" => {
-                        let Some(from) = position(arg(&args, 0, "from").expect("from"), items.len()) else {
+                        let Some(from) =
+                            position(arg(&args, 0, "from").expect("from"), items.len())
+                        else {
                             return stop("list.index");
                         };
                         let item = items.remove(from);
-                        let Some(to) = position(arg(&args, 1, "to").expect("to"), items.len() + 1) else {
+                        let Some(to) = position(arg(&args, 1, "to").expect("to"), items.len() + 1)
+                        else {
                             return stop("list.index");
                         };
                         items.insert(to, item);
@@ -815,7 +702,14 @@ impl Eval<'_> {
                     ("insert" | "remove", _) => false,
                     _ => panic!("Set.{name}"),
                 };
-                Ok((if name == "toggle" { Value::Unit } else { Value::Bool(result) }, Value::Set(Rc::new(items))))
+                Ok((
+                    if name == "toggle" {
+                        Value::Unit
+                    } else {
+                        Value::Bool(result)
+                    },
+                    Value::Set(Rc::new(items)),
+                ))
             }
             Value::Map(entries) => {
                 assert_eq!(name, "remove", "Map.{name}");
@@ -848,7 +742,11 @@ fn parse_color(text: &str) -> Option<u32> {
         return None;
     }
     let full = match digits.len() {
-        3 => digits.chars().flat_map(|c| [c, c]).chain(['f', 'f']).collect(),
+        3 => digits
+            .chars()
+            .flat_map(|c| [c, c])
+            .chain(['f', 'f'])
+            .collect(),
         6 => format!("{digits}ff"),
         8 => digits.to_string(),
         _ => return None,

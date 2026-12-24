@@ -38,9 +38,19 @@ impl Program {
             let name = program.add_name(name);
             let params: Vec<Id> = params.iter().map(|p| program.add_name(p)).collect();
             let shape = shape(&mut program, &params);
-            program.types.push(TypeDef { name, params, shape, is_library: true, members: Vec::new() });
+            program.types.push(TypeDef {
+                name,
+                params,
+                shape,
+                is_library: true,
+                members: Vec::new(),
+            });
         };
-        let part = |ty| Field { name: None, ty, default: None };
+        let part = |ty| Field {
+            name: None,
+            ty,
+            default: None,
+        };
         add("Result", &["T", "E"], &|p, ids| {
             Shape::Enum(vec![
                 (p.add_name("ok"), vec![part(Type::Param(ids[0]))]),
@@ -48,7 +58,11 @@ impl Program {
             ])
         });
         add("Order", &[], &|p, _| {
-            Shape::Enum(["less", "equal", "greater"].map(|c| (p.add_name(c), Vec::new())).to_vec())
+            Shape::Enum(
+                ["less", "equal", "greater"]
+                    .map(|c| (p.add_name(c), Vec::new()))
+                    .to_vec(),
+            )
         });
         add("Load", &["T", "E"], &|p, ids| {
             Shape::Enum(vec![
@@ -57,12 +71,22 @@ impl Program {
                 (p.add_name("ready"), vec![part(Type::Param(ids[0]))]),
             ])
         });
-        let field = |p: &mut Self, name: &str, ty| Field { name: Some(p.add_name(name)), ty, default: None };
+        let field = |p: &mut Self, name: &str, ty| Field {
+            name: Some(p.add_name(name)),
+            ty,
+            default: None,
+        };
         add("JsonError", &[], &|p, _| {
-            Shape::Struct(vec![field(p, "message", Type::Str), field(p, "path", Type::Str)])
+            Shape::Struct(vec![
+                field(p, "message", Type::Str),
+                field(p, "path", Type::Str),
+            ])
         });
         add("Point", &[], &|p, _| {
-            Shape::Struct(vec![field(p, "x", Type::Dim(Dim::Px)), field(p, "y", Type::Dim(Dim::Px))])
+            Shape::Struct(vec![
+                field(p, "x", Type::Dim(Dim::Px)),
+                field(p, "y", Type::Dim(Dim::Px)),
+            ])
         });
         program.fixed = program.names.len() as Id;
         program

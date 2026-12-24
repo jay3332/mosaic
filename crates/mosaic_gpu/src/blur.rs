@@ -11,8 +11,8 @@ use crate::sheet::{Place, Sheet};
 
 /// Larger deviations make no visible difference.
 pub(crate) const MAX_SIGMA: f32 = 500.0;
-/// Pictures are made smaller until the deviation is at most this many pixels.
-const SHARP: f32 = 5.0;
+/// Pictures are made smaller until the deviation is less than this many pixels, as in the software renderer.
+const SHARP: f32 = 6.0;
 /// The size changes by at most this power of two at once.
 const STEP: u32 = 3;
 /// Changes of size, one direction, and the other.
@@ -23,46 +23,20 @@ pub(crate) fn visible(sigma: f32) -> bool {
     sigma > 0.05
 }
 
-/// How pixels are weighed after the picture has been made smaller.
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Weights {
-    /// The deviation, in those pixels.
-    sigma: f32,
-    /// Whether weights are those of three averages, one after the other, instead of a gaussian. The software renderer
-    /// does that where it is faster, and the results should be the same.
-    averages: bool,
-}
-
-/// Adding up averages of squares of `size` pixels, and enlarging that with linear interpolation, have this variance.
-fn variance_of_sizes(size: f32) -> f32 {
-    if size > 1.0 { size * size * 0.25 } else { 0.0 }
-}
-
-/// How often to halve the size, how often the software renderer does that, and how to blur then.
-fn halvings(sigma: f32) -> (u32, u32, Weights) {
+/// How often to halve the size, and the deviation that is left to do then.
+fn halvings(sigma: f32) -> (u32, f32) {
     let sigma = sigma.min(MAX_SIGMA);
-    // What the software renderer does.
-    let (mut theirs, mut size) = (0, 1.0);
-    while sigma > 8.0 * size {
-        size *= 2.0;
-        theirs += 1;
-    }
-    let mut variance = sigma * sigma;
-    let small = ((variance - variance_of_sizes(size)) / (size * size)).sqrt();
-    let averages = small >= 4.0;
-    if averages {
-        let sum = ((3.0 * 1.95 * small - 1.0) * 0.5 + 0.5).floor() * 2.0 + 1.0;
-        let one = sum / 3.0;
-        variance = (one * one - 1.0) * 0.25 * size * size + variance_of_sizes(size);
-    }
-    // The same, with smaller pictures.
-    let (mut n, mut size) = (0, 1.0);
-    while sigma > SHARP * size {
-        size *= 2.0;
+    let (mut n, mut small) = (0, sigma);
+    while small >= SHARP {
+        small *= 0.5;
         n += 1;
     }
-    let sigma = ((variance - variance_of_sizes(size)) / (size * size)).sqrt();
-    (n, theirs, Weights { sigma, averages })
+    if n > 0 {
+        // Adding up averages of squares of s pixels, and enlarging that with linear interpolation, have a variance of
+        // s^2 / 4.
+        small = (small * small - 0.25).sqrt();
+    }
+    (n, small)
 }
 
 /// How far away pixels have an influence.
@@ -70,8 +44,8 @@ pub(crate) fn reach(sigma: f32) -> i32 {
     if !visible(sigma) {
         return 0;
     }
-    let (n, _, small) = halvings(sigma);
-    let reach = (small.sigma * 3.0).ceil() as i32;
+    let (n, small) = halvings(sigma);
+    let reach = (small * 3.0).ceil() as i32;
     if n == 0 { reach } else { (reach + 2) << n }
 }
 
@@ -110,9 +84,10 @@ pub(crate) struct Job {
     pub from: From,
     /// The pixels it has, and where they are.
     source: Stage,
-    /// Beyond which edges it is mirrored, before and after its size has changed. Otherwise there is nothing around it.
-    mirror: Option<[IRect; 2]>,
-    weights: Weights,
+    /// Beyond which edges it is mirrored. Otherwise there is nothing around it.
+    mirror: Option<IRect>,
+    /// What is left to do after the size has changed.
+    sigma: f32,
     stages: [Stage; MAX_STAGES],
     len: usize,
 }
@@ -140,14 +115,14 @@ impl Job {
         mirror: bool,
         sheets: &mut Sheets,
     ) -> Self {
-        let (n, theirs, weights) = halvings(sigma);
-        // The software renderer's pixels are larger after that, and don't end where the picture does.
-        let around = coarser(&has, theirs);
+        let (n, sigma) = halvings(sigma);
+        // Pixels are larger after that, and don't end where the picture does.
+        let around = coarser(&has, n);
         let around = IRect {
-            left: around.left << theirs,
-            top: around.top << theirs,
-            right: around.right << theirs,
-            bottom: around.bottom << theirs,
+            left: around.left << n,
+            top: around.top << n,
+            right: around.right << n,
+            bottom: around.bottom << n,
         };
         let wants = if mirror { around } else { wants };
         let mut stages = [Stage::default(); MAX_STAGES];
@@ -175,8 +150,8 @@ impl Job {
         Self {
             from,
             source,
-            mirror: mirror.then_some([has, around]),
-            weights,
+            mirror: mirror.then_some(has),
+            sigma,
             stages,
             len,
         }
@@ -234,7 +209,7 @@ impl Job {
         u[2] = edges(&source);
         if let Some(mirror) = self.mirror {
             let k = 1.0 / (1 << from.level) as f32;
-            let around = edges(&mirror[usize::from(i > 0)]);
+            let around = edges(&mirror);
             let (x, y) = (from.place.x - from.area.left, from.place.y - from.area.top);
             u[2] = std::array::from_fn(|i| around[i] * k + [x, y][i % 2] as f32);
             u[3][0] = 1.0;
@@ -242,7 +217,7 @@ impl Job {
         match self.len - 1 - i {
             after @ 0..2 => {
                 u[3][if after == 1 { 2 } else { 3 }] = 1.0;
-                weigh(self.weights, &mut u[4..]);
+                weigh(self.sigma, &mut u[4..]);
             }
             _ => u[3][1] = k * 0.5,
         }
@@ -267,20 +242,14 @@ pub(crate) fn limits(r: &IRect) -> [f32; 4] {
 
 /// The number of weights and the first weight, and then distances and weights. All but the first stand for two pixels
 /// next to each other, between which the texture is read.
-fn weigh(Weights { sigma, averages }: Weights, out: &mut [[f32; 4]]) {
+fn weigh(sigma: f32, out: &mut [[f32; 4]]) {
     let reach = (sigma * 3.0).ceil() as i32;
     let weight = |x: i32| {
-        let x = x.abs() as f32 / sigma;
-        if x * sigma > reach as f32 {
-            0.0
-        } else if !averages {
-            (-0.5 * x * x).exp()
-        } else if x < 1.0 {
-            // Each average is over 2 deviations, and three of them make parabolas.
-            0.75 - 0.25 * x * x
-        } else {
-            0.5 * (1.5 - 0.5 * x).max(0.0).powi(2)
+        if x.abs() > reach {
+            return 0.0;
         }
+        let x = x as f32 / sigma;
+        (-0.5 * x * x).exp()
     };
     let sum: f32 = (-reach..=reach).map(weight).sum();
     let mut n = 0;
@@ -307,24 +276,22 @@ mod tests {
     #[test]
     fn weights_add_up() {
         for sigma in [0.06, 0.2, 0.5, 1.0, 2.3, 4.9, SHARP] {
-            for averages in [false, true] {
-                let mut out = [[0.0; 4]; 12];
-                weigh(Weights { sigma, averages }, &mut out);
-                let n = out[0][0] as usize;
-                let pairs = (0..n).map(|i| &out[1 + i / 2][i % 2 * 2..][..2]);
-                let sum: f32 = out[0][1] + pairs.clone().map(|p| 2.0 * p[1]).sum::<f32>();
-                assert!((sum - 1.0).abs() < 1e-5, "{sigma} {sum}");
-                // Reading between two pixels adds their distance times both weights.
-                let variance: f32 = pairs
-                    .map(|p| {
-                        let (near, part) = (p[0].floor(), p[0].fract());
-                        let far = near + 1.0;
-                        2.0 * p[1] * ((1.0 - part) * near * near + part * far * far)
-                    })
-                    .sum();
-                if sigma >= 1.0 {
-                    assert!((variance.sqrt() / sigma - 1.0).abs() < 0.02, "{sigma}");
-                }
+            let mut out = [[0.0; 4]; 12];
+            weigh(sigma, &mut out);
+            let n = out[0][0] as usize;
+            let pairs = (0..n).map(|i| &out[1 + i / 2][i % 2 * 2..][..2]);
+            let sum: f32 = out[0][1] + pairs.clone().map(|p| 2.0 * p[1]).sum::<f32>();
+            assert!((sum - 1.0).abs() < 1e-5, "{sigma} {sum}");
+            // Reading between two pixels adds their distance times both weights.
+            let variance: f32 = pairs
+                .map(|p| {
+                    let (near, part) = (p[0].floor(), p[0].fract());
+                    let far = near + 1.0;
+                    2.0 * p[1] * ((1.0 - part) * near * near + part * far * far)
+                })
+                .sum();
+            if sigma >= 1.0 {
+                assert!((variance.sqrt() / sigma - 1.0).abs() < 0.02, "{sigma}");
             }
         }
     }
@@ -340,7 +307,8 @@ mod tests {
         };
         assert_eq!(coarser(&area, 2), expected);
         assert_eq!(coarser(&area, 0), area);
-        assert_eq!(halvings(5.0).0, 0);
+        assert_eq!(halvings(5.9).0, 0);
+        assert_eq!(halvings(6.0).0, 1);
         assert!(halvings(500.0).0 <= 2 * STEP + 1);
         assert!(reach(500.0) >= 1500);
     }

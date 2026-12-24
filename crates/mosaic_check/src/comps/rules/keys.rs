@@ -2,7 +2,10 @@
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, FixStatus, Symbol};
-use mosaic_ir::{Attr, BlockId, CellKind, CompId, CompUse, Component, Node, Program, Rule};
+use mosaic_ir::visit::each_expr;
+use mosaic_ir::{
+    Attr, BlockId, CellKind, CompId, CompUse, Component, Expr, ExprKind, Node, Program, Rule, Ty,
+};
 
 use super::walk::{Look, inside, parts};
 use crate::checker::Checker;
@@ -20,12 +23,32 @@ struct Memories<'p> {
     comps: Map<CompId, Memory>,
 }
 
-fn moves(attrs: &[Attr], rules: &[Rule]) -> Memory {
+/// Whether a value is a `Transition` that starts over again and again, as that of a spinner. It looks the same for every
+/// item.
+fn repeats_forever(program: &Program, value: &Expr) -> bool {
+    let mut found = false;
+    each_expr(value, &mut |e| {
+        if let (ExprKind::Variant(case, _), Ty::Enum(id, _)) = (&e.kind, program.types.get(e.ty)) {
+            let of = &program.enums[*id];
+            found |= of.name == "Repeat" && of.cases[*case as usize].name == "forever";
+        }
+    });
+    found
+}
+
+fn moves(program: &Program, attrs: &[Attr], rules: &[Rule]) -> Memory {
     let mut all = attrs.iter().chain(rules.iter().flat_map(|r| &r.attrs));
-    let found = all.find(|a| matches!(a.prop, PropId::Enter | PropId::Exit | PropId::Shared))?;
+    let found = all.find(|a| match a.prop {
+        PropId::Enter => !repeats_forever(program, &a.value.expr),
+        PropId::Exit | PropId::Shared => true,
+        _ => false,
+    })?;
     Some(match found.prop {
         PropId::Shared => "a view with `shared`, which moves to its new place".to_string(),
-        prop => format!("a view with `{}`, which moves when it comes or goes", prop.name()),
+        prop => format!(
+            "a view with `{}`, which moves when it comes or goes",
+            prop.name()
+        ),
     })
 }
 
@@ -35,14 +58,16 @@ impl Memories<'_> {
             NodeKind::TextInput => Some("a `TextInput`, which has a cursor".into()),
             NodeKind::Scroll => Some("a `Scroll`, which has a position".into()),
             NodeKind::Layer => Some("a `Layer`, which can be open".into()),
-            _ => moves(&node.attrs, &node.rules),
+            _ => moves(self.program, &node.attrs, &node.rules),
         }
     }
 
     fn comp_use(&mut self, usage: &CompUse) -> Memory {
         let name = self.program.comps[usage.comp].name;
-        let of = self.comp(usage.comp).map(|why| format!("`{name}`, which {why}"));
-        of.or_else(|| moves(&usage.outer, &usage.outer_rules))
+        let of = self
+            .comp(usage.comp)
+            .map(|why| format!("`{name}`, which {why}"));
+        of.or_else(|| moves(self.program, &usage.outer, &usage.outer_rules))
     }
 
     /// What a component remembers: `has the state x`.
@@ -62,7 +87,8 @@ impl Memories<'_> {
         let own = own.or_else(|| (!comp.mounts.is_empty()).then(|| "has a `mount`".into()));
         let found = own.or_else(|| {
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
-            self.in_blocks(comp, &blocks, false).map(|what| format!("holds {what}"))
+            self.in_blocks(comp, &blocks, false)
+                .map(|what| format!("holds {what}"))
         });
         self.comps.insert(id, found.clone());
         found
@@ -85,7 +111,7 @@ impl Memories<'_> {
             let mut look = Look::new(self.program);
             look.view(&slot.expr);
             if is_here && look.passed {
-                return Some("a view that the component was given, which can be anything".into());
+                return Some("a view that can be anything, also one with a state".into());
             }
             for usage in &look.comps {
                 if let Some(memory) = self.comp_use(usage) {
@@ -98,8 +124,7 @@ impl Memories<'_> {
                     continue;
                 }
                 let more = inside(comp, block);
-                let new: Vec<BlockId> =
-                    more.into_iter().filter(|b| !blocks.contains(b)).collect();
+                let new: Vec<BlockId> = more.into_iter().filter(|b| !blocks.contains(b)).collect();
                 if let Some(memory) = self.in_blocks(comp, &new, is_here) {
                     return Some(memory);
                 }
@@ -132,6 +157,17 @@ impl Checker<'_> {
                 format!("this shows {memory}, and nothing says which item it belongs to"),
             );
             if let Some(key) = self.key_for(&of) {
+                // With the key, something uses the name.
+                let name = key.split('.').next().unwrap_or_default();
+                let head = of.head;
+                let sources = &self.project.sources;
+                self.diagnostics.retain(|d| {
+                    d.code != "name.unused"
+                        || d.span.file != head.file
+                        || !(head.start..head.end).contains(&d.span.start)
+                        || sources.file(head.file).text[d.span.start as usize..d.span.end as usize]
+                            != *name
+                });
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
                     format!("use `{key}` to tell the items apart"),
@@ -152,7 +188,10 @@ impl Checker<'_> {
         let id = Symbol::new("id");
         for (name, ty) in of.names.iter().filter(|(n, _)| *n != Symbol::EMPTY) {
             if let mosaic_ir::Ty::Struct(of, args) = self.kind(*ty).clone() {
-                let field = self.program.structs[of].fields.iter().find(|f| f.name == id);
+                let field = self.program.structs[of]
+                    .fields
+                    .iter()
+                    .find(|f| f.name == id);
                 if let Some(ty) = field.map(|f| f.ty) {
                     let ty = self.subst(ty, &args, None);
                     if self.has(ty, Structural::Equatable, &env) {
@@ -162,7 +201,12 @@ impl Checker<'_> {
             }
         }
         // In `(i, item)`, the last one is the item.
-        let (name, ty) = of.names.last().copied().filter(|(n, _)| *n != Symbol::EMPTY)?;
-        self.has(ty, Structural::Equatable, &env).then(|| name.to_string())
+        let (name, ty) = of
+            .names
+            .last()
+            .copied()
+            .filter(|(n, _)| *n != Symbol::EMPTY)?;
+        self.has(ty, Structural::Equatable, &env)
+            .then(|| name.to_string())
     }
 }

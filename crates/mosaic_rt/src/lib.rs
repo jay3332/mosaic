@@ -1,0 +1,46 @@
+//! The library that every native Mosaic program is linked with.
+//!
+//! A program is one C file that the compiler wrote, the small core in `mosaic_c/runtime`, and this library. The headers there are the
+//! contract between the three: the program calls the functions of `mosaic.h` that are here, and this library calls the program through the
+//! tables and functions that it gives.
+//!
+//! README.md says what is where, which features there are, and what they cost.
+
+pub mod notices;
+
+#[cfg(feature = "runtime")]
+pub mod abi;
+#[cfg(feature = "runtime")]
+mod canvas;
+#[cfg(feature = "runtime")]
+mod convert;
+#[cfg(feature = "runtime")]
+mod core;
+#[cfg(feature = "runtime")]
+mod events;
+#[cfg(feature = "runtime")]
+mod front;
+#[cfg(feature = "runtime")]
+mod host;
+#[cfg(feature = "runtime")]
+mod images;
+#[cfg(feature = "runtime")]
+mod look;
+#[cfg(feature = "runtime")]
+mod nodes;
+#[cfg(feature = "runtime")]
+mod ops;
+#[cfg(feature = "runtime")]
+mod runtime;
+#[cfg(feature = "runtime")]
+mod scene_api;
+#[cfg(feature = "runtime")]
+mod services;
+#[cfg(feature = "runtime")]
+mod stop;
+#[cfg(feature = "runtime")]
+mod styles;
+#[cfg(feature = "test-host")]
+mod test_host;
+#[cfg(feature = "runtime")]
+mod turns;

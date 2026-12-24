@@ -264,7 +264,8 @@ fn copying_and_pasting() {
     assert_eq!(desk.copied().as_deref(), Some("two"));
     assert_eq!(desk.state(), "one | three");
     // Nothing is selected, so the clipboard stays as it is.
-    desk.run("Control-c Control-x");
+    assert!(!desk.key("Control-c"));
+    assert!(desk.key("Control-x"));
     assert_eq!(desk.copied(), None);
     desk.key("Control-v");
     assert_eq!(desk.asks(), [Ask::Paste]);

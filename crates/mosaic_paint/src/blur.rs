@@ -1,18 +1,19 @@
 //! Blurring pictures.
 //!
-//! Small blurs weigh the pixels around each one with a gaussian. Medium ones use three box averages, whose cost doesn't
-//! depend on their size. Large ones first make the picture smaller, blur that, and enlarge it again; no detail is lost
-//! that the blur wouldn't remove. The smaller picture's grid is fixed to the origin, so that a part of a picture is
-//! blurred exactly like the whole.
+//! The pixels around each one are weighed with a gaussian, first in rows and then in columns. Large blurs first make the
+//! picture smaller, blur that, and enlarge it again; no detail is lost that the blur wouldn't remove. So the work for a
+//! pixel is limited, and is least for large blurs. The smaller picture's grid is fixed to the origin, so that a part of a
+//! picture is blurred exactly like the whole.
+//!
+//! A white box on black differs from what a true gaussian gives by at most 1.6 levels of 255, or 3 for deviations of 6
+//! pixels and more. The graphics renderer does the same.
 
 use crate::geom::IRect;
-use crate::kernels::{BoxPlan, Kernels, Texture};
+use crate::kernels::{Kernels, Texture, Weights};
 use crate::math;
 
-/// Deviations up to this use gaussian weights.
-const WEIGHTS: f32 = 4.0;
-/// Deviations up to this use the picture at its own size.
-const FULL_SIZE: f32 = 8.0;
+/// Pictures are made smaller until the deviation is less than this many pixels.
+const SHARP: f32 = 6.0;
 /// Larger deviations make no visible difference.
 pub(crate) const MAX_SIGMA: f32 = 500.0;
 
@@ -32,21 +33,91 @@ pub(crate) struct Blur {
     pub pixels: Vec<u32>,
     turned: Vec<u32>,
     line: Vec<u32>,
+    wide: Vec<u32>,
+    few: Vec<u32>,
     small: Vec<u32>,
-    weights: Vec<f32>,
+    mirrored: Vec<Between>,
 }
 
-/// How to blur the picture after it has been made smaller.
-enum Method {
-    Weights(usize),
-    Boxes(BoxPlan),
+/// Where to find a pixel that is beyond the edges: between the centers of two pixels.
+#[derive(Clone, Copy)]
+struct Between {
+    /// Its place, counted from the first one before the row.
+    to: usize,
+    pixels: [usize; 2],
+    /// How much of the second pixel it gets, from 0 to 255.
+    part: u32,
+}
+
+impl Between {
+    fn read(self, row: &[u32]) -> u32 {
+        let [a, b] = self.pixels.map(|x| row[x]);
+        if self.part == 0 {
+            return a;
+        }
+        let mix = |a: u32, b: u32| {
+            let half = 0x80_0080;
+            let sum = (a & 0xff_00ff) * (256 - self.part) + (b & 0xff_00ff) * self.part;
+            ((sum + half) >> 8) & 0xff_00ff
+        };
+        mix(a, b) | mix(a >> 8, b >> 8) << 8
+    }
+}
+
+/// A row of pixels to blur, or a column.
+#[derive(Clone, Copy)]
+struct Line {
+    pixels: usize,
+    /// How often its size was halved.
+    halved: u32,
+    /// Where the picture starts and ends, in pixels before they were halved. Smaller pictures have pixels that are only
+    /// partly in it.
+    from: usize,
+    to: usize,
+}
+
+impl Line {
+    /// For pixels `from` to `to` of the smaller size.
+    fn new(area: (i32, i32), small: (i32, i32), halved: u32) -> Self {
+        let first = small.0 << halved;
+        Self {
+            pixels: (small.1 - small.0) as usize,
+            halved,
+            from: (area.0 - first) as usize,
+            to: (area.1 - first) as usize,
+        }
+    }
+
+    /// The `pad` places before the first pixel and after the last one, mirrored at the ends of the picture. So are pixels
+    /// with their centers beyond an end.
+    fn mirrored(&self, pad: usize, out: &mut Vec<Between>) {
+        out.clear();
+        // In halves of pixels before they were halved.
+        let (from, to) = (2 * self.from as i64, 2 * self.to as i64);
+        let (pad, n) = (pad as i64, self.pixels as i64);
+        let center = |x: i64| (2 * x + 1) << self.halved;
+        let first = i64::from(center(0) < from);
+        let last = n - i64::from(center(n - 1) > to);
+        out.extend((-pad..first).chain(last..n + pad).map(|x| {
+            let there_and_back = 2 * (to - from);
+            let along = (center(x) - from).rem_euclid(there_and_back);
+            let at = from + along.min(there_and_back - along) - center(0);
+            let size = 2 << self.halved;
+            let between = at.div_euclid(size);
+            Between {
+                to: (x + pad) as usize,
+                pixels: [between, between + 1].map(|x| x.clamp(0, n - 1) as usize),
+                part: ((at.rem_euclid(size) << 8) / size) as u32,
+            }
+        }));
+    }
 }
 
 /// How often to halve the size, and the deviation that is left to do then.
 fn halvings(sigma: f32) -> (u32, f32) {
     let sigma = sigma.min(MAX_SIGMA);
     let (mut n, mut small) = (0, sigma);
-    while small > FULL_SIZE {
+    while small >= SHARP {
         small *= 0.5;
         n += 1;
     }
@@ -57,17 +128,18 @@ fn halvings(sigma: f32) -> (u32, f32) {
     (n, small)
 }
 
+/// The same for the picture after it has been made smaller.
+fn small_reach(sigma: f32) -> usize {
+    (sigma * 3.0).ceil() as usize
+}
+
 /// How far away pixels have an influence.
 pub(crate) fn reach(sigma: f32) -> i32 {
     if !visible(sigma) {
         return 0;
     }
     let (n, small) = halvings(sigma);
-    let reach = if small < WEIGHTS {
-        (small * 3.0).ceil() as i32
-    } else {
-        BoxPlan::new(small).reach() as i32
-    };
+    let reach = small_reach(small) as i32;
     if n == 0 { reach } else { (reach + 2) << n }
 }
 
@@ -83,55 +155,44 @@ impl Blur {
             return;
         }
         let (n, sigma) = halvings(sigma);
-        let method = if sigma < WEIGHTS {
-            let reach = (sigma * 3.0).ceil() as i32;
-            self.weigh(sigma, reach);
-            Method::Weights(reach as usize)
-        } else {
-            Method::Boxes(BoxPlan::new(sigma))
-        };
+        let weights = Weights::new(small_reach(sigma), |x| {
+            let x = x as f64 / f64::from(sigma);
+            math::exp(-0.5 * x * x)
+        });
         if n == 0 {
             let mut pixels = std::mem::take(&mut self.pixels);
-            self.both(k, &mut pixels, area.width(), area.height(), &method, beyond);
+            self.both(k, &mut pixels, &area, &area, 0, &weights, beyond);
             self.pixels = pixels;
         } else {
             let small = self.shrink(k, area, n, beyond);
             let mut pixels = std::mem::take(&mut self.small);
-            let (width, height) = (small.width(), small.height());
-            self.both(k, &mut pixels, width, height, &method, beyond);
+            self.both(k, &mut pixels, &area, &small, n, &weights, beyond);
             enlarge(k, &pixels, small, &mut self.pixels, area, n);
             self.small = pixels;
         }
     }
 
-    fn weigh(&mut self, sigma: f32, reach: i32) {
-        let weight = |x: i32| {
-            let x = f64::from(x) / f64::from(sigma);
-            math::exp(-0.5 * x * x)
-        };
-        let sum: f64 = (-reach..=reach).map(weight).sum();
-        self.weights.clear();
-        let weights = (-reach..=reach).map(|x| (weight(x) / sum) as f32);
-        self.weights.extend(weights);
-    }
-
-    /// Blurs rows and then columns.
+    /// Blurs rows and then columns of a picture that covers `area` with the pixels in `small`.
+    #[allow(clippy::too_many_arguments)]
     fn both(
         &mut self,
         k: &Kernels,
         pixels: &mut [u32],
-        width: usize,
-        height: usize,
-        method: &Method,
+        area: &IRect,
+        small: &IRect,
+        halved: u32,
+        weights: &Weights,
         beyond: Beyond,
     ) {
         let mut turned = std::mem::take(&mut self.turned);
         if turned.len() < pixels.len() {
             turned.resize(pixels.len(), 0);
         }
-        let turned_part = &mut turned[..pixels.len()];
-        self.rows(k, pixels, turned_part, width, height, method, beyond);
-        self.rows(k, turned_part, pixels, height, width, method, beyond);
+        let part = &mut turned[..pixels.len()];
+        let row = Line::new((area.left, area.right), (small.left, small.right), halved);
+        let column = Line::new((area.top, area.bottom), (small.top, small.bottom), halved);
+        self.rows(k, pixels, part, row, column.pixels, weights, beyond);
+        self.rows(k, part, pixels, column, row.pixels, weights, beyond);
         self.turned = turned;
     }
 
@@ -142,46 +203,58 @@ impl Blur {
         k: &Kernels,
         from: &[u32],
         to: &mut [u32],
-        width: usize,
+        row: Line,
         height: usize,
-        method: &Method,
+        weights: &Weights,
         beyond: Beyond,
     ) {
-        // A single row is less than some kernels want at a time.
-        let k = if height < k.lines() {
-            Kernels::reference()
-        } else {
-            k
-        };
         let lines = k.lines();
-        let pad = match method {
-            Method::Weights(reach) => *reach,
-            Method::Boxes(plan) => plan.reach(),
-        };
+        let width = row.pixels;
+        let pad = weights.reach();
+        self.mirrored.clear();
+        if beyond == Beyond::Mirror {
+            row.mirrored(pad, &mut self.mirrored);
+        }
+        let length = (width + 2 * pad) * lines;
         self.line.clear();
-        self.line.resize((width + 2 * pad) * lines, 0);
+        self.line.resize(length, 0);
+        if self.wide.len() < 2 * length {
+            self.wide.resize(2 * length, 0);
+        }
+        // Kernels always take the same number of rows. If there are fewer, the last one is repeated.
+        let is_short = height < lines;
+        if is_short {
+            self.few.resize(width * lines, 0);
+        }
         let mut y = 0;
         while y < height {
             // Some rows may be done twice at the end, with the same result.
-            let first = y.min(height - lines);
+            let first = y.min(height.saturating_sub(lines));
             for l in 0..lines {
-                let row = &from[(first + l) * width..][..width];
+                let row = &from[(first + l).min(height - 1) * width..][..width];
                 let line = &mut self.line[pad * lines..];
                 for (to, p) in line[l..].iter_mut().step_by(lines).zip(row) {
                     *to = *p;
                 }
-                if beyond == Beyond::Mirror {
-                    for i in 0..pad {
-                        self.line[(pad - 1 - i) * lines + l] = row[mirror(i, width)];
-                        self.line[(pad + width + i) * lines + l] =
-                            row[width - 1 - mirror(i, width)];
-                    }
+                for place in &self.mirrored {
+                    self.line[place.to * lines + l] = place.read(row);
                 }
             }
-            let to = &mut to[first..];
-            match method {
-                Method::Weights(_) => k.weigh_lines(&self.line, to, height, width, &self.weights),
-                Method::Boxes(plan) => k.blur_lines(&self.line, to, height, width, plan),
+            if is_short {
+                k.weigh_lines(
+                    &self.line,
+                    &mut self.wide,
+                    &mut self.few,
+                    lines,
+                    width,
+                    weights,
+                );
+                for (to, from) in to.chunks_mut(height).zip(self.few.chunks(lines)) {
+                    to.copy_from_slice(&from[..height]);
+                }
+            } else {
+                let to = &mut to[first..];
+                k.weigh_lines(&self.line, &mut self.wide, to, height, width, weights);
             }
             y += lines;
         }
@@ -202,33 +275,47 @@ impl Blur {
             (area.left - (small.left << n)) as usize,
             (area.top - (small.top << n)) as usize,
         );
-        let (from_width, from_height) = (area.width(), area.height());
+        let from_width = area.width();
         let line = &mut self.line;
         line.clear();
         line.resize(width * 2, 0);
         self.small.clear();
         self.small.resize(width * height / 4, 0);
-        // Position in the picture of a row or column of the larger area.
-        let place = |i: usize, before: usize, size: usize| {
-            if i < before {
-                (beyond == Beyond::Mirror).then(|| mirror(before - 1 - i, size))
-            } else if i - before < size {
-                Some(i - before)
-            } else {
-                (beyond == Beyond::Mirror).then(|| size - 1 - mirror(i - before - size, size))
+        let rows = self.pixels.chunks_exact(from_width);
+        // Squares that are partly outside get the average of what is inside, by repeating that.
+        let (before, after) = match beyond {
+            Beyond::Nothing => (Vec::new(), Vec::new()),
+            Beyond::Mirror => {
+                let first = (size as usize - top).min(rows.len());
+                let last = (top + rows.len() - 1) % size as usize + 1;
+                (
+                    average_row(rows.clone().take(first)),
+                    average_row(rows.clone().rev().take(last)),
+                )
             }
         };
+        let whole = left..left + from_width;
         for (y, to) in self.small.chunks_exact_mut(width / 2).enumerate() {
             for (l, line) in line.chunks_exact_mut(width).enumerate() {
-                let Some(y) = place(2 * y + l, top, from_height) else {
+                let row = match (2 * y + l).checked_sub(top) {
+                    None => &before[..],
+                    Some(y) => rows.clone().nth(y).unwrap_or(&after),
+                };
+                if row.is_empty() {
                     line.fill(0);
                     continue;
-                };
-                let row = &self.pixels[y * from_width..][..from_width];
-                line[left..left + from_width].copy_from_slice(row);
-                for x in (0..left).chain(left + from_width..width) {
-                    line[x] = place(x, left, from_width).map_or(0, |x| row[x]);
                 }
+                line[whole.clone()].copy_from_slice(row);
+                let (before, after) = match beyond {
+                    Beyond::Nothing => (0, 0),
+                    Beyond::Mirror => {
+                        let first = (size as usize).min(whole.end);
+                        let last = (width - size as usize).max(left);
+                        (average(&line[left..first]), average(&line[last..whole.end]))
+                    }
+                };
+                line[..left].fill(before);
+                line[whole.end..].fill(after);
             }
             let (top, bottom) = line.split_at(width);
             k.halve(to, top, bottom);
@@ -248,10 +335,33 @@ impl Blur {
     }
 }
 
-/// The position reached by going `i` pixels back from the start of `n` pixels between two mirrors.
-fn mirror(i: usize, n: usize) -> usize {
-    let i = i % (2 * n);
-    if i < n { i } else { 2 * n - 1 - i }
+/// The average of a few pixels.
+fn average(pixels: &[u32]) -> u32 {
+    let mut sums = [0; 4];
+    for p in pixels {
+        for (sum, v) in sums.iter_mut().zip(p.to_le_bytes()) {
+            *sum += u32::from(v);
+        }
+    }
+    let n = pixels.len() as u32;
+    u32::from_le_bytes(sums.map(|sum| ((sum + n / 2) / n) as u8))
+}
+
+/// The average of each column.
+fn average_row<'a>(rows: impl ExactSizeIterator<Item = &'a [u32]>) -> Vec<u32> {
+    let n = rows.len() as u32;
+    let mut sums = Vec::new();
+    for row in rows {
+        sums.resize(row.len(), [0; 4]);
+        for (sums, p) in sums.iter_mut().zip(row) {
+            for (sum, v) in sums.iter_mut().zip(p.to_le_bytes()) {
+                *sum += u32::from(v);
+            }
+        }
+    }
+    sums.iter()
+        .map(|sums| u32::from_le_bytes(sums.map(|sum| ((sum + n / 2) / n) as u8)))
+        .collect()
 }
 
 /// Makes a picture 2^n times larger again.
@@ -291,40 +401,51 @@ mod tests {
     }
 
     #[test]
-    fn a_dot_becomes_a_gaussian() {
-        for sigma in [
-            1.0, 1.5, 2.4, 3.9, 4.5, 5.2, 6.1, 7.0, 7.9, 8.5, 10.0, 12.0, 20.0, 40.0,
-        ] {
-            // A white square, so that values are large enough to compare.
-            let half = sigma as i32 + 1;
-            let size = half + reach(sigma) + 3;
-            let area = IRect::new(-size, -size, 2 * size, 2 * size);
-            let width = area.width();
-            let mut pixels = vec![0; width * width];
-            for y in -half..half {
-                for x in -half..half {
-                    pixels[(y + size) as usize * width + (x + size) as usize] = u32::MAX;
-                }
-            }
-            let out = blurred(area, &pixels, sigma, Beyond::Nothing);
-            let edge = |x: f64| {
-                // Adding up samples of a gaussian up to an edge between pixels gives slightly less than its integral,
-                // as if it were narrower by the variance of a pixel.
-                let s = (f64::from(sigma).powi(2) - 1.0 / 12.0).sqrt();
-                math::normal((x + f64::from(half)) / s) - math::normal((x - f64::from(half)) / s)
-            };
+    fn a_box_becomes_a_gaussian() {
+        let sigmas = [
+            0.2, 1.0, 1.5, 2.4, 3.9, 5.2, 5.99, 6.0, 8.5, 11.9, 12.0, 16.0, 24.0, 40.0, 50.0,
+        ];
+        for sigma in sigmas {
+            let r = reach(sigma);
             let mut worst: f64 = 0.0;
-            for y in area.top..area.bottom {
-                for x in area.left..area.right {
-                    let p = out[(y + size) as usize * width + (x + size) as usize];
-                    let [r, g, b, a] = p.to_le_bytes();
-                    assert!(r == g && g == b && b == a);
-                    let ideal = edge(f64::from(x) + 0.5) * edge(f64::from(y) + 0.5) * 255.0;
-                    worst = worst.max((f64::from(a) - ideal).abs());
+            // White boxes in all places relative to the grid of the smaller picture. The last one is a single edge in
+            // each direction for everything that is looked at.
+            for (by, size) in [(0, 1.0), (1, 2.0), (3, 3.0), (7, 0.1), (0, 100.0)] {
+                let size = ((sigma * size) as i32 + 1).min(2 * r);
+                let whole = IRect::new(by - r - 2, by - r - 2, size + 2 * r + 4, size + 2 * r + 4);
+                let width = whole.width();
+                let mut pixels = vec![0; width * width];
+                for row in pixels.chunks_exact_mut(width).skip(r as usize + 2).take(size as usize) {
+                    row[r as usize + 2..][..size as usize].fill(u32::MAX);
+                }
+                let out = blurred(whole, &pixels, sigma, Beyond::Nothing);
+                // What a true gaussian gives for a row through the box.
+                let weight = |x: i32| math::exp(-0.5 * (f64::from(x) / f64::from(sigma)).powi(2));
+                let far = 8 * r;
+                let sums: Vec<f64> = (-far..=far)
+                    .scan(0.0, |sum, x| {
+                        *sum += weight(x);
+                        Some(*sum)
+                    })
+                    .collect();
+                let up_to = |x: i32| sums[(x + far) as usize] / sums[2 * far as usize];
+                let ideal: Vec<f64> = (0..width as i32)
+                    .map(|x| up_to(x - r - 2) - up_to(x - r - 2 - size))
+                    .collect();
+                for (row, y) in out.chunks_exact(width).zip(&ideal) {
+                    for (p, x) in row.iter().zip(&ideal) {
+                        let [red, g, b, a] = p.to_le_bytes();
+                        assert!(red == g && g == b && b == a);
+                        worst = worst.max((f64::from(a) - x * y * 255.0).abs());
+                    }
                 }
             }
-            let allowed = if sigma < WEIGHTS { 1.6 } else { 5.0 };
-            let _ = allowed;
+            let limit = match halvings(sigma).0 {
+                0 => 1.6,
+                1 => 2.0,
+                _ => 3.0,
+            };
+            assert!(worst < limit, "{sigma}: {worst}");
         }
     }
 
@@ -380,9 +501,41 @@ mod tests {
                 assert_eq!(blurred(area, &pixels, sigma, Beyond::Mirror), pixels);
             }
         }
+    }
+
+    #[test]
+    fn places_beyond_the_edges() {
+        let places = |line: Line, pad: usize| {
+            let mut out = Vec::new();
+            line.mirrored(pad, &mut out);
+            out.iter()
+                .map(|b| {
+                    let [first, second] = b.pixels.map(|x| x as f32);
+                    let part = b.part as f32 / 256.0;
+                    (b.to, first + (second - first) * part)
+                })
+                .collect::<Vec<_>>()
+        };
+        let whole = Line::new((-5, -2), (-5, -2), 0);
         assert_eq!(
-            (0..7).map(|i| mirror(i, 3)).collect::<Vec<_>>(),
-            [0, 1, 2, 2, 1, 0, 0]
+            places(whole, 4),
+            [
+                (0, 2.0),
+                (1, 2.0),
+                (2, 1.0),
+                (3, 0.0),
+                (7, 2.0),
+                (8, 1.0),
+                (9, 0.0),
+                (10, 0.0)
+            ]
+        );
+        // Pixels 3 to 10 on a grid of 4, of which there are three: mirrored at 0.75 and 2.5, so that the center of the
+        // first one is outside.
+        let small = Line::new((3, 10), (0, 3), 2);
+        assert_eq!(
+            places(small, 2),
+            [(0, 1.5), (1, 1.5), (2, 0.5), (5, 1.0), (6, 0.5)]
         );
     }
 

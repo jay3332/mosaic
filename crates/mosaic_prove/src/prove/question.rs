@@ -147,7 +147,7 @@ impl<'p> Prover<'p> {
             why: Why::TooHard,
         };
         match m.g.cx.prove(&goal) {
-            Outcome::Unsat(proof) => return Verdict::Proved(stats(&m.g.cx, &proof)),
+            Outcome::Unsat(proof) => return Verdict::Proved(stats(&m.g.cx, proof.len())),
             Outcome::Unknown(_) => return Verdict::Unknown(vec![too_hard]),
             Outcome::Sat(_) => {}
         }

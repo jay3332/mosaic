@@ -102,6 +102,14 @@ pub fn normal(x: f64) -> f64 {
     if x < 0.0 { tail } else { 1.0 - tail }
 }
 
+/// The integral of [`normal`] up to `x`.
+pub fn normal_sum(x: f64) -> f64 {
+    if x.abs() > 6.0 {
+        return x.max(0.0);
+    }
+    x * normal(x) + 0.398_942_280_401_432_7 * exp(-0.5 * x * x)
+}
+
 /// Nearest whole number, halves upward.
 pub fn round(v: f64) -> f64 {
     (v + 0.5).floor()
@@ -147,6 +155,10 @@ mod tests {
             let x = f64::from(i) * 0.1;
             assert!((normal(x) + normal(-x) - 1.0).abs() < 2e-7);
             assert!(normal(x) <= normal(x + 0.1));
+            let slope = (normal_sum(x + 1e-3) - normal_sum(x - 1e-3)) / 2e-3;
+            assert!((slope - normal(x)).abs() < 1e-3, "{x}");
         }
+        assert_eq!((normal_sum(-9.0), normal_sum(9.0)), (0.0, 9.0));
+        assert!((normal_sum(0.0) - 0.398_942_280).abs() < 1e-7);
     }
 }

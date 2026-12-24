@@ -71,14 +71,25 @@ struct Printer<'p> {
     is_flat: bool,
     /// What stands before the first `?.` of a chain, with the name that means it.
     chains: Vec<(Id, &'p Expr)>,
-    /// Texts of all names that are local somewhere. A member with one of them is written with `self.`.
+    /// Texts of all names that are local somewhere. A member with one of them is written with
+    /// `self.`.
     locals: HashSet<&'p str>,
 }
 
 impl<'p> Printer<'p> {
     fn new(program: &'p Program) -> Self {
-        let locals = crate::walk::local_names(program).into_iter().map(|id| program.name(id)).collect();
-        Self { program, out: String::new(), depth: 0, is_flat: false, chains: Vec::new(), locals }
+        let locals = crate::walk::local_names(program)
+            .into_iter()
+            .map(|id| program.name(id))
+            .collect();
+        Self {
+            program,
+            out: String::new(),
+            depth: 0,
+            is_flat: false,
+            chains: Vec::new(),
+            locals,
+        }
     }
 
     fn put(&mut self, text: &str) {

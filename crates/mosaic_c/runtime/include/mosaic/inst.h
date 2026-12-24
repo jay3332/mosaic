@@ -109,7 +109,10 @@ MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
 }
 // `claim()` in a gesture, which is an instance with its node as `parent`.
 MOS_INLINE void mos_claim(const mos_inst *gesture) {
-  if (!(gesture->frame.flags & MOS_FRAME_REMOVED)) mos_node_claim(gesture->frame.parent);
+  if (!(gesture->frame.flags & MOS_FRAME_REMOVED)) mos_node_claim(gesture->frame.parent, gesture);
+}
+MOS_INLINE bool mos_has_press(const mos_inst *gesture) {
+  return !(gesture->frame.flags & MOS_FRAME_REMOVED) && mos_node_has_press(gesture->frame.parent, gesture);
 }
 
 // Changing cells ------------------------------------------------------------------------------------------------------
@@ -198,6 +201,11 @@ MOS_INLINE mos_view mos_view_keep(mos_view v) {
 void mos_view_end(mos_view v); // `of` has no owner any more
 MOS_INLINE void mos_view_drop(mos_view v) {
   if (v.of && mos_left(v.of)) mos_view_end(v);
+}
+MOS_INLINE void mos_view_set(mos_view *slot, mos_view value) {
+  mos_view old = *slot;
+  *slot = value;
+  mos_view_drop(old);
 }
 extern const mos_view_kind mos_no_view; // an empty one; `of` is null
 extern const mos_view_kind mos_text_view; // `of` is a mos_str

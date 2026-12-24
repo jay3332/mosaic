@@ -263,6 +263,7 @@ As a table, with $v$ for the last `ready` value:
 ```mosaic
 component Pager {
   property page: int
+  consume http
   async computed items = fetch(page)
   Column(opacity: if items is .loading { 60% } else { 100% }) {
     for item in items.value ?? [] { Text(item) }
@@ -369,7 +370,7 @@ service Audit for payments {
 
 component Shop {
   property children: View
-  provide payments = Audit() { children }
+  provide payments = Audit() { Column { children } }
 }
 
 service SlowBank for payments {

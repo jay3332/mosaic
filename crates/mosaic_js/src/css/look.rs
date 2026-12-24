@@ -1,0 +1,386 @@
+//! What a view looks like, in CSS: everything that doesn't change where things are.
+
+use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign};
+use mosaic_ir::Expr;
+
+use super::layout::Look;
+use super::length::Length;
+use super::motion::Transition;
+use super::rules::{Classes, split_list};
+use super::slot::{Format, Part, Test};
+use super::state::{Hole, Size, State, Val};
+use super::text::number;
+use super::value::{Longer, case, goes_outward};
+
+const CURSORS: &[&str] = &[
+    "auto",
+    "default",
+    "pointer",
+    "text",
+    "grab",
+    "grabbing",
+    "crosshair",
+    "move",
+    "ew-resize",
+    "ns-resize",
+    "not-allowed",
+    "wait",
+    "none",
+];
+const BLENDS: &[&str] = &[
+    "normal",
+    "multiply",
+    "screen",
+    "overlay",
+    "darken",
+    "lighten",
+    "plus-lighter",
+    "difference",
+];
+const LINES: &[&str] = &["solid", "dashed", "dotted"];
+const TEXT_ALIGNS: &[&str] = &["start", "center", "end", "justify"];
+const FITS: &[&str] = &["cover", "contain", "fill", "none"];
+/// `Align` as a point of the box.
+const POINTS: &[&str] = &[
+    "0", "50%", "100%", "50%", "0", "0 0", "50% 0", "100% 0", "0 100%", "50% 100%", "100% 100%",
+];
+/// The same for pages that can be mirrored: `--dir` is -1 where text goes from right to left.
+const SIDED: &[&str] = &[
+    "calc(50% - 50%*var(--dir,1))",
+    "50%",
+    "calc(50% + 50%*var(--dir,1))",
+    "50%",
+    "calc(50% - 50%*var(--dir,1))",
+    "calc(50% - 50%*var(--dir,1)) 0",
+    "50% 0",
+    "calc(50% + 50%*var(--dir,1)) 0",
+    "calc(50% - 50%*var(--dir,1)) 100%",
+    "50% 100%",
+    "calc(50% + 50%*var(--dir,1)) 100%",
+];
+const _: () = assert!(CURSORS.len() == Cursor::ALL.len());
+const _: () = assert!(BLENDS.len() == Blend::ALL.len());
+const _: () = assert!(LINES.len() == LineStyle::ALL.len());
+const _: () = assert!(TEXT_ALIGNS.len() == TextAlign::ALL.len());
+const _: () = assert!(FITS.len() == Fit::ALL.len());
+const _: () = assert!(POINTS.len() == mosaic_abi::Align::ALL.len());
+const _: () = assert!(SIDED.len() == POINTS.len());
+
+/// What the look of a view depends on besides its state.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Setting {
+    /// The page can be shown from right to left.
+    pub can_mirror: bool,
+    /// Some font in the program has `tracking`, so that every font has to say what it has.
+    pub has_tracking: bool,
+    /// Some font in the program has digits of equal width.
+    pub has_figures: bool,
+    /// The view has an element for a gradient that goes outward.
+    pub has_helper: bool,
+    /// Children have a `z`, which counts only among themselves.
+    pub isolates: bool,
+    /// Views in it ask for its width: names for the components whose root it is.
+    pub container: Option<String>,
+    /// The properties that `animate` moves. `None` is all that change.
+    pub moves: Option<Vec<&'static str>>,
+    /// People press it, and it isn't a `<button>`.
+    pub is_pressed: bool,
+    /// Something in it can show its exit when it is gone, and is placed in it then.
+    pub is_left: bool,
+}
+
+const RADII: [(PropId, &str); 4] = [
+    (PropId::RadiusTopStart, "border-start-start-radius"),
+    (PropId::RadiusTopEnd, "border-start-end-radius"),
+    (PropId::RadiusBottomEnd, "border-end-end-radius"),
+    (PropId::RadiusBottomStart, "border-end-start-radius"),
+];
+
+/// Adds values that have nothing to do with layout to the outermost element of a view.
+pub(crate) fn add(
+    look: &mut Look,
+    kind: NodeKind,
+    state: &State<'_, '_>,
+    setting: &Setting,
+    enter: Option<&Expr>,
+) {
+    let mut copy = |prop: PropId, name: &'static str, format: Format| {
+        if let Some(text) = state.text(prop, format) {
+            look.set(name, text);
+        }
+    };
+    copy(PropId::BorderColor, "border-color", Format::Color);
+    copy(PropId::BorderStyle, "border-style", Format::Word(LINES));
+    for (prop, name) in RADII {
+        copy(prop, name, Format::Px);
+    }
+    copy(PropId::Shadow, "box-shadow", Format::Shadow);
+    copy(PropId::Opacity, "opacity", Format::Number);
+    copy(PropId::Cursor, "cursor", Format::Word(CURSORS));
+    copy(PropId::Blend, "mix-blend-mode", Format::Word(BLENDS));
+    copy(PropId::Scale, "scale", Format::SignedNumber);
+    copy(PropId::Rotate, "rotate", Format::Degrees);
+    copy(PropId::Z, "z-index", Format::Whole);
+    copy(PropId::Color, "color", Format::Color);
+    copy(PropId::TextAlign, "text-align", Format::Word(TEXT_ALIGNS));
+    copy(PropId::FocusRing, "--ring", Format::Color);
+    copy(PropId::CaretColor, "--caret", Format::Color);
+    copy(PropId::SelectionColor, "--picked", Format::Color);
+    copy(PropId::PlaceholderColor, "--hint", Format::Color);
+    copy(PropId::Font, "font", Format::Font);
+    if kind == NodeKind::Image {
+        copy(PropId::Fit, "object-fit", Format::Word(FITS));
+    }
+    if setting.has_tracking {
+        copy(PropId::Font, "letter-spacing", Format::Tracking);
+    }
+    if setting.has_figures {
+        copy(PropId::Font, "font-variant-numeric", Format::Figures);
+    }
+    if kind == NodeKind::Layer {
+        copy(PropId::Scrim, "--scrim", Format::Paint(Longer::Asked));
+    }
+    let sticks = [Classes::KT, Classes::KB, Classes::KS, Classes::KE, Classes::REL, Classes::L];
+    let is_placed = sticks.into_iter().any(|class| look.classes.has(class))
+        || state.place.parent.has(Classes::REL);
+    if setting.is_left && !setting.has_helper && !is_placed {
+        look.set("position", "relative");
+    }
+    background(look, kind, state, setting);
+    let points = if setting.can_mirror { SIDED } else { POINTS };
+    if let Some(point) = state.text(PropId::TransformOrigin, Format::Word(points)) {
+        look.set("transform-origin", point);
+    }
+    if let Some(container) = &setting.container {
+        if container.is_empty() {
+            look.set("container-type", "inline-size");
+        } else {
+            look.set("container", format!("{container}/inline-size"));
+        }
+    }
+    let selects = match state.test(PropId::Selectable) {
+        Some(Test::True) => Some("text"),
+        _ => setting.is_pressed.then_some("none"),
+    };
+    if let Some(selects) = selects {
+        look.set("-webkit-user-select", selects);
+        look.set("user-select", selects);
+    }
+    motion(look, state, setting, enter);
+    offset(look, state, setting);
+    if state.flag(PropId::Clip) && kind != NodeKind::Scroll {
+        look.set("overflow-x", "clip");
+        look.set("overflow-y", "clip");
+    }
+    if setting.isolates {
+        look.set("isolation", "isolate");
+    }
+    let blur = |prop| {
+        let length = state.length(prop);
+        (!length.is_zero()).then(|| {
+            let text = length.text();
+            format!("blur({text})")
+        })
+    };
+    if let Some(blur) = blur(PropId::Blur) {
+        look.set("filter", blur);
+    }
+    if let Some(blur) = blur(PropId::BackdropBlur) {
+        look.set("-webkit-backdrop-filter", blur.clone());
+        look.set("backdrop-filter", blur);
+    }
+    let lines = (state.flag(PropId::Underline), state.flag(PropId::Strikethrough));
+    match lines {
+        (true, true) => look.set("text-decoration-line", "underline line-through"),
+        (true, false) => look.set("text-decoration-line", "underline"),
+        (false, true) => look.set("text-decoration-line", "line-through"),
+        (false, false) => {}
+    }
+    if kind == NodeKind::Icon {
+        icon(look, state);
+    }
+    if state.test(PropId::HoverOnly) == Some(Test::True) {
+        look.set("pointer-events", "none");
+    }
+}
+
+/// The style sheet of the elements draws lines of width 2.
+fn icon(look: &mut Look, state: &State<'_, '_>) {
+    if state.test(PropId::Data) == Some(Test::Filled) {
+        look.set("fill", "currentColor");
+        look.set("stroke", "none");
+        return;
+    }
+    let width = state.text(PropId::StrokeWidth, Format::Number);
+    let width = width.or_else(|| state.part(PropId::Data, Part::IconStroke, Format::Number));
+    if let Some(width) = width {
+        look.set("stroke-width", width);
+    }
+}
+
+/// The longer side of the box, as far as it is known.
+fn longer(kind: NodeKind, state: &State<'_, '_>) -> Longer {
+    let limits = [
+        PropId::MinWidth,
+        PropId::MaxWidth,
+        PropId::MinHeight,
+        PropId::MaxHeight,
+        PropId::Fill,
+    ];
+    let known = |prop| match state.size(prop) {
+        Size::Px(Length::Px(v)) => Some(v),
+        _ => None,
+    };
+    match (known(PropId::Width), known(PropId::Height)) {
+        (Some(width), Some(height)) if limits.iter().all(|prop| !state.has(*prop)) => {
+            Longer::Px((width.max(height) as f32).to_bits())
+        }
+        _ if matches!(kind, NodeKind::Image | NodeKind::Icon) => Longer::Guessed,
+        _ => Longer::Asked,
+    }
+}
+
+fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &Setting) {
+    let longer = if setting.has_helper { Longer::Asked } else { longer(kind, state) };
+    let paint = state.text(PropId::Background, Format::Paint(longer));
+    if setting.has_helper {
+        // The element in the view, which can be asked for its size, paints it.
+        look.set("--paint", paint.unwrap_or_else(|| "0 0".into()));
+        look.set("position", "relative");
+        look.set("isolation", "isolate");
+        return;
+    }
+    let Some(paint) = paint else {
+        return;
+    };
+    let edges = [
+        PropId::BorderTop,
+        PropId::BorderEnd,
+        PropId::BorderBottom,
+        PropId::BorderStart,
+    ];
+    let has_border = edges.iter().any(|edge| !state.length(*edge).is_zero());
+    let is_color = |e: &Expr| matches!(case(e), None | Some((0, _)));
+    let can_be_spread = match state.get(PropId::Background) {
+        Some(Val::Const(constant)) => !is_color(constant.expr()),
+        Some(Val::Token(id)) => !state.read.themes.values(*id).iter().all(is_color),
+        Some(Val::Slot { plain, .. }) => !plain,
+        None => false,
+    };
+    if !has_border || !can_be_spread {
+        look.set("background", paint);
+        return;
+    }
+    // Gradients and pictures reach under the border, as everywhere else.
+    let layers = split_list(&paint).map(|layer| {
+        let is_color = !layer.contains(['(', super::state::OPEN]);
+        if is_color { layer.to_string() } else { format!("{layer} border-box") }
+    });
+    look.set("background", layers.collect::<Vec<_>>().join(","));
+}
+
+/// Whether a view needs an element of its own for a gradient that goes outward.
+pub(crate) fn needs_helper(kind: NodeKind, state: &State<'_, '_>) -> bool {
+    let goes = match state.get(PropId::Background) {
+        None => false,
+        Some(Val::Const(constant)) => goes_outward(constant.expr()),
+        Some(Val::Token(id)) => state.read.themes.values(*id).iter().any(goes_outward),
+        Some(Val::Slot { test, .. }) => *test == Some(Test::Tag(2)),
+    };
+    goes && longer(kind, state) == Longer::Asked
+}
+
+fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    if !state.has(PropId::OffsetX) && !state.has(PropId::OffsetY) {
+        return;
+    }
+    let text = |prop| state.text(prop, Format::SignedPx).unwrap_or_else(|| "0".into());
+    let (x, y) = (text(PropId::OffsetX), text(PropId::OffsetY));
+    let x = if setting.can_mirror && x != "0" { format!("calc({x}*var(--dir,1))") } else { x };
+    look.set("translate", if y == "0" { x } else { format!("{x} {y}") });
+}
+
+/// `animate`, and `enter` where it is an animation of the style sheet. Such a one isn't there for people who want less motion, but for a fade.
+fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Option<&Expr>) {
+    if let Some(motion) = state.text(PropId::Animate, Format::Motion) {
+        let all = match &setting.moves {
+            None => motion,
+            Some(names) if names.is_empty() => "none".into(),
+            Some(names) => {
+                let each = names.iter().map(|name| format!("{name} {motion}"));
+                each.collect::<Vec<_>>().join(",")
+            }
+        };
+        look.set("transition", all);
+    }
+    let Some(Val::Const(constant)) = state.get(PropId::Enter) else {
+        return;
+    };
+    let transition = Transition::new(constant.expr(), enter);
+    let Some(transition) = transition.filter(Transition::is_animation) else {
+        return;
+    };
+    let sideways = state.place.parent.has(Classes::ROW);
+    if let Some(frames) = transition.keyframes(setting.can_mirror, sideways) {
+        let name = state.read.mark(Hole::Keyframes(frames));
+        look.set("animation", format!("{} {name}", transition.animation()));
+    }
+    if transition.repeats == 0 && transition.opacity != 1.0 {
+        let frames = format!("0%{{opacity:{}}}", number(transition.opacity));
+        let name = state.read.mark(Hole::Keyframes(frames));
+        look.set(LESS_MOTION, format!("{} {name}", transition.animation()));
+    }
+}
+
+/// Stands for `animation` for people who want less motion.
+pub(crate) const LESS_MOTION: &str = "~animation";
+
+/// Properties of CSS that change with one of Mosaic, for those that `animate` moves.
+pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
+    use PropId as P;
+    match prop {
+        P::Width => &["width"],
+        P::Height => &["height"],
+        P::MinWidth => &["min-width"],
+        P::MaxWidth => &["max-width"],
+        P::MinHeight => &["min-height"],
+        P::MaxHeight => &["max-height"],
+        P::OffsetX | P::OffsetY => &["translate"],
+        P::PadTop | P::PadEnd | P::PadBottom | P::PadStart => &["padding"],
+        P::Gap | P::LineGap => &["gap"],
+        P::Background => &["background"],
+        P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => &["border-width"],
+        P::BorderColor => &["border-color"],
+        P::RadiusTopStart | P::RadiusTopEnd | P::RadiusBottomEnd | P::RadiusBottomStart => {
+            &["border-radius"]
+        }
+        P::Shadow => &["box-shadow"],
+        P::Opacity => &["opacity"],
+        P::Blur => &["filter"],
+        P::BackdropBlur => &["-webkit-backdrop-filter", "backdrop-filter"],
+        P::Scale => &["scale"],
+        P::Rotate => &["rotate"],
+        P::Color => &["color"],
+        _ => &[],
+    }
+}
+
+/// Whether a browser would move this from one value to the next, which `animate` doesn't do.
+pub(crate) const fn would_move(prop: PropId) -> bool {
+    use PropId as P;
+    matches!(
+        prop,
+        P::Fill
+            | P::Aspect
+            | P::Z
+            | P::Columns
+            | P::Font
+            | P::TransformOrigin
+            | P::MaxLines
+            | P::ColumnSpan
+            | P::RowSpan
+            | P::StrokeWidth
+            | P::CaretColor
+            | P::Data
+    )
+}

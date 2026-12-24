@@ -92,11 +92,10 @@ impl Tracer<'_> {
     /// The value of a module constant. It is the same wherever it is used.
     pub(super) fn global(&mut self, id: GlobalId) -> Result {
         if let Some(known) = self.globals.get(&id) {
-            let known = known.clone();
-            return known.ok_or_else(|| self.gap("a constant that isn't known"));
+            return known.clone().map_err(|why| self.gap(why));
         }
-        // One that needs itself isn't known.
-        self.globals.insert(id, None);
+        self.globals
+            .insert(id, Err("a constant that needs itself".into()));
         let program = self.program;
         let code = &program.globals[id].value;
         let yes = self.g.truth(true);
@@ -107,12 +106,16 @@ impl Tracer<'_> {
         let value = self.expr(&code.expr, &mut locals);
         let is_known = self.scope.dead.is_empty() && self.scope.returned.is_empty();
         self.scope = outer;
+        let why = match self.gaps.get(gaps) {
+            Some(gap) => format!("a constant with {}", gap.what),
+            None => "a constant that stops".into(),
+        };
         self.stops.truncate(stops);
         self.gaps.truncate(gaps);
         (self.span, self.open, self.first) = (span, open, first);
-        let value = value.ok().filter(|_| is_known);
+        let value = value.ok().filter(|_| is_known).ok_or(why);
         self.globals.insert(id, value.clone());
-        value.ok_or_else(|| self.gap("a constant that isn't known"))
+        value.map_err(|why| self.gap(why))
     }
 
     /// Leaves the function with a value where `when` holds.

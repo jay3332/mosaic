@@ -76,8 +76,11 @@ impl Watcher {
             Some(before) => before.differs(state),
             None => true,
         };
-        let mut changed: Vec<PathBuf> =
-            now.iter().filter(is_other).map(|(p, _)| p.clone()).collect();
+        let mut changed: Vec<PathBuf> = now
+            .iter()
+            .filter(is_other)
+            .map(|(p, _)| p.clone())
+            .collect();
         let gone = self.known.keys().filter(|place| !now.contains_key(*place));
         changed.extend(gone.cloned());
         changed.sort();

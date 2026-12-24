@@ -3,7 +3,8 @@
 use super::*;
 use crate::value::{Value, color_text};
 
-/// How tightly the parts of an expression hold together. A part that holds less than its place needs gets parentheses.
+/// How tightly the parts of an expression hold together. A part that holds less than its place
+/// needs gets parentheses.
 mod level {
     pub const DEFAULT: u8 = 1;
     pub const OR: u8 = 2;
@@ -78,7 +79,11 @@ pub fn literal(value: &Value) -> String {
         Value::Float32(x) if x.is_finite() => format!("{:?}", f64::from(*x)),
         Value::Dim(Dim::Ratio, x) if x.is_finite() => {
             let percent = x * 100.0;
-            if percent / 100.0 == *x { format!("{}%", short(percent)) } else { format!("{}x", short(*x)) }
+            if percent / 100.0 == *x {
+                format!("{}%", short(percent))
+            } else {
+                format!("{}x", short(*x))
+            }
         }
         Value::Dim(dim, x) if x.is_finite() => {
             let unit = match dim {
@@ -135,7 +140,9 @@ fn escape(c: char, next: Option<char>, out: &mut String) {
         '"' => out.push_str("\\\""),
         '\0' => out.push_str("\\0"),
         // Only a digit, a space or a sign after it leaves it alone.
-        '$' if next.is_none_or(|n| !n.is_ascii() || n.is_ascii_alphabetic() || matches!(n, '_' | '{')) => {
+        '$' if next
+            .is_none_or(|n| !n.is_ascii() || n.is_ascii_alphabetic() || matches!(n, '_' | '{')) =>
+        {
             out.push_str("\\$");
         }
         ' '..='~' => out.push(c),
@@ -236,7 +243,12 @@ impl<'p> Printer<'p> {
             }
             Kind::Member(id) => self.member(*id),
             Kind::Convert(inner) => self.bare(inner),
-            Kind::Call { func, types, written, args } => {
+            Kind::Call {
+                func,
+                types,
+                written,
+                args,
+            } => {
                 let func = &self.program.funcs[*func];
                 match func.owner {
                     Owner::Part(_) => self.member(func.name),
@@ -257,7 +269,8 @@ impl<'p> Printer<'p> {
             }
             Kind::TypeCall { of, func, args } => {
                 match of {
-                    // Type arguments only stand before `(`. They come from the arguments or the expected type.
+                    // Type arguments only stand before `(`. They come from the arguments or the
+                    // expected type.
                     Type::Named(def, _) => self.name(self.program.types[*def].name),
                     _ => self.ty(of),
                 }
@@ -300,7 +313,9 @@ impl<'p> Printer<'p> {
                 }
             }
             Kind::Field(on, field) => {
-                let Type::Named(def, _) = on.ty else { panic!("a field of {:?}", on.ty) };
+                let Type::Named(def, _) = on.ty else {
+                    panic!("a field of {:?}", on.ty)
+                };
                 let Shape::Struct(fields) = &self.program.types[def].shape else {
                     panic!("a field of something that isn't a struct")
                 };
@@ -368,7 +383,13 @@ impl<'p> Printer<'p> {
                 self.put(if *closed { ".." } else { "..<" });
                 self.expr(b, RANGE + 1);
             }
-            Kind::Quantifier { all, names, over, only, body } => {
+            Kind::Quantifier {
+                all,
+                names,
+                over,
+                only,
+                body,
+            } => {
                 self.put(if *all { "forall " } else { "exists " });
                 self.list(names, |p, id| p.name(*id));
                 self.put(" in ");
@@ -403,15 +424,23 @@ impl<'p> Printer<'p> {
                 self.put(")");
             }
             Kind::New(args) => {
-                let Type::Named(def, _) = e.ty else { panic!("a new {:?}", e.ty) };
+                let Type::Named(def, _) = e.ty else {
+                    panic!("a new {:?}", e.ty)
+                };
                 let def = &self.program.types[def];
-                let Shape::Struct(fields) = &def.shape else { panic!("a new value of something else than a struct") };
+                let Shape::Struct(fields) = &def.shape else {
+                    panic!("a new value of something else than a struct")
+                };
                 self.name(def.name);
                 self.args(args, fields);
             }
             Kind::With(on, fields) => {
-                let Type::Named(def, _) = on.ty else { panic!("a changed copy of {:?}", on.ty) };
-                let Shape::Struct(all) = &self.program.types[def].shape else { panic!("a changed copy of an enum") };
+                let Type::Named(def, _) = on.ty else {
+                    panic!("a changed copy of {:?}", on.ty)
+                };
+                let Shape::Struct(all) = &self.program.types[def].shape else {
+                    panic!("a changed copy of an enum")
+                };
                 self.before_dot(on);
                 self.put("with(");
                 self.list(fields, |p, (field, value)| {
@@ -421,10 +450,18 @@ impl<'p> Printer<'p> {
                 });
                 self.put(")");
             }
-            Kind::Case { case, args, implied } => {
-                let Type::Named(def, _) = e.ty else { panic!("a case of {:?}", e.ty) };
+            Kind::Case {
+                case,
+                args,
+                implied,
+            } => {
+                let Type::Named(def, _) = e.ty else {
+                    panic!("a case of {:?}", e.ty)
+                };
                 let def = &self.program.types[def];
-                let Shape::Enum(cases) = &def.shape else { panic!("a case of a struct") };
+                let Shape::Enum(cases) = &def.shape else {
+                    panic!("a case of a struct")
+                };
                 if !implied {
                     self.name(def.name);
                 }
@@ -499,7 +536,9 @@ impl<'p> Printer<'p> {
                 self.expr(a, POSTFIX);
             }
             Kind::Spawn(a) => {
-                self.put("spawn ");
+                if e.ty != Type::Void {
+                    self.put("spawn ");
+                }
                 self.expr(a, POSTFIX);
             }
             Kind::Sleep(time) => {
@@ -525,13 +564,16 @@ impl<'p> Printer<'p> {
                         Some(Piece::Text(text)) => text.chars().next(),
                         _ => None,
                     };
-                    let is_apart = follows.is_none_or(|c| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_');
+                    let is_apart = follows
+                        .is_none_or(|c| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_');
                     match e.kind {
                         Kind::Var(id) | Kind::Const(id) if is_apart && !self.is_hole(id) => {
                             self.put("$");
                             self.name(id);
                         }
-                        Kind::Member(id) if is_apart && !self.locals.contains(self.program.name(id)) => {
+                        Kind::Member(id)
+                            if is_apart && !self.locals.contains(self.program.name(id)) =>
+                        {
                             self.put("$");
                             self.name(id);
                         }

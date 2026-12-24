@@ -1,11 +1,11 @@
 //! Finding and writing files of source.
 
 use std::collections::hash_map::RandomState;
+use std::env;
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
-use std::env;
 
 /// Every `.mos` file in a folder and the folders in it, sorted. Hidden ones are left out, and `node_modules`.
 ///
@@ -195,7 +195,10 @@ mod tests {
     #[test]
     fn paths_for_people() {
         let shown = |place: &str, here: &str| shown_from(Path::new(place), Path::new(here));
-        assert_eq!(shown("/home/ana/app/src/a.mos", "/home/ana/app"), "src/a.mos");
+        assert_eq!(
+            shown("/home/ana/app/src/a.mos", "/home/ana/app"),
+            "src/a.mos"
+        );
         assert_eq!(shown("/home/ana/b/c.mos", "/home/ana/app"), "../b/c.mos");
         assert_eq!(shown("/home/ana/app", "/home/ana/app"), ".");
         assert_eq!(shown("/tmp/a.mos", "/home/ana"), "/tmp/a.mos");

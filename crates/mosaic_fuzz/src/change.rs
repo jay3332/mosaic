@@ -1,7 +1,7 @@
 //! Other forms of a program that mean the same.
 //!
-//! A part of Mosaic must do the same for both, and an editor that goes from one to the other must say what it would say about the
-//! new one alone.
+//! A part of Mosaic must do the same for both, and an editor that goes from one to the other must
+//! say what it would say about the new one alone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -32,7 +32,22 @@ pub enum Way {
 }
 
 /// All ways.
-pub const WAYS: [Way; 6] = [Way::Rename, Way::Reorder, Way::Name, Way::Match, Way::Component, Way::Dead];
+pub const WAYS: [Way; 6] = [
+    Way::Rename,
+    Way::Reorder,
+    Way::Name,
+    Way::Match,
+    Way::Component,
+    Way::Dead,
+];
+
+/// Another form of a program that means the same, and how it was made. The seed chooses the way.
+/// Nothing if the program has no place for it.
+pub fn changed(case: &Case, seed: u64) -> Option<(Case, &'static str)> {
+    let mut rng = Rng::new(seed ^ 0x6368_616e);
+    let way = *rng.pick(&WAYS);
+    way.change(case, &mut rng).map(|new| (new, way.name()))
+}
 
 impl Way {
     /// Its name for the command line and for messages.
@@ -47,14 +62,20 @@ impl Way {
         }
     }
 
-    /// The changed program, or nothing if it has no place for this change. What the program does isn't predicted again.
+    /// The changed program, or nothing if it has no place for this change. What the program does
+    /// isn't predicted again.
     pub fn change(self, case: &Case, rng: &mut Rng) -> Option<Case> {
         let mut new = case.clone();
         let is_changed = match self {
             Self::Rename => rename(&mut new.program, rng),
             Self::Reorder => {
-                rng.shuffle(&mut new.program.items);
-                new.program.items.len() > 1
+                let mut order: Vec<usize> = (0..case.program.items.len()).collect();
+                rng.shuffle(&mut order);
+                new.program.items = order
+                    .iter()
+                    .map(|i| case.program.items[*i].clone())
+                    .collect();
+                !order.is_sorted()
             }
             Self::Name => name_values(&mut new.program, rng),
             Self::Match => {
@@ -71,13 +92,23 @@ impl Way {
 
 /// Texts of names that are seen from outside: they are printed, or belong to the library.
 fn visible(program: &Program) -> BTreeSet<Rc<str>> {
-    let mut all: BTreeSet<Rc<str>> = program.names[..program.fixed as usize].iter().cloned().collect();
+    let mut all: BTreeSet<Rc<str>> = program.names[..program.fixed as usize]
+        .iter()
+        .cloned()
+        .collect();
     all.extend(["compare", "describe", "other"].map(Rc::from));
     for def in &program.types {
         match &def.shape {
-            Shape::Struct(fields) => all.extend(fields.iter().filter_map(|f| f.name).map(|id| program.names[id as usize].clone())),
+            Shape::Struct(fields) => all.extend(
+                fields
+                    .iter()
+                    .filter_map(|f| f.name)
+                    .map(|id| program.names[id as usize].clone()),
+            ),
             Shape::Enum(cases) => {
-                let names = cases.iter().flat_map(|(id, fields)| [Some(*id)].into_iter().chain(fields.iter().map(|f| f.name)));
+                let names = cases.iter().flat_map(|(id, fields)| {
+                    [Some(*id)].into_iter().chain(fields.iter().map(|f| f.name))
+                });
                 all.extend(names.flatten().map(|id| program.names[id as usize].clone()));
             }
             Shape::Refined(..) => {}
@@ -87,16 +118,25 @@ fn visible(program: &Program) -> BTreeSet<Rc<str>> {
 }
 
 fn rename(program: &mut Program, rng: &mut Rng) -> bool {
-    const PARTS: &[&str] =
-        &["ba", "co", "du", "fe", "gi", "ka", "lo", "mu", "ne", "pi", "ra", "so", "tu", "ve", "wi", "zo", "ö", "ж"];
+    const PARTS: &[&str] = &[
+        "ba", "co", "du", "fe", "gi", "ka", "lo", "mu", "ne", "pi", "ra", "so", "tu", "ve", "wi",
+        "zo", "ö", "ж",
+    ];
     let visible = visible(program);
     let mut used: BTreeSet<Rc<str>> = program.names.iter().cloned().collect();
     let mut new: BTreeMap<Rc<str>, Rc<str>> = BTreeMap::new();
-    for i in program.fixed as usize..program.names.len() {
-        let old = program.names[i].clone();
-        if visible.contains(&old) {
-            continue;
-        }
+    let old: Vec<Rc<str>> = program.names.clone();
+    // The event that belongs to a property has its name from it.
+    let property = |i: usize| {
+        old[i]
+            .strip_suffix("_change")
+            .filter(|p| old.iter().any(|name| **name == **p))
+    };
+    let (events, others): (Vec<usize>, Vec<usize>) = (program.fixed as usize..old.len())
+        .filter(|i| !visible.contains(&old[*i]))
+        .partition(|i| property(*i).is_some());
+    for i in others {
+        let old = old[i].clone();
         let name = new.entry(old.clone()).or_insert_with(|| {
             loop {
                 let mut name: String = (0..rng.below(2) + 2).map(|_| *rng.pick(PARTS)).collect();
@@ -104,7 +144,12 @@ fn rename(program: &mut Program, rng: &mut Rng) -> bool {
                 name.push_str(&rng.below(100).to_string());
                 if old.starts_with(char::is_uppercase) {
                     let mut chars = name.chars();
-                    name = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
+                    name = chars
+                        .next()
+                        .into_iter()
+                        .flat_map(char::to_uppercase)
+                        .chain(chars)
+                        .collect();
                 }
                 let name: Rc<str> = name.into();
                 if used.insert(name.clone()) {
@@ -114,12 +159,21 @@ fn rename(program: &mut Program, rng: &mut Rng) -> bool {
         });
         program.names[i] = name.clone();
     }
+    for i in events {
+        if let Some(name) = property(i).and_then(|property| new.get(property)) {
+            program.names[i] = format!("{name}_change").into();
+        }
+    }
     !new.is_empty()
 }
 
 fn new_name(program: &mut Program, start: &str) -> Id {
     let mut n = 1;
-    while program.names.iter().any(|name| **name == *format!("{start}{n}")) {
+    while program
+        .names
+        .iter()
+        .any(|name| **name == *format!("{start}{n}"))
+    {
         n += 1;
     }
     program.add_name(&format!("{start}{n}"))
@@ -138,8 +192,14 @@ fn name_values(program: &mut Program, rng: &mut Rng) -> bool {
             for mut stmt in std::mem::take(block) {
                 let value = match &mut stmt {
                     Stmt::Print(e) | Stmt::Return(Some(e)) => Some(e),
-                    Stmt::Let { value, other: None, .. } => Some(value),
-                    Stmt::Assign(place, None, value) if place.path.iter().all(|s| !matches!(s, Step::Index(_))) => Some(value),
+                    Stmt::Let {
+                        value, other: None, ..
+                    } => Some(value),
+                    Stmt::Assign(place, None, value)
+                        if place.path.iter().all(|s| !matches!(s, Step::Index(_))) =>
+                    {
+                        Some(value)
+                    }
                     _ => None,
                 };
                 if let Some(value) = value
@@ -151,19 +211,33 @@ fn name_values(program: &mut Program, rng: &mut Rng) -> bool {
                     self.count += 1;
                     let ty = value.ty.clone();
                     let old = std::mem::replace(value, Expr::var(id, ty.clone()));
-                    new.push(Stmt::Let { mutable: false, pat: Pat::Name(id), ty: Some(ty), value: old, other: None });
+                    new.push(Stmt::Let {
+                        mutable: false,
+                        pat: Pat::Name(id),
+                        ty: Some(ty),
+                        value: old,
+                        other: None,
+                    });
                 }
                 new.push(stmt);
             }
             *block = new;
         }
     }
-    let mut names = Names { rng, next: program.names.len() as Id, count: 0 };
+    let mut names = Names {
+        rng,
+        next: program.names.len() as Id,
+        count: 0,
+    };
     names.walk_program(program);
     let count = names.count;
     for i in 0..count {
         let mut n = i;
-        while program.names.iter().any(|name| **name == *format!("named{n}")) {
+        while program
+            .names
+            .iter()
+            .any(|name| **name == *format!("named{n}"))
+        {
             n += count;
         }
         program.add_name(&format!("named{n}"));
@@ -182,8 +256,12 @@ fn lit(value: bool) -> Expr {
 
 impl Change for Choices<'_> {
     fn expr(&mut self, e: &mut Expr) {
-        let Kind::If(choice) = &mut e.kind else { return };
-        let [Cond::Test(cond)] = &choice.conds[..] else { return };
+        let Kind::If(choice) = &mut e.kind else {
+            return;
+        };
+        let [Cond::Test(cond)] = &choice.conds[..] else {
+            return;
+        };
         if !self.rng.chance(50) {
             return;
         }
@@ -192,18 +270,37 @@ impl Change for Choices<'_> {
         let (then, other) = (std::mem::take(&mut choice.then), choice.other.take());
         if let (Some(other), true) = (other.clone(), self.rng.chance(30)) {
             let cond = Expr::new(Kind::Not(Box::new(cond)), Type::Bool);
-            e.kind = Kind::If(Box::new(If { conds: vec![Cond::Test(cond)], then: other, other: Some(then) }));
+            e.kind = Kind::If(Box::new(If {
+                conds: vec![Cond::Test(cond)],
+                then: other,
+                other: Some(then),
+            }));
             return;
         }
-        let last = if self.rng.chance(50) { Pat::Any } else { Pat::Lit(lit(false)) };
-        let arm = |pat, body| Arm { pat, guard: None, body };
-        let arms = vec![arm(Pat::Lit(lit(true)), then), arm(last, other.unwrap_or_default())];
+        let last = if self.rng.chance(50) {
+            Pat::Any
+        } else {
+            Pat::Lit(lit(false))
+        };
+        let arm = |pat, body| Arm {
+            pat,
+            guard: None,
+            body,
+        };
+        let arms = vec![
+            arm(Pat::Lit(lit(true)), then),
+            arm(last, other.unwrap_or_default()),
+        ];
         e.kind = Kind::Match(Box::new(Match { on: cond, arms }));
     }
 
     fn view(&mut self, view: &mut View) {
-        let View::If(conds, then, other) = view else { return };
-        let [Cond::Test(cond)] = &conds[..] else { return };
+        let View::If(conds, then, other) = view else {
+            return;
+        };
+        let [Cond::Test(cond)] = &conds[..] else {
+            return;
+        };
         if self.rng.chance(50) {
             self.any = true;
             let arms = vec![
@@ -233,8 +330,14 @@ impl Visit for Reads {
             Kind::Member(id) => {
                 self.members.insert(*id, e.ty.clone());
             }
-            Kind::Consumed(_) | Kind::Shared(..) | Kind::Emit(..) | Kind::Await(_) | Kind::Raw(_) | Kind::Chain(..)
-            | Kind::Lambda(_) | Kind::Quantifier { .. } => {
+            Kind::Consumed(_)
+            | Kind::Shared(..)
+            | Kind::Emit(..)
+            | Kind::Await(_)
+            | Kind::Raw(_)
+            | Kind::Chain(..)
+            | Kind::Lambda(_)
+            | Kind::Quantifier { .. } => {
                 self.is_tied = true;
             }
             _ => {}
@@ -244,17 +347,27 @@ impl Visit for Reads {
         self.is_tied |= match view {
             View::Slot(_) | View::Raw(_) | View::Provide(..) => true,
             View::Node(node) => {
-                !node.handlers.is_empty() || node.args.iter().any(|(_, a)| !matches!(a, NodeArg::Value(_)))
+                !node.handlers.is_empty()
+                    || node
+                        .args
+                        .iter()
+                        .any(|(_, a)| !matches!(a, NodeArg::Value(_)))
             }
             View::Use(call) => {
-                !call.handlers.is_empty() || !call.extra.is_empty() || call.props.iter().any(|p| matches!(p.value, PropValue::Bind(_)))
+                !call.handlers.is_empty()
+                    || !call.extra.is_empty()
+                    || call
+                        .props
+                        .iter()
+                        .any(|p| matches!(p.value, PropValue::Bind(_)))
             }
             _ => false,
         };
     }
 }
 
-/// Moves a view that only shows something into a component of its own, which gets what it reads as properties.
+/// Moves a view that only shows something into a component of its own, which gets what it reads as
+/// properties.
 fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
     struct Find {
         count: usize,
@@ -268,8 +381,15 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
                 let fits = matches!(view, View::Node(_) | View::Use(_) | View::Text(_)) && {
                     let mut reads = Reads::default();
                     reads.walk_view(view);
-                    let is_plain = |ty: &Type| !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_)));
-                    !reads.is_tied && reads.locals.values().chain(reads.members.values()).all(is_plain)
+                    let is_plain = |ty: &Type| {
+                        !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_)))
+                    };
+                    !reads.is_tied
+                        && reads
+                            .locals
+                            .values()
+                            .chain(reads.members.values())
+                            .all(is_plain)
                 };
                 if fits {
                     if self.only == Some(self.count) {
@@ -280,7 +400,12 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
             }
         }
     }
-    let mut find = Find { count: 0, chosen: None, part: 0, only: None };
+    let mut find = Find {
+        count: 0,
+        chosen: None,
+        part: 0,
+        only: None,
+    };
     let look = |program: &Program, find: &mut Find| {
         find.count = 0;
         for (i, part) in program.parts.iter().enumerate() {
@@ -294,24 +419,36 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
     }
     find.only = Some(rng.below(find.count));
     look(program, &mut find);
-    let Some((from, _, view)) = find.chosen else { return false };
+    let Some((from, _, view)) = find.chosen else {
+        return false;
+    };
     let mut reads = Reads::default();
     reads.walk_view(&view);
     // Names that the view binds itself stay in it.
-    let mut inner = Program { parts: vec![program.parts[from].clone()], ..Program::default() };
+    let mut inner = Program {
+        parts: vec![program.parts[from].clone()],
+        ..Program::default()
+    };
     inner.parts[0].root = vec![view.clone()];
     inner.parts[0].members.clear();
     let bound = crate::walk::local_names(&inner);
-    let free: Vec<(Id, Type, bool)> = (reads.locals.iter().filter(|(id, _)| !bound.contains(id) && **id != SELF))
-        .map(|(id, ty)| (*id, ty.clone(), false))
-        .chain(reads.members.iter().map(|(id, ty)| (*id, ty.clone(), true)))
-        .collect();
+    let free: Vec<(Id, Type, bool)> = (reads
+        .locals
+        .iter()
+        .filter(|(id, _)| !bound.contains(id) && **id != SELF))
+    .map(|(id, ty)| (*id, ty.clone(), false))
+    .chain(reads.members.iter().map(|(id, ty)| (*id, ty.clone(), true)))
+    .collect();
     let mut props = Vec::new();
     let mut new_ids = BTreeMap::new();
     for (id, ty, is_member) in &free {
         let name = new_name(program, "given");
         new_ids.insert((*id, *is_member), name);
-        props.push(Field { name: Some(name), ty: ty.clone(), default: None });
+        props.push(Field {
+            name: Some(name),
+            ty: ty.clone(),
+            default: None,
+        });
     }
     struct Rebind(BTreeMap<(Id, bool), Id>);
     impl Change for Rebind {
@@ -342,11 +479,25 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
     program.items.push(Item::Part(part));
     let given = (free.into_iter().enumerate())
         .map(|(prop, (id, ty, is_member))| {
-            let kind = if is_member { Kind::Member(id) } else { Kind::Var(id) };
-            Prop { prop, named: true, value: PropValue::Value(Expr::new(kind, ty)) }
+            let kind = if is_member {
+                Kind::Member(id)
+            } else {
+                Kind::Var(id)
+            };
+            Prop {
+                prop,
+                named: true,
+                value: PropValue::Value(Expr::new(kind, ty)),
+            }
         })
         .collect();
-    let call = View::Use(Use { part, props: given, handlers: Vec::new(), extra: Vec::new(), children: None });
+    let call = View::Use(Use {
+        part,
+        props: given,
+        handlers: Vec::new(),
+        extra: Vec::new(),
+        children: None,
+    });
     struct Put {
         find: Find,
         at: usize,
@@ -364,7 +515,16 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
         }
     }
     let at = find.only.expect("set above");
-    let mut put = Put { find: Find { count: 0, chosen: None, part: 0, only: None }, at, call: Some(call) };
+    let mut put = Put {
+        find: Find {
+            count: 0,
+            chosen: None,
+            part: 0,
+            only: None,
+        },
+        at,
+        call: Some(call),
+    };
     for i in 0..part {
         let mut root = std::mem::take(&mut program.parts[i].root);
         put.walk_views(&mut root);
@@ -392,7 +552,10 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
                 // The last statement can be the value of the block.
                 let places = block.len() + usize::from(!ends);
                 if places > 0 {
-                    block.insert(self.rng.below(places), Stmt::Raw((*self.rng.pick(NEVER)).into()));
+                    block.insert(
+                        self.rng.below(places),
+                        Stmt::Raw((*self.rng.pick(NEVER)).into()),
+                    );
                     self.count += 1;
                 }
             }
@@ -403,7 +566,10 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
                     "if \"left\" == \"right\" { Text(\"never\") }",
                     "match \"left\".count { case 9 => Text(\"never\"); case _ => {} }",
                 ];
-                views.insert(self.rng.below(views.len() + 1), View::Raw((*self.rng.pick(NEVER)).into()));
+                views.insert(
+                    self.rng.below(views.len() + 1),
+                    View::Raw((*self.rng.pick(NEVER)).into()),
+                );
                 self.count += 1;
             }
         }
@@ -418,6 +584,8 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
         "component NeverUsedView { property label: string; state n = 0; Text(\"$label $n\") }",
     ];
     let at = rng.below(program.items.len() + 1);
-    program.items.insert(at, Item::Raw((*rng.pick(ITEMS)).into()));
+    program
+        .items
+        .insert(at, Item::Raw((*rng.pick(ITEMS)).into()));
     true
 }

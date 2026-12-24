@@ -14,9 +14,7 @@ use super::{
     ViewTarget, Written, no_code,
 };
 use crate::checker::Checker;
-use crate::decl::{
-    Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig, TypeParams,
-};
+use crate::decl::{Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig, TypeParams};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
@@ -65,7 +63,12 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of a property or of a parameter of an event.
-    fn declared_type(&mut self, param: &'a ast::Param, scope: &TypeScope, what: &str) -> TyId {
+    pub(super) fn declared_type(
+        &mut self,
+        param: &'a ast::Param,
+        scope: &TypeScope,
+        what: &str,
+    ) -> TyId {
         let Some(written) = &param.ty else {
             return TypeTable::ERROR;
         };
@@ -77,12 +80,7 @@ impl<'a> Checker<'a> {
         ty
     }
 
-    fn event_sig(
-        &mut self,
-        name: Ident,
-        params: &'a [ast::Param],
-        scope: &TypeScope,
-    ) -> Rc<Sig> {
+    fn event_sig(&mut self, name: Ident, params: &'a [ast::Param], scope: &TypeScope) -> Rc<Sig> {
         let mut sigs: Vec<ParamSig> = Vec::with_capacity(params.len());
         for (i, param) in params.iter().enumerate() {
             let ty = self.declared_type(param, scope, "a parameter");
@@ -97,6 +95,27 @@ impl<'a> Checker<'a> {
                         ),
                     )
                     .label(first.name.span, "the first one is here"),
+                );
+            }
+            if let Some(default) = &param.default {
+                let whole = param
+                    .ty
+                    .as_ref()
+                    .map_or(param.name.span, |ty| ty.span)
+                    .at_end();
+                self.report(
+                    Diagnostic::error(
+                        "component.default",
+                        default.span,
+                        "a parameter of an event has no default",
+                    )
+                    .note(format!("whoever calls `{}` says what happened", name.name))
+                    .fix(
+                        FixStatus::Likely,
+                        "leave it out",
+                        whole.to(default.span),
+                        "",
+                    ),
                 );
             }
             sigs.push(ParamSig {
@@ -129,7 +148,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The definition of a member. Those of a service have one already, however many implementations take them over.
-    fn define_once(
+    pub(super) fn define_once(
         &mut self,
         name: Ident,
         kind: DefinitionKind,
@@ -201,7 +220,6 @@ impl<'a> Checker<'a> {
             cells: Vec::new(),
             events,
             def,
-            what: "a component",
             target,
         }
     }
@@ -250,7 +268,6 @@ impl<'a> Checker<'a> {
             cells: sig.cells,
             events: sig.events,
             def,
-            what: "a component",
             target: ViewTarget::Comp(comp),
         }
     }
@@ -345,9 +362,9 @@ impl<'a> Checker<'a> {
             MemberKind::Computed { is_async, decl } => {
                 let kind = match is_async {
                     true => CellKind::Async {
+                        text: None,
                         call: no_code(decl.value.span),
                         fallible: false,
-                        text: None,
                     },
                     false => CellKind::Computed(no_code(decl.value.span)),
                 };
@@ -391,13 +408,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Gives a member its name.
-    fn add_member(
-        &mut self,
-        comp: CompId,
-        name: Ident,
-        what: InstanceName,
-        members: &mut Members,
-    ) {
+    fn add_member(&mut self, comp: CompId, name: Ident, what: InstanceName, members: &mut Members) {
         if name.name == Symbol::EMPTY {
             return;
         }
@@ -574,9 +585,9 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         let is_layout = matches!(self.others[id].item.kind, ItemKind::Layout(_));
-        let (word, node, wanted) = match is_layout {
-            true => ("a layout", NodeKind::Custom, "arrange"),
-            false => ("a drawing", NodeKind::Canvas, "paint"),
+        let (node, wanted) = match is_layout {
+            true => (NodeKind::Custom, "arrange"),
+            false => (NodeKind::Canvas, "paint"),
         };
         let scope = TypeScope::module(module);
         let names = TypeParams::from([]);
@@ -666,7 +677,6 @@ impl<'a> Checker<'a> {
             cells: declared.cells,
             events: Vec::new(),
             def,
-            what: word,
             target: ViewTarget::Canvas(comp, node),
         }
     }
@@ -699,7 +709,6 @@ impl<'a> Checker<'a> {
             cells: declared.cells,
             events: declared.events,
             def,
-            what: "a platform view",
             target: ViewTarget::Canvas(comp, NodeKind::Platform),
         }
     }
@@ -707,13 +716,12 @@ impl<'a> Checker<'a> {
     /// Says that a member that is only read inside of a component is never used.
     pub(super) fn unused_member(&mut self, comp: CompId, name: Ident, what: &str) {
         let of = self.comps[comp].name;
-        let member = self.comps[comp]
-            .written
-            .iter()
-            .find(|w| w.member.span.file == name.span.file && {
+        let member = self.comps[comp].written.iter().find(|w| {
+            w.member.span.file == name.span.file && {
                 let span = w.member.span;
                 span.start <= name.span.start && name.span.end <= span.end
-            });
+            }
+        });
         let Some(member) = member else {
             return;
         };

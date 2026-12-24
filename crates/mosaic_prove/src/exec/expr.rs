@@ -9,10 +9,10 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
-use super::{Frame, Machine, State};
+use super::{Frame, Machine, State, Waits};
 use crate::math::{is_false, is_true};
 use crate::text::Text;
-use crate::value::{Fragment, Function, Made, Value};
+use crate::value::{Fragment, Function, Made, Time, Value};
 
 impl Machine<'_> {
     /// Evaluates an expression.
@@ -58,6 +58,8 @@ impl Machine<'_> {
     }
 
     fn expr_kind(&mut self, e: &Expr, frame: &mut Frame) -> Value {
+        // Only for this expression, not for its parts.
+        let is_awaited = std::mem::take(&mut self.is_awaited);
         match &e.kind {
             ExprKind::Const(c) => constant(c).unwrap_or_else(|| {
                 self.outside_if(Formula::TRUE, "a number that isn't finite");
@@ -165,9 +167,11 @@ impl Machine<'_> {
                 }
                 let callee = &self.program.funcs[*func];
                 if args.len() > callee.params as usize {
+                    self.waits = Some(Waits::Service);
                     return self.call_on_service(callee, &args, e.ty);
                 }
-                self.call_with(*func, &[], args, frame.scope.clone().as_ref())
+                let scope = frame.scope.clone();
+                self.call_or_start(*func, &[], args, scope.as_ref(), is_awaited)
                     .0
             }
             ExprKind::CallMut(func, _, place, args) => {
@@ -179,7 +183,8 @@ impl Machine<'_> {
                 }
                 all[0] = self.read_place(place, &steps, frame);
                 let scope = frame.scope.clone();
-                let (value, changed) = self.call_with(*func, &[], all, scope.as_ref());
+                let (value, changed) =
+                    self.call_or_start(*func, &[], all, scope.as_ref(), is_awaited);
                 if let Some(changed) = changed {
                     self.write_place(place, &steps, changed, frame);
                 }
@@ -191,6 +196,7 @@ impl Machine<'_> {
                 if is_false(&self.path) {
                     return Value::Void;
                 }
+                self.is_awaited = is_awaited;
                 self.call_value(&callee, args, e.ty)
             }
             ExprKind::CallTrait { .. } => self.any("a call that isn't resolved", e.ty),
@@ -200,8 +206,14 @@ impl Machine<'_> {
                     return Value::Void;
                 }
                 self.services_change();
+                self.waits = Some(self.waits_for(*service, *method));
                 let effects = self.effects.clone();
-                effects.call_service(self, (*service, *method), &args, e.ty)
+                let ret = match self.program.types.get(e.ty) {
+                    // Its value is what the task gives.
+                    Ty::Task(ret) => *ret,
+                    _ => e.ty,
+                };
+                effects.call_service(self, (*service, *method), &args, ret)
             }
             ExprKind::ServiceCell(service, index) => self.service_cell(*service, *index),
             ExprKind::Emit(event, args) => {
@@ -261,19 +273,12 @@ impl Machine<'_> {
                 Value::Bool(self.matches(pattern, &value, frame))
             }
             ExprKind::Try { value, wrap } => self.try_value(value, *wrap, e, frame),
-            ExprKind::Await(task) => {
-                let value = self.expr(task, frame);
-                if is_false(&self.path) {
-                    return Value::Void;
-                }
-                self.services_change();
-                let effects = self.effects.clone();
-                effects.wait(self, value, e.ty)
-            }
+            ExprKind::Await(task) => self.await_task(task, e.ty, frame),
             ExprKind::Spawn(call) => {
                 self.services_change();
-                let effects = self.effects.clone();
-                effects.spawn(self, call, frame);
+                if self.follows {
+                    self.expr(call, frame);
+                }
                 self.opaque()
             }
             ExprKind::Panic(message) => {
@@ -312,9 +317,30 @@ impl Machine<'_> {
                 }))))
             }
             ExprKind::Quantifier(q) => Value::Bool(self.quantifier(q, frame)),
+            ExprKind::SpecAttr(_, name)
+                if matches!(name.as_str(), "states" | "transitions") && self.more_facts.is_some() =>
+            {
+                // It doesn't matter what is on the screen now.
+                self.fact_of(&Value::Time(Time::States), name.as_str(), e.ty)
+            }
             ExprKind::SpecAttr(of, name) => {
                 let of = self.expr(of, frame);
                 self.fact_of(&of, name.as_str(), e.ty)
+            }
+            ExprKind::SpecCall(of, name, args) if name.as_str() == "reaches" => {
+                let of = self.on_side(None, |m| m.expr(of, frame));
+                self.set_needs(0);
+                let more = self.more_facts.clone();
+                let known = match (&of, &args[..], more) {
+                    (Value::Time(state), [later], Some(more)) => {
+                        more.reaches(self, *state, later, frame)
+                    }
+                    _ => None,
+                };
+                match known {
+                    Some(holds) => Value::Bool(holds),
+                    None => self.relation(&of, name.as_str(), &[], e.ty),
+                }
             }
             ExprKind::SpecCall(of, name, args) => {
                 let (of, args) = self.on_side(None, |m| (m.expr(of, frame), m.all(args, frame)));
@@ -322,7 +348,22 @@ impl Machine<'_> {
                 self.relation(&of, name.as_str(), &args, e.ty)
             }
             ExprKind::SpecSelf => self.spec_self(frame),
-            ExprKind::SpecStateIs(..) => self.any("a state in a spec about views", e.ty),
+            ExprKind::SpecStateIs(of, cell, pattern) => {
+                let of = self.on_side(None, |m| m.expr(of, frame));
+                let more = self.more_facts.clone();
+                let value = match (&of, more) {
+                    (Value::Time(state), Some(more)) => more.cell_in(self, *state, *cell),
+                    _ => None,
+                };
+                match value {
+                    Some(value) => Value::Bool(self.matches(pattern, &value, frame)),
+                    None => {
+                        let what = "a state that isn't looked at";
+                        self.outside_if(Formula::TRUE, what);
+                        self.any(what, e.ty)
+                    }
+                }
+            }
             ExprKind::Render(_) => self.opaque(),
             ExprKind::MakeService(_, values) => {
                 // The service may call the functions that it gets whenever it runs.
@@ -358,16 +399,21 @@ impl Machine<'_> {
         }
         let path = self.path.clone();
         let before = self.state(frame);
+        let arrivals = self.arrivals;
         self.path = path.clone() & when;
         let in_a = self.path.clone();
         let a = then(self, frame);
         let after_a = self.state(frame);
+        if self.arrivals != arrivals {
+            // The present began on this way, so it is the one that was taken.
+            return a;
+        }
         let left_a = std::mem::replace(&mut self.path, path.clone() & !when);
         let in_b = self.path.clone();
         self.restore(frame, before);
         let b = otherwise(self, frame);
         let left_b = self.path.clone();
-        if is_false(&left_a) && !is_false(&in_a) {
+        if self.arrivals != arrivals || is_false(&left_a) && !is_false(&in_a) {
             // Only the second way goes on from here.
             return b;
         }

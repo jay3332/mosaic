@@ -506,7 +506,8 @@ impl Replay<'_> {
             turned: upright.turned,
             opacity: self.filler.opacity,
         };
-        text.paragraph(&label.paragraph, place, limits, |_| Ink {
+        let margin = label.font.size.max(0.0) * 2.0;
+        text.paragraph(&label.paragraph, place, limits, margin, |_| Ink {
             color: label.color,
             underline: false,
             strikethrough: false,

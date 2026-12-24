@@ -1,0 +1,392 @@
+What stands in view blocks.
+
+## statements in views
+component A {
+  property items: List<string>
+  property note: string? = none
+  Column {
+    let count = items.count
+    let (a, b) = (1, 2)
+    "$count $a $b"
+    if count > 1 { "many" } else if count == 1 { "one" } else { "none" }
+    if let text = note { text }
+    match count { case 0 => "zero"; case 1 | 2 { "a"; "b" }; case n if n > 5 => "$n"; case _ { } }
+    for item in items { item }
+    for (i, item) in items.enumerated() { "$i $item" }
+    for i in 1..3 { "$i" }
+  }
+}
+
+## statements that views don't have
+component A {
+  state n = 0
+  Column {
+    var x = 1
+    n = 2
+    n += 1
+    return
+    while n < 3 { "x" }
+    for i in 1..3 { break; "$i"; continue }
+    defer print("x")
+    "$x"
+  }
+}
+>> view.statement 4:5 `var`: views are made again whenever something changes, so they have no variables
+>>   note: what a component remembers is a `state` among its members
+>>   fix (likely): give the name to a value that doesn't change: 4:5 `var` -> `let`
+>> view.statement 5:5 `n = 2`: views only show what there is; values change in handlers and functions
+>> view.statement 6:5 `n += 1`: views only show what there is; values change in handlers and functions
+>> view.statement 7:5 `return`: every view in a block is shown, so there is nothing to return
+>> view.statement 8:5 `while`: views have no `while`; `for` shows something for each item of a list
+>> view.statement 9:21 `break`: a loop of views shows all of its items
+>>   note: put what is shown into an `if`, or go through `items.filter(…)`
+>> view.statement 9:34 `continue`: a loop of views shows all of its items
+>>   note: put what is shown into an `if`, or go through `items.filter(…)`
+>> view.statement 10:5 `defer`: views don't end; `defer` belongs into `mount`
+
+## values that aren't views
+component A {
+  property count: int
+  property price: float
+  property when_: Date? = none
+  property names: List<string>
+  property on_: bool
+  property maybe: View? = none
+  property text: string? = none
+  Column {
+    count
+    price
+    names
+    on_
+    maybe
+    text
+    count == 3
+    print("x")
+    names.first
+    (count, 1)
+    none
+    if on_ { count }
+  }
+}
+>> view.type 10:5 `count`: this is an `int`, and only views and texts can be shown
+>>   fix (certain): put it into a text: 10:5 `count` -> `"$count"`
+>> view.type 11:5 `price`: this is a `float`, and only views and texts can be shown
+>>   fix (certain): put it into a text: 11:5 `price` -> `"$price"`
+>> view.type 12:5 `names`: this is a list of texts, not one text
+>>   fix (likely): show each of them: 12:5 `names` -> `for text in names { text }`
+>> view.type 13:5 `on_`: this is a `bool`, and only views and texts can be shown
+>>   fix (certain): put it into a text: 13:5 `on_` -> `"$on_"`
+>> view.type 14:5 `maybe`: `maybe` can be `none`
+>>   fix (certain): show it if it is there: 14:5 `maybe` -> `if let maybe = maybe { maybe }`
+>> view.type 15:5 `text`: `text` can be `none`
+>>   fix (certain): show it if it is there: 15:5 `text` -> `if let text = text { text }`
+>> view.type 16:5 `count == 3`: this is a `bool`, and only views and texts can be shown
+>>   fix (certain): put it into a text: 16:5 `count == 3` -> `"${count == 3}"`
+>> view.type 17:5 `print("x")`: this shows nothing, and views do nothing else
+>>   note: what a component does belongs into a handler, a function, `watch` or `mount`
+>> view.type 18:5 `names.first`: `names.first` can be `none`
+>>   fix (certain): show it if it is there: 18:5 `names.first` -> `if let first = names.first { first }`
+>> view.type 19:5 `(count, 1)`: this is a `(int, int)`, and only views and texts can be shown
+>> type.mismatch 20:5 `none`: a `View` is always there, so it can't be `none`
+>>   note: `View?` is the type of a `View` or `none`
+>> view.type 21:14 `count`: this is an `int`, and only views and texts can be shown
+>>   fix (certain): put it into a text: 21:14 `count` -> `"$count"`
+
+## strings and other values in the place of a View
+component Card { property title: View; property icon: View? = none; property children: View; Column { title; if let i = icon { i }; children } }
+component Page {
+  property n: int
+  Column {
+    Card("a") { "b" }
+    Card(title: "a", icon: "b") { "c" }
+    Card(title: if n > 1 { "a" } else { Text("b") }) { "c" }
+    Card(title: match n { case 1 => "a"; case _ => Icon(.x) }) { "c" }
+    Card(title: n) { "c" }
+    Card(title: "$n", children: "d")
+    Card(title: "$n", icon: none, children: Row { "d"; "e" })
+  }
+}
+>> type.mismatch 9:17 `n`: this is an `int`, and a `View` is expected
+>>   fix (certain): put it into a text: 9:17 `n` -> `"$n"`
+
+## functions that return views
+func line(name: string, bold: bool = false) -> View = Text(name, font: if bold { font.label } else { font.body })
+func lines(names: List<string>) -> View = Column { for n in names { line(n) } }
+func either(n: int) -> View {
+  if n > 3 { return "big" }
+  let text = "small $n"
+  return Row { text; line(text, bold: true) }
+}
+func nothing(n: int) -> View? = if n > 3 { Text("big") } else { none }
+component Page {
+  func row(name: string) -> View = Row { name }
+  Column {
+    line("a")
+    line("b", bold: true)
+    lines(["a", "b"])
+    either(3)
+    row("x")
+    if let v = nothing(4) { v }
+    nothing(5)
+  }
+}
+>> view.statement 4:14 `return`: every view in a block is shown, so there is nothing to return
+>>   fix (likely): remove `return`: 4:14 `return ` -> ``
+>> view.statement 6:3 `return`: every view in a block is shown, so there is nothing to return
+>>   fix (likely): remove `return`: 6:3 `return ` -> ``
+>> view.type 18:5 `nothing(5)`: `nothing(5)` can be `none`
+>>   fix (certain): show it if it is there: 18:5 `nothing(5)` -> `if let shown = nothing(5) { shown }`
+
+## functions as arguments
+component Listing<T> {
+  property items: List<T>
+  property children: (T) -> View
+  property empty: () -> View = () => "nothing"
+  Column { if items.is_empty { empty() }; for i in items { children(i) } }
+}
+component Page {
+  state n = 1
+  Column {
+    Listing(items: [1, 2], children: i => Text("$i $n"))
+    Listing(items: ["a"], children: s => Row { s; Text(s) }, empty: () => Text("none"))
+    Listing(items: ["a"], children: s => s)
+    Listing(items: ["a"], children: s => 3)
+    Listing(items: ["a"], children: _ => "same")
+  }
+}
+>> view.key 5:43 `for i in items`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
+>>   note: write `key` and something that is different for each item
+>> warning name.unused 13:37 `s`: nothing uses the parameter `s`
+>>   fix (certain): use `_` where a value isn't needed: 13:37 `s` -> `_`
+>> type.mismatch 13:42 `3`: this is an `int`, and a `View` is expected
+>>   fix (certain): put it into a text: 13:42 `3` -> `"${3}"`
+
+## keys that are needed
+component Memory { state n = 0; Text("$n", on click => n += 1) }
+component Around { Row { Memory() } }
+component Plain { property t: string; Text(t) }
+struct Item { id: int, name: string }
+struct Bad { run: () -> void, title: string }
+component Page {
+  property items: List<Item>
+  property names: List<string>
+  property bad: List<Bad>
+  property children: View
+  Column {
+    for item in items { Memory() }
+    for item in items { Around() }
+    for item in items { if item.id > 1 { TextField(label: "a", value: item.name, on change => { }) } }
+    for item in items { Plain(item.name) }
+    for item in items { Text(item.name, enter: .fade) }
+    for item in items { children }
+    for i in 1..3 { Memory() }
+    for name in names { Memory() }
+    for item in items key item.id { Memory() }
+    for item in items key item { Memory() }
+    for b in bad key b { Memory() }
+    for b in bad { Memory() }
+    for (i, item) in items.enumerated() { Memory() }
+  }
+}
+>> view.key 12:5 `for item in items`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 12:22 `` -> ` key item.id`
+>> view.key 13:5 `for item in items`: this shows `Around`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 13:22 `` -> ` key item.id`
+>> view.key 14:5 `for item in items`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 14:22 `` -> ` key item.id`
+>> view.key 16:5 `for item in items`: this shows a view with `enter`, which moves when it comes or goes, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 16:22 `` -> ` key item.id`
+>> view.key 17:5 `for item in items`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 17:22 `` -> ` key item.id`
+>> warning name.unused 18:9 `i`: nothing uses the name `i`
+>>   fix (certain): use `_` where a value isn't needed: 18:9 `i` -> `_`
+>> view.key 19:5 `for name in names`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `name` to tell the items apart: 19:22 `` -> ` key name`
+>> view.key 22:22 `b`: a `Bad` can't tell items apart, because its values can't be compared
+>> view.key 23:5 `for b in bad`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   note: write `key` and something that is different for each item
+>> warning name.unused 23:9 `b`: nothing uses the name `b`
+>>   fix (certain): use `_` where a value isn't needed: 23:9 `b` -> `_`
+>> view.key 24:5 `for (i, item) in items.enumerated()`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `item.id` to tell the items apart: 24:40 `` -> ` key item.id`
+>> warning name.unused 24:10 `i`: nothing uses the name `i`
+>>   fix (certain): use `_` where a value isn't needed: 24:10 `i` -> `_`
+
+## children of a text
+component Page {
+  property n: int
+  property view: View
+  Column {
+    Text { "a "; Span("b", underline: true); if n > 1 { " c" }; for i in 1..3 { "$i" }; let x = "d"; x }
+    Text(font: font.small) { "By going on you accept the "; Span(text: "terms", href: "/terms"); "." }
+    Text { Row { "x" } }
+    Text { view }
+    Text("a") { "b" }
+    Span("alone")
+    Text { Span("a", pad: space.sm); Span("b", on click => print("x")); Span("c", on key => print("x")) }
+    Text { provide size = 2 { "x" } }
+  }
+}
+context size: int = 1
+>> text.children 7:12 `Row`: `Row` can't stand in a `Text`, which holds only strings and `Span`s
+>>   note: a `Row` or `Flow` puts views next to a text
+>> text.children 8:12 `view`: a value of the type `View` can't stand in a `Text`, which holds only strings and `Span`s
+>>   note: a `Row` or `Flow` puts views next to a text
+>> text.children 9:15 `{`: this `Text` has a text already, so it can't have children too
+>>   9:10 `"a"`: the text is here
+>>   note: put the string into the braces, before the others
+>> text.children 10:5 `Span`: a `Span` is a part of a `Text`, and there is none around it
+>>   fix (likely): show it as a text of its own: 10:5 `Span` -> `Text`
+>> text.children 11:22 `pad`: `pad` does nothing for a `Span`, which has no box of its own
+>>   note: it takes `text`, `color`, `font`, `underline`, `strikethrough` and `href`, and `on click`; the `Text` around it takes everything else
+>> text.children 11:86 `key`: `key` does nothing for a `Span`, which has no box of its own
+>>   note: it takes `text`, `color`, `font`, `underline`, `strikethrough` and `href`, and `on click`; the `Text` around it takes everything else
+>> text.children 12:12 `provide`: `provide` can't stand in a `Text`, which holds only strings and `Span`s
+>>   note: a `Row` or `Flow` puts views next to a text
+
+## provide
+context size: int = 1
+context label: string? = none
+service store { state name = "" }
+service Other for store { property first: string = "a" }
+component Page {
+  consume size
+  Column {
+    provide size = size + 1 { "$size" }
+    provide label = "x" { provide label = none { "y" } }
+    provide size = "x" { "z" }
+    provide store = Other(first: "b") { "z" }
+    provide store = store() { "z" }
+    provide store = 3 { "z" }
+    provide nothing = 3 { "z" }
+    provide int = 3 { "z" }
+    provide size = 1, label = "b" { "z" }
+  }
+}
+>> context.type 10:20 `"x"`: the context `size` is an `int`, and this is a `string`
+>> service.not_a_service 13:21 `3`: `provide store = …` takes an implementation of the service
+>>   note: `service Name for store { … }` declares one, and `Name()` makes it
+>> name.unknown 14:13 `nothing`: there is no service or context `nothing` here
+>> service.not_a_service 15:13 `int`: `int` is a type, not a service or context
+>> syntax.separator 16:21 `,`: each `provide` sets one context
+>>   fix (certain): put one inside the other: 16:21 `,` -> ` { provide`, 16:42 `` -> ` }`
+
+## provide outside of views
+context size: int = 1
+component Page {
+  func f() { provide size = 2 { print("x") } }
+  Text("x", on click => f())
+}
+>> view.statement 3:14 `provide`: `provide` is for the views in its block, and there are none here
+>>   note: code gets a service from its component: `provide` stands around the place where that is shown
+
+## contexts
+context size: int = 1
+context act: () -> void = () => { }
+func twice() -> int needs { size } = size * 2
+component Page {
+  consume size, act
+  computed more = size + twice()
+  Button(on click => act()) { "$more" }
+}
+component Other { Text("$size ${twice()}") }
+>> context.not_consumed 9:26 `size`: the context `size` is used, but nothing here says that it is needed
+>>   fix (certain): let `Other` use `size`: 9:19 `` -> `consume size; `
+
+## names in views
+component Page {
+  property items: List<string>
+  Column {
+    for item in items { let item = item + "!"; item }
+    for (i, _) in items.enumerated() { "$i" }
+    let unused = 3
+    if let x = items.first { "y" }
+    nothing
+    match items.first { case some(first) => first; case none => first }
+  }
+}
+>> warning name.unused 6:9 `unused`: nothing uses the name `unused`
+>>   fix (certain): use `_` where a value isn't needed: 6:9 `unused` -> `_`
+>> warning name.unused 7:12 `x`: nothing uses the name `x`
+>>   fix (certain): only test whether there is a value: 7:8 `let x = items.first` -> `items.first != none`
+>> name.unknown 8:5 `nothing`: there is no name `nothing` here
+>> match.pattern_type 9:30 `some(first)`: `some` is a case of an enum, and the value is a `string`
+>>   note: a value that is there has no case of its own: `case x` takes it, and `case none` is for the other
+>>   fix (certain): leave out the case: 9:30 `some(first)` -> `first`
+>> name.unknown 9:65 `first`: there is no name `first` here
+
+## one name for several things
+component Page {
+  property name: string?
+  Column {
+    if let name = name { Text(name) }
+    if let name { name }
+  }
+}
+>> syntax.expected 5:12 `name`: `let name` needs a value to look into
+>>   fix (certain): add `= name`: 5:16 `` -> ` = name`
+
+## matches in views
+enum Shape { case circle(r: px); case square(px); case none_ }
+component Page {
+  property shape: Shape
+  property big: bool
+  Column {
+    match shape { case circle(r) => Box(size: r); case square(s) => Box(width: s) }
+    match shape { case circle(r) if r > 3px => Box(size: r); case circle(_) => "x"; case _ => "y"; case square(_) => "z" }
+    if shape is .circle(r) { "$r" }
+    if shape is .circle(r) && r > 3px { "$r" }
+    if big && shape is .circle(r) { "$r" }
+    if (shape is .circle(r)) == true { "$r" }
+    if let .circle(r) = shape { "${r / 1px}" }
+  }
+}
+>> match.missing 6:5 `match shape`: no arm is for `none_`
+>>   fix (likely): add the arm: 6:82 `` -> `  case none_ { }`
+>> warning match.unreachable 7:105 `square(_)`: no value gets here, because the arms before match all of them
+>>   7:90 `_`: this matches them
+>>   fix (likely): remove the arm: 7:100 `case square(_) => "z"` -> ``
+>> match.binds_nothing 8:25 `r`: nothing could use `r` after `is`
+>>   note: `if let … = …` tests a value and names its parts
+>>   fix (likely): take the value apart with `if let`: 8:8 `shape is .circle(r)` -> `let .circle(r) = shape`
+>> match.binds_nothing 9:25 `r`: nothing could use `r` after `is`
+>>   note: `if let … = …` tests a value and names its parts
+>>   fix (likely): take the value apart with `if let`: 9:8 `shape is .circle(r) &&` -> `let .circle(r) = shape,`
+>> match.binds_nothing 10:32 `r`: nothing could use `r` after `is`
+>>   note: `if let … = …` tests a value and names its parts
+>>   fix (likely): take the value apart with `if let`: 10:11 ` && shape is .circle(r)` -> `, let .circle(r) = shape`
+>> match.binds_nothing 11:26 `r`: nothing could use `r` after `is`
+>>   note: `if let … = …` tests a value and names its parts
+>>   fix (likely): use `_` for a part that doesn't matter: 11:26 `r` -> `_`
+
+## views in lists and tuples
+component Page {
+  let parts: List<View> = [Text("a"), "b", Row { "c" }]
+  Column { for p in parts { p }; parts; for (i, p) in parts.enumerated() key i { p } }
+}
+>> view.key 3:12 `for p in parts`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
+>>   note: write `key` and something that is different for each item
+>> view.type 3:34 `parts`: this is a list of views, not a view
+>>   fix (likely): show each of them: 3:34 `parts` -> `for (i, view) in parts.enumerated() key i { view }`
+
+## views in functions of members
+struct Card {
+  title: string
+  computed view: View = Row { title }
+  func beside(icon: View) -> View = Row { icon; title }
+}
+component Page { Column { Card(title: "a").view; Card(title: "b").beside(Icon(.x)); Card(title: "b").beside("x") } }
+
+## generic view functions
+func all<T>(items: List<T>, view: (T) -> View) -> View = Column { for i in items { view(i) } }
+component Page { Column { all([1, 2], n => Text("$n")); all(["a"], s => s) } }
+>> view.key 1:67 `for i in items`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
+>>   note: write `key` and something that is different for each item
+
+## views as values can't be compared
+component Page {
+  property children: View
+  property other: View
+  Column { if children == other { "x" } }
+}
+>> type.not_equatable 4:15 `children == other`: two values of type `View` can't be compared with `==`

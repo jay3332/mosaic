@@ -236,7 +236,9 @@ impl Workspace {
         let Some(package) = self.package_around(place) else {
             return false;
         };
-        let is_module = place.extension().is_some_and(|extension| extension == "mos");
+        let is_module = place
+            .extension()
+            .is_some_and(|extension| extension == "mos");
         if package.version.is_none() || package.git.is_some() || !is_module {
             return false;
         }
@@ -303,7 +305,11 @@ impl Workspace {
                 continue;
             }
             if package.version.is_none() {
-                places.extend(self.files_of(package).filter_map(|f| self.place(f)).map(Path::to_owned));
+                places.extend(
+                    self.files_of(package)
+                        .filter_map(|f| self.place(f))
+                        .map(Path::to_owned),
+                );
                 continue;
             }
             places.push(package.folder.join("mosaic.toml"));

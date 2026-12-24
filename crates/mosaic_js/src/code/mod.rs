@@ -1,0 +1,687 @@
+//! Code: functions, statements, expressions and values, by sections 5 to 7 of the runtime's README.
+//!
+//! [`Gen`] turns a program into a script. Functions of the program become variables at the top when something uses them. While a body is being
+//! generated, `out` has the statements up to the current point: an expression that needs statements puts them there and gives an expression for
+//! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
+
+mod call;
+mod constants;
+mod equal;
+mod expr;
+mod externs;
+mod intrinsics;
+mod json;
+mod make;
+mod members;
+mod ops;
+mod pattern;
+mod place;
+mod stmt;
+mod tasks;
+mod types;
+mod views;
+
+use std::collections::{HashMap, VecDeque};
+
+use mosaic_base::{BitSet, Idx, Span, Symbol};
+use mosaic_ir::proofs::Proofs;
+use mosaic_ir::uses::{self, Calls, Uses};
+use mosaic_ir::{
+    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId, Program, Ty, TyId,
+};
+
+use crate::Options;
+use crate::js;
+use crate::js::tree::{Binding, FuncKind, Let};
+use crate::js::{Item, Script, Stmt, Var};
+use crate::runtime::Runtime;
+use expr::Dest;
+pub use expr::Want;
+pub use members::{Cells, Outer};
+use types::Types;
+
+/// What is found out about a program before anything is generated.
+pub struct Facts<'p> {
+    program: &'p Program,
+    proofs: Proofs<'p>,
+    calls: Calls<'p>,
+}
+
+impl<'p> Facts<'p> {
+    /// Looks at a program, which must be the result of `mono`.
+    pub fn of(program: &'p Program) -> Self {
+        Self {
+            program,
+            proofs: Proofs::of(program),
+            calls: Calls::of(program),
+        }
+    }
+}
+
+/// Something that this version can't generate.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Missing {
+    /// What it is.
+    pub what: String,
+    /// Where the program has it.
+    pub at: Span,
+}
+
+/// Generates the code of a program.
+pub struct Gen<'p> {
+    program: &'p Program,
+    facts: &'p Facts<'p>,
+    /// What was asked for.
+    pub options: &'p Options,
+    types: Types<'p>,
+    /// The script so far. Functions and constants get there when they are finished, by [`Self::finish`].
+    pub script: Script,
+    /// What it uses of the runtime.
+    pub runtime: Runtime,
+    /// Variables of functions, constants and generated helpers.
+    funcs: HashMap<FuncId, Var>,
+    globals: HashMap<GlobalId, constants::Place>,
+    helpers: HashMap<(Helper, TyId), Var>,
+    todo: VecDeque<Todo>,
+    /// Finished items, sorted later.
+    items: Vec<(Order, Item)>,
+    /// Packages that foreign functions come from.
+    packages: HashMap<Symbol, Var>,
+    tasks: tasks::Facts,
+    members: members::Facts,
+    /// Functions that make services.
+    makers: HashMap<CompId, Var>,
+    /// What the program needs and nobody generates yet.
+    pub missing: Vec<Missing>,
+    /// How many constants there are at the top.
+    count: u32,
+    /// Variables that get other values after they were declared.
+    changing: BitSet,
+
+    // Where we are
+    out: Vec<Stmt>,
+    body: Body<'p>,
+    /// The place in the source that a stop gets.
+    at: Span,
+}
+
+/// Where an item stands: functions first, because constants may call them when they are made.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Order {
+    Helper(u32),
+    Func(FuncId),
+    Service(CompId),
+    Constant(u32),
+}
+
+/// Functions that are made for a type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Helper {
+    /// `==`
+    Equal,
+    /// Whether going from one value to the other is no change.
+    Same,
+    /// Which one comes first.
+    Compare,
+    /// A text for a key.
+    Key,
+    /// A value as JSON.
+    Write,
+    /// A value from JSON.
+    Read,
+    /// The name of a key in JSON.
+    WriteKey,
+    /// A key from its name in JSON.
+    ReadKey,
+    /// A text for people, when a test fails.
+    Show,
+    /// An object for a foreign function.
+    Give,
+    /// A struct from a foreign object.
+    Take,
+}
+
+enum Todo {
+    Func(FuncId),
+    Helper(Helper, TyId),
+    Service(CompId),
+}
+
+/// What is known while a function or code is generated.
+struct Body<'p> {
+    uses: Option<Uses<'p>>,
+    /// Locals of the function or code.
+    decls: &'p [Local],
+    locals: Vec<Slot>,
+    /// How often each local is read.
+    reads: Vec<u32>,
+    /// How to leave it.
+    result: Leave,
+    /// The instance that it runs in: `o`.
+    owner: Option<js::Expr>,
+    /// Variables to declare at its start.
+    first: Vec<Var>,
+    /// Something is done later by a `defer`, so what `return` gives has to be a value of its own.
+    defers: u32,
+    /// In an expression that needs no statements, so nothing in it has to be asked for that.
+    is_simple: bool,
+    /// Cells that code can see, by their numbers in the component.
+    cells: members::Cells,
+}
+
+/// How a body gives its result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leave {
+    /// `return value`
+    Value,
+    /// `return self`, for functions that change their first parameter.
+    Changed(LocalId),
+    /// `return [value, self]`
+    Both(LocalId),
+    /// `break out`, after the result has got its value, because a `defer` can still change `self`.
+    Break(Var, Option<Var>),
+}
+
+/// Where the value of a local is.
+#[derive(Clone)]
+struct Slot {
+    /// A variable, or a part of one that never changes.
+    value: js::Expr,
+    /// It is the only one who has this value, so the last use can hand it on. Not for parameters and what is only looked at.
+    owns: bool,
+}
+
+impl Slot {
+    /// Of a local that hasn't been introduced yet.
+    const NONE: Self = Self {
+        value: js::Expr::Undefined,
+        owns: false,
+    };
+}
+
+impl Body<'_> {
+    fn new() -> Self {
+        Self {
+            uses: None,
+            decls: &[],
+            locals: Vec::new(),
+            reads: Vec::new(),
+            result: Leave::Value,
+            owner: None,
+            first: Vec::new(),
+            defers: 0,
+            is_simple: false,
+            cells: members::Cells::default(),
+        }
+    }
+}
+
+impl<'p> Gen<'p> {
+    /// Nothing is generated yet.
+    pub fn new(facts: &'p Facts<'p>, options: &'p Options) -> Self {
+        let program = facts.program;
+        Self {
+            program,
+            facts,
+            options,
+            types: Types::of(program),
+            script: Script::default(),
+            runtime: Runtime::default(),
+            funcs: HashMap::new(),
+            globals: HashMap::new(),
+            helpers: HashMap::new(),
+            todo: VecDeque::new(),
+            items: Vec::new(),
+            packages: HashMap::new(),
+            tasks: tasks::Facts::of(program),
+            members: members::Facts::of(program),
+            makers: HashMap::new(),
+            missing: Vec::new(),
+            count: 0,
+            changing: BitSet::new(),
+            out: Vec::new(),
+            body: Body::new(),
+            at: Span::default(),
+        }
+    }
+
+    /// The whole script, with everything that is used, also of the runtime.
+    ///
+    /// # Errors
+    /// When something can't be generated.
+    pub fn script(mut self) -> Result<Script, Vec<Missing>> {
+        self.finish();
+        if !self.missing.is_empty() {
+            return Err(self.missing);
+        }
+        self.runtime.link(&mut self.script);
+        if self.options.is_release() {
+            crate::small::make_small(&mut self.script);
+        }
+        Ok(self.script)
+    }
+
+    /// Generates everything that is used and wasn't generated yet.
+    pub fn finish(&mut self) {
+        while let Some(next) = self.todo.pop_front() {
+            match next {
+                Todo::Func(id) => {
+                    let func = &self.program.funcs[id];
+                    let value = self.whole_function(id);
+                    let item = Item {
+                        var: self.funcs[&id],
+                        value: value.into(),
+                        at: func.span,
+                        pure: true,
+                    };
+                    self.items.push((Order::Func(id), item));
+                }
+                Todo::Helper(helper, ty) => {
+                    let var = self.helpers[&(helper, ty)];
+                    let value = self.helper_body(helper, ty);
+                    let item = Item {
+                        var,
+                        value: value.into(),
+                        at: Span::default(),
+                        pure: true,
+                    };
+                    self.items.push((Order::Helper(var.0), item));
+                }
+                Todo::Service(comp) => {
+                    let value = self.service(comp);
+                    let item = Item {
+                        var: self.makers[&comp],
+                        value: value.into(),
+                        at: self.program.comps[comp].span,
+                        pure: true,
+                    };
+                    self.items.push((Order::Service(comp), item));
+                }
+            }
+        }
+        self.items.sort_by_key(|(order, _)| *order);
+        let items = std::mem::take(&mut self.items);
+        self.script.items.extend(items.into_iter().map(|(_, item)| item));
+    }
+
+    // Variables
+
+    fn var(&mut self, name: &str) -> Var {
+        self.script.vars.add(Symbol::new(name))
+    }
+
+    /// A variable that gets other values later.
+    fn changing_var(&mut self, name: &str) -> Var {
+        let var = self.var(name);
+        self.changing.insert(var.0 as usize);
+        var
+    }
+
+    /// Something of the runtime.
+    pub fn of_runtime(&mut self, name: &'static str) -> js::Expr {
+        self.runtime.var(&mut self.script.vars, name).into()
+    }
+
+    /// Calls something of the runtime.
+    pub fn call(&mut self, name: &'static str, args: Vec<js::Expr>, at: Span) -> js::Expr {
+        let callee = self.of_runtime(name);
+        js::Expr::call(callee, args, at)
+    }
+
+    /// Declares a constant with a value, and gives it.
+    fn save(&mut self, name: &str, value: js::Expr) -> js::Expr {
+        let var = self.var(name);
+        self.out.push(Stmt::constant(var, value));
+        var.into()
+    }
+
+    /// The same value as an expression that can stand in several places and always gives the same.
+    fn stable(&mut self, name: &str, value: js::Expr) -> js::Expr {
+        if self.is_stable(&value) {
+            value
+        } else {
+            self.save(name, value)
+        }
+    }
+
+    /// Whether an expression gives the same whenever it is evaluated, and does nothing else.
+    fn is_stable(&self, e: &js::Expr) -> bool {
+        match e {
+            js::Expr::Undefined
+            | js::Expr::Null
+            | js::Expr::Bool(_)
+            | js::Expr::Num(_)
+            | js::Expr::Big(_)
+            | js::Expr::Str(_)
+            | js::Expr::Func(_) => true,
+            js::Expr::Var(var) => !self.changing.contains(var.0 as usize),
+            // Parts of enums and optionals never change.
+            js::Expr::Member(of, name, false) => {
+                matches!(name.text.as_str().as_bytes(), [b'_', b't' | b'v' | b'0'..=b'9', ..])
+                    && name.text.as_str() != "_value"
+                    && self.is_stable(of)
+            }
+            _ => false,
+        }
+    }
+
+    /// What `f` generates, as statements of their own.
+    fn apart<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (Vec<Stmt>, T) {
+        let outer = std::mem::take(&mut self.out);
+        let result = f(self);
+        (std::mem::replace(&mut self.out, outer), result)
+    }
+
+    /// Runs `f` with the place of an expression.
+    fn placed<T>(&mut self, e: &Expr, f: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.at;
+        if e.span != Span::default() {
+            self.at = e.span;
+        }
+        let result = f(self);
+        self.at = outer;
+        result
+    }
+
+    // Functions
+
+    /// The variable of a function: of the instance, or at the top of the script.
+    pub fn func_var(&mut self, id: FuncId) -> Var {
+        if let Some(var) = self.member_func(id) {
+            return var;
+        }
+        if let Some(var) = self.funcs.get(&id) {
+            return *var;
+        }
+        let name = short_name(self.program.funcs[id].name.as_str());
+        let var = self.var(name);
+        self.funcs.insert(id, var);
+        self.todo.push_back(Todo::Func(id));
+        var
+    }
+
+    /// The function that does something for a type.
+    fn helper(&mut self, helper: Helper, ty: TyId) -> Var {
+        self.helper_exact(helper, self.types.base(ty))
+    }
+
+    /// The same, where a refinement type isn't the same as the one below it.
+    fn helper_exact(&mut self, helper: Helper, ty: TyId) -> Var {
+        if let Some(var) = self.helpers.get(&(helper, ty)) {
+            return *var;
+        }
+        let verb = match helper {
+            Helper::Equal => "equal",
+            Helper::Same => "same",
+            Helper::Compare => "compare",
+            Helper::Key => "keyOf",
+            Helper::Write => "write",
+            Helper::Read => "read",
+            Helper::WriteKey => "nameOf",
+            Helper::ReadKey => "readKey",
+            Helper::Show => "show",
+            Helper::Give => "give",
+            Helper::Take => "take",
+        };
+        let name = format!("{verb}{}", self.type_name(ty));
+        let var = self.var(&name);
+        self.helpers.insert((helper, ty), var);
+        self.todo.push_back(Todo::Helper(helper, ty));
+        var
+    }
+
+    fn helper_body(&mut self, helper: Helper, ty: TyId) -> js::Func {
+        match helper {
+            Helper::Equal => self.equality(ty, equal::Relation::Equal),
+            Helper::Same => self.equality(ty, equal::Relation::Same),
+            Helper::Compare => self.comparison(ty),
+            Helper::Key => self.key_function(ty),
+            Helper::Write => self.json_writer(ty),
+            Helper::Read => self.json_reader(ty),
+            Helper::WriteKey => self.json_key_writer(ty),
+            Helper::ReadKey => self.json_key_reader(ty),
+            Helper::Show => self.show_function(ty),
+            Helper::Give => self.struct_giver(ty),
+            Helper::Take => self.struct_taker(ty),
+        }
+    }
+
+    /// A readable name for a type.
+    fn type_name(&self, ty: TyId) -> String {
+        let clean = |name: &str| {
+            let mut out = String::new();
+            let mut starts = true;
+            for c in name.chars() {
+                if c.is_alphanumeric() {
+                    if starts {
+                        out.extend(c.to_uppercase());
+                    } else {
+                        out.push(c);
+                    }
+                    starts = false;
+                } else {
+                    starts = true;
+                }
+            }
+            out
+        };
+        match self.program.types.get(ty) {
+            Ty::Struct(id, _) => clean(self.program.structs[*id].name.as_str()),
+            Ty::Enum(id, _) => clean(self.program.enums[*id].name.as_str()),
+            Ty::Optional(inner) => format!("Optional{}", self.type_name(*inner)),
+            Ty::List(inner) => format!("{}List", self.type_name(*inner)),
+            Ty::Set(inner) => format!("{}Set", self.type_name(*inner)),
+            Ty::Map(_, value) => format!("{}Map", self.type_name(*value)),
+            Ty::Tuple(parts) => {
+                let names: Vec<_> = parts.iter().map(|part| self.type_name(*part)).collect();
+                names.join("And")
+            }
+            Ty::Int(ty) => clean(ty.name()),
+            Ty::Dim(dim) => clean(dim.name()),
+            Ty::Refined(id) => clean(self.program.refined[*id].name.as_str()),
+            ty => clean(&format!("{ty:?}")),
+        }
+    }
+
+    /// A function that stands alone: without captures.
+    fn whole_function(&mut self, id: FuncId) -> js::Func {
+        let func = &self.program.funcs[id];
+        match &func.body {
+            FuncBody::Expr(_) => self.function(id, &[], None),
+            FuncBody::Extern(..) => self.foreign_function(id),
+            _ => self.wrapper(id),
+        }
+    }
+
+    /// A function around one that has no body of its own, for where it is a value.
+    fn wrapper(&mut self, id: FuncId) -> js::Func {
+        let func = &self.program.funcs[id];
+        let first = func.captures as usize;
+        let params: Vec<Var> = (func.locals.raw[first..first + func.params as usize].iter())
+            .map(|local| self.var(local.name.as_str()))
+            .collect();
+        let args = params.iter().map(|var| (*var).into()).collect();
+        let (mut stmts, value) = self.apart(|g| g.call_with(id, args, func.ret, Span::default()));
+        let returned = js::tree::StmtKind::Return(Some(value));
+        stmts.push(Stmt::new(returned));
+        js::Func::arrow(params, stmts)
+    }
+
+    /// A function of the program with the values that it captured. `owner` is the instance, if it isn't a parameter.
+    fn function(&mut self, id: FuncId, captures: &[Slot], owner: Option<js::Expr>) -> js::Func {
+        let func: &'p Func = &self.program.funcs[id];
+        let FuncBody::Expr(body) = &func.body else {
+            unreachable!("only functions with a body are generated");
+        };
+        let mut params = Vec::new();
+        let owner = owner.or_else(|| {
+            self.tasks.needs_owner(id).then(|| {
+                let o = self.var("o");
+                params.push(o);
+                o.into()
+            })
+        });
+        let mut slots = captures.to_vec();
+        slots.resize(func.locals.len(), Slot::NONE);
+        let first = func.captures as usize;
+        let uses = Uses::of(&self.facts.calls, uses::Body::Func(id));
+        let has_result = !matches!(self.types.get(func.ret), Ty::Void | Ty::Never);
+        let this = LocalId::new(first);
+        let result = match (func.inout_self, has_result) {
+            (false, _) => Leave::Value,
+            (true, false) => Leave::Changed(this),
+            (true, true) => Leave::Both(this),
+        };
+        // A parameter that changes needs a value of its own first.
+        let mut copies = Vec::new();
+        for i in first..first + func.params as usize {
+            let local = LocalId::new(i);
+            let decl = &func.locals[local];
+            let name = decl.name.as_str();
+            let is_self = func.inout_self && local == this;
+            let changes = uses.local(local).is_changed || is_self;
+            let var = if changes {
+                self.changing_var(name)
+            } else {
+                self.var(name)
+            };
+            params.push(var);
+            if changes && !is_self && self.types.owns(decl.ty) {
+                copies.push(var);
+            }
+            slots[i] = Slot {
+                value: var.into(),
+                owns: changes,
+            };
+        }
+        let cells = self.body.cells.clone();
+        let new = Body {
+            uses: Some(uses),
+            decls: &func.locals.raw,
+            locals: slots,
+            reads: count_reads(func.locals.len(), body),
+            result,
+            owner,
+            cells,
+            ..Body::new()
+        };
+        let outer = std::mem::replace(&mut self.body, new);
+        let (mut stmts, ()) = self.apart(|g| {
+            for var in copies {
+                let shared = g.call("share", vec![var.into()], Span::default());
+                g.out.push(Stmt::expr(js::Expr::assign(var.into(), shared)));
+            }
+            if func.inout_self && members::has_defer(body) {
+                g.labeled(body, has_result);
+            } else if has_result {
+                g.into(body, Dest::Return);
+            } else {
+                g.into(body, Dest::Discard);
+                if let Leave::Changed(this) = result {
+                    let this = g.body.locals[this.index()].value.clone();
+                    let leave = js::tree::StmtKind::Return(Some(this));
+                    g.out.push(Stmt::new(leave));
+                }
+            }
+        });
+        let body = std::mem::replace(&mut self.body, outer);
+        declare(&mut stmts, &body.first);
+        js::Func {
+            kind: if func.is_async {
+                FuncKind::Generator
+            } else {
+                FuncKind::Arrow
+            },
+            ..js::Func::arrow(params, stmts)
+        }
+    }
+
+    /// The value of a code that belongs to the component whose cells are known, or to none. Statements that it needs go to the current ones.
+    pub fn code(&mut self, comp: Option<CompId>, code: &'p Code, want: Want) -> js::Expr {
+        self.with_code(comp, code, |g| g.value(&code.expr, want))
+    }
+
+    /// Runs `f` with the locals of a code.
+    fn with_code<T>(
+        &mut self,
+        comp: Option<CompId>,
+        code: &'p Code,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let new = Body {
+            uses: Some(Uses::of(&self.facts.calls, uses::Body::Code(comp, code))),
+            decls: &code.locals.raw,
+            locals: vec![Slot::NONE; code.locals.len()],
+            reads: count_reads(code.locals.len(), &code.expr),
+            owner: self.body.owner.clone(),
+            cells: self.body.cells.clone(),
+            first: std::mem::take(&mut self.body.first),
+            ..Body::new()
+        };
+        let mut outer = std::mem::replace(&mut self.body, new);
+        let result = f(self);
+        outer.first = std::mem::take(&mut self.body.first);
+        self.body = outer;
+        result
+    }
+
+    // Facts
+
+    /// What evaluating an expression may change.
+    fn changes(&self, e: &Expr) -> uses::Changes {
+        match &self.body.uses {
+            Some(uses) => uses.changes(e),
+            None => uses::Changes::everything(),
+        }
+    }
+
+    fn is_changed(&self, local: LocalId) -> bool {
+        self.body.decls[local.index()].mutable
+            && (self.body.uses.as_ref()).is_none_or(|uses| uses.local(local).is_changed)
+    }
+
+    fn local_name(&self, local: LocalId) -> &'static str {
+        self.body.decls[local.index()].name.as_str()
+    }
+
+    /// Whether reading a cell of the current instance runs code of the program.
+    fn is_computed(&self, cell: CellId) -> bool {
+        self.body.cells.comp().is_some_and(|comp| {
+            matches!(self.program.comps[comp].cells[cell].kind, CellKind::Computed(_))
+        })
+    }
+
+    /// The cell's variable.
+    fn cell_value(&self, cell: CellId) -> js::Expr {
+        self.body.cells.read(cell)
+    }
+}
+
+/// Puts the declaration of variables in front of statements.
+fn declare(stmts: &mut Vec<Stmt>, vars: &[Var]) {
+    if !vars.is_empty() {
+        let parts = vars.iter().map(|var| (Binding::Var(*var), None)).collect();
+        stmts.insert(0, Stmt::new(js::tree::StmtKind::Let(Let::Let, parts)));
+    }
+}
+
+/// The last part of a name such as `List<int>.filter`.
+fn short_name(name: &str) -> &str {
+    let end = name.rfind(['.', ' ']).map_or(0, |i| i + 1);
+    if name[end..].is_empty() {
+        name
+    } else {
+        &name[end..]
+    }
+}
+
+/// How often each local is read.
+fn count_reads(count: usize, body: &Expr) -> Vec<u32> {
+    let mut reads = vec![0; count];
+    mosaic_ir::visit::each_expr(body, &mut |e| {
+        if let mosaic_ir::ExprKind::Local(id) = e.kind {
+            reads[id.index()] += 1;
+        }
+    });
+    reads
+}

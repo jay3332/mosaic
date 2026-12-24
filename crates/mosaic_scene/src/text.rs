@@ -7,9 +7,10 @@ use mosaic_layout::{Lines, Widths};
 use mosaic_paint::{Affine, Color, FillRule, IRect, Painter, PlacedGlyph};
 use mosaic_text::{Align, Direction, FontDb, GlyphRun, Paragraph, ParagraphStyle, Span, TextStyle};
 
+use crate::cells::{self, CellStyles};
 use crate::glyphs::{Drawn, Glyphs, Letter};
 use crate::look::{Inherited, case, whole, yes};
-use crate::node::{Content, Flags};
+use crate::node::{Content, Flags, dirty};
 use crate::place::{Place, overlap, round, thickness, to_px};
 use crate::sheet::Group;
 use crate::{Scene, Str, Value, access, edit};
@@ -54,7 +55,7 @@ pub(crate) struct Block {
     /// The width it was last laid out in, NaN before that.
     width: Cell<f32>,
     /// How far letters are painted beyond their lines at most. The rest is cut off.
-    margin: f32,
+    pub margin: f32,
 }
 
 impl Default for Block {
@@ -73,7 +74,9 @@ impl Block {
         self.width.set(f32::NAN);
         let margin = |style: &TextStyle| {
             let size = style.size.clamp(0.0, 10_000.0);
-            size * 0.5 + (size * 1.3 - style.line).max(0.0) * 0.5
+            // Without end, it counts as nothing.
+            let line = if style.line.is_finite() { style.line } else { 0.0 };
+            size * 0.5 + (size * 1.3 - line).max(0.0) * 0.5
         };
         self.margin = spans
             .iter()
@@ -124,6 +127,55 @@ impl Block {
 }
 
 impl Scene {
+    /// The fonts. Call [`fonts_changed`](Self::fonts_changed) after adding some, or putting others in their place.
+    pub fn fonts(&mut self) -> &mut FontDb {
+        self.fonts.get_mut()
+    }
+
+    /// Finds out again which fonts everything has, and lays out all text again.
+    pub fn fonts_changed(&mut self) {
+        // In other fonts than before, their numbers mean something else.
+        self.glyphs = Glyphs::default();
+        let mut what = dirty::INHERITED;
+        let grid = cells::grid(self.fonts.get_mut());
+        if std::mem::replace(&mut self.grid, grid) != grid {
+            // Every length is rounded in another way.
+            what |= dirty::LAYOUT;
+            self.cells = CellStyles::default();
+            self.window_changed = true;
+            self.layers_stale = true;
+            access::moved(self);
+            self.damage.all();
+            self.recount();
+        }
+        for ix in self.nodes.alive().collect::<Vec<_>>() {
+            self.dirty(ix, what);
+            match &mut self.nodes[ix].content {
+                Content::Text(text) => text.block = Block::default(),
+                Content::Input(input) => input.block = Block::default(),
+                _ => {}
+            }
+        }
+        self.texts_changed();
+    }
+
+    /// Lays out all text again.
+    pub(crate) fn texts_changed(&mut self) {
+        let nodes: Vec<u32> = self.nodes.alive().collect();
+        for ix in nodes {
+            match self.nodes[ix].kind {
+                NodeKind::Text | NodeKind::TextInput => self.stale_text(ix),
+                NodeKind::Canvas => {
+                    if let Content::Canvas(drawing) = &mut self.nodes[ix].content {
+                        drawing.outdate();
+                    }
+                    self.mark_redraw(ix);
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn update_text(&mut self, ix: u32) {
         let mut text = Str::default();
         let (mut overflow, mut max_lines) = (Overflow::Wrap, 0);
@@ -306,12 +358,14 @@ pub(crate) struct TextPainter<'a> {
 const BATCH: usize = 48;
 
 impl TextPainter<'_> {
-    /// Paints a paragraph whose lines start at `at`. Nothing is painted outside `limits`.
+    /// Paints a paragraph whose lines start at `at`, and whose letters go at most `margin` px beyond their lines.
+    /// Nothing is painted outside `limits`.
     pub fn paragraph(
         &mut self,
         paragraph: &Paragraph,
         at: Place,
         limits: IRect,
+        margin: f32,
         ink: impl Fn(&GlyphRun<'_>) -> Ink,
     ) {
         let lines = paragraph.lines();
@@ -319,7 +373,8 @@ impl TextPainter<'_> {
         if !self.turned && lines.len() > 4 {
             let clip = self.painter.clip_bounds();
             let y = |v: f32| v * self.scale + at.rest_y + at.y as f32;
-            let reach = lines.first().map_or(0.0, |l| l.height() * 2.0);
+            // Letters are painted at whole pixels.
+            let reach = margin + 1.0 / self.scale;
             let above = |l: &mosaic_text::Line| y(l.top() + l.height() + reach) < clip.top as f32;
             let not_below = |l: &mosaic_text::Line| y(l.top() - reach) <= clip.bottom as f32;
             visible = lines.partition_point(above)..lines.partition_point(not_below);

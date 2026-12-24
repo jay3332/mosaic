@@ -27,13 +27,16 @@ export const setContext = (holder, value) => {
 export const serve = (at, makes) => {
   const level = at._scope = { __proto__: at._scope };
   Object.keys(makes).forEach(name => {
-    const up = child(at);
+    const outer = level[name], make = () => {
+      const up = child(at);
+      up._scope = { __proto__: level, [name]: outer };
+      return up;
+    }, up = at !== top && make();
     let made;
-    up._scope = { __proto__: level, [name]: level[name] };
-    level[name] = () => made ||= makes[name](up);
+    level[name] = () => made ||= up ? makes[name](up) : keepService(() => makes[name](make()))();
   });
 };
-/** A service in the scope of `o`, or the default one. Those come first in the tree, in the order in which they are made. */
+/** A service in the scope of `o`, or the default one. Those come first in the tree, each after those that it uses. */
 export const service = (o, name, make) => (o._scope[name] || (top._made[name] ||= keepService(make)))();
 export const keepService = make => {
   const made = make(top);
@@ -67,6 +70,7 @@ export const lookAround = () => {
     if (around[name] !== value) around[name] = value, changed |= 1 << i;
   });
   notify(around, changed);
+  if (ownTheme._of) setContext(ownTheme, ownTheme._of[+around._dark]);   //?THEME
 };
 export const isDark = () => document.documentElement.dataset.dark ? document.documentElement.dataset.dark === '1' : matchMedia('(prefers-color-scheme:dark)').matches;
 /** True or false for a dark or light theme, `undefined` for the choice of the device. */
@@ -75,20 +79,42 @@ export const setDark = dark => {
   if (dark === undefined) delete dataset.dark;
   else dataset.dark = dark ? '1' : '0';
 };
-/** For programs with several themes, whose tokens are under `[data-theme=…]`. */
-export const setTheme = name => { document.documentElement.dataset.theme = name };
+
+// Themes. The value of a `Theme` is an object that the program has once for each: `_name` is that of its rule `[data-theme=…]` in the style sheet, and with it are
+// values of the theme that code reads, for example `_dark` for `look.dark`.
+/** The argument `theme` of a view, for its styles and those of everything inside. `undefined` for none. */
+export const setTheme = (el, theme) => { theme ? el.dataset.theme = theme._name : delete el.dataset.theme };
+/** The theme where no view around has that argument, for code: a context that follows the device. */
+export const ownTheme = { _v: undefined, _subs: undefined, _of: undefined };
+/** Before a program that reads values of its theme is made. */
+export const startThemes = (light, dark) => {
+  const { _dark: now } = surroundings();
+  ownTheme._of = [light, dark];
+  ownTheme._v = ownTheme._of[+now];
+};
+/** The context with the theme in force for the code of `o`: `follow(o, themeOf(o), 1, bit)._v`. */
+export const themeOf = o => o._scope.theme || ownTheme;
+/** The argument `theme` of a view, for the code of everything that has `at` around it, an owner made for this. Gives a function that sets another one. */
+export const provideTheme = (at, theme) => {
+  const outer = follow(at, themeOf(at), 1, 1), holder = provide(at, 'theme', theme || outer._v);
+  at._u = () => setContext(holder, theme || outer._v);
+  return to => {
+    theme = to;
+    at._u();
+  };
+};
+
+/** `value_now`, `value_min` and `value_max`. Nothing was given if there is no room between the last two and the first is 0. */
+export const setRange = (el, now, min, max) => ['Now', 'Min', 'Max'].forEach((name, i) => {
+  const x = [now, min, max][i];
+  el['ariaValue' + name] = now || min !== max ? x * 0 === 0 ? x : 0 : null;
+});
 
 /** Says the text of a `live` view that has just appeared: assistive technology only notices changes in places that it knows already. */
 export const announce = (el, urgent) => {
-  const id = urgent ? 'say-now' : 'say';
-  let place = document.getElementById(id);
-  if (!place) {
-    place = document.body.appendChild(document.createElement('div'));
-    place.id = id;
-    place.ariaLive = urgent ? 'assertive' : 'polite';
-    place.className = 'away';
-  }
-  const line = place.appendChild(document.createElement('p'));
+  const how = urgent ? 'assertive' : 'polite', id = 'say-' + how;
+  if (!document.getElementById(id)) document.body.insertAdjacentHTML('beforeend', `<div id=${id} class=away aria-live=${how}></div>`);
+  const line = document.getElementById(id).appendChild(document.createElement('p'));
   setTimeout(() => line.textContent = el.textContent, 50);
   setTimeout(() => line.remove(), 5000);
 };

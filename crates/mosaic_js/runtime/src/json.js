@@ -8,37 +8,52 @@ export const writeText = text => {
   const s = JSON.stringify(text);
   return s.includes('\\') ? s.replace(/\\[\\bf]/g, t => t === '\\b' ? '\\u0008' : t === '\\f' ? '\\u000c' : t) : s;
 };
+/** Much faster than putting the texts into an array first. */
+export const joined = (items, write) => {
+  let out = '';
+  for (const x of items) out += (out && ',') + write(x);
+  return out;
+};
 /** For lists and sets. */
-export const writeList = (items, write) => '[' + Array.from(items, x => write(x)) + ']';
+export const writeList = (items, write) => '[' + joined(items, write) + ']';
 /** `name` gives the text for a key that isn't one. */
-export const writeMap = (map, write, name = k => '' + k) => '{' + Array.from(map, ([k, v]) => writeText(name(k)) + ':' + write(v)) + '}';
+export const writeMap = (map, write, name = k => '' + k) => '{' + joined(map, ([k, v]) => writeText(name(k)) + ':' + write(v)) + '}';
 /** Fields of a struct, each like `"a":1`. Those that are left out are false. */
 export const writeFields = (...fields) => '{' + fields.filter(f => f) + '}';
+/** Where the string that begins at `i` ends. */
+export const endOfText = (text, i) => {
+  for (let c; (c = text[++i]) && c !== '"';) if (c === '\\') i++;
+  return i;
+};
 /** The same text with line breaks, as `JSON.stringify(x, null, 2)` makes them. */
 export const pretty = text => {
-  let line = '\n';
-  return text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"|\[\]|\{\}|[[\]{},:]/g, t =>
-    /^[[{]$/.test(t) ? t + (line += '  ')
-    : /^[\]}]$/.test(t) ? (line = line.slice(0, -2)) + t
-    : t === ',' ? t + line
-    : t === ':' ? ': '
-    : t);
+  let out = '', from = 0, line = '\n', c;
+  const put = (to, more) => { out += text.slice(from, from = to) + more };
+  for (let i = 0; c = text[i]; i++) {
+    if (c === '"') i = endOfText(text, i);
+    else if (c === ':') put(i + 1, ' ');
+    else if (c === ',') put(i + 1, line);
+    else if (c === ']' || c === '}') put(i, line = line.slice(0, -2));
+    else if (c === '[' || c === '{') /[\]}]/.test(text[i + 1]) ? i++ : put(i + 1, line += '  ');
+  }
+  return out + text.slice(from);
 };
 
 /** Gives up reading. */
 export const bad = (path, message) => { throw { $message: message, $path: path.slice(1) } };
 /**
- * Makes a text ready for `JSON.parse`. Keys get a `:` at the end, so that no key looks like a number, which would change its place. A number that JS could round
- * becomes an object with its text and a key without `:`.
+ * Makes a text ready for `JSON.parse`. Keys get a `:` and their number in the object at the end. So several with the same name stay, and none looks like a
+ * number, which would change its place. A number that JS could round becomes an object with its text and a key without `:`.
  */
 export const prepare = text => {
+  const counts = [];
   let out = '', from = 0, depth = 0, i = 0, c, k;
   const number = /-?\d[-+\d.eE]*/y;                            //?LONG
   for (; c = text[i]; i++) if (c === '"') {
-    while ((c = text[++i]) && c !== '"') if (c === '\\') i++;
+    i = endOfText(text, i);
     for (k = i + 1; text[k] <= ' ';) k++;
-    if (text[k] === ':') out += text.slice(from, i) + ':', from = i;
-  } else if (c === '[' || c === '{') ++depth > 1000 && bad('', 'it is nested too deep');
+    if (text[k] === ':') out += text.slice(from, i) + ':' + counts[depth]++, from = i;
+  } else if (c === '[' || c === '{') counts[++depth] = 0, depth > 1000 && bad('', 'it is nested too deep');
   else if (c === ']' || c === '}') depth--;
   else if (c >= '-' && c <= '9') {                             //?LONG
     number.lastIndex = i;                                      //?LONG
@@ -89,26 +104,50 @@ export const readInt = (v, path, least, greatest) => {
 export const readString = (v, path) => expect(v, path, '').isWellFormed() ? v : bad(path, 'the text has half of a character in it');
 export const readChar = (v, path) => [...readString(v, path)].length === 1 ? v.codePointAt() : bad(path, 'expected one character');
 export const readList = (v, path, read) => expect(v, path, []).map((x, i) => read(x, path + '.' + i));
-/** `key` reads the keys. */
-export const readMap = (v, path, read, key = readString) => new Map(Object.entries(expect(v, path, {})).map(([k, x]) => {
-  const at = path + '.' + (k = k.slice(0, -1));
-  return [key(k, at), read(x, at)];
-}));
+/** The name of an entry, without what `prepare` has added. */
+export const nameOfEntry = k => k.slice(0, k.lastIndexOf(':'));
+/** `key` reads the keys. Of several that are the same, the first gives the place and the last the value. */
+export const readMap = (v, path, read, key = readString) => {
+  const entries = [], map = new Map;
+  let wrong;
+  try {
+    for (const k in expect(v, path, {})) {
+      const at = path + '.' + nameOfEntry(k), x = key(nameOfEntry(k), at);
+      entries.push([k, at, x]);
+      map.set(x, k);
+    }
+  } catch (e) {
+    // Values before that can be wrong too, and come first.
+    wrong = e;
+  }
+  for (const [k, at, x] of entries) if (map.get(x) === k) map.set(x, read(v[k], at));
+  if (wrong) throw wrong;
+  return map;
+};
 /** One part of a tuple. */
 export const readPart = (v, path, i, read) => i in expect(v, path, []) ? read(v[i], path + '.' + i) : bad(path + '.' + i, 'too few items');
 /**
  * The fields of a struct, or the parts of a case, in the order of `fields`: for each `[name, read, other]`. `other` gives the value if it isn't there, and is
- * `() => undefined` for an optional one. They are read in the order of the text, so that the first problem is found first.
+ * `() => undefined` for an optional one. Of several with the same name the last one counts. They are read in the order of the text, so that the first problem is
+ * found first.
  */
 export const readFields = (v, path, fields) => {
-  for (const k in expect(v, path, {})) for (const [name, read] of fields) if (name + ':' === k) v[k] = read(v[k], path + '.' + name);
-  return fields.map(([name, , other]) => name + ':' in v ? v[name + ':'] : other ? other() : bad(path + '.' + name, 'it is missing'));
+  const keys = fields.map(() => ''), values = [];
+  for (const k in expect(v, path, {})) {
+    const name = nameOfEntry(k), i = fields.findIndex(f => f[0] === name);
+    if (i >= 0) keys[i] = k;
+  }
+  for (const k in v) {
+    const i = keys.indexOf(k);
+    if (i >= 0) values[i] = fields[i][1](v[k], path + '.' + fields[i][0]);
+  }
+  return fields.map(([name, , other], i) => keys[i] ? values[i] : other ? other() : bad(path + '.' + name, 'it is missing'));
 };
 export const readOptional = read => (v, path) => v === null ? undefined : read(v, path);
 /** An enum without payloads: the number of the case. */
 export const readCase = (v, path, names) => names.includes(readString(v, path)) ? names.indexOf(v) : bad(path, `there is no case "${v}"`);
 /** An enum with payloads: `reads` has a function for each case that has one, which gives the whole value. */
 export const readVariant = (v, path, names, reads) => {
-  const plain = typeof v === 'string', name = plain ? v : Object.keys(expect(v, path, {}))[0]?.slice(0, -1), i = readCase(name ?? '', path, names);
-  return !reads[i] === plain ? plain ? { _tag: i } : reads[i](v[name + ':'], path + '.' + name) : bad(path, `"${name}" is ${plain ? 'an object' : 'a text'}`);
+  const plain = typeof v === 'string', keys = plain ? [] : Object.keys(expect(v, path, {})), name = plain ? v : nameOfEntry(keys[0] || ''), i = readCase(name, path, names);
+  return !reads[i] === plain ? plain ? { _tag: i } : reads[i](v[keys.findLast(k => nameOfEntry(k) === name)], path + '.' + name) : bad(path, `"${name}" is ${plain ? 'an object' : 'a text'}`);
 };

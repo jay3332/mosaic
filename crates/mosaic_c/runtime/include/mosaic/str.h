@@ -86,6 +86,10 @@ MOS_INLINE bool mos_str_eq(mos_str a, mos_str b) {
 MOS_INLINE bool mos_str_eq_some(mos_str a, mos_str b) { return a == b || (a && b && mos_str_eq(a, b)); }
 MOS_INLINE bool mos_str_is_empty(mos_str s) { return s->bytes == 0; }
 int mos_str_compare(mos_str a, mos_str b); // below, at or above 0; by Unicode numbers
+MOS_INLINE int mos_str_order(mos_str a, mos_str b) { // exactly -1, 0 or 1
+  int order = mos_str_compare(a, b);
+  return (order > 0) - (order < 0);
+}
 uint32_t mos_str_hash(mos_str s);
 MOS_INLINE uint32_t mos_str_hash_some(mos_str s) { return s ? mos_str_hash(s) : 1; }
 

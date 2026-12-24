@@ -174,5 +174,5 @@ export const fillLazy = (r, d, again = 9) => {
   // Until what shows was measured.
   if ((fresh || d) && again) fillLazy(r, 0, again - 1);
 };
-/** Whether something in a block has the focus or is pressed. */
-export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...Array.from(press._of.values(), p => p._from.target)].some(n => el.contains(n)));
+/** Whether something in a block has the focus, or holds a press, which can belong to a gesture or a drag. */
+export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...[...press._of.values()].flatMap(p => p._nodes)].some(n => el.contains(n)));

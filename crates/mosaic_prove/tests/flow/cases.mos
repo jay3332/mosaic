@@ -1,0 +1,287 @@
+//! Components that do something over time. Behind each statement there is the answer that it should get.
+
+enum Step { case idle case busy case failed(int) case done(string) }
+
+service api {
+  async func save(text: string) -> bool
+  async func load(id: int) -> string?
+  func size(id: int) -> int
+}
+
+// Cells, and what can be in them.
+
+component Toggle {
+  state is_on = false
+  state presses = 0
+  Column {
+    Button(on click { is_on = !is_on; presses += 1 }) { if is_on { "On" } else { "Off" } }
+    if presses > 1 { "Often" }
+  }
+  spec {
+    assert !is_on  // refuted
+    assert presses >= 0  // proved
+    assert presses < 3  // refuted
+    assert forall s in self.states { s.is_on || s.presses != 1 }  // proved
+    assert forall s in self.states { !s.is_on || s.presses != 2 }  // proved
+    assert forall t in self.transitions where t.event == "click" { t.from.is_on != t.to.is_on }  // proved
+    assert forall t in self.transitions where t.event == "click" { t.to.presses == t.from.presses + 1 }  // proved
+    // The window can get another size, and then nothing happens here.
+    assert forall t in self.transitions { t.from.is_on != t.to.is_on }  // unknown
+    assert forall t in self.transitions { t.to.presses > 1 }  // refuted
+    assert exists s in self.states { s.is_on }  // proved
+    assert exists s in self.states { s.presses < 0 }  // refuted
+    assert exists t in self.transitions { t.from.is_on && !t.to.is_on }  // proved
+  }
+}
+
+component Limited {
+  property most: int
+  state count = 0
+  Column {
+    Button(disabled: count >= most, on click => count += 1) { "More" }
+    Button(disabled: count == 0, on click => count -= 1) { "Less" }
+  }
+  spec {
+    given most in 1..10
+    assert count <= 10  // proved
+    assert count >= 0  // proved
+    // The property can change. Nothing tries that yet.
+    assert count <= most  // unknown
+    assert count < most  // refuted
+    assert forall t in self.transitions { t.to.count <= t.from.count + 1 }  // proved
+    assert forall t in self.transitions { t.to.count > 0 }  // refuted
+  }
+}
+
+// What a state says about the view.
+
+component Notice {
+  property text: string
+  state is_open = true
+  state is_long = false
+  Column {
+    if is_open {
+      Box(width: 100px, height: if is_long { 80px } else { 20px })
+      Button(on click => is_open = false) { "Close" }
+      Button(on click => is_long = true) { "More" }
+    }
+  }
+  spec {
+    given self.width >= 200px
+    assert self.height <= 128px  // proved
+    assert self.height <= 100px  // refuted
+    assert is_open || is_long  // refuted
+    assert is_open || self.height == 0px  // proved
+  }
+}
+
+// Services.
+
+component Saver {
+  consume api
+  state step: Step = .idle
+  state text = ""
+  async func save() {
+    step = .busy
+    step = if await api.save(text) { .done(text) } else { .failed(1) }
+  }
+  Column {
+    TextInput(value: text, on change(now) => text = now, read_only: step is busy)
+    Button(on click => save(), disabled: step is busy || text == "") { "Save" }
+    match step {
+      case idle => "Not saved"
+      case busy => "Saving"
+      case failed(_) => "It didn't work"
+      case done(_) => "Saved"
+    }
+  }
+  spec {
+    assert forall s in self.states { s is done || s.reaches(.done) }  // proved
+    assert forall s in self.states { s.reaches(.failed) }  // proved
+    assert forall s in self.states { s is idle || !s.reaches(.idle) }  // proved
+    assert forall t in self.transitions where t.calls(api.save) { t.from is idle || t.from is failed || t.from is done }  // proved
+    assert forall t in self.transitions where t.calls(api.save) { t.from is idle }  // refuted
+    assert forall t in self.transitions where t.calls(api.save) { t.from.text != "" }  // proved
+    assert forall t in self.transitions where t.from is busy { !(t.to is idle) }  // proved
+    assert forall t in self.transitions where t.event == "result" { t.from is busy }  // proved
+    assert forall t in self.transitions where t.event == "result" { t.to is done }  // refuted
+    assert forall t in self.transitions where t.event == "change" { !(t.from is busy) }  // proved
+    assert forall s in self.states { s is busy || s.handles(change) }  // proved
+    assert forall s in self.states { s.handles(click) }  // refuted
+  }
+}
+
+component Careful {
+  consume api
+  state is_busy = false
+  state failed = false
+  async func save() {
+    if is_busy { return }
+    is_busy = true
+    failed = !(await api.save("x"))
+    is_busy = false
+  }
+  Column {
+    Button(on click => save()) { "Save" }
+    if failed { "It didn't work" }
+  }
+  spec {
+    assert forall t in self.transitions where t.calls(api.save) { !t.from.is_busy }  // proved
+    assert no_dead_ends(self)  // proved
+  }
+}
+
+component Careless {
+  consume api
+  state is_busy = false
+  async func save() {
+    await api.save("x")
+    is_busy = true
+  }
+  Button(on click => save(), disabled: is_busy) { "Save" }
+  spec {
+    // The same shape as a payment that is made twice.
+    assert forall t in self.transitions where t.calls(api.save) { !t.to.is_busy }  // refuted
+    assert forall t in self.transitions { !t.calls(api.save) || !t.from.is_busy }  // proved
+    // Nothing comes after it.
+    assert no_dead_ends(self)  // refuted
+  }
+}
+
+// Time, watches and loads.
+
+enum Light { case dark case lit }
+
+component Blinking {
+  consume clock
+  state light: Light = .dark
+  mount { while true { await clock.sleep(500ms); light = if light is dark { .lit } else { .dark } } }
+  Box(height: if light is lit { 20px } else { 10px })
+  spec {
+    assert forall s in self.states { s is lit || s.reaches(.lit) }  // proved
+    assert forall t in self.transitions where t.event == "timer" { t.from.light != t.to.light }  // proved
+    assert forall t in self.transitions { t.event == "timer" || t.from.light == t.to.light }  // proved
+    assert self.height <= 20px  // proved
+    assert self.height <= 10px  // refuted
+  }
+}
+
+component Doubled {
+  state a = 0
+  state b = 0
+  watch a { b = a * 2 }
+  Button(on click { if a < 10 { a += 1 } }) { Text("$b") }
+  spec {
+    assert forall s in self.states { s.b == s.a * 2 }  // proved
+    assert a <= 10  // proved
+    assert b <= 20  // proved
+  }
+}
+
+component Loaded {
+  consume api
+  state id = 1
+  async func load(id: int) -> string? => await api.load(id)
+  async computed item = load(id)
+  Column {
+    match item {
+      case loading => "Loading"
+      case failed(e) => "It didn't work"
+      case ready(text) => if let text = text { Text(text) }
+    }
+    Button(on click => id = if id == 1 { 2 } else { 1 }) { "Other" }
+  }
+  spec {
+    assert forall s in self.states { s is ready || s.reaches(.ready) }  // proved
+    assert forall s in self.states { !(s is failed) }  // proved
+    assert forall t in self.transitions where t.event == "click" { t.to is loading }  // refuted
+    assert forall t in self.transitions where t.calls(api.load) { t.from.id != t.to.id }  // proved
+    assert id == 1 || id == 2  // proved
+  }
+}
+
+// What is in front, and what is disabled.
+
+component Asking {
+  state is_asking = false
+  state is_gone = false
+  Column {
+    if !is_gone { Button(on click => is_asking = true) { "Delete" } }
+    if is_asking {
+      Layer(modal: true, on dismiss => is_asking = false) {
+        Button(on click { is_gone = true; is_asking = false }) { "Yes" }
+        Button(on click => is_asking = false) { "No" }
+      }
+    }
+  }
+  spec {
+    assert forall t in self.transitions where t.to.is_gone { t.from.is_asking || t.from.is_gone }  // proved
+    assert forall s in self.states { !(s.is_gone && s.is_asking) }  // proved
+    assert no_dead_ends(self)  // refuted
+  }
+}
+
+// Functions about components.
+
+func no_dead_ends(c: Component) -> bool =
+  forall s in c.states { exists t in c.transitions { t.from == s && t.to != s } }
+
+component Pages {
+  state page = 1
+  Column {
+    if page > 1 { Button(on click => page -= 1) { "Back" } }
+    if page < 3 { Button(on click => page += 1) { "Next" } }
+  }
+  spec {
+    assert no_dead_ends(self)  // proved
+    assert page in 1..=3  // proved
+    assert page in 1..=2  // refuted
+  }
+}
+
+component Stuck {
+  state page = 1
+  if page < 3 { Button(on click => page += 1) { "Next" } }
+  spec {
+    assert no_dead_ends(self)  // refuted
+  }
+}
+
+// What a component inside does.
+
+component Check {
+  property is_on: bool
+  event change(is_on: bool)
+  state is_pressed = false
+  Button(
+    on pointer_down(p) => is_pressed = true,
+    on pointer_up(p) => is_pressed = false,
+    on click => change(!is_on),
+  ) { if is_on { "x" } }
+}
+
+component Agree {
+  event go()
+  state agrees = false
+  Column {
+    Check(is_on: agrees, on change(now) => agrees = now)
+    Button(on click => go(), disabled: !agrees) { "Go on" }
+  }
+  spec {
+    assert forall t in self.transitions where t.event == "click" { t.from.agrees || t.to.agrees }  // proved
+    assert no_dead_ends(self)  // proved
+    assert forall s in self.states { s.agrees }  // refuted
+  }
+}
+
+// What it is given.
+
+component Told {
+  property is_on: bool
+  state is_open = is_on
+  Button(on click => is_open = true) { "Open" }
+  spec {
+    assert is_open == is_on  // refuted
+    assert forall t in self.transitions { !t.from.is_open || t.to.is_open }  // proved
+  }
+}

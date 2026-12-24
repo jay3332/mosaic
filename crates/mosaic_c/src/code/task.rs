@@ -1,0 +1,362 @@
+//! Async functions: a struct with what is needed after a wait, a function that goes on from one wait to the next, one that ends what is alive
+//! when the task is cancelled, and one that starts it. See "Async functions" in the README of the core.
+
+use std::fmt::Write;
+
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Ty, TyId};
+
+use super::args::Want;
+use super::call::want;
+use super::function::{Made, Shape, mentions};
+use super::value::{Fx, Own, Stops, Val};
+use super::{Dest, Fun, Key};
+use crate::analysis::target;
+use crate::context::Param;
+use crate::items::Item;
+
+/// How many calls one `await` can wait for: one bit each in `got`.
+const MOST: usize = 32;
+
+/// What an async function has beside its text.
+#[derive(Default)]
+pub struct Task {
+    /// The type of the struct.
+    pub frame: String,
+    /// Its variables: type and name.
+    pub fields: Vec<(String, String)>,
+    /// For each wait, how what is alive then is ended, and whether that has variables of its own.
+    ends: Vec<(String, bool)>,
+}
+
+impl Task {
+    /// Forgets everything for another round.
+    pub fn again(&mut self) {
+        self.fields.clear();
+        self.ends.clear();
+    }
+}
+
+/// Translates an async function.
+pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr) -> Made {
+    let cx = fun.cx;
+    let name = &shape.name;
+    let frame = format!("{name}_frame");
+    let has_result = !cx.is_unit(shape.ret);
+    fun.task = Some(Task { frame: frame.clone(), ..Task::default() });
+    loop {
+        let head = shape.head(cx, &mut fun.needs);
+        let params = fun.params(shape, true);
+        fun.indent = 3;
+        // What it captured stays as long as it runs.
+        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+            let slot = fun.slots.len();
+            fun.slots.push(super::Slot { ty, place: "f->fn".into(), key: Key::Temp(0), born: u32::MAX, is_live: true });
+            if let Some(scope) = fun.scopes.first_mut() {
+                scope.ends.insert(0, super::End::Slot(slot));
+            }
+        }
+        fun.eval_to(body, &Dest::Return);
+        while !fun.scopes.is_empty() {
+            fun.leave();
+        }
+        if fun.again() {
+            continue;
+        }
+        let task = fun.task.take().unwrap_or_default();
+        let result = cx.ty(&mut fun.needs, shape.ret).to_owned();
+        let mut text = format!("typedef struct {frame} {{\n  mos_task task;\n");
+        if has_result {
+            _ = writeln!(text, "  {result} result;");
+        }
+        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+            _ = writeln!(text, "  {} fn;", cx.ty(&mut fun.needs, ty));
+        }
+        for (ty, name) in &task.fields {
+            _ = writeln!(text, "  {ty}{}{name};", if ty.ends_with('*') { "" } else { " " });
+        }
+        _ = writeln!(text, "}} {frame};");
+        _ = writeln!(text, "static bool {name}_run(mos_task *task) {{");
+        if mentions(&fun.out, "f") {
+            _ = writeln!(text, "  {frame} *f = ({frame} *)task;");
+        }
+        let ends = if fun.is_dead { "" } else { "  return true;\n" };
+        if task.ends.is_empty() {
+            let body: String = fun.out.lines().map(|l| if l.starts_with('\u{1}') { format!("{l}\n") } else { format!("{}\n", l.strip_prefix("    ").unwrap_or(l)) }).collect();
+            if !mentions(&body, "task") && !mentions(&fun.out, "f") {
+                text.push_str("  MOS_UNUSED(task);\n");
+            }
+            _ = write!(text, "{body}{ends}}}\n");
+        } else {
+            _ = write!(text, "  switch (task->state) {{\n    case 0:;\n{}  }}\n{}}}\n", fun.out, if ends.is_empty() { "  return true;\n" } else { ends });
+        }
+        let cancel = write_cancel(&mut text, name, &frame, &task.ends);
+        let drop = drop_result(&mut fun, shape.ret);
+        let (at, size) = if has_result { (format!("offsetof({frame}, result)"), format!("sizeof({result})")) } else { ("0".into(), "0".into()) };
+        _ = writeln!(text, "static const mos_task_kind {name}_kind = {{sizeof({frame}), {at}, {size}, {name}_run, {cancel}, {drop}}};");
+        fun.write_start(&mut text, shape, &params, &head, has_result);
+        return Made { text, needs: fun.needs, problems: fun.problems };
+    }
+}
+
+/// Writes the function that ends what is alive at each wait, and gives its name.
+fn write_cancel(text: &mut String, name: &str, frame: &str, ends: &[(String, bool)]) -> String {
+    if ends.iter().all(|(end, _)| end.is_empty()) {
+        return "NULL".into();
+    }
+    _ = write!(text, "static void {name}_cancel(mos_task *task) {{\n  {frame} *f = ({frame} *)task;\n  switch (task->state) {{\n");
+    let mut written = vec![false; ends.len()];
+    for (i, (end, declares)) in ends.iter().enumerate() {
+        if written[i] || end.is_empty() {
+            continue;
+        }
+        for (j, (other, _)) in ends.iter().enumerate().skip(i) {
+            if other == end {
+                written[j] = true;
+                _ = write!(text, "    case {}:{}", j + 1, if ends[j + 1..].iter().any(|(o, _)| o == end) { "\n" } else { "" });
+            }
+        }
+        if *declares {
+            _ = write!(text, " {{\n{end}      break;\n    }}\n");
+        } else {
+            _ = write!(text, "\n{end}      break;\n");
+        }
+    }
+    text.push_str("  }\n}\n");
+    format!("{name}_cancel")
+}
+
+/// The function that ends a result which nobody takes.
+fn drop_result(fun: &mut Fun, ty: TyId) -> String {
+    if !fun.cx.layouts.get(ty).counted {
+        return "NULL".into();
+    }
+    fun.need(Item::ResultDrop(fun.cx.layouts.base(ty)));
+    fun.cx.result_drop_name(ty)
+}
+
+impl<'p> Fun<'_, 'p> {
+    /// The function that others call: puts the arguments into the struct and runs until the first wait.
+    fn write_start(&mut self, text: &mut String, shape: &Shape<'p>, params: &[(mosaic_ir::LocalId, String)], head: &str, has_result: bool) {
+        let mut fields = format!(".task = {{.kind = &{}_kind}}", shape.name);
+        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+            let ty = self.cx.ty(&mut self.needs, ty).to_owned();
+            _ = write!(fields, ", .fn = {ty}_keep(({ty})fn)");
+        }
+        let mut unused = String::new();
+        if shape.value.is_some() && shape.captures == 0 {
+            unused.push_str("  MOS_UNUSED(fn);\n");
+        }
+        for (p, (id, name)) in params.iter().enumerate() {
+            let ty = self.locals[*id].ty;
+            let layout = self.cx.layouts.get(ty);
+            let place = if shape.params[p] == Param::Lent && layout.by_pointer() { format!("*{name}") } else { name.clone() };
+            let value = if shape.params[p] == Param::Lent { self.cx.copy(&mut self.needs, ty, &place) } else { place };
+            _ = write!(fields, ", .{name} = {value}");
+        }
+        _ = write!(text, "{}{head} {{\n{unused}  {}_frame f = {{{fields}}};\n", if shape.is_public { "" } else { "static " }, shape.name);
+        if has_result {
+            text.push_str("  mos_task *call = mos_task_go(&f.task);\n  if (!call) *out = f.result;\n  return call;\n}\n");
+        } else {
+            if shape.value.is_some() {
+                text.push_str("  MOS_UNUSED(out);\n");
+            }
+            text.push_str("  return mos_task_go(&f.task);\n}\n");
+        }
+    }
+
+    /// The end of an async function, with its result.
+    pub(crate) fn finish_task(&mut self, val: Val, is_unit: bool) {
+        if !is_unit {
+            let val = self.owned(val, self.ret);
+            self.stmt(&format!("f->result = {}", val.text), val.fx);
+        } else if val.fx.is_active() {
+            self.stmt(&format!("(void)({})", val.text), val.fx);
+        }
+        self.end_until(0);
+        self.line("return true;");
+        self.is_dead = true;
+    }
+
+    /// `await a()`, or `await (a(), b())`
+    pub(crate) fn await_(&mut self, of: &'p Expr, e: &'p Expr) -> Val {
+        let is_many = matches!(of.kind, ExprKind::Tuple(_));
+        let tasks = match &of.kind {
+            ExprKind::Tuple(parts) => parts.as_slice(),
+            _ => std::slice::from_ref(of),
+        };
+        if self.task.is_none() {
+            self.problem(e.span, "`await` outside of an async function");
+            return Val::constant("0", Own::Plain);
+        }
+        if tasks.len() > MOST {
+            self.problem(e.span, format!("one `await` can wait for {MOST} calls at most"));
+            return Val::constant("0", Own::Plain);
+        }
+        if let Some(late) = tasks.iter().skip(1).find(|t| self.flow.awaits(t)) {
+            self.problem(late.span, "an `await` inside of the arguments of a later call isn't supported: put it before, with `let`");
+            return Val::constant("0", Own::Plain);
+        }
+        let mut results: Vec<(Val, TyId, usize)> = Vec::new();
+        let mut is_started = false;
+        for (i, task) in tasks.iter().enumerate() {
+            let ty = self.task_result(task.ty);
+            let is_unit = self.cx.is_unit(ty);
+            let (name, key) = self.temp();
+            let place = if is_unit {
+                None
+            } else {
+                self.learned.framed.insert(key);
+                let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
+                Some(self.declare(&name, key, &c_type).0)
+            };
+            let out = place.as_ref().map(|p| format!("&{p}"));
+            self.enter();
+            let Some((call, fx)) = self.start_call(task, out.as_deref()) else {
+                self.leave();
+                return Val::constant("0", Own::Plain);
+            };
+            if !is_started {
+                // Not before the arguments are there: they can wait too.
+                let number = self.task.as_ref().map_or(0, |t| t.ends.len()) + 1;
+                self.line(&format!("mos_wait_start(task, {number});"));
+                is_started = true;
+            }
+            let frame = self.task.as_ref().map_or_else(String::new, |t| t.frame.clone());
+            let at = if is_unit { "0".to_owned() } else { format!("offsetof({frame}, {name})") };
+            self.stmt(&format!("mos_wait_for(task, {i}, {at}, {call})"), fx);
+            self.leave();
+            if let Some(place) = place {
+                results.push((Val::place(place, if self.cx.layouts.get(ty).counted { Own::Given } else { Own::Plain }, Fx::NONE), ty, i));
+            }
+        }
+        if !is_started {
+            // `await ()`
+            return Val::constant("0", Own::Plain);
+        }
+        self.wait(&results);
+        self.fx = self.fx.and(Fx { stops: Stops::Any, acts: true, sees: true, changes: true, reads: 0, writes: 0 });
+        if !is_many {
+            return results.pop().map_or_else(|| Val::constant("0", Own::Plain), |(val, ..)| val);
+        }
+        let name = self.cx.ty(&mut self.needs, e.ty).to_owned();
+        let values: Vec<String> = results.iter().map(|(val, _, i)| format!("._{i} = {}", val.text)).collect();
+        if values.is_empty() {
+            return Val { is_place: true, ..Val::one(format!("({name}){{0}}"), Fx::NONE) };
+        }
+        let own = if self.cx.layouts.get(e.ty).counted { Own::Given } else { Own::Plain };
+        Val { is_place: true, ..Val::one(format!("({name}){{{}}}", values.join(", ")), Fx::NONE).owned_by(own) }
+    }
+
+    /// Writes the place where the function stops until everything is there, and what has to end when it never goes on.
+    fn wait(&mut self, results: &[(Val, TyId, usize)]) {
+        self.line("if (task->waiting) return false;");
+        self.line("MOS_FALLTHROUGH;");
+        self.waits += 1;
+        let slots = self.slots.clone();
+        let (indent, is_dead) = (std::mem::replace(&mut self.indent, 3), self.is_dead);
+        let ((), ends) = self.aside(|f| {
+            for (val, ty, i) in results.iter().rev() {
+                if let Some(drop) = f.cx.drop(&mut f.needs, *ty, &val.text) {
+                    let bit = 1u32 << i;
+                    f.line(&format!("if (task->got & {bit}{}) {drop};", if *i == 31 { "u" } else { "" }));
+                }
+            }
+            f.end_until(0);
+        });
+        self.is_dead = is_dead;
+        self.indent = indent;
+        self.slots = slots;
+        let number = match &mut self.task {
+            Some(task) => {
+                task.ends.push((ends.text, ends.declares));
+                task.ends.len()
+            }
+            None => 0,
+        };
+        self.raw(&format!("case {number}:;"));
+    }
+
+    /// The type of what a task gives.
+    fn task_result(&self, ty: TyId) -> TyId {
+        match self.cx.program.types.get(self.cx.layouts.base(ty)) {
+            Ty::Task(of) => *of,
+            _ => ty,
+        }
+    }
+
+    /// The text that starts a call of an async function and gives its `mos_task *`. `out` is where the result goes.
+    pub(crate) fn start_call(&mut self, e: &'p Expr, out: Option<&str>) -> Option<(String, Fx)> {
+        match &e.kind {
+            ExprKind::Block(stmts, Some(value)) => {
+                self.stmts(stmts);
+                self.start_call(value, out)
+            }
+            ExprKind::Call(func, _, args) => self.start_function(*func, args, out, e),
+            ExprKind::CallValue(callee, args) => self.value_call(callee, args, Some(out.unwrap_or("NULL"))),
+            ExprKind::CallService(service, index, args) => self.start_service(*service, *index, args, out, e),
+            _ => {
+                let val = self.wanted(e, Want::Lent);
+                if self.is_dead {
+                    return None;
+                }
+                Some((format!("mos_handle_wait({}, {})", val.text, out.unwrap_or("NULL")), val.fx.and(Fx { acts: true, ..Fx::NONE })))
+            }
+        }
+    }
+
+    fn start_function(&mut self, func: FuncId, args: &'p [Expr], out: Option<&str>, e: &'p Expr) -> Option<(String, Fx)> {
+        match &self.cx.program.funcs[func].body {
+            FuncBody::Intrinsic(name) => return self.start_intrinsic(name.as_str(), args, out, e),
+            FuncBody::Extern(library, index) => return self.start_extern(*library, *index, args, out, e),
+            _ => {}
+        }
+        let callee = target(self.cx.program, func);
+        let params = self.cx.params(callee);
+        let wants: Vec<_> = args.iter().zip(params).map(|(a, p)| (a, want(*p))).collect();
+        let vals = self.operands(&wants);
+        if self.is_dead {
+            return None;
+        }
+        let fx = self.fx_of(callee);
+        let (texts, args_fx) = self.arguments(params, vals, args, fx);
+        let mut all = Vec::new();
+        if self.cx.program.funcs[callee].owner.is_some() {
+            let host = self.host;
+            all.extend(host.instance(self, callee));
+        }
+        all.extend(texts);
+        all.extend(out.map(str::to_owned));
+        self.need(Item::Func(callee));
+        Some((format!("{}({})", self.cx.funcs[callee], all.join(", ")), args_fx.and(fx)))
+    }
+
+    /// `spawn f()`: a task that belongs to the instance.
+    pub(crate) fn spawn(&mut self, of: &'p Expr, e: &'p Expr) -> Val {
+        let host = self.host;
+        let Some(owner) = host.task_owner(self) else {
+            self.problem(e.span, "`spawn` needs a component that the task belongs to");
+            return Val::constant("0", Own::Plain);
+        };
+        let ty = self.task_result(of.ty);
+        let is_unit = self.cx.is_unit(ty);
+        let (name, _) = self.temp();
+        self.enter();
+        if !is_unit {
+            let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
+            self.declared += 1;
+            self.line(&format!("{c_type} {name};"));
+        }
+        let out = (!is_unit).then(|| format!("&{name}"));
+        let Some((call, fx)) = self.start_call(of, out.as_deref()) else {
+            self.leave();
+            return Val::constant("0", Own::Plain);
+        };
+        // The arguments are evaluated before the struct for the task is there, so a stop leaves nothing behind.
+        let (kind, result) = if is_unit { ("NULL".to_owned(), "NULL".to_owned()) } else { (format!("&{}", self.cx.kind(&mut self.needs, ty)), format!("&{name}")) };
+        let (task, _) = self.temp();
+        self.declared += 1;
+        self.stmt(&format!("mos_task *{task} = {call}"), fx);
+        self.leave();
+        Val::given(format!("mos_handle_new({owner}, {task}, {result}, {kind})"), Fx::NONE)
+    }
+}

@@ -468,7 +468,8 @@ fn unreachable_arms() {
             "idle | loading | ready(_)\n failed(.offline | .timeout)\n failed(.timeout | .server(_, _))",
             &[(2, false, Some(1))],
         ),
-        (RESULT, "ok(n)\n failed(_)", &[(1, true, Some(0))]),
+        // There is no `failed`, so nothing is to blame.
+        (RESULT, "ok(n)\n failed(_)", &[(1, true, None)]),
         (
             TEXT,
             r#""a"
@@ -485,6 +486,10 @@ fn unreachable_arms() {
     ] {
         assert_eq!(found(&mut types, ty, arms), expected, "{arms}");
     }
+    let is_impossible =
+        |types: &mut Types, ty, arms| types.check(ty, arms).unreachable[0].impossible;
+    assert!(is_impossible(&mut types, RESULT, "ok(n)\n failed(_)"));
+    assert!(!is_impossible(&mut types, BOOL, "true\n false\n _"));
     // The alternative is what is marked, not the arm.
     let arms = types.arms(INT, "1\n 2 | 1\n _");
     let coverage = check(&mut types, INT, &arms);

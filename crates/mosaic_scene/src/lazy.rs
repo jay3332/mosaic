@@ -441,7 +441,9 @@ impl Scene {
                 all - lazy.heights.start_of(end, gap),
             )
         };
-        if lazy.pads != pads {
+        // An item that is as high as a part of its container would make both change by the least bit forever.
+        let near = |a: f32, b: f32| (a - b).abs() <= mosaic_layout::SLACK;
+        if !(near(lazy.pads.0, pads.0) && near(lazy.pads.1, pads.1)) {
             lazy.pads = pads;
             self.adjust_layout(ix);
         }

@@ -266,6 +266,15 @@ test('drag: with a finger, a tap may move a little', async () => {
   await input('touch', 'Start', 30, 30), await input('touch', 'Move', 36, 30), await input('touch', 'End'), await frames(3);
   same([taken()].map(l => [l[0], l.at(-1), l.includes('drag 3')]), [['drag 0', 'click', false]]);
 });
+test('drag: how far the pointer has to go until the press is claimed', () => {
+  listen();
+  let a;
+  page(`<div id=a ${size}></div>`, (o, find) => { a = find('#a'), a._drag = () => {}, a.setPointerCapture = () => {} });
+  for (const [pointerType, far] of [['mouse', 3], ['touch', 10], ['pen', 10]]) {
+    const go = (type, x, y) => a.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType, clientX: 20 + x, clientY: 20 + y })), claimed = () => a.hasAttribute('data-held');
+    go('pointerdown', 0, 0), go('pointermove', far, 0), go('pointermove', 0, -far), same(claimed(), false, pointerType), go('pointermove', far, 1), same(claimed(), true, pointerType), go('pointerup', far, 1), same(claimed(), false);
+  }
+});
 test('drag: speed, size and cancelling', async () => {
   listen();
   let a;
@@ -334,7 +343,13 @@ test('a key without a focus is for the layer in front, or else for the root, not
     return o;
   });
   await input('press', 'q'), same(taken(), ['root']);
-  turn(() => m.openLayer(m.top._in[1], layer, { _anchor: 7, _gap: 0, _modal: false })), await input('press', 'q'), same(taken(), ['layer']);
+  // One that takes no input, as a tooltip, lets keys through.
+  const at = { _anchor: 7, _gap: 0 };
+  turn(() => m.openLayer(m.top._in[1], layer, at)), await input('press', 'q'), same(taken(), ['root']);
+  at._dismiss = say('dismiss'), await input('press', 'q'), await input('press', 'Escape'), same(taken(), ['layer', 'layer', 'dismiss']);
+  const { firstChild } = Object.assign(document.createElement('div'), { innerHTML: '<dialog></dialog>' }), behind = layer;
+  layer = behind.parentNode.appendChild(firstChild), layer._key = say('modal'), turn(() => m.openModal(m.top._in[1], layer, { _anchor: 0, _gap: 0 }));
+  document.activeElement.blur(), await input('press', 'q'), await input('press', 'Escape'), same(taken(), ['modal', 'modal']);
 });
 test('focus.to: the first that this component made, not what other components made or what is on its way out', () => {
   listen();
@@ -391,7 +406,11 @@ test('surroundings', async () => {
   await input('media', { colorScheme: 'light', reducedMotion: 'reduce' }), await pause(50), same(taken().at(-1), [false, true, false]), document.dir = 'rtl', await pause(10), same(taken(), [[false, true, true]]);
   document.dir = '', await input('media', { reducedMotion: 'no-preference' }), await pause(50), taken();
 });
+test('the number of a slider, and nothing where none was given', () => {
+  const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };
+  same([at(30, 0, 100), at(0, 0, 100), at(0, 0, 0), at(5, 0, 0), at(0, 7, 7), at(NaN, 0, 1), at(-2.5, -5, Infinity)], [['30', '0', '100'], ['0', '0', '100'], [null, null, null], ['5', '0', '0'], [null, null, null], ['0', '0', '1'], ['-2.5', '-5', '0']]);
+});
 test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));
-  await pause(100), same([document.querySelector('#say').textContent, document.querySelector('#say').ariaLive], ['Saved', 'polite']);
+  await pause(100), same([document.querySelector('#say-polite').textContent, document.querySelector('#say-polite').ariaLive], ['Saved', 'polite']);
 });

@@ -1,18 +1,20 @@
 //! What a name in code stands for.
 
+use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{ExprKind, GlobalId, ServiceId, Ty, TyId};
+use mosaic_ir::{CellId, ExprKind, GlobalId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::instance::FACTS;
 use super::members::{Object, Target};
 use super::{Body, LocalName, VarId};
 use crate::checker::{GlobalState, Mention};
-use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
 use crate::comps::Change;
+use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
 use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
+use crate::text::similar;
 use crate::types::Wanted;
 
 /// What was found for a name.
@@ -53,7 +55,110 @@ pub(super) enum Prefix {
     Error,
 }
 
+/// What a place that `bind` changes starts with.
+pub(super) enum Root {
+    /// Nothing has the name.
+    Unknown,
+    /// A member of the component.
+    Instance(InstanceName),
+    /// A variable, which in views is a cell.
+    Var(Option<CellId>),
+    /// Something of this service.
+    Service(Symbol),
+    Other,
+}
+
 impl<'a> Body<'_, 'a> {
+    /// What a name at the start of a place is.
+    pub(super) fn root(&mut self, name: Symbol) -> Root {
+        match self.find(name) {
+            None => Root::Unknown,
+            Some(Named::Instance(member)) => Root::Instance(member),
+            Some(Named::Var(var)) => Root::Var(self.vars[var].cell),
+            Some(_) => Root::Other,
+        }
+    }
+
+    /// The same for `object.name`, if the object isn't a value.
+    pub(super) fn root_member(&mut self, object: &'a ast::Expr, name: Symbol) -> Option<Root> {
+        match &object.kind {
+            ast::ExprKind::SelfValue if self.self_var.is_none() && self.inside.is_some() => {
+                Some(match self.instance_name(name) {
+                    Some(member) => Root::Instance(member),
+                    None if matches!(name.as_str(), "width" | "height") => Root::Other,
+                    None => Root::Unknown,
+                })
+            }
+            ast::ExprKind::Name(symbol) => {
+                let what = match self.find(*symbol)? {
+                    Named::Need(i) => self.needs[i].what,
+                    Named::Consumed(i) => {
+                        let comp = self.comp()?;
+                        self.c.comps[comp].consumed[i].what
+                    }
+                    Named::Param(_) | Named::Group(_) | Named::Window => return Some(Root::Other),
+                    Named::Entry(entry) => {
+                        let is_value = matches!(entry.def, Def::Const(_) | Def::Context(_));
+                        return (!is_value).then_some(Root::Other);
+                    }
+                    _ => return None,
+                };
+                match what {
+                    Needed::Service(id) => Some(Root::Service(self.c.program.services[id].name)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a name means a variable or a member of the component around the code, before anything else.
+    pub(super) fn is_near(&self, name: Symbol) -> bool {
+        self.names.iter().any(|(n, _)| *n == name) || self.instance_name(name).is_some()
+    }
+
+    /// Whether a name belongs to the standard library, and not to the code around.
+    pub(super) fn is_of_std(&mut self, name: Symbol) -> bool {
+        let Some(Named::Entry(entry)) = self.find(name) else {
+            return false;
+        };
+        let Some(def) = self.c.definition_of(entry.def) else {
+            // Built into the language.
+            return true;
+        };
+        let file = self.c.index.definitions[def].span.file;
+        self.c.project.is_std(file)
+    }
+
+    /// Whether a name has a value of a type here.
+    pub(super) fn has_value_called(&mut self, name: Symbol, ty: TyId) -> bool {
+        match self.find(name) {
+            Some(Named::Var(var)) => self.vars[var].ty == ty,
+            Some(Named::Instance(member)) => match (member.kind, self.comp()) {
+                (InstanceKind::Cell(cell, _), Some(comp)) => {
+                    self.c.program.comps[comp].cells[cell].ty == ty
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Whether a name stands for a service here, or for `window` as a component knows it.
+    pub(super) fn stands_for_service(&mut self, name: Symbol) -> bool {
+        let need = match self.find(name) {
+            Some(Named::Window) => return true,
+            Some(Named::Entry(entry)) => return matches!(entry.def, Def::Service(_)),
+            Some(Named::Need(i)) => self.needs[i].what,
+            Some(Named::Consumed(i)) => match self.comp() {
+                Some(comp) => self.c.comps[comp].consumed[i].what,
+                None => return false,
+            },
+            _ => return false,
+        };
+        matches!(need, Needed::Service(_))
+    }
+
     /// Looks for a name in all places, from the nearest one.
     fn find(&mut self, name: Symbol) -> Option<Named> {
         let module = self.env.module;
@@ -71,8 +176,9 @@ impl<'a> Body<'_, 'a> {
             let ty = self.c.ty(Ty::Param(i as u32, name));
             return Some(Named::Param(ty));
         }
-        if self.inside.is_some() {
-            if self.c.tokens.groups.contains_key(&name) {
+        if let Some(comp) = self.comp() {
+            let is_made = self.c.comps[comp].sort == Sort::Made;
+            if !is_made && self.c.tokens.groups.contains_key(&name) {
                 return Some(Named::Group(name));
             }
             if let Some(found) = self.instance_name(name) {
@@ -110,7 +216,7 @@ impl<'a> Body<'_, 'a> {
     /// Whether the code belongs to something that is shown.
     pub(super) fn has_facts(&self) -> bool {
         self.comp()
-            .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_)))
+            .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_) | Sort::Made))
     }
 
     /// What a name by itself stands for.
@@ -177,13 +283,11 @@ impl<'a> Body<'_, 'a> {
                 Target::Error
             }
             Some(Named::Window) => {
-                self.report(
-                    Diagnostic::error(
-                        "name.not_a_value",
-                        name.span,
-                        "`window` isn't a value; it has the parts `window.width` and `window.height`",
-                    ),
-                );
+                self.report(Diagnostic::error(
+                    "name.not_a_value",
+                    name.span,
+                    "`window` isn't a value; it has the parts `window.width` and `window.height`",
+                ));
                 Target::Error
             }
             Some(Named::Param(ty)) => Target::Type(TypeOrName::Type(ty)),
@@ -306,11 +410,19 @@ impl<'a> Body<'_, 'a> {
                 self.effect(EffectKind::Read(name), span);
                 Target::Value(mosaic_ir::Expr::new(ExprKind::Cell(*cell), ty, span))
             }
-            InstanceKind::Func(func) => Target::Func {
-                func: *func,
-                known: Vec::new(),
-                this: None,
-            },
+            InstanceKind::Func(func) => {
+                // It has the type parameters of the component.
+                let own = self.env.generics.iter().enumerate();
+                let own: Vec<_> = own
+                    .map(|(i, name)| mosaic_ir::Ty::Param(i as u32, name.name))
+                    .collect();
+                let known = own.into_iter().map(|ty| Some(self.c.ty(ty))).collect();
+                Target::Func {
+                    func: *func,
+                    known,
+                    this: None,
+                }
+            }
             InstanceKind::Event(number, sig) => Target::Event(*number, sig.clone()),
         }
     }
@@ -415,6 +527,14 @@ impl<'a> Body<'_, 'a> {
                 name,
                 optional: false,
             } => match self.module_prefix(object)? {
+                Prefix::Other(id) => {
+                    if !self.c.is_event_type(id, name.name) {
+                        return None;
+                    }
+                    let events = self.c.event_enum(id)?;
+                    self.c.index.refer(name.span, self.c.enums[events].def);
+                    Some(Prefix::Type(self.type_named(TypeDef::Enum(events))))
+                }
                 Prefix::Module(module) => {
                     let Some(entry) = self.c.module_item(module, *name, self.env.module) else {
                         return Some(Prefix::Error);
@@ -427,7 +547,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Whether a chain of names starts with a module, without a report if it doesn't.
+    /// Whether a chain of names starts with a module or component, without a report if it doesn't.
     fn module_prefix(&mut self, e: &'a ast::Expr) -> Option<Prefix> {
         let mut root = e;
         while let ast::ExprKind::Member { object, .. } = &root.kind {
@@ -438,7 +558,7 @@ impl<'a> Body<'_, 'a> {
         };
         match self.find(*symbol)? {
             Named::Entry(Entry {
-                def: Def::Module(_),
+                def: Def::Module(_) | Def::Other(_),
                 ..
             }) => self.prefix(e),
             _ => None,
@@ -470,6 +590,10 @@ impl<'a> Body<'_, 'a> {
     /// A service or context that is used without saying so.
     fn not_consumed(&mut self, name: Ident, what: &str) {
         if !self.unknown.insert(name.name) {
+            return;
+        }
+        if self.role == Some(CodeRole::Default) && what == "service" {
+            self.not_in_default(name.name, "the service", name.span);
             return;
         }
         if self.is_constant {
@@ -508,6 +632,7 @@ impl<'a> Body<'_, 'a> {
             && self.c.comps[comp].sort != Sort::Made
         {
             diagnostic = self.c.with_consume(comp, diagnostic, &[name.name]);
+            self.c.comps[comp].missing.insert(name.name);
         } else {
             diagnostic =
                 diagnostic.note("only functions with `needs`, components and services can use it");
@@ -568,6 +693,44 @@ impl<'a> Body<'_, 'a> {
         if !self.unknown.insert(name.name) {
             return;
         }
+        if FACTS.iter().any(|f| name.name == **f) {
+            self.fact_elsewhere(name.span);
+            return;
+        }
+        if self.in_rule
+            && let Some(better) = interaction_like(name.name.as_str())
+        {
+            self.report(
+                Diagnostic::error(
+                    "name.unknown",
+                    name.span,
+                    format!("there is no name `{}` here", name.name),
+                )
+                .fix(
+                    FixStatus::Certain,
+                    format!("use `{better}`"),
+                    name.span,
+                    better,
+                ),
+            );
+            return;
+        }
+        if self.has_facts()
+            && let Some(found) = Interaction::from_name(name.name.as_str())
+        {
+            let word = found.name();
+            self.report(
+                Diagnostic::error(
+                    "style.condition",
+                    name.span,
+                    format!("`{word}` is only known in the condition of a `when`"),
+                )
+                .note(format!(
+                    "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
+                )),
+            );
+            return;
+        }
         if let Some(this) = self.scope.this {
             let shown = self.show(this);
             let of_type = self
@@ -620,6 +783,10 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         }
+        // The pattern that should have given it a value was reported.
+        if self.not_bound.contains(&name.name) {
+            return;
+        }
         let mut known: Vec<Symbol> = self.names.iter().map(|(n, _)| *n).collect();
         if let Some(var) = self.self_var {
             let ty = self.vars[var].ty;
@@ -631,8 +798,27 @@ impl<'a> Body<'_, 'a> {
             known.extend(info.consumed.iter().map(|c| c.name.name));
             known.extend(self.c.tokens.groups.keys());
         }
+        if self.in_rule {
+            known.extend(Interaction::ALL.iter().map(|i| Symbol::new(i.name())));
+        }
+        self.uses_similar(name.name);
         self.c
             .unknown_name(name, self.env.module, Wanted::Value, &known);
+    }
+
+    /// What was meant by a wrong name isn't unused.
+    fn uses_similar(&mut self, name: Symbol) {
+        let own = self.needs.iter_mut().map(|n| (n.name.name, &mut n.used));
+        let consumed = match self.inside {
+            Some((comp, _)) => &mut self.c.comps[comp].consumed[..],
+            None => &mut [],
+        };
+        let consumed = consumed.iter_mut().map(|c| (c.name.name, &mut c.used));
+        let needs: Vec<(Symbol, &mut bool)> = own.chain(consumed).collect();
+        let meant = similar(name.as_str(), needs.iter().map(|n| n.0.as_str()));
+        for (_, used) in needs.into_iter().filter(|n| Some(n.0.as_str()) == meant) {
+            *used = true;
+        }
     }
 
     /// Something with a name that isn't a value.
@@ -652,11 +838,35 @@ impl<'a> Body<'_, 'a> {
                 diagnostic =
                     diagnostic.note(format!("its functions are called as `{text}.name(…)`"));
             }
-            Def::Other(id) if self.c.others[id].is_view() => {
-                diagnostic = diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()");
+            Def::Other(id) if self.c.others[id].is_view() && !self.is_constant => {
+                let sig = self.c.view_sig(id);
+                let is_enough = sig.is_some_and(|sig| {
+                    sig.sig.params.iter().all(|p| p.has_default)
+                        && sig.events.iter().all(|e| e.optional)
+                });
+                diagnostic = match is_enough {
+                    true => diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()"),
+                    false => diagnostic.note(format!("`{text}(…)` makes one")),
+                };
             }
             _ => {}
         }
         self.report(diagnostic);
     }
+}
+
+/// What a rule can ask about a view, for a word that CSS or another library has for it.
+fn interaction_like(word: &str) -> Option<&'static str> {
+    let word = word.trim_start_matches("is_").trim_start_matches("is");
+    let found = match word.to_ascii_lowercase().as_str() {
+        "hover" | "hovering" => Interaction::Hovered,
+        "press" | "pressing" | "active" | "down" => Interaction::Pressed,
+        "focus" | "focus_within" | "has_focus" => Interaction::Focused,
+        "focusvisible" => Interaction::FocusVisible,
+        "disable" => Interaction::Disabled,
+        "check" => Interaction::Checked,
+        "select" => Interaction::Selected,
+        _ => return None,
+    };
+    Some(found.name())
 }

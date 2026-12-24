@@ -185,6 +185,13 @@ impl<'a> Geometry<'a> {
             pose.offset.x += at.x;
             pose.offset.y += at.y;
         }
+        if self.grid.is_cells() {
+            // Cells are upright and have one size, so nothing in them is turned or scaled.
+            if pose.scale == 0.0 {
+                pose.opacity = 0.0;
+            }
+            (pose.scale, pose.rotate, pose.stretch) = (1.0, 0.0, (1.0, 1.0));
+        }
         pose
     }
 

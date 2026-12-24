@@ -12,6 +12,7 @@ mod expr;
 mod intrinsic;
 mod lanes;
 mod place;
+mod reach;
 mod stmt;
 
 use std::collections::HashMap;
@@ -111,7 +112,8 @@ pub(crate) struct Tracer<'p> {
     pub open: Id,
     pub gaps: Vec<Gap>,
     span: Span,
-    globals: HashMap<GlobalId, Option<Value>>,
+    /// Module constants, or why one isn't known.
+    globals: HashMap<GlobalId, std::result::Result<Value, String>>,
     /// The local that holds the first parameter of the function that runs, if the caller gets its last value.
     first: Option<usize>,
     depth: usize,
@@ -174,6 +176,11 @@ impl<'p> Tracer<'p> {
             open: self.open,
             gaps: std::mem::take(&mut self.gaps),
         }
+    }
+
+    /// Expressions of the last run.
+    pub fn steps(&self) -> u64 {
+        self.steps
     }
 
     /// Counts an expression.

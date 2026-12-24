@@ -93,11 +93,12 @@ impl<'a> Checker<'a> {
         for id in ids!(self.enums, EnumId) {
             let place = self.enums[id];
             let outer = TypeScope::module(place.module);
-            let (params, names) = self.generics(&place.ast.generics, &outer);
+            let generics = place.ast.map_or(&[][..], |ast| &ast.generics);
+            let (params, names) = self.generics(generics, &outer);
             self.program.enums[id].generics = params;
             self.enum_names.push(names.clone());
             let scope = self.declared_scope(place.module, &names);
-            waiting.push((GenericsOf::Enum(id), &place.ast.generics, scope));
+            waiting.push((GenericsOf::Enum(id), generics, scope));
         }
         for id in ids!(self.traits, TraitId) {
             let Some(place) = self.traits[id] else {
@@ -178,10 +179,13 @@ impl<'a> Checker<'a> {
 
     fn cases(&mut self, id: EnumId) {
         let place = self.enums[id];
+        let Some(ast) = place.ast else {
+            return;
+        };
         let scope = self.declared_scope(place.module, &self.enum_names[id].clone());
         let from = self.obligations.len();
-        let mut cases = Vec::with_capacity(place.ast.cases.len());
-        for case in &place.ast.cases {
+        let mut cases = Vec::with_capacity(ast.cases.len());
+        for case in &ast.cases {
             let payload = case
                 .payload
                 .iter()
@@ -288,6 +292,9 @@ impl<'a> Checker<'a> {
         }
         for id in ids!(self.enums, EnumId) {
             let place = self.enums[id];
+            let Some(ast) = place.ast else {
+                continue;
+            };
             let ty = self.enum_type(id);
             let block = self.extends.push(Extend {
                 module: place.module,
@@ -297,10 +304,10 @@ impl<'a> Checker<'a> {
                 implements: None,
                 own: true,
                 ast: None,
-                span: place.ast.name.span,
+                span: ast.name.span,
                 names: self.enum_names[id].clone(),
             });
-            for (i, case) in place.ast.cases.iter().enumerate() {
+            for (i, case) in ast.cases.iter().enumerate() {
                 let def = self.index.define(
                     case.name.name,
                     DefinitionKind::Case,
@@ -310,7 +317,7 @@ impl<'a> Checker<'a> {
                 );
                 self.member(block, case.name, MemberKind::Case(i as u32), def);
             }
-            self.block_members(block, &place.ast.members, Some(place.def), place.exported);
+            self.block_members(block, &ast.members, Some(place.def), place.exported);
         }
         for module in ids!(self.modules, ModuleId) {
             let ast = self.modules[module].ast;
@@ -407,7 +414,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Puts a member into the tables.
-    fn member(&mut self, of: ExtendId, name: Ident, kind: MemberKind, def: DefinitionId) {
+    pub fn member(&mut self, of: ExtendId, name: Ident, kind: MemberKind, def: DefinitionId) {
         if name.name == Symbol::EMPTY {
             return;
         }
@@ -735,20 +742,20 @@ impl<'a> Checker<'a> {
         if let Some(sig) = self.case_sigs.get(&(id, case)) {
             return sig.clone();
         }
-        let ast = &self.enums[id].ast.cases[case as usize];
+        let ast = self.enums[id].ast.map(|ast| &ast.cases[case as usize]);
         let ret = self.enum_type(id);
         let declared = &self.program.enums[id];
-        let payload = declared.cases[case as usize].payload.iter();
+        let of = &declared.cases[case as usize];
+        let params = of.payload.iter().enumerate();
         let sig = Rc::new(Sig {
-            name: ast.name.name,
+            name: of.name,
             generics: declared.generics.clone(),
-            params: payload
-                .zip(&ast.payload)
-                .map(|((name, ty), (_, written))| ParamSig {
+            params: params
+                .map(|(i, (name, ty))| ParamSig {
                     name: name.unwrap_or(Symbol::EMPTY),
                     ty: *ty,
                     has_default: false,
-                    span: written.span,
+                    span: ast.map_or(declared.span, |ast| ast.payload[i].1.span),
                 })
                 .collect(),
             this: None,

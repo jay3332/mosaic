@@ -1,4 +1,5 @@
-//! Which types the compiler finds without being told: the rules for finding a type, as far as the generator uses them.
+//! Which types the compiler finds without being told: the rules for finding a type, as far as the
+//! generator uses them.
 
 use crate::ast::*;
 
@@ -23,7 +24,11 @@ fn join(all: impl IntoIterator<Item = Own>) -> Own {
             Own::Not => return Own::Not,
         }
     }
-    if has_fixed { Own::Fixed } else { Own::Flexible(is_known) }
+    if has_fixed {
+        Own::Fixed
+    } else {
+        Own::Flexible(is_known)
+    }
 }
 
 fn of_block(block: &Block) -> Own {
@@ -41,8 +46,10 @@ fn is_found<'a>(params: &[Id], args: impl Iterator<Item = (&'a Type, &'a Expr)> 
         for (ty, e) in args.clone() {
             if let (Type::Func(from, to), Kind::Lambda(_)) = (ty, &e.kind) {
                 // A lambda gives the type of its result, once those of its parameters are known.
-                let is_open = |t: &Type| t.any(&|t| matches!(t, Type::Param(id) if !known.contains(id)));
-                any |= to.any(&|t| *t == Type::Param(*x)) && !from.iter().any(is_open) && of_lambda(e);
+                let is_open =
+                    |t: &Type| t.any(&|t| matches!(t, Type::Param(id) if !known.contains(id)));
+                any |=
+                    to.any(&|t| *t == Type::Param(*x)) && !from.iter().any(is_open) && of_lambda(e);
                 continue;
             }
             if ty.any(&|t| *t == Type::Param(*x)) {
@@ -81,7 +88,8 @@ type ShapeOf = (Vec<Id>, Vec<Vec<Type>>);
 type FuncOf = (Vec<Id>, Vec<Type>, Type);
 
 thread_local! {
-    /// The definitions that [`own`] needs: for each type its parameters and the types of its fields and payloads.
+    /// The definitions that [`own`] needs: for each type its parameters and the types of its fields
+    /// and payloads.
     static SHAPES: std::cell::RefCell<Vec<ShapeOf>> = const { std::cell::RefCell::new(Vec::new()) };
     static FUNCS: std::cell::RefCell<Vec<FuncOf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -92,7 +100,8 @@ impl Types<'_> {
         SHAPES.with_borrow_mut(|shapes| {
             shapes.clear();
             shapes.extend(self.0.types.iter().map(|t| {
-                let parts = |fields: &[Field]| fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>();
+                let parts =
+                    |fields: &[Field]| fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>();
                 let all = match &t.shape {
                     Shape::Struct(fields) => vec![parts(fields)],
                     Shape::Enum(cases) => cases.iter().map(|(_, fields)| parts(fields)).collect(),
@@ -105,7 +114,11 @@ impl Types<'_> {
             funcs.clear();
             funcs.extend(self.0.funcs.iter().map(|f| {
                 let generics = f.generics.iter().map(|(id, _)| *id).collect();
-                (generics, f.params.iter().map(|p| p.ty.clone()).collect(), f.result.clone())
+                (
+                    generics,
+                    f.params.iter().map(|p| p.ty.clone()).collect(),
+                    f.result.clone(),
+                )
             }));
         });
     }
@@ -118,7 +131,10 @@ fn of_parts(def: usize, case: usize, args: &[Arg]) -> Own {
             return Own::Fixed;
         }
         let types = &cases[case];
-        found(is_found(params, args.iter().map(|a| (&types[a.param], &a.value))))
+        found(is_found(
+            params,
+            args.iter().map(|a| (&types[a.param], &a.value)),
+        ))
     })
 }
 
@@ -132,63 +148,95 @@ pub fn own(e: &Expr) -> Own {
         },
         Kind::None => Own::Flexible(false),
         Kind::Convert(_) => Own::Not,
-        Kind::Call { func, written, args, .. } => FUNCS.with_borrow(|funcs| {
+        Kind::Call {
+            func,
+            written,
+            args,
+            ..
+        } => FUNCS.with_borrow(|funcs| {
             let (generics, params, _) = &funcs[*func];
             found(*written || is_found(generics, args.iter().map(|a| (&params[a.param], &a.value))))
         }),
-        Kind::TypeCall { of: Type::Named(def, given), func, args } if !given.is_empty() => {
+        Kind::TypeCall {
+            of: Type::Named(def, given),
+            func,
+            args,
+        } if !given.is_empty() => {
             let generics = SHAPES.with_borrow(|shapes| shapes[*def].0.clone());
             FUNCS.with_borrow(|funcs| {
                 let params = &funcs[*func].1;
-                found(is_found(&generics, args.iter().map(|a| (&params[a.param], &a.value))))
+                found(is_found(
+                    &generics,
+                    args.iter().map(|a| (&params[a.param], &a.value)),
+                ))
             })
         }
         Kind::Library { name, args, .. } => match (*name, args) {
-            ("map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped", Some(args)) if !args.is_empty() => {
-                found(of_lambda(&args[0].value))
-            }
+            (
+                "map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped",
+                Some(args),
+            ) if !args.is_empty() => found(of_lambda(&args[0].value)),
             ("fold" | "ok_or", Some(args)) => found(matches!(own(&args[0].value), Own::Fixed)),
             _ => Own::Fixed,
         },
         Kind::LibraryStatic { of, name, args } => match (of, *name) {
-            (Some(Type::List(_)), _) => found(matches!(own(&args[1].value), Own::Fixed | Own::Flexible(true))),
-            (Some(Type::Set(_)), _) => found(matches!(own(&args[0].value), Own::Fixed | Own::Flexible(true))),
-            (None, "min" | "max" | "clamp") => {
-                found(matches!(join(args.iter().map(|a| own(&a.value))), Own::Fixed | Own::Flexible(true)))
-            }
+            (Some(Type::List(_)), _) => found(matches!(
+                own(&args[1].value),
+                Own::Fixed | Own::Flexible(true)
+            )),
+            (Some(Type::Set(_)), _) => found(matches!(
+                own(&args[0].value),
+                Own::Fixed | Own::Flexible(true)
+            )),
+            (None, "min" | "max" | "clamp") => found(matches!(
+                join(args.iter().map(|a| own(&a.value))),
+                Own::Fixed | Own::Flexible(true)
+            )),
             (None, "panic") => Own::Not,
             (None, "run") => found(asks_for_type(&e.ty) || of_lambda(&args[0].value)),
             _ => Own::Fixed,
         },
         Kind::Binary(op, a, b) => match op {
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem | Op::And | Op::Or | Op::Xor => match (operand(a), operand(b)) {
-                (Own::Flexible(a), Own::Flexible(b)) => Own::Flexible(a && b),
-                (Own::Not, _) | (_, Own::Not) => Own::Not,
-                _ => Own::Fixed,
-            },
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem | Op::And | Op::Or | Op::Xor => {
+                match (operand(a), operand(b)) {
+                    (Own::Flexible(a), Own::Flexible(b)) => Own::Flexible(a && b),
+                    (Own::Not, _) | (_, Own::Not) => Own::Not,
+                    _ => Own::Fixed,
+                }
+            }
             Op::Shl | Op::Shr => own(a),
             _ => Own::Fixed,
         },
         Kind::Negate(a) => own(a),
         Kind::Not(a) => own(a),
-        Kind::If(choice) => {
-            join([of_block(&choice.then), choice.other.as_ref().map_or(Own::Not, of_block)])
-        }
+        Kind::If(choice) => join([
+            of_block(&choice.then),
+            choice.other.as_ref().map_or(Own::Not, of_block),
+        ]),
         Kind::Match(choice) => join(choice.arms.iter().map(|arm| of_block(&arm.body))),
         Kind::List(items) => {
             if matches!(e.ty, Type::Set(_)) && !items.is_empty() {
                 return Own::Not;
             }
-            if items.is_empty() { Own::Flexible(false) } else { join(items.iter().map(own)) }
+            if items.is_empty() {
+                Own::Flexible(false)
+            } else {
+                join(items.iter().map(own))
+            }
         }
         Kind::Map(entries) => {
             if entries.is_empty() {
                 return Own::Flexible(false);
             }
-            let (keys, values) = (join(entries.iter().map(|e| own(&e.0))), join(entries.iter().map(|e| own(&e.1))));
+            let (keys, values) = (
+                join(entries.iter().map(|e| own(&e.0))),
+                join(entries.iter().map(|e| own(&e.1))),
+            );
             match (keys, values) {
                 (Own::Flexible(a), Own::Flexible(b)) => Own::Flexible(a && b),
-                (Own::Not | Own::Flexible(false), _) | (_, Own::Not | Own::Flexible(false)) => Own::Not,
+                (Own::Not | Own::Flexible(false), _) | (_, Own::Not | Own::Flexible(false)) => {
+                    Own::Not
+                }
                 _ => Own::Fixed,
             }
         }
@@ -197,27 +245,47 @@ pub fn own(e: &Expr) -> Own {
             if all.iter().all(|o| matches!(o, Own::Flexible(_))) {
                 Own::Flexible(all.iter().all(|o| *o == Own::Flexible(true)))
             } else {
-                found(all.iter().all(|o| matches!(o, Own::Fixed | Own::Flexible(true))))
+                found(
+                    all.iter()
+                        .all(|o| matches!(o, Own::Fixed | Own::Flexible(true))),
+                )
             }
         }
         Kind::New(args) => {
-            let Type::Named(def, _) = e.ty else { return Own::Not };
+            let Type::Named(def, _) = e.ty else {
+                return Own::Not;
+            };
             of_parts(def, 0, args)
         }
-        Kind::Case { case, args, implied } => {
-            let Type::Named(def, _) = e.ty else { return Own::Not };
-            if *implied { Own::Flexible(false) } else { of_parts(def, *case, args) }
+        Kind::Case {
+            case,
+            args,
+            implied,
+        } => {
+            let Type::Named(def, _) = e.ty else {
+                return Own::Not;
+            };
+            if *implied {
+                Own::Flexible(false)
+            } else {
+                of_parts(def, *case, args)
+            }
         }
-        Kind::Lambda(lambda) => {
-            found(lambda.params.iter().all(|(id, ty)| id.is_some() && ty.is_some()) && of_lambda(e))
-        }
+        Kind::Lambda(lambda) => found(
+            lambda
+                .params
+                .iter()
+                .all(|(id, ty)| id.is_some() && ty.is_some())
+                && of_lambda(e),
+        ),
         Kind::Raw(_) => Own::Fixed,
         _ => Own::Fixed,
     }
 }
 
-/// Whether `run` is called with its type argument. A result that is just a type parameter is expected without its `?` and as the
-/// base of a refinement type, and what the lambda gives is looked at after that.
+/// Whether `run` is called with its type argument. A result that is just a type parameter is
+/// expected without its `?` and as the base of a refinement type, and what the lambda gives is
+/// looked at after that.
 pub fn writes_result(program: &Program, ty: &Type) -> bool {
     match ty {
         Type::Optional(_) => true,
@@ -255,12 +323,22 @@ fn returns(block: &Block, all: &mut Vec<Own>) {
     for stmt in block {
         match stmt {
             Stmt::Return(Some(e)) => all.push(own(e)),
-            Stmt::Expr(Expr { kind: Kind::If(choice), .. }) => {
+            Stmt::Expr(Expr {
+                kind: Kind::If(choice),
+                ..
+            }) => {
                 returns(&choice.then, all);
                 choice.other.iter().for_each(|other| returns(other, all));
             }
-            Stmt::Expr(Expr { kind: Kind::Match(choice), .. }) => choice.arms.iter().for_each(|arm| returns(&arm.body, all)),
-            Stmt::For(_, _, block) | Stmt::While(_, block) | Stmt::Let { other: Some(block), .. } => returns(block, all),
+            Stmt::Expr(Expr {
+                kind: Kind::Match(choice),
+                ..
+            }) => choice.arms.iter().for_each(|arm| returns(&arm.body, all)),
+            Stmt::For(_, _, block)
+            | Stmt::While(_, block)
+            | Stmt::Let {
+                other: Some(block), ..
+            } => returns(block, all),
             _ => {}
         }
     }
@@ -272,21 +350,39 @@ pub fn is_opaque(e: &Expr) -> bool {
         return false;
     }
     match &e.kind {
-        Kind::If(_) | Kind::Match(_) | Kind::List(_) | Kind::Map(_) | Kind::Tuple(_) | Kind::Lambda(_) => false,
+        Kind::If(_)
+        | Kind::Match(_)
+        | Kind::List(_)
+        | Kind::Map(_)
+        | Kind::Tuple(_)
+        | Kind::Lambda(_) => false,
         Kind::Binary(_, a, b) => is_opaque(a) || is_opaque(b) || e.ty == Type::Bool,
         Kind::Negate(a) | Kind::Not(a) => is_opaque(a),
-        Kind::New(_) | Kind::Case { .. } => matches!(&e.ty, Type::Named(_, args) if args.is_empty()),
+        Kind::New(_) | Kind::Case { .. } => {
+            matches!(&e.ty, Type::Named(_, args) if args.is_empty())
+        }
         Kind::Call { func, .. } => FUNCS.with_borrow(|funcs| {
             let (generics, _, result) = &funcs[*func];
             generics.is_empty() || matches!(result, Type::Param(_))
         }),
-        Kind::TypeCall { of: Type::Named(_, given), .. } => given.is_empty(),
+        Kind::TypeCall {
+            of: Type::Named(_, given),
+            ..
+        } => given.is_empty(),
         Kind::Library { name, .. } => !matches!(
             *name,
-            "map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped" | "fold" | "ok_or"
+            "map"
+                | "compact_map"
+                | "flat_map"
+                | "map_values"
+                | "map_error"
+                | "grouped"
+                | "fold"
+                | "ok_or"
         ),
         Kind::LibraryStatic { of, name, .. } => {
-            !matches!(of, Some(Type::List(_) | Type::Set(_))) && !matches!(*name, "run" | "min" | "max" | "clamp")
+            !matches!(of, Some(Type::List(_) | Type::Set(_)))
+                && !matches!(*name, "run" | "min" | "max" | "clamp")
         }
         Kind::Chain(..) => false,
         _ => true,

@@ -25,8 +25,7 @@ func a() needs { randm } { }
 func b() needs { int } { }
 >> name.unknown 1:18 `randm`: there is no service or context `randm` here
 >>   fix (likely): use `random`: 1:18 `randm` -> `random`
->> name.unknown 2:18 `int`: `int` is a type, and `needs` lists services and contexts
->>   collections.mos ``: declared here
+>> name.unknown 2:18 `int`: `int` is a type, not a service or context
 
 ## effects without needs
 func each<T>(xs: List<T>, act: (T) -> void) { for x in xs { act(x) } }

@@ -1,9 +1,10 @@
-//! Parts of a program whose behavior this crate doesn't know: layout, styles, themes, motion, layers, focus, keys, gestures, lazy
-//! lists and sizes.
+//! Parts of a program whose behavior this crate doesn't know: layout, styles, themes, motion,
+//! layers, focus, keys, gestures, lazy lists and sizes.
 //!
-//! Each is a component of its own with random numbers, words and arguments, and steps for the script that use it and print what is
-//! observable. What depends on fonts or is left open by the specification isn't printed. Programs with such a part have no
-//! prediction, so the parts of Mosaic are compared with each other only.
+//! Each is a component of its own with random numbers, words and arguments, and steps for the
+//! script that use it and print what is observable. What depends on fonts or is left open by the
+//! specification isn't printed. Programs with such a part have no prediction, so the parts of
+//! Mosaic are compared with each other only.
 
 use super::Gen;
 use crate::ui::Action;
@@ -16,10 +17,20 @@ struct Scene {
     steps: Vec<String>,
 }
 
-const SPACES: &[&str] = &["space.xs", "space.sm", "space.md", "space.lg", "raw 4px", "raw 12px", "0px"];
-const COLORS: &[&str] = &["color.accent", "color.danger", "color.success", "color.surface_sunken", "raw #336699", ".clear"];
+const SPACES: &[&str] = &[
+    "space.xs", "space.sm", "space.md", "space.lg", "raw 4px", "raw 12px", "0px",
+];
+const COLORS: &[&str] = &[
+    "color.accent",
+    "color.danger",
+    "color.success",
+    "color.surface_sunken",
+    "raw #336699",
+    ".clear",
+];
 
-/// The function of the module that writes a box, in quarters of a px, so that small differences of rounding aren't seen.
+/// The function of the module that writes a box, in quarters of a px, so that small differences of
+/// rounding aren't seen.
 pub(super) const CORNERS: &str = "func corners(r: Rect) -> string =
   \"${(r.x / 0.25px).round()} ${(r.y / 0.25px).round()} ${(r.width / 0.25px).round()} ${(r.height / 0.25px).round()}\"";
 
@@ -43,11 +54,23 @@ impl Gen {
         self.p.name(id).to_string()
     }
 
-    /// Adds parts to a program, and their steps to its script. The result is the calls for the root view of the app.
+    /// Adds parts to a program, and their steps to its script. The result is the calls for the root
+    /// view of the app.
     pub(super) fn add_scenes(&mut self, count: usize) -> (Vec<String>, Vec<String>, Vec<Action>) {
         const KINDS: &[fn(&mut Gen, &str) -> Scene] = &[
-            Gen::boxes, Gen::boxes, Gen::own_layout, Gen::sized, Gen::styled, Gen::moving, Gen::layered, Gen::focused, Gen::keyed_view,
-            Gen::gesture, Gen::scrolled, Gen::dragged, Gen::spans,
+            Gen::boxes,
+            Gen::boxes,
+            Gen::own_layout,
+            Gen::sized,
+            Gen::styled,
+            Gen::moving,
+            Gen::layered,
+            Gen::focused,
+            Gen::keyed_view,
+            Gen::gesture,
+            Gen::scrolled,
+            Gen::dragged,
+            Gen::spans,
         ];
         let (mut items, mut calls, mut steps) = (vec![CORNERS.to_string()], Vec::new(), Vec::new());
         for _ in 0..count {
@@ -64,10 +87,16 @@ impl Gen {
     fn look(&mut self) -> String {
         let mut all = vec![format!("background: {}", self.one_of(COLORS))];
         if self.chance(25) {
-            all.push(format!("radius: {}", self.one_of(&["radius.md", "raw 3px", "raw Corners.top(8px)"])));
+            all.push(format!(
+                "radius: {}",
+                self.one_of(&["radius.md", "raw 3px", "raw Corners.top(8px)"])
+            ));
         }
         if self.chance(20) {
-            all.push(format!("border: {}", self.one_of(&["color.line", "Border(color.line, 2px)", ".off"])));
+            all.push(format!(
+                "border: {}",
+                self.one_of(&["color.line", "Border(color.line, 2px)", ".off"])
+            ));
         }
         if self.chance(10) {
             all.push(format!("opacity: {}%", self.rng.below(5) * 25));
@@ -76,7 +105,11 @@ impl Gen {
             all.push(format!("z: {}", self.rng.range(-2, 3)));
         }
         if self.chance(10) {
-            all.push(format!("offset_{}: {}", self.one_of(&["x", "y"]), self.length(0, 5)));
+            all.push(format!(
+                "offset_{}: {}",
+                self.one_of(&["x", "y"]),
+                self.length(0, 5)
+            ));
         }
         all.join(", ")
     }
@@ -106,7 +139,10 @@ impl Gen {
             }
         }
         if self.chance(15) {
-            all.push(format!("align_self: {}", self.one_of(&[".start", ".center", ".end", ".stretch"])));
+            all.push(format!(
+                "align_self: {}",
+                self.one_of(&[".start", ".center", ".end", ".stretch"])
+            ));
         }
         if self.chance(8) {
             all.push(format!("aspect: {}.0", self.rng.below(3) + 1));
@@ -128,15 +164,25 @@ impl Gen {
             let side = self.one_of(&["pad", "pad_x", "pad_top", "pad_end"]);
             args.push(format!("{side}: {}", self.one_of(SPACES)));
         }
-        let name = self.one_of(&["Row", "Row", "Column", "Column", "Box", "Grid", "Flow", "Scroll"]);
+        let name = self.one_of(&[
+            "Row", "Row", "Column", "Column", "Box", "Grid", "Flow", "Scroll",
+        ]);
         if !matches!(name, "Box" | "Scroll") && self.chance(60) {
             args.push(format!("gap: {}", self.one_of(SPACES)));
         }
         if name != "Scroll" && self.chance(50) {
-            args.push(format!("align: {}", self.one_of(&[".start", ".center", ".end", ".stretch"])));
+            args.push(format!(
+                "align: {}",
+                self.one_of(&[".start", ".center", ".end", ".stretch"])
+            ));
         }
         if matches!(name, "Row" | "Column" | "Flow") && self.chance(40) {
-            args.push(format!("justify: {}", self.one_of(&[".start", ".center", ".end", ".between", ".around", ".evenly"])));
+            args.push(format!(
+                "justify: {}",
+                self.one_of(&[
+                    ".start", ".center", ".end", ".between", ".around", ".evenly"
+                ])
+            ));
         }
         if name == "Grid" {
             let columns = match self.rng.below(3) {
@@ -147,7 +193,10 @@ impl Gen {
             args.push(format!("columns: {columns}"));
         }
         if name == "Scroll" {
-            args.push(format!("axis: {}", self.one_of(&[".vertical", ".horizontal", ".both"])));
+            args.push(format!(
+                "axis: {}",
+                self.one_of(&[".vertical", ".horizontal", ".both"])
+            ));
         }
         let count = self.rng.below(4) + 1;
         let children: Vec<String> = (0..count).map(|_| self.tree(depth - 1, ids)).collect();
@@ -156,11 +205,16 @@ impl Gen {
 
     /// Statements that print where views are.
     fn places(ids: &[String]) -> Vec<String> {
-        ids.iter().map(|id| format!("print(\"{id} ${{corners(view.by_id(\"{id}\").bounds)}}\")")).collect()
+        ids.iter()
+            .map(|id| format!("print(\"{id} ${{corners(view.by_id(\"{id}\").bounds)}}\")"))
+            .collect()
     }
 
     fn sizes(&mut self) -> String {
-        let (width, height) = (self.rng.below(12) * 100 + 200, self.rng.below(6) * 100 + 300);
+        let (width, height) = (
+            self.rng.below(12) * 100 + 200,
+            self.rng.below(6) * 100 + 300,
+        );
         format!("view.resize({width}px, {height}px)")
     }
 
@@ -173,7 +227,10 @@ impl Gen {
             steps.push(self.sizes());
             steps.extend(Self::places(&ids));
         }
-        Scene { items: vec![format!("component {name} {{\n  {root}\n}}")], steps }
+        Scene {
+            items: vec![format!("component {name} {{\n  {root}\n}}")],
+            steps,
+        }
     }
 
     /// A `layout` of the program.
@@ -191,12 +248,19 @@ impl Gen {
         ]);
         let mut ids = Vec::new();
         let id = self.text_name();
-        let children: Vec<String> = (0..self.rng.below(4) + 1).map(|_| self.tree(1, &mut ids)).collect();
+        let children: Vec<String> = (0..self.rng.below(4) + 1)
+            .map(|_| self.tree(1, &mut ids))
+            .collect();
         let args = format!("step: {}, id: \"{id}\"", self.length(0, 5));
         ids.push(id);
         let items = vec![
-            format!("layout {layout}(step: px) {{\n  func arrange(children: Children, limits: Limits) -> Size {{\n    {body}\n  }}\n}}"),
-            format!("component {name} {{\n  {layout}({args}) {{\n    {}\n  }}\n}}", children.join("\n    ")),
+            format!(
+                "layout {layout}(step: px) {{\n  func arrange(children: Children, limits: Limits) -> Size {{\n    {body}\n  }}\n}}"
+            ),
+            format!(
+                "component {name} {{\n  {layout}({args}) {{\n    {}\n  }}\n}}",
+                children.join("\n    ")
+            ),
         ];
         let mut steps = Self::places(&ids);
         steps.push(self.sizes());
@@ -240,10 +304,22 @@ impl Gen {
         let [group, id, shown] = [(); 3].map(|()| self.text_name());
         let (a, b, c) = (self.length(1, 9), self.length(1, 9), self.length(1, 9));
         let items = vec![
-            format!("theme {theme} {{\n  look {{ hue = {}.0; density = 1.{} }}\n  space {{ {group} = space.md + {a} }}\n}}", self.rng.below(360), self.rng.below(3)),
-            format!("theme {other}: {theme} {{\n  look {{ dark = {} }}\n  space {{ md = {b} }}\n}}", self.chance(50)),
-            format!("template {quiet} for View {{\n  set pad = space.sm\n  when hovered {{ set pad = {} }}\n}}", self.one_of(SPACES)),
-            format!("template {wide}(by: px = {c}) for {part} {{\n  use {quiet}\n  set pad_x = by\n  when self.width > 400px {{ set pad_y = by }}\n}}"),
+            format!(
+                "theme {theme} {{\n  look {{ hue = {}.0; density = 1.{} }}\n  space {{ {group} = space.md + {a} }}\n}}",
+                self.rng.below(360),
+                self.rng.below(3)
+            ),
+            format!(
+                "theme {other}: {theme} {{\n  look {{ dark = {} }}\n  space {{ md = {b} }}\n}}",
+                self.chance(50)
+            ),
+            format!(
+                "template {quiet} for View {{\n  set pad = space.sm\n  when hovered {{ set pad = {} }}\n}}",
+                self.one_of(SPACES)
+            ),
+            format!(
+                "template {wide}(by: px = {c}) for {part} {{\n  use {quiet}\n  set pad_x = by\n  when self.width > 400px {{ set pad_y = by }}\n}}"
+            ),
             format!(
                 "component {part} {{\n  property {shown}: string\n  computed inside = space.md\n  \
                  mount {{ print(\"{shown} ${shown} $inside ${{space.sm}} ${{look.dark}}\") }}\n  \
@@ -257,9 +333,14 @@ impl Gen {
                  Switch(\"{id}\", value: bind on)\n  }}\n}}"
             ),
         ];
-        let ids: Vec<String> = (1..=3).flat_map(|i| [format!("{id}{i}"), format!("{id}{i}_in")]).collect();
+        let ids: Vec<String> = (1..=3)
+            .flat_map(|i| [format!("{id}{i}"), format!("{id}{i}_in")])
+            .collect();
         let mut steps = Self::places(&ids);
-        steps.push(format!("view.by_id(\"{id}{}\").hover()", self.rng.below(3) + 1));
+        steps.push(format!(
+            "view.by_id(\"{id}{}\").hover()",
+            self.rng.below(3) + 1
+        ));
         steps.extend(Self::places(&ids));
         steps.push(format!("view.find(.switch, \"{id}\").click()"));
         steps.extend(Self::places(&ids));
@@ -269,11 +350,37 @@ impl Gen {
     /// Items that come, go and move, with motion.
     fn moving(&mut self, name: &str) -> Scene {
         let [id, more, less] = [(); 3].map(|()| self.text_name());
-        let motion = self.one_of(&["motion.quick", "motion.settle", ".instant", "raw spring(damping: 10.0)", "raw linear(100ms, delay: 20ms)"]);
-        let enter = self.one_of(&[".fade", ".slide_up", ".expand", ".grow", "Transition(collapse: true, delay: 50ms, with_parent: true)"]);
-        let exit = self.one_of(&[".fade", ".slide_down", ".expand", "Transition(scale: 0.5, rotate: 45deg)"]);
-        let shared = if self.chance(30) { format!(", shared: \"{id}$n\"") } else { String::new() };
-        let change = self.one_of(&["numbers.reversed()", "numbers.concat([numbers.count])", "numbers.map(n => n + 1)", "numbers.drop(1)"]);
+        let motion = self.one_of(&[
+            "motion.quick",
+            "motion.settle",
+            ".instant",
+            "raw spring(damping: 10.0)",
+            "raw linear(100ms, delay: 20ms)",
+        ]);
+        let enter = self.one_of(&[
+            ".fade",
+            ".slide_up",
+            ".expand",
+            ".grow",
+            "Transition(collapse: true, delay: 50ms, with_parent: true)",
+        ]);
+        let exit = self.one_of(&[
+            ".fade",
+            ".slide_down",
+            ".expand",
+            "Transition(scale: 0.5, rotate: 45deg)",
+        ]);
+        let shared = if self.chance(30) {
+            format!(", shared: \"{id}$n\"")
+        } else {
+            String::new()
+        };
+        let change = self.one_of(&[
+            "numbers.reversed()",
+            "numbers.concat([numbers.count])",
+            "numbers.map(n => n + 1)",
+            "numbers.drop(1)",
+        ]);
         let items = vec![format!(
             "component {name} {{\n  state numbers = [0, 1, 2]\n  Column(gap: space.xs) {{\n    for n in numbers key n {{\n      \
              Row(id: \"{id}$n\", height: {}, enter: {enter}, exit: {exit}, animate: {motion}{shared}, on disappear => print(\"{id} $n goes\")) \
@@ -286,7 +393,10 @@ impl Gen {
         for _ in 0..self.rng.below(3) + 1 {
             let label = if self.chance(70) { &more } else { &less };
             steps.push(format!("view.find(.button, \"{label}\").click()"));
-            steps.push(format!("clock.advance({}ms)", self.rng.pick(&[0, 16, 50, 1000, 5000])));
+            steps.push(format!(
+                "clock.advance({}ms)",
+                self.rng.pick(&[0, 16, 50, 1000, 5000])
+            ));
         }
         Scene { items, steps }
     }
@@ -295,12 +405,28 @@ impl Gen {
     fn layered(&mut self, name: &str) -> Scene {
         let [open, id, inner, behind] = [(); 4].map(|()| self.text_name());
         let anchor = self.one_of(&[
-            ".below", ".below_end", ".below_center", ".above", ".after", ".before", ".window", ".window_top", ".window_end",
+            ".below",
+            ".below_end",
+            ".below_center",
+            ".above",
+            ".after",
+            ".before",
+            ".window",
+            ".window_top",
+            ".window_end",
             ".window_bottom_end",
         ]);
         let modal = self.chance(40);
-        let dismiss = if self.chance(75) { format!(", on dismiss {{ print(\"{id} closes\"); {open} = false }}") } else { String::new() };
-        let focus = if self.chance(40) { ", autofocus: true" } else { "" };
+        let dismiss = if self.chance(75) {
+            format!(", on dismiss {{ print(\"{id} closes\"); {open} = false }}")
+        } else {
+            String::new()
+        };
+        let focus = if self.chance(40) {
+            ", autofocus: true"
+        } else {
+            ""
+        };
         let items = vec![format!(
             "component {name} {{\n  state {open} = {}\n  Column(align: .start) {{\n    \
              Row {{\n      Button(on click {{ print(\"{behind}\"); {open} = !{open} }}) {{ \"{behind}\" }}\n      \
@@ -311,28 +437,45 @@ impl Gen {
             self.one_of(SPACES),
             self.length(30, 60),
             self.length(12, 40),
-            if focus.is_empty() { "" } else { "autofocus: true, " },
+            if focus.is_empty() {
+                ""
+            } else {
+                "autofocus: true, "
+            },
         )];
-        let mut steps = vec![format!("print(\"{id} ${{view.has(.button, \"{inner}\")}}\")")];
+        let mut steps = vec![format!(
+            "print(\"{id} ${{view.has(.button, \"{inner}\")}}\")"
+        )];
         for _ in 0..self.rng.below(4) + 2 {
             let step = match self.rng.below(5) {
-                0 | 1 => format!("if view.has(.button, \"{behind}\") {{ view.find(.button, \"{behind}\").click() }}"),
-                2 => format!("if view.has(.button, \"{inner}\") {{ view.find(.button, \"{inner}\").click() }}"),
+                0 | 1 => format!(
+                    "if view.has(.button, \"{behind}\") {{ view.find(.button, \"{behind}\").click() }}"
+                ),
+                2 => format!(
+                    "if view.has(.button, \"{inner}\") {{ view.find(.button, \"{inner}\").click() }}"
+                ),
                 3 => "view.press(.escape)".to_string(),
                 _ => "view.press(.tab)".to_string(),
             };
             steps.push(step);
-            steps.push(format!("print(\"{id} ${{view.has(.button, \"{inner}\")}}\")"));
+            steps.push(format!(
+                "print(\"{id} ${{view.has(.button, \"{inner}\")}}\")"
+            ));
         }
         Scene { items, steps }
     }
 
     /// Stops of the Tab key, in groups and out of them.
     fn focused(&mut self, name: &str) -> Scene {
-        let ids: Vec<String> = (0..self.rng.below(4) + 3).map(|_| self.text_name()).collect();
+        let ids: Vec<String> = (0..self.rng.below(4) + 4)
+            .map(|_| self.text_name())
+            .collect();
         let mut views = Vec::new();
         for id in &ids {
-            let mut args = vec![format!("on focus => print(\"{id} focus\")"), format!("on blur => print(\"{id} blur\")")];
+            let mut args = vec![
+                format!("on focus => print(\"{id} focus\")"),
+                format!("on blur => print(\"{id} blur\")"),
+            ];
             if self.chance(25) {
                 args.push(format!("tab_index: {}", self.rng.range(-1, 3)));
             }
@@ -345,23 +488,37 @@ impl Gen {
                 _ => format!("Row(id: \"{id}\", {}) {{ Checkbox(\"{id}\", value: true, on change(_) => print(\"{id} change\")) }}", args.join(", ")),
             });
         }
-        if self.chance(60) && views.len() > 3 {
+        if self.chance(80) {
             let at = self.rng.below(views.len() - 2);
             let group: Vec<String> = views.drain(at..at + 3).collect();
             let axis = self.one_of(&[".vertical", ".horizontal", ".both"]);
-            views.insert(at, format!("Column(focus_group: {axis}) {{ {} }}", group.join("; ")));
+            views.insert(
+                at,
+                format!("Column(focus_group: {axis}) {{ {} }}", group.join("; ")),
+            );
         }
-        let items = vec![format!("component {name} {{\n  Column {{\n    {}\n  }}\n}}", views.join("\n    "))];
+        let items = vec![format!(
+            "component {name} {{\n  Column {{\n    {}\n  }}\n}}",
+            views.join("\n    ")
+        )];
         let mut steps = Vec::new();
         for _ in 0..self.rng.below(8) + 4 {
             steps.push(match self.rng.below(8) {
                 0..=2 => "view.press(.tab)".to_string(),
                 3 => "view.press(.tab, Modifiers(shift: true))".to_string(),
-                4 => format!("view.press({})", self.one_of(&[".down", ".up", ".left", ".right", ".home", ".end"])),
-                5 => format!("view.press({})", self.one_of(&[".enter", ".space", ".escape"])),
+                4 => format!(
+                    "view.press({})",
+                    self.one_of(&[".down", ".up", ".left", ".right", ".home", ".end"])
+                ),
+                5 => format!(
+                    "view.press({})",
+                    self.one_of(&[".enter", ".space", ".escape"])
+                ),
                 _ => {
                     let id = self.rng.pick(&ids).clone();
-                    format!("if view.has(.button, \"{id}\") {{ view.find(.button, \"{id}\").click() }}")
+                    format!(
+                        "if view.has(.button, \"{id}\") {{ view.find(.button, \"{id}\").click() }}"
+                    )
                 }
             });
         }
@@ -371,7 +528,15 @@ impl Gen {
     /// Handlers for keys, from the inside out.
     fn keyed_view(&mut self, name: &str) -> Scene {
         let [outer, inner, count] = [(); 3].map(|()| self.text_name());
-        let key = self.one_of(&[".down", ".up", ".enter", ".space", ".page_down", ".f1", ".backspace"]);
+        let key = self.one_of(&[
+            ".down",
+            ".up",
+            ".enter",
+            ".space",
+            ".page_down",
+            ".f1",
+            ".backspace",
+        ]);
         let is_used = self.chance(50);
         let items = vec![format!(
             "component {name} {{\n  state {count} = 0\n  Column(on key(k) {{\n    print(\"{outer} ${{k.named.name}} ${{k.text}} ${{k.command}}\")\n    \
@@ -384,9 +549,15 @@ impl Gen {
         for _ in 0..self.rng.below(5) + 3 {
             steps.push(match self.rng.below(5) {
                 0 => format!("view.press({key})"),
-                1 => format!("view.press({})", self.one_of(&[".up", ".down", ".left", ".right", ".enter", ".delete"])),
+                1 => format!(
+                    "view.press({})",
+                    self.one_of(&[".up", ".down", ".left", ".right", ".enter", ".delete"])
+                ),
                 2 => "view.shortcut(\"s\")".to_string(),
-                _ => format!("view.type(\"{}\")", self.one_of(&["x", "ab", "é", "A x", "👍🏽"])),
+                _ => format!(
+                    "view.type(\"{}\")",
+                    self.one_of(&["x", "ab", "é", "A x", "👍🏽"])
+                ),
             });
             steps.push(format!("print(view.by_id(\"{count}\").text)"));
         }
@@ -395,11 +566,24 @@ impl Gen {
 
     /// A gesture with phases, that claims presses or not.
     fn gesture(&mut self, name: &str) -> Scene {
-        let [swipe, idle, pressed, moving] = [self.type_name(), self.text_name(), self.text_name(), self.text_name()];
+        let [swipe, idle, pressed, moving] = [
+            self.type_name(),
+            self.text_name(),
+            self.text_name(),
+            self.text_name(),
+        ];
         let [id, begun, ended] = [(); 3].map(|()| self.text_name());
         let least = self.length(1, 20);
-        let claim = if self.chance(60) { "claim()\n      " } else { "" };
-        let early = if self.chance(20) { "claim()\n      " } else { "" };
+        let claim = if self.chance(60) {
+            "claim()\n      "
+        } else {
+            ""
+        };
+        let early = if self.chance(20) {
+            "claim()\n      "
+        } else {
+            ""
+        };
         let items = vec![
             format!(
                 "gesture {swipe}(least: px = {least}) {{\n  event {begun}(at: Point)\n  event {ended}?(moved: px, to: Direction)\n  \
@@ -429,11 +613,16 @@ impl Gen {
         Scene { items, steps }
     }
 
-    /// A list that is scrolled, perhaps lazy. How many items a lazy list makes is left open, so only its position is printed.
+    /// A list that is scrolled, perhaps lazy. How many items a lazy list makes is left open, so
+    /// only its position is printed.
     fn scrolled(&mut self, name: &str) -> Scene {
         let [id, count, item] = [(); 3].map(|()| self.text_name());
         let lazy = self.chance(60);
-        let sticky = if self.chance(40) { "Box(height: 20px, sticky: .top)\n      " } else { "" };
+        let sticky = if self.chance(40) {
+            "Box(height: 20px, sticky: .top)\n      "
+        } else {
+            ""
+        };
         let end = self.chance(30);
         let items = vec![format!(
             "component {name} {{\n  state {count} = {}\n  Column {{\n    \
@@ -458,7 +647,8 @@ impl Gen {
         Scene { items, steps }
     }
 
-    /// `drag`, `hover` and the `pointer_` events of views in views, with buttons that are disabled or in links.
+    /// `drag`, `hover` and the `pointer_` events of views in views, with buttons that are disabled
+    /// or in links.
     fn dragged(&mut self, name: &str) -> Scene {
         let [outer, inner, off] = [(); 3].map(|()| self.text_name());
         let mut say = |view: &str| {
@@ -494,7 +684,10 @@ impl Gen {
                 1 => format!("view.by_id(\"{inner}\").double_click()"),
                 2 => format!("view.find(.button, \"{off}\").click()"),
                 3 => format!("view.by_id(\"{outer}\").click()"),
-                _ => format!("view.by_id(\"{inner}\").drag(by: Point({}px, 0px))", 5 * self.rng.range(-20, 20)),
+                _ => format!(
+                    "view.by_id(\"{inner}\").drag(by: Point({}px, 0px))",
+                    5 * self.rng.range(-20, 20)
+                ),
             });
         }
         Scene { items, steps }
@@ -522,7 +715,10 @@ impl Gen {
         let mut steps = vec!["print(view.spoken.join(\" | \"))".to_string()];
         steps.push(format!("view.find(.slider, \"{other}\").focus()"));
         for _ in 0..self.rng.below(3) + 1 {
-            steps.push(format!("view.press({})", self.one_of(&[".up", ".down", ".left", ".right"])));
+            steps.push(format!(
+                "view.press({})",
+                self.one_of(&[".up", ".down", ".left", ".right"])
+            ));
             steps.push("print(view.spoken.join(\" | \"))".to_string());
         }
         Scene { items, steps }

@@ -29,11 +29,19 @@ impl<'p> Eval<'p> {
     }
 
     fn tops(&self) -> Vec<PlaceId> {
-        self.screen.services.iter().copied().chain(self.screen.window).collect()
+        self.screen
+            .services
+            .iter()
+            .copied()
+            .chain(self.screen.window)
+            .collect()
     }
 
     /// Does something, and everything that follows from it.
-    pub(super) fn turn(&mut self, cause: impl FnOnce(&mut Self) -> Result<(), Exit>) -> Result<(), Exit> {
+    pub(super) fn turn(
+        &mut self,
+        cause: impl FnOnce(&mut Self) -> Result<(), Exit>,
+    ) -> Result<(), Exit> {
         cause(self)?;
         self.settle()
     }
@@ -74,11 +82,17 @@ impl<'p> Eval<'p> {
     }
 
     fn watches(&self, inst: PlaceId) -> usize {
-        self.screen.places[inst].instance.as_ref().map_or(0, |i| i.watches.len())
+        self.screen.places[inst]
+            .instance
+            .as_ref()
+            .map_or(0, |i| i.watches.len())
     }
 
     fn loads(&self, inst: PlaceId) -> usize {
-        self.screen.places[inst].instance.as_ref().map_or(0, |i| i.loads.len())
+        self.screen.places[inst]
+            .instance
+            .as_ref()
+            .map_or(0, |i| i.loads.len())
     }
 
     fn is_unfinished(&mut self) -> Result<bool, Exit> {
@@ -122,7 +136,10 @@ impl<'p> Eval<'p> {
             return Ok(false);
         }
         let value = self.watched(inst, watch)?;
-        if self.instance(inst).watches[watch].known.is_identical(&value) {
+        if self.instance(inst).watches[watch]
+            .known
+            .is_identical(&value)
+        {
             return Ok(false);
         }
         self.screen.reactions[reaction].reads = reads;
@@ -154,11 +171,15 @@ impl<'p> Eval<'p> {
             .map(|input| match input {
                 Input::Member(id) => self.find_member(&f, id),
                 Input::Shared(part, id) => {
-                    let Link::Service(service) = self.link(&f, part) else { panic!("a cell of a context") };
+                    let Link::Service(service) = self.link(&f, part) else {
+                        panic!("a cell of a context")
+                    };
                     self.cell_like(service, id)
                 }
                 Input::Context(part) => {
-                    let Link::Context(cell) = self.link(&f, part) else { panic!("a service as a value") };
+                    let Link::Context(cell) = self.link(&f, part) else {
+                        panic!("a service as a value")
+                    };
                     cell
                 }
             })
@@ -220,7 +241,10 @@ impl<'p> Eval<'p> {
     fn find_load(&mut self, f: &Frame, id: Id) -> usize {
         let cell = self.find_member(f, id);
         let loads = &self.instance(f.this.expect("an instance")).loads;
-        loads.iter().position(|l| l.cell == cell).expect("an async computed")
+        loads
+            .iter()
+            .position(|l| l.cell == cell)
+            .expect("an async computed")
     }
 
     // Frames
@@ -313,17 +337,32 @@ impl<'p> Eval<'p> {
         let target = self.screen.time + time;
         let mut turns = 0;
         loop {
-            let first = self.tasks.timers.iter().map(|t| t.due).fold(f64::INFINITY, f64::min);
+            let first = self
+                .tasks
+                .timers
+                .iter()
+                .map(|t| t.due)
+                .fold(f64::INFINITY, f64::min);
             if self.tasks.timers.is_empty() || first > target {
                 break;
             }
-            turns = if first <= self.screen.time { turns + 1 } else { 0 };
+            turns = if first <= self.screen.time {
+                turns + 1
+            } else {
+                0
+            };
             if turns > 10_000 {
                 return Self::endless();
             }
             self.screen.time = self.screen.time.max(first);
             let now = self.screen.time;
-            let mut due: Vec<_> = self.tasks.timers.iter().copied().filter(|t| t.due <= now).collect();
+            let mut due: Vec<_> = self
+                .tasks
+                .timers
+                .iter()
+                .copied()
+                .filter(|t| t.due <= now)
+                .collect();
             due.sort_by(|a, b| a.due.total_cmp(&b.due).then(a.number.cmp(&b.number)));
             for timer in due {
                 if self.tasks.timers.iter().any(|t| t.number == timer.number) {

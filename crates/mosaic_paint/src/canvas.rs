@@ -1,7 +1,7 @@
 //! The software renderer.
 
 use crate::blur::{self, Beyond, Blur};
-use crate::border;
+use crate::border::{self, Limits};
 use crate::compose::{Compose, Scratch, Shader, Surface};
 use crate::geom::{Affine, IRect, RRect, Rect};
 use crate::glyph::PlacedGlyph;
@@ -491,7 +491,7 @@ impl Painter for Canvas<'_> {
     }
 
     fn border(&mut self, shape: &RRect, border: &Border, paint: &Paint) {
-        let Some(widths) = border::widths(border) else {
+        let Some(widths) = border::widths(shape, border) else {
             return;
         };
         let area = self.visible(&shape.rect);
@@ -507,18 +507,23 @@ impl Painter for Canvas<'_> {
                 border::outline_dashes(shape, widths, width, border.style, m, &area, buf, raster);
             });
         };
-        if !border::varies(shape, widths) {
-            dashes(self, widths[0]);
-            return;
-        }
-        for (side, width) in widths.into_iter().enumerate() {
+        let limits = border::limits(shape, widths);
+        let parts = match limits {
+            Limits::None => return dashes(self, widths[0]),
+            Limits::Ring => 1,
+            Limits::Sides => 4,
+        };
+        for (side, width) in widths.into_iter().enumerate().take(parts) {
             if width > 0.0 {
                 let outer = self.state.clone();
-                let mut path = Path::new();
-                let [first, rest @ ..] = border::side_area(shape, widths, side);
-                path.move_to(first);
-                rest.into_iter().for_each(|p| path.line_to(p));
-                self.clip_path(&path, FillRule::NonZero);
+                self.state.clip.intersect_rect(&area);
+                if limits == Limits::Sides {
+                    let mut path = Path::new();
+                    let [first, rest @ ..] = border::side_area(shape, widths, side);
+                    path.move_to(first);
+                    rest.into_iter().for_each(|p| path.line_to(p));
+                    self.clip_path(&path, FillRule::NonZero);
+                }
                 let Tools { raster, arc, .. } = &mut self.r.tools;
                 self.state.clip.intersect_shape(self.r.k, |area, sink| {
                     raster.begin(area, &outer.m);
@@ -553,7 +558,7 @@ impl Painter for Canvas<'_> {
         }
         let upright = m.upright(shape).zip(m.upright(&caster)).filter(|(_, c)| {
             // The work and memory for a corner grow with the square of its radius.
-            c.radii.iter().all(|r| r.x.max(r.y) <= MAX_CORNER)
+            c.radii.iter().all(|r| r.x.max(r.y) <= MAX_CORNER) && c.fits()
         });
         let Some((shape, caster)) = upright else {
             return self.general_shadow(shape, &caster, shadow, sigma);

@@ -2,6 +2,10 @@
 
 use mosaic_solver::Rational;
 
+/// The most items of a list, and characters of a string, that comes from outside. A window doesn't show more, and code that adds a few to
+/// such a count stays within `int`.
+pub const LONGEST_INPUT: i64 = 1 << 24;
+
 /// The least and the greatest value of something; `None` when there is no limit.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Range {

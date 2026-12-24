@@ -11,6 +11,8 @@ examples/     hello, counter, rows, todo: .mos, app.js, app.css, index.html, par
 tests/        node tests/run.mjs [part of a file name] [part of a test name]
 ```
 
+Three modules have no section below, only comments: `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs.
+
 `node build.mjs` writes the examples into `bench/web/apps/mosaic`. `cd bench/web; node run.mjs --no-build --out <folder> --variants mosaic,vanilla` checks and measures them.
 
 1. [Putting a program together](#1-putting-a-program-together)
@@ -35,12 +37,12 @@ tests/        node tests/run.mjs [part of a file name] [part of a test name]
 
 *Statements.* Each `export` is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `SHARED`, `PLACES`, `EXIT`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `ENTER` from `EXIT`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER` and `SHARED`; `WATCH` from `ROUTER` with `followHistory`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER` and `SHARED`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
 
-*Names.* Properties that begin with `_` (the runtime's) or `$` (fields of structs, members of services) get short names, the most used first, and the same ones in the runtime and in generated code. Everything else belongs to the browser. No short name may be one of `reserved`, because `_click` and others are put on elements. `_x` and `$x` are never names of variables.
+*Names.* Properties that begin with `_` (the runtime's) or `$` (fields of structs, members of services) get short names, the most used first, and the same ones in the runtime and in generated code: one letter, then two. Everything else belongs to the browser. No short name may be one of `reserved`, because `_click` and others are put on elements, lists, sets and maps, and these have `id`, `at`, `cx` and more of their own. `_x` and `$x` are never names of variables. Letters in the order in which variables get them make the result about 1% smaller.
 
 *Start.* Generated code ends with listeners for what the program uses, then one of these three:
 
@@ -51,7 +53,7 @@ run(App, document.body);                           // or it makes them
 runAdopted(App, document.body);                    // or finds them in the order in which it makes them, see 16
 ```
 
-Before the first one, a program with `enter` has `freshNodes().add(document)`: what is there from the start doesn't enter.
+Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or `animate`) has `freshNodes().add(document)`: what is there from the start, or is added before the first frame, doesn't enter. It also makes the observer that starts all motion before those of lists, which have to come after it. `run` and `runAdopted` do this themselves. Nothing else needs it: not `shared`, and not layers without transitions.
 
 | Used by the program | Listeners |
 |---|---|
@@ -339,6 +341,17 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 
 `follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`. Prefer CSS.
 
+*Themes.* `theme: Night` on a view is `setTheme(n1, Night)`, for its styles; the rules are in CSS.md. The value of a `Theme` is an object that the program has once for each, with the name of its rule and what code reads of it: `const Night = { _name: 'night', _dark: true, _accent: 0x5b8cffff }`. `none` is `undefined`. Only a program whose code reads values of the theme (`dark` as a cell, tokens in `draw`) needs the rest, and has the part `THEME`:
+
+```js
+startThemes(Day, Night);                           // before the program is made: those that follow the device
+const t = follow(o, themeOf(o), 1, 4);             // bit 4 when the theme here changes: `t._v._dark`, `t._v._accent`
+const p = child(o), set = provideTheme(p, chosen); // `theme: chosen` on a view: p is the owner of what is in it
+o._u = d => { if (d & 1) upTo(p, d), set(chosen), setTheme(n1, chosen) };
+```
+
+In `_scope` the name `theme` belongs to this, so a context or service can't have it.
+
 *Own size.* `self.width` and `self.height` are cells that are set after layout. Before the first one they read as the size of the window, and what needs them waits: blocks, `watch`, `async computed`.
 
 ```js
@@ -395,9 +408,9 @@ mayClaim(n0);                                      // if one of them calls `clai
 
 - `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`.
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
-- Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, or else the root view of the program.
+- Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
-- `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. While an input method composes, the program gets each text once, and what it wants instead is shown when that is over. `growField(n1)` after that for `multiline`.
+- `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. While an input method composes, the program gets each text once, and what it wants instead is shown when that is over. `growField(n1)` after that for `multiline`, where Enter begins a new line, and submits together with Ctrl, or Command on Apple's systems.
 
 ## 11. Layers
 
@@ -405,13 +418,15 @@ A `Layer` is made where it is written, as the last child of the element of the v
 
 ```js
 const r0 = spot(o, undefined, n0, [b => {
-  const n0 = b._n = Menu$t();                      // <div popover=manual class="m L C">, or <dialog class="m L C"> with `modal`
-  openLayer(b, n0, { _anchor: 7, _gap: 4, _modal: false, _dismiss: () => { open = false, mark(o, 1) } });
+  const n0 = b._n = Menu$t();                      // <div popover=manual class="m L C">
+  openLayer(b, n0, { _anchor: 7, _gap: 4, _dismiss: () => { open = false, mark(o, 1) } });
 }]);
 ```
 
-- `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; layers are placed again at the end of each turn, when their size or that of the window changes, and before each frame while one is open that is attached to a view, so also while something scrolls or moves.
-- `_dismiss` is `undefined` without a handler. The program decides: a layer that it doesn't close stays, whatever the browser would do.
+- With `modal: true` the element is a `<dialog class="m L C">`, and the function is `openModal`, with the same arguments. If `modal` isn't a constant, there are two blocks.
+
+- `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; layers are placed again before the next frame after each turn, when their size or that of the window changes, and before each frame while one is open that is attached to a view, so also while something scrolls or moves.
+- `_dismiss` can be left out without a handler. The program decides: a layer that it doesn't close stays, whatever the browser would do.
 - A press on the parent counts as outside if the layer is modal, in the window, or at `.pointer`.
 - `hover_only`: `const r = hint(o, n0, b => …)` instead of a place, and `choose(r, r._v, d)` to update it.
 - Its enter and exit are like those of other views, also the scrim's. `data-flipped` is there while it is on the other side of its anchor.
@@ -421,24 +436,26 @@ const r0 = spot(o, undefined, n0, [b => {
 ## 12. Motion
 
 ```js
-const quick = { _ease: 'cubic-bezier(.16,1,.3,1)', _ms: 120, _wait: 0, _spring: undefined };
+const quick = { _ease: 'cubic-bezier(.16,1,.3,1)', _ms: 120, _wait: 0 };
 const settle = { _ease: 'linear(0,…,1)', _ms: 330, _wait: 0, _spring: [420, 38, 1] };
-n0._enter = n0._exit = { _look: { opacity: 0, transform: 'translate(0,12px)' }, _motion: quick, _collapse: false };
+n0._enter = n0._exit = { _look: { opacity: 0, transform: 'translate(0,12px)' }, _motion: quick };
 n0._motion = settle;                               // animate
 ```
 
+- `_spring` and `_collapse` are only there if they are used. The other fields always are.
+- Motion goes from what the last frame showed to what the next one will. All turns between two frames count as one change: places are read before the first of them, and everything is started once, after the layout of the next frame, by `playNow`. A turn that runs inside of a `ResizeObserver` is `turnInFrame(…)` instead of `turn(…)`, so that it is still in time.
 - Constants are computed at build time: `spring` and `easingOf` give the points of `linear()`. For computed ones `motionOf(motion)`, `transitionOf(transition, usual)`.
 - `_look` lists only what differs from the normal look, `opacity` times the view's own.
 - `enter` runs when a view is put into something that was on the screen in the frame before; what is inside of a new view doesn't have one of its own. One that is made while its `exit` runs goes on from where that is.
 - `with_parent`: an `exit` that also runs together with what is around it has `_exit` and the attribute `data-leave`. An `enter` like that is an animation in CSS, and so is one that repeats.
-- While a view leaves, it keeps its place on the screen but takes no room (`position: absolute`), unless it collapses. Its parent gets `position: relative` for that if it has none, so what is in the parent must not depend on that.
+- While a view leaves, it keeps its place on the screen but takes no room, unless it collapses: it has the class `leaves`, whose rule is in the part `exit` of `reset.css`, outside of the layer. The element around blocks with `exit` or `animate` has the class `rel` for this. The runtime sets `position: relative` where it is missing.
 - `animate` of size and look is `transition` in CSS. `_motion` is needed for moving among siblings, springs that are interrupted, and `shared`.
 - `shared: name`: `gone(b, shareView(n0, name, settle))`, with the view's `animate`. If the name changes, call what `shareView` gave, and `shareView` again.
 
 ## 13. Scroll, `lazy`, `layout`, `draw`
 
-- `stickToEnd(n0)` when it is made. Its content is one element.
-- `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are pressed. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
+- `stickToEnd(n0)` when it is made. `n0` is the element that scrolls, the one with `Sy` or `Sx`; the same for `onScroll`. Every change of the size of something directly in it counts.
+- `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are held: by a press, a gesture, or as the place where a drag began. A scroll that brings or takes blocks plays no `enter` or `exit`; the program adding or removing an item does. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
 - `draw`: `const again = drawing(n0, (c, size) => { fillRect(c, …) })`, and `again()` the same way. Functions of the canvas have their names in `canvas.js`, with `c` first.
 
@@ -453,17 +470,18 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.send` | `yield* send(request)` |
-| `storage` | `getKept setKept removeKept` |
+| `storage` | `getKept setKept removeKept`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
 | `files` | `yield* readText readBytes writeFile removeFile listFiles`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
 | `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)` |
-| `random.float` | `randomFloat()` |
+| `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
 | `window` | `setTitle openUrl closeWindow` |
-| `theme` | `setDark(true, false or undefined)`, `setTheme(name)` |
+| `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
 | `live` on something that appears | `announce(node, assertive)` |
+| `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
 
 ## 16. The first screen
 
@@ -475,7 +493,7 @@ The HTML has the nodes that the program would make. It finds them in one of two 
 
 - All nodes of `into` that are marked have to be used. If they don't fit, because something has changed the page or the HTML is that of another version, `runAdopted` makes everything new. It looks at the kind of each marked node, and not at the rest: nodes that something adds in between are not noticed.
 - An empty text is written as a space, because otherwise there is no text node. The first update makes it empty.
-- The marker of a place has to be in the HTML after its blocks. `settleMarker` finds it there.
+- The marker of a place has to be in the HTML after its blocks. The place finds it there.
 - After a place or a component go on from what follows it: `r0._at.nextSibling`, and the result of `put`.
 - What depends on the visitor isn't in the HTML, and is made in `withoutAdopted(() => …)`: its nodes are inserted.
 - Text that isn't the same has to be set: updates run with -1 as usual. If the interpreter has shown that a text or attribute is the same as in the HTML, leave the first write out.
@@ -487,34 +505,47 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 
 | Part | Bytes |
 |---|---|
-| instances and turns | 140, besides what `counter` has |
+| instances and turns | 160, besides what `counter` has |
 | blocks | 530 |
-| tasks | 420 |
-| `watch`, `async computed` | 110 |
-| contexts, services, theme | 540 |
+| tasks | 380 |
+| `watch`, `async computed` | 80 |
+| contexts, services, themes | 760 |
 | events, gestures, drag | 1,870 |
-| focus and keys | 770 |
-| text fields | 320 |
+| focus and keys | 710 |
+| text fields | 330 |
 | layers | 640 |
-| scroll, sizes, lazy lists | 1,180 |
-| motion | 460 |
-| links and router | 410 |
-| `layout` | 570 |
-| canvas | 1,360 |
-| platform services | 1,290 |
-| numbers | 820 |
-| colors | 1,120 |
-| JSON, with integers of all sizes | 1,150 |
-| text | 370 |
-| ownership, maps with other keys | 420 |
+| scroll, sizes, lazy lists | 1,230 |
+| motion, with springs and `shared` | 2,060 |
+| values of styles that the program computes | 480 |
+| links and router | 350 |
+| `layout` | 580 |
+| canvas | 1,240 |
+| platform services | 1,340 |
+| numbers | 870 |
+| colors | 1,590 |
+| JSON, with integers of all sizes | 1,300 |
+| text | 330 |
+| ownership, maps with other keys, comparing | 550 |
+| calls of foreign functions | 660 |
+| tests | 380 |
 
-What several modules use counts for none of them. Everything together is 20.5 kB. Without the canvas and the functions of numbers, colors, JSON and text it is 15.3 kB.
-`hello` has no JavaScript, `counter` 570 bytes of it with the program itself, `rows` 2,350, `todo` 10,550.
+What several modules use counts for none of them. Everything together is 23.9 kB. Without the canvas, foreign functions, tests, and the functions of numbers, colors, styles, JSON, text and values it is 15.9 kB.
+`hello` has no JavaScript, `counter` 550 bytes of it with the program itself, `rows` 2,360, `todo` 10,470.
 
 - The fastest update is one that finds nothing to do. `each` and `eachKeyed` compare every item by identity, which for 1,000 rows takes 2 µs, but 50 the first time, before the browser has compiled it.
 - Clearing a place that is everything in its element is one operation, unless something in it has an exit.
 - `eachKeyed` with one item moved, added or removed makes a `Map` of the changed range only. A swap of the second and the last but one makes one for everything in between.
 - `memo` costs more than it saves for anything that isn't a loop.
 - What an element that scrolls contains is one element, and the one that scrolls is no flex container (CSS.md). This saved more time than everything else.
-- `animate` in a list reads the place of each of its elements before and after a change, and makes the browser lay out twice instead of once. `enter` and `exit` with `collapse` add one more. Before every change to a list, `exit` reads the place and size of each element that has it, and not only of those that go, because the list can change again in the same turn. So a list of thousands of elements should have neither.
+- `exit` and `animate` cost something in every frame in which a list changes, for each view directly in it, and not only for those that go or move: the runtime has to know where they were. Before the first change since the last frame it reads all places once, 1 µs each, while the layout is still valid. Size and style are read only for views that are less than a screen away from what is visible, and only these are animated. The next frame lays out the page twice with `exit` and three times with `animate`, instead of once. Later changes before that frame add nothing.
+  For a list in which one view is added or removed, in ms of processor time on the machine that `bench/web` ran on, with script and layout until the frame can be painted:
+
+  | Views | neither | `exit` | `animate` |
+  |---|---|---|---|
+  | 100 | 0.6 | 1.5 | 2.9 |
+  | 1,000 | 1.4 | 4.7 | 8 to 13 |
+  | 10,000 | 15 | 47 | 100 |
+
+  So both are fine for hundreds of views. Longer lists should be `lazy`, which leaves some dozens of them. `enter` costs only for what is new, and a list that doesn't change costs nothing.
+- An icon is an `<svg>` with a `<path>`, which costs the browser more than a character of a font does. In `rows`, that is the whole difference to the hand-written page when 1,000 rows are made (6 of 40 ms), and most of it when one is selected.
 - An element with `container-type` makes `focus()` and removing the element that has the focus wait for layout.

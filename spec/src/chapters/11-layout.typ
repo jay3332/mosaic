@@ -241,10 +241,11 @@ Positions follow from `justify` (#sec("layout-justify")). The default of `align`
 ```mosaic
 component InviteRow {
   property name: string
+  event invite()
   Row(pad: raw 16px, gap: raw 12px) {
     Avatar(name: name, diameter: 40px)
     Text(name, fill: true, min_width: 48px, overflow: .ellipsis)
-    Button(min_width: 44px, max_width: 160px, height: 44px) { "Invite" }
+    Button(min_width: 44px, max_width: 160px, height: 44px, on click => invite()) { "Invite" }
   }
 }
 ```

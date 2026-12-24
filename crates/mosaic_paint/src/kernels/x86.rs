@@ -53,23 +53,6 @@ impl Simd for Sse2 {
         }
     }
     #[inline(always)]
-    unsafe fn load_channels(self, p: *const u32) -> __m128i {
-        // SAFETY: `p` is valid for one pixel; SSE2 is part of x86-64.
-        unsafe {
-            let v = _mm_cvtsi32_si128(p.cast::<i32>().read_unaligned());
-            let zero = _mm_setzero_si128();
-            _mm_unpacklo_epi16(_mm_unpacklo_epi8(v, zero), zero)
-        }
-    }
-    #[inline(always)]
-    unsafe fn store_channels(self, p: *mut u32, v: __m128i) {
-        // SAFETY: `p` is valid for one pixel; SSE2 is part of x86-64.
-        unsafe {
-            let v = _mm_packs_epi32(v, v);
-            p.write_unaligned(_mm_cvtsi128_si32(_mm_packus_epi16(v, v)) as u32);
-        }
-    }
-    #[inline(always)]
     unsafe fn load_f(self, p: *const f32) -> __m128 {
         // SAFETY: `p` is valid for 16 bytes; SSE2 is part of x86-64.
         unsafe { _mm_loadu_ps(p) }
@@ -103,7 +86,6 @@ impl Simd for Sse2 {
         equal16(a: __m128i, b: __m128i) -> __m128i = _mm_cmpeq_epi16(a, b);
         add8(a: __m128i, b: __m128i) -> __m128i = _mm_adds_epu8(a, b);
         add32(a: __m128i, b: __m128i) -> __m128i = _mm_add_epi32(a, b);
-        sub32(a: __m128i, b: __m128i) -> __m128i = _mm_sub_epi32(a, b);
         and(a: __m128i, b: __m128i) -> __m128i = _mm_and_si128(a, b);
         or(a: __m128i, b: __m128i) -> __m128i = _mm_or_si128(a, b);
         xor(a: __m128i, b: __m128i) -> __m128i = _mm_xor_si128(a, b);
@@ -144,7 +126,7 @@ impl Simd for Sse2 {
     }
 }
 
-table!(SSE2, "sse2", Sse2::assume(), 1, []);
+table!(SSE2, "sse2", Sse2::assume(), 4, []);
 
 /// Proof that the processor has AVX2.
 #[derive(Clone, Copy)]
@@ -209,19 +191,6 @@ impl Simd for Avx2 {
         unsafe { _mm256_maskstore_epi32(p.cast(), first_lanes(n), v) }
     }
     #[inline(always)]
-    unsafe fn load_channels(self, p: *const u32) -> __m256i {
-        // SAFETY: `p` is valid for two pixels, and `self` proves AVX2.
-        unsafe { _mm256_cvtepu8_epi32(_mm_loadl_epi64(p.cast())) }
-    }
-    #[inline(always)]
-    unsafe fn store_channels(self, p: *mut u32, v: __m256i) {
-        // SAFETY: `p` is valid for two pixels, and `self` proves AVX2.
-        unsafe {
-            let v = _mm_packs_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
-            _mm_storel_epi64(p.cast(), _mm_packus_epi16(v, v));
-        }
-    }
-    #[inline(always)]
     unsafe fn load_f(self, p: *const f32) -> __m256 {
         // SAFETY: `p` is valid for 32 bytes, and `self` proves AVX2.
         unsafe { _mm256_loadu_ps(p) }
@@ -254,7 +223,6 @@ impl Simd for Avx2 {
         equal16(a: __m256i, b: __m256i) -> __m256i = _mm256_cmpeq_epi16(a, b);
         add8(a: __m256i, b: __m256i) -> __m256i = _mm256_adds_epu8(a, b);
         add32(a: __m256i, b: __m256i) -> __m256i = _mm256_add_epi32(a, b);
-        sub32(a: __m256i, b: __m256i) -> __m256i = _mm256_sub_epi32(a, b);
         and(a: __m256i, b: __m256i) -> __m256i = _mm256_and_si256(a, b);
         or(a: __m256i, b: __m256i) -> __m256i = _mm256_or_si256(a, b);
         xor(a: __m256i, b: __m256i) -> __m256i = _mm256_xor_si256(a, b);
@@ -301,6 +269,6 @@ table!(
     AVX2,
     "avx2",
     Avx2::assume(),
-    2,
+    8,
     [target_feature(enable = "avx2")]
 );

@@ -11,7 +11,15 @@ use std::rc::Rc;
 use mosaic_ir::{Dim, const_intrinsics};
 use mosaic_solver::{Formula, Model, Rational, Term};
 
-use crate::math::{Cx, Range, is_false, is_true};
+use crate::math::{Cx, LONGEST_INPUT, Range, is_false, is_true};
+use crate::prove::{Measure, UsedFont, widths_of};
+use letters::Widest;
+pub use letters::widest;
+
+mod letters;
+
+/// How wide a word of usual length is at most, in sizes of the font. That is about 20 letters.
+const USUAL_WORD: i64 = 10;
 
 /// A string.
 #[derive(Clone)]
@@ -280,6 +288,9 @@ pub struct Texts {
     mixed: u32,
     /// The widths in an example, by string, font, and how lines are left out.
     pub(crate) given: Option<Rc<GivenWidths>>,
+    /// Texts of the program are only as wide as this says, and words from outside have a usual length. For questions whose answer is only
+    /// good for finding an example.
+    pub(crate) usual: Option<Rc<dyn Measure>>,
 }
 
 /// Natural and least widths of strings in an example.
@@ -287,8 +298,17 @@ pub type GivenWidths = HashMap<(String, String, String), (Rational, Rational)>;
 
 impl Texts {
     /// A string from outside.
+    pub fn outside(&mut self, cx: &mut Cx, path: &str) -> Text {
+        self.any(cx, path, LONGEST_INPUT)
+    }
+
+    /// A string of which nothing is known.
     pub fn unknown(&mut self, cx: &mut Cx, path: &str) -> Text {
-        let count = cx.int(&format!("{path}.count"), Range::new(0, i64::from(i32::MAX)));
+        self.any(cx, path, i64::from(i32::MAX))
+    }
+
+    fn any(&mut self, cx: &mut Cx, path: &str, longest: i64) -> Text {
+        let count = cx.int(&format!("{path}.count"), Range::new(0, longest));
         self.unknown.push(Unknown {
             path: path.into(),
             count,
@@ -330,12 +350,16 @@ impl Texts {
             Key::Const(text) => (const_intrinsics::count(text) as i64).into(),
             Key::Unknown(id) => self.unknown[*id as usize].count.clone(),
             Key::Joined(parts) => parts.iter().map(|part| self.count_of(cx, part)).sum(),
-            Key::Number(..) => {
+            Key::Number(number, shown) => {
                 if let Some(known) = self.counts.get(key) {
                     return known.clone();
                 }
-                let why = cx.note("how many characters a number has");
-                let count = cx.loose_int(why, Range::new(1, 400));
+                let count = if *shown == Shown::Int {
+                    letters::digits(cx, number)
+                } else {
+                    let why = cx.note("how many characters a number has");
+                    cx.loose_int(why, Range::new(1, 400))
+                };
                 self.counts.insert(key.clone(), count.clone());
                 count
             }
@@ -366,6 +390,12 @@ impl Texts {
         let why = cx.note("how many lines the line breaks in a text make");
         let lines = cx.loose_int(why, Range::from(1));
         cx.fact(lines.le(&breaks + 1) & lines.ge(&breaks - merged));
+        if let Key::Unknown(_) = key {
+            // There is something after the last line break, or the break before it is the end.
+            let count = self.count_of(cx, key);
+            cx.fact(breaks.le(0) | lines.le(&breaks) | count.ge(&breaks + 1));
+            cx.usual.push(lines.eq(&breaks + 1));
+        }
         self.lines.insert(key.clone(), lines.clone());
         lines
     }
@@ -480,7 +510,7 @@ impl Texts {
 
     /// The name of a font. Equal names are equal fonts.
     pub fn font(&mut self, font: Font) -> Rc<str> {
-        let name: Rc<str> = font.name(|term| format!("{term:?}")).into();
+        let name: Rc<str> = font.name().into();
         self.fonts.entry(name.clone()).or_insert(font);
         name
     }
@@ -494,7 +524,7 @@ impl Texts {
                     family,
                     parts: font.parts.iter().map(|p| model.eval(p).into()).collect(),
                 };
-                font.name(|term| format!("{term:?}"))
+                font.name()
             }
             None => name.to_string(),
         }
@@ -566,6 +596,18 @@ impl Texts {
             self.widths.insert(id, widths.clone());
             return widths;
         }
+        if let (Some(measure), Key::Const(text)) = (&self.usual, key)
+            && let Some(font) = UsedFont::read(font)
+        {
+            let (natural, least) = widths_of(text, &font, &**measure);
+            let widths = Widths {
+                natural: natural.into(),
+                least: least.into(),
+            };
+            self.widths.insert(id.clone(), widths.clone());
+            self.listed.push(id);
+            return widths;
+        }
         let name = match key {
             Key::Const(text) => format!("width of {text:?}"),
             Key::Unknown(id) => format!("width of {}", self.path(*id)),
@@ -583,6 +625,13 @@ impl Texts {
             least
         };
         let widths = Widths { natural, least };
+        if self.usual.is_some()
+            && let Some(font) = self.fonts.get(font)
+        {
+            let longest = font.parts[0].clone() * USUAL_WORD;
+            cx.fact(widths.least.le(longest));
+        }
+        self.limit(cx, key, font, visible, &widths);
         if breaks {
             // Without line breaks it doesn't matter how many lines are shown.
             let other = self
@@ -601,6 +650,27 @@ impl Texts {
         self.widths.insert(id.clone(), widths.clone());
         self.listed.push(id);
         widths
+    }
+
+    /// Adds that a string isn't wider than its characters can be.
+    fn limit(&mut self, cx: &mut Cx, key: &Key, font: &Rc<str>, visible: &str, widths: &Widths) {
+        let Some(font) = self.fonts.get(font) else {
+            return;
+        };
+        let widest = Widest::new(cx, &font.parts);
+        // A text that is cut ends in one more character.
+        let is_cut = !visible.is_empty();
+        if let Key::Const(text) = key {
+            if let Some((line, word)) = widest.of_text(cx, text, is_cut) {
+                cx.fact(widths.natural.le(line) & widths.least.le(word));
+            }
+        } else if let Some(letters) = self.letters(cx, key) {
+            let mut most = widest.all(cx, &letters);
+            if is_cut {
+                most += widest.one();
+            }
+            cx.fact(widths.natural.le(most));
+        }
     }
 
     /// Every string whose width was asked for, with its font and how it is cut.
@@ -685,14 +755,19 @@ impl Texts {
 }
 
 impl Font {
-    fn name(&self, number: impl Fn(&Term) -> String) -> String {
+    /// Read by [`UsedFont::read`] if all its parts are known.
+    fn name(&self) -> String {
         use fmt::Write;
         let mut name = match &self.family {
             Key::Const(family) => family.to_string(),
             other => format!("{other:?}"),
         };
         for part in &self.parts {
-            write!(name, " {}", number(part)).expect("strings don't fail");
+            match part.as_constant() {
+                Some(number) => write!(name, " {number}"),
+                None => write!(name, " {part:?}"),
+            }
+            .expect("strings don't fail");
         }
         name
     }

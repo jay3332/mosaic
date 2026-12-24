@@ -1,18 +1,21 @@
-//! The grammar of the specification, run as it is written: a recognizer that says whether a text is a program, and a writer
-//! of random programs and texts that are almost programs.
+//! The grammar of the specification, run as it is written: a recognizer that says whether a text is
+//! a program, and a writer of random programs and texts that are almost programs.
 //!
-//! The productions are read from the chapters, so the recognizer changes with them. `spec/check_grammar.py` does the same;
-//! this one is fast enough for hundreds of thousands of texts.
+//! The productions are read from the chapters, so the recognizer changes with them.
+//! `spec/check_grammar.py` does the same; this one is fast enough for hundreds of thousands of
+//! texts.
 
 mod engine;
 mod lexer;
 mod notation;
 mod random;
+mod texts;
 
 pub use engine::Grammar;
 pub use lexer::{HARD, Kind, SYMBOLS, Token, Wrong, tokens};
 pub use notation::{Node, productions};
 pub use random::{Damage, Writer, damaged};
+pub use texts::Texts;
 
 /// The chapters of the specification, in their Typst source.
 pub const CHAPTERS: [&str; 20] = [
@@ -51,8 +54,17 @@ pub fn examples() -> Vec<String> {
             None => {}
             Some(_) if line.trim_start().starts_with("```") => {
                 let lines = block.take().expect("a block is open");
-                let indent = lines.iter().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start().len()).min();
-                all.push(lines.iter().map(|l| format!("{}\n", l.get(indent.unwrap_or(0)..).unwrap_or_default())).collect());
+                let indent = lines
+                    .iter()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| l.len() - l.trim_start().len())
+                    .min();
+                all.push(
+                    lines
+                        .iter()
+                        .map(|l| format!("{}\n", l.get(indent.unwrap_or(0)..).unwrap_or_default()))
+                        .collect(),
+                );
             }
             Some(lines) => lines.push(line),
         }

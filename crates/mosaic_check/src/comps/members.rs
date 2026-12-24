@@ -16,7 +16,7 @@ impl<'a> Checker<'a> {
         for id in (0..self.contexts.len()).map(|i| ContextId(i as u32)) {
             let place = self.contexts[id].ast;
             let ty = self.program.contexts[id].ty;
-            let at = place.ty.as_ref().map_or(place.name.span, |t| t.span);
+            let at = place.ty.span;
             self.no_view_inside(ty, at, "a context");
         }
         // What was made for functions while they were checked is complete.
@@ -117,9 +117,10 @@ impl<'a> Checker<'a> {
             at,
             format!("{what} can't hold a `View`, which belongs to the place where it is made"),
         );
-        self.report(diagnostic.note(
-            "keep what the view shows, and make the view from it where it is shown",
-        ));
+        self.report(
+            diagnostic
+                .note("keep what the view shows, and make the view from it where it is shown"),
+        );
     }
 
     /// Whether a `View` is a part of the values of a type. Functions only make one.
@@ -146,7 +147,9 @@ impl<'a> Checker<'a> {
             _ => {}
         }
         let mut found = false;
-        each_part(self.kind(ty), &mut |part| found = found || self.holds_view(part, seen));
+        each_part(self.kind(ty), &mut |part| {
+            found = found || self.holds_view(part, seen)
+        });
         found
     }
 }

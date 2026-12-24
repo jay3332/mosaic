@@ -3,7 +3,12 @@
 use super::*;
 
 impl<'p> Eval<'p> {
-    fn new_place(&mut self, inst: Option<PlaceId>, outer: Option<PlaceId>, scope: usize) -> PlaceId {
+    fn new_place(
+        &mut self,
+        inst: Option<PlaceId>,
+        outer: Option<PlaceId>,
+        scope: usize,
+    ) -> PlaceId {
         let id = self.screen.places.len();
         self.screen.places.push(Place {
             inst: inst.unwrap_or(id),
@@ -35,7 +40,13 @@ impl<'p> Eval<'p> {
     }
 
     fn new_reaction(&mut self, code: Code<'p>, at: PlaceId, target: Target) -> usize {
-        self.screen.reactions.push(Reaction { code, at, reads: Vec::new(), is_due: false, target });
+        self.screen.reactions.push(Reaction {
+            code,
+            at,
+            reads: Vec::new(),
+            is_due: false,
+            target,
+        });
         self.screen.reactions.len() - 1
     }
 
@@ -56,7 +67,14 @@ impl<'p> Eval<'p> {
                     if !holds {
                         f.vars.clear();
                     }
-                    Given::Branch(if holds { Some(0) } else { has_other.then_some(1) }, f.vars)
+                    Given::Branch(
+                        if holds {
+                            Some(0)
+                        } else {
+                            has_other.then_some(1)
+                        },
+                        f.vars,
+                    )
                 }
                 Code::Match(on, arms) => {
                     let on = this.eval(&mut f, on)?;
@@ -101,7 +119,9 @@ impl<'p> Eval<'p> {
             (Target::Cell(cell), Given::Value(value)) => {
                 self.set_cell(cell, value);
             }
-            (Target::Node(node, i), Given::Value(value)) => self.screen.nodes[node].values[i] = value,
+            (Target::Node(node, i), Given::Value(value)) => {
+                self.screen.nodes[node].values[i] = value
+            }
             (Target::Spot(spot), Given::Branch(branch, names)) => self.show(spot, branch, names)?,
             (Target::Spot(spot), Given::Items(items)) => self.show_items(spot, items)?,
             _ => panic!("view code that gives something else"),
@@ -109,19 +129,27 @@ impl<'p> Eval<'p> {
         Ok(())
     }
 
-    /// All members of a component or service: for an implementation, those of the service with its own instead.
+    /// All members of a component or service: for an implementation, those of the service with its
+    /// own instead.
     pub(super) fn members(&self, part: usize) -> Vec<&'p Member> {
         let p = self.program;
         let name = |m: &Member| match m {
-            Member::State(id, ..) | Member::Computed(id, ..) | Member::Load(id, ..) => Some(p.name(*id)),
+            Member::State(id, ..) | Member::Computed(id, ..) | Member::Load(id, ..) => {
+                Some(p.name(*id))
+            }
             Member::Func(f) => Some(p.name(p.funcs[*f].name)),
             _ => None,
         };
         let own = &p.parts[part].members;
-        let PartKind::Service(Some(of)) = p.parts[part].kind else { return own.iter().collect() };
+        let PartKind::Service(Some(of)) = p.parts[part].kind else {
+            return own.iter().collect();
+        };
         let mut all: Vec<&'p Member> = p.parts[of].members.iter().collect();
         for member in own {
-            match all.iter_mut().find(|m| name(m).is_some() && name(m) == name(member)) {
+            match all
+                .iter_mut()
+                .find(|m| name(m).is_some() && name(m) == name(member))
+            {
                 Some(place) => *place = member,
                 None => all.push(member),
             }
@@ -130,7 +158,12 @@ impl<'p> Eval<'p> {
     }
 
     /// "Creating an instance."
-    pub(super) fn create(&mut self, i: PlaceId, props: &'p [Prop], at: Option<PlaceId>) -> Result<(), Exit> {
+    pub(super) fn create(
+        &mut self,
+        i: PlaceId,
+        props: &'p [Prop],
+        at: Option<PlaceId>,
+    ) -> Result<(), Exit> {
         let part_id = self.instance(i).part;
         let part = self.part(part_id);
         for prop in props {
@@ -140,10 +173,13 @@ impl<'p> Eval<'p> {
             let code = match &prop.value {
                 PropValue::Value(e) => Code::Value(e),
                 PropValue::Bind(place) => {
-                    let event = bound_event(self.program, part_id, prop.prop).expect("the property can be bound");
+                    let event = bound_event(self.program, part_id, prop.prop)
+                        .expect("the property can be bound");
                     let at = at.expect("a bound place is in a component");
                     // The value is stored before a handler runs.
-                    self.instance(i).handlers.insert(0, (event, OnEvent::Store(place), at));
+                    self.instance(i)
+                        .handlers
+                        .insert(0, (event, OnEvent::Store(place), at));
                     Code::Place(place)
                 }
             };
@@ -153,18 +189,33 @@ impl<'p> Eval<'p> {
             self.instance(i).props.push(reaction);
         }
         // An implementation also has what it takes from the service.
-        let of = if let PartKind::Service(Some(of)) = part.kind { Some(self.part(of)) } else { None };
+        let of = if let PartKind::Service(Some(of)) = part.kind {
+            Some(self.part(of))
+        } else {
+            None
+        };
         for field in part.props.iter().chain(of.iter().flat_map(|of| &of.props)) {
             let name = field.name.expect("properties have names");
             if let Some(default) = &field.default
-                && self.screen.places[i].cells.iter().all(|(id, _)| self.program.name(*id) != self.program.name(name))
+                && self.screen.places[i]
+                    .cells
+                    .iter()
+                    .all(|(id, _)| self.program.name(*id) != self.program.name(name))
             {
                 let cell = self.new_computed(default, i);
                 self.screen.places[i].cells.push((name, cell));
             }
         }
-        let mut consumes: Vec<Used> = of.iter().flat_map(|of| of.consumes.iter().copied()).collect();
-        consumes.extend(part.consumes.iter().copied().filter(|used| of.is_none_or(|of| !of.consumes.contains(used))));
+        let mut consumes: Vec<Used> = of
+            .iter()
+            .flat_map(|of| of.consumes.iter().copied())
+            .collect();
+        consumes.extend(
+            part.consumes
+                .iter()
+                .copied()
+                .filter(|used| of.is_none_or(|of| !of.consumes.contains(used))),
+        );
         for used in &consumes {
             let scope = self.screen.places[i].scope;
             let link = self.connect(scope, *used)?;
@@ -181,7 +232,14 @@ impl<'p> Eval<'p> {
                     let cell = self.new_cell(Self::loading());
                     let last = self.new_cell(Value::None);
                     self.screen.places[i].cells.push((*id, cell));
-                    let load = Load { call, cell, last, is_asked: false, inputs: Vec::new(), run: None };
+                    let load = Load {
+                        call,
+                        cell,
+                        last,
+                        is_asked: false,
+                        inputs: Vec::new(),
+                        run: None,
+                    };
                     self.instance(i).loads.push(load);
                 }
                 _ => {}
@@ -203,8 +261,15 @@ impl<'p> Eval<'p> {
         for member in &members {
             if let Member::Watch(value, body) = member {
                 let reaction = self.new_reaction(Code::Value(value), i, Target::Cell(0));
-                let Given::Value(known) = self.evaluate(reaction)? else { panic!("a watched value") };
-                self.instance(i).watches.push(Watch { reaction, known, body, run: None });
+                let Given::Value(known) = self.evaluate(reaction)? else {
+                    panic!("a watched value")
+                };
+                self.instance(i).watches.push(Watch {
+                    reaction,
+                    known,
+                    body,
+                    run: None,
+                });
             }
         }
         if members.iter().any(|m| matches!(m, Member::Mount(_))) {
@@ -269,7 +334,11 @@ impl<'p> Eval<'p> {
                         self.screen.nodes[node].contents.push(made);
                     }
                 }
-                if decl.handlers.iter().any(|h| h.event == EventName::Library("appear")) {
+                if decl
+                    .handlers
+                    .iter()
+                    .any(|h| h.event == EventName::Library("appear"))
+                {
                     self.screen.fresh.push(Content::Node(node));
                 }
                 return Ok(Some(Content::Node(node)));
@@ -279,13 +348,20 @@ impl<'p> Eval<'p> {
                 let part = self.part(using.part);
                 let instance = self.instance(inst);
                 for handler in &using.handlers {
-                    let EventName::Own(event) = handler.event else { continue };
+                    let EventName::Own(event) = handler.event else {
+                        continue;
+                    };
                     instance.handlers.push((event, OnEvent::Run(handler), at));
                 }
-                if let (Some(views), Some(slot)) =
-                    (&using.children, part.props.iter().find(|p| p.ty == Type::View && p.default.is_none()))
-                {
-                    instance.slots.push((slot.name.expect("properties have names"), (views, at)));
+                if let (Some(views), Some(slot)) = (
+                    &using.children,
+                    part.props
+                        .iter()
+                        .find(|p| p.ty == Type::View && p.default.is_none()),
+                ) {
+                    instance
+                        .slots
+                        .push((slot.name.expect("properties have names"), (views, at)));
                 }
                 self.create(inst, &using.props, Some(at))?;
                 return Ok(Some(Content::Place(inst)));
@@ -295,18 +371,28 @@ impl<'p> Eval<'p> {
                 let entry = match value {
                     Provided::Value(value) => {
                         let cell = self.new_cell(Value::Unit);
-                        let reaction = self.new_reaction(Code::Value(value), at, Target::Cell(cell));
+                        let reaction =
+                            self.new_reaction(Code::Value(value), at, Target::Cell(cell));
                         self.react(reaction)?;
                         self.screen.spots[spot].reactions.push(reaction);
                         Entry::Context(cell)
                     }
                     Provided::Service(is, props) => {
-                        let provider = Provider { part: *is, props, at: Some(at), inst: None, spot: Some(spot) };
+                        let provider = Provider {
+                            part: *is,
+                            props,
+                            at: Some(at),
+                            inst: None,
+                            spot: Some(spot),
+                        };
                         self.screen.impls.push(provider);
                         Entry::Service(self.screen.impls.len() - 1)
                     }
                 };
-                self.screen.scopes.push(Scope { around: Some(scope), entries: vec![(*part, entry)] });
+                self.screen.scopes.push(Scope {
+                    around: Some(scope),
+                    entries: vec![(*part, entry)],
+                });
                 let inner = self.screen.scopes.len() - 1;
                 let block = self.new_block(at, inner);
                 self.screen.spots[spot].contents.push(block);
@@ -359,7 +445,12 @@ impl<'p> Eval<'p> {
         block
     }
 
-    fn make_block(&mut self, spot: usize, views: &'p [View], names: Names) -> Result<PlaceId, Exit> {
+    fn make_block(
+        &mut self,
+        spot: usize,
+        views: &'p [View],
+        names: Names,
+    ) -> Result<PlaceId, Exit> {
         let (at, scope) = (self.screen.spots[spot].at, self.screen.spots[spot].scope);
         let block = self.new_block(at, scope);
         for (id, value) in names {
@@ -397,7 +488,9 @@ impl<'p> Eval<'p> {
 
     /// Brings a `for` up to date.
     fn show_items(&mut self, spot: usize, items: Vec<(Value, Names)>) -> Result<(), Exit> {
-        let View::For(.., views) = self.screen.spots[spot].decl else { panic!("items of something else") };
+        let View::For(.., views) = self.screen.spots[spot].decl else {
+            panic!("items of something else")
+        };
         let mut keys: Vec<(Value, usize)> = Vec::new();
         for (key, _) in &items {
             let same = keys.iter().filter(|(k, _)| k.same_key(key)).count();
@@ -414,7 +507,10 @@ impl<'p> Eval<'p> {
         }
         let mut kept = vec![None; keys.len()];
         for (i, key) in keys.iter().enumerate() {
-            kept[i] = old_keys.iter().position(|k| is_same(k, key)).map(|at| old[at]);
+            kept[i] = old_keys
+                .iter()
+                .position(|k| is_same(k, key))
+                .map(|at| old[at]);
         }
         let mut blocks = Vec::new();
         for (kept, (_, names)) in kept.iter().zip(&items) {
@@ -437,12 +533,19 @@ impl<'p> Eval<'p> {
     fn set_names(&mut self, block: PlaceId, names: Names) -> Result<(), Exit> {
         for (id, value) in names {
             let cells = &self.screen.places[block].cells;
-            let cell = cells.iter().find(|(name, _)| *name == id).expect("the block has the name").1;
+            let cell = cells
+                .iter()
+                .find(|(name, _)| *name == id)
+                .expect("the block has the name")
+                .1;
             if self.set_cell(cell, value) {
                 for id in self.view_code(self.screen.places[block].inst) {
                     let reads = self.screen.reactions[id].reads.clone();
                     let is_direct = reads.iter().any(|(read, _)| *read == cell);
-                    if is_direct || self.is_stale(&reads)? && reads.iter().any(|(read, _)| self.follows(*read, cell)) {
+                    if is_direct
+                        || self.is_stale(&reads)?
+                            && reads.iter().any(|(read, _)| self.follows(*read, cell))
+                    {
                         self.screen.reactions[id].is_due = true;
                     }
                 }
@@ -475,7 +578,12 @@ impl<'p> Eval<'p> {
         let mut all = Vec::new();
         let screen = &self.screen;
         inside(screen, &screen.places[inst].contents, &mut all);
-        for block in &screen.places[inst].instance.as_ref().expect("an instance").blocks {
+        for block in &screen.places[inst]
+            .instance
+            .as_ref()
+            .expect("an instance")
+            .blocks
+        {
             inside(screen, &screen.places[*block].contents, &mut all);
         }
         all
@@ -486,9 +594,10 @@ impl<'p> Eval<'p> {
         let reactions = match x {
             Content::Node(node) => self.screen.nodes[node].reactions.clone(),
             Content::Spot(spot) => self.screen.spots[spot].reactions.clone(),
-            Content::Place(place) => {
-                self.screen.places[place].instance.as_ref().map_or(Vec::new(), |i| i.props.clone())
-            }
+            Content::Place(place) => self.screen.places[place]
+                .instance
+                .as_ref()
+                .map_or(Vec::new(), |i| i.props.clone()),
         };
         for reaction in reactions {
             if std::mem::take(&mut self.screen.reactions[reaction].is_due) {
@@ -513,7 +622,11 @@ impl<'p> Eval<'p> {
     pub(super) fn contents(&self, x: Content) -> Vec<Content> {
         match x {
             Content::Node(node) => self.screen.nodes[node].contents.clone(),
-            Content::Spot(spot) => self.screen.spots[spot].contents.iter().map(|p| Content::Place(*p)).collect(),
+            Content::Spot(spot) => self.screen.spots[spot]
+                .contents
+                .iter()
+                .map(|p| Content::Place(*p))
+                .collect(),
             Content::Place(place) => self.screen.places[place].contents.clone(),
         }
     }
@@ -557,7 +670,13 @@ impl<'p> Eval<'p> {
             self.node_event(node, "disappear", Vec::new())?;
         }
         if is_instance {
-            for task in self.instance(place).finished_mounts.clone().into_iter().rev() {
+            for task in self
+                .instance(place)
+                .finished_mounts
+                .clone()
+                .into_iter()
+                .rev()
+            {
                 self.run_kept(task)?;
             }
         } else {
@@ -575,8 +694,15 @@ impl<'p> Eval<'p> {
     }
 
     /// Runs the handlers of a node for an event of the library.
-    pub(super) fn node_event(&mut self, node: usize, event: &str, args: Vec<Value>) -> Result<(), Exit> {
-        let Shown::Node(decl) = self.screen.nodes[node].decl else { return Ok(()) };
+    pub(super) fn node_event(
+        &mut self,
+        node: usize,
+        event: &str,
+        args: Vec<Value>,
+    ) -> Result<(), Exit> {
+        let Shown::Node(decl) = self.screen.nodes[node].decl else {
+            return Ok(());
+        };
         let at = self.screen.nodes[node].at;
         if event == "change" {
             for (_, arg) in &decl.args {

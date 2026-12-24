@@ -1,0 +1,22 @@
+click #input
+type Buy milk
+click Add
+click #input
+type Call Ana
+key enter
+type Read
+key backspace
+key enter
+click "Buy milk"
+wait 1000
+tree
+click Open
+tree
+click Done
+click All
+click "Clear done"
+wait 1000
+tree
+resize 360x640@2
+click "Edit Call Ana"
+tree

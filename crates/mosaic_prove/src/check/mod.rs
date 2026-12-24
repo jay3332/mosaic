@@ -1,0 +1,351 @@
+//! What `mosaic check` says about the views of a program, as diagnostics.
+//!
+//! | Code | Asked of |
+//! |---|---|
+//! | `spec.refuted`, `spec.unknown`, `spec.contradiction` | Every `spec` |
+//! | the same with [`Options::strict`] | `fits(self)`, for widths from 320 to 7680 px, of every component without a `given` for its width |
+//! | `layout.overflow` | The same components otherwise. A warning, only if there is an example with texts of usual length |
+//! | `access.small_target` | Every call of a control of the library |
+//!
+//! `fits(self)` takes for granted here that whatever is passed to a component fits where the component puts it: whoever passes it is asked
+//! as well.
+
+mod place;
+mod strict;
+mod targets;
+mod words;
+
+use mosaic_base::{Diagnostic, Severity, SourceMap, Span};
+use mosaic_ir::{Code, CompId, Spec};
+
+use crate::answer::{Fact, Reason, Refutation, Verdict};
+use crate::fix::{Wanted, fixes};
+use crate::prove::{Assumed, Prover, SpecAnswer};
+pub(crate) use place::Places;
+use crate::spec::place_name;
+use strict::{Asked, WIDTHS, without};
+use words::{Words, px};
+
+/// What `fits(self)` takes for granted where nobody wrote a `spec`.
+const TO_FIT: Assumed = Assumed {
+    passed_fits: true,
+    usual_texts: false,
+};
+
+/// The most lines of a component that are reported.
+const MOST_CROWDED: usize = 4;
+
+/// What to look for.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// Everything has to fit.
+    pub strict: bool,
+    /// Look for changes that help, which takes a proof for each that is tried.
+    pub fixes: bool,
+    /// Warn about lines that can overflow.
+    pub overflow: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            strict: false,
+            fixes: true,
+            overflow: true,
+        }
+    }
+}
+
+/// Finds what is wrong with the components of a program.
+pub struct Checker<'a, 'p> {
+    prover: &'a Prover<'p>,
+    sources: &'a SourceMap,
+    options: Options,
+}
+
+impl<'a, 'p> Checker<'a, 'p> {
+    /// `sources` are the files that the spans of the program are about.
+    pub fn new(prover: &'a Prover<'p>, sources: &'a SourceMap, options: Options) -> Self {
+        Self {
+            prover,
+            sources,
+            options,
+        }
+    }
+
+    /// Checks every component that isn't part of the library.
+    pub fn program(&self) -> Vec<Diagnostic> {
+        let comps = self.prover.program.comps.indices();
+        let own = comps.filter(|comp| !self.is_library(*comp));
+        own.flat_map(|comp| self.component(comp)).collect()
+    }
+
+    /// Checks one component.
+    pub fn component(&self, comp: CompId) -> Vec<Diagnostic> {
+        let program = self.prover.program;
+        let specs = &program.comps[comp].specs;
+        let mut look = Look {
+            checker: self,
+            comp,
+            words: self.words(comp),
+            proved: Vec::new(),
+        };
+        let answers = self.prover.component(comp);
+        for (spec, answer) in specs.iter().zip(&answers) {
+            look.remember(spec, answer);
+        }
+        let mut all = Vec::new();
+        for (spec, answer) in specs.iter().zip(&answers) {
+            all.extend(look.spec(spec, answer));
+        }
+        if self.options.strict {
+            all.extend(look.fits());
+        } else if self.options.overflow {
+            all.extend(look.overflow());
+        }
+        let is_library = |comp| self.is_library(comp);
+        all.extend(targets::small_targets(program, comp, &is_library));
+        all
+    }
+
+    fn is_library(&self, comp: CompId) -> bool {
+        let span = self.prover.program.comps[comp].span;
+        self.sources.file(span.file).path.starts_with("std/")
+    }
+
+    fn words(&self, comp: CompId) -> Words<'a, 'p> {
+        Words {
+            program: self.prover.program,
+            sources: self.sources,
+            places: Places::new(self.prover, comp),
+        }
+    }
+
+}
+
+/// One component that is looked at.
+struct Look<'c, 'a, 'p> {
+    checker: &'c Checker<'a, 'p>,
+    comp: CompId,
+    words: Words<'a, 'p>,
+    /// Statements that are proved, with their conditions.
+    proved: Vec<(&'p [Code], &'p Code)>,
+}
+
+impl<'p> Look<'_, '_, 'p> {
+    fn remember(&mut self, spec: &'p Spec, answer: &SpecAnswer) {
+        if let SpecAnswer::Answers(answers) = answer {
+            for (answer, statement) in answers.iter().zip(&spec.asserts) {
+                if answer.verdict.is_proved() {
+                    self.proved.push((&spec.givens, statement));
+                }
+            }
+        }
+    }
+
+    /// Every statement that isn't proved.
+    fn spec(&self, spec: &Spec, answer: &SpecAnswer) -> Vec<Diagnostic> {
+        let answers = match answer {
+            SpecAnswer::Answers(answers) => answers,
+            SpecAnswer::Contradiction => return vec![self.contradiction(&spec.givens)],
+            SpecAnswer::Unknown(reasons) => {
+                let message = "it isn't known whether any input meets the conditions of this spec";
+                let found = Diagnostic::error("spec.unknown", spec.span, message);
+                return vec![self.words.reasons(found, reasons)];
+            }
+        };
+        let mut all = Vec::new();
+        for (answer, statement) in answers.iter().zip(&spec.asserts) {
+            match &answer.verdict {
+                Verdict::Proved(_) => {}
+                Verdict::Refuted(r) => {
+                    let found = self.words.refuted(statement, r);
+                    let assumed = Assumed::default();
+                    all.push(self.with_fixes(found, &spec.givens, statement, assumed, r));
+                }
+                Verdict::Unknown(reasons) => all.push(self.words.unknown(statement, reasons)),
+            }
+        }
+        all
+    }
+
+    /// Adds changes that make a statement right.
+    fn with_fixes(
+        &self,
+        mut found: Diagnostic,
+        givens: &[Code],
+        statement: &Code,
+        assumed: Assumed,
+        r: &Refutation,
+    ) -> Diagnostic {
+        if self.checker.options.fixes {
+            let wanted = Wanted {
+                comp: self.comp,
+                givens,
+                statement,
+                kept: &self.proved,
+                assumed,
+            };
+            let (prover, sources) = (self.checker.prover, self.checker.sources);
+            found.fixes = fixes(prover, sources, &wanted, &self.words.places, r);
+        }
+        found
+    }
+
+    /// Points at conditions that exclude each other, without those that have nothing to do with it.
+    fn contradiction(&self, givens: &[Code]) -> Diagnostic {
+        let mut needed: Vec<Code> = givens.to_vec();
+        for given in givens {
+            let mut others = needed.clone();
+            others.retain(|other| other.expr.span != given.expr.span);
+            if others.len() < needed.len() && self.excludes_all(&others) {
+                needed = others;
+            }
+        }
+        let span = needed.last().or(givens.last()).map(|given| given.expr.span);
+        let message = match needed.len() {
+            1 => "no input meets this condition, so nothing is checked",
+            _ => "no input meets these conditions together, so nothing is checked",
+        };
+        let mut found =
+            Diagnostic::error("spec.contradiction", span.unwrap_or_default(), message);
+        let others = needed.len().saturating_sub(1);
+        for given in &needed[..others] {
+            found = found.label(given.expr.span, "together with this one");
+        }
+        found
+    }
+
+    fn excludes_all(&self, givens: &[Code]) -> bool {
+        let mut case = self.checker.prover.case(self.comp, givens, 1);
+        case.machine.g.cx.solver.check().is_unsat()
+    }
+
+    /// Every line or other view out of which something sticks, with an example for each. The second part is why it isn't known whether there
+    /// are more.
+    fn crowded(&self, prover: &Prover<'_>, givens: &[Code], inside: &Code) -> Crowded {
+        let mut found = Crowded::default();
+        while found.places.len() < MOST_CROWDED {
+            match prover.statement(self.comp, givens, &without(inside, &found.places)) {
+                Verdict::Proved(_) => break,
+                Verdict::Unknown(reasons) => {
+                    found.open = Some(reasons);
+                    break;
+                }
+                Verdict::Refuted(r) => {
+                    let around = r.parts.iter().find_map(|part| match &part.fact {
+                        Fact::SticksOut(_, around, ..) => Places::find(&r.boxes, around),
+                        _ => None,
+                    });
+                    let place = around.map(|view| place_name(&view.path, view.span));
+                    found.examples.push(*r);
+                    // Without a place it would be the same again.
+                    let Some(place) = place else { break };
+                    found.places.push(place);
+                }
+            }
+        }
+        found
+    }
+
+    /// The diagnostics for what [`Look::crowded`] found. A change has to help one of them and to leave alone what isn't among them.
+    fn say_crowded(&self, givens: &[Code], inside: &Code, found: &Crowded) -> Vec<Diagnostic> {
+        let examples = found.examples.iter().enumerate();
+        let said = examples.map(|(at, r)| {
+            let mut others = found.places.clone();
+            if at < others.len() {
+                others.remove(at);
+            }
+            let said = at_view(self.words.refuted(inside, r));
+            self.with_fixes(said, givens, &without(inside, &others), TO_FIT, r)
+        });
+        said.collect()
+    }
+
+    /// Where the component has its name.
+    fn name_span(&self) -> Span {
+        let comp = &self.checker.prover.program.comps[self.comp];
+        let code = self.checker.sources.slice(comp.span);
+        let name = comp.name.as_str();
+        let at = code.find(name).map_or(0, |at| at as u32);
+        Span {
+            start: comp.span.start + at,
+            end: comp.span.start + at + name.len() as u32,
+            ..comp.span
+        }
+    }
+
+    /// `mosaic check --strict`
+    fn fits(&self) -> Vec<Diagnostic> {
+        let program = self.checker.prover.program;
+        let Some(asked) = Asked::of(program, self.comp) else {
+            return Vec::new();
+        };
+        let prover = self.checker.prover.assuming(TO_FIT);
+        let givens = &asked.givens;
+        let found = self.crowded(&prover, givens, &asked.inside);
+        let mut all = self.say_crowded(givens, &asked.inside, &found);
+        let mut open = found.open;
+        match prover.statement(self.comp, givens, &asked.whole) {
+            Verdict::Proved(_) => {}
+            Verdict::Refuted(r) => {
+                let said = at_view(self.words.refuted(&asked.whole, &r));
+                all.push(self.with_fixes(said, givens, &asked.whole, TO_FIT, &r));
+            }
+            Verdict::Unknown(reasons) => open = open.or(Some(reasons)),
+        }
+        if let Some(reasons) = open {
+            let comp = &program.comps[self.comp];
+            let message = format!("it isn't known whether everything in `{}` fits", comp.name);
+            let said = Diagnostic::error("spec.unknown", self.name_span(), message);
+            all.push(self.words.reasons(said, &reasons));
+        }
+        let [least, most] = WIDTHS.map(px);
+        let note = format!(
+            "`--strict` asks this for widths from {least} to {most}. A `given self.width in …` in a `spec` says what the component is made for"
+        );
+        all.into_iter().map(|said| said.note(note.clone())).collect()
+    }
+
+    /// The warnings for lines whose children need more space than there is, with texts of usual length.
+    fn overflow(&self) -> Vec<Diagnostic> {
+        let Some(asked) = Asked::of(self.checker.prover.program, self.comp) else {
+            return Vec::new();
+        };
+        let prover = self.checker.prover.assuming(Assumed {
+            usual_texts: true,
+            ..TO_FIT
+        });
+        let found = self.crowded(&prover, &asked.givens, &asked.in_line);
+        let mut all = self.say_crowded(&asked.givens, &asked.in_line, &found);
+        for said in &mut all {
+            said.code = "layout.overflow";
+            said.severity = Severity::Warning;
+        }
+        all
+    }
+}
+
+/// Views out of which something sticks.
+#[derive(Default)]
+struct Crowded {
+    /// Their names, see [`place_name`].
+    places: Vec<String>,
+    /// One for each, in the same order. The last one may be without a place.
+    examples: Vec<Refutation>,
+    open: Option<Vec<Reason>>,
+}
+
+/// Nobody wrote the statement, so the message is about the first view that it is about.
+fn at_view(mut found: Diagnostic) -> Diagnostic {
+    if found.labels.is_empty() {
+        return found;
+    }
+    let view = found.labels.remove(0);
+    found.span = view.span;
+    if !found.notes.iter().any(|note| note.starts_with(words::LINE)) {
+        let itself = view.message.replacen("this", "it", 1);
+        found.notes.insert(0, itself);
+    }
+    found
+}

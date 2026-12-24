@@ -1,0 +1,230 @@
+//! What a diagnostic means, with a wrong and a right example.
+
+use mosaic_base::diagnostic::closest;
+use mosaic_base::json::Json;
+use mosaic_base::{Severity, obj};
+use mosaic_check::codes::{self, Entry, files};
+
+use crate::answer::{Answer, Failure};
+use crate::format::NOT_FORMATTED;
+use crate::style::{Style, prose, table};
+
+/// Codes that the tools give, and the compiler doesn't.
+const OWN: &[Entry] = &[Entry {
+    code: NOT_FORMATTED,
+    severity: Severity::Warning,
+    title: "The file isn't formatted",
+    text: "`mosaic fmt --check` compares a file with its formatted form, which is the same for everybody. There is nothing to \
+           decide: `mosaic fmt` writes it. Editors do so when a file is saved.",
+    wrong: "const  a=1\n",
+    right: "const a = 1\n",
+}];
+
+/// Every code there is.
+pub fn all() -> impl Iterator<Item = &'static Entry> {
+    codes::all().chain(OWN)
+}
+
+/// An answer about codes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Explained {
+    /// One code.
+    One(&'static Entry),
+    /// All codes that belong to something, such as `type`, or all there are.
+    Many(Vec<&'static Entry>),
+}
+
+/// Explains a code: `type.mismatch`, also the way it stands in a message. The first part of codes gives all with it, and
+/// nothing gives all there are.
+pub fn explain(question: &str) -> Result<Explained, Failure> {
+    // `error[type.mismatch]: …` is what people copy.
+    let question = question.trim();
+    let code = match (question.find('['), question.find(']')) {
+        (Some(from), Some(to)) if from < to => &question[from + 1..to],
+        _ => question,
+    };
+    let code = code.to_lowercase();
+    if code.is_empty() {
+        let mut every: Vec<_> = all().collect();
+        every.sort_by_key(|entry| entry.code);
+        return Ok(Explained::Many(every));
+    }
+    if let Some(entry) = all().find(|entry| entry.code == code) {
+        return Ok(Explained::One(entry));
+    }
+    let area = code.trim_end_matches(['.', '*']);
+    let is_in = |entry: &&Entry| {
+        entry
+            .code
+            .strip_prefix(area)
+            .is_some_and(|rest| rest.starts_with('.'))
+    };
+    let mut found: Vec<_> = all().filter(is_in).collect();
+    if found.is_empty() {
+        // Without the first part, if there is only one that ends so.
+        let ending = format!(".{area}");
+        found = all()
+            .filter(|entry| entry.code.ends_with(&ending))
+            .collect();
+        if let [entry] = found[..] {
+            return Ok(Explained::One(entry));
+        }
+    }
+    if !found.is_empty() {
+        found.sort_by_key(|entry| entry.code);
+        return Ok(Explained::Many(found));
+    }
+    let failure = Failure::usage(format!("there is no code `{code}`"));
+    let areas = all().filter_map(|entry| entry.code.split('.').next());
+    Err(
+        match closest(&code, all().map(|entry| entry.code).chain(areas)) {
+            Some(name) => failure.hint(format!("Is it `mosaic explain {name}`?")),
+            None => failure.hint("`mosaic explain` without a code lists all of them."),
+        },
+    )
+}
+
+fn severity(entry: &Entry, style: Style) -> String {
+    let name = entry.severity.name();
+    match entry.severity {
+        Severity::Error => style.error(name),
+        Severity::Warning => style.warning(name),
+        _ => style.info(name),
+    }
+}
+
+/// Adds an example with a heading.
+fn example(heading: &str, example: &str, style: Style, out: &mut String) {
+    let files = files(example);
+    let is_one = files.len() == 1;
+    out.push_str(&format!("\n{heading}\n"));
+    for (name, text) in files {
+        if !is_one {
+            out.push_str(&format!("  {}\n", style.dim(name)));
+        }
+        for line in text.trim_matches('\n').lines() {
+            out.push_str(format!("  {line}").trim_end());
+            out.push('\n');
+        }
+    }
+}
+
+impl Answer for Explained {
+    fn text(&self, style: Style) -> String {
+        match self {
+            Self::One(entry) => {
+                let mut out = format!(
+                    "{}[{}]: {}\n\n{}\n",
+                    severity(entry, style),
+                    entry.code,
+                    style.bold(&prose(entry.title, Style::default())),
+                    style.wrap(&prose(entry.text, style), 0, 0)
+                );
+                example(&style.bad("wrong"), entry.wrong, style, &mut out);
+                example(&style.good("right"), entry.right, style, &mut out);
+                out
+            }
+            Self::Many(entries) => {
+                let rows = entries
+                    .iter()
+                    .map(|entry| (style.name(entry.code), prose(entry.title, style)));
+                let mut out = table(&rows.collect::<Vec<_>>(), style, 0);
+                if let Some(first) = entries.first() {
+                    let command = format!("mosaic explain {}", first.code);
+                    out.push_str(&format!("\n{} says more about it\n", style.name(&command)));
+                }
+                out
+            }
+        }
+    }
+
+    fn json(&self) -> Json {
+        match self {
+            Self::One(entry) => obj! {
+                "ok" => true,
+                "code" => entry.code,
+                "severity" => entry.severity.name(),
+                "title" => entry.title,
+                "text" => entry.text,
+                "wrong" => entry.wrong,
+                "right" => entry.right,
+            },
+            Self::Many(entries) => {
+                let codes = entries.iter().map(|entry| {
+                    obj! {
+                        "code" => entry.code,
+                        "severity" => entry.severity.name(),
+                        "title" => entry.title,
+                    }
+                });
+                obj! { "ok" => true, "codes" => Json::Arr(codes.collect()) }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_however_it_is_written() {
+        let code = |question| match explain(question).unwrap() {
+            Explained::One(entry) => entry.code,
+            Explained::Many(many) => panic!("{many:?}"),
+        };
+        for question in [
+            "type.mismatch",
+            " Type.Mismatch ",
+            "error[type.mismatch]: `a` needs `int`",
+        ] {
+            assert_eq!(code(question), "type.mismatch");
+        }
+        // The end is enough when only one code has it.
+        assert_eq!(code("not_callable"), "call.not_callable");
+        assert_eq!(code("format.style"), "format.style");
+    }
+
+    #[test]
+    fn many_codes() {
+        let codes = |question| match explain(question).unwrap() {
+            Explained::One(entry) => panic!("{entry:?}"),
+            Explained::Many(many) => many.iter().map(|entry| entry.code).collect::<Vec<_>>(),
+        };
+        assert!(codes("type").contains(&"type.mismatch"));
+        assert!(codes("type").iter().all(|code| code.starts_with("type.")));
+        assert_eq!(codes("").len(), all().count());
+        assert!(codes("").is_sorted());
+    }
+
+    #[test]
+    fn misspelled_codes() {
+        let failure = explain("type.mismach").unwrap_err();
+        assert_eq!(failure.hints, ["Is it `mosaic explain type.mismatch`?"]);
+        assert!(!explain("qqqqqq").unwrap_err().hints.is_empty());
+    }
+
+    #[test]
+    fn every_code_can_be_shown() {
+        for entry in all() {
+            let text = explain(entry.code).unwrap().text(Style::default());
+            assert!(
+                text.contains("\nwrong\n  ") && text.contains("\nright\n  "),
+                "{text}"
+            );
+            assert!(
+                !text.contains("# file:") && !text.contains("// file:"),
+                "{text}"
+            );
+        }
+    }
+
+    /// The examples of the codes here are right about them.
+    #[test]
+    fn own_examples_fit() {
+        for entry in OWN {
+            let codes = |text| crate::format::check_text("main.mos", text).problems.len();
+            assert_eq!((codes(entry.wrong), codes(entry.right)), (1, 0));
+        }
+    }
+}

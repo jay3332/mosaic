@@ -24,7 +24,8 @@ export const onInput = e => {
   const el = e.target;
   if (el._value === undefined) return;
   // What an input method composes is one edit, of which the program hears each text once.
-  if (!el._composing) el._old = el._value, el._told = undefined;
+  if (!el._composing) el._told = undefined;
+  if (!el._composing) el._old = el._value;                      //?LIMIT
   el._composing = e.isComposing;
   if (el._limit && !el._composing) limitField(el);              //?LIMIT
   if (el.value !== el._value && el.value !== el._told) turn(el._change, el._told = el.value, el);

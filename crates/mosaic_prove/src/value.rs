@@ -41,12 +41,27 @@ pub enum Value {
     Node(NodeId),
     /// A list of nodes of which it isn't known which are there.
     Nodes(Rc<crate::spec::NodeList>),
+    /// States and turns of a component, in a spec.
+    Time(Time),
     /// Something that isn't looked into, such as an image or a task. Equal numbers are the same thing.
     Opaque(u32),
     /// A value from outside that nobody has looked at.
     Later(Rc<Later>),
     /// The first if the condition holds, otherwise the second.
     Either(Rc<Choice>),
+}
+
+/// States and turns of a component. What the numbers mean is up to [`crate::spec::MoreFacts`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Time {
+    /// `self.states`
+    States,
+    /// `self.transitions`
+    Transitions,
+    /// A state.
+    State(u32),
+    /// A turn.
+    Transition(u32),
 }
 
 /// One of two values. See [`Value::Either`].
@@ -279,6 +294,7 @@ impl Value {
             (Self::Node(a), Self::Node(b)) => a == b,
             (Self::Nodes(a), Self::Nodes(b)) => Rc::ptr_eq(a, b),
             (Self::Opaque(a), Self::Opaque(b)) => a == b,
+            (Self::Time(a), Self::Time(b)) => a == b,
             (Self::Later(a), Self::Later(b)) => Rc::ptr_eq(a, b),
             (Self::Either(a), Self::Either(b)) => Rc::ptr_eq(a, b),
             _ => false,

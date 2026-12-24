@@ -2,7 +2,8 @@
 
 use mosaic_abi::{Interaction, NodeKind, PropId, Sticky};
 
-use super::program::{self, Made, Program};
+use super::made::{self, Made};
+use super::program::Program;
 use crate::node::{Content, Flags, bit};
 use crate::{Checks, ImageRef, NodeId, Scene};
 
@@ -221,7 +222,7 @@ pub(super) fn again(
     new.set_reduced_motion(scene.reduced_motion);
     new.set_system(scene.system);
     new.set_backdrop(scene.backdrop);
-    let own = new.define_style(program::window_style());
+    let own = new.define_style(made::window_style());
     new.add_layer(new.root(), own);
     let window = scene.window;
     new.resize(window.size, window.scale, window.insets);
@@ -240,7 +241,7 @@ pub(super) fn again(
             if made.items.is_some() {
                 return None;
             }
-            let node = program::put(&mut new, made, &program.styles, &program.themes);
+            let node = made::put(&mut new, made, &program.styles, &program.themes);
             same.push((child, node));
             if made.kind == Some(NodeKind::Layer) {
                 if matches!(scene.prop(child, PropId::Anchor), crate::Value::Enum(n)
@@ -353,8 +354,8 @@ pub(super) fn first_difference(a: &str, b: &str) -> String {
     format!("{}\nand not\n{}", near(a), near(b))
 }
 
-/// Whether there are boxes so large that not all of their pixels can be told apart: then it matters for the edges of
-/// what is turned which part of it is painted.
+/// Whether there are boxes so large that not all of their pixels can be told apart. Then it matters for the edges of
+/// what is turned which part of it is painted, and for sizes in which order numbers are added.
 pub(super) fn is_enormous(scene: &Scene) -> bool {
     scene.nodes.alive().any(|ix| {
         let r = scene.nodes[ix].rect();

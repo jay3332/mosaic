@@ -2,20 +2,21 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'color', 'json', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'router', 'canvas', 'arrange', 'service',
+  'stop', 'number', 'text', 'value', 'color', 'json', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'arrange', 'service', 'test', 'extern',
 ];
 
 /**
  * Property names that begin with these may be shortened, in the runtime and in generated code, the same way in both: `_` for the runtime's own, `$` for fields of
- * Mosaic structs, and for what generated code adds. All others belong to the browser. Some of the runtime's own are put on elements, so a short name must
- * not be one that elements have: no property of an element has one letter, except `x` and `y`, `r`, `d` and `z` of SVG shapes.
+ * Mosaic structs, and for what generated code adds. All others belong to the browser. Some of the runtime's own are put on elements, lists, sets and maps, so a
+ * short name must not be one of up to two letters and digits that these have. `tests/tree.page.js` asks the browser.
  */
 export const shortened = /^[_$]/;
-export const reserved = ['x', 'y', 'z', 'r', 'd'];
+export const reserved = 'x y z r d x1 x2 y1 y2 cx cy dx dy rx ry fx fy fr k1 k2 k3 k4 id as at ch'.split(' ');
 
 /** Parts of the program that a line ending in `//?NAME` belongs to. The line is left out when none of these is used. */
 export const parts = {
   SCOPE: 'contexts, services, or cells about the surroundings (`provide`, `service`, `follow`)',
+  THEME: 'code that reads values of the theme in force (`startThemes`)',
   TASKS: 'async functions (`start`)',
   WATCH: '`watch`, or `followHistory`',
   ASYNC: '`async computed`',
@@ -47,7 +48,7 @@ export const parts = {
   LONG: 'JSON that integers are read from (`readInt`, `readInt64`)',
   STEPS: '`increment`, `decrement`',
   DRAG: '`drag`',
-  CLAIM: 'gestures that call `claim`',
+  CLAIM: 'gestures',
   HOLD: '`long_press`, `context_menu`',
   TURNED: '`rotate`, `scale`, or a movement with `scale` or `rotate`, together with positions of `Pointer` or `Drag`',
   PRESS: 'DRAG, CLAIM or HOLD',

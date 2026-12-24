@@ -1,6 +1,6 @@
 //! Statements.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
@@ -173,7 +173,19 @@ impl<'a> Body<'_, 'a> {
                 });
                 false
             }
-            ast::StmtKind::Provide { .. } | ast::StmtKind::Expect(_) => {
+            ast::StmtKind::Provide { .. } => {
+                let word = Span::new(span.file, span.start, span.start + "provide".len() as u32);
+                self.report(
+                    Diagnostic::error(
+                        "view.statement",
+                        word,
+                        "`provide` is for the views in its block, and there are none here",
+                    )
+                    .note("code gets a service from its component: `provide` stands around the place where that is shown"),
+                );
+                false
+            }
+            ast::StmtKind::Expect(_) => {
                 self.later(span);
                 false
             }
@@ -474,10 +486,15 @@ impl<'a> Body<'_, 'a> {
                 _ => return,
             }
         }
+        let is_func = matches!(self.c.kind(value.ty), Ty::Func { .. });
         let mut diagnostic = Diagnostic::warning(
             "statement.unused",
             e.span,
-            "nothing uses this value, and making it does nothing else",
+            match &e.kind {
+                ast::ExprKind::Lambda(_) => "this makes a function, and nothing calls it",
+                _ if is_func => "this names a function, and doesn't call it",
+                _ => "nothing uses this value, and making it does nothing else",
+            },
         );
         diagnostic = match &e.kind {
             ast::ExprKind::Binary(ast::BinaryOp::Eq, a, b) => {
@@ -486,11 +503,16 @@ impl<'a> Body<'_, 'a> {
                 let sign = Span::new(e.span.file, between.start + at, between.start + at + 2);
                 diagnostic.fix(FixStatus::Likely, "assign the value with `=`", sign, "=")
             }
+            ast::ExprKind::Lambda(lambda) if lambda.params.is_empty() => {
+                let before = Span::new(e.span.file, e.span.start, lambda.body.span.start);
+                let title = "do it here, without a function";
+                diagnostic.fix(FixStatus::Likely, title, before, "")
+            }
+            ast::ExprKind::Lambda(_) => diagnostic,
             _ => match self.c.kind(value.ty) {
-                Ty::Func { params, .. }
-                    if params.is_empty() && !matches!(e.kind, ast::ExprKind::Lambda(_)) =>
-                {
-                    diagnostic.fix(FixStatus::Likely, "call it", e.span.at_end(), "()")
+                Ty::Func { params, .. } => {
+                    let params = params.clone();
+                    self.call_it(diagnostic, e.span, &params)
                 }
                 _ => diagnostic,
             },
@@ -502,6 +524,34 @@ impl<'a> Body<'_, 'a> {
                 .pending_unused
                 .push(PendingUnused { calls, diagnostic });
         }
+    }
+
+    /// Adds a fix that calls a function, if its arguments are evident: what the event brings, in a handler.
+    fn call_it(&self, diagnostic: Diagnostic, func: Span, params: &[TyId]) -> Diagnostic {
+        let mut edits = Vec::new();
+        let mut args = String::new();
+        if !params.is_empty() {
+            let brings = self.frames.last().and_then(|f| f.handler.as_ref());
+            let Some(brings) = brings.filter(|b| b.types.starts_with(params)) else {
+                return diagnostic;
+            };
+            let Some(names) = brings.names.get(..params.len()) else {
+                return diagnostic;
+            };
+            let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
+            args = names.join(", ");
+            if let Some(place) = brings.place {
+                edits.push(Edit {
+                    span: place,
+                    text: format!("({args})"),
+                });
+            }
+        }
+        edits.push(Edit {
+            span: func.at_end(),
+            text: format!("({args})"),
+        });
+        diagnostic.fix_edits(FixStatus::Likely, "call it", edits)
     }
 
     /// Something that was evaluated for what it does, with the type `void` or `never`.
@@ -583,6 +633,9 @@ impl<'a> Body<'_, 'a> {
 
     /// `this function`, `this lambda`, or the name.
     fn this_code(&self) -> String {
+        if self.frames.last().is_some_and(|f| f.handler.is_some()) {
+            return "a handler".into();
+        }
         if self.frames.len() > 1 {
             return "this lambda".into();
         }

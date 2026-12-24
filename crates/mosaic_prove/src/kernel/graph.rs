@@ -20,6 +20,8 @@ pub(crate) enum Range {
 pub(crate) struct Graph {
     ops: Vec<Op>,
     ranges: Vec<Range>,
+    /// Bits that can be ones, of the number in 128 bits with a sign.
+    may: Vec<u128>,
     known: HashMap<Op, Id>,
     /// The ranges of the inputs.
     pub inputs: Vec<Range>,
@@ -85,6 +87,30 @@ impl Graph {
         self.push(Op::Input(self.inputs.len() as u32 - 1))
     }
 
+    /// Says that an input is always in a smaller range. Nothing may have been made of it yet.
+    pub fn narrow_input(&mut self, id: Id, (least, most): (i128, i128)) {
+        let Op::Input(input) = self.op(id) else {
+            unreachable!("only inputs are narrowed");
+        };
+        self.inputs[input as usize] = Range::Int(least, most);
+        self.ranges[id.index()] = Range::Int(least, most);
+        self.may[id.index()] = ones(self.ranges[id.index()]);
+    }
+
+    /// Says that a node is never outside of a range, where that is known from something else than its operands.
+    pub fn narrow(&mut self, id: Id, (least, most): (i128, i128)) {
+        if let Range::Int(known_least, known_most) = self.range(id) {
+            let range = Range::Int(least.max(known_least), most.min(known_most));
+            self.ranges[id.index()] = range;
+            self.may[id.index()] &= ones(range);
+        }
+    }
+
+    /// Bits that can be ones, of the number in 128 bits with a sign.
+    pub fn may(&self, id: Id) -> u128 {
+        self.may[id.index()]
+    }
+
     /// The node of an operation, as it is. The other functions simplify more.
     pub fn push(&mut self, op: Op) -> Id {
         if let Some(id) = self.known.get(&op) {
@@ -101,7 +127,9 @@ impl Graph {
             return self.scalar(value);
         }
         let id = Id(self.ops.len() as u32);
-        self.ranges.push(self.range_of(op));
+        let range = self.range_of(op);
+        self.may.push(self.may_of(op, range));
+        self.ranges.push(range);
         self.ops.push(op);
         self.known.insert(op, id);
         id
@@ -256,6 +284,39 @@ impl Graph {
         Range::Int(least, most)
     }
 
+    fn may_of(&self, op: Op, range: Range) -> u128 {
+        let may = |id: Id| self.may(id);
+        let kept = |bits: Bits, may: u128| {
+            let mask = Bits::unsigned(bits.count).range().1 as u128;
+            // A sign goes into all bits above.
+            if bits.is_signed && may >> (bits.count - 1) & 1 != 0 {
+                u128::MAX
+            } else {
+                may & mask
+            }
+        };
+        let own = match op {
+            Op::Int(value) => value as u128,
+            Op::BitAnd(a, b) => may(a) & may(b),
+            Op::BitOr(a, b) | Op::BitXor(a, b) => may(a) | may(b),
+            Op::Add(a, b) if may(a) & may(b) == 0 => may(a) | may(b),
+            Op::If(_, a, b) if range != Range::Real => may(a) | may(b),
+            Op::Min(a, b) | Op::Max(a, b) => may(a) | may(b),
+            Op::Wrap(a, bits) => kept(bits, may(a)),
+            Op::Shl(a, by, bits) => match self.known_int(by) {
+                Some(by) => kept(bits, may(a) << amount(by)),
+                None => u128::MAX,
+            },
+            // The highest bit is the sign, which is kept.
+            Op::Shr(a, by) => match self.known_int(by) {
+                Some(by) => (may(a) as i128 >> amount(by)) as u128,
+                None => u128::MAX,
+            },
+            _ => u128::MAX,
+        };
+        own & ones(range)
+    }
+
     /// Whether [`Graph::mul`] can be used.
     pub fn has_product(&self, a: Id, b: Id) -> bool {
         product(self.bounds(a), self.bounds(b)).is_some()
@@ -297,9 +358,10 @@ impl Graph {
                 Some(0) => return x,
                 Some(-1) => return y,
                 // All bits that the other one can have.
-                Some(mask) if self.bounds(y).0 >= 0 && mask & self.ones(y) == self.ones(y) => {
+                Some(mask) if self.may(y) != u128::MAX && self.may(y) & !(mask as u128) == 0 => {
                     return y;
                 }
+                Some(mask) if self.may(y) & mask as u128 == 0 => return self.int(0),
                 _ => {}
             }
             if self.is_truth(a) && self.is_truth(b) {
@@ -402,11 +464,6 @@ impl Graph {
         matches!(self.range(a), Range::Int(least, most) if least >= 0 && most <= 1)
     }
 
-    /// All bits up to the highest one that a number from 0 up can have.
-    fn ones(&self, a: Id) -> i128 {
-        filled(self.bounds(a).1)
-    }
-
     pub fn wrap(&mut self, a: Id, bits: Bits) -> Id {
         let ((least, most), (a_least, a_most)) = (bits.range(), self.bounds(a));
         if a_least >= least && a_most <= most {
@@ -436,14 +493,24 @@ impl Graph {
     }
 
     pub fn div(&mut self, a: Id, b: Id) -> Id {
-        if self.known_int(b) == Some(1) {
-            return a;
+        match self.known_int(b) {
+            Some(1) => a,
+            Some(value) if self.bounds(a).0 >= 0 && is_power(value) => {
+                let by = self.int(value.trailing_zeros().into());
+                self.shr(a, by)
+            }
+            _ => self.push(Op::Div(a, b)),
         }
-        self.push(Op::Div(a, b))
     }
 
     pub fn rem(&mut self, a: Id, b: Id) -> Id {
-        self.push(Op::Rem(a, b))
+        match self.known_int(b) {
+            Some(value) if self.bounds(a).0 >= 0 && is_power(value) => {
+                let mask = self.int(value - 1);
+                self.and(a, mask)
+            }
+            _ => self.push(Op::Rem(a, b)),
+        }
     }
 
     pub fn min(&mut self, a: Id, b: Id) -> Id {
@@ -453,7 +520,34 @@ impl Graph {
         } else if b_most <= a_least {
             b
         } else {
+            if let Some((inner, both)) = self.nested(a, b, |op| match op {
+                Op::Min(p, q) => Some((p, q)),
+                _ => None,
+            }) {
+                let limit = self.int(both.0.min(both.1));
+                return self.min(inner, limit);
+            }
             self.push(Op::Min(a.min(b), a.max(b)))
+        }
+    }
+
+    /// `op(x, c)` and `d`, in either order, as `x` and the two constants.
+    fn nested(
+        &self,
+        a: Id,
+        b: Id,
+        parts: impl Fn(Op) -> Option<(Id, Id)>,
+    ) -> Option<(Id, (i128, i128))> {
+        let (outer, inner) = match (self.known_int(a), self.known_int(b)) {
+            (Some(value), None) => (value, b),
+            (None, Some(value)) => (value, a),
+            _ => return None,
+        };
+        let (p, q) = parts(self.op(inner))?;
+        match (self.known_int(p), self.known_int(q)) {
+            (Some(value), None) => Some((q, (value, outer))),
+            (None, Some(value)) => Some((p, (value, outer))),
+            _ => None,
         }
     }
 
@@ -464,6 +558,23 @@ impl Graph {
         } else if b_least >= a_most {
             b
         } else {
+            if let Some((inner, both)) = self.nested(a, b, |op| match op {
+                Op::Max(p, q) => Some((p, q)),
+                _ => None,
+            }) {
+                let limit = self.int(both.0.max(both.1));
+                return self.max(inner, limit);
+            }
+            // `max(min(x, high), low)` is `min(max(x, low), high)`.
+            if let Some((inner, (high, low))) = self.nested(a, b, |op| match op {
+                Op::Min(p, q) => Some((p, q)),
+                _ => None,
+            }) && low <= high
+            {
+                let (low, high) = (self.int(low), self.int(high));
+                let above = self.max(inner, low);
+                return self.min(above, high);
+            }
             self.push(Op::Max(a.min(b), a.max(b)))
         }
     }
@@ -566,6 +677,8 @@ impl Graph {
             Op::Single(_) | Op::ToSingle(_) => a,
             // Small integers are the same in both types.
             Op::ToReal(from) if fits_single(self.bounds(from)) => a,
+            // It is exact as a `float`, so it is only rounded once.
+            Op::ToReal(from) if fits_double(self.bounds(from)) => self.push(Op::ToSingle(from)),
             _ => self.push(Op::Single(a)),
         }
     }
@@ -624,6 +737,18 @@ impl Graph {
     }
 }
 
+fn is_power(value: i128) -> bool {
+    value > 0 && value & (value - 1) == 0
+}
+
+/// Bits that numbers of a range can have. All of them, if there are negative ones.
+fn ones(range: Range) -> u128 {
+    match range {
+        Range::Int(least, most) if least >= 0 => filled(most) as u128,
+        _ => u128::MAX,
+    }
+}
+
 /// All bits up to the highest one of a number from 0 up.
 pub(crate) fn filled(value: i128) -> i128 {
     debug_assert!(value >= 0);
@@ -644,6 +769,11 @@ pub(crate) fn product((a, b): (i128, i128), (c, d): (i128, i128)) -> Option<(i12
         *x = x.checked_mul(y).filter(|p| (-limit..=limit).contains(p))?;
     }
     Some((*all.iter().min()?, *all.iter().max()?))
+}
+
+/// Whether all integers in a range are `float`s.
+fn fits_double((least, most): (i128, i128)) -> bool {
+    least >= -(1 << 53) && most <= 1 << 53
 }
 
 /// Whether all integers in a range are `float32`s.

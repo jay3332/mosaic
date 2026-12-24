@@ -1,0 +1,31 @@
+//! What the site tells. Add an article, and it gets its page and its place in the list by itself.
+
+export struct Article {
+  /// The last part of its address.
+  id: string
+  title: string
+  summary: string
+  /// One string for each paragraph.
+  text: List<string>
+}
+
+export const articles: List<Article> = [
+  Article(
+    id: "autumn",
+    title: "Why leaves turn yellow",
+    summary: "The color was there all summer",
+    text: [
+      "Leaves are green because of chlorophyll, which catches sunlight. A tree makes new chlorophyll all summer long, since light wears it out.",
+      "When days get short, the tree stops. The green fades, and the yellow that was behind it all the time comes out.",
+    ],
+  ),
+  Article(
+    id: "thunder",
+    title: "How far away is the storm?",
+    summary: "All you need is to count to three",
+    text: [
+      "You see lightning at once, but thunder needs about three seconds for each kilometer.",
+      "So count the seconds between the two and divide by three. Six seconds are two kilometers.",
+    ],
+  ),
+]

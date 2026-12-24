@@ -2,12 +2,13 @@
 
 mod example;
 mod question;
+mod samples;
 mod search;
 
 use std::rc::Rc;
 
 use mosaic_ir::{Code, CompId, Program};
-use mosaic_solver::{Formula, Outcome, Proof, Rational};
+use mosaic_solver::{Formula, Outcome, Rational};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
@@ -16,33 +17,41 @@ use crate::math::{Cx, is_false};
 use crate::scene::Names;
 use crate::scope::Scope;
 use crate::spec::{MOST_AT_ONCE, MoreFacts};
+use crate::states::{Explored, is_about_states};
 pub use question::Question;
+pub(crate) use samples::widths_of;
+pub use samples::{Measure, UsedFont, UsualFont};
 
 /// How far off a length may be for a statement to count as proved, in px: twice what the engine may be off.
-fn slack_to_prove() -> Rational {
+pub(crate) fn slack_to_prove() -> Rational {
     Rational::new(1, 32)
 }
 
 /// How far off a length has to be for a statement to count as wrong, in px.
-fn slack_to_refute() -> Rational {
+pub(crate) fn slack_to_refute() -> Rational {
     Rational::new(1, 16)
 }
 
 /// How precisely an example has to meet the conditions of a `spec`, in px.
-fn slack_of_givens() -> Rational {
+pub(crate) fn slack_of_givens() -> Rational {
     Rational::new(1, 64)
 }
 
 /// The most reasons that an unknown answer names.
 const MOST_REASONS: usize = 4;
 
+/// The most parts into which a statement is taken apart.
+const MOST_PARTS: usize = 200;
+
 /// How hard to try, and what else is known.
 #[derive(Clone)]
 pub struct Options {
     /// Steps that the solver may take for one question. The same number always gives the same answer.
     pub steps: u64,
-    /// The state graph, or whatever else knows more than the view says.
+    /// Whatever else is known, for all statements that aren't about time.
     pub more: Option<Rc<dyn MoreFacts>>,
+    /// Says how wide the strings of examples are. An example is right whatever this says: it decides which string is shown.
+    pub measure: Rc<dyn Measure>,
 }
 
 impl Default for Options {
@@ -50,6 +59,7 @@ impl Default for Options {
         Self {
             steps: 2_000_000,
             more: None,
+            measure: Rc::new(UsualFont),
         }
     }
 }
@@ -60,7 +70,19 @@ pub struct Prover<'p> {
     pub program: &'p Program,
     /// How hard to try.
     pub options: Options,
-    names: Rc<Names>,
+    pub(crate) names: Rc<Names>,
+    /// What an answer may take for granted.
+    assumed: Assumed,
+}
+
+/// Restrictions of the runs that an answer is about.
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct Assumed {
+    /// What a component gets as `children` fits where the component puts it.
+    pub passed_fits: bool,
+    /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
+    /// is for finding examples that a person takes seriously.
+    pub usual_texts: bool,
 }
 
 /// The answers to a `spec`.
@@ -82,14 +104,25 @@ pub struct Case<'p> {
     pub scope: Scope,
 }
 
+/// What was worked out for the statements of a `spec`, since the next one may need it too.
+#[derive(Default)]
+struct Shared<'s, 'p> {
+    /// The component, by how many items of a list can be talked about at once.
+    cases: Vec<Option<Case<'p>>>,
+    /// All statements of the `spec`.
+    statements: Vec<&'s Code>,
+    /// What the component can do, as far as these statements care.
+    explored: Option<Explored<'p>>,
+}
+
 /// A statement as a question to the solver.
-struct Asked {
+pub(crate) struct Asked {
     /// It holds, and its code doesn't stop.
-    holds: Formula,
+    pub holds: Formula,
     /// Its code does something that the model doesn't follow.
     outside: Vec<Issue>,
     /// How many items of a list it is about.
-    needs: usize,
+    pub needs: usize,
 }
 
 impl<'p> Prover<'p> {
@@ -99,7 +132,23 @@ impl<'p> Prover<'p> {
             program,
             options: Options::default(),
             names: Rc::new(Names::new(program)),
+            assumed: Assumed::default(),
         }
+    }
+
+    /// The same, about fewer runs.
+    pub(crate) fn assuming(&self, assumed: Assumed) -> Self {
+        Self {
+            program: self.program,
+            options: self.options.clone(),
+            names: self.names.clone(),
+            assumed,
+        }
+    }
+
+    /// What the views of the program are called.
+    pub(crate) fn names(&self) -> &Names {
+        &self.names
     }
 
     /// Decides every statement of every `spec` of a component.
@@ -111,9 +160,12 @@ impl<'p> Prover<'p> {
     /// Decides the statements of a `spec`.
     pub fn spec(&self, comp: CompId, index: usize) -> SpecAnswer {
         let spec = &self.program.comps[comp].specs[index];
-        let mut cases: Vec<Option<Case<'p>>> = Vec::new();
-        cases.resize_with(MOST_AT_ONCE + 1, || None);
-        let first = cases[1].insert(self.case(comp, &spec.givens, 1));
+        let mut shared = Shared {
+            statements: spec.asserts.iter().collect(),
+            ..Shared::default()
+        };
+        shared.cases.resize_with(MOST_AT_ONCE + 1, || None);
+        let first = shared.cases[1].insert(self.case(comp, &spec.givens, 1));
         match first.machine.g.cx.solver.check() {
             Outcome::Sat(_) => {}
             Outcome::Unsat(_) => return SpecAnswer::Contradiction,
@@ -130,7 +182,7 @@ impl<'p> Prover<'p> {
             spec: index,
             index: at,
             span: statement.expr.span,
-            verdict: self.decide(comp, &spec.givens, statement, &mut cases),
+            verdict: self.decide(comp, &spec.givens, statement, &mut shared),
         });
         SpecAnswer::Answers(answers.collect())
     }
@@ -138,7 +190,35 @@ impl<'p> Prover<'p> {
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:
     /// tools ask their own ones here.
     pub fn statement(&self, comp: CompId, givens: &[Code], statement: &Code) -> Verdict {
-        self.decide(comp, givens, statement, &mut Vec::new())
+        let mut shared = Shared {
+            statements: vec![statement],
+            ..Shared::default()
+        };
+        self.decide(comp, givens, statement, &mut shared)
+    }
+
+    /// Whether a statement is proved, without looking for an example if it isn't.
+    pub(crate) fn proves(&self, comp: CompId, givens: &[Code], statement: &Code) -> bool {
+        let mut at_once = 1;
+        while !is_about_states(self.program, &statement.expr) {
+            let mut case = self.case(comp, givens, at_once);
+            let asked = case.ask(statement, &slack_to_prove());
+            if asked.needs > MOST_AT_ONCE {
+                return false;
+            }
+            if asked.needs > at_once {
+                at_once = asked.needs;
+                continue;
+            }
+            if self.prove(&mut case, &asked).is_ok() {
+                return true;
+            }
+            if case.machine.changing.is_empty() {
+                return false;
+            }
+            break;
+        }
+        self.statement(comp, givens, statement).is_proved()
     }
 
     /// Makes a component with inputs that meet the conditions. `at_once` is how many items of a list can be talked about at the same time.
@@ -153,13 +233,38 @@ impl<'p> Prover<'p> {
         at_once: usize,
         limits: Limits,
     ) -> Case<'p> {
+        self.case_with(comp, givens, at_once, limits, false)
+    }
+
+    /// Makes a component for the state graph. `may_stop` says that code of its view may stop, which usually only counts in states where it
+    /// doesn't.
+    pub(crate) fn case_that(&self, comp: CompId, givens: &[Code], may_stop: bool) -> Case<'p> {
+        self.case_with(comp, givens, 1, Limits::default(), may_stop)
+    }
+
+    fn case_with(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        at_once: usize,
+        limits: Limits,
+        may_stop: bool,
+    ) -> Case<'p> {
         let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
+        machine.scene.may_stop = may_stop;
         machine.limits = limits;
         machine.limit_solver(self.options.steps);
         machine.more_facts.clone_from(&self.options.more);
         machine.scene.names = self.names.clone();
         machine.scene.singled_out = at_once;
+        if self.assumed.usual_texts {
+            machine.texts.usual = Some(self.options.measure.clone());
+        }
         let scope = machine.show(comp);
+        if self.assumed.passed_fits {
+            let fits = machine.passed_fits();
+            machine.g.cx.fact(fits);
+        }
         if let Some(more) = &self.options.more {
             let always = more.always(&mut machine, &scope);
             machine.g.cx.fact(always);
@@ -181,6 +286,34 @@ impl<'p> Prover<'p> {
     }
 
     fn decide(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        shared: &mut Shared<'_, 'p>,
+    ) -> Verdict {
+        let Shared {
+            cases,
+            statements,
+            explored,
+        } = shared;
+        let explore = || self.explore(comp, givens, statements);
+        if is_about_states(self.program, &statement.expr) {
+            return self.over_time(comp, statement, explored.get_or_insert_with(explore));
+        }
+        let answer = self.decide_as_it_is(comp, givens, statement, cases);
+        let has_states = |case: &Case<'_>| !case.machine.changing.is_empty();
+        if !matches!(answer, Verdict::Unknown(_)) || !cases.iter().flatten().any(has_states) {
+            return answer;
+        }
+        // Does it hold in the states that the component gets into?
+        let explored = explored.get_or_insert_with(explore);
+        let later = self.in_later_states(comp, givens, statement, explored);
+        later.unwrap_or(answer)
+    }
+
+    /// Decides a statement about any state, whether the component gets into it or not.
+    fn decide_as_it_is(
         &self,
         comp: CompId,
         givens: &[Code],
@@ -213,7 +346,8 @@ impl<'p> Prover<'p> {
     }
 
     /// Whether a statement always holds. `Err(None)` if there is a case where it doesn't.
-    fn prove(&self, case: &mut Case<'p>, asked: &Asked) -> Result<Stats, Option<Vec<Reason>>> {
+    pub(crate) fn prove(
+        &self, case: &mut Case<'p>, asked: &Asked) -> Result<Stats, Option<Vec<Reason>>> {
         let too_hard = || {
             Some(vec![Reason {
                 span: case_span(asked),
@@ -225,10 +359,26 @@ impl<'p> Prover<'p> {
         let outside: Vec<_> = outside.collect();
         let any = Formula::or(outside.iter().map(|issue| issue.when.clone()));
         let goal = asked.holds.clone() & !&any;
-        match cx.prove(&goal) {
-            Outcome::Unsat(proof) => return Ok(stats(cx, &proof)),
-            Outcome::Unknown(_) => return Err(too_hard()),
-            Outcome::Sat(_) => {}
+        let mut steps = 0;
+        let mut is_too_hard = false;
+        let mut is_wrong = false;
+        // Many small questions are easier than a large one.
+        for part in parts_of(&goal) {
+            match cx.prove(&part) {
+                Outcome::Unsat(proof) => steps += proof.len(),
+                Outcome::Unknown(_) => is_too_hard = true,
+                Outcome::Sat(_) => {
+                    is_wrong = true;
+                    break;
+                }
+            }
+        }
+        if !is_wrong {
+            return if is_too_hard {
+                Err(too_hard())
+            } else {
+                Ok(stats(cx, steps))
+            };
         }
         if is_false(&any) {
             return Err(None);
@@ -252,12 +402,52 @@ impl<'p> Prover<'p> {
     }
 }
 
-fn stats(cx: &Cx, proof: &Proof) -> Stats {
+/// Conditions that all hold if and only if this one does.
+fn parts_of(goal: &Formula) -> Vec<Formula> {
+    let mut parts = Vec::new();
+    let mut left = vec![(Formula::FALSE, goal.clone())];
+    // `other | …` is what is left to look at, the first one last.
+    while let Some((other, goal)) = left.pop() {
+        let is_enough = parts.len() + left.len() >= MOST_PARTS;
+        match &goal {
+            Formula::And(all) if !is_enough => {
+                let all = all.iter().rev();
+                left.extend(all.map(|part| (other.clone(), part.clone())));
+            }
+            Formula::Not(inner) if !is_enough && matches!(**inner, Formula::Or(_)) => {
+                let Formula::Or(all) = &**inner else {
+                    unreachable!("it was looked at")
+                };
+                left.extend(all.iter().rev().map(|part| (other.clone(), !part)));
+            }
+            Formula::Or(any) if !is_enough => {
+                let is_split = |part: &Formula| match part {
+                    Formula::And(_) => true,
+                    Formula::Not(inner) => matches!(**inner, Formula::Or(_)),
+                    _ => false,
+                };
+                // If there is more than one, the number of parts would be a product.
+                let mut large = any.iter().filter(|part| is_split(part));
+                match (large.next(), large.next()) {
+                    (Some(one), None) => {
+                        let rest = any.iter().filter(|part| !is_split(part)).cloned();
+                        left.push((Formula::or(rest.chain([other])), one.clone()));
+                    }
+                    _ => parts.push(other | goal),
+                }
+            }
+            _ => parts.push(other | goal),
+        }
+    }
+    parts
+}
+
+pub(crate) fn stats(cx: &Cx, steps: usize) -> Stats {
     let vars = cx.solver.vars();
     Stats {
         variables: vars.numbers().len() + vars.bools().len(),
         facts: cx.solver.facts().len(),
-        steps: proof.len(),
+        steps,
     }
 }
 
@@ -276,7 +466,7 @@ fn reason_of(issue: &Issue) -> Reason {
 
 impl Case<'_> {
     /// Turns a statement into a formula.
-    fn ask(&mut self, statement: &Code, slack: &Rational) -> Asked {
+    pub(crate) fn ask(&mut self, statement: &Code, slack: &Rational) -> Asked {
         let scope = self.scope.clone();
         let m = &mut self.machine;
         m.reset_steps();

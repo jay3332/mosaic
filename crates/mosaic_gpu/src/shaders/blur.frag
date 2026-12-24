@@ -24,6 +24,19 @@ void main() {
   result = vec4(0);
   int n = int(u[3].y);
   if (n > 0) {
+    float h = float(n);
+    if (u[3].x > 0. && any(lessThan(min(p - u[2].xy, u[2].zw - p), vec2(h)))) {
+      // The average of what is inside.
+      float all = 0.;
+      for (int i = 0; i < 4 * n * n; i++) {
+        vec2 q = p + vec2(i % (2 * n), i / (2 * n)) - h + .5;
+        vec2 k = clamp(min(q - u[2].xy, u[2].zw - q) + .5, 0., 1.);
+        result += k.x * k.y * textureLod(t3, q / vec2(textureSize(t3, 0)), 0.);
+        all += k.x * k.y;
+      }
+      result /= max(all, 1e-3);
+      return;
+    }
     for (int i = 0; i < n * n; i++)
       result += at(p + vec2(2 * (i % n) - n + 1, 2 * (i / n) - n + 1));
     result /= float(n * n);

@@ -1,0 +1,45 @@
+# mosaic_cli
+
+The program `mosaic`. It reads commands, asks [`mosaic_tools`](../mosaic_tools) for an answer, and writes it. How every command behaves is
+described in [`docs/design/tools.md`](../../docs/design/tools.md); `mosaic help` lists those that there are, each with an example.
+
+```sh
+cargo run -p mosaic_cli -- new garden
+cargo run -p mosaic_cli -- check garden --watch
+```
+
+## Parts
+
+| File | Does |
+|---|---|
+| `src/commands.rs` | The table of commands, with their arguments, options, help and example |
+| `src/commands/` | What each command does: usually opening a package and giving an answer of `mosaic_tools` |
+| `src/arguments.rs` | Reads words with that table. What isn't in it is answered with the most similar thing that is |
+| `src/output.rs` | Writes answers as text or JSON, with colors only on terminals, and stops quietly when nobody reads anymore |
+| `src/help.rs` | `help`, `--help` and `--version`, made from the table |
+| `src/complete.rs`, `src/scripts/` | Completion in bash, zsh and fish. The scripts ask the program itself, so they never go out of date |
+
+## Adding a command
+
+1. Write what it does in `mosaic_tools`, as a function that gives a value with the trait `Answer` or a `Failure`.
+2. Add an entry to `COMMANDS`, and a function that takes the `Call` and gives that value to `Output::answer`. Help, completion, suggestions for
+   misspelled words, `--json`, colors and the number that the program ends with follow from that.
+3. Test it in `tests/program/`, which runs the real program in folders of its own.
+
+A command that waits for something else to exist isn't in the table until it does.
+
+## What others rely on
+
+- The numbers at the end: 0 when nothing is wrong, 1 when the program that was looked at has a problem, 2 for wrong words, 3 when the tool itself
+  couldn't do its work.
+- With `--json`, exactly one JSON value on standard output, also for failures; with `--watch`, one for each check, each on its own line.
+- Without it, answers are on standard output and failures on standard error.
+
+## Tests
+
+```sh
+cargo test -p mosaic_cli
+```
+
+Tests of completion run in the shells that are installed and pass without those that aren't. Tests of missing permissions pass without a check
+for administrators, who may read and write everything.

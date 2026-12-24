@@ -1,0 +1,848 @@
+//! The classes and values that make a browser lay a view out like `mosaic_layout`, as `docs/design/css-mapping.md` says.
+
+use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky};
+
+use super::length::Length;
+use super::rules::{BORDER_WIDTHS, Classes};
+use super::slot::{Format, Part, Test};
+use super::state::{Columns, Inside, Size, State, plain};
+
+type C = Classes;
+
+/// Which elements a view consists of. The outermost one is the view itself, as what is around it sees it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Form {
+    /// One element, which also holds the children.
+    #[default]
+    One,
+    /// A grid whose number of columns follows from its width, in an element that has the limits of the width.
+    Limited,
+    /// Text in an element of its own, which cuts it.
+    Cut,
+    /// An `<input>` or `<textarea>`, which covers its padding.
+    Field,
+    /// A `<canvas>` over an element that has the ratio.
+    Over,
+    /// The view, what scrolls, and what holds the children.
+    Scroll3,
+    /// The view, which scrolls, and what holds the children.
+    Scroll2,
+    /// The view, and what holds the children and scrolls.
+    ScrollSelf,
+    /// The view and what scrolls. The only child is a `Column` that stands for what holds the children.
+    Around3,
+    /// The view, which scrolls. The only child as above.
+    Around2,
+}
+
+impl Form {
+    /// How many elements there are.
+    pub const fn count(self) -> usize {
+        match self {
+            Self::One | Self::Around2 => 1,
+            Self::Scroll3 => 3,
+            _ => 2,
+        }
+    }
+
+    /// The names of the elements, where the view means nothing that needs another. A field is an `<input>`, or a `<textarea>` with `multiline`.
+    pub const fn elements(self, kind: NodeKind) -> &'static [&'static str] {
+        match (kind, self) {
+            (NodeKind::Text, Self::Cut) => &["p", "span"],
+            (NodeKind::Text, _) => &["p"],
+            (NodeKind::Span, _) => &["span"],
+            (NodeKind::Image, _) => &["img"],
+            (NodeKind::Icon, _) => &["svg"],
+            (NodeKind::Canvas, Self::One) => &["canvas"],
+            (NodeKind::Canvas, _) => &["div", "canvas"],
+            (NodeKind::TextInput, _) => &["div", "input"],
+            _ => match self.count() {
+                1 => &["div"],
+                2 => &["div", "div"],
+                _ => &["div", "div", "div"],
+            },
+        }
+    }
+
+    /// The number of the element that the children are in, counted from the outside.
+    pub const fn content(self) -> usize {
+        self.count() - 1
+    }
+
+    pub(crate) const fn is_around(self) -> bool {
+        matches!(self, Self::Around2 | Self::Around3)
+    }
+
+    /// The number of the element that scrolls.
+    pub const fn scroller(self) -> Option<usize> {
+        match self {
+            Self::Scroll2 | Self::Around2 => Some(0),
+            Self::Scroll3 | Self::ScrollSelf | Self::Around3 => Some(1),
+            _ => None,
+        }
+    }
+}
+
+/// Along which axis a container puts its children.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Main {
+    X,
+    Y,
+    /// Each child has a cell.
+    Both,
+}
+
+pub(crate) fn main_axis(kind: NodeKind, state: &State<'_, '_>) -> Main {
+    match kind {
+        NodeKind::Row | NodeKind::Flow => Main::X,
+        NodeKind::Scroll if axis(state) == Axis::Horizontal => Main::X,
+        NodeKind::Box | NodeKind::Grid => Main::Both,
+        _ => Main::Y,
+    }
+}
+
+pub(crate) fn axis(state: &State<'_, '_>) -> Axis {
+    let axis = state.case(PropId::Axis).and_then(Axis::from_u8);
+    axis.unwrap_or(Axis::Vertical)
+}
+
+pub(crate) fn has_ratio(kind: NodeKind, state: &State<'_, '_>) -> bool {
+    state.is_positive(PropId::Aspect) || matches!(kind, NodeKind::Image | NodeKind::Icon)
+}
+
+/// What a view fills, and whether it holds a scroll, as a container with this main axis sees it.
+pub(crate) fn as_child(kind: NodeKind, state: &State<'_, '_>, main: Main) -> Inside {
+    if kind == NodeKind::Layer {
+        return Inside::default();
+    }
+    let filled = state.is_positive(PropId::Fill);
+    let (filled_x, filled_y) = (filled && main != Main::Y, filled && main != Main::X);
+    let (width, height) = (state.size(PropId::Width), state.size(PropId::Height));
+    let fills_width = filled_x || matches!(width, Size::Fill(_));
+    let fills_height = filled_y || matches!(height, Size::Fill(_));
+    if kind == NodeKind::Image && (fills_height || matches!(height, Size::Part(..))) {
+        return Inside {
+            fills_x: main == Main::X && (fills_width || width.is_own()),
+            fills_y: main == Main::Y && fills_height,
+            holds_scroll: false,
+        };
+    }
+    let has_ratio = has_ratio(kind, state);
+    let by_ratio = has_ratio && height.is_own() && !filled_y;
+    let is_px = matches!(height, Size::Px(_));
+    let inside = state.inside;
+    Inside {
+        fills_x: fills_width || width == Size::Auto && inside.fills_x && !(has_ratio && is_px),
+        fills_y: fills_height || height == Size::Auto && inside.fills_y && !by_ratio,
+        holds_scroll: inside.holds_scroll
+            && !by_ratio
+            && (filled_y || !matches!(height, Size::Px(_) | Size::Part(..))),
+    }
+}
+
+/// What the content of a view fills and holds, from what its children do.
+pub(crate) fn of_content(kind: NodeKind, state: &State<'_, '_>, children: Inside) -> Inside {
+    match kind {
+        NodeKind::Row | NodeKind::Column | NodeKind::Box | NodeKind::Layer => children,
+        NodeKind::Grid => Inside {
+            fills_x: state.columns_fill(),
+            ..Inside::default()
+        },
+        NodeKind::Flow => Inside {
+            fills_x: children.fills_x,
+            ..Inside::default()
+        },
+        NodeKind::Scroll => {
+            let axis = axis(state);
+            Inside {
+                fills_x: children.fills_x && axis == Axis::Vertical,
+                fills_y: children.fills_y && axis == Axis::Horizontal,
+                holds_scroll: children.holds_scroll || axis != Axis::Horizontal,
+            }
+        }
+        _ => Inside::default(),
+    }
+}
+
+/// Classes and values of one element. The values are longhands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Look {
+    pub classes: Classes,
+    pub values: Vec<(&'static str, String)>,
+}
+
+impl Look {
+    fn new(classes: Classes) -> Self {
+        Self {
+            classes,
+            values: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, classes: Classes) {
+        self.classes = self.classes.with(classes);
+    }
+
+    pub fn set(&mut self, name: &'static str, value: impl Into<String>) {
+        self.values.push((name, value.into()));
+    }
+
+    fn set_length(&mut self, name: &'static str, value: &Length) {
+        self.set(name, value.text());
+    }
+}
+
+/// The word of an alignment across.
+fn x_word(align: Align) -> &'static str {
+    match align {
+        Align::Center | Align::Top | Align::Bottom => "center",
+        Align::End | Align::TopEnd | Align::BottomEnd => "end",
+        Align::Stretch => "stretch",
+        _ => "start",
+    }
+}
+
+/// The word of an alignment down.
+fn y_word(align: Align) -> &'static str {
+    match align {
+        Align::Center => "center",
+        Align::End | Align::BottomStart | Align::Bottom | Align::BottomEnd => "end",
+        Align::Stretch => "normal",
+        Align::Baseline => "first baseline",
+        _ => "start",
+    }
+}
+
+/// In a cell, `.start` and `.end` are the middle of those sides.
+fn y_word_in_cell(align: Align) -> &'static str {
+    match align {
+        Align::Start | Align::End => "center",
+        _ => y_word(align),
+    }
+}
+
+/// Four edges, in the order in which CSS has them.
+type Edges = [Length; 4];
+
+const PADS: [PropId; 4] = [
+    PropId::PadTop,
+    PropId::PadEnd,
+    PropId::PadBottom,
+    PropId::PadStart,
+];
+const BORDERS: [PropId; 4] = [
+    PropId::BorderTop,
+    PropId::BorderEnd,
+    PropId::BorderBottom,
+    PropId::BorderStart,
+];
+const PADDING: [&str; 4] = [
+    "padding-block-start",
+    "padding-inline-end",
+    "padding-block-end",
+    "padding-inline-start",
+];
+const MARGIN: [&str; 4] = [
+    "margin-block-start",
+    "margin-inline-end",
+    "margin-block-end",
+    "margin-inline-start",
+];
+
+fn edges(state: &State<'_, '_>, props: [PropId; 4]) -> Edges {
+    props.map(|prop| state.length(prop))
+}
+
+fn set_edges(look: &mut Look, state: &State<'_, '_>, names: [&'static str; 4], props: [PropId; 4]) {
+    for (name, prop) in names.into_iter().zip(props) {
+        if state.has(prop) {
+            look.set_length(name, &state.length(prop));
+        }
+    }
+}
+
+/// A length on the other side of 0.
+fn negative(length: &Length) -> String {
+    length.clone().times(Length::Px(-1.0)).text()
+}
+
+/// Padding and border together, across and down. The padding of a scroll is inside of what scrolls.
+pub(crate) fn frame(kind: NodeKind, state: &State<'_, '_>) -> [Length; 2] {
+    let mut parts = edges(state, BORDERS).map(|b| vec![b]);
+    if kind != NodeKind::Scroll {
+        for (part, pad) in parts.iter_mut().zip(edges(state, PADS)) {
+            part.push(pad);
+        }
+    }
+    let [top, end, bottom, start] = parts.map(Length::sum);
+    [Length::sum([start, end]), Length::sum([top, bottom])]
+}
+
+/// A length after a greatest and a least one.
+fn limited(length: Length, most: Option<Length>, least: Option<Length>, frame: Length) -> Length {
+    let length = match most {
+        Some(most) => Length::min([length, most]),
+        None => length,
+    };
+    Length::max([Some(length), least, Some(frame)].into_iter().flatten())
+}
+
+/// `aspect`, or that of an icon.
+fn aspect(state: &State<'_, '_>) -> Length {
+    if state.is_positive(PropId::Aspect) {
+        state.number(PropId::Aspect).unwrap_or(Length::Px(1.0))
+    } else {
+        Length::Px(1.0)
+    }
+}
+
+/// Classes and values of each element of a view, the outermost first.
+pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Look> {
+    let mut view = if kind == NodeKind::Layer {
+        layer(state)
+    } else {
+        outside(kind, state)
+    };
+    if state.place.parent.has(C::REL) && kind != NodeKind::Layer {
+        // In a `layout`, where the program places it.
+        view.set("position", "absolute");
+        view.set("grid-row", "1");
+        view.set("grid-column", "1");
+    }
+    match (kind, form) {
+        (NodeKind::Grid, Form::Limited) => {
+            view.add(C::LIMIT);
+            let mut grid = Look::default();
+            arranges(&mut grid, kind, state);
+            vec![view, grid]
+        }
+        (NodeKind::Text, _) => text(view, form, state),
+        (NodeKind::TextInput, _) => {
+            view.add(C::CUT.with(C::AREA.when(state.flag(PropId::Multiline))));
+            let mut field = Look::default();
+            for (name, pad) in MARGIN.into_iter().zip(edges(state, PADS)) {
+                if !pad.is_zero() {
+                    field.set(name, negative(&pad));
+                }
+            }
+            vec![view, field]
+        }
+        (NodeKind::Platform, _) => {
+            view.add(C::CUT);
+            vec![view]
+        }
+        (NodeKind::Canvas, Form::Over) => {
+            view.add(C::REL);
+            vec![view, Look::new(C::CANVAS.with(C::OVER))]
+        }
+        (NodeKind::Canvas, _) => {
+            view.add(C::CANVAS);
+            vec![view]
+        }
+        (NodeKind::Custom, _) => {
+            view.add(C::REL);
+            view.set("display", "grid");
+            vec![view]
+        }
+        (NodeKind::Scroll, _) => scroll(view, form, state),
+        _ => {
+            arranges(&mut view, kind, state);
+            vec![view]
+        }
+    }
+}
+
+/// Size, limits, place in the parent and space inside of a view.
+fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
+    let mut look = Look::new(C::M);
+    let (image, icon) = (kind == NodeKind::Image, kind == NodeKind::Icon);
+    let (width, height) = (state.size(PropId::Width), state.size(PropId::Height));
+    let limit = |prop| state.limit(prop);
+    let given_aspect = state.is_positive(PropId::Aspect);
+    let has_ratio = has_ratio(kind, state);
+    let covers = image && matches!(height, Size::Fill(_) | Size::Part(..));
+    let filled = state.is_positive(PropId::Fill);
+
+    match (&width, &height) {
+        (Size::Auto | Size::Hug, Size::Px(h)) if has_ratio => {
+            look.add(C::W.with(C::WR));
+            let in_cell = state.place.parent.has(C::CELLS);
+            if !image || given_aspect {
+                let [_, frame] = frame(kind, state);
+                let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
+                let height = limited(h.clone(), most, least, frame);
+                look.set_length("width", &height.times(aspect(state)));
+            } else if in_cell && state.limit(PropId::MinWidth).is_some() {
+                look.set("width", "max-content");
+            }
+        }
+        (Size::Auto | Size::Hug, _) if icon => {
+            look.add(C::W);
+            let [frame, _] = frame(kind, state);
+            look.set_length("width", &Length::sum([state.icon_size(), frame]));
+        }
+        (Size::Auto | Size::Hug, _) if covers => look.add(C::FX),
+        (Size::Auto, _) if state.inside.fills_x => look.add(C::FX),
+        (Size::Auto, _) => {}
+        (Size::Hug, _) => look.add(C::HX),
+        (Size::Px(v) | Size::Part(v, _), _) => {
+            look.add(C::W);
+            look.set_length("width", v);
+        }
+        (Size::Fill(weight), _) => {
+            look.add(C::FX);
+            set_weight(&mut look, "--fx", weight);
+        }
+    }
+
+    let icon_width = match &width {
+        _ if !icon || filled || !height.is_own() => None,
+        Size::Px(width) => Some(width.clone()),
+        width if width.is_own() => {
+            let [frame, _] = frame(kind, state);
+            Some(Length::sum([state.icon_size(), frame]))
+        }
+        _ => None,
+    };
+    if let Some(width) = icon_width {
+        look.add(C::H);
+        let [frame, _] = frame(kind, state);
+        let (most, least) = (limit(PropId::MaxWidth), limit(PropId::MinWidth));
+        let width = limited(width, most, least, frame);
+        look.set_length("height", &width.over(aspect(state)));
+    } else {
+        set_height(&mut look, kind, &height, state);
+    }
+    look.add(C::S.when(state.inside.holds_scroll));
+    if filled {
+        look.add(C::FL);
+        let weight = state.number(PropId::Fill).unwrap_or(Length::Px(1.0));
+        look.set("--fl", plain(&weight));
+    }
+    look.add(C::PIC.when(image || icon));
+    look.add(C::COVER.when(covers));
+    if icon {
+        look.add(C::ICON);
+        look.set_length("--icon", &state.icon_size());
+    }
+    for (name, prop) in LIMITS {
+        if let Some(limit) = limit(prop) {
+            look.set_length(name, &limit);
+        }
+    }
+    place(&mut look, kind, state, &width, &height);
+    set_edges(&mut look, state, BORDER_WIDTHS, BORDERS);
+    if kind != NodeKind::Scroll {
+        set_edges(&mut look, state, PADDING, PADS);
+    }
+    look
+}
+
+const LIMITS: [(&str, PropId); 4] = [
+    ("min-width", PropId::MinWidth),
+    ("min-height", PropId::MinHeight),
+    ("max-width", PropId::MaxWidth),
+    ("max-height", PropId::MaxHeight),
+];
+
+/// The style sheet has 1 for these two.
+fn set_weight(look: &mut Look, name: &'static str, weight: &Length) {
+    if weight.known() != Some(1.0) {
+        look.set(name, plain(weight));
+    }
+}
+
+/// The height of a view, unless it is computed from the width.
+fn set_height(look: &mut Look, kind: NodeKind, height: &Size, state: &State<'_, '_>) {
+    let given_aspect = state.is_positive(PropId::Aspect);
+    match height {
+        Size::Auto | Size::Hug if has_ratio(kind, state) => {
+            look.add(C::HY);
+            if given_aspect || kind == NodeKind::Icon {
+                look.add(C::RATIO);
+                look.set("--ratio", plain(&aspect(state)));
+            }
+        }
+        Size::Auto if state.inside.fills_y => look.add(C::FY),
+        Size::Auto => {
+            let is_free = !state.has(PropId::AlignSelf) && state.limit(PropId::MaxHeight).is_none();
+            look.add(C::ST.when(state.inside.holds_scroll && is_free));
+        }
+        Size::Hug => look.add(C::HY),
+        Size::Px(v) => {
+            look.add(C::H);
+            look.set_length("height", v);
+            if kind == NodeKind::Image && given_aspect {
+                look.add(C::RATIO);
+                look.set("--ratio", plain(&aspect(state)));
+            }
+        }
+        Size::Part(v, _) => {
+            look.add(C::H.with(C::P));
+            look.set_length("height", v);
+        }
+        Size::Fill(weight) => {
+            look.add(C::FY);
+            set_weight(look, "--fy", weight);
+        }
+    }
+}
+
+/// Where a view goes in what is around it.
+fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, height: &Size) {
+    let align = state.case(PropId::AlignSelf).and_then(Align::from_u8);
+    if let Some(align) = align {
+        look.add(C::AS);
+        let (mut x, mut y) = (x_word(align), y_word(align));
+        if align == Align::Baseline {
+            look.add(C::AB);
+            if matches!(height, Size::Part(..)) {
+                y = "start";
+            }
+        }
+        if align == Align::Stretch {
+            match kind {
+                NodeKind::Canvas if !has_ratio(kind, state) => y = "stretch",
+                NodeKind::Image | NodeKind::Icon => {
+                    y = "start";
+                    if width.is_own() && matches!(height, Size::Px(_)) {
+                        x = "start";
+                    }
+                }
+                _ => {}
+            }
+        }
+        look.add(C::AM.when(matches!(align, Align::Start | Align::End)));
+        look.set("--ax", x);
+        look.set("--ay", y);
+    }
+    let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
+    if let Some(span) = span(PropId::ColumnSpan) {
+        look.add(C::SPAN);
+        let parent = state.place.parent;
+        if parent.has(C::GRID) && parent.columns == 0 && !parent.has(C::FIT) {
+            // Only the grid knows how many columns it has.
+            look.set("grid-column", format!("span min({span},var(--n))"));
+        }
+        look.set("--span", span);
+    }
+    if let Some(span) = span(PropId::RowSpan) {
+        look.set("grid-row", format!("span {span}"));
+    }
+    match state.case(PropId::Sticky).and_then(Sticky::from_u8) {
+        None | Some(Sticky::Off) => {}
+        Some(Sticky::Top) => look.add(C::KT),
+        Some(Sticky::Bottom) => look.add(C::KB),
+        Some(Sticky::Start) => look.add(C::KS),
+        Some(Sticky::End) => look.add(C::KE),
+    }
+}
+
+/// A layer is laid out in the window, whatever it is written in, so its classes don't depend on the parent.
+fn layer(state: &State<'_, '_>) -> Look {
+    let mut look = Look::new(C::M.with(C::COLUMN).with(C::L));
+    if let Some(align) = state.case(PropId::Align).and_then(Align::from_u8) {
+        look.set("align-items", x_word(align));
+        look.add(C::AL.when(x_word(align) != "stretch"));
+    }
+    let anchor = state.case(PropId::Anchor).and_then(Anchor::from_u8);
+    let (x, y) = match anchor.unwrap_or(Anchor::Window) {
+        Anchor::Window => (2.0, 2.0),
+        Anchor::WindowTop | Anchor::WindowBottom => (0.0, 1.0),
+        Anchor::WindowStart | Anchor::WindowEnd => (1.0, 0.0),
+        Anchor::WindowTopEnd | Anchor::WindowBottomEnd => (1.0, 1.0),
+        _ => (0.0, 0.0),
+    };
+    let gap = state.length(PropId::Gap);
+    for (name, times) in [("--gx", x), ("--gy", y)] {
+        let gap = gap.clone().times(Length::Px(times));
+        if times > 0.0 && !gap.is_zero() {
+            look.set_length(name, &gap);
+        }
+    }
+
+    let (width, height) = (state.size(PropId::Width), state.size(PropId::Height));
+    let has_aspect = state.is_positive(PropId::Aspect);
+    let limit = |prop| state.limit(prop);
+    match (&width, &height) {
+        (Size::Auto | Size::Hug, Size::Px(h)) if has_aspect => {
+            look.add(C::W);
+            let [_, frame] = frame(NodeKind::Layer, state);
+            let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
+            let height = limited(h.clone(), most, least, frame);
+            look.set_length("width", &height.times(aspect(state)));
+        }
+        (Size::Px(v), _) => {
+            look.add(C::W);
+            look.set_length("width", v);
+        }
+        (Size::Part(_, part), _) => {
+            look.add(C::W);
+            look.set_length("width", &part_of("var(--aw)", part));
+        }
+        (Size::Fill(_), _) => look.add(C::LX),
+        (Size::Auto, _) if state.inside.fills_x => look.add(C::LX),
+        _ => {}
+    }
+    let filled = state.is_positive(PropId::Fill);
+    look.add(C::LY.when(filled));
+    match &height {
+        height if height.is_own() && has_aspect && !filled => {
+            look.add(C::RATIO);
+            look.set("--ratio", plain(&aspect(state)));
+        }
+        Size::Px(v) => {
+            look.add(C::H);
+            look.set_length("height", v);
+        }
+        Size::Part(_, part) => {
+            look.add(C::H);
+            look.set_length("height", &part_of("var(--ah)", part));
+        }
+        Size::Fill(_) => look.add(C::LY),
+        Size::Auto if state.inside.fills_y => look.add(C::LY),
+        _ => {}
+    }
+    for (name, prop) in LIMITS {
+        let Some(limit) = limit(prop) else {
+            continue;
+        };
+        let free = match prop {
+            PropId::MaxWidth => "100% - var(--gx)",
+            PropId::MaxHeight => "100% - var(--gy)",
+            _ => {
+                look.set_length(name, &limit);
+                continue;
+            }
+        };
+        look.set(name, format!("min({free},{})", inner_text(&limit)));
+    }
+    set_edges(&mut look, state, BORDER_WIDTHS, BORDERS);
+    set_edges(&mut look, state, PADDING, PADS);
+    look
+}
+
+/// The text of a length inside of a function, where 0 needs a unit.
+fn inner_text(length: &Length) -> String {
+    if length.is_zero() { "0px".into() } else { length.text() }
+}
+
+fn part_of(all: &str, part: &Length) -> Length {
+    Length::Text(all.into()).times(part.clone())
+}
+
+fn justify(look: &mut Look, state: &State<'_, '_>) {
+    const WORDS: &[&str] = &[
+        "normal",
+        "safe center",
+        "safe end",
+        "space-between",
+        "space-around",
+        "space-evenly",
+    ];
+    const _: () = assert!(WORDS.len() == Justify::ALL.len());
+    if let Some(word) = state.text(PropId::Justify, Format::Word(WORDS)) {
+        look.set("justify-content", word);
+    }
+}
+
+/// How a container places its children.
+fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
+    let align = state.case(PropId::Align).and_then(Align::from_u8);
+    let stretches = align.is_none_or(|align| x_word(align) == "stretch");
+    let baseline = align == Some(Align::Baseline);
+    let gaps = |look: &mut Look, has_lines: bool| {
+        let gap = state.text(PropId::Gap, Format::Px);
+        let line = has_lines.then(|| state.limit(PropId::LineGap)).flatten();
+        let line = line.map(|gap| gap.text()).or_else(|| gap.clone());
+        if let Some(line) = line {
+            look.set("row-gap", line);
+        }
+        if let Some(gap) = gap {
+            look.set("column-gap", gap);
+        }
+    };
+    match kind {
+        NodeKind::Row | NodeKind::Flow => {
+            look.add(C::ROW.with(C::FLOW.when(kind == NodeKind::Flow)));
+            gaps(look, kind == NodeKind::Flow);
+            if let Some(align) = align {
+                look.set("align-items", y_word(align));
+                look.add(C::BL.when(baseline));
+                look.add(C::STR.when(align == Align::Stretch));
+            }
+            justify(look, state);
+        }
+        NodeKind::Column => {
+            look.add(C::COLUMN.with(C::AL.when(!stretches)));
+            gaps(look, false);
+            if let Some(align) = align {
+                look.set("align-items", x_word(align));
+            }
+            justify(look, state);
+        }
+        NodeKind::Box => {
+            look.add(C::CELLS.with(C::BOX).with(C::AL.when(!stretches)));
+            if let Some(align) = align {
+                let down = if baseline { "start" } else { y_word_in_cell(align) };
+                look.set("align-items", down);
+                look.set("justify-items", x_word(align));
+            }
+        }
+        NodeKind::Grid => {
+            look.add(C::CELLS.with(C::GRID).with(C::AL.when(!stretches)));
+            look.add(C::BL.when(baseline));
+            gaps(look, true);
+            if let Some(align) = align {
+                look.set("align-items", y_word_in_cell(align));
+                look.set("justify-items", x_word(align));
+            }
+            if align.is_none_or(|align| align == Align::Stretch) {
+                look.set("align-content", "stretch");
+            }
+            let one = ("minmax(0,1fr)".to_string(), Columns::Count(1));
+            let (columns, count) = state.columns().unwrap_or(one);
+            look.set("grid-template-columns", columns);
+            match count {
+                Columns::Fit => look.add(C::FIT),
+                Columns::Count(n) => look.add(C::columns(n)),
+                Columns::Unknown => {
+                    let count = state.part(PropId::Columns, Part::Whole, Format::ColumnCount);
+                    look.set("--n", count.unwrap_or_default());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Text, which is an element of its own if something is cut.
+fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
+    let overflow = state.case(PropId::Overflow).and_then(Overflow::from_u8);
+    let overflow = overflow.unwrap_or(Overflow::Wrap);
+    let lines = state.is_positive(PropId::MaxLines);
+    let lines = lines.then(|| state.number_of_lines()).flatten();
+    let height = |lines: &Length| match lines {
+        Length::Px(n) => Length::Text(format!("{}lh", super::text::number(*n))),
+        lines => Length::Text("1lh".into()).times(lines.clone()),
+    };
+    if form == Form::One {
+        // Then it only has a greatest number of lines, and nothing else says how high it is.
+        if let Some(lines) = &lines {
+            view.set("overflow-x", "clip");
+            view.set("overflow-y", "clip");
+            let [_, frame] = frame(NodeKind::Text, state);
+            view.set_length("max-height", &Length::sum([height(lines), frame]));
+        }
+        return vec![view];
+    }
+    let mut inner = Look::default();
+    if overflow != Overflow::Ellipsis {
+        // It is a `<span>`. Any word for a block does, but `block` is what the elements of all other views are anyway.
+        inner.set("display", "flow-root");
+    }
+    match overflow {
+        Overflow::Wrap => {
+            if let Some(lines) = &lines {
+                inner.set("overflow-x", "clip");
+                inner.set("overflow-y", "clip");
+                inner.set_length("max-height", &height(lines));
+            }
+        }
+        Overflow::Ellipsis => {
+            view.add(C::CUT);
+            inner.add(C::ELL);
+            if let Some(lines) = lines.filter(|lines| lines.known() != Some(1.0)) {
+                inner.set("-webkit-line-clamp", plain(&lines));
+                inner.set("word-break", "normal");
+            }
+        }
+        Overflow::Clip => {
+            view.add(C::CUT);
+            inner.add(C::CLIP);
+            if let Some(lines) = &lines {
+                inner.set_length("max-height", &height(lines));
+            }
+        }
+    }
+    vec![view, inner]
+}
+
+/// A scroll has the padding on what holds the children.
+fn scroll(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
+    let axis = axis(state);
+    let (scroller, container) = match axis {
+        Axis::Vertical => (C::SY, C::COLUMN.with(C::Y)),
+        Axis::Horizontal => (C::SX, C::ROW.with(C::X)),
+        Axis::Both => (C::SY.with(C::SB), C::COLUMN.with(C::Y).with(C::Z)),
+    };
+    let mut container = Look::new(container);
+    set_edges(&mut container, state, PADDING, PADS);
+    if form == Form::ScrollSelf {
+        container.add(scroller);
+        // Views stick to the edge itself, not to the padding.
+        let sticks = [
+            ("--kt", Axis::Horizontal),
+            ("--ke", Axis::Vertical),
+            ("--kb", Axis::Horizontal),
+            ("--ks", Axis::Vertical),
+        ];
+        for ((name, other), pad) in sticks.into_iter().zip(edges(state, PADS)) {
+            if axis != other && !pad.is_zero() {
+                container.set(name, negative(&pad));
+            }
+        }
+    } else {
+        container.add(C::M);
+        let fills = state.children_fill_y && axis != Axis::Horizontal;
+        container.add(C::FY.when(fills));
+    }
+    if form.scroller() == Some(0) {
+        view.add(scroller);
+    } else {
+        view.add(C::SCROLL.with(C::CUT.when(axis != Axis::Vertical)));
+    }
+    let scroller = Look::new(scroller);
+    match form {
+        Form::Scroll2 | Form::ScrollSelf => vec![view, container],
+        Form::Around3 => vec![view, scroller],
+        Form::Around2 => vec![view],
+        _ => vec![view, scroller, container],
+    }
+}
+
+/// Whether a view with this size and these limits is a plain `Column`, which can stand for what holds the children of a scroll around it.
+pub(crate) fn is_plain_column(kind: NodeKind, state: &State<'_, '_>) -> bool {
+    let is_free = |prop: PropId| state.limit(prop).is_none();
+    let is_whole = |weight: &Length| weight.known().is_some_and(|w| w >= 1.0);
+    kind == NodeKind::Column
+        && matches!(state.size(PropId::Width), Size::Auto | Size::Fill(_))
+        && match state.size(PropId::Height) {
+            Size::Auto | Size::Hug => true,
+            Size::Fill(weight) => is_whole(&weight),
+            _ => false,
+        }
+        && !state.is_positive(PropId::Fill)
+        && !state.is_positive(PropId::Aspect)
+        && !state.has(PropId::AlignSelf)
+        && state.case(PropId::Sticky).unwrap_or(0) == 0
+        && LIMITS.iter().all(|(_, prop)| is_free(*prop))
+}
+
+/// Whether a browser finds the number of columns from such limits, whatever the width becomes.
+pub(crate) fn has_width_limits(state: &State<'_, '_>) -> bool {
+    let set = |prop| state.limit(prop).is_some();
+    let has_height_limit = set(PropId::MinHeight) || set(PropId::MaxHeight);
+    set(PropId::MinWidth)
+        || set(PropId::MaxWidth)
+        || state.is_positive(PropId::Aspect) && has_height_limit
+}
+
+/// Whether something but the text says how high a text is.
+pub(crate) fn has_own_height(state: &State<'_, '_>) -> bool {
+    !state.size(PropId::Height).is_own()
+        || state.is_positive(PropId::Aspect)
+        || state.is_positive(PropId::Fill)
+        || state.test(PropId::MinHeight) == Some(Test::Some)
+        || state.test(PropId::MaxHeight) == Some(Test::Some)
+}

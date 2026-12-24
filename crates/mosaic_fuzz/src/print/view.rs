@@ -104,7 +104,8 @@ impl<'p> Printer<'p> {
     pub(super) fn view(&mut self, view: &'p View) {
         match view {
             View::Text(e) => {
-                // A string that begins a line is a view. Anything else needs no more either, but reads better.
+                // A string that begins a line is a view. Anything else needs no more either, but
+                // reads better.
                 if matches!(e.kind, Kind::If(_) | Kind::Match(_)) {
                     self.put("Text(");
                     self.expr(e, 0);
@@ -185,7 +186,12 @@ impl<'p> Printer<'p> {
                 self.put(node.name);
                 if !node.args.is_empty() || !node.handlers.is_empty() || node.children.is_none() {
                     self.put("(");
-                    let all: Vec<_> = node.args.iter().map(Ok).chain(node.handlers.iter().map(Err)).collect();
+                    let all: Vec<_> = node
+                        .args
+                        .iter()
+                        .map(Ok)
+                        .chain(node.handlers.iter().map(Err))
+                        .collect();
                     self.list(all, |p, one| match one {
                         Ok((name, value)) => {
                             if let Some(name) = name {
@@ -264,7 +270,9 @@ impl<'p> Printer<'p> {
         match (handler.event, part) {
             (EventName::Library(name), _) => self.put(name),
             (EventName::Own(event), Some(part)) => self.name(part.events[event].name),
-            (EventName::Own(_), None) => panic!("a view of the library has no events of the program"),
+            (EventName::Own(_), None) => {
+                panic!("a view of the library has no events of the program")
+            }
         }
         if !handler.params.is_empty() {
             self.put("(");
@@ -275,7 +283,12 @@ impl<'p> Printer<'p> {
             self.put(")");
         }
         match &handler.body[..] {
-            [one @ (Stmt::Print(_) | Stmt::Assign(..) | Stmt::Expr(_) | Stmt::Mutate { into: None, .. })] => {
+            [
+                one @ (Stmt::Print(_)
+                | Stmt::Assign(..)
+                | Stmt::Expr(_)
+                | Stmt::Mutate { into: None, .. }),
+            ] => {
                 self.put(" => ");
                 self.stmt(one);
             }

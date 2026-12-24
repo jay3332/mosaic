@@ -1,0 +1,42 @@
+// One program for each way to make something fit.
+
+component Named {
+  property first_name: string
+  property middle_name: string
+  property last_name: string
+  Row(gap: 8px) { "$first_name"  Text(middle_name, font: font.label)  Text(last_name) }
+}
+
+component Wide {
+  property label: string
+  Column(pad: 12px) { Box(width: 400px, height: 20px) }
+}
+
+component Low {
+  property text: string
+  Column {
+    Box(height: 48px, pad: 8px) { Text(text, min_width: 0px) }
+  }
+}
+
+component Chosen {
+  Row(gap: space.xl, pad: space.md) {
+    Box(width: 90px, height: 20px)
+    Box(width: 90px, height: 20px)
+    Box(width: 80px, height: 20px)
+  }
+}
+
+component Many {
+  property names: List<string>
+  Row(gap: 8px) {
+    for name in names { Text(name, overflow: .ellipsis, min_width: 40px) }
+  }
+}
+
+component Long {
+  property names: List<string>
+  Column(height: 300px, gap: 8px) {
+    for name in names { Text(name, overflow: .ellipsis) }
+  }
+}

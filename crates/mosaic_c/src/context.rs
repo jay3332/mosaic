@@ -1,0 +1,186 @@
+//! What every part of the generator looks at: the program, and everything that was decided about it before any text is written.
+
+use std::collections::{HashMap, HashSet};
+
+use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
+use mosaic_ir::effects::{self, Effects};
+use mosaic_ir::proofs::Proofs;
+use mosaic_ir::uses::Calls;
+use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
+
+use crate::analysis::Analysis;
+use crate::code::value::Fx;
+use crate::code::{closure, function};
+use crate::names::{self, Names};
+use crate::target::Target;
+use crate::types::layout::{Layouts, Repr};
+
+/// What to make.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Where the program will run.
+    pub target: Target,
+    /// What release builds favor. Chooses flags, and how much is written out.
+    pub optimize: Optimize,
+    /// For people who are writing the program: C lines point to the source, and functions are spread over files, so that a small change
+    /// compiles fast.
+    pub develop: bool,
+    /// Finds wrong use of memory and what C leaves undefined, while the program runs.
+    pub sanitize: bool,
+    /// What the core checks about itself: counts of blocks, and functions that are kept by mistake.
+    pub check_core: bool,
+    /// Functions that other C files call, besides `main`.
+    pub exports: Vec<FuncId>,
+    /// Versions of kernels that measuring has shown to be not worth having: functions of [`mosaic_ir::Kernel::impls`].
+    pub without: Vec<FuncId>,
+    /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
+    pub show_results: bool,
+}
+
+impl Options {
+    /// For a program that is finished.
+    pub fn release(target: Target, optimize: Optimize) -> Self {
+        Self { target, optimize, develop: false, sanitize: false, check_core: false, exports: Vec::new(), without: Vec::new(), show_results: false }
+    }
+    /// For a program that is being written.
+    pub fn develop(target: Target) -> Self {
+        Self { develop: true, ..Self::release(target, Optimize::Balanced) }
+    }
+}
+
+/// How a function takes one of its parameters.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Param {
+    /// The caller keeps its owner until the call returns.
+    Lent,
+    /// The function takes the owner over.
+    Given,
+    /// A pointer to a variable that the function changes.
+    Changed,
+}
+
+/// The program and what is known about it.
+pub struct Cx<'p> {
+    /// What to translate.
+    pub program: &'p Program,
+    /// The text of the program, for lines.
+    pub sources: &'p SourceMap,
+    /// What to make.
+    pub options: &'p Options,
+    /// Types in C.
+    pub layouts: Layouts,
+    /// Names of functions.
+    pub funcs: IndexVec<FuncId, String>,
+    /// Names of constants.
+    pub globals: IndexVec<GlobalId, String>,
+    /// What calls do.
+    pub calls: Calls<'p>,
+    /// Checks that can be left out.
+    pub proofs: Proofs<'p>,
+    /// What functions read and change.
+    pub effects: Effects,
+    /// Who calls whom, and who takes what over.
+    pub analysis: Analysis,
+    /// Calls of foreign and library functions, for those that are used as values.
+    pub wrappers: HashMap<FuncId, Code>,
+    /// What calling a value of each function type can do.
+    pub values_fx: HashMap<TyId, Fx>,
+    /// Names of the functions that work on lanes.
+    pub lane_names: HashSet<String>,
+}
+
+/// Endings of names that are made for types. Functions of the program with such a name get a `_`.
+const MADE: &[&str] = &[
+    "at", "change", "close", "concat", "contains", "copy", "cut", "data", "decode", "drop", "drop_all", "drop_at", "entry", "eq", "eq_at", "find",
+    "free", "get", "hash", "hash_at", "insert", "keep", "keep_all", "keep_at", "keys", "kind", "list", "names", "new", "open", "order", "own", "push",
+    "put", "read", "read_key", "remove", "same", "same_at", "same_key", "same_key_at", "set", "show", "slice", "type", "values", "write",
+    "write_key",
+];
+
+impl<'p> Cx<'p> {
+    /// Looks at a program that went through [`mosaic_ir::mono`] and [`mosaic_ir::opt`].
+    pub fn new(program: &'p Program, sources: &'p SourceMap, options: &'p Options) -> Self {
+        let mut names = Names::default();
+        let layouts = Layouts::new(program, &mut names);
+        let funcs = program.funcs.iter().map(|f| names.unique(func_name(f.name.as_str()))).collect();
+        let globals = program.globals.iter().map(|g| names.unique(func_name(g.name.as_str()))).collect();
+        let calls = Calls::of(program);
+        let proofs = Proofs::of(program);
+        let effects = effects::analyze(program);
+        let analysis = Analysis::of(program, &calls, &proofs, &layouts, &options.exports);
+        let wrappers = function::wrappers(program, &analysis);
+        let values_fx = HashMap::new();
+        let mut cx = Self { program, sources, options, layouts, funcs, globals, calls, proofs, effects, analysis, wrappers, values_fx, lane_names: HashSet::new() };
+        cx.values_fx = closure::values_fx(&cx);
+        if program.kernels.iter().any(|k| !k.impls.is_empty()) {
+            cx.lane_names = program.funcs.iter_enumerated().filter(|(id, _)| cx.has_lanes(*id)).map(|(id, _)| cx.funcs[id].clone()).collect();
+        }
+        cx
+    }
+
+    /// `MOS_AT(3, 14)`: a place in the source for messages.
+    pub fn at(&self, span: Span) -> String {
+        match self.line(span) {
+            Some((file, line)) => format!("MOS_AT({file}, {line})"),
+            None => "0".into(),
+        }
+    }
+
+    /// The number of the file and the line.
+    pub fn line(&self, span: Span) -> Option<(u32, u32)> {
+        let file = span.file;
+        if file.0 as usize >= self.sources.iter().count() || file.0 as usize >= 1 << 12 {
+            return None;
+        }
+        let line = self.sources.file(file).line_index(span.start) as u32 + 1;
+        Some((file.0, line.min((1 << 20) - 1)))
+    }
+
+    /// How a function takes each parameter, without captures.
+    pub fn params(&self, func: FuncId) -> &[Param] {
+        &self.analysis.params[func]
+    }
+
+    /// The names of the functions that give default values of fields.
+    pub fn default_name(&self, of: StructId, field: u32) -> String {
+        let name = names::plain(self.program.structs[of].name.as_str());
+        format!("{name}_{}_default_{}", of.0, self.layouts.field_name(of, field))
+    }
+
+    /// The name of a string that is written in the program.
+    pub fn text_name(text: Symbol) -> String {
+        let text = text.as_str();
+        let mut short: String = text.chars().take(24).collect();
+        short = names::plain(&short);
+        if short == text { format!("s_{text}") } else { format!("s_{short}_{:x}", names::hash(text) as u32) }
+    }
+
+    /// Whether functions give nothing for this type.
+    pub fn is_unit(&self, ty: TyId) -> bool {
+        matches!(self.layouts.get(ty).repr, Repr::Unit | Repr::Nothing)
+    }
+
+    /// Whether `ty` is `never`: an expression of this type doesn't end normally.
+    pub fn is_never(&self, ty: TyId) -> bool {
+        matches!(self.program.types.get(ty), Ty::Never)
+    }
+
+    /// The body of a function, if it is written in Mosaic.
+    pub fn body(&self, func: FuncId) -> Option<&'p mosaic_ir::Expr> {
+        match &self.program.funcs[func].body {
+            FuncBody::Expr(body) => Some(body),
+            FuncBody::Kernel(kernel) => self.body(self.program.kernels[*kernel].reference),
+            _ => None,
+        }
+    }
+}
+
+/// `Shape_area` for a function of a type, and `f_area` for one of a module.
+fn func_name(name: &str) -> String {
+    let made = names::plain(name);
+    match name.rsplit_once('.') {
+        Some((_, last)) if MADE.contains(&last) => format!("{made}_"),
+        Some(_) if made.starts_with(|c: char| c.is_ascii_uppercase()) => made,
+        _ => format!("f_{made}"),
+    }
+}

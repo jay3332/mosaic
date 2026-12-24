@@ -1,0 +1,462 @@
+//! What the program computes for a style: how it becomes text while the program runs, and which classes depend on it.
+
+use std::collections::BTreeSet;
+
+use mosaic_abi::PropId;
+use mosaic_ir::{Expr, ExprKind, Program, StmtKind, Ty, TyId};
+
+use super::motion::Motion;
+use super::text::{color, number, percent, px};
+use super::value::{self, Longer, bare, case, float, int, positive};
+
+/// How a value becomes the text of a CSS value. The same text comes out while building, for constants and tokens.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Format {
+    /// A length that isn't negative.
+    Px,
+    /// A length that can be.
+    SignedPx,
+    /// A length that is unset if it isn't a number.
+    Limit,
+    /// A part as a percentage.
+    Percent,
+    /// A number that isn't negative.
+    Number,
+    /// A number that can be.
+    SignedNumber,
+    /// A whole number from 1 to 1000.
+    Count,
+    /// Any whole number.
+    Whole,
+    /// An angle in degrees.
+    Degrees,
+    /// A color.
+    Color,
+    /// The word with the number of an enum's case.
+    Word(&'static [&'static str]),
+    /// `background`. A gradient that goes outward uses the unit `cqmax`.
+    Paint(Longer),
+    /// `box-shadow`
+    Shadow,
+    /// `font`
+    Font,
+    /// `letter-spacing` of a font.
+    Tracking,
+    /// `font-variant-numeric` of a font.
+    Figures,
+    /// `grid-template-columns`
+    Columns,
+    /// The number of columns.
+    ColumnCount,
+    /// Time, easing and delay.
+    Motion,
+}
+
+/// Which part of a value is meant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Part {
+    /// All of it.
+    Whole,
+    /// What the case of an enum holds.
+    Payload,
+    /// `size` of an `IconData`.
+    IconSize,
+    /// `stroke` of an `IconData`.
+    IconStroke,
+}
+
+/// A part of a value as text.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Reading {
+    /// Which part.
+    pub part: Part,
+    /// How it is written.
+    pub format: Format,
+}
+
+impl Part {
+    fn script(self) -> &'static str {
+        match self {
+            Self::Whole => "",
+            Self::Payload => "._0",
+            Self::IconSize => ".$size",
+            Self::IconStroke => ".$stroke",
+        }
+    }
+
+    /// The part of a constant.
+    pub(crate) fn of(self, e: &Expr) -> &Expr {
+        let e = bare(e);
+        let part = match self {
+            Self::Whole => None,
+            Self::Payload => case(e).and_then(|(_, parts)| parts.first()),
+            Self::IconSize => value::parts(e).get(1),
+            Self::IconStroke => value::parts(e).get(3),
+        };
+        part.map_or(e, bare)
+    }
+}
+
+impl Reading {
+    pub(crate) const fn new(part: Part, format: Format) -> Self {
+        Self { part, format }
+    }
+
+    /// The text for a constant. `None` is unset.
+    pub(crate) fn constant(&self, e: &Expr, address: &dyn Fn(&str) -> String) -> Option<String> {
+        if matches!(bare(e).kind, ExprKind::None) {
+            return None;
+        }
+        let e = self.part.of(e);
+        Some(match &self.format {
+            Format::Px => px(positive(float(e))),
+            Format::SignedPx => px(float(e)),
+            Format::Limit => {
+                if float(e).is_nan() {
+                    return None;
+                }
+                px(positive(float(e)))
+            }
+            Format::Percent => percent(positive(float(e))),
+            Format::Number => number(positive(float(e))),
+            Format::SignedNumber => number(float(e)),
+            Format::Count => int(e).clamp(1, 1000).to_string(),
+            Format::Whole => int(e).to_string(),
+            Format::Degrees => match number(float(e)).as_str() {
+                "0" => "0deg".into(),
+                n => format!("{n}deg"),
+            },
+            Format::Color => color(value::rgba(e)),
+            Format::Word(words) => {
+                let case = case(e).map_or(0, |(case, _)| case as usize);
+                (*words.get(case)?).into()
+            }
+            Format::Paint(longer) => value::paint(e, *longer, address),
+            Format::Shadow => value::shadow(e),
+            Format::Font => value::font(e),
+            Format::Tracking => value::tracking(e),
+            Format::Figures => figures(value::tabular(e)).into(),
+            Format::Columns => value::columns(e).0,
+            Format::ColumnCount => value::columns(e).1.unwrap_or(1).to_string(),
+            Format::Motion => Motion::new(e).text(),
+        })
+    }
+
+    /// The text as JavaScript, for a value that is in `value`: a name, or an expression that can stand in front of a dot. `uses` is called with
+    /// the name of each function of the runtime that is needed.
+    pub fn script(&self, value: &str, uses: &mut dyn FnMut(&'static str)) -> String {
+        let v = format!("{value}{}", self.part.script());
+        let mut call = |name: &'static str, more: &str| {
+            uses(name);
+            format!("{name}({v}{more})")
+        };
+        match &self.format {
+            Format::Px => call("lengthText", ""),
+            Format::Limit => call("limitText", ""),
+            Format::SignedPx => format!("{v}+'px'"),
+            Format::Percent => call("partText", ""),
+            Format::Number => format!("{v}>0?{v}:0"),
+            Format::SignedNumber | Format::Whole => v,
+            Format::Count => format!("Math.min(Math.max({v},1),1e3)"),
+            Format::Degrees => format!("{v}+'deg'"),
+            Format::Color => call("hex", ""),
+            Format::Word(words) => {
+                let apart = if words.iter().any(|w| w.contains(' ')) { "|" } else { " " };
+                format!("'{}'.split('{apart}')[{v}]", words.join(apart))
+            }
+            Format::Paint(longer) => match longer {
+                Longer::Px(side) => call("paintText", &format!(",{}", f32::from_bits(*side))),
+                Longer::Asked => call("paintText", ""),
+                Longer::Guessed => call("paintText", ",0"),
+            },
+            Format::Shadow => call("shadowText", ""),
+            Format::Font => call("fontText", ""),
+            Format::Tracking => format!("{v}.$tracking+'px'"),
+            Format::Figures => format!("{v}.$tabular?'tabular-nums':'normal'"),
+            Format::Columns => call("columnsText", ""),
+            Format::ColumnCount => call("columnCount", ""),
+            Format::Motion => call("motionText", ""),
+        }
+    }
+}
+
+const fn figures(tabular: bool) -> &'static str {
+    if tabular { "tabular-nums" } else { "normal" }
+}
+
+/// Something about a value that decides which rules apply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Test {
+    /// It is there and true.
+    True,
+    /// It is a `bool`, and false.
+    False,
+    /// It is `none`.
+    None,
+    /// It is a number above 0.
+    Positive,
+    /// It is a number that isn't above 0, or not a number.
+    Zero,
+    /// It is this case of an enum whose cases hold something.
+    Tag(u8),
+    /// It is this case of an enum whose cases hold nothing.
+    Case(u8),
+    /// It is there, whatever it is.
+    Some,
+    /// `Tracks`: a list of columns none of which takes what is free. `.fit` is `Tag(1)`.
+    Fixed,
+    /// Anything else, but `.fit`.
+    Shared,
+    /// The stroke of an `IconData` is above 0.
+    Stroked,
+    /// It isn't.
+    Filled,
+}
+
+impl Test {
+    /// Whether the two can't be true for the same value.
+    pub(crate) fn excludes(self, other: Self) -> bool {
+        let is_pair = |a: Self, b: Self| (self, other) == (a, b) || (self, other) == (b, a);
+        match (self, other) {
+            (Self::Tag(a), Self::Tag(b)) | (Self::Case(a), Self::Case(b)) => a != b,
+            // `none` isn't above 0 either.
+            (Self::None, Self::Zero) | (Self::Zero, Self::None) => false,
+            (Self::None, other) | (other, Self::None) => other != Self::None,
+            _ => {
+                is_pair(Self::True, Self::False)
+                    || is_pair(Self::Positive, Self::Zero)
+                    || is_pair(Self::Stroked, Self::Filled)
+                    || is_pair(Self::Fixed, Self::Shared)
+                    || is_pair(Self::Fixed, Self::Tag(1))
+                    || is_pair(Self::Shared, Self::Tag(1))
+            }
+        }
+    }
+
+    /// Whether a constant passes. `None` if that can't be seen, as for tokens.
+    pub(crate) fn holds(self, e: &Expr) -> Option<bool> {
+        let e = bare(e);
+        if matches!(e.kind, ExprKind::None) {
+            return Some(self == Self::None);
+        }
+        if mosaic_ir::style::Constant::new(e).is_none() {
+            return None;
+        }
+        let stroke = || float(Part::IconStroke.of(e)) > 0.0;
+        Some(match self {
+            Self::None => false,
+            Self::Some => true,
+            Self::True => value::boolean(e),
+            Self::False => !value::boolean(e),
+            Self::Positive => float(e) > 0.0,
+            Self::Zero => !(float(e) > 0.0),
+            Self::Tag(tag) | Self::Case(tag) => case(e)?.0 == u32::from(tag),
+            Self::Fixed => !value::columns_fill(e),
+            Self::Shared => value::columns_fill(e) && !matches!(case(e), Some((1, _))),
+            Self::Stroked => stroke(),
+            Self::Filled => !stroke(),
+        })
+    }
+
+    /// The test as JavaScript, for a value as in [`Reading::script`].
+    pub fn script(self, value: &str) -> String {
+        match self {
+            Self::True => value.into(),
+            Self::False => format!("{value}===false"),
+            Self::None => format!("{value}===void 0"),
+            Self::Some => format!("{value}!==void 0"),
+            Self::Positive => format!("{value}>0"),
+            Self::Zero => format!("!({value}>0)"),
+            Self::Tag(tag) => format!("{value}?._tag==={tag}"),
+            Self::Case(case) => format!("{value}==={case}"),
+            Self::Fixed => format!("{value}?._tag===2&&{value}._0[0]&&{value}._0.every(c=>c._tag-2)"),
+            Self::Shared => format!("{value}?._tag===0||{value}?._tag===2&&{value}._0.some(c=>c._tag===2)"),
+            Self::Stroked => format!("{value}.$stroke>0"),
+            Self::Filled => format!("!({value}.$stroke>0)"),
+        }
+    }
+}
+
+/// Along which lines the values of a property differ in what they mean for the classes of a view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kinds {
+    /// `Extent`
+    Extent,
+    /// `Tracks`
+    Tracks,
+    /// Enums whose cases hold nothing.
+    Cases,
+    Bool,
+    /// Numbers for which 0 means that there is none.
+    Positive,
+    /// Limits, which can be missing.
+    Optional,
+    Stroke,
+}
+
+pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
+    use PropId as P;
+    Some(match prop {
+        P::Width | P::Height => Kinds::Extent,
+        P::Columns => Kinds::Tracks,
+        P::AlignSelf | P::Align | P::Sticky | P::Overflow | P::Axis | P::Anchor | P::BorderStyle => {
+            Kinds::Cases
+        }
+        P::Clip
+        | P::Underline
+        | P::Strikethrough
+        | P::Selectable
+        | P::HoverOnly
+        | P::Multiline
+        | P::Lazy => Kinds::Bool,
+        P::Fill | P::Aspect | P::MaxLines => Kinds::Positive,
+        P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight | P::LineGap => Kinds::Optional,
+        P::Data => Kinds::Stroke,
+        _ => return None,
+    })
+}
+
+/// The number of cases of enums that properties have, as far as [`Kinds::Cases`] needs them.
+fn cases(prop: PropId) -> u8 {
+    match prop {
+        PropId::AlignSelf | PropId::Align => 11,
+        PropId::Sticky => 5,
+        PropId::Anchor => 15,
+        _ => 3,
+    }
+}
+
+/// What a value can be.
+pub(crate) fn tests(
+    program: &Program,
+    prop: PropId,
+    kinds: Kinds,
+    e: &Expr,
+    token: &dyn Fn(mosaic_ir::TokenId) -> Vec<Expr>,
+) -> BTreeSet<Test> {
+    let mut out = BTreeSet::new();
+    each_result(e, &mut |e| match &e.kind {
+        ExprKind::Token(id) => {
+            for value in token(*id) {
+                out.extend(test(kinds, &value));
+            }
+        }
+        _ => match test(kinds, e) {
+            Some(test) => {
+                out.insert(test);
+            }
+            None => any(program, prop, kinds, e.ty, &mut out),
+        },
+    });
+    // The class for a `bool` needs no opposite one.
+    out
+}
+
+/// What a constant is, or something that shows as much of itself. `None` if that isn't known.
+pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
+    let inner = bare(e);
+    if matches!(inner.kind, ExprKind::None) {
+        return Some(Test::None);
+    }
+    let is_constant = mosaic_ir::style::Constant::new(inner).is_some();
+    let positive = |test: bool| if test { Test::Positive } else { Test::Zero };
+    Some(match kinds {
+        Kinds::Extent => match &inner.kind {
+            ExprKind::Variant(case, _) => Test::Tag(*case as u8),
+            _ if is_constant => Test::Tag(LENGTH),
+            _ => return None,
+        },
+        Kinds::Tracks => match &inner.kind {
+            ExprKind::Variant(1, _) => Test::Tag(1),
+            ExprKind::Variant(2, parts) => match &parts[0].kind {
+                ExprKind::List(columns) if columns.iter().all(|c| case(c).is_some()) => {
+                    if value::columns_fill(inner) { Test::Shared } else { Test::Fixed }
+                }
+                _ => return None,
+            },
+            ExprKind::Variant(..) => Test::Shared,
+            _ if is_constant => Test::Shared,
+            _ => return None,
+        },
+        Kinds::Cases => Test::Case(case(inner)?.0 as u8),
+        _ if !is_constant => return None,
+        Kinds::Bool => {
+            if value::boolean(inner) {
+                Test::True
+            } else {
+                Test::False
+            }
+        }
+        Kinds::Positive => positive(float(inner) > 0.0),
+        Kinds::Optional if float(inner).is_nan() => Test::None,
+        Kinds::Optional => Test::Some,
+        Kinds::Stroke => {
+            if float(Part::IconStroke.of(inner)) > 0.0 {
+                Test::Stroked
+            } else {
+                Test::Filled
+            }
+        }
+    })
+}
+
+/// The case of `Extent` that a number is.
+const LENGTH: u8 = 3;
+
+/// Everything that a value of a type can be.
+fn any(program: &Program, prop: PropId, kinds: Kinds, ty: TyId, out: &mut BTreeSet<Test>) {
+    let ty = underlying(program, ty);
+    if let Ty::Optional(inner) = program.types.get(ty) {
+        out.insert(Test::None);
+        any(program, prop, kinds, *inner, out);
+        return;
+    }
+    match kinds {
+        Kinds::Extent if !matches!(program.types.get(ty), Ty::Enum(..)) => {
+            out.insert(Test::Tag(LENGTH));
+        }
+        Kinds::Extent => out.extend((0..5).map(Test::Tag)),
+        Kinds::Tracks if !matches!(program.types.get(ty), Ty::Enum(..)) => {
+            out.insert(Test::Shared);
+        }
+        Kinds::Tracks => out.extend([Test::Shared, Test::Tag(1), Test::Fixed]),
+        Kinds::Cases => out.extend((0..cases(prop)).map(Test::Case)),
+        Kinds::Bool => out.extend([Test::True, Test::False]),
+        Kinds::Positive => out.extend([Test::Positive, Test::Zero]),
+        Kinds::Optional => {
+            out.insert(Test::Some);
+        }
+        Kinds::Stroke => out.extend([Test::Stroked, Test::Filled]),
+    }
+}
+
+/// The type that a refinement is of.
+pub(crate) fn underlying(program: &Program, mut ty: TyId) -> TyId {
+    while let Ty::Refined(id) = program.types.get(ty) {
+        ty = program.refined[*id].base;
+    }
+    ty
+}
+
+/// Calls `f` with every expression whose value can be that of `e`: both sides of an `if`, the ends of a `match`.
+pub fn each_result<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
+    match &e.kind {
+        ExprKind::If(_, then, Some(or_else)) => {
+            each_result(then, f);
+            each_result(or_else, f);
+        }
+        ExprKind::Match(_, arms) if !arms.is_empty() => {
+            arms.iter().for_each(|arm| each_result(&arm.body, f));
+        }
+        ExprKind::Block(stmts, Some(value))
+            if !stmts.iter().any(|s| matches!(s.kind, StmtKind::Return(_))) =>
+        {
+            each_result(value, f);
+        }
+        ExprKind::Some(inner)
+        | ExprKind::Convert(mosaic_ir::Conversion::Wrap | mosaic_ir::Conversion::Refine, inner) => {
+            each_result(inner, f);
+        }
+        _ => f(e),
+    }
+}

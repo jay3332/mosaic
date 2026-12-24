@@ -221,12 +221,22 @@ impl Emulator {
         self.same_cells(other)
     }
 
-    /// Fills in the links that another one has.
+    /// Fills in what real terminals don't print: some links, blank cells at the end of lines, and, in xterm, that a cell
+    /// has no style if the one before it has one.
     #[cfg(unix)]
-    pub fn take_links(&mut self, other: &Self) {
-        for (cell, theirs) in self.page.cells.iter_mut().zip(&other.page.cells) {
-            if cell.pen.link.is_none() {
-                cell.pen.link.clone_from(&theirs.pen.link);
+    pub fn take_unprinted(&mut self, other: &Self, is_xterm: bool) {
+        let rows = self.page.cells.chunks_mut(self.width);
+        for (row, theirs) in rows.zip(other.page.cells.chunks(self.width)) {
+            let end = row.iter().rposition(|c| *c != Cell::blank(Color::Own));
+            let end = end.map_or(0, |at| at + 1);
+            for (at, (cell, theirs)) in row.iter_mut().zip(theirs).enumerate() {
+                if at >= end && theirs.text == " " {
+                    *cell = theirs.clone();
+                } else if is_xterm && theirs.pen == (Pen { link: theirs.pen.link.clone(), ..Pen::default() }) {
+                    cell.pen = theirs.pen.clone();
+                } else if cell.pen.link.is_none() {
+                    cell.pen.link.clone_from(&theirs.pen.link);
+                }
             }
         }
     }
@@ -534,7 +544,7 @@ impl Emulator {
     fn control(&mut self, body: &str, last: u8) {
         let mut name: String = body
             .chars()
-            .filter(|c| !c.is_ascii_digit() && *c != ';')
+            .filter(|c| !c.is_ascii_digit() && !matches!(c, ';' | ':'))
             .collect();
         name.push(char::from(last));
         let params: Vec<usize> = body
@@ -693,6 +703,7 @@ impl Emulator {
             (b']', Some(("2", title))) => self.title = title.to_owned(),
             (b']', Some((n, "?"))) => self.asked.push(format!("]{n}")),
             (b']', Some(("52", data))) => match data.split_once(';') {
+                Some((_, "?")) => self.asked.push("]52".into()),
                 Some((_, "?")) => self.asked.push("]52".into()),
                 Some((_, data)) => self.clipboard = decode(data),
                 None => panic!("a broken clipboard"),

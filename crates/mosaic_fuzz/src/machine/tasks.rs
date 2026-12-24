@@ -80,9 +80,12 @@ pub(super) fn waits(block: &Block) -> bool {
 }
 
 impl<'p> Eval<'p> {
-    /// Does something that isn't inside of the code: once, and when a task runs again, takes what it gave then.
+    /// Does something that isn't inside of the code: once, and when a task runs again, takes what
+    /// it gave then.
     pub(super) fn outside(&mut self, act: impl FnOnce(&mut Self) -> Outcome) -> Outcome {
-        let Some((task, at)) = self.tasks.current else { return act(self) };
+        let Some((task, at)) = self.tasks.current else {
+            return act(self);
+        };
         let this = &mut self.tasks.all[task];
         if let Some(value) = this.journal.get(at) {
             self.tasks.current = Some((task, at + 1));
@@ -157,7 +160,10 @@ impl<'p> Eval<'p> {
         let mut frame = self.tasks.all[task].start.clone();
         let program = self.program;
         let result = match self.tasks.all[task].code {
-            TaskCode::Func(func) => self.body(&mut frame, program.funcs[func].body.as_ref().expect("a body")),
+            TaskCode::Func(func) => self.body(
+                &mut frame,
+                program.funcs[func].body.as_ref().expect("a body"),
+            ),
             TaskCode::Block(block) => self.block(&mut frame, block),
             TaskCode::Mount(block) => {
                 let mut defers = Vec::new();
@@ -277,15 +283,26 @@ impl<'p> Eval<'p> {
 
     fn values(&self, id: TaskId) -> Value {
         let task = &self.tasks.all[id];
-        let mut values = task.waits_for.iter().map(|t| self.tasks.all[*t].value.clone());
-        if task.is_tuple { Value::Tuple(Rc::new(values.collect())) } else { values.next().expect("it waits for one") }
+        let mut values = task
+            .waits_for
+            .iter()
+            .map(|t| self.tasks.all[*t].value.clone());
+        if task.is_tuple {
+            Value::Tuple(Rc::new(values.collect()))
+        } else {
+            values.next().expect("it waits for one")
+        }
     }
 
     /// A new timer for the task that runs.
     fn sleep(&mut self, task: TaskId, time: f64) {
         self.tasks.numbers += 1;
         let due = self.screen.time + if time.is_nan() { 0.0 } else { time.max(0.0) };
-        self.tasks.timers.push(Timer { due, number: self.tasks.numbers, task });
+        self.tasks.timers.push(Timer {
+            due,
+            number: self.tasks.numbers,
+            task,
+        });
     }
 
     /// `await e`.
@@ -313,16 +330,31 @@ impl<'p> Eval<'p> {
                 calls.push(started.clone());
                 started
             };
-            let Value::Task(task) = task else { panic!("await of {task:?}") };
+            let Value::Task(task) = task else {
+                panic!("await of {task:?}")
+            };
             tasks.push(task);
         }
         let (current, _) = self.tasks.current.expect("only tasks wait");
         self.outside(|this| {
-            let left: Vec<TaskId> = tasks.iter().copied().filter(|t| this.tasks.all[*t].state != State::Done).collect();
+            let left: Vec<TaskId> = tasks
+                .iter()
+                .copied()
+                .filter(|t| this.tasks.all[*t].state != State::Done)
+                .collect();
             let task = &mut this.tasks.all[current];
             (task.is_tuple, task.left) = (is_tuple, left.len());
             task.waits_for = tasks;
-            task.calls = calls.iter().map(|t| if let Value::Task(t) = t { *t } else { unreachable!() }).collect();
+            task.calls = calls
+                .iter()
+                .map(|t| {
+                    if let Value::Task(t) = t {
+                        *t
+                    } else {
+                        unreachable!()
+                    }
+                })
+                .collect();
             if left.is_empty() {
                 task.calls.clear();
                 return Ok(this.values(current));
@@ -353,18 +385,31 @@ impl<'p> Eval<'p> {
     }
 
     /// Evaluates the arguments of a call of an async function and starts it.
-    fn start_async(&mut self, f: &mut Frame, e: &Expr, is_awaited: bool, told: Option<(PlaceId, usize)>) -> Outcome {
+    fn start_async(
+        &mut self,
+        f: &mut Frame,
+        e: &Expr,
+        is_awaited: bool,
+        told: Option<(PlaceId, usize)>,
+    ) -> Outcome {
         match &e.kind {
             Kind::Call { func, args, .. } => {
                 let args = self.arguments(f, args, *func)?;
                 self.start_in(f, *func, args, is_awaited, f.this, told)
             }
             Kind::Method { on, func, args } => {
-                let Kind::Consumed(part) = on.kind else { panic!("async functions belong to modules, components and services") };
+                let Kind::Consumed(part) = on.kind else {
+                    panic!("async functions belong to modules, components and services")
+                };
                 let args = self.arguments(f, args, *func)?;
-                let Link::Service(service) = self.link(f, part) else { panic!("a context has no functions") };
+                let Link::Service(service) = self.link(f, part) else {
+                    panic!("a context has no functions")
+                };
                 let func = self.function_like(service, *func);
-                let frame = Frame { this: Some(service), ..f.clone() };
+                let frame = Frame {
+                    this: Some(service),
+                    ..f.clone()
+                };
                 self.start_in(&frame, func, args, is_awaited, f.this, told)
             }
             other => panic!("{other:?} isn't a call of an async function"),
@@ -386,14 +431,21 @@ impl<'p> Eval<'p> {
         told: Option<(PlaceId, usize)>,
     ) -> Outcome {
         let declared = &self.program.funcs[func];
-        let names = declared.params.iter().map(|p| p.name.expect("parameters have names"));
+        let names = declared
+            .params
+            .iter()
+            .map(|p| p.name.expect("parameters have names"));
         let frame = Frame {
             vars: names.zip(args).collect(),
             this: f.this,
             result: Some(declared.result.clone()),
             ..Frame::default()
         };
-        let awaited_by = self.tasks.current.map(|(task, _)| self.tasks.all[task].owner).filter(|_| is_awaited);
+        let awaited_by = self
+            .tasks
+            .current
+            .map(|(task, _)| self.tasks.all[task].owner)
+            .filter(|_| is_awaited);
         self.outside(|this| {
             if let Some(owner) = awaited_by {
                 let task = this.new_task(owner, TaskCode::Func(func), frame);
@@ -401,7 +453,12 @@ impl<'p> Eval<'p> {
                 return Ok(Value::Task(task));
             }
             let owner = by.expect("tasks belong to an instance");
-            Ok(Value::Task(this.start(owner, TaskCode::Func(func), frame, told)?))
+            Ok(Value::Task(this.start(
+                owner,
+                TaskCode::Func(func),
+                frame,
+                told,
+            )?))
         })
     }
 }

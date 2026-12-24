@@ -12,6 +12,7 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, SourceMap, Span, obj}
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::files::{describe, line_break, modules_below, replace, shown, with_breaks};
+use crate::position::line_col;
 use crate::report::{LIMIT, Report, View, count};
 use crate::style::{Style, printable};
 
@@ -39,6 +40,15 @@ pub struct FormatReport {
 pub fn format_text(text: &str) -> Result<String, Vec<Diagnostic>> {
     let formatted = mosaic_syntax::format(text)?;
     Ok(with_breaks(&formatted, line_break(text)))
+}
+
+/// The text of a program that isn't in a file.
+pub fn decode(bytes: &[u8]) -> Result<&str, Failure> {
+    mosaic_syntax::decode(FileId::default(), bytes).map_err(|mistake| {
+        let mut failure = Failure::usage(mistake.message);
+        failure.exit = Exit::Problem;
+        failure
+    })
 }
 
 /// The `.mos` files that paths lead to: files themselves, and everything in folders. Without a path, those of the package
@@ -89,7 +99,10 @@ pub fn format_files(files: &[PathBuf], check: bool) -> FormatReport {
         check,
         ..FormatReport::default()
     };
-    for (place, outcome) in files.iter().zip(for_each(files, |file| format_file(file, check))) {
+    for (place, outcome) in files
+        .iter()
+        .zip(for_each(files, |file| format_file(file, check)))
+    {
         let path = shown(place);
         match outcome {
             Outcome::Fine => {}
@@ -193,6 +206,19 @@ fn for_each<T: Send>(files: &[PathBuf], f: impl Fn(&Path) -> T + Sync) -> Vec<T>
 }
 
 impl FormatReport {
+    /// The first problem, for when the answer goes where a program should be.
+    pub fn into_failure(self) -> Failure {
+        let report = self.report();
+        let Some(first) = report.problems.first() else {
+            return Failure::tool("nothing is wrong");
+        };
+        let file = self.sources.file(first.span.file);
+        let at = line_col(file, first.span.start);
+        let mut failure = Failure::usage(format!("{}:{}: {}", at.line, at.col, first.message));
+        failure.exit = Exit::Problem;
+        failure.hint("Nothing was formatted.")
+    }
+
     fn mistakes(&mut self, path: String, text: String, mistakes: Vec<Diagnostic>) {
         let file = self.sources.add(path, text);
         self.problems.extend(mistakes.into_iter().map(|mut d| {
@@ -230,8 +256,12 @@ impl FormatReport {
         let place = Span::new(file, start as u32, start as u32);
         let changed = Span::new(file, start as u32, (start + len) as u32);
         let message = "this file isn't formatted";
-        let problem = Diagnostic::new(Severity::Warning, NOT_FORMATTED, place, message)
-            .fix(FixStatus::Certain, "run `mosaic fmt`", changed, text);
+        let problem = Diagnostic::new(Severity::Warning, NOT_FORMATTED, place, message).fix(
+            FixStatus::Certain,
+            "run `mosaic fmt`",
+            changed,
+            text,
+        );
         self.problems.push(problem);
     }
 
@@ -262,7 +292,11 @@ impl Answer for FormatReport {
         }
         if !self.check {
             for path in &self.changed {
-                out.push_str(&format!("{} {}\n", style.good("formatted"), printable(path)));
+                out.push_str(&format!(
+                    "{} {}\n",
+                    style.good("formatted"),
+                    printable(path)
+                ));
             }
         }
         if self.problems.is_empty() {
@@ -321,7 +355,10 @@ mod tests {
 
     #[test]
     fn line_breaks_stay_and_the_mark_goes() {
-        assert_eq!(format_text("const  a=1\r\n\r\n\r\nconst b = 2").unwrap(), "const a = 1\r\n\r\nconst b = 2\r\n");
+        assert_eq!(
+            format_text("const  a=1\r\n\r\n\r\nconst b = 2").unwrap(),
+            "const a = 1\r\n\r\nconst b = 2\r\n"
+        );
         assert_eq!(format_text("const  a=1\n").unwrap(), "const a = 1\n");
         let marked = format_text("\u{feff}const a = 1\n").unwrap();
         assert_eq!(format_text(&marked).unwrap(), marked);
@@ -350,7 +387,11 @@ mod tests {
         assert_eq!(folder.read("src/a.mos"), "const a = 1\n");
         assert_eq!(folder.read("src/c.mos"), "const c = = 1\n");
         assert_eq!(report.changed.len(), 1);
-        assert!(report.text(PLAIN).contains("src/c.mos:1:11"), "{}", report.text(PLAIN));
+        assert!(
+            report.text(PLAIN).contains("src/c.mos:1:11"),
+            "{}",
+            report.text(PLAIN)
+        );
         assert_eq!(report.exit(), Exit::Problem);
 
         fs::remove_file(folder.join("src/c.mos")).unwrap();
@@ -365,7 +406,8 @@ mod tests {
 
     #[test]
     fn a_difference_shows_its_first_lines() {
-        let text = "const a = 1\n\nfunc f()   -> int {\n  let x = 1\n  return x\n}\n\nconst  b = 2\n";
+        let text =
+            "const a = 1\n\nfunc f()   -> int {\n  let x = 1\n  return x\n}\n\nconst  b = 2\n";
         let report = check_text("a.mos", text);
         assert_eq!(
             report.text(PLAIN),
@@ -394,7 +436,10 @@ fix: run `mosaic fmt`
             let (start, end) = (edit.span.start as usize, edit.span.end as usize);
             let after = format!("{}{}{}", &text[..start], edit.text, &text[end..]);
             let whole = format_text(text).unwrap();
-            assert!(whole.starts_with(&after[..start + edit.text.len()]), "{after:?}");
+            assert!(
+                whole.starts_with(&after[..start + edit.text.len()]),
+                "{after:?}"
+            );
         }
     }
 

@@ -75,6 +75,35 @@ impl Zones {
     }
 }
 
+/// What a gaussian makes of a straight edge.
+#[derive(Clone, Copy)]
+struct Blurred {
+    sigma: f64,
+    /// Standard deviation including that of a pixel, which is an average over its area.
+    with_pixel: f64,
+}
+
+impl Blurred {
+    fn new(sigma: f32) -> Self {
+        let sigma = f64::from(sigma);
+        Self {
+            sigma,
+            with_pixel: (sigma * sigma + 1.0 / 12.0).sqrt(),
+        }
+    }
+
+    /// Coverage of a pixel whose center is `by` past the edge.
+    fn past(&self, by: f64) -> f64 {
+        // For small deviations it matters that a pixel is a box, and not a small gaussian.
+        if self.sigma < 0.5 {
+            let to = |x: f64| math::normal_sum(x / self.sigma);
+            self.sigma * (to(by + 0.5) - to(by - 0.5))
+        } else {
+            math::normal(by / self.with_pixel)
+        }
+    }
+}
+
 /// Some rows of the shape: part of a corner on each side, or everything between the corners.
 struct Slice {
     /// Vertical extent. Relative to the shape's first row, or to its last row if `at_end`.
@@ -89,8 +118,7 @@ struct Slice {
 struct Entry {
     key: Key,
     used: u64,
-    /// Standard deviation, including that of a pixel.
-    sigma: f64,
+    edge: Blurred,
     x: Zones,
     y: Zones,
     slices: Vec<Slice>,
@@ -354,43 +382,55 @@ fn copy(out: &mut RowBuf, x: i32, bytes: &[u8], area: &IRect, invert: bool) {
 
 impl Entry {
     fn new(key: Key, shape: &RRect, sigma: f32, x: Zones, y: Zones) -> Self {
-        // A pixel of the shape is an average over its area, which adds the variance of a box.
-        let sigma = f64::from(sigma);
-        let sigma = (sigma * sigma + 1.0 / 12.0).sqrt();
+        let edge = Blurred::new(sigma);
+        let sigma = edge.with_pixel;
         let [tl, tr, br, bl] = shape.radii.map(|r| (f64::from(r.x), f64::from(r.y)));
         // Rows this close to each other are blurred so much that their average does as well.
         let step = (sigma / 6.0).max(0.25);
         let mut slices = Vec::new();
         let (upper, lower) = (tl.1.max(tr.1), bl.1.max(br.1));
-        // How far the corners cut into a row, by its distances from the upper and lower edge.
-        let cuts = |above: f64, below: f64| {
-            let (left, right) = (cut(tl, above), cut(tr, above));
-            (left.max(cut(bl, below)), right.max(cut(br, below)))
-        };
+        let height = y.to - y.from;
         let mut corners = |from: f64, to: f64, at_end: bool| {
+            // How far the corners cut into a row. If rows are repeated, only one of the edges is near enough.
+            let cuts = |at: f64| {
+                let (above, below) = match (y.repeats(), at_end) {
+                    (false, _) => (at - y.from, height - (at - y.from)),
+                    (true, false) => (at - y.from, f64::MAX),
+                    (true, true) => (f64::MAX, y.to - at),
+                };
+                let (left, right) = (cut(tl, above), cut(tr, above));
+                (left.max(cut(bl, below)), right.max(cut(br, below)))
+            };
             let n = ((to - from) / step).ceil();
-            let height = y.to - y.from;
             for i in 0..n as i32 {
-                let top = from + (to - from) * f64::from(i) / n;
-                let bottom = from + (to - from) * f64::from(i + 1) / n;
-                let (mut left, mut right) = (0.0, 0.0);
-                for sample in [0.125, 0.375, 0.625, 0.875] {
-                    let at = top + (bottom - top) * sample;
-                    // If rows are repeated, only one of the edges is near enough.
-                    let (l, r) = match (y.repeats(), at_end) {
-                        (false, _) => cuts(at - y.from, height - (at - y.from)),
-                        (true, false) => cuts(at - y.from, f64::MAX),
-                        (true, true) => cuts(f64::MAX, y.to - at),
-                    };
-                    left += l * 0.25;
-                    right += r * 0.25;
+                let mut top = from + (to - from) * f64::from(i) / n;
+                let end = from + (to - from) * f64::from(i + 1) / n;
+                while top < end {
+                    let mut bottom = end;
+                    let first = cuts(top);
+                    // Where corners are flat, rows differ too much from their average, unless they hardly count.
+                    while bottom - top > sigma / 256.0 {
+                        let last = cuts(bottom);
+                        let change = (last.0 - first.0).abs().max((last.1 - first.1).abs());
+                        if change < sigma {
+                            break;
+                        }
+                        bottom = top + (bottom - top) * 0.5;
+                    }
+                    let (mut left, mut right) = (0.0, 0.0);
+                    for sample in [0.125, 0.375, 0.625, 0.875] {
+                        let (l, r) = cuts(top + (bottom - top) * sample);
+                        left += l * 0.25;
+                        right += r * 0.25;
+                    }
+                    slices.push(Slice {
+                        top,
+                        bottom,
+                        at_end: at_end && y.repeats(),
+                        blurred: blurred_run(&x, left, right, &edge),
+                    });
+                    top = bottom;
                 }
-                slices.push(Slice {
-                    top,
-                    bottom,
-                    at_end: at_end && y.repeats(),
-                    blurred: blurred_run(&x, left, right, sigma),
-                });
             }
         };
         // The corners at the top and at the bottom may be next to each other.
@@ -404,14 +444,14 @@ impl Entry {
             top,
             bottom,
             at_end: false,
-            blurred: blurred_run(&x, 0.0, 0.0, sigma),
+            blurred: blurred_run(&x, 0.0, 0.0, &edge),
         });
         let rows = y.len() + 1;
         let bytes = x.len() * rows;
         Self {
             key,
             used: 0,
-            sigma,
+            edge,
             x,
             y,
             slices,
@@ -439,7 +479,7 @@ impl Entry {
         self.sums.clear();
         self.sums.resize(n, 0.0);
         let mut middle = 0.0;
-        let part = |edge: f64, center: f64| math::normal((edge - center) / self.sigma);
+        let part = |edge: f64, center: f64| self.edge.past(edge - center);
         let start = self.y.start_len();
         let repeats = self.y.repeats();
         for (i, slice) in self.slices.iter().enumerate() {
@@ -494,9 +534,9 @@ fn cut((rx, ry): (f64, f64), at: f64) -> f64 {
 }
 
 /// A row whose ends are cut by `from` and `to`, blurred, for the pixels of the zones.
-fn blurred_run(x: &Zones, from: f64, to: f64, sigma: f64) -> Vec<f32> {
+fn blurred_run(x: &Zones, from: f64, to: f64, edge: &Blurred) -> Vec<f32> {
     let (left, right) = (x.from + from, x.to - to);
-    let part = |edge: f64, pixel: i32| math::normal((f64::from(pixel) + 0.5 - edge) / sigma);
+    let part = |at: f64, pixel: i32| edge.past(f64::from(pixel) + 0.5 - at);
     let repeats = x.repeats();
     let start = (x.start.0..x.start.1).map(|i| {
         let to_right = if repeats { 0.0 } else { part(right, i) };

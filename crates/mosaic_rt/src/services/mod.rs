@@ -1,0 +1,284 @@
+//! The platform for programs: what the services of the standard library ask for.
+//!
+//! What needs a window or a terminal is a [`Wish`], which the front carries out after the turn. What takes time runs on another thread. The
+//! rest is done at once.
+
+pub(crate) mod clock;
+pub(crate) mod files;
+pub(crate) mod folder;
+pub(crate) mod http;
+pub(crate) mod storage;
+pub(crate) mod tell;
+
+#[cfg(target_os = "android")]
+pub(crate) mod android;
+#[cfg(target_vendor = "apple")]
+pub(crate) mod apple;
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+pub(crate) mod dl;
+
+use crate::abi::{List, Op, TextRef};
+use crate::convert::strings;
+use crate::core::{borrow, give_new, keep};
+use crate::nodes::Number;
+use crate::ops::{Answer, Ticket, finish};
+use crate::runtime::{Focus, with};
+
+/// Something that only the front can do.
+#[derive(Debug)]
+#[cfg_attr(not(any(feature = "desktop", feature = "terminal")), allow(dead_code))]
+pub(crate) enum Wish {
+    /// The title of the first window.
+    Title(String),
+    /// The first window closes.
+    Close,
+    OpenUrl(String),
+    Copy(String),
+    Paste(Ticket),
+    /// The user chooses files with one of these endings.
+    Choose {
+        ticket: Ticket,
+        types: Vec<String>,
+        many: bool,
+    },
+    SaveAs {
+        ticket: Ticket,
+        name: String,
+        data: Vec<u8>,
+    },
+    Notify {
+        ticket: Ticket,
+        title: String,
+        text: String,
+    },
+    Share {
+        ticket: Ticket,
+        text: String,
+        title: String,
+        url: String,
+    },
+}
+
+fn wish(wish: Wish) {
+    with(|rt| rt.wishes.push(wish));
+}
+
+fn wish_for(op: *mut Op, make: impl FnOnce(Ticket) -> Wish) {
+    with(|rt| {
+        let ticket = rt.ops.add(op);
+        rt.wishes.push(make(ticket));
+    });
+}
+
+/// What the front has to do, once.
+pub(crate) fn wishes() -> Vec<Wish> {
+    with(|rt| std::mem::take(&mut rt.wishes))
+}
+
+/// What sharing means where the system has nothing for it: the text goes into the clipboard.
+pub(crate) fn shared_text(text: &str, url: &str) -> String {
+    match (text.is_empty(), url.is_empty()) {
+        (false, false) => format!("{text}\n{url}"),
+        (true, _) => url.to_owned(),
+        (_, true) => text.to_owned(),
+    }
+}
+
+/// Answers wishes of operations that this front can't fulfill.
+#[cfg(any(feature = "terminal", feature = "test-host"))]
+pub(crate) fn refuse(wish: &Wish) {
+    match wish {
+        Wish::Paste(ticket) => finish(*ticket, &Answer::Text(None)),
+        Wish::Choose { ticket, .. } => finish(*ticket, &Answer::Files(Vec::new())),
+        Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } | Wish::Share { ticket, .. } => {
+            finish(*ticket, &Answer::Done(false));
+        }
+        Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) | Wish::Copy(_) => {}
+    }
+}
+
+/// Whether a program may open this address: only what a browser, a mail program or a phone does.
+pub(crate) fn is_harmless(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, rest)| {
+        let known = ["http", "https", "mailto", "tel"];
+        !rest.is_empty() && known.iter().any(|other| scheme.eq_ignore_ascii_case(other))
+    })
+}
+
+// The functions of mosaic.h. Those that borrow strings are only called with strings of the program.
+
+/// A line for developers.
+///
+/// # Safety
+/// `line` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_print(line: TextRef) {
+    // SAFETY: the caller promises it.
+    crate::front::print(unsafe { borrow(line) });
+}
+
+/// `clipboard.read_text`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_clipboard_read_text(op: *mut Op) {
+    wish_for(op, Wish::Paste);
+}
+
+/// `clipboard.write_text`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_clipboard_write_text(text: TextRef) {
+    // SAFETY: the caller promises it.
+    wish(Wish::Copy(unsafe { borrow(text) }.to_owned()));
+}
+
+/// `window.set_title`
+///
+/// # Safety
+/// `title` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_window_set_title(title: TextRef) {
+    // SAFETY: the caller promises it.
+    wish(Wish::Title(unsafe { borrow(title) }.to_owned()));
+}
+
+/// `window.close`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_close() {
+    wish(Wish::Close);
+}
+
+/// `window.open_url`
+///
+/// # Safety
+/// `url` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
+    // SAFETY: the caller promises it.
+    let url = unsafe { borrow(url) };
+    if is_harmless(url) {
+        wish(Wish::OpenUrl(url.to_owned()));
+    }
+}
+
+/// `focus.to`: when the turn is over. The last one counts.
+///
+/// # Safety
+/// `id` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_focus_to(inside: Number, id: TextRef) {
+    // SAFETY: the caller promises it.
+    let id = unsafe { keep(id) };
+    with(|rt| rt.focus = Some(Focus::To(inside, id)));
+}
+
+/// `focus.clear`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_focus_clear() {
+    with(|rt| rt.focus = Some(Focus::Clear));
+}
+
+/// `system.platform`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_system_platform() -> TextRef {
+    give_new(if crate::front::is_terminal() {
+        "terminal"
+    } else if cfg!(target_family = "wasm") {
+        "web"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(windows) {
+        "windows"
+    } else {
+        "linux"
+    })
+}
+
+/// `system.language`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_system_language() -> TextRef {
+    with(|rt| give_new(&rt.language))
+}
+
+/// `files.choose`
+///
+/// # Safety
+/// `types` is a list of strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_choose(op: *mut Op, types: *const List<TextRef>, many: bool) {
+    // SAFETY: the caller promises it.
+    let types = unsafe { strings(types) };
+    wish_for(op, |ticket| Wish::Choose {
+        ticket,
+        types,
+        many,
+    });
+}
+
+/// `files.save_as`
+///
+/// # Safety
+/// `name` is a string of the program, and `data` a list of its bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_save_as(op: *mut Op, name: TextRef, data: *const List<u8>) {
+    // SAFETY: the caller promises it.
+    let (name, data) = unsafe { (borrow(name).to_owned(), List::items(data).to_vec()) };
+    wish_for(op, |ticket| Wish::SaveAs { ticket, name, data });
+}
+
+/// `notifications.show`
+///
+/// # Safety
+/// Both are strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_show(op: *mut Op, title: TextRef, text: TextRef) {
+    // SAFETY: the caller promises it.
+    let (title, text) = unsafe { (borrow(title).to_owned(), borrow(text).to_owned()) };
+    wish_for(op, |ticket| Wish::Notify {
+        ticket,
+        title,
+        text,
+    });
+}
+
+/// `share.send`
+///
+/// # Safety
+/// All are strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_share_send(op: *mut Op, text: TextRef, title: TextRef, url: TextRef) {
+    // SAFETY: the caller promises it.
+    let [text, title, url] = unsafe { [text, title, url].map(|s| borrow(s).to_owned()) };
+    wish_for(op, |ticket| Wish::Share {
+        ticket,
+        text,
+        title,
+        url,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_harmless_addresses() {
+        assert!(is_harmless("https://example.org"));
+        assert!(is_harmless("MAILTO:a@example.org"));
+        for bad in ["file:///etc/passwd", "sms:1", "javascript:x", "https:", "x"] {
+            assert!(!is_harmless(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn text_that_is_shared() {
+        assert_eq!(shared_text("a", ""), "a");
+        assert_eq!(shared_text("", "b"), "b");
+        assert_eq!(shared_text("a", "b"), "a\nb");
+    }
+}

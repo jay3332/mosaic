@@ -80,3 +80,39 @@ pub fn blurred(shape: &RRect, sigma: f64, width: usize, height: usize) -> Vec<f6
     }
     out
 }
+
+/// Weighs the values around each one with a gaussian, in both directions. Beyond the edges there is nothing, or the values
+/// are mirrored.
+pub fn gaussian(values: &[f64], width: usize, sigma: f64, mirror: bool) -> Vec<f64> {
+    let reach = (sigma * 6.0).ceil() as i32;
+    let weight = |x: i32| (-0.5 * (f64::from(x) / sigma).powi(2)).exp();
+    let sum: f64 = (-reach..=reach).map(weight).sum();
+    let weights: Vec<f64> = (-reach..=reach).map(|x| weight(x) / sum).collect();
+    // Blurs rows and turns the picture.
+    let pass = |values: &[f64], width: usize| {
+        let height = values.len() / width;
+        let mut out = vec![0.0; values.len()];
+        for (y, row) in values.chunks_exact(width).enumerate() {
+            for x in 0..width {
+                let mut sum = 0.0;
+                for (d, w) in (-reach..=reach).zip(&weights) {
+                    let at = x as i32 + d;
+                    let n = width as i32;
+                    let at = if mirror {
+                        let at = at.rem_euclid(2 * n);
+                        at.min(2 * n - 1 - at)
+                    } else {
+                        at
+                    };
+                    if (0..n).contains(&at) {
+                        sum += w * row[at as usize];
+                    }
+                }
+                out[x * height + y] = sum;
+            }
+        }
+        out
+    };
+    let height = values.len() / width;
+    pass(&pass(values, width), height)
+}

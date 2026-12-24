@@ -1,0 +1,230 @@
+Services: what they have, their implementations, and who may do what.
+
+## services
+struct Item { name: string, price: int }
+/// What the user wants to buy.
+service cart {
+  state items: List<Item> = []
+  computed total = items.map(i => i.price).sum()
+  func add(item: Item) { items.push(item) }
+  func clear() { items = [] }
+}
+component Cart {
+  consume cart
+  Column {
+    "${cart.total}"
+    for item in cart.items key item.name { item.name }
+    Button(on click => cart.clear()) { "Clear" }
+    Button(on click => cart.add(Item(name: "Pen", price: 3))) { "Add" }
+  }
+}
+
+## unknown members of services
+service cart { state items: List<int> = []; func clear() { items = [] } }
+component A {
+  consume cart
+  Text("${cart.item.count}", on click => cart.clera())
+}
+>> type.unknown_member 4:16 `item`: the service `cart` has no member `item`
+>>   fix (likely): use `items`: 4:16 `item` -> `items`
+>> type.unknown_member 4:47 `clera`: the service `cart` has no member `clera`
+>>   fix (likely): use `clear`: 4:47 `clera` -> `clear`
+
+## functions of services as values
+service cart { state n = 0; func add(by: int = 1) { n += by }; func is_big(n: int) -> bool = n > 3 }
+component A {
+  consume cart
+  computed big = [1, 5].filter(cart.is_big)
+  Text("${big.count}", on click { let f = cart.add; f(3) })
+}
+
+## a service isn't a value
+service cart { state n = 0 }
+component A {
+  consume cart
+  func f() { let c = cart; print(cart) }
+  Text("x", on click => f())
+}
+>> name.not_a_value 4:22 `cart`: `cart` is a service, not a value
+>>   note: its functions are called as `cart.name(…)`
+>> name.not_a_value 4:34 `cart`: `cart` is a service, not a value
+>>   note: its functions are called as `cart.name(…)`
+
+## implementations
+enum PayError { case refused }
+service payments {
+  state last: int = 0
+  async func charge(cents: int) -> Result<string, PayError>
+  func reset() { last = 0 }
+}
+service ShopPayments for payments {
+  property key: string
+  consume http
+  state last = 0
+  async func charge(cents: int) -> Result<string, PayError> {
+    let answer = await http.get("https://pay.example.com/$key")
+    last = cents
+    return if answer is .ok(_) { .ok("x") } else { .error(.refused) }
+  }
+}
+service FakePayments for payments {
+  async func charge(cents: int) -> Result<string, PayError> { last += cents; return .ok("fake") }
+}
+component Pay {
+  consume payments
+  Column {
+    provide payments = ShopPayments(key: "a") { Button(on click => payments.charge(3)) { "a" } }
+    provide payments = ShopPayments() { "b" }
+    provide payments = FakePayments(key: "x") { "c" }
+    provide payments = FakePayments() { "d" }
+  }
+}
+>> call.arguments 24:37 `)`: `ShopPayments` also needs `key: string`
+>>   8:12 `key`: declared here
+>> call.unknown_name 25:37 `key`: `FakePayments` has no parameter `key`
+>>   note: it has no parameters
+
+## implementations that don't fit
+service store {
+  state name: string = ""
+  computed long: string = name + "!"
+  func set(to: string) -> bool
+  func get() -> string = name
+  async func load()
+}
+service A for store { }
+service B for store { func set(to: int) -> bool = true; async func load() { } }
+service C for store { func set(to: string) -> bool { return true }; func load() { } }
+service D for store { state name = 3; func set(to: string) -> bool = true; async func load() { } }
+service E for store { func name() -> string = "x"; func set(to: string) -> bool = true; async func load() { } }
+service F for store { func set(other: string) -> bool = other == ""; async func load() { }; func more() { } }
+service G for nothing { }
+service H for int { }
+>> service.incomplete 8:9 `A`: `A` has no `set` and `load`, which `store` leaves open
+>>   4:8 `set`: declared here
+>>   6:14 `load`: declared here
+>>   note: it needs `func set(to: string) -> bool`, `async func load()`
+>> service.signature 9:28 `set`: `set` isn't declared as in the service `store`
+>>   4:8 `set`: the service has it here
+>>   note: the service says `func set(to: string) -> bool`
+>>   fix (likely): declare it as the service does: 9:23 `func set(to: int) -> bool` -> `func set(to: string) -> bool`
+>> service.signature 10:74 `load`: `load` isn't declared as in the service `store`
+>>   6:14 `load`: the service has it here
+>>   note: the service says `async func load()`
+>>   fix (likely): declare it as the service does: 10:69 `func load()` -> `async func load()`
+>> service.signature 11:29 `name`: `name` is a `string` in the service `store`, and an `int` here
+>> service.signature 12:28 `name`: `name` is a value of the service `store`, and something else here
+>> service.signature 13:28 `set`: `set` isn't declared as in the service `store`
+>>   4:8 `set`: the service has it here
+>>   note: the service says `func set(to: string) -> bool`
+>> name.unknown 14:15 `nothing`: there is no service or context `nothing` here
+>> service.not_a_service 15:15 `int`: `int` is a type, not a service
+
+## an implementation may do no more than the service says
+service names {
+  state n = 0
+  func short(name: string) -> string = name.slice(0)
+  func next() -> int { n += 1; return n }
+}
+service Counting for names {
+  func short(name: string) -> string { n += 1; return name }
+  func next() -> int { n += 2; return n }
+}
+component A { consume names; Text(names.short("x")) }
+>> effect.not_pure 7:40 `n`: this changes `n`, which pure code can't do
+>>   3:8 `short`: this has no effects
+>>   note: whoever calls `names.short` relies on what the service says about it
+
+## a service that is used by its own implementation
+service log { func write(line: string) { print(line) } }
+service Louder for log { consume log; func write(line: string) { log.write(line + "!") } }
+
+## services that need each other
+service a { consume b; state n = b.n }
+service b { consume c; state n = c.f() }
+service c { consume a; func f() -> int = a.n; func g() -> int = 3 }
+service d { consume e; state n = 1; func f() -> int = e.n }
+service e { consume d; state n = d.n }
+>> service.cycle 1:21 `b`: `a` can't be made, because it needs itself
+>>   note: `a` uses `b`, which uses `c`, which uses `a`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without
+>> service.cycle 4:21 `e`: `d` can't be made, because it needs itself
+>>   note: `d` uses `e`, which uses `d`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without
+
+## services can't use tokens and views
+service look {
+  computed main = color.accent
+  func small() -> Font = font.small
+  func icon() -> View = Icon(.x, color: color.accent)
+}
+>> token.no_theme 2:25 `accent`: `accent` is a token, and a service belongs to no place on the screen, so it has no theme
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 3:31 `small`: `small` is a token, and a service belongs to no place on the screen, so it has no theme
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 4:47 `accent`: `accent` is a token, and a service belongs to no place on the screen, so it has no theme
+>>   note: components, templates and functions that they call can use tokens
+
+## states of services
+service store {
+  state a = b
+  state b = 1
+  state view: View = "x"
+  computed c = c
+  func f() { c = 3; a = 2 }
+}
+>> state.order 2:13 `b`: `b` has no value yet when `a` gets its first one
+>>   3:9 `b`: declared here
+>>   fix (likely): declare `a` after `b`: 2:1 `  state a = b…` -> ``, 3:14 `` -> `\n  state a = b`
+>> state.view 4:9 `view`: a state can't hold a `View`, which belongs to the place where it is made
+>>   note: keep what the view shows, and make the view from it where it is shown
+>> computed.cycle 5:16 `c`: `c` needs its own value
+
+## services consume and watch
+service player {
+  consume clock, storage
+  state playing = false
+  state since = clock.now()
+  watch playing { since = clock.now(); storage.set("playing", "$playing") }
+  mount { playing = storage.get("playing") == "true" }
+  func toggle() { playing = !playing }
+}
+component A { consume player; Button(on click => player.toggle()) { if player.playing { "on" } else { "off" } } }
+
+## code of a service without an implementation
+service store {
+  func save(text: string)
+  func save_all(texts: List<string>) { for t in texts { save(t) }; nothing() }
+  computed wrong = 1 + "a"
+}
+>> name.unknown 3:68 `nothing`: there is no name `nothing` here
+>> type.operator 4:20 `1 + "a"`: `+` doesn't work between a number and a `string`
+>>   note: other values go into a text with an interpolation: `"…${1}"`
+>>   fix (likely): use an interpolation: 4:20 `1 + "a"` -> `"${1}a"`
+
+## members that a service can't have
+service store {
+  event change()
+  state n = 0
+}
+>> syntax.misplaced 2:3 `event`: a service has no events
+>>   note: Components read what has changed from its `state` and `computed` values.
+
+## async values of services
+async func fetch() -> int needs { } { return 3 }
+service store { async computed n = fetch(); func again() { n.reload() }; computed shown = n.value ?? 0 }
+component A {
+  consume store
+  Column { match store.n { case loading => "…"; case ready(n) => "$n" }; "${store.shown}"; Button(on click => store.again()) { "x" } }
+}
+
+## a wrong name of a service that is consumed
+component A {
+  consume storage
+  state text = ""
+  Button(on click => text = storag.get("a") ?? "") { text }
+}
+component B {
+  consume storage
+  Button(on click => print(clock.now())) { "b" }
+}

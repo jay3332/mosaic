@@ -19,17 +19,17 @@ export const elementsOf = b => {
 };
 export const lessMotion = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 /** Starts an animation between two looks. With reduced motion only the opacity changes, and all else is at the end at once. */
-export const play = (el, frames, m, options) => {
-  const less = lessMotion(), end = frames.at(-1), own = less && getComputedStyle(el).opacity, fades = (frames[0].opacity ?? own) != (end.opacity ?? own);
-  return el.animate(less ? frames.map(f => fades ? { ...end, opacity: f.opacity } : end) : frames, { easing: m._ease, duration: less && !fades ? 0 : m._ms, delay: m._wait, ...options });
+export const play = (el, from, to, m, options) => {
+  const less = lessMotion(), own = less && getComputedStyle(el).opacity, still = less && (from.opacity ?? own) == (to.opacity ?? own);
+  return el.animate([less ? { ...to, opacity: from.opacity } : from, to], { easing: m._ease, duration: still ? 0 : m._ms, delay: m._wait, ...options });
 };
 
 /** What a view looks like when it takes no space along the direction in which its parent places it, including the space before it. */
 export const collapsed = el => {
-  const parent = getComputedStyle(el.parentNode), row = parent.display === 'flex' && !parent.flexDirection.indexOf('row'), side = row ? 'Inline' : 'Block', length = row ? 'Width' : 'Height';
+  const parent = getComputedStyle(el.parentNode), row = parent.display === 'flex' && !parent.flexDirection.indexOf('row'), side = row ? 'Inline' : 'Block';
   return {
-    [length.toLowerCase()]: 0,
-    ['min' + length]: 0,
+    [row ? 'width' : 'height']: 0,
+    [`min${side}Size`]: 0,
     [`padding${side}`]: 0,
     [`border${side}Width`]: 0,
     [`margin${side}Start`]: el.parentNode.children.length < 2 ? 0 : `-${parseFloat(row ? parent.columnGap : parent.rowGap) || 0}px`,
@@ -44,13 +44,17 @@ export const lookNow = (el, size) => {
 };
 export const lookOf = (el, t) => t._collapse ? { ...t._look, ...collapsed(el) } : t._look;
 
-/** `_nodes`: what was added since the last frame. `_soon`: whether something waits for the next one. */
-export const fresh = { _nodes: undefined, _soon: false, _frame: undefined };
-/** What a new `ResizeObserver` watches is told to it after the next layout, also when a frame is being made already. That would be too late for `requestAnimationFrame`. */
-export const playSoon = () => {
-  if (!fresh._soon) fresh._soon = true, (fresh._frame ||= new ResizeObserver(playNow)).observe(document.documentElement);
+/** `_nodes`: what was added since the last frame, or `undefined` when nothing waits for the next one. */
+export const fresh = { _nodes: undefined, _frame: undefined };
+/**
+ * Makes `playNow` run before the next frame is painted, and gives `_nodes`. A `ResizeObserver` is told about what it begins to watch after the next layout, also
+ * when a frame is being made already, which would be too late for `requestAnimationFrame`. There is one that stays: they are called in the order in which they were
+ * made, and those of lists come after this one.
+ */
+export const freshNodes = () => {
+  if (!fresh._nodes) fresh._nodes = new WeakSet, (fresh._frame ||= new ResizeObserver(playNow)).observe(document.documentElement);
+  return fresh._nodes;
 };
-export const freshNodes = () => (playSoon(), fresh._nodes ||= new WeakSet);
 export const isFresh = node => !!node && (fresh._nodes.has(node) || isFresh(node.parentNode));
 /** Whether something can be seen, or soon could by scrolling. One that is above and changes its size moves what can be seen. */
 export const isNear = ({ left, right, top, bottom }, size) => top < innerHeight * 2 && (size || bottom > -innerHeight && left < innerWidth * 2 && right > -innerWidth);
@@ -62,7 +66,6 @@ export const enter = b => {
   const parent = b._n.parentNode;
   if (adopting._nodes || !parent.isConnected) return;
   const nodes = freshNodes(), late = isFresh(parent), from = b._up._leaving?.get(b._id);
-  if (from) b._up._leaving.delete(b._id);
   elementsOf(b).forEach((el, i) => {
     nodes.add(el);
     if (el._motion || el._exit) addStage(parent);               //?STAGE
@@ -71,29 +74,33 @@ export const enter = b => {
   });
 };
 
-/** Elements in which there are views with `exit` or `animate`. */
-export const stages = new Set;
+/**
+ * Elements in which there are views with `exit` or `animate`. They get `position: relative`: views that go away are placed in them, and in Chromium the cost of
+ * beginning to move one view otherwise grows with the length of the list. The number is 1 when they were looked at since the last frame,
+ * 2 when something in them has changed too, or else 0.
+ */
+export const stages = new Map;
 export const addStage = parent => {
   if (stages.has(parent)) return;
-  stages.add(parent);
-  if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';   //?EXIT
+  stages.set(parent, 0);
+  if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
 };
-/** Which of them were looked at since the last frame, and whether something in them has changed; and what was seen: for each view in them its place, whether that is near what is visible, and for `exit` its box. */
-export const looked = new Map;
+/** What was seen there: for each of these views its place, whether that is near what is visible, and for `exit` its box. */
 export const seen = new Map;
 /** From the top start corner of the parent. */
 export const placeIn = (own, outer) => [isMirrored() ? own.right - outer.right : own.x - outer.x, own.y - outer.y];
-export const lookAt = parent => {
-  if (looked.has(parent)) return;
+export const lookAt = (state, parent) => {
+  if (state) return;
   if (!parent.isConnected) return void stages.delete(parent);
-  looked.set(parent, false);
-  const outer = parent.getBoundingClientRect();
+  stages.set(parent, 1);
+  let outer;
   for (const el of parent.children) {
     let goes = el._exit && !el._exit._collapse;                 //?EXIT
     goes ||= el.querySelector('[data-leave]') && !el._exit;     //?DEEP
     if (el._leaves || fresh._nodes?.has(el) || !(el._motion || el._exit
       || goes                                                   //?DEEP
     )) continue;
+    outer ||= parent.getBoundingClientRect();
     const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer), _near: isNear(own), _box: undefined };
     seen.set(el, at);
     if (goes && (at._near || el._layer)) {                      //?EXIT
@@ -107,16 +114,15 @@ export const beforeChange = r => {
   const parent = parentOf(r);
   if (!parent.isConnected || document.hidden || adopting._nodes) return;
   // Views that came with the parent, and not one by one.
-  if (!r._looked) r._looked = true, Array.from(parent.children).some(el => el._motion || el._exit) && addStage(parent);
-  if (!looked.has(parent)) {
-    if (!stages.has(parent)
-      && !parent.querySelector('[data-leave]')                  //?DEEP
-      || fresh._nodes && isFresh(parent)) return;
-    if (looked.size) stages.forEach(lookAt);
-    lookAt(parent);
+  if (!r._looked) r._looked = true, [...parent.children].some(el => el._motion || el._exit) && addStage(parent);
+  if (!stages.get(parent)) {
+    if (parent.querySelector('[data-leave]')) addStage(parent);   //?DEEP
+    if (!stages.has(parent) || fresh._nodes && isFresh(parent)) return;
+    if (seen.size) stages.forEach(lookAt);
+    lookAt(stages.get(parent), parent);
   }
-  looked.set(parent, true);
-  playSoon();
+  stages.set(parent, 2);
+  freshNodes();
 };
 
 /** Views that are about to go away: each with the views in it whose `exit` runs, and what happens when that is over. */
@@ -136,13 +142,14 @@ export const leave = b => {
     el.inert = el._leaves = true;
     // It keeps its place among the others if it collapses, or else its place on the screen.
     if (el._exit?._collapse) el.style.flexShrink = 0;
-    else if (!el._layer) for (const [name, value] of Object.entries({
-      position: 'absolute', inset: 'auto', ...at._box, minWidth: 0, maxWidth: 'none', minHeight: 0, maxHeight: 'none', margin: 0, gridArea: 'auto',
-    })) el.style.setProperty(name.replace(/[A-Z]/, '-$&'), value, 'important');
+    else if (!el._layer) {
+      el.classList.add('leaves');                               //?EXIT
+      for (const name in at._box) el.style.setProperty(name, at._box[name], 'important');
+    }
     el.querySelectorAll('[popover]:not([data-leave]):popover-open').forEach(layer => layer.hidePopover());   //?LAYER
     return el;
   });
-  if (!list.some(el => el)) return false;
+  if (!list.find(el => el)) return false;
   (b._up._leaving ||= new Map).set(b._id, list);
   for (let n = b._n, next; n; n = next) {
     next = n === last ? null : n.nextSibling;
@@ -153,8 +160,8 @@ export const leave = b => {
 
 /** Starts everything that goes on since the last frame, once the page is laid out. First all that has to be known is read. */
 export const playNow = () => {
-  if (!fresh._soon) return;
-  fresh._soon = false;
+  if (!fresh._nodes) return;
+  fresh._nodes = undefined;
   fresh._frame.unobserve(document.documentElement);
   const links = linkShared();                                   //?SHARED
   const comes = [];
@@ -162,13 +169,13 @@ export const playNow = () => {
     if (!el.isConnected) return;
     const t = el._enter, look = old?.isConnected && lookNow(old, t._collapse || old._exit?._collapse);
     // One that was going away disappears, and the new one goes on from there.
-    if (look || isNear(el.getBoundingClientRect(), t._collapse)) comes.push([el, [look || lookOf(el, t), t._collapse || look?.height ? lookNow(el, true) : {}], t._motion, { fill: 'backwards' }]);
+    if (look || isNear(el.getBoundingClientRect(), t._collapse)) comes.push([el, look || lookOf(el, t), t._collapse || look?.height ? lookNow(el, true) : {}, t._motion, { fill: 'backwards' }]);
   });
   const goes = leaving.splice(0).map(([el, nodes, over]) => {   //?EXIT
     const size = el._exit?._collapse;                           //?EXIT
     return [el, over, !el.isConnected || size && !isNear(el.getBoundingClientRect(), size) ? [] : nodes.map(n => {   //?EXIT
       const whole = n === el && size;                           //?EXIT
-      return [n, [lookNow(n, whole), whole ? lookOf(n, n._exit) : n._exit._look], n._exit._motion, { fill: 'forwards' }];   //?EXIT
+      return [n, lookNow(n, whole), whole ? lookOf(n, n._exit) : n._exit._look, n._exit._motion, { fill: 'forwards' }];   //?EXIT
     })];                                                        //?EXIT
   });                                                           //?EXIT
   // One that came and went again leaves the old one alone.
@@ -180,37 +187,36 @@ export const playNow = () => {
   links.forEach(playLink);                                      //?SHARED
   starts.forEach(start => start());                             //?PLACES
   goes.forEach(([el, over, plays]) => plays[0] && el.isConnected ? Promise.all(plays.map(args => play(...args).finished)).then(over, over) : over());   //?EXIT
-  looked.clear();                                               //?STAGE
+  stages.forEach((_, parent) => stages.set(parent, 0));         //?STAGE
   seen.clear();                                                 //?STAGE
-  fresh._nodes = undefined;
   placeLayers();                                                //?LAYER
 };
 
 /** What is somewhere else than it was in the last frame goes there. Gives functions that start it. */
 export const moves = () => {
-  const outers = new Map, list = [...seen].filter(([el]) => el._motion && !el._leaves && looked.get(el.parentNode));
-  list.forEach(([el]) => el._gliding?._animation.cancel());
-  return list.map(([el, { _at: [x, y], _near: near }]) => {
-    const parent = el.parentNode, own = el.getBoundingClientRect(), old = el._gliding;
-    if (!outers.has(parent)) outers.set(parent, parent.getBoundingClientRect());
-    const [toX, toY] = placeIn(own, outers.get(parent)), by = [x - toX, y - toY];
-    el._gliding = undefined;
-    return by.some(x => Math.abs(x) > .01) && (near || isNear(own)) && (() => {
-      el._gliding = glide(el, by, m => play(el, [{ transform: `translate(${by[0]}px,${by[1]}px)` }, {}], m, { composite: 'add' }), old);
-    });
-  }).filter(start => start);
+  const list = [...seen].filter(([el]) => el._motion && !el._leaves && stages.get(el.parentNode) > 1);
+  list.forEach(([el]) => el._gliding && el._gliding._animation.cancel());
+  return list.map(([el, was]) => {
+    const own = el.getBoundingClientRect(), way = was._near || isNear(own) ? placeIn(own, el.parentNode.getBoundingClientRect()).map((x, i) => x - was._at[i]) : [],
+      goes = way.some(x => Math.abs(x) > .01) && !lessMotion();
+    return () => {
+      el._gliding = goes && goOn(play(el, { transform: `translate(${-way[0]}px,${-way[1]}px)` }, {}, el._motion, { composite: 'add' }), el._motion, way, el._gliding);
+    };
+  });
 };
-/** Starts a movement from `from`, a vector relative to where it ends. A spring goes on with the speed that `old` has now. */
-export const glide = (el, from, start, old) => {
-  const m = el._motion, f = m._spring && spring(m._spring, old ? speedAlong(old, from.map(x => -x)) : 0);
-  return { _animation: start(f && old ? { ...m, ...easingOf(f) } : m), _from: from, _to: from.map(() => 0), _f: f, _start: document.timeline.currentTime + m._wait };
+/** What is known about a movement that has just started. When it takes the place of `old`, a spring goes on with the speed that it has. */
+export const goOn = (animation, m, way, old) => {
+  const f = m._spring && spring(m._spring, speedAlong(old, way));
+  if (f && old) {
+    const to = easingOf(f);
+    animation.effect.updateTiming({ easing: to._ease, duration: to._ms });
+  }
+  return { _animation: animation, _way: way, _f: f, _start: (animation.startTime ?? document.timeline.currentTime) + m._wait };
 };
-/** The speed of a movement now, as a part of the way `way` per second. */
+/** The speed that a movement has now, if there is one, as a part of `way` per second. */
 export const speedAlong = (old, way) => {
-  const t = (document.timeline.currentTime - old._start) / 1000, length = way.reduce((sum, x) => sum + x * x, 0);
-  if (!old._f || t <= 0 || !length || old._from.length !== way.length) return 0;
-  const speed = (old._f(t + .001) - old._f(t - .001)) * 500;
-  return old._from.reduce((sum, x, i) => sum + speed * (old._to[i] - x) * way[i], 0) / length;
+  const t = (document.timeline.currentTime - old?._start) / 1000, along = v => v.reduce((sum, x, i) => sum + x * way[i], 0);
+  return old?._f && t > 0 && old._way.length === way.length && (old._f(t + .001) - old._f(t - .001)) * 500 * along(old._way) / along(way) || 0;
 };
 
 /** The way of a weight on a spring from 0 to 1, by time in seconds. `speed` is how fast it is at the start. */
@@ -254,13 +260,8 @@ export const onTransition = e => {
   const animation = el.getAnimations().find(a => a.transitionProperty === e.propertyName), runs = el._runs ||= {};
   if (!animation) return;
   const name = e.propertyName.replace(/-(.)/g, (_, c) => c.toUpperCase()),
-    [from, to] = animation.effect.getKeyframes().map(k => (k[name].match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number)), old = runs[name];
-  const f = spring(m._spring, old && from.length === to.length ? speedAlong(old, to.map((x, i) => x - from[i])) : 0);
-  if (old) {
-    const to = easingOf(f);
-    animation.effect.updateTiming({ easing: to._ease, duration: to._ms });
-  }
-  runs[name] = { _from: from, _to: to, _f: f, _start: (animation.startTime ?? document.timeline.currentTime) + m._wait };
+    [from, to] = animation.effect.getKeyframes().map(k => (k[name].match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number));
+  runs[name] = goOn(animation, m, to.map((x, i) => x - from[i]), runs[name]);
 };
 
 /** Views with `shared: "name"`: names by element, where they were in the last frame, what has gone since then, and what is new. */
@@ -269,7 +270,7 @@ export const shared = { _live: new Map, _was: undefined, _gone: new Map, _new: [
 export const measureShared = () => {
   if (shared._was) return;
   shared._was = new Map(Array.from(shared._live.keys(), el => [el, el.getBoundingClientRect()]));
-  playSoon();
+  freshNodes();
 };
 /** For a new node; `m` is how it moves. Gives a function for when it is removed or gets another name. */
 export const shareView = (el, name, m) => {
@@ -301,8 +302,8 @@ export const linkShared = () => {
 };
 export const playLink = ([el, from, m]) => {
   const to = el.getBoundingClientRect();
-  if (to.width && to.height) play(el, [
+  if (to.width && to.height) play(el,
     { transformOrigin: '0 0', transform: `translate(${from.x - to.x}px,${from.y - to.y}px) scale(${from.width / to.width},${from.height / to.height})` },
     { transformOrigin: '0 0', transform: 'none' },
-  ], m);
+    m);
 };

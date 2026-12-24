@@ -142,19 +142,15 @@ class TooMuch(Exception):
 
 
 class Model(Machine):
-    """There are five differences to turns.py:
+    """There are two differences to turns.py:
 
     - After each turn of a timer comes a frame.
-    - What is removed before the first layout doesn't get `disappear`: the last sentence about `appear` in chapter 14.
-    - When the owner is removed already, each part of `await (f(), g())` is cancelled at its first wait, as "Start a task" in chapter 15 says, not after both.
     - View code is out of date when a cell that it reads has changed since the last pass came to the instance. In turns.py it isn't if it has seen the new value
       later in that pass, because a handler has changed the cell just before. Whoever notes for each instance what has changed can't know that. The difference
       can only be seen when a second handler changes the cell once more, in the next pass, before the code runs.
-    - A frame that needs more than 100 rounds stops before the next one, not after it.
     """
 
     made = turns = 0
-    in_frame = in_turn = False
 
     def make(self, decl, frame, scope):
         self.made += 1
@@ -166,23 +162,7 @@ class Model(Machine):
         self.turns += 1
         if self.turns > 1000:
             raise TooMuch
-        self.in_turn = True
         super().turn(cause)
-        self.in_turn = False
-
-    def layout(self):
-        self.before = len(self.trace)
-        super().layout()
-
-    def frame(self, time=None):
-        self.in_frame = True
-        super().frame(time)
-        self.in_frame = False
-
-    def stop(self, code):
-        if code == "turn.endless" and self.in_frame and not self.in_turn:
-            del self.trace[self.before :]
-        super().stop(code)
 
     def wake(self, clock, time):
         clock.time = self.time = max(clock.time, time)
@@ -191,11 +171,6 @@ class Model(Machine):
                 self.timers.remove(op)
                 self.turn(lambda: self.resume(op.task, op.sets))
                 self.run()
-
-    def go_on(self, t):
-        super().go_on(t)
-        if t.owner.gone and t.state == "waiting":
-            self.cancel(t)
 
     def out_of_date(self, i):
         noted = getattr(i, "noted", 0)
@@ -223,25 +198,6 @@ class Model(Machine):
         return bool(self.ready) or any(
             any(map(self.watch_is_due, i.watches)) or any(self.load_is_due(i, name) for name in i.comp.loads) or self.out_of_date(i) for i in self.instances()
         )
-
-    def seen(self):
-        for w in self.windows:
-            for n in self.all_nodes(w):
-                n.seen = True
-
-    def mount(self):
-        self.seen()
-        super().mount()
-
-    def run(self):
-        super().run()
-        self.seen()
-
-    def remove(self, x):
-        for n in self.nodes_in(x):
-            if not getattr(n, "seen", False) and "disappear" in n.decl.on:
-                n.decl = Node(n.decl.kind, n.decl.attrs, n.decl.children, {k: v for k, v in n.decl.on.items() if k != "disappear"})
-        super().remove(x)
 
 
 def number(value):

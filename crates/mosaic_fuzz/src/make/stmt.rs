@@ -39,7 +39,13 @@ impl Gen {
                 Pat::Name(id)
             }
         };
-        Stmt::Let { mutable, pat, ty: written, value, other: None }
+        Stmt::Let {
+            mutable,
+            pat,
+            ty: written,
+            value,
+            other: None,
+        }
     }
 
     /// A block of statements, with names of its own.
@@ -74,7 +80,10 @@ impl Gen {
             n(self.effects && self.trace.is_some(), 5),
             n(has.structs || has.enums, 4),
             n(self.loops > 0 || self.result.is_some(), 3),
-            n(self.effects && self.around.is_some() && self.lambdas == 0, 10),
+            n(
+                self.effects && self.around.is_some() && self.lambdas == 0,
+                10,
+            ),
         ]);
         match way {
             1 => self.assign(d).into_iter().collect(),
@@ -107,19 +116,26 @@ impl Gen {
             7 => self.while_stmt(d),
             8 => {
                 let saved = (std::mem::take(&mut self.loops), self.result.take());
-                let may_wait = self.around.as_mut().map(|a| std::mem::take(&mut a.is_async));
+                // Code after `defer` can't wait, also where the code around it can.
+                let around = self.around.clone();
+                if let Some(around) = &mut self.around {
+                    (around.is_async, around.may_spawn) = (false, false);
+                }
                 let count = self.rng.below(2) + 1;
                 let block = self.stmts(count, inner);
                 (self.loops, self.result) = saved;
-                if let (Some(around), Some(may_wait)) = (&mut self.around, may_wait) {
-                    around.is_async = may_wait;
-                }
+                self.around = around;
                 vec![Stmt::Defer(block)]
             }
             9 => {
                 let trace = self.trace.expect("there is one");
                 let text = self.expr(&Type::Str, inner);
-                vec![Stmt::Expr(self.trace_call(trace, trace.note, vec![text], Type::Void))]
+                vec![Stmt::Expr(self.trace_call(
+                    trace,
+                    trace.note,
+                    vec![text],
+                    Type::Void,
+                ))]
             }
             10 => self.mutate_own(d).into_iter().collect(),
             11 => self.leave(d).into_iter().collect(),
@@ -147,7 +163,11 @@ impl Gen {
                 pat = self.name_pat(&ty, &mut binds);
             }
             let other = self.scoped(|g| {
-                let mut block = if g.effects && g.chance(40) { vec![g.print_stmt(inner)] } else { Vec::new() };
+                let mut block = if g.effects && g.chance(40) {
+                    vec![g.print_stmt(inner)]
+                } else {
+                    Vec::new()
+                };
                 block.push(g.leaving(inner));
                 block
             });
@@ -155,20 +175,38 @@ impl Gen {
                 local.is_var = false;
             }
             self.scopes.last_mut().expect("a block").extend(binds);
-            return Some(Stmt::Let { mutable: false, pat, ty: None, value, other: Some(other) });
+            return Some(Stmt::Let {
+                mutable: false,
+                pat,
+                ty: None,
+                value,
+                other: Some(other),
+            });
         }
         let cond = Cond::Test(self.expr(&Type::Bool, d));
         let then = self.scoped(|g| {
-            let mut block = if g.effects && g.chance(40) { vec![g.print_stmt(inner)] } else { Vec::new() };
+            let mut block = if g.effects && g.chance(40) {
+                vec![g.print_stmt(inner)]
+            } else {
+                Vec::new()
+            };
             block.push(g.leaving(inner));
             block
         });
-        Some(self.choice(If { conds: vec![cond], then, other: None }))
+        Some(self.choice(If {
+            conds: vec![cond],
+            then,
+            other: None,
+        }))
     }
 
     fn leaving(&mut self, d: u32) -> Stmt {
         if self.loops > 0 && (self.result.is_none() || self.chance(65)) {
-            return if self.chance(50) { Stmt::Break } else { Stmt::Continue };
+            return if self.chance(50) {
+                Stmt::Break
+            } else {
+                Stmt::Continue
+            };
         }
         match self.result.clone() {
             None | Some(Type::Void) => Stmt::Return(None),
@@ -200,10 +238,16 @@ impl Gen {
         let (over, item) = if self.chance(45) {
             let low = self.rng.range(-2, 3);
             let high = low + self.rng.range(-1, 5);
-            let range = Kind::Range(boxed(Expr::int(low)), boxed(Expr::int(high)), self.chance(60));
+            let range = Kind::Range(
+                boxed(Expr::int(low)),
+                boxed(Expr::int(high)),
+                self.chance(60),
+            );
             (Expr::new(range, INT.list()), INT)
         } else {
-            let ty = self.matching_type(|_, t| matches!(t, Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Str));
+            let ty = self.matching_type(|_, t| {
+                matches!(t, Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Str)
+            });
             let ty = if ty == INT { INT.list() } else { ty };
             let item = match &ty {
                 Type::List(t) | Type::Set(t) => (**t).clone(),
@@ -248,8 +292,18 @@ impl Gen {
     fn while_stmt(&mut self, d: u32) -> Vec<Stmt> {
         let inner = d.saturating_sub(1);
         let i = self.name();
-        let start = Stmt::Let { mutable: true, pat: Pat::Name(i), ty: None, value: Expr::int(0), other: None };
-        let place = Place { root: Root::Local(i), path: Vec::new(), ty: INT };
+        let start = Stmt::Let {
+            mutable: true,
+            pat: Pat::Name(i),
+            ty: None,
+            value: Expr::int(0),
+            other: None,
+        };
+        let place = Place {
+            root: Root::Local(i),
+            path: Vec::new(),
+            ty: INT,
+        };
         let next = Stmt::Assign(place, Some(Op::Add), Expr::int(1));
         let times = Expr::int(self.rng.range(1, 5));
         let is_open = self.chance(25);
@@ -258,13 +312,23 @@ impl Gen {
             let mut block = vec![next];
             if is_open {
                 let cond = Cond::Test(Expr::binary(Op::Gt, Expr::var(i, INT), times.clone()));
-                block.push(g.choice(If { conds: vec![cond], then: vec![Stmt::Break], other: None }));
+                block.push(g.choice(If {
+                    conds: vec![cond],
+                    then: vec![Stmt::Break],
+                    other: None,
+                }));
             }
             if g.chance(60) {
                 // A copy, so that the counter itself stays out of lambdas.
                 let copy = g.name();
                 g.bind(copy, INT, false);
-                block.push(Stmt::Let { mutable: false, pat: Pat::Name(copy), ty: None, value: Expr::var(i, INT), other: None });
+                block.push(Stmt::Let {
+                    mutable: false,
+                    pat: Pat::Name(copy),
+                    ty: None,
+                    value: Expr::var(i, INT),
+                    other: None,
+                });
             }
             let count = g.rng.below(3) + 1;
             block.extend((0..count).flat_map(|_| g.stmt(inner)).collect::<Vec<_>>());
@@ -281,18 +345,30 @@ impl Gen {
 
     /// Variables that can be changed here.
     fn variables(&self) -> Vec<Local> {
-        self.locals().filter(|l| l.is_var && self.lambdas == 0).cloned().collect()
+        self.locals()
+            .filter(|l| l.is_var && self.lambdas == 0)
+            .cloned()
+            .collect()
     }
 
     /// A way from a variable to a part of it.
-    fn place(&mut self, d: u32, test: &dyn Fn(&Self, &Type) -> bool, entries: bool) -> Option<Place> {
+    fn place(
+        &mut self,
+        d: u32,
+        test: &dyn Fn(&Self, &Type) -> bool,
+        entries: bool,
+    ) -> Option<Place> {
         let all = self.variables();
         if all.is_empty() {
             return None;
         }
         for _ in 0..8 {
             let local = self.rng.pick(&all).clone();
-            let root = if local.is_member { Root::State(local.id) } else { Root::Local(local.id) };
+            let root = if local.is_member {
+                Root::State(local.id)
+            } else {
+                Root::Local(local.id)
+            };
             let (mut path, mut ty) = (Vec::new(), local.ty);
             for _ in 0..4 {
                 if test(self, &ty) && self.chance(60) {
@@ -306,7 +382,9 @@ impl Gen {
                     }
                     Type::Named(def, args) => {
                         let of = &self.p.types[def];
-                        let Shape::Struct(fields) = &of.shape else { break };
+                        let Shape::Struct(fields) = &of.shape else {
+                            break;
+                        };
                         if fields.is_empty() {
                             break;
                         }
@@ -317,14 +395,22 @@ impl Gen {
                         types[at].clone()
                     }
                     Type::List(item) => {
-                        let at = if self.chance(80) { Expr::int(self.rng.range(0, 1)) } else { self.expr(&INT, d.min(1)) };
+                        let at = if self.chance(80) {
+                            Expr::int(self.rng.range(0, 1))
+                        } else {
+                            self.expr(&INT, d.min(1))
+                        };
                         path.push(Step::Index(at));
                         (*item).clone()
                     }
                     Type::Map(key, value) if entries && test(self, &value) => {
                         let at = self.expr(&key, d.min(1));
                         path.push(Step::Index(at));
-                        return Some(Place { root, path, ty: (*value).clone() });
+                        return Some(Place {
+                            root,
+                            path,
+                            ty: (*value).clone(),
+                        });
                     }
                     _ => break,
                 };
@@ -351,7 +437,11 @@ impl Gen {
                 _ => *self.rng.pick(&[Op::Add, Op::Sub, Op::Mul, Op::Add]),
             };
             let value = self.expr(&ty, d);
-            let value = if own(&value) == Own::Not { self.keep(value) } else { value };
+            let value = if own(&value) == Own::Not {
+                self.keep(value)
+            } else {
+                value
+            };
             return Some(Stmt::Assign(place, Some(op), value));
         }
         let place = self.place(d, &|_, _| true, true)?;
@@ -360,16 +450,31 @@ impl Gen {
     }
 
     fn mutate(&mut self, d: u32) -> Option<Stmt> {
-        let on = self.place(d, &|_, t| matches!(t, Type::List(_) | Type::Set(_) | Type::Map(..)), false)?;
+        let on = self.place(
+            d,
+            &|_, t| matches!(t, Type::List(_) | Type::Set(_) | Type::Map(..)),
+            false,
+        )?;
         let arg = |label, value| LibArg { label, value };
         let (name, args, result) = match on.ty.clone() {
             Type::List(item) => match self.rng.below(10) {
                 0..4 => ("push", vec![arg(None, self.expr(&item, d))], None),
                 4 => {
                     let value = self.expr(&item, d);
-                    ("insert", vec![arg(None, value), arg(Some("at"), Expr::int(self.rng.range(0, 1)))], None)
+                    (
+                        "insert",
+                        vec![
+                            arg(None, value),
+                            arg(Some("at"), Expr::int(self.rng.range(0, 1))),
+                        ],
+                        None,
+                    )
                 }
-                5 => ("remove", vec![arg(Some("at"), Expr::int(0))], Some((*item).clone())),
+                5 => (
+                    "remove",
+                    vec![arg(Some("at"), Expr::int(0))],
+                    Some((*item).clone()),
+                ),
                 6 => ("pop", Vec::new(), Some((*item).clone().optional())),
                 7 => ("append", vec![arg(None, self.expr(&on.ty, d))], None),
                 8 if self.has.lambdas => {
@@ -377,7 +482,10 @@ impl Gen {
                     ("remove_where", vec![arg(None, test)], None)
                 }
                 _ => {
-                    let args = vec![arg(Some("from"), Expr::int(0)), arg(Some("to"), Expr::int(self.rng.range(0, 1)))];
+                    let args = vec![
+                        arg(Some("from"), Expr::int(0)),
+                        arg(Some("to"), Expr::int(self.rng.range(0, 1))),
+                    ];
                     ("move", args, None)
                 }
             },
@@ -389,22 +497,35 @@ impl Gen {
                     _ => ("toggle", vec![arg(None, value)], None),
                 }
             }
-            Type::Map(key, value) => {
-                ("remove", vec![arg(None, self.expr(&key, d))], Some((*value).clone().optional()))
-            }
+            Type::Map(key, value) => (
+                "remove",
+                vec![arg(None, self.expr(&key, d))],
+                Some((*value).clone().optional()),
+            ),
             _ => return None,
         };
-        let into = result.filter(|_| self.chance(50)).map(|ty| (self.name(), ty));
+        let into = result
+            .filter(|_| self.chance(50))
+            .map(|ty| (self.name(), ty));
         if let Some((id, ty)) = &into {
             self.bind(*id, ty.clone(), false);
         }
-        Some(Stmt::Mutate { on, name, args, into })
+        Some(Stmt::Mutate {
+            on,
+            name,
+            args,
+            into,
+        })
     }
 
     fn mutate_own(&mut self, d: u32) -> Option<Stmt> {
         let funcs: Vec<(usize, usize)> = (self.p.funcs.iter().enumerate())
             .filter_map(|(i, f)| match f.owner {
-                Owner::Type(def) if f.mode == Mode::Mutating && self.p.types[def].members.contains(&i) => Some((i, def)),
+                Owner::Type(def)
+                    if f.mode == Mode::Mutating && self.p.types[def].members.contains(&i) =>
+                {
+                    Some((i, def))
+                }
                 _ => None,
             })
             .collect();
@@ -412,9 +533,20 @@ impl Gen {
             return None;
         }
         let (func, def) = *self.rng.pick(&funcs);
-        let on = self.place(d, &|_, t| matches!(t, Type::Named(of, _) if *of == def), false)?;
-        let Type::Named(_, types) = &on.ty else { return None };
-        let given: Vec<_> = self.p.types[def].params.iter().copied().zip(types.iter().cloned()).collect();
+        let on = self.place(
+            d,
+            &|_, t| matches!(t, Type::Named(of, _) if *of == def),
+            false,
+        )?;
+        let Type::Named(_, types) = &on.ty else {
+            return None;
+        };
+        let given: Vec<_> = self.p.types[def]
+            .params
+            .iter()
+            .copied()
+            .zip(types.iter().cloned())
+            .collect();
         let params = self.p.funcs[func].params.clone();
         let mut args = self.args(&params, &given, false, d);
         self.arrange(&mut args, &params);
@@ -423,6 +555,11 @@ impl Gen {
         if let Some((id, ty)) = &into {
             self.bind(*id, ty.clone(), false);
         }
-        Some(Stmt::MutateOwn { on, func, args, into })
+        Some(Stmt::MutateOwn {
+            on,
+            func,
+            args,
+            into,
+        })
     }
 }

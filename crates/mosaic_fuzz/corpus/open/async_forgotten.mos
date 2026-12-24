@@ -2,10 +2,10 @@
 
 async func alpha() -> int = 1
 
-async func bravo() -> int {
-  let a = await alpha()
-  alpha()
-  return a
+async func bravo() -> int needs {} {
+  print("${await alpha()}")
+  let a = alpha()
+  return 2
 }
 
 // error async.forgotten in line 7

@@ -280,9 +280,10 @@ fn mark(scene: &mut Scene) {
         return;
     };
     let mut still = new.clone();
-    still.sort_unstable();
+    let number = |ix: &u32| ix.cast_signed();
+    crate::sort::sort_by(&mut still, number);
     for ix in std::mem::replace(&mut marked.nodes, new) {
-        if still.binary_search(&ix).is_err() {
+        if still.binary_search_by_key(&number(&ix), number).is_err() {
             set_selected(scene, ix, 0..0);
         }
     }

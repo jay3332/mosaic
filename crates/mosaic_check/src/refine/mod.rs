@@ -57,6 +57,11 @@
 //! 2. Bounds are followed through the operations (`interval`), which settles most questions.
 //! 3. What is left goes to `mosaic_solver` (`encode`), with a fixed number of steps. A question that needs more counts as
 //!    not proved, on every machine alike. Only the facts that have something to do with the question are given to it.
+//!
+//! # What isn't decided
+//!
+//! [`Checked::obligations`](crate::Checked::obligations) lists the values for which nothing was shown. `mosaic_prove` can say more about them (its
+//! `Prover::fits`), such as an example with products of two variables. That only changes what the error says, never whether there is one.
 
 mod answer;
 mod constant;
@@ -64,6 +69,7 @@ mod encode;
 mod facts;
 mod interval;
 mod look;
+mod obligation;
 mod question;
 mod term;
 #[cfg(test)]
@@ -72,4 +78,5 @@ mod tests;
 pub use answer::{Misfit, Range, Repair, Verdict, fits, follows};
 pub use constant::Number;
 pub use facts::Facts;
+pub use obligation::Obligation;
 pub use term::{Compare, Kind, Refinement, Stability, Term, Terms};

@@ -72,6 +72,7 @@ mod restyle;
 mod scene;
 mod scroll;
 mod sheet;
+mod sort;
 mod str;
 mod style;
 #[cfg(test)]
@@ -101,7 +102,7 @@ pub use node::NodeId;
 pub use picture::Picture;
 pub use scene::Scene;
 pub use sheet::StyleId;
-pub use str::{STATIC, Str, StrHeader};
+pub use str::{STATIC, Str, StrHeader, StrMemory};
 pub use style::*;
 pub use theme::ThemeId;
 pub use value::*;

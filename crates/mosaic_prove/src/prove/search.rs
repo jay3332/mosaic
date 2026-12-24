@@ -12,7 +12,7 @@ use super::{Asked, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_refute}
 use crate::answer::{Reason, Refutation, Verdict, Why};
 use crate::boxes::{Content, Lines, NodeId};
 use crate::exec::{IssueKind, Limits};
-use crate::math::is_false;
+use crate::math::{is_false, is_true};
 use crate::replay::{Example, Replay};
 
 /// The most views of which it matters that only one can be pointed at.
@@ -112,28 +112,66 @@ impl<'p> Prover<'p> {
                     self.run(comp, givens, statement, case, model, tried)
                 };
                 if let Some(replay) = case.search(&strict.holds, &known, &goals, tried, &mut run) {
-                    let refutation = self.refutation(comp, givens, statement, replay);
+                    let refutation = self.refutation(comp, givens, statement, replay, None);
                     if from_start {
                         return Some(Verdict::Refuted(Box::new(refutation)));
                     }
-                    return Some(self.in_another_state(statement, refutation));
+                    return Some(Verdict::Unknown(vec![Reason {
+                        span: statement.expr.span,
+                        why: Why::MaybeUnreachable(refutation.inputs),
+                    }]));
                 }
             }
         }
         None
     }
 
-    /// The statement is wrong in a state that isn't the first one.
-    fn in_another_state(&self, statement: &Code, mut refutation: Refutation) -> Verdict {
-        let more = self.options.more.as_ref();
-        if let Some(steps) = more.and_then(|more| more.way_to(&refutation.example)) {
-            refutation.steps = steps;
-            return Verdict::Refuted(Box::new(refutation));
+    /// Finds an example in which a statement doesn't hold in a state that a run got to. `state` has its values, and `known` says the same to
+    /// the solver. If there is none, the error can say why.
+    pub(crate) fn refute_in_state(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        case: &mut Case<'p>,
+        state: &Example,
+        known: &[Formula],
+    ) -> Result<Refutation, Option<String>> {
+        case.look_at_items();
+        let mut tried = Tried::default();
+        for slack in [Rational::ONE, Rational::new(1, 8)] {
+            let strict = case.ask(statement, &slack);
+            let goals = case.goals();
+            let issues = strict.outside.iter().chain(&case.machine.scene.outside);
+            let outside = Formula::or(issues.map(|issue| issue.when.clone()));
+            let mut known = known.to_vec();
+            known.extend([case.one_person(), !outside]);
+            known.extend(case.machine.g.scroll_offsets().iter().map(|s| s.eq(0)));
+            let mut run = |case: &Case<'p>, model: &Model, tried: &mut Tried| {
+                let mut example = case.example(model, Round::Not);
+                example.leaves.extend(state.leaves.clone());
+                example.window.clone_from(&state.window);
+                example.given.clone_from(&state.given);
+                let replay = match self.fails(comp, givens, statement, example) {
+                    Ok(replay) => replay,
+                    Err(problem) => {
+                        tried.problem = tried.problem.take().or(problem);
+                        return None;
+                    }
+                };
+                let missing = replay.missing_cell(&state.leaves);
+                if let Some(cell) = missing {
+                    let problem = format!("the value of `{cell}` isn't known in that state");
+                    tried.problem.get_or_insert(problem);
+                    return None;
+                }
+                Some(replay)
+            };
+            if let Some(replay) = case.search(&strict.holds, &known, &goals, &mut tried, &mut run) {
+                return Ok(self.refutation(comp, givens, statement, replay, Some(&state.leaves)));
+            }
         }
-        Verdict::Unknown(vec![Reason {
-            span: statement.expr.span,
-            why: Why::MaybeUnreachable(refutation.inputs),
-        }])
+        Err(tried.problem)
     }
 
     /// Runs what the solver found, with whole numbers if that works.
@@ -169,6 +207,9 @@ impl<'p> Prover<'p> {
     ) -> Result<Replay<'p>, Option<String>> {
         let more = self.options.more.clone();
         let mut replay = Replay::new(self.program, comp, example, more, &self.names)?;
+        if self.assumed.passed_fits && !is_true(&replay.machine.passed_fits()) {
+            return Err(None);
+        }
         for given in givens {
             if !replay.holds(given, &slack_of_givens(), true)? {
                 return Err(None);

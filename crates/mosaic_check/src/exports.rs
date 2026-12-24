@@ -229,12 +229,15 @@ impl<'a> Checker<'a> {
             }
             Ty::Enum(id, _) => {
                 let p = &self.enums[*id];
-                f(
-                    Def::Type(TypeDef::Enum(*id)),
-                    p.ast.name.name,
-                    p.ast.name.span,
-                    p.exported,
-                );
+                if let Some(ast) = p.ast {
+                    let name = ast.name;
+                    f(
+                        Def::Type(TypeDef::Enum(*id)),
+                        name.name,
+                        name.span,
+                        p.exported,
+                    );
+                }
             }
             Ty::Refined(id) => {
                 let p = &self.refined[*id];

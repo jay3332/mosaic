@@ -1,0 +1,476 @@
+//! What is known about functions before any of them is written: which can call themselves, which can stop the program, how each takes its
+//! parameters, and which are used as values.
+
+use std::collections::HashMap;
+
+use mosaic_base::{BitSet, Idx, IndexVec};
+use mosaic_ir::proofs::Proofs;
+use mosaic_ir::uses::{Body, Calls, Uses};
+use mosaic_ir::visit::{Visitor, read};
+use mosaic_ir::{
+    Arm, BinaryOp, Expr, ExprKind, FuncBody, FuncId, GlobalId, Iter, JsonOp, PlaceStep, Program, Stmt, StmtKind, TyId, UnaryOp, intrinsics,
+};
+
+use crate::context::Param;
+use crate::types::layout::{Layouts, Repr};
+
+/// Facts about functions. See the [module](self).
+pub struct Analysis {
+    /// How each function takes its parameters, without captures.
+    pub params: IndexVec<FuncId, Vec<Param>>,
+    /// Can call itself, directly or through others.
+    pub recursive: IndexVec<FuncId, bool>,
+    /// Can stop the program, or never end.
+    pub stops: IndexVec<FuncId, bool>,
+    /// The type of functions that are used as values.
+    pub values: HashMap<FuncId, TyId>,
+    /// Is called by its name somewhere.
+    pub called: IndexVec<FuncId, bool>,
+    /// Functions that each function names, as calls or values.
+    mentions: Vec<Vec<usize>>,
+    /// The same for constants.
+    by_global: Vec<(Vec<usize>, Vec<GlobalId>)>,
+    globals: Vec<Vec<GlobalId>>,
+}
+
+/// What stands in one body.
+#[derive(Default)]
+struct Sites {
+    calls: Vec<FuncId>,
+    values: Vec<(FuncId, TyId)>,
+    calls_values: Vec<TyId>,
+    globals: Vec<GlobalId>,
+    stops: bool,
+}
+
+struct Scan<'a, 'p> {
+    program: &'p Program,
+    proofs: &'a Proofs<'p>,
+    layouts: &'a Layouts,
+    sites: Sites,
+}
+
+impl Scan<'_, '_> {
+    fn is_int(&self, ty: TyId) -> bool {
+        matches!(self.layouts.get(ty).repr, Repr::Int(_))
+    }
+}
+
+impl Visitor for Scan<'_, '_> {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
+                match &self.program.funcs[*func].body {
+                    FuncBody::Intrinsic(name) => self.sites.stops |= intrinsics::info(name.as_str()).stops && !self.proofs.is_safe(e),
+                    FuncBody::Expr(_) | FuncBody::Kernel(_) => {}
+                    _ => self.sites.stops = true,
+                }
+                self.sites.calls.push(*func);
+            }
+            ExprKind::CallValue(callee, _) => {
+                self.sites.calls_values.push(self.layouts.base(callee.ty));
+                self.sites.stops = true;
+            }
+            ExprKind::Closure(func, _) => self.sites.values.push((*func, e.ty)),
+            ExprKind::Global(id) => self.sites.globals.push(*id),
+            ExprKind::Unary(UnaryOp::Neg, _) if self.is_int(e.ty) => self.sites.stops |= !self.proofs.is_safe(e),
+            ExprKind::Binary(op, a, _) if self.is_int(a.ty) => {
+                let can_stop = !matches!(
+                    op,
+                    BinaryOp::Eq
+                        | BinaryOp::Ne
+                        | BinaryOp::Lt
+                        | BinaryOp::Le
+                        | BinaryOp::Gt
+                        | BinaryOp::Ge
+                        | BinaryOp::BitAnd
+                        | BinaryOp::BitOr
+                        | BinaryOp::BitXor
+                );
+                self.sites.stops |= can_stop && !self.proofs.is_safe(e);
+            }
+            ExprKind::CheckRefined(id, _) => self.sites.calls.push(self.program.refined[*id].condition),
+            ExprKind::Json(JsonOp::Encode | JsonOp::Decode, _)
+            | ExprKind::Panic(_)
+            | ExprKind::Await(_)
+            | ExprKind::Spawn(_)
+            | ExprKind::CallService(..)
+            | ExprKind::ServiceCell(..)
+            | ExprKind::Emit(..)
+            | ExprKind::Cell(_)
+            | ExprKind::MakeView(_)
+            | ExprKind::MakeService(..)
+            | ExprKind::ViewBlock(_) => self.sites.stops = true,
+            _ => {}
+        }
+        read::walk_expr(self, e);
+    }
+    fn stmt(&mut self, s: &Stmt) {
+        match &s.kind {
+            StmtKind::AssignOp(_, place, _) => self.sites.stops |= self.is_int(place.ty) && !self.proofs.is_update_safe(s),
+            StmtKind::While(..) => self.sites.stops = true, // it may never end
+            _ => {}
+        }
+        read::walk_stmt(self, s);
+    }
+    fn place(&mut self, place: &mosaic_ir::Place) {
+        for step in &place.path {
+            if let PlaceStep::Index(e) = step {
+                self.sites.stops |= !self.proofs.is_index_safe(e);
+            }
+        }
+        read::walk_place(self, place);
+    }
+}
+
+/// The function whose body a call of `func` runs: for a kernel, its definition.
+pub fn target(program: &Program, func: FuncId) -> FuncId {
+    match program.funcs[func].body {
+        FuncBody::Kernel(kernel) => program.kernels[kernel].reference,
+        _ => func,
+    }
+}
+
+impl Analysis {
+    /// Looks at every function. `exports` are called from outside.
+    pub fn of(program: &Program, calls: &Calls, proofs: &Proofs, layouts: &Layouts, exports: &[FuncId]) -> Self {
+        let scan = |body: Option<&Expr>| {
+            let mut scan = Scan { program, proofs, layouts, sites: Sites::default() };
+            if let Some(body) = body {
+                scan.expr(body);
+            }
+            scan.sites
+        };
+        let funcs: IndexVec<FuncId, Sites> =
+            program.funcs.iter().map(|f| scan(if let FuncBody::Expr(e) = &f.body { Some(e) } else { None })).collect();
+        let globals: IndexVec<GlobalId, Sites> = program.globals.iter().map(|g| scan(Some(&g.value.expr))).collect();
+
+        let mut values = HashMap::new();
+        let mut called: IndexVec<FuncId, bool> = program.funcs.iter().map(|_| false).collect();
+        let mut others = Sites::default();
+        let mut rest = Scan { program, proofs, layouts, sites: Sites::default() };
+        for field in program.structs.iter().flat_map(|s| s.fields.iter()) {
+            field.default.iter().for_each(|code| rest.expr(&code.expr));
+        }
+        program.contexts.iter().for_each(|context| rest.expr(&context.default.expr));
+        program.comps.iter().for_each(|comp| rest.component(comp));
+        others.calls.append(&mut rest.sites.calls);
+        others.values.append(&mut rest.sites.values);
+        for sites in funcs.iter().chain(globals.iter()).chain([&others]) {
+            values.extend(sites.values.iter().copied());
+            sites.calls.iter().for_each(|f| called[*f] = true);
+        }
+        for refined in &program.refined {
+            called[refined.condition] = true;
+        }
+        exports.iter().for_each(|f| called[*f] = true);
+
+        let edges = edges(program, layouts, &funcs, &globals, &values);
+        let recursive: IndexVec<FuncId, bool> = crate::types::layout::circles(edges.clone()).into_iter().map(|g| g != 0).collect();
+        let stops = stops(program, &funcs, &globals, &recursive, &edges);
+        let params = params(program, calls, layouts, &values, &called);
+        let names = |sites: &Sites| {
+            let mut all: Vec<usize> = sites.calls.iter().map(|f| target(program, *f).index()).collect();
+            all.extend(sites.values.iter().map(|(f, _)| target(program, *f).index()));
+            all.sort_unstable();
+            all.dedup();
+            all
+        };
+        let mentions = funcs.iter().map(names).collect();
+        let by_global = globals.iter().map(|sites| (names(sites), sites.globals.clone())).collect();
+        let globals = funcs.iter().map(|sites| sites.globals.clone()).collect();
+        Self { params, recursive, stops, values, called, mentions, by_global, globals }
+    }
+
+    /// Every function that `roots` may need, in the order of the program.
+    pub fn reachable(&self, roots: impl IntoIterator<Item = FuncId>) -> Vec<FuncId> {
+        let (mut seen, mut seen_globals) = (BitSet::new(), BitSet::new());
+        let mut waiting: Vec<usize> = roots.into_iter().map(Idx::index).collect();
+        while let Some(at) = waiting.pop() {
+            if seen.contains(at) {
+                continue;
+            }
+            seen.insert(at);
+            waiting.extend(&self.mentions[at]);
+            let mut globals = self.globals[at].clone();
+            while let Some(global) = globals.pop() {
+                if !seen_globals.contains(global.index()) {
+                    seen_globals.insert(global.index());
+                    let (funcs, more) = &self.by_global[global.index()];
+                    waiting.extend(funcs);
+                    globals.extend(more);
+                }
+            }
+        }
+        seen.iter().map(|i| FuncId(i as u32)).collect()
+    }
+
+    /// Whether a function is only ever used as a value, so that it needs no form for calls by name.
+    pub fn is_lambda(&self, program: &Program, func: FuncId) -> bool {
+        self.values.contains_key(&func) && (!self.called[func] || program.funcs[func].captures > 0)
+    }
+}
+
+/// Who may run whom.
+fn edges(
+    program: &Program,
+    layouts: &Layouts,
+    funcs: &IndexVec<FuncId, Sites>,
+    globals: &IndexVec<GlobalId, Sites>,
+    values: &HashMap<FuncId, TyId>,
+) -> Vec<Vec<usize>> {
+    let mut of_type: HashMap<TyId, Vec<usize>> = HashMap::new();
+    for (func, ty) in values {
+        of_type.entry(layouts.base(*ty)).or_default().push(target(program, *func).index());
+    }
+    // Constants are computed where they are used first.
+    let mut by_global: Vec<Vec<usize>> = Vec::new();
+    let mut later = Vec::new();
+    for sites in globals.iter() {
+        let mut list: Vec<usize> = sites.calls.iter().map(|f| target(program, *f).index()).collect();
+        sites.calls_values.iter().filter_map(|ty| of_type.get(ty)).for_each(|all| list.extend(all));
+        by_global.push(list);
+        later.push(sites.globals.clone());
+    }
+    let all = |sites: &Sites| {
+        let mut list: Vec<usize> = sites.calls.iter().map(|f| target(program, *f).index()).collect();
+        sites.calls_values.iter().filter_map(|ty| of_type.get(ty)).for_each(|all| list.extend(all));
+        let mut seen = BitSet::new();
+        let mut waiting = sites.globals.clone();
+        while let Some(global) = waiting.pop() {
+            if !seen.contains(global.index()) {
+                seen.insert(global.index());
+                list.extend(&by_global[global.index()]);
+                waiting.extend(&later[global.index()]);
+            }
+        }
+        list.sort_unstable();
+        list.dedup();
+        list
+    };
+    funcs.iter().map(all).collect()
+}
+
+/// Which functions can stop, by themselves or in what they call.
+fn stops(
+    program: &Program,
+    funcs: &IndexVec<FuncId, Sites>,
+    globals: &IndexVec<GlobalId, Sites>,
+    recursive: &IndexVec<FuncId, bool>,
+    edges: &[Vec<usize>],
+) -> IndexVec<FuncId, bool> {
+    let by_global = |sites: &Sites| sites.globals.iter().any(|g| globals[*g].stops || !globals[*g].calls.is_empty());
+    let mut stops: IndexVec<FuncId, bool> = program
+        .funcs
+        .iter_enumerated()
+        .map(|(id, f)| match &f.body {
+            FuncBody::Expr(_) => funcs[id].stops || recursive[id] || f.is_async || by_global(&funcs[id]),
+            FuncBody::Kernel(_) => false,
+            FuncBody::Intrinsic(name) => intrinsics::info(name.as_str()).stops,
+            _ => true,
+        })
+        .collect();
+    let mut from: Vec<Vec<usize>> = vec![Vec::new(); edges.len()];
+    for (caller, callees) in edges.iter().enumerate() {
+        // Whether a call of a library function can stop is known for each call.
+        callees.iter().filter(|c| matches!(program.funcs[FuncId(**c as u32)].body, FuncBody::Expr(_))).for_each(|c| from[*c].push(caller));
+    }
+    let mut waiting: Vec<usize> = stops.iter().enumerate().filter(|(_, s)| **s).map(|(i, _)| i).collect();
+    while let Some(callee) = waiting.pop() {
+        for caller in &from[callee] {
+            let caller_id = FuncId(*caller as u32);
+            if !stops[caller_id] {
+                stops[caller_id] = true;
+                waiting.push(*caller);
+            }
+        }
+    }
+    for (id, f) in program.funcs.iter_enumerated() {
+        if let FuncBody::Kernel(kernel) = f.body {
+            stops[id] = stops[program.kernels[kernel].reference];
+        }
+    }
+    stops
+}
+
+/// Whether a function of the library takes over the owner of this argument, counted from `self`.
+pub fn takes_over(intrinsic: &str, arg: usize) -> bool {
+    match intrinsic {
+        "list.slice" | "list.concat" => arg == 0,
+        "list.push" | "list.insert" => arg == 1,
+        _ => false,
+    }
+}
+
+/// Decides which parameters are given: those with an owner that some path through the function puts somewhere at their last use.
+fn params(
+    program: &Program,
+    calls: &Calls,
+    layouts: &Layouts,
+    values: &HashMap<FuncId, TyId>,
+    called: &IndexVec<FuncId, bool>,
+) -> IndexVec<FuncId, Vec<Param>> {
+    let mut params: IndexVec<FuncId, Vec<Param>> = program.funcs.iter().map(|f| vec![Param::Lent; f.params as usize]).collect();
+    let mut open = Vec::new();
+    for (id, f) in program.funcs.iter_enumerated() {
+        let is_lambda = values.contains_key(&id) && (!called[id] || f.captures > 0);
+        let is_written = matches!(f.body, FuncBody::Expr(_));
+        let mut has_open = false;
+        for (p, how) in params[id].iter_mut().enumerate() {
+            let local = &f.locals[mosaic_ir::LocalId(f.captures + p as u32)];
+            if p == 0 && f.inout_self {
+                *how = Param::Changed;
+            } else if is_written && !is_lambda && layouts.get(local.ty).counted {
+                if f.is_async {
+                    *how = Param::Given;
+                } else {
+                    has_open = true;
+                }
+            }
+        }
+        if has_open {
+            open.push(id);
+        }
+    }
+    let uses: Vec<Uses> = open.iter().map(|id| Uses::of(calls, Body::Func(*id))).collect();
+    loop {
+        let mut found = Vec::new();
+        for (id, uses) in open.iter().zip(&uses) {
+            let f = &program.funcs[*id];
+            let FuncBody::Expr(body) = &f.body else { continue };
+            let mut owners = Owners { program, uses, params: &params, captures: f.captures, count: f.params, given: BitSet::new() };
+            owners.go(body, true);
+            for p in owners.given.iter() {
+                if params[*id][p] == Param::Lent && layouts.get(f.locals[mosaic_ir::LocalId(f.captures + p as u32)].ty).counted {
+                    found.push((*id, p));
+                }
+            }
+        }
+        if found.is_empty() {
+            return params;
+        }
+        for (id, p) in found {
+            params[id][p] = Param::Given;
+        }
+    }
+}
+
+/// Looks for last uses of parameters in places that want an owner.
+struct Owners<'a, 'c> {
+    program: &'a Program,
+    uses: &'a Uses<'c>,
+    params: &'a IndexVec<FuncId, Vec<Param>>,
+    captures: u32,
+    count: u32,
+    given: BitSet,
+}
+
+impl Owners<'_, '_> {
+    fn all<'e>(&mut self, parts: impl IntoIterator<Item = &'e Expr>, own: bool) {
+        parts.into_iter().for_each(|e| self.go(e, own));
+    }
+
+    fn call(&mut self, func: FuncId, args: &[Expr], first: usize) {
+        for (i, arg) in args.iter().enumerate() {
+            let own = match &self.program.funcs[func].body {
+                FuncBody::Intrinsic(name) => takes_over(&intrinsics::normalized(name.as_str()), i + first),
+                _ => self.params[func].get(i + first) == Some(&Param::Given),
+            };
+            self.go(arg, own);
+        }
+    }
+
+    /// `own`: whoever gets the value of `e` needs an owner of it.
+    fn go(&mut self, e: &Expr, own: bool) {
+        match &e.kind {
+            ExprKind::Local(id) => {
+                if own && id.0 >= self.captures && id.0 < self.captures + self.count && self.uses.is_last(e) {
+                    self.given.insert((id.0 - self.captures) as usize);
+                }
+            }
+            ExprKind::Block(stmts, value) => {
+                stmts.iter().for_each(|s| self.stmt(s));
+                self.all(value.as_deref(), own);
+            }
+            ExprKind::If(c, a, b) => {
+                self.go(c, false);
+                self.go(a, own);
+                self.all(b.as_deref(), own);
+            }
+            ExprKind::Match(value, arms) => {
+                self.go(value, false);
+                for Arm { guard, body, .. } in arms {
+                    self.all(guard.as_ref(), false);
+                    self.go(body, own);
+                }
+            }
+            ExprKind::Struct(parts) | ExprKind::Tuple(parts) | ExprKind::Variant(_, parts) | ExprKind::List(parts) => self.all(parts, true),
+            ExprKind::Map(entries) => entries.iter().for_each(|(k, v)| {
+                self.go(k, false);
+                self.go(v, true);
+            }),
+            ExprKind::Some(of) => self.go(of, own),
+            ExprKind::Convert(how, of) => self.go(of, own || *how == mosaic_ir::Conversion::TextView),
+            ExprKind::Try { value, .. } => self.go(value, own),
+            ExprKind::CheckRefined(_, of) => self.go(of, true),
+            ExprKind::Call(func, _, args) => self.call(*func, args, 0),
+            ExprKind::CallMut(func, _, place, args) => {
+                self.place(place);
+                self.call(*func, args, 1);
+            }
+            ExprKind::Closure(_, captures) => self.all(captures, self.uses.outlives(e)),
+            _ => {
+                struct Parts<'x, 'a, 'c>(&'x mut Owners<'a, 'c>);
+                impl Visitor for Parts<'_, '_, '_> {
+                    fn expr(&mut self, e: &Expr) {
+                        self.0.go(e, false);
+                    }
+                    fn stmt(&mut self, s: &Stmt) {
+                        self.0.stmt(s);
+                    }
+                }
+                read::walk_expr(&mut Parts(self), e);
+            }
+        }
+    }
+
+    fn place(&mut self, place: &mosaic_ir::Place) {
+        for step in &place.path {
+            if let PlaceStep::Index(e) | PlaceStep::Key(e) = step {
+                self.go(e, false);
+            }
+        }
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        match &s.kind {
+            StmtKind::Let(id, e) => self.go(e, !self.uses.local(*id).borrows),
+            StmtKind::LetPattern(_, e, or_else) => {
+                self.go(e, false);
+                self.all(or_else.as_ref(), false);
+            }
+            StmtKind::Assign(place, e) => {
+                self.place(place);
+                self.go(e, true);
+            }
+            StmtKind::AssignOp(_, place, e) => {
+                self.place(place);
+                self.go(e, false);
+            }
+            StmtKind::Return(value) => self.all(value.as_ref(), true),
+            StmtKind::Expr(e) | StmtKind::Defer(e) | StmtKind::Expect(e) => self.go(e, false),
+            StmtKind::While(c, body) => {
+                self.go(c, false);
+                self.go(body, false);
+            }
+            StmtKind::For { iter, body, .. } => {
+                match iter {
+                    Iter::Value(of) => self.go(of, false),
+                    Iter::Range { start, end, .. } => self.all([start, end], false),
+                }
+                self.go(body, false);
+            }
+            StmtKind::Break | StmtKind::Continue => {}
+        }
+    }
+}

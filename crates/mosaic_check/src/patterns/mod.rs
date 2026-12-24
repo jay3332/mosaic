@@ -189,6 +189,8 @@ pub struct Unreachable {
     pub whole: bool,
     /// The first earlier arm that alone matches all of it, if there is one.
     pub covered_by: Option<usize>,
+    /// Nothing matches it even without the arms before, because a part has a type without values.
+    pub impossible: bool,
 }
 
 /// Finds out what is missing in a `match` on a value of type `ty`, and what is never reached.

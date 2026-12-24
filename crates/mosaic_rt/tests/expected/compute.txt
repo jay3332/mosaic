@@ -1,0 +1,12 @@
+> click #run
+> wait 100
+> tree
+Column at 0 0 size 800 248
+  Box id="run" at 16 16 size 768 24 focused
+    Text text="Run" at 16 16 size 768 24
+  Text text="10000 words, 581 different, most often to 439, né 436, lo 431" at 16 48 size 768 24
+  Text text="9592 primes" at 16 80 size 768 24
+  Text text="distance 847" at 16 112 size 768 24
+  Text text="energy 95.313319348" at 16 144 size 768 24
+  Text text="tree 9477" at 16 176 size 768 24
+  Text text="functions 717496" at 16 208 size 768 24

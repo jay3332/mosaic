@@ -6,7 +6,9 @@
 
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{EnumId, Expr, ExprKind, FuncBody, FuncId, Program, StructId, Ty, TyId};
+use mosaic_ir::{
+    CompId, CompUse, EnumId, Expr, ExprKind, FuncBody, FuncId, Program, StructId, Ty, TyId,
+};
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
@@ -17,6 +19,7 @@ enum Generic {
     Func(FuncId),
     Struct(StructId),
     Enum(EnumId),
+    Comp(CompId),
 }
 
 /// One type parameter.
@@ -69,6 +72,17 @@ impl Checker<'_> {
                 }
             }
         }
+        for (id, of) in self.program.comps.iter_enumerated() {
+            if !of.generics.is_empty() {
+                let mut calls = Calls {
+                    program: &self.program,
+                    from: Generic::Comp(id),
+                    seen: Set::default(),
+                    steps: &mut steps,
+                };
+                calls.component(of);
+            }
+        }
         if !steps.iter().any(|s| s.grows) {
             return;
         }
@@ -96,6 +110,10 @@ impl Checker<'_> {
                 }
                 Generic::Enum(id) => {
                     let of = &self.program.enums[id];
+                    (of.name, &of.generics)
+                }
+                Generic::Comp(id) => {
+                    let of = &self.program.comps[id];
                     (of.name, &of.generics)
                 }
             };
@@ -223,7 +241,7 @@ fn types(program: &Program, from: Generic, ty: TyId, span: Span, steps: &mut Vec
     }
 }
 
-/// Collects calls in the code of a function and its lambdas.
+/// Collects calls in the code of a function and its lambdas, or in the views and other code of a component.
 struct Calls<'p> {
     program: &'p Program,
     from: Generic,
@@ -254,6 +272,19 @@ impl Calls<'_> {
 }
 
 impl Visitor for Calls<'_> {
+    fn comp_use(&mut self, usage: &CompUse) {
+        let to = Generic::Comp(usage.comp);
+        arguments(
+            self.program,
+            self.from,
+            to,
+            &usage.type_args,
+            usage.span,
+            self.steps,
+        );
+        read::walk_comp_use(self, usage);
+    }
+
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Call(func, args, _) | ExprKind::CallMut(func, args, ..) => {

@@ -173,17 +173,16 @@ impl<'a> Checker<'a> {
                         Def::Error => Needed::Error,
                         other => {
                             let what = self.what(other);
-                            self.report(
-                                Diagnostic::error(
-                                    "name.unknown",
-                                    name.span,
-                                    format!(
-                                        "`{}` is {what}, and `needs` lists services and contexts",
-                                        name.name
-                                    ),
-                                )
-                                .label(entry.span, "declared here"),
+                            let mut diagnostic = Diagnostic::error(
+                                "name.unknown",
+                                name.span,
+                                format!("`{}` is {what}, not a service or context", name.name),
                             );
+                            // Types that are built in are declared nowhere.
+                            if !entry.span.is_empty() {
+                                diagnostic = diagnostic.label(entry.span, "declared here");
+                            }
+                            self.report(diagnostic);
                             Needed::Error
                         }
                     }

@@ -1,0 +1,209 @@
+//! Kernels, and mistakes in them. Behind each `impl`, the answer that it should get.
+
+struct Pair {
+  low: uint8
+  high: uint8
+}
+
+enum Shade {
+  case dark
+  case middle
+  case light
+}
+
+enum Amount {
+  case all
+  case some(uint8)
+  case nothing
+}
+
+type Weight = int where self >= 0 && self <= 256
+type Even = int where self >= 0 && self <= 1000 && self.modulo(2) == 0
+type Steps = int where self >= 1 && self <= 64
+
+func added(a: uint8, b: uint8) -> uint8 = uint8.clamped(int(a) + int(b))
+
+/// The mistake in the specification.
+kernel fade_unrounded(a: uint8, b: uint8, t: Weight) -> uint8 {
+  reference = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
+  impl portable = uint8.clamped(int(a) + (((int(b) - int(a)) * t) >> 8))  // refuted a = 0, b = 128, t = 1: 1, 0
+  verify exhaustive
+}
+
+kernel average(a: uint8, b: uint8) -> uint8 {
+  reference = uint8.clamped((int(a) + int(b) + 1) >> 1)
+  impl portable = uint8.clamped((int(a) | int(b)) - ((int(a) ^ int(b)) >> 1))  // proved
+  impl simd = a.average(b)  // proved
+  impl avx2 = a.wrapping_add(b)  // refuted a = 0, b = 2: 1, 2
+  verify exhaustive
+}
+
+/// Two bytes that have nothing to do with each other.
+kernel lighter(color: Pair, by: Pair) -> Pair {
+  reference = Pair(low: added(color.low, by.low), high: added(color.high, by.high))
+  impl portable = Pair(low: uint8.clamped(int(color.low) + int(by.low)), high: uint8.clamped(int(color.high) + int(by.high)))  // proved
+  impl other = Pair(low: uint8.clamped(int(color.low) + int(by.low)), high: uint8.clamped(int(color.high) + int(by.high) - 1))  // refuted color = Pair(low: 0, high: 0), by = Pair(low: 0, high: 1): Pair(low: 0, high: 1), Pair(low: 0, high: 0)
+  verify exhaustive
+}
+
+/// 2^64 inputs, but each byte depends on 2^16.
+kernel xor_all(a: uint32, b: uint32) -> uint32 {
+  reference = a ^ b
+  impl portable = (a | b) & ((a & b) ^ 0xffffffff)  // proved
+  impl other = (a | b) - (a & b)  // too_many_inputs
+  verify exhaustive
+}
+
+kernel xor_solved(a: uint32, b: uint32) -> uint32 {
+  reference = a ^ b
+  impl portable = (a | b) - (a & b)  // proved
+  verify solver
+}
+
+kernel too_many(a: int, b: int) -> int {
+  reference = wrapping_mul(a, b)
+  impl portable = wrapping_mul(b, a) ^ 0  // too_many_inputs
+  verify exhaustive
+}
+
+kernel stops(a: int8, b: int8) -> int {
+  reference = int(a) / int(b)
+  impl portable = if b == 0 { int(a) / 0 } else { int(a) / int(b) }  // proved
+  impl other = if b == 0 { 0 } else { int(a) / int(b) }  // refuted a = 0, b = 0: stops, 0
+  verify exhaustive
+}
+
+kernel shade(s: Shade, dark: bool) -> int {
+  reference = match s {
+    case .dark => if dark { 0 } else { 10 }
+    case .middle => 20
+    case .light => if dark { 30 } else { 40 }
+  }
+  impl portable = if s == .middle { 20 } else if s == .dark { if dark { 0 } else { 10 } } else if dark { 30 } else { 40 }  // proved
+  impl other = if s == .middle { 20 } else if dark { 0 } else { 40 }  // refuted s = .dark, dark = false: 10, 40
+  verify exhaustive
+}
+
+kernel filled(amount: Amount, extra: uint8?) -> int {
+  reference {
+    let own = match amount {
+      case .all => 255
+      case .some(part) => int(part)
+      case .nothing => 0
+    }
+    return own + int(extra ?? 7)
+  }
+  impl portable {
+    var sum = 7
+    if let more = extra {
+      sum = int(more)
+    }
+    if let .some(part) = amount {
+      sum += int(part)
+    }
+    if amount == .all {
+      sum += 255
+    }
+    return sum
+  }  // proved
+  impl other = int(extra ?? 7) + (if let .some(part) = amount { int(part) } else { 0 })  // refuted amount = .all, extra = none: 262, 7
+  verify exhaustive
+}
+
+kernel halves(n: Even) -> int {
+  reference = n / 2
+  impl portable = (n + 1) >> 1  // proved
+  impl other = (n + 3) >> 2  // refuted n = 4: 2, 1
+  verify exhaustive
+}
+
+kernel ones(x: uint16) -> uint32 {
+  reference {
+    var count: uint32 = 0
+    var left = uint32(x)
+    while left != 0 {
+      count += 1
+      left = left & (left - 1)
+    }
+    return count
+  }
+  impl portable {
+    let pairs = uint32(x) - ((uint32(x) >> 1) & 0x5555)
+    let fours = (pairs & 0x3333) + ((pairs >> 2) & 0x3333)
+    let bytes = (fours + (fours >> 4)) & 0x0f0f
+    return (bytes + (bytes >> 8)) & 31
+  }  // proved
+  verify solver
+}
+
+kernel absolute(x: int) -> int {
+  reference = if x == int.least { x } else { x.abs() }
+  impl portable {
+    let sign = x >> 31
+    return wrapping_sub(x ^ sign, sign)
+  }  // proved
+  impl other = x ^ (x >> 31)  // refuted x = -1: 1, 0
+  verify solver
+}
+
+kernel times_ten(x: int16) -> int {
+  reference = int(x) * 10
+  impl portable = (int(x) << 3) + (int(x) << 1)  // proved
+  impl other = (int(x) << 3) + (int(x) << 2)  // refuted x = 1: 10, 12
+  verify solver
+}
+
+kernel choose(a: uint8, b: uint8, c: bool) -> uint8 {
+  reference = if c { a } else { b }
+  impl simd = c.select(a, b)  // proved
+  impl neon = c.select(b, a)  // refuted a = 0, b = 1, c = false: 1, 0
+  verify solver
+}
+
+kernel sum_of_products(a: int, b: int, c: int) -> int {
+  reference = wrapping_mul(a, wrapping_add(b, c))
+  impl portable = wrapping_add(wrapping_mul(c, a), wrapping_mul(a, b))  // proved
+  impl other = wrapping_sub(wrapping_mul(c, a), wrapping_mul(a, b))  // refuted a = 1, b = 1, c = 0: 1, -1
+  verify solver
+}
+
+kernel mixed(a: float32, b: float32) -> float32 {
+  reference = a + b
+  impl portable = b + a  // tested
+  impl other = b - (0.0 - a)  // refuted a = 0.0, b = -0.0: 0.0, -0.0
+  verify sampled(100000)
+}
+
+kernel words(text: string) -> int {
+  reference = text.count
+  impl portable = text.count + 0  // tested
+  impl other = text.trim().count  // refuted text = " ": 1, 0
+  verify sampled(2000)
+}
+
+kernel tail(items: List<int>) -> int {
+  reference = items.last ?? 0
+  impl portable = if items.is_empty { 0 } else { items[items.count - 1] }  // tested
+  impl other = items.first ?? 0  // refuted items = [0, 1]: 1, 0
+  verify sampled(2000)
+}
+
+kernel steps(n: Steps) -> int {
+  reference {
+    var sum = 0
+    let end: int = n
+    for i in 0..<end {
+      sum += i
+    }
+    return sum
+  }
+  impl portable = n * (n - 1) / 2  // proved
+  impl other = n * (n + 1) / 2  // refuted n = 1: 0, 1
+  verify exhaustive
+}
+
+kernel negated(x: float32) -> float32 {
+  reference = -x
+  impl portable = 0.0 - x  // refuted x = 0.0: -0.0, 0.0
+  verify exhaustive
+}

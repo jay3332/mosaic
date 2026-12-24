@@ -1,15 +1,34 @@
 //! Facts about single views.
 
 use mosaic_abi::{Axis, NodeKind, PropId};
+use mosaic_base::Span;
 use mosaic_ir::{Ty, TyId};
-use mosaic_solver::{Formula, Term};
+use mosaic_solver::{Formula, Rational, Term};
 
 use super::nodes::Which;
+use crate::answer::Side;
 use crate::boxes::NodeId;
 use crate::exec::Machine;
-use crate::math::is_false;
+use crate::math::{is_false, is_true};
 use crate::scene::Foreign;
 use crate::value::Value;
+
+/// Like `inside`, but always so for views that aren't on a line with others. No program can say this, only `mosaic check`.
+pub(crate) const IN_LINE: &str = "inside its line";
+
+/// Whether a view is the one that [`place_name`] gave a name. No program can say this either.
+pub(crate) const IS_AT: &str = "is at";
+
+/// A name for a view: where it is written, which stays the same when the views around it change, or the path of a view that belongs to a
+/// component that is used, since that may be there more than once.
+pub(crate) fn place_name(path: &str, span: Span) -> String {
+    if !path.contains('/') {
+        return format!("{span:?}");
+    }
+    let steps = path.split('/');
+    let steps = steps.map(|step| step.split('[').next().unwrap_or(step));
+    steps.collect::<Vec<_>>().join("/")
+}
 
 impl Machine<'_> {
     /// A fact by name. `None` if views don't have it.
@@ -87,6 +106,19 @@ impl Machine<'_> {
         Some(match (name, other) {
             ("overlaps", Value::Node(other)) => self.overlap(id, *other),
             ("inside", Value::Node(other)) => self.is_inside(id, *other),
+            (IN_LINE, Value::Node(other)) => {
+                let is_layer = self.g.node(id).kind == NodeKind::Layer;
+                let around = self.g.node(*other).kind;
+                if is_layer || !matches!(around, NodeKind::Row | NodeKind::Column | NodeKind::Flow) {
+                    return Some(Formula::TRUE);
+                }
+                self.is_inside(id, *other)
+            }
+            (IS_AT, Value::Str(name)) => {
+                let name = name.as_const()?;
+                let seen = &self.scene.nodes[id.0 as usize];
+                Formula::from(place_name(&seen.path, seen.span) == *name)
+            }
             ("handles", Value::Str(event)) => {
                 let event = event.as_const()?;
                 let seen = &self.scene.nodes[id.0 as usize];
@@ -154,40 +186,84 @@ impl Machine<'_> {
     /// Each edge is within the content box of `around`, or on its edge.
     fn is_inside(&mut self, id: NodeId, around: NodeId) -> Formula {
         let mut all = Vec::new();
-        let is_layer = self.g.node(id).kind == NodeKind::Layer;
         for sideways in [true, false] {
             let own = self.span(id, sideways);
-            let (from, to, free) = if is_layer {
-                let window = if sideways {
-                    self.g.window.0.clone()
-                } else {
-                    self.g.window.1.clone()
-                };
-                (Term::zero(), window, Formula::FALSE)
-            } else {
-                let (from, to) = self.span(around, sideways);
-                let style = self.g.style(around);
-                let (before, both) = if sideways {
-                    (style.lead_x(), style.inset_x())
-                } else {
-                    (style.lead_y(), style.inset_y())
-                };
-                let free = if self.g.node(around).kind == NodeKind::Scroll {
-                    style.axis.is(|axis| match axis {
-                        Axis::Both => true,
-                        Axis::Horizontal => sideways,
-                        Axis::Vertical => !sideways,
-                    })
-                } else {
-                    Formula::FALSE
-                };
-                let to = to - (both - &before);
-                (from + before, to, free)
-            };
+            let (from, to, free) = self.room_in(around, id, sideways);
             let within = self.edge_le(&from, &own.0) & self.edge_le(&own.1, &to);
             all.push(free | within);
         }
         Formula::and(all)
+    }
+
+    /// Everything that is passed to the component is inside of the view around it, up to a rounding error.
+    pub(crate) fn passed_fits(&mut self) -> Formula {
+        let mut all = Vec::new();
+        for index in 0..self.scene.nodes.len() {
+            let id = NodeId(index as u32);
+            let around = self.g.node(id).parent;
+            if let (Foreign::Passed, Some(around)) = (self.scene.nodes[index].foreign, around) {
+                for sideways in [true, false] {
+                    let own = self.span(id, sideways);
+                    let (from, to, free) = self.room_in(around, id, sideways);
+                    let slack = Rational::new(1, 64);
+                    let cx = &self.g.cx;
+                    let within = cx.le(&(from - &slack), &own.0) & cx.le(&own.1, &(to + &slack));
+                    all.push(!self.g.there(id) | free | within);
+                }
+            }
+        }
+        Formula::and(all)
+    }
+
+    /// Where the content box of `around` starts and ends for a view, and whether it scrolls that way, so that nothing is outside.
+    fn room_in(&mut self, around: NodeId, id: NodeId, sideways: bool) -> (Term, Term, Formula) {
+        if self.g.node(id).kind == NodeKind::Layer {
+            let window = &self.g.window;
+            let to = if sideways { &window.0 } else { &window.1 };
+            return (Term::zero(), to.clone(), Formula::FALSE);
+        }
+        let (from, to) = self.span(around, sideways);
+        let style = self.g.style(around);
+        let (before, both) = if sideways {
+            (style.lead_x(), style.inset_x())
+        } else {
+            (style.lead_y(), style.inset_y())
+        };
+        let free = if self.g.node(around).kind == NodeKind::Scroll {
+            style.axis.is(|axis| match axis {
+                Axis::Both => true,
+                Axis::Horizontal => sideways,
+                Axis::Vertical => !sideways,
+            })
+        } else {
+            Formula::FALSE
+        };
+        let to = to - (both - &before);
+        (from + before, to, free)
+    }
+
+    /// Where a view of an example sticks out of another one most, and by how many px. `None` if it doesn't.
+    pub(crate) fn sticks_out(&mut self, id: NodeId, around: NodeId) -> Option<(Side, f64)> {
+        let mut most: Option<(Side, f64)> = None;
+        for sideways in [true, false] {
+            let own = self.span(id, sideways);
+            let (from, to, free) = self.room_in(around, id, sideways);
+            if is_true(&free) {
+                continue;
+            }
+            let [before, after] = if sideways {
+                [Side::Start, Side::End]
+            } else {
+                [Side::Top, Side::Bottom]
+            };
+            for (side, by) in [(after, own.1 - to), (before, from - own.0)] {
+                let by = by.as_constant()?.to_f64();
+                if by > most.map_or(0.0, |(_, most)| most) {
+                    most = Some((side, by));
+                }
+            }
+        }
+        most
     }
 
     /// It is painted: its box isn't empty, nothing around it hides or clips it completely, and it isn't transparent.

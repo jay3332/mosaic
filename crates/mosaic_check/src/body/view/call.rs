@@ -5,8 +5,7 @@ use std::rc::Rc;
 use mosaic_abi::{EventId, NodeKind};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    BlockId, CellId, Code, CompUse, Expr, ExprKind, Handler, HandlerEvent, Node, Ty, TyId,
-    TypeTable, View,
+    CellId, Code, CompUse, Expr, ExprKind, Handler, HandlerEvent, Node, Ty, TyId, TypeTable, View,
 };
 use mosaic_syntax::ast::{self, ArgMode};
 
@@ -36,6 +35,7 @@ impl<'a> Body<'_, 'a> {
         if sig.target == ViewTarget::Every {
             self.not_shown(&sig, given);
         }
+        self.text_and_spans(&sig, given);
         let mut call = self.sorted(sig, given);
         let mut bounds = Vec::new();
         let mut children = Vec::new();
@@ -73,7 +73,10 @@ impl<'a> Body<'_, 'a> {
             let rule = self.rule(&call, cond, styles, false);
             styling.over(rule, &self.c.program.types);
         }
+        let in_text = call.sig.target == ViewTarget::Node(NodeKind::Text);
+        let outer = std::mem::replace(&mut self.in_text, in_text);
         let slot = self.children(&mut call, &mut children);
+        self.in_text = outer;
         let handlers = self.handlers(&call, &bounds);
         self.must_have(&call, &styling, slot.is_some());
         self.unhandled(&call, &handlers);
@@ -147,6 +150,9 @@ impl<'a> Body<'_, 'a> {
             let ty = call.types[value.prop];
             if ty == TypeTable::VIEW {
                 let span = value.value.span;
+                if call.sig.target == ViewTarget::Node(NodeKind::Text) {
+                    self.not_in_text(span, "a value of the type `View`");
+                }
                 let value = self.code(|b| b.check(value.value, ty));
                 if !matches!(value.expr.kind, ExprKind::Error) {
                     children.push(View::Slot { value, span });
@@ -159,7 +165,7 @@ impl<'a> Body<'_, 'a> {
                 bounds.extend(bound);
                 self.code(|b| {
                     let found = b.value(value.value, Some(ty));
-                    b.bound_value(found, value.name, ty, is_right)
+                    b.value_of_bind(found, value.name, ty, is_right)
                 })
             } else {
                 self.styled(value.name, value.mode == ArgMode::Raw, value.value, ty)
@@ -178,10 +184,14 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::No,
         };
         let mut bound = vec![false; call.sig.sig.params.len()];
+        let mut right = Vec::new();
         for value in &call.own {
             if value.mode == ArgMode::Bind {
                 bound[value.prop] = true;
-                bounds.extend(self.bound(call, value, true));
+                if let Some(one) = self.bound(call, value, true) {
+                    right.push(value.prop);
+                    bounds.push(one);
+                }
             }
         }
         self.enter(Ret::Nothing, false);
@@ -196,11 +206,17 @@ impl<'a> Body<'_, 'a> {
                     }
                     let ty = call.types[value.prop];
                     let has_params = b.c.has_params(ty);
-                    let found = b.value(value.value, Some(ty).filter(|_| !has_params));
-                    arg.bound(found)
+                    let found = b.value(value.value, (!has_params).then_some(ty));
+                    arg.bound(found, right.contains(&value.prop))
                 })
                 .collect();
-            b.infer(&callee, args, call.given, Some(TypeTable::VIEW), call.is_wrong)
+            b.infer(
+                &callee,
+                args,
+                call.given,
+                Some(TypeTable::VIEW),
+                call.is_wrong,
+            )
         });
         for (param, span) in &found.lambdas {
             if let Some(Some(value)) = found.values.get(*param)
@@ -210,7 +226,11 @@ impl<'a> Body<'_, 'a> {
             }
         }
         // Each value is code of its own, but they are checked together.
-        let whole = self.end_code(Expr::new(ExprKind::Error, TypeTable::ERROR, call.given.span));
+        let whole = self.end_code(Expr::new(
+            ExprKind::Error,
+            TypeTable::ERROR,
+            call.given.span,
+        ));
         call.types = found.types;
         call.type_args = found.type_args;
         let mut own = Vec::with_capacity(found.order.len());
@@ -226,14 +246,14 @@ impl<'a> Body<'_, 'a> {
         }
         for value in &call.own {
             if value.mode == ArgMode::Plain {
-                self.literal(value.name, value.value);
+                self.written_out(value.name, value.value);
             }
         }
         own
     }
 
     /// The value of a property that is bound.
-    pub(in crate::body) fn bound_value(
+    pub(in crate::body) fn value_of_bind(
         &mut self,
         value: Expr,
         name: Symbol,
@@ -269,7 +289,11 @@ impl<'a> Body<'_, 'a> {
                 );
                 if block.stmts.is_empty() {
                     let space = Span::new(brace.file, call.head_end(), block.span.end);
-                    let parens = if call.given.parens.is_some() { "" } else { "()" };
+                    let parens = if call.given.parens.is_some() {
+                        ""
+                    } else {
+                        "()"
+                    };
                     diagnostic =
                         diagnostic.fix(FixStatus::Certain, "leave out the braces", space, parens);
                 }
@@ -342,22 +366,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A value that only counts while a condition holds.
-    fn only_when(
-        &mut self,
-        cond: &mosaic_ir::StyleCond,
-        value: &Code,
-        base: Code,
-    ) -> Option<Code> {
+    fn only_when(&mut self, cond: &mosaic_ir::StyleCond, value: &Code, base: Code) -> Option<Code> {
         let span = value.expr.span;
         let ty = base.expr.ty;
         let mut locals = base.locals;
         let cond = self.cond_value(cond, &mut locals, span)?;
         let value = moved(&value.locals, value.expr.clone(), &mut locals);
-        let kind = ExprKind::If(
-            Box::new(cond),
-            Box::new(value),
-            Some(Box::new(base.expr)),
-        );
+        let kind = ExprKind::If(Box::new(cond), Box::new(value), Some(Box::new(base.expr)));
         Some(Code {
             locals,
             expr: Expr::new(kind, ty, span),
@@ -377,7 +392,7 @@ impl<'a> Body<'_, 'a> {
             let is_slot = call.types[prop] == TypeTable::VIEW;
             return is_slot.then(|| self.empty_slot(own.value.expr.span));
         };
-        if self.c.is_movable(comp, &default) {
+        if self.c.is_movable(&default) {
             let mut default = default;
             if !call.type_args.is_empty() {
                 self.c.fill_params(&mut default, &call.type_args);
@@ -422,6 +437,29 @@ impl<'a> Body<'_, 'a> {
         let Some(first) = missing.first().filter(|_| !call.is_wrong) else {
             return;
         };
+        if let [one] = &missing[..]
+            && one.name == "label"
+            && call.sig.target == ViewTarget::Node(NodeKind::Image)
+        {
+            let (at, before, after) = call.place_for_argument();
+            self.report(
+                Diagnostic::error(
+                    "access.no_label",
+                    call.given.name,
+                    "nobody who only hears the program knows what this picture shows",
+                )
+                .note(
+                    "say it with `label: \"…\"`, or with `label: .decorative` that it adds nothing",
+                )
+                .fix(
+                    FixStatus::Likely,
+                    "say that it only decorates",
+                    at,
+                    format!("{before}label: .decorative{after}"),
+                ),
+            );
+            return;
+        }
         let shown: Vec<String> = missing
             .iter()
             .map(|p| format!("`{}: {}`", p.name, self.show(p.ty)))
@@ -576,14 +614,6 @@ impl<'a> Body<'_, 'a> {
         };
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
-        for (i, arg) in args.iter().enumerate() {
-            if let Some(name) = arg.name().or_else(|| sig.sig.params.get(i).map(|p| p.ident()))
-                && let Some(prop) = sig.prop(name.name)
-                && arg.name().is_some()
-            {
-                self.c.index.refer(name.span, sig.prop_defs[prop]);
-            }
-        }
         self.match_arguments(&sig.sig, &mut args, given, &mut failed);
         let found = self.infer(&callee, args, given, None, failed);
         let values = sig.cells.iter().copied().zip(found.values);
@@ -604,10 +634,5 @@ impl<'a> Body<'_, 'a> {
         };
         let ty = self.c.ty(Ty::Service(service, comp));
         Expr::new(ExprKind::MakeService(comp, values), ty, given.span)
-    }
-
-    /// The block that is being filled, for code that only makes sense in views.
-    pub(super) fn block(&self) -> BlockId {
-        self.here().1
     }
 }

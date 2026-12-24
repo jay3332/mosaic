@@ -87,7 +87,11 @@ impl Grammar {
         all.push(("Snippet".to_string(), Node::Name("Members".to_string())));
         let names: Vec<String> = all.iter().map(|(name, _)| name.clone()).collect();
         let rules = all.iter().map(|(_, node)| step(node, &names)).collect();
-        Self { names, rules, nodes: all.into_iter().collect() }
+        Self {
+            names,
+            rules,
+            nodes: all.into_iter().collect(),
+        }
     }
 
     /// Whether a text is a module; if not, why.
@@ -98,8 +102,20 @@ impl Grammar {
     /// Whether a text matches this production from beginning to end.
     pub fn accepts_as(&self, text: &str, production: &str) -> Result<(), Wrong> {
         let tokens = tokens(text)?;
-        let start = self.names.iter().position(|n| n == production).expect("the production exists");
-        let mut run = Run { grammar: self, text, tokens: &tokens, known: HashMap::default(), furthest: 0, wanted: String::new(), quiet: 0 };
+        let start = self
+            .names
+            .iter()
+            .position(|n| n == production)
+            .expect("the production exists");
+        let mut run = Run {
+            grammar: self,
+            text,
+            tokens: &tokens,
+            known: HashMap::default(),
+            furthest: 0,
+            wanted: String::new(),
+            quiet: 0,
+        };
         let end = run.rule(start, 0, 0);
         if end.is_some_and(|end| tokens[end].kind == Kind::End) {
             return Ok(());
@@ -108,8 +124,16 @@ impl Grammar {
             run.fail(end, "the end");
         }
         let token = &tokens[run.furthest];
-        let message = format!("found {:?} instead of {}", &text[token.range.clone()], run.wanted);
-        Err(Wrong { code: "syntax", at: token.range.start, message })
+        let message = format!(
+            "found {:?} instead of {}",
+            &text[token.range.clone()],
+            run.wanted
+        );
+        Err(Wrong {
+            code: "syntax",
+            at: token.range.start,
+            message,
+        })
     }
 }
 
@@ -160,9 +184,14 @@ fn step(node: &Node, names: &[String]) -> Step {
                     inside.pop();
                 }
                 let around = if head { Change::Head } else { Change::Same };
-                steps.push((step(part, names), inside.last().copied().map_or(around, Change::Set)));
+                steps.push((
+                    step(part, names),
+                    inside.last().copied().map_or(around, Change::Set),
+                ));
                 match part {
-                    Node::Quoted(text) if matches!(text.as_str(), "(" | "[" | "${") => inside.push(FREE),
+                    Node::Quoted(text) if matches!(text.as_str(), "(" | "[" | "${") => {
+                        inside.push(FREE)
+                    }
                     Node::Quoted(text) if text == "{" => inside.push(0),
                     Node::Mark(mark) if mark == "head" => head = true,
                     _ => {}
@@ -244,7 +273,8 @@ impl Run<'_> {
                 self.fail(at, &format!("{test:?}"))
             }
             Step::Quoted(text) => {
-                if self.of(at) == text && matches!(self.tokens[at].kind, Kind::Word | Kind::Symbol) {
+                if self.of(at) == text && matches!(self.tokens[at].kind, Kind::Word | Kind::Symbol)
+                {
                     return Some(at + 1);
                 }
                 self.fail(at, text)
@@ -255,7 +285,9 @@ impl Run<'_> {
                 }
                 self.fail(at, &format!("{mark:?}"))
             }
-            Step::Choice(options) => options.iter().find_map(|option| self.step(option, at, mode)),
+            Step::Choice(options) => options
+                .iter()
+                .find_map(|option| self.step(option, at, mode)),
             Step::Sequence(steps) => {
                 let mut end = at;
                 for (step, change) in steps {
@@ -301,7 +333,8 @@ impl Run<'_> {
                 self.wanted.clear();
             }
             if self.wanted.len() < 200 {
-                self.wanted.push_str(if self.wanted.is_empty() { "" } else { ", " });
+                self.wanted
+                    .push_str(if self.wanted.is_empty() { "" } else { ", " });
                 self.wanted.push_str(wanted);
             }
         }
@@ -336,19 +369,31 @@ impl Run<'_> {
             Mark::LineEnd => token.newline,
             Mark::AfterClosing => {
                 before.is_some_and(|b| matches!(b.kind, Kind::Str | Kind::StrEnd))
-                    || (at > 0 && matches!(self.of(at - 1), ")" | "}") && self.tokens[at - 1].kind == Kind::Symbol)
+                    || (at > 0
+                        && matches!(self.of(at - 1), ")" | "}")
+                        && self.tokens[at - 1].kind == Kind::Symbol)
             }
             Mark::ValueFollows => {
                 let is_spaced = !touches;
-                let touches_next = self.tokens.get(at + 1).is_some_and(|next| next.range.start == token.range.end);
+                let touches_next = self
+                    .tokens
+                    .get(at + 1)
+                    .is_some_and(|next| next.range.start == token.range.end);
                 !token.newline
                     && match (token.kind, self.of(at)) {
                         (Kind::Symbol, "." | "(" | "[") => is_spaced,
                         (Kind::Symbol, "-") => is_spaced && touches_next,
                         (Kind::Symbol, "!") => true,
-                        (Kind::Word, "true" | "false" | "none" | "if" | "match" | "async" | "await" | "spawn") => true,
+                        (
+                            Kind::Word,
+                            "true" | "false" | "none" | "if" | "match" | "async" | "await"
+                            | "spawn",
+                        ) => true,
                         (Kind::Word, word) => !HARD.contains(&word),
-                        (Kind::Number | Kind::Str | Kind::StrStart | Kind::Char | Kind::Color, _) => true,
+                        (
+                            Kind::Number | Kind::Str | Kind::StrStart | Kind::Char | Kind::Color,
+                            _,
+                        ) => true,
                         _ => false,
                     }
             }

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use mosaic_ir::{Code, CompId, Ty};
 use mosaic_solver::{Model, Rational, Term};
 
+use super::samples::{UsedFont, strings_for, widths_of};
 use super::{Case, Prover, slack_to_refute};
 use crate::answer::{Input, Refutation, Shown};
 use crate::boxes::{Metric, NodeId};
@@ -15,6 +16,9 @@ use crate::value::{List, UnknownList, Value};
 
 /// The most values that are tried to be left out.
 const MOST_LEFT_OUT: usize = 64;
+
+/// How many strings are tried in the place of one.
+const MOST_STRINGS: usize = 4;
 
 /// The most items that are made like others.
 const MOST_REPEATED: i64 = 100;
@@ -47,6 +51,11 @@ impl Round {
 }
 
 impl<'p> Case<'p> {
+    /// The inputs in a case that the solver found, exactly as it found them.
+    pub(crate) fn example_of(&self, model: &Model) -> Example {
+        self.example(model, Round::Not)
+    }
+
     /// The inputs in a case that the solver found.
     pub(super) fn example(&self, model: &Model, round: Round) -> Example {
         let m = &self.machine;
@@ -166,17 +175,20 @@ fn path_in(m: &Machine<'_>, model: &Model, path: &str) -> String {
 }
 
 impl<'p> Prover<'p> {
-    /// Makes an example simpler as long as it stays one, and describes it.
+    /// Makes an example simpler as long as it stays one, and describes it. It keeps these values, if there are any: those of the state that
+    /// some steps lead to.
     pub(super) fn refutation(
         &self,
         comp: CompId,
         givens: &[Code],
         statement: &Code,
         first: Replay<'p>,
+        kept: Option<&Leaves>,
     ) -> Refutation {
         let mut replay = first;
         // What isn't needed goes back to what it is without an example.
         let mut paths: Vec<String> = replay.example.leaves.keys().cloned().collect();
+        paths.retain(|path| kept.is_none_or(|kept| !kept.contains_key(path)));
         paths.sort();
         for path in paths.into_iter().take(MOST_LEFT_OUT) {
             let mut simpler = replay.example.clone();
@@ -186,17 +198,12 @@ impl<'p> Prover<'p> {
             }
         }
         // Strings whose width decides something.
-        let shown: HashSet<String> = replay.boxes.iter().filter_map(|b| b.text.clone()).collect();
-        let mut widths: Vec<_> = replay.example.widths.keys().cloned().collect();
-        widths.retain(|id| shown.contains(&id.0) && !id.0.is_empty());
-        widths.sort();
-        let mut decisive = Vec::new();
-        for id in widths.into_iter().take(MOST_LEFT_OUT) {
-            let mut other = replay.example.clone();
-            other.widths.insert(id.clone(), Default::default());
-            if self.fails(comp, givens, statement, other).is_err() {
-                decisive.push(id);
-            }
+        let mut decisive = self.decisive(comp, givens, statement, &replay);
+        if kept.is_none()
+            && let Some(better) = self.with_real_strings(comp, givens, statement, &replay, &decisive)
+        {
+            replay = better;
+            decisive = self.decisive(comp, givens, statement, &replay);
         }
         let mut inputs = vec![Input {
             path: "self.width".into(),
@@ -226,6 +233,118 @@ impl<'p> Prover<'p> {
             steps: Vec::new(),
             boxes: replay.boxes,
             parts,
+        }
+    }
+}
+
+/// Identifies a width in [`Example::widths`].
+type Measured = (String, String, String);
+
+impl<'p> Prover<'p> {
+    /// The strings on the screen that have to be as wide as they are for a statement to be wrong.
+    fn decisive(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        replay: &Replay<'p>,
+    ) -> Vec<Measured> {
+        let shown: HashSet<String> = replay.boxes.iter().filter_map(|b| b.text.clone()).collect();
+        let mut widths: Vec<_> = replay.example.widths.keys().cloned().collect();
+        widths.retain(|id| shown.contains(&id.0) && !id.0.is_empty());
+        widths.sort();
+        widths.truncate(MOST_LEFT_OUT);
+        widths.retain(|id| {
+            let mut other = replay.example.clone();
+            other.widths.insert(id.clone(), Default::default());
+            self.fails(comp, givens, statement, other).is_err()
+        });
+        widths
+    }
+
+    /// The same example with strings that a program could show, and as wide as they are in a real font. `None` if it isn't one then.
+    fn with_real_strings(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        replay: &Replay<'p>,
+        decisive: &[Measured],
+    ) -> Option<Replay<'p>> {
+        let measure = &*self.options.measure;
+        let mut leaves: Vec<(&String, &String)> = Vec::new();
+        for (path, leaf) in &replay.example.leaves {
+            if let Leaf::Text(text) = leaf {
+                leaves.push((path, text));
+            }
+        }
+        leaves.sort();
+        // What each string could be instead.
+        let mut others: Vec<(String, Vec<String>)> = Vec::new();
+        for (text, font, visible) in decisive {
+            let Some((path, _)) = leaves.iter().find(|(_, known)| *known == text) else {
+                continue;
+            };
+            if others.iter().any(|(known, _)| known == text) || text.contains(char::is_control) {
+                continue;
+            }
+            let id = (text.clone(), font.clone(), visible.clone());
+            let (natural, least) = &replay.example.widths[&id];
+            let font = UsedFont::read(font)?;
+            // Nearly the whole width is a word that can't wrap.
+            let is_word = least * &Rational::from(10) >= natural * &Rational::from(9);
+            let all = strings_for(path, natural.to_f64(), is_word, &font, measure);
+            others.push((text.clone(), all));
+        }
+        for round in 0..MOST_STRINGS {
+            // The words of the program itself are as wide as they are, if that is wide enough.
+            for keeps_own in [false, true] {
+                let mut example = replay.example.clone();
+                for leaf in example.leaves.values_mut() {
+                    let Leaf::Text(text) = leaf else { continue };
+                    let other = others.iter().find(|(known, _)| known == text);
+                    if let Some(other) = other.and_then(|(_, all)| all.get(round)) {
+                        *text = other.clone();
+                    }
+                }
+                if !keeps_own {
+                    example.widths.clear();
+                }
+                if let Some(found) = self.measured(comp, givens, statement, example) {
+                    return Some(found);
+                }
+            }
+            if others.iter().all(|(_, all)| all.len() <= round + 1) {
+                break;
+            }
+        }
+        None
+    }
+
+    /// Runs an example with the widths that strings have in a real font, where it doesn't say other ones.
+    fn measured(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        mut example: Example,
+    ) -> Option<Replay<'p>> {
+        loop {
+            let more = self.options.more.clone();
+            let replay = Replay::new(self.program, comp, example.clone(), more, &self.names).ok()?;
+            let mut is_new = false;
+            for id in replay.measured() {
+                if !example.widths.contains_key(&id)
+                    && let Some(font) = UsedFont::read(&id.1)
+                {
+                    let widths = widths_of(&id.0, &font, &*self.options.measure);
+                    example.widths.insert(id, widths);
+                    is_new = true;
+                }
+            }
+            if !is_new {
+                return self.fails(comp, givens, statement, example).ok();
+            }
         }
     }
 }

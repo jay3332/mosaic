@@ -26,7 +26,7 @@ func pick(a: Track, b: Track) -> Track = newer<Track>(a, b)
     ),
     error(
         "generic.infinite",
-        "A generic function or type never stops growing",
+        "A generic function, component or type never stops growing",
         "Generic code is made once for every type it is used with. Here each use needs another one with a larger type, so this would never end. Take the type parameter as it is.",
         r#"
 func depth<T>(value: T, left: int) -> int = if left == 0 { 0 } else { depth([value], left - 1) + 1 }

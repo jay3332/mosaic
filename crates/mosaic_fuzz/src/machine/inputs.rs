@@ -49,7 +49,9 @@ impl Finds<'_> {
         if let Owner::Trait(of) = declared.owner {
             for i in &program.impls {
                 if i.of == Bound::Trait(of) {
-                    let like = |f: &&usize| program.name(program.funcs[**f].name) == program.name(declared.name);
+                    let like = |f: &&usize| {
+                        program.name(program.funcs[**f].name) == program.name(declared.name)
+                    };
                     if let Some(func) = i.funcs.iter().find(like) {
                         self.follow(*func);
                     }
@@ -82,8 +84,11 @@ impl Visit for Finds<'_> {
                 }
             }
             // Functions of other services aren't looked into.
-            Kind::Method { on, .. } if matches!(on.kind, Kind::Consumed(part) if self.is_service(part)) => {}
-            Kind::Call { func, .. } | Kind::Method { func, .. } | Kind::TypeCall { func, .. } => self.follow(*func),
+            Kind::Method { on, .. } if matches!(on.kind, Kind::Consumed(part) if self.is_service(part)) =>
+                {}
+            Kind::Call { func, .. } | Kind::Method { func, .. } | Kind::TypeCall { func, .. } => {
+                self.follow(*func)
+            }
             Kind::Computed(_, func) | Kind::FuncValue(func) => self.follow(*func),
             Kind::Const(id) => {
                 if let Some(value) = self.program.constant(*id) {
@@ -95,7 +100,9 @@ impl Visit for Finds<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
-        if let Stmt::Assign(place, ..) | Stmt::Mutate { on: place, .. } | Stmt::MutateOwn { on: place, .. } = s
+        if let Stmt::Assign(place, ..)
+        | Stmt::Mutate { on: place, .. }
+        | Stmt::MutateOwn { on: place, .. } = s
             && let Root::State(id) = place.root
         {
             self.writes.push(Input::Member(id));
@@ -105,9 +112,17 @@ impl Visit for Finds<'_> {
 
 /// The inputs of a call in a component.
 pub(crate) fn inputs(program: &Program, part: usize, call: &Expr) -> Vec<Input> {
-    let mut finds = Finds { program, part, reads: Vec::new(), writes: Vec::new(), funcs: Vec::new() };
+    let mut finds = Finds {
+        program,
+        part,
+        reads: Vec::new(),
+        writes: Vec::new(),
+        funcs: Vec::new(),
+    };
     finds.walk_expr(call);
-    let Finds { mut reads, writes, .. } = finds;
+    let Finds {
+        mut reads, writes, ..
+    } = finds;
     reads.retain(|r| !writes.contains(r));
     reads
 }

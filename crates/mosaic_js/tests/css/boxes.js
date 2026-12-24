@@ -1,0 +1,119 @@
+// Opens the pages in this folder in Chromium and compares the boxes of all views with those that `mosaic_layout` has found.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+// Text and borders are laid out in steps of 1/64 px, and Chromium rounds borders to whole pixels.
+const TOLERANCE = 0.6;
+// The machine may be busy.
+const PATIENCE = 300_000;
+
+// Runs in the page: gives every window its size and returns the trees with boxes that differ.
+function check(tolerance) {
+  const expected = JSON.parse(document.getElementById('expected').textContent);
+  const windows = [...document.querySelectorAll('.window')], wrong = [];
+  let compared = 0;
+  const kind = view => view.dataset.v, isView = element => 'v' in element.dataset;
+  const viewsIn = element => [...element.querySelectorAll('[data-v]')];
+  const helpersOf = view => {
+    const all = [];
+    for (let at = view.firstElementChild; at && !isView(at) && at.localName === 'div'; at = at.firstElementChild) all.push(at);
+    return all;
+  };
+  const scrolls = value => value === 'auto' || value === 'scroll';
+  const scrollerOf = view => [view, ...helpersOf(view)].find(at => { const css = getComputedStyle(at); return scrolls(css.overflowX) || scrolls(css.overflowY); });
+  const round = list => list.map(v => Math.round(v * 100) / 100).join(' ');
+  const outline = (view, w) => {
+    let depth = 0;
+    for (let at = view.parentElement; at !== w; at = at.parentElement) depth += isView(at);
+    const words = kind(view) === 'Text' ? [...view.querySelectorAll('i')].map(i => i.offsetWidth) : [];
+    const inner = helpersOf(view).map(at => ` [${at.className}]`).join('');
+    const text = words.length ? ` words ${words.join(' ')} high ${view.querySelector('i').offsetHeight}` : '';
+    return `${'  '.repeat(depth)}${kind(view)} <${view.getAttribute('class')}>${inner}${view.naturalWidth ? ` ${view.naturalWidth}x${view.naturalHeight}` : ''}${text}`;
+  };
+  // Chromium counts in steps of 1/64 px, so a line that exactly fits can become a few steps too long, for example where a width is divided
+  // among columns, and then it wraps. True for a text or flow with other lines than expected because of less than 1/10 px.
+  const wrappedByRounding = (view, { got, want }, resultOf) => {
+    const lost = Math.abs(want[2] - got[2]);
+    if (!(lost > 1 / 256 && lost < 0.1)) return false;
+    if (kind(view) === 'Flow') {
+      const boxes = [...view.children].map(resultOf);
+      const step = (i, which, axis) => boxes[i][which][axis] - boxes[i - 1][which][axis];
+      return boxes.some((_, i) => i > 0 && [0, 1].some(axis => Math.abs(step(i, 'got', axis) - step(i, 'want', axis)) > 1));
+    }
+    const words = [...view.querySelectorAll(':scope > i')].map(word => word.offsetWidth), css = getComputedStyle(view);
+    const inset = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, name) => sum + parseFloat(css[name]), 0);
+    const lines = width => {
+      let count = 1, used = -4;
+      for (const word of words) {
+        if (used > 0 && used + 4 + word > width - inset + 1 / 64) { count++; used = word; } else used += 4 + word;
+      }
+      return count;
+    };
+    return words.length > 1 && lines(got[2]) !== lines(want[2]);
+  };
+  for (let size = 0; size < expected[0].windows.length; size++) {
+    windows.forEach((w, i) => {
+      w.style.width = `${expected[i].windows[size].width}px`;
+      w.style.height = `${expected[i].windows[size].height}px`;
+    });
+    windows.forEach((w, i) => {
+      const { scrolls } = expected[i].windows[size];
+      viewsIn(w).filter(view => kind(view) === 'Scroll').forEach((view, j) => {
+        scrollerOf(view)?.scrollTo({ left: scrolls[j * 2], top: scrolls[j * 2 + 1], behavior: 'instant' });
+      });
+    });
+    windows.forEach((w, i) => {
+      const { width, height, boxes, skip } = expected[i].windows[size];
+      if (skip) return;
+      const views = viewsIn(w);
+      const origin = (kind(views[0]) === 'Layer' ? views[0] : w).getBoundingClientRect();
+      let bad = views.length * 4 === boxes.length ? 0 : 1;
+      const results = views.map((view, j) => {
+        compared++;
+        const r = view.getBoundingClientRect();
+        const got = [r.left - origin.left, r.top - origin.top, r.width, r.height], want = boxes.slice(j * 4, j * 4 + 4);
+        const same = got.every((v, k) => Math.abs(v - want[k]) <= tolerance);
+        if (!same) bad++;
+        return { got, want, same };
+      });
+      if (bad && !wrong.some(t => t.seed === expected[i].seed)) {
+        const lines = views.map((view, j) => {
+          const { got, want, same } = results[j];
+          return `${same ? ' ' : '!'} ${outline(view, w)}\n        ${same ? round(got) : `browser ${round(got)}   engine ${round(want)}`}`;
+        });
+        const rounding = views.some((view, j) => wrappedByRounding(view, results[j], other => results[views.indexOf(other)]));
+        wrong.push({ rounding, seed: expected[i].seed, width, height, rtl: w.dir === 'rtl', views: views.length, bad, lines });
+      }
+    });
+  }
+  return { wrong, compared, trees: windows.length };
+}
+
+async function main() {
+  const folder = process.cwd(), files = fs.readdirSync(folder).filter(name => name.endsWith('.html')), show = Number(process.env.MOSAIC_SHOW || 5);
+  const browser = await chromium.launch({ timeout: PATIENCE });
+  let wrong = [], compared = 0, trees = 0;
+  for (const file of files) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto('file://' + path.join(folder, file), { timeout: PATIENCE });
+    await page.evaluate(() => Promise.all([...document.images].map(i => i.decode())).then(() => {}));
+    const result = await page.evaluate(check, TOLERANCE);
+    wrong.push(...result.wrong);
+    compared += result.compared;
+    trees += result.trees;
+    await page.close();
+  }
+  await browser.close();
+  const rounded = wrong.filter(tree => tree.rounding);
+  wrong = wrong.filter(tree => !tree.rounding).sort((a, b) => a.views - b.views || a.seed - b.seed);
+  for (const tree of wrong.slice(0, show)) {
+    console.log(`\nseed ${tree.seed}, window ${tree.width}x${tree.height}${tree.rtl ? ' rtl' : ''}: ${tree.bad} of ${tree.views} views differ`);
+    console.log(tree.lines.join('\n'));
+  }
+  if (rounded.length) console.log(`lines that exactly fit wrapped because the browser rounds, seeds ${rounded.map(t => t.seed).join(' ')}`);
+  console.log(`${trees} trees, ${compared} boxes, ${wrong.length} trees differ`);
+  process.exit(wrong.length || !trees ? 1 : 0);
+}
+
+main().catch(error => { console.error(error); process.exit(1); });

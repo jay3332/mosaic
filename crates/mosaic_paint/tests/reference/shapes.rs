@@ -130,9 +130,15 @@ impl Figure {
         let mix = |a: P, b: P, t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         for s in &self.segments {
             let from = out[out.len() - 1].0;
-            for i in 1..=steps {
-                let t = i as f64 / steps as f64;
-                let last = i == steps;
+            // More at both ends, where the direction matters for what is next to it.
+            let near = |i: usize| match i {
+                0 => 1e-4 / steps as f64,
+                i if i == steps => 1.0 - 1e-4 / steps as f64,
+                i => i as f64 / steps as f64,
+            };
+            for i in 0..=steps + 1 {
+                let last = i > steps;
+                let t = if last { 1.0 } else { near(i) };
                 match *s {
                     Segment::Line(p) => {
                         if last {

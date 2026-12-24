@@ -19,7 +19,11 @@ struct Said {
 fn package(files: &[File], names: impl Fn(usize) -> String) -> (Project, Vec<mosaic_base::FileId>) {
     let mut project = Project::new();
     let package = project.add_package("app", "app/");
-    let ids = files.iter().enumerate().map(|(i, file)| project.add_file(package, &names(i), file.text.as_str())).collect();
+    let ids = files
+        .iter()
+        .enumerate()
+        .map(|(i, file)| project.add_file(package, &names(i), file.text.as_str()))
+        .collect();
     (project, ids)
 }
 
@@ -43,40 +47,83 @@ fn said(project: &Project, checked: &Checked, ids: &[mosaic_base::FileId]) -> Ve
 fn is_there(file: &File, at: &std::ops::Range<usize>) -> bool {
     // An error about something that is missing can be at the next word, after the space.
     let next = |end: usize| end + file.text[end..].len() - file.text[end..].trim_start().len();
-    file.marks.iter().any(|mark| at.start <= next(mark.end) && mark.start <= next(at.end))
+    file.marks
+        .iter()
+        .any(|mark| at.start <= next(mark.end) && mark.start <= next(at.end))
 }
 
 fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let code = mistake.code;
     // The programs around a mistake have names that nothing uses.
     let without_unused = |all: &[Said]| -> Vec<Said> {
-        all.iter().filter(|s| s.code != "name.unused" || code == "name.unused").cloned().collect()
+        all.iter()
+            .filter(|s| s.code != "name.unused" || code == "name.unused")
+            .cloned()
+            .collect()
     };
     let (right, wrong) = (&without_unused(right)[..], &without_unused(wrong)[..]);
     let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
-    let source = |files: &[File]| files.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("\n--- next file\n");
+    let source = |files: &[File]| {
+        files
+            .iter()
+            .map(|f| f.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n--- next file\n")
+    };
     let finding = |kind: String, said: &[Said], files: &[File]| {
-        Some(Finding::new(kind, format!("{}\n{}", source(files).trim_end(), texts(said))))
+        Some(Finding::new(
+            kind,
+            format!("{}\n{}", source(files).trim_end(), texts(said)),
+        ))
     };
     if let Some(first) = right.first() {
-        return finding(format!("mistake {code}: the right form is {}", first.code), right, &mistake.right);
+        return finding(
+            format!("mistake {code}: the right form is {}", first.code),
+            right,
+            &mistake.right,
+        );
     }
     let group = code.split('.').next().unwrap_or_default();
-    let is_right = |s: &&Said| s.code == code || mistake.is_free && s.code.split('.').next() == Some(group);
+    let is_right =
+        |s: &&Said| s.code == code || mistake.is_free && s.code.split('.').next() == Some(group);
     let Some(found) = wrong.iter().find(is_right) else {
-        let kind = wrong.first().map_or("nothing is said".to_string(), |first| format!("it is {}", first.code));
+        let kind = wrong
+            .first()
+            .map_or("nothing is said".to_string(), |first| {
+                format!("it is {}", first.code)
+            });
         return finding(format!("mistake {code}: {kind}"), wrong, &mistake.wrong);
     };
     if found.is_warning != mistake.is_warning {
-        return finding(format!("mistake {code}: the other severity"), wrong, &mistake.wrong);
+        return finding(
+            format!("mistake {code}: the other severity"),
+            wrong,
+            &mistake.wrong,
+        );
     }
     if !is_there(&mistake.wrong[found.at.0], &found.at.1) {
-        return finding(format!("mistake {code}: at another place"), wrong, &mistake.wrong);
+        return finding(
+            format!("mistake {code}: at another place"),
+            wrong,
+            &mistake.wrong,
+        );
     }
     if let Some(other) = wrong.iter().find(|s| !is_right(s)) {
-        return finding(format!("mistake {code}: also {}", other.code), wrong, &mistake.wrong);
+        return finding(
+            format!("mistake {code}: also {}", other.code),
+            wrong,
+            &mistake.wrong,
+        );
     }
-    (wrong.len() > 1).then(|| finding(format!("mistake {code}: more than once"), wrong, &mistake.wrong)).flatten()
+    (wrong.len() > 1)
+        .then(|| {
+            finding(
+                format!("mistake {code}: more than once"),
+                wrong,
+                &mistake.wrong,
+            )
+        })
+        .flatten()
 }
 
 fn alone(files: &[File]) -> Vec<Said> {
@@ -84,7 +131,8 @@ fn alone(files: &[File]) -> Vec<Said> {
     said(&project, &check(&project), &ids)
 }
 
-/// What is said about files that are changed after a first check, as in an editor. It must be the same as for a new project.
+/// What is said about files that are changed after a first check, as in an editor. It must be the
+/// same as for a new project.
 fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
     let (mut project, ids) = package(old, |i| old[i].path.clone());
     check(&project);
@@ -99,19 +147,29 @@ fn judge_alone(mistake: &Mistake) -> Option<Finding> {
     let wrong = alone(&mistake.wrong);
     if mistake.right.len() == mistake.wrong.len() {
         let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
-        let (new, edited) = (texts(&wrong), texts(&after_edit(&mistake.right, &mistake.wrong)));
+        let (new, edited) = (
+            texts(&wrong),
+            texts(&after_edit(&mistake.right, &mistake.wrong)),
+        );
         if new != edited {
             let detail = format!("a new project:\n{new}\nafter an edit:\n{edited}");
-            return Some(Finding::new(format!("mistake {}: another answer after an edit", mistake.code), detail));
+            return Some(Finding::new(
+                format!("mistake {}: another answer after an edit", mistake.code),
+                detail,
+            ));
         }
     }
     judge(mistake, &alone(&mistake.right), &wrong)
 }
 
-/// Checks the right and the wrong form of programs, many at once: first the right forms, and then the wrong ones as an edit.
+/// Checks the right and the wrong form of programs, many at once: first the right forms, and then
+/// the wrong ones as an edit.
 pub fn mistakes(all: &[Mistake]) -> Vec<Option<Finding>> {
-    // Files that don't belong together are checked as modules of one package, and what isn't as it should be is looked at again.
-    let single: Vec<usize> = (0..all.len()).filter(|i| all[*i].right.len() == 1 && all[*i].wrong.len() == 1).collect();
+    // Files that don't belong together are checked as modules of one package, and what isn't as it
+    // should be is looked at again.
+    let single: Vec<usize> = (0..all.len())
+        .filter(|i| all[*i].right.len() == 1 && all[*i].wrong.len() == 1)
+        .collect();
     let right: Vec<File> = single.iter().map(|i| all[*i].right[0].clone()).collect();
     let (mut project, ids) = package(&right, |i| format!("p{i}.mos"));
     let right = said(&project, &check(&project), &ids);
@@ -120,7 +178,13 @@ pub fn mistakes(all: &[Mistake]) -> Vec<Option<Finding>> {
     }
     let wrong = said(&project, &check(&project), &ids);
     let of = |said: &[Said], i: usize| -> Vec<Said> {
-        said.iter().filter(|s| s.at.0 == i).map(|s| Said { at: (0, s.at.1.clone()), ..s.clone() }).collect()
+        said.iter()
+            .filter(|s| s.at.0 == i)
+            .map(|s| Said {
+                at: (0, s.at.1.clone()),
+                ..s.clone()
+            })
+            .collect()
     };
     (all.iter().enumerate())
         .map(|(i, mistake)| {

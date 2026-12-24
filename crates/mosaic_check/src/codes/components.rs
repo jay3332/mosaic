@@ -110,7 +110,7 @@ component Counter {
     error(
         "component.default",
         "A default can't use what the component remembers",
-        "The default of a property is found out before the component has its state. It may use other properties and tokens. What depends on the state is a `computed`.",
+        "The default of a property is found out before the component has its state. It may use other properties and tokens. What depends on the state is a `computed`. Parameters of events have no defaults.",
         r#"
 component Panel {
   state open = false
@@ -157,6 +157,30 @@ component Name {
   property name: string
   state draft = ""
   TextField(label: name, value: bind draft)
+}
+"#,
+    ),
+    error(
+        "component.endless",
+        "A component that never ends",
+        "The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an `if`, or a `for` over the parts that are left.",
+        r#"
+component Comment {
+  property text: string
+  Column(gap: space.sm) {
+    Text(text)
+    Comment(text)
+  }
+}
+"#,
+        r#"
+component Comment {
+  property text: string
+  property replies: List<string> = []
+  Column(gap: space.sm) {
+    Text(text)
+    for reply in replies { Comment(reply) }
+  }
 }
 "#,
     ),
@@ -381,7 +405,7 @@ component Page {
         r#"
 component Save {
   event save()
-  Button(on click => save(), on clik => save()) { "Save" }
+  Button(on clik => save()) { "Save" }
 }
 "#,
         r#"

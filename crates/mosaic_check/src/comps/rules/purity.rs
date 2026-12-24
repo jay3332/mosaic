@@ -13,6 +13,7 @@ impl Checker<'_> {
     /// Holds what the code of components does against what it may do.
     pub fn component_effects(&mut self, does: &[Does]) {
         self.made_needs();
+        self.service_effects(does);
         // First values may ask services and foreign code, so nothing that only these do counts for them.
         let mut without_services: Option<Vec<Does>> = None;
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
@@ -45,7 +46,48 @@ impl Checker<'_> {
         }
     }
 
+    /// A function that implements one of a service may only have effects if that one has.
+    fn service_effects(&mut self, does: &[Does]) {
+        for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
+            let Some(implements) = &self.program.comps[comp].implements else {
+                continue;
+            };
+            let service = &self.program.services[implements.service];
+            let pairs = implements.methods.iter().zip(&service.methods);
+            let wrong = pairs.filter(|(own, wanted)| {
+                own != wanted && !self.funcs[**own].quiet && !does[wanted.0 as usize].effects
+            });
+            let wrong: Vec<(FuncId, FuncId)> = wrong.map(|(a, b)| (*a, *b)).collect();
+            let of = service.name;
+            for (own, wanted) in wrong {
+                let effects = self.funcs[own].effects.iter();
+                let Some(effect) = effects.copied().find(|e| self.is_effect(e, does)) else {
+                    continue;
+                };
+                let name = self.func_name(own);
+                let diagnostic = self.not_pure(&effect, does);
+                self.report(
+                    diagnostic
+                        .label(self.program.funcs[wanted].span, "this has no effects")
+                        .note(format!(
+                            "whoever calls `{of}.{name}` relies on what the service says about it"
+                        )),
+                );
+            }
+        }
+    }
+
     fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
+        // A call that gives nothing can't stand here whatever it does, and that was said.
+        let is_void = |d: &Diagnostic| {
+            matches!(d.code, "view.type" | "type.void")
+                && d.span.file == effect.span.file
+                && d.span.start <= effect.span.start
+                && effect.span.end <= d.span.end
+        };
+        if self.diagnostics.iter().any(is_void) {
+            return;
+        }
         let found = self.reached(*effect, does);
         if !matches!(found, EffectKind::Write(_) | EffectKind::Emit(_)) {
             let mut diagnostic = self.not_pure(effect, does);
@@ -54,6 +96,9 @@ impl Checker<'_> {
                     diagnostic.note("views are made again whenever something changes; do this in a handler, `watch` or `mount`")
                 }
                 CodeRole::State => diagnostic.note("start it in `mount`, or load it with `async computed`"),
+                CodeRole::Computed => {
+                    diagnostic.note("a `state` can keep the result, set by `mount`, `watch` or a handler")
+                }
                 _ => diagnostic,
             };
             self.report(diagnostic);
@@ -61,16 +106,23 @@ impl Checker<'_> {
         }
         let when = match role {
             CodeRole::View => "while views are made",
+            CodeRole::State => "while a state gets its first value",
             _ => "while a value is computed",
         };
         let message = match (effect.kind, found) {
             (EffectKind::Write(name), _) => format!("this changes `{name}` {when}"),
             (EffectKind::Emit(name), _) => format!("this sends the event `{name}` {when}"),
             (EffectKind::Call(func), EffectKind::Write(name)) => {
-                format!("`{}` changes `{name}`, and is called {when}", self.func_name(func))
+                format!(
+                    "`{}` changes `{name}`, and is called {when}",
+                    self.func_name(func)
+                )
             }
             (EffectKind::Call(func), EffectKind::Emit(name)) => {
-                format!("`{}` sends the event `{name}`, and is called {when}", self.func_name(func))
+                format!(
+                    "`{}` sends the event `{name}`, and is called {when}",
+                    self.func_name(func)
+                )
             }
             _ => format!("this lambda changes something {when}"),
         };
@@ -127,7 +179,9 @@ impl Checker<'_> {
             };
             for used in info.consumed.iter().filter(|c| c.used) {
                 let needs = self.funcs[func].needs.iter_mut().flatten();
-                needs.filter(|n| n.what == used.what).for_each(|n| n.used = true);
+                needs
+                    .filter(|n| n.what == used.what)
+                    .for_each(|n| n.used = true);
             }
         }
     }
@@ -168,9 +222,15 @@ impl Checker<'_> {
                 }
             }
         }
+        // Adding what was reported before cures this too.
+        missing.retain(|m| !self.comps[comp].missing.contains(&m.1));
         let Some((func, span)) = first else {
             return false;
         };
+        if missing.is_empty() {
+            return true;
+        }
+        self.comps[comp].missing.extend(missing.iter().map(|m| m.1));
         let names: Vec<Symbol> = missing.iter().map(|m| m.1).collect();
         let what = list_of_names(names.iter());
         let info = &self.comps[comp];

@@ -1,0 +1,205 @@
+//! What scenes ask of the program: `mosaic_scene::Host`, by calling the functions that the program gave.
+
+use std::cell::Cell;
+use std::ffi::c_void;
+use std::ops::Range;
+use std::ptr;
+
+use mosaic_abi::EventId;
+use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, NodeId, Scene, Size};
+
+use crate::abi::List;
+use crate::canvas;
+use crate::core::{give_list, mos_free, mos_mounted, mos_resized, mos_settle};
+use crate::events::{self, offer};
+use crate::nodes::{Listener, Number};
+use crate::runtime::{Main, lent, with};
+
+/// The program as the host of the scene of one window.
+#[derive(Clone, Copy)]
+pub(crate) struct Program {
+    pub window: usize,
+}
+
+/// A child of a `layout` as the program sees it, with the size that it got last.
+pub(crate) struct Arranging<'a> {
+    pub children: &'a mut ArrangeCx<'a>,
+    pub sizes: Vec<Size>,
+    pub host: Program,
+}
+
+/// The `layout` that runs. Layouts can be inside of each other.
+pub(crate) static ARRANGING: Main<Cell<*mut c_void>> = Main::new(Cell::new(ptr::null_mut()));
+
+/// The program has done something in a turn that is over now.
+pub(crate) fn turn_is_over() {
+    with(|rt| rt.tidy());
+}
+
+impl Program {
+    fn node(self, node: NodeId) -> Option<Number> {
+        with(|rt| rt.nodes.number(self.window as u16, node))
+    }
+
+    /// Ends the turn in which the program hears of new sizes, if one runs.
+    fn end_sizing() {
+        if with(|rt| std::mem::replace(&mut rt.is_sizing, false)) {
+            // SAFETY: no other code of the program runs.
+            unsafe { mos_settle() };
+            Self::count_round();
+        }
+    }
+
+    /// The program did something after a layout, and may need another one.
+    fn count_round() {
+        with(|rt| {
+            rt.rounds += 1;
+            rt.goes_on = true;
+            rt.tidy();
+        });
+    }
+}
+
+impl Host for Program {
+    fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool {
+        let Some(node) = self.node(node) else {
+            return false;
+        };
+        lent(self.window, scene, || {
+            if event == EventId::Resize {
+                with(|rt| rt.is_sizing = true);
+                offer(node, event, data);
+                return false;
+            }
+            Self::end_sizing();
+            let used = offer(node, event, data);
+            // SAFETY: the handlers have returned.
+            unsafe { mos_settle() };
+            turn_is_over();
+            used
+        })
+    }
+
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size {
+        let arrange = with(|rt| {
+            let node = rt.nodes.number(self.window as u16, node)?;
+            rt.nodes.get(node)?.more.as_ref()?.arrange
+        });
+        let Some((arrange, data)) = arrange else {
+            return Size::default();
+        };
+        let count = cx.len();
+        // SAFETY: this only makes both lifetimes the same: the context isn't used after this function.
+        let children: &mut ArrangeCx<'_> = unsafe { &mut *ptr::from_mut(cx).cast() };
+        let mut arranging = Arranging {
+            children,
+            sizes: vec![Size::default(); count],
+            host: *self,
+        };
+        let children = give_list(0..count as u32);
+        let before = ARRANGING.replace(ptr::from_mut(&mut arranging).cast());
+        // SAFETY: the program gave the function and `data` together. It looks at the children only through `ARRANGING`.
+        let size = unsafe { arrange(data, children, events::size(limits)) };
+        ARRANGING.set(before);
+        // SAFETY: this is the owner that `give_list` made.
+        unsafe { free_children(children) };
+        Size::new(size.width as f32, size.height as f32)
+    }
+
+    fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size) {
+        let draw = with(|rt| {
+            let node = rt.nodes.number(self.window as u16, node)?;
+            rt.nodes.get(node)?.more.as_ref()?.draw
+        });
+        if let Some((draw, data)) = draw {
+            canvas::with(canvas, |canvas| {
+                // SAFETY: the program gave the function and `data` together, and uses the canvas only now.
+                unsafe { draw(data, canvas, events::size(size)) }
+            });
+        }
+    }
+
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
+        let watcher = with(|rt| {
+            let node = rt.nodes.number(self.window as u16, node)?;
+            rt.nodes.get(node)?.more.as_ref()?.watcher
+        });
+        if let Some(cx) = watcher {
+            with(|rt| rt.is_sizing = true);
+            // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
+            lent(self.window, scene, || unsafe {
+                mos_resized(cx, events::size(size));
+            });
+        }
+    }
+
+    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
+        let items = with(|rt| {
+            let node = rt.nodes.number(self.window as u16, node)?;
+            rt.nodes.get(node)?.more.as_ref()?.items
+        });
+        if let Some((items, cx)) = items {
+            lent(self.window, scene, || {
+                Self::end_sizing();
+                // SAFETY: the program gave the function and `cx` together, and `mos_settle` ends the turn.
+                unsafe {
+                    items(cx, range.start, range.end);
+                    mos_settle();
+                }
+                turn_is_over();
+            });
+        }
+    }
+
+    fn settle(&mut self, scene: &mut Scene, _: f64) {
+        lent(self.window, scene, Self::end_sizing);
+    }
+
+    fn mounted(&mut self, scene: &mut Scene, _: f64) {
+        lent(self.window, scene, || {
+            Self::end_sizing();
+            // SAFETY: no other code of the program runs.
+            if unsafe { mos_mounted() } {
+                Self::count_round();
+            } else {
+                with(|rt| rt.goes_on = false);
+            }
+        });
+    }
+
+    fn wake_at(&self) -> Option<f64> {
+        crate::turns::wake_at()
+    }
+
+    fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
+        lent(self.window, scene, || with(|rt| rt.images.want(image)));
+        // It may be there already, because another window shows it.
+        if let Some(picture) = with(|rt| rt.images.picture(image)) {
+            scene.set_image(image, Some(picture));
+        }
+    }
+}
+
+/// # Safety
+/// `list` is a list of numbers that belongs to the caller.
+unsafe fn free_children(list: *mut List<u32>) {
+    // SAFETY: made by `give_list`. The program can keep it, though that is of no use.
+    unsafe {
+        match (*list).owners {
+            crate::abi::STATIC => {}
+            1 => mos_free(
+                list.cast(),
+                size_of::<List<u32>>() + (*list).room as usize * 4,
+            ),
+            n => (*list).owners = n - 1,
+        }
+    }
+}
+
+/// Whether a listener wants to hear of anything.
+pub(crate) fn events_of(listener: &Listener) -> impl Iterator<Item = EventId> + use<> {
+    listener
+        .handlers
+        .iter()
+        .filter_map(|handler| EventId::from_u8(handler.event as u8))
+}

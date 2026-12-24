@@ -179,7 +179,9 @@ impl<'a> Body<'_, 'a> {
         };
         let is_dimension = matches!(self.c.kind(ty), Ty::Dim(_));
         let through = if is_dimension { TypeTable::FLOAT } else { ty };
-        let value = self.value(arg, Some(through));
+        // `float(items.fold(0, …))` converts what the call gives, and isn't a wish for another call.
+        let is_call = matches!(arg.kind, ast::ExprKind::Call(_)) && through == TypeTable::FLOAT;
+        let value = self.value(arg, (!is_call).then_some(through));
         if value.ty == TypeTable::ERROR || value.ty == TypeTable::NEVER {
             return Expr {
                 ty: if value.ty == TypeTable::NEVER {

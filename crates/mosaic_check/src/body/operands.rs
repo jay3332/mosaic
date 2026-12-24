@@ -148,6 +148,12 @@ impl<'a> Body<'_, 'a> {
                 (Ty::Dim(_), Ty::Float | Ty::Float32) => {
                     diagnostic = self.dimension_note(diagnostic, x, b, y);
                 }
+                (Ty::Enum(id, _), _) if self.c.is_load(*id) => {
+                    diagnostic = diagnostic.note(self.how_to_read(a.span));
+                }
+                (_, Ty::Enum(id, _)) if self.c.is_load(*id) => {
+                    diagnostic = diagnostic.note(self.how_to_read(b.span));
+                }
                 (_, Ty::Dim(_)) if matches!(op, Op::Div | Op::Rem) => {
                     diagnostic =
                         diagnostic.note(format!("only a `{to}` can be divided by a `{to}`"));

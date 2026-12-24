@@ -406,11 +406,38 @@ fn curve(from: Pos, to: Pos, bend: f64, at: &dyn Fn(f64) -> Pos, out: &mut dyn O
                 bend * part * part
             },
         };
+        // Something that wide or long has no visible ends.
         steps.lines((0, from), (n as i32, to), out);
         return out.line(to, false);
     }
+    let width = out.half_width();
+    if width == 0.0 || n == 1.0 {
+        (1..n as i32).for_each(|i| out.line(at(f64::from(i) / n), true));
+        return out.line(to, false);
+    }
+    // The first and last line are not quite in the direction in which the curve starts and ends. If that can be seen at the
+    // sides of a wide line, very short ones are added.
+    let end = 1.0 / (1024.0 * n);
+    let turns = |short: Pos, long: Pos| {
+        let square = |p: Pos| p.x * p.x + p.y * p.y;
+        let by = short.cross(long) * width;
+        by * by > 0.03 * 0.03 * square(short) * square(long)
+    };
+    let mut last = from;
     for i in 1..n as i32 {
-        out.line(at(f64::from(i) / n), true);
+        let p = at(f64::from(i) / n);
+        if i == 1 {
+            let short = at(end);
+            if turns(short - from, p - from) {
+                out.line(short, true);
+            }
+        }
+        out.line(p, true);
+        last = p;
+    }
+    let short = at(1.0 - end);
+    if turns(short - to, last - to) {
+        out.line(short, true);
     }
     out.line(to, false);
 }
@@ -453,6 +480,11 @@ pub(crate) trait Outline {
     /// The most lines that a curve may have. Not all of them have to be passed on.
     fn most_lines(&self) -> f64 {
         MAX_LINES
+    }
+    /// If this is the middle of a line, half of the line's width in pixels. Then the directions in which curves start and
+    /// end matter.
+    fn half_width(&self) -> f64 {
+        0.0
     }
 }
 
@@ -763,6 +795,51 @@ mod tests {
                 outline_rrect(&shape, 1.0, reverse, &mut Arc::default(), &mut out);
                 let off = off_circle(&out.outlines[0], Pos::default(), radius.into());
                 assert!(off < 0.012, "{radius}: {off}");
+            }
+        }
+    }
+
+    /// Only parts of huge curves can be seen. What can must be the same as if everything was passed on, with few lines for
+    /// the rest.
+    #[test]
+    fn hidden_parts_need_few_lines() {
+        let p = |x: f32, y: f32| Point::new(x, y);
+        let mut wave = Path::new();
+        wave.move_to(p(-1e5, 0.0));
+        wave.cubic_to(p(-1e6, 3e6), p(3e6, -3e6), p(2e6, 1e5));
+        wave.quad_to(p(-3e6, 1e6), p(1e4, 5e6));
+        let mut circle = Path::new();
+        circle.circle(p(0.0, 0.0), 2e6);
+        let shape = RRect::circle(p(0.0, 0.0), 2e6);
+        let draw_shape = |out: &mut Collect| {
+            outline_rrect(&shape, 1.0, false, &mut Arc::default(), out);
+        };
+        let draw = |path: &Path, out: &mut Collect| path.flatten(&Map::default(), out);
+        let shapes: [&dyn Fn(&mut Collect); 3] = [
+            &|out| draw(&wave, out),
+            &|out| draw(&circle, out),
+            &draw_shape,
+        ];
+        for (i, shape) in shapes.into_iter().enumerate() {
+            let mut all = Collect::default();
+            shape(&mut all);
+            for from in [-1e6, 1.0, 1.99e6] {
+                let mut some = Collect {
+                    from: Some(from),
+                    ..Collect::default()
+                };
+                shape(&mut some);
+                let visible = |c: &Collect| -> Vec<Pos> {
+                    c.outlines.concat().into_iter().filter(|p| p.x >= from).collect()
+                };
+                let (a, b) = (visible(&all), visible(&some));
+                assert!(a.len() > 100, "{i} {from}: {}", a.len());
+                // Points next to hidden parts may be left out.
+                assert!(b.len() + 8 >= a.len(), "{i} {from}: {} {}", a.len(), b.len());
+                let mut rest = a.iter();
+                assert!(b.iter().all(|p| rest.any(|q| p == q)), "{i} {from}");
+                let hidden = some.outlines.concat().len() - b.len();
+                assert!(hidden < 500, "{i} {from}: {hidden}");
             }
         }
     }

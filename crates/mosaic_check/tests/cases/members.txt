@@ -304,7 +304,8 @@ func e(s: string) -> string = s.toUpperCase()
 >> assign.mutating 2:25 `xs`: `xs` is a parameter, so it can't be changed by `append`
 >>   note: a `var` can start with its value: `var new = xs`
 >> type.mismatch 2:35 `1`: this is an `int`, and a `List<int>` is expected
->>   fix (likely): make a list with this one item: 2:35 `1` -> `[1]`
+>>   note: `append` adds all items of another list
+>>   fix (certain): add one item with `push`: 2:28 `append` -> `push`
 >> type.unknown_member 3:35 `size`: `List<int>` has no member `size`
 >>   note: `count` is written without parentheses.
 >> type.unknown_member 4:35 `cout`: `List<int>` has no member `cout`

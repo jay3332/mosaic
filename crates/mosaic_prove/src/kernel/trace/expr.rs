@@ -33,7 +33,9 @@ impl Tracer<'_> {
             ExprKind::Const(constant) => self.constant(constant, e.ty)?,
             ExprKind::Local(id) => match &locals[id.0 as usize] {
                 Some(value) => value.clone(),
-                None => return Err(self.gap("a choice between lists or texts of different lengths")),
+                None => {
+                    return Err(self.gap("a choice between lists or texts of different lengths"));
+                }
             },
             ExprKind::Global(id) => self.global(*id)?,
             ExprKind::Unary(op, a) => {
@@ -289,9 +291,7 @@ impl Tracer<'_> {
         Ok(match constant {
             Const::Bool(b) => Value::Num(self.g.truth(*b)),
             Const::Int(i) => Value::Num(self.g.int(*i)),
-            Const::Float(f) if self.is_single(ty) => {
-                Value::Num(self.g.real(f64::from(*f as f32)))
-            }
+            Const::Float(f) if self.is_single(ty) => Value::Num(self.g.real(f64::from(*f as f32))),
             Const::Float(f) => Value::Num(self.g.real(*f)),
             Const::Char(ch) => Value::Num(self.g.int(u32::from(*ch).into())),
             Const::Str(s) => Value::text(s.as_str()),
@@ -329,7 +329,10 @@ impl Tracer<'_> {
             let same = self.equals(ty, a, b)?;
             return Ok(Value::Num(if op == Eq { same } else { self.g.not(same) }));
         }
-        if matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge) {
+        if matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        ) {
             return Ok(Value::Num(self.compare(op, a, b)?));
         }
         let (a, b) = (self.num(a)?, self.num(b)?);
@@ -518,7 +521,12 @@ impl Tracer<'_> {
     }
 
     /// Whether a value matches, and sets the names in the pattern to what they are if it does.
-    pub(super) fn pattern(&mut self, p: &Pattern, value: &Value, locals: &mut Locals) -> Result<Id> {
+    pub(super) fn pattern(
+        &mut self,
+        p: &Pattern,
+        value: &Value,
+        locals: &mut Locals,
+    ) -> Result<Id> {
         self.step()?;
         Ok(match (p, value) {
             (Pattern::Any, _) => self.g.truth(true),

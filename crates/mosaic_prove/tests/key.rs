@@ -94,3 +94,43 @@ fn how_it_is_asked_matters() {
     prover.options.steps += 1;
     assert_ne!(first.meaning, prover.key(comp, "").meaning);
 }
+
+#[test]
+fn keys_of_kernels() {
+    use mosaic_ir::{Kernel, KernelId, Verify};
+    const KERNEL: &str = "
+func twice(x: int) -> int = x + x
+func reference(x: int) -> int = twice(x) + 1
+func portable(x: int) -> int = x * 2 + 1
+func other() -> int = 3
+";
+    let key = |source: &str, verify: Verify| {
+        let mut program = small::compile(source);
+        let [reference, portable] =
+            ["reference", "portable"].map(|name| small::func(&program, name));
+        program.kernels.push(Kernel {
+            func: reference,
+            reference,
+            impls: vec![("portable".into(), portable)],
+            verify,
+            keep: None,
+        });
+        Prover::new(&program).kernel_key(KernelId(0))
+    };
+    let first = key(KERNEL, Verify::Solver);
+    assert_eq!(first, key(KERNEL, Verify::Solver));
+    let moved = key(&format!("// Something.\n{KERNEL}"), Verify::Solver);
+    assert_eq!(first.meaning, moved.meaning);
+    assert_ne!(first.exact, moved.exact);
+    let same = [("= 3", "= 4"), ("// ", "")];
+    let different = [("x + x", "x * 2"), ("x * 2 + 1", "x * 2 + 2")];
+    for (from, to) in same {
+        let changed = key(&KERNEL.replacen(from, to, 1), Verify::Solver);
+        assert_eq!(first.meaning, changed.meaning, "{from}");
+    }
+    for (from, to) in different {
+        let changed = key(&KERNEL.replacen(from, to, 1), Verify::Solver);
+        assert_ne!(first.meaning, changed.meaning, "{from}");
+    }
+    assert_ne!(first.meaning, key(KERNEL, Verify::Exhaustive).meaning);
+}

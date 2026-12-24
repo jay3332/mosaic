@@ -7,7 +7,7 @@ use std::path::Path;
 
 use common::{check_all, project};
 
-/// Codes that aren't reported yet, because they belong to components, views, tests, kernels or apps.
+/// Codes that aren't reported yet, because they belong to themes, templates, tests, kernels or apps, or to what is only known when a program runs.
 fn is_later(code: &str) -> bool {
     let known = mosaic_check::codes::explain(code).is_some();
     assert!(known, "`{code}` in the specification doesn't exist");
@@ -16,37 +16,27 @@ fn is_later(code: &str) -> bool {
 }
 
 const LATER: &[&str] = &[
-    "access.",
     "app.",
     "asset.",
-    "bind.",
     "budget.",
-    "component.",
-    "computed.",
-    "context.",
-    "event.",
     "explore.",
     "expect.",
     "extern.",
     "gesture.",
     "kernel.",
-    "layout.",
-    "load.",
+    "layout.overflow",
     "platform.",
-    "property.",
-    "ref.",
     "route.",
-    "service.",
+    "service.missing",
     "spec.",
-    "state.",
-    "style.",
-    "task.",
     "template.",
     "test.",
     "theme.",
-    "view.",
-    "watch.",
+    "view.duplicate_key",
 ];
+
+/// Examples that go on with an earlier one of the same chapter: what they have in them, and what the earlier one has.
+const GO_ON: &[(&str, &str)] = &[("service Audit for payments", "service payments {")];
 
 #[test]
 fn examples_are_right() {
@@ -72,7 +62,14 @@ fn examples_are_right() {
             count += 1;
             let line = text[..at].matches('\n').count() + 1;
             let name = format!("{}:{line}", path.file_name().unwrap().to_str().unwrap());
-            compare(&name, code, &mut wrong);
+            let mut code = code.to_owned();
+            for (_, earlier) in GO_ON.iter().filter(|(own, _)| code.contains(own)) {
+                let blocks = text[..at].split("```mosaic\n").skip(1);
+                let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
+                let earlier = blocks.find(|b| b.contains(earlier)).expect("an earlier one");
+                code.insert_str(0, earlier);
+            }
+            compare(&name, &code, &mut wrong);
         }
     }
     assert!(count > 50, "the examples are written in another way now");

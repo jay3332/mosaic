@@ -1,0 +1,92 @@
+//! Small programs and the JavaScript that is made of them, for people to look at. `UPDATE=1` writes the files anew.
+
+mod common;
+
+use std::path::Path;
+
+use mosaic_check::Project;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+use mosaic_js::code::{Facts, Gen};
+use mosaic_js::js::write::{PROGRAM, Style, write};
+use mosaic_js::{Entry, Options};
+
+/// Compiles the functions of a file that begin with `main`, and gives the script without the runtime.
+fn compile(name: &str, source: &str, is_dev: bool) -> String {
+    let project = Project::single(name, source);
+    let checked = mosaic_check::check(&project);
+    for found in &checked.diagnostics {
+        let shown = mosaic_base::render::text(project.sources(), found, false);
+        assert!(checked.is_ok(), "{shown}");
+    }
+    let keep = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = mono_with(checked.program, &keep).expect("a program that ends");
+    let passes = OptOptions {
+        level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+        keep_unused: true,
+        ..Default::default()
+    };
+    let program = opt(program, &passes);
+    let options = if is_dev {
+        Options::dev(Entry::default())
+    } else {
+        Options::release(Entry::default())
+    };
+    let facts = Facts::of(&program);
+    let mut g = Gen::new(&facts, &options);
+    let file = project.find(name);
+    for (id, f) in program.funcs.iter_enumerated() {
+        if Some(f.span.file) == file && f.name.as_str().starts_with("main") {
+            let var = g.func_var(id);
+            g.script.exports.push((var, f.name));
+        }
+    }
+    let script = g.script().unwrap_or_else(|missing| panic!("{missing:?}"));
+    // Release builds have the shortest names. Nobody can read them, so these files have the long ones.
+    let style = Style {
+        is_readable: true,
+        shortens_properties: false,
+        maps: false,
+    };
+    let text = write(&script, style).code;
+    let own = text.split_once(PROGRAM).map(|(_, own)| own.trim_start());
+    own.unwrap_or(&text).to_owned()
+}
+
+#[test]
+fn golden() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let updates = std::env::var("UPDATE").is_ok();
+    let mut wrong = Vec::new();
+    let mut files: Vec<_> = std::fs::read_dir(&folder)
+        .expect("a folder")
+        .map(|entry| entry.expect("a file").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "mos"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty());
+    for path in files {
+        let source = std::fs::read_to_string(&path).expect("a program");
+        let name = path.file_name().and_then(|n| n.to_str()).expect("a name");
+        for (is_dev, end) in [(true, "dev.js"), (false, "release.js")] {
+            let script = compile(name, &source, is_dev);
+            assert_eq!(script, compile(name, &source, is_dev), "it is always the same");
+            let path = path.with_extension(end);
+            if updates {
+                std::fs::write(&path, script).expect("a file");
+            } else if std::fs::read_to_string(&path).is_ok_and(|text| text == script) {
+                continue;
+            } else {
+                wrong.push(path.display().to_string());
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "these would be different, `UPDATE=1` writes them:\n{}",
+        wrong.join("\n")
+    );
+}

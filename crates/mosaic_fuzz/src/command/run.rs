@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use super::{Options, case, chosen};
 use crate::compare::Finding;
-use crate::compare::parts::{Parts, TOGETHER, panicked, shrunk};
+use crate::compare::parts::{TOGETHER, panicked};
 use crate::make::Case;
 
 /// Findings of many programs, by kind: how many, and the first.
@@ -16,8 +16,15 @@ pub(super) struct Tally {
 }
 
 impl Tally {
+    /// Counts a finding. The first of its kind is told at once, because a run can take hours.
     pub fn add(&mut self, seed: u64, finding: Finding) {
-        self.found.entry(finding.kind).or_insert((0, seed, finding.detail)).0 += 1;
+        if !self.found.contains_key(&finding.kind) {
+            eprintln!("{seed}: {}", finding.kind);
+        }
+        self.found
+            .entry(finding.kind)
+            .or_insert((0, seed, finding.detail))
+            .0 += 1;
     }
 
     /// Whether nothing of this kind was found yet.
@@ -32,9 +39,15 @@ impl Tally {
 
     /// Writes each kind with its first program, and calls the function for it.
     pub fn show(&self, o: &Options, mut each: impl FnMut(&str, u64)) {
-        for (kind, (count, seed, detail)) in self.found.iter().filter(|(kind, _)| kind.contains(&o.kind)) {
+        for (kind, (count, seed, detail)) in
+            self.found.iter().filter(|(kind, _)| kind.contains(&o.kind))
+        {
             let limit = if o.all { usize::MAX } else { 14 };
-            let detail: String = detail.lines().take(limit).map(|l| format!("    {l}\n")).collect();
+            let detail: String = detail
+                .lines()
+                .take(limit)
+                .map(|l| format!("    {l}\n"))
+                .collect();
             println!("{count} times, first with seed {seed}: {kind}\n{detail}");
             each(kind, *seed);
         }
@@ -54,24 +67,39 @@ pub(super) fn quietly<T>(run: impl FnOnce() -> T) -> T {
 fn show_shrunk(case: &Case, o: &Options) {
     quietly(|| {
         let look = |case: &Case| {
-            let found = catch_unwind(|| Parts::new(o.parts.clone()).compare(std::slice::from_ref(case)).remove(0));
+            let found = catch_unwind(|| o.parts().compare(std::slice::from_ref(case)).remove(0));
             found.unwrap_or_else(|panic| vec![panicked(&*panic)])
         };
         for finding in look(case).iter().filter(|f| f.kind.contains(&o.kind)) {
             let start = Instant::now();
-            let small = shrunk(case.clone(), &finding.kind, &o.parts);
-            println!("---- {} ({:.1?})\n{}", finding.kind, start.elapsed(), small.source());
+            let small = o.parts().shrink(case.clone(), &finding.kind);
+            println!(
+                "---- {} ({:.1?})\n{}",
+                finding.kind,
+                start.elapsed(),
+                small.source()
+            );
             #[cfg(feature = "interp")]
             if let (Some(folder), Some(right)) = (&o.save, crate::compare::expected(&small))
                 && let Some(text) = crate::compare::corpus::Entry::written(&small.source(), &right)
             {
-                let name: String = finding.kind.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(60).collect();
-                if let Err(error) = std::fs::write(format!("{folder}/{}.mos", name.trim_matches('_')), text) {
+                let name: String = finding
+                    .kind
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .take(60)
+                    .collect();
+                if let Err(error) =
+                    std::fs::write(format!("{folder}/{}.mos", name.trim_matches('_')), text)
+                {
                     println!("// it can't be saved: {error}");
                 }
             }
             for finding in look(&small) {
-                println!("// {}", format!("{}\n{}", finding.kind, finding.detail).replace('\n', "\n// "));
+                println!(
+                    "// {}",
+                    format!("{}\n{}", finding.kind, finding.detail).replace('\n', "\n// ")
+                );
             }
         }
     });
@@ -98,7 +126,7 @@ pub(super) fn show(o: &Options) -> Result<(), String> {
         }
         None => println!("// nobody knows what it prints"),
     }
-    for finding in Parts::new(o.parts.clone()).compare(&[case]).remove(0) {
+    for finding in o.parts().compare(&[case]).remove(0) {
         println!("{}\n{}", finding.kind, finding.detail);
     }
     Ok(())
@@ -111,7 +139,7 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     let start = Instant::now();
     let mut tally = Tally::default();
     let (mut lines, mut stops, mut known, mut length) = (0, 0, 0, 0);
-    let mut parts = Parts::new(o.parts.clone());
+    let mut parts = o.parts();
     let mut waiting: Vec<(u64, Case)> = Vec::new();
     for seed in o.from..o.from + o.count {
         match catch_unwind(|| case(kind, seed, o.set)) {
@@ -127,24 +155,38 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
             }
             Err(panic) => {
                 let why = panicked(&*panic);
-                tally.add(seed, Finding { kind: format!("the generator: {}", why.kind), ..why });
+                tally.add(
+                    seed,
+                    Finding {
+                        kind: format!("the generator: {}", why.kind),
+                        ..why
+                    },
+                );
             }
         }
         if waiting.len() < TOGETHER && seed + 1 < o.from + o.count {
             continue;
         }
         let (seeds, cases): (Vec<u64>, Vec<Case>) = waiting.drain(..).unzip();
-        let mut compare =
-            |cases: &[Case]| catch_unwind(AssertUnwindSafe(|| parts.compare(cases))).map_err(|p| panicked(&*p));
-        // What `extend` gives to types of the library is known in all modules, so what is wrong is looked at again alone.
+        let mut compare = |cases: &[Case]| {
+            catch_unwind(AssertUnwindSafe(|| parts.compare(cases))).map_err(|p| panicked(&*p))
+        };
+        // What `extend` gives to types of the library is known in all modules, so what is wrong is
+        // looked at again alone.
         let mut results = compare(&cases).unwrap_or_else(|panic| vec![vec![panic]; cases.len()]);
         if cases.len() > 1 {
-            for (case, found) in cases.iter().zip(&mut results).filter(|(_, found)| !found.is_empty()) {
-                *found = compare(std::slice::from_ref(case)).map_or_else(|panic| vec![panic], |mut found| found.remove(0));
+            for (case, found) in cases
+                .iter()
+                .zip(&mut results)
+                .filter(|(_, found)| !found.is_empty())
+            {
+                *found = compare(std::slice::from_ref(case))
+                    .map_or_else(|panic| vec![panic], |mut found| found.remove(0));
             }
         }
         for (seed, all) in seeds.iter().zip(results) {
-            all.into_iter().for_each(|finding| tally.add(*seed, finding));
+            all.into_iter()
+                .for_each(|finding| tally.add(*seed, finding));
         }
     }
     println!(
@@ -155,7 +197,13 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     tally.show(o, |kind, seed| {
         if o.shrink && !kind.starts_with("the generator") {
             let case = case(&o.words[1], seed, o.set).expect("the kind is known");
-            show_shrunk(&case, &Options { kind: kind.into(), ..o.clone() });
+            show_shrunk(
+                &case,
+                &Options {
+                    kind: kind.into(),
+                    ..o.clone()
+                },
+            );
         }
     });
     Ok(tally.is_empty())

@@ -5,8 +5,9 @@
 //! view can call. [`Checker::component_bodies`] then checks the members, and [`crate::body`] lowers the views. Rules
 //! that need to know what every function does come last, in [`rules`].
 
+mod events;
 mod members;
-mod rules;
+pub(crate) mod rules;
 mod services;
 mod signature;
 
@@ -15,12 +16,12 @@ use std::rc::Rc;
 use mosaic_abi::NodeKind;
 use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{
-    BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId, ServiceId,
-    TyId, TypeTable,
+    BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId,
+    ServiceId, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
-use crate::checker::{Checker, Mention};
+use crate::checker::Checker;
 use crate::decl::{ModuleId, Needed, OtherId, Sig, TypeParams};
 use crate::effects::Effect;
 use crate::hash::{Map, Set};
@@ -38,8 +39,6 @@ pub(crate) struct ViewSig {
     pub cells: Vec<CellId>,
     pub events: Vec<EventSig>,
     pub def: DefinitionId,
-    /// `a component`, for messages.
-    pub what: &'static str,
     pub target: ViewTarget,
 }
 
@@ -137,10 +136,10 @@ pub(crate) struct Consumed {
 #[derive(Debug)]
 pub(crate) struct Noted {
     pub role: CodeRole,
+    pub span: Span,
     /// Mistakes in it are reported elsewhere.
     pub quiet: bool,
     pub effects: Vec<Effect>,
-    pub uses: Vec<(Mention, Span)>,
     pub closures: Vec<FuncId>,
 }
 
@@ -188,6 +187,8 @@ pub(crate) struct CompInfo<'a> {
     pub sizes: Vec<(Symbol, Span)>,
     /// Loops over views without a `key`.
     pub loops: Vec<Loop>,
+    /// Services and contexts that were reported as missing, with the fix that adds them.
+    pub missing: Set<Symbol>,
     /// The function that it was made for.
     pub made_for: Option<FuncId>,
     /// For what was made for a function: whether it has one root view, if somebody has asked.
@@ -305,6 +306,7 @@ impl<'a> Checker<'a> {
             circles: Set::default(),
             sizes: Vec::new(),
             loops: Vec::new(),
+            missing: Set::default(),
             made_for: None,
             has_root: None,
             is_broken: false,
@@ -384,7 +386,10 @@ impl<'a> Checker<'a> {
 
     /// Whether a component has something for code that needs a service or context. It counts as used then.
     pub fn comp_has(&mut self, comp: CompId, what: Needed) -> bool {
-        let found = self.comps[comp].consumed.iter_mut().find(|c| c.what == what);
+        let found = self.comps[comp]
+            .consumed
+            .iter_mut()
+            .find(|c| c.what == what);
         found.map(|c| c.used = true).is_some()
     }
 

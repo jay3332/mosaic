@@ -1,0 +1,231 @@
+//! The functions of `Lanes`, each with the rule of the specification for one lane as its `reference`.
+
+/// The nearest `int16`.
+func word(x: int) -> int16 = int16.from(int64(x.clamp(-32768, 32767))) ?? 0
+
+/// The lowest 16 bits.
+func low_word(x: int) -> int16 = word(((x & 65535) ^ 32768) - 32768)
+
+kernel min_byte(x: uint8, y: uint8) -> uint8 {
+  reference = if y < x { y } else { x }
+  impl simd = x.min(y)  // proved
+  verify exhaustive
+}
+
+kernel max_word(x: int16, y: int16) -> int16 {
+  reference = if x < y { y } else { x }
+  impl simd = x.max(y)  // proved
+  verify solver
+}
+
+kernel min_single(x: float32, y: float32) -> float32 {
+  reference = if y < x { y } else { x }
+  impl simd = x.min(y)  // proved
+  verify solver
+}
+
+kernel max_single(x: float32, y: float32) -> float32 {
+  reference = if x < y { y } else { x }
+  impl simd = x.max(y)  // tested
+  verify sampled(200000)
+}
+
+kernel clamp_int(x: int, low: int, high: int) -> int {
+  reference {
+    let above = if x < low { low } else { x }
+    return if high < above { high } else { above }
+  }
+  impl simd = x.clamp(low, high)  // proved
+  verify solver
+}
+
+kernel equals_single(x: float32, y: float32) -> bool {
+  reference = x == y
+  impl simd = x.equals(y)  // tested
+  verify sampled(200000)
+}
+
+kernel is_less_single(x: float32, y: float32) -> bool {
+  reference = x < y
+  impl simd = x.is_less(y)  // tested
+  verify sampled(200000)
+}
+
+kernel is_less_int(x: int, y: int) -> bool {
+  reference = x < y
+  impl simd = x.is_less(y)  // proved
+  verify solver
+}
+
+kernel truths(x: bool, y: bool, z: bool) -> bool {
+  reference = (x && y) || !z
+  impl simd = x.and(y).or(z.not())  // proved
+  verify exhaustive
+}
+
+kernel select_single(c: bool, x: float32, y: float32) -> float32 {
+  reference = if c { x } else { y }
+  impl simd = c.select(x, y)  // proved
+  verify solver
+}
+
+kernel wrapping_byte(x: uint8, y: uint8) -> uint8 {
+  reference = uint8.clamped((int(x) + int(y) - int(y) - int(y)) & 255)
+  impl simd = x.wrapping_add(y).wrapping_sub(y).wrapping_sub(y)  // proved
+  verify exhaustive
+}
+
+kernel wrapping_word(x: int16, y: int16) -> int16 {
+  reference = low_word(int(x) * int(y))
+  impl simd = x.wrapping_mul(y)  // proved
+  verify exhaustive
+}
+
+kernel wrapping_int(x: int, y: int) -> int {
+  reference = wrapping_sub(wrapping_add(wrapping_mul(x, y), x), y)
+  impl simd = x.wrapping_mul(y).wrapping_add(x).wrapping_sub(y)  // proved
+  verify solver
+}
+
+kernel saturating_byte(x: uint8, y: uint8) -> uint8 {
+  reference = uint8.clamped(int(uint8.clamped(int(x) + int(y))) - int(x))
+  impl simd = x.saturating_add(y).saturating_sub(x)  // proved
+  verify exhaustive
+}
+
+kernel saturating_word(x: int16, y: int16) -> int16 {
+  reference = word(int(x) + int(y))
+  impl simd = x.saturating_add(y)  // proved
+  verify solver
+}
+
+kernel average(x: uint8, y: uint8) -> uint8 {
+  reference = uint8.clamped((int(x) + int(y) + 1) >> 1)
+  impl simd = x.average(y)  // proved
+  verify exhaustive
+}
+
+kernel multiply_high(x: int16, y: int16) -> int16 {
+  reference = low_word((int(x) * int(y)) >> 16)
+  impl simd = x.multiply_high(y)  // proved
+  verify solver
+}
+
+kernel bits_byte(x: uint8, y: uint8, z: uint8) -> uint8 {
+  reference = ((x & y) | z) ^ y
+  impl simd = x.bit_and(y).bit_or(z).bit_xor(y)  // proved
+  verify exhaustive
+}
+
+kernel bits_int(x: int, y: int) -> int {
+  reference = ((x & y) | y) ^ x
+  impl simd = x.bit_and(y).bit_or(y).bit_xor(x)  // proved
+  verify solver
+}
+
+kernel shifts_word(x: int16) -> int16 {
+  reference = low_word(int(low_word(int(x) << 3)) >> 5)
+  impl simd = x.shift_left(3).shift_right(5)  // proved
+  verify exhaustive
+}
+
+kernel shifts_int(x: int) -> int {
+  reference = (x << 3) >> 5
+  impl simd = x.shift_left(3).shift_right(5)  // proved
+  verify exhaustive
+}
+
+kernel widened(x: uint8) -> int {
+  reference = int(x)
+  impl simd = x.to_int16().to_int()  // proved
+  verify exhaustive
+}
+
+kernel narrowed_byte(x: int) -> uint8 {
+  reference = uint8.clamped(x)
+  impl simd = x.to_uint8_clamped()  // proved
+  verify exhaustive
+}
+
+kernel narrowed_word(x: int) -> int16 {
+  reference = word(x)
+  impl simd = x.to_int16_clamped()  // proved
+  verify exhaustive
+}
+
+kernel word_to_byte(x: int16) -> uint8 {
+  reference = uint8.clamped(int(x))
+  impl simd = x.to_uint8_clamped()  // proved
+  verify exhaustive
+}
+
+kernel to_single(x: int) -> float32 {
+  reference = float(x).to_float32()
+  impl simd = x.to_float32()  // proved
+  verify exhaustive
+}
+
+kernel arithmetic(x: float32, y: float32) -> float32 {
+  reference = (x + y) * x - y / x
+  impl simd = x.add(y).mul(x).sub(y.div(x))  // tested
+  verify sampled(200000)
+}
+
+kernel positive(x: float32) -> float32 {
+  reference = if x < 0.0 { -x } else { x + 0.0 }
+  impl simd = x.abs()  // tested
+  verify sampled(200000)
+}
+
+kernel nearest(x: float32) -> int {
+  reference {
+    let x = float(x)
+    if x.is_nan() {
+      return 0
+    }
+    if x >= 2147483647.0 {
+      return int.greatest
+    }
+    if x < -2147483648.0 {
+      return int.least
+    }
+    let below = x.floor()
+    let part = x - float(below)
+    if part < 0.5 || (part == 0.5 && below.modulo(2) == 0) {
+      return below
+    }
+    return below + 1
+  }
+  impl simd = x.to_int_clamped()  // tested
+  verify sampled(200000)
+}
+
+kernel word_sums(x: int16, y: int16, z: int16) -> int16 {
+  reference = low_word(int(x) + int(y) - int(z))
+  impl simd = x.wrapping_add(y).wrapping_sub(z)  // proved
+  verify solver
+}
+
+kernel word_differences(x: int16, y: int16) -> int16 {
+  reference = word(int(x) - int(y))
+  impl simd = x.saturating_sub(y)  // proved
+  verify solver
+}
+
+kernel widened_twice(x: uint8) -> int {
+  reference = int(x)
+  impl simd = x.to_int()  // proved
+  verify exhaustive
+}
+
+kernel constants(x: int) -> int {
+  reference = if x == 7 { 1 } else { x }
+  impl simd = x.equals(.all(7)).select(.all(1), x)  // proved
+  verify exhaustive
+}
+
+kernel roots(x: float32) -> float32 {
+  reference = float(x).sqrt().to_float32()
+  impl simd = x.sqrt()  // proved
+  verify exhaustive
+}

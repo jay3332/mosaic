@@ -1,0 +1,213 @@
+//! The cells of components and what they are when nothing has set them: contexts, sizes, the window and the theme.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use mosaic_base::Symbol;
+use mosaic_ir::{CellId, CellKind, ThemeId, TyId};
+use mosaic_solver::{Formula, Term};
+
+use super::{Cells, Leaf, Machine, Origin};
+use crate::math::Range;
+use crate::scope::{Instance, Scope};
+use crate::value::Value;
+
+impl Machine<'_> {
+    pub(super) fn join_cells(&mut self, when: &Formula, a: &Cells, b: &Cells) -> Cells {
+        if Rc::ptr_eq(a, b) {
+            return a.clone();
+        }
+        let mut all = HashMap::new();
+        let mut keys: Vec<_> = a.keys().chain(b.keys()).copied().collect();
+        keys.sort();
+        keys.dedup();
+        for key in keys {
+            let (scope, _) = a.get(&key).or(b.get(&key)).expect("from one of them");
+            let scope = scope.clone();
+            let mut value = |cells: &Cells| match cells.get(&key) {
+                Some((_, value)) => value.clone(),
+                None => self.start_of(&scope, key.1),
+            };
+            let (x, y) = (value(a), value(b));
+            let joined = self.join(when, x, y);
+            all.insert(key, (scope, joined));
+        }
+        Rc::new(all)
+    }
+
+    /// The value of a cell before the code that runs changed it.
+    pub(super) fn start_of(&mut self, scope: &Scope, cell: CellId) -> Value {
+        let cells = std::mem::take(&mut self.cells);
+        let value = self.with_first_services(|m| m.cell(scope, cell));
+        self.cells = cells;
+        value
+    }
+
+    /// The value of a cell now.
+    pub fn cell(&mut self, scope: &Scope, id: CellId) -> Value {
+        let comp = &self.program.comps[scope.instance().comp];
+        let cell = &comp.cells[id];
+        let home = scope.home(cell.block);
+        if let Some((_, value)) = self.cells.get(&(home.id(), id)) {
+            return value.clone();
+        }
+        if let CellKind::Service(service, index) = cell.kind {
+            return self.service_cell(service, index);
+        }
+        // While code has changed cells, what is computed from them isn't what it was.
+        let changed = (!self.cells.is_empty() || self.have_services_changed())
+            && matches!(cell.kind, CellKind::Computed(_) | CellKind::Let(_));
+        if !changed {
+            let known = home.0.values.borrow().get(&id).cloned();
+            if let Some((value, issues)) = known {
+                self.raise(&issues);
+                return value;
+            }
+        }
+        let (value, issues) = self.isolated(|m| m.start_value(&home, id));
+        self.raise(&issues);
+        if !changed {
+            home.0
+                .values
+                .borrow_mut()
+                .insert(id, (value.clone(), Rc::new(issues)));
+        }
+        value
+    }
+
+    fn start_value(&mut self, home: &Scope, id: CellId) -> Value {
+        let instance = home.instance().clone();
+        let cell = &self.program.comps[instance.comp].cells[id];
+        match &cell.kind {
+            CellKind::Computed(code) | CellKind::Let(code) => self.code(code, Some(home)),
+            CellKind::Context(context) => {
+                if let Some(value) = instance.around.contexts.get(context) {
+                    return value.clone();
+                }
+                let context = &self.program.contexts[*context];
+                self.outside_value(context.name.as_str(), context.ty)
+            }
+            CellKind::SelfWidth => Value::Num(self.instance_size(&instance, true)),
+            CellKind::SelfHeight => Value::Num(self.instance_size(&instance, false)),
+            CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
+            CellKind::Service(service, index) => self.service_cell(*service, *index),
+            CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {
+                self.changing.push((home.clone(), id));
+                self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
+            }
+            CellKind::Prop | CellKind::Item | CellKind::Bound | CellKind::SlotParam => {
+                self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
+            }
+        }
+    }
+
+    /// Width or height of the root of an instance.
+    pub fn instance_size(&mut self, instance: &Rc<Instance>, sideways: bool) -> Term {
+        let slot = &instance.size[usize::from(!sideways)];
+        if let Some(known) = slot.get() {
+            return known.clone();
+        }
+        let name = instance.size_name(sideways);
+        let size = match &self.origin {
+            Origin::Example(leaves) => match leaves.get(&name) {
+                Some(Leaf::Number(size)) => size.clone().into(),
+                _ => Term::zero(),
+            },
+            Origin::Unknown => self.g.cx.real(&name, Range::from(0)),
+        };
+        slot.set(size.clone()).expect("not known yet");
+        self.size_later(instance, sideways, size.clone());
+        size
+    }
+
+    /// A fact about the window or the settings of the person who uses it.
+    pub fn environment_cell(&mut self, name: Symbol, ty: TyId) -> Value {
+        if let Some(value) = self.environment.cells.get(&name) {
+            return value.clone();
+        }
+        let value = match name.as_str() {
+            "window.width" => Value::Num(self.g.window.0.clone()),
+            "window.height" => Value::Num(self.g.window.1.clone()),
+            "dark" => Value::Bool(self.find_dark(ty)),
+            other => self.outside_value(other, ty),
+        };
+        self.environment.cells.insert(name, value.clone());
+        value
+    }
+
+    /// The themes that may be in use.
+    pub fn themes(&mut self) -> Rc<Vec<(Formula, ThemeId)>> {
+        if self.environment.themes.is_empty() {
+            let mut all: Vec<ThemeId> = match &self.program.app {
+                Some(app) => vec![app.theme, app.dark_theme],
+                None => {
+                    let all = self.program.themes.iter_enumerated();
+                    all.map(|(id, _)| id).collect()
+                }
+            };
+            all.dedup();
+            let mut left = Formula::TRUE;
+            let mut themes = Vec::new();
+            for theme in all.iter().skip(1) {
+                let name = self.program.themes[*theme].name;
+                let bool = mosaic_ir::TypeTable::BOOL;
+                let value = self.outside_value(&format!("theme {name}"), bool);
+                let this = self.truth(&value);
+                themes.push((left.clone() & &this, *theme));
+                left = left & !this;
+            }
+            themes.extend(all.first().map(|theme| (left, *theme)));
+            self.environment.themes = Rc::new(themes);
+        }
+        self.environment.themes.clone()
+    }
+
+    /// `dark` is the token `look.dark` of the theme in use.
+    fn find_dark(&mut self, ty: TyId) -> Formula {
+        let tokens = self.program.tokens.iter_enumerated();
+        let token = tokens.into_iter().find(|(_, t)| t.name == "look.dark");
+        let value = match token.map(|(id, _)| id) {
+            Some(id) => self.token(id),
+            None => self.outside_value("dark", ty),
+        };
+        self.truth(&value)
+    }
+
+    /// Whether the dark theme is in use.
+    pub fn dark(&mut self) -> Formula {
+        let value = self.environment_cell(Symbol::new("dark"), mosaic_ir::TypeTable::BOOL);
+        self.truth(&value)
+    }
+
+    /// Sets a cell.
+    pub fn write_cell(&mut self, scope: &Scope, id: CellId, value: Value) {
+        let comp = &self.program.comps[scope.instance().comp];
+        let home = scope.home(comp.cells[id].block);
+        if comp.implements.is_some() {
+            self.services_change();
+        }
+        let effects = self.effects.clone();
+        effects.write(self, &home, id, &value);
+        self.write_cell_quietly(&home, id, value);
+    }
+
+    pub(super) fn write_cell_quietly(&mut self, scope: &Scope, id: CellId, value: Value) {
+        let comp = &self.program.comps[scope.instance().comp];
+        let home = scope.home(comp.cells[id].block);
+        self.touched.push((home.clone(), id));
+        Rc::make_mut(&mut self.cells).insert((home.id(), id), (home, value));
+    }
+
+    /// Cells that code has changed since the start, with their values now.
+    pub fn written(&self) -> impl Iterator<Item = (&Scope, CellId, &Value)> {
+        self.cells
+            .iter()
+            .map(|((_, cell), (scope, value))| (scope, *cell, value))
+    }
+
+    /// Forgets what code has changed.
+    pub fn forget_written(&mut self) {
+        self.cells = Rc::default();
+        self.services.start_again();
+    }
+}

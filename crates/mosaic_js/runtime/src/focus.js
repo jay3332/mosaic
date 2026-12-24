@@ -1,7 +1,7 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
-import { chain, reached, tell, isHere, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
-import { layers, dismissTop } from './layer.js';
+import { chain, nearest, outOf, reached, tell, isHere, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
+import { frontLayer, dismissTop } from './layer.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
 export const focusing = { _nodes: [], _asked: undefined };
@@ -22,22 +22,22 @@ export const checkFocus = () => {
 };
 
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
-/** What can have the focus in some elements, in order. */
-export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]') && el.checkVisibility({ visibilityProperty: true }));
-export const giveFocus = el => {
-  if (!el) return;
-  focusing._asked = el;
+/** What can have the focus in some elements, in order, if it can be seen. */
+export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]'));
+/** To an element, or the first one in it that takes it. Asking whether one can be seen would lay out the page once more. */
+export const giveFocus = el => focusables([el]).some(el => {
   el.focus();
-};
+  return document.activeElement === el && (focusing._asked = el);
+});
 /** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`. */
 export const focusTo = (o, id) => {
   now._focus = () => {
     const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => el._by === o && isHere(el));
-    if (el) giveFocus(focusables([el])[0]);
+    if (el) giveFocus(el);
   };
 };
 /** The same where the generator can see which node it is. */
-export const focusOn = el => { now._focus = () => giveFocus(focusables([el])[0]) };
+export const focusOn = el => { now._focus = () => giveFocus(el) };
 /** `focus.clear()` */
 export const clearFocus = () => {
   now._focus = () => {
@@ -46,15 +46,19 @@ export const clearFocus = () => {
   };
 };
 /** For a new view with `autofocus`. The first one wins, and `focus.to` wins over it. */
-export const autofocus = el => { now._focus ||= () => { if (el.isConnected) giveFocus(focusables([el])[0]) } };
+export const autofocus = el => { now._focus ||= () => { if (el.isConnected) giveFocus(el) } };
 
 /** `keydown`. Views get the key from the inside out until one uses it, then it does what it usually does. */
 export const onKeyDown = e => {
   // An input method is still at work.
   if (e.isComposing || e.keyCode === 229) return;
   let at = document.activeElement;
-  // Without a focus it is for the layer on top, or the root of the program.
-  if (!at || at === document.body) for (at = layers.at(-1) || top._in.find(o => o._n)?._n; at && at.nodeType !== 1;) at = at.nextSibling;
+  if (!at || at === document.body) {
+    // Without a focus it is for the layer in front, or the root of the program.
+    at = top._in.find(o => o._n)?._n;
+    at = frontLayer() || at;                                                                                        //?LAYER
+    while (at && at.nodeType !== 1) at = at.nextSibling;
+  }
   const nodes = reached(at);
   if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e, nodes)) e.preventDefault();
 };
@@ -68,8 +72,11 @@ export const defaultKey = (e, nodes) => {
   if (key === 1 || key === 3) {
     const name = el.localName;
     // The browser clicks these itself, and goes on while the key is held.
-    if (name === 'button' || name === 'a' && key === 1) return e.repeat;
-    if (name === 'a' || el._click && !/^(input|textarea)$/.test(name)) return e.repeat || el.click(), true;
+    if (name === 'a' && key === 1) return e.repeat;             //?LINK
+    if (name === 'button') return e.repeat;
+    if (el._click && !/^(input|textarea)$/.test(name)
+      || name === 'a'                                           //?LINK
+    ) return e.repeat || el.click(), true;
   }
   if (key === 4) return dismissTop();                                                                               //?LAYER
   if (key === 2) prepareTab();                                                                                      //?GROUP
@@ -79,18 +86,15 @@ export const defaultKey = (e, nodes) => {
 };
 
 // Focus groups: `_group` is 0 for up and down, 1 for left and right, 2 for all four.
-export const groupOf = el => chain(el).slice(1).find(n => n._group !== undefined);
-export const itemsOf = group => focusables([...group.children]).filter(el => (el._tab ??= el.tabIndex) >= 0 && groupOf(el) === group);
+export const groupOf = el => nearest(outOf(el), n => n._group !== undefined);
+export const itemsOf = group => focusables([...group.children]).filter(el => (el._tab ??= el.tabIndex) >= 0 && groupOf(el) === group && el.checkVisibility({ visibilityProperty: true }));
 export const moveInGroup = (el, key) => {
-  const group = groupOf(el), typing = el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio';
-  if (!group || el.localName === 'textarea') return false;
-  const items = itemsOf(group), i = items.indexOf(el), axis = group._group, back = isMirrored() ? 10 : 9,
-    to = axis !== 1 && key === 7 || axis && !typing && key === back ? i - 1
-      : axis !== 1 && key === 8 || axis && !typing && key === 19 - back ? i + 1
-      : key === 11 && !typing ? 0
-      : key === 12 && !typing ? -1
-      : undefined;
-  if (to === undefined || !items.length) return false;
+  const group = groupOf(el), axis = group?._group;
+  // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
+  if (!group || key < 7 || key > 12 || el.localName === 'textarea'
+    || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
+  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored()) ? -1 : 1);
+  if (!items.length) return false;
   giveFocus(items.at(to % items.length));
   return true;
 };

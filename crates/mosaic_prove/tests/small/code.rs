@@ -42,6 +42,11 @@ impl Small {
             return value;
         }
         let span = value.span;
+        if let Ty::Refined(id) = *self.base(want) {
+            let value = self.fit(value, Some(self.b.program.refined[id].base));
+            let kind = ExprKind::Convert(Conversion::Refine, boxed(value));
+            return at(kind, want, span);
+        }
         if let Some(inner) = self.optional_of(Some(want)) {
             let value = self.fit(value, Some(inner));
             return at(ExprKind::Some(boxed(value)), want, span);
@@ -119,7 +124,9 @@ impl Small {
             E::Name(name) => self
                 .variable(*name, env, span)
                 .unwrap_or_else(|| panic!("nothing is called `{name}`")),
-            E::SelfValue => at(ExprKind::SpecSelf, T::VIEW_REF, span),
+            E::SelfValue => self
+                .variable("self".into(), env, span)
+                .unwrap_or_else(|| at(ExprKind::SpecSelf, T::VIEW_REF, span)),
             E::Implied(name) => self.case(want.expect("a type"), name.name, None, env, span),
             E::List(items) => {
                 let item = want.and_then(|ty| match *self.base(ty) {
@@ -294,7 +301,20 @@ impl Small {
         }
     }
 
+    /// What a name stands for. A value of a type with a condition is used as one of the type that it narrows.
     pub(super) fn variable(&mut self, name: Symbol, env: &mut Env, span: Span) -> Option<Expr> {
+        let value = self.raw_variable(name, env, span)?;
+        Some(match *self.base(value.ty) {
+            Ty::Refined(id) => {
+                let base = self.b.program.refined[id].base;
+                let kind = ExprKind::Convert(Conversion::Refine, boxed(value));
+                at(kind, base, span)
+            }
+            _ => value,
+        })
+    }
+
+    fn raw_variable(&mut self, name: Symbol, env: &mut Env, span: Span) -> Option<Expr> {
         if let Some((_, id)) = env.names.iter().rev().find(|(n, _)| *n == name) {
             return Some(at(ExprKind::Local(*id), env.locals[*id].ty, span));
         }
@@ -448,6 +468,8 @@ impl Small {
             "label" => T::STR,
             "contrast" => T::FLOAT,
             "visible" | "reachable_by_keyboard" => T::BOOL,
+            "update_time" => T::DURATION,
+            "memory" => T::BYTES,
             // What only the state graph knows.
             "states" | "transitions" => self.b.list(T::VIEW_REF),
             _ => panic!("views have no `{name}`"),

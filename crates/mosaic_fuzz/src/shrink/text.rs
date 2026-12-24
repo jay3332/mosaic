@@ -1,4 +1,5 @@
-//! Making any text small, by its tokens and brackets. For programs that this crate didn't write, or that aren't right.
+//! Making any text small, by its tokens and brackets. For programs that this crate didn't write, or
+//! that aren't right.
 
 use std::ops::Range;
 
@@ -19,11 +20,17 @@ struct Shrinker<'a> {
     fails: &'a mut dyn FnMut(&[String]) -> Vec<bool>,
 }
 
-/// Makes a text shorter for which `fails` holds, as long as it holds. `fails` gets up to [`TOGETHER`] texts and says it for each.
+/// Makes a text shorter for which `fails` holds, as long as it holds. `fails` gets up to
+/// [`TOGETHER`] texts and says it for each.
 pub fn shrink(text: &str, limits: Limits, fails: &mut dyn FnMut(&[String]) -> Vec<bool>) -> String {
     let tokens = tokens(text);
     let gone = vec![false; tokens.len()];
-    let mut shrinker = Shrinker { tokens, gone, left: limits.tries, fails };
+    let mut shrinker = Shrinker {
+        tokens,
+        gone,
+        left: limits.tries,
+        fails,
+    };
     while shrinker.round() && shrinker.left > 0 {}
     shrinker.without(&[]).trim().to_string() + "\n"
 }
@@ -64,7 +71,11 @@ impl Shrinker<'_> {
         let mut units = Vec::new();
         let mut i = group.start;
         while i < group.end {
-            let end = self.tokens[i].other.filter(|close| *close > i && !self.gone[i]).map_or(i, |close| close) + 1;
+            let end = self.tokens[i]
+                .other
+                .filter(|close| *close > i && !self.gone[i])
+                .map_or(i, |close| close)
+                + 1;
             if !self.gone[i] {
                 units.push(i..end);
             }
@@ -82,9 +93,14 @@ impl Shrinker<'_> {
             loop {
                 let units = self.units(group);
                 let mut tries = Vec::new();
-                while at + size <= units.len().max(at + 1) && at < units.len() && tries.len() < TOGETHER {
+                while at + size <= units.len().max(at + 1)
+                    && at < units.len()
+                    && tries.len() < TOGETHER
+                {
                     let end = (at + size).min(units.len());
-                    tries.push(std::iter::once(units[at].start..units[end - 1].end).collect::<Vec<_>>());
+                    tries.push(
+                        std::iter::once(units[at].start..units[end - 1].end).collect::<Vec<_>>(),
+                    );
                     at += step;
                 }
                 if tries.is_empty() || self.left == 0 {
@@ -106,8 +122,15 @@ impl Shrinker<'_> {
         let texts: Vec<String> = tries.iter().map(|ranges| self.without(ranges)).collect();
         self.left = self.left.saturating_sub(texts.len());
         let holds = (self.fails)(&texts);
-        let good: Vec<Vec<Range<usize>>> = tries.into_iter().zip(holds).filter(|(_, h)| *h).map(|(t, _)| t).collect();
-        let Some(first) = good.first().cloned() else { return false };
+        let good: Vec<Vec<Range<usize>>> = tries
+            .into_iter()
+            .zip(holds)
+            .filter(|(_, h)| *h)
+            .map(|(t, _)| t)
+            .collect();
+        let Some(first) = good.first().cloned() else {
+            return false;
+        };
         let all: Vec<Range<usize>> = good.iter().flatten().cloned().collect();
         let mut take = first;
         if good.len() > 1 {
@@ -123,7 +146,8 @@ impl Shrinker<'_> {
     }
 }
 
-/// The tokens of a text, roughly: strings and comments are whole, words and numbers too, and everything else is alone.
+/// The tokens of a text, roughly: strings and comments are whole, words and numbers too, and
+/// everything else is alone.
 fn tokens(text: &str) -> Vec<Token> {
     let chars: Vec<char> = text.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();
@@ -167,7 +191,10 @@ fn tokens(text: &str) -> Vec<Token> {
                     ']' => '[',
                     _ => '{',
                 };
-                if open.last().is_some_and(|at| tokens[*at].text.ends_with(sign(c))) {
+                if open
+                    .last()
+                    .is_some_and(|at| tokens[*at].text.ends_with(sign(c)))
+                {
                     other = open.pop();
                 }
                 i += 1;
@@ -178,7 +205,10 @@ fn tokens(text: &str) -> Vec<Token> {
         if let Some(open) = other {
             tokens[open].other = Some(tokens.len());
         }
-        tokens.push(Token { text: chars[start..i].iter().collect(), other });
+        tokens.push(Token {
+            text: chars[start..i].iter().collect(),
+            other,
+        });
         start = i;
     }
     tokens
@@ -225,7 +255,12 @@ mod tests {
     #[test]
     fn finds_what_matters() {
         let text = "func a() { let x = f(1, [2, \"a ${g(\"}\")} b\"], 3) }\nfunc b() { print(needle(1 + 2, (4))) // c\n }\n";
-        let mut fails = |texts: &[String]| -> Vec<bool> { texts.iter().map(|t| t.contains("needle") && t.contains("2")).collect() };
+        let mut fails = |texts: &[String]| -> Vec<bool> {
+            texts
+                .iter()
+                .map(|t| t.contains("needle") && t.contains("2"))
+                .collect()
+        };
         let short = shrink(text, Limits::default(), &mut fails);
         assert!(short.len() <= "needle 2\n".len(), "{short}");
     }
@@ -235,10 +270,13 @@ mod tests {
         let text = "a { b ( c [ d ] ) e } f";
         let balanced = |t: &str| t.matches('{').count() == t.matches('}').count();
         let mut fails = |texts: &[String]| -> Vec<bool> {
-            texts.iter().map(|t| {
-                assert!(balanced(t), "{t}");
-                t.contains('d')
-            }).collect()
+            texts
+                .iter()
+                .map(|t| {
+                    assert!(balanced(t), "{t}");
+                    t.contains('d')
+                })
+                .collect()
         };
         assert_eq!(shrink(text, Limits::default(), &mut fails), "d\n");
     }

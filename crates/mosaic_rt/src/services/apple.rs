@@ -1,0 +1,145 @@
+//! Messages and sharing on Apple systems.
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use block2::RcBlock;
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::{AnyObject, Bool};
+use objc2::{class, msg_send, msg_send_id};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSString, NSURL};
+
+#[link(name = "UserNotifications", kind = "framework")]
+unsafe extern "C" {}
+
+/// The user is asked before the first message, and may take a while to answer.
+const PATIENCE: Duration = Duration::from_secs(300);
+
+pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
+    // Only an installed program can have its own messages: the system ends others that try.
+    // SAFETY: only looks.
+    if unsafe { NSBundle::mainBundle().bundleIdentifier() }.is_none() {
+        return notify_as_script(app, title, text);
+    }
+    // SAFETY: the messages exist with these types since macOS 10.14 and iOS 10, and the center can be used on every thread.
+    autoreleasepool(|_| unsafe {
+        let center: Retained<AnyObject> =
+            msg_send_id![class!(UNUserNotificationCenter), currentNotificationCenter];
+        let (answer, answers) = mpsc::channel();
+        let asked = RcBlock::new({
+            let answer = answer.clone();
+            move |yes: Bool, _: *mut NSError| {
+                let _ = answer.send(yes.as_bool());
+            }
+        });
+        const ALERT: usize = 1 << 2;
+        let _: () = msg_send![&center, requestAuthorizationWithOptions: ALERT, completionHandler: &*asked];
+        if answers.recv_timeout(PATIENCE) != Ok(true) {
+            return false;
+        }
+        let content: Retained<AnyObject> = msg_send_id![class!(UNMutableNotificationContent), new];
+        let _: () = msg_send![&content, setTitle: &*NSString::from_str(title)];
+        let _: () = msg_send![&content, setBody: &*NSString::from_str(text)];
+        let id = NSString::from_str(&format!("{:?}", std::time::Instant::now()));
+        let nothing: *const AnyObject = std::ptr::null();
+        let request: Retained<AnyObject> = msg_send_id![
+            class!(UNNotificationRequest),
+            requestWithIdentifier: &*id,
+            content: &*content,
+            trigger: nothing
+        ];
+        let added = RcBlock::new(move |error: *mut NSError| {
+            let _ = answer.send(error.is_null());
+        });
+        let _: () = msg_send![&center, addNotificationRequest: &*request, withCompletionHandler: &*added];
+        answers.recv_timeout(PATIENCE) == Ok(true)
+    })
+}
+
+/// For a program that isn't installed, as while it is written: the system's own tool shows the message.
+#[cfg(target_os = "macos")]
+fn notify_as_script(app: &str, title: &str, text: &str) -> bool {
+    const SCRIPT: &str = "on run words
+display notification (item 1 of words) with title (item 2 of words) subtitle (item 3 of words)
+end run";
+    let mut command = std::process::Command::new("/usr/bin/osascript");
+    command.args(["-e", SCRIPT, text, app, title]);
+    command.output().is_ok_and(|output| output.status.success())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn notify_as_script(_: &str, _: &str, _: &str) -> bool {
+    false
+}
+
+/// What is shared: a text and an address.
+fn items(text: &str, url: &str) -> Retained<NSArray<AnyObject>> {
+    let mut items: Vec<Retained<AnyObject>> = Vec::new();
+    // SAFETY: every object is one of `AnyObject`.
+    unsafe {
+        if !text.is_empty() {
+            items.push(Retained::cast(NSString::from_str(text)));
+        }
+        if !url.is_empty()
+            && let Some(url) = NSURL::URLWithString(&NSString::from_str(url))
+        {
+            items.push(Retained::cast(url));
+        }
+    }
+    NSArray::from_vec(items)
+}
+
+/// Shows the system's sheet. Only on the main thread.
+#[cfg(all(feature = "desktop", target_os = "macos"))]
+pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    // SAFETY: the classes are those of AppKit, which the shell uses, and this is the main thread.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send_id![class!(NSApplication), sharedApplication];
+        let window: Option<Retained<AnyObject>> = msg_send_id![&app, keyWindow];
+        let view: Option<Retained<AnyObject>> = window.and_then(|w| msg_send_id![&w, contentView]);
+        let Some(view) = view else {
+            return false;
+        };
+        let picker = msg_send_id![class!(NSSharingServicePicker), alloc];
+        let picker: Retained<AnyObject> = msg_send_id![picker, initWithItems: &*items(text, url)];
+        let bounds: NSRect = msg_send![&view, bounds];
+        let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
+        let spot = NSRect::new(middle, NSSize::new(1.0, 1.0));
+        const BELOW: usize = 1;
+        let _: () = msg_send![&picker, showRelativeToRect: spot, ofView: &*view, preferredEdge: BELOW];
+        true
+    }
+}
+
+/// Shows the system's sheet. Only on the main thread.
+#[cfg(all(feature = "desktop", target_os = "ios"))]
+pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
+    use objc2_foundation::{CGPoint, CGRect, CGSize};
+    // SAFETY: the classes are those of UIKit, which the shell uses, and this is the main thread.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send_id![class!(UIApplication), sharedApplication];
+        let window: Option<Retained<AnyObject>> = msg_send_id![&app, keyWindow];
+        let root: Option<Retained<AnyObject>> =
+            window.and_then(|window| msg_send_id![&window, rootViewController]);
+        let Some(root) = root else {
+            return false;
+        };
+        let nothing: *const NSArray<AnyObject> = std::ptr::null();
+        let sheet = msg_send_id![class!(UIActivityViewController), alloc];
+        let sheet: Retained<AnyObject> =
+            msg_send_id![sheet, initWithActivityItems: &*items(text, url), applicationActivities: nothing];
+        // An iPad shows it as a bubble, which needs a place.
+        let bubble: Option<Retained<AnyObject>> = msg_send_id![&sheet, popoverPresentationController];
+        if let Some(bubble) = bubble {
+            let view: Retained<AnyObject> = msg_send_id![&root, view];
+            let bounds: CGRect = msg_send![&view, bounds];
+            let middle = CGPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
+            let _: () = msg_send![&bubble, setSourceView: &*view];
+            let _: () = msg_send![&bubble, setSourceRect: CGRect::new(middle, CGSize::new(1.0, 1.0))];
+        }
+        let done: *const AnyObject = std::ptr::null();
+        let _: () = msg_send![&root, presentViewController: &*sheet, animated: true, completion: done];
+        true
+    }
+}

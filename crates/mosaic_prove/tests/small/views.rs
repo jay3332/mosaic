@@ -120,7 +120,14 @@ impl Small {
                             let e = self.expr(e, Some(T::BOOL), &mut env);
                             out.asserts.push(env.finish(e));
                         }
-                        ast::SpecClauseKind::Budget(..) => {}
+                        ast::SpecClauseKind::Budget(e, device) => {
+                            let e = self.expr(e, Some(T::BOOL), &mut env);
+                            let device = device.as_ref().map(|e| match &e.kind {
+                                E::Implied(name) => name.name,
+                                other => panic!("not a device: {other:?}"),
+                            });
+                            out.budgets.push((env.finish(e), device));
+                        }
                     }
                 }
                 self.b.program.comps[comp].specs.push(out);

@@ -10,7 +10,8 @@ use crate::value::Value;
 /// The component or service that is being written.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Around {
-    /// Values that code can read besides those with names: contexts, cells of services, results of tasks.
+    /// Values that code can read besides those with names: contexts, cells of services, results of
+    /// tasks.
     pub given: Vec<Expr>,
     /// Functions of its own, with effects.
     pub funcs: Vec<usize>,
@@ -27,6 +28,10 @@ pub(crate) struct Around {
     pub has_clock: bool,
     /// Whether the code may wait.
     pub is_async: bool,
+    /// Whether `spawn` can start a task here: not in functions that aren't `async`.
+    pub may_spawn: bool,
+    /// Whether a call of an async function by itself can: not in code that waits.
+    pub may_start: bool,
     /// Whether the code belongs to a component, and not to a service.
     pub is_component: bool,
 }
@@ -51,7 +56,12 @@ impl Gen {
     }
 
     fn member(&mut self, id: Id, ty: Type, is_var: bool) {
-        self.scopes[0].push(Local { id, ty, is_var, is_member: true });
+        self.scopes[0].push(Local {
+            id,
+            ty,
+            is_var,
+            is_member: true,
+        });
     }
 
     /// A value for a type that has something in it to look at.
@@ -63,10 +73,14 @@ impl Gen {
 
     /// Something that only code of components and services does.
     pub(crate) fn part_stmt(&mut self, d: u32) -> Vec<Stmt> {
-        let Some(around) = self.around.clone() else { return Vec::new() };
+        let Some(around) = self.around.clone() else {
+            return Vec::new();
+        };
         let n = |b: bool, w: u32| u32::from(b) * w;
         let inner = d.saturating_sub(1).min(2);
         let is_async = around.is_async && self.lambdas == 0;
+        let may_spawn = around.may_spawn && self.lambdas == 0;
+        let may_start = around.may_start;
         let way = self.rng.weighted([
             1,
             n(!around.events.is_empty() && around.is_component, 6),
@@ -74,14 +88,24 @@ impl Gen {
             n(!around.services.is_empty(), 6),
             n(is_async && around.has_clock, 8),
             n(is_async && !around.asyncs.is_empty(), 6),
-            n(!around.asyncs.is_empty(), 5),
+            n(
+                !around.asyncs.is_empty() && (may_spawn || may_start),
+                5,
+            ),
             n(!around.loads.is_empty(), 4),
         ]);
         match way {
             1 => {
                 let event = self.rng.pick(&around.events).clone();
-                let args = event.params.iter().map(|(_, ty)| self.expr(ty, inner)).collect();
-                vec![Stmt::Expr(Expr::new(Kind::Emit(event.name, args), Type::Void))]
+                let args = event
+                    .params
+                    .iter()
+                    .map(|(_, ty)| self.expr(ty, inner))
+                    .collect();
+                vec![Stmt::Expr(Expr::new(
+                    Kind::Emit(event.name, args),
+                    Type::Void,
+                ))]
             }
             2 => {
                 let func = *self.rng.pick(&around.funcs);
@@ -113,7 +137,13 @@ impl Gen {
                         let both = Expr::new(Kind::Tuple(calls), ty.clone());
                         let value = Expr::new(Kind::Await(boxed(both)), ty);
                         let pat = Pat::Tuple(ids.into_iter().map(Pat::Name).collect());
-                        return vec![Stmt::Let { mutable: false, pat, ty: None, value, other: None }];
+                        return vec![Stmt::Let {
+                            mutable: false,
+                            pat,
+                            ty: None,
+                            value,
+                            other: None,
+                        }];
                     }
                     return Vec::new();
                 }
@@ -126,12 +156,21 @@ impl Gen {
                 let (part, func) = *self.rng.pick(&around.asyncs);
                 let call = self.part_call(part, func, inner);
                 let ty = call.ty.clone();
+                if may_start && (!may_spawn || self.chance(30)) {
+                    return vec![Stmt::Expr(Expr::new(Kind::Spawn(boxed(call)), Type::Void))];
+                }
                 let spawn = Expr::new(Kind::Spawn(boxed(call)), Type::Text("Task".into()));
                 if self.chance(40) {
                     return vec![Stmt::Expr(spawn)];
                 }
                 let id = self.name();
-                let mut all = vec![Stmt::Let { mutable: false, pat: Pat::Name(id), ty: None, value: spawn, other: None }];
+                let mut all = vec![Stmt::Let {
+                    mutable: false,
+                    pat: Pat::Name(id),
+                    ty: None,
+                    value: spawn,
+                    other: None,
+                }];
                 if is_async && self.chance(50) {
                     all.extend(self.stmt(inner));
                     let task = Expr::var(id, Type::Text("Task".into()));
@@ -166,26 +205,51 @@ impl Gen {
                 let on = boxed(Expr::new(Kind::Consumed(part), Type::Void));
                 Expr::new(Kind::Method { on, func, args }, ty)
             }
-            None => Expr::new(Kind::Call { func, types: Vec::new(), written: false, args }, ty),
+            None => Expr::new(
+                Kind::Call {
+                    func,
+                    types: Vec::new(),
+                    written: false,
+                    args,
+                },
+                ty,
+            ),
         }
     }
 
-    /// The statement for a call with effects, whose value is perhaps used.
+    /// The statement for a call whose value is perhaps used. It is if the call has no effects, because
+    /// it would do nothing otherwise.
     fn used(&mut self, call: Expr) -> Vec<Stmt> {
-        if call.ty == Type::Void || self.chance(30) {
+        let func = match &call.kind {
+            Kind::Call { func, .. } | Kind::Method { func, .. } => Some(&self.p.funcs[*func]),
+            _ => None,
+        };
+        let has_effects = func.is_none_or(|func| match &func.body {
+            Some(Body::Block(block)) => block.iter().any(is_effect),
+            _ => false,
+        });
+        if call.ty == Type::Void || has_effects && self.chance(30) {
             return vec![Stmt::Expr(call)];
         }
         let id = self.name();
         self.bind(id, call.ty.clone(), false);
-        vec![Stmt::Let { mutable: false, pat: Pat::Name(id), ty: None, value: call, other: None }]
+        vec![Stmt::Let {
+            mutable: false,
+            pat: Pat::Name(id),
+            ty: None,
+            value: call,
+            other: None,
+        }]
     }
 
     /// A block that runs when something happens.
     pub(super) fn reaction(&mut self, most: usize, may_wait: bool) -> Block {
-        let may_wait = may_wait && self.has.tasks && self.chance(30);
+        let waits = may_wait && self.has.tasks && self.chance(30);
         let saved = self.around.clone();
         if let Some(around) = &mut self.around {
-            around.is_async = may_wait && around.has_clock;
+            around.is_async = waits && around.has_clock;
+            around.may_spawn = may_wait;
+            around.may_start = !around.is_async;
         }
         let effects = std::mem::replace(&mut self.effects, true);
         let result = self.result.take();
@@ -193,7 +257,11 @@ impl Gen {
         let block = self.scoped(|g| {
             let mut block: Block = Vec::new();
             for _ in 0..count {
-                let more = if g.chance(45) { g.part_stmt(2) } else { g.stmt(2) };
+                let more = if g.chance(45) {
+                    g.part_stmt(2)
+                } else {
+                    g.stmt(2)
+                };
                 block.extend(more);
             }
             if g.around.as_ref().is_some_and(|a| a.is_async) && g.chance(70) {
@@ -216,7 +284,12 @@ impl Gen {
     // Parts.
 
     fn new_part(&mut self, name: Id, kind: PartKind) -> usize {
-        let consumes = self.trace.and_then(|t| t.part).map(Used::Part).into_iter().collect();
+        let consumes = self
+            .trace
+            .and_then(|t| t.part)
+            .map(Used::Part)
+            .into_iter()
+            .collect();
         self.p.parts.push(Part {
             name,
             kind,
@@ -261,7 +334,9 @@ impl Gen {
             if around.is_component && self.chance(60) {
                 self.p.parts[part].consumes.push(Used::Part(context));
                 if let PartKind::Context(ty, _) = &self.p.parts[context].kind {
-                    around.given.push(Expr::new(Kind::Consumed(context), ty.clone()));
+                    around
+                        .given
+                        .push(Expr::new(Kind::Consumed(context), ty.clone()));
                 }
             }
         }
@@ -272,7 +347,13 @@ impl Gen {
                 for member in self.p.parts[service].members.clone() {
                     match member {
                         Member::State(id, ..) | Member::Computed(id, ..) => {
-                            let ty = self.cell_types.iter().find(|(x, _)| *x == id).expect("a known cell").1.clone();
+                            let ty = self
+                                .cell_types
+                                .iter()
+                                .find(|(x, _)| *x == id)
+                                .expect("a known cell")
+                                .1
+                                .clone();
                             around.given.push(Expr::new(Kind::Shared(service, id), ty));
                         }
                         Member::Func(func) if self.p.funcs[func].mode == Mode::Async => {
@@ -299,8 +380,11 @@ impl Gen {
             }
             let value = self.first_value(&ty);
             let id = self.name();
-            let written = (super::own::own(&value) != super::own::Own::Fixed || self.chance(30)).then(|| ty.clone());
-            self.p.parts[part].members.push(Member::State(id, written, value));
+            let written = (super::own::own(&value) != super::own::Own::Fixed || self.chance(30))
+                .then(|| ty.clone());
+            self.p.parts[part]
+                .members
+                .push(Member::State(id, written, value));
             self.cell_types.push((id, ty.clone()));
             self.member(id, ty, true);
         }
@@ -311,8 +395,11 @@ impl Gen {
             }
             let value = self.expr(&ty, 2);
             let id = self.name();
-            let written = (super::own::own(&value) != super::own::Own::Fixed || self.chance(30)).then(|| ty.clone());
-            self.p.parts[part].members.push(Member::Computed(id, written, value));
+            let written = (super::own::own(&value) != super::own::Own::Fixed || self.chance(30))
+                .then(|| ty.clone());
+            self.p.parts[part]
+                .members
+                .push(Member::Computed(id, written, value));
             self.cell_types.push((id, ty.clone()));
             self.member(id, ty, false);
         }
@@ -333,21 +420,34 @@ impl Gen {
         for param in &params {
             self.bind(param.name.expect("a name"), param.ty.clone(), false);
         }
-        let saved = (std::mem::replace(&mut self.effects, true), self.result.replace(result.clone()), self.loops);
+        let saved = (
+            std::mem::replace(&mut self.effects, true),
+            self.result.replace(result.clone()),
+            self.loops,
+        );
         self.loops = 0;
         let around = self.around.clone();
         if let Some(around) = &mut self.around {
             around.is_async = mode == Mode::Async;
+            around.may_spawn = around.is_async;
+            around.may_start = !around.is_async;
         }
         let mut block = Block::new();
-        if mode == Mode::Async && self.around.as_ref().is_some_and(|a| a.has_clock) && self.chance(80) {
+        if mode == Mode::Async
+            && self.around.as_ref().is_some_and(|a| a.has_clock)
+            && self.chance(80)
+        {
             if self.chance(40) {
                 block.extend(self.stmt(2));
             }
             block.push(self.sleep());
         }
         for _ in 0..self.rng.below(most as usize) + 1 {
-            let more = if self.chance(35) { self.part_stmt(2) } else { self.stmt(2) };
+            let more = if self.chance(35) {
+                self.part_stmt(2)
+            } else {
+                self.stmt(2)
+            };
             block.extend(more);
         }
         if result != Type::Void {
@@ -377,17 +477,27 @@ impl Gen {
     /// The functions of a component or service: first those that others can use.
     fn add_part_funcs(&mut self, part: usize, count: usize) {
         for _ in 0..count {
-            let result = if self.chance(50) { Type::Void } else { self.random_type(1) };
+            let result = if self.chance(50) {
+                Type::Void
+            } else {
+                self.random_type(1)
+            };
             let has_clock = self.around.as_ref().is_some_and(|a| a.has_clock);
             if self.has.tasks && has_clock && self.chance(45) {
                 let result = match result {
                     Type::Void if self.chance(60) => Type::Void,
                     Type::Void => INT,
-                    ty if self.has.results && self.chance(40) => crate::program::result(ty, Type::Str),
+                    ty if self.has.results && self.chance(40) => {
+                        crate::program::result(ty, Type::Str)
+                    }
                     ty => ty,
                 };
                 let func = self.add_part_func(part, Mode::Async, result, 3);
-                self.around.as_mut().expect("a part").asyncs.push((None, func));
+                self.around
+                    .as_mut()
+                    .expect("a part")
+                    .asyncs
+                    .push((None, func));
             } else {
                 let func = self.add_part_func(part, Mode::Plain, result, 3);
                 self.around.as_mut().expect("a part").funcs.push(func);
@@ -398,7 +508,9 @@ impl Gen {
     pub(super) fn add_service(&mut self) {
         let name = self.name();
         let part = self.new_part(name, PartKind::Service(None));
-        let mut around = Around { ..Around::default() };
+        let mut around = Around {
+            ..Around::default()
+        };
         self.consume(part, &mut around);
         self.start_part(around);
         self.add_cells(part);
@@ -415,7 +527,9 @@ impl Gen {
     fn add_implementation(&mut self, of: usize) {
         let name = self.upper_name();
         let part = self.new_part(name, PartKind::Service(Some(of)));
-        let mut around = Around { ..Around::default() };
+        let mut around = Around {
+            ..Around::default()
+        };
         around.has_clock = self.p.parts[of].consumes.contains(&Used::Clock);
         if around.has_clock {
             self.p.parts[part].consumes.push(Used::Clock);
@@ -423,19 +537,31 @@ impl Gen {
         self.start_part(around);
         if self.chance(50) {
             let ty = self.plain_type();
-            let prop = Field { default: self.chance(50).then(|| self.pure_value(&ty)), ..self.field(ty.clone()) };
+            let prop = Field {
+                default: self.chance(50).then(|| self.pure_value(&ty)),
+                ..self.field(ty.clone())
+            };
             self.member(prop.name.expect("a name"), ty, false);
             self.p.parts[part].props.push(prop);
         }
         for member in self.p.parts[of].members.clone() {
             match member {
-                // Everything of the service that has no function here stays as it is. The state gets another first value.
+                // Everything of the service that has no function here stays as it is. The state
+                // gets another first value.
                 Member::State(id, _, _) => {
-                    let ty = self.cell_types.iter().find(|(x, _)| *x == id).expect("a known cell").1.clone();
+                    let ty = self
+                        .cell_types
+                        .iter()
+                        .find(|(x, _)| *x == id)
+                        .expect("a known cell")
+                        .1
+                        .clone();
                     let value = self.first_value(&ty);
                     let text = self.p.name(id).to_string();
                     let own = self.p.add_name(&text);
-                    self.p.parts[part].members.push(Member::State(own, Some(ty.clone()), value));
+                    self.p.parts[part]
+                        .members
+                        .push(Member::State(own, Some(ty.clone()), value));
                     self.cell_types.push((own, ty.clone()));
                     self.member(own, ty, true);
                 }
@@ -444,7 +570,8 @@ impl Gen {
                     let own = self.add_part_func(part, like.mode, like.result.clone(), 2);
                     let text = self.p.name(like.name).to_string();
                     self.p.funcs[own].name = self.p.add_name(&text);
-                    // The same parameters, without the names in use: the body only has what it made itself.
+                    // The same parameters, without the names in use: the body only has what it made
+                    // itself.
                     self.same_params(own, &like);
                 }
                 _ => {}
@@ -454,16 +581,34 @@ impl Gen {
         self.implementations.push((of, part));
     }
 
-    /// Gives a function the parameters of another one. Those that its body uses become names in the body.
+    /// Gives a function the parameters of another one. Those that its body uses become names in the
+    /// body.
     fn same_params(&mut self, func: usize, like: &Func) {
         let own = std::mem::take(&mut self.p.funcs[func].params);
-        let params = like.params.iter().map(|p| Field { name: Some(self.name()), ty: p.ty.clone(), default: None }).collect();
+        let params = like
+            .params
+            .iter()
+            .map(|p| {
+                let name = self.p.name(p.name.expect("a name")).to_string();
+                Field {
+                    name: Some(self.p.add_name(&name)),
+                    ty: p.ty.clone(),
+                    default: None,
+                }
+            })
+            .collect();
         self.p.funcs[func].params = params;
         let mut block = Block::new();
         for param in own {
             let value = self.simple(&param.ty, 1).expect("a plain type");
             let pat = Pat::Name(param.name.expect("a name"));
-            block.push(Stmt::Let { mutable: false, pat, ty: Some(param.ty), value, other: None });
+            block.push(Stmt::Let {
+                mutable: false,
+                pat,
+                ty: Some(param.ty),
+                value,
+                other: None,
+            });
         }
         if let Some(Body::Block(body)) = &mut self.p.funcs[func].body {
             body.splice(0..0, block);
@@ -487,7 +632,11 @@ impl Gen {
     fn add_load(&mut self, part: usize) {
         let result = {
             let ty = self.random_type(1);
-            if self.chance(50) { crate::program::result(ty, Type::Str) } else { ty }
+            if self.chance(50) {
+                crate::program::result(ty, Type::Str)
+            } else {
+                ty
+            }
         };
         if result.any(&|t| matches!(t, Type::Named(LOAD, _))) {
             return;
@@ -499,7 +648,9 @@ impl Gen {
             Type::Named(RESULT, args) => (args[0].clone(), args[1].clone()),
             ty => (ty.clone(), Type::Text("never".into())),
         };
-        self.p.parts[part].members.push(Member::Load(id, None, call));
+        self.p.parts[part]
+            .members
+            .push(Member::Load(id, None, call));
         let ty = Type::Named(LOAD, vec![ok.clone(), error]);
         let around = self.around.as_mut().expect("a part");
         around.loads.push((id, ty.clone()));
@@ -510,7 +661,10 @@ impl Gen {
 
     pub(super) fn add_component(&mut self, name: Id, is_app: bool) -> usize {
         let part = self.new_part(name, PartKind::Component);
-        let mut around = Around { is_component: true, ..Around::default() };
+        let mut around = Around {
+            is_component: true,
+            ..Around::default()
+        };
         self.consume(part, &mut around);
         self.start_part(around);
         if !is_app {
@@ -538,15 +692,27 @@ impl Gen {
         let mut views = self.scoped(|g| g.views(count, 2));
         if is_app {
             let children = Some(views);
-            views = vec![View::Node(Node { name: "Column", args: Vec::new(), handlers: Vec::new(), children })];
+            views = vec![View::Node(Node {
+                name: "Column",
+                args: Vec::new(),
+                handlers: Vec::new(),
+                children,
+            })];
         }
         let name = if is_app { "Scroll" } else { "Column" };
-        let args = self.look_args();
+        let args = self.look_args(!is_app);
         let is_plain = !is_app && self.chance(15);
         self.p.parts[part].root = if is_plain {
-            self.scoped(|g| vec![g.branches(1)])
+            let mut root = self.scoped(|g| vec![g.branches(1)]);
+            one_root(&mut root);
+            root
         } else {
-            vec![View::Node(Node { name, args, handlers: Vec::new(), children: Some(views) })]
+            vec![View::Node(Node {
+                name,
+                args,
+                handlers: Vec::new(),
+                children: Some(views),
+            })]
         };
         self.end_part();
         part
@@ -562,17 +728,29 @@ impl Gen {
                 prop.default = Some(self.pure_value(&ty));
             }
             if bindable && i == 0 && Self::is_state_type(&ty) {
-                let name = if self.chance(50) { "change".to_string() } else { format!("{}_change", self.p.name(id)) };
+                let name = if self.chance(50) {
+                    "change".to_string()
+                } else {
+                    format!("{}_change", self.p.name(id))
+                };
                 let name = self.p.add_name(&name);
                 let value = self.name();
-                self.p.parts[part].events.push(Event { name, is_optional: false, params: vec![(value, ty.clone())] });
+                self.p.parts[part].events.push(Event {
+                    name,
+                    is_optional: false,
+                    params: vec![(value, ty.clone())],
+                });
             }
             self.p.parts[part].props.push(prop);
             self.member(id, ty, false);
         }
         if self.has.slots && self.chance(35) {
             let name = self.p.add_name("children");
-            self.p.parts[part].props.push(Field { name: Some(name), ty: Type::View, default: None });
+            self.p.parts[part].props.push(Field {
+                name: Some(name),
+                ty: Type::View,
+                default: None,
+            });
             self.around.as_mut().expect("a part").slots.push(name);
         }
         for _ in 0..self.rng.below(3) {
@@ -582,9 +760,55 @@ impl Gen {
                     (self.name(), ty)
                 })
                 .collect();
-            let event = Event { name: self.name(), is_optional: self.chance(40), params };
+            let event = Event {
+                name: self.name(),
+                is_optional: self.chance(40),
+                params,
+            };
             self.p.parts[part].events.push(event);
         }
         self.around.as_mut().expect("a part").events = self.p.parts[part].events.clone();
+    }
+}
+
+/// Makes a block of views right for the root of a component: it shows one thing at most, which isn't
+/// a `for` or a slot.
+fn one_root(views: &mut Vec<View>) {
+    let is_let = |view: &View| matches!(view, View::Let(..));
+    let shown = views.iter().filter(|view| !is_let(view)).count();
+    if shown != 1 || views.iter().any(|view| matches!(view, View::For(..) | View::Slot(_))) {
+        let all = std::mem::take(views);
+        let (lets, children): (Vec<View>, Vec<View>) = all.into_iter().partition(is_let);
+        *views = lets;
+        if !children.is_empty() {
+            views.push(View::Node(Node {
+                name: "Column",
+                args: Vec::new(),
+                handlers: Vec::new(),
+                children: Some(children),
+            }));
+        }
+        return;
+    }
+    for view in views {
+        match view {
+            View::If(_, then, other) => {
+                one_root(then);
+                other.iter_mut().for_each(one_root);
+            }
+            View::Match(_, arms) => arms.iter_mut().for_each(|(_, _, views)| one_root(views)),
+            View::Provide(_, _, views) => one_root(views),
+            _ => {}
+        }
+    }
+}
+
+/// Whether a statement surely has an effect. Only some are known here.
+fn is_effect(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Print(_) => true,
+        Stmt::Assign(place, ..) => matches!(place.root, Root::State(_)),
+        Stmt::Expr(e) => matches!(e.kind, Kind::Emit(..) | Kind::Await(_) | Kind::Spawn(_)),
+        _ => false,
     }
 }
