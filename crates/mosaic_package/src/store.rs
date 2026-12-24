@@ -22,7 +22,7 @@ use std::fs::TryLockError;
 use std::io::Write;
 use std::path::{self, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use std::{env, fs, io, process, thread};
 
 use super::Problem;
@@ -663,18 +663,9 @@ fn stamp(folder: &Path) -> io::Result<u64> {
                 continue;
             }
             // A link that took the place of a file has another kind.
-            let time = about.modified()?.duration_since(SystemTime::UNIX_EPOCH);
-            let time = time.map_or(0, |time| time.as_nanos() as u64);
             let mut own = mix(name, &about.len().to_le_bytes());
-            own = mix(own, &time.to_le_bytes());
+            own = mix(own, &last_change(&about)?.to_le_bytes());
             own = mix(own, &[u8::from(about.is_file())]);
-            // Programs can put the time back, but not the one of this. It is set by any change.
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                own = mix(own, &about.ctime().to_le_bytes());
-                own = mix(own, &about.ctime_nsec().to_le_bytes());
-            }
             // Folders come in any order.
             *sum = sum.wrapping_add(own);
         }
@@ -683,6 +674,24 @@ fn stamp(folder: &Path) -> io::Result<u64> {
     let mut sum = 1;
     collect(folder, 0xcbf2_9ce4_8422_2325, &mut sum)?;
     Ok(sum)
+}
+
+/// When a file was changed last. Programs can put the time in `modified` back, but not this one, which that sets as well.
+#[cfg(unix)]
+fn last_change(about: &fs::Metadata) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let seconds = about.ctime() as u64;
+    Ok(seconds
+        .wrapping_mul(1_000_000_000)
+        .wrapping_add(about.ctime_nsec() as u64))
+}
+
+#[cfg(not(unix))]
+fn last_change(about: &fs::Metadata) -> io::Result<u64> {
+    let time = about
+        .modified()?
+        .duration_since(std::time::SystemTime::UNIX_EPOCH);
+    Ok(time.map_or(0, |time| time.as_nanos() as u64))
 }
 
 /// A version has no such files, and nobody reads them. Programs that show folders write some, such as `.DS_Store`.
