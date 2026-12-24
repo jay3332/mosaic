@@ -8,9 +8,9 @@
     python3 docs/guide/check.py --format         formats the programs in the chapters first
 
 A block that begins with ```mosaic is a whole program. When the word is followed by the name of a file, as in
-```mosaic src/main.mos or ```toml mosaic.toml, the blocks from there to the next one without a name, or to the next
-heading, are the files of one package. `mosaic check` may find nothing in a program, not even a warning, and `mosaic fmt`
-nothing to change, because people copy what they see here.
+```mosaic src/main.mos or ```toml mosaic.toml, it is a file of a package. The files up to the next program without a name,
+or to a name that was there before, belong together. `mosaic check` may find nothing in a program, not even a warning,
+and `mosaic fmt` nothing to change, because people copy what they see here.
 
 A line ![what it shows](name.png) stands for the picture of the program above it, until `mosaic render` makes it.
 """
@@ -67,7 +67,7 @@ class Chapter:
                 language, name = found[3], found[4]
                 if language != "mosaic" and not name:
                     continue
-                if not name or package is None:
+                if not name or package is None or name in package.files:
                     program = Program(path, number)
                     self.programs.append(program)
                     package = program if name else None
@@ -80,7 +80,6 @@ class Chapter:
                     lines.append(line)
             else:
                 if line.startswith("#"):
-                    package = None
                     name = re.sub(r"[^\w\- ]", "", line.lstrip("#").strip().lower())
                     self.headings.add(name.replace(" ", "-"))
                 text = re.sub(r"`[^`]*`", "", line)
