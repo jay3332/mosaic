@@ -140,7 +140,7 @@ class Lexer:
                 depth += (symbol == "{") - (symbol == "}")
                 self.push("symbol", at, at + len(symbol))
         if string:
-            raise Wrong("syntax.unclosed_string", at, "an interpolation is not closed")
+            raise Wrong("syntax.unclosed_string", self.pos, "an interpolation is not closed")
 
     def block_comment(self, string):
         start, depth = self.pos, 1

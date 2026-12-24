@@ -587,6 +587,8 @@ In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`,
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.
 - A string with an unpaired surrogate, a value of another kind, a case that doesn't exist, a value outside of a refinement type, and text after the end are errors.
 
+#limit("Arrays and objects inside each other in JSON", "1000")[A text with more is an error for `decode`. `encode` of a value that would need more stops the program with `program.too_deep`.]
+
 An error gives the first problem in the order of the text. `path` leads there, with a `.` between keys and positions: `items.3.price`. The wording of `message` isn't fixed.
 
 #choice[The text in `JsonError.message`.]

@@ -248,7 +248,7 @@ A function has a body, except in a trait, a service or an `extern` block, and wi
 *Calls.* A call evaluates the arguments (#sec("expressions-calls")) and then runs the body with the parameters bound to them. Functions can call each other in any order, and themselves.
 
 #limit("Calls inside each other", "at least 1000")[A program can have 1000 calls of functions, lambdas and computed values active at the same time. An implementation says how many more it allows.]
-#stop-rule("program.too_deep")[More calls are active at the same time than the implementation allows.]
+#stop-rule("program.too_deep")[More calls are active at the same time than the implementation allows, or a value is nested too deep for JSON.]
 #stop-rule("program.out_of_memory")[The memory that the program may use is full.]
 
 #choice[The number of calls that can be active, from 1000 up, and the memory that a program may use.]

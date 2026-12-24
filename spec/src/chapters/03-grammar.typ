@@ -459,7 +459,7 @@ Suffix      = ("." | "?.") <same-line> (word | index)
             | <same-line> "[" Expr "]"
             | <same-line> "?"
 
-WithChildren = (lower-name ".")* upper-name CallTypes? (<same-line> Args)?
+WithChildren = (lower-name "." <same-line>)* upper-name CallTypes? (<same-line> Args)?
                  <same-line> <children> Block
 CallTypes   = <after-name> "<" Type ("," Type)* ">"
 
