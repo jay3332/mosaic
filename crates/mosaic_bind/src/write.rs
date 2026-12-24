@@ -14,6 +14,9 @@ use crate::rules;
 /// The longest line of a comment. The formatter leaves comments alone, and breaks code at the same width.
 const WIDTH: usize = 110;
 
+/// How the comment for each doubt begins, behind `// `.
+pub const CHECK: &str = "Check:";
+
 /// How many names of one kind are listed that were left out. More than two behind the limit are counted.
 const NAMES: usize = 6;
 
@@ -67,10 +70,8 @@ impl Writer {
 
     fn doubts(&mut self, doubts: &[Doubt]) {
         for doubt in doubts {
-            self.comment(
-                "//",
-                &format!("Check: {} {}", doubt.question, doubt.reason).replace('\n', " "),
-            );
+            let text = format!("{CHECK} {} {}", doubt.question, doubt.reason);
+            self.comment("//", &text.replace('\n', " "));
         }
     }
 
