@@ -20,7 +20,27 @@ const ALL: IRect = IRect {
 };
 
 /// x, y and z go from -1 to 1. Up is up, and small z is near.
-const SPACE: [&str; 2] = [
+const SPACE: Shader = Shader {
+    glsl: SPACE_GLSL,
+    metal: &[SPACE_METAL],
+};
+
+const SPACE_METAL: &str = "
+     struct In {
+         float3 at [[attribute(0)]];
+         float4 color [[attribute(1)]];
+         float2 offset [[attribute(2)]];
+     };
+     struct Out { float4 position [[position]]; float4 tint; };
+     vertex Out vertex_main(In in [[stage_in]]) {
+         float3 p = in.at + float3(in.offset, 0.0);
+         return { float4(p.xy, p.z * 0.5 + 0.5, 1.0), in.color };
+     }
+     fragment float4 fragment_main(Out in [[stage_in]], constant Numbers& n [[buffer(0)]]) {
+         return in.tint * n.u[0];
+     }";
+
+const SPACE_GLSL: [&str; 2] = [
     "layout(location = 0) in vec3 at;
      layout(location = 1) in vec4 color;
      layout(location = 2) in vec2 offset;
@@ -35,7 +55,27 @@ const SPACE: [&str; 2] = [
      void main() { result = tint * u[0]; }",
 ];
 
-const FULL: [&str; 2] = [
+const FULL: Shader = Shader {
+    glsl: FULL_GLSL,
+    metal: &[FULL_METAL],
+};
+
+const FULL_METAL: &str = "
+     struct Out { float4 position [[position]]; float2 uv; };
+     vertex Out vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {
+         float2 uv = float2(i & 1, i >> 1);
+         return { n.place(uv * n.u[0].xy), uv };
+     }
+     fragment float4 fragment_main(
+         Out in [[stage_in]],
+         constant Numbers& n [[buffer(0)]],
+         texture2d<float> t [[texture(0)]],
+         sampler s [[sampler(0)]]
+     ) {
+         return t.sample(s, in.uv * n.u[0].z) * n.u[0].w;
+     }";
+
+const FULL_GLSL: [&str; 2] = [
     "out vec2 uv;
      void main() {
          uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
@@ -61,7 +101,7 @@ fn info(format: Format, samples: u32) -> TextureInfo {
 fn cover(d: &mut dyn Device, from: mosaic_gpu::device::Texture, to: Target, u: [f32; 4]) {
     let pipeline = d
         .pipeline(&PipelineInfo {
-            shader: Shader { glsl: FULL },
+            shader: FULL,
             layouts: &[],
             primitive: Primitive::Strip,
             mix: Mix::Replace,
@@ -142,7 +182,7 @@ fn shapes_in_space() {
             let result = d.texture(&info(Format::Rgba8, 1));
             let pipeline = d
                 .pipeline(&PipelineInfo {
-                    shader: Shader { glsl: SPACE },
+                    shader: SPACE,
                     layouts: &[
                         Layout {
                             stride: 28,
@@ -285,9 +325,10 @@ fn what_is_wrong_with_a_shader() {
         let error = r.device().pipeline(&PipelineInfo {
             shader: Shader {
                 glsl: [
-                    FULL[0],
+                    FULL_GLSL[0],
                     "out vec4 result;\nvoid main() { result = nonsense; }",
                 ],
+                metal: &["fragment float4 fragment_main() { return nonsense; }"],
             },
             layouts: &[],
             primitive: Primitive::Strip,

@@ -13,9 +13,12 @@ mod blur;
 mod canvas;
 mod damage;
 pub mod device;
+#[cfg(not(target_vendor = "apple"))]
 mod gl;
 mod map;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_vendor = "apple")]
+mod metal;
+#[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
 mod names;
 mod record;
 mod renderer;
@@ -26,6 +29,7 @@ pub mod window;
 
 pub use canvas::Canvas;
 pub use device::{Device, Info, Load, Target};
+#[cfg(not(target_vendor = "apple"))]
 pub use gl::Gl;
 pub use mosaic_paint;
 pub use renderer::{Renderer, Stats};

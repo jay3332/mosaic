@@ -4,7 +4,7 @@
 //! all windows share it as far as possible. A [`Window`] shows pictures.
 //!
 //! On Linux and BSD this uses EGL, for X11 and for Wayland; on Windows a copy of ANGLE next to the program, or WGL. In
-//! browsers, the page has one canvas, which `web/gl.js` connects to the program. On macOS and iOS there is nothing yet.
+//! browsers, the page has one canvas, which `web/gl.js` connects to the program. On macOS and iOS it is Metal.
 
 #[cfg(any(windows, all(unix, not(target_vendor = "apple"))))]
 mod egl;
@@ -32,6 +32,9 @@ use platform::{Context, Surface};
 
 /// Frames that are remembered, for windows whose buffers come back. They have two to four of them.
 const HISTORY: usize = 4;
+
+#[cfg(target_vendor = "apple")]
+pub(crate) use metal::Screen;
 
 /// What makes contexts on this platform.
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -66,15 +69,14 @@ impl std::error::Error for Lost {}
 /// Whether it is worth trying: a quick look that finds computers which certainly have no graphics processor, because loading
 /// a driver that is only software takes time and memory. [`Info::software`] is what really tells.
 pub fn has_processor() -> bool {
-    if cfg!(any(
-        windows,
-        target_vendor = "apple",
-        target_os = "android",
-        target_arch = "wasm32"
-    )) {
+    #[cfg(target_vendor = "apple")]
+    return metal::exists();
+    #[cfg(not(target_vendor = "apple"))]
+    if cfg!(any(windows, target_os = "android", target_arch = "wasm32")) {
         return true;
     }
     // Everything with a free driver, NVIDIA's own driver, and Linux inside of Windows.
+    #[cfg(not(target_vendor = "apple"))]
     ["/dev/dri", "/dev/nvidiactl", "/dev/dxg"]
         .iter()
         .any(|path| std::path::Path::new(path).exists())
@@ -145,10 +147,12 @@ impl Gpu {
         }
         // SAFETY: the context is current now, and before everything else that uses the device. Functions are looked up by
         // their names in the driver that it comes from.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
         let device = unsafe { crate::Gl::load(&mut |name| context.find(name)) }?;
         #[cfg(target_arch = "wasm32")]
         let device = crate::Gl::web()?;
+        #[cfg(target_vendor = "apple")]
+        let device = context.metal()?;
         let renderer = Renderer::new(wrap(Box::new(device)))?;
         Ok(Self(Rc::new(RefCell::new(Inner {
             renderer: Some(renderer),
@@ -403,6 +407,9 @@ impl Window {
                 let area = all.intersect(&whole);
                 renderer.device().copy(target, area, window, (0, 0));
             }
+            // What shows windows with Metal is a command like all others.
+            #[cfg(target_vendor = "apple")]
+            renderer.device().submit();
             surface.show(&now, real.1).then_some(stats)
         });
         history.insert(0, now);

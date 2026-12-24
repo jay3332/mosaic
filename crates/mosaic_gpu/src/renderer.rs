@@ -17,14 +17,30 @@ const DATA_WIDTH: u32 = 1024;
 /// How many frames may be on their way at once without waiting for each other.
 const FRAMES: usize = 3;
 
-const QUAD: [&str; 2] = [
-    include_str!(concat!(env!("OUT_DIR"), "/quad.vert")),
-    include_str!(concat!(env!("OUT_DIR"), "/quad.frag")),
-];
-const BLUR: [&str; 2] = [
-    include_str!(concat!(env!("OUT_DIR"), "/blur.vert")),
-    include_str!(concat!(env!("OUT_DIR"), "/blur.frag")),
-];
+/// A shader in the language of this system's device. The others are left out.
+macro_rules! shader {
+    ($name:literal) => {
+        if cfg!(target_vendor = "apple") {
+            Shader {
+                glsl: ["", ""],
+                metal: &[include_str!(concat!(env!("OUT_DIR"), "/", $name, ".metal"))],
+            }
+        } else {
+            Shader {
+                glsl: [
+                    include_str!(concat!(env!("OUT_DIR"), "/", $name, ".vert")),
+                    include_str!(concat!(env!("OUT_DIR"), "/", $name, ".frag")),
+                ],
+                metal: &[],
+            }
+        }
+    };
+}
+
+const QUAD: Shader = shader!("quad");
+const BLUR: Shader = shader!("blur");
+/// Comes before a shader for quads that see what is behind them.
+const BEHIND: &str = "#define BEHIND\n";
 
 const QUAD_LAYOUT: Layout = Layout {
     stride: size_of::<Quad>() as u32,
@@ -335,17 +351,21 @@ impl Renderer {
                 Program::Behind | Program::Blur => Mix::Replace,
             };
             let mut behind = String::new();
-            let (glsl, layouts) = match program {
+            let metal;
+            let (shader, layouts) = match program {
                 Program::Blur => (BLUR, &[][..]),
                 Program::Behind => {
-                    behind.push_str("#define BEHIND\n");
-                    behind.push_str(QUAD[1]);
-                    ([QUAD[0], &behind], &[QUAD_LAYOUT][..])
+                    behind.push_str(BEHIND);
+                    behind.push_str(QUAD.glsl[1]);
+                    metal = [BEHIND, QUAD.metal.first().copied().unwrap_or_default()];
+                    let glsl = [QUAD.glsl[0], &behind];
+                    let metal = &metal[..];
+                    (Shader { glsl, metal }, &[QUAD_LAYOUT][..])
                 }
                 _ => (QUAD, &[QUAD_LAYOUT][..]),
             };
             let made = self.device.pipeline(&PipelineInfo {
-                shader: Shader { glsl },
+                shader,
                 layouts,
                 primitive: Primitive::Strip,
                 mix,
