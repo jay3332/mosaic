@@ -1,0 +1,157 @@
+# Running programs
+
+What the interpreter, native programs, terminal programs and web programs all do in the same way. [language.md](language.md) says what programs mean; this says how a
+runtime carries it out, precisely enough that two of them can be compared step by step. The interpreter follows this text literally. Generated code may skip steps that can't be observed.
+
+## 1 Instances
+
+A program at run time is a tree of **instances**. Each has a component from the IR, its parent, one value per member cell, its tasks, and a **scope**.
+
+- A **block instance** is one appearance of an IR `Block`: it has a value for each cell with `Cell::block` equal to that block, and the nodes, component instances and nested block instances made by its views.
+  A block belongs to the component it is written in, wherever it is shown: children passed to `Card { … }` read and update with the parent's cells. So an instance keeps, for each of its blocks, the list of its live block instances, and updating walks those lists.
+- A **scope** is a chain of `provide`d contexts and services. An instance uses the scope of the place where it is created; a block passed to another component uses the scope of the place where it is *shown*, so `provide` inside a component reaches children it was given.
+- A **service instance** is made when first needed: a default implementation once per program, in the outermost scope; a provided one once per `provide` instance, and removed with it. Its functions run in it.
+
+**Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells start, in declaration order; (5) the root block is made: `let`s, then
+views from first to last, each completely before the next; (6) `watch`es remember their current value. `mount` and `appear` wait until after layout.
+
+**Removing** an instance, or a block instance: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
+as far as the program is concerned; the scene shows an `exit` transition from what it last painted.
+
+## 2 Cells
+
+| Kind | Value |
+|---|---|
+| `Prop` | set by the parent when it updates |
+| `State` | written by functions of the instance |
+| `Computed`, `Let` | computed when read and stale. A change is passed on only when the new value differs |
+| `Async` | `loading`, then `failed` or `ready`. Runs again when a cell in `call.deps` has a different value than when the last run started, or on `reload()`. The old run is cancelled and the cell is `loading` again; `LastValue` keeps the last ready value |
+| `Context`, `Service` | follows the provider's cell |
+| `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
+| `SelfWidth`, `SelfHeight` | size last given to the root node; 0 before the first layout |
+| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction` |
+
+"Differs" is structural inequality for equatable types. Values that contain functions or views always differ.
+
+## 3 Turns
+
+A **turn** has one cause: an event sent by the scene, a timer, a finished operation, or the start of the program. Everything runs on one thread.
+
+```
+turn(cause):
+  run cause                                  # until it returns or waits
+  repeat, at most 100 times ("turn.endless" stops the program):
+    while the ready queue is not empty: resume its first task
+    start every watch whose value differs from the one it remembers      # instances in tree order, then declaration order;
+    start every async computed whose inputs differ                        # the previous run is cancelled first
+    if nothing was started: update views (section 4)
+    if nothing was started and nothing changed since: stop
+```
+
+A handler for one scene event is one turn. Several turns may pass before a **frame**:
+
+```
+frame(now):
+  move animations to now
+  layout
+  if a size given to a component root changed: set SelfWidth/SelfHeight, finish the turn as above, layout once more
+  run `mount`s and `appear` handlers of new instances, in tree order; finish the turn; layout again if needed
+  paint what changed
+```
+
+**Tasks.** Calling an async function runs it at once, up to its first wait. `await f()` continues without waiting when `f` finished during the call. `await (f(), g())` starts `f`, then `g`, and continues when both are done. When a task finishes, whoever
+awaits it goes to the end of the ready queue. A call that is not awaited, and `spawn`, start a task owned by the current instance.
+
+**Cancelling** a waiting task: the innermost awaited call first: its pending timer or operation is dropped, its `defer`s run (last first), and so on outward. Nothing else in it runs again. Cancelling never touches a running task, because it only happens while a watch or async cell restarts, on
+`reload()`, and while views are removed.
+
+**Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
+
+**Stopping.** `panic`, overflow, and the other causes listed in the language definition stop the whole program: development builds show the message, source line and turn; tests fail.
+
+## 4 Updating views
+
+After state changed, the program brings the screen up to date by re-running exactly the code whose `deps` contain a changed cell.
+
+- Instances update parents before children, each at most once per pass. Setting a property to a value that doesn't differ stops there.
+- `if`, `match`: when the chosen branch or arm stays the same, its bound cells are set and its contents update. Otherwise the old block instance is removed and then a new one is made in its place.
+- `for`: items are matched to existing block instances by key (the key and how many equal keys came before it), or by position without a key. Unmatched old ones are removed, new ones are made, and nodes are moved with the fewest moves that is easy to find. Kept ones update.
+- `Slot`: a view value is a block and the instance it belongs to, with arguments; or a component use; or text. When block and owner stay the same, the arguments are set. Otherwise it is replaced.
+- Two backends may differ in how often they evaluate pure code, never in what they show or in the order of effects.
+
+## 5 Styles
+
+Every node has a **style**: attributes that are constant, that come from the theme, or that the program computes, and `when` rules. Styles are static data; only computed values are per node.
+
+```rust
+pub struct StyleDef { pub base: Vec<(PropId, StyleValue)>, pub rules: Vec<(Cond, Vec<(PropId, StyleValue)>)> }
+pub enum StyleValue { Const(Value), Token(u32), Slot(u8) }
+pub enum Cond { Interaction(Interaction), Dark, ReducedMotion, SelfWidth(f32, f32), WindowWidth(f32, f32), Slot(u8), Not(Box<Cond>), All(Vec<Cond>), Any(Vec<Cond>) }
+```
+
+- A node has one or more **layers**: first the style of the node itself, then, for the root node of a component, the attributes and rules from each call site outward. A later layer wins over all of an earlier one. Inside a layer, rules win over the base, and later rules over earlier ones.
+- A **slot** is a value computed by the program, set with `set(node, layer, slot, value)`. A condition that needs program code is a slot holding a `bool`.
+- **Tokens** are looked up in the current theme. Changing the theme restyles every node whose style uses one that changed.
+- `mosaic_ir::style` turns an IR `Node` into this form, so every backend splits attributes in the same way. On the web a style is a CSS class, a token is a custom property, and a slot is an inline value or custom property.
+
+## 6 The scene
+
+`mosaic_scene` keeps the nodes, and does everything that needs no program code: style, layout, text, painting, transitions, hover and press, focus, scrolling, text editing, selection, and the accessibility tree.
+
+```rust
+impl Scene {
+    pub fn define_style(&mut self, def: StyleDef) -> StyleId;
+    pub fn set_theme(&mut self, tokens: Vec<Value>, dark: bool);
+    pub fn create(&mut self, kind: NodeKind, style: StyleId) -> NodeId;
+    pub fn add_layer(&mut self, node: NodeId, style: StyleId) -> u8;
+    pub fn set(&mut self, node: NodeId, layer: u8, slot: u8, value: Value);
+    pub fn listen(&mut self, node: NodeId, event: EventId);
+    pub fn insert(&mut self, parent: NodeId, child: NodeId, before: Option<NodeId>);
+    pub fn remove(&mut self, node: NodeId);
+    pub fn input(&mut self, input: Input, host: &mut dyn Host);          // sends events to the program
+    pub fn frame(&mut self, now: f64, host: &mut dyn Host) -> Frame;     // section 3; says what to repaint and when to call again
+    pub fn paint(&mut self, painter: &mut dyn Painter, area: Rect);
+}
+
+pub trait Host {
+    /// One turn. True when a `key` handler used the key.
+    fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool;
+    /// `arrange` of a `layout`.
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Limits) -> Size;
+    /// `paint` of a `draw`.
+    fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
+    /// The size of a component root changed. `watch_size` on a node asks for this.
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size);
+    /// A lazy container needs these items to exist.
+    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>);
+    /// Finishes the current turn: watches, tasks and view updates.
+    fn settle(&mut self, scene: &mut Scene, now: f64);
+    /// `mount` and `appear` of what is new.
+    fn mounted(&mut self, scene: &mut Scene, now: f64);
+    /// When the next timer is due.
+    fn wake_at(&self) -> Option<f64>;
+}
+```
+
+Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when
+used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, arrows move in a focus group.
+
+## 7 Services of the platform
+
+What intrinsic service functions do is behind one trait, `Platform`, implemented by the shell for real programs and by tests. Operations that take time get an id, and the shell reports the result with `Host::finished(id, result)`, which is a turn.
+
+## 8 Values
+
+| Mosaic | Interpreter | JavaScript | C |
+|---|---|---|---|
+| `int` and smaller | `i64` with range checks | number | `int32_t`, … with overflow checks |
+| `int64` `uint64` | `i128` with range checks | BigInt | `int64_t` `uint64_t` |
+| `float`, dimensions, `Duration` | `f64` | number | `double` |
+| `Color` | `u32` | number | `uint32_t` |
+| `string` | shared string with its number of characters | string | pointer to a counted, shared buffer |
+| `T?` | `Option` | the value or `undefined`; wrapped when `T` can be `none` itself | a flag and the value; a null pointer where possible |
+| struct, tuple | shared slice | object | struct |
+| enum | case and payload | number when no case has a payload, else object | tag and union |
+| `List` `Map` `Set` | shared, copied when changed while shared | the same, with an ownership mark | shared, copied when changed while shared |
+| function | function and captures | function | function pointer and shared captures |
+| `View` | block, owner and arguments | function that makes and updates it | the same as the interpreter |
