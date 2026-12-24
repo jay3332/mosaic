@@ -11,9 +11,9 @@ pub enum Cover {
     Whole,
     /// Completely where the opacity is at least this, and not at all elsewhere.
     Cut(f32),
-    /// As much as the opacity says. Reflections stay, as on glass.
+    /// As much as the opacity says, with everything that is on it: smoke, leaves, something that fades.
     Partly,
-    /// The same, but what is behind it is seen in its color: colored glass, or a drink. With an opacity of 0 it is clear.
+    /// Where it isn't opaque, light goes through it and takes its color, and reflections stay: glass, or a drink.
     Glass,
     /// Not at all: its light is added.
     Add,

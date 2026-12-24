@@ -160,6 +160,23 @@ impl Mesh {
         })
     }
 
+    /// A flat rectangle that stands upright. It shows its front in the direction of Z.
+    pub fn panel(width: f32, height: f32) -> Self {
+        let (x, y) = (width * 0.5, height * 0.5);
+        finish(Parts {
+            positions: vec![
+                vec3(-x, y, 0.0),
+                vec3(-x, -y, 0.0),
+                vec3(x, -y, 0.0),
+                vec3(x, y, 0.0),
+            ],
+            normals: vec![Vec3::Z; 4],
+            uvs: vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            ..Parts::default()
+        })
+    }
+
     /// A box. Every side has the whole texture.
     pub fn cuboid(width: f32, height: f32, depth: f32) -> Self {
         Self::rounded(width, height, depth, 0.0)

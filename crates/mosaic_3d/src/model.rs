@@ -138,7 +138,6 @@ pub(crate) struct Stance {
 /// Vertices of a mesh that was bent.
 pub(crate) struct Pose {
     /// A number that nothing else has, also no earlier pose.
-    #[cfg_attr(not(feature = "gpu"), expect(dead_code))]
     pub id: u64,
     pub vertices: Vec<Vertex>,
     pub bounds: Bounds,

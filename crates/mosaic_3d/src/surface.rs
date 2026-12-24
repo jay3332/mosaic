@@ -129,6 +129,7 @@ impl Spot {
             .map_or([1.0; 4], |t| self.sample(t));
         let [r, g, b, _] = glow_texture.map(linear);
         let glow = m.glow * vec3(r, g, b);
+        let glass = m.cover == Cover::Glass;
         let mut clear = 1.0;
         let out = if m.plain {
             pixel(
@@ -139,6 +140,7 @@ impl Spot {
                 glow,
                 opacity,
                 true,
+                glass,
             )
         } else {
             let relief = m.textures.relief.as_ref().map(|t| self.sample(t));
@@ -151,12 +153,12 @@ impl Spot {
             // Metal lets nothing through.
             clear = 1.0 - surface.metal;
             let light = self.light(surface, lamps, frame, sheet, shadows);
-            pixel(light, glow * frame.view.exposure, opacity, false)
+            pixel(light, glow * frame.view.exposure, opacity, false, glass)
         };
         let rest = 1.0 - out[3];
         match m.cover {
             Cover::Add => {
-                let [r, g, b] = [out[0], out[1], out[2]].map(|v| v * opacity);
+                let [r, g, b, _] = out;
                 [[r, g, b, 0.0], [1.0; 4]]
             }
             Cover::Glass => {
@@ -275,5 +277,5 @@ pub(crate) fn background(
         diffuse: reflected(sheet, d, roughness) * (strength * frame.view.exposure),
         mirrored: Vec3::ZERO,
     };
-    pixel(light, Vec3::ZERO, 1.0, false)
+    pixel(light, Vec3::ZERO, 1.0, false, false)
 }

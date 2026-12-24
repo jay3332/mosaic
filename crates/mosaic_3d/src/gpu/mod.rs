@@ -190,7 +190,7 @@ pub struct GpuPainter {
     canvases: Vec<Kept<Canvas>>,
     /// The depths of all shadows, something that is painted on because something has to be, and their size.
     shadows: Option<(Texture, Texture, u32)>,
-    shadows_of: Option<(u64, Vec<Shadow>)>,
+    shadows_id: Option<u64>,
     stats: Stats,
 }
 
@@ -452,7 +452,7 @@ impl GpuPainter {
             device.free_texture(depth);
             device.free_texture(color);
         }
-        self.shadows_of = None;
+        self.shadows_id = None;
         self.frame = frame;
     }
 
@@ -474,7 +474,7 @@ impl GpuPainter {
         view.quality.samples = view.quality.samples.min(info.max_samples);
         let frame = Frame::new(scene, &view);
         self.stats = Stats::default();
-        self.make_shadows(device, scene.version(), &frame)?;
+        self.make_shadows(device, &frame)?;
         let sheet = self.sheet(device, &frame);
 
         let samples = frame.view.quality.samples;
@@ -835,21 +835,13 @@ impl GpuPainter {
     }
 
     /// Paints what all lights see, unless it is there already.
-    fn make_shadows(
-        &mut self,
-        device: &mut dyn Device,
-        version: u64,
-        frame: &Frame,
-    ) -> Result<(), Error> {
+    fn make_shadows(&mut self, device: &mut dyn Device, frame: &Frame) -> Result<(), Error> {
         if frame.shadows.is_empty() {
             return Ok(());
         }
         let size = frame.shadow_size;
-        let same = self
-            .shadows_of
-            .as_ref()
-            .is_some_and(|(v, s)| *v == version && *s == frame.shadows);
-        if same {
+        let id = Some(frame.shadows_id());
+        if self.shadows_id == id {
             return Ok(());
         }
         if self.shadows.is_none_or(|s| s.2 != size) {
@@ -950,7 +942,7 @@ impl GpuPainter {
             }
         }
         device.end();
-        self.shadows_of = Some((version, frame.shadows.clone()));
+        self.shadows_id = id;
         Ok(())
     }
 

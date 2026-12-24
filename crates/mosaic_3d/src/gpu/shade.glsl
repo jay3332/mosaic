@@ -337,10 +337,10 @@ vec3 screen(vec3 c, bool plain) {
     return vec3(to_srgb(c.x), to_srgb(c.y), to_srgb(c.z));
 }
 
-vec4 pixel_of(Shine light, vec3 glow, float opacity, bool plain) {
+vec4 pixel_of(Shine light, vec3 glow, float opacity, bool plain, bool glass) {
     vec3 whole = screen(light.diffuse + glow + light.mirrored, plain);
-    if (opacity >= 1.0) {
-        return vec4(whole, 1.0);
+    if (!glass || opacity >= 1.0) {
+        return vec4(whole * opacity, opacity);
     }
     vec3 c = whole * opacity + screen(light.mirrored, plain) * (1.0 - opacity);
     return vec4(c, max(opacity, largest(c)));

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mosaic_paint::Pixmap;
 
-use crate::frame::{Draw, Frame, Shadow};
+use crate::frame::{Draw, Frame};
 use crate::material::Cover;
 use crate::math::{Projection, Vec3, vec3};
 use crate::mesh::Vertex;
@@ -26,8 +26,8 @@ use crate::view::{Background, View};
 pub struct Painter {
     /// The depths of all shadows.
     depths: Vec<f32>,
-    /// For which scene and which shadows that is.
-    shadows_of: Option<(u64, Vec<Shadow>)>,
+    /// Which ones that are.
+    shadows_id: Option<u64>,
 }
 
 /// Where a triangle comes from.
@@ -128,15 +128,11 @@ impl Painter {
     /// The same with a number of threads. The result doesn't depend on it.
     pub fn paint_with(&mut self, scene: &mut Scene, view: &View, threads: usize) -> Pixmap {
         scene.update();
-        let version = scene.version();
         let frame = Frame::new(scene, view);
-        let same = self
-            .shadows_of
-            .as_ref()
-            .is_some_and(|(v, s)| *v == version && *s == frame.shadows);
-        if !same {
+        let id = Some(frame.shadows_id());
+        if self.shadows_id != id {
             self.shadows(&frame, threads);
-            self.shadows_of = Some((version, frame.shadows.clone()));
+            self.shadows_id = id;
         }
         let shadows = Shadows {
             shadows: &frame.shadows,
@@ -706,5 +702,35 @@ mod tests {
             println!("{:?}: {wrong} of {counted}", light.shape);
             assert!(counted > 1000 && wrong * 100 < counted, "{:?}", light.shape);
         }
+    }
+
+    #[test]
+    fn shadows_stay() {
+        use crate::particles::Particles;
+        let mut scene = scene();
+        scene.add(Light::sun(vec3(-1.0, -1.5, -0.6), 3.0), Vec3::ZERO);
+        let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
+        let mut view = View::new(8, 6, camera);
+        view.quality = Quality::LOW;
+        let mut painter = Painter::new();
+        let mut paint = |scene: &mut Scene| {
+            painter.paint(scene, &view);
+            painter.shadows_id
+        };
+        // Smoke that casts no shadow doesn't change those of others.
+        let smoke = Arc::new(Material {
+            casts_shadow: false,
+            ..Material::new(0xff_ffff)
+        });
+        let smoke = Arc::new(Particles::new(Arc::new(Mesh::panel(0.1, 0.1)), smoke));
+        let id = scene.add(Thing::Particles(smoke.clone(), 1.0), Place::ORIGIN);
+        let first = paint(&mut scene);
+        assert!(first.is_some());
+        scene.set_thing(id, Thing::Particles(smoke, 1.5));
+        assert_eq!(paint(&mut scene), first);
+        scene.set_place(id, Place::at(0.0, 0.1, 0.0));
+        assert_eq!(paint(&mut scene), first);
+        scene.add(thing(Mesh::sphere(0.2)), Place::at(0.5, 0.3, 0.0));
+        assert_ne!(paint(&mut scene), first);
     }
 }

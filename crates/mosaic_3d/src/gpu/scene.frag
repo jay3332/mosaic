@@ -71,7 +71,7 @@ void main() {
         Shine s;
         s.diffuse = color.rgb;
         s.mirrored = vec3(0.0);
-        result = pixel_of(s, light, opacity, true);
+        result = pixel_of(s, light, opacity, true, has(GLASS));
     } else {
         s_view = u[4].w != 0.0 ? normalize(-v_at) : -u[4].xyz;
         // The surface itself, towards the viewer.
@@ -136,10 +136,10 @@ void main() {
         }
         sum.diffuse *= u[5].w;
         sum.mirrored *= u[5].w;
-        result = pixel_of(sum, light * u[5].w, opacity, false);
+        result = pixel_of(sum, light * u[5].w, opacity, false, has(GLASS));
     }
     if (has(ADD)) {
-        result = vec4(result.rgb * opacity, 0.0);
+        result.a = 0.0;
     }
     if (has(GLASS)) {
 #ifdef TINT

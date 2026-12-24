@@ -3,6 +3,8 @@
 //!
 //! All positions are relative to the viewer, so that numbers stay exact far away from the origin.
 
+use std::hash::{DefaultHasher, Hasher};
+
 use crate::environment::Environment;
 use crate::material::{Cover, Material};
 use crate::math::{Bounds, Matrix, Projection, Vec3, exp2, log2, sin_cos, vec3};
@@ -168,7 +170,50 @@ impl Item {
     }
 }
 
+/// Counts numbers as parts of what a hash is made of.
+fn count(h: &mut DefaultHasher, numbers: &[f32]) {
+    for v in numbers {
+        h.write_u32(v.to_bits());
+    }
+}
+
 impl<'a> Frame<'a> {
+    /// A number that stays the same as long as all shadows do, so that they needn't be painted again.
+    pub fn shadows_id(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        h.write_u32(self.shadow_size);
+        for (s, casters) in self.shadows.iter().zip(&self.casters) {
+            for row in [s.right, s.up, s.ahead, s.scale, s.tile] {
+                count(&mut h, &row);
+            }
+            h.write_usize(casters.len());
+            for d in casters {
+                h.write_u64(d.mesh.id());
+                h.write_u64(d.pose.map_or(0, |p| p.id));
+                for row in d.world.rows() {
+                    count(&mut h, &row);
+                }
+                let m = d.material;
+                if m.cover == Cover::Whole {
+                    continue;
+                }
+                let least = if let Cover::Cut(least) = m.cover {
+                    least
+                } else {
+                    -1.0
+                };
+                count(&mut h, &[least, m.color[3] * d.color[3]]);
+                if let Some(t) = &m.textures.color {
+                    h.write_u64(t.texture.id());
+                    count(&mut h, t.rows.as_flattened());
+                    let has = [t.second, m.textures.color_has_occlusion];
+                    h.write(&has.map(u8::from));
+                }
+            }
+        }
+        h.finish()
+    }
+
     /// For a scene that is up to date.
     pub fn new(scene: &'a Scene, view: &View) -> Self {
         let view = View {

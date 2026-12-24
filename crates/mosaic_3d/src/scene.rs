@@ -9,6 +9,7 @@ use crate::material::Material;
 use crate::math::{Bounds, Matrix, Place, Turn, Vec3};
 use crate::mesh::{Mesh, Vertex, new_id};
 use crate::model::{Model, Playing, Pose};
+use crate::particles::{Bearing, Particles};
 use crate::view::View;
 
 /// The name of an object. Those that were removed are never used again.
@@ -31,6 +32,8 @@ pub enum Thing {
     Light(Light),
     /// A model, and which of its clips it shows.
     Model(Arc<Model>, Vec<Playing>),
+    /// Many small things that move, and how many seconds ago the first of them appeared. Rays go through them.
+    Particles(Arc<Particles>, f64),
 }
 
 /// The same mesh in many places. This is much faster than an object for each of them.
@@ -85,6 +88,8 @@ pub(crate) struct Item {
     pub stamps: Option<Arc<[Stamp]>>,
     /// Whether these always show their front to the viewer.
     pub facing: bool,
+    /// Whether rays go through it.
+    passable: bool,
 }
 
 impl Item {
@@ -442,7 +447,8 @@ impl Scene {
         let mut best: Option<Hit> = None;
         for item in self.items() {
             let farthest = best.map_or(f32::INFINITY, |h| h.distance);
-            if item.material.color[3] <= 0.0 || !world.meets(&item.bounds, farthest) {
+            let passable = item.passable || item.material.color[3] <= 0.0;
+            if passable || !world.meets(&item.bounds, farthest) {
                 continue;
             }
             best = item.hit(&ray, farthest).or(best);
@@ -587,6 +593,7 @@ impl Object {
             bounds: Bounds::EMPTY,
             stamps: None,
             facing: false,
+            passable: false,
         };
         match &self.thing {
             Thing::Group => {}
@@ -596,6 +603,12 @@ impl Object {
                 stamps: Some(many.places.iter().map(|(p, c)| (p.matrix(), *c)).collect()),
                 facing: many.facing,
                 ..item(&many.mesh, &many.material)
+            }),
+            Thing::Particles(particles, time) => self.items.push(Item {
+                stamps: Some(particles.at(*time).into()),
+                facing: particles.bearing == Bearing::Facing,
+                passable: true,
+                ..item(&particles.mesh, &particles.material)
             }),
             Thing::Model(model, playing) => {
                 let stance = model.stance(playing);

@@ -409,14 +409,15 @@ pub(crate) fn tone(c: Vec3) -> Vec3 {
 }
 
 /// The pixel for light, as red, green, blue and opacity from 0 to 1, multiplied with the opacity.
-pub(crate) fn pixel(light: Shine, glow: Vec3, opacity: f32, plain: bool) -> [f32; 4] {
+pub(crate) fn pixel(light: Shine, glow: Vec3, opacity: f32, plain: bool, glass: bool) -> [f32; 4] {
     let screen = |c: Vec3| {
         let c = if plain { c } else { tone(c.max(Vec3::ZERO)) };
         c.array().map(|v| to_srgb(v.clamp(0.0, 1.0)))
     };
     let whole = screen(light.diffuse + glow + light.mirrored);
-    if opacity >= 1.0 {
-        return [whole[0], whole[1], whole[2], 1.0];
+    if !glass || opacity >= 1.0 {
+        let [r, g, b] = whole.map(|v| v * opacity);
+        return [r, g, b, opacity];
     }
     // What is mirrored is there as if nothing were transparent.
     let mirrored = screen(light.mirrored);
@@ -626,15 +627,13 @@ mod tests {
             assert!(v >= last && v <= 1.0);
             last = v;
         }
-        let p = pixel(
-            Shine {
-                diffuse: Vec3::splat(0.5),
-                mirrored: Vec3::splat(0.9),
-            },
-            Vec3::ZERO,
-            0.0,
-            false,
-        );
+        // Reflections stay on glass that is clear, but not on what isn't there.
+        let light = Shine {
+            diffuse: Vec3::splat(0.5),
+            mirrored: Vec3::splat(0.9),
+        };
+        let p = pixel(light, Vec3::ZERO, 0.0, false, true);
         assert!(p[0] > 0.8 && p[3] >= p[0]);
+        assert_eq!(pixel(light, Vec3::ZERO, 0.0, false, false), [0.0; 4]);
     }
 }

@@ -21,6 +21,22 @@ impl Picture {
     /// The most pixels to a side: what every graphics device can use.
     pub const LARGEST: u32 = 4096;
 
+    /// A white spot that gets less towards its edge, `size` pixels wide and high: for particles.
+    pub fn spot(size: u32) -> Self {
+        let size = size.clamp(1, Self::LARGEST);
+        let to = |v: u32| (v as f32 + 0.5) / size as f32 * 2.0 - 1.0;
+        let pixels = pixels((size, size), |x, y| {
+            let (x, y) = (to(x), to(y));
+            let k = (1.0 - x * x - y * y).max(0.0);
+            [255, 255, 255, byte(k * k * (3.0 - 2.0 * k))]
+        });
+        Self {
+            width: size,
+            height: size,
+            pixels,
+        }
+    }
+
     fn check(&self) -> Result<(), Error> {
         let count = u64::from(self.width) * u64::from(self.height);
         if count == 0 || count != self.pixels.len() as u64 {

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use mosaic_3d::math::sin_cos;
 use mosaic_3d::*;
 
 fn mesh(mesh: Mesh, material: Material) -> Thing {
@@ -172,7 +173,7 @@ pub fn covers() -> (Scene, View) {
         mesh(
             Mesh::sphere(0.8),
             Material {
-                cover: Cover::Partly,
+                cover: Cover::Glass,
                 roughness: 0.0,
                 color: Material::srgb(0xb0_e0ff, 0.25),
                 ..Material::default()
@@ -241,8 +242,161 @@ pub fn covers() -> (Scene, View) {
     (scene, view)
 }
 
+/// What moves: an arm of two bones, and particles of three kinds.
+pub fn moving() -> (Scene, View) {
+    let mut scene = Scene::new();
+    scene.set_environment(Some(Environment::studio()), 0.6, 0.0);
+    scene.add(
+        mesh(Mesh::plane(9.0, 9.0), Material::new(0x3c_4450)),
+        Place::ORIGIN,
+    );
+    // A tube whose upper half hangs on a second bone, with many rings, so that it bends.
+    let rings = 16;
+    let around = 24;
+    let mut parts = Parts::default();
+    for i in 0..=rings {
+        for j in 0..around {
+            let (sin, cos) = sin_cos(f64::from(j) * 360.0 / f64::from(around));
+            let y = f64::from(i) / f64::from(rings) * 2.4;
+            let (x, z) = (sin as f32 * 0.35, cos as f32 * 0.35);
+            parts.positions.push(vec3(x, y as f32, z));
+            let share = ((y as f32 - 0.9) / 0.6).clamp(0.0, 1.0);
+            parts.bones.push(Bones {
+                bones: [0, 1, 0, 0],
+                shares: [1.0 - share, share, 0.0, 0.0],
+            });
+            if i < rings {
+                let at = |i: i32, j: i32| (i * around + j % around) as u32;
+                let (a, b) = (at(i, j), at(i, j + 1));
+                let (c, d) = (at(i + 1, j), at(i + 1, j + 1));
+                parts.indices.extend([a, b, d, a, d, c]);
+            }
+        }
+    }
+    parts.smooth();
+    let mut paint = Material::new(0xe8_a030);
+    paint.both_sides = true;
+    let part = (Arc::new(Mesh::new(parts).unwrap()), Arc::new(paint));
+    let bone = |parent, y| Node {
+        parent,
+        place: Place::at(0.0, y, 0.0),
+        ..Node::default()
+    };
+    let nodes = vec![
+        Node {
+            parts: vec![part],
+            skin: Some(0),
+            ..Node::default()
+        },
+        bone(None, 0.0),
+        bone(Some(1), 1.2),
+    ];
+    let back = [0.0, -1.2].map(|y| Place::at(0.0, y, 0.0).matrix());
+    let skin = Skin {
+        bones: vec![1, 2],
+        back: back.to_vec(),
+    };
+    let nod = Channel {
+        node: 2,
+        change: Change::Turn,
+        between: Between::Straight,
+        times: vec![0.0, 1.0],
+        values: [Turn::NONE.0, Turn::z(-80.0).0].concat(),
+    };
+    let clip = Clip {
+        name: "nod".into(),
+        channels: vec![nod],
+    };
+    let arm = Model::new(nodes, vec![skin], vec![clip]).unwrap();
+    let thing = Thing::Model(Arc::new(arm), vec![Playing::new(0, 0.8)]);
+    scene.add(thing, Place::ORIGIN);
+
+    let spot = Picture::spot(32);
+    let spot = Pictures {
+        color: Some(&spot),
+        ..Pictures::default()
+    };
+    let spot = Textures::pack(&spot, false, Look::default()).unwrap();
+    let soft = |color: u32, cover: Cover| {
+        Arc::new(Material {
+            cover,
+            plain: cover == Cover::Add,
+            casts_shadow: false,
+            textures: spot.clone(),
+            ..Material::new(color)
+        })
+    };
+    let fire = Particles {
+        rate: 160.0,
+        life: [0.5, 1.1],
+        source: Source::Disc(0.3),
+        spread: 12.0,
+        speed: [0.8, 1.6],
+        pull: vec3(0.0, 1.2, 0.0),
+        sizes: vec![0.35, 0.6, 0.15],
+        uneven: 0.4,
+        colors: vec![
+            [1.0, 0.55, 0.15, 0.0],
+            [1.0, 0.35, 0.06, 0.35],
+            [0.8, 0.08, 0.01, 0.0],
+        ],
+        ..Particles::new(Arc::new(Mesh::panel(1.0, 1.0)), soft(0xff_ffff, Cover::Add))
+    };
+    scene.add(Thing::Particles(Arc::new(fire), 5.0), vec3(-2.0, 0.1, 0.0));
+    let smoke = Particles {
+        rate: 24.0,
+        life: [2.0, 3.0],
+        spread: 25.0,
+        speed: [0.6, 1.2],
+        pull: vec3(0.6, 0.3, 0.0),
+        drag: 0.6,
+        spin: [-40.0, 40.0],
+        sizes: vec![0.3, 1.0],
+        colors: vec![[1.0, 1.0, 1.0, 0.5], [1.0, 1.0, 1.0, 0.0]],
+        ..Particles::new(
+            Arc::new(Mesh::panel(1.0, 1.0)),
+            soft(0x90_949c, Cover::Partly),
+        )
+    };
+    scene.add(Thing::Particles(Arc::new(smoke), 9.0), vec3(-2.0, 1.0, 0.0));
+    let paper = Material {
+        both_sides: true,
+        ..Material::new(0xff_ffff)
+    };
+    let confetti = Particles {
+        rate: 4000.0,
+        during: 0.05,
+        life: [4.0, 5.0],
+        spread: 35.0,
+        speed: [5.0, 9.0],
+        pull: vec3(0.0, -5.0, 0.0),
+        drag: 1.6,
+        bearing: Bearing::Any,
+        spin: [-500.0, 500.0],
+        colors: Vec::new(),
+        tints: [0xf0_4060, 0x30_90f0, 0xf8_c030, 0x40_c080]
+            .map(|c| Material::srgb(c, 1.0))
+            .to_vec(),
+        ..Particles::new(Arc::new(Mesh::panel(0.1, 0.06)), Arc::new(paper))
+    };
+    scene.add(
+        Thing::Particles(Arc::new(confetti), 0.9),
+        vec3(1.9, 0.0, 0.0),
+    );
+    scene.add(Light::sun(vec3(-0.5, -1.0, -0.6), 2.5), Place::ORIGIN);
+    let camera = Camera::looking(vec3(0.0, 2.4, 7.0), vec3(0.0, 1.5, 0.0));
+    let mut view = View::new(960, 600, camera);
+    view.background = Background::Color([0.10, 0.12, 0.16, 1.0]);
+    (scene, view)
+}
+
 /// A function that makes a scene.
 pub type Make = fn() -> (Scene, View);
 
 /// All of them, with their names.
-pub const ALL: [(&str, Make); 3] = [("balls", balls), ("lights", lights), ("covers", covers)];
+pub const ALL: [(&str, Make); 4] = [
+    ("balls", balls),
+    ("lights", lights),
+    ("covers", covers),
+    ("moving", moving),
+];

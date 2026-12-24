@@ -11,5 +11,5 @@ void main() {
     Shine s;
     s.diffuse = reflected(turned(normalize(d), u[5].yz), u[0].w) * (u[5].x * u[5].w);
     s.mirrored = vec3(0.0);
-    result = pixel_of(s, vec3(0.0), 1.0, false);
+    result = pixel_of(s, vec3(0.0), 1.0, false, false);
 }
