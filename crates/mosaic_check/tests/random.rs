@@ -8,7 +8,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Mutex;
 
-use common::{apply, project, sound};
+use common::{apply, project, same_with_less, sound};
 use mosaic_base::Diagnostic;
 use mosaic_check::check;
 
@@ -163,6 +163,9 @@ fn nothing_makes_it_fail() {
 fn examine(text: &str) -> Option<String> {
     let project = project(text);
     let checked = check(&project);
+    if let Err(problem) = same_with_less(&project, &checked) {
+        return Some(problem);
+    }
     let sources = project.sources();
     for d in &checked.diagnostics {
         let spans = std::iter::once(d.span)
