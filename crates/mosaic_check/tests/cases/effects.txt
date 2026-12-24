@@ -15,10 +15,35 @@ func d() -> string = random.id()
 func a(n: int) -> int needs { random } = n
 func b(n: int) -> int needs { random, clock } { print(random.id()); return n }
 func c(n: int) -> int needs { } = n
+func d(name: string) needs { clock } { print(name) }
+func e(save: () -> void) needs { clock } { save() }
+func f(n: int) -> int
+  needs { random } { return n }
+func g(n: int) -> int needs { random, /* for later */ clock } = n
+func h(n: int) -> int needs { random /* for later */ } = n
+component I {
+  state n = 0
+  func add() needs { clock } { n += 1 }
+  Text("$n", on click => add())
+}
 >> warning needs.unused 1:31 `random`: `a` doesn't use `random`
->>   fix (certain): remove `random`: 1:31 `random` -> ``
+>>   fix (certain): remove `random`: 1:22 ` needs { random }` -> ``
 >> warning needs.unused 2:39 `clock`: `b` doesn't use `clock`
 >>   fix (certain): remove `clock`: 2:37 `, clock` -> ``
+>> warning needs.unused 4:30 `clock`: `d` doesn't use `clock`
+>>   fix (certain): remove `clock`: 4:21 ` needs { clock }` -> ``
+>> warning needs.unused 5:34 `clock`: `e` doesn't use `clock`
+>>   fix (certain): remove `clock`: 5:34 `clock` -> ``
+>> warning needs.unused 7:11 `random`: `f` doesn't use `random`
+>>   fix (certain): remove `random`: 6:22 `…` -> ``
+>> warning needs.unused 8:31 `random`: `g` doesn't use `random`
+>>   fix (certain): remove `random`: 8:31 `random, /* for later */ ` -> ``
+>> warning needs.unused 8:55 `clock`: `g` doesn't use `clock`
+>>   fix (certain): remove `clock`: 8:37 `, /* for later */ clock` -> ``
+>> warning needs.unused 9:31 `random`: `h` doesn't use `random`
+>>   fix (certain): remove `random`: 9:31 `random` -> ``
+>> warning needs.unused 12:22 `clock`: `add` doesn't use `clock`
+>>   fix (certain): remove `clock`: 12:13 ` needs { clock }` -> ``
 
 ## unknown needs
 func a() needs { randm } { }
