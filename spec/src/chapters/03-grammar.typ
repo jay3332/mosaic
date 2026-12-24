@@ -282,7 +282,7 @@ Draw        = "draw" <same-line> name (<same-line> Params)? "{"
                 (";" | Func | Spec)* "}"
 
 Gesture     = "gesture" <same-line> name (<same-line> Params)? "{"
-                (";" | Event | State | Computed | Func | Phase)* "}"
+                (";" | Event | State | Computed | Consume | Func | Phase)* "}"
 Phase       = "when" <same-line> name "{" (";" | Handler)* "}"
 
 Platform    = "platform" <same-line> name "{"

@@ -209,6 +209,7 @@ impl Parser<'_> {
                 MemberKind::Event { .. }
                 | MemberKind::State(_)
                 | MemberKind::Computed { .. }
+                | MemberKind::Consume(_)
                 | MemberKind::Func(_),
             )
             | (Owner::Platform, MemberKind::Property(_) | MemberKind::Event { .. }) => return,
@@ -226,7 +227,7 @@ impl Parser<'_> {
             ),
             (Owner::Gesture, _) => (
                 "this belongs in a component",
-                "A gesture has `event`, `state`, `computed`, `func` and `when`.",
+                "A gesture has `event`, `state`, `computed`, `consume`, `func` and `when`.",
             ),
             (Owner::Platform, _) => (
                 "this belongs in a component",

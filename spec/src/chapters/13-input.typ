@@ -256,7 +256,7 @@ When a view gets the focus by a key or from code, every `Scroll` around it moves
 A #term[gesture] is a machine that turns input into events. `use G(…)` in the arguments of a view attaches it. Its arguments and handlers are written as in a call of a component.
 
 Each view that is made gets a gesture of its own, with its own state. It lives as long as the view. Parameters have the values of the last update.
-`state`, `computed` and `func` mean the same as in a component, and events are called in the same way (#sec("components-events")).
+`state`, `computed`, `consume` and `func` mean the same as in a component, and events are called in the same way (#sec("components-events")). `consume` finds the contexts and services that a component in the place of the view would find.
 
 *Phases.* `when name { … }` declares a #term[phase]. A gesture is always in exactly one, and starts in the first one that is written. In the block are the handlers that count in this phase.
 They can be for `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`. For the rules above, the view has a handler for an event if one of its gestures has one in the phase that it is in. A `key` that is used by one handler of the view isn't offered to the next.
@@ -315,4 +315,3 @@ gesture Swipe(threshold: px = 48px) {
 }
 ```]
 
-#open[The design says that a claimed press belongs to the gesture alone, while its description of the runtime gives the press to the view of the gesture. The first is taken here: the view's own `pointer_move` handler gets nothing after a claim. The design also doesn't say what a claim does to views that `pointer_down` hasn't reached yet, or what a cancelled finger does to a gesture that has claimed another one.]

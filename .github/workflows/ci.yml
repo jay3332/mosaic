@@ -17,7 +17,7 @@ env:
   CARGO_INCREMENTAL: 0
   RUSTFLAGS: -D warnings
   # The parts that are finished. The others join as they are, until this can be `--workspace`.
-  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_shell
+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_shell
 
 jobs:
   lint:
@@ -50,6 +50,31 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils \
             sway swaybg grim labwc weston wl-clipboard dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n
       - run: cargo test $PARTS --no-fail-fast
+      # The tests check pictures by machine. This is for people to look at.
+      - if: matrix.os == 'macos-latest'
+        run: |
+          mkdir screen
+          PROBE_SECONDS=3 PROBE_ANIMATE=1 PROBE_LOG_FRAMES=1 PROBE_SAVE=screen/drawn.png cargo run -p mosaic_shell --example probe > screen/probe.log &
+          sleep 2; screencapture -x screen/screen.png || true; wait
+      - if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force screen | Out-Null
+          $env:PROBE_SECONDS = 4; $env:PROBE_ANIMATE = 1; $env:PROBE_LOG_FRAMES = 1; $env:PROBE_SAVE = "screen/drawn.png"
+          $probe = Start-Process cargo -ArgumentList "run -p mosaic_shell --example probe" -RedirectStandardOutput screen/probe.log -PassThru -NoNewWindow
+          Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          $picture.Save("$pwd/screen/screen.png")
+          $probe.WaitForExit()
+      - if: always() && runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-${{ matrix.os }}
+          path: screen
+          if-no-files-found: ignore
 
   c-runtime:
     name: C runtime on ${{ matrix.os }}

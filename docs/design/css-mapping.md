@@ -43,15 +43,22 @@ The class of a container must be on the parent element of its children's element
 .fit > .m { --col: 1 / -1; }
 .grid:not(.fit) > .m { --col: initial; }
 
-/* Views of two elements: a grid with `.fit` columns and limits, text that is cut, and scrolls. */
+/* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
+
+/* Scrolls: what scrolls, S…, is a plain block around the container of the children, X Y Z. `.scroll` is an element around both. */
+.Sy { overflow: hidden auto; }
+.Sx { overflow: auto hidden; }
+.Sb { overflow: auto; }
+.Y { --base: 0px; }
+.Sy > .Y.fy { min-height: 100%; }
+.Sx > .X { width: max-content; min-width: 100%; height: 100%; }
+.Sb > .Z { width: max-content; min-width: 100%; }
+.X { align-items: stretch; }
 .scroll { display: flex; }
 .scroll.cut { display: grid; grid-template-rows: 100%; }
 .scroll > * { flex: 1 1 auto; }
-.Sy { overflow: hidden auto; }
-.Sx { overflow: auto hidden; align-items: stretch; }
-.Sb { overflow: auto; }
 
 /* `align_self`. */
 .R > .as { align-self: var(--ay); }
@@ -68,9 +75,12 @@ The class of a container must be on the parent element of its children's element
 .C > .fx, .B > .fx { width: 100%; }
 .C > .hx, .B > .hx { width: fit-content; }
 
+.R > .Sy:not(.w), .R > .Sy.fl { min-width: min-content; }
+
 /* Heights. */
 .hy { height: fit-content; }
-.C > .fy { flex: var(--fy) 1 0%; }
+.C > .fy { flex: var(--fy) 1 var(--base, 0%); }
+.R > .hy, .hy:not(.fl), .Sy.Y, .L { --base: 0%; }
 .R > .fy { align-self: stretch; }
 .B > .fy { height: 100%; }
 .R > .st, .B > .st:not(.fl) { align-self: stretch; }
@@ -82,23 +92,23 @@ The class of a container must be on the parent element of its children's element
 
 /* `fill`. */
 .R > .fl { flex: var(--fl) 1 0%; width: auto !important; }
-.C > .fl { flex: var(--fl) 1 0%; height: auto !important; }
+.C > .fl { flex: var(--fl) 1 var(--base, 0%); height: auto !important; }
 .B > .fl { width: 100% !important; height: 100% !important; }
 
 /* Scrolls, and what holds them, shrink. */
 .C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: 0; }
-.Sy > .s:not(.h, .ratio), .Sy > .s.fl { flex-shrink: 0; min-height: auto; }
+.Y > .s:not(.h, .ratio), .Y > .s.fl { flex-shrink: 0; min-height: auto; }
 
 /* Content of scrolls is never narrower than it wants to be along the axis. */
-.Sx > .m { flex-shrink: 0; }
-.Sx > .fx, .Sx > .fl { min-width: max-content; }
-.Sb > .m:not(.w, .L) { min-width: max-content; }
+.X > .m { flex-shrink: 0; }
+.X > .fx, .X > .fl { min-width: max-content; }
+.Z > .m:not(.w, .L) { min-width: max-content; }
 
 /* Pictures. */
 .pic { min-width: 0; max-width: 100%; }
 .pic.w { max-width: none; }
 .R > .pic.fl, .B > .pic.fl { max-width: 100%; }
-.Sx > .pic.m, .Sb > .pic.m { max-width: none; }
+.X > .pic.m, .Z > .pic.m { max-width: none; }
 .cover, .C > .pic.fl, .B > .pic.fl { contain: size; }
 .C > .pic.fl:not(.w, .icon), .C > .pic.fl.wr:not(.icon) { width: 100% !important; }
 .icon { contain: size; contain-intrinsic-size: var(--icon); }

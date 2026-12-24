@@ -540,7 +540,7 @@ pub struct Gesture {
     pub name: Ident,
     /// Parameters.
     pub params: Vec<Param>,
-    /// `event`, `state` and `func` members.
+    /// `event`, `state`, `computed`, `consume` and `func` members.
     pub members: Vec<Member>,
     /// `when name { on … }`, the first being where it starts.
     pub phases: Vec<Phase>,
