@@ -103,6 +103,20 @@ test('exit: what is made and removed before anybody sees it does not exit', () =
   });
   same(stage.querySelectorAll('p').length, 0);
 });
+test('exit: a list that changes twice in one turn: each view goes from where it was seen, and one that was never seen does not exit', async () => {
+  let items = ['a', 'b', 'c'], then, o;
+  const stage = page('<div></div>', p => {
+    o = p;
+    const r = m.spot(o, undefined, o._n, (b, v) => { b._n = document.createElement('p'), b._n.style.height = '20px', b._n.textContent = v, b._n._exit = fade, b._u = () => {} }, 0, v => v);
+    m.eachKeyed(r, items, 0), o._u = d => { m.eachKeyed(r, items, d), mark(q, d) };
+    // The list has changed when this instance is reached, so this changes it again.
+    const q = m.child(o);
+    q._u = () => {}, m.watch(q, () => items, () => { if (then) items = then, then = undefined, mark(o, 1) });
+  }), change = (first, second) => turn(() => { items = first, then = second, mark(o, 1) });
+  const seen = () => Array.from(stage.querySelectorAll('p'), p => p.textContent + (p.getBoundingClientRect().top - stage.getBoundingClientRect().top) + (p.inert ? ' goes' : '')).sort();
+  await frames(3), change(['b', 'c'], ['c']), same(seen(), ['a0 goes', 'b20 goes', 'c0']), finish(), await frames();
+  change(['x', 'c'], ['c']), same(seen(), ['c0']), change(['x', 'c'], ['x']), same(seen(), ['c0 goes', 'x0']), finish();
+});
 test('exit: several nodes, of which some stay, and one that comes back takes over the one it was', async () => {
   let o, shown = true;
   const stage = page('<div style="display:flex;flex-direction:column"><!></div>', p => {

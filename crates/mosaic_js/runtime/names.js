@@ -41,6 +41,7 @@ export const parts = {
   GROUP: '`focus_group`',
   FIELD: '`submit`',
   LIMIT: '`max_length`',
+  LONG: 'JSON that integers are read from (`readInt`, `readInt64`)',
   STEPS: '`increment`, `decrement`',
   DRAG: '`drag`',
   CLAIM: 'gestures that call `claim`',

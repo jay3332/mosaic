@@ -71,7 +71,7 @@ export const playEnters = () => {
 
 /**
  * Before the first change in this turn: which parents were looked at, by their `children`, and the place and size of each view in them that may leave, and its
- * look if that is changing. Finding these out later, one by one, would lay out the page each time.
+ * look if that is changing. Other changes move them, and finding this out later, one by one, would lay out the page each time.
  */
 export const leavers = new Map;
 /** Called before blocks go. */

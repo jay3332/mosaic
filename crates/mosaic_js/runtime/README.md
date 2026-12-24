@@ -195,7 +195,21 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 
 `stop(code, message)` ends the program with an exception that nothing catches; after it no turn runs. `at(list, i)` checks an index, `item(list, i)` reads.
 
-*JSON.* Per type a function that writes and one that reads, as in `examples/todo/app.js`: `writeTodo`, `readTodo`, and `decode(text, readTodo)`, which gives a `Result`.
+*JSON.* Per type a function that writes and one that reads `(v, path)`, as in `examples/todo/app.js`: `writeTodo`, `readTodo`, and `decode(text, readTodo)`, which gives a `Result`. `tests/value.node.mjs` has them for every kind of type.
+
+| Mosaic | Writes | Reads |
+|---|---|---|
+| `bool` | `'' + v` | `expect(v, path, false)` |
+| `int` and smaller; 64 bits | `'' + v` | `readInt(v, path, 0, 255)`; `readInt64(v, path, 0n, 255n)` |
+| `float`, dimensions | `writeNumber` | `readNumber`, with `Math.fround` for `float32` |
+| `string`, `char`, `Color` | `writeText(v)`, of `String.fromCodePoint(v)`, of `hex(v)` | `readString`, `readChar`, `parseColor(readString(v, path)) ?? bad(path, '…')` |
+| `T?` | `v === undefined ? 'null' : …` | `readOptional(read)` |
+| tuple; `List`, `Set` | `'[' + … + ']'`; `writeList(v, write)` | `readPart(v, path, 0, read)`; `readList(v, path, read)` |
+| `Map` | `writeMap(v, write, nameOfKey)` | `readMap(v, path, read, readKey)`; keys that are text need neither |
+| struct | text, or `writeFields('"a":' + …, v.$b !== undefined && '"b":' + …)` if fields can be `none` | `readFields(v, path, [['a', readA], ['b', readB, () => other]])`, a list of values. `other` is the default, or `() => undefined` for an optional |
+| enum | the name, or `'{"name":' + … + '}'` | `readCase(v, path, names)`; `readVariant(v, path, names, [, readSecond])` with a function for each case that has parts |
+
+A refinement type reads its base and then checks: `bad(path, message)` gives up. `encode` with `pretty` is `pretty(text)`. For a type that can contain itself it is `limited(text)`, which stops the program at more than 1,000 levels.
 
 ## 6. Ownership
 
@@ -398,6 +412,7 @@ const r0 = spot(o, undefined, n0, [b => {
 
 - `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; layers are placed again at the end of each turn, when their size or that of the window changes, and before each frame while one is open that is attached to a view, so also while something scrolls or moves.
 - `_dismiss` is `undefined` without a handler. The program decides: a layer that it doesn't close stays, whatever the browser would do.
+- A press on the parent counts as outside if the layer is modal, in the window, or at `.pointer`.
 - `hover_only`: `const r = hint(o, n0, b => …)` instead of a place, and `choose(r, r._v, d)` to update it.
 - Its enter and exit are like those of other views, also the scrim's. `data-flipped` is there while it is on the other side of its anchor.
 - When it is removed while it has the focus, that goes back to where it was before, if that is still there.
@@ -472,34 +487,34 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 
 | Part | Bytes |
 |---|---|
-| instances and turns | 160, besides what `counter` has |
-| blocks | 620 |
-| tasks | 410 |
-| `watch`, `async computed` | 90 |
-| contexts, services, theme | 570 |
-| events, gestures, drag | 1,840 |
+| instances and turns | 140, besides what `counter` has |
+| blocks | 530 |
+| tasks | 420 |
+| `watch`, `async computed` | 110 |
+| contexts, services, theme | 540 |
+| events, gestures, drag | 1,870 |
 | focus and keys | 770 |
-| text fields | 360 |
-| layers | 650 |
-| scroll, sizes, lazy lists | 1,220 |
-| motion | 490 |
-| links and router | 440 |
-| `layout` | 590 |
-| canvas | 1,240 |
-| platform services | 1,270 |
+| text fields | 320 |
+| layers | 640 |
+| scroll, sizes, lazy lists | 1,180 |
+| motion | 460 |
+| links and router | 410 |
+| `layout` | 570 |
+| canvas | 1,360 |
+| platform services | 1,290 |
 | numbers | 820 |
-| colors | 1,060 |
-| JSON | 640 |
-| text | 340 |
-| ownership, maps with other keys | 460 |
+| colors | 1,120 |
+| JSON, with integers of all sizes | 1,150 |
+| text | 370 |
+| ownership, maps with other keys | 420 |
 
-What several modules use counts for none of them. Everything together is 19.8 kB. Without the canvas and the functions of numbers, colors, JSON and text it is 15.2 kB.
-`hello` has no JavaScript, `counter` 570 bytes of it with the program itself, `rows` 2,350, `todo` 10,170.
+What several modules use counts for none of them. Everything together is 20.5 kB. Without the canvas and the functions of numbers, colors, JSON and text it is 15.3 kB.
+`hello` has no JavaScript, `counter` 570 bytes of it with the program itself, `rows` 2,350, `todo` 10,550.
 
 - The fastest update is one that finds nothing to do. `each` and `eachKeyed` compare every item by identity, which for 1,000 rows takes 2 µs, but 50 the first time, before the browser has compiled it.
 - Clearing a place that is everything in its element is one operation, unless something in it has an exit.
 - `eachKeyed` with one item moved, added or removed makes a `Map` of the changed range only. A swap of the second and the last but one makes one for everything in between.
 - `memo` costs more than it saves for anything that isn't a loop.
 - What an element that scrolls contains is one element, and the one that scrolls is no flex container (CSS.md). This saved more time than everything else.
-- `animate` in a list reads the place of each of its elements before and after a change, and makes the browser lay out twice instead of once. `enter` and `exit` with `collapse` add one more. So a list of thousands of elements should not have it.
+- `animate` in a list reads the place of each of its elements before and after a change, and makes the browser lay out twice instead of once. `enter` and `exit` with `collapse` add one more. Before every change to a list, `exit` reads the place and size of each element that has it, and not only of those that go, because the list can change again in the same turn. So a list of thousands of elements should have neither.
 - An element with `container-type` makes `focus()` and removing the element that has the focus wait for layout.

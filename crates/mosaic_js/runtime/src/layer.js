@@ -10,8 +10,10 @@ import { sizeOf } from './scroll.js';
 export const layers = [];
 /** What makes layers follow their own size, and views that they are beside, however those move. */
 export const placing = { _sizes: undefined, _runs: false };
+/** Whether a layer is beside its parent, and not in the window or where the pointer was. */
+export const isBeside = ({ _anchor: anchor }) => anchor > 6 && anchor < 14;
 export const placeAll = () => {
-  if (placing._runs = layers.some(el => el._layer._anchor > 6)) placeLayers(), requestAnimationFrame(placeAll);
+  if (placing._runs = layers.some(el => isBeside(el._layer))) placeLayers(), requestAnimationFrame(placeAll);
 };
 /**
  * Shows a new layer. `at` is `{ _anchor, _gap, _modal, _dismiss }`: numbers of the std's `Anchor` and px. The program changes it when they change.
@@ -72,13 +74,13 @@ export const onPointed = e => {
   pointed._target = e.target;
   pointed._at = { x: e.clientX, y: e.clientY };
 };
-/** For `click` on the document, in the capture phase: closes layers that the press and the click were outside of. What a layer is attached to counts as inside. */
+/** For `click` on the document, in the capture phase: closes layers that the press and the click were outside of. What a layer is beside counts as inside, unless that is modal. */
 export const onClickOutside = e => {
   if (!e.detail) return;
   if (press._over) return;                                      //?PRESS
   let closed = false;
   for (const el of layers.slice().reverse()) {
-    const { _dismiss: dismiss, _modal: modal } = el._layer, home = modal ? el : el.parentNode;
+    const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
     if (within(home, e.target, e.clientX, e.clientY) || within(home, pointed._target, pointed._at.x, pointed._at.y) || modal && closed) break;
     if (dismiss) turn(dismiss), closed = true;
     if (modal) break;
@@ -98,8 +100,9 @@ export const placeLayer = el => {
   };
   let { left, right, top, bottom, width, height } = el.parentNode.getBoundingClientRect(), flipped = false;
   // Percentages are of the parent, or else of what the style sheet says.
-  set('--aw', anchor > 6 && anchor < 14 ? width + 'px' : '');
-  set('--ah', anchor > 6 && anchor < 14 ? height + 'px' : '');
+  const beside = isBeside(el._layer);
+  set('--aw', beside ? width + 'px' : '');
+  set('--ah', beside ? height + 'px' : '');
   const [wide, tall] = sizeOf(el);
   if (anchor === 14) left = right = point.x, top = bottom = point.y;
   if (isMirrored()) [left, right] = [w - right, w - left];

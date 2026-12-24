@@ -56,6 +56,14 @@ test('dismiss: Escape, a press outside, and not one inside or on what it is atta
   await input('click', 700, 500), await frames(), same([taken(), m.layers.length], [['dismiss'], 0]);
   await input('press', 'Escape'), same(taken(), []);
 });
+test('dismiss: what a layer is attached to is outside when it is in the window or where the pointer was, or modal', async () => {
+  listen();
+  for (const [at, tag] of [[{ _anchor: 6 }], [{ _anchor: 0 }], [{ _anchor: 14 }], [{ _anchor: 8, _modal: true }, 'dialog']]) {
+    const { stage, open, el } = withLayer('<p style="height:40px">inside</p>', at, tag), host = stage.querySelector('#host');
+    host.style.marginLeft = '600px', m.pointed._at = { x: 300, y: 400 }, open(true), await input('click', ...middle(el())), await frames(), same(taken(), [], `inside, ${at._anchor}`);
+    await input('click', ...middle(host)), await frames(), same([taken(), m.layers.length], [at._modal ? ['dismiss'] : ['dismiss', 'host clicked'], 0], `anchor ${at._anchor}`);
+  }
+});
 test('events inside a layer do not reach what it is attached to', async () => {
   listen();
   const { open, el } = withLayer('<p id=p style="height:40px">inside</p>');

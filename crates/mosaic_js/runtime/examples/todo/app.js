@@ -1,7 +1,7 @@
 import {
   announce, autofocus, changed, child, choose, decode, each, eachKeyed, expect, focusOn, follow, freshNodes, getKept, hint, item, keyData, mark, on, onClick, onComposed, onFocusIn,
-  onFocusOut, onHint, onInput, onKeyDown, onMouseDown, onPointerDown, onTransition, openLayer, ownList, placeLayers, add, randomFloat, readField, readList, sameList, service, setField, setKept, share, sleep,
-  spot, start, sub, template, top, trim, turn, watch, withAdopted, writeList,
+  onFocusOut, onHint, onInput, onKeyDown, onMouseDown, onPointerDown, onTransition, openLayer, ownList, placeLayers, add, randomFloat, readFields, readList, readString, sameList, service, setField, setKept, share, sleep,
+  spot, start, sub, template, top, trim, turn, watch, withAdopted, writeList, writeText,
 } from 'mosaic';
 
 // Constants: motions and transitions of the theme and the library.
@@ -20,14 +20,13 @@ const toastExit = { _look: { opacity: 0, transform: 'scale(.96)' }, _motion: exi
 
 // struct Todo
 const sameTodo = (a, b) => a === b || a.$id === b.$id && a.$text === b.$text && a.$done === b.$done;
-const writeTodo = t => '{"id":' + JSON.stringify(t.$id) + ',"text":' + JSON.stringify(t.$text) + ',"done":' + t.$done + '}';
-const readString = (v, path) => expect(v, path, '');
+const writeTodo = t => '{"id":' + writeText(t.$id) + ',"text":' + writeText(t.$text) + ',"done":' + t.$done + '}';
 const readBool = (v, path) => expect(v, path, false);
-const readTodo = (v, path) => (expect(v, path, {}), {
-  $id: readField(v, path, 'id', readString),
-  $text: readField(v, path, 'text', readString),
-  $done: readField(v, path, 'done', readBool, () => false),
-});
+const fieldsOfTodo = [['id', readString], ['text', readString], ['done', readBool, () => false]];
+const readTodo = (v, path) => {
+  const [a, b, c] = readFields(v, path, fieldsOfTodo);
+  return { $id: a, $text: b, $done: c };
+};
 
 // enum Show
 const Show$all = [0, 1, 2];
