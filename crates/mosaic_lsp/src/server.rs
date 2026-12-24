@@ -17,7 +17,7 @@ use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
 use crate::library::Library;
 use crate::packages::Packages;
-use crate::completion::{Icons, Offered};
+use crate::completion::Offered;
 use crate::protocol::{Client, Problem, uri as uri_of};
 use crate::tokens::Colored;
 use crate::{capabilities, requests, transport, uri};
@@ -88,7 +88,6 @@ pub fn serve(input: impl BufRead + Send + 'static, output: impl Write) -> io::Re
         packages: Packages::new(Library::Asked),
         published: Published::default(),
         offered: Offered::default(),
-        icons: Icons::default(),
         colored: Colored::default(),
         sent: 0,
         state: State::New,
@@ -148,7 +147,6 @@ pub(crate) struct Server<W> {
     published: Published,
     /// What completion has offered last.
     pub offered: Offered,
-    pub icons: Icons,
     pub colored: Colored,
     /// How many requests were sent to the client.
     sent: u64,
@@ -274,8 +272,8 @@ impl<W: Write> Server<W> {
                     let error = obj! { "code" => -32002, "message" => "`initialize` comes first" };
                     return self.answer(id, "error", error);
                 }
-                (_, State::Ending) => Err(Problem::Invalid("the server is ending".into())),
-                ("initialize", _) => Err(Problem::Invalid("the server is running".into())),
+                (_, State::Ending) => Err(Problem::Misplaced("the server is ending".into())),
+                ("initialize", _) => Err(Problem::Misplaced("the server is running".into())),
                 _ => requests::reply(self, method, params, &stop),
             }
         };
@@ -359,6 +357,8 @@ impl<W: Write> Server<W> {
                     .ok()
                     .and_then(|uri| self.documents.remove(uri))
                 {
+                    self.published.close(&document.uri);
+                    self.colored.forget(&document.uri);
                     let others: Vec<&Document> = self.documents.values().collect();
                     let gone = self.packages.close(&document, &others);
                     for package in gone {
@@ -455,8 +455,10 @@ impl<W: Write> Server<W> {
     // Checking
 
     /// When the next check is due.
-    fn next_check(&mut self) -> Option<Instant> {
-        let packages = self.packages.iter_mut();
+    fn next_check(&self) -> Option<Instant> {
+        let packages = self.packages.iter();
+        // One that waits for the end of another check is started when that is done.
+        let packages = packages.filter(|p| p.running.is_none() || p.fresh.elapsed() <= OLD);
         packages.filter_map(|p| Some(p.due? + PAUSE)).min()
     }
 
@@ -511,6 +513,8 @@ impl<W: Write> Server<W> {
         };
         package.set_full(done.changes, analysis);
         let is_current = package.full().is_some();
+        // An editor asks about a document again when that has changed, but not when another one has.
+        let is_other = is_current && std::mem::take(&mut package.is_other);
         let messages = self.published.update(
             &self.packages,
             done.package,
@@ -518,7 +522,9 @@ impl<W: Write> Server<W> {
             &self.client,
         );
         self.publish(messages)?;
-        if !is_current {
+        let documents = self.documents.values();
+        let own = documents.filter(|d| self.packages.number_of(d) == Some(done.package));
+        if !is_current || !is_other && own.count() < 2 {
             return Ok(());
         }
         if self.client.refresh_tokens {

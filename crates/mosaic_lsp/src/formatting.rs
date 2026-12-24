@@ -5,25 +5,19 @@ use mosaic_base::{FileId, Span};
 use mosaic_syntax::format::{format, format_range};
 use mosaic_syntax::token::TokenKind;
 
-use crate::protocol::{Problem, Reply, text_edit};
+use crate::protocol::{Reply, text_edit};
 use crate::question::Question;
 
 /// Texts that differ in more lines than this are replaced as a whole, which takes less time than looking for the
 /// shortest way.
 const MOST_DIFFERENT: usize = 2000;
 
-/// Answers `textDocument/formatting`.
+/// Answers `textDocument/formatting`. What can't be parsed stays as it is: its mistakes are shown already, and an error for
+/// every time that somebody saves would only disturb.
 pub fn whole(question: &Question) -> Reply {
     match format(question.text()) {
         Ok(new) => Ok(edits(question, &new)),
-        Err(errors) => {
-            let first = errors.first().map(|error| {
-                let line = question.source().line_index(error.span.start) + 1;
-                format!("line {line}: {}", error.message)
-            });
-            let first = first.unwrap_or_default();
-            Err(Problem::Refused(format!("it can't be formatted: {first}")))
-        }
+        Err(_) => Ok(Json::Null),
     }
 }
 
@@ -32,7 +26,7 @@ pub fn range(question: &Question) -> Reply {
     let span = question.span()?;
     match format_range(question.text(), span.start..span.end) {
         Ok(edit) => Ok(one(question, edit)),
-        Err(_) => Err(Problem::Refused("mistakes in this part have to be fixed first".into())),
+        Err(_) => Ok(Json::Null),
     }
 }
 

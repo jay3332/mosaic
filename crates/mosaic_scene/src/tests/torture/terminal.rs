@@ -178,6 +178,9 @@ impl Marks<'_> {
         if self.tells {
             println!("    plain {area:?} {color:x}");
         }
+        // Nothing can be seen of what is behind it.
+        let solid = color & 0xff == 0xff && area.opacity == 1.0 && !area.blurs;
+        let covers = solid && area.lines.is_none() && self.groups.is_empty();
         let e = &area.edges;
         let visible = e.intersect(&area.clip).intersect(&self.area);
         for y in visible.top..visible.bottom {
@@ -190,12 +193,19 @@ impl Marks<'_> {
                 ];
                 let mut hasher = DefaultHasher::new();
                 (color, area.opacity.to_bits(), area.blurs).hash(&mut hasher);
-                for ((x, y), radius) in corners.into_iter().zip(area.radii) {
-                    if ((x * CELL.0) as f32) < radius && ((y * CELL.1) as f32) < radius {
-                        (x, y, radius.to_bits()).hash(&mut hasher);
+                let mut covers = covers;
+                for ((column, line), radius) in corners.into_iter().zip(area.radii) {
+                    let (x, y) = (column as f32 * CELL.0 as f32, line as f32 * CELL.1 as f32);
+                    if x < radius && y < radius {
+                        (column, line, radius.to_bits()).hash(&mut hasher);
+                        covers = false;
                     }
                 }
-                self.to.at(x, y).push(("plain", hasher.finish()));
+                let marks = self.to.at(x, y);
+                if covers {
+                    marks.clear();
+                }
+                marks.push(("plain", hasher.finish()));
             }
         }
     }
@@ -208,8 +218,8 @@ impl Marks<'_> {
         );
     }
 
-    /// A box, however it is filled.
-    fn area(&mut self, kind: &'static str, area: &CellsBox, look: impl Hash + Debug) {
+    /// How a box looks, apart from where it is.
+    fn look(&self, area: &CellsBox) -> String {
         self.is_clipped(area);
         let lines = format!("{:?}", area.lines);
         let e = &area.edges;
@@ -219,8 +229,8 @@ impl Marks<'_> {
         let numbers = [area.meant[0], area.meant[1], area.opacity];
         let numbers = numbers.map(f32::to_bits);
         let radii = area.radii.map(f32::to_bits);
-        let look = (look, lines, exact, numbers, radii, area.blurs, area.leaf);
-        self.mark(kind, area.edges, area.clip, look);
+        let look = (lines, exact, numbers, radii, area.blurs, area.leaf);
+        format!("{look:?}")
     }
 
     fn letters(&mut self, text: &CellsText<'_>) {
@@ -280,17 +290,43 @@ impl CellPainter for Marks<'_> {
         match paint {
             // Others can be shown with parts of cells, or as lines.
             Paint::Solid(color) if !area.leaf && area.meant == [0.0; 2] => self.plain(area, *color),
-            _ => self.area("fill", area, format!("{paint:?}")),
+            _ => {
+                let look = (self.look(area), format!("{paint:?}"));
+                self.mark("fill", area.edges, area.clip, look);
+            }
         }
     }
 
     fn border(&mut self, area: &CellsBox, lines: &CellsLines) {
         assert_eq!(area.lines.as_ref(), Some(lines));
-        self.area("border", area, 0);
+        let look = self.look(area);
+        let e = area.edges;
+        let sides = [
+            IRect {
+                bottom: e.top.saturating_add(1),
+                ..e
+            },
+            IRect {
+                left: e.right.saturating_sub(1),
+                ..e
+            },
+            IRect {
+                top: e.bottom.saturating_sub(1),
+                ..e
+            },
+            IRect {
+                right: e.left.saturating_add(1),
+                ..e
+            },
+        ];
+        for (side, _) in sides.iter().zip(lines.widths).filter(|(_, w)| *w > 0.0) {
+            self.mark("border", *side, area.clip, &look);
+        }
     }
 
     fn focus(&mut self, area: &CellsBox, lines: Option<&CellsLines>, color: u32) {
-        self.area("focus", area, (color, format!("{lines:?}")));
+        let look = (self.look(area), color, format!("{lines:?}"));
+        self.mark("focus", area.edges, area.clip, look);
     }
 
     fn tint(&mut self, tint: &CellsTint) {

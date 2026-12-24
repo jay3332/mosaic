@@ -30,6 +30,8 @@ pub struct Task {
     pub(crate) result_at: Cell<u16>,
     /// It is one of the calls of another task.
     pub(crate) is_awaited: Cell<bool>,
+    /// It is the body of a test, or one of its calls: outside of all turns. What a test starts with `spawn` isn't.
+    pub(crate) is_outside: Cell<bool>,
     /// The `map_async` that it runs.
     pub(crate) map: RefCell<Option<Rc<MapAsync>>>,
     /// Who else wants to know the result.
@@ -108,10 +110,20 @@ impl Task {
             pending: RefCell::default(),
             result_at: Cell::new(0),
             is_awaited: Cell::new(false),
+            is_outside: Cell::new(false),
             map: RefCell::default(),
             told: Cell::default(),
             body: RefCell::default(),
         })
+    }
+
+    /// A call that `caller` waits for, and that is cancelled with it.
+    pub(crate) fn call_of(caller: &Self) -> Rc<Self> {
+        let task = Self::new(caller.owner.clone());
+        task.is_awaited.set(true);
+        task.is_outside.set(caller.is_outside.get());
+        caller.calls.borrow_mut().push(task.clone());
+        task
     }
 
     pub(crate) fn is_done(&self) -> bool {

@@ -5,7 +5,7 @@ use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, ServiceId, Ty};
 
 use super::expr::Held;
-use super::{Gen, Want};
+use super::{Defaults, Gen, Want};
 use crate::js;
 
 /// What is found out about tasks before anything is generated.
@@ -22,14 +22,14 @@ pub(super) struct Facts {
 const FOR_AN_INSTANCE: &[&str] = &["list.map_async", "focus.to"];
 
 impl Facts {
-    pub(super) fn of(program: &Program) -> Self {
+    pub(super) fn of(program: &Program, defaults: &Defaults) -> Self {
         let mut search = Search {
             program,
             func: None,
             owners: BitSet::new(),
             calls: Vec::new(),
             several: false,
-            direct: direct(program),
+            direct: direct(program, defaults),
         };
         walk::walk_program(&mut search, program);
         for (id, func) in program.funcs.iter_enumerated() {
@@ -72,7 +72,7 @@ impl Facts {
 
 /// Services that nothing provides and whose own implementation has nothing to remember, like most of the platform. Their functions are like any
 /// others.
-fn direct(program: &Program) -> BitSet {
+fn direct(program: &Program, defaults: &Defaults) -> BitSet {
     struct Provides(BitSet);
     impl Visitor for Provides {
         fn view(&mut self, block: mosaic_ir::BlockId, view: &mosaic_ir::View) {
@@ -96,8 +96,8 @@ fn direct(program: &Program) -> BitSet {
         provided.0.insert(service.index());
     }
     let mut direct = BitSet::new();
-    for (id, service) in program.services.iter_enumerated() {
-        let is_direct = service.default.is_some_and(|comp| {
+    for (id, default) in defaults.iter_enumerated() {
+        let is_direct = default.is_some_and(|comp| {
             let of = &program.comps[comp];
             of.cells.is_empty() && of.watches.is_empty() && of.mounts.is_empty()
         });

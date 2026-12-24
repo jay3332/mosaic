@@ -37,6 +37,8 @@ pub struct Package {
     pub fresh: Instant,
     /// A folder of the editor is in it, so it stays open without documents.
     pub is_kept: bool,
+    /// Files have changed on the disk since the last check, which editors don't know.
+    pub is_other: bool,
 }
 
 enum Content {
@@ -59,6 +61,7 @@ impl Package {
             running: None,
             fresh: Instant::now(),
             is_kept: false,
+            is_other: false,
         }
     }
 
@@ -160,6 +163,7 @@ impl Package {
         if let Content::Disk(workspace) = &mut self.content
             && matches!(workspace.refresh(), Ok(true))
         {
+            self.is_other = true;
             self.changed();
         }
     }
@@ -207,6 +211,11 @@ impl Packages {
             library_files,
             last: 0,
         }
+    }
+
+    /// The packages to read from.
+    pub fn iter(&self) -> impl Iterator<Item = &Package> {
+        self.list.iter()
     }
 
     /// The packages.
@@ -397,6 +406,12 @@ impl Packages {
             self.last = self.list[package].number;
         }
         Some(found)
+    }
+
+    /// The number of the package that a document is in.
+    pub fn number_of(&self, document: &Document) -> Option<u64> {
+        let found = self.look_for(document)?;
+        found.package.map(|package| self.list[package].number)
     }
 
     fn look_for(&self, document: &Document) -> Option<Target> {

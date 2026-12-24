@@ -442,5 +442,6 @@ test('motions and transitions that the program computes', () => {
   const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: 4, $offset_y: 0, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
   same([t._look.opacity, t._motion._wait, t._collapse], [0, 50, false]);
   const el = document.body.appendChild(document.createElement('i'));
-  el.style.display = 'block', el.animate([t._look, {}], 1000).pause(), same(getComputedStyle(el).transform, 'matrix(0.9, 0, 0, 0.9, 4, 0)'), el.remove();
+  el.style.display = 'block', el.animate([t._look, {}], 1000).pause(), same(getComputedStyle(el).transform, 'matrix(0.9, 0, 0, 0.9, 4, 0)');
+  el.style.cssText = 'opacity:.5;--fade:.5', el.animate([m.transitionOf({ ...t, $opacity: .5, $scale: 1, $offset_x: 0, $offset_y: 0, $rotate: 0, $delay: 0 }, slow)._look, {}], 1000).pause(), same(getComputedStyle(el).opacity, '0.25'), el.remove();
 });
