@@ -15,7 +15,7 @@ use super::graph::{
 };
 use super::manifest::{Dependency, Manifest, Source, is_address, read_manifest};
 use super::names::is_module_name;
-use super::store::{replace, same_repository};
+use super::store::same_repository;
 use super::version::Version;
 
 /// How often everything starts again because somebody else changed `mosaic.toml` in the meantime.
@@ -271,6 +271,7 @@ impl Resolver {
             String::from_utf8(bytes).map_err(|_| cant("it isn't UTF-8".into()))
         };
         let mut text = read()?;
+        let mut alone = None;
         for _ in 0..MOST_TRIES {
             let (old, errors) = read_manifest(FileId(0), &text);
             if !errors.is_empty() {
@@ -305,15 +306,18 @@ impl Resolver {
             }
             let changes = changes(&old, new, &touched);
 
-            // Somebody may have changed the file while versions were fetched.
-            let now = read()?;
-            if now != text {
-                text = now;
+            // Somebody may have changed the file while versions were fetched. Then all of this happens again, and this time
+            // no other command can come in between.
+            alone = alone.or_else(|| self.store.alone());
+            let is_new = if new_text == text {
+                read()? == text
+            } else {
+                files::change(&place, Some(&text), &new_text)
+                    .map_err(|error| format!("`mosaic.toml` can't be written: {error}"))?
+            };
+            if !is_new {
+                text = read()?;
                 continue;
-            }
-            if new_text != text {
-                replace(&place, new_text.as_bytes())
-                    .map_err(|error| format!("`mosaic.toml` can't be written: {error}"))?;
             }
             if self.save_lock {
                 found.save_lock();

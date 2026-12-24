@@ -38,7 +38,7 @@ pub struct Lock {
     /// All versions whose files matter for the build, sorted.
     pub versions: Vec<LockedVersion>,
     /// The text without them.
-    rest: String,
+    pub(crate) rest: String,
 }
 
 impl Lock {

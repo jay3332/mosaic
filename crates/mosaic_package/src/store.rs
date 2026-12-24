@@ -5,6 +5,7 @@
 //! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.commit  its name, the hash of the files, and where they are
 //! packages/charts-1f0c…/2.1.0                      the commit that the tag named
 //! packages/charts-1f0c…/lock                       held by who writes there
+//! lock                                             held by who writes a `mosaic.toml` or `mosaic.lock`
 //! work/                                            what isn't finished
 //! ```
 //!
@@ -19,9 +20,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
-use std::{env, fs, io, thread};
+use std::{env, fs, io};
 
 use super::Problem;
+use super::files::{patiently, replace};
 use super::git::{Clone, HashList, Tags, is_object_name};
 use super::lock::LockedVersion;
 use super::sha256;
@@ -134,6 +136,13 @@ impl Store {
             return Err(Problem::Offline);
         }
         Ok(Tags::of(url)?.versions())
+    }
+
+    /// Waits until no other command changes a `mosaic.toml` or `mosaic.lock`, which takes only a moment. If this doesn't
+    /// work, they are changed all the same.
+    pub(crate) fn alone(&self) -> Option<fs::File> {
+        fs::create_dir_all(&self.cache).ok()?;
+        hold(&self.cache.join("lock")).ok()
     }
 
     fn place(&self, url: &str) -> PathBuf {
@@ -425,38 +434,6 @@ fn hold(place: &Path) -> Get<fs::File> {
     let file = open_lock(place).map_err(|error| Problem::cache(place, &error))?;
     let _ = file.lock();
     Ok(file)
-}
-
-/// Writes a file so that others see either all of it or what was there before.
-pub(crate) fn replace(place: &Path, content: &[u8]) -> io::Result<()> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let next = NEXT.fetch_add(1, Ordering::Relaxed);
-    let mut name = place.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}-{next}.new", std::process::id()));
-    let new = place.with_file_name(name);
-    let written = fs::write(&new, content).and_then(|()| patiently(|| fs::rename(&new, place)));
-    if written.is_err() {
-        let _ = fs::remove_file(&new);
-    }
-    written
-}
-
-/// On Windows, programs that look for viruses open new files for a moment, and then they can't be moved.
-fn patiently(mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
-    let mut wait = Duration::from_millis(5);
-    loop {
-        match action() {
-            Err(error)
-                if cfg!(windows)
-                    && error.kind() == io::ErrorKind::PermissionDenied
-                    && wait < Duration::from_secs(1) =>
-            {
-                thread::sleep(wait);
-                wait *= 2;
-            }
-            result => return result,
-        }
-    }
 }
 
 /// Where the cache is unless something else is wanted: `$MOSAIC_CACHE`, or the place that the system has for this.

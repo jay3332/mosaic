@@ -11,7 +11,7 @@ use super::files::{self, MOST_LOCK, MOST_MANIFEST};
 use super::lock::{Lock, LockedVersion};
 use super::manifest::{Dependency, Manifest, Source, read_manifest};
 use super::resolve::{Choice, Wanted, choose};
-use super::store::{Files, Needed, Store, replace, same_repository};
+use super::store::{Files, Needed, Store, same_repository};
 use super::toml::{CODE, quote};
 use super::tree::{brief, show};
 use super::version::Version;
@@ -79,7 +79,8 @@ impl Resolver {
     /// Finds all packages that the one in a folder needs. The folder has a `mosaic.toml`.
     pub fn packages(&self, folder: &Path, sources: &mut dyn Sources) -> Packages {
         let mut found = self.find(folder, None, sources);
-        if self.save_lock {
+        if self.save_lock && found.old_versions.is_some() {
+            let _alone = self.store.alone();
             found.save_lock();
         }
         found.out
@@ -102,7 +103,7 @@ impl Resolver {
             instead: text,
             lock_place: folder.join("mosaic.lock"),
             old_lock: None,
-            has_new_lock: false,
+            old_versions: None,
         };
         finding.all(folder);
         finding
@@ -184,8 +185,8 @@ pub(crate) struct Finding<'a> {
     lock_place: PathBuf,
     /// What is in `mosaic.lock` now.
     old_lock: Option<String>,
-    /// The versions are others than there.
-    has_new_lock: bool,
+    /// The versions there, if they should be others.
+    old_versions: Option<Vec<LockedVersion>>,
 }
 
 impl Finding<'_> {
@@ -224,23 +225,37 @@ impl Finding<'_> {
             .collect();
         versions.sort();
         if is_complete && versions != self.out.lock.versions {
-            self.out.lock.versions = versions;
-            self.has_new_lock = true;
+            let old = std::mem::replace(&mut self.out.lock.versions, versions);
+            self.old_versions = Some(old);
         }
     }
 
-    /// Writes `mosaic.lock` if it has changed.
+    /// Writes `mosaic.lock` if it has changed. Whoever calls this holds [`Store::alone`].
     pub fn save_lock(&mut self) {
-        if !self.has_new_lock {
+        let Some(old_versions) = self.old_versions.take() else {
             return;
+        };
+        // Others may have written there while versions were fetched. What isn't about packages is theirs. If they have
+        // other versions, these come from an older `mosaic.toml` or an older lock, and the next build looks again.
+        let now = match files::read(&self.lock_place, MOST_LOCK) {
+            Ok(bytes) => bytes.and_then(|bytes| String::from_utf8(bytes).ok()),
+            Err(_) => return,
+        };
+        if now != self.old_lock {
+            let (lock, errors) = Lock::read(FileId(0), now.as_deref().unwrap_or_default());
+            if !errors.is_empty() || lock.versions != old_versions {
+                return;
+            }
+            let versions = std::mem::take(&mut self.out.lock.versions);
+            self.out.lock = Lock { versions, ..lock };
         }
         let text = self.out.lock.write();
-        if self.old_lock.as_ref() == Some(&text) {
+        if now.as_ref() == Some(&text) {
             return;
         }
         // If it is a link, what it leads to is written.
         let place = canonical(&self.lock_place).unwrap_or_else(|_| self.lock_place.clone());
-        if let Err(error) = replace(&place, text.as_bytes()) {
+        if let Err(error) = files::change(&place, now.as_deref(), &text) {
             let message = format!("`mosaic.lock` can't be written: {error}");
             self.about_lock(Severity::Warning, message);
         }

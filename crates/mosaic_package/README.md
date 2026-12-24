@@ -27,6 +27,7 @@ resolver.remove(folder, &["charts"], &mut sources)?;
     2.1.0-9b1d6c3a5e7f.commit    a note: the commit, the hash, the folder, and a stamp
     lock                         held by who writes here
   work/                          what isn't finished
+  lock                           held for a moment by who writes a `mosaic.toml` or `mosaic.lock`
 ```
 
 - **Nothing to do is cheap.** The stamp is made of the names, sizes and times of all files. While it fits, no file is read. Otherwise they are hashed, and fetched again only if the hash is another one.
@@ -55,7 +56,9 @@ A package from the network can't have a dependency with a `file://` address.
 
 `edit` changes the text and nothing else: comments, order, spaces and line breaks stay. The five ways to write a dependency are understood. The result is read again and compared with what was wanted; if it isn't the same, nothing is written and the message says so.
 
-`add` and `update` write the file only if the packages could be found with it. If somebody else changes it in the meantime, they start again with the new text.
+`add` and `update` write the file only if the packages could be found with it. If somebody else changes it in the meantime, they start again with the new text. Several commands at once wait for each other. Editors don't, so what they save in the moment between the last look and the new file, some microseconds, would be lost.
+
+`mosaic.lock` is written only when nothing is wrong with any package: a mistake can hide a dependency, and without its entry the next build would take whatever commit the tag names by then. What others write there during a download stays.
 
 ## Tests
 

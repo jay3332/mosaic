@@ -183,3 +183,36 @@ fn a_lock_that_somebody_changed() {
     let errors: Vec<_> = messages(&found);
     assert_eq!(errors[0], merge);
 }
+
+/// Fetching takes a while, and other commands write their results in the meantime.
+#[test]
+fn what_others_write_meanwhile() {
+    let folder = Folder::new("meanwhile");
+    folder.release("charts", "1.0.0", "");
+    let charts = folder.url("charts");
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1.0\" }}\n"
+    ));
+    let (resolver, mut texts) = (folder.resolver(), texts());
+    let own = "[kernel.blur]\nbest = \"simd\" # measured\n";
+    let mut found = resolver.find(&folder.at("app"), None, &mut texts);
+    // Whoever doesn't want it to be written gets to know what should be in it.
+    assert_eq!(found.packages().lock.versions.len(), 1);
+    folder.write("app/mosaic.lock", own);
+    found.save_lock();
+    let lock = folder.lock();
+    assert!(lock.contains(own) && lock.contains("[[package]]"), "{lock}");
+    assert_eq!(folder.check().diagnostics, []);
+    assert_eq!(folder.lock(), lock);
+
+    // Another lock altogether, as from `git pull`. The next one looks at it again.
+    fs::remove_file(folder.at("app/mosaic.lock")).unwrap();
+    let mut texts = self::texts();
+    let mut found = resolver.find(&folder.at("app"), None, &mut texts);
+    let other = lock.replace(&charts, "https://a.b/c");
+    folder.write("app/mosaic.lock", &other);
+    found.save_lock();
+    assert_eq!(folder.lock(), other);
+    assert_eq!(folder.check().diagnostics, []);
+    assert_eq!(folder.lock(), lock);
+}

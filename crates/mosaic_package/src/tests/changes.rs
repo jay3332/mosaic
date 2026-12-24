@@ -1,7 +1,7 @@
 //! Adding, removing and updating, with real repositories.
 
-use std::fs;
 use std::path::Path;
+use std::{fs, thread};
 
 use mosaic_base::{FileId, SourceMap};
 
@@ -446,6 +446,34 @@ fn somebody_else_changes_the_file() {
     );
     folder.app("");
     assert_eq!(why(add(u32::MAX)), "`mosaic.toml` keeps changing");
+}
+
+/// As a script does it, or an agent that adds everything that it needs. Whoever says that it's done has to be right.
+#[test]
+fn several_changes_at_once() {
+    let folder = Folder::new("several");
+    for number in 0..16 {
+        let text = format!("name = \"p{number}\"\nversion = \"1.0.0\"\n");
+        folder.write(&format!("p{number}/mosaic.toml"), &text);
+    }
+    folder.release("charts", "1.0.0", "");
+    let charts = folder.url("charts");
+    for _ in 0..5 {
+        folder.app("");
+        let _ = fs::remove_file(folder.at("app/mosaic.lock"));
+        thread::scope(|scope| {
+            for number in 0..16 {
+                let folder = &folder;
+                scope.spawn(move || {
+                    let place = folder.at(&format!("p{number}"));
+                    folder.add(place.to_str().unwrap(), None).unwrap();
+                });
+            }
+            scope.spawn(|| folder.add(&charts, None).unwrap());
+        });
+        assert_eq!(folder.dependencies().lines().count(), 17);
+        assert_eq!(folder.lock().matches("[[package]]").count(), 1);
+    }
 }
 
 /// A link stays one, and what it leads to is changed.
