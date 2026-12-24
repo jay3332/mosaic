@@ -173,7 +173,7 @@ Read `docs/design/language.md` first, and take the smallest addition to the lang
 
 ### agents
 
-`mosaic mcp`, the server for coding agents: [`tools.md`](../design/tools.md), *Agents*. A library with JSON-RPC over standard input and output, and over HTTP on request, without a framework, tested with the official client from npm. The tools that exist already as commands come first: `check`, `fix`, `docs`, `outline`, `icons`, `explain` from `mosaic_tools`, and the skills as resources; the ones that show pictures follow when the commands do, so leave them a place. Descriptions and answers cost the reader's attention with every request: measure their tokens, and make them as short as they can be without mistakes in use. Then `mosaic skills`, which puts the skills where the usual agents look for them; look up where that is today. The best test is an agent that builds a program with it, and what it stumbles over.
+`mosaic mcp`, the server for coding agents, as [`tools.md`](../design/tools.md) describes it. A library with JSON-RPC over standard input and output, and over HTTP on request, without a framework, tested with the official client from npm. The tools that exist already as commands come first: `check`, `fix`, `docs`, `outline`, `icons`, `explain` from `mosaic_tools`, and the skills as resources; the ones that show pictures follow when the commands do, so leave them a place. Descriptions and answers cost the reader's attention with every request: measure their tokens, and make them as short as they can be without mistakes in use. Then `mosaic skills`, which puts the skills where the usual agents look for them; look up where that is today. The best test is an agent that builds a program with it, and what it stumbles over.
 
 ### desktops
 
@@ -181,7 +181,7 @@ Read `docs/design/language.md` first, and take the smallest addition to the lang
 
 ### bind
 
-`mosaic bind sqlite3.h` writes the `extern` declarations for a C library, and `mosaic bind marked` those for a package from npm out of its `.d.ts`: [`language.md`](../design/language.md), *Other languages*, says what they look like, chapter 18 of the specification precisely. Out of C's headers with their macros, callbacks, structs, pointers for results and pairs such as `open` and `close` should come what somebody would write by hand who knows Mosaic, not a copy of C: handles with `close:`, `out` parameters as results, `string` where it is text. What isn't certain gets a comment that says what to look at. Try it with SQLite, zlib, libcurl, SDL and Lua, and with ten packages from npm that people really use. `mosaic check` accepts everything it writes.
+`mosaic bind sqlite3.h` writes the `extern` declarations for a C library, and `mosaic bind marked` those for a package from npm out of its `.d.ts`: [`language.md`](../design/language.md#16-interop), section 16, says what they look like, chapter 18 of the specification precisely. Out of C's headers with their macros, callbacks, structs, pointers for results and pairs such as `open` and `close` should come what somebody would write by hand who knows Mosaic, not a copy of C: handles with `close:`, `out` parameters as results, `string` where it is text. What isn't certain gets a comment that says what to look at. Try it with SQLite, zlib, libcurl, SDL and Lua, and with ten packages from npm that people really use. `mosaic check` accepts everything it writes.
 
 ### guide
 
