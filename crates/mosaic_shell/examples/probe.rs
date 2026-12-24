@@ -103,13 +103,7 @@ fn say(line: &str) {
     // Nobody may be listening.
     let _ = writeln!(out, "{line}");
     let _ = out.flush();
-    if let Some(path) = variable("PROBE_LOG") {
-        let file = std::fs::File::options()
-            .append(true)
-            .create(true)
-            .open(path);
-        let _ = file.and_then(|mut f| writeln!(f, "{line}"));
-    }
+    keep(line);
 }
 
 /// To the log of the system: `adb logcat -s Probe`.
@@ -125,6 +119,19 @@ fn say(line: &str) {
     if let Ok(line) = CString::new(line) {
         // SAFETY: two texts that end with a zero.
         unsafe { __android_log_write(INFO, tag.as_ptr(), line.as_ptr()) };
+    }
+    // That log loses lines when much is said at the same time.
+    keep(line);
+}
+
+fn keep(line: &str) {
+    use std::io::Write as _;
+    if let Some(path) = variable("PROBE_LOG") {
+        let file = std::fs::File::options()
+            .append(true)
+            .create(true)
+            .open(path);
+        let _ = file.and_then(|mut f| writeln!(f, "{line}"));
     }
 }
 

@@ -205,6 +205,8 @@ struct Rhythm {
     shown: f64,
     /// Milliseconds per picture.
     interval: f64,
+    /// Another interval that the last answer suggested.
+    other: f64,
 }
 
 impl Default for Rhythm {
@@ -213,6 +215,7 @@ impl Default for Rhythm {
             count: 0,
             shown: 0.0,
             interval: 1000.0 / 60.0,
+            other: 0.0,
         }
     }
 }
@@ -231,9 +234,12 @@ impl Rhythm {
             self.shown = expected + error * 0.1;
         } else {
             let interval = (shown - self.shown) / pictures;
-            // Another display after the window was moved gives nonsense.
+            // Another display after the window was moved gives nonsense, and a single answer may only be late.
             if self.count > 0 && pictures > 0.0 && (2.0..=100.0).contains(&interval) {
-                self.interval = interval;
+                if (interval - self.other).abs() < interval * 0.1 {
+                    self.interval = interval;
+                }
+                self.other = interval;
             }
             self.shown = shown;
         }
@@ -271,6 +277,41 @@ mod tests {
         // After the window has moved to another display.
         r.follow(17, 90_000.0);
         assert_eq!((r.count, r.shown), (17, 90_000.0));
+    }
+
+    #[test]
+    fn rates_far_from_the_usual_are_found_soon() {
+        for rate in [24.0, 30.0, 360.0] {
+            let mut r = Rhythm::default();
+            for i in 0..4 {
+                r.follow(1000 + i, 50_000.0 + i as f64 * 1000.0 / rate);
+            }
+            assert!(
+                (r.interval - 1000.0 / rate).abs() < 0.05,
+                "{rate}: {}",
+                r.interval
+            );
+        }
+    }
+
+    /// Servers without a real display say when they answered, which is any time while the picture is shown.
+    #[test]
+    fn one_late_answer_is_no_other_rate() {
+        let interval = 1000.0 / 60.0;
+        for late in [2.0, 8.0, 14.0, 16.0] {
+            for which in 0..4 {
+                let mut r = Rhythm::default();
+                for i in 0..12 {
+                    let time = 50_000.0 + i as f64 * interval + if i == which { late } else { 0.0 };
+                    r.follow(1000 + i, time);
+                    assert!(
+                        (r.interval - interval).abs() < 1.5,
+                        "{late} at {which}: {} after {i}",
+                        r.interval
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -17,10 +17,17 @@ final class Tests: XCTestCase {
     }
 
     override func tearDown() {
+        let focus = lines().filter { $0.hasPrefix("event 1 Focus(") }
+        XCTAssert(zip(focus, focus.dropFirst()).allSatisfy { $0 != $1 }, "the focus comes or goes twice: \(focus)")
         if let run = testRun, run.totalFailureCount > 0 || Date().timeIntervalSince(run.startDate ?? Date()) > 120 {
             picture("failed")
-            let known = lines().filter { !$0.hasPrefix("frame ") && !$0.hasPrefix("wake ") }
-            print("the probe has said:\n" + (known.suffix(30) + lines().suffix(3)).joined(separator: "\n"))
+            // Of many frames only the first and the last: their times show whether the program was slow or the system.
+            let all = lines()
+            let known = all.indices.filter { i in
+                let frame = { (j: Int) in all.indices.contains(j) && all[j].hasPrefix("frame ") }
+                return !all[i].hasPrefix("wake ") && !(frame(i - 1) && frame(i) && frame(i + 1))
+            }
+            print("the probe has said:\n" + known.suffix(40).map { all[$0] }.joined(separator: "\n"))
         }
         app.terminate()
     }
@@ -42,6 +49,9 @@ final class Tests: XCTestCase {
         return text.split(separator: "\n").map(String.init)
     }
 
+    /// Seconds to wait for what the system does. The machines are slow now and then: a way to the home screen has taken more than 20.
+    private let patience = 60.0
+
     private func find(_ parts: [String], _ patience: Double) -> String? {
         let end = Date(timeIntervalSinceNow: patience)
         repeat {
@@ -57,14 +67,14 @@ final class Tests: XCTestCase {
 
     @discardableResult
     private func waitFor(_ parts: String..., file: StaticString = #filePath, line: UInt = #line) -> String {
-        guard let found = find(parts, 20) else {
+        guard let found = find(parts, patience) else {
             XCTFail("no line with \(parts) after line \(read)", file: file, line: line)
             return ""
         }
         return found
     }
 
-    private func until(_ what: String, _ patience: Double = 20, file: StaticString = #filePath, line: UInt = #line, _ holds: () -> Bool) {
+    private func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ holds: () -> Bool) {
         let end = Date(timeIntervalSinceNow: patience)
         while !holds() {
             if Date() > end {
@@ -203,14 +213,15 @@ final class Tests: XCTestCase {
         picture("typed")
         // The system would like to highlight the word that it may correct, but doesn't know where it is.
         if let difference = difference() { XCTFail("while typing: \(difference)") }
-        // Those of iPads have no names for these keys. There they are pressed on the other keyboard.
-        func press(_ name: String, _ other: XCUIKeyboardKey) {
-            let key = app.keyboards.keys[name]
-            if key.exists { key.tap() } else { app.typeKey(other, modifierFlags: []) }
+        let space = app.keyboards.keys["space"]
+        if space.exists {
+            space.tap()
+        } else {
+            // That of iPads has no name. It is in the middle of the lowest row.
+            at(app.frame.midX, app.keyboards.buttons["emoji"].frame.midY).tap()
         }
-        press("space", .space)
         until("the text is there") { lines().contains { $0.lowercased().hasPrefix("text \"hello ") } }
-        press("delete", .delete)
+        app.keyboards.keys["delete"].tap()
         until("a letter is gone") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"hello\"" }
         shows("above the keyboard")
         // The caret is the program's, so the system mustn't draw one that blinks.
@@ -249,11 +260,7 @@ final class Tests: XCTestCase {
             if name == "Open" {
                 // It shows the files that were used last, and this one may not be among them.
                 let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'probe'")).firstMatch
-                for _ in 0..<5 where !file.waitForExistence(timeout: 3) {
-                    let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
-                    app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
-                }
-                guard file.exists else {
+                guard reach(file) else {
                     picture("nothing")
                     print(app.debugDescription)
                     return XCTFail("the file isn't there")
@@ -280,10 +287,21 @@ final class Tests: XCTestCase {
         XCTFail("no dialog")
     }
 
+    /// Goes to the files of this device until the dialog has this. The dialog belongs to another program, which takes up to half a minute to
+    /// start the first time, and may begin with the list of places, where nothing can be saved.
+    private func reach(_ element: XCUIElement) -> Bool {
+        for _ in 0..<20 {
+            if element.waitForExistence(timeout: 3) { return true }
+            let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
+            app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        }
+        return false
+    }
+
     /// A button of a dialog, after a picture of it.
     private func press(_ name: String, _ picture: String) {
         let button = app.buttons[name].firstMatch
-        let there = button.waitForExistence(timeout: 20)
+        let there = reach(button)
         Thread.sleep(forTimeInterval: 1)
         self.picture(picture)
         if there {
@@ -315,8 +333,12 @@ final class Tests: XCTestCase {
         // Not an animation, because this waits minutes for programs to have nothing to do before it presses anything.
         start(["PROBE_THREAD": "500", "PROBE_LOG_FRAMES": "1"])
         XCTAssertFalse(lines().contains("notice Resumed"), "it wasn't away")
+        let pressed = Date()
         XCUIDevice.shared.press(.home)
+        waitFor("Focus(false)")
+        let left = Date()
         waitFor("notice Suspended")
+        print("a way home: no focus after \(left.timeIntervalSince(pressed)) s, suspended \(Date().timeIntervalSince(left)) s later")
         Thread.sleep(forTimeInterval: 1)
         read = lines().count
         Thread.sleep(forTimeInterval: 2)
@@ -362,13 +384,17 @@ final class Tests: XCTestCase {
         try XCTSkipUnless(isPad, "only iPads have windows")
         start()
         let (width, height) = (app.frame.width, app.frame.height)
-        at(width - 6, height - 6).press(forDuration: 0.5, thenDragTo: at(width - 300, height - 400))
-        waitFor("Resized")
+        // The grip is the system's, which sometimes ignores it soon after the start. The program doesn't hear of the touch either way.
+        let tries = (1...3).first { _ in
+            at(width - 6, height - 6).press(forDuration: 0.5, thenDragTo: at(width - 300, height - 400))
+            return find(["Resized"], 6) != nil
+        }
+        guard let tries else { return XCTFail("the window keeps its size") }
         Thread.sleep(forTimeInterval: 2)
         picture("smaller")
         // It goes on a little after the finger, and has sizes that it prefers.
         let window = app.windows.firstMatch
-        print("a window of \(window.frame), before \(width) x \(height)")
+        print("a window of \(window.frame), before \(width) x \(height), after \(tries) drags")
         XCTAssertLessThan(number("width", in: metrics()), width - 200)
         XCTAssertLessThan(number("height", in: metrics()), height - 200)
         XCTAssertEqual(number("width", in: metrics()), window.frame.width, accuracy: 1)

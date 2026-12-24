@@ -603,14 +603,23 @@ fn displays_with_many_pixels() {
     probe.wait_for(&["open 1", "width: 960, height: 640, scale: 2.0"]);
     let folder = Folder::new("mac-display");
     let png = folder.join("shot.png");
-    output(
-        Command::new("screencapture")
-            .args(["-x", "-D", "2"])
-            .arg(&png),
-    );
-    if let Some(image) = convert(&folder, &png) {
-        image.keep("second");
-        shows(&image, Place(200, 180, 960, 640), 2).unwrap();
+    // As in `until_shown`: the system shows a window a little after its first frame.
+    for i in 1.. {
+        output(
+            Command::new("screencapture")
+                .args(["-x", "-D", "2"])
+                .arg(&png),
+        );
+        let Some(image) = convert(&folder, &png) else {
+            break;
+        };
+        let shown = shows(&image, Place(200, 180, 960, 640), 2);
+        if shown.is_ok() || i == 10 {
+            image.keep("second");
+            shown.unwrap();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
     }
     if mac::allowed() {
         // The user takes the window to the other display and back.

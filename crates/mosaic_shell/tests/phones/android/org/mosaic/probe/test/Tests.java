@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -44,11 +45,10 @@ public final class Tests extends Instrumentation {
     };
     private static final String PROBE = "org.mosaic.probe";
     private static final String ACTIVITY = PROBE + "/dev.mosaic.MosaicActivity";
+    private static final String LOG = "/data/data/" + PROBE + "/log";
     private static final long PATIENCE = 20_000;
 
     private UiAutomation ui;
-    /** Only lines after this one belong to the test. */
-    private String mark = "";
     /** So many lines have been seen. */
     private int read;
     /** Pictures so far. */
@@ -95,6 +95,11 @@ public final class Tests extends Instrumentation {
                     failed++;
                     result = "FAILED\n" + Log.getStackTraceString(cause) + "the probe has said:\n" + tail();
                     picture("failed");
+                    try {
+                        letGo.run();
+                    } catch (AssertionError e2) {
+                        result += "and " + e2.getMessage();
+                    }
                 }
             } catch (ReflectiveOperationException e) {
                 failed++;
@@ -154,11 +159,9 @@ public final class Tests extends Instrumentation {
     private void probe(String variables) throws Exception {
         shell("am force-stop " + PROBE);
         ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
-        shell("setprop debug.mosaic.probe " + (variables.isEmpty() ? "none" : variables));
-        mark = "=== " + test + " " + SystemClock.uptimeMillis();
-        Log.i("Probe", mark);
+        shell("setprop debug.mosaic.probe " + variables + ";PROBE_LOG=" + LOG);
+        shell("run-as " + PROBE + " rm -f " + LOG);
         read = 0;
-        until("the mark", () -> !lines().isEmpty() || shell("logcat -d -v raw -s Probe:I").contains(mark));
         front();
         waitFor("frame 1 ");
         if (find(3_000, "Focus(true)") == null) {
@@ -173,18 +176,10 @@ public final class Tests extends Instrumentation {
         shell("am start -W -n " + ACTIVITY);
     }
 
-    /** What it has said since it was started. */
+    /** What it has said since it was started. Its file has it, because the log of the system may lose lines. */
     private List<String> lines() {
-        List<String> lines = new ArrayList<>();
-        boolean mine = false;
-        for (String line : shell("logcat -d -v raw -s Probe:I").split("\n")) {
-            if (line.equals(mark)) {
-                mine = true;
-            } else if (mine && !line.startsWith("---------")) {
-                lines.add(line);
-            }
-        }
-        return lines;
+        String text = shell("run-as " + PROBE + " cat " + LOG);
+        return text.isEmpty() ? new ArrayList<>() : Arrays.asList(text.split("\n"));
     }
 
     private String tail() {
@@ -352,6 +347,8 @@ public final class Tests extends Instrumentation {
     }
 
     private long down;
+    /** Ends what a test that failed began with a finger or a pen, because the system refuses all others until then. */
+    private Runnable letGo = () -> {};
 
     /** Each pointer: x, y, pressure, tilt, orientation. */
     private void motion(int action, int source, int tool, int buttons, int meta, float[]... pointers) {
@@ -359,6 +356,10 @@ public final class Tests extends Instrumentation {
         if (action == MotionEvent.ACTION_DOWN) {
             down = now;
         }
+        boolean hovers = action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE;
+        boolean ends = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_HOVER_EXIT;
+        int end = hovers ? MotionEvent.ACTION_HOVER_EXIT : MotionEvent.ACTION_CANCEL;
+        letGo = ends ? () -> {} : () -> motion(end, source, tool, 0, 0, pointers);
         MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[pointers.length];
         MotionEvent.PointerCoords[] places = new MotionEvent.PointerCoords[pointers.length];
         for (int i = 0; i < pointers.length; i++) {

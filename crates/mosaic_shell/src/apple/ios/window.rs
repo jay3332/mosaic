@@ -48,6 +48,7 @@ pub(super) struct Window {
     pub(super) modifiers: Cell<Modifiers>,
     /// The modifier keys that are down, because the two sides are one for the system.
     held: RefCell<Vec<Physical>>,
+    focused: Cell<bool>,
     /// The text system is getting keys that were dealt with here.
     passing: Cell<bool>,
     #[cfg(feature = "accessibility")]
@@ -104,6 +105,7 @@ impl Window {
             button: Cell::new(None),
             modifiers: Cell::default(),
             held: RefCell::default(),
+            focused: Cell::new(false),
             passing: Cell::new(false),
             #[cfg(feature = "accessibility")]
             adapter: RefCell::new(None),
@@ -469,6 +471,10 @@ impl Window {
 
     /// Other programs may get the releases of keys and the ends of touches from now on.
     pub(super) fn on_focus(&self, on: bool) {
+        // The system may say twice that the program is active.
+        if self.focused.replace(on) == on {
+            return;
+        }
         if !on {
             super::repeat(None);
             self.held.borrow_mut().clear();
