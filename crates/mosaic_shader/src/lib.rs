@@ -46,7 +46,7 @@ use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
 
 pub use dialect::Language;
 pub use kernel::{Kernel, Param};
-pub use pixel::{Frame, Number, Pixel};
+pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
 /// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
 pub const MOST_ROUNDS: u32 = 65_536;
@@ -192,6 +192,8 @@ pub enum Type {
     Color,
     /// The number of a case in a `uint`.
     Case,
+    /// What is behind an effect: a `uint` that says nothing.
+    Layer,
     /// A struct or tuple.
     Struct {
         /// The type there. `make_` before it gives a function that takes a value for each field.
@@ -216,7 +218,7 @@ impl Type {
         match self {
             Self::Void => "void",
             Self::Bool => "bool",
-            Self::Int(IntTy::U32) | Self::Color | Self::Case => "uint",
+            Self::Int(IntTy::U32) | Self::Color | Self::Case | Self::Layer => "uint",
             Self::Int(_) => "int",
             Self::Float => "float",
             Self::Struct { name, .. } | Self::List { name, .. } => name,
@@ -228,7 +230,7 @@ impl Type {
 ///
 /// Each names the construct and is where that is written, with the calls that lead there as labels.
 pub fn check(program: &Program, func: FuncId) -> Vec<Diagnostic> {
-    let mut lower = lower::Lower::new(program);
+    let mut lower = lower::Lower::new(program, true);
     lower.entry(func);
     lower.problems
 }
@@ -242,23 +244,25 @@ pub fn translate(
     funcs: &[FuncId],
     language: Language,
 ) -> Result<Module, Vec<Diagnostic>> {
-    translate_for(program, funcs, language, MOST_ROUNDS)
+    translate_for(program, funcs, language, MOST_ROUNDS, None)
 }
 
-/// Like `translate`, with another number of rounds for all loops together.
+/// Like `translate`, with another number of rounds for all loops together, and for effects with what [`lower::Lower::text`] needs to see what is
+/// behind them.
 fn translate_for(
     program: &Program,
     funcs: &[FuncId],
     language: Language,
     rounds: u32,
+    behind: Option<[&str; 2]>,
 ) -> Result<Module, Vec<Diagnostic>> {
-    let mut lower = lower::Lower::new(program);
+    let mut lower = lower::Lower::new(program, behind.is_some());
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);
     }
     Ok(Module {
-        text: lower.text(language, rounds),
+        text: lower.text(language, rounds, behind.unwrap_or_default()),
         functions: functions
             .into_iter()
             .map(|f| f.expect("there are no problems"))

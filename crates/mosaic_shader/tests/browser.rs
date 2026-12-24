@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use common::chrome::{Reply, serve};
 use common::entries;
-use common::pictures::{HEIGHT, WIDTH, picture};
+use common::pictures::{HEIGHT, WIDTH, pictures};
 use common::random::{random_cases, seeds};
 use common::{Case, Judge};
 use mosaic_ir::Program;
@@ -101,7 +101,12 @@ fn random_functions_do_the_same() {
 }
 
 fn compare(program: &Program, cases: &[Case]) {
-    let picture = picture();
+    let pictures = pictures();
+    let draws = || {
+        pictures
+            .iter()
+            .flat_map(|p| p.draws.iter().map(move |draw| (p, draw)))
+    };
     let mut jobs = Vec::new();
     let modules = |language| {
         let of = |case: &Case| translate(program, &[case.func], language).expect("it could be");
@@ -133,7 +138,11 @@ fn compare(program: &Program, cases: &[Case]) {
             &format!("\"rows\":{rows},\"results\":{}", rows * results),
         ));
     }
-    for draw in &picture.draws {
+    for (picture, draw) in draws() {
+        let behind = match &picture.behind {
+            Some(t) => format!("[{},{},{:?}]", t.width, t.height, t.bytes),
+            None => "null".into(),
+        };
         let [vertex, fragment] = &picture.pixel.glsl;
         let words: Vec<_> = draw
             .numbers
@@ -146,7 +155,7 @@ fn compare(program: &Program, cases: &[Case]) {
             &(PLACE.to_owned() + vertex),
             &(PIXEL.to_owned() + fragment),
             &words,
-            &format!("\"width\":{WIDTH},\"height\":{HEIGHT}"),
+            &format!("\"width\":{WIDTH},\"height\":{HEIGHT},\"behind\":{behind}"),
         ));
     }
     let results = run(&jobs);
@@ -166,15 +175,11 @@ fn compare(program: &Program, cases: &[Case]) {
             }
         }
     }
-    for (i, (draw, result)) in picture
-        .draws
-        .iter()
-        .zip(&results[2 * cases.len()..])
-        .enumerate()
-    {
+    for ((picture, draw), result) in draws().zip(&results[2 * cases.len()..]) {
+        let name = picture.name;
         match result {
-            Ok(bytes) => draw.compare(&format!("WebGL 2, picture {i}"), bytes),
-            Err(error) => panic!("picture {i}: {error}"),
+            Ok(bytes) => draw.compare(&format!("WebGL 2, {name}"), bytes),
+            Err(error) => panic!("{name}: {error}"),
         }
     }
     let failed: Vec<_> = judges
