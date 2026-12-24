@@ -38,8 +38,12 @@ draw Aurora(time: Duration, low: Color, high: Color) {
 
 - Used like any view: `Aurora(time: elapsed, low: color.accent, high: color.surface, height: 200px)`. Parameters become uniforms.
 - An `effect` form receives what is underneath: `func pixel(at: Point, size: Size, behind: Layer) -> Color`, with `behind.at(p)`.
-- Allowed in shader code: numbers, `bool`, `Color`, structs and tuples of these, fixed-size lists, bounded loops, and pure functions made of the same. `float` is computed in 32 bits there; the
-  type `float32` makes that explicit and equal on the CPU. Anything else is the error `gpu.unsupported`, naming the construct.
+- Allowed in shader code: numbers, `bool`, `Color`, enums whose cases hold nothing, structs and tuples of these, lists whose count is known, `for`, and pure functions made of the same. Not `while` and
+  not recursion. Anything else is the error `gpu.unsupported`, naming the construct and the calls that lead to it.
+- Integers are exact, and stop where they do on the processor. `float` is computed in 32 bits there. `float32` makes that explicit, and is equal on the processor with Metal and CUDA. GLSL and WGSL let the
+  compiler round `a * b + c` once and divide by multiplying, so the last digits can differ there. `sin`, `pow` and the like are the graphics card's.
+- A card can't stop, so a run notes its first stop, and what comes after doesn't count. While developing, such a pixel is magenta, and the problem is shown with its place. In a finished program it is clear.
+- The loops of one pixel have at most 65,536 rounds together, those of one item of a kernel 16,777,216. More stops with `gpu.too_long`, because a shader that doesn't end freezes the screen.
 - Without a GPU the same function runs on the CPU in parallel bands.
 
 ## 3 3D

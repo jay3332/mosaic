@@ -53,6 +53,14 @@ test "numbers around their ends" {
   expect saturating_sub(int.least, 1) == int.least
 }
 
+test "dimensions are moved into a range" {
+  let share: Ratio = 80%
+  expect (share + 50%).clamp(0%, 100%) == 100% && share.clamp(0%, 100%) == 80%
+  expect (-20%).clamp(0%, 100%) == 0%
+  expect (4s).clamp(0s, 3s) == 3s && (-1s).clamp(0s, 3s) == 0s
+  expect (100deg).clamp(-90deg, 90deg) == 90deg && (-100deg).clamp(-90deg, 90deg) == -90deg
+}
+
 test "colors" {
   let red = Color.parse("#ff0000") ?? #000000
   expect red == #ff0000

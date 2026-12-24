@@ -1,6 +1,8 @@
-//! Documentation of the standard library and of the package that is open, from the `///` lines in the source.
+//! Documentation of the standard library and of the package that is open, from the `///` lines in the source, and of the
+//! language itself, from `language.md`.
 
 mod examples;
+mod language;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -16,12 +18,15 @@ use crate::search::{Index, words};
 use crate::workspace::Workspace;
 
 pub use examples::Example;
+pub use language::Entry;
 pub use show::Docs;
 
 /// Everything that is documented.
 #[derive(Debug)]
 pub struct Library<'a> {
     project: &'a Project,
+    /// What is built into the language.
+    pub language: &'static [Entry],
     /// The names, those of the package that is open first.
     pub pages: Vec<Page>,
     /// What each number in the index is.
@@ -43,6 +48,8 @@ pub struct Page {
 /// Something that can be looked up.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Topic {
+    /// The number of something in the language.
+    Language(usize),
     /// The number of a page.
     Page(usize),
     /// One function, token or constant.
@@ -54,6 +61,16 @@ pub enum Topic {
         /// Which part of the declaration.
         part: usize,
     },
+}
+
+impl Topic {
+    /// The page that a part is on, and everything else as it is.
+    fn whole(self) -> Self {
+        match self {
+            Self::Part { page, .. } => Self::Page(page),
+            whole => whole,
+        }
+    }
 }
 
 impl<'a> Library<'a> {
@@ -83,6 +100,7 @@ impl<'a> Library<'a> {
     ) -> Self {
         let mut library = Self {
             project,
+            language: &language::ENTRIES,
             pages: Vec::new(),
             topics: Vec::new(),
             index: Index::default(),
@@ -147,6 +165,17 @@ impl<'a> Library<'a> {
 
     /// Fills the index.
     fn describe(&mut self) {
+        for (i, entry) in self.language.iter().enumerate() {
+            let number = self.topics.len();
+            self.topics.push(Topic::Language(i));
+            let index = &mut self.index;
+            for name in &entry.names {
+                index.add(number, name, 7.0);
+                index.add(number, words::for_name(name), 4.0);
+            }
+            index.add(number, &first_sentence(entry.docs), 2.0);
+            index.add(number, entry.docs, 1.0);
+        }
         for (p, page) in self.pages.iter().enumerate() {
             let number = self.topics.len();
             self.topics.push(Topic::Page(p));
@@ -199,21 +228,23 @@ impl<'a> Library<'a> {
         self.project.sources()
     }
 
-    /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`.
+    /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`, `draw`.
     pub fn named(&self, name: &str) -> Vec<Topic> {
-        let is_page = |page: &&Page| same(&page.name, name);
-        if self.pages.iter().any(|page| is_page(&page)) {
-            // `Menu` and `menu` can be two things.
-            let exact = self.pages.iter().any(|page| page.name == name);
-            let pages = self.pages.iter().enumerate();
-            let pages = pages.filter(|(_, page)| {
-                if exact {
-                    page.name == name
-                } else {
-                    is_page(page)
-                }
-            });
-            return pages.map(|(i, _)| Topic::Page(i)).collect();
+        let language = self.language.iter().enumerate();
+        let language = language
+            .flat_map(|(i, entry)| entry.names.iter().map(move |n| (*n, Topic::Language(i))));
+        let pages = self.pages.iter().enumerate();
+        let pages = pages.map(|(i, page)| (page.name.as_str(), Topic::Page(i)));
+        let mut whole: Vec<_> = language.chain(pages).collect();
+        whole.retain(|(known, _)| same(known, name));
+        if !whole.is_empty() {
+            // `Menu` and `menu` can be two things, but `.with` and `with` are asked for in the same way.
+            let is_exact =
+                |known: &str| known.trim_start_matches('.') == name.trim_start_matches('.');
+            if whole.iter().any(|(known, _)| is_exact(known)) {
+                whole.retain(|(known, _)| is_exact(known));
+            }
+            return whole.into_iter().map(|(_, topic)| topic).collect();
         }
         let mut found = Vec::new();
         for (p, page) in self.pages.iter().enumerate() {
@@ -252,16 +283,34 @@ impl<'a> Library<'a> {
         good.map(|hit| self.topics[hit.thing]).collect()
     }
 
-    /// The page of a topic.
-    pub fn page(&self, topic: Topic) -> &Page {
-        let (Topic::Page(page) | Topic::Part { page, .. }) = topic;
-        &self.pages[page]
+    /// What a topic of the language is.
+    pub fn entry(&self, topic: Topic) -> Option<&'static Entry> {
+        match topic {
+            Topic::Language(entry) => Some(&self.language[entry]),
+            _ => None,
+        }
+    }
+
+    /// The page of a topic, unless it is one of the language.
+    pub fn page(&self, topic: Topic) -> Option<&Page> {
+        match topic {
+            Topic::Language(_) => None,
+            Topic::Page(page) | Topic::Part { page, .. } => Some(&self.pages[page]),
+        }
+    }
+
+    /// Whether a page has nothing but what is added to a type from elsewhere.
+    fn is_only_extended(&self, topic: Topic) -> bool {
+        self.page(topic).is_some_and(|page| {
+            let mut kinds = page.declarations.iter().map(|d| d.kind);
+            kinds.all(|kind| kind == Kind::Extend)
+        })
     }
 
     /// The declaration and the part of a topic, unless it is a whole page.
     pub fn part(&self, topic: Topic) -> Option<(&Declaration, &Part)> {
         match topic {
-            Topic::Page(_) => None,
+            Topic::Language(_) | Topic::Page(_) => None,
             Topic::Part {
                 page,
                 declaration,
@@ -273,12 +322,19 @@ impl<'a> Library<'a> {
         }
     }
 
-    /// The full name of a topic: `Button`, `List.sorted`, `color.accent`.
+    /// The full name of a topic: `Button`, `List.sorted`, `color.accent`, `draw`.
     pub fn name(&self, topic: Topic) -> String {
-        let page = self.page(topic);
-        match self.part(topic) {
-            Some((_, part)) => part_name(page, part),
-            None => page.name.clone(),
+        match topic {
+            Topic::Language(entry) => self.language[entry].names[0].to_owned(),
+            Topic::Page(page) => self.pages[page].name.clone(),
+            Topic::Part {
+                page,
+                declaration,
+                part,
+            } => {
+                let page = &self.pages[page];
+                part_name(page, &page.declarations[declaration].parts[part])
+            }
         }
     }
 
@@ -296,8 +352,9 @@ impl<'a> Library<'a> {
         let found = self.search(question);
         if named.is_empty() && found.is_empty() {
             let failure = Failure::usage(format!("nothing is documented about `{question}`"));
-            let names = self.topics.iter().map(|topic| self.name(*topic));
-            let names: Vec<String> = names.collect();
+            let language = self.language.iter().flat_map(|entry| &entry.names);
+            let mut names: Vec<String> = language.map(|name| (*name).to_owned()).collect();
+            names.extend(self.topics.iter().map(|topic| self.name(*topic)));
             return Err(match closest(question, names.iter().map(String::as_str)) {
                 Some(name) => failure.hint(format!("Is it `mosaic docs {name}`?")),
                 None => failure.hint(

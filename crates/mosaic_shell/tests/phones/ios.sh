@@ -56,10 +56,31 @@ xcrun simctl install "$phone" "$app"
 SIMCTL_CHILD_PROBE_SECONDS=2 SIMCTL_CHILD_PROBE_SAVE=$out/drawn.png xcrun simctl launch --console-pty "$phone" org.mosaic.Probe | tee "$out/alone.log"
 grep -q '^saved ' "$out/alone.log"
 
+# How much the program works meanwhile, and at what if it doesn't rest. A simulated program is one of the Mac.
+watch() {
+  local pid work old=0 before=0
+  while sleep 10; do
+    read -r pid work < <(ps -Axo pid=,cputime=,args= | awk '/[P]robe\.app\// { split($2, t, ":"); print $1, int((t[1] * 60 + t[2]) * 1000); exit }') || continue
+    echo "$(date +%T) program $pid has worked for $work ms"
+    if [ "$pid" = "$old" ] && [ $((work - before)) -gt 3000 ] && [ ! -e "$out/busy-$pid.txt" ]; then
+      sample "$pid" 1 -mayDie -file "$out/busy-$pid.txt" > /dev/null 2>&1 || true
+      grep -A 50 "^Call graph" "$out/busy-$pid.txt" > "$out/busy-$pid.log" || true
+    fi
+    old=$pid before=$work
+  done
+}
+watch > "$out/work.log" 2>&1 &
+watcher=$!
+
 cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
 TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
   > "$out/xcodebuild.txt" 2>&1 || failed=1
-grep -E "^Test |^the probe|error:|frames per second|^a (window|dialog|way home)[ :]|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
+kill $watcher
+if [ -n "${failed:-}" ]; then
+  xcrun simctl spawn "$phone" log show --last 20m --style compact --predicate 'process == "probe" AND (messageType == error OR messageType == fault)' \
+    > "$out/system.log" 2>&1 || true
+fi
+grep -E "^Test |^the probe|error:|not received|frames per second|^a (window|dialog|way home)[ :]|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
 # The user changes the settings meanwhile.
 settings=$out/settings.log
 rm -f "$settings"
