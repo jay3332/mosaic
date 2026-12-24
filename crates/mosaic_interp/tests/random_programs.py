@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "spec" / "model"))
 
-from turns import ROUNDS, All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
+from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
 
 DEEPEST = 2
 
@@ -28,42 +28,8 @@ class Model(Machine):
     def find(self, frame, name):
         return frame.inst.width if name == "width" else super().find(frame, name)
 
-    # In some details the model isn't exact about what the text of chapter 14 says.
-
-    def measured(self):
-        """Only instances that use their size have one."""
-        return [x for x in super().measured() if getattr(x.comp, "is_sized", False)]
-
-    def update(self, x):
-        """Things that are made on the way are not gone through."""
-        if x in self.services or x in self.windows:
-            self.there = set(self.all_in_order(x))
-        if x in self.there:
-            super().update(x)
-
-    def frame_is_needed(self):
-        """Also if what is new looks like what was there before."""
-        new = any(n not in self.appeared for w in self.windows for n in self.all_nodes(w))
-        return super().frame_is_needed() or new and not self.stopped
-
-    def frame(self, time=None):
-        """It ends after 100 rounds, not 101."""
-        assert time is None
-        for x in self.measured():
-            x.sized = False
-        rounds = 0
-        while not self.stopped:
-            self.layout()
-            cause = self.give_sizes if self.resized() else self.mount if self.fresh else None
-            if not cause:
-                self.painted = self.picture()
-                self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
-                return
-            if rounds == ROUNDS:
-                self.stop("turn.endless")
-                return
-            self.turn(cause)
-            rounds += 1
+    def uses_size(self, comp):
+        return getattr(comp, "is_sized", False)
 
 
 # Expressions: ("n", 3), ("cell", "a"), ("sum", "a", "b", 1). Conditions: ("more", "a", 1).

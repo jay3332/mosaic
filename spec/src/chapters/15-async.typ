@@ -154,7 +154,7 @@ Timers that become due while other timers fire wait until the platform had an op
 
 #choice[How much later than its time a timer fires depends on the platform. It never fires earlier than its time, by the clock that `clock.now()` shows.]
 
-`clock.frame()` finishes at the start of the next frame (#sec("execution-layout")). It gives the time since the frame before the call was painted. A task that waits for it makes a frame needed.
+`clock.frame()` finishes at the start of the next frame (#sec("execution-layout")). It gives the time from the call to that frame, so in a loop, the time between two frames. A task that waits for it makes a frame needed.
 
 == Cancellation <async-cancellation>
 
