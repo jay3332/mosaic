@@ -177,8 +177,12 @@ impl Val {
     }
     /// A constant that has no address of its own.
     pub fn constant(text: impl Into<String>, own: Own) -> Self {
-        let text = text.into();
-        let prec = if text.starts_with('-') { prec::UNARY } else { prec::ONE };
+        let mut text = text.into();
+        let mut prec = if text.starts_with('-') { prec::UNARY } else { prec::ONE };
+        // `((List_int)&mos_no_items)` can stand anywhere in data. Here it is known where parentheses are needed.
+        if text.starts_with("((") && [")&mos_no_items)", ")&mos_no_entries)"].iter().any(|end| text.ends_with(end)) {
+            (text, prec) = (text[1..text.len() - 1].to_owned(), prec::UNARY);
+        }
         Self { text, prec, own, is_place: false, fx: Fx::NONE, pointer: None }
     }
     /// The same with another owner.

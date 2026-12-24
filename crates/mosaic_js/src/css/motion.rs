@@ -36,7 +36,11 @@ impl Motion {
         }
         let is_curve = case == 1 && usable(part(0)) && points.into_iter().all(f64::is_finite);
         Self {
-            easing: if is_curve { curve(points) } else { "linear".into() },
+            easing: if is_curve {
+                curve(points)
+            } else {
+                "linear".into()
+            },
             time: if is_curve { part(0) } else { 0.0 },
             delay,
             spring: None,
@@ -158,7 +162,18 @@ pub(crate) struct Transition {
 impl Transition {
     /// `usual` is the motion of the theme, for one that doesn't say its own.
     pub fn new(e: &Expr, usual: Option<&Expr>) -> Option<Self> {
-        let [opacity, x, y, scale, rotate, collapse, motion, delay, repeats, with_parent] = parts(e)
+        let [
+            opacity,
+            x,
+            y,
+            scale,
+            rotate,
+            collapse,
+            motion,
+            delay,
+            repeats,
+            with_parent,
+        ] = parts(e)
         else {
             return None;
         };
@@ -221,7 +236,11 @@ impl Transition {
             0.0 => (0.0, 1.0),
             angle => angle.to_radians().sin_cos(),
         };
-        let scale = if normal.scale == 0.0 { 1.0 } else { normal.scale };
+        let scale = if normal.scale == 0.0 {
+            1.0
+        } else {
+            normal.scale
+        };
         // What changes with the direction of text, and what doesn't.
         let sum = |turned: f64, other: f64| {
             let short = |v: f64| (v / scale * 1e4).round() / 1e4;
@@ -229,7 +248,11 @@ impl Transition {
             if !mirrored || turned == 0.0 {
                 return px(turned + other);
             }
-            let plus = if other == 0.0 { String::new() } else { format!(" + {}", px(other)) };
+            let plus = if other == 0.0 {
+                String::new()
+            } else {
+                format!(" + {}", px(other))
+            };
             format!("calc({}*var(--dir,1){plus})", px(turned))
         };
         let (x, y) = (sum(x * cos, y * sin), sum(-x * sin, y * cos));
@@ -252,7 +275,11 @@ impl Transition {
         let mut look = Vec::new();
         if let Some(opacity) = self.opacity(normal) {
             let is_number = !opacity.contains('(');
-            look.push(if is_number { format!("opacity:{opacity}") } else { format!("opacity:'{opacity}'") });
+            look.push(if is_number {
+                format!("opacity:{opacity}")
+            } else {
+                format!("opacity:'{opacity}'")
+            });
         }
         if let Some(transform) = self.transform(normal, mirrored) {
             look.push(format!("transform:'{transform}'"));
@@ -270,13 +297,20 @@ impl Transition {
     pub fn keyframes(&self, normal: &Normal, mirrored: bool, sideways: bool) -> Option<String> {
         let mut out = Vec::new();
         if self.collapse {
-            let sides = if sideways { ["width", "inline"] } else { ["height", "block"] };
+            let sides = if sideways {
+                ["width", "inline"]
+            } else {
+                ["height", "block"]
+            };
             let [size, axis] = sides;
             out.push(format!(
                 "{size}:0;min-{size}:0;padding-{axis}:0;border-{axis}-width:0;overflow:clip"
             ));
         }
-        out.extend(self.opacity(normal).map(|opacity| format!("opacity:{opacity}")));
+        out.extend(
+            self.opacity(normal)
+                .map(|opacity| format!("opacity:{opacity}")),
+        );
         if let Some(transform) = self.transform(normal, mirrored) {
             out.push(format!("transform:{transform}"));
         }
@@ -299,7 +333,6 @@ impl Transition {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use mosaic_ir::builder::{boolean, float, make};
@@ -320,8 +353,14 @@ mod tests {
     fn curves() {
         let text = |e: &Expr| Motion::new(e).text();
         assert_eq!(text(&ease_out(120.0, 0.0)), ".12s cubic-bezier(.16,1,.3,1)");
-        assert_eq!(text(&ease_out(120.0, 50.0)), ".12s cubic-bezier(.16,1,.3,1) .05s");
-        assert_eq!(text(&variant(1, numbers(&[1000.0, 0.0, 0.0, 1.0, 1.0, 0.0]))), "1s linear");
+        assert_eq!(
+            text(&ease_out(120.0, 50.0)),
+            ".12s cubic-bezier(.16,1,.3,1) .05s"
+        );
+        assert_eq!(
+            text(&variant(1, numbers(&[1000.0, 0.0, 0.0, 1.0, 1.0, 0.0]))),
+            "1s linear"
+        );
         assert_eq!(text(&variant(0, vec![])), "0s");
         assert_eq!(text(&ease_out(f64::NAN, 0.0)), "0s");
         assert_eq!(text(&variant(2, numbers(&[-1.0, 2.0, 1.0, 0.0]))), "0s");
@@ -337,14 +376,24 @@ mod tests {
             "linear(0,.0465,.1515,.279,.4078,.5264,.6297,.716,.786,.8414,.8843,.917,.9414,.9594,.9724,.9817,.9882,.9927,.9957,.9976,1)"
         );
         assert_eq!(settle.spring, Some([420.0, 38.0, 1.0]));
-        assert!(settle.script().ends_with("_ms:330,_wait:0,_spring:[420,38,1]}"));
+        assert!(
+            settle
+                .script()
+                .ends_with("_ms:330,_wait:0,_spring:[420,38,1]}")
+        );
     }
 
     #[test]
     fn transitions() {
         let of = |x: f64, scale: f64, repeats, motion: Expr| {
             let mut parts = numbers(&[0.0, x, 12.0, scale, 0.0]);
-            parts.extend([boolean(false), motion, float(30.0), variant(repeats, vec![]), boolean(false)]);
+            parts.extend([
+                boolean(false),
+                motion,
+                float(30.0),
+                variant(repeats, vec![]),
+                boolean(false),
+            ]);
             structure(parts)
         };
         let none = || make(ExprKind::None, TypeTable::VOID);

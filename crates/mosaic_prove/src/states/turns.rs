@@ -76,6 +76,8 @@ pub(super) struct Turns<'p> {
     /// Code that decides what can happen isn't followed.
     pub outside: Vec<Issue>,
     pub givens: Vec<Code>,
+    /// What brings about the turn that is made now.
+    pub cause: Cause,
     /// Holds in the turn that is made now.
     pub given: Formula,
     pub changes_outside: Formula,
@@ -95,6 +97,7 @@ impl<'p> Turns<'p> {
             all: Vec::new(),
             has_mount: false,
             givens: givens.to_vec(),
+            cause: Cause::Start,
             given: Formula::TRUE,
             changes_outside: Formula::FALSE,
         };
@@ -125,6 +128,7 @@ impl<'p> Turns<'p> {
             log.reloads.clear();
             log.inputs.clear();
         }
+        self.cause = cause;
         self.given = Formula::TRUE;
         self.changes_outside = Formula::FALSE;
         let m = self.m();
@@ -195,7 +199,13 @@ impl<'p> Turns<'p> {
                 .partition(|(_, cell)| matches!(cell.kind, CellKind::Async { .. }));
             for (id, cell) in loads.into_iter().chain(others) {
                 let value = match &cell.kind {
-                    CellKind::State(code) => t.m().code(code, Some(&scope)),
+                    CellKind::State(code) => {
+                        if t.needs_size(&code.expr) {
+                            let what = "a `state` whose first value needs the size of the component";
+                            t.outside_if(Formula::TRUE, what);
+                        }
+                        t.m().code(code, Some(&scope))
+                    }
                     CellKind::Async { .. } => Value::case(0, Vec::new()),
                     CellKind::LastValue(_) => Value::none(),
                     _ => continue,

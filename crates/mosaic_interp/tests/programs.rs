@@ -669,6 +669,11 @@ test "tasks" {
   print("20ms")
   let done = await all
   print("${done[0]} ${done[1]}")
+  let _ = spawn [1].map_async(async n => {
+    defer { print("the test ends") }
+    await clock.sleep(1ms)
+    return n
+  }, 1)
 }
 
 /* log
@@ -677,6 +682,7 @@ test "tasks" {
 20 goes on
 20ms
 10 20
+the test ends
 */
 "#,
     );

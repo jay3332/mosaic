@@ -464,7 +464,7 @@ fn across_functions() {
         block(vec![first, push], match_on(f.call_mut(lib.pop, ys, vec![]), arms))
     });
     for func in [start, popped] {
-        b.program.tests.push(Test { name: String::new(), func, span: Span::default() });
+        b.program.tests.push(Test { name: String::new(), func, services: Vec::new(), contexts: Vec::new(), span: Span::default() });
     }
     let program = b.finish();
     let proofs = Proofs::of(&program);

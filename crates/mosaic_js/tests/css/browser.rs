@@ -40,11 +40,18 @@ pub fn run(folder: &Path, script: &str) -> String {
         .expect("Node runs");
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{script} in {} failed:\n{text}\n{errors}", folder.display());
+    assert!(
+        output.status.success(),
+        "{script} in {} failed:\n{text}\n{errors}",
+        folder.display()
+    );
     text
 }
 
 /// The number in an environment variable, for longer runs by hand.
 pub fn setting(name: &str, usual: u64) -> u64 {
-    std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(usual)
+    std::env::var(name)
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(usual)
 }

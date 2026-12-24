@@ -81,6 +81,10 @@ impl List<'_> {
             Origin::Module => 20,
             Origin::Library => 30,
         };
+        // Nothing begins with a group of tokens but a value.
+        if choice.kind == ChoiceKind::Group && matches!(self.place, Place::Statement { .. } | Place::Member(_)) {
+            rank += 40;
+        }
         if in_view {
             rank += match choice.kind {
                 ChoiceKind::Component => -15,
@@ -152,6 +156,7 @@ impl List<'_> {
             return;
         };
         let look = Look::of(&self.probe.project);
+        let text = self.question.text();
         let param = self.param_name();
         for (i, choice) in std::mem::take(&mut self.here.implied).iter().enumerate() {
             let name = choice.name.as_str();
@@ -170,7 +175,10 @@ impl List<'_> {
             let rank = if goes_with(param.as_deref(), group.as_str()) { -14 } else { -4 };
             // `look` has what other tokens are made from, not what views use.
             let rank = if group.as_str() == "look" { 40 } else { rank };
-            let mut entry = Entry::new(format!("{group}.{}", choice.name), Kind::Property, rank);
+            let label = format!("{group}.{}", choice.name);
+            // Most documents use a few of them again and again.
+            let uses = text.matches(&label).take(5).count() as i32;
+            let mut entry = Entry::new(label, Kind::Property, rank - uses);
             entry.definition = choice.definition;
             entry.color = look.color(*group, choice.name);
             if entry.color.is_some() {

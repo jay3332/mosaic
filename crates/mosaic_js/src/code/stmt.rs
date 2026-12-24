@@ -2,7 +2,7 @@
 
 use mosaic_base::Idx;
 use mosaic_ir::{
-    BinaryOp, Expr, ExprKind, FuncBody, Iter, Pattern, PatternVar, Quantifier, StmtKind, Ty, TyId, TypeTable,
+    BinaryOp, Expr, ExprKind, Iter, Pattern, PatternVar, Quantifier, StmtKind, Ty, TyId, TypeTable,
 };
 
 use super::expr::Dest;

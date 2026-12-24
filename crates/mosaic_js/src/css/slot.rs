@@ -171,7 +171,11 @@ impl Reading {
             Format::Degrees => format!("{v}+'deg'"),
             Format::Color => call("hex", ""),
             Format::Word(words) => {
-                let apart = if words.iter().any(|w| w.contains(' ')) { "|" } else { " " };
+                let apart = if words.iter().any(|w| w.contains(' ')) {
+                    "|"
+                } else {
+                    " "
+                };
                 format!("'{}'.split('{apart}')[{v}]", words.join(apart))
             }
             Format::Paint(longer) => match longer {
@@ -254,9 +258,7 @@ impl Test {
         if matches!(e.kind, ExprKind::None) {
             return Some(self == Self::None);
         }
-        if mosaic_ir::style::Constant::new(e).is_none() {
-            return None;
-        }
+        mosaic_ir::style::Constant::new(e)?;
         let stroke = || float(Part::IconStroke.of(e)) > 0.0;
         Some(match self {
             Self::None => false,
@@ -264,7 +266,7 @@ impl Test {
             Self::True => value::boolean(e),
             Self::False => !value::boolean(e),
             Self::Positive => float(e) > 0.0,
-            Self::Zero => !(float(e) > 0.0),
+            Self::Zero => float(e).is_nan() || float(e) <= 0.0,
             Self::Many => value::int(e) > 1,
             Self::One => value::int(e) <= 1,
             Self::Tag(tag) | Self::Case(tag) => case(e)?.0 == u32::from(tag),
@@ -288,8 +290,12 @@ impl Test {
             Self::One => format!("{value}<=1"),
             Self::Tag(tag) => format!("{value}?._tag==={tag}"),
             Self::Case(case) => format!("{value}==={case}"),
-            Self::Fixed => format!("{value}?._tag===2&&{value}._0[0]&&{value}._0.every(c=>c._tag-2)"),
-            Self::Shared => format!("{value}?._tag===0||{value}?._tag===2&&{value}._0.some(c=>c._tag===2)"),
+            Self::Fixed => {
+                format!("{value}?._tag===2&&{value}._0[0]&&{value}._0.every(c=>c._tag-2)")
+            }
+            Self::Shared => {
+                format!("{value}?._tag===0||{value}?._tag===2&&{value}._0.some(c=>c._tag===2)")
+            }
             Self::Stroked => format!("{value}.$stroke>0"),
             Self::Filled => format!("!({value}.$stroke>0)"),
         }
@@ -320,9 +326,13 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
     Some(match prop {
         P::Width | P::Height => Kinds::Extent,
         P::Columns => Kinds::Tracks,
-        P::AlignSelf | P::Align | P::Sticky | P::Overflow | P::Axis | P::Anchor | P::BorderStyle => {
-            Kinds::Cases
-        }
+        P::AlignSelf
+        | P::Align
+        | P::Sticky
+        | P::Overflow
+        | P::Axis
+        | P::Anchor
+        | P::BorderStyle => Kinds::Cases,
         P::Clip
         | P::Underline
         | P::Strikethrough
@@ -392,7 +402,11 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
             ExprKind::Variant(1, _) => Test::Tag(1),
             ExprKind::Variant(2, parts) => match &parts[0].kind {
                 ExprKind::List(columns) if columns.iter().all(|c| case(c).is_some()) => {
-                    if value::columns_fill(inner) { Test::Shared } else { Test::Fixed }
+                    if value::columns_fill(inner) {
+                        Test::Shared
+                    } else {
+                        Test::Fixed
+                    }
                 }
                 _ => return None,
             },

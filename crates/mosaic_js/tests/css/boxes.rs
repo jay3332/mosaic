@@ -17,7 +17,13 @@ fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
             parent.is_some_and(|p| known[p].0 || arena.nodes[p].kind == Some(NodeKind::Scroll));
         let mut sticks = parent.is_some_and(|p| known[p].1);
         if inside && !sticks && rng.chance(30) {
-            let edges = [Sticky::Top, Sticky::Top, Sticky::Bottom, Sticky::Start, Sticky::End];
+            let edges = [
+                Sticky::Top,
+                Sticky::Top,
+                Sticky::Bottom,
+                Sticky::Start,
+                Sticky::End,
+            ];
             arena.nodes[id].style.sticky = rng.pick(&edges);
             sticks = true;
         }
@@ -102,7 +108,10 @@ fn boxes_are_where_the_engine_puts_them() {
             let rng = &mut rngs[i];
             let rtl = rng.chance(25);
             let direction = if rtl { " dir=rtl" } else { "" };
-            html += &format!("<div class=\"window C\" data-seed={seed}{direction}>{}</div>\n", pages[i]);
+            html += &format!(
+                "<div class=\"window C\" data-seed={seed}{direction}>{}</div>\n",
+                pages[i]
+            );
             let sizes: [Size; 3] = std::array::from_fn(|_| {
                 Size::new(
                     rng.pick(&[80.0, 150.0, 240.0, 333.0, 480.0, 750.0, 1200.0]),

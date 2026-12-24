@@ -61,6 +61,35 @@ pub enum Code {
 }
 
 impl Code {
+    /// All of them.
+    pub(crate) const ALL: [Self; 25] = [
+        Self::IntOverflow,
+        Self::IntDivideByZero,
+        Self::IntShift,
+        Self::FloatToInt,
+        Self::FloatDigits,
+        Self::ListIndex,
+        Self::ListTooLong,
+        Self::Panic,
+        Self::TooDeep,
+        Self::OutOfMemory,
+        Self::TurnEndless,
+        Self::KernelCounts,
+        Self::ServiceCycle,
+        Self::ExternCallback,
+        Self::ExternArgument,
+        Self::ExternClosed,
+        Self::ExternResult,
+        Self::ExternFailed,
+        Self::TestExpect,
+        Self::TestNotFound,
+        Self::TestGone,
+        Self::TestWaits,
+        Self::TestOutside,
+        Self::Interrupted,
+        Self::Unsupported,
+    ];
+
     /// The code as shown to people: `int.overflow`.
     pub const fn name(self) -> &'static str {
         match self {
@@ -105,6 +134,7 @@ struct Details {
     message: String,
     span: Option<Span>,
     turn: Option<String>,
+    sides: Option<[String; 2]>,
 }
 
 impl Trap {
@@ -116,6 +146,7 @@ impl Trap {
             message: message.into(),
             span: None,
             turn: None,
+            sides: None,
         }))
     }
 
@@ -158,6 +189,23 @@ impl Trap {
     /// The cause of the turn in which it happened, such as `click`.
     pub fn turn(&self) -> Option<&str> {
         self.0.turn.as_deref()
+    }
+
+    /// Both sides of the comparison that wasn't true, as they would be written in the program.
+    pub fn sides(&self) -> Option<&[String; 2]> {
+        self.0.sides.as_ref()
+    }
+
+    /// The same with the sides of a comparison.
+    pub(crate) fn with_sides(mut self, sides: [String; 2]) -> Self {
+        self.0.sides = Some(sides);
+        self
+    }
+
+    /// The same with other words.
+    pub(crate) fn with_message(mut self, message: String) -> Self {
+        self.0.message = message;
+        self
     }
 
     /// Says where it happened, unless something further inside has said so.

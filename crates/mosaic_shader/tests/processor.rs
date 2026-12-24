@@ -144,16 +144,19 @@ return fwrite(results.data(), 4, {gives}, file) != {gives} || fclose(file) != 0;
         .flat_map(u32::to_le_bytes)
         .collect();
     std::fs::write(path("arguments"), bytes).unwrap();
-    let done = Command::new(&compiler)
-        .args(["-std=c++17", "-O0", "-ffp-contract=off", "-w"])
-        .args([
-            "-fsanitize=undefined",
-            "-fno-sanitize-recover=undefined",
-            "-o",
-        ])
-        .args([path("shader"), path("shader.cpp")])
-        .output()
-        .expect("it was there");
+    let compile = |more: &str| {
+        Command::new(&compiler)
+            .args(["-std=c++17", "-O0", "-ffp-contract=off", "-w"])
+            .args(["-fsanitize=undefined", more, "-o"])
+            .args([path("shader"), path("shader.cpp")])
+            .output()
+            .expect("it was there")
+    };
+    let mut done = compile("-fno-sanitize-recover=undefined");
+    if String::from_utf8_lossy(&done.stderr).contains("ubsan") {
+        // GCC for Windows doesn't bring the library that says what was wrong. This ends the program without it.
+        done = compile("-fsanitize-undefined-trap-on-error");
+    }
     assert!(
         done.status.success(),
         "{}",

@@ -32,6 +32,12 @@ What is different from `mosaic_shell`, and why:
 - `Shell::answer` does what `Scene::take_asks` returns, and `Shell::follow` what `Frame::next` asks for.
 - `Notice::Fonts`: the terminal said how it measures letters after the first frame. Give the scene `cx.fonts()` and call `fonts_changed()`.
 
+A host for Mosaic programs also has to do two things with their themes:
+
+- Use `terminal_theme` of the `app`, with `look.dark` as `cx.appearance().dark` says, also after `Notice::Appearance`.
+- Call `target.screen().set_surface(Some(…))` with the value of `color.surface`. The terminal keeps its own background if that is as dark or as light;
+  otherwise, as for a theme that is only light in a dark terminal, everything is filled with that color.
+
 `Options::full_screen` takes the whole terminal. Without it the program gets as many lines as its content needs below the prompt, and leaves them there
 when it ends. If the output isn't a terminal, the first frame is written as plain text, in `COLUMNS` × `LINES` or 80 × 24 cells, and the program ends.
 
@@ -63,7 +69,7 @@ Colors are mixed in 24 bits and then reduced to what there is: 24 bits, 256, 16,
 `NO_COLOR`, `COLORTERM`, `TERM`, `TERM_PROGRAM`, and from asking the terminal. Its own background (OSC 11) decides between dark and light, also when it
 changes (mode 2031).
 
-`TerminalTheme` in `std/ui/theme.mos` has the sizes that go with this: controls one line high, no rounding, no shadows.
+`TerminalTheme` in `std/ui/theme.mos` has the sizes that go with this: controls one line high, no shadows, light or dark as the terminal is.
 
 ## How it works
 

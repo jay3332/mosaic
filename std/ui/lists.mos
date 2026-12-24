@@ -13,7 +13,7 @@ export component RowList<T> {
     }
     for (i, item) in items.enumerated() key key(item) {
       Column(role: .list_item) {
-        if i > 0 { Divider() }
+        if i > 0 && look.ruled { Divider() }
         row(item)
       }
     }
@@ -28,7 +28,7 @@ export component ListRow {
   property lead: View? = none
   /// At the end: a `Badge`, a time, buttons.
   property children: View
-  Row(pad_x: space.lg, pad_y: space.md, gap: space.md) {
+  Row(pad_x: space.lg, pad_y: space.row, gap: space.md) {
     if let start = lead { start }
     Column(fill: true, gap: space.xxs) {
       Text(title, font: font.label, overflow: .ellipsis)

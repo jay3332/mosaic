@@ -22,7 +22,11 @@ export const runTest = async test => {
       await new Promise(done => setTimeout(done));
     }
   }
-  kill(o);
+  turn(kill, o);
+  top._in.splice(top._in.indexOf(o), 1);
+  // Its services end in turns of their own, the last first. The next test makes new ones.
+  while (top._services) turn(kill, top._in.splice(--top._services, 1)[0]);   //?SCOPE
+  top._made = {};                                                            //?SCOPE
 };
 /** `expect` isn't true. Of a comparison, both sides are shown. */
 export const fails = (...sides) => stop('test.expect', "this isn't true" + (sides.length ? `: the left side is ${sides[0]}, the right side is ${sides[1]}` : ''));
