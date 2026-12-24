@@ -197,7 +197,11 @@ struct Flags {
 /// This always starts from the beginning, except that files which haven't changed aren't parsed again.
 pub fn check(project: &Project) -> Checked {
     project.parse_all();
+    // WebAssembly has no threads. There the module says how large the one stack is.
+    #[cfg(target_family = "wasm")]
+    return Checker::new(project).run();
     // Trees can be as deep as the parser allows, whatever thread this is called on.
+    #[cfg(not(target_family = "wasm"))]
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK)
@@ -208,6 +212,7 @@ pub fn check(project: &Project) -> Checked {
     })
 }
 
+#[cfg(not(target_family = "wasm"))]
 const STACK: usize = 256 << 20;
 
 impl<'a> Checker<'a> {
