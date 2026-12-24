@@ -499,6 +499,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_locale"
+version = "0.1.0"
+dependencies = [
+ "mosaic_locale",
+]
+
+[[package]]
 name = "mosaic_lsp"
 version = "0.1.0"
 dependencies = [

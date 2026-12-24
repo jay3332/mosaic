@@ -231,6 +231,7 @@ impl<'a> Validator<'a> {
                     "window.width" | "window.height" => cell.ty == TypeTable::PX,
                     "dark" | "reduced_motion" => cell.ty == TypeTable::BOOL,
                     "direction" => matches!(program.types.get(cell.ty), Ty::Enum(..)),
+                    "locale" => matches!(program.types.get(cell.ty), Ty::Struct(..)),
                     _ => false,
                 };
                 self.ensure(fits, || format!("`{of}` isn't a fact with this type"));
