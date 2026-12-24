@@ -516,6 +516,15 @@ const repository = {
       },
       { include: '#use' },
       {
+        // `case call("a", b) => …`, which has no parameters although an arrow follows.
+        name: 'meta.section.parens.mosaic',
+        begin: re`${START}(case)[ \t]+(${LOWER})(\()(?=[^()]*(?:\([^()]*\)[^()]*)*"[^\n]*=>)`,
+        beginCaptures: captures('keyword.control.conditional', 'variable.other.enummember', 'punctuation.section.parens.begin'),
+        end: re`\)|${TOP}`,
+        endCaptures: { 0: { name: 'punctuation.section.parens.end.mosaic' } },
+        patterns: include('#comments', '#argument', '#leading-case', '$self'),
+      },
+      {
         // `case ready(value) =>`: a name after `case` is nearly always a case, even without the dot.
         match: re`${START}(case)[ \t]+(${LOWER})(?=[ \t]*(?:[(|{]|=>|if\b))`,
         captures: captures('keyword.control.conditional', 'variable.other.enummember'),
