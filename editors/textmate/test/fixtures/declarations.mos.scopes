@@ -920,7 +920,7 @@ kernel blend(a: uint8, b: uint8) -> uint8 {
 }
     }  punctuation.section.block.end
 
-explore ui.Button { vary kind in Kind.all; across theme in [Light]; judge contrast >= 4.5 }
+explore ui.Button { vary kind in Kind.cases; across theme in [Light]; judge contrast >= 4.5 }
     explore  storage.type.explore
     ui  variable.other.readwrite
     .  punctuation.accessor
@@ -931,7 +931,7 @@ explore ui.Button { vary kind in Kind.all; across theme in [Light]; judge contra
     in  keyword.operator.expression
     Kind  entity.name.type
     .  punctuation.accessor
-    all  variable.other.enummember
+    cases  variable.other.enummember
     ;  punctuation.terminator.statement
     across  keyword.other
     theme  variable.other.readwrite
