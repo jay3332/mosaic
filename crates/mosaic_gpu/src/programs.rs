@@ -6,7 +6,6 @@
 use mosaic_paint::{Affine, Computed, IRect, PixelShader};
 
 use crate::canvas::Canvas;
-
 use crate::device::{
     Cull, Depth, Device, Draw, Load, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive,
     Shader, Texture,

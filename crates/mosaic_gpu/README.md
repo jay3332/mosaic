@@ -43,7 +43,7 @@ the compiled programs, if the driver gives them away.
 ## Devices
 
 `Device` is what lies underneath: buffers, textures, pipelines and passes, with depth, multisampling, mipmaps, indices and large numbers for shaders and
-3D views. `gl` implements it for OpenGL ES 3.0, OpenGL 3.3 and WebGL 2 with one set of shaders. It loads its 67 functions by name and needs no extension,
+3D views. `gl` implements it for OpenGL ES 3.0, OpenGL 3.3 and WebGL 2 with one set of shaders. It loads its 69 functions by name and needs no extension,
 but uses those for resets and for painting on 16-bit numbers. `metal` implements it for macOS and iOS. `build.rs` translates the same shaders for it, so there is
 only one version of them to change, and the system compiles them when they are first used.
 
