@@ -2,12 +2,10 @@
 
 use crate::Arch;
 use crate::hash::{sha1, sha256};
-use crate::program::{u32_at, u64_at};
+use crate::program::{SEGMENT, SIGNATURE, commands, u32_at, u64_at};
 use crate::tree::{Node, Tree};
 use crate::xml::{Dict, Plist};
 
-const SEGMENT: u32 = 0x19;
-const SIGNATURE: u32 = 0x1d;
 /// The size of the pieces that have a hash each. Not the size of a page of memory.
 const PAGE: usize = 4096;
 
@@ -67,14 +65,8 @@ fn put64(data: &mut [u8], at: usize, value: u64) {
 
 /// Where the header has the line about the signature.
 fn signature(program: &[u8]) -> Option<usize> {
-    let mut at = 32;
-    for _ in 0..u32_at(program, 16)? {
-        if u32_at(program, at)? == SIGNATURE {
-            return Some(at);
-        }
-        at = at.checked_add(u32_at(program, at + 4)? as usize)?;
-    }
-    None
+    let mut all = commands(program)?.into_iter();
+    all.find(|c| c.0 == SIGNATURE).map(|c| c.1)
 }
 
 /// Whether the signature says who has made the program. Linkers write one without that into programs for Apple's processors.
@@ -121,13 +113,13 @@ pub(crate) fn program(
 /// `None` when there is no room in the header for a line about the signature, or the program is damaged.
 fn signed(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> Option<Vec<u8>> {
     let mut data = data.to_vec();
-    let commands = u32_at(&data, 16)?;
+    let count = u32_at(&data, 16)?;
     let end = 32 + u32_at(&data, 20)? as usize;
-    let (mut at, mut link, mut signature) = (32, None, None);
+    let (mut link, mut signature) = (None, None);
     let mut code = (0, 0);
     let mut first = data.len();
-    for _ in 0..commands {
-        match u32_at(&data, at)? {
+    for (kind, at) in commands(&data)? {
+        match kind {
             SEGMENT => {
                 let name = data.get(at + 8..at + 24)?;
                 if name.starts_with(b"__LINKEDIT\0") {
@@ -145,19 +137,22 @@ fn signed(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> Option<Vec<u8
             SIGNATURE => signature = Some(at),
             _ => {}
         }
-        at = at.checked_add(u32_at(&data, at + 4)? as usize)?;
     }
     let link = link?;
     let command = match signature {
         Some(at) => {
-            data.truncate(u32_at(&data, at + 8)? as usize);
+            let start = u32_at(&data, at + 8)? as usize;
+            if start < end {
+                return None;
+            }
+            data.truncate(start);
             at
         }
         None => {
             if end + 16 > first {
                 return None;
             }
-            put32(&mut data, 16, commands + 1);
+            put32(&mut data, 16, count + 1);
             put32(&mut data, 20, (end - 32 + 16) as u32);
             put32(&mut data, end, SIGNATURE);
             put32(&mut data, end + 4, 16);

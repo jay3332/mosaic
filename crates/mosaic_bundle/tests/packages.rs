@@ -383,31 +383,59 @@ fn a_missing_program_is_an_error() {
 fn damaged_programs_are_errors() {
     let folder = Folder::new("damaged");
     let (app, options) = (app(&folder), options(&folder));
-    for (whole, kinds) in [
-        (mach_o(0x0100_000c, 1), [Kind::MacApp].as_slice()),
-        (pe(), &[Kind::Exe]),
-        (elf(false), &[Kind::Deb]),
+    let app = App {
+        icon: None,
+        files: Vec::new(),
+        ..app
+    };
+    let make = |data: &[u8], kind| {
+        let program = Program::read(&folder.file("program", data))?;
+        bundle(&app, &[program], kind, &options, &folder.0)
+    };
+    let mut random = 1u32;
+    let mut next = |below: usize| {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        random as usize % below
+    };
+    for (whole, kind) in [
+        (mach_o(0x0100_000c, 1), Kind::MacApp),
+        (pe(), Kind::Exe),
+        (elf(false), Kind::Deb),
+        (elf(true), Kind::Apk),
     ] {
-        // The headers end before that.
-        for length in (0..0x210).step_by(5).chain([whole.len() - 1]) {
-            let path = folder.file("program", &whole[..length]);
-            let Ok(program) = Program::read(&path) else {
-                continue;
-            };
-            for kind in kinds {
-                let without_icon = App {
-                    icon: None,
-                    ..app.clone()
-                };
-                let _ = bundle(
-                    &fitting(without_icon, *kind),
-                    std::slice::from_ref(&program),
-                    *kind,
-                    &options,
-                    &folder.0,
-                );
-            }
+        make(&whole, kind).unwrap();
+        for length in (0..whole.len()).filter(|l| *l < 600 || l % 97 == 0) {
+            let read = Program::read(&folder.file("program", &whole[..length]));
+            assert!(
+                matches!(read, Err(Error::Program { .. })),
+                "{kind:?} {length}"
+            );
         }
+        // Whatever comes out, it comes soon.
+        for _ in 0..1500 {
+            let mut data = whole.clone();
+            for _ in 0..1 + next(3) {
+                let value = [0, 1, 0x7f, 0x80, 0xff, next(256) as u8][next(6)];
+                let (at, length) = (next(0x260), 1 + next(8));
+                data[at..at + length].fill(value);
+            }
+            let _ = make(&data, kind);
+        }
+    }
+    let changed = |mut data: Vec<u8>, changes: &[(usize, u32)]| {
+        changes.iter().for_each(|c| words(&mut data, c.0, &[c.1]));
+        data
+    };
+    let mac = || mach_o(0x0100_000c, 1);
+    for (data, kind) in [
+        (changed(mac(), &[(16, u32::MAX), (36, 0)]), Kind::MacApp),
+        (changed(mac(), &[(16, u32::MAX)]), Kind::MacApp),
+        (changed(pe(), &[(0x58 + 240 + 8, 0xffff_fff0)]), Kind::Exe),
+        (changed(pe(), &[(0x58 + 36, 1 << 31)]), Kind::Exe),
+    ] {
+        assert!(matches!(make(&data, kind), Err(Error::Program { .. })));
     }
 }
 

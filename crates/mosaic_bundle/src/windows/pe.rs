@@ -289,7 +289,9 @@ pub(crate) fn with_resources(
     }
     let memory_step = get32(&data, optional + 32)?;
     let file_step = get32(&data, optional + 36)?;
-    if !memory_step.is_power_of_two() || !file_step.is_power_of_two() {
+    // The format has at most 64 K for files. Pages of memory can be larger, but no processor for Windows has any above that either.
+    let is_step = |step: u32| step.is_power_of_two() && step <= 0x1_0000;
+    if !is_step(memory_step) || !is_step(file_step) {
         return Err(damaged);
     }
     let (resource_folder, signature_folder) = (folders + 16, folders + 32);
@@ -326,7 +328,9 @@ pub(crate) fn with_resources(
         size => s.start as usize + size as usize,
     };
     let end = sections.iter().map(end_of).max().ok_or(damaged)?;
-    if end > data.len() || sections.is_empty() {
+    // Programs have 2 GB of memory for all of it.
+    let is_too_far = |s: &Section| u64::from(s.address) + u64::from(s.memory) > 1 << 31;
+    if end > data.len() || sections.iter().any(is_too_far) {
         return Err(damaged);
     }
 
@@ -352,8 +356,9 @@ pub(crate) fn with_resources(
     let mut kept_moves = None;
     if let (Some(i), true) = (place, can_replace) {
         if let Some(s) = sections.get(i + 1) {
-            let bytes = data[s.start as usize..end].to_vec();
-            kept_moves = Some((data[s.line..s.line + 40].to_vec(), s.memory, bytes));
+            let bytes = data.get(s.start as usize..end).ok_or(damaged)?.to_vec();
+            let line = data.get(s.line..s.line + 40).ok_or(damaged)?.to_vec();
+            kept_moves = Some((line, s.memory, bytes));
         }
         data.truncate(sections[i].start as usize);
         sections.truncate(i);
@@ -409,7 +414,8 @@ pub(crate) fn with_resources(
     let mut initialized = 0;
     for i in 0..sections {
         if get32(&data, table + i * 40 + 36)? & 0x40 != 0 {
-            initialized += get32(&data, table + i * 40 + 16)?;
+            let size = get32(&data, table + i * 40 + 16)?;
+            initialized = u32::checked_add(initialized, size).ok_or(damaged)?;
         }
     }
     put32(&mut data, optional + 8, initialized);

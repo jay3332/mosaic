@@ -70,6 +70,18 @@ impl Program {
             _ => return Err(wrong("isn't a program that I know")),
         }
         .ok_or_else(|| wrong("is a kind of program or library that can't be packed"))?;
+        // A linker that was stopped leaves this.
+        let end = match system {
+            System::Windows => pe_end(&data),
+            System::Linux | System::Android => Elf::new(&data).map(|e| e.end),
+            _ => mach_o_end(&data),
+        };
+        let end = end.ok_or_else(|| wrong("is damaged"))?;
+        if end > data.len() as u64 {
+            let has = data.len();
+            let why = format!("is cut off: it says that it has {end} bytes, and has {has}");
+            return Err(wrong(&why));
+        }
         // Static programs can have neither mark, and libraries for Android have this one.
         if (system, arch) == (System::Linux, Arch::Arm)
             && u32_at(&data, 36).is_some_and(|flags| flags & 0x200 != 0)
@@ -137,18 +149,14 @@ fn mach_o(data: &[u8]) -> Option<(System, Arch, Oldest)> {
     if u32_at(data, 12)? != 2 {
         return None;
     }
-    let mut at = 32;
-    for _ in 0..u32_at(data, 16)? {
-        let (platform, version) = match u32_at(data, at)? {
+    for (kind, at) in commands(data)? {
+        let (platform, version) = match kind {
             0x32 => (u32_at(data, at + 8)?, u32_at(data, at + 12)?),
             // Older ways to say it.
             0x24 => (1, u32_at(data, at + 8)?),
             0x25 if arch == Arch::X86_64 => (7, u32_at(data, at + 8)?),
             0x25 => (2, u32_at(data, at + 8)?),
-            _ => {
-                at = at.checked_add(u32_at(data, at + 4)? as usize)?;
-                continue;
-            }
+            _ => continue,
         };
         let system = match platform {
             1 => System::MacOs,
@@ -159,6 +167,56 @@ fn mach_o(data: &[u8]) -> Option<(System, Arch, Oldest)> {
         return Some((system, arch, Some((version >> 16, version >> 8 & 255))));
     }
     Some((System::MacOs, arch, None))
+}
+
+pub(crate) const SEGMENT: u32 = 0x19;
+pub(crate) const SIGNATURE: u32 = 0x1d;
+
+/// The kinds of the lines in the header of a program for Apple's systems, and where they are. All of them are inside of the file.
+pub(crate) fn commands(data: &[u8]) -> Option<Vec<(u32, usize)>> {
+    let mut all = Vec::new();
+    let mut at = 32usize;
+    for _ in 0..u32_at(data, 16)? {
+        let (kind, size) = (u32_at(data, at)?, u32_at(data, at + 4)? as usize);
+        let least = match kind {
+            SEGMENT => 72,
+            SIGNATURE => 16,
+            _ => 8,
+        };
+        if size < least || size > data.len() - at {
+            return None;
+        }
+        all.push((kind, at));
+        at += size;
+    }
+    Some(all)
+}
+
+/// Where the last thing in the file ends.
+fn mach_o_end(data: &[u8]) -> Option<u64> {
+    let mut end = 0;
+    for (kind, at) in commands(data)? {
+        end = end.max(match kind {
+            SEGMENT => u64_at(data, at + 40)?.checked_add(u64_at(data, at + 48)?)?,
+            SIGNATURE => u64::from(u32_at(data, at + 8)?) + u64::from(u32_at(data, at + 12)?),
+            _ => 0,
+        });
+    }
+    Some(end)
+}
+
+fn pe_end(data: &[u8]) -> Option<u64> {
+    let at = u32_at(data, 0x3c)? as usize;
+    let table = at + 24 + usize::from(u16_at(data, at + 20)?);
+    let mut end = 0;
+    for i in 0..usize::from(u16_at(data, at + 6)?) {
+        let line = table + i * 40;
+        let (size, start) = (u32_at(data, line + 16)?, u32_at(data, line + 20)?);
+        if size > 0 {
+            end = end.max(u64::from(start) + u64::from(size));
+        }
+    }
+    Some(end)
 }
 
 fn pe(data: &[u8]) -> Option<Arch> {
@@ -195,6 +253,8 @@ pub(crate) struct Elf<'a> {
     pub arch: Option<Arch>,
     entry: u64,
     segments: Vec<Segment>,
+    /// Where the last thing in the file ends that is loaded, or the table of sections.
+    end: u64,
 }
 
 struct Segment {
@@ -221,7 +281,7 @@ pub(crate) struct Needs {
 impl<'a> Elf<'a> {
     pub fn new(data: &'a [u8]) -> Option<Elf<'a>> {
         // Only the byte order that all of these processors use.
-        if data.get(..4)? != b"\x7fELF" || data[5..].first()? != &1 {
+        if data.get(..4)? != b"\x7fELF" || data.get(5)? != &1 {
             return None;
         }
         let is_64 = data[4] == 2;
@@ -255,8 +315,14 @@ impl<'a> Elf<'a> {
                 align: word(48, 28)?,
             });
         }
+        let sections = u64::from(half(58, 46)?) * u64::from(half(60, 48)?);
+        let mut end = word(40, 32)?.checked_add(sections)?;
+        for s in segments.iter().filter(|s: &&Segment| s.kind == 1) {
+            end = end.max(s.offset.checked_add(s.size)?);
+        }
         Some(Elf {
             data,
+            end,
             is_64,
             arch,
             entry: word(24, 24)?,
@@ -331,9 +397,15 @@ impl<'a> Elf<'a> {
                     needs
                         .versions
                         .push((library.to_owned(), version.to_owned()));
-                    one += u32_at(self.data, one + 12)? as usize;
+                    match u32_at(self.data, one + 12)? as usize {
+                        0 => break,
+                        next => one += next,
+                    }
                 }
-                at += u32_at(self.data, at + 12)? as usize;
+                match u32_at(self.data, at + 12)? as usize {
+                    0 => break,
+                    next => at += next,
+                }
             }
         }
         Some(needs)
@@ -344,7 +416,8 @@ impl<'a> Elf<'a> {
         let inside =
             |s: &&Segment| s.kind == 1 && address >= s.address && address - s.address < s.size;
         let segment = self.segments.iter().find(inside)?;
-        usize::try_from(address - segment.address + segment.offset).ok()
+        let place = (address - segment.address).checked_add(segment.offset)?;
+        usize::try_from(place).ok().filter(|p| *p < self.data.len())
     }
 }
 

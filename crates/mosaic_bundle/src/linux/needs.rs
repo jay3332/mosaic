@@ -496,6 +496,24 @@ mod tests {
     }
 
     #[test]
+    fn a_table_that_does_not_end_is_left() {
+        let sample = Sample {
+            libraries: &["libc.so.6"],
+            versions: &[("libc.so.6", "GLIBC_2.34")],
+            ..Sample::default()
+        };
+        let mut data = sample.file();
+        // The number of tables, of which each says that there is no next one.
+        let count = [&0x6fff_ffffu64.to_le_bytes()[..], &1u64.to_le_bytes()].concat();
+        let at = data.windows(16).position(|w| w == count).unwrap();
+        data[at + 8..at + 16].fill(0xff);
+        let next = 64 + 3 * 56 + 12;
+        data[next..next + 4].fill(0);
+        let needs = Elf::new(&data).unwrap().needs().unwrap();
+        assert_eq!(needs.versions.len(), 1);
+    }
+
+    #[test]
     fn an_unknown_library_needs_a_package_of_its_own() {
         let mut app = App::new("Time", "com.example.time", "1");
         let mut with = |entries: &[&str]| {
