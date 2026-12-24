@@ -12,18 +12,22 @@ export component MessageScreen {
   }
 
   if let letter = letter {
-    Page(
-      title: letter.subject,
-      actions: Row(gap: space.xs) {
-        IconButton(icon: .archive, label: "Archive", on click => archive())
-        IconButton(icon: .arrow_left, label: "Back", on click => router.back())
-      },
-    ) {
-      Row(gap: space.md) {
-        Avatar(name: letter.from)
-        Text(letter.from, font: font.label)
+    Column(align: .center, width: .fill) {
+      Column(width: 100%, max_width: 960px, pad_x: space.lg, pad_y: space.xl, gap: space.xl) {
+        Row(gap: space.sm, align: .start) {
+          IconButton(icon: .arrow_left, label: "Back", on click => router.back())
+          Heading(letter.subject, level: 1, fill: true)
+          IconButton(icon: .archive, label: "Archive", on click => archive())
+        }
+        Row(gap: space.md) {
+          Avatar(name: letter.from)
+          Column {
+            Text(letter.from, font: font.label)
+            Text(letter.sent.short, font: font.small, color: color.text_muted)
+          }
+        }
+        Text(letter.text, max_width: 640px, selectable: true)
       }
-      Text(letter.text, max_width: 640px, selectable: true)
     }
   } else {
     EmptyState(title: "This message is gone", icon: .mail_x) {

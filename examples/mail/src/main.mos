@@ -6,7 +6,7 @@ import screens.inbox.{Inbox}
 import screens.message.{MessageScreen}
 
 theme Postcard {
-  look { hue = 45.0  accent_hue = 28.0  roundness = 1.4  title_font = "system_serif" }
+  look { hue = 45.0  accent_hue = 50.0  roundness = 1.4  title_font = "system_serif" }
 }
 
 app Mail {
