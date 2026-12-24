@@ -292,11 +292,15 @@ fn keys_accents_and_repetition() {
 #[test]
 fn an_input_method_composes() {
     let _alone = alone();
-    let Some(mut probe) = used(&[("PROBE_TEXT", "1")]) else {
+    if !mac::allowed() {
         return;
-    };
+    }
+    // First, because programs that already have the focus don't notice a change that comes from another program, although the menu bar does.
     let method = "com.apple.inputmethod.Kotoeri.RomajiTyping";
     let Some(_source) = mac::InputSource::new(&[method, &format!("{method}.Japanese")]) else {
+        return;
+    };
+    let Some(mut probe) = used(&[("PROBE_TEXT", "1")]) else {
         return;
     };
     // It is another program, and has to start.
@@ -519,11 +523,17 @@ fn files_are_chosen_in_dialogs() {
         }
     };
     look("path");
-    mac::tap(code('\r'));
-    std::thread::sleep(Duration::from_secs(1));
-    look("chosen");
-    mac::tap(code('\r'));
-    let line = probe.wait_for(&["notice Dialog"]);
+    // Once for the field and once for the dialog, but it takes no notice while it still looks for the file.
+    let mut line = None;
+    for _ in 0..10 {
+        mac::tap(code('\r'));
+        line = probe.wait(&["notice Dialog"], Duration::from_secs(2));
+        if line.is_some() {
+            break;
+        }
+        look("chosen");
+    }
+    let line = line.expect("nothing was chosen");
     assert!(line.contains(&format!("[{file:?}]")), "{line}");
     mac::with(COMMAND, code('s'));
     probe.wait_for(&["dialog RequestId"]);

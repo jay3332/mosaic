@@ -399,8 +399,15 @@ declare_class!(
         fn set_writing_direction(&self, _: NSWritingDirection, _: &UITextRange) {}
 
         #[method(firstRectForRange:)]
-        fn first_rect(&self, _range: &UITextRange) -> CGRect {
-            self.caret()
+        fn first_rect(&self, range: &UITextRange) -> CGRect {
+            let caret = self.caret();
+            let range = indices(range);
+            let composing = self.read(Field::marked).flatten();
+            if range.is_empty() || composing.is_some_and(|c| c.start <= range.start && range.end <= c.end) {
+                return caret;
+            }
+            // The system wants to highlight a word that it is about to correct. Only the program knows where that is, so it does so where nobody sees it.
+            CGRect::new(CGPoint::new(-1e4, -1e4), caret.size)
         }
 
         #[method(caretRectForPosition:)]
