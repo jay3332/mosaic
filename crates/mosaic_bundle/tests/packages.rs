@@ -354,6 +354,24 @@ fn the_system_accepts_its_own_packages() {
             lists(&path.join("Contents/MacOS").join(&app.command));
             let image = &make(Kind::Dmg)[0].path;
             check(Command::new("hdiutil").arg("verify").arg(image));
+            let mount = folder.0.join("mount");
+            std::fs::create_dir_all(&mount).unwrap();
+            let mut attach = Command::new("hdiutil");
+            attach.args([
+                "attach",
+                "-readonly",
+                "-nobrowse",
+                "-noautoopen",
+                "-mountpoint",
+            ]);
+            check(attach.arg(&mount).arg(image));
+            let inside = mount.join(path.file_name().unwrap());
+            let signed = Command::new("codesign").args(verify).arg(&inside).output();
+            let files = read_all(&inside);
+            check(Command::new("hdiutil").arg("detach").arg(&mount));
+            let signed = signed.unwrap();
+            assert!(signed.status.success(), "{signed:?}");
+            assert!(files == read_all(path));
         }
         let path = make(Kind::Dmg);
         let image = Command::new("codesign").arg("-v").arg(path).output();

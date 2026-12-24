@@ -8,6 +8,7 @@ mod sign;
 
 pub(crate) use ios::ios_project;
 
+use crate::decompose::decompose;
 use crate::icon::Icon;
 use crate::tree::{Tree, clear};
 use crate::xml::{Dict, Plist};
@@ -91,7 +92,8 @@ fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<T
         tree.file("Contents/Resources/AppIcon.icns", icon.icns()?);
     }
     for (name, data) in app.read_files()? {
-        tree.file(format!("Contents/Resources/{name}"), data);
+        // As a disk image has it, or the file there wouldn't be the one that is in the signature.
+        tree.file(format!("Contents/Resources/{}", decompose(name)), data);
     }
     let licenses = app.licenses();
     if !licenses.is_empty() {
