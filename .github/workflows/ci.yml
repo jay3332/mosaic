@@ -20,7 +20,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # The parts that are finished. The others join as they are, until this can be `--workspace`.
-  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_3d -p mosaic_locale
+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_locale
 
 jobs:
   lint:
@@ -51,13 +51,13 @@ jobs:
       - run: cargo test $PARTS -p mosaic_interp --no-fail-fast
       # Without a graphics processor these tests are skipped, and GitHub's Macs have one.
       - if: runner.os == 'macOS'
-        run: cargo test -p mosaic_gpu --no-fail-fast
+        run: cargo test -p mosaic_gpu -p mosaic_compute --no-fail-fast
       # On Linux, Mesa emulates one with OpenGL, also for windows.
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri xvfb xdotool imagemagick openbox x11-utils x11-xserver-utils sway swaybg grim
-          cargo test -p mosaic_gpu --no-fail-fast -- --nocapture
+          cargo test -p mosaic_gpu -p mosaic_compute --no-fail-fast -- --nocapture
           cargo build -p mosaic_shell --features gpu --example probe
           cargo test -p mosaic_shell --features gpu --test gpu --no-fail-fast -- --nocapture --test-threads=1
 
