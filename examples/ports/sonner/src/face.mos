@@ -1,0 +1,171 @@
+//! What is on a toast: an icon, a title, a description and buttons.
+
+import look.{Loader, Paints, icon_of, paints_of}
+import toast.{Action, Mark, Settings, Toast}
+
+/// The surface of a toast with its contents. It fills the room that it is given, and tells how much it needs.
+export component Face {
+  property item: Toast
+  property settings: Settings
+  /// How much of the contents can be seen. The surface stays.
+  property contents: Ratio = 100%
+  /// The height that the toast has by itself has changed.
+  event measured(height: px)
+  event close()
+  event answer()
+
+  computed paints = paints_of(item.kind, item.rich_colors ?? settings.rich_colors)
+  computed mark = if item.icon is .usual { settings.icon(item.kind) } else { item.icon }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    background: paints.back,
+    color: paints.text,
+    border: Border(paints.line),
+    radius: radius.toast,
+    shadow: shadow.toast,
+  ) {
+    // First, because Tab comes here before the other buttons.
+    if (item.close_button ?? settings.close_button) && !(item.kind is .loading) {
+      CloseButton(
+        label: settings.close_label,
+        icon: settings.close_icon,
+        paints: paints,
+        disabled: !item.dismissible,
+        z: 1,
+        opacity: contents,
+        on click => close(),
+      )
+    }
+    Row(
+      width: .fill,
+      align_self: .center,
+      align: .center,
+      pad: space.toast,
+      gap: space.toast_gap,
+      opacity: contents,
+      animate: motion.toast,
+      // The lines at the top and the bottom belong to the toast too.
+      on resize(size) => measured(size.height + 2px),
+    ) {
+      if item.has_mark && !(mark is .hidden) {
+        // The icon is 20px large in a room of 16px, and stands out on all sides.
+        Box(width: 17px, height: 16px, hidden: true) { ToastIcon(item: item, mark: mark) }
+      }
+      // With `min_width` a word that is too long, such as an address, is broken. Without it, it would push the
+      // buttons out of the toast.
+      Column(fill: true, min_width: 0px, gap: space.xxs) {
+        if let heading = item.heading {
+          heading()
+        } else if item.title != "" {
+          Text(item.title, font: font.toast_title)
+        }
+        if let detail = item.detail {
+          detail()
+        } else if let description = item.description, description != "" {
+          Text(description, font: font.toast_note, color: paints.note)
+        }
+      }
+      if let cancel = item.cancel {
+        ToastButton(action: cancel, quiet: true, disabled: !item.dismissible, on close => answer())
+      }
+      if let action = item.action { ToastButton(action: action, on close => answer()) }
+    }
+  }
+}
+
+component ToastIcon {
+  property item: Toast
+  property mark: Mark
+
+  /// Only after a promise has ended there is a motion from the spinner to the icon.
+  computed enter = if item.follows {
+    Transition(opacity: 0%, scale: 0.8, motion: motion.toast_icon)
+  } else {
+    Transition()
+  }
+  computed exit = if item.follows {
+    Transition(opacity: 0%, scale: 0.8, motion: motion.toast_fade)
+  } else {
+    Transition()
+  }
+
+  Box(width: .fill, height: .fill, align: .start) {
+    match mark {
+      case icon(data) => Icon(data, size: 20px, offset_x: -4px, enter: enter)
+      case view(make) => make()
+      case hidden {}
+      case usual {
+        if item.kind is .loading {
+          Loader(offset_x: -3px, exit: exit)
+        } else if let data = icon_of(item.kind) {
+          Icon(data, size: 20px, offset_x: -4px, enter: enter)
+        }
+      }
+    }
+  }
+}
+
+component ToastButton {
+  property action: Action
+  /// For the one that cancels.
+  property quiet: bool = false
+  event close()
+
+  Button(
+    use Compact,
+    background: if quiet { color.toast_cancel } else { color.toast_action },
+    color: if quiet { color.on_toast_cancel } else { color.on_toast_action },
+    on click {
+      action.run()
+      if !action.keeps_open { close() }
+    },
+  ) { Text(action.label, overflow: .ellipsis) }
+}
+
+/// Buttons that stand in one line with the small text of a toast.
+template Compact for Button {
+  set height = control.target
+  set pad_x = space.sm
+  set radius = radius.toast_button
+  set border = .off
+  set shadow = .off
+  set font = font.toast_button
+}
+
+/// A cross in a circle, over the corner of the toast where people begin to read.
+component CloseButton {
+  property label: string
+  property icon: IconData
+  property paints: Paints
+  event click()
+
+  // The circle is 20px wide. The room around it makes it easier to press.
+  Box(
+    role: .button,
+    label: label,
+    align_self: .top_start,
+    offset_x: -9px,
+    offset_y: -9px,
+    size: control.target,
+    align: .center,
+    cursor: .pointer,
+    animate: motion.quick,
+    when disabled { set cursor = .not_allowed },
+    on click => click(),
+  ) {
+    Box(
+      size: 20px,
+      align: .center,
+      radius: radius.full,
+      background: paints.back,
+      border: Border(paints.line),
+      animate: motion.toast_fade,
+      when hovered {
+        set background = color.toast_close
+        set border = Border(color.toast_close_line)
+      },
+    ) { Icon(icon, size: 12px) }
+  }
+}

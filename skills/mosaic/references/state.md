@@ -31,6 +31,8 @@ component Order {
 - Change lists and structs in place: `items.push(x)`, `items[i].done = true`. An `item` from `for`, `find` or a parameter is a copy, and changing it does nothing to the list.
 - Give a `for` a `key` when its items hold state, focus or transitions: an `id`, or whatever stays the same while the item changes.
 - State is lost when its component goes away. To keep it, own it further out or in a service.
+- `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
+- A state can't hold a `View`, but a function that makes one: `state body: (() -> View)? = none`.
 
 ## Shared state: services
 
@@ -113,8 +115,12 @@ component Editor {
 ```
 
 - A `watch` that changes what it watches starts again too, and so stops itself at the next `await`. Let it watch something else, such as a counter.
+- A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
 - `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list. `spawn f()` doesn't wait.
 - Everything a component started stops when it goes away.
+- That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
+- `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
+- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time.
 
 ## Screens
 

@@ -1,0 +1,178 @@
+//! The first screen: all sync-ups as cards in their colors.
+
+import fakes.{Counting, FakeFiles}
+import models.{Attendee, Id, SyncUp, SyncUpTheme}
+import screen.{Screen}
+import store.{sync_ups}
+import sync_up_form.{SyncUpForm}
+
+/// The least height of a card.
+const card_height: px = 104px
+
+export component SyncUpsList {
+  /// A sync-up that is being added when the screen opens.
+  property first_added: SyncUp? = none
+  consume sync_ups
+  consume random
+  state added: SyncUp? = first_added
+
+  func add_sync_up() { added = SyncUp(id: Id(random.id())) }
+
+  func confirm(sync_up: SyncUp) {
+    sync_ups.add(sync_up.tidied(spare: Id(random.id())))
+    added = none
+  }
+
+  Box(width: .fill, height: .fill) {
+    Screen(
+      title: "Daily Sync-ups",
+      widest: 960px,
+      // What is added while the file is being read would be lost.
+      actions: Button(
+        use Primary,
+        icon: .plus,
+        disabled: sync_ups.status is .loading,
+        on click => add_sync_up(),
+      ) { "Add" },
+    ) {
+      match sync_ups.status {
+        case loading => Skeleton(rows: 3, row_height: card_height)
+        case failed(message) =>
+          EmptyState(title: "An error occurred", text: message, icon: .octagon_exclamation_point) {
+            Button(on click => sync_ups.load_samples()) { "Load sample data" }
+          }
+        case ready if sync_ups.items.is_empty => EmptyState(
+          title: "No sync-ups yet",
+          text: "Add one for a meeting that you have every day.",
+          icon: .users,
+        )
+        case ready => Grid(columns: .fit(min: 280px), gap: space.md) {
+          for sync_up in sync_ups.items key sync_up.id {
+            SyncUpCard(sync_up: sync_up, animate: motion.settle, enter: .grow, exit: .grow)
+          }
+        }
+      }
+    }
+    if let sync_up = added {
+      SyncUpForm(
+        heading: "New sync-up",
+        sync_up: sync_up,
+        cancel: "Dismiss",
+        confirm: "Add",
+        on save(s) => confirm(s),
+        on close => added = none,
+      )
+    }
+  }
+}
+
+/// A sync-up on its color. It leads to the screen of the sync-up.
+export component SyncUpCard {
+  property sync_up: SyncUp
+
+  computed people: string =
+    if sync_up.attendees.count == 1 { "1 attendee" } else { "${sync_up.attendees.count} attendees" }
+
+  Column(
+    href: "/sync-ups/${sync_up.id.text}",
+    label: "${sync_up.shown_title}, $people, ${sync_up.duration.in_units}",
+    min_height: card_height,
+    pad: space.lg,
+    gap: space.md,
+    justify: .between,
+    radius: radius.lg,
+    background: sync_up.theme.main,
+    color: sync_up.theme.accent,
+    cursor: .pointer,
+    when hovered { set shadow = shadow.md },
+    when pressed { set scale = 0.98 },
+  ) {
+    Text(sync_up.shown_title, font: font.heading, overflow: .ellipsis, max_lines: 2)
+    Row(gap: space.xs, font: font.small.numeric) {
+      Icon(.users, size: control.icon)
+      Text("${sync_up.attendees.count}", fill: true)
+      Text(sync_up.duration.in_units)
+      Icon(.clock, size: control.icon)
+    }
+  }
+
+  spec {
+    given self.width in 240px..7680px
+    given sync_up.duration in 0s..30min
+    assert forall t in self.texts { t.contrast >= 4.5 }
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
+  }
+}
+
+explore SyncUpCard {
+  vary sync_up in SyncUpTheme.cases.map(t => SyncUp(id: Id(t.name), title: t.title, theme: t))
+  across dark in [false, true]
+}
+
+test "add sync up" {
+  let files = FakeFiles(texts: ["sync-ups.json": "[]"])
+  let view = render SyncUpsList() with { files, random: Counting() }
+  view.find(.button, "Add").click()
+  expect view.find(.text_field, "Title").focused
+  view.type("Engineering")
+  view.find(.text_field, "Name of attendee 1").type("Blob")
+  view.find(.button, "New attendee").click()
+  view.type("Blob Jr.")
+  view.find(.button, "Add").click()
+  expect !view.has(.text_field, "Title")
+  expect view.has(.link, "Engineering, 2 attendees, 5 min")
+  let saved = SyncUp(
+    id: Id("0"),
+    attendees: [Attendee(Id("1"), "Blob"), Attendee(Id("2"), "Blob Jr.")],
+    title: "Engineering",
+  )
+  expect files.written["sync-ups.json"] == json.encode([saved])
+}
+
+test "remove attendees with empty name" {
+  let files = FakeFiles(texts: ["sync-ups.json": "[]"])
+  let design =
+    SyncUp(id: Id("deadbeef"), attendees: [Attendee(Id("a"), ""), Attendee(Id("b"), "    ")], title: "Design")
+  let view = render SyncUpsList(first_added: design) with { files, random: Counting() }
+  view.find(.button, "Add").click()
+  expect view.has(.link, "Design, 1 attendee, 5 min")
+  let saved = json.decode<List<SyncUp>>(files.written["sync-ups.json"] ?? "").value ?? []
+  expect saved.count == 1
+  expect saved[0].attendees.map(a => a.name) == [""]
+}
+
+test "shows samples the first time, and saves nothing until something changes" {
+  let files = FakeFiles()
+  let view = render SyncUpsList() with { files }
+  expect view.find_all(.link).map(l => l.label)
+    == ["Design, 6 attendees, 1 min", "Engineering, 2 attendees, 10 min", "Product, 2 attendees, 30 min"]
+  expect files.written.is_empty
+}
+
+test "offers samples when the file can't be read" {
+  let files = FakeFiles(texts: ["sync-ups.json": "not json"])
+  let view = render SyncUpsList() with { files }
+  expect view.text.contains("An error occurred")
+  view.find(.button, "Load sample data").click()
+  expect view.find_all(.link).count == 3
+  expect files.written.contains("sync-ups.json")
+}
+
+/// The list and its messages, which the window of the app shows otherwise.
+component ListWithMessages {
+  property first_added: SyncUp
+
+  Box {
+    SyncUpsList(first_added: first_added)
+    Toasts()
+  }
+}
+
+test "says so when a change can't be saved" {
+  let view = render ListWithMessages(first_added: SyncUp(id: Id("a"), title: "Design")) with {
+    files: FakeFiles(texts: ["sync-ups.json": "[]"], is_full: true),
+  }
+  view.find(.button, "Add").click()
+  expect view.has(.link, "Design, 1 attendee, 5 min")
+  expect view.text.contains("Saving failed. The disk is full.")
+}

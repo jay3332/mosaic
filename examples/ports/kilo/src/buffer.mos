@@ -1,0 +1,242 @@
+//! The text that is being edited: rows, what changes them, and the ways of the cursor through them.
+
+import syntax.{Syntax, is_open_after, syntax_for}
+
+/// A place in the text. The cursor stands before the character at `column`.
+export struct Place {
+  /// Can be the one after the last row, and more after Page Down.
+  row: int
+  column: int
+}
+
+export struct Row {
+  text: string
+  /// A comment goes on in the next row.
+  open: bool = false
+}
+
+export struct Buffer {
+  rows: List<Row> = []
+  syntax: Syntax? = none
+  /// How often the text was changed.
+  changes: int = 0
+
+  static func from(text: string, syntax: Syntax?) -> Buffer {
+    var lines = text.split("\n")
+    // The line break at the end of a file belongs to its last row.
+    if lines.last == "" { lines.pop() }
+    var out = Buffer(rows: lines.map(line => Row(line)), syntax: syntax)
+    out.follow_comments(from: 0, count: lines.count)
+    return out
+  }
+
+  /// The file, with a line break after every row, the last one too.
+  func text() -> string = rows.map(r => "${r.text}\n").join()
+
+  /// The text of a row, which is empty below the end.
+  func line(row: int) -> string = rows.get(row)?.text ?? ""
+
+  /// Finds out again whether a comment goes on after `count` rows. The rows below follow only as long as that changes something for them.
+  mutating func follow_comments(from: int, count: int) {
+    let syntax = syntax else { return }
+    var open = from > 0 && rows[from - 1].open
+    for i in from..<rows.count {
+      open = is_open_after(rows[i].text, open, syntax)
+      if i >= from + count && open == rows[i].open { return }
+      rows[i].open = open
+    }
+  }
+
+  /// Puts text in at a place, and gives the place after it. Below the end, the rows up to there are added first.
+  mutating func insert(text: string, at: Place) -> Place {
+    let first = min(at.row, rows.count)
+    while rows.count <= at.row { rows.push(Row("")) }
+    let old = rows[at.row].text
+    let lines = "${old.slice(0, at.column)}$text${old.slice(at.column)}".split("\n")
+    if lines.count == 1 {
+      rows[at.row].text = lines[0]
+    } else {
+      rows = rows.slice(0, at.row).concat(lines.map(line => Row(line))).concat(rows.slice(at.row + 1))
+    }
+    let end = at.row + lines.count - 1
+    follow_comments(from: first, count: end + 1 - first)
+    changes += 1
+    return Place(end, rows[end].text.count - (old.count - at.column))
+  }
+
+  /// What the Enter key does. In the first row below the end, it only adds this row, and nothing further down.
+  mutating func break_row(at: Place) -> Place {
+    if at.row > rows.count { return at }
+    if at.row == rows.count {
+      insert("", at)
+    } else {
+      let text = rows[at.row].text
+      rows[at.row].text = text.slice(0, at.column)
+      rows.insert(Row(text.slice(at.column)), at: at.row + 1)
+      follow_comments(from: at.row, count: 2)
+      changes += 1
+    }
+    return Place(at.row + 1, 0)
+  }
+
+  /// Takes out the character before a place. At the start of a row, that is the line break.
+  mutating func remove_before(at: Place) -> Place {
+    if at.row >= rows.count || at == Place(0, 0) { return at }
+    let text = rows[at.row].text
+    changes += 1
+    if at.column > 0 {
+      rows[at.row].text = "${text.slice(0, at.column - 1)}${text.slice(at.column)}"
+      follow_comments(from: at.row, count: 1)
+      return Place(at.row, at.column - 1)
+    }
+    let end = rows[at.row - 1].text.count
+    rows[at.row - 1].text += text
+    rows.remove(at: at.row)
+    follow_comments(from: at.row - 1, count: 1)
+    return Place(at.row - 1, end)
+  }
+
+  /// Where an arrow key leads to. In a shorter row, the cursor goes to its end.
+  func step(from: Place, way: Direction) -> Place {
+    let to = match way {
+      case left if from.column > 0 => Place(from.row, from.column - 1)
+      case left if from.row > 0 => Place(from.row - 1, line(from.row - 1).count)
+      case right if from.column < line(from.row).count => Place(from.row, from.column + 1)
+      case right if from.row < rows.count => Place(from.row + 1, 0)
+      case up if from.row > 0 => Place(from.row - 1, from.column)
+      case down if from.row < rows.count => Place(from.row + 1, from.column)
+      case _ => from
+    }
+    return Place(to.row, min(to.column, line(to.row).count))
+  }
+
+  /// Where Page Up and Page Down lead to: to the edge of the window, and then as many steps as it has rows.
+  func page(from: Place, way: Direction, top: int, lines: int) -> Place {
+    var to = Place(if way is .up { top } else { top + lines - 1 }, from.column)
+    for _ in 0..<lines { to = step(to, way) }
+    return to
+  }
+}
+
+test "a file keeps its rows" {
+  let files: List<(string, List<string>)> = [
+    ("", []),
+    ("\n", [""]),
+    ("a", ["a"]),
+    ("a\n", ["a"]),
+    ("a\n\n", ["a", ""]),
+    ("a\nb", ["a", "b"]),
+    ("a\r\nb\r\n", ["a\r", "b\r"]),
+  ]
+  for (text, rows) in files {
+    let buffer = Buffer.from(text, none)
+    expect buffer.rows.map(r => r.text) == rows
+    expect buffer.changes == 0
+    // The last row gets a line break too.
+    expect buffer.text() == if text == "" || text.ends_with("\n") { text } else { "$text\n" }
+  }
+}
+
+test "inserting" {
+  var buffer = Buffer.from("one\ntwo\n", none)
+  expect buffer.insert("x", Place(0, 3)) == Place(0, 4)
+  expect buffer.insert("a\nb\nc", Place(1, 1)) == Place(3, 1)
+  expect buffer.text() == "onex\nta\nb\ncwo\n"
+  // Below the end, the rows in between are added.
+  expect buffer.insert("é", Place(6, 0)) == Place(6, 1)
+  expect buffer.text() == "onex\nta\nb\ncwo\n\n\né\n"
+  expect buffer.changes == 3
+}
+
+test "Enter" {
+  var buffer = Buffer.from("one\n", none)
+  expect buffer.break_row(Place(0, 1)) == Place(1, 0)
+  expect buffer.break_row(Place(0, 0)) == Place(1, 0)
+  expect buffer.break_row(Place(2, 2)) == Place(3, 0)
+  expect buffer.text() == "\no\nne\n\n"
+  // Right below the end it adds a row, and further down it does nothing.
+  expect buffer.break_row(Place(4, 0)) == Place(5, 0)
+  expect buffer.break_row(Place(9, 0)) == Place(9, 0)
+  expect buffer.rows.count == 5 && buffer.changes == 4
+}
+
+test "Backspace" {
+  var buffer = Buffer.from("ab\ncd\n", none)
+  expect buffer.remove_before(Place(0, 0)) == Place(0, 0)
+  expect buffer.remove_before(Place(2, 0)) == Place(2, 0)
+  expect buffer.changes == 0
+  expect buffer.remove_before(Place(1, 1)) == Place(1, 0)
+  expect buffer.remove_before(Place(1, 0)) == Place(0, 2)
+  expect buffer.text() == "abd\n" && buffer.changes == 2
+}
+
+test "arrows" {
+  let buffer = Buffer.from("abc\nd\n", none)
+  let steps: List<(Place, Direction, Place)> = [
+    (Place(0, 0), .left, Place(0, 0)),
+    (Place(1, 0), .left, Place(0, 3)),
+    (Place(0, 3), .right, Place(1, 0)),
+    (Place(1, 1), .right, Place(2, 0)),
+    (Place(2, 0), .right, Place(2, 0)),
+    (Place(0, 3), .down, Place(1, 1)),
+    (Place(1, 1), .down, Place(2, 0)),
+    (Place(2, 0), .down, Place(2, 0)),
+    (Place(1, 1), .up, Place(0, 1)),
+    (Place(0, 1), .up, Place(0, 1)),
+    (Place(2, 0), .left, Place(1, 1)),
+  ]
+  for (from, way, to) in steps { expect buffer.step(from, way) == to }
+}
+
+test "pages" {
+  let buffer = Buffer.from("abc\n".repeated(100), none)
+  expect buffer.page(Place(5, 2), .down, top: 0, lines: 10) == Place(19, 2)
+  expect buffer.page(Place(25, 2), .up, top: 20, lines: 10) == Place(10, 2)
+  expect buffer.page(Place(5, 2), .up, top: 0, lines: 10) == Place(0, 2)
+  // Steps stop in the row below the end. A jump to the edge of the window goes further.
+  expect buffer.page(Place(95, 2), .down, top: 91, lines: 10) == Place(100, 0)
+  expect buffer.page(Place(100, 0), .down, top: 95, lines: 10) == Place(104, 0)
+}
+
+test "a comment goes on as far as it must" {
+  let syntax = syntax_for("a.c")
+  var buffer = Buffer.from("a\nb\n/* c */\nd\n", syntax)
+  buffer.insert("/*", Place(0, 0))
+  expect buffer.rows.map(r => r.open) == [true, true, false, false]
+  buffer.insert("*/", Place(1, 0))
+  expect buffer.rows.map(r => r.open) == [true, false, false, false]
+  buffer.remove_before(Place(1, 2))
+  buffer.remove_before(Place(0, 2))
+  expect buffer.rows.all(r => !r.open)
+}
+
+test "a comment follows when rows are split and joined" {
+  let syntax = syntax_for("a.c")
+  let cases: List<(string, Place, List<bool>)> = [
+    ("/* a */\nb\n", Place(0, 6), [true, true, true]),
+    ("a /* b\nc\n", Place(0, 3), [false, false, false]),
+    // The split takes the start of the comment apart.
+    ("/*/x\nb\n", Place(0, 1), [false, false, false]),
+    // Nothing hides the start of the comment any more, and this counts in the last row too.
+    ("//a;/*\nb\n", Place(0, 3), [false, true, true]),
+  ]
+  for (text, at, open) in cases {
+    var buffer = Buffer.from(text, syntax)
+    let before = buffer.rows
+    buffer.break_row(at)
+    expect buffer.rows.map(r => r.open) == open
+    buffer.remove_before(Place(1, 0))
+    expect buffer.rows == before
+  }
+}
+
+test "a comment goes on over empty rows and rows that look like a line comment" {
+  let buffer = Buffer.from("/*\n\n   \n// a\nb */\nc\n", syntax_for("a.c"))
+  expect buffer.rows.map(r => r.open) == [true, true, true, true, false, false]
+}
+
+test "rows below the end belong to an open comment" {
+  var buffer = Buffer.from("/* a\n", syntax_for("a.c"))
+  buffer.insert("b", Place(3, 0))
+  expect buffer.rows.all(r => r.open)
+}

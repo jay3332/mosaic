@@ -1,0 +1,244 @@
+//! What each key does. Nothing here needs a window, so that all of it can be tested.
+
+import client.{Client, opened}
+import cursor.{Cursor, way}
+import palette.{Palette}
+
+export extend Client {
+  /// Says whether the key did something.
+  mutating func press(k: Key) -> bool = if prompt != none {
+    prompt_key(k)
+  } else if k.command {
+    command_key(k)
+  } else if k.modifiers.alt {
+    alt_key(k)
+  } else if k.modifiers.control || k.modifiers.meta {
+    false
+  } else {
+    plain_key(k)
+  }
+
+  /// The shortcuts go on working. All other keys are for the text field, which gets them when nobody around it
+  /// has used them, and so are the shortcuts for editing text.
+  mutating func prompt_key(k: Key) -> bool {
+    match k.named {
+      case character | space if k.command => return !"acvxz".contains(k.text) && command_key(k)
+      case enter => enter()
+      case escape => escape()
+      case _ => return false
+    }
+    return true
+  }
+
+  mutating func plain_key(k: Key) -> bool {
+    if let (x, y) = way(k) {
+      if k.modifiers.shift { scale(x, y) } else { move(x, y) }
+      return true
+    }
+    match k.named {
+      case enter => enter()
+      case escape => escape()
+      case backspace => backspace()
+      case space => if cursor.inserts { move(1, 0) } else { toggle_play() }
+      case character => type_sign(k.text)
+      case _ => return false
+    }
+    return true
+  }
+
+  mutating func type_sign(text: string) {
+    match text {
+      case ">" => clock.set(clock.value + 1)
+      case "<" => clock.set(clock.value - 1)
+      case "]" => change_grid(1, 0)
+      case "[" => change_grid(-1, 0)
+      case "}" => change_grid(0, 1)
+      case "{" => change_grid(0, -1)
+      case _ => for glyph in text.chars() { type_glyph(glyph) }
+    }
+  }
+
+  mutating func alt_key(k: Key) -> bool {
+    if let (x, y) = way(k) {
+      if k.modifiers.shift { scale(x, y) } else { drag(x, y) }
+      return true
+    }
+    if k.named != .character { return false }
+    match k.text {
+      // Some keyboards type another letter with Alt.
+      case "o" | "ø" => open_prompt("osc:")
+      case "u" | "¨" => open_prompt("udp:")
+      // `#` and `[` need Alt on some keyboards.
+      case _ => type_sign(k.text)
+    }
+    return true
+  }
+
+  mutating func command_key(k: Key) -> bool {
+    let shift = k.modifiers.shift
+    if let (x, y) = way(k) {
+      let (leap_x, leap_y) = (x * grid.0, y * grid.1)
+      if shift {
+        scale(leap_x, leap_y)
+      } else if k.modifiers.alt {
+        drag(leap_x, leap_y)
+      } else {
+        move(leap_x, leap_y)
+      }
+      return true
+    }
+    if k.named == .escape {
+      set_palette(Palette())
+      return true
+    }
+    match k.text {
+      case " " => toggle_play(pulses: true)
+      case "n" => reset()
+      case "o" => wishes.push(.open)
+      case "l" if shift => replace_selection(selection.lower())
+      case "l" => wishes.push(.add_modules)
+      case "s" if shift => wishes.push(.save(selection))
+      case "s" => wishes.push(.save(orca.text))
+      case "z" if shift => redo()
+      case "z" => undo()
+      case "x" => cut()
+      case "c" => wishes.push(.copy(selection))
+      case "v" => wishes.push(.paste)
+      case "a" => select_all()
+      case "u" if shift => replace_selection(selection.upper())
+      case "j" => open_prompt("find:")
+      case "b" => open_prompt("inject:")
+      case "k" => open_prompt()
+      case "i" => cursor.inserts = !cursor.inserts
+      case "/" => toggle_comment()
+      case "p" => trigger()
+      case "f" => touch()
+      case "r" if shift => set_frame(0)
+      case "g" => guide = !guide
+      // What the key types without Shift: `>` is above the point on some keyboards, and above `<` on others.
+      case "." | "<" if shift => clock.glide(clock.target + 10)
+      case "," if shift => clock.glide(clock.target - 10)
+      case "<" => clock.glide(clock.target - 10)
+      case "." {
+        set_frame(0)
+        wishes.push(.next_device)
+      }
+      case "=" | "+" => change_zoom(0.0625)
+      case "-" => change_zoom(-0.0625)
+      case "0" => zoom = 1.0
+      case _ => return false
+    }
+    return true
+  }
+}
+
+/// The client after some keys: `⌘` holds the shortcut key, `⇧` Shift, `⌥` Alt, and arrows are arrows.
+func typed(client: Client, keys: string) -> Client {
+  var next = client
+  for word in keys.split(" ") {
+    let held = Modifiers(shift: word.contains("⇧"), alt: word.contains("⌥"))
+    let name = word.replace("⌘", "").replace("⇧", "").replace("⌥", "")
+    let special: NamedKey = match name {
+      case "←" => .left
+      case "→" => .right
+      case "↑" => .up
+      case "↓" => .down
+      case "↵" => .enter
+      case "␣" => .space
+      case "⌫" => .backspace
+      case "esc" => .escape
+      case _ => .character
+    }
+    let text = if special == .character { name } else if special == .space { " " } else { "" }
+    next.press(Key(named: special, text: text, modifiers: held, command: word.contains("⌘")))
+  }
+  return next
+}
+
+const empty = """
+....................
+....................
+....................
+"""
+
+test "a patch can be typed" {
+  let client = typed(opened(empty), "1 → C → 4")
+  expect client.orca.text.lines()[0] == "1C4................."
+  expect typed(client, "⌘i a ␣ b").orca.text.lines()[0] == "1Ca.b..............."
+  expect typed(client, "⌫").orca.text.lines()[0] == "1C.................."
+  expect typed(client, "⌘i ← ⌫").cursor.x == 0
+}
+
+test "arrows move, reach and drag" {
+  let client = typed(opened(empty), "↓ ⌘→")
+  expect (client.cursor.x, client.cursor.y) == (8, 1)
+  expect typed(client, "⇧→ ⇧→ ⇧↑").cursor == Cursor(x: 8, y: 1, width: 2, height: -1)
+  expect typed(client, "⌘⇧→").cursor.width == 8
+  expect typed(client, "a ⌥→ ⌘⌥→").orca.text.lines()[1] == ".................a.."
+  expect typed(client, "⇧→ esc").cursor.is_single
+  expect typed(client, "a ⌥⇧→").cursor.width == 1 && typed(client, "⌘⌥⇧→").cursor.width == 8
+}
+
+test "signs that some keyboards type with Alt" {
+  let client = opened(empty)
+  expect typed(client, "⌥#").orca.glyph_at(0, 0) == '#'
+  expect typed(client, "⌥]").grid == (9, 8) && typed(client, "⌥{").grid == (8, 7)
+}
+
+test "cut, copy, undo and the rest of the edits" {
+  let client = typed(opened("ab.\n..."), "⇧→")
+  expect typed(client, "⌘c").wishes == [.copy("ab\n")] && typed(client, "⌘c").orca.text == "ab.\n..."
+  expect typed(client, "⌘x").wishes == [.copy("ab\n")] && typed(client, "⌘x").orca.text == "...\n..."
+  expect typed(client, "⌘x ⌘z").orca.text == "ab.\n..." && typed(client, "⌘x ⌘z ⌘⇧z").orca.text == "...\n..."
+  expect typed(client, "⌘⇧u").orca.text == "AB.\n..." && typed(client, "⌘⇧u ⌘⇧l").orca.text == "ab.\n..."
+  expect typed(client, "⌘/").orca.text == "##.\n..." && typed(client, "⌘a").cursor.width == 2
+  expect typed(client, "⌘v ⌘o ⌘l ⌘s ⌘⇧s").wishes
+    == [.paste, .open, .add_modules, .save("ab.\n..."), .save("ab\n")]
+}
+
+test "the clock" {
+  let client = typed(opened(empty), "␣")
+  expect !client.clock.paused && typed(client, "␣").clock.paused
+  expect typed(client, "⌘f ⌘f").orca.frame == 2 && typed(client, "⌘f").clock.paused
+  expect typed(client, "⌘f ⌘f ⌘⇧r").orca.frame == 0
+  expect typed(client, "> >").clock.value == 122 && typed(client, "<").clock.value == 119
+  expect typed(client, "⌘⇧. ⌘⇧.").clock.target == 140 && typed(client, "⌘⇧,").clock.target == 110
+  expect typed(client, "␣ ⌘␣").clock.pulses
+}
+
+test "marks, zoom and the guide" {
+  let client = opened(empty)
+  expect typed(client, "] ] [ }").grid == (9, 9)
+  expect typed(client, "⌘=").zoom > 1.0
+    && typed(client, "⌘-").zoom < 1.0
+    && typed(client, "⌘= ⌘0").zoom == 1.0
+  expect typed(client, "⌘esc").wishes == [.keep_palette]
+  expect !typed(client, "⌘g").guide && !typed(client, "esc").guide && typed(client, "esc ⌘g").guide
+}
+
+test "the prompt takes the keys" {
+  let client = typed(opened(empty), "⌘k")
+  expect client.prompt == "" && typed(client, "a →").orca.text == client.orca.text
+  expect typed(client, "esc").prompt == none
+  var told = typed(client, "esc ⌘j")
+  expect told.prompt == "find:" && typed(told, "esc ⌘b").prompt == "inject:"
+  expect typed(told, "esc ⌥o").prompt == "osc:" && typed(told, "esc ⌥u").prompt == "udp:"
+  told.set_prompt("bpm:90")
+  expect typed(told, "↵").clock.value == 90 && typed(told, "↵").prompt == none
+}
+
+test "shortcuts work while the prompt is open, but not those for text" {
+  let client = typed(opened(empty), "a ⌘b")
+  expect typed(client, "⌘k").prompt == "" && typed(client, "⌘j").prompt == "find:"
+  expect typed(client, "⌘f").orca.frame == 1 && typed(client, "⌘␣").clock.pulses
+  expect typed(client, "⌘s").wishes.count == 1 && typed(client, "⌘f").prompt == "inject:"
+  for keys in ["⌘c", "⌘x", "⌘v", "⌘a", "⌘z", "⌘⇧z", "⌘→", "⌘⇧←", "⌘⌫", "⌫", "␣", "]", "⌥#"] {
+    expect typed(client, keys) == client
+  }
+}
+
+test "keys for others are left to them" {
+  var client = opened(empty)
+  expect !client.press(Key(named: .tab)) && !client.press(Key(named: .character, text: "q", command: true))
+  expect !client.press(Key(named: .character, text: "a", modifiers: Modifiers(control: true)))
+}

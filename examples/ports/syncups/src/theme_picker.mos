@@ -1,0 +1,65 @@
+//! Showing and choosing the color of a sync-up.
+
+import models.{SyncUpTheme}
+
+/// The name of a theme on its color.
+export component ThemeTag {
+  property tint: SyncUpTheme
+
+  Text(
+    tint.title,
+    font: font.label,
+    pad_x: space.sm,
+    pad_y: space.xs,
+    radius: radius.xs,
+    background: tint.main,
+    color: tint.accent,
+  )
+
+  spec {
+    // For each of the sixteen themes, in light and dark.
+    assert forall t in self.texts { t.contrast >= 4.5 }
+  }
+}
+
+/// All themes side by side. `Select` can only show words, and here the color is what people choose.
+export component ThemePicker {
+  property value: SyncUpTheme
+  event change(value: SyncUpTheme)
+
+  Column(role: .radio_group, label: "Theme", gap: space.sm, focus_group: .both) {
+    Text("Theme", font: font.label, hidden: true)
+    Grid(columns: .fit(min: 104px), gap: space.sm) {
+      for theme in SyncUpTheme.cases {
+        let chosen = theme == value
+        Row(
+          role: .radio,
+          label: theme.title,
+          checked: chosen,
+          height: control.height,
+          pad_x: space.sm,
+          radius: radius.sm,
+          font: font.caption.medium,
+          background: theme.main,
+          color: theme.accent,
+          cursor: .pointer,
+          animate: motion.quick,
+          when hovered { set shadow = shadow.md },
+          when pressed { set scale = 0.97 },
+          on click => change(theme),
+        ) {
+          Text(theme.title, fill: true, overflow: .ellipsis)
+          if chosen { Icon(.check, size: control.icon, stroke_width: 3.0) }
+        }
+      }
+    }
+  }
+}
+
+test "chooses a theme" {
+  let view = render ThemePicker(value: .bubblegum)
+  expect view.find_all(.radio).count == 16
+  expect view.find(.radio, "Bubblegum").checked
+  view.find(.radio, "Tan").click()
+  expect view.events == [.change(.tan)]
+}
