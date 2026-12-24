@@ -8,7 +8,12 @@ use super::compile;
 
 /// The program of `effect.mos` with the `Layer` of shaders.
 pub fn effects() -> Program {
-    let mut program = compile(include_str!("../effect.mos"));
+    with_layer(include_str!("../effect.mos"))
+}
+
+/// Puts the `Layer` of shaders in the place of a struct with this name, which has a function `at`.
+pub fn with_layer(source: &str) -> Program {
+    let mut program = compile(source);
     let is_layer = |ty: &Ty| match ty {
         Ty::Struct(id, _) => program.structs[*id].name.as_str() == "Layer",
         _ => false,
