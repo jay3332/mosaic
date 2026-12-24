@@ -93,7 +93,10 @@ mod tests {
             ],
         );
         assert_eq!(&*changed.unwrap(), "a 😀+\nnew b\nond\r\nthird!");
-        let changed = change("a", &[obj! { "text" => "all new" }, edit((0, 0), (0, 4), "")]);
+        let changed = change(
+            "a",
+            &[obj! { "text" => "all new" }, edit((0, 0), (0, 4), "")],
+        );
         assert_eq!(&*changed.unwrap(), "new");
         assert!(change("a", &[obj! { "range" => 1, "text" => "" }]).is_err());
         assert!(change("a", &[Json::Null]).is_err());

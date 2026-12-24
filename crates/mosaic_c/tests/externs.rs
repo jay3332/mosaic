@@ -8,7 +8,10 @@ use common::{End, Ran, difference, run_with, ways};
 use mosaic_base::{SourceMap, Span};
 use mosaic_c::File;
 use mosaic_ir::builder::*;
-use mosaic_ir::{Expr, ExprKind, Extern, ExternFunc, ExternId, FuncBody, FuncId, IntTy, Opaque, Refined, Ty, TyId, TypeTable as T};
+use mosaic_ir::{
+    Expr, ExprKind, Extern, ExternFunc, ExternId, FuncBody, FuncId, IntTy, Opaque, Refined, Ty,
+    TyId, TypeTable as T,
+};
 
 const HEADER: &str = r#"
 #include <stddef.h>
@@ -77,18 +80,31 @@ void close_box(Box *box) { closed++; free(box); }
 int closed_boxes(void) { return closed; }
 "#;
 
+/// Name, name in the library, parameters, result, and which parameters are results.
+type Foreign<'a> = (&'a str, &'a str, &'a [TyId], TyId, &'a [bool]);
+
 /// Makes the functions of the library, and gives them by name.
-fn library(b: &mut Builder, all: &[(&str, &str, &[TyId], TyId, &[bool])]) -> Vec<FuncId> {
+fn library(b: &mut Builder, all: &[Foreign]) -> Vec<FuncId> {
     let id = ExternId(b.program.externs.len() as u32);
     let mut funcs = Vec::new();
     for (index, (name, foreign, params, ret, outs)) in all.iter().enumerate() {
         let params: Vec<_> = params.iter().map(|ty| ("x", *ty)).collect();
         let func = b.declare(name, &params, *ret);
         b.program.funcs[func].body = FuncBody::Extern(id, index as u32);
-        funcs.push(ExternFunc { func, foreign: (name != foreign).then(|| (*foreign).to_owned()), outs: outs.to_vec() });
+        funcs.push(ExternFunc {
+            func,
+            foreign: (name != foreign).then(|| (*foreign).to_owned()),
+            outs: outs.to_vec(),
+        });
     }
     let ids = funcs.iter().map(|f| f.func).collect();
-    b.program.externs.push(Extern { lang: "c".into(), source: "boxes.h".into(), options: Vec::new(), funcs, span: Span::default() });
+    b.program.externs.push(Extern {
+        lang: "c".into(),
+        source: "boxes.h".into(),
+        options: Vec::new(),
+        funcs,
+        span: Span::default(),
+    });
     ids
 }
 
@@ -105,14 +121,22 @@ fn value(text: &str) -> End {
 }
 
 fn stop(code: &str, message: &str) -> End {
-    End::Stop { code: code.into(), line: 0, message: message.into() }
+    End::Stop {
+        code: code.into(),
+        line: 0,
+        message: message.into(),
+    }
 }
 
 #[test]
 fn a_library_in_c() {
     let mut b = Builder::new();
     let [int8, byte, uint32] = [IntTy::I8, IntTy::U8, IntTy::U32].map(|ty| b.ty(Ty::Int(ty)));
-    let opaque = b.program.opaques.push(Opaque { name: "Box".into(), foreign: Some("Box *".into()), close: None });
+    let opaque = b.program.opaques.push(Opaque {
+        name: "Box".into(),
+        foreign: Some("Box *".into()),
+        close: None,
+    });
     let box_ty = b.ty(Ty::Opaque(opaque));
     let point = b.strukt("Point", &[], &[("x", T::INT), ("y", T::FLOAT)]);
     let point_ty = b.struct_ty(point);
@@ -122,17 +146,37 @@ fn a_library_in_c() {
         let least = make(ExprKind::Const(mosaic_ir::Const::Int(-1)), int8);
         lt(least, f.param(0))
     });
-    let percent = b.program.refined.push(Refined { name: "Percent".into(), base: int8, condition: is_percent, span: Span::default() });
+    let percent = b.program.refined.push(Refined {
+        name: "Percent".into(),
+        base: int8,
+        condition: is_percent,
+        span: Span::default(),
+    });
     let percent_ty = b.ty(Ty::Refined(percent));
-    let [maybe_text, maybe_box, bytes, floats] = [b.optional(T::STR), b.optional(box_ty), b.list(byte), b.list(T::FLOAT)];
-    let [with_rest, with_count, two] = [b.tuple(&[T::INT, T::INT]), b.tuple(&[point_ty, T::INT]), b.tuple(&[T::INT, maybe_box, maybe_box])];
+    let [maybe_text, maybe_box, bytes, floats] = [
+        b.optional(T::STR),
+        b.optional(box_ty),
+        b.list(byte),
+        b.list(T::FLOAT),
+    ];
+    let [with_rest, with_count, two] = [
+        b.tuple(&[T::INT, T::INT]),
+        b.tuple(&[point_ty, T::INT]),
+        b.tuple(&[T::INT, maybe_box, maybe_box]),
+    ];
     let funcs = library(
         &mut b,
         &[
             ("sum", "add", &[T::INT, T::INT], T::INT, &[]),
             ("greet", "greet", &[T::STR], T::STR, &[]),
             ("greet_some", "greet", &[maybe_text], maybe_text, &[]),
-            ("divide", "divide", &[T::INT, T::INT], with_rest, &[false, false, true]),
+            (
+                "divide",
+                "divide",
+                &[T::INT, T::INT],
+                with_rest,
+                &[false, false, true],
+            ),
             ("moved", "moved", &[line_ty, T::FLOAT], line_ty, &[]),
             ("origin", "origin", &[], with_count, &[true, true]),
             ("total", "total", &[bytes], uint32, &[]),
@@ -147,7 +191,27 @@ fn a_library_in_c() {
             ("closed_boxes", "closed_boxes", &[], T::INT, &[]),
         ],
     );
-    let [sum, greet, greet_some, divide, moved, origin, total, mean, letter, percent, open_box, open_some, take_from, open_two, close_box, closed_boxes] = funcs[..] else { unreachable!() };
+    let [
+        sum,
+        greet,
+        greet_some,
+        divide,
+        moved,
+        origin,
+        total,
+        mean,
+        letter,
+        percent,
+        open_box,
+        open_some,
+        take_from,
+        open_two,
+        close_box,
+        closed_boxes,
+    ] = funcs[..]
+    else {
+        unreachable!()
+    };
     b.program.opaques[opaque].close = Some(close_box);
 
     let mut cases: Vec<(FuncId, End)> = Vec::new();
@@ -157,24 +221,54 @@ fn a_library_in_c() {
     };
     let of = |kind, ty| make(kind, ty);
     let small = |n: i128, ty| of(ExprKind::Const(mosaic_ir::Const::Int(n)), ty);
-    case(&mut b, T::INT, value("5"), &|f| f.call(sum, vec![int(2), int(3)]));
-    case(&mut b, T::STR, value("\"Hi Ana\""), &|f| f.call(greet, vec![string("Ana")]));
-    let is_no = |what: &str, ty: &str, name: &str| stop("extern.result", &format!("the foreign function `{name}` gave {what}, which isn't a `{ty}`"));
-    case(&mut b, T::STR, is_no("null", "string", "greet"), &|f| f.call(greet, vec![string("nobody")]));
-    case(&mut b, T::STR, is_no("a text that isn't UTF-8", "string", "greet"), &|f| f.call(greet, vec![string("broken")]));
-    case(&mut b, T::STR, stop("extern.argument", "*"), &|f| f.call(greet, vec![string("a\0b")]));
-    case(&mut b, maybe_text, value("!\"Hi\""), &|f| f.call(greet_some, vec![of(ExprKind::None, maybe_text)]));
+    case(&mut b, T::INT, value("5"), &|f| {
+        f.call(sum, vec![int(2), int(3)])
+    });
+    case(&mut b, T::STR, value("\"Hi Ana\""), &|f| {
+        f.call(greet, vec![string("Ana")])
+    });
+    let is_no = |what: &str, ty: &str, name: &str| {
+        stop(
+            "extern.result",
+            &format!("the foreign function `{name}` gave {what}, which isn't a `{ty}`"),
+        )
+    };
+    case(&mut b, T::STR, is_no("null", "string", "greet"), &|f| {
+        f.call(greet, vec![string("nobody")])
+    });
+    case(
+        &mut b,
+        T::STR,
+        is_no("a text that isn't UTF-8", "string", "greet"),
+        &|f| f.call(greet, vec![string("broken")]),
+    );
+    case(&mut b, T::STR, stop("extern.argument", "*"), &|f| {
+        f.call(greet, vec![string("a\0b")])
+    });
+    case(&mut b, maybe_text, value("!\"Hi\""), &|f| {
+        f.call(greet_some, vec![of(ExprKind::None, maybe_text)])
+    });
     case(&mut b, maybe_text, value("~"), &|f| {
         let name = f.some(string("nobody"));
         f.call(greet_some, vec![name])
     });
-    case(&mut b, with_rest, value("(-3,-1,)"), &|f| f.call(divide, vec![int(-7), int(2)]));
+    case(&mut b, with_rest, value("(-3,-1,)"), &|f| {
+        f.call(divide, vec![int(-7), int(2)])
+    });
     case(&mut b, line_ty, value("((2,2.5,),3,)"), &|f| {
         let from = of(ExprKind::Struct(vec![int(1), float(0.5)]), point_ty);
-        let line = of(ExprKind::Struct(vec![from, of(ExprKind::Const(mosaic_ir::Const::Float(1.5)), T::FLOAT32)]), line_ty);
+        let line = of(
+            ExprKind::Struct(vec![
+                from,
+                of(ExprKind::Const(mosaic_ir::Const::Float(1.5)), T::FLOAT32),
+            ]),
+            line_ty,
+        );
         f.call(moved, vec![line, float(2.0)])
     });
-    case(&mut b, with_count, value("((0,0.5,),3,)"), &|f| f.call(origin, vec![]));
+    case(&mut b, with_count, value("((0,0.5,),3,)"), &|f| {
+        f.call(origin, vec![])
+    });
     case(&mut b, uint32, value("600"), &|f| {
         let items = [100, 250, 250].map(|n| small(n, byte)).to_vec();
         let items = f.list(byte, items);
@@ -184,10 +278,24 @@ fn a_library_in_c() {
         let items = f.list(T::FLOAT, vec![float(1.0), float(2.0)]);
         f.call(mean, vec![items])
     });
-    case(&mut b, T::CHAR, value("#955"), &|f| f.call(letter, vec![int(955)]));
-    case(&mut b, T::CHAR, is_no("a number that isn't a character", "char", "letter"), &|f| f.call(letter, vec![int(0xD800)]));
-    case(&mut b, percent_ty, value("7"), &|f| f.call(percent, vec![small(7, int8)]));
-    case(&mut b, percent_ty, is_no("a value", "Percent", "percent"), &|f| f.call(percent, vec![small(-7, int8)]));
+    case(&mut b, T::CHAR, value("#955"), &|f| {
+        f.call(letter, vec![int(955)])
+    });
+    case(
+        &mut b,
+        T::CHAR,
+        is_no("a number that isn't a character", "char", "letter"),
+        &|f| f.call(letter, vec![int(0xD800)]),
+    );
+    case(&mut b, percent_ty, value("7"), &|f| {
+        f.call(percent, vec![small(7, int8)])
+    });
+    case(
+        &mut b,
+        percent_ty,
+        is_no("a value", "Percent", "percent"),
+        &|f| f.call(percent, vec![small(-7, int8)]),
+    );
     // A handle is closed once, when nobody has it any more.
     case(&mut b, T::INT, value("1"), &|f| {
         let (a, first) = f.bind("a", f.call(open_box, vec![int(5)]));
@@ -198,41 +306,89 @@ fn a_library_in_c() {
         };
         let used = discard(f.call(take_from, vec![f.get(a)]));
         let gone = assign(list, f.list(box_ty, vec![]));
-        let inner = block(vec![first, second, used, gone], f.call(take_from, vec![f.get(a)]));
+        let inner = block(
+            vec![first, second, used, gone],
+            f.call(take_from, vec![f.get(a)]),
+        );
         let (left, inner) = f.bind("left", inner);
         // 5 was taken before, so 4 is left, and the box is closed by now.
-        block(vec![inner], add(f.call(closed_boxes, vec![]), sub(f.get(left), int(4))))
+        block(
+            vec![inner],
+            add(f.call(closed_boxes, vec![]), sub(f.get(left), int(4))),
+        )
     });
     case(&mut b, T::INT, stop("extern.closed", "*"), &|f| {
         let (a, first) = f.bind("a", f.call(open_box, vec![int(5)]));
-        block(vec![first, discard(f.call(close_box, vec![f.get(a)]))], f.call(take_from, vec![f.get(a)]))
+        block(
+            vec![first, discard(f.call(close_box, vec![f.get(a)]))],
+            f.call(take_from, vec![f.get(a)]),
+        )
     });
     case(&mut b, T::INT, is_no("null", "Box", "open_box"), &|f| {
         let opened = f.call(open_box, vec![int(-1)]);
         f.call(take_from, vec![opened])
     });
-    case(&mut b, T::BOOL, value("true"), &|f| of(ExprKind::Is(Box::new(f.call(open_some, vec![int(-1)])), Box::new(mosaic_ir::Pattern::None)), T::BOOL));
-    case(&mut b, T::INT, value("2"), &|f| of(ExprKind::Field(Box::new(f.call(open_two, vec![])), 0), T::INT));
+    case(&mut b, T::BOOL, value("true"), &|f| {
+        of(
+            ExprKind::Is(
+                Box::new(f.call(open_some, vec![int(-1)])),
+                Box::new(mosaic_ir::Pattern::None),
+            ),
+            T::BOOL,
+        )
+    });
+    case(&mut b, T::INT, value("2"), &|f| {
+        of(
+            ExprKind::Field(Box::new(f.call(open_two, vec![])), 0),
+            T::INT,
+        )
+    });
 
     for case in &cases {
         b.program.funcs[case.0].is_pure = false;
     }
     let program = b.finish();
     let folder = folder("boxes");
-    let library = [File { name: "boxes.c".into(), text: LIBRARY.into() }];
+    let library = [File {
+        name: "boxes.c".into(),
+        text: LIBRARY.into(),
+    }];
     let funcs: Vec<FuncId> = cases.iter().map(|c| c.0).collect();
     for way in ways(4) {
-        let ran = run_with(&program, &SourceMap::default(), &funcs, &way, &[f64::INFINITY], &library, std::slice::from_ref(&folder));
-        let ran = ran.unwrap_or_else(|e| panic!("{}: {e}", way.name)).remove(0);
+        let ran = run_with(
+            &program,
+            &SourceMap::default(),
+            &funcs,
+            &way,
+            &[f64::INFINITY],
+            &library,
+            std::slice::from_ref(&folder),
+        );
+        let ran = ran
+            .unwrap_or_else(|e| panic!("{}: {e}", way.name))
+            .remove(0);
         for (i, (ran, (_, end))) in ran.into_iter().zip(&cases).enumerate() {
-            let (mut ran, mut right) = (ran, Ran { printed: Vec::new(), end: end.clone() });
-            if let (End::Stop { message, line, .. }, End::Stop { message: right, .. }) = (&mut ran.end, &mut right.end) {
+            let (mut ran, mut right) = (
+                ran,
+                Ran {
+                    printed: Vec::new(),
+                    end: end.clone(),
+                },
+            );
+            if let (End::Stop { message, line, .. }, End::Stop { message: right, .. }) =
+                (&mut ran.end, &mut right.end)
+            {
                 *line = 0;
                 if right == "*" {
                     right.clone_from(message);
                 }
             }
-            assert!(ran == right, "{}, call {i}: {}", way.name, difference(&ran, &right));
+            assert!(
+                ran == right,
+                "{}, call {i}: {}",
+                way.name,
+                difference(&ran, &right)
+            );
         }
     }
 }
@@ -255,13 +411,38 @@ fn declarations_agree_with_the_header() {
         b.ty(Ty::Int(IntTy::I64));
         let func = library(&mut b, &[("wrong", name, params, ret, &[])])[0];
         let main = b.func("main", &[], ret, |f| {
-            let args = params.iter().map(|ty| if *ty == T::STR { string("a") } else { make(ExprKind::Const(mosaic_ir::Const::Int(1)), *ty) }).collect();
+            let args = params
+                .iter()
+                .map(|ty| {
+                    if *ty == T::STR {
+                        string("a")
+                    } else {
+                        make(ExprKind::Const(mosaic_ir::Const::Int(1)), *ty)
+                    }
+                })
+                .collect();
             f.call(func, args)
         });
         for way in &common::WAYS[..2] {
-            let result = run_with(&b.program, &SourceMap::default(), &[main], way, &[f64::INFINITY], &[], std::slice::from_ref(&folder));
-            let Err(message) = result else { panic!("{}: `{name}` is accepted", way.name) };
-            assert!(message.starts_with("the C library \"boxes.h\" isn't there, or doesn't have what is declared here"), "{}: `{name}`: {message}", way.name);
+            let result = run_with(
+                &b.program,
+                &SourceMap::default(),
+                &[main],
+                way,
+                &[f64::INFINITY],
+                &[],
+                std::slice::from_ref(&folder),
+            );
+            let Err(message) = result else {
+                panic!("{}: `{name}` is accepted", way.name)
+            };
+            assert!(
+                message.starts_with(
+                    "the C library \"boxes.h\" isn't there, or doesn't have what is declared here"
+                ),
+                "{}: `{name}`: {message}",
+                way.name
+            );
         }
     }
 }

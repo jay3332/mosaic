@@ -77,14 +77,28 @@ pub struct Fx {
 
 impl Fx {
     /// Nothing to think about.
-    pub const NONE: Self = Self { stops: Stops::No, acts: false, sees: false, changes: false, relies: false, reads: 0, writes: 0 };
+    pub const NONE: Self = Self {
+        stops: Stops::No,
+        acts: false,
+        sees: false,
+        changes: false,
+        relies: false,
+        reads: 0,
+        writes: 0,
+    };
 
     /// Is only right after the checks before it.
-    pub const RELIES: Self = Self { relies: true, ..Self::NONE };
+    pub const RELIES: Self = Self {
+        relies: true,
+        ..Self::NONE
+    };
 
     /// Can stop with this code.
     pub const fn stop(code: &'static str, line: u32) -> Self {
-        Self { stops: Stops::One(code, line), ..Self::NONE }
+        Self {
+            stops: Stops::One(code, line),
+            ..Self::NONE
+        }
     }
 
     /// Both, one after the other.
@@ -159,7 +173,14 @@ pub struct Val {
 impl Val {
     /// A plain value.
     pub fn new(text: impl Into<String>, prec: u8, fx: Fx) -> Self {
-        Self { text: text.into(), prec, own: Own::Plain, is_place: false, fx, pointer: None }
+        Self {
+            text: text.into(),
+            prec,
+            own: Own::Plain,
+            is_place: false,
+            fx,
+            pointer: None,
+        }
     }
     /// A name, a call or something else that needs no parentheses.
     pub fn one(text: impl Into<String>, fx: Fx) -> Self {
@@ -167,23 +188,52 @@ impl Val {
     }
     /// A value that whoever gets it owns.
     pub fn given(text: impl Into<String>, fx: Fx) -> Self {
-        Self { own: Own::Given, ..Self::one(text, fx) }
+        Self {
+            own: Own::Given,
+            ..Self::one(text, fx)
+        }
     }
     /// A place in memory, given as text such as `x`, `*x` or `x->name`.
     pub fn place(text: impl Into<String>, own: Own, fx: Fx) -> Self {
         let text = text.into();
-        let prec = if text.starts_with('*') { prec::UNARY } else { prec::ONE };
-        Self { text, prec, own, is_place: true, fx, pointer: None }
+        let prec = if text.starts_with('*') {
+            prec::UNARY
+        } else {
+            prec::ONE
+        };
+        Self {
+            text,
+            prec,
+            own,
+            is_place: true,
+            fx,
+            pointer: None,
+        }
     }
     /// A constant that has no address of its own.
     pub fn constant(text: impl Into<String>, own: Own) -> Self {
         let mut text = text.into();
-        let mut prec = if text.starts_with('-') { prec::UNARY } else { prec::ONE };
+        let mut prec = if text.starts_with('-') {
+            prec::UNARY
+        } else {
+            prec::ONE
+        };
         // `((List_int)&mos_no_items)` can stand anywhere in data. Here it is known where parentheses are needed.
-        if text.starts_with("((") && [")&mos_no_items)", ")&mos_no_entries)"].iter().any(|end| text.ends_with(end)) {
+        if text.starts_with("((")
+            && [")&mos_no_items)", ")&mos_no_entries)"]
+                .iter()
+                .any(|end| text.ends_with(end))
+        {
             (text, prec) = (text[1..text.len() - 1].to_owned(), prec::UNARY);
         }
-        Self { text, prec, own, is_place: false, fx: Fx::NONE, pointer: None }
+        Self {
+            text,
+            prec,
+            own,
+            is_place: false,
+            fx: Fx::NONE,
+            pointer: None,
+        }
     }
     /// The same with another owner.
     pub fn owned_by(self, own: Own) -> Self {
@@ -191,11 +241,19 @@ impl Val {
     }
     /// The text as an operand of an operator that needs at least this.
     pub fn at(&self, least: u8) -> String {
-        if self.prec < least { format!("({})", self.text) } else { self.text.clone() }
+        if self.prec < least {
+            format!("({})", self.text)
+        } else {
+            self.text.clone()
+        }
     }
     /// `x.name` or `x->name`: a part of this one.
     pub fn member(&self, name: &str) -> String {
-        if self.prec < prec::ONE && !self.text.starts_with('*') { format!("({}).{name}", self.text) } else { member(&self.text, name) }
+        if self.prec < prec::ONE && !self.text.starts_with('*') {
+            format!("({}).{name}", self.text)
+        } else {
+            member(&self.text, name)
+        }
     }
     /// Whether nothing that happens can change what it gives.
     pub fn is_fixed(&self) -> bool {
@@ -221,8 +279,13 @@ fn reads_memory(text: &str) -> bool {
         b'-' => bytes.get(i + 1) == Some(&b'>'),
         b'*' => bytes.get(i + 1).is_some_and(|b| is_name(*b) || *b == b'('),
         b'(' if i > 0 && is_name(bytes[i - 1]) => {
-            let start = text[..i].rfind(|c: char| !c.is_ascii_alphanumeric() && c != '_').map_or(0, |at| at + 1);
-            !matches!(&text[start..i], "MOS_STR" | "MOS_AT" | "INT64_C" | "UINT64_C" | "return")
+            let start = text[..i]
+                .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .map_or(0, |at| at + 1);
+            !matches!(
+                &text[start..i],
+                "MOS_STR" | "MOS_AT" | "INT64_C" | "UINT64_C" | "return"
+            )
         }
         _ => false,
     })
@@ -239,7 +302,11 @@ pub fn in_macro(text: &str) -> std::borrow::Cow<'_, str> {
         }
         b == b',' && depth == 0
     });
-    if is_split { format!("({text})").into() } else { text.into() }
+    if is_split {
+        format!("({text})").into()
+    } else {
+        text.into()
+    }
 }
 
 /// `x.name`, and `x->name` when the place is `*x`.
@@ -267,10 +334,25 @@ mod tests {
 
     #[test]
     fn what_reads_memory_is_known() {
-        for text in ["x", "-1", "(int32_t)x", "a * b", "(Row){.name = MOS_STR(s_a), .n = t1.value}", "x == INT32_MIN"] {
+        for text in [
+            "x",
+            "-1",
+            "(int32_t)x",
+            "a * b",
+            "(Row){.name = MOS_STR(s_a), .n = t1.value}",
+            "x == INT32_MIN",
+        ] {
             assert!(!reads_memory(text), "{text}");
         }
-        for text in ["x->n", "*x", "f(x)", "MOS_FORMAT(MOS_S(t1))", "x[1]", "a + (*x)", "-*(x)"] {
+        for text in [
+            "x->n",
+            "*x",
+            "f(x)",
+            "MOS_FORMAT(MOS_S(t1))",
+            "x[1]",
+            "a + (*x)",
+            "-*(x)",
+        ] {
             assert!(reads_memory(text), "{text}");
         }
     }

@@ -110,7 +110,10 @@ impl Hints<'_> {
         if self.analysis.definition(id).span != name {
             return;
         }
-        let Some(ty) = self.analysis.type_of(id).filter(|ty| says_something(self.analysis, *ty))
+        let Some(ty) = self
+            .analysis
+            .type_of(id)
+            .filter(|ty| says_something(self.analysis, *ty))
         else {
             return;
         };

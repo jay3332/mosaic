@@ -4,10 +4,10 @@ mod common;
 
 use mosaic_base::Span;
 use mosaic_check::Project;
-use mosaic_ir::visit::{VisitorMut, write};
-use mosaic_ir::{Extern, ExternFunc, FuncBody, Opaque, Program, Test, Ty, TyId};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+use mosaic_ir::visit::{VisitorMut, write};
+use mosaic_ir::{Extern, ExternFunc, FuncBody, Opaque, Program, Test, Ty, TyId};
 use mosaic_js::{Entry, Options, generate};
 
 /// Calls every function and runs every test, each in a program of its own, and prints the results in the order of the names.
@@ -89,7 +89,10 @@ impl VisitorMut for Replace {
 fn with_extern(program: &mut Program, functions: &[Declared]) {
     let id_of = |name: &str| {
         let mut funcs = program.funcs.iter_enumerated();
-        funcs.find(|(_, f)| f.name.as_str() == name).unwrap_or_else(|| panic!("no {name}")).0
+        funcs
+            .find(|(_, f)| f.name.as_str() == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .0
     };
     let library = mosaic_ir::ExternId(program.externs.len() as u32);
     let funcs: Vec<ExternFunc> = functions
@@ -117,7 +120,9 @@ fn with_extern(program: &mut Program, functions: &[Declared]) {
         close,
     });
     let structs = program.structs.iter_enumerated();
-    let (id, _) = { structs }.find(|(_, s)| s.name.as_str() == "Counter").expect("a stand-in");
+    let (id, _) = { structs }
+        .find(|(_, s)| s.name.as_str() == "Counter")
+        .expect("a stand-in");
     let old = program.types.intern(Ty::Struct(id, Vec::new()));
     let new = program.types.intern(Ty::Opaque(counter));
     write::walk_program(&mut Replace(old, new), program);
@@ -129,7 +134,10 @@ fn a_library() {
     let project = Project::single("foreign.mos", source);
     let mut checked = mosaic_check::check(&project);
     for found in checked.diagnostics.iter().filter(|found| found.is_error()) {
-        panic!("{}", mosaic_base::render::text(project.sources(), found, false));
+        panic!(
+            "{}",
+            mosaic_base::render::text(project.sources(), found, false)
+        );
     }
     with_extern(&mut checked.program, &functions);
     let keep = MonoOptions {
@@ -137,22 +145,37 @@ fn a_library() {
         ..Default::default()
     };
     let mut program = mono_with(checked.program, &keep).expect("a program that ends");
-    let tests = program.funcs.iter_enumerated().filter(|(_, f)| f.name.as_str().starts_with("test_"));
+    let tests = program
+        .funcs
+        .iter_enumerated()
+        .filter(|(_, f)| f.name.as_str().starts_with("test_"));
     program.tests = tests
         .map(|(id, f)| Test {
             name: f.name.to_string(),
             func: id,
+            services: Vec::new(),
+            contexts: Vec::new(),
             span: f.span,
         })
         .collect();
     for is_dev in [true, false] {
         let passes = OptOptions {
-            level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+            level: if is_dev {
+                OptLevel::Dev
+            } else {
+                OptLevel::Release
+            },
             keep_unused: true,
             ..Default::default()
         };
         let program = opt(program.clone(), &passes);
-        let options = |entry| if is_dev { Options::dev(entry) } else { Options::release(entry) };
+        let options = |entry| {
+            if is_dev {
+                Options::dev(entry)
+            } else {
+                Options::release(entry)
+            }
+        };
         let entries = (program.funcs.iter_enumerated())
             .map(|(id, f)| (id, f.name.to_string()))
             .filter(|(_, name)| name.starts_with("ok_") || name.starts_with("bad_"))
@@ -160,18 +183,27 @@ fn a_library() {
         let entry = Entry::Functions(entries.collect());
         let folder = common::folder(&format!("foreign_{is_dev}"));
         for (file, entry) in [("app.mjs", entry), ("tests.mjs", Entry::Tests)] {
-            let output = generate(&program, None, &options(entry)).unwrap_or_else(|missing| panic!("{missing:?}"));
+            let output = generate(&program, None, &options(entry))
+                .unwrap_or_else(|missing| panic!("{missing:?}"));
             let packages: Vec<&str> = output.packages.iter().map(|p| p.as_str()).collect();
             assert_eq!(packages, ["./library.mjs"]);
             std::fs::write(folder.join(file), output.text("app.js").expect("a script")).unwrap();
         }
-        std::fs::write(folder.join("library.mjs"), include_str!("programs/library.mjs")).unwrap();
+        std::fs::write(
+            folder.join("library.mjs"),
+            include_str!("programs/library.mjs"),
+        )
+        .unwrap();
         std::fs::write(folder.join("run.mjs"), DRIVER).unwrap();
         let found = common::node(&folder, "run.mjs", &[]);
         assert_eq!(found.lines().count(), WANTED.lines().count(), "{found}");
         for (found, wanted) in found.lines().zip(WANTED.lines()) {
             // Not every message matters.
-            assert!(found.starts_with(wanted), "{found}\ninstead of\n{wanted}\nin {}", folder.display());
+            assert!(
+                found.starts_with(wanted),
+                "{found}\ninstead of\n{wanted}\nin {}",
+                folder.display()
+            );
         }
     }
 }

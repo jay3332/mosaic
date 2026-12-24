@@ -5,8 +5,8 @@ use mosaic_scene::{CellsBox, Paint, Stop};
 
 use super::border::{BLOCKS, is_flat};
 use super::lines::{Arms, THICK, THIN};
-use super::{Drawer, common, contains};
-use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, mix, shifted, stands_out};
+use super::{Drawer, WINDOW, common, contains};
+use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, mix, stands_out};
 use crate::grid::{Cell, attr, text};
 
 /// Eighths of a cell from the left, and from the bottom.
@@ -22,7 +22,13 @@ const NEAR: f32 = 1.0 / 16.0;
 
 impl Drawer<'_> {
     pub(super) fn fill_box(&mut self, area: &CellsBox, paint: &Paint) {
-        let area = &inside_frame(area);
+        // What floats over others has their colors around it, and shouldn't show parts of those in its frame.
+        let is_floating = self.layer != WINDOW;
+        let area = &if is_floating {
+            *area
+        } else {
+            inside_frame(area)
+        };
         match paint {
             Paint::Solid(color) if is_chip(area) => self.fill_chip(area, *color),
             Paint::Solid(color) => {
@@ -85,7 +91,7 @@ impl Drawer<'_> {
     }
 
     /// Fills a box that is one line high, which has no room for all of its border. Where mostly that would tell it from what
-    /// is behind it, as for a button, it is filled with the color of the border. A strong border, as that of a field, stays
+    /// is behind it, as for a button, it is filled with nearly the color of the border. A strong border, as that of a field, stays
     /// one.
     fn fill_chip(&mut self, area: &CellsBox, color: u32) {
         let part = common(&area.edges, &area.clip, self.grid.bounds());
@@ -95,7 +101,8 @@ impl Drawer<'_> {
             let behind = if cell.bg == OWN { own } else { cell.bg };
             let filled = mix(behind, color, alpha(color, area.opacity));
             let color = if is_quiet(filled, behind) && is_faint(line, filled) {
-                shifted(line, behind, filled)
+                // Still lighter or darker as that of the box is, under the pointer.
+                mix(filled, line, 190)
             } else {
                 color
             };

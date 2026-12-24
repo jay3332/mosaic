@@ -1,14 +1,12 @@
 //! Expressions.
 
 use mosaic_base::{Idx, Span};
-use mosaic_ir::{
-    Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId,
-};
+use mosaic_ir::{Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId};
 
 use super::make::object;
 use super::stmt::leaves;
-use super::{Gen, Leave, Slot};
 use super::tasks::is_async_call;
+use super::{Gen, Leave, Slot};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Stmt, Var};
 
@@ -293,7 +291,9 @@ impl<'p> Gen<'p> {
                 Some(value) if stmts.is_empty() => self.value(value, want),
                 _ => self.block_value(stmts, value.as_deref(), want),
             },
-            ExprKind::If(cond, then, or_else) => self.if_value(e, cond, then, or_else.as_deref(), want),
+            ExprKind::If(cond, then, or_else) => {
+                self.if_value(e, cond, then, or_else.as_deref(), want)
+            }
             ExprKind::Match(..) => self.match_value(e, want),
             ExprKind::Is(value, pattern) => {
                 let is_kept = super::pattern::binds(pattern) && self.types.owns(value.ty);
@@ -318,7 +318,12 @@ impl<'p> Gen<'p> {
                 let refined = &self.program.refined[*id];
                 let value = self.value(a, want);
                 let value = self.stable("v", value);
-                let test = self.call_with(refined.condition, vec![value.clone()], mosaic_ir::TypeTable::BOOL, at);
+                let test = self.call_with(
+                    refined.condition,
+                    vec![value.clone()],
+                    mosaic_ir::TypeTable::BOOL,
+                    at,
+                );
                 let some = self.some(value, e.ty);
                 js::Expr::cond(test, some, js::Expr::Undefined)
             }
@@ -336,7 +341,10 @@ impl<'p> Gen<'p> {
             | ExprKind::SpecSelf
             | ExprKind::SpecStateIs(..)
             | ExprKind::Error => {
-                unreachable!("a program that was checked and specialized has no {:?}", e.kind)
+                unreachable!(
+                    "a program that was checked and specialized has no {:?}",
+                    e.kind
+                )
             }
         }
     }
@@ -426,7 +434,8 @@ impl<'p> Gen<'p> {
         if then.is_empty() && or_else.is_empty() {
             self.out.push(Stmt::expr(test));
         } else if then.is_empty() {
-            self.out.push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
+            self.out
+                .push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
         } else {
             self.out.push(Stmt::new(Js::If(test, then, or_else)));
         }
@@ -530,7 +539,12 @@ impl<'p> Gen<'p> {
         }
     }
 
-    fn block_value(&mut self, stmts: &'p [mosaic_ir::Stmt], value: Option<&'p Expr>, want: Want) -> js::Expr {
+    fn block_value(
+        &mut self,
+        stmts: &'p [mosaic_ir::Stmt],
+        value: Option<&'p Expr>,
+        want: Want,
+    ) -> js::Expr {
         let has_defers = stmts.iter().any(|s| matches!(s.kind, StmtKind::Defer(_)));
         let Some(value) = value else {
             self.block(stmts, None, Dest::Discard);

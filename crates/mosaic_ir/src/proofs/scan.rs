@@ -3,8 +3,8 @@
 use mosaic_base::Idx;
 
 use crate::{
-    BinaryOp, CellId, CellKind, CompId, CompKind, Component, Expr, ExprKind, Func,
-    FuncBody, FuncId, Handler, HandlerEvent, JsonOp, Program, Spec, Ty, TyId,
+    BinaryOp, CellId, CellKind, CompId, CompKind, Component, Expr, ExprKind, Func, FuncBody,
+    FuncId, Handler, HandlerEvent, JsonOp, Program, Spec, Ty, TyId,
     effects::components,
     visit::{Visitor, each_expr, read},
 };
@@ -132,7 +132,10 @@ impl<'p> Scan<'p> {
         program.funcs.iter().for_each(|f| self.func(f));
         program.comps.iter().for_each(|c| self.component(c));
         for s in &program.structs {
-            s.fields.iter().filter_map(|f| f.default.as_ref()).for_each(|code| self.code(code));
+            s.fields
+                .iter()
+                .filter_map(|f| f.default.as_ref())
+                .for_each(|code| self.code(code));
         }
         program.contexts.iter().for_each(|c| self.code(&c.default));
         program.globals.iter().for_each(|g| self.code(&g.value));
@@ -147,7 +150,13 @@ impl<'p> Scan<'p> {
         open.extend(program.traits.iter().flat_map(|t| &t.methods));
         open.extend(program.impls.iter().flat_map(|i| &i.methods));
         open.extend(program.services.iter().flat_map(|s| &s.methods));
-        open.extend(program.externs.iter().flat_map(|e| &e.funcs).map(|f| f.func));
+        open.extend(
+            program
+                .externs
+                .iter()
+                .flat_map(|e| &e.funcs)
+                .map(|f| f.func),
+        );
         for k in &program.kernels {
             open.extend([k.func, k.reference]);
             open.extend(k.impls.iter().map(|(_, func)| func));
@@ -162,8 +171,16 @@ impl<'p> Scan<'p> {
 
         // Code that isn't looked at.
         self.is_outside = true;
-        program.tokens.iter().filter_map(|t| t.derived.as_ref()).for_each(|e| self.expr(e));
-        program.themes.iter().flat_map(|t| &t.values).for_each(|e| self.expr(e));
+        program
+            .tokens
+            .iter()
+            .filter_map(|t| t.derived.as_ref())
+            .for_each(|e| self.expr(e));
+        program
+            .themes
+            .iter()
+            .flat_map(|t| &t.values)
+            .for_each(|e| self.expr(e));
         for test in &program.tests {
             test.services.iter().for_each(|(_, code)| self.code(code));
             test.contexts.iter().for_each(|(_, code)| self.code(code));
@@ -285,12 +302,17 @@ impl<'p> Scan<'p> {
         // Opened for its cases alone, what is in them can still be unseen.
         self.types.enums[at] = true;
         let cases = self.program.enums.raw[at].cases.iter();
-        cases.flat_map(|c| &c.payload).for_each(|(_, ty)| self.open_type(*ty));
+        cases
+            .flat_map(|c| &c.payload)
+            .for_each(|(_, ty)| self.open_type(*ty));
     }
 }
 
 fn params(f: &Func) -> impl Iterator<Item = TyId> + '_ {
-    f.locals.iter().take((f.captures + f.params) as usize).map(|l| l.ty)
+    f.locals
+        .iter()
+        .take((f.captures + f.params) as usize)
+        .map(|l| l.ty)
 }
 
 impl Visitor for Scan<'_> {

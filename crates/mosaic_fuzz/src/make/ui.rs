@@ -97,12 +97,21 @@ impl Gen {
             4 => {
                 let name = *self.rng.pick(&["Column", "Row", "Column", "Box", "Card"]);
                 let args = self.look_args(matches!(name, "Column" | "Row"));
-                let children = Some(self.view_block(depth - 1));
+                let mut children = self.view_block(depth - 1);
+                if name == "Box" {
+                    // Its children lie on top of each other, so that some can't be clicked.
+                    children = vec![View::Node(Node {
+                        name: "Column",
+                        args: Vec::new(),
+                        handlers: Vec::new(),
+                        children: Some(children),
+                    })];
+                }
                 View::Node(Node {
                     name,
                     args,
                     handlers: Vec::new(),
-                    children,
+                    children: Some(children),
                 })
             }
             5 => {
@@ -147,7 +156,7 @@ impl Gen {
             ("pad", "space.sm"),
             ("radius", "radius.md"),
             ("animate", "motion.quick"),
-            ("enter", ".expand"),
+            ("enter", "Transition(opacity: 0%, motion: motion.quick)"),
             ("exit", "Transition(opacity: 0%, motion: motion.quick)"),
             ("border", "color.line"),
             ("shadow", "shadow.sm"),

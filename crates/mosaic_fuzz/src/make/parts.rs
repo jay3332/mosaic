@@ -402,7 +402,15 @@ impl Gen {
         }
     }
 
-    fn add_part_func(&mut self, part: usize, mode: Mode, result: Type, most: u32) -> usize {
+    /// Adds a function of a component or service, with at most so many statements.
+    fn add_part_func(
+        &mut self,
+        part: usize,
+        mode: Mode,
+        result: Type,
+        most: u32,
+        effects: bool,
+    ) -> usize {
         let count = self.rng.below(3);
         let params: Vec<Field> = (0..count)
             .map(|_| {
@@ -418,7 +426,7 @@ impl Gen {
             self.bind(param.name.expect("a name"), param.ty.clone(), false);
         }
         let saved = (
-            std::mem::replace(&mut self.effects, true),
+            std::mem::replace(&mut self.effects, effects),
             self.result.replace(result.clone()),
             self.loops,
         );
@@ -430,7 +438,8 @@ impl Gen {
             around.may_start = !around.is_async;
         }
         let mut block = Block::new();
-        if mode == Mode::Async
+        if effects
+            && mode == Mode::Async
             && self.around.as_ref().is_some_and(|a| a.has_clock)
             && self.chance(80)
         {
@@ -440,7 +449,7 @@ impl Gen {
             block.push(self.sleep());
         }
         for _ in 0..self.rng.below(most as usize) + 1 {
-            let more = if self.chance(35) {
+            let more = if effects && self.chance(35) {
                 self.part_stmt(2)
             } else {
                 self.stmt(2)
@@ -489,14 +498,14 @@ impl Gen {
                     }
                     ty => ty,
                 };
-                let func = self.add_part_func(part, Mode::Async, result, 3);
+                let func = self.add_part_func(part, Mode::Async, result, 3, true);
                 self.around
                     .as_mut()
                     .expect("a part")
                     .asyncs
                     .push((None, func));
             } else {
-                let func = self.add_part_func(part, Mode::Plain, result, 3);
+                let func = self.add_part_func(part, Mode::Plain, result, 3, true);
                 self.around.as_mut().expect("a part").funcs.push(func);
             }
         }
@@ -564,7 +573,12 @@ impl Gen {
                 }
                 Member::Func(func) => {
                     let like = self.p.funcs[func].clone();
-                    let own = self.add_part_func(part, like.mode, like.result.clone(), 2);
+                    // It can have effects only if that of the service has.
+                    let effects = matches!(&like.body, Some(Body::Block(block)) if block
+                        .iter()
+                        .any(|s| is_effect(s) && !matches!(s, Stmt::Print(_))));
+                    let own =
+                        self.add_part_func(part, like.mode, like.result.clone(), 2, effects);
                     let text = self.p.name(like.name).to_string();
                     self.p.funcs[own].name = self.p.add_name(&text);
                     // The same parameters, without the names in use: the body only has what it made
@@ -639,7 +653,7 @@ impl Gen {
         if result.any(&|t| matches!(t, Type::Named(LOAD, _))) {
             return;
         }
-        let func = self.add_part_func(part, Mode::Async, result.clone(), 2);
+        let func = self.add_part_func(part, Mode::Async, result.clone(), 2, true);
         let call = self.part_call(None, func, 1);
         let id = self.name();
         let (ok, error) = match &result {

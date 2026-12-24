@@ -46,7 +46,9 @@ pub fn reply(question: &Question) -> Reply {
     out.sort_by_key(|(first, last, _)| (*first, std::cmp::Reverse(*last)));
     // Of several that begin on a line, an editor can only show one.
     out.dedup_by_key(|(first, _, _)| *first);
-    Ok(Json::Arr(out.into_iter().map(|(_, _, fold)| fold).collect()))
+    Ok(Json::Arr(
+        out.into_iter().map(|(_, _, fold)| fold).collect(),
+    ))
 }
 
 fn brackets(question: &Question, folds: &mut Vec<Fold>) {

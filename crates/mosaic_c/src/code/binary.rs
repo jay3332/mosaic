@@ -37,11 +37,21 @@ pub(crate) fn join(a: &Val, op: BinaryOp, b: &Val) -> Val {
         BinaryOp::Add | BinaryOp::Mul => (level, level + 1),
         BinaryOp::Sub | BinaryOp::Div => (level, level + 1),
         BinaryOp::Rem => (prec::UNARY, prec::UNARY),
-        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr => (prec::UNARY, prec::UNARY),
+        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr => {
+            (prec::UNARY, prec::UNARY)
+        }
         _ => (prec::ADD, prec::ADD),
     };
-    let right = if b.text.starts_with('-') { prec::ONE } else { right };
-    Val::new(format!("{} {text} {}", a.at(left), b.at(right)), level, a.fx.and(b.fx))
+    let right = if b.text.starts_with('-') {
+        prec::ONE
+    } else {
+        right
+    };
+    Val::new(
+        format!("{} {text} {}", a.at(left), b.at(right)),
+        level,
+        a.fx.and(b.fx),
+    )
 }
 
 /// The type without a sign that has the same size.
@@ -70,17 +80,31 @@ impl<'p> Fun<'_, 'p> {
             },
             (UnaryOp::Not, Repr::Int(ty)) => {
                 let text = format!("~{}", val.at(prec::UNARY));
-                let text = if is_small(*ty) { format!("({}){text}", int_name(*ty)) } else { text };
+                let text = if is_small(*ty) {
+                    format!("({}){text}", int_name(*ty))
+                } else {
+                    text
+                };
                 Val::new(text, prec::UNARY, val.fx)
             }
-            (_, Repr::Int(ty)) if ty.signed() && (self.cx.proofs.is_safe(whole) || self.is_above_least(a, *ty)) => {
+            (_, Repr::Int(ty))
+                if ty.signed()
+                    && (self.cx.proofs.is_safe(whole) || self.is_above_least(a, *ty)) =>
+            {
                 let text = format!("-{}", val.at(prec::ONE));
-                let text = if is_small(*ty) { format!("({})({text})", int_name(*ty)) } else { text };
+                let text = if is_small(*ty) {
+                    format!("({})({text})", int_name(*ty))
+                } else {
+                    text
+                };
                 Val::new(text, prec::UNARY, val.fx.and(Fx::RELIES))
             }
             (_, Repr::Int(ty)) => {
                 let fx = val.fx.and(self.stop("int.overflow", whole));
-                Val::one(format!("mos_neg_{}({}, {at_line})", int_suffix(*ty), val.text), fx)
+                Val::one(
+                    format!("mos_neg_{}({}, {at_line})", int_suffix(*ty), val.text),
+                    fx,
+                )
             }
             _ => Val::new(format!("-{}", val.at(prec::ONE)), prec::UNARY, val.fx),
         }
@@ -88,14 +112,28 @@ impl<'p> Fun<'_, 'p> {
 
     /// Stopping with a code at the line of an expression.
     pub(crate) fn stop(&self, code: &'static str, e: &Expr) -> Fx {
-        Fx::stop(code, self.cx.line(e.span).map_or(0, |(file, line)| file << 20 | line))
+        Fx::stop(
+            code,
+            self.cx
+                .line(e.span)
+                .map_or(0, |(file, line)| file << 20 | line),
+        )
     }
 
     fn is_above_least(&self, e: &Expr, ty: IntTy) -> bool {
-        self.cx.proofs.range(e).is_some_and(|r| r.least > ty.range().0)
+        self.cx
+            .proofs
+            .range(e)
+            .is_some_and(|r| r.least > ty.range().0)
     }
 
-    pub(crate) fn binary(&mut self, op: BinaryOp, a: &'p Expr, b: &'p Expr, whole: &'p Expr) -> Val {
+    pub(crate) fn binary(
+        &mut self,
+        op: BinaryOp,
+        a: &'p Expr,
+        b: &'p Expr,
+        whole: &'p Expr,
+    ) -> Val {
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
             && let Some(val) = self.compare_with_none(op, a, b)
         {
@@ -119,69 +157,163 @@ impl<'p> Fun<'_, 'p> {
     /// Asks whether an optional has a value, or, when `wanted` is false, whether it has none.
     pub(crate) fn has_value(&mut self, val: &Val, ty: TyId, wanted: bool) -> Val {
         if let Some(pointer) = &val.pointer {
-            return if wanted { Val::new(format!("{pointer} != NULL"), prec::EQUAL, val.fx) } else { Val::new(format!("!{pointer}"), prec::UNARY, val.fx) };
+            return if wanted {
+                Val::new(format!("{pointer} != NULL"), prec::EQUAL, val.fx)
+            } else {
+                Val::new(format!("!{pointer}"), prec::UNARY, val.fx)
+            };
         }
-        let own = Val { own: Own::Plain, is_place: false, pointer: None, ..val.clone() };
+        let own = Val {
+            own: Own::Plain,
+            is_place: false,
+            pointer: None,
+            ..val.clone()
+        };
         match &self.cx.layouts.get(ty).repr {
             Repr::Opt(_) => {
                 let has = Val::one(val.member("has"), val.fx);
-                if wanted { has } else { Val::new(format!("!{}", has.text), prec::UNARY, val.fx) }
+                if wanted {
+                    has
+                } else {
+                    Val::new(format!("!{}", has.text), prec::UNARY, val.fx)
+                }
             }
             Repr::OptView => {
                 let kind = Val::one(val.member("kind"), val.fx);
-                join(&kind, if wanted { BinaryOp::Ne } else { BinaryOp::Eq }, &Val::one("NULL", Fx::NONE))
+                join(
+                    &kind,
+                    if wanted { BinaryOp::Ne } else { BinaryOp::Eq },
+                    &Val::one("NULL", Fx::NONE),
+                )
             }
-            Repr::OptPointer(_) | Repr::OptBox(_) if wanted => Val { prec: prec::EQUAL, text: format!("{} != NULL", own.at(prec::ADD)), ..own },
-            Repr::OptPointer(_) | Repr::OptBox(_) => Val { prec: prec::UNARY, text: format!("!{}", own.at(prec::UNARY)), ..own },
+            Repr::OptPointer(_) | Repr::OptBox(_) if wanted => Val {
+                prec: prec::EQUAL,
+                text: format!("{} != NULL", own.at(prec::ADD)),
+                ..own
+            },
+            Repr::OptPointer(_) | Repr::OptBox(_) => Val {
+                prec: prec::UNARY,
+                text: format!("!{}", own.at(prec::UNARY)),
+                ..own
+            },
             _ => {
                 let none = Val::one(self.cx.none(ty), Fx::NONE);
-                join(&own, if wanted { BinaryOp::Ne } else { BinaryOp::Eq }, &none)
+                join(
+                    &own,
+                    if wanted { BinaryOp::Ne } else { BinaryOp::Eq },
+                    &none,
+                )
             }
         }
     }
 
     /// `a op b` for two values, of which the first has type `ty`. `right` is where the second comes from.
-    pub(crate) fn operate(&mut self, op: BinaryOp, a: &Val, ty: TyId, b: &Val, right: &Expr, whole: &Expr) -> Val {
+    pub(crate) fn operate(
+        &mut self,
+        op: BinaryOp,
+        a: &Val,
+        ty: TyId,
+        b: &Val,
+        right: &Expr,
+        whole: &Expr,
+    ) -> Val {
         let fx = a.fx.and(b.fx);
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
             return self.equal(op, a, b, ty);
         }
-        if matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge) {
+        if matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        ) {
             return self.order(op, a, b, ty);
         }
         let base = self.cx.layouts.base(ty);
         let is_bytes = matches!(self.cx.program.types.get(base), Ty::Dim(Dim::Bytes));
         match &self.cx.layouts.get(ty).repr {
-            Repr::Int(_) if is_bytes && !matches!(self.cx.layouts.get(right.ty).repr, Repr::Int(_)) => {
-                let fx = fx.and(Fx { stops: Stops::Any, ..Fx::NONE });
-                let text = format!("mos_bytes_scale({}, {}, {}, {})", a.text, b.text, op == BinaryOp::Div, self.cx.at(whole.span));
+            Repr::Int(_)
+                if is_bytes && !matches!(self.cx.layouts.get(right.ty).repr, Repr::Int(_)) =>
+            {
+                let fx = fx.and(Fx {
+                    stops: Stops::Any,
+                    ..Fx::NONE
+                });
+                let text = format!(
+                    "mos_bytes_scale({}, {}, {}, {})",
+                    a.text,
+                    b.text,
+                    op == BinaryOp::Div,
+                    self.cx.at(whole.span)
+                );
                 Val::one(text, fx)
             }
-            Repr::Int(_) if is_bytes && op == BinaryOp::Div => {
-                Val::new(format!("(double){} / (double){}", a.at(prec::UNARY), b.at(prec::UNARY)), prec::MUL, fx)
-            }
+            Repr::Int(_) if is_bytes && op == BinaryOp::Div => Val::new(
+                format!(
+                    "(double){} / (double){}",
+                    a.at(prec::UNARY),
+                    b.at(prec::UNARY)
+                ),
+                prec::MUL,
+                fx,
+            ),
             Repr::Int(int) => {
-                let is_safe = if let ExprKind::Binary(..) = whole.kind { self.cx.proofs.is_safe(whole) } else { false };
+                let is_safe = if let ExprKind::Binary(..) = whole.kind {
+                    self.cx.proofs.is_safe(whole)
+                } else {
+                    false
+                };
                 self.int_op(op, *int, a, b, right, whole, is_safe)
             }
-            Repr::F32 if op == BinaryOp::Rem => Val::new(format!("(float)mos_fmod({}, {})", a.text, b.text), prec::UNARY, fx),
+            Repr::F32 if op == BinaryOp::Rem => Val::new(
+                format!("(float)mos_fmod({}, {})", a.text, b.text),
+                prec::UNARY,
+                fx,
+            ),
             Repr::F32 => Val::new(format!("(float)({})", join(a, op, b).text), prec::UNARY, fx),
-            Repr::F64 if op == BinaryOp::Rem => Val::one(format!("mos_fmod({}, {})", a.text, b.text), fx),
+            Repr::F64 if op == BinaryOp::Rem => {
+                Val::one(format!("mos_fmod({}, {})", a.text, b.text), fx)
+            }
             _ => join(a, op, b),
         }
     }
 
     /// An operation on integers, checked unless `is_safe`.
-    #[expect(clippy::too_many_arguments, reason = "both sides are needed as text and as what they come from")]
-    pub(crate) fn int_op(&mut self, op: BinaryOp, ty: IntTy, a: &Val, b: &Val, right: &Expr, whole: &Expr, is_safe: bool) -> Val {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "both sides are needed as text and as what they come from"
+    )]
+    pub(crate) fn int_op(
+        &mut self,
+        op: BinaryOp,
+        ty: IntTy,
+        a: &Val,
+        b: &Val,
+        right: &Expr,
+        whole: &Expr,
+        is_safe: bool,
+    ) -> Val {
         let both = a.fx.and(b.fx);
         let name = int_name(ty);
         let range = self.cx.proofs.range(right);
         // What is known about a number that stands there needs nothing before it.
-        let is_constant = matches!(right.kind, ExprKind::Const(_)) && matches!(op, BinaryOp::Div | BinaryOp::Rem | BinaryOp::Shl | BinaryOp::Shr);
-        let fx = if is_constant { both } else { both.and(Fx::RELIES) };
-        let small = |val: Val| if is_small(ty) { Val::new(format!("({name})({})", val.text), prec::UNARY, fx) } else { Val { fx, ..val } };
-        let is_other = |number: i128| range.is_some_and(|r| number < r.least || number > r.greatest);
+        let is_constant = matches!(right.kind, ExprKind::Const(_))
+            && matches!(
+                op,
+                BinaryOp::Div | BinaryOp::Rem | BinaryOp::Shl | BinaryOp::Shr
+            );
+        let fx = if is_constant {
+            both
+        } else {
+            both.and(Fx::RELIES)
+        };
+        let small = |val: Val| {
+            if is_small(ty) {
+                Val::new(format!("({name})({})", val.text), prec::UNARY, fx)
+            } else {
+                Val { fx, ..val }
+            }
+        };
+        let is_other =
+            |number: i128| range.is_some_and(|r| number < r.least || number > r.greatest);
         let divides = is_other(0) && (!ty.signed() || is_other(-1));
         let shifts = range.is_some_and(|r| r.is_within(0, i128::from(ty.bits()) - 1));
         match op {
@@ -193,10 +325,21 @@ impl<'p> Fun<'_, 'p> {
                 let text = if ty.signed() || is_small(ty) {
                     let unsigned = int_name(unsigned(ty));
                     let wide = if is_small(ty) { "uint32_t" } else { unsigned };
-                    let cut = if is_small(ty) && ty.signed() { format!("({name})({unsigned})") } else { format!("({name})") };
-                    format!("{cut}(({wide}){} << {})", a.at(prec::UNARY), b.at(prec::UNARY))
+                    let cut = if is_small(ty) && ty.signed() {
+                        format!("({name})({unsigned})")
+                    } else {
+                        format!("({name})")
+                    };
+                    format!(
+                        "{cut}(({wide}){} << {})",
+                        a.at(prec::UNARY),
+                        b.at(prec::UNARY)
+                    )
                 } else {
-                    return Val { fx, ..join(a, op, b) };
+                    return Val {
+                        fx,
+                        ..join(a, op, b)
+                    };
                 };
                 Val::new(text, prec::UNARY, fx)
             }
@@ -207,15 +350,34 @@ impl<'p> Fun<'_, 'p> {
                     BinaryOp::Add => ("add", fx.and(self.stop("int.overflow", whole))),
                     BinaryOp::Sub => ("sub", fx.and(self.stop("int.overflow", whole))),
                     BinaryOp::Mul => ("mul", fx.and(self.stop("int.overflow", whole))),
-                    BinaryOp::Div if !ty.signed() || is_other(-1) => ("div", fx.and(self.stop("int.divide_by_zero", whole))),
-                    BinaryOp::Div if is_other(0) => ("div", fx.and(self.stop("int.overflow", whole))),
-                    BinaryOp::Div => ("div", fx.and(Fx { stops: Stops::Any, ..Fx::NONE })),
+                    BinaryOp::Div if !ty.signed() || is_other(-1) => {
+                        ("div", fx.and(self.stop("int.divide_by_zero", whole)))
+                    }
+                    BinaryOp::Div if is_other(0) => {
+                        ("div", fx.and(self.stop("int.overflow", whole)))
+                    }
+                    BinaryOp::Div => (
+                        "div",
+                        fx.and(Fx {
+                            stops: Stops::Any,
+                            ..Fx::NONE
+                        }),
+                    ),
                     BinaryOp::Rem if is_other(0) => ("rem", fx.and(Fx::RELIES)),
                     BinaryOp::Rem => ("rem", fx.and(self.stop("int.divide_by_zero", whole))),
                     BinaryOp::Shl => ("shl", fx.and(self.stop("int.shift", whole))),
                     _ => ("shr", fx.and(self.stop("int.shift", whole))),
                 };
-                Val::one(format!("mos_{function}_{}({}, {}, {})", int_suffix(ty), a.text, b.text, self.cx.at(whole.span)), fx)
+                Val::one(
+                    format!(
+                        "mos_{function}_{}({}, {}, {})",
+                        int_suffix(ty),
+                        a.text,
+                        b.text,
+                        self.cx.at(whole.span)
+                    ),
+                    fx,
+                )
             }
         }
     }
@@ -224,22 +386,44 @@ impl<'p> Fun<'_, 'p> {
         let layout = self.cx.layouts.get(ty);
         let fx = a.fx.and(b.fx);
         match layout.repr {
-            Repr::Unit | Repr::Nothing => Val::one(if op == BinaryOp::Eq { "true" } else { "false" }, fx),
+            Repr::Unit | Repr::Nothing => {
+                Val::one(if op == BinaryOp::Eq { "true" } else { "false" }, fx)
+            }
             _ if !layout.counted && !layout.is_aggregate() => {
                 // `x == true`
                 match (op, a.text.as_str(), b.text.as_str()) {
-                    (BinaryOp::Eq, _, "true") | (BinaryOp::Ne, _, "false") if layout.repr == Repr::Bool => a.clone().owned_by(Own::Plain),
+                    (BinaryOp::Eq, _, "true") | (BinaryOp::Ne, _, "false")
+                        if layout.repr == Repr::Bool =>
+                    {
+                        a.clone().owned_by(Own::Plain)
+                    }
                     _ => join(a, op, b),
                 }
             }
             Repr::Str if b.text == "MOS_EMPTY" => {
                 let not = if op == BinaryOp::Eq { "" } else { "!" };
-                Val::new(format!("{not}mos_str_is_empty({})", a.text), if not.is_empty() { prec::ONE } else { prec::UNARY }, fx)
+                Val::new(
+                    format!("{not}mos_str_is_empty({})", a.text),
+                    if not.is_empty() {
+                        prec::ONE
+                    } else {
+                        prec::UNARY
+                    },
+                    fx,
+                )
             }
             _ => {
-                let (a, b) = if layout.is_aggregate() { (self.placed(a.clone(), ty), self.placed(b.clone(), ty)) } else { (a.clone(), b.clone()) };
+                let (a, b) = if layout.is_aggregate() {
+                    (self.placed(a.clone(), ty), self.placed(b.clone(), ty))
+                } else {
+                    (a.clone(), b.clone())
+                };
                 let text = self.cx.op(&mut self.needs, Op::Eq, ty, &a.text, &b.text);
-                if op == BinaryOp::Eq { Val::one(text, fx) } else { Val::new(format!("!{text}"), prec::UNARY, fx) }
+                if op == BinaryOp::Eq {
+                    Val::one(text, fx)
+                } else {
+                    Val::new(format!("!{text}"), prec::UNARY, fx)
+                }
             }
         }
     }
@@ -249,14 +433,26 @@ impl<'p> Fun<'_, 'p> {
         let fx = a.fx.and(b.fx);
         let zero = Val::one("0", Fx::NONE);
         match layout.repr {
-            Repr::Str => join(&Val::one(format!("mos_str_compare({}, {})", a.text, b.text), fx), op, &zero),
-            Repr::Int(int) if !int.signed() && b.text.trim_end_matches('u') == "0" && a.is_fixed() && matches!(op, BinaryOp::Lt | BinaryOp::Ge) => {
+            Repr::Str => join(
+                &Val::one(format!("mos_str_compare({}, {})", a.text, b.text), fx),
+                op,
+                &zero,
+            ),
+            Repr::Int(int)
+                if !int.signed()
+                    && b.text.trim_end_matches('u') == "0"
+                    && a.is_fixed()
+                    && matches!(op, BinaryOp::Lt | BinaryOp::Ge) =>
+            {
                 Val::one(if op == BinaryOp::Lt { "false" } else { "true" }, fx)
             }
             _ if !layout.is_aggregate() => join(a, op, b),
             _ => {
                 let (a, b) = (self.placed(a.clone(), ty), self.placed(b.clone(), ty));
-                let order = Val::one(self.cx.op(&mut self.needs, Op::Order, ty, &a.text, &b.text), fx);
+                let order = Val::one(
+                    self.cx.op(&mut self.needs, Op::Order, ty, &a.text, &b.text),
+                    fx,
+                );
                 // 2 is neither before nor after.
                 match op {
                     BinaryOp::Lt | BinaryOp::Le => join(&order, op, &zero),
@@ -276,16 +472,41 @@ impl<'p> Fun<'_, 'p> {
         let before = self.slots.len();
         let alive = self.alive();
         let (right, aside) = self.inside(|f| f.complete(b.ty, |f| f.wanted(b, Want::Lent)));
-        let (sign, level) = if is_and { ("&&", prec::AND) } else { ("||", prec::OR) };
+        let (sign, level) = if is_and {
+            ("&&", prec::AND)
+        } else {
+            ("||", prec::OR)
+        };
         if aside.is_empty() && !aside.is_dead && self.alive()[..before] == alive[..before] {
             // Compilers want parentheses where the two are mixed.
-            let part = |val: &Val| if val.prec == prec::AND && !is_and { format!("({})", val.text) } else { val.at(level) };
-            return Val::new(format!("{} {sign} {}", part(&left), part(&right)), level, left.fx.and(right.fx));
+            let part = |val: &Val| {
+                if val.prec == prec::AND && !is_and {
+                    format!("({})", val.text)
+                } else {
+                    val.at(level)
+                }
+            };
+            return Val::new(
+                format!("{} {sign} {}", part(&left), part(&right)),
+                level,
+                left.fx.and(right.fx),
+            );
         }
         let after = self.alive();
         self.set_alive(&alive);
-        let result = self.spill(Val { own: Own::Plain, is_place: false, ..left }, a.ty);
-        let head = if is_and { format!("if ({})", result.text) } else { format!("if (!{})", result.text) };
+        let result = self.spill(
+            Val {
+                own: Own::Plain,
+                is_place: false,
+                ..left
+            },
+            a.ty,
+        );
+        let head = if is_and {
+            format!("if ({})", result.text)
+        } else {
+            format!("if (!{})", result.text)
+        };
         let ((), aside) = self.inside(|f| {
             f.put(&aside);
             f.stmt(&format!("{} = {}", result.text, right.text), right.fx);
@@ -301,7 +522,7 @@ impl<'p> Fun<'_, 'p> {
 
     pub(crate) fn convert(&mut self, how: Conversion, a: &'p Expr, whole: &'p Expr) -> Val {
         match how {
-            Conversion::ToString => return self.to_text(a),
+            Conversion::ToString => return self.text_of(a),
             Conversion::Wrap => return self.some(a, whole.ty),
             Conversion::FromNever => {
                 self.expr(a);
@@ -318,8 +539,12 @@ impl<'p> Fun<'_, 'p> {
         let from = &self.cx.layouts.get(a.ty).repr;
         if let (ExprKind::Const(value), true) = (&a.kind, how != Conversion::Refine) {
             match (value, to) {
-                (Const::Int(v), Repr::Int(int)) => return Val::constant(super::constant::int(*v, *int), Own::Plain),
-                (Const::Int(v), Repr::F64) => return Val::constant(super::constant::float(*v as f64), Own::Plain),
+                (Const::Int(v), Repr::Int(int)) => {
+                    return Val::constant(super::constant::int(*v, *int), Own::Plain);
+                }
+                (Const::Int(v), Repr::F64) => {
+                    return Val::constant(super::constant::float(*v as f64), Own::Plain);
+                }
                 _ => {}
             }
         }
@@ -333,6 +558,10 @@ impl<'p> Fun<'_, 'p> {
             Repr::F64 => "double",
             _ => return val,
         };
-        Val::new(format!("({name}){}", val.at(prec::UNARY)), prec::UNARY, val.fx)
+        Val::new(
+            format!("({name}){}", val.at(prec::UNARY)),
+            prec::UNARY,
+            val.fx,
+        )
     }
 }

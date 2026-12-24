@@ -3,6 +3,7 @@
 
 mod about;
 mod check;
+mod lsp;
 mod package;
 
 use crate::arguments::{Argument, Command, Opt, Value};
@@ -171,6 +172,21 @@ pub const COMMANDS: &[Command] = &[
         options: &[],
         example: "mosaic doctor",
         run: about::doctor,
+    },
+    Command {
+        name: "lsp",
+        about: "Runs the language server, which editors start by themselves",
+        details: "It speaks the Language Server Protocol over standard input and output. `editors/README.md` in the repository of \
+                  Mosaic tells how to set up Visual Studio Code, Neovim, Helix, Zed and Sublime Text.",
+        arguments: &[],
+        options: &[Opt {
+            name: "stdio",
+            letter: None,
+            about: "Changes nothing. Some editors say this to every server",
+            value: None,
+        }],
+        example: "mosaic lsp",
+        run: lsp::lsp,
     },
     Command {
         name: "completions",

@@ -85,6 +85,17 @@ pub enum Filter {
     Mipmaps,
 }
 
+/// What shaders find beyond the edges of a texture.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Edge {
+    /// The outermost pixels continue.
+    Hold,
+    /// It begins again.
+    Repeat,
+    /// It goes back, and then begins again.
+    Mirror,
+}
+
 /// A texture to make.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TextureInfo {
@@ -96,8 +107,8 @@ pub struct TextureInfo {
     pub format: Format,
     /// How shaders look at it.
     pub filter: Filter,
-    /// Whether it repeats beyond its edges. Otherwise the outermost pixels continue.
-    pub repeat: bool,
+    /// What is beyond its edges: to the sides, and above and below.
+    pub edges: [Edge; 2],
     /// Number of versions, each half as large as the one before.
     pub levels: u32,
     /// More than 1 for one that is only painted on, with several samples per pixel. See [`Pass::resolve`].
@@ -112,7 +123,7 @@ impl TextureInfo {
             height,
             format,
             filter: Filter::Linear,
-            repeat: false,
+            edges: [Edge::Hold; 2],
             levels: 1,
             samples: 1,
         }
@@ -154,6 +165,8 @@ pub enum Mix {
     Plus,
     /// The inverse of the product of their inverses.
     Screen,
+    /// Both are multiplied, as if light went through the new ones. Only their opacity goes in front of the old one.
+    Times,
 }
 
 /// Which vertices belong together.

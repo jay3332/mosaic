@@ -18,6 +18,7 @@ fn help_and_version() {
         "icons",
         "explain",
         "doctor",
+        "lsp",
         "completions",
     ] {
         assert!(

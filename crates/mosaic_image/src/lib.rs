@@ -122,6 +122,10 @@ pub struct Options {
     pub target: Option<(u32, u32)>,
     /// The frame of an animation, counted from 0.
     pub frame: u32,
+    /// The numbers of a still picture exactly as the file has them, for pictures that aren't colors, such as the normals
+    /// of a surface: neither turned nor converted from a color profile nor multiplied with opacity, and in their own
+    /// size whatever `target` says. Drawings don't change by it.
+    pub raw: bool,
 }
 
 impl Default for Options {
@@ -130,6 +134,7 @@ impl Default for Options {
             max_pixels: 1 << 26,
             target: None,
             frame: 0,
+            raw: false,
         }
     }
 }

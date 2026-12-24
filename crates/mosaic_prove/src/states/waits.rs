@@ -21,12 +21,6 @@ pub(super) struct Change {
     pub span: Span,
 }
 
-/// Whether it is known how many tasks wait at a point.
-fn is_counted(turns: &Turns<'_>, point: PointId) -> bool {
-    let log = turns.follow.0.borrow();
-    !log.roots[log.points[point].root].is_inside
-}
-
 /// What a turn does to waiting tasks, with as few changes as possible: first those that end, then those that start.
 pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
     let Turns { all, follow, case, .. } = turns;
@@ -39,7 +33,8 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
         for done in &all.acts {
             let counts = match done.act {
                 Act::Wait(point) | Act::Join(point) => !log.roots[log.points[point].root].is_inside,
-                Act::Cancel(_) => true,
+                // Nothing ends if the code never waits.
+                Act::Cancel(root) => log.points.iter().any(|point| point.root == root),
                 _ => false,
             };
             if !counts {
@@ -121,7 +116,8 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
 impl Explored<'_> {
     /// Whether it is known how many tasks wait at a point.
     pub(super) fn is_counted(&self, point: PointId) -> bool {
-        is_counted(&self.turns, point)
+        let log = self.turns.follow.0.borrow();
+        !log.roots[log.points[point].root].is_inside
     }
 
     /// Who may wait after a turn.
