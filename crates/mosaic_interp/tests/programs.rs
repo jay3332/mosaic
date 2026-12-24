@@ -957,3 +957,35 @@ second
 "#,
     );
 }
+
+#[test]
+fn what_disappearing_changes_is_for_the_next_round() {
+    check(
+        "changed by disappear",
+        r#"
+component App {
+  state open = true
+  state n = 1
+  state more = 0
+  /// Has to be looked at after the click, and is the same.
+  computed rest = (n + more) % 4
+  watch n { print("n is $n") }
+  Column {
+    Button(on click { more = 4; open = false }) { "close" }
+    if open { Text("first", on disappear => n = 0) }
+    if rest > 0 { Text("second", on disappear => print("second goes")) }
+  }
+}
+
+test "changed by disappear" {
+  let view = render App()
+  view.find(.button, "close").click()
+}
+
+/* log
+n is 0
+second goes
+*/
+"#,
+    );
+}
