@@ -1,0 +1,182 @@
+# 4 Values and functions
+
+This chapter is about the language itself: numbers, texts, lists, and things of your own. If you have programmed before, look at the examples and read what is new to you.
+
+## Names for values
+
+`let` gives a value a name. `var` does the same, and lets you put in another value later. `func` makes a function, which takes values and gives one back.
+
+```mosaic
+func days_needed(pages: int, per_day: int) -> int {
+  var days = pages / per_day
+  let rest = pages % per_day
+  if rest > 0 { days += 1 }
+  return days
+}
+
+func reading_time(pages: int) -> Duration = 90s * pages
+
+export component App {
+  Column(pad: space.xl, gap: space.sm) {
+    "387 pages at 25 a day take ${days_needed(387, per_day: 25)} days."
+    "That is ${(reading_time(387) / 1h).round()} hours."
+  }
+}
+```
+
+![Two sentences: 387 pages at 25 a day take 16 days, and that is 10 hours](reading-time.png)
+
+A function says which kind of value it wants and which it gives: `(pages: int, per_day: int) -> int`. In a block, `return` gives the result. A function that is only one expression is written with `=`.
+
+You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is.
+
+## Kinds of values
+
+| Kind | Written | For |
+|---|---|---|
+| `int` | `42`, `1_000_000` | Counting |
+| `float` | `1.5` | Measuring |
+| `string` | `"Hello"` | Text |
+| `bool` | `true`, `false` | Yes or no |
+| `px`, `Duration`, `Ratio`, `deg` | `16px`, `2s`, `50%`, `90deg` | Sizes, times, parts, angles |
+| `Color` | `#1f2937` | Colors, when they don't come from the theme |
+
+Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether you want 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
+
+If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one.
+
+## Lists
+
+```mosaic
+export component App {
+  state titles = ["Emma", "Dune", "Kindred", "Beloved"]
+  computed long = titles.filter(title => title.count > 5)
+
+  Column(pad: space.xl, gap: space.md, align: .start) {
+    Text("${titles.count} books, ${long.count} with a long title")
+    Text(titles.sorted().join(", "), color: color.text_muted)
+    Text("The first one is ${titles.first ?? "missing"}.")
+    Button(on click => titles.push("Middlemarch")) { "Add Middlemarch" }
+    Button(disabled: titles.is_empty, on click { titles.remove(at: 0) }) { "Remove the first" }
+  }
+}
+```
+
+![Three lines about four books, and two buttons](book-names.png)
+
+`title => title.count > 5` is a small function without a name: it takes a title, and says whether it has more than five letters. `filter` asks it about each title and keeps those with a yes. Lists can do much more: `map` changes each item, `find` looks for one, `any` and `all` ask about all of them, `sum` adds up. `mosaic docs List` shows everything.
+
+`titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title.
+
+A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once.
+
+## Maybe
+
+`string?` with a question mark means: a string, or nothing. Nothing is written `none`. Mosaic makes you say what happens in that case, so that a program never trips over it.
+
+```mosaic
+func find_pages(title: string) -> int? {
+  let known = ["Emma": 474, "Dune": 612, "Kindred": 264]
+  return known[title]
+}
+
+func describe(title: string) -> string {
+  let pages = find_pages(title) else { return "I don't know “$title”." }
+  return "“$title” has $pages pages."
+}
+
+export component App {
+  state title = "Dune"
+
+  Column(pad: space.xl, gap: space.md, max_width: 480px) {
+    TextField(label: "Title", value: bind title)
+    Text(describe(title))
+    if let pages = find_pages(title), pages > 500 { Callout("Take your time.") }
+  }
+}
+```
+
+![A field with "Dune", the sentence "Dune has 612 pages", and a colored note](maybe-pages.png)
+
+There are four ways to deal with it:
+
+- `a ?? b` takes `b` if `a` is nothing: `titles.first ?? "missing"`.
+- `if let pages = … { … }` does something only if there is a value, and calls it `pages`.
+- `let pages = … else { return … }` leaves the function if there is none. After that, `pages` is certain.
+- `title?.count` asks further only if there is something, and gives nothing otherwise.
+
+## Things of your own
+
+A **struct** is several values that belong together. An **enum** is a choice between a few cases.
+
+```mosaic
+enum Status {
+  case waiting
+  case reading(page: int)
+  case finished
+}
+
+struct Book {
+  title: string
+  pages: int
+  status: Status = .waiting
+
+  func describe() -> string = match status {
+    case waiting => "$title is waiting"
+    case reading(page) if page > pages / 2 => "$title: more than half done"
+    case reading(page) => "$title: page $page of $pages"
+    case finished => "$title is finished"
+  }
+}
+
+const books = [
+  Book(title: "Kindred", pages: 264),
+  Book(title: "Dune", pages: 612, status: .reading(page: 80)),
+  Book(title: "Emma", pages: 474, status: .finished),
+]
+
+export component App {
+  Column(pad: space.xl, gap: space.sm) {
+    for book in books { Text(book.describe()) }
+  }
+}
+```
+
+![Three lines: Kindred is waiting, Dune: page 80 of 612, Emma is finished](book-status.png)
+
+- You make a value with the name of the struct: `Book(title: "Kindred", pages: 264)`. What has a value in the declaration, like `status`, may be left out.
+- Case `reading` has something with it, the page. The others have nothing. So a book that is waiting can't have a page by mistake. An enum is often better than several `bool`s, of which only some combinations make sense.
+- `match` looks which case it is and gives the value behind it. It must have an answer for each. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it.
+- Where it is clear which enum is meant, a dot and the case are enough: `.finished`.
+
+To get a book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
+
+## Everything is a value
+
+When you put a list or a struct somewhere else, it is a copy. If you then change one, the other stays the same:
+
+```mosaic
+export component App {
+  state favorites = ["Emma", "Dune"]
+  state saved: List<string> = []
+
+  Column(pad: space.xl, gap: space.md, align: .start) {
+    Text("Now: ${favorites.join(", ")}")
+    Text("Saved: ${saved.join(", ")}")
+    Row(gap: space.sm) {
+      Button(on click => saved = favorites) { "Save" }
+      Button(on click => favorites.push("Beloved")) { "Add one" }
+    }
+  }
+}
+```
+
+![Two lines, "Now: Emma, Dune" and "Saved:", and two buttons](copies.png)
+
+What was saved doesn't grow with the favorites. That sounds natural, but in many languages it is otherwise, and a frequent reason for mistakes. Copying costs nothing until one of the two changes.
+
+`state saved: List<string> = []` says what kind of list it is, because an empty one doesn't show it.
+
+---
+
+[State](03-state.md) · [Contents](README.md) · Next: [Components](05-components.md)
