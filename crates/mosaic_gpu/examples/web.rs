@@ -7,6 +7,8 @@
 mod calls;
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/depths.rs"]
+mod depths;
 #[path = "../tests/common/judge.rs"]
 mod judge;
 #[path = "../tests/common/programs.rs"]
@@ -76,6 +78,17 @@ extern "C" fn start() -> usize {
 fn result(name: &str, d: Difference, mean: f64, flat: u32) -> String {
     let good = d.mean <= mean && d.flat <= flat;
     format!("{} {name} {d:?}", if good { "ok" } else { "wrong" })
+}
+
+/// Paints distances without colors.
+#[unsafe(no_mangle)]
+extern "C" fn distances() -> usize {
+    answer(|state| {
+        let gpu = state.gpu.as_ref().ok_or("it isn't started")?;
+        gpu.with_renderer(|r| depths::compare(r.device()))
+            .map_err(|e| e.to_string())?;
+        Ok("ok distances without colors".into())
+    })
 }
 
 /// Compares a scene, or returns 0 after the last one.

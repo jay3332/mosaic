@@ -471,9 +471,12 @@ impl Metal {
     /// Starts a pass of Metal.
     fn start(&mut self) -> Option<Painting> {
         let pass = self.pass?;
-        let (texture, format, samples) = self.target(pass.target)?;
+        let has_colors = pass.target.is_some();
+        let (texture, format, samples) = self.target(pass.place()?)?;
         let size = (texture.width() as u32, texture.height() as u32);
-        let resolve = pass.resolve.filter(|_| self.resolves_at_once(&pass, size));
+        let resolve = pass
+            .resolve
+            .filter(|_| has_colors && self.resolves_at_once(&pass, size));
         let mut other = |t: Option<Texture>| self.textures.get(t?.0)?.texture.clone();
         let (depth, resolve) = (other(pass.depth), other(resolve));
         let first = self.first;
@@ -490,8 +493,9 @@ impl Metal {
             let descriptor = MTLRenderPassDescriptor::renderPassDescriptor();
             // SAFETY: there are 8 of them.
             let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
-            color.setTexture(Some(&texture));
+            color.setTexture(has_colors.then_some(&*texture));
             color.setLoadAction(match first {
+                _ if !has_colors => MTLLoadAction::DontCare,
                 Load::Keep => MTLLoadAction::Load,
                 Load::Clear(_) => MTLLoadAction::Clear,
                 Load::Discard => MTLLoadAction::DontCare,
@@ -505,7 +509,11 @@ impl Metal {
                     alpha,
                 });
             }
-            color.setStoreAction(MTLStoreAction::Store);
+            color.setStoreAction(if has_colors {
+                MTLStoreAction::Store
+            } else {
+                MTLStoreAction::DontCare
+            });
             if let Some(resolve) = &resolve {
                 color.setResolveTexture(Some(resolve));
                 color.setStoreAction(MTLStoreAction::StoreAndMultisampleResolve);
@@ -541,7 +549,11 @@ impl Metal {
         Some(Painting {
             encoder,
             onto: Onto {
-                format: pixel_format(format),
+                format: if has_colors {
+                    pixel_format(format)
+                } else {
+                    MTLPixelFormat::Invalid
+                },
                 samples,
                 depth: depth.is_some(),
             },
@@ -563,7 +575,7 @@ impl Metal {
 
     /// Averages the samples of the area of a pass that has ended.
     fn resolve(&mut self, pass: &Pass) -> Option<()> {
-        let (from, format, _) = self.target(pass.target)?;
+        let (from, format, _) = self.target(pass.target?)?;
         let size = (from.width() as u32, from.height() as u32);
         let to = self.textures.get(pass.resolve?.0)?.texture.clone()?;
         if self.resolves_at_once(pass, size) || pass.area.is_empty() {
@@ -912,7 +924,7 @@ impl Device for Metal {
     fn free_texture(&mut self, texture: Texture) {
         if self
             .pass
-            .is_some_and(|p| p.target == Target::Texture(texture))
+            .is_some_and(|p| p.place() == Some(Target::Texture(texture)))
         {
             self.finish();
         }
@@ -930,9 +942,10 @@ impl Device for Metal {
     }
 
     fn begin(&mut self, pass: &Pass) {
-        let size = match pass.target {
-            Target::Window(width, height) => (width, height),
-            Target::Texture(t) => match self.textures.get(t.0) {
+        let size = match pass.place() {
+            None => return self.finish(),
+            Some(Target::Window(width, height)) => (width, height),
+            Some(Target::Texture(t)) => match self.textures.get(t.0) {
                 Some(t) => (t.info.width, t.info.height),
                 None => return self.finish(),
             },
@@ -959,6 +972,7 @@ impl Device for Metal {
         if let Load::Clear(color) = pass.load
             && !whole
             && !pass.area.is_empty()
+            && pass.target.is_some()
         {
             self.clears.push((pass.area, color));
         }

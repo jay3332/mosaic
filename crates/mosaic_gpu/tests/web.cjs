@@ -55,6 +55,7 @@ async function test({ pictures, first }) {
   };
 
   say(exports.start());
+  say(exports.distances());
   for (let i = 0; ; i++) {
     const length = exports.scene(i);
     if (length === 0) break;

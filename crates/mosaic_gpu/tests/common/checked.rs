@@ -237,7 +237,7 @@ impl Device for Checked {
             return;
         }
         assert!(self.pass.is_none(), "a pass inside of another one");
-        let all = self.size(pass.target);
+        let all = self.size(pass.place().expect("colors or distances"));
         assert!(all.contains(&pass.area), "{pass:?} on {all:?}");
         if pass.load == Load::Discard {
             // As undefined as it gets.
@@ -266,7 +266,11 @@ impl Device for Checked {
             let mut seen = self.seen.borrow_mut();
             for t in draw.textures.iter().flatten() {
                 assert!(seen.textures.contains_key(t), "a texture that is gone");
-                assert_ne!(pass.target, Target::Texture(*t), "it reads what it paints");
+                assert_ne!(
+                    pass.place(),
+                    Some(Target::Texture(*t)),
+                    "it reads what it paints"
+                );
             }
             for (b, _) in draw.buffers {
                 assert!(seen.buffers.contains_key(b), "a buffer that is gone");

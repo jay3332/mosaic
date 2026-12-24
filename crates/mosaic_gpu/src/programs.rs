@@ -205,7 +205,7 @@ impl Programs {
             mix: Mix::Replace,
             depth: Depth::Ignore,
             cull: Cull::None,
-            format: device.info().window,
+            format: Some(device.info().window),
             samples: 1,
         });
         let pipeline = match made {
@@ -253,7 +253,7 @@ impl Programs {
                     continue;
                 };
                 device.begin(&Pass {
-                    target,
+                    target: Some(target),
                     depth: None,
                     resolve: None,
                     load: Load::Keep,

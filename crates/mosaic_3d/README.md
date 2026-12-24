@@ -106,8 +106,8 @@ processor:
 
 What moves casts a shadow only among the boxes. Nobody has measured a real graphics card yet.
 
-A picture of 1920 by 1080 pixels with `MEDIUM` takes 88 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, 4 MB for a
-texture of colors that nobody looks at, because `Device` has no passes without one, and 1 MB for what is around.
+A picture of 1920 by 1080 pixels with `MEDIUM` takes 84 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, and 1 MB
+for what is around.
 
 `speed` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
 

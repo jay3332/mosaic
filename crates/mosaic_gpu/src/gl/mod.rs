@@ -373,25 +373,37 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
             // SAFETY: as in `gl!`, which can't be used while `t` is borrowed. There is room for one name.
             unsafe { (self.api.glGenFramebuffers)(1, &raw mut framebuffer) };
             t.framebuffer = framebuffer;
-            let (name, samples) = (t.name, t.info.samples);
+            let (name, samples, format) = (t.name, t.info.samples, t.info.format);
             self.state.target = framebuffer;
             gl!(self.glBindFramebuffer(c::DRAW_FRAMEBUFFER, framebuffer));
-            let color = c::COLOR_ATTACHMENT0;
+            let place = if format == Format::Depth {
+                c::DEPTH_ATTACHMENT
+            } else {
+                c::COLOR_ATTACHMENT0
+            };
             if samples > 1 {
                 gl!(self.glFramebufferRenderbuffer(
                     c::DRAW_FRAMEBUFFER,
-                    color,
+                    place,
                     c::RENDERBUFFER,
                     name
                 ));
             } else {
                 gl!(self.glFramebufferTexture2D(
                     c::DRAW_FRAMEBUFFER,
-                    color,
+                    place,
                     c::TEXTURE_2D,
                     name,
                     0
                 ));
+            }
+            if format == Format::Depth {
+                // OpenGL 3.3 wants to hear that there are no colors, neither to write nor to read.
+                let none = c::NONE;
+                // SAFETY: as in `gl!`, with one enumeration to read.
+                unsafe { (self.api.glDrawBuffers)(1, &raw const none) };
+                gl!(self.glBindFramebuffer(c::READ_FRAMEBUFFER, framebuffer));
+                gl!(self.glReadBuffer(c::NONE));
             }
             return (framebuffer, size);
         }
@@ -844,15 +856,17 @@ impl Device for Gl {
     }
 
     fn begin(&mut self, pass: &Pass) {
-        let (name, (width, height)) = self.framebuffer(pass.target);
+        let Some(place) = pass.place() else { return };
+        let (name, (width, height)) = self.framebuffer(place);
         self.use_framebuffer(name);
-        if let Target::Texture(texture) = pass.target {
+        if let Some(Target::Texture(texture)) = pass.target {
             self.attach_depth(texture, pass.depth);
         }
         gl!(self.glViewport(0, 0, width as Int, height as Int));
-        self.scissor(pass.target, &pass.area);
+        self.scissor(place, &pass.area);
         let mut clear = 0;
         match pass.load {
+            _ if pass.target.is_none() => {}
             Load::Keep => {}
             Load::Clear([r, g, b, a]) => {
                 gl!(self.glClearColor(r, g, b, a));
@@ -886,6 +900,7 @@ impl Device for Gl {
 
     fn draw(&mut self, draw: &Draw) {
         let Some(pass) = self.state.pass else { return };
+        let Some(place) = pass.place() else { return };
         let clip = draw.clip.intersect(&pass.area);
         if clip.is_empty() || draw.count == 0 || draw.instances == 0 {
             return;
@@ -899,7 +914,7 @@ impl Device for Gl {
         self.use_array(array);
         self.set_mix(mix);
         self.set_depth(depth);
-        let (window, size) = match pass.target {
+        let (window, size) = match place {
             Target::Window(width, height) => (true, (width, height)),
             Target::Texture(t) => {
                 let info = self.textures.get(t.0).map(|t| t.info);
@@ -907,7 +922,7 @@ impl Device for Gl {
             }
         };
         self.set_cull(cull, window);
-        self.scissor(pass.target, &clip);
+        self.scissor(place, &clip);
         for (unit, texture) in draw.textures.iter().take(MAX_TEXTURES).enumerate() {
             if let Some(t) = texture.and_then(|t| self.textures.get(t.0)) {
                 let name = t.name;
@@ -992,9 +1007,9 @@ impl Device for Gl {
         let Some(pass) = self.state.pass.take() else {
             return;
         };
-        if let Some(to) = pass.resolve {
+        if let (Some(from), Some(to)) = (pass.target, pass.resolve) {
             let origin = (pass.area.left, pass.area.top);
-            self.copy(pass.target, pass.area, Target::Texture(to), origin);
+            self.copy(from, pass.area, Target::Texture(to), origin);
         }
     }
 

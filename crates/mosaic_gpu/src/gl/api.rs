@@ -101,6 +101,7 @@ functions! {
     glDepthMask(on: u8);
     glDisable(what: Enum);
     glDrawArraysInstanced(mode: Enum, first: Int, count: Int, instances: Int);
+    glDrawBuffers(n: Int, buffers: *const Enum);
     glDrawElementsInstanced(mode: Enum, count: Int, kind: Enum, offset: *const c_void, instances: Int);
     glEnable(what: Enum);
     glEnableVertexAttribArray(index: u32);
@@ -123,6 +124,7 @@ functions! {
     glGetUniformLocation(program: Name, name: *const c_char) -> Int;
     glLinkProgram(program: Name);
     glPixelStorei(what: Enum, value: Int);
+    glReadBuffer(buffer: Enum);
     glReadPixels(x: Int, y: Int, width: Int, height: Int, format: Enum, kind: Enum, out: *mut c_void);
     glRenderbufferStorageMultisample(target: Enum, samples: Int, format: Enum, width: Int, height: Int);
     glScissor(x: Int, y: Int, width: Int, height: Int);
@@ -220,6 +222,7 @@ pub mod c {
     pub const INFO_LOG_LENGTH: Enum = 0x8b84;
     pub const READ_FRAMEBUFFER: Enum = 0x8ca8;
     pub const DRAW_FRAMEBUFFER: Enum = 0x8ca9;
+    pub const NONE: Enum = 0;
     pub const COLOR_ATTACHMENT0: Enum = 0x8ce0;
     pub const DEPTH_ATTACHMENT: Enum = 0x8d00;
     pub const RENDERBUFFER: Enum = 0x8d41;

@@ -422,7 +422,7 @@ impl Window {
                 // Nothing is known about the pixels next to the picture. The next one will have the right size.
                 let device = renderer.device();
                 device.begin(&Pass {
-                    target: window,
+                    target: Some(window),
                     depth: None,
                     resolve: None,
                     load: Load::Clear([0.0; 4]),

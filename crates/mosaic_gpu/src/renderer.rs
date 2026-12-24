@@ -402,7 +402,7 @@ impl Renderer {
                 mix,
                 depth: Depth::Ignore,
                 cull: Cull::None,
-                format: self.device.info().window,
+                format: Some(self.device.info().window),
                 samples: 1,
             });
             match made {
@@ -616,7 +616,7 @@ impl Renderer {
                     continue;
                 }
                 self.device.begin(&Pass {
-                    target,
+                    target: Some(target),
                     depth: None,
                     resolve: None,
                     load: Load::Keep,
@@ -670,7 +670,7 @@ impl Renderer {
             };
             let mut painting = Painting {
                 pass: Pass {
-                    target,
+                    target: Some(target),
                     depth: None,
                     resolve: None,
                     load: Load::Clear([0.0; 4]),
@@ -701,7 +701,7 @@ impl Renderer {
         }
         let area = parts.iter().fold(IRect::EMPTY, |all, r| all.union(r));
         let pass = |area, load| Pass {
-            target,
+            target: Some(target),
             depth: None,
             resolve: None,
             load,
@@ -790,7 +790,7 @@ impl Renderer {
             if area != c.area {
                 // Nothing has been painted around it.
                 self.device.begin(&Pass {
-                    target: to,
+                    target: Some(to),
                     depth: None,
                     resolve: None,
                     load: Load::Clear([0.0; 4]),
@@ -810,7 +810,9 @@ impl Renderer {
                 place.left + area.left - c.area.left,
                 place.top + area.top - c.area.top,
             );
-            self.device.copy(painting.pass.target, source, to, at);
+            if let Some(from) = painting.pass.target {
+                self.device.copy(from, source, to, at);
+            }
         }
         let mut jobs = captures.iter().filter_map(|c| c.blur);
         if let Some(first) = jobs.next() {
