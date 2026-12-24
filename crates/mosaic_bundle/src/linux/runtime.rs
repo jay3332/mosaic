@@ -3,11 +3,10 @@
 use crate::Error;
 use crate::hash::sha256;
 use crate::program::Elf;
-use crate::tool::run;
+use crate::tool::{random, run};
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// A fixed version, so that packages don't change by themselves.
 const FROM: &str = "https://github.com/AppImage/type2-runtime/releases/download/20251108";
@@ -64,9 +63,7 @@ fn get(folder: &Path, name: &str, arch: &str) -> Result<Vec<u8>, Error> {
     let path = folder.join(name);
     let from = format!("{FROM}/{name}");
     // It gets its name when it is complete and right, also when two of these run at once.
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let part = folder.join(format!("{name}.{}-{number}.part", std::process::id()));
+    let part = folder.join(format!("{name}.{}.part", random()?));
     eprintln!("Gets the start of an AppImage from {from}");
     let mut curl = Command::new("curl");
     curl.args(["-fsSL", "--proto", "=https", "--connect-timeout", "20"]);

@@ -49,17 +49,26 @@ pub(crate) fn newest(folder: &Path, file: &str) -> Option<PathBuf> {
         .map(|e| e.path().join(file))
 }
 
-/// A folder that is gone in the end.
+/// Letters and digits that nobody can foresee, for names of files that don't stay.
+pub(crate) fn random() -> Result<String, Error> {
+    let mut bytes = [0; 8];
+    getrandom::fill(&mut bytes).map_err(|_| Error::Missing {
+        tool: "A source of random numbers".into(),
+        install: "The system has to give them".into(),
+    })?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A folder that only the user can open, and that is gone in the end.
 pub(crate) struct Folder(PathBuf);
 
 impl Folder {
     pub fn new() -> Result<Folder, Error> {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("mosaic-bundle-{}-{number}", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::create_dir(&path).map_err(|e| Error::file(&path, e))?;
+        let path = std::env::temp_dir().join(format!("mosaic-bundle-{}", random()?));
+        let mut folder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+        folder.create(&path).map_err(|e| Error::file(&path, e))?;
         Ok(Folder(path))
     }
 
@@ -71,5 +80,26 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temporary_folders_have_names_of_their_own() {
+        let (one, two) = (Folder::new().unwrap(), Folder::new().unwrap());
+        assert_ne!(one.path(), two.path());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = one.path().metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        let path = one.path().to_owned();
+        std::fs::write(path.join("file"), b"x").unwrap();
+        drop(one);
+        assert!(!path.exists());
     }
 }
