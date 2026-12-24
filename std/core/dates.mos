@@ -1,0 +1,172 @@
+//! Calendar dates and times of day, in the Gregorian calendar.
+
+/// A day of the week.
+export enum Weekday {
+  case monday  case tuesday  case wednesday  case thursday  case friday  case saturday  case sunday
+
+  /// 0 for Monday to 6 for Sunday.
+  computed number: int = match self {
+    case monday => 0
+    case tuesday => 1
+    case wednesday => 2
+    case thursday => 3
+    case friday => 4
+    case saturday => 5
+    case sunday => 6
+  }
+  /// Its English name.
+  computed title: string = match self {
+    case monday => "Monday"
+    case tuesday => "Tuesday"
+    case wednesday => "Wednesday"
+    case thursday => "Thursday"
+    case friday => "Friday"
+    case saturday => "Saturday"
+    case sunday => "Sunday"
+  }
+  computed is_weekend: bool = self is .saturday | .sunday
+}
+
+/// A day, without a time or a time zone.
+export struct Date {
+  year: int
+  /// 1 to 12.
+  month: int
+  /// 1 to 31.
+  day: int
+
+  /// English names of the months, January first.
+  const month_names: List<string> = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+  ]
+
+  /// This day, or `none` when there is no such day.
+  static func of(year: int, month: int, day: int) -> Date? =
+    if year >= -9999 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= Date.days_in(year, month) { Date(year, month, day) } else { none }
+
+  /// Reads `2026-03-31`.
+  static func parse(text: string) -> Date? {
+    let parts = text.split("-")
+    if parts.map(p => p.count) != [4, 2, 2] || !parts.all(p => p.chars().all(c => c.is_digit())) { return none }
+    return Date.of(int.parse(parts[0])?, int.parse(parts[1])?, int.parse(parts[2])?)
+  }
+
+  /// The day at a moment, where clocks are `offset` from UTC.
+  static func at(moment: Instant, offset: Duration = 0s) -> Date = Date.from_day_number(((moment.ms + offset / 1ms) / 86400000.0).floor())
+
+  static func is_leap(year: int) -> bool = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+
+  /// How many days a month has.
+  static func days_in(year: int, month: int) -> int = match month {
+    case 2 => if Date.is_leap(year) { 29 } else { 28 }
+    case 4 | 6 | 9 | 11 => 30
+    case _ => 31
+  }
+
+  /// The day this many days after 1970-01-01.
+  static func from_day_number(number: int) -> Date {
+    // Years are counted from March, so that the leap day is the last of one. An era is 400 years.
+    let shifted = number + 719468
+    let era = (shifted - shifted.modulo(146097)) / 146097
+    let day_of_era = shifted.modulo(146097)
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    let shifted_month = (5 * day_of_year + 2) / 153
+    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 }
+    return Date(year_of_era + era * 400 + if month <= 2 { 1 } else { 0 }, month, day_of_year - (153 * shifted_month + 2) / 5 + 1)
+  }
+
+  /// Days since 1970-01-01.
+  computed day_number: int = run(() => {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = (y - y.modulo(400)) / 400
+    let year_of_era = y.modulo(400)
+    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468
+  })
+
+  computed weekday: Weekday = Weekday.all[(day_number + 3).modulo(7)]
+  computed month_name: string = Date.month_names[month - 1]
+  /// `2026-03-31`.
+  computed iso: string = "${year.padded(4)}-${month.padded(2)}-${day.padded(2)}"
+  /// `31 March 2026`.
+  computed long: string = "$day $month_name $year"
+  /// `31 Mar`.
+  computed short: string = "$day ${month_name.slice(0, 3)}"
+  computed first_of_month: Date = Date(year, month, 1)
+
+  func plus_days(days: int) -> Date = Date.from_day_number(day_number + days)
+  /// The same day some months later, or the last day of that month when it is shorter.
+  func plus_months(months: int) -> Date {
+    let index = year * 12 + month - 1 + months
+    let (y, m) = ((index - index.modulo(12)) / 12, index.modulo(12) + 1)
+    return Date(y, m, min(day, Date.days_in(y, m)))
+  }
+  /// Days from `earlier` to this day.
+  func days_since(earlier: Date) -> int = day_number - earlier.day_number
+  /// Midnight at the start of the day, where clocks are `offset` from UTC.
+  func start(offset: Duration = 0s) -> Instant = Instant(float(day_number) * 86400000.0 - offset / 1ms)
+}
+
+/// A time of day.
+export struct Time {
+  /// 0 to 23.
+  hour: int
+  /// 0 to 59.
+  minute: int = 0
+  second: int = 0
+
+  /// The time at a moment, where clocks are `offset` from UTC.
+  static func at(moment: Instant, offset: Duration = 0s) -> Time {
+    let ms = moment.ms + offset / 1ms
+    let seconds = ((ms - (ms / 86400000.0).floored() * 86400000.0) / 1000.0).floor()
+    return Time(seconds / 3600, seconds / 60 % 60, seconds % 60)
+  }
+  /// `18:05`.
+  computed text: string = "${hour.padded(2)}:${minute.padded(2)}"
+  /// `6:05 PM`.
+  computed text_12: string = "${if hour % 12 == 0 { 12 } else { hour % 12 }}:${minute.padded(2)} ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+extend Date: Comparable { func compare(other: Date) -> Order = day_number.compare(other.day_number) }
+extend Date: Describable { func describe() -> string = iso }
+extend Time: Comparable {
+  func compare(other: Time) -> Order = hour.compare(other.hour).then(minute.compare(other.minute)).then(second.compare(other.second))
+}
+extend Time: Describable { func describe() -> string = text }
+
+/// How long ago something was, in a few words: `just now`, `5 min ago`, `yesterday`, `12 Mar`.
+export func ago(moment: Instant, now: Instant, offset: Duration = 0s) -> string {
+  let passed = now.since(moment)
+  if passed < 45s { return "just now" }
+  if passed < 60min { return "${max((passed / 1min).round(), 1)} min ago" }
+  let (day, today) = (Date.at(moment, offset), Date.at(now, offset))
+  if day == today { return "${(passed / 1h).round()} h ago" }
+  let days = today.days_since(day)
+  if days == 1 { return "yesterday" }
+  if days < 7 { return "$days days ago" }
+  return if day.year == today.year { day.short } else { "${day.short} ${day.year}" }
+}
+
+test "dates go around months, years and leap days" {
+  expect Date(1970, 1, 1).day_number == 0
+  expect Date(2000, 3, 1).day_number == 11017
+  expect Date(2024, 2, 28).plus_days(1) == Date(2024, 2, 29)
+  expect Date(2100, 2, 28).plus_days(1) == Date(2100, 3, 1)
+  expect Date(2026, 1, 31).plus_months(1) == Date(2026, 2, 28)
+  expect Date(2026, 1, 15).plus_months(-1) == Date(2025, 12, 15)
+  expect Date(1969, 12, 31).day_number == -1
+  expect Date(2026, 3, 31).weekday is .tuesday
+  for i in 0..20000 {
+    let number = i * 83 - 800000
+    expect Date.from_day_number(number).day_number == number
+  }
+}
+
+test "dates are read strictly" {
+  expect Date.parse("2026-03-31") == Date(2026, 3, 31)
+  expect Date.parse("2026-02-29") == none
+  expect Date.parse("2026-3-31") == none
+  expect Date.parse("2026-+3-31") == none
+  expect Date.parse("") == none
+}

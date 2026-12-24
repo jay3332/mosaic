@@ -83,7 +83,7 @@ string, and the second starts with a keyword, an upper-case name or a string (th
 | `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
 | `T?` | optional: `none` or a value |
 | `Result<T, E>` | `.ok(T)` or `.error(E)` |
-| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `Map` and `Set` iterate in insertion order |
+| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order |
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
@@ -358,7 +358,7 @@ Every view accepts these, including your own components, where they apply to the
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology) |
-| Focus | `focusable`, `autofocus`, `tab_index`, `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
+| Focus | `focusable`, `autofocus`, `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
 | Tooling | `id: string` for tests and tools |
 
 Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`. Containers add `gap: px`, `align` and `justify`.
@@ -516,7 +516,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
-| `drop` | `(items: List<DropItem>)` |
+| `drop` | `(items: List<DropItem>)`. While something is dragged over it, a view that listens to `drop` is hovered |
 
 - Pointer events go to the topmost view under the pointer and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.

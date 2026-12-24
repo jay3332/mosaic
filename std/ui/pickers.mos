@@ -1,0 +1,186 @@
+//! Finding one thing among many by typing.
+
+/// How well `text` fits what someone typed: the letters of `query` in order, better when they start words or follow each other.
+/// `none` when they are not all there.
+export func match_score(text: string, query: string) -> int? {
+  let letters = text.lower().chars()
+  var from = 0
+  var score = 0
+  var previous = -2
+  for wanted in query.lower().chars() {
+    if wanted.is_space() { continue }
+    var at = from
+    while at < letters.count && letters[at] != wanted { at += 1 }
+    if at == letters.count { return none }
+    let starts_word = at == 0 || !(letters[at - 1].is_letter() || letters[at - 1].is_digit())
+    score += if at == previous + 1 { 6 } else if starts_word { 8 } else { 1 }
+    score -= min((at - from) / 4, 3)
+    previous = at
+    from = at + 1
+  }
+  return score * 64 - min(letters.count, 63)
+}
+
+/// The items that fit what someone typed, the best first. Everything when nothing was typed.
+export func search<T>(items: List<T>, query: string, text: (T) -> string) -> List<T> {
+  if query.trim() == "" { return items }
+  let scored = items.compact_map(item => match_score(text(item), query).map(score => (score, item)))
+  return scored.sorted_with((a, b) => b.0.compare(a.0)).map(pair => pair.1)
+}
+
+/// One choice out of many, found by typing.
+export component Combobox<T: Equatable> {
+  property label: string
+  property options: List<T>
+  /// The words for an option.
+  property name: (T) -> string
+  property value: T?
+  property placeholder: string = "Search"
+  property hint: string = ""
+  property error: string = ""
+  /// Most options shown at once.
+  property limit: int = 50
+  event change(value: T)
+  state query: string? = none
+  state at = 0
+  computed found = search(options, query ?? "", name).take(limit)
+
+  func choose(option: T) {
+    change(option)
+    query = none
+  }
+
+  Box(
+    on key(k) {
+      if k.is(.down) {
+        at = if query == none { 0 } else { min(at + 1, max(found.count - 1, 0)) }
+        query = query ?? ""
+      } else if k.is(.up) {
+        at = max(at - 1, 0)
+      } else if k.is(.enter) && query != none {
+        if let option = found.get(at) { choose(option) }
+      } else if k.is(.escape) && query != none {
+        query = none
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    TextField(
+      label: label, value: query ?? value.map(name) ?? "", placeholder: placeholder, hint: hint, error: error, icon: .search,
+      on change(text) {
+        query = text
+        at = 0
+      },
+    )
+    if query != none {
+      Layer(anchor: .below, gap: space.xs, width: 100%, on dismiss => query = none, enter: .slide_down, exit: .fade) {
+        Scroll(max_height: 320px, background: color.surface_raised, border: color.line, radius: radius.md, shadow: shadow.lg) {
+          Column(role: .list_box, label: label, pad: space.xs) {
+            if found.is_empty { Text("Nothing found", pad: space.sm, font: font.small, color: color.text_muted) }
+            for (i, option) in found.enumerated() {
+              Row(
+                role: .option, label: name(option), selected: i == at, height: 32px, pad_x: space.sm, gap: space.sm, radius: radius.sm, font: font.small, cursor: .pointer,
+                background: if i == at { color.hover } else { .clear }, on hover(inside) => if inside { at = i }, on click => choose(option),
+              ) {
+                Text(name(option), fill: true, overflow: .ellipsis)
+                if value == option { Icon(.check, size: control.icon, color: color.text_accent) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Something a `CommandPalette` can do.
+export struct Command {
+  title: string
+  /// Commands with the same group are shown together.
+  group: string = ""
+  icon: IconData? = none
+  /// Its shortcut, such as "⌘K".
+  keys: string = ""
+  /// More words to find it by.
+  words: string = ""
+  run: () -> void
+}
+
+/// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
+export component CommandPalette {
+  property commands: List<Command>
+  property placeholder: string = "What do you want to do?"
+  event close()
+  state query = ""
+  state at = 0
+  computed found = search(commands, query, c => "${c.title} ${c.words} ${c.group}")
+
+  func start(command: Command) {
+    close()
+    command.run()
+  }
+
+  Layer(
+    role: .dialog, label: "Commands", anchor: .window_top, modal: true, scrim: color.scrim, gap: 96px, width: 560px, on dismiss => close(),
+    enter: Transition(opacity: 0%, scale: 0.98, motion: motion.quick), exit: Transition(opacity: 0%, motion: motion.quick),
+  ) {
+    Column(
+      background: color.surface_raised, border: color.line, radius: radius.xl, shadow: shadow.lg, clip: true,
+      on key(k) {
+        if k.is(.down) { at = min(at + 1, max(found.count - 1, 0)) }
+        else if k.is(.up) { at = max(at - 1, 0) }
+        else if k.is(.enter) { if let command = found.get(at) { start(command) } }
+        else { return false }
+        return true
+      },
+    ) {
+      Row(height: 52px, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
+        Icon(.search, size: 18px, color: color.text_muted)
+        TextInput(
+          value: query, label: "Search commands", placeholder: placeholder, placeholder_color: color.text_muted, caret_color: color.accent, autofocus: true, fill: true, focus_ring: .clear,
+          on change(text) {
+            query = text
+            at = 0
+          },
+        )
+      }
+      Scroll(max_height: 360px) {
+        Column(role: .list_box, label: "Commands", pad: space.sm) {
+          if found.is_empty { Text("No command fits “$query”", pad: space.md, font: font.small, color: color.text_muted) }
+          for (i, command) in found.enumerated() {
+            if command.group != "" && (i == 0 || found[i - 1].group != command.group) && query == "" {
+              Text(command.group, pad_x: space.sm, pad_top: space.sm, pad_bottom: space.xs, font: font.caption, color: color.text_muted)
+            }
+            Row(
+              role: .option, label: command.title, selected: i == at, height: 40px, pad_x: space.sm, gap: space.md, radius: radius.md, font: font.small, cursor: .pointer,
+              background: if i == at { color.hover } else { .clear }, on hover(inside) => if inside { at = i }, on click => start(command),
+            ) {
+              if let mark = command.icon { Icon(mark, size: control.icon, color: color.text_muted) }
+              Text(command.title, fill: true, overflow: .ellipsis)
+              if command.keys != "" { Keys(command.keys) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+test "searching prefers starts of words" {
+  let words = ["Save as", "Unsaved changes", "Search and replace", "Paste"]
+  expect search(words, "sa", w => w) == ["Save as", "Unsaved changes", "Search and replace"]
+  expect search(words, "sar", w => w) == ["Search and replace"]
+  expect search(words, "", w => w) == words
+  expect match_score("abc", "abcd") == none
+}
+
+test "the arrow keys and Enter run a command" {
+  let ran = TestLog()
+  let view = render CommandPalette(commands: [Command("Open", run: () => ran.add("open")), Command("Save", run: () => ran.add("save"))])
+  view.press(.down)
+  view.press(.enter)
+  expect ran.lines == ["save"]
+  expect view.events == [.close]
+}

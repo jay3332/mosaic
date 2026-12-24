@@ -55,12 +55,20 @@ export extend Found {
 
 /// A `clock` that moves only when told to.
 export service TestClock for clock {
+  /// The moment it starts at.
+  property at: Instant = Instant(0.0)
   /// Lets time pass, running everything that was waiting for it in order.
   intrinsic func advance(time: Duration)
   intrinsic func now() -> Instant
   async intrinsic func sleep(time: Duration)
   async intrinsic func frame() -> Duration
   intrinsic func utc_offset(at: Instant) -> Duration
+}
+
+/// Remembers what happened, for functions that are given to the tested code.
+export service TestLog {
+  state lines: List<string> = []
+  func add(line: string) { lines.push(line) }
 }
 
 /// `random` numbers that are the same every time.
