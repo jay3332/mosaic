@@ -20,6 +20,7 @@ mod names;
 mod record;
 mod renderer;
 mod sheet;
+mod slots;
 mod tiles;
 pub mod window;
 
