@@ -1,0 +1,97 @@
+# GPU: drawing, shaders, 3D and compute
+
+Requested by Jay on 2026-12-24. Decision: yes to all four parts below, with one rule.
+
+**The rule: everything that runs on a GPU has a plain definition that runs without one.** The definition is what tests, proofs and
+machines without a suitable GPU use. Target-specific versions (Vulkan, Metal, CUDA) are additions that must match it. This is rule 2 of the language, and it is
+what lets a program tuned for CUDA still run on a phone.
+
+| Part | Why it is worth having |
+|---|---|
+| Drawing the interface on the GPU | Smooth scrolling and animation at 4K and 120 Hz. Blur and large shadows become cheap |
+| Shaders | Expressive interfaces without a second language, with types, tests and previews |
+| 3D | Product viewers, data, maps, games-like interfaces, in the same tree, state and events as everything else |
+| Compute | Images, video, audio, particles, simulation and local models without leaving the language |
+
+Not a goal: replacing CUDA, PyTorch or a game engine. Those are reached with `extern` and `platform`.
+
+## 1 Drawing the interface
+
+`mosaic_gpu` implements the `Painter` trait: rounded rectangles, shadows, gradients and glyphs as instanced quads evaluated by distance functions, paths by coverage masks,
+layers and blur as passes. One set of shaders is written in Mosaic's shader form and translated to WGSL, GLSL ES 3, SPIR-V, MSL and HLSL. The renderer is chosen at startup: GPU when it is
+present and not a software emulation, otherwise the CPU renderer. `renderer = .cpu` or `.gpu` in `app` forces it; size-focused builds can leave the GPU renderer out.
+
+## 2 Shaders
+
+A `draw` with a `pixel` function instead of `paint` is a shader. It is an ordinary pure function from a position to a color.
+
+```mosaic
+draw Aurora(time: Duration, low: Color, high: Color) {
+  func pixel(at: Point, size: Size) -> Color {
+    let x = at.x / size.width
+    let y = at.y / size.height
+    let wave = (x * 6.0 + time / 1s).sin() * 0.1
+    return low.mix(high, 100% * (y + wave).clamp(0.0, 1.0))
+  }
+}
+```
+
+- Used like any view: `Aurora(time: elapsed, low: color.accent, high: color.surface, height: 200px)`. Parameters become uniforms.
+- An `effect` form receives what is underneath: `func pixel(at: Point, size: Size, behind: Layer) -> Color`, with `behind.at(p)`.
+- Allowed in shader code: numbers, `bool`, `Color`, structs and tuples of these, fixed-size lists, bounded loops, and pure functions made of the same. `float` is computed in 32 bits there; the
+  type `float32` makes that explicit and equal on the CPU. Anything else is the error `gpu.unsupported`, naming the construct.
+- Without a GPU the same function runs on the CPU in parallel bands.
+
+## 3 3D
+
+`Scene3D` is a view. Its children are 3D objects, which take part in state, `for`, `if`, animation, events and accessibility like other views.
+
+```mosaic
+component ProductViewer {
+  property product: Product
+  state turn = 0deg
+
+  Scene3D(label: product.name, height: 360px, on drag(d) => turn += 0.5deg * (d.delta.x / 1px)) {
+    Camera(position: .at(0.0, 1.2, 3.0), look_at: .zero, field_of_view: 40deg)
+    Light(.sun(direction: .at(-1.0, -2.0, -1.0)), strength: 3.0)
+    Environment(.studio)
+    Model(asset("chair.glb"), turn: .y(turn))
+    Mesh(.plane(width: 4.0, depth: 4.0), material: Material(color: color.surface_sunken, roughness: 0.9))
+  }
+}
+```
+
+- Objects: `Mesh`, `Model` (glTF 2.0), `Light`, `Camera`, `Environment`, `Group`, `Particles`. Materials are physically based, or a shader.
+- Meshes accept `on click`, `on hover` and `on drag`; the hit position is part of the event.
+- A CPU rasterizer renders the same scene for tests, previews, terminals and machines without a GPU, at lower quality settings.
+
+## 4 Compute
+
+Kernels gain a data-parallel form and GPU versions.
+
+```mosaic
+kernel tone_map(pixel: Pixel, exposure: float32) -> Pixel {
+  reference {
+    let c = pixel.rgb * exposure
+    return Pixel(c / (c + 1.0), pixel.a)
+  }
+  impl gpu
+  impl cuda "tone_map.cu"
+  impl metal { … }
+  verify sampled(100000) within 1
+  keep if self.speedup >= 1.5x
+}
+```
+
+- `await tone_map.over(pixels, exposure: 1.2)` runs it for every item. The runtime picks the CPU version, the portable GPU version or a vendor version by data size and hardware, and data stays on the GPU between kernels.
+- `impl gpu` without a body is generated from the reference and works on every GPU (WebGPU, Vulkan, Metal, Direct3D 12). With a body it is hand-written portable compute code with workgroups and shared memory.
+- `impl cuda`, `impl metal`, `impl vulkan`, `impl d3d12` are for one kind of GPU, written in Mosaic with that platform's operations or given as a source file. They are chosen only where they exist, match and win.
+- `requires cuda` on an `app` makes a target explicit for software that has no use without it. It is reported at startup in words, never as a crash.
+- Floating-point versions are compared `within` a stated number of units in the last place, because GPUs round differently. Such kernels are reported as tested, not proved.
+
+## Order of work
+
+1. `Painter` GPU implementation with GL ES 3 / WebGL 2, then Vulkan, Metal and Direct3D.
+2. Shader subset checker, and translation to GLSL and WGSL, with CPU execution by the interpreter and the C backend.
+3. `Scene3D` on the same device layer, with the CPU rasterizer.
+4. Data-parallel kernels, `impl gpu`, then vendor versions.
