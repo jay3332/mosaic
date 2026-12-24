@@ -782,7 +782,7 @@ fn windows_installs_updates_and_removes() {
     };
 
     let programs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap());
-    let place = |_id: &str| programs.join("Mosaic Test");
+    let place = |id: &str| programs.join(id);
     let is_there = |id: &str, name: &str| place(id).join(name).is_file();
     let read = |id: &str| std::fs::read(place(id).join("lib.dll")).unwrap_or_default();
     let (one, two) = ("org.example.one", "org.example.two");

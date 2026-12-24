@@ -451,7 +451,8 @@ fn installer(
     let mut directories = vec![
         row!["TARGETDIR", (), "SourceDir"],
         row![folder, "TARGETDIR", "."],
-        row!["INSTALLFOLDER", folder, names(0, &app.file_name())],
+        // Two apps may have the same name, and Windows would remove the files of both with one of them.
+        row!["INSTALLFOLDER", folder, names(0, &app.id)],
         row!["ProgramMenuFolder", "TARGETDIR", "."],
     ];
     let mut known = HashMap::from([(String::new(), "INSTALLFOLDER".to_owned())]);
@@ -470,7 +471,9 @@ fn installer(
             inside = path;
         }
         let (file, component) = (format!("F{i}"), format!("C{i}"));
-        let id = guid(&["component", &app.id, template, &path.to_lowercase()]);
+        // Another place needs another one.
+        let place = format!("{folder}/{}/{path}", app.id).to_lowercase();
+        let id = guid(&["component", template, &place]);
         let attributes = if is_64 { 0x100 } else { 0 };
         components.push(row![&component, id, &known[&inside], attributes, (), &file]);
         members.push(row!["App", &component]);
