@@ -2,6 +2,7 @@
 
 use crate::hash::crc32;
 use miniz_oxide::deflate::{compress_to_vec, compress_to_vec_zlib};
+use std::collections::HashSet;
 
 /// The best compression that the library has below the one that tries everything.
 const LEVEL: u8 = 9;
@@ -36,8 +37,9 @@ pub(crate) enum Pack {
 pub(crate) struct Zip {
     pub files: Vec<u8>,
     pub directory: Vec<u8>,
+    names: HashSet<String>,
     /// How many files are in it.
-    count: u16,
+    count: usize,
 }
 
 impl Zip {
@@ -45,6 +47,7 @@ impl Zip {
         Zip {
             files: Vec::new(),
             directory: Vec::new(),
+            names: HashSet::new(),
             count: 0,
         }
     }
@@ -97,22 +100,31 @@ impl Zip {
         self.directory.extend([0; 12]);
         self.directory.extend((start as u32).to_le_bytes());
         self.directory.extend(name.as_bytes());
+        self.names.insert(name.to_owned());
         self.count += 1;
     }
 
     /// The record at the end, for a directory that begins at `start`.
     pub fn end(&self, start: usize) -> Vec<u8> {
         let mut end = b"PK\x05\x06\0\0\0\0".to_vec();
-        end.extend(self.count.to_le_bytes());
-        end.extend(self.count.to_le_bytes());
+        end.extend((self.count as u16).to_le_bytes());
+        end.extend((self.count as u16).to_le_bytes());
         end.extend((self.directory.len() as u32).to_le_bytes());
         end.extend((start as u32).to_le_bytes());
         end.extend([0, 0]);
         end
     }
 
-    /// `None` when it is larger than the format allows.
+    /// Whether the format allows so many files, without its newer form for more, and each has a name of its own.
+    pub fn is_good(&self) -> bool {
+        self.count < 0xffff && self.names.len() == self.count
+    }
+
+    /// `None` when it isn't good, or is larger than the format allows.
     pub fn finish(self) -> Option<Vec<u8>> {
+        if !self.is_good() {
+            return None;
+        }
         let end = self.end(self.files.len());
         let mut out = self.files;
         out.extend(self.directory);
@@ -125,6 +137,21 @@ impl Zip {
 mod tests {
     use super::*;
     use miniz_oxide::inflate::decompress_to_vec;
+
+    #[test]
+    fn too_many_files_and_repeated_names_are_noticed() {
+        let mut zip = Zip::new();
+        for i in 0..65_534 {
+            zip.add(&i.to_string(), b"", Pack::Small);
+        }
+        assert!(zip.is_good());
+        zip.add("one more", b"", Pack::Small);
+        assert!(!zip.is_good() && zip.finish().is_none());
+        let mut zip = Zip::new();
+        zip.add("a", b"", Pack::Small);
+        zip.add("a", b"", Pack::Small);
+        assert!(zip.finish().is_none());
+    }
 
     #[test]
     fn files_begin_where_they_should() {

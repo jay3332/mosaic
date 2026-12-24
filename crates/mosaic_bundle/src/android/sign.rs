@@ -329,8 +329,11 @@ fn sized(parts: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// Finishes the file with version 2 of Android's signature, which covers every byte of it. `None` when it is too large.
+/// Finishes the file with version 2 of Android's signature, which covers every byte of it. `None` when it is too large or has too many files.
 pub(super) fn sign_package(mut zip: Zip, signer: &Signer) -> Result<Option<Vec<u8>>, Error> {
+    if !zip.is_good() {
+        return Ok(None);
+    }
     // RSA with SHA-256 as in PKCS #1.
     const ALGORITHM: u32 = 0x0103;
     // The block begins at a page, so that the files can be checked page by page.

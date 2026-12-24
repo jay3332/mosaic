@@ -248,7 +248,10 @@ fn signer(signing: &Signing) -> Result<Option<Signer>, Error> {
 }
 
 fn too_large() -> Error {
-    Error::invalid("files", "are too large for a package of Android")
+    Error::invalid(
+        "files",
+        "are too many or too large for a package of Android, which holds 65,534 files in all",
+    )
 }
 
 fn parts(files: &[(String, Vec<u8>)]) -> Vec<Part> {
