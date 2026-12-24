@@ -240,15 +240,11 @@ final class Tests: XCTestCase {
 
     func testDialogs() {
         start()
-        app.typeKey("s", modifierFlags: .command)
-        waitFor("dialog RequestId")
+        openDialog("s")
         press("Save", "save")
         waitFor("notice Dialog", "probe.png")
-        for name in ["Open", "Cancel"] {
-            // It gets the keys until it has disappeared, which takes a moment.
-            Thread.sleep(forTimeInterval: 2)
-            app.typeKey("o", modifierFlags: .command)
-            waitFor("dialog RequestId")
+        for name in ["Open", "Cancel", "Cancel"] {
+            openDialog("o")
             if name == "Open" {
                 // It shows the files that were used last, and this one may not be among them.
                 let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'probe'")).firstMatch
@@ -268,6 +264,19 @@ final class Tests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 1)
         shows("after the dialogs")
+    }
+
+    /// With a shortcut. The dialog before gets the keys until it has disappeared, and nobody says when that is.
+    private func openDialog(_ key: String) {
+        for i in 1...4 {
+            Thread.sleep(forTimeInterval: 1)
+            app.typeKey(key, modifierFlags: .command)
+            if find(["dialog RequestId"], 5) != nil {
+                print("a dialog after \(i) times \(key)")
+                return
+            }
+        }
+        XCTFail("no dialog")
     }
 
     /// A button of a dialog, after a picture of it.
