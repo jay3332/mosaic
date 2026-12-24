@@ -8,7 +8,7 @@ use std::{env, fs, thread};
 
 use crate::lock::LockedVersion;
 use crate::store::hash_files;
-use crate::{Files, Problem, Store, Version};
+use crate::{Files, Problem, Store, Version, canonical};
 
 /// A folder that is removed at the end.
 pub(super) struct Folder(PathBuf);
@@ -19,7 +19,7 @@ impl Folder {
         let folder = env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
-        Self(fs::canonicalize(folder).unwrap())
+        Self(canonical(&folder).unwrap())
     }
 
     pub fn at(&self, path: &str) -> PathBuf {
@@ -91,8 +91,11 @@ impl Folder {
         self.git(repository, &["tag", "--force", tag, &commit], b"");
     }
 
+    /// `file:///tmp/x`, and `file:///C:/x` on Windows.
     pub fn url(&self, repository: &str) -> String {
-        format!("file://{}", self.at(repository).display())
+        let path = self.at(repository).to_string_lossy().replace('\\', "/");
+        let slash = if path.starts_with('/') { "" } else { "/" };
+        format!("file://{slash}{path}")
     }
 
     pub fn store(&self) -> Store {
