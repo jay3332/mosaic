@@ -145,7 +145,8 @@ impl<'a> Body<'_, 'a> {
     ) -> (CellId, TyId) {
         let variable = &mut self.vars[var];
         if variable.kind.is_mutable() {
-            variable.mentions.push(span);
+            // What views show is there until they are removed.
+            variable.mentions.push((span, vec![None]));
         }
         let ty = variable.ty;
         let name = Ident {

@@ -42,6 +42,7 @@ struct Mark {
     types: usize,
     definitions: usize,
     unused: usize,
+    stale: usize,
     passed: usize,
     proofs: usize,
     unknown: Set<Symbol>,
@@ -518,6 +519,7 @@ impl<'a> Body<'_, 'a> {
             types: self.c.index.types.len(),
             definitions: self.c.index.definitions.len(),
             unused: self.c.pending_unused.len(),
+            stale: self.c.pending_stale.len(),
             passed: self.c.passed.len(),
             proofs: self.c.pending_proofs.len(),
             unknown: self.unknown.clone(),
@@ -540,6 +542,9 @@ impl<'a> Body<'_, 'a> {
         });
         keep(&mut c.index.types, mark.types, |(s, _)| !inside(*s));
         keep(&mut c.pending_unused, mark.unused, |p| {
+            !inside(p.diagnostic.span)
+        });
+        keep(&mut c.pending_stale, mark.stale, |p| {
             !inside(p.diagnostic.span)
         });
         keep(&mut c.passed, mark.passed, |p| !inside(p.span));

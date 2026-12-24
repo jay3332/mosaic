@@ -13,6 +13,7 @@ use super::names::Root;
 use super::{Body, ItemOf, VarId, VarKind};
 use crate::comps::{Change, InstanceKind};
 use crate::effects::EffectKind;
+use crate::kept::PendingStale;
 
 /// What a place is needed for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -288,18 +289,14 @@ impl<'a> Body<'_, 'a> {
     fn stale(&mut self, var: VarId, span: Span) {
         let variable = &mut self.vars[var];
         let name = variable.name;
-        for mention in std::mem::take(&mut variable.mentions) {
-            self.report(
-                Diagnostic::warning(
-                    "lambda.stale",
-                    mention,
-                    format!("this lambda keeps the value that `{name}` has now"),
-                )
-                .label(
-                    span,
-                    format!("`{name}` gets another value here, which the lambda doesn't see"),
-                ),
-            );
+        for (mention, lambdas) in std::mem::take(&mut variable.mentions) {
+            let message = format!("this lambda keeps the value that `{name}` has now");
+            let change = format!("`{name}` gets another value here, which the lambda doesn't see");
+            let diagnostic = Diagnostic::warning("lambda.stale", mention, message);
+            self.c.pending_stale.push(PendingStale {
+                lambdas,
+                diagnostic: diagnostic.label(span, change),
+            });
         }
     }
 

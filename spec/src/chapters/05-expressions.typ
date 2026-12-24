@@ -426,7 +426,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
 
 #error-rule("lambda.captured")[The body of a lambda assigns to a `var` or to `self` from outside, or calls a mutating function on it.]
-#error-rule("lambda.stale", severity: "warning")[A lambda mentions a `var` from outside, and an assignment to it stands later in the text.]
+#error-rule("lambda.stale", severity: "warning")[A lambda mentions a `var` from outside, an assignment to it stands later in the text, and the lambda is kept. It isn't kept if it is called right where it stands, or is an argument of a call that isn't started as a task, whose function only calls it or gives it to other calls that don't keep it. A lambda with a name, one that is a part of a value or a result, and one in a view are always kept.]
 
 #example[
 ```mosaic

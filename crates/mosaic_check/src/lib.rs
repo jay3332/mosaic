@@ -17,6 +17,7 @@ mod finish;
 mod functions;
 mod hash;
 mod index;
+mod kept;
 mod lang;
 mod look;
 mod lost;

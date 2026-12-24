@@ -163,6 +163,8 @@ pub(crate) struct Checker<'a> {
     pub context_effects: Vec<Vec<Effect>>,
     /// Statements that may do nothing, which is known when effects are.
     pub pending_unused: Vec<crate::effects::PendingUnused>,
+    /// Warnings about variables that change after lambdas have copied them.
+    pub pending_stale: Vec<crate::kept::PendingStale>,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
     /// What each function does, found after all code was checked.
@@ -254,6 +256,7 @@ impl<'a> Checker<'a> {
             default_effects: Vec::new(),
             context_effects: Vec::new(),
             pending_unused: Vec::new(),
+            pending_stale: Vec::new(),
             passed: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
@@ -290,6 +293,7 @@ impl<'a> Checker<'a> {
             self.unused_imports();
             self.drop_shapes();
             mosaic_ir::effects::compute(&mut self.program);
+            self.stale_lambdas();
             self.lost_changes();
             self.component_rules();
         }

@@ -83,8 +83,8 @@ struct Variable {
     ty: TyId,
     kind: VarKind,
     used: bool,
-    /// Where lambdas mention it, until it is assigned to.
-    mentions: Vec<Span>,
+    /// Where lambdas mention it, until it is assigned to, with the functions between.
+    mentions: Vec<(Span, Vec<Option<Span>>)>,
     /// What can be written if nothing uses it, where `_` would mean something else.
     instead: Option<(Span, String)>,
     /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
@@ -612,7 +612,9 @@ impl<'c, 'a> Body<'c, 'a> {
         let frame = self.frames.len() - 1;
         let variable = &mut self.vars[var];
         if variable.frame < frame && variable.kind.is_mutable() {
-            variable.mentions.push(span);
+            let between = self.frames[variable.frame + 1..].iter();
+            let lambdas = between.map(|f| f.lambda).collect();
+            variable.mentions.push((span, lambdas));
         }
         let ty = variable.ty;
         let local = self.local_in(var, frame);
