@@ -1,0 +1,20 @@
+//! A promise about the layout, proved for every width and every name.
+
+export component Contact {
+  property name: string
+  event call()
+
+  Row(pad: space.lg, gap: space.md) {
+    // Without `overflow: .ellipsis` a long name would be cut off, and the promise broken.
+    Text(name, fill: true, min_width: 48px, overflow: .ellipsis)
+    Button(min_width: 44px, max_width: 120px, height: 44px, on click => call()) {
+      Text("Call", overflow: .ellipsis)
+    }
+  }
+
+  spec {
+    given self.width in 320px..1920px
+    assert forall v in self.children { v.left >= self.left && v.right <= self.right }
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
+  }
+}

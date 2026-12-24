@@ -1,0 +1,19 @@
+//! A component that is tried without hands.
+
+export component Stepper {
+  property most: int = 3
+  state count = 0
+
+  Row(gap: space.md, pad: space.xl) {
+    IconButton(icon: .minus, label: "Less", disabled: count == 0, on click => count -= 1)
+    Text("$count", font: font.heading.numeric)
+    IconButton(icon: .plus, label: "More", disabled: count == most, on click => count += 1)
+  }
+}
+
+test "stops at the most" {
+  let view = render Stepper(most: 1)
+  view.find(.button, "More").click()
+  expect view.text.contains("1")
+  expect view.find(.button, "More").disabled
+}

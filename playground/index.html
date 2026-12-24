@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Only what is in this folder, and nothing goes anywhere else. Programs run in frames of `page/stage.html`, which has rules of its own. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Mosaic playground</title>
+<meta name="description" content="Try Mosaic, a programming language for user interfaces, in the browser. Nothing is installed, and nothing is sent anywhere.">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="made/logo.svg" type="image/svg+xml">
+<!-- Before anything is painted, so that nothing is light first and then dark. -->
+<script src="page/theme.js"></script>
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="page/main.js">
+<link rel="modulepreload" href="page/address.js">
+<link rel="modulepreload" href="page/colors.js">
+<link rel="modulepreload" href="page/dom.js">
+<link rel="modulepreload" href="page/editor.js">
+<link rel="modulepreload" href="page/fixes.js">
+<link rel="modulepreload" href="page/history.js">
+<link rel="modulepreload" href="page/keep.js">
+<link rel="modulepreload" href="page/preview.js">
+<link rel="modulepreload" href="page/problems.js">
+<link rel="modulepreload" href="page/programs.js">
+<link rel="modulepreload" href="page/result.js">
+<link rel="modulepreload" href="page/split.js">
+<link rel="modulepreload" href="page/text.js">
+<link rel="modulepreload" href="compiler/index.js">
+<link rel="modulepreload" href="made/about.js">
+<link rel="modulepreload" href="made/grammar.js">
+<link rel="modulepreload" href="made/icons.js">
+<link rel="modulepreload" href="made/programs.js">
+<script type="module" src="page/main.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-start">
+    <h1><img src="made/logo.svg" alt="" width="28" height="28"><span class="wide">Mosaic playground</span></h1>
+    <button id="programs-button" class="quiet name" type="button" popovertarget="programs" aria-haspopup="dialog"><span id="name">Program</span><svg data-icon="chevron_down"></svg></button>
+    <button id="format" class="quiet wide" type="button" title="Ctrl S">Format</button>
+  </div>
+  <div class="bar-result">
+  <div class="tabs" role="tablist" aria-label="What to see">
+    <button type="button" role="tab" id="tab-program" data-pane="program" class="narrow">Program<span class="count" id="tab-count" hidden></span></button>
+    <button type="button" role="tab" id="tab-preview" data-pane="preview">Preview</button>
+    <button type="button" role="tab" id="tab-outline" data-pane="outline">Outline</button>
+    <button type="button" role="tab" id="tab-formatted" data-pane="formatted">Formatted</button>
+    <button type="button" role="tab" id="tab-html" data-pane="html" hidden>HTML</button>
+    <button type="button" role="tab" id="tab-css" data-pane="css" hidden>CSS</button>
+    <button type="button" role="tab" id="tab-js" data-pane="js" hidden>JavaScript</button>
+  </div>
+  <div class="bar-end">
+    <button id="share" class="quiet" type="button" aria-label="Copy link"><svg data-icon="link"></svg><span class="roomy" id="share-text">Copy link</span></button>
+    <button id="theme" class="quiet square" type="button"><svg data-icon="monitor"></svg></button>
+    <button id="help-button" class="quiet square" type="button" aria-label="Keys and more" title="Keys and more"><svg data-icon="circle_question_mark"></svg></button>
+  </div>
+  </div>
+</header>
+
+<div id="notice" class="notice" hidden><p></p><button class="quiet square small" type="button" aria-label="Close"><svg data-icon="x"></svg></button></div>
+
+<main>
+  <section id="program" class="program" aria-label="Program">
+    <div class="editor-frame">
+      <div id="editor" class="editor">
+        <textarea id="text" aria-label="Program" aria-describedby="keys-short" placeholder="Write a program here, or choose one above." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" translate="no" wrap="off"></textarea>
+      </div>
+      <div id="tip" class="tip" role="tooltip" hidden></div>
+    </div>
+    <div id="split-problems" class="split across" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the problems"></div>
+    <section id="problems" class="problems" aria-labelledby="problems-title">
+      <div class="head">
+        <h2 id="problems-title"><button id="problems-toggle" class="quiet" type="button" aria-expanded="true" aria-controls="problems-list"><svg data-icon="chevron_down"></svg><span id="problems-text">Problems</span></button></h2>
+        <progress id="loading" max="1" value="0" aria-label="Loading the compiler" hidden></progress>
+        <div class="tools">
+          <button id="again" class="small" type="button" hidden>Try again</button>
+          <button id="fix-all" class="small" type="button" hidden></button>
+          <button id="previous" class="quiet square small" type="button" aria-label="Previous problem" title="Previous problem, Shift F8" hidden><svg data-icon="arrow_up"></svg></button>
+          <button id="next" class="quiet square small" type="button" aria-label="Next problem" title="Next problem, F8" hidden><svg data-icon="arrow_down"></svg></button>
+        </div>
+      </div>
+      <div class="scroll" id="problems-list"><ol></ol><p class="more" hidden></p></div>
+    </section>
+  </section>
+
+  <div id="split-result" class="split along" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the program"></div>
+
+  <section class="result" aria-label="Result">
+    <div id="preview" class="pane" role="tabpanel" aria-labelledby="tab-preview" hidden></div>
+    <div id="outline" class="pane" role="tabpanel" aria-labelledby="tab-outline" tabindex="0" hidden></div>
+    <div id="formatted" class="pane" role="tabpanel" aria-labelledby="tab-formatted" hidden></div>
+    <div id="html" class="pane" role="tabpanel" aria-labelledby="tab-html" hidden></div>
+    <div id="css" class="pane" role="tabpanel" aria-labelledby="tab-css" hidden></div>
+    <div id="js" class="pane" role="tabpanel" aria-labelledby="tab-js" hidden></div>
+  </section>
+</main>
+
+<div id="programs" class="programs" popover role="dialog" aria-label="Programs"></div>
+
+<dialog id="help" class="help" aria-labelledby="help-title">
+  <form method="dialog"><button class="quiet square" aria-label="Close"><svg data-icon="x"></svg></button></form>
+  <h2 id="help-title">Mosaic playground</h2>
+  <p>Mosaic is a programming language for user interfaces. Write a program here, and see what is wrong with it while you type. <a href="https://github.com/jay3332/mosaic/tree/main/docs/guide" target="_blank" rel="noopener">The guide</a> explains the language from the first line on.</p>
+  <p>Everything is computed on your device. Programs are never sent anywhere: what you write stays in this browser, and a link that you copy has the whole program in it.</p>
+  <h3>Keys</h3>
+  <dl class="keys">
+    <div><dt><kbd>F8</kbd> <kbd>Shift F8</kbd></dt><dd>Next and previous problem</dd></div>
+    <div><dt><kbd>Ctrl .</kbd></dt><dd>To the fixes of the problem at the caret</dd></div>
+    <div><dt><kbd>Ctrl S</kbd></dt><dd>Format</dd></div>
+    <div><dt><kbd>Ctrl Enter</kbd></dt><dd>Run again</dd></div>
+    <div><dt><kbd>Ctrl /</kbd></dt><dd>Make comments of lines, or code again</dd></div>
+    <div><dt><kbd>Alt ↑</kbd> <kbd>Alt ↓</kbd></dt><dd>Move lines</dd></div>
+    <div><dt><kbd>Tab</kbd> <kbd>Shift Tab</kbd></dt><dd>Further in, further out</dd></div>
+    <div><dt><kbd>Escape</kbd> <kbd>Tab</kbd></dt><dd>Leave the editor</dd></div>
+  </dl>
+</dialog>
+
+<p id="keys-short" hidden>Tab indents. To leave, press Escape and then Tab. F8 goes to the next problem.</p>
+<p id="said" class="away" role="status"></p>
+<noscript><p class="notice">The playground needs JavaScript, because the compiler runs in your browser.</p></noscript>
+</body>
+</html>
