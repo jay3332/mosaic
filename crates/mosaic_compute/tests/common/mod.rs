@@ -1,154 +1,276 @@
-//! Kernels made of functions of the language, for the tests of `mosaic_compute`.
+//! What the tests of `mosaic_compute` have in common. This part also runs in browsers, and so only knows the runtime.
 #![allow(dead_code)]
 
 #[cfg(unix)]
 pub mod angle;
+pub mod lists;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod orders;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "../../../mosaic_shader/tests/common/mod.rs"]
 pub mod shader;
 
-use std::ops::Range;
 use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
-use mosaic_compute::{Arg, Column, Compute, Error, Kernel, Place, Shader};
-use mosaic_ir::Program;
-use shader::{Case, End, Judge, compile, find};
+use mosaic_compute::{Arg, Compute, Data, Error, Job, Kernel, Place, Shader};
 
-/// What the runtime needs of a kernel.
-pub fn shader_of(kernel: &mosaic_shader::Kernel) -> Shader {
-    let lists = kernel.params.iter().filter(|p| p.each);
-    Shader {
-        metal: kernel.metal.clone().into(),
-        compute: kernel.compute.clone().into(),
-        wgsl: kernel.wgsl.clone().into(),
-        pixels: kernel.pixels.clone().into(),
-        result: kernel.words(),
-        lists: lists.map(|p| p.words()).collect::<Vec<_>>().into(),
-        exact: kernel.exact,
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "test")]
+unsafe extern "C" {
+    #[link_name = "say"]
+    fn page_says(at: *const u8, length: usize);
+    #[link_name = "now"]
+    safe fn page_now() -> f64;
+}
+
+/// Shows a line.
+pub fn say(line: &str) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: the page only reads the text.
+    unsafe {
+        page_says(line.as_ptr(), line.len());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    println!("{line}");
+}
+
+/// Milliseconds since some moment.
+pub fn now() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return page_now();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let start = START.get_or_init(std::time::Instant::now);
+        start.elapsed().as_secs_f64() * 1000.0
     }
 }
 
-type Words = fn(Range<usize>, &[Column], &mut [u32]) -> Result<(), (usize, u32)>;
-
-/// A kernel of a source, together with the same in Rust for the processor.
-pub fn kernel(source: &str, name: &str, each: &[bool], reference: Words) -> Rc<Kernel> {
-    let program = compile(source);
-    let made = mosaic_shader::Kernel::new(&program, find(&program, name), each)
-        .unwrap_or_else(|problems| panic!("{problems:#?}"));
-    Kernel::nearly(shader_of(&made), reference)
+/// Returns to the browser once.
+pub async fn pause() {
+    let mut is_first = true;
+    std::future::poll_fn(|_| {
+        if std::mem::take(&mut is_first) {
+            Poll::Pending
+        } else {
+            Poll::Ready(())
+        }
+    })
+    .await;
 }
 
-/// Runs every function of `mosaic_shader`'s tests as a kernel on a card, and compares results and stops with those of the interpreter.
-pub fn compare(compute: &mut Compute, judge: &mut Judge, program: &Program, cases: &[Case]) {
+/// Runs a test where nothing has to return for others.
+pub fn block_on(test: impl Future<Output = ()>) {
+    let mut test = std::pin::pin!(test);
+    let mut context = Context::from_waker(Waker::noop());
+    while test.as_mut().poll(&mut context).is_pending() {}
+}
+
+/// Waits until a card is there, or it is clear that there is none.
+pub async fn look(compute: &mut Compute) {
+    while compute.is_looking() {
+        pause().await;
+    }
+}
+
+/// Waits for a job in a way that browsers can do too.
+pub async fn finish(
+    compute: &mut Compute,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))] mut job: Job,
+) -> Result<Data, Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return compute.wait(job);
+    #[cfg(target_arch = "wasm32")]
+    loop {
+        if let Some(data) = compute.poll(&mut job)? {
+            return Ok(data);
+        }
+        pause().await;
+    }
+}
+
+/// Reads a list in a way that browsers can do too.
+pub async fn words(compute: &mut Compute, data: &Data) -> Result<Rc<[u32]>, Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return compute.read(data);
+    #[cfg(target_arch = "wasm32")]
+    loop {
+        if let Some(words) = compute.poll_read(data)? {
+            return Ok(words);
+        }
+        pause().await;
+    }
+}
+
+/// A kernel to run once on a card.
+pub struct Order {
+    pub shader: Shader,
+    /// The words of the arguments, and how many an item has if there is one for each.
+    pub args: Vec<(Option<usize>, Vec<u32>)>,
+    /// The first item that stops.
+    pub stops: Option<usize>,
+}
+
+/// What the processor gives as the reason in an order that stops.
+pub const STOP: u32 = 1000;
+
+/// What became of it.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Words(Vec<u32>),
+    /// The item, the reason, and whether only the card knows it.
+    Stopped(usize, u32, bool),
+    /// Something else went wrong.
+    Trouble(String),
+}
+
+/// Runs an order on the card, and brings its result here.
+pub async fn run(compute: &mut Compute, order: &Order) -> Outcome {
     compute.only(Some(Place::Card));
-    for case in cases {
-        let count = program.funcs[case.func].params as usize;
-        if count == 0 {
-            continue;
+    let stops = order.stops;
+    let kernel = Kernel::nearly(order.shader.clone(), move |items, _, _| match stops {
+        // It is only asked about an item that stopped on the card.
+        Some(at) if items.contains(&at) => Err((at, STOP)),
+        _ => Ok(()),
+    });
+    let args = order.args.iter().map(|(each, words)| match each {
+        Some(width) => Arg::Each(compute.list(*width, &words[..])),
+        None => Arg::Same(words[..].into()),
+    });
+    let args = args.collect();
+    let job = compute.over(&kernel, args).expect("equal counts");
+    let mut was_there = true;
+    let result = match finish(compute, job).await {
+        Ok(data) => {
+            was_there = data.is_on_card();
+            words(compute, &data).await
         }
-        // Parameters are lists as far as there is room, and the others are the same for all.
-        let made = (0..count).find_map(|same| {
-            let each: Vec<_> = (0..count).map(|i| i < count - same).collect();
-            let made = mosaic_shader::Kernel::new(program, case.func, &each).ok()?;
-            Some((made, same))
-        });
-        let (made, same) = made.unwrap_or_else(|| panic!("{} is no kernel", case.name));
-        let widths: Vec<_> = made.params.iter().map(|p| p.words()).collect();
-        let first = case.inputs[0].clone();
-        let split: usize = widths[..count - same].iter().sum();
-        let is_run = |i: &usize| case.inputs[*i][split..] == first[split..];
-        let runs: Vec<usize> = (0..case.inputs.len()).filter(is_run).collect();
-        let (goes, stops): (Vec<_>, Vec<_>) = runs
-            .iter()
-            .partition(|i| matches!(case.expected[**i], End::Words(_)));
-        let mut over = |rows: &[usize]| {
-            let expected: Vec<_> = rows.iter().map(|i| case.expected[*i].clone()).collect();
-            // The processor "computes" what the interpreter gave.
-            let reference = move |items: Range<usize>, _: &[Column], _: &mut [u32]| {
-                for i in items {
-                    if let End::Stop(..) = expected[i] {
-                        return Err((i, 1000 + i as u32));
-                    }
-                }
-                Ok(())
-            };
-            let kernel = Kernel::nearly(shader_of(&made), reference);
-            let (mut args, mut from) = (Vec::new(), 0);
-            for (k, width) in widths.iter().enumerate() {
-                if k < count - same {
-                    let words = rows
-                        .iter()
-                        .flat_map(|i| &case.inputs[*i][from..from + width]);
-                    let words: Vec<u32> = words.copied().collect();
-                    args.push(Arg::Each(compute.list(*width, words)));
-                } else {
-                    args.push(Arg::Same(first[from..from + width].into()));
-                }
-                from += width;
-            }
-            let job = compute.over(&kernel, args).expect("equal counts");
-            let result = compute.wait(job).and_then(|data| {
-                assert!(data.is_on_card(), "{}: {:?}", case.name, compute.reports());
-                compute.read(&data)
-            });
-            let reports = compute.reports();
-            assert!(reports.is_empty(), "{}: {reports:#?}", case.name);
-            result
-        };
-        // The runs that go to their end, all at once.
-        if !goes.is_empty() {
-            match over(&goes) {
-                Ok(words) => judge.compare_words(case, &goes, &made.result, &words),
-                Err(Error::Stopped { at, code, place }) => {
-                    let stop = made.stop(code);
-                    let is_too_long =
-                        stop.is_some_and(|s| s.reason == mosaic_shader::Stop::TooLong);
-                    if !(place == Place::Card && is_too_long) {
-                        judge
-                            .problems
-                            .push(format!("{}: item {at} stops: {stop:?}", case.name));
-                    }
-                }
-                Err(error) => panic!("{error}"),
-            }
+        Err(error) => Err(error),
+    };
+    let reports = compute.reports();
+    if !reports.is_empty() || !was_there {
+        return Outcome::Trouble(reports.join(", "));
+    }
+    match result {
+        Ok(words) => Outcome::Words(words.to_vec()),
+        Err(Error::Stopped { at, code, place }) => Outcome::Stopped(at, code, place == Place::Card),
+        Err(error) => Outcome::Trouble(error.to_string()),
+    }
+}
+
+/// Numbers and texts on their way to a page or from there.
+#[derive(Default)]
+pub struct Mail(pub Vec<u8>);
+
+impl Mail {
+    pub fn number(&mut self, number: usize) {
+        let number = u32::try_from(number).expect("a small number");
+        self.0.extend(number.to_le_bytes());
+    }
+
+    pub fn words(&mut self, words: &[u32]) {
+        self.number(words.len());
+        self.0
+            .extend(words.iter().flat_map(|word| word.to_le_bytes()));
+    }
+
+    pub fn text(&mut self, text: &str) {
+        self.number(text.len());
+        self.0.extend(text.as_bytes());
+    }
+
+    pub fn shader(&mut self, shader: &Shader) {
+        self.text(&shader.wgsl);
+        self.text(&shader.pixels);
+        self.number(shader.result);
+        self.number(shader.lists.len());
+        shader.lists.iter().for_each(|words| self.number(*words));
+        self.number(shader.exact.into());
+    }
+
+    pub fn order(&mut self, order: &Order) {
+        self.shader(&order.shader);
+        self.number(order.args.len());
+        for (each, words) in &order.args {
+            self.number(each.unwrap_or(0));
+            self.words(words);
         }
-        // Those that stop: each one of a few alone, and the first among all.
-        let first_stop = runs.iter().position(|i| stops.contains(i));
-        for (rows, at) in stops
-            .iter()
-            .take(4)
-            .map(|i| (vec![*i], 0))
-            .chain(first_stop.map(|at| (runs.clone(), at)))
-        {
-            judge.stops += 1;
-            let expected = Err(Error::Stopped {
-                at,
-                code: 1000 + at as u32,
-                place: Place::Processor,
-            });
-            let found = over(&rows);
-            if found != expected {
-                judge
-                    .problems
-                    .push(format!("{}: {found:?} and not {expected:?}", case.name));
+        self.number(order.stops.map_or(0, |at| at + 1));
+    }
+
+    pub fn outcome(&mut self, outcome: &Outcome) {
+        match outcome {
+            Outcome::Words(words) => {
+                self.number(0);
+                self.words(words);
+            }
+            Outcome::Stopped(at, code, is_card) => {
+                for number in [1, *at, *code as usize, (*is_card).into()] {
+                    self.number(number);
+                }
+            }
+            Outcome::Trouble(why) => {
+                self.number(2);
+                self.text(why);
             }
         }
     }
 }
 
-/// Every way to a graphics card that there is here, with its name, and whether its arithmetic follows the standard exactly.
-pub fn cards() -> Vec<(&'static str, bool, Compute)> {
-    let mut all = vec![("this system's", true, Compute::new())];
-    #[cfg(unix)]
-    if let Some(angle) = angle::Angle::new() {
-        // SAFETY: the context stays, and is made current whenever that is asked for.
-        let compute =
-            unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
-        all.push(("OpenGL ES", false, compute));
+/// Reads [`Mail`].
+pub struct Letter<'a>(pub &'a [u8]);
+
+impl Letter<'_> {
+    pub fn number(&mut self) -> usize {
+        let (number, rest) = self.0.split_first_chunk().expect("more numbers");
+        self.0 = rest;
+        u32::from_le_bytes(*number) as usize
     }
-    all.retain_mut(|(name, _, compute)| {
-        let card = compute.card_name();
-        println!("{name}: {card:?} {:?}", compute.reports());
-        card.is_some()
-    });
-    all
+
+    pub fn words(&mut self) -> Vec<u32> {
+        (0..self.number()).map(|_| self.number() as u32).collect()
+    }
+
+    pub fn text(&mut self) -> String {
+        let length = self.number();
+        let (text, rest) = self.0.split_at(length);
+        self.0 = rest;
+        String::from_utf8(text.into()).expect("a text")
+    }
+
+    pub fn shader(&mut self) -> Shader {
+        Shader {
+            wgsl: self.text().into(),
+            pixels: self.text().into(),
+            result: self.number(),
+            lists: (0..self.number())
+                .map(|_| self.number())
+                .collect::<Vec<_>>()
+                .into(),
+            exact: self.number() != 0,
+            ..Shader::none(0)
+        }
+    }
+
+    pub fn order(&mut self) -> Order {
+        let shader = self.shader();
+        let args = (0..self.number()).map(|_| {
+            let width = self.number();
+            ((width > 0).then_some(width), self.words())
+        });
+        Order {
+            shader,
+            args: args.collect(),
+            stops: self.number().checked_sub(1),
+        }
+    }
+
+    pub fn outcome(&mut self) -> Outcome {
+        match self.number() {
+            0 => Outcome::Words(self.words()),
+            1 => Outcome::Stopped(self.number(), self.number() as u32, self.number() != 0),
+            _ => Outcome::Trouble(self.text()),
+        }
+    }
 }

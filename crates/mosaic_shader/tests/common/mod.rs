@@ -1,6 +1,8 @@
 //! Functions with arguments, and what the interpreter gives for them.
 #![allow(dead_code)]
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chrome;
 pub mod entries;
 pub mod pictures;
 pub mod random;

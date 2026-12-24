@@ -41,6 +41,8 @@ mod opengl;
 mod processor;
 #[cfg(test)]
 mod tests;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -221,7 +223,8 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-type Connect = Box<dyn FnMut() -> Result<Box<dyn Card>, String>>;
+/// Finds a card, or gives nothing if that isn't done yet.
+type Connect = Box<dyn FnMut() -> Result<Option<Box<dyn Card>>, String>>;
 
 /// Runs kernels, and knows where they are fast.
 pub struct Compute {
@@ -261,8 +264,10 @@ impl Compute {
             System::HERE,
             Box::new(|| {
                 #[cfg(target_vendor = "apple")]
-                return Ok(Box::new(metal::Metal::new()?));
-                #[cfg(not(target_vendor = "apple"))]
+                return Ok(Some(Box::new(metal::Metal::new()?)));
+                #[cfg(target_arch = "wasm32")]
+                return Ok(web::Web::new()?.map(|card| Box::new(card) as Box<dyn Card>));
+                #[cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))]
                 Err("there is no way to a graphics card".into())
             }),
         )
@@ -293,7 +298,7 @@ impl Compute {
             let mut card = unsafe { opengl::OpenGl::new(&mut context) }?;
             let enter = enter.clone();
             card.enter_with(Box::new(move || enter.borrow_mut()()));
-            Ok(Box::new(card) as Box<dyn Card>)
+            Ok(Some(Box::new(card) as Box<dyn Card>))
         };
         Self::with(System::OpenGl, Box::new(connect))
     }
@@ -347,6 +352,11 @@ impl Compute {
     /// Everything that went wrong with the card since this was asked last, for a log. Nothing here is an error for the program.
     pub fn reports(&mut self) -> Vec<String> {
         std::mem::take(&mut self.reports)
+    }
+
+    /// Whether a graphics card is still being looked for, which takes browsers a moment. Kernels run on the processor until then.
+    pub fn is_looking(&mut self) -> bool {
+        self.latency().is_none() && self.tries > 0
     }
 
     /// The name of the graphics card, if there is one.
@@ -414,10 +424,11 @@ impl Compute {
         job.step(self, false)
     }
 
-    /// Goes on with a job until it is done. Not in browsers, where nothing on the card gets done as long as the program doesn't return.
+    /// Goes on with a job until it is done. Browsers don't have this, because there nothing on the card gets done as long as the program doesn't return.
     ///
     /// # Errors
     /// If the kernel stopped.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(&mut self, mut job: Job) -> Result<Data, Error> {
         self.clean();
         loop {
@@ -438,10 +449,11 @@ impl Compute {
         Ok(data.here().filter(|_| is_here))
     }
 
-    /// The words of a list. Waits until they are here, and so can't be used in browsers.
+    /// The words of a list. Waits until they are here, and so browsers don't have this.
     ///
     /// # Errors
     /// As [`poll_read`](Self::poll_read).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn read(&mut self, data: &Data) -> Result<Rc<[u32]>, Error> {
         self.clean();
         loop {
@@ -479,7 +491,8 @@ impl Compute {
     fn latency(&mut self) -> Option<f64> {
         if self.card.is_none() && self.tries > 0 {
             match (self.connect)() {
-                Ok(card) => {
+                Ok(None) => {}
+                Ok(Some(card)) => {
                     if let Some((name, _)) = self.remembered.take()
                         && name != card.name()
                     {
@@ -642,3 +655,6 @@ fn clock() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_nanos() as f64
 }
+
+#[cfg(target_arch = "wasm32")]
+use web::clock;

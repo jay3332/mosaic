@@ -30,7 +30,7 @@ const ROW: u32 = 2048;
 /// - `wgsl` has the entry point `mo_main`, with the bindings of Metal in group 0.
 /// - `pixels` is GLSL ES 3.00 for the pixels of textures with rows of 2048 items. Each takes as many textures as its words need, with
 ///   four in each, but one or two if that is all. Those of the lists are `mo_t0`, `mo_t1` and so on. Those of the result are painted in the same
-///   order, and then comes one with a word that says why an item stopped.
+///   order, and then comes one with a word that says why an item stopped. The first item has to begin a row.
 ///
 /// With buffers, [groups](Self::group) of items start together, so more may run than there are items. They do nothing.
 #[derive(Clone, Debug)]
@@ -365,7 +365,8 @@ fn pixels(module: &Module, params: &[Param]) -> String {
         out += &format!("  mo_o{i} = uvec4(0u);\n");
     }
     out += &format!(
-        "  mo_why = uvec4(0u);\n  ivec2 mo_at = ivec2(gl_FragCoord.xy);\n  if (uint((mo_at.y * {ROW}) + mo_at.x) >= {}) {{ return; }}\n",
+        "  mo_why = uvec4(0u);\n  ivec2 mo_at = ivec2(gl_FragCoord.xy);\n  if ((uint((mo_at.y * {ROW}) + mo_at.x) - {}) >= {}) {{ return; }}\n",
+        number(0),
         number(1)
     );
     for i in 0..textures {
@@ -376,6 +377,7 @@ fn pixels(module: &Module, params: &[Param]) -> String {
     }
     out += "  if (run.stop != 0u) {\n    mo_why = uvec4(run.stop, 0u, 0u, 0u);\n    return;\n  }\n";
     for (k, word) in words.iter().enumerate() {
+        let word = Language::Glsl.spell(word);
         out += &format!("  mo_o{}.{} = {word};\n", k / 4, channel(k));
     }
     out += "}\n";

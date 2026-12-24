@@ -37,6 +37,8 @@ pub(crate) struct Answer {
 }
 
 /// Items to compute.
+// In browsers, the page knows the shader by its program.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct Run<'a> {
     pub program: Program,
     pub shader: &'a Shader,
@@ -46,6 +48,7 @@ pub(crate) struct Run<'a> {
     pub out: Buffer,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Run<'_> {
     pub fn count(&self) -> usize {
         self.numbers[1] as usize

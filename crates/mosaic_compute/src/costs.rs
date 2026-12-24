@@ -62,12 +62,14 @@ impl Cost {
     pub fn is_for_card(&self, load: &Load, latency: f64, threads: usize) -> bool {
         let back = if load.to_processor > 0 { latency } else { 0.0 };
         let here = self.processor(load.items, threads) + back + load.to_processor as f64 * COPY;
-        let moved = (load.to_card + load.from_card) as f64 * COPY;
+        // The result only starts on its way when it is clear that no item stopped.
+        let trips = if load.from_card > 0 { 2.0 } else { 1.0 };
+        let there = trips * latency + (load.to_card + load.from_card) as f64 * COPY;
         if self.card == 0.0 {
             // One that is only a little faster isn't worth preparing the kernel for it.
-            return here > 3.0 * (latency + moved);
+            return here > 3.0 * there;
         }
-        latency + moved + load.items as f64 * self.card < here
+        there + load.items as f64 * self.card < here
     }
 }
 

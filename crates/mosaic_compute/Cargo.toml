@@ -24,12 +24,18 @@ objc2-metal = { version = "0.2", features = [
     "MTLTypes",
 ] }
 
-[dev-dependencies]
+# The page of the tests only has the runtime.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 mosaic_base.workspace = true
 mosaic_check.workspace = true
 mosaic_interp = { path = "../mosaic_interp" }
 mosaic_ir.workspace = true
 mosaic_shader = { path = "../mosaic_shader" }
+
+# The tests in a browser.
+[[example]]
+name = "web"
+crate-type = ["cdylib"]
 
 [lints]
 workspace = true

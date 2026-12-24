@@ -178,12 +178,12 @@ fn compute(fate: &Rc<Fate>) -> Compute {
         System::HERE,
         Box::new(move || {
             fate.connected.set(fate.connected.get() + 1);
-            Ok(Box::new(Fake {
+            Ok(Some(Box::new(Fake {
                 fate: fate.clone(),
                 lost: false,
                 buffers: Slots::default(),
                 work: Slots::default(),
-            }))
+            })))
         }),
     )
 }

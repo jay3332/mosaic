@@ -235,7 +235,8 @@ impl Job {
             return Ok(false);
         }
         let Some(latency) = all.latency() else {
-            self.card = false;
+            // It may still be found.
+            self.card = all.tries > 0;
             return Ok(false);
         };
         let mut load = Load {
