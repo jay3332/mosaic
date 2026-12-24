@@ -1,0 +1,59 @@
+/// The panel and its text are made and removed in one turn, so neither `mount` nor `appear` runs, and nothing ends.
+component App {
+  state open = false
+  state shy = true
+  Column {
+    Button(on click => open = true) { "open" }
+    Button(on click => shy = false) { "dare" }
+    Button(on click => open = false) { "close" }
+    if open {
+      Text("before", on appear => print("before: appear"), on disappear => print("before: disappear"))
+      Panel(on refused => leave())
+    }
+  }
+  func leave() {
+    if shy { open = false }
+  }
+}
+
+component Panel {
+  event refused()
+  consume clock
+  async computed checked = ask()
+  Text("panel", on appear => print("panel: appear"), on disappear => print("panel: disappear"))
+  mount {
+    defer print("panel: defer")
+    print("panel: mount")
+    await clock.sleep(1s)
+  }
+  async func ask() -> int {
+    print("asks to be closed")
+    refused()
+    return 0
+  }
+}
+
+test "gone before it appears" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "open").click()
+  expect !view.text.contains("panel")
+  print("--")
+  view.find(.button, "dare").click()
+  view.find(.button, "open").click()
+  print("--")
+  view.find(.button, "close").click()
+}
+
+/* log
+asks to be closed
+--
+asks to be closed
+before: appear
+panel: mount
+panel: appear
+--
+panel: defer
+panel: disappear
+before: disappear
+*/

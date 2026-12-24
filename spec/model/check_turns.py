@@ -333,9 +333,16 @@ def tasks_of_the_removed():
         return
         yield
 
+    def both(x):
+        try:
+            yield All(save(x, "one"), save(x, "two"))
+        finally:
+            x.log("both end")
+
     def bye(x):
         x.spawn(note(x))
         x.spawn(save(x, "the draft"))
+        x.spawn(both(x))
         x.use("store").keep("the copy")
 
     store = Comp("store", uses=("clock",), funcs={"keep": lambda x, name: x.spawn(save(x, name)) and None})
@@ -620,6 +627,60 @@ def disappearing_changes_what_comes_later():
         )
     )
     m.run()
+    m.click("close")
+    return m
+
+
+@scenario
+def gone_before_it_appears():
+    """The panel and its text are made and removed in one turn, so neither `mount` nor `appear` runs, and nothing ends."""
+
+    def tell(x):
+        x.log("asks to be closed")
+        x.emit("refused")
+        return 0
+        yield
+
+    def mounted(x):
+        try:
+            x.log("panel: mount")
+            yield x.use("clock").sleep(1000)
+        finally:
+            x.log("panel: defer")
+
+    panel = Comp(
+        "Panel",
+        uses=("clock",),
+        loads={"checked": Load((), tell)},
+        mounts=[mounted],
+        view=[text("panel", appear=logs("panel: appear"), disappear=logs("panel: disappear"))],
+    )
+
+    def refused(x):
+        if x.shy:
+            x.set(open=False)
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"open": False, "shy": True},
+            view=[
+                text("open", click=lambda x: x.set(open=True)),
+                text("dare", click=lambda x: x.set(shy=False)),
+                text("close", click=lambda x: x.set(open=False)),
+                If(lambda x: x.open, [text("before", appear=logs("before: appear"), disappear=logs("before: disappear")), Use(panel, on={"refused": refused})]),
+            ],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.click("open")
+    assert not any("panel" in str(frame) for frame in m.frames)
+    m.trace.append("--")
+    m.click("dare")
+    m.click("open")
+    m.trace.append("--")
     m.click("close")
     return m
 

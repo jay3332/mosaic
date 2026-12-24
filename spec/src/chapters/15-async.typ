@@ -104,7 +104,7 @@ A configuration has for each task $k$ a record $K(k)$ with its owner, its state 
 #algorithm("Start a task", takes: [an owner and a call])[
   + Evaluate the arguments of the call.
   + Make a task with the state _running_, and run the code of the function at once, until it ends or waits.
-  + If it waits now and the owner is removed, cancel it (#rule("T-Late")).
+  + If it waits now, the owner is removed, and the call isn't part of an `await`, cancel it (#rule("T-Late")).
   + Go on with the code that made the call.
 ]
 
@@ -115,7 +115,7 @@ As transitions of the tasks and the ready queue, $conf(K, Q)$:
 #step($conf(K[k |-> ("running", code("await") (k_1, ..., k_n))], Q)$, $conf(K[k |-> ("waiting", ...)], Q)$, name: "T-Await-Wait", when: $op("left")(k) > 0; k "joins " op("for")(k_i) "of each" k_i "that has not ended"$)
 #step($conf(K[k |-> ("running", v)], Q)$, $conf(K[k |-> ("ended", v)], Q dot.c R)$, name: "T-End", when: $R "is the part of " op("for")(k) "whose " op("left") " is now" 0$)
 #step($conf(K, [k] dot.c Q)$, $conf(K[k |-> ("running", (v_1, ..., v_n))], Q)$, name: "T-Resume", when: $"a turn takes" k "from the queue"$)
-#step($conf(K[k |-> ("waiting", ...)], Q)$, $conf(op("cancel")(k, K), Q)$, name: "T-Late", when: $"the owner of" k "is removed"$)
+#step($conf(K[k |-> ("waiting", ...)], Q)$, $conf(op("cancel")(k, K), Q)$, name: "T-Late", when: $"the owner of" k "is removed, and no task awaits its call"$)
 
 In words: a call runs until its first wait before the caller goes on. `await` doesn't wait if everything it needs has ended. When a task ends, those that wait for nothing else go to the end of the ready queue, in the order in which they began to wait. #Sec("execution-turns") says when tasks are taken from the queue.
 
@@ -170,7 +170,7 @@ A task is #term[cancelled] in three cases: its owner is removed, the `watch` or 
 In words: a task is cancelled from the inside out, and only its `defer`s run. Its `await` never gives a value.
 
 - A task is never cancelled while it runs. In the three cases above, the code that runs belongs to no task or to another one. A `watch` can't start again while its own block runs, for example, but only when that block waits.
-- `defer`s can write state and start tasks as usual. If the owner is removed, such a task is cancelled at its first wait.
+- `defer`s can write state and start tasks as usual. If the owner is removed, such a task is cancelled at its first wait, together with all calls that it awaits. In `await (f(), g())`, `g` is still started.
 - A task that isn't awaited by its call but by its name, as `await t`, isn't cancelled with the task that waits for it. It belongs to the instance.
 - A task that waits for a cancelled one waits until it is cancelled itself. This can happen only if a lambda with the name of the task has outlived the owner of the task.
 

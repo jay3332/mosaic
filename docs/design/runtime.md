@@ -53,7 +53,9 @@ turn(cause):
     if nothing was started and nothing changed since: stop
 ```
 
-A handler for one scene event is one turn. Several turns may pass before a **frame**:
+A handler for one scene event is one turn. Turns never nest: what the scene, a timer or the platform reports during a turn is a later turn. Closing a window is a turn of its own, and when the program ends, each window that is left and each service gets one.
+
+Several turns may pass before a **frame**:
 
 ```
 frame(now):
@@ -67,10 +69,12 @@ frame(now):
   paint what changed
 ```
 
+An instance or node that is removed before its `mount` or `appear` ran gets neither, and no `disappear`.
+
 **Tasks.** Calling an async function runs it at once, up to its first wait. `await f()` continues without waiting when `f` finished during the call. `await (f(), g())` starts `f`, then `g`, and continues when both are done. When a task finishes, whoever
 awaits it goes to the end of the ready queue. A call that is not awaited, and `spawn`, start a task owned by the current instance.
 
-**Cancelling** a waiting task: the innermost awaited call first: its pending timer or operation is dropped, its `defer`s run (last first), and so on outward. Nothing else in it runs again. Cancelling never touches a running task, because it only happens while a watch or async cell restarts, on
+**Cancelling** a waiting task: the innermost awaited call first: its pending timer or operation is dropped, its `defer`s run (last first), and so on outward. Nothing else in it runs again. A task that starts when its owner is already removed runs to its first wait and is then cancelled, with all calls that it awaits. Cancelling never touches a running task, because it only happens while a watch or async cell restarts, on
 `reload()`, and while views are removed.
 
 **The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
@@ -85,6 +89,7 @@ After state changed, the program brings the screen up to date by re-running exac
 - `if`, `match`: when the chosen branch or arm stays the same, its bound cells are set and its contents update. Otherwise the old block instance is removed and then a new one is made in its place.
 - `for`: items are matched to existing block instances by key (the key and how many equal keys came before it), or by position without a key. Unmatched old ones are removed, new ones are made, and nodes are moved with the fewest moves that is easy to find. Kept ones update.
 - `Slot`: a view value is a block and the instance it belongs to, with arguments; or a component use; or text. When block and owner stay the same, the arguments are set. Otherwise it is replaced.
+- Cells and computed values of a removed instance keep working for functions that still hold them, but nothing reacts to them any more, and events that it sends do nothing.
 - Two backends may differ in how often they evaluate pure code, never in what they show or in the order of effects.
 
 ## 5 Styles

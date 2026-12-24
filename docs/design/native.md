@@ -19,6 +19,7 @@ Every platform has a C compiler that produces excellent code, C libraries are ca
 - **Who owns what.** Arguments are borrowed, or *given* where the function keeps them (`push`, `set`, `concat`), results are owned, and a value is given away at its last use instead of being copied and released. Changing a list whose count is 1 happens in place.
 - **Circles.** Functions and views kept in cells can form circles through the frame they belong to. Counting never frees those, so a small collector looks through frames that were removed. The compiler writes a `visit` function for the kinds of frame that need it.
 - **Order.** C leaves the order of arguments open, and compilers differ. Where more than one part of an expression can have an effect or stop the program, all but the last go into temporaries first.
+- **Assignments.** For `xs[i].name = e`: first the indexes, then with an operator the old value, then `e`, and only then the path is followed, in the value as it is by then. All generated code does it in this order, or programs would differ from the interpreter.
 - `list.map(f)`, `filter`, `for` over a range and similar are inlined with their closures, so they cost the same as a loop.
 - Integer arithmetic uses the compiler's overflow builtins. A check is left out where ranges prove it can't fail. That helps most when a loop has no check left at all, because every check is an exit that keeps the C compiler from using vectors. So the optimizer works on loops: it reads list pointers and counts once before the loop, and looks for proofs that cover all of its accesses.
 - Everything generic is specialized; functions with equal machine representation after specialization are shared when optimizing for size.
@@ -33,7 +34,7 @@ Every platform has a C compiler that produces excellent code, C libraries are ca
 ## The runtime library
 
 There are two parts. The **core** is C (`crates/mosaic_c/runtime`): strings, collections, tasks, turns and updates, most of it in headers so that the compiler can inline it. `mosaic_rt` is Rust: scene, layout, text, painting, platform services, Unicode and colors. `mosaic.h` is written by hand and is the contract between them;
-the numbers of properties and events in `abi.h` are generated from `mosaic_abi`. What a generated program frees, the library allocates with `mos_alloc`. [The README of the core](../../crates/mosaic_c/runtime/README.md) has every rule for generated code.
+the numbers of properties and events in `abi.h` are generated from `mosaic_abi`. What a generated program frees, the library allocates with `mos_alloc`. JSON is checked as a whole first and then read by typed functions, which the compiler generates from the type. WebAssembly is linked with `--stack-first`, so that recursion that is too deep stops the program instead of writing over its data. [The README of the core](../../crates/mosaic_c/runtime/README.md) has every rule for generated code.
 
 Both are built per target and per goal:
 

@@ -13,6 +13,7 @@ component Editor {
     on disappear {
       note()
       save("the draft")
+      both()
       store.keep("the copy")
     },
   ) { "editor" }
@@ -23,6 +24,10 @@ component Editor {
     defer print("$name ends")
     await clock.sleep(100ms)
     print("$name is saved")
+  }
+  async func both() needs { clock } {
+    defer print("both end")
+    await (save("one"), save("two"))
   }
 }
 
@@ -48,6 +53,11 @@ test "a component starts tasks while it is removed" {
 noted
 the draft starts
 the draft ends
+one starts
+two starts
+two ends
+one ends
+both end
 the copy starts
 the copy is saved
 the copy ends

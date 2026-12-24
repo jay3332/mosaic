@@ -15,6 +15,8 @@ static void say(const char *format, ...) {
 static mos_style plain;
 static mos_node box_new(mos_node parent, mos_node before) { return mos_node_new(parent, before, MOS_NODE_BOX, &plain); }
 
+static mos_frame *main_frame; // of the program that runs
+
 // What a click on the n-th button does.
 static mos_node buttons[4];
 static mos_handler handlers[4];
@@ -545,10 +547,25 @@ typedef struct G_App {
   bool open;
   E_App *editor;
 } G_App;
+typedef struct G_both { mos_task task; } G_both;
+static bool G_both_run(mos_task *task) {
+  if (task->state == 0) {
+    mos_wait_start(task, 1);
+    mos_wait_for(task, 0, 0, nap_new("one", " starts", " ends", " is saved", 100));
+    mos_wait_for(task, 1, 0, nap_new("two", " starts", " ends", " is saved", 100));
+    if (task->waiting) return false;
+  }
+  say("both end");
+  return true;
+}
+static void G_both_cancel(mos_task *task) { MOS_UNUSED(task), say("both end"); }
+static const mos_task_kind G_both_kind = {sizeof(G_both), 0, 0, G_both_run, G_both_cancel, NULL};
 static void G_Editor_disappear(mos_frame *f) {
   E_App *self = (E_App *)f;
   say("noted");
   mos_task_own(&self->inst, nap_new("the draft", " starts", " ends", " is saved", 100));
+  G_both both = {.task = {.kind = &G_both_kind}};
+  mos_task_own(&self->inst, mos_task_go(&both.task));
   mos_task_own(&self->store->inst, nap_new("the copy", " starts", " ends", " is saved", 100));
 }
 static const mos_kind G_Editor_kind = {.size = sizeof(E_App), .disappear = G_Editor_disappear, .drop = E_drop};
@@ -1897,6 +1914,87 @@ static mos_frame *AA_open(mos_node parent) {
   return f;
 }
 
+// gone_before_it_appears ----------------------------------------------------------------------------------------------
+
+typedef struct AB_App {
+  mos_inst inst;
+  bool open, shy;
+  mos_node before;
+  mos_frame *before_wait;
+  mos_frame *panel;
+} AB_App;
+typedef struct AB_mount { mos_task task; } AB_mount;
+static bool AB_mount_run(mos_task *task) {
+  if (task->state == 0) {
+    say("panel: mount");
+    mos_wait_start(task, 1);
+    mos_wait_for(task, 0, 0, mos_sleep(1000));
+    return false;
+  }
+  say("panel: defer");
+  return true;
+}
+static void AB_mount_cancel(mos_task *task) { MOS_UNUSED(task), say("panel: defer"); }
+static const mos_task_kind AB_mount_kind = {sizeof(AB_mount), 0, 0, AB_mount_run, AB_mount_cancel, NULL};
+static void AB_Panel_mounted(mos_frame *f) {
+  AB_mount one = {.task = {.kind = &AB_mount_kind}};
+  mos_task_own((mos_inst *)f, mos_task_go(&one.task));
+}
+static bool AB_Panel_appear(void *cx, const void *data) { return MOS_UNUSED(cx), MOS_UNUSED(data), say("panel: appear"), true; }
+static bool AB_before_appear(void *cx, const void *data) { return MOS_UNUSED(cx), MOS_UNUSED(data), say("before: appear"), true; }
+static void AB_Panel_disappear(mos_frame *f) { MOS_UNUSED(f), say("panel: disappear"); }
+static const mos_kind AB_Panel_kind = {.size = sizeof(mos_inst), .mounted = AB_Panel_mounted, .disappear = AB_Panel_disappear};
+static mos_frame *AB_Panel_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node before) {
+  mos_inst *self = mos_frame_new(&AB_Panel_kind, MOS_FRAME_INST, up, pos, parent);
+  AB_App *app = (AB_App *)up;
+  say("asks to be closed"); // `ask`, which ends at once
+  if (app->shy) app->open = false, mos_changed(&app->inst, 1, 0);
+  self->frame.root = box_new(parent, before);
+  mos_appear(&self->frame, 0, AB_Panel_appear, &self->frame, NULL);
+  return &self->frame;
+}
+static void AB_App_close(AB_App *self, bool nodes) {
+  if (!self->before) return;
+  mos_frame_remove(self->panel, nodes), self->panel = NULL;
+  if (nodes) mos_node_remove(self->before);
+  self->before = 0;
+  if (mos_appeared(&self->before_wait)) say("before: disappear");
+}
+static void AB_App_update(mos_frame *f, uint32_t dirty) {
+  AB_App *self = (AB_App *)f;
+  if (!(dirty & 1)) return;
+  if (!self->open) AB_App_close(self, true);
+  if (self->open && !self->before) {
+    self->before = box_new(f->root, 0);
+    mos_appear(f, 3, AB_before_appear, f, &self->before_wait);
+    self->panel = AB_Panel_new(f, 4, f->root, 0);
+  }
+}
+static void AB_App_remove(mos_frame *f) { AB_App_close((AB_App *)f, false); }
+static const mos_kind AB_App_kind = {.size = sizeof(AB_App), .update = AB_App_update, .remove = AB_App_remove};
+static bool AB_open_it(void *cx, const void *data) { return MOS_UNUSED(data), ((AB_App *)cx)->open = true, mos_changed(cx, 1, 0), true; }
+static bool AB_dare(void *cx, const void *data) { return MOS_UNUSED(data), ((AB_App *)cx)->shy = false, true; }
+static bool AB_close(void *cx, const void *data) { return MOS_UNUSED(data), ((AB_App *)cx)->open = false, mos_changed(cx, 1, 0), true; }
+static mos_frame *AB_open(mos_node parent) {
+  AB_App *self = mos_frame_new(&AB_App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  mos_frame *f = &self->inst.frame;
+  self->shy = true;
+  f->root = box_new(parent, 0);
+  button_new(f->root, AB_open_it, self), button_new(f->root, AB_dare, self), button_new(f->root, AB_close, self);
+  AB_App_update(f, UINT32_MAX);
+  return f;
+}
+static void AB_test(void) {
+  AB_App *self = (AB_App *)main_frame;
+  click(0);
+  CHECK(!self->before && !self->panel, "the panel is still there");
+  fake_layout();
+  say("--");
+  click(1), click(0), fake_layout();
+  say("--");
+  click(2);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 static const struct {
@@ -1916,6 +2014,7 @@ static const struct {
   {"load_that_counts_its_runs", V0_open, V0_test}, {"load_that_never_waits", V1_open, V1_test}, {"reload_in_a_defer", V2_open, V2_test},
   {"mount_changes_state", W_open, NULL}, {"services_around_services", X_open, B_test}, {"replaced_services_see_each_other", Y_open, Y_test},
   {"sizes_that_never_settle", Z_open, Z_test}, {"sizes_that_depend_on_sizes", AA_open, B_test},
+  {"gone_before_it_appears", AB_open, AB_test},
 };
 
 int main(int argc, char **argv) {
@@ -1929,11 +2028,11 @@ int main(int argc, char **argv) {
   mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1};
   static const mos_surroundings around = {800, 600, false, false, false, 0};
   mos_start(&app);
-  mos_frame *main = mos_window_open(0, fake_window(), &around);
+  main_frame = mos_window_open(0, fake_window(), &around);
   mos_settle();
   fake_layout();
   if (programs[number].test) programs[number].test();
-  mos_window_closed(main);
+  mos_window_closed(main_frame);
   mos_end();
   NO_BLOCKS_LEFT();
   return 0;

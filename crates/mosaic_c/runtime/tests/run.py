@@ -68,8 +68,10 @@ def builds(scratch):
 
 
 def call(command, build, stdin=b"", timeout=1800):
-    done = subprocess.run(command, input=stdin, capture_output=True, env=build.env, timeout=timeout)
-    return done.returncode, done.stdout.replace(b"\r\n", b"\n").decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as errors:  # not pipes, which services of Wine can keep open for longer
+        code = subprocess.run(command, input=stdin, stdout=out, stderr=errors, env=build.env, timeout=timeout).returncode
+        out.seek(0), errors.seek(0)
+        return code, out.read().replace(b"\r\n", b"\n").decode("utf-8", "replace"), errors.read().decode("utf-8", "replace")
 
 
 def compile_one(build, source, out, link):

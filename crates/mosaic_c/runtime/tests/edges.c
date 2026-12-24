@@ -89,9 +89,15 @@ WIDE(u64, uint64_t, UINT64_C(0), UINT64_MAX, 64, NEVER)
 
 #if defined(__SIZEOF_INT128__)
 typedef __int128 exact;
+typedef unsigned __int128 bits_of_exact;
+#define LARGEST_EXACT (((exact)1 << 126) - 1 + ((exact)1 << 126))
 #else
 typedef int64_t exact;
+typedef uint64_t bits_of_exact;
+#define LARGEST_EXACT INT64_MAX
 #endif
+// Without a check of its own: clang needs a function for one that many Linux systems for ARM don't have.
+static exact product(exact a, exact b) { return (exact)((bits_of_exact)a * (bits_of_exact)b); }
 #define WHOLE(S, T, Least, Greatest, Bits) \
   static void whole_##S(T a, T b) { \
     exact x = a, y = b, r; \
@@ -101,7 +107,8 @@ typedef int64_t exact;
     r = x - y; \
     if (r < (exact)(Least) || r > (exact)(Greatest)) STOPS("int.overflow", mos_sub_##S(a, b, 0)); \
     else CHECK(mos_sub_##S(a, b, 0) == r, "%lld - %lld", (long long)a, (long long)b); \
-    bool fits = !__builtin_mul_overflow(x, y, &r); \
+    bool fits = x <= 0 || y <= 0 || x <= LARGEST_EXACT / y; /* only two numbers above 0 can have a product that is too large */ \
+    r = product(x, y); \
     if (!fits || r < (exact)(Least) || r > (exact)(Greatest)) STOPS("int.overflow", mos_mul_##S(a, b, 0)); \
     else CHECK(mos_mul_##S(a, b, 0) == r, "%lld * %lld", (long long)a, (long long)b); \
     if (-x < (exact)(Least) || -x > (exact)(Greatest)) STOPS("int.overflow", mos_neg_##S(a, 0)); \
@@ -119,7 +126,7 @@ typedef int64_t exact;
       STOPS("int.shift", mos_shl_##S(a, by, 0)); \
       STOPS("int.shift", mos_shr_##S(a, by, 0)); \
     } else { \
-      exact size = (exact)1 << by, down = x / size - (x % size < 0), up = x * size, range = (exact)1 << Bits; \
+      exact size = (exact)1 << by, down = x / size - (x % size < 0), up = product(x, size), range = (exact)1 << Bits; \
       up = ((up % range) + range) % range; \
       if (up > (exact)(Greatest)) up -= range; \
       CHECK(mos_shr_##S(a, by, 0) == down, "%lld >> %d", (long long)a, by); \

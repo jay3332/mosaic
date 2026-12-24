@@ -564,10 +564,10 @@ static void errors_say_where(void) {
 static void deep_values(void) {
   // Each has an object and a list.
   static char text[499 * 11 + 11 + 11 + 1], deeper[sizeof text + 1000];
-  char *p = text;
-  for (int i = 0; i < 499; i++) p += sprintf(p, "{\"kids\":[");
-  p += sprintf(p, "{\"kids\":[]}");
-  for (int i = 0; i < 499; i++) p += sprintf(p, "]}");
+  char *p = text, *end = text + sizeof text;
+  for (int i = 0; i < 499; i++) p += snprintf(p, (size_t)(end - p), "{\"kids\":[");
+  p += snprintf(p, (size_t)(end - p), "{\"kids\":[]}");
+  for (int i = 0; i < 499; i++) p += snprintf(p, (size_t)(end - p), "]}");
   reads("Tree", text, text);
   snprintf(deeper, sizeof deeper, "{\"kids\":[%s]}", text);
   fails("Tree", deeper, "lists and objects are nested too deep", "");

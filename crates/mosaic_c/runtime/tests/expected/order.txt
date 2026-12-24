@@ -89,6 +89,11 @@ tasks_of_the_removed
 noted
 the draft starts
 the draft ends
+one starts
+two starts
+two ends
+one ends
+both end
 the copy starts
 the copy is saved
 the copy ends
@@ -243,3 +248,15 @@ c is 480 wide
 d is 460 wide
 c is 460 wide
 d is 420 wide
+# 33
+gone_before_it_appears
+asks to be closed
+--
+asks to be closed
+before: appear
+panel: mount
+panel: appear
+--
+panel: defer
+panel: disappear
+before: disappear

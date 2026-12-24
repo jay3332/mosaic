@@ -107,9 +107,9 @@ Compressed with brotli. The first four are the examples of the runtime, written 
 | Hello world | none | 0.4 kB |
 | Counter | 570 bytes | 1.0 kB |
 | A list of rows that are made, changed, swapped and removed | 2.4 kB | 0.6 kB |
-| To-do list with storage | 10.2 kB | 2.0 kB |
-| Every part of the runtime together | 19.8 kB | |
-| … without canvas and the library functions for numbers, text, values, colors and JSON | 15.2 kB | |
+| To-do list with storage | 10.5 kB | 2.0 kB |
+| Every part of the runtime together | 20.5 kB | |
+| … without canvas and the library functions for numbers, text, values, colors and JSON | 15.3 kB | |
 
 Output is written without spaces and with short names by the compiler itself. `--dev` writes readable code with source maps to `.mos` files. No npm package or other tool is needed to build.
 

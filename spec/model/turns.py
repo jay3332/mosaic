@@ -583,7 +583,7 @@ class Machine:
                 r.apply(self.evaluate(r))
                 n.reactions.append(r)
             n.contents = self.make_all(decl.children, frame, scope)
-            if "appear" in decl.on:
+            if "appear" in decl.on or "disappear" in decl.on:
                 self.fresh.append(n)
             return n
         if isinstance(decl, Use):
@@ -715,7 +715,7 @@ class Machine:
             self.cancel(x.tasks[-1])
         for n in reversed(list(self.nodes_in(x))):  # 3
             n.gone = True
-            if "disappear" in n.decl.on:
+            if "disappear" in n.decl.on and n not in self.fresh:
                 self.call(X(self, n.frame), n.decl.on["disappear"])
         for t in reversed(x.finished_mounts if is_instance else []):  # 4
             self.run_kept(t)
@@ -886,7 +886,7 @@ class Machine:
                 self.frames.append(self.painted)
                 return
             rounds += 1
-            if rounds > ROUNDS:
+            if rounds == ROUNDS:
                 self.stop("turn.endless")
 
     def stop(self, code):
@@ -958,7 +958,7 @@ class Machine:
             if isinstance(x, Instance):
                 for body in x.comp.mounts:
                     self.start(x, as_async(body, X(self, x)), mount=True)
-            else:
+            elif "appear" in x.decl.on:
                 self.call(X(self, x.frame), x.decl.on["appear"])
 
     def all_in_order(self, x):

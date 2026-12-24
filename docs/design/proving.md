@@ -114,7 +114,7 @@ The graph is also a tool: `mosaic explore --states C` draws it, and `mosaic tree
 
 ## Refinement types
 
-Obligations `value ∈ type` come from the checker with the facts of the path (conditions, loop bounds, types). The checker's own interval analysis settles most. What it can't, it hands over here as a formula. The answer *refuted* shows the smallest values for the local variables, without a replay, worded as "if `x` is 101 here".
+Obligations `value ∈ type` come from the checker with the facts of the path (conditions, loop bounds, types). The checker's own interval analysis settles most. What it can't, it hands over here as a formula. The answer *refuted* shows the smallest values for the local variables, after running the code before that place and the condition on them, worded as "if `x` is 101 here".
 
 ## Kernels
 
