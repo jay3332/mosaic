@@ -1,4 +1,5 @@
-"""Prints small copies of pictures as text, so that they are in the log of a machine far away, and makes PNGs of the simple formats that tests write.
+"""Prints small copies of pictures as text, and the ends of logs, so that they are in the log of a machine far away. Makes PNGs of the simple formats
+that tests write.
 
     python3 tools/show.py folder            # on that machine; needs Pillow
     python3 tools/show.py --read log folder  # here: puts the pictures of a log into a folder
@@ -12,12 +13,16 @@ import sys
 
 MARK = "=== picture"
 WIDTH = 120
+LINES = 60
 
 
 def show(folder):
     from PIL import Image
 
     for path in sorted(pathlib.Path(folder).rglob("*")):
+        if path.suffix == ".log":
+            lines = path.read_text(errors="replace").splitlines()
+            print(f"=== {path.name}, {len(lines)} lines", *lines[-LINES:], sep="\n")
         if path.suffix not in (".png", ".ppm", ".bmp") or not path.stat().st_size:
             continue
         try:

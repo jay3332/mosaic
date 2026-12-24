@@ -17,12 +17,29 @@ clang=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/"$arch"-linux-android23-clang)
 rustup target add "$arch-linux-android"
 name=$(echo "$arch" | tr a-z A-Z)
 export "CARGO_TARGET_${name}_LINUX_ANDROID_LINKER=$clang"
-cargo rustc -p mosaic_shell --example probe --target "$arch-linux-android" --crate-type cdylib
-
 work=$out/apk
 abi=${arch/aarch64/arm64-v8a}
-rm -rf "$work" && mkdir -p "$work/classes" "$work/lib/$abi"
-cp "${CARGO_TARGET_DIR:-target}/$arch-linux-android/debug/examples/libprobe.so" "$work/lib/$abi/"
+rm -rf "$work" && mkdir -p "$work/classes" "$work/lib/$abi" "$work/crate"
+# Examples are programs, and Android wants a library. This is also what a program of somebody else looks like.
+cat > "$work/crate/Cargo.toml" <<TOML
+[package]
+name = "probe"
+version = "0.0.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib"]
+path = "$PWD/crates/mosaic_shell/examples/probe.rs"
+[features]
+default = ["accessibility"]
+accessibility = []
+[dependencies]
+mosaic_shell.path = "$PWD/crates/mosaic_shell"
+accesskit = { version = "0.25", default-features = false }
+[workspace]
+TOML
+cp Cargo.lock "$work/crate/"
+cargo build --manifest-path "$work/crate/Cargo.toml" --target "$arch-linux-android" --target-dir "${CARGO_TARGET_DIR:-target}/phone"
+cp "${CARGO_TARGET_DIR:-target}/phone/$arch-linux-android/debug/libprobe.so" "$work/lib/$abi/"
 cat > "$work/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mosaic.probe" android:versionCode="1" android:versionName="1.0">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />

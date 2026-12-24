@@ -294,9 +294,10 @@ fn two_windows_and_animation() {
             .filter(|l| l.starts_with(window))
             .map(|l| l.split("time=").nth(1).unwrap().parse().unwrap())
             .collect();
-        // 60 a second, no more, and each for a later picture.
-        let span = times[times.len() - 1] - times[0];
-        let rate = (times.len() - 1) as f64 / span * 1000.0;
+        // 60 a second, no more, and each for a later picture. The first ones come sooner, because a new window doesn't wait for the display.
+        let steady = &times[3..];
+        let span = steady[steady.len() - 1] - steady[0];
+        let rate = (steady.len() - 1) as f64 / span * 1000.0;
         assert!((40.0..63.0).contains(&rate), "{rate} frames per second");
         // The first one is a guess, because the display hasn't told its rhythm yet, so only the others are a period apart.
         assert!(times[1] > times[0], "{times:?}");
