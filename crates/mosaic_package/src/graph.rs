@@ -253,9 +253,21 @@ impl Finding<'_> {
         if now.as_ref() == Some(&text) {
             return;
         }
-        // If it is a link, what it leads to is written.
+        // If it is a link, what it leads to is written. Links come with projects of strangers, and nobody expects that
+        // looking at one changes a file somewhere else.
         let place = canonical(&self.lock_place).unwrap_or_else(|_| self.lock_place.clone());
-        if let Err(error) = files::change(&place, now.as_deref(), &text) {
+        let folder = self
+            .lock_place
+            .parent()
+            .and_then(|folder| canonical(folder).ok());
+        let written = if folder.is_none_or(|folder| place.starts_with(folder)) {
+            files::change(&place, now.as_deref(), &text).map(drop)
+        } else {
+            Err(io::Error::other(
+                "it is a link that leads out of the package",
+            ))
+        };
+        if let Err(error) = written {
             let message = format!("`mosaic.lock` can't be written: {error}");
             self.about_lock(Severity::Warning, message);
         }

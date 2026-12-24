@@ -216,3 +216,38 @@ fn what_others_write_meanwhile() {
     assert_eq!(folder.check().diagnostics, []);
     assert_eq!(folder.lock(), lock);
 }
+
+/// `git clone` brings links along. One to a file that a shell reads would be written by a check.
+#[test]
+#[cfg(unix)]
+fn a_lock_that_leads_somewhere_else() {
+    use std::os::unix::fs::symlink;
+    let folder = Folder::new("leads");
+    folder.release("charts", "1.0.0", "");
+    let charts = folder.url("charts");
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1.0\" }}\n"
+    ));
+    let lock = folder.at("app/mosaic.lock");
+    folder.write("home/.bashrc", "");
+    symlink("../home/.bashrc", &lock).unwrap();
+    let found = folder.check();
+    let expected = "`mosaic.lock` can't be written: it is a link that leads out of the package";
+    assert_eq!(messages(&found), [expected]);
+    assert_eq!(fs::read(folder.at("home/.bashrc")).unwrap(), b"");
+    assert!(lock.is_symlink());
+
+    // One inside of the package is as good as a file.
+    fs::remove_file(&lock).unwrap();
+    folder.write("app/locks/mosaic.lock", "");
+    symlink("locks/mosaic.lock", &lock).unwrap();
+    assert_eq!(folder.check().diagnostics, []);
+    assert!(folder.lock().contains("[[package]]"));
+    assert!(lock.is_symlink());
+
+    // Neither of these ever ends.
+    fs::remove_file(&lock).unwrap();
+    symlink("/dev/zero", &lock).unwrap();
+    let expected = "`mosaic.lock` can't be read: it isn't a file";
+    assert_eq!(messages(&folder.check()), [expected]);
+}
