@@ -550,9 +550,7 @@ impl Screen {
                 self.send_row(y, left, right, &look, &mut pictures);
             }
         }
-        for row in &mut self.dirty {
-            *row = (self.back.width, 0);
-        }
+        self.dirty.fill((self.back.width, 0));
         self.place_pictures(&pictures);
     }
 
