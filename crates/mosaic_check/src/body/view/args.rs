@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
@@ -316,6 +317,13 @@ impl<'a> Body<'_, 'a> {
         // What is close to a property of the component itself is meant more likely than what the name says elsewhere.
         let close = similar(text, free.clone());
         if close.is_none()
+            && text == "weight"
+            && let Some(diagnostic) = self.weight(&diagnostic, sig, name, args)
+        {
+            self.report(diagnostic);
+            return;
+        }
+        if close.is_none()
             && let Some(found) = foreign(text, Place::Argument)
         {
             if found.same && has(found.write) {
@@ -356,6 +364,56 @@ impl<'a> Body<'_, 'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// `Text("a", weight: .bold)`, which is a part of the font. In a layout, it is a share of the space.
+    fn weight(
+        &self,
+        diagnostic: &Diagnostic,
+        sig: &ViewSig,
+        name: Ident,
+        args: &[ast::Arg],
+    ) -> Option<Diagnostic> {
+        let is_text = matches!(
+            sig.target,
+            ViewTarget::Node(NodeKind::Text | NodeKind::TextInput)
+        );
+        let named = |wanted: &dyn Fn(Ident) -> bool| {
+            args.iter().find_map(|arg| match &arg.kind {
+                ArgKind::Value {
+                    name: Some(n),
+                    value,
+                    ..
+                } if wanted(*n) => Some((arg.span, self.c.text(value.span))),
+                _ => None,
+            })
+        };
+        let weight = named(&|n| n.span == name.span);
+        let made = weight.and_then(|(_, text)| {
+            let number = text.parse::<u32>().ok().filter(|n| (100..=900).contains(n));
+            match number {
+                Some(n) => Some(format!("with(weight: {n})")),
+                None => ["bold", "semibold", "medium"]
+                    .into_iter()
+                    .find(|known| text.strip_prefix('.') == Some(known))
+                    .map(str::to_owned),
+            }
+        });
+        if !is_text && made.is_none() {
+            return None;
+        }
+        let font = named(&|n| n.name == "font");
+        let base = font.map_or("font.body", |(_, text)| text);
+        let shown = format!("font: {base}.{}", made.as_deref().unwrap_or("bold"));
+        let diagnostic = diagnostic
+            .clone()
+            .note(format!("it is a part of the font: `{shown}`"));
+        Some(match (weight, made, font) {
+            (Some((at, _)), Some(_), None) => {
+                diagnostic.fix(FixStatus::Likely, format!("write `{shown}`"), at, shown)
+            }
+            _ => diagnostic,
+        })
     }
 
     /// How to do what `Dialog(open: is_open)` means.

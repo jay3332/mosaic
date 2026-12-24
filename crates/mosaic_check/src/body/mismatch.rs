@@ -201,6 +201,10 @@ impl<'a> Body<'_, 'a> {
         let digits = text.trim_start_matches('-').replace('_', "");
         let is_literal =
             digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();
+        let diagnostic = match self.with_look(diagnostic, base, target, span) {
+            Ok(done) => return done,
+            Err(diagnostic) => diagnostic,
+        };
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
             (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
                 let whole = text.split('.').next().unwrap_or_default().to_string();

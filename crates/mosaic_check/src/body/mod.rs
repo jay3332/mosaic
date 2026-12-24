@@ -22,6 +22,7 @@ mod infer;
 mod instance;
 mod items;
 mod lambda;
+mod looks;
 mod members;
 mod mismatch;
 mod names;
