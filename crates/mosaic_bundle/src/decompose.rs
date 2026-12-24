@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-/// Made by `tools/decompose.py`.
+/// Made by `tools/decompose.py` from the Unicode Character Database, whose license is in `LICENSE-UNICODE`.
 const TABLE: &str = include_str!("decompose.txt");
 
 type Table = BTreeMap<char, &'static str>;

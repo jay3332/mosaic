@@ -126,7 +126,7 @@ pub(crate) fn program(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> O
     let room = size.next_multiple_of(16);
     put32(&mut data, command + 8, start as u32);
     put32(&mut data, command + 12, room as u32);
-    let link_size = (start + room) as u64 - u64_at(&data, link + 40)?;
+    let link_size = ((start + room) as u64).checked_sub(u64_at(&data, link + 40)?)?;
     put64(&mut data, link + 48, link_size);
     put64(&mut data, link + 32, link_size.next_multiple_of(0x4000));
 

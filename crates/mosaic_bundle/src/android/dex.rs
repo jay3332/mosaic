@@ -117,7 +117,10 @@ pub(super) fn run(command: &mut Command, tool: &str, install: &str) -> Result<()
             install: java(),
         });
     }
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    // Java's own warnings and the lines of a stack say nothing about what went wrong.
+    let noise =
+        |l: &str| l.trim().is_empty() || l.starts_with("WARNING: ") || l.starts_with("\tat ");
+    let lines: Vec<&str> = text.lines().filter(|l| !noise(l)).collect();
     Err(Error::Tool {
         tool: tool.to_owned(),
         message: lines[..lines.len().min(8)].join("\n"),

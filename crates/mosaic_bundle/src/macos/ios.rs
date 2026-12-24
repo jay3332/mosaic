@@ -202,6 +202,7 @@ fn project(app: &App, platforms: &[&str], (major, minor): (u32, u32), has_icon: 
 			name = Release;
 			buildSettings = {{
 				IPHONEOS_DEPLOYMENT_TARGET = {major}.{minor};
+				ALWAYS_SEARCH_USER_PATHS = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = {platforms};
 				TARGETED_DEVICE_FAMILY = "1,2";
