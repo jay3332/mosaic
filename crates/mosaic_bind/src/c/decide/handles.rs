@@ -481,7 +481,9 @@ impl<'h> Decide<'h> {
             return (found.map(|func| func.name), Vec::new());
         }
         // Each function that ends something and takes this handle, with how good its name is.
-        let mut fits: Vec<(usize, usize, &Known<'h>)> = Vec::new();
+        let mut fits: Vec<(usize, bool, usize, &Known<'h>)> = Vec::new();
+        let plain = |name: &str| name.replace('_', "").to_lowercase();
+        let plain_name = plain(name);
         let mut others: Vec<&Known<'h>> = Vec::new();
         for known in self.touching(key) {
             let func = known.func;
@@ -507,7 +509,9 @@ impl<'h> Decide<'h> {
                 } else {
                     2 + word
                 };
-                fits.push((word, func.name.len(), known));
+                // `ASN1_TIME` and `ASN1_STRING` are one type, and each has a function.
+                let is_other = !plain(func.name).contains(&plain_name);
+                fits.push((word, is_other, func.name.len(), known));
             } else if direct && func.sig.params.len() < 4 && word < FREEING || !direct && place() {
                 others.push(known);
             }
@@ -517,11 +521,11 @@ impl<'h> Decide<'h> {
         if let Some(name) =
             ended_by.and_then(|name| fits.iter().find(|(.., it)| it.func.name == name))
         {
-            return (Some(name.2.func.name), Vec::new());
+            return (Some(name.3.func.name), Vec::new());
         }
         let best = fits
             .iter()
-            .min_by_key(|(word, len, _)| (*word, *len))
+            .min_by_key(|(word, is_other, len, _)| (*word, *is_other, *len))
             .map(|(.., it)| it.func.name);
         let makes = |it: &&Known<'h>| has_word(&it.words, MAKING) && !has_word(&it.words, FINDING);
         if let Some(best) = best {
@@ -725,7 +729,11 @@ impl<'h> Decide<'h> {
                 .unwrap_or(&name)
                 .to_owned()
         };
-        if rest(known.func.name, word) == rest(close, best) {
+        // `BN_clear_free`, and `ASN1_INTEGER_free` for what is also an `ASN1_STRING`.
+        let is_last = words.last().is_some_and(|last| last == ENDING[word]);
+        let gives_nothing = *self.tree.bare(&known.func.sig.result).kind == Kind::Void;
+        let is_same = is_last && word < FREEING && gives_nothing;
+        if is_same || rest(known.func.name, word) == rest(close, best) {
             return Err("ends a handle that Mosaic closes by itself".to_owned());
         }
         // `sqlite3_db_release_memory` and `SDL_DestroyWindowSurface` end something else.
