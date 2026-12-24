@@ -216,8 +216,12 @@ impl Job {
         }
         match self.len - 1 - i {
             after @ 0..2 => {
-                u[3][if after == 1 { 2 } else { 3 }] = 1.0;
-                weigh(self.sigma, &mut u[4..]);
+                let axis = 1 - after;
+                u[3][2 + axis] = 1.0;
+                // Mirrored at such edges, pixels are still next to each other.
+                let is_even = |edge: f32| (edge * 2.0).fract() == 0.0;
+                let in_pairs = is_even(u[2][axis]) && is_even(u[2][axis + 2]);
+                weigh(self.sigma, in_pairs, &mut u[4..]);
             }
             _ => u[3][1] = k * 0.5,
         }
@@ -240,9 +244,9 @@ pub(crate) fn limits(r: &IRect) -> [f32; 4] {
     [left + 0.5, top + 0.5, right - 0.5, bottom - 0.5]
 }
 
-/// The number of weights and the first weight, and then distances and weights. All but the first stand for two pixels
-/// next to each other, between which the texture is read.
-fn weigh(sigma: f32, out: &mut [[f32; 4]]) {
+/// The number of weights and the first weight, and then distances and weights. In pairs, all but the first stand for two
+/// pixels next to each other, between which the texture is read.
+fn weigh(sigma: f32, in_pairs: bool, out: &mut [[f32; 4]]) {
     let reach = (sigma * 3.0).ceil() as i32;
     let weight = |x: i32| {
         if x.abs() > reach {
@@ -255,11 +259,11 @@ fn weigh(sigma: f32, out: &mut [[f32; 4]]) {
     let mut n = 0;
     let mut x = 1;
     while x <= reach && 1 + n / 2 < out.len() {
-        let (a, b) = (weight(x), weight(x + 1));
+        let (a, b) = (weight(x), if in_pairs { weight(x + 1) } else { 0.0 });
         let pair = &mut out[1 + n / 2][n % 2 * 2..][..2];
         pair.copy_from_slice(&[x as f32 + b / (a + b).max(1e-9), (a + b) / sum]);
         n += 1;
-        x += 2;
+        x += if in_pairs { 2 } else { 1 };
     }
     out[0] = [n as f32, weight(0) / sum, 0.0, 0.0];
 }
@@ -275,9 +279,10 @@ mod tests {
 
     #[test]
     fn weights_add_up() {
-        for sigma in [0.06, 0.2, 0.5, 1.0, 2.3, 4.9, SHARP] {
+        let sigmas = [0.06, 0.2, 0.5, 1.0, 2.3, 4.9, SHARP];
+        for (sigma, in_pairs) in sigmas.into_iter().flat_map(|s| [(s, false), (s, true)]) {
             let mut out = [[0.0; 4]; 12];
-            weigh(sigma, &mut out);
+            weigh(sigma, in_pairs, &mut out);
             let n = out[0][0] as usize;
             let pairs = (0..n).map(|i| &out[1 + i / 2][i % 2 * 2..][..2]);
             let sum: f32 = out[0][1] + pairs.clone().map(|p| 2.0 * p[1]).sum::<f32>();
