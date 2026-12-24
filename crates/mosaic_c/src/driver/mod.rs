@@ -1,4 +1,5 @@
-//! Makes a program out of C files: finds a compiler, compiles what isn't in the cache, many files at the same time, and links.
+//! Makes a program out of C files: finds a compiler, compiles what isn't in the cache, many files at the same time, and links. Cargo builds
+//! what is written in Rust.
 
 mod cache;
 mod compiler;
@@ -6,6 +7,7 @@ mod core;
 mod error;
 mod flags;
 mod hash;
+mod rust;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,7 +67,13 @@ struct Unit<'a> {
 
 impl<'a> Unit<'a> {
     fn made(file: &'a File, flags: &'a [String]) -> Self {
-        Self { name: &file.name, text: Text::Made(&file.text), flags, library: None, includes: false }
+        Self {
+            name: &file.name,
+            text: Text::Made(&file.text),
+            flags,
+            library: None,
+            includes: false,
+        }
     }
 }
 
@@ -78,7 +86,11 @@ struct Object {
 
 impl Object {
     fn of(path: PathBuf, unit: &Unit) -> Result<Self, Error> {
-        let content = if unit.includes { std::fs::read(&path).map_err(|e| Error::file(&path, &e))? } else { Vec::new() };
+        let content = if unit.includes {
+            std::fs::read(&path).map_err(|e| Error::file(&path, &e))?
+        } else {
+            Vec::new()
+        };
         Ok(Self { path, content })
     }
 }
@@ -106,27 +118,69 @@ impl Build<'_> {
         let mut library_flags = flags.clone();
         library_flags.extend(self.include.iter().map(|folder| compiler.include(folder)));
         let mut units: Vec<Unit> = Vec::new();
-        units.extend(self.output.files.iter().map(|file| Unit::made(file, &flags)));
-        units.extend(self.extra.iter().map(|file| Unit { includes: true, ..Unit::made(file, &library_flags) }));
-        units.extend(self.output.libraries.iter().map(|library| Unit { includes: true, library: Some(library), ..Unit::made(&library.file, &library_flags) }));
+        units.extend(
+            self.output
+                .files
+                .iter()
+                .map(|file| Unit::made(file, &flags)),
+        );
+        units.extend(self.extra.iter().map(|file| Unit {
+            includes: true,
+            ..Unit::made(file, &library_flags)
+        }));
+        let in_c = self
+            .output
+            .libraries
+            .iter()
+            .filter(|library| library.lang == "c");
+        units.extend(in_c.map(|library| Unit {
+            includes: true,
+            library: Some(library),
+            ..Unit::made(&library.file, &library_flags)
+        }));
         for name in core::sources() {
-            units.push(Unit { name, text: Text::There(core.join("src").join(name)), flags: &core_flags, library: None, includes: false });
+            units.push(Unit {
+                name,
+                text: Text::There(core.join("src").join(name)),
+                flags: &core_flags,
+                library: None,
+                includes: false,
+            });
         }
-        let base = Hash::new().and(compiler.identity().as_bytes()).and(core.as_os_str().as_encoded_bytes());
+        let base = Hash::new()
+            .and(compiler.identity().as_bytes())
+            .and(core.as_os_str().as_encoded_bytes());
         let compiled = AtomicUsize::new(0);
-        let objects = in_parallel(&units, |unit| self.compile(compiler, &cache, base, unit, &compiled))?;
-        let linked = self.link(compiler, &cache, &objects)?;
+        let objects = in_parallel(&units, |unit| {
+            self.compile(compiler, &cache, base, unit, &compiled)
+        })?;
+        let rust = rust::build(self, &cache)?;
+        let linked = self.link(compiler, &cache, &objects, &rust)?;
         cache.clean();
-        Ok(Built { compiled: compiled.into_inner(), files: units.len(), linked })
+        Ok(Built {
+            compiled: compiled.into_inner(),
+            files: units.len(),
+            linked,
+        })
     }
 
     /// Compiles one file, or finds it in the cache.
-    fn compile(&self, compiler: &Compiler, cache: &Cache, base: Hash, unit: &Unit, compiled: &AtomicUsize) -> Result<Object, Error> {
+    fn compile(
+        &self,
+        compiler: &Compiler,
+        cache: &Cache,
+        base: Hash,
+        unit: &Unit,
+        compiled: &AtomicUsize,
+    ) -> Result<Object, Error> {
         let text = match &unit.text {
             Text::Made(text) => text.as_bytes(),
             Text::There(path) => path.as_os_str().as_encoded_bytes(),
         };
-        let key = base.all(unit.flags.iter().map(String::as_bytes)).and(unit.name.as_bytes()).and(text);
+        let key = base
+            .all(unit.flags.iter().map(String::as_bytes))
+            .and(unit.name.as_bytes())
+            .and(text);
         let object = cache.path(key, compiler.object_suffix());
         let needed = cache.path(key, "d");
         if object.exists() && (!unit.includes || cache::is_current(&object, &needed)) {
@@ -135,7 +189,10 @@ impl Build<'_> {
         }
         compiled.fetch_add(1, Ordering::Relaxed);
         // Somebody else can compile the same file now, so everything has another name until it is finished.
-        let (made, made_needed) = (cache.temporary(compiler.object_suffix()), cache.temporary("d"));
+        let (made, made_needed) = (
+            cache.temporary(compiler.object_suffix()),
+            cache.temporary("d"),
+        );
         let mut command = compiler.command();
         command.args(unit.flags);
         let mut source = None;
@@ -166,8 +223,16 @@ impl Build<'_> {
             _ = std::fs::remove_file(&made);
             _ = std::fs::remove_file(&made_needed);
             return Err(match unit.library {
-                Some(library) => Error::Library { source: library.source.clone(), span: library.span, message: done.text },
-                None => Error::Compile { file: unit.name.to_owned(), message: done.text },
+                Some(library) => Error::Library {
+                    lang: library.lang.clone(),
+                    source: library.source.clone(),
+                    span: library.span,
+                    message: done.text,
+                },
+                None => Error::Compile {
+                    file: unit.name.to_owned(),
+                    message: done.text,
+                },
             });
         }
         if unit.includes {
@@ -178,16 +243,50 @@ impl Build<'_> {
     }
 
     /// Links the program, unless it was linked before.
-    fn link(&self, compiler: &Compiler, cache: &Cache, objects: &[Object]) -> Result<bool, Error> {
+    fn link(
+        &self,
+        compiler: &Compiler,
+        cache: &Cache,
+        objects: &[Object],
+        rust: &rust::Crate,
+    ) -> Result<bool, Error> {
         let mut args = compiler.link_flags(self.options);
-        args.extend(self.folders.iter().map(|folder| compiler.link_folder(folder)));
+        args.extend(
+            self.folders
+                .iter()
+                .map(|folder| compiler.link_folder(folder)),
+        );
         for library in &self.output.libraries {
-            args.extend(library.options.iter().filter(|(name, _)| name == "link").map(|(_, name)| compiler.link_library(name)));
+            args.extend(
+                library
+                    .options
+                    .iter()
+                    .filter(|(name, _)| name == "link")
+                    .map(|(_, name)| compiler.link_library(name)),
+            );
         }
+        args.extend(
+            rust.archive
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned()),
+        );
         args.extend(self.link.iter().cloned());
-        let mut key = Hash::new().and(compiler.identity().as_bytes()).all(args.iter().map(String::as_bytes));
-        key = key.all(objects.iter().flat_map(|o| [o.path.as_os_str().as_encoded_bytes(), &o.content]));
-        for file in self.link.iter().map(Path::new).filter(|p| p.is_file()) {
+        args.extend(rust.needs.iter().cloned());
+        let mut key = Hash::new()
+            .and(compiler.identity().as_bytes())
+            .all(args.iter().map(String::as_bytes));
+        key = key.all(
+            objects
+                .iter()
+                .flat_map(|o| [o.path.as_os_str().as_encoded_bytes(), &o.content]),
+        );
+        for file in self
+            .link
+            .iter()
+            .map(Path::new)
+            .chain(rust.archive.as_deref())
+            .filter(|p| p.is_file())
+        {
             key = key.and(cache::stamp(file).as_bytes());
         }
         let kept = cache.path(key, "program");
@@ -195,7 +294,10 @@ impl Build<'_> {
         if !is_there {
             let made = cache.temporary("program");
             let mut command = compiler.command();
-            command.args(objects.iter().map(|o| &o.path)).args(compiler.link_to(&made)).args(&args);
+            command
+                .args(objects.iter().map(|o| &o.path))
+                .args(compiler.link_to(&made))
+                .args(&args);
             let done = output(&mut command)?;
             if !done.is_fine {
                 _ = std::fs::remove_file(&made);
@@ -221,15 +323,25 @@ struct Done {
 }
 
 fn output(command: &mut Command) -> Result<Done, Error> {
-    let done = command.output().map_err(|e| Error::file(Path::new(command.get_program()), &e))?;
+    let done = command
+        .output()
+        .map_err(|e| Error::file(Path::new(command.get_program()), &e))?;
     let mut text = String::from_utf8_lossy(&done.stderr).into_owned();
     text.push_str(&String::from_utf8_lossy(&done.stdout));
-    Ok(Done { is_fine: done.status.success(), text: text.trim().to_owned() })
+    Ok(Done {
+        is_fine: done.status.success(),
+        text: text.trim().to_owned(),
+    })
 }
 
 /// Does `work` for each item on all processors. The results have the order of the items; of several errors, the first one counts.
-fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> Result<R, Error> + Sync) -> Result<Vec<R>, Error> {
-    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(items.len());
+fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> Result<R, Error> + Sync,
+) -> Result<Vec<R>, Error> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(items.len());
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(usize, Result<R, Error>)>> = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -242,12 +354,17 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> Result<R, Err
                     if result.is_err() {
                         next.store(items.len(), Ordering::Relaxed);
                     }
-                    results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((at, result));
+                    results
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push((at, result));
                 }
             });
         }
     });
-    let mut results = results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut results = results
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     results.sort_by_key(|(at, _)| *at);
     results.into_iter().map(|(_, result)| result).collect()
 }

@@ -36,7 +36,10 @@ fn script(program: &Program, mains: &[FuncId], options: &Options) -> Text {
 
 /// The function of a program that does everything.
 fn main_of(program: &Program, accepted: &Accepted, job: &Job) -> FuncId {
-    let name = job.main.as_deref().expect("programs without an interface have one");
+    let name = job
+        .main
+        .as_deref()
+        .expect("programs without an interface have one");
     let mut funcs = program.funcs.iter_enumerated();
     let found = funcs.find(|(_, f)| f.span.file == accepted.file && f.name.as_str() == name);
     found.expect("it is used by the test").0
@@ -50,7 +53,10 @@ fn check(name: &str, options: &Options, fast: bool) {
     let (mut lines, mut stops, mut refused, mut unknown) = (0, 0, 0, 0);
     let mut wrong = Vec::new();
     for seeds in seeds.chunks(40) {
-        let cases: Vec<Case> = seeds.iter().map(|seed| pure(*seed, Settings::default())).collect();
+        let cases: Vec<Case> = seeds
+            .iter()
+            .map(|seed| pure(*seed, Settings::default()))
+            .collect();
         let sources: Vec<String> = cases.iter().map(Case::source).collect();
         let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
         let accepted = checker.accepts(&sources);
@@ -58,11 +64,16 @@ fn check(name: &str, options: &Options, fast: bool) {
         for ((seed, case), accepted) in seeds.iter().zip(&cases).zip(accepted) {
             match accepted {
                 Ok(accepted) => {
-                    let program = if fast { &accepted.fast } else { &accepted.program };
+                    let program = if fast {
+                        &accepted.fast
+                    } else {
+                        &accepted.program
+                    };
                     match groups.iter_mut().find(|(p, _)| Rc::ptr_eq(p, program)) {
                         Some((_, group)) => group.push((*seed, case, accepted)),
                         None => {
-                            groups.push((Rc::clone(program), vec![(*seed, case, accepted.clone())]));
+                            groups
+                                .push((Rc::clone(program), vec![(*seed, case, accepted.clone())]));
                         }
                     }
                 }
@@ -78,10 +89,13 @@ fn check(name: &str, options: &Options, fast: bool) {
             let file = format!("s{}_{i}", seeds[0]);
             let found = run(&folder, &[(file.clone(), text)]);
             for ((seed, case, accepted), found) in group.iter().zip(&found[&file]) {
-                let interp = Interpreter::run_program(&accepted.program, accepted.file, &Job::new(case));
+                let interp =
+                    Interpreter::run_program(&accepted.program, accepted.file, &Job::new(case));
                 // The two agree elsewhere. Where they don't, it isn't known who is right.
                 let wanted = match expected(case) {
-                    Some(wanted) if wanted.lines == interp.lines && wanted.end == interp.end => wanted,
+                    Some(wanted) if wanted.lines == interp.lines && wanted.end == interp.end => {
+                        wanted
+                    }
                     Some(_) => {
                         unknown += 1;
                         continue;
@@ -122,8 +136,15 @@ fn check(name: &str, options: &Options, fast: bool) {
             }
         }
     }
-    println!("{name}: {lines} lines, {stops} stops, {refused} refused by the checker, {unknown} with an unknown result");
-    assert!(wrong.is_empty(), "in {}:\n{}", folder.display(), wrong.join("\n"));
+    println!(
+        "{name}: {lines} lines, {stops} stops, {refused} refused by the checker, {unknown} with an unknown result"
+    );
+    assert!(
+        wrong.is_empty(),
+        "in {}:\n{}",
+        folder.display(),
+        wrong.join("\n")
+    );
     assert!(lines > 0);
 }
 

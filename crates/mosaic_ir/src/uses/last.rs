@@ -42,8 +42,8 @@ pub(super) struct Walk<'a, 'p> {
     about: About<'a, 'p>,
     /// Locals whose value is needed from here on.
     live: BitSet,
-    /// How often each local was read by operands before this one, in all the operations around. A backend can have those reads still
-    /// before it.
+    /// How often each local was read by operands before this one, in all the operations around. A backend can have those reads
+    /// still before it.
     held: IndexVec<LocalId, u32>,
     /// The same reads in a row, to take them back.
     in_flight: Vec<LocalId>,
@@ -62,7 +62,8 @@ pub(super) struct Walk<'a, 'p> {
 impl<'a, 'p> Walk<'a, 'p> {
     pub fn new(about: About<'a, 'p>) -> Self {
         let count = about.locals.len();
-        let borrows: IndexVec<LocalId, bool> = about.origins.of.iter().map(Option::is_some).collect();
+        let borrows: IndexVec<LocalId, bool> =
+            about.origins.of.iter().map(Option::is_some).collect();
         Self {
             live: BitSet::new(),
             held: (0..count).map(|_| 0).collect(),
@@ -102,7 +103,8 @@ impl<'a, 'p> Walk<'a, 'p> {
         self.live.insert(id.index());
     }
 
-    /// Whether nobody needs the value of a local after this read. Locals with numbers in them that borrow from it get copies instead.
+    /// Whether nobody needs the value of a local after this read. Locals with numbers in them that borrow from it get copies
+    /// instead.
     fn is_last(&mut self, id: LocalId) -> bool {
         if id.0 < self.about.captures
             || self.live.contains(id.index())
@@ -136,7 +138,11 @@ impl<'a, 'p> Walk<'a, 'p> {
                 }
             }
         }
-        if !changes.everything && !changes.waits && changes.cells.is_empty() && changes.services.is_empty() {
+        if !changes.everything
+            && !changes.waits
+            && changes.cells.is_empty()
+            && changes.services.is_empty()
+        {
             return;
         }
         for y in &origins.from_cells {
@@ -172,7 +178,11 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     /// Goes back through the parts of an operation. `act`: what it does itself after them.
-    fn operands<'x>(&mut self, parts: impl IntoIterator<Item = &'x Expr>, act: impl FnOnce(&mut Self)) {
+    fn operands<'x>(
+        &mut self,
+        parts: impl IntoIterator<Item = &'x Expr>,
+        act: impl FnOnce(&mut Self),
+    ) {
         let mut marks: Vec<(&Expr, usize)> = Vec::new();
         for part in parts {
             marks.push((part, self.in_flight.len()));
@@ -201,7 +211,8 @@ impl<'a, 'p> Walk<'a, 'p> {
             return;
         }
         let about = &self.about;
-        let mut look = Look::new(about.table, about.comp, about.locals, about.given).with_names(about.names);
+        let mut look =
+            Look::new(about.table, about.comp, about.locals, about.given).with_names(about.names);
         look.node(e);
         let mut changes = about.table.seen(&look.effect, about.comp);
         changes.locals = look.changed;
@@ -329,7 +340,12 @@ impl<'a, 'p> Walk<'a, 'p> {
         let after = self.live.clone();
         // What is needed when an arm doesn't match.
         let mut next = BitSet::new();
-        for Arm { pattern, guard, body } in arms.iter().rev() {
+        for Arm {
+            pattern,
+            guard,
+            body,
+        } in arms.iter().rev()
+        {
             self.live.clone_from(&after);
             self.expr(body);
             if let Some(guard) = guard {
@@ -347,7 +363,11 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     fn block(&mut self, stmts: &[Stmt], value: Option<&Expr>) {
-        let defers = || stmts.iter().filter(|s| matches!(s.kind, StmtKind::Defer(_)));
+        let defers = || {
+            stmts
+                .iter()
+                .filter(|s| matches!(s.kind, StmtKind::Defer(_)))
+        };
         if defers().next().is_none() {
             value.iter().for_each(|value| self.expr(value));
             stmts.iter().rev().for_each(|s| self.stmt(s));
@@ -358,7 +378,9 @@ impl<'a, 'p> Walk<'a, 'p> {
         let mut ways = vec![(self.exits.clone(), self.deferred.clone())];
         let mut here = Changes::default();
         for s in defers() {
-            let StmtKind::Defer(e) = &s.kind else { continue };
+            let StmtKind::Defer(e) = &s.kind else {
+                continue;
+            };
             self.expr(e);
             let after = std::mem::take(&mut self.live);
             let mut exits = self.exits.clone();
@@ -467,7 +489,11 @@ impl<'a, 'p> Walk<'a, 'p> {
                 walk.live.union_with(after);
                 walk.expr(cond);
             }),
-            StmtKind::For { pattern, iter, body } => {
+            StmtKind::For {
+                pattern,
+                iter,
+                body,
+            } => {
                 let mark = self.in_flight.len();
                 if let Iter::Value(value) = iter {
                     self.hold(value);
@@ -536,7 +562,8 @@ impl About<'_, '_> {
     /// What evaluating a part of the body may change.
     pub fn changes(&self, e: &Expr) -> Changes {
         use crate::visit::Visitor;
-        let mut look = Look::new(self.table, self.comp, self.locals, self.given).with_names(self.names);
+        let mut look =
+            Look::new(self.table, self.comp, self.locals, self.given).with_names(self.names);
         look.expr(e);
         let mut changes = self.table.seen(&look.effect, self.comp);
         changes.locals = look.changed;
@@ -551,7 +578,10 @@ fn touches(changes: &Changes, origins: &Origins, id: LocalId) -> bool {
     };
     origin.cells.iter().any(|cell| changes.cell(*cell))
         || !origin.services.is_empty() && (changes.everything || changes.waits)
-        || origin.services.iter().any(|service| changes.services.contains(service))
+        || origin
+            .services
+            .iter()
+            .any(|service| changes.services.contains(service))
 }
 
 fn positions(place: &Place) -> impl Iterator<Item = &Expr> {

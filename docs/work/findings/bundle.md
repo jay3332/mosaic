@@ -485,6 +485,246 @@ UTF-8 with a mark at the beginning works. An EC keystore works for the .apk and 
 
 A test has to check that the message for each of these files contains the path and the way out, and still nothing from the file, as a_test_key_is_kept_and_stays_secret does today.
 
+## Linux
+
+### A .deb takes over a system package of the same name, and `apt upgrade` replaces the app with that package
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:141
+
+Seen in an Ubuntu 24.04 chroot, both directions. `apt-get install ./time_2.0_amd64.deb` printed `The following packages will be upgraded: time` and `Unpacking time (2.0) over (1.9-0.2build1)`, and /usr/bin/time was then the app. `units_1.0.0` was replaced by `apt -y upgrade`: `Unpacking units (2.23-1build2) over (1.0.0)`. One detail: `apt-get upgrade` keeps it back, because the real `units` needs a new library (libreadline8t64). `apt upgrade` does replace it. calendar, sudoku, sketch, aurora, radio, translate, anki, note and ledger all exist in 24.04.
+
+**Correction.** Naming the package after the identifier is right. I built it that way: apt installed `com.example.time` and `com.example.units`, and `apt upgrade` left them alone.
+
+It isn't complete, because /usr/bin/{command} still collides, now as an error:
+- With `time` installed, dpkg refuses the app: `trying to overwrite '/usr/bin/time', which is also in package time`.
+- With the app installed, `apt install units` fails in the same way. An upgrade that pulls such a package in would stop half way too.
+
+So:
+1. `let name = app.id.to_ascii_lowercase()` for the field Package, for usr/share/doc/{name}, and for the program's folder too: usr/lib/{id} instead of usr/lib/{command}, which can be another package's folder.
+2. For apps with a window, put the program into usr/lib/{id}/ always and write that absolute path into `Exec=`, without a link in /usr/bin. Keep /usr/bin/{command} for `has_console`. If the link stays for all, document at `App::command` that a name that another package has makes the installation fail.
+
+The entry in the AppImage keeps the bare command as `Exec`, and `AppRun` has to point at the new place.
+
+Tests:
+- For App::new("Time", "com.example.Time", "2.0"), Package is `com.example.time`.
+- usr/share/doc and usr/lib use the same name.
+- There is no usr/bin/time for an app with a window, and `Exec` names a path that is in the package.
+
+### One entry in `debian_depends` silences the error about every library whose package isn't known
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:219
+
+Seen. A program linked with libpng16.so.16 is refused without entries. With `debian_depends = ["xdg-utils"]` it was packed without a word, with `Depends: libc6 (>= 2.34), xdg-utils`. It installed in the chroot, and the program ended with `libpng16.so.16: cannot open shared object file`, rc 127. `dpkg-shlibdeps` gives `libpng16-16t64 (>= 1.6.2)` for the same program. The part about `dedup` is only cosmetic: `libc6 (>= 2.34), libc6` is a valid field that means the same.
+
+**Correction.** Remove the arm `None if !app.debian_depends.is_empty() => {}`. Let an entry say which library it covers: `libpng16.so.16=libpng16-16t64 | libpng16-16`. Text before `=` that contains `.so` is the exact name of the library, and entries without `=` are packages as before. `=` also occurs in versions such as `foo (= 1.2)`, so split only when the part before the first `=` contains `.so` and no space. A library without an entry stays an error, and the message should show this form. An entry for a library that the program isn't linked with should be an error too, because it is usually a slip.
+
+Remove duplicates by comparing the whole list, not only neighbours.
+
+Tests, with a small ELF that has a NEEDED entry for an unknown library:
+- ["xdg-utils"] still gives the error that names the library.
+- ["libfoo.so.1=libfoo1 | libfoo1t64"] writes exactly `libfoo1 | libfoo1t64`.
+- `foo (= 1.2)` is passed on unchanged.
+
+### The dependencies don't name what real Mosaic programs open at run time: without fonts all text is boxes, and libcurl and EGL are missing
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:15
+
+The core is true. A compiled Mosaic program with /usr/share/fonts hidden shows boxes for every letter and digit; with fonts it is right. `apt-get install -s` with all Recommends pulls in no font, no libcurl and no libegl1. With only the Depends, the packed `hello` of the shell ends with `libX11 can't be loaded` (rc 101 here).
+
+Less serious than reported:
+- libdbus-1-3 does come, through xdg-desktop-portal.
+- Missing EGL breaks nothing: crates/mosaic_rt/README.md says that the processor paints when the machine offers no graphics processor.
+- Any system with a GTK or Qt program has fonts through fontconfig-config.
+- apt installs Recommends by default.
+
+Only unusually small installations are affected.
+
+**Correction.** Add to `LOADED`: `fonts-dejavu-core | fonts-noto-core, libcurl4t64 | libcurl4 | libcurl3t64-gnutls | libcurl3-gnutls, libdbus-1-3`. All of these are right in Ubuntu 24.04, where libcurl4 and libcurl3-gnutls are provided by the t64 packages. `libegl1, libgles2, libwayland-egl1` are optional and only make painting faster.
+
+Put `libx11-6 | libwayland-client0` into Depends when `has_console` is false. Debian Policy 7.2 wants Depends for what is needed to provide `a significant amount of functionality`, and without either nothing starts. Correct the comment above `LOADED`: the runtime opens libraries too.
+
+Tests:
+- `Depends` has that alternative without `has_console` and lacks it with it.
+- `Recommends` names a font and libcurl.
+- Better still, a test that collects the names of libraries that mosaic_shell, mosaic_rt and mosaic_gpu open and demands a package for each.
+
+### A cut-off download of the AppImage start is padded with zeros, and the AppImage crashes at every start
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:344
+
+True for the version that was reviewed (commit 36a6325): with the first 500000 bytes of runtime-x86_64 an AppImage was made without a message, and it ended with a segmentation fault, rc 139. All four files are exactly as long as their header says.
+
+It is ALREADY CORRECTED in the repository. crates/mosaic_bundle/src/linux/runtime.rs now accepts only the four known SHA-256 hashes and downloads into a `.part` file that is renamed when it is right. I built that state: a cut file and one with extra bytes are both refused with `isn't the start of an AppImage that Mosaic knows`, and a missing one is fetched. The four hashes there equal those of the files that I downloaded.
+
+**Correction.** Nothing has to be done for safety. Left over:
+- The `resize` in runtime.rs can never do anything, because all known files already have the size from their header.
+- The comment at `Options::appimage_runtimes` in lib.rs still says that the error has the command that gets the file. Now Mosaic gets it itself.
+
+A test should check that a file with the right beginning (`\x7fELF`, `AI\x02`) but another hash is an error and that no AppImage is written.
+
+### An AppImage is made without a word about needing a very new glibc or libraries that the .deb would refuse
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:291
+
+Seen. The example `hello`, built here with Rust, needs GLIBC_2.39, only for the weak symbols pidfd_spawnp and pidfd_getpid, but the version entry has no weak flag. With the loader and glibc 2.35 of Ubuntu 22.04 it ends with `version `GLIBC_2.39' not found`, rc 1. The .deb says `libc6 (>= 2.39)`; the AppImage of the same program is made without any message. A program linked with libbz2.so.1.0, which the .deb refuses, also becomes an AppImage silently. lib.rs promises `runs on most distributions`.
+
+**Correction.** As proposed: call `Elf::needs()` in `appimage()` too and return the result with the `Package`, for example `glibc: Option<(u32, u32)>` and `libraries: Vec<String>`. Leave out parts of glibc and libraries that are among `files`. The command line then prints it.
+
+Also look at programs and libraries among `files`, here and in the .deb. A helper that needs GLIBC_2.39 beside a program that needs 2.34 gave a .deb with `libc6 (>= 2.34)`. Take the newest version over all ELF files in the package.
+
+Say in the README and at `Kind::AppImage` that it runs only where glibc is at least as new as the one it was linked with, so releases should be built on the oldest supported system.
+
+Tests:
+- An ELF with a version table for GLIBC_2.39 and an unknown library: both are in the result of the AppImage.
+- The same ELF as a file next to an older program: the .deb says 2.39.
+
+### C++ programs get `libstdc++6` without a version, so the package installs where the program can't start
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:21
+
+Seen. g++ 13.3 gives GLIBCXX_3.4.32 and GLIBC_2.34, and the package says `libc6 (>= 2.34), libstdc++6`. With glibc 2.35 and libstdc++6 12 from Ubuntu 22.04, which satisfy both, it ends with `version `GLIBCXX_3.4.32' not found`, rc 1. Debian's own `dpkg-shlibdeps` writes `libstdc++6 (>= 13.1)` for the same file.
+
+**Correction.** The proposed table would make new mistakes:
+
+1. CXXABI versions count too. A program that needs only CXXABI_1.3.15 (`__cxa_call_terminate`, new in GCC 14) has no high GLIBCXX number, and dpkg-shlibdeps gives `>= 14`.
+2. The table starts at 29 and `an error for a number that isn't in the table` would refuse programs built on Ubuntu 20.04 or Debian 11 (3.4.28), exactly the old systems that releases should be built on.
+3. It lacks 34.
+
+Right, from GCC's abi.xml and the .symbols file of libstdc++6:
+- GLIBCXX_3.4.N: up to 28 no version, 29 is 11, 30 is 12, 31 is 13, 32 is 13.1 (13.2 also works), 33 is 14, 34 is 15. Larger is an error.
+- CXXABI_1.3.N: up to 12 no version, 13 is 11, 14 is 13, 15 is 14, 16 is 15 (only RISC-V), 17 is 16. Larger is an error.
+- Write the larger of both. Use `12` and `14`, not `12.1` or `14.1`: Ubuntu 22.04 was released with 12-20220319, which is older than 12.1 for dpkg.
+
+Tests:
+- 3.4.32 gives `libstdc++6 (>= 13.1)`.
+- 3.4.28 gives it without a version.
+- CXXABI_1.3.15 with GLIBCXX_3.4 gives `>= 14`.
+- 3.4.99 is an error that names the version.
+
+### Programs and scripts among `files` lose the right to be run
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:56
+
+Seen. A compiled helper and helper.sh, both 0755 on disk, are `-rw-r--r--` in the .deb and in the AppImage, and both give `Permission denied` when started from the unpacked .deb. The .app has the same mistake: helper.sh is 0644 in Contents/Resources there. The .dmg follows the same mark in hfs.rs.
+
+**Correction.** Going by content is right, but the proposed rule misses two common kinds:
+- Static PIE programs have type DYN and no interpreter. `gcc -static-pie` gives exactly that.
+- Universal programs of macOS begin with 0xcafebabe and not with a Mach-O header.
+
+Rule for `is_program`:
+- It begins with `#!`, or
+- ELF: type EXEC, or a segment of kind 3 (interpreter), or DYN with an entry point other than 0. That is the rule that `elf()` in program.rs already has; ordinary shared libraries have entry 0. Or
+- Mach-O of type 2, thin, or inside a universal file. Java classes also begin with cafebabe, so read the type of the first part instead of trusting the beginning.
+
+Put it into `Tree::file`, so that .deb, AppImage, .app and .dmg all get it, and document it at `App::files`.
+
+Tests:
+- `#!/bin/sh`, an ELF of type EXEC, a static PIE (DYN, entry not 0, no interpreter) and a universal Mach-O program get 0755 in tar, SquashFS and HFS+, and in the .app on Unix.
+- A text, a shared library (DYN, entry 0) and a Java class get 0644.
+
+### A program linked dynamically with musl gets a .deb without any dependency and doesn't start on Debian or Ubuntu
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:210
+
+Seen. A `musl-gcc` program (interpreter /lib/ld-musl-x86_64.so.1, NEEDED `libc.so`) is packed without a `Depends` line. In the chroot it gives `cannot execute: required file not found`, rc 127. After `apt-get install musl` that console program runs.
+
+**Correction.** Of the two proposals only the error is right. A dependency on `musl` helps only programs that need nothing but libc. musl can't load the libraries of Debian: with a program from musl-gcc, dlopen of libX11.so.6 fails with `__strcat_chk: symbol not found` and of libgcc_s.so.1 with `_dl_find_object: symbol not found`. So no app with a window can work that way.
+
+In `deb()`: when the segment of kind 3 names a loader with `ld-musl-`, return an error that says the program is linked with musl and has to be built for glibc (`…-linux-gnu`), or statically if it has no window. For the AppImage return the same error, or report it with what it needs, since it does run on Alpine. Compare whole names in line 210, so that `libc.so` isn't taken for glibc.
+
+Tests:
+- An ELF with interpreter /lib/ld-musl-x86_64.so.1 and NEEDED libc.so is refused with a message that names musl.
+- A static program still gets a package without `Depends`.
+
+### Parts of glibc, and libraries that the app brings itself, are refused as unknown
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:210
+
+Seen: libresolv.so.2, libmvec.so.1 and libmine.so.1 (in `files`, with rpath `$ORIGIN/lib`) are refused. With `debian_depends = ["libc6"]` the last one was packed and ran. libc6 of 24.04 has libresolv, libutil, libanl, libmvec, libnsl.so.1 and libthread_db.
+
+**Correction.** Both proposals need a change, or they hide real gaps:
+
+1. Compare whole names, not the part before `.so`. libnsl.so.1 is in libc6, but libnsl.so.2 is in the package libnsl2, and the base name `libnsl` would drop it silently. Accept: libc.so.6, libm.so.6, libdl.so.2, libpthread.so.0, librt.so.1, libresolv.so.2, libutil.so.1, libanl.so.1, libmvec.so.1, libnsl.so.1, libthread_db.so.1, and names that begin with `ld-linux`.
+
+2. A library among `files` isn't enough. Without an rpath the same program ends with `libmine.so.1: cannot open shared object file`, rc 127, though the file is there. Skip it only if DT_RUNPATH (29) or DT_RPATH (15) has an entry that begins with `$ORIGIN` and leads to that file. Otherwise return an error that says to link with `-Wl,-rpath,'$ORIGIN/lib'`. The libraries that the app brings have needs of their own, so run `needs()` on them too.
+
+Tests:
+- libresolv.so.2 passes and libnsl.so.2 is an error.
+- An own library passes with a fitting rpath and is an error without one.
+- An own library that needs an unknown library is an error.
+
+### Programs with packed relocations get a glibc that is too old as their dependency
+
+Minor. crates/mosaic_bundle/src/program.rs:312
+
+Seen. `gcc -Wl,-z,pack-relative-relocs` gives GLIBC_2.34 and GLIBC_ABI_DT_RELR, the package says `libc6 (>= 2.34)`, and with glibc 2.35 it ends with `version `GLIBC_ABI_DT_RELR' not found`, rc 1. The NEWS of glibc names DT_RELR for 2.36, and Debian's symbols file of libc6 says `GLIBC_ABI_DT_RELR 2.36`. Even `dpkg-shlibdeps` writes 2.34 here, and few build settings use it, so it is rare.
+
+**Correction.** As proposed: `ABI_DT_RELR` counts as (2, 36), `PRIVATE` is skipped, and any other name after `GLIBC_` that isn't a number is an error that shows the name. Such names exist already: glibc's sources have GLIBC_ABI_DT_X86_64_PLT. `needs()` returns an Option today, which would become `is damaged`, so it needs a way to give this reason.
+
+Tests:
+- A version table with GLIBC_2.34 and GLIBC_ABI_DT_RELR gives `libc6 (>= 2.36)`.
+- With GLIBC_2.39 and GLIBC_ABI_DT_RELR it stays 2.39.
+- GLIBC_ABI_SOMETHING is an error with that name in it.
+
+### A folder with more than about 64 kB of entries makes the AppImage impossible, and the message gives a wrong reason
+
+Minor. crates/mosaic_bundle/src/linux/squashfs.rs:114
+
+Seen: 3000 files of a few bytes in one folder give ``files` of the app are too large for an AppImage`, while the .deb of the same app is made.
+
+**Correction.** The correction is right and complete. I wrote it into a copy as described: kind 8, then u32 links, u32 size + 3, u32 start.0, u32 parent, u16 0, u16 start.1, u32 0xffffffff.
+
+With two folders of 9000 files each, unsquashfs unpacked files identical to the originals. Linux's own squashfs driver listed 9000 in each and the content was the same. The FUSE mount of the AppImage's runtime listed 9000 and read a file correctly. Small folders keep kind 1, so existing packages don't change.
+
+Tests:
+- An image with 3000 files in one folder is made, and where `unsquashfs` is installed it lists all of them.
+- The inode of that folder has kind 8 and that of a small one kind 1. Check on both sides of the limit: size + 3 = 65535 and 65536.
+
+### Files of the app's own kind don't get the app's icon on Linux, though the documentation promises it
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:114
+
+Seen with an unpacked .deb and update-mime-database: `gio info -a standard::icon` gives `application-x-owntype, application-x-generic`, and no icon has the first name. The text at `FileType::is_own` promises the icon of the app.
+
+**Correction.** The correction is right. With `<icon name="{app.id}"/>` after `<comment>`, update-mime-database wrote `application/x-owntype:com.example.own-type` into mime/icons, and gio named `com.example.own-type` first. The definition in freedesktop.org.xml allows `icon` there. `mime_types` has to learn whether there is an icon.
+
+Tests:
+- With an icon the XML has `<icon name="com.example.todo"/>`, and an icon with that name is in the package below usr/share/icons/hicolor.
+- Without an icon the element is missing.
+- Kinds with `is_own: false` still don't appear.
+
+### The processor's variant isn't looked at: ARM without hardware floating point is called armhf, and x32 is called amd64
+
+Minor. crates/mosaic_bundle/src/program.rs:172
+
+Seen: flags 0x5000200 (soft-float ABI) become `Architecture: armhf`, and an ELF32 x86-64 program becomes `amd64`. gcc uses /lib/ld-linux.so.3 as the loader for the first and /lib/ld-linux-armhf.so.3 for armhf. Rare.
+
+**Correction.** DON'T do it as proposed. `require bit 0x400` in `Elf::new` (the named place) would break Android: libraries for armeabi-v7a carry the soft-float flag by design. clang with target armv7a-linux-androideabi21 gives 0x5000200, and `Program::read` would then refuse every 32-bit library for Android. Static armhf programs can also have neither bit: Go with GOARM=7 gives 0x5000002.
+
+Right: only for programs for Linux (in `elf()`, after the question about Android, or in `deb()` and `appimage()`), refuse machine 40 when bit 0x200 is set, with a message that names hardware floating point and `armhf`. Accept 0x400 and neither bit. For machine 62 with `data[4] != 2` return an error everywhere.
+
+Tests:
+- Machine 40 for Linux: 0x5000400 and 0x5000002 pass, 0x5000200 is refused.
+- An Android library with 0x5000200 still becomes an .apk.
+- Machine 62 with class 1 is refused.
+
+### Names of files over 255 bytes are accepted and give packages that can't be installed
+
+Minor. crates/mosaic_bundle/src/app.rs:328
+
+Seen with 300 letters: the .deb and the AppImage are made without an error, `dpkg -i` fails, and `--appimage-extract` ends with `fopen error: Filename too long`.
+
+**Correction.** The proposed limit is wrong. The claim that 255 bytes work in both isn't true for the .deb. dpkg 1.22.6 on ext4 installs names up to 246 bytes; with 247, 248 and 255 it fails with `unable to clean up mess surrounding … File name too long`, because it puts `.dpkg-tmp` (9 bytes) behind the name. In the AppImage 255 works and 256 doesn't.
+
+So in `is_good`: `p.len() <= 246`, in bytes, for each part of the path.
+
+The limit for the whole path is right. The runtime's runtime.c copies folder and path into `char prefixed_path_to_extract[1024]`. With a short command, `--appimage-extract-and-run` worked with a name of 940 bytes and ended with rc 132 (illegal instruction) from 960 on. Limit `usr/lib/{folder}/{name}` as it is in the package to 900 bytes, not only `name`, because the command or the identifier is part of it.
+
+Tests:
+- A part with 246 bytes passes and 247 is refused.
+- 83 letters of 3 bytes (249 bytes) are refused, which shows that bytes count and not letters.
+- A path of several short parts with more than 900 bytes in total is refused.
+
 ## Still being read
 
-Linux, What an app gives, and the interface.
+What an app gives, and the interface.

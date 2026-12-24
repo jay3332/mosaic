@@ -38,7 +38,9 @@ impl Compiler {
     /// Looks for a compiler. What the variable `MOSAIC_CC` names is taken first, for programs that run on this system `CC` too.
     pub fn find(target: Target) -> Result<Self, Error> {
         let mut tried = Vec::new();
-        let named = std::env::var("MOSAIC_CC").ok().or_else(|| std::env::var("CC").ok().filter(|_| target.is_host()));
+        let named = std::env::var("MOSAIC_CC")
+            .ok()
+            .or_else(|| std::env::var("CC").ok().filter(|_| target.is_host()));
         let named = named.map(|cc| cc.split_whitespace().map(str::to_owned).collect::<Vec<_>>());
         for path in named.into_iter().chain(candidates(target)) {
             if let Some(compiler) = Self::at(path.clone(), target) {
@@ -46,7 +48,11 @@ impl Compiler {
             }
             tried.push(format!("`{}`", path.join(" ")));
         }
-        Err(Error::NoCompiler { target, tried, help: help(target) })
+        Err(Error::NoCompiler {
+            target,
+            tried,
+            help: help(target),
+        })
     }
 
     /// Asks a command what it is. `None` when it can't be run, or can't build for the target.
@@ -54,8 +60,13 @@ impl Compiler {
         let program = path.first()?.clone();
         let mut command = Command::new(&program);
         command.args(&path[1..]);
-        let done = if program_name(&program) == "cl" { command.output().ok()? } else { command.arg("--version").output().ok()? };
-        let version = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
+        let done = if program_name(&program) == "cl" {
+            command.output().ok()?
+        } else {
+            command.arg("--version").output().ok()?
+        };
+        let version = String::from_utf8_lossy(&done.stdout).into_owned()
+            + &String::from_utf8_lossy(&done.stderr);
         let is_msvc = version.contains("Microsoft");
         if !done.status.success() && !is_msvc {
             return None;
@@ -67,13 +78,23 @@ impl Compiler {
             () if version.contains("clang") => Kind::Clang,
             () => Kind::Gcc,
         };
-        let own_target = path.iter().any(|arg| arg.starts_with("--target=") || arg == "-target");
+        let own_target = path
+            .iter()
+            .any(|arg| arg.starts_with("--target=") || arg == "-target");
         match kind {
             Kind::Zig if !own_target => path.extend(["-target".to_owned(), zig_target(target)]),
-            Kind::Clang if !target.is_host() && !own_target => path.push(format!("--target={}", target.triple())),
+            Kind::Clang if !target.is_host() && !own_target => {
+                path.push(format!("--target={}", target.triple()))
+            }
             _ => {}
         }
-        let mut compiler = Self { kind, path, version, target, has_lld: kind == Kind::Zig };
+        let mut compiler = Self {
+            kind,
+            path,
+            version,
+            target,
+            has_lld: kind == Kind::Zig,
+        };
         if kind == Kind::Clang {
             compiler.has_lld = is_there("ld.lld") || is_there("ld64.lld");
         }
@@ -122,10 +143,19 @@ fn candidates(target: Target) -> Vec<Vec<String>> {
     } else {
         match target.system {
             System::Ios { simulator } if has_mac => {
-                let sdk = if simulator { "iphonesimulator" } else { "iphoneos" };
-                all.push(words(&format!("xcrun --sdk {sdk} clang --target={}", target.triple())));
+                let sdk = if simulator {
+                    "iphonesimulator"
+                } else {
+                    "iphoneos"
+                };
+                all.push(words(&format!(
+                    "xcrun --sdk {sdk} clang --target={}",
+                    target.triple()
+                )));
             }
-            System::MacOs if has_mac => all.push(words(&format!("clang --target={}", target.triple()))),
+            System::MacOs if has_mac => {
+                all.push(words(&format!("clang --target={}", target.triple())))
+            }
             System::Android => all.extend(ndk(target)),
             System::Linux { musl } => {
                 let arch = target.triple();
@@ -135,14 +165,21 @@ fn candidates(target: Target) -> Vec<Vec<String>> {
                 }
             }
             System::Windows { gnu: true } => {
-                let arch = if target.arch == Arch::Arm64 { "aarch64" } else { "x86_64" };
+                let arch = if target.arch == Arch::Arm64 {
+                    "aarch64"
+                } else {
+                    "x86_64"
+                };
                 all.push(words(&format!("{arch}-w64-mingw32-gcc")));
                 all.push(words(&format!("{arch}-w64-mingw32-clang")));
             }
             _ => {}
         }
     }
-    let can_zig = !matches!(target.system, System::Ios { .. } | System::Android | System::Windows { gnu: false });
+    let can_zig = !matches!(
+        target.system,
+        System::Ios { .. } | System::Android | System::Windows { gnu: false }
+    );
     if can_zig {
         all.push(words("zig cc"));
         all.push(words("python3 -m ziglang cc"));
@@ -152,8 +189,15 @@ fn candidates(target: Target) -> Vec<Vec<String>> {
 
 /// The compilers of the newest NDK.
 fn ndk(target: Target) -> Vec<Vec<String>> {
-    let mut roots: Vec<PathBuf> = ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "NDK_HOME"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect();
-    for sdk in ["ANDROID_HOME", "ANDROID_SDK_ROOT"].iter().filter_map(std::env::var_os) {
+    let mut roots: Vec<PathBuf> = ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "NDK_HOME"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .collect();
+    for sdk in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
+        .iter()
+        .filter_map(std::env::var_os)
+    {
         let mut versions: Vec<PathBuf> = children(&Path::new(&sdk).join("ndk"));
         versions.sort();
         roots.extend(versions.into_iter().rev());
@@ -161,18 +205,30 @@ fn ndk(target: Target) -> Vec<Vec<String>> {
     roots
         .iter()
         .flat_map(|root| children(&root.join("toolchains/llvm/prebuilt")))
-        .map(|host| vec![host.join("bin/clang").to_string_lossy().into_owned(), format!("--target={}", target.triple())])
+        .map(|host| {
+            vec![
+                host.join("bin/clang").to_string_lossy().into_owned(),
+                format!("--target={}", target.triple()),
+            ]
+        })
         .collect()
 }
 
 fn children(folder: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(folder).map_or(Vec::new(), |all| all.flatten().map(|entry| entry.path()).collect())
+    std::fs::read_dir(folder).map_or(Vec::new(), |all| {
+        all.flatten().map(|entry| entry.path()).collect()
+    })
 }
 
 /// Whether a command is in one of the folders for commands.
 fn is_there(name: &str) -> bool {
-    let name = if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join(&name).is_file()))
+    let name = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join(&name).is_file()))
 }
 
 /// The name of a target for zig.
@@ -204,8 +260,17 @@ fn help(target: Target) -> Vec<String> {
         if cfg!(target_os = "macos") {
             return None;
         }
-        let known = [("apt-get", "sudo apt-get install"), ("dnf", "sudo dnf install"), ("pacman", "sudo pacman -S"), ("apk", "sudo apk add"), ("zypper", "sudo zypper install")];
-        known.iter().find(|(tool, _)| is_there(tool)).map(|(_, command)| format!("{command} {packages}"))
+        let known = [
+            ("apt-get", "sudo apt-get install"),
+            ("dnf", "sudo dnf install"),
+            ("pacman", "sudo pacman -S"),
+            ("apk", "sudo apk add"),
+            ("zypper", "sudo zypper install"),
+        ];
+        known
+            .iter()
+            .find(|(tool, _)| is_there(tool))
+            .map(|(_, command)| format!("{command} {packages}"))
     };
     let mut help = Vec::new();
     match target.system {
@@ -230,10 +295,20 @@ fn help(target: Target) -> Vec<String> {
             });
             return help;
         }
-        _ if target.is_host() && cfg!(target_os = "macos") => help.push("Run `xcode-select --install`.".to_owned()),
-        _ if target.is_host() && cfg!(windows) => help.push("Run `winget install LLVM.LLVM`.".to_owned()),
-        _ if target.is_host() => help.push(install("clang").map_or("Install `clang` or `gcc`.".to_owned(), |command| format!("Run `{command}`."))),
-        System::Windows { gnu: true } => help.extend(install("gcc-mingw-w64").map(|command| format!("Run `{command}`."))),
+        _ if target.is_host() && cfg!(target_os = "macos") => {
+            help.push("Run `xcode-select --install`.".to_owned())
+        }
+        _ if target.is_host() && cfg!(windows) => {
+            help.push("Run `winget install LLVM.LLVM`.".to_owned())
+        }
+        _ if target.is_host() => help.push(
+            install("clang").map_or("Install `clang` or `gcc`.".to_owned(), |command| {
+                format!("Run `{command}`.")
+            }),
+        ),
+        System::Windows { gnu: true } => {
+            help.extend(install("gcc-mingw-w64").map(|command| format!("Run `{command}`.")))
+        }
         _ => {}
     }
     help.push("Or install zig, which can build for this target without anything else: `pip install ziglang`, or https://ziglang.org/download.".to_owned());
@@ -247,20 +322,41 @@ mod tests {
 
     #[test]
     fn what_is_missing_is_said_with_a_way_to_get_it() {
-        for name in ["linux-arm64", "windows-x64-gnu", "x86_64-pc-windows-msvc", "arm64-ios", "aarch64-linux-android", "arm64-darwin", "wasm32"] {
+        for name in [
+            "linux-arm64",
+            "windows-x64-gnu",
+            "x86_64-pc-windows-msvc",
+            "arm64-ios",
+            "aarch64-linux-android",
+            "arm64-darwin",
+            "wasm32",
+        ] {
             let target = Target::parse(name).expect(name);
-            let error = Error::NoCompiler { target, tried: vec!["`x`".into()], help: help(target) }.to_string();
-            assert!(error.contains(&target.triple()) && error.lines().count() >= 2, "{error}");
+            let error = Error::NoCompiler {
+                target,
+                tried: vec!["`x`".into()],
+                help: help(target),
+            }
+            .to_string();
+            assert!(
+                error.contains(&target.triple()) && error.lines().count() >= 2,
+                "{error}"
+            );
         }
     }
 
     #[test]
     fn commands_are_asked_what_they_are() {
         assert!(Compiler::at(words("no_such_compiler"), Target::host()).is_none());
-        if let Some(gcc) = Compiler::at(words("gcc"), Target::host()).filter(|_| cfg!(target_os = "linux")) {
+        if let Some(gcc) =
+            Compiler::at(words("gcc"), Target::host()).filter(|_| cfg!(target_os = "linux"))
+        {
             assert_eq!(gcc.kind, Kind::Gcc);
         }
-        if let Some(clang) = Compiler::at(words("clang"), Target::parse("arm64-darwin").expect("a target")) {
+        if let Some(clang) = Compiler::at(
+            words("clang"),
+            Target::parse("arm64-darwin").expect("a target"),
+        ) {
             assert_eq!((clang.kind, clang.path.len()), (Kind::Clang, 2));
         }
     }
