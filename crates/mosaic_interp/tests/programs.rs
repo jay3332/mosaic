@@ -989,3 +989,33 @@ second goes
 "#,
     );
 }
+
+#[test]
+fn a_branch_that_is_always_there_disappears_first() {
+    check(
+        "always there",
+        r#"
+component App {
+  Column {
+    if true { Text("a", on disappear => print("a")) }
+    Text("b", on disappear => print("b"))
+    if true { Text("c", on disappear => print("c")) }
+  }
+}
+
+test "always there" {
+  let view = render App()
+  print(view.text)
+}
+
+/* log
+a
+b
+c
+c
+a
+b
+*/
+"#,
+    );
+}

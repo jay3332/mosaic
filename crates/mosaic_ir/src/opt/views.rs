@@ -1,6 +1,6 @@
 //! Views and style rules whose conditions are constant.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx};
 
 use super::eval::Eval;
@@ -8,8 +8,8 @@ use super::facts::Facts;
 use super::shape::{as_bool, binds, binds_cells, boolean};
 use super::value::from_expr;
 use crate::{
-    Attr, Block, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, Node, Pattern, Program,
-    Rule, StyleCond, Ty, View, mono,
+    Attr, Block, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, Handler, HandlerEvent,
+    Node, Pattern, Program, Rule, StyleCond, Ty, View, mono,
 };
 
 /// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
@@ -107,7 +107,8 @@ impl Views<'_> {
                 Chosen::Nothing => {}
                 Chosen::Block(block) => {
                     self.settle(block);
-                    if !self.blocks[block.index()].params.is_empty() {
+                    let inner = &self.blocks[block.index()];
+                    if !inner.params.is_empty() || tells_the_end(&inner.views) {
                         out.push(view);
                         continue;
                     }
@@ -181,6 +182,18 @@ impl Views<'_> {
     fn usage(&self, usage: &mut CompUse) {
         self.rules(&mut usage.outer, &mut usage.outer_rules);
     }
+}
+
+/// Whether a node of this block hears when it disappears. The nodes of a block hear that after everything in the blocks inside of it, so
+/// such a block has to stay one.
+fn tells_the_end(views: &[View]) -> bool {
+    views.iter().any(|view| {
+        let View::Node(node) = view else {
+            return false;
+        };
+        let disappears = |h: &Handler| h.event == HandlerEvent::Scene(EventId::Disappear);
+        node.handlers.iter().any(disappears) || tells_the_end(&node.children)
+    })
 }
 
 enum Chosen {
