@@ -20,7 +20,7 @@ const main_words = text => {
   let out = new Map();
   for (const word of split(text, ' ')) {
     const t = out.get(word);
-    out = ownMap(out, 1), out.set(word, add(t !== undefined ? t : 0, 1));
+    out = ownMap(out, 1), out.set(word, add(t ?? 0, 1));
   }
   return out;
 };
@@ -33,6 +33,4 @@ const main_grid = (width, height) => {
   return grid;
 };
 
-const lambda = (n, x) => add(n, x.$count);
-
-export { main_added, main_total, main_words, main_grid, lambda as main_total.lambda };
+export { main_added, main_total, main_words, main_grid };

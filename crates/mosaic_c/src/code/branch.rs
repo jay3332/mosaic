@@ -408,6 +408,11 @@ impl<'c, 'p> Fun<'c, 'p> {
             }
             return;
         }
+        // When the only test looks for a value and there is none, nothing has to be dropped.
+        let looked_at = match &passed.whole {
+            Some((val, _, Pattern::Some(inside))) if rest.len() == 0 && always(inside) => val.own,
+            _ => Own::Plain,
+        };
         // Slots up to here are the business of this function, and those of further tests that of `deeper`.
         let start = self.alive();
         let mut then = Some(then);
@@ -419,6 +424,12 @@ impl<'c, 'p> Fun<'c, 'p> {
         }
         self.fx = self.fx.and(cond.fx);
         self.set_alive(&start);
+        if let Own::Slot(id) = looked_at
+            && self.slots.get(id).is_some_and(|slot| slot.is_live)
+            && (ended.is_dead || !ended.alive[id])
+        {
+            self.slots[id].is_live = false;
+        }
         if ended.is_dead {
             // Whatever comes next only runs when a test failed.
             self.braces(&format!("if ({})", cond.text), &body);

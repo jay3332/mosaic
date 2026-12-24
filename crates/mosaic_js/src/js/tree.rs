@@ -439,9 +439,30 @@ impl Expr {
         Self::Assign(None, Box::new((to, value)))
     }
 
-    /// `a ? b : c`
+    /// `a ? b : c`. For `a !== undefined ? a : b`, this is `a ?? b`: no value of a program is `null`.
     pub fn cond(test: Self, then: Self, or_else: Self) -> Self {
+        let is_same = |value: &Self| {
+            matches!(&test, Self::Binary(Binary::Ne, sides)
+                if sides.1 == Self::Undefined && sides.0 == *value && value.is_place())
+        };
+        if is_same(&then) {
+            return if or_else == Self::Undefined {
+                then
+            } else {
+                Self::binary(Binary::Else, then, or_else)
+            };
+        }
         Self::Cond(Box::new((test, then, or_else)))
+    }
+
+    /// Whether evaluating it twice gives the same and does nothing: a variable, or a property of one.
+    pub fn is_place(&self) -> bool {
+        match self {
+            Self::Var(_) => true,
+            Self::Member(of, _, false) => of.is_place(),
+            Self::Index(sides, false) => sides.0.is_place() && sides.1.is_place(),
+            _ => false,
+        }
     }
 
     /// `a, b`; just `a` when it is alone.

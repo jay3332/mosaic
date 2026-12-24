@@ -318,6 +318,7 @@ impl<'c, 'p> Fun<'c, 'p> {
         let declared = std::mem::take(&mut self.declared);
         let result = write(self);
         let aside = Aside {
+            indent: self.indent,
             text: std::mem::replace(&mut self.out, out),
             fx: std::mem::replace(&mut self.fx, fx),
             is_dead: std::mem::replace(&mut self.is_dead, is_dead),
@@ -725,7 +726,14 @@ impl<'c, 'p> Fun<'c, 'p> {
         for (aside, alive) in branches.iter_mut().filter(|(aside, _)| !aside.is_dead) {
             let extra: Vec<usize> = (0..before).filter(|i| alive[*i] && !common[*i]).collect();
             if !extra.is_empty() {
-                let ((), more) = self.inside(|f| extra.iter().rev().for_each(|id| f.release(*id)));
+                let around = self.indent;
+                self.indent = if aside.indent == 0 {
+                    around + 1
+                } else {
+                    aside.indent
+                };
+                let ((), more) = self.aside(|f| extra.iter().rev().for_each(|id| f.release(*id)));
+                self.indent = around;
                 aside.text.push_str(&more.text);
             }
         }
@@ -825,6 +833,8 @@ impl<'c, 'p> Fun<'c, 'p> {
 /// Statements that were written aside.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Aside {
+    /// How deep they stand; 0 when nothing was written.
+    pub indent: usize,
     pub text: String,
     pub fx: Fx,
     /// What comes after them never runs.

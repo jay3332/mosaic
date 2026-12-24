@@ -18,3 +18,4 @@ Decisions I made to keep moving. Each says what I chose; tell me if you want it 
 ## Needed from you, but not yet
 
 - **Certificates.** Programs that others install need a signature: an Apple Developer ID for macOS and iOS, and a certificate for Windows. Mosaic signs with whatever the programmer has, so this matters only when Mosaic itself, or a program of yours, is published. Until then test signatures are used.
+- **Accounts for publishing**: a publisher in the Visual Studio Marketplace, and accounts at Open VSX and npm, when the packages for editors and the first release of Mosaic go out. The packages can be built today; they wait for the language server.

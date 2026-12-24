@@ -10,6 +10,7 @@ pub mod driver;
 mod file;
 pub mod host;
 pub mod items;
+mod known;
 mod names;
 pub mod services;
 pub mod target;
