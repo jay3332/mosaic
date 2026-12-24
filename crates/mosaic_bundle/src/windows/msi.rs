@@ -409,6 +409,12 @@ fn names(number: usize, long: &str) -> String {
     }
 }
 
+/// Text for the registry from outside. With one `#` in front it would be a number, with two it is text that begins with one.
+fn registry_text(text: &str) -> String {
+    let sign = if text.starts_with('#') { "#" } else { "" };
+    format!("{sign}{}", formatted(text))
+}
+
 /// Text where `[` begins the name of a property.
 fn formatted(text: &str) -> String {
     text.replace('[', "[\\[]")
@@ -514,7 +520,7 @@ fn installer(
     };
     for kind in &app.file_types {
         let id = format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase());
-        set(id.clone(), "", formatted(&kind.name));
+        set(id.clone(), "", registry_text(&kind.name));
         opens(&mut set, &id);
         for extension in &kind.extensions {
             let key = format!(".{}", extension.to_ascii_lowercase());
@@ -712,6 +718,13 @@ mod tests {
         let has = |text: &[u8]| made.windows(text.len()).any(|w| w == text);
         assert!(has(b"N0000001.DLL|b.dll3.0.65535.01033"));
         assert!(has(b"REINSTALLMODEamus"));
+    }
+
+    #[test]
+    fn texts_for_the_registry_stay_texts() {
+        assert_eq!(registry_text("#1 list"), "##1 list");
+        assert_eq!(registry_text("#%PATH% [x"), "##%PATH% [\\[]x");
+        assert_eq!(registry_text("list #1"), "list #1");
     }
 
     #[test]
