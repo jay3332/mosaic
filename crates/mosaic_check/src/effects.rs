@@ -229,7 +229,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a function is one that must have no effects because it doesn't say that it has some.
-    fn must_be_pure(&self, id: FuncId) -> bool {
+    pub fn must_be_pure(&self, id: FuncId) -> bool {
         let info = &self.funcs[id];
         matches!(
             info.owner,

@@ -197,7 +197,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
   a word that is not a case is an error, so a misspelled case can't become a catch-all.
   A guard is never a lambda, so its `=>` starts the arm. In a `match` on an optional, `case x` binds the value inside. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
-  has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later and the lambda is still there), and they can't assign it.
+  has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later and the lambda can be kept, so not for `xs.map(x => x * n)`: a pure function gets it for a parameter with a function type, and nothing that is left after the call contains a function or `View`), and they can't assign it.
   A function value of a type that gives nothing (`() -> void`) or is `async` counts as an effect when called; one that gives a value must be pure (`effect.hidden`).
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.

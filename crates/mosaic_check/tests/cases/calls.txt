@@ -253,57 +253,81 @@ func d() -> int {
 >>   16:3 `n`: `n` gets another value here, which the lambda doesn't see
 
 ## lambdas that are used at once
-struct Queue { jobs: List<(int) -> int> }
-extend Queue { mutating func add(job: (int) -> int) { jobs.push(job) } }
 func twice(n: int, change: (int) -> int) -> int = change(change(n))
-func through(xs: List<int>, change: (int) -> int) -> List<int> = xs.map(x => twice(x, y => change(y)))
-func kept(change: (int) -> int) -> List<(int) -> int> = [change]
-func each(xs: List<int>, act: (int) -> void) needs { } { for x in xs { act(x) } }
-async func slowly(xs: List<int>, act: async (int) -> int) -> List<int> needs { } { return await xs.map_async(act) }
-func groups(sizes: List<int>) -> List<List<int>> needs { } {
+func maybe<T>(value: T?, change: (T) -> T) -> T? = if let value = value { change(value) } else { none }
+struct Bag { items: List<int> = [] }
+extend Bag { mutating func fill(count: int, make: (int) -> int) { for i in 0..<count { items.push(make(i)) } } }
+async func groups(sizes: List<int>, change: ((int) -> int) -> int) -> List<List<int>> needs { } {
   var out: List<List<int>> = []
   var group: List<int> = []
+  var bag = Bag()
   for size in sizes {
     if size == 0 {
       out.push(sizes.map(n => n * group.count))
-      out.push(through(sizes, n => n * group.count).filter(n => n > group.count))
-      each(sizes, n => print("$n ${group.count}"))
-      let once = ((n: int) => n + group.count)(3)
-      if once > 3 { print("$once") }
+      out.push([twice(size, n => n + group.count), change(n => n + group.count)])
+      bag.fill(3, make: i => i * group.count)
+      out.push(await sizes.map_async(n => load(n + group.count)))
+      if let n = maybe(size, n => n + group.count) { print("$n") }
       group = []
     }
     group.push(size)
   }
-  return out
+  return out.concat([bag.items])
 }
-func stored(sizes: List<int>) -> int {
+async func load(n: int) -> int { return n }
+
+## lambdas that can be kept
+struct Queue { jobs: List<(int) -> int>, count: int = 0 }
+extend Queue { mutating func add(job: (int) -> int) { jobs.push(job) } mutating func skip(job: (int) -> int) { count = job(1) } }
+func kept(change: (int) -> int) -> List<(int) -> int> = [change]
+func each(xs: List<int>, act: (int) -> void) needs { } { for x in xs { act(x) } }
+func same<T>(value: T) -> T = value
+func stored(sizes: List<int>) -> int needs { } {
   var n = 1
   var queue = Queue([])
   queue.add(x => x + n)
+  queue.skip(x => x + n)
   let all = kept(x => x * n)
-  let more = [1, 2].map(m => (x: int) => x * n * m)
-  let one = if n > 0 { (x: int) => x + n } else { (x: int) => x }
+  let one = (x: int) => x + n
+  let more = sizes.map(m => (x: int) => x * n * m)
+  let other: (int) -> int = same(x => x + n)
+  let fs: List<(int) -> int> = [x => x + n]
+  each(sizes, x => print("$x $n"))
   n = 2
-  return queue.jobs.count + all.count + more.count + one(n)
+  return queue.jobs.count + all.count + more.count + fs.count + one(n) + other(n)
 }
 async func waits(xs: List<int>) -> int needs { } {
   var n = 1
-  let slow = await slowly(xs, x => load(x + n))
-  let task = spawn slowly(xs, x => load(x * n))
+  let task = spawn xs.map_async(x => load(x * n))
+  xs.map_async(x => load(x - n))
+  let (more, all) = await (xs.map_async(x => load(x + n)), xs.map_async(x => load(x)))
   n = 2
-  return slow.count + (await task).count + n
+  return (await task).count + more.count + all.count + n
 }
 async func load(n: int) -> int { return n }
->> warning lambda.stale 27:22 `n`: this lambda keeps the value that `n` has now
->>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
->> warning lambda.stale 28:27 `n`: this lambda keeps the value that `n` has now
->>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
->> warning lambda.stale 29:46 `n`: this lambda keeps the value that `n` has now
->>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
->> warning lambda.stale 30:40 `n`: this lambda keeps the value that `n` has now
->>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
->> warning lambda.stale 37:45 `n`: this lambda keeps the value that `n` has now
->>   38:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 9:22 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 10:23 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 11:27 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 12:29 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 13:45 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 14:43 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 15:42 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 16:31 `n`: this lambda keeps the value that `n` has now
+>>   17:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 22:47 `n`: this lambda keeps the value that `n` has now
+>>   25:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> async.forgotten 23:3 `xs.map_async(x => load(x - n))`: `xs.map_async` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait until it has ended: 23:3 `` -> `await `
+>>   fix (likely): let it run on its own: 23:3 `` -> `spawn `
+>> warning lambda.stale 23:30 `n`: this lambda keeps the value that `n` has now
+>>   25:3 `n`: `n` gets another value here, which the lambda doesn't see
 
 ## the block and the parameters of a lambda
 func f() -> int {
