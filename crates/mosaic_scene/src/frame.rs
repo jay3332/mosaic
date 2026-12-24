@@ -1,0 +1,431 @@
+//! One frame, from what changed to what has to be painted.
+
+use std::cell::RefCell;
+
+use mosaic_abi::{EventId, NodeKind};
+
+use crate::canvas::Canvas;
+use crate::node::{Content, Flags, dirty};
+use crate::scene::Window;
+use crate::tree::View;
+use crate::{EventData, Frame, Host, NodeId, Scene, Size, access, input, motion};
+
+/// How often layout may lead to changes that need layout again: items of lazy containers, sizes of layers, conditions
+/// about widths. What isn't settled by then waits for the next frame.
+const MOST_ROUNDS: usize = 12;
+
+/// The same for events that lead to more events.
+const MOST_TURNS: usize = 100;
+
+/// How often a frame may find out what is under the pointer. A view that moves away when it is hovered would come and go
+/// forever.
+const MOST_LOOKS: usize = 3;
+
+impl Scene {
+    /// Brings everything up to date for a time in ms, and says what to paint.
+    ///
+    /// Call it after input, after the program changed something, and when the last frame asked for it. Times never go
+    /// back; an earlier one counts as the last one.
+    pub fn frame(&mut self, now: f64, host: &mut dyn Host) -> Frame {
+        if now > self.now {
+            self.now = now;
+        }
+        let now = self.now;
+        self.sweep();
+        self.deliver(host);
+        motion::advance(self, now);
+        if host.wake_at().is_some_and(|at| at <= now) {
+            host.settle(self, now);
+        }
+        // Nodes that were told a size, which happens once in a frame.
+        let mut told = Vec::new();
+        let mut scrolls_told = false;
+        let mut looks = 0;
+        for _ in 0..MOST_TURNS {
+            self.arrange(host);
+            if self.tell_sizes(&mut told, host, now) {
+                continue;
+            }
+            host.mounted(self, now);
+            self.deliver(host);
+            if !self.is_settled() {
+                continue;
+            }
+            if looks < MOST_LOOKS {
+                looks += 1;
+                input::after_layout(self);
+            }
+            if !scrolls_told {
+                scrolls_told = true;
+                self.tell_scrolls();
+            }
+            if self.deliver(host) {
+                continue;
+            }
+            if self.is_settled() {
+                break;
+            }
+        }
+        for ix in told {
+            self.nodes[ix].clear(Flags::TOLD);
+        }
+        motion::after_layout(self);
+        self.arrange(host);
+        self.draw_canvases(host);
+        let (moves, damage) = self.present();
+        Frame {
+            moves,
+            damage,
+            next: self.next_frame(host),
+        }
+    }
+
+    /// When something will be different without anything happening.
+    fn next_frame(&self, host: &dyn Host) -> Option<f64> {
+        let waiting = !self.is_settled()
+            || !self.raised.is_empty()
+            || !self.resized.is_empty()
+            || !self.redraw.is_empty()
+            || !self.pictures.wanted.is_empty();
+        [
+            waiting.then_some(self.now),
+            host.wake_at(),
+            motion::next(self),
+            input::next(self),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f64::min)
+    }
+
+    /// Changes the window.
+    pub(crate) fn resize(&mut self, size: Size, scale: f32, insets: [f32; 4]) {
+        let positive = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        let new = Window {
+            size: Size::new(positive(size.width), positive(size.height)),
+            scale: if scale.is_finite() && scale > 0.0 {
+                scale.clamp(0.1, 100.0)
+            } else {
+                1.0
+            },
+            insets: insets.map(positive),
+        };
+        let old = std::mem::replace(&mut self.window, new);
+        if old == new {
+            return;
+        }
+        self.window_changed = true;
+        self.layers_stale = true;
+        self.damage.all();
+        if old.scale != new.scale {
+            // That depends on how large a pixel is.
+            self.recount();
+        }
+        let (from, to) = (old.size.width, new.size.width);
+        let window = self.sheets.window_width_matters(from, to);
+        // Nodes outside of any component go by the window too.
+        let component = self.sheets.self_width_matters(from, to);
+        if window || component {
+            self.dirty_stacks(|_, asks| {
+                if (window && asks.window_width) || (component && asks.self_width) {
+                    dirty::RULES
+                } else {
+                    0
+                }
+            });
+        }
+    }
+
+    /// Whether everything is computed.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.restyle.is_empty()
+            && self.stale_texts.is_empty()
+            && self.relayout.is_empty()
+            && !self.window_changed
+            && !self.layers_stale
+            && !self.lazies_stale
+            && !self.scroll_moved
+    }
+
+    /// Computes styles and layout until nothing changes anymore.
+    pub(crate) fn arrange(&mut self, host: &mut dyn Host) {
+        for round in 0..=MOST_ROUNDS {
+            if self.is_settled() {
+                // Pictures that the host has at hand are part of this layout.
+                if self.pictures.wanted.is_empty() || round == MOST_ROUNDS {
+                    return;
+                }
+                for image in std::mem::take(&mut self.pictures.wanted) {
+                    host.image_wanted(self, image);
+                }
+                continue;
+            }
+            self.update_styles();
+            self.update_paragraphs();
+            let laid_out = self.update_layout(host);
+            let scrolled = std::mem::take(&mut self.scroll_moved);
+            // First, because it knows better than the end of a scroll where that has to go.
+            if laid_out || self.lazies_stale {
+                self.learn_heights();
+            }
+            if laid_out {
+                self.update_scrolls();
+            }
+            if laid_out || scrolled || self.lazies_stale {
+                self.ask_for_items(host);
+            }
+            // Scrolls may just have moved again.
+            let scrolled = std::mem::take(&mut self.scroll_moved) || scrolled;
+            if laid_out || scrolled {
+                self.update_stickies();
+            }
+            if laid_out || scrolled || self.layers_stale {
+                self.place_layers();
+            }
+        }
+    }
+
+    /// Computes the boxes of nodes that changed. True if there were any.
+    fn update_layout(&mut self, host: &mut dyn Host) -> bool {
+        if self.relayout.is_empty() && !self.window_changed {
+            return false;
+        }
+        let mut canvases = Vec::new();
+        for ix in std::mem::take(&mut self.relayout) {
+            let node = &mut self.nodes[ix];
+            if !node.has(Flags::LAYOUT_QUEUED.and(Flags::ATTACHED)) {
+                continue;
+            }
+            if node.has(Flags::LAYOUT_STYLE) {
+                self.layout.changed_style(ix);
+            } else {
+                self.layout.changed_content(ix);
+            }
+            if node.kind == NodeKind::Scroll {
+                node.set(Flags::SCROLL_CHECK);
+            }
+            if node.kind == NodeKind::Canvas {
+                // Its content can get another size while its box stays.
+                canvases.push(ix);
+            }
+            node.clear(Flags::LAYOUT_QUEUED.and(Flags::LAYOUT_STYLE));
+            self.update_staying(ix);
+        }
+        self.window_changed = false;
+        let mut roots = std::mem::take(&mut self.work);
+        roots.clear();
+        roots.push(self.root);
+        let nodes = &self.nodes;
+        roots.extend(
+            self.layers
+                .iter()
+                .filter(|&&ix| nodes[ix].has(Flags::ATTACHED)),
+        );
+        let view = View {
+            nodes: &self.nodes,
+            fonts: &self.fonts,
+            pictures: &self.pictures,
+            host: Some(RefCell::new(host)),
+        };
+        let window = self.window.size.into();
+        let moved = self.layout.update(&view, &roots, window, self.rtl);
+        self.moved.clear();
+        self.moved.extend_from_slice(moved);
+        roots.clear();
+        self.work = roots;
+        let moved = std::mem::take(&mut self.moved);
+        for &ix in &moved {
+            self.box_changed(ix);
+        }
+        self.moved = moved;
+        for ix in canvases {
+            self.mark_redraw_if_resized(ix);
+        }
+        true
+    }
+
+    /// Makes the list of children for layout, without those that are leaving.
+    fn update_staying(&mut self, ix: u32) {
+        if !self.nodes[ix].has(Flags::LIST_CHANGED) {
+            return;
+        }
+        self.nodes[ix].clear(Flags::LIST_CHANGED);
+        let all = self.nodes.children(ix);
+        let stays = |ix: &u32| !motion::is_out_of_layout(self, *ix);
+        let staying: Vec<u32> = all.iter().copied().filter(stays).collect();
+        let some_leave = staying.len() < all.len();
+        self.nodes[ix].put(Flags::HAS_LEAVING, some_leave);
+        self.nodes[ix]
+            .children
+            .set_staying(some_leave.then_some(staying));
+    }
+
+    /// Layout gave a node another box.
+    fn box_changed(&mut self, ix: u32) {
+        self.mark_paint(ix, Flags::default());
+        access::changed(self, ix);
+        let kind = self.nodes[ix].kind;
+        if kind == NodeKind::Scroll {
+            self.nodes[ix].set(Flags::SCROLL_CHECK);
+        }
+        if let Some(parent) = self.nodes.parent(ix)
+            && self.nodes[parent].kind == NodeKind::Scroll
+        {
+            self.nodes[parent].set(Flags::SCROLL_CHECK);
+        }
+        let node = &self.nodes[ix];
+        if kind == NodeKind::Canvas {
+            self.mark_redraw_if_resized(ix);
+        } else if node.has(Flags::WATCHED) || node.listens(EventId::Resize) {
+            self.component_resized(ix);
+        }
+    }
+
+    /// Notes that a node may have another size than the program and the conditions inside it know of.
+    pub(crate) fn component_resized(&mut self, ix: u32) {
+        let size: Size = self.nodes[ix].rect().size().into();
+        let node = &mut self.nodes[ix];
+        let new = node.own().reported != Some(size);
+        if new && node.has(Flags::ATTACHED) && !node.has(Flags::RESIZED) {
+            node.set(Flags::RESIZED);
+            self.resized.push(ix);
+        }
+        let node = &mut self.nodes[ix];
+        let before = std::mem::replace(&mut node.own().width, size.width);
+        if node.has(Flags::WATCHED) && self.sheets.self_width_matters(before, size.width) {
+            let mut work = vec![ix];
+            while let Some(at) = work.pop() {
+                let node = &self.nodes[at];
+                if at != ix && node.has(Flags::WATCHED) {
+                    // What is inside goes by its width.
+                    continue;
+                }
+                if self.sheets.stacks[node.stack as usize].asks.self_width {
+                    self.dirty(at, dirty::RULES);
+                }
+                work.extend_from_slice(self.nodes.children(at));
+            }
+        }
+    }
+
+    /// Tells the program about sizes that changed, except those of nodes that it heard about in this frame already. The
+    /// first size of a node doesn't count for that. True if it was told something.
+    fn tell_sizes(&mut self, told: &mut Vec<u32>, host: &mut dyn Host, now: f64) -> bool {
+        let mut list = std::mem::take(&mut self.resized);
+        // They stay in the list for the next frame.
+        let nodes = &self.nodes;
+        list.retain(|&ix| nodes[ix].has(Flags::RESIZED));
+        self.resized
+            .extend(list.iter().filter(|&&ix| nodes[ix].has(Flags::TOLD)));
+        list.retain(|&ix| !nodes[ix].has(Flags::TOLD));
+        self.sort_by_tree(&mut list);
+        list.retain(|&ix| {
+            let node = &mut self.nodes[ix];
+            node.clear(Flags::RESIZED);
+            let size: Size = node.rect().size().into();
+            let before = node.own().reported.replace(size);
+            if before.is_some_and(|before| before != size) {
+                node.set(Flags::TOLD);
+            }
+            before != Some(size)
+        });
+        if list.is_empty() {
+            return false;
+        }
+        told.extend_from_slice(&list);
+        let ids: Vec<(NodeId, Size)> = list
+            .iter()
+            .filter_map(|&ix| Some((self.nodes.id(ix), self.nodes[ix].own().reported?)))
+            .collect();
+        for &(node, size) in &ids {
+            let watched = |ix| self.nodes[ix].has(Flags::WATCHED);
+            if self.nodes.find(node).is_some_and(watched) {
+                host.resized(self, node, size);
+            }
+        }
+        for (node, size) in ids {
+            if let Some(ix) = self.nodes.find(node) {
+                self.raise(ix, EventId::Resize, EventData::Size(size));
+            }
+        }
+        self.deliver(host);
+        host.settle(self, now);
+        true
+    }
+
+    /// Sorts nodes by where they are in the tree, parents first.
+    fn sort_by_tree(&mut self, list: &mut Vec<u32>) {
+        if list.len() < 2 {
+            return;
+        }
+        let mut work = vec![self.root];
+        let count = list.len();
+        list.clear();
+        while let Some(ix) = work.pop() {
+            if self.nodes[ix].has(Flags::RESIZED) && !self.nodes[ix].has(Flags::TOLD) {
+                list.push(ix);
+                if list.len() == count {
+                    break;
+                }
+            }
+            work.extend(self.nodes.children(ix).iter().rev());
+        }
+    }
+
+    /// Delivers events that were raised while the program couldn't run. True if there were any.
+    pub(crate) fn deliver(&mut self, host: &mut dyn Host) -> bool {
+        let mut any = false;
+        for _ in 0..MOST_TURNS {
+            if self.raised.is_empty() {
+                break;
+            }
+            for (node, event, data) in std::mem::take(&mut self.raised) {
+                if self.nodes.find(node).is_some() {
+                    host.event(self, node, event, &data);
+                    any = true;
+                }
+            }
+        }
+        any
+    }
+
+    fn mark_redraw_if_resized(&mut self, ix: u32) {
+        let size = self.drawing_size(ix);
+        let same = matches!(&self.nodes[ix].content, Content::Canvas(d) if d.size == size);
+        if !same {
+            self.mark_redraw(ix);
+        }
+    }
+
+    /// Size of the content box of a node.
+    fn drawing_size(&self, ix: u32) -> Size {
+        let node = &self.nodes[ix];
+        let [top, right, bottom, left] = self.geometry().insets(&node.layout);
+        let rect = node.rect();
+        Size {
+            width: (rect.width - left - right).max(0.0),
+            height: (rect.height - top - bottom).max(0.0),
+        }
+    }
+
+    /// Lets the program draw canvases that changed.
+    fn draw_canvases(&mut self, host: &mut dyn Host) {
+        for ix in std::mem::take(&mut self.redraw) {
+            if !self.nodes[ix].has(Flags::REDRAW.and(Flags::ATTACHED)) {
+                continue;
+            }
+            self.nodes[ix].clear(Flags::REDRAW);
+            let size = self.drawing_size(ix);
+            let fonts = self.fonts.get_mut();
+            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, self.rtl);
+            host.draw(self.nodes.id(ix), &mut canvas, size);
+            let drawing = canvas.finish();
+            let node = &mut self.nodes[ix];
+            let same = matches!(&node.content, Content::Canvas(old) if **old == drawing);
+            if !same {
+                node.content = Content::Canvas(Box::new(drawing));
+                self.mark_paint(ix, Flags::REPAINT);
+            }
+        }
+    }
+}

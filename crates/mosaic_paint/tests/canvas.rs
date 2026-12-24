@@ -416,6 +416,33 @@ fn a_blurred_backdrop_keeps_its_average() {
 }
 
 #[test]
+fn a_blurred_backdrop_is_the_same_in_a_part() {
+    // Below the first row, the clip is narrower than its rectangle, and so is what is seen of the box.
+    let draw = |p: &mut dyn Painter| {
+        p.fill_rect(Rect::new(0.0, 0.0, 40.0, 40.0), Color::WHITE);
+        p.fill_rect(Rect::new(30.0, 0.0, 6.0, 40.0), RED);
+        p.clip_rrect(&RRect::uniform(Rect::new(0.0, 0.0, 38.0, 38.0), 19.0));
+        let layer = Layer {
+            bounds: EVERYTHING,
+            opacity: 1.0,
+            blend: Blend::Normal,
+            blur: 0.0,
+        };
+        let bar = Rect::new(0.0, 30.0, 40.0, 8.0);
+        p.backdrop_blur(&bar.into(), 3.0);
+        p.push_layer(&layer);
+        p.fill_rect(Rect::new(20.0, 30.0, 4.0, 8.0), BLUE);
+        p.backdrop_blur(&bar.into(), 3.0);
+        p.pop_layer();
+    };
+    let whole = paint(draw);
+    let mut pixmap = whole.clone();
+    let mut renderer = Renderer::new();
+    draw(&mut renderer.paint(&mut pixmap, IRect::new(0, 30, 40, 8)));
+    check(&pixmap, |x, y| at(&whole, x, y));
+}
+
+#[test]
 fn paints_without_colors_do_nothing() {
     let gradient = Gradient::linear(Rect::new(0.0, 0.0, 9.0, 9.0), 0.0, vec![]);
     let paints: [Paint; 2] = [(&gradient).into(), Color::CLEAR.into()];

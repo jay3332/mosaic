@@ -1,0 +1,808 @@
+//! The scene: what programs call.
+
+use std::cell::RefCell;
+
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
+use mosaic_layout::{Layout, NodeCache, Rect};
+use mosaic_paint::IRect;
+use mosaic_text::FontDb;
+
+use crate::damage::Damage;
+use crate::geometry::{Geometry, Old, When};
+use crate::glyphs::{Glyphs, QuickMap};
+use crate::input::InputState;
+use crate::motion::MotionState;
+use crate::node::{Content, Flags, NIL, Nodes, bit, dirty};
+use crate::picture::Pictures;
+use crate::sheet::{Sheets, StyleId};
+use crate::theme::Theme;
+use crate::{Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, Value, access};
+
+/// The window a scene is in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Window {
+    /// In px.
+    pub size: Size,
+    /// Device pixels per px.
+    pub scale: f32,
+    /// Parts covered by the system: top, right, bottom, left.
+    pub insets: [f32; 4],
+}
+
+impl Window {
+    /// All of it in device pixels.
+    pub fn pixels(&self) -> IRect {
+        let side = |v: f32| (v * self.scale + 0.5).floor().clamp(0.0, 1e6) as i32;
+        IRect::new(0, 0, side(self.size.width), side(self.size.height))
+    }
+}
+
+/// The nodes of one window, and everything that needs no program code.
+///
+/// The methods are in the modules of what they are about. What belongs to one frame is in the order in which
+/// [`Scene::frame`] uses it.
+pub struct Scene {
+    pub(crate) nodes: Nodes,
+    pub(crate) root: u32,
+    pub(crate) window: Window,
+    pub(crate) sheets: Sheets,
+    /// The first is that of the window.
+    pub(crate) themes: Vec<Theme>,
+    pub(crate) reduced_motion: bool,
+    pub(crate) rtl: bool,
+    /// Fills the window behind everything, as `0xRRGGBBAA`.
+    pub(crate) backdrop: u32,
+    /// In a cell because text is measured while layout reads the tree.
+    pub(crate) fonts: RefCell<FontDb>,
+    pub(crate) pictures: Pictures,
+    pub(crate) glyphs: Glyphs,
+    pub(crate) layout: Layout<u32>,
+    /// Time of the current or last frame, in ms.
+    pub(crate) now: f64,
+
+    // Nodes in the tree with something special. They may contain nodes that are gone until `sweep` runs.
+    /// In the order they came, which is the order they are painted in.
+    pub(crate) layers: Vec<u32>,
+    pub(crate) scrolls: Vec<u32>,
+    pub(crate) lazies: Vec<u32>,
+    pub(crate) stickies: Vec<u32>,
+    pub(crate) backdrops: Vec<u32>,
+    pub(crate) lists_stale: bool,
+
+    // What has to be done. A flag of each node tells whether it is in a list already.
+    pub(crate) restyle: Vec<u32>,
+    pub(crate) stale_texts: Vec<u32>,
+    pub(crate) relayout: Vec<u32>,
+    pub(crate) repaint: Vec<u32>,
+    pub(crate) redraw: Vec<u32>,
+    pub(crate) resized: Vec<u32>,
+    /// Layers have to be placed again even if nothing moved.
+    pub(crate) layers_stale: bool,
+    /// Something was scrolled, so views that stick and items of lazy containers may have to change.
+    pub(crate) scroll_moved: bool,
+    /// Lazy containers have to be looked at even if nothing moved.
+    pub(crate) lazies_stale: bool,
+    /// The window changed, so everything has to be laid out.
+    pub(crate) window_changed: bool,
+    pub(crate) old: QuickMap<u32, Old>,
+    pub(crate) damage: Damage,
+    /// Events for the program that wait for the next moment when it can run.
+    pub(crate) raised: Vec<(NodeId, EventId, EventData)>,
+    pub(crate) asks: Vec<Ask>,
+
+    pub(crate) input: InputState,
+    #[allow(dead_code, reason = "`motion.rs` has no state yet")]
+    pub(crate) motion: MotionState,
+    pub(crate) access: access::AccessState,
+
+    // Memory that is used again.
+    pub(crate) work: Vec<u32>,
+    pub(crate) moved: Vec<u32>,
+    pub(crate) values: Vec<(PropId, Value)>,
+}
+
+impl Scene {
+    /// An empty window of no size. [`Scene::input`] with [`crate::Input::Resize`] gives it one.
+    pub fn new(fonts: FontDb) -> Self {
+        let mut nodes = Nodes::default();
+        let root = nodes.add(NodeKind::Column, 0);
+        let mut scene = Self {
+            nodes,
+            root,
+            window: Window {
+                size: Size::default(),
+                scale: 1.0,
+                insets: [0.0; 4],
+            },
+            sheets: Sheets::default(),
+            themes: vec![Theme::default()],
+            reduced_motion: false,
+            rtl: false,
+            backdrop: 0xffff_ffff,
+            fonts: RefCell::new(fonts),
+            pictures: Pictures::default(),
+            glyphs: Glyphs::default(),
+            layout: Layout::new(),
+            now: 0.0,
+            layers: Vec::new(),
+            scrolls: Vec::new(),
+            lazies: Vec::new(),
+            stickies: Vec::new(),
+            backdrops: Vec::new(),
+            lists_stale: false,
+            restyle: Vec::new(),
+            stale_texts: Vec::new(),
+            relayout: Vec::new(),
+            repaint: Vec::new(),
+            redraw: Vec::new(),
+            resized: Vec::new(),
+            layers_stale: false,
+            scroll_moved: false,
+            lazies_stale: false,
+            window_changed: true,
+            old: QuickMap::default(),
+            damage: Damage::everything(),
+            raised: Vec::new(),
+            asks: Vec::new(),
+            input: InputState::default(),
+            motion: MotionState::default(),
+            access: access::AccessState::default(),
+            work: Vec::new(),
+            moved: Vec::new(),
+            values: Vec::new(),
+        };
+        // It is always as large as the window, so that views that fill have something to fill.
+        let style = scene.define_style(StyleDef {
+            base: vec![(PropId::Fill, crate::StyleValue::Const(Value::F32(1.0)))],
+            rules: Vec::new(),
+        });
+        scene.nodes[root].stack = scene.sheets.on_top(0, style);
+        scene.attach(root);
+        scene
+    }
+
+    /// The node that is always there: a column that fills the window. The views of the program go into it.
+    ///
+    /// The window's values of `color`, `font`, `text_align` and `focus_ring` are those of this node. The program sets
+    /// them with [`add_layer`](Self::add_layer).
+    pub fn root(&self) -> NodeId {
+        self.nodes.id(self.root)
+    }
+
+    /// Makes a style known. Styles live as long as the scene.
+    pub fn define_style(&mut self, def: StyleDef) -> StyleId {
+        self.sheets.define(def)
+    }
+
+    /// Whether the person asked for less motion.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        if std::mem::replace(&mut self.reduced_motion, reduced) != reduced {
+            self.dirty_stacks(|_, asks| if asks.reduced_motion { dirty::RULES } else { 0 });
+        }
+    }
+
+    /// Whether the language is written from right to left, so that start is on the right.
+    pub fn set_rtl(&mut self, rtl: bool) {
+        if std::mem::replace(&mut self.rtl, rtl) == rtl {
+            return;
+        }
+        self.window_changed = true;
+        self.damage.all();
+        self.fonts_changed();
+        for at in 0..self.scrolls.len() {
+            let ix = self.scrolls[at];
+            if let Some(scroll) = self.nodes[ix].scroll_mut() {
+                scroll.offset.x = -scroll.offset.x;
+            }
+        }
+        self.recount();
+    }
+
+    /// How far nodes paint beyond their boxes has to be found out again.
+    pub(crate) fn recount(&mut self) {
+        let nodes: Vec<u32> = self.nodes.alive().collect();
+        for ix in nodes {
+            self.mark_paint(ix, Flags::RECOUNT);
+        }
+    }
+
+    /// The color behind everything, as `0xRRGGBBAA`. White at first. If it isn't opaque, whoever calls
+    /// [`paint`](Self::paint) has to clear the area before.
+    pub fn set_backdrop(&mut self, color: u32) {
+        if std::mem::replace(&mut self.backdrop, color) != color {
+            self.damage.all();
+        }
+    }
+
+    /// Makes a node that isn't in the tree yet.
+    pub fn create(&mut self, kind: NodeKind, style: StyleId) -> NodeId {
+        if self.nodes.waiting() > 4096 {
+            self.sweep();
+        }
+        let stack = self.sheets.on_top(0, style);
+        let ix = self.nodes.add(kind, stack);
+        if kind == NodeKind::Canvas {
+            self.nodes[ix].set(Flags::REDRAW);
+        }
+        self.nodes.id(ix)
+    }
+
+    /// Adds a style on top of a node's others. The result is the number of the new layer, for [`set`](Self::set).
+    /// The style from [`create`](Self::create) is number 0.
+    pub fn add_layer(&mut self, node: NodeId, style: StyleId) -> u8 {
+        let Some(ix) = self.nodes.find(node) else {
+            return 0;
+        };
+        let stack = self.sheets.on_top(self.nodes[ix].stack, style);
+        let layer = self.sheets.layers(stack) - 1;
+        let node = &mut self.nodes[ix];
+        node.stack = stack;
+        // Bits of `rules` mean the rules of the old stack, which come first in the new one too.
+        self.dirty(ix, dirty::ALL);
+        layer.min(255) as u8
+    }
+
+    /// Sets the value of a slot of a style layer.
+    pub fn set(&mut self, node: NodeId, layer: u8, slot: u8, value: Value) {
+        let Some(ix) = self.nodes.find(node) else {
+            return;
+        };
+        let node = &mut self.nodes[ix];
+        let stack = &self.sheets.stacks[node.stack as usize];
+        let Some(at) = stack.slot(layer, slot) else {
+            return;
+        };
+        let feeds = stack.feeds(at);
+        let count = usize::from(stack.slots);
+        let slots = &mut node.own().slots;
+        if slots.len() < count {
+            let mut more = std::mem::take(slots).into_vec();
+            more.reserve_exact(count - more.len());
+            more.resize(count, Value::Unset);
+            *slots = more.into_boxed_slice();
+        }
+        let slot = &mut slots[usize::from(at)];
+        if *slot != value {
+            *slot = value;
+            self.dirty(ix, feeds);
+        }
+    }
+
+    /// Sends an event to the program from now on when it happens to this node.
+    pub fn listen(&mut self, node: NodeId, event: EventId) {
+        if let Some(ix) = self.nodes.find(node) {
+            self.nodes[ix].events |= 1 << event as u32;
+            access::changed(self, ix);
+        }
+    }
+
+    /// Calls [`crate::Host::resized`] when the size of this node changes, and makes it what `SelfWidth` conditions
+    /// inside it are about. For the root node of a component.
+    pub fn watch_size(&mut self, node: NodeId) {
+        if let Some(ix) = self.nodes.find(node) {
+            self.nodes[ix].set(Flags::WATCHED);
+            self.component_resized(ix);
+        }
+    }
+
+    /// Puts a node into another, before one of its children or at the end. A node that is somewhere already moves.
+    ///
+    /// Nothing happens if a node is gone, or if the child contains the parent.
+    pub fn insert(&mut self, parent: NodeId, child: NodeId, before: Option<NodeId>) {
+        let (Some(parent), Some(child)) = (self.nodes.find(parent), self.nodes.find(child)) else {
+            return;
+        };
+        let before = before
+            .and_then(|id| self.nodes.find(id))
+            .filter(|&b| self.nodes[b].parent == parent);
+        if before == Some(child) || child == self.root || self.contains(child, parent) {
+            return;
+        }
+        let same = self.nodes[child].parent == parent;
+        if same {
+            let list = self.nodes.children(parent);
+            let at = position(list, child);
+            let next = at.and_then(|at| list.get(at + 1)).copied();
+            if next == before {
+                return;
+            }
+            if let Some(at) = at {
+                self.nodes[parent].children.list().remove(at);
+            }
+            self.mark_paint(child, Flags::MOVED);
+        } else if self.nodes[child].parent != NIL {
+            self.take_out(child);
+        }
+        let list = self.nodes[parent].children.list();
+        // Most views are added at the end.
+        let at = before.and_then(|b| position(list, b)).unwrap_or(list.len());
+        list.insert(at, child);
+        self.nodes[child].parent = parent;
+        if self.nodes[child].look.z != 0 {
+            self.nodes[parent].set(Flags::HAS_Z);
+        }
+        self.children_changed(parent);
+        if !same && self.nodes[parent].has(Flags::ATTACHED) {
+            self.attach(child);
+        }
+    }
+
+    /// Whether `outer` is `inner` or around it.
+    pub(crate) fn contains(&self, outer: u32, inner: u32) -> bool {
+        if self.nodes.children(outer).is_empty() {
+            return outer == inner;
+        }
+        let mut at = inner;
+        while at != outer {
+            at = self.nodes[at].parent;
+            if at == NIL {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Notes that a node got or lost children, or their order changed.
+    pub(crate) fn children_changed(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if node.has(Flags::HAS_LEAVING) {
+            node.set(Flags::LIST_CHANGED);
+        }
+        match node.kind {
+            NodeKind::Text => self.stale_text(ix),
+            _ => self.mark_layout(ix, false),
+        }
+        let node = &self.nodes[ix];
+        let see_through =
+            node.look.opacity < 1.0 || node.extra().is_some_and(|extra| extra.opacity < 1.0);
+        // Its opacity is painted in another way with children than without, which rounds differently.
+        let repaint = see_through && node.children.as_slice().len() <= 1;
+        self.mark_paint(
+            ix,
+            if repaint {
+                Flags::REPAINT
+            } else {
+                Flags::RECOUNT
+            },
+        );
+    }
+
+    /// Takes a node and everything in it out of the tree. Their ids stop working.
+    ///
+    /// If it has an `exit` transition, it stays on the screen until that is over, but doesn't react to anything.
+    pub fn remove(&mut self, node: NodeId) {
+        let Some(ix) = self.nodes.find(node) else {
+            return;
+        };
+        if ix != self.root && !crate::motion::leave(self, ix) {
+            self.remove_now(ix);
+        }
+    }
+
+    /// Takes a node and everything in it out of the tree and forgets it.
+    pub(crate) fn remove_now(&mut self, ix: u32) {
+        self.take_out(ix);
+        let mut work = std::mem::take(&mut self.work);
+        let floor = work.len();
+        work.push(ix);
+        while work.len() > floor
+            && let Some(ix) = work.pop()
+        {
+            work.extend_from_slice(self.nodes.children(ix));
+            self.nodes.free(ix);
+        }
+        self.work = work;
+    }
+
+    /// Takes a node out of its parent.
+    fn take_out(&mut self, ix: u32) {
+        if self.nodes[ix].has(Flags::ATTACHED) {
+            self.detach(ix);
+        }
+        let parent = std::mem::replace(&mut self.nodes[ix].parent, NIL);
+        if parent != NIL {
+            let list = self.nodes[parent].children.list();
+            if let Some(at) = position(list, ix) {
+                list.remove(at);
+            }
+            self.children_changed(parent);
+        }
+    }
+
+    /// Everything inside `ix` is now in the window.
+    fn attach(&mut self, ix: u32) {
+        let mut work = std::mem::take(&mut self.work);
+        let mut nodes = std::mem::take(&mut self.nodes);
+        let mut special = Vec::new();
+        nodes.walk(ix, &mut work, |nodes, ix| {
+            let node = &mut nodes[ix];
+            node.set(Flags::ATTACHED.and(Flags::FRESH));
+            node.clear(Flags::STYLE_QUEUED);
+            // Nothing that layout knew about it helps in the new place.
+            node.cache = NodeCache::default();
+            node.shown = Rect::default();
+            node.dirty = dirty::ALL;
+            node.set(Flags::STYLE_QUEUED);
+            self.restyle.push(ix);
+            if !node.has(Flags::PAINT_QUEUED) {
+                node.set(Flags::PAINT_QUEUED);
+                self.repaint.push(ix);
+            }
+            if node.has(Flags::STALE_TEXT) {
+                self.stale_texts.push(ix);
+            }
+            if node.has(Flags::REDRAW) {
+                self.redraw.push(ix);
+            }
+            if matches!(node.kind, NodeKind::Layer | NodeKind::Scroll)
+                || node.any(Flags::STICKY.and(Flags::BACKDROP))
+                || node.lazy().is_some()
+            {
+                special.push(ix);
+            }
+        });
+        self.nodes = nodes;
+        self.work = work;
+        // `list` also runs when styles are computed, but a node that was in the tree before may have the same ones.
+        for ix in special {
+            self.list(ix);
+        }
+        access::changed(self, ix);
+    }
+
+    /// Everything inside `ix` is about to leave the window.
+    fn detach(&mut self, ix: u32) {
+        self.damage_now(ix);
+        let mut work = std::mem::take(&mut self.work);
+        let floor = work.len();
+        work.push(ix);
+        while work.len() > floor
+            && let Some(ix) = work.pop()
+        {
+            work.extend_from_slice(self.nodes.children(ix));
+            if self.nodes[ix].kind == NodeKind::Layer {
+                self.damage_now(ix);
+            }
+            let node = &mut self.nodes[ix];
+            if node.has(Flags::OLD) {
+                self.old.remove(&ix);
+            }
+            self.lists_stale |= node.has(Flags::LISTED);
+            node.clear(
+                Flags::ATTACHED
+                    .and(Flags::STYLE_QUEUED)
+                    .and(Flags::LAYOUT_QUEUED)
+                    .and(Flags::PAINT_QUEUED)
+                    .and(Flags::OLD)
+                    .and(Flags::LISTED)
+                    .and(Flags::RESIZED),
+            );
+            if node.state != 0
+                || node.any(Flags::ANIMATED.and(Flags::LEAVING))
+                || node.kind == NodeKind::TextInput
+                || crate::motion::is_moving(self, ix)
+            {
+                crate::input::detached(self, ix);
+                crate::motion::detached(self, ix);
+            }
+        }
+        self.work = work;
+        access::removed(self, ix);
+    }
+
+    /// Puts a node with something special into the lists for that. Nodes that have it no longer are taken out by
+    /// [`sweep`](Self::sweep).
+    pub(crate) fn list(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if !node.has(Flags::ATTACHED) {
+            return;
+        }
+        let sticky = node.has(Flags::STICKY);
+        let backdrop = node.has(Flags::BACKDROP);
+        let lazy = matches!(node.content, Content::Lazy(_));
+        let kind = node.kind;
+        // It may have to leave a list.
+        self.lists_stale |= node.has(Flags::LISTED);
+        node.set(Flags::LISTED);
+        let maybe_there = self.lists_stale;
+        let add = |list: &mut Vec<u32>, yes: bool| {
+            if yes && !(maybe_there && list.contains(&ix)) {
+                list.push(ix);
+            }
+        };
+        add(&mut self.scrolls, kind == NodeKind::Scroll);
+        add(&mut self.lazies, lazy);
+        add(&mut self.stickies, sticky);
+        add(&mut self.backdrops, backdrop);
+        if kind == NodeKind::Layer {
+            self.list_layer(ix, maybe_there);
+        }
+    }
+
+    /// Puts a layer above all others. One that was only moved to another place in the tree stays where it was, unless
+    /// that is now below the layer it is in.
+    fn list_layer(&mut self, ix: u32, maybe_there: bool) {
+        if maybe_there && let Some(at) = self.layers.iter().position(|&l| l == ix) {
+            let around = self.nodes.parent(ix).and_then(|p| self.layer_of(p));
+            if around.is_none_or(|around| self.layers[..at].contains(&around)) {
+                return;
+            }
+            self.layers.remove(at);
+        }
+        self.layers.push(ix);
+    }
+
+    /// Takes nodes that are gone or changed out of all lists, so that their slots can be used again.
+    pub(crate) fn sweep(&mut self) {
+        if !self.lists_stale && self.nodes.waiting() == 0 {
+            return;
+        }
+        let nodes = &self.nodes;
+        let there = |ix: u32| nodes[ix].has(Flags::ATTACHED);
+        self.layers.retain(|&ix| there(ix));
+        self.scrolls.retain(|&ix| there(ix));
+        self.lazies
+            .retain(|&ix| there(ix) && nodes[ix].lazy().is_some());
+        self.stickies
+            .retain(|&ix| there(ix) && nodes[ix].has(Flags::STICKY));
+        self.backdrops
+            .retain(|&ix| there(ix) && nodes[ix].has(Flags::BACKDROP));
+        self.restyle
+            .retain(|&ix| nodes[ix].has(Flags::STYLE_QUEUED));
+        self.stale_texts
+            .retain(|&ix| nodes[ix].has(Flags::STALE_TEXT));
+        self.relayout
+            .retain(|&ix| nodes[ix].has(Flags::LAYOUT_QUEUED));
+        self.repaint
+            .retain(|&ix| nodes[ix].has(Flags::PAINT_QUEUED));
+        self.redraw.retain(|&ix| nodes[ix].has(Flags::REDRAW));
+        self.resized.retain(|&ix| nodes[ix].has(Flags::RESIZED));
+        self.lists_stale = false;
+        self.nodes.recycle();
+    }
+
+    /// Notes that a node has to be laid out again: because its style changed, or only its content.
+    pub(crate) fn mark_layout(&mut self, ix: u32, style: bool) {
+        let node = &mut self.nodes[ix];
+        if style {
+            node.set(Flags::LAYOUT_STYLE);
+        }
+        // New nodes are laid out anyway, and what isn't in the tree is new once it is.
+        if node.has(Flags::ATTACHED) && !node.has(Flags::LAYOUT_QUEUED) {
+            node.set(Flags::LAYOUT_QUEUED);
+            self.relayout.push(ix);
+        }
+    }
+
+    /// Notes that a node has to be looked at before painting, and why.
+    pub(crate) fn mark_paint(&mut self, ix: u32, why: Flags) {
+        let node = &mut self.nodes[ix];
+        node.set(why);
+        if node.has(Flags::ATTACHED) && !node.has(Flags::PAINT_QUEUED) {
+            node.set(Flags::PAINT_QUEUED);
+            self.repaint.push(ix);
+        }
+    }
+
+    /// Keeps how a node looked when it was last painted. Call it before changing its look, transition, scroll
+    /// position or place as a layer.
+    pub(crate) fn remember(&mut self, ix: u32) {
+        let scale = self.window.scale;
+        let node = &mut self.nodes[ix];
+        if node.any(Flags::OLD.and(Flags::FRESH))
+            || !node.has(Flags::ATTACHED)
+            || self.damage.is_all()
+        {
+            return;
+        }
+        node.set(Flags::OLD);
+        let old = Old {
+            look: node.look.clone(),
+            extra: node.extra().copied(),
+            stuck: node.stuck(),
+            scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),
+            layer: node
+                .layer()
+                .map_or((Point::default(), true), |l| (l.at, l.open)),
+        };
+        self.old.insert(ix, old);
+    }
+
+    /// Answers questions about positions.
+    pub(crate) fn geometry(&self) -> Geometry<'_> {
+        Geometry {
+            nodes: &self.nodes,
+            old: &self.old,
+            scale: self.window.scale,
+            rtl: self.rtl,
+        }
+    }
+
+    /// Adds what a node covers on the screen now to what has to be painted.
+    fn damage_now(&mut self, ix: u32) {
+        if self.damage.is_all() || self.nodes[ix].has(Flags::FRESH) {
+            return;
+        }
+        let window = self.window.pixels();
+        let geometry = self.geometry();
+        let area = geometry
+            .locate(ix, When::Shown, window)
+            .map_or(IRect::EMPTY, |found| {
+                let node = &self.nodes[ix];
+                if node.layer().is_some() && !geometry.look(ix, When::Shown).scrim.is_clear() {
+                    return window;
+                }
+                found.in_window(crate::geometry::grown(
+                    found.edges,
+                    node.over,
+                    self.window.scale,
+                ))
+            });
+        self.damage.add(area);
+    }
+
+    /// Sets or clears something about a node that its rules can ask about.
+    pub(crate) fn set_state(&mut self, ix: u32, what: Interaction, on: bool) {
+        let node = &mut self.nodes[ix];
+        if node.is(what) == on {
+            return;
+        }
+        node.state ^= bit(what);
+        let ring = what == Interaction::FocusVisible && node.inherited.focus_ring & 0xff != 0;
+        let asks = self.sheets.stacks[node.stack as usize].asks.state;
+        if asks & bit(what) != 0 {
+            self.dirty(ix, dirty::RULES);
+        }
+        if ring {
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+    }
+
+    /// Raises an event if the program listens to it. It is delivered at the next moment the program can run.
+    pub(crate) fn raise(&mut self, ix: u32, event: EventId, data: EventData) {
+        if self.nodes[ix].listens(event) {
+            self.raised.push((self.nodes.id(ix), event, data));
+        }
+    }
+
+    /// Gives a picture to all views that show it, or takes it away.
+    pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) {
+        let before = self.pictures.size(image);
+        self.pictures.set(image, picture);
+        let resized = before != self.pictures.size(image);
+        let nodes: Vec<u32> = self.nodes.alive().collect();
+        for ix in nodes {
+            let node = &self.nodes[ix];
+            let own = matches!(&node.content, Content::Image(i) if i.source == image);
+            let drawn = matches!(&node.content, Content::Canvas(d) if d.shows(image));
+            if own && resized {
+                self.mark_layout(ix, false);
+            }
+            if own || drawn || crate::fill::shows(&self.nodes[ix].look, image) {
+                self.mark_paint(ix, Flags::REPAINT);
+            }
+        }
+    }
+
+    /// The fonts. Call [`fonts_changed`](Self::fonts_changed) after adding some.
+    pub fn fonts(&mut self) -> &mut FontDb {
+        self.fonts.get_mut()
+    }
+
+    /// Lays out all text again.
+    pub fn fonts_changed(&mut self) {
+        let nodes: Vec<u32> = self.nodes.alive().collect();
+        for ix in nodes {
+            match self.nodes[ix].kind {
+                NodeKind::Text | NodeKind::TextInput => self.stale_text(ix),
+                NodeKind::Canvas => self.mark_redraw(ix),
+                _ => {}
+            }
+        }
+    }
+
+    /// Draws a `Canvas` node again before the next frame is painted.
+    pub fn redraw(&mut self, node: NodeId) {
+        if let Some(ix) = self.nodes.find(node)
+            && self.nodes[ix].kind == NodeKind::Canvas
+        {
+            self.mark_redraw(ix);
+        }
+    }
+
+    pub(crate) fn mark_redraw(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if !node.has(Flags::REDRAW) {
+            node.set(Flags::REDRAW);
+            if node.has(Flags::ATTACHED) {
+                self.redraw.push(ix);
+            }
+        }
+    }
+
+    /// What the scene wants from the window it is in, since the last call.
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        std::mem::take(&mut self.asks)
+    }
+
+    // Questions.
+
+    /// Whether a node still exists.
+    pub fn is_alive(&self, node: NodeId) -> bool {
+        self.nodes.find(node).is_some()
+    }
+
+    /// How many nodes exist, those that aren't in the tree included.
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// What a node is.
+    pub fn kind(&self, node: NodeId) -> Option<NodeKind> {
+        Some(self.nodes[self.nodes.find(node)?].kind)
+    }
+
+    /// The node around a node.
+    pub fn parent(&self, node: NodeId) -> Option<NodeId> {
+        let parent = self.nodes.parent(self.nodes.find(node)?)?;
+        Some(self.nodes.id(parent))
+    }
+
+    /// The nodes in a node, in order.
+    pub fn children(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let list = match self.nodes.find(node) {
+            Some(ix) => self.nodes.children(ix),
+            None => &[],
+        };
+        list.iter()
+            .filter(|&&ix| !self.nodes[ix].has(Flags::LEAVING))
+            .map(|&ix| self.nodes.id(ix))
+    }
+
+    /// The box of a node in the window, in px, as of the last frame. The smallest box around it if it is turned.
+    /// Nothing if it isn't shown.
+    pub fn rect(&self, node: NodeId) -> Option<(Point, Size)> {
+        let ix = self.nodes.find(node)?;
+        if !self.nodes[ix].has(Flags::ATTACHED) {
+            return None;
+        }
+        self.geometry()
+            .locate(ix, When::Now, self.window.pixels())?;
+        let r = self.geometry().window_rect(ix, When::Now);
+        Some((Point::new(r.x, r.y), Size::new(r.width, r.height)))
+    }
+
+    /// The value of a property by the styles of a node, or its default. Values that are moving are the ones they move
+    /// to.
+    pub fn prop(&self, node: NodeId, prop: PropId) -> Value {
+        match self.nodes.find(node) {
+            Some(ix) => self.value(ix, prop),
+            None => Value::default_of(prop),
+        }
+    }
+
+    /// Whether something about a node holds that rules can ask about.
+    pub fn is(&self, node: NodeId, what: Interaction) -> bool {
+        self.nodes
+            .find(node)
+            .is_some_and(|ix| self.nodes[ix].is(what))
+    }
+
+    /// Size of the window in px.
+    pub fn window_size(&self) -> Size {
+        self.window.size
+    }
+
+    /// Device pixels per px.
+    pub fn scale(&self) -> f32 {
+        self.window.scale
+    }
+}
+
+/// Where a node is in a list of children. Looks at the end first, where most changes are.
+fn position(list: &[u32], ix: u32) -> Option<usize> {
+    if list.first() == Some(&ix) {
+        return Some(0);
+    }
+    list.iter().rposition(|&other| other == ix)
+}

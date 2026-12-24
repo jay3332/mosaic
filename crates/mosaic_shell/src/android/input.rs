@@ -359,9 +359,10 @@ mod tests {
             ..press(31, 46, "", CONTROL_LEFT)
         };
         let copy = key(&raw).unwrap();
+        // These tests also run on Macs, where shortcuts have another key.
         assert_eq!(
             (&*copy.character, &*copy.text, copy.shortcut),
-            ("c", "", true)
+            ("c", "", cfg!(not(target_vendor = "apple")))
         );
         // On a Russian layout, too.
         let copy = key(&RawKey { own: "с", ..raw }).unwrap();

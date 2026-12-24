@@ -3,8 +3,9 @@
 What `mosaic build` makes for desktop, mobile and terminals, and for `.exact` on the web. Meaning comes from [language.md](language.md), and order of effects, updates and the scene from [runtime.md](runtime.md).
 
 ```
-program.mos ─▶ IR ─▶ one C file ─▶ clang, gcc, MSVC or zig cc ─┐
-                                    libmosaic_rt.a (Rust) ─────┴─▶ one executable, no other files needed
+program.mos ─▶ IR ─▶ one C file ─┐
+              the core (C) ──────┼─▶ clang, gcc, MSVC or zig cc ─▶ one executable, no other files needed
+              libmosaic_rt.a (Rust: scene, layout, text, painting, platform)
 ```
 
 ## Why C
@@ -15,21 +16,26 @@ Every platform has a C compiler that produces excellent code, C libraries are ca
 
 - Numbers, `bool`, `char`, `Color`, dimensions, structs, tuples and enums are plain C values. An enum without payloads is the smallest integer that fits. Optionals of pointers use null, optionals of enums use a spare number, and others carry a flag.
 - `string`, `List`, `Map`, `Set`, closures, and enum or struct payloads that contain themselves are pointers to counted blocks. Counts are not atomic, because the program runs on one thread; kernels borrow their inputs. The empty string and list are static and never counted. Literals are static.
-- **Who owns what.** Arguments are borrowed, results are owned, and a value is given away at its last use instead of being copied and released. Changing a list whose count is 1 happens in place.
+- **Who owns what.** Arguments are borrowed, or *given* where the function keeps them (`push`, `set`, `concat`), results are owned, and a value is given away at its last use instead of being copied and released. Changing a list whose count is 1 happens in place.
+- **Circles.** Functions and views kept in cells can form circles through the frame they belong to. Counting never frees those, so a small collector looks through frames that were removed. The compiler writes a `visit` function for the kinds of frame that need it.
+- **Order.** C leaves the order of arguments open, and compilers differ. Where more than one part of an expression can have an effect or stop the program, all but the last go into temporaries first.
 - `list.map(f)`, `filter`, `for` over a range and similar are inlined with their closures, so they cost the same as a loop.
-- Integer arithmetic uses the compiler's overflow builtins. A check is left out where ranges prove it can't fail.
+- Integer arithmetic uses the compiler's overflow builtins. A check is left out where ranges prove it can't fail. That helps most when a loop has no check left at all, because every check is an exit that keeps the C compiler from using vectors. So the optimizer works on loops: it reads list pointers and counts once before the loop, and looks for proofs that cover all of its accesses.
 - Everything generic is specialized; functions with equal machine representation after specialization are shared when optimizing for size.
 
 ## Instances
 
-- A component is a struct: a header (kind, dirty bits, parent, scope, lists of children), its cells, and its blocks. Block instances are structs inside it when they can exist at most once and are small, and separate allocations otherwise. `for` items come from a pool per loop.
-- `create`, `update(dirty)` and `destroy` are generated for each component and block. `update` tests bits and calls the scene only when a value really differs.
+- A component is a frame: a struct with a header (kind, dirty bits, parent, place among its siblings, scope), its cells, and what its `if`s and `match`es show. Items of a `for`, and blocks inside of view values, are frames of their own. Frames and other small blocks come from pools by size, which are faster than `malloc` and cost 500 bytes.
+- `new`, `show`, `update`, `remove` and `drop` are generated for each component and block. Removing (what the program sees) and freeing cells (when nobody holds the frame any more) are separate steps. `update` tests bits and calls the scene only when a value really differs.
 - Styles are static tables. A node starts with a pointer to its table, and gets memory of its own only for slots, animations or text layout.
 - Async functions are state machines in a struct with the locals that live across an `await`; a task that finishes without waiting allocates nothing.
 
 ## The runtime library
 
-`mosaic_rt` has the C interface (`mosaic.h`, generated from the Rust source) over the scene, shell, strings, collections, tasks and platform services. It is built per target and per goal:
+There are two parts. The **core** is C (`crates/mosaic_c/runtime`): strings, collections, tasks, turns and updates, most of it in headers so that the compiler can inline it. `mosaic_rt` is Rust: scene, layout, text, painting, platform services, Unicode and colors. `mosaic.h` is written by hand and is the contract between them;
+the numbers of properties and events in `abi.h` are generated from `mosaic_abi`. What a generated program frees, the library allocates with `mos_alloc`. [The README of the core](../../crates/mosaic_c/runtime/README.md) has every rule for generated code.
+
+Both are built per target and per goal:
 
 | `--optimize` | Program | Runtime |
 |---|---|---|

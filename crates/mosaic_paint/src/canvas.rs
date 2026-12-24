@@ -256,10 +256,11 @@ impl Canvas<'_> {
 
     /// Starts a layer. Nothing outside `area`, in pixels of the picture, will be painted on it.
     fn open(&mut self, area: IRect, opacity: u8, blend: Blend, sigma: f32) {
-        let clip = self.state.clip.bounds;
+        // What blurs its backdrop looks at the edges of this, so they must not depend on the part that is painted.
+        let clip = self.state.clip.outer;
         // Pixels outside the clip can still be blurred into it.
         let reach = blur::reach(sigma);
-        let inside = if opacity == 0 || clip.is_empty() {
+        let inside = if opacity == 0 || self.state.clip.bounds.is_empty() {
             IRect::EMPTY
         } else {
             area.intersect(&clip.grow(reach))
@@ -457,8 +458,9 @@ impl Painter for Canvas<'_> {
             return;
         }
         let m = self.state.m;
-        let area = self.visible(&shape.rect);
-        self.state.clip.intersect_rect(&area);
+        self.state
+            .clip
+            .intersect_rect(&m.bounds(&shape.rect).outer());
         let Tools { raster, arc, .. } = &mut self.r.tools;
         self.state.clip.intersect_shape(self.r.k, |area, sink| {
             raster.begin(area);
@@ -469,8 +471,9 @@ impl Painter for Canvas<'_> {
 
     fn clip_path(&mut self, path: &Path, rule: FillRule) {
         let m = self.state.m;
-        let area = self.visible(&path.bounds());
-        self.state.clip.intersect_rect(&area);
+        self.state
+            .clip
+            .intersect_rect(&m.bounds(&path.bounds()).outer());
         let raster = &mut self.r.tools.raster;
         self.state.clip.intersect_shape(self.r.k, |area, sink| {
             raster.begin(area);
@@ -677,10 +680,12 @@ impl Painter for Canvas<'_> {
 
     fn backdrop_blur(&mut self, shape: &RRect, sigma: f32) {
         let sigma = sigma * self.state.m.mean_scale();
-        let area = self.visible(&shape.rect);
-        if !blur::visible(sigma) || area.is_empty() {
+        let visible = self.visible(&shape.rect);
+        if !blur::visible(sigma) || visible.is_empty() {
             return;
         }
+        let area = self.state.m.bounds(&shape.rect).outer();
+        let area = area.intersect(&self.state.clip.outer);
         let (pixels, bounds) = match self.layers.last() {
             None => (&*self.base.pixels, self.base.bounds),
             Some(layer) => (&layer.pixels[..], layer.bounds),
@@ -688,7 +693,7 @@ impl Painter for Canvas<'_> {
         let blur = &mut self.r.blur;
         gather(pixels, bounds, area, &mut blur.pixels);
         blur.run(self.r.k, area, sigma, Beyond::Mirror);
-        self.copy(None, area, area, Some(shape));
+        self.copy(None, area, visible, Some(shape));
     }
 
     fn push_layer(&mut self, layer: &Layer) {

@@ -93,9 +93,11 @@ pub enum Overflow {
 /// Which side reading starts from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Direction {
-    /// Decided by the first letter of each paragraph.
+    /// Decided by the first letter of each paragraph. From the left if it has none.
     #[default]
     Auto,
+    /// Decided by the first letter of each paragraph. From the right if it has none.
+    AutoElseRight,
     /// From the left.
     LeftToRight,
     /// From the right.

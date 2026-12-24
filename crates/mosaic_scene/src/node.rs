@@ -1,0 +1,595 @@
+//! Nodes and the slab they live in.
+
+use std::num::NonZeroU32;
+use std::ops::{Index, IndexMut};
+use std::rc::Rc;
+
+use mosaic_abi::{EventId, Interaction, NodeKind};
+use mosaic_layout::{LayoutStyle, NodeCache, Rect};
+
+use crate::canvas::Drawing;
+use crate::edit::InputNode;
+use crate::layer::LayerNode;
+use crate::lazy::LazyNode;
+use crate::look::{Inherited, Look};
+use crate::picture::{IconNode, ImageNode};
+use crate::scroll::ScrollNode;
+use crate::text::{SpanNode, TextNode};
+use crate::{Point, Size, Value};
+
+/// Names a node. Never names another one later: after the node is gone, everything done with its id is ignored.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct NodeId {
+    index: u32,
+    generation: NonZeroU32,
+}
+
+impl NodeId {
+    /// One number, for accessibility trees and C. Never 0.
+    pub fn to_u64(self) -> u64 {
+        u64::from(self.generation.get()) << 32 | u64::from(self.index)
+    }
+
+    /// The id that [`to_u64`](Self::to_u64) was called on.
+    pub fn from_u64(bits: u64) -> Option<Self> {
+        Some(Self {
+            index: bits as u32,
+            generation: NonZeroU32::new((bits >> 32) as u32)?,
+        })
+    }
+}
+
+/// In place of the parent of a node that has none.
+pub(crate) const NIL: u32 = u32::MAX;
+
+/// Facts about a node.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(crate) struct Flags(pub u32);
+
+impl Flags {
+    /// Reachable from the root of the window.
+    pub const ATTACHED: Self = Self(1);
+    /// In the list of nodes whose style has to be computed.
+    pub const STYLE_QUEUED: Self = Self(1 << 1);
+    /// In the list of nodes to lay out again.
+    pub const LAYOUT_QUEUED: Self = Self(1 << 2);
+    /// Its layout style changed, not only its content.
+    pub const LAYOUT_STYLE: Self = Self(1 << 3);
+    /// In the list of nodes to look at before painting.
+    pub const PAINT_QUEUED: Self = Self(1 << 4);
+    /// What it paints itself changed. What is inside it didn't, or is marked too.
+    pub const REPAINT: Self = Self(1 << 5);
+    /// It moved, or everything inside it looks different: its opacity or clip changed, for example.
+    pub const MOVED: Self = Self(1 << 6);
+    /// Nothing was painted for it at this place yet.
+    pub const FRESH: Self = Self(1 << 7);
+    /// How it was when last painted is in `Scene::old`.
+    pub const OLD: Self = Self(1 << 8);
+    /// A text whose paragraph has to be made again.
+    pub const STALE_TEXT: Self = Self(1 << 9);
+    /// The program wants to know its size.
+    pub const WATCHED: Self = Self(1 << 10);
+    /// Its size changed since the program heard about it.
+    pub const RESIZED: Self = Self(1 << 11);
+    /// Sticks to an edge of a scroll.
+    pub const STICKY: Self = Self(1 << 12);
+    /// `disabled` is set on the node itself.
+    pub const OWN_DISABLED: Self = Self(1 << 13);
+    /// Blurs what is behind it, and is in `Scene::backdrops`.
+    pub const BACKDROP: Self = Self(1 << 14);
+    /// `animate` is set, so changes of its values go through `motion`.
+    pub const ANIMATED: Self = Self(1 << 15);
+    /// Removed by the program, and still shown while its `exit` transition runs.
+    pub const LEAVING: Self = Self(1 << 16);
+    /// A scroll whose size or content may have changed.
+    pub const SCROLL_CHECK: Self = Self(1 << 17);
+    /// A canvas that has to be drawn again.
+    pub const REDRAW: Self = Self(1 << 18);
+    /// A child has a `z` that isn't 0.
+    pub const HAS_Z: Self = Self(1 << 19);
+    /// The slot is in use.
+    pub const ALIVE: Self = Self(1 << 20);
+    /// How far it paints beyond its box has to be found out again.
+    pub const RECOUNT: Self = Self(1 << 21);
+    /// A scroll that shows another part of what is inside than when it was last painted.
+    pub const SCROLLED: Self = Self(1 << 22);
+    /// A child has `LEAVING`.
+    pub const HAS_LEAVING: Self = Self(1 << 23);
+    /// `Children::for_layout` has to be made again.
+    pub const LIST_CHANGED: Self = Self(1 << 24);
+    /// In `Scene::layers` and the other lists of special nodes.
+    pub const LISTED: Self = Self(1 << 25);
+    /// The program has heard of another size than the one it knew in this frame.
+    pub const TOLD: Self = Self(1 << 26);
+
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+/// Which computed values have to be computed again. One bit per [`crate::sheet::Group`], and one for conditions.
+pub(crate) mod dirty {
+    pub const LAYOUT: u8 = 1;
+    pub const LOOK: u8 = 1 << 1;
+    pub const INHERITED: u8 = 1 << 2;
+    pub const CONTENT: u8 = 1 << 3;
+    pub const MEANING: u8 = 1 << 4;
+    /// The conditions of rules.
+    pub const RULES: u8 = 1 << 5;
+    pub const ALL: u8 = (1 << 6) - 1;
+}
+
+/// The bit of an [`Interaction`] in [`Node::state`].
+pub(crate) const fn bit(what: Interaction) -> u8 {
+    1 << what as u8
+}
+
+/// What only some kinds of nodes have.
+#[derive(Default)]
+pub(crate) enum Content {
+    #[default]
+    None,
+    Text(Box<TextNode>),
+    Span(Box<SpanNode>),
+    Input(Box<InputNode>),
+    Image(ImageNode),
+    Icon(Box<IconNode>),
+    Scroll(Box<ScrollNode>),
+    Layer(Box<LayerNode>),
+    Canvas(Box<Drawing>),
+    Lazy(Box<LazyNode>),
+}
+
+/// What few nodes have.
+#[derive(Default)]
+pub(crate) struct Own {
+    /// Values set by the program, those of the first style layer first.
+    pub slots: Box<[Value]>,
+    /// What the style says, when [`Node::layout`] is something else.
+    pub base: Option<Rc<LayoutStyle>>,
+    /// How far it is moved to stay at an edge of its scroll.
+    pub stuck: Point,
+    /// Size the program last heard of, if it has.
+    pub reported: Option<Size>,
+    /// Width that conditions inside it go by.
+    pub width: f32,
+    /// How a transition changes its look now.
+    pub extra: Option<Box<Extra>>,
+    /// A theme that is used here and inside.
+    pub theme: Option<u8>,
+}
+
+/// How a transition changes the look of a node and what is inside it, on top of its style. `motion` sets it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Extra {
+    /// Times its opacity.
+    pub opacity: f32,
+    /// Moved to the right and down, in px.
+    pub offset: Point,
+    /// Times its size when painted.
+    pub scale: f32,
+    /// Turned, in degrees.
+    pub rotate: f32,
+    /// Part of its height, in a column, or of its width, in a row, that it takes up. 1 is all of it.
+    pub room: f32,
+    /// Its size without that. [`Scene::set_extra`](crate::Scene::set_extra) fills it in.
+    pub natural: Option<Size>,
+}
+
+impl Default for Extra {
+    fn default() -> Self {
+        Self {
+            opacity: 1.0,
+            offset: Point::default(),
+            scale: 1.0,
+            rotate: 0.0,
+            room: 1.0,
+            natural: None,
+        }
+    }
+}
+
+/// The children of a node. One word without any.
+#[derive(Default)]
+pub(crate) struct Children(Option<Box<Kids>>);
+
+struct Kids {
+    list: Vec<u32>,
+    /// Those that take part in layout, when some don't because they are leaving.
+    staying: Option<Vec<u32>>,
+    /// The axis along which they come one after the other, if there are many.
+    order: Order,
+    /// The most any child paints before or after its own box along that axis.
+    reach: f32,
+}
+
+impl Default for Kids {
+    fn default() -> Self {
+        Self {
+            list: Vec::new(),
+            staying: None,
+            order: Order::Unknown,
+            reach: 0.0,
+        }
+    }
+}
+
+/// How the boxes of many children are sorted, so that painting can skip to the first visible one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Order {
+    /// Not at all, or nobody looked.
+    Unknown,
+    /// From top to bottom.
+    Down,
+    /// From left to right.
+    Right,
+}
+
+impl Children {
+    /// All of them, in the order they are painted in, unless they have a `z`.
+    pub fn as_slice(&self) -> &[u32] {
+        self.0.as_ref().map_or(&[], |kids| &kids.list)
+    }
+
+    /// Those that layout works with.
+    pub fn for_layout(&self) -> &[u32] {
+        self.0.as_ref().map_or(&[], |kids| {
+            kids.staying.as_ref().unwrap_or(&kids.list).as_slice()
+        })
+    }
+
+    /// The list, for changing it.
+    pub fn list(&mut self) -> &mut Vec<u32> {
+        let kids = self.0.get_or_insert_default();
+        kids.order = Order::Unknown;
+        &mut kids.list
+    }
+
+    /// Sets what layout works with, if that isn't all.
+    pub fn set_staying(&mut self, staying: Option<Vec<u32>>) {
+        if let Some(kids) = &mut self.0 {
+            kids.staying = staying;
+        }
+    }
+
+    pub fn order(&self) -> (Order, f32) {
+        self.0
+            .as_ref()
+            .map_or((Order::Unknown, 0.0), |kids| (kids.order, kids.reach))
+    }
+
+    pub fn set_order(&mut self, order: Order, reach: f32) {
+        if let Some(kids) = &mut self.0 {
+            kids.order = order;
+            kids.reach = reach;
+        }
+    }
+}
+
+/// One node.
+pub(crate) struct Node {
+    pub generation: NonZeroU32,
+    /// [`NIL`] without one.
+    pub parent: u32,
+    /// Its styles, in `Sheets`.
+    pub stack: u32,
+    pub flags: Flags,
+    /// Events the program listens to, one bit per [`EventId`].
+    pub events: u32,
+    /// Which rules of its styles hold.
+    pub rules: u32,
+    pub kind: NodeKind,
+    /// One bit per [`Interaction`].
+    pub state: u8,
+    /// See [`dirty`].
+    pub dirty: u8,
+    /// Whose tokens it uses, in `Scene::themes`.
+    pub theme: u8,
+    /// How far it and everything inside it paint beyond its box, in px: top, right, bottom, left. Never less than
+    /// that, but maybe more.
+    pub over: [u16; 4],
+    pub children: Children,
+    /// What layout works with. Shared by nodes with the same style as long as they use no slots for it.
+    pub layout: Rc<LayoutStyle>,
+    pub look: Rc<Look>,
+    pub inherited: Rc<Inherited>,
+    pub content: Content,
+    pub own: Option<Box<Own>>,
+    pub cache: NodeCache,
+    /// Its box when it was last painted.
+    pub shown: Rect,
+}
+
+impl Node {
+    pub fn has(&self, flags: Flags) -> bool {
+        self.flags.0 & flags.0 == flags.0
+    }
+
+    /// Whether one of the flags is set.
+    pub fn any(&self, flags: Flags) -> bool {
+        self.flags.0 & flags.0 != 0
+    }
+
+    pub fn set(&mut self, flags: Flags) {
+        self.flags.0 |= flags.0;
+    }
+
+    pub fn clear(&mut self, flags: Flags) {
+        self.flags.0 &= !flags.0;
+    }
+
+    pub fn put(&mut self, flags: Flags, on: bool) {
+        if on {
+            self.set(flags);
+        } else {
+            self.clear(flags);
+        }
+    }
+
+    pub fn listens(&self, event: EventId) -> bool {
+        self.events & 1 << event as u32 != 0
+    }
+
+    pub fn is(&self, what: Interaction) -> bool {
+        self.state & bit(what) != 0
+    }
+
+    pub fn own_theme(&self) -> Option<u8> {
+        self.own.as_ref().and_then(|own| own.theme)
+    }
+
+    pub fn slots(&self) -> &[Value] {
+        self.own.as_ref().map_or(&[], |own| &own.slots)
+    }
+
+    pub fn own(&mut self) -> &mut Own {
+        self.own.get_or_insert_default()
+    }
+
+    pub fn stuck(&self) -> Point {
+        self.own.as_ref().map_or(Point::default(), |own| own.stuck)
+    }
+
+    pub fn extra(&self) -> Option<&Extra> {
+        self.own.as_ref()?.extra.as_deref()
+    }
+
+    /// What the style says about layout, without what the scene adds to it.
+    pub fn base_layout(&self) -> &Rc<LayoutStyle> {
+        self.own
+            .as_ref()
+            .and_then(|own| own.base.as_ref())
+            .unwrap_or(&self.layout)
+    }
+
+    pub fn is_layer(&self) -> bool {
+        self.kind == NodeKind::Layer
+    }
+
+    /// Whether a ring is painted around it because it has the keyboard focus.
+    pub fn has_ring(&self) -> bool {
+        self.is(Interaction::FocusVisible) && self.inherited.focus_ring & 0xff != 0
+    }
+
+    /// Cuts what is inside it at its edge.
+    pub fn clips(&self) -> bool {
+        self.look.clip || self.kind == NodeKind::Scroll
+    }
+
+    /// Its box, its edges included. Relative to its parent's.
+    pub fn rect(&self) -> Rect {
+        self.cache.rect()
+    }
+
+    pub fn scroll(&self) -> Option<&ScrollNode> {
+        match &self.content {
+            Content::Scroll(scroll) => Some(scroll),
+            _ => None,
+        }
+    }
+
+    pub fn scroll_mut(&mut self) -> Option<&mut ScrollNode> {
+        match &mut self.content {
+            Content::Scroll(scroll) => Some(scroll),
+            _ => None,
+        }
+    }
+
+    pub fn layer(&self) -> Option<&LayerNode> {
+        match &self.content {
+            Content::Layer(layer) => Some(layer),
+            _ => None,
+        }
+    }
+
+    pub fn layer_mut(&mut self) -> Option<&mut LayerNode> {
+        match &mut self.content {
+            Content::Layer(layer) => Some(layer),
+            _ => None,
+        }
+    }
+
+    pub fn lazy(&self) -> Option<&LazyNode> {
+        match &self.content {
+            Content::Lazy(lazy) => Some(lazy),
+            _ => None,
+        }
+    }
+
+    pub fn lazy_mut(&mut self) -> Option<&mut LazyNode> {
+        match &mut self.content {
+            Content::Lazy(lazy) => Some(lazy),
+            _ => None,
+        }
+    }
+}
+
+/// What every new node shares.
+#[derive(Default)]
+pub(crate) struct Defaults {
+    pub layout: Rc<LayoutStyle>,
+    pub look: Rc<Look>,
+    pub inherited: Rc<Inherited>,
+}
+
+/// All nodes, in slots that are used again.
+#[derive(Default)]
+pub(crate) struct Nodes {
+    all: Vec<Node>,
+    free: Vec<u32>,
+    /// Slots of removed nodes that lists may still mention.
+    freed: Vec<u32>,
+    defaults: Defaults,
+}
+
+impl Nodes {
+    pub fn add(&mut self, kind: NodeKind, stack: u32) -> u32 {
+        let node = Node {
+            generation: NonZeroU32::MIN,
+            parent: NIL,
+            stack,
+            flags: Flags::ALIVE,
+            events: 0,
+            rules: 0,
+            kind,
+            state: 0,
+            dirty: dirty::ALL,
+            theme: 0,
+            over: [0; 4],
+            children: Children::default(),
+            layout: self.defaults.layout.clone(),
+            look: self.defaults.look.clone(),
+            inherited: self.defaults.inherited.clone(),
+            content: Content::None,
+            own: None,
+            cache: NodeCache::default(),
+            shown: Rect::default(),
+        };
+        if let Some(ix) = self.free.pop() {
+            let old = &mut self[ix];
+            let generation = old.generation;
+            *old = Node { generation, ..node };
+            return ix;
+        }
+        self.all.push(node);
+        self.all.len() as u32 - 1
+    }
+
+    /// Frees everything the node owns. Ids of the node stop working. The slot can be used again after
+    /// [`recycle`](Self::recycle).
+    pub fn free(&mut self, ix: u32) {
+        let defaults = &self.defaults;
+        let node = &mut self.all[ix as usize];
+        node.flags = Flags::default();
+        node.parent = NIL;
+        node.children = Children::default();
+        node.content = Content::None;
+        node.own = None;
+        node.layout = defaults.layout.clone();
+        node.look = defaults.look.clone();
+        node.inherited = defaults.inherited.clone();
+        // After four billion uses the slot is left alone, so that an old id never names a new node.
+        if let Some(next) = node.generation.checked_add(1) {
+            node.generation = next;
+            self.freed.push(ix);
+        }
+    }
+
+    /// How many slots wait for [`recycle`](Self::recycle).
+    pub fn waiting(&self) -> usize {
+        self.freed.len()
+    }
+
+    /// Lets the slots of freed nodes be used again. No list of nodes may mention them anymore.
+    pub fn recycle(&mut self) {
+        self.free.append(&mut self.freed);
+    }
+
+    /// Where a node is, unless it is gone or leaving.
+    pub fn find(&self, id: NodeId) -> Option<u32> {
+        let node = self.all.get(id.index as usize)?;
+        (node.generation == id.generation && node.has(Flags::ALIVE) && !node.has(Flags::LEAVING))
+            .then_some(id.index)
+    }
+
+    pub fn id(&self, ix: u32) -> NodeId {
+        NodeId {
+            index: ix,
+            generation: self[ix].generation,
+        }
+    }
+
+    pub fn parent(&self, ix: u32) -> Option<u32> {
+        let parent = self[ix].parent;
+        (parent != NIL).then_some(parent)
+    }
+
+    pub fn children(&self, ix: u32) -> &[u32] {
+        self[ix].children.as_slice()
+    }
+
+    /// Every node in use, attached or not, in no particular order.
+    pub fn alive(&self) -> impl Iterator<Item = u32> + '_ {
+        (0..self.all.len() as u32).filter(|&ix| self[ix].has(Flags::ALIVE))
+    }
+
+    pub fn len(&self) -> usize {
+        self.all.len() - self.free.len() - self.freed.len()
+    }
+
+    /// Calls `f` for a node and everything inside it, parents before children, children in order.
+    pub fn walk(&mut self, from: u32, work: &mut Vec<u32>, mut f: impl FnMut(&mut Self, u32)) {
+        let floor = work.len();
+        work.push(from);
+        while work.len() > floor
+            && let Some(ix) = work.pop()
+        {
+            f(self, ix);
+            work.extend(self.children(ix).iter().rev());
+        }
+    }
+}
+
+impl Index<u32> for Nodes {
+    type Output = Node;
+    #[inline]
+    fn index(&self, ix: u32) -> &Node {
+        &self.all[ix as usize]
+    }
+}
+
+impl IndexMut<u32> for Nodes {
+    #[inline]
+    fn index_mut(&mut self, ix: u32) -> &mut Node {
+        &mut self.all[ix as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_nodes_are_small() {
+        assert!(size_of::<Node>() <= 176, "{}", size_of::<Node>());
+        assert_eq!(size_of::<Option<NodeId>>(), 8);
+    }
+
+    #[test]
+    fn ids_never_name_another_node() {
+        let mut nodes = Nodes::default();
+        let first = nodes.add(NodeKind::Box, 0);
+        let id = nodes.id(first);
+        assert_eq!(nodes.find(id), Some(first));
+        nodes.free(first);
+        assert_eq!(nodes.find(id), None);
+        nodes.recycle();
+        let second = nodes.add(NodeKind::Row, 0);
+        assert_eq!(second, first);
+        assert_eq!(nodes.find(id), None);
+        assert_ne!(nodes.id(second), id);
+        assert_eq!(NodeId::from_u64(id.to_u64()), Some(id));
+        assert_eq!(NodeId::from_u64(7), None);
+        assert_eq!(nodes.len(), 1);
+    }
+}

@@ -161,9 +161,11 @@ Children are painted in order, so a later one covers an earlier one. A child wit
 
 A `Span` can only stand directly in a `Text`. #Sec("text-spans") says what else can.
 
-*Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. Once made, an item stays until it is removed as above. In all other places `lazy` has no effect.
+*Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. An item that is far from it is removed again, with its state, its tasks and its watches, but without a transition. When it comes near again, it is made anew: its `mount` runs again. What must survive that belongs outside of the item. In all other places `lazy` has no effect.
 
-#choice[How far from the visible part an item is made may differ, but an item that would be visible is always made before the frame is painted. The height that is assumed for items that aren't made yet may differ too. It must be the average height of the items that are, or closer to their true height.]
+An item stays, however far away it is, while it or something in it has the focus, holds a press or a gesture, or is the item that a drag started from.
+
+#choice[How far from the visible part an item is made and removed may differ, but an item that would be visible is always made before the frame is painted, and no item is removed that is closer than the height of the visible part. The height that is assumed for items that aren't made yet may differ too. It must be the average height of the items that are, or closer to their true height.]
 
 == Universal arguments <views-arguments>
 

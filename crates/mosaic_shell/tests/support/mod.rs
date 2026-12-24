@@ -115,13 +115,11 @@ pub struct Probe {
 /// The probe. `cargo test` builds it with the tests, but not when it is told to run a single file.
 pub fn probe_path(suffix: &str) -> PathBuf {
     let test = std::env::current_exe().unwrap();
-    let folder = test.parent().and_then(Path::parent).unwrap();
-    let path = folder.join("examples").join(format!("probe{suffix}"));
-    assert!(
-        path.exists(),
-        "build it first: cargo build -p mosaic_shell --example probe"
-    );
-    path
+    // How deep below `target/debug` tests are differs between versions of Cargo.
+    test.ancestors()
+        .map(|folder| folder.join("examples").join(format!("probe{suffix}")))
+        .find(|path| path.is_file())
+        .expect("build it first: cargo build -p mosaic_shell --example probe")
 }
 
 /// A test that has failed has the lock, too, when it prints the log.

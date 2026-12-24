@@ -1,0 +1,343 @@
+//! Scrolls, and moving pixels instead of painting them again.
+
+use mosaic_abi::{Axis, EventId, Extent, NodeKind, PropId, Sticky};
+use mosaic_paint::IRect;
+
+use super::{Call, Spec, World, block, column, row, text, view};
+use crate::test_util::Random;
+use crate::{EventData, Input, NodeId, Point, Size, Value};
+
+const RED: u32 = 0xff00_00ff;
+const GREEN: u32 = 0x00ff_00ff;
+const BLUE: u32 = 0x0000_ffff;
+const WHITE: u32 = 0xffff_ffff;
+
+fn scroll(axis: Axis) -> Spec {
+    view(NodeKind::Scroll).p(PropId::Axis, Value::Enum(axis as u8))
+}
+
+fn wheel(world: &mut World, x: f32, y: f32, delta: Point) {
+    let time = world.now;
+    world.input(Input::Wheel {
+        time,
+        position: Point::new(x, y),
+        delta,
+        precise: true,
+        modifiers: Default::default(),
+    });
+}
+
+fn offset(world: &World, node: NodeId) -> Point {
+    world.scene.scroll_state(node).expect("a scroll").0
+}
+
+/// Rows of different colors with a word in each.
+fn rows(count: usize) -> impl Iterator<Item = Spec> {
+    (0..count).map(|n| {
+        row()
+            .wide()
+            .p(PropId::Height, super::px(20.0))
+            .fill(0x1020_30ff_u32.rotate_left(8 * (n as u32 % 3)) | 0xff)
+            .color(WHITE)
+            .with([text(["one", "two", "three"][n % 3])])
+    })
+}
+
+#[test]
+fn stays_within_its_content() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        scroll(Axis::Both)
+            .size(100.0, 50.0)
+            .pad(5.0)
+            .border(1.0, RED)
+            .with([block(300.0, 80.0, BLUE)]),
+    );
+    world.check();
+    let (_, viewport, content) = world.scene.scroll_state(node).unwrap();
+    assert_eq!(
+        (viewport, content),
+        (Size::new(98.0, 48.0), Size::new(310.0, 90.0))
+    );
+    for (to, got) in [
+        ((10.0, 20.0), (10.0, 20.0)),
+        ((-10.0, 1000.0), (0.0, 42.0)),
+        ((f32::INFINITY, f32::NEG_INFINITY), (212.0, 0.0)),
+        ((f32::NAN, 7.0), (0.0, 7.0)),
+    ] {
+        world.scene.scroll_to(node, Point::new(to.0, to.1));
+        world.check();
+        assert_eq!(offset(&world, node), Point::new(got.0, got.1));
+    }
+    // Less content moves it back.
+    world.scene.scroll_to(node, Point::new(212.0, 42.0));
+    world.check();
+    let small = world.scene.define_style(block(150.0, 10.0, BLUE).style);
+    world.scene.add_layer(world.child(node, 0), small);
+    world.check();
+    assert_eq!(offset(&world, node), Point::new(62.0, 0.0));
+}
+
+#[test]
+fn wheels_reach_the_innermost_scroll_that_can_move() {
+    let mut world = World::new(200.0, 100.0);
+    let outer = world.add(
+        scroll(Axis::Vertical).size(100.0, 100.0).with([
+            scroll(Axis::Vertical)
+                .size(100.0, 40.0)
+                .with([block(50.0, 60.0, BLUE)]),
+            block(50.0, 200.0, GREEN),
+        ]),
+    );
+    let inner = world.child(outer, 0);
+    world.check();
+    let down = Point::new(0.0, 30.0);
+    wheel(&mut world, 10.0, 10.0, down);
+    world.check();
+    assert_eq!(
+        [offset(&world, inner).y, offset(&world, outer).y],
+        [20.0, 0.0]
+    );
+    wheel(&mut world, 10.0, 5.0, down);
+    world.check();
+    assert_eq!(
+        [offset(&world, inner).y, offset(&world, outer).y],
+        [20.0, 30.0]
+    );
+    wheel(&mut world, 10.0, 90.0, down);
+    world.check();
+    assert_eq!(
+        [offset(&world, inner).y, offset(&world, outer).y],
+        [20.0, 60.0]
+    );
+    wheel(&mut world, 150.0, 90.0, down);
+    assert!(world.check().is_unchanged());
+}
+
+#[test]
+fn sideways_in_both_directions_of_writing() {
+    for rtl in [false, true] {
+        let mut world = World::new(200.0, 100.0);
+        world.scene.set_rtl(rtl);
+        let node = world.add(
+            scroll(Axis::Horizontal)
+                .size(100.0, 50.0)
+                .with([row().with([
+                    block(80.0, 50.0, RED),
+                    block(80.0, 50.0, GREEN),
+                    block(80.0, 50.0, BLUE),
+                ])]),
+        );
+        world.check();
+        let last = world.child(world.child(node, 0), 2);
+        let sign = if rtl { -1.0 } else { 1.0 };
+        world.scene.scroll_to(node, Point::new(sign * 1000.0, 0.0));
+        world.check();
+        assert_eq!(offset(&world, node).x, sign * 140.0);
+        // In a right-to-left window it starts at the right edge, so its other end is at the left one.
+        let expected = if rtl { 100.0 } else { 20.0 };
+        assert_eq!(world.at(last)[0], expected);
+        // The other direction keeps what was in view.
+        world.scene.set_rtl(!rtl);
+        world.check();
+        assert_eq!(offset(&world, node).x, -sign * 140.0);
+    }
+}
+
+#[test]
+fn sticks_to_the_end_while_it_is_there() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        scroll(Axis::Vertical)
+            .size(100.0, 100.0)
+            .p(PropId::StickToEnd, Value::Bool(true))
+            .with(rows(3)),
+    );
+    let add = |world: &mut World, count| {
+        for spec in rows(count) {
+            world.add_to(node, spec);
+        }
+        world.check();
+    };
+    world.check();
+    assert_eq!(offset(&world, node).y, 0.0);
+    add(&mut world, 4);
+    assert_eq!(offset(&world, node).y, 40.0);
+    add(&mut world, 2);
+    assert_eq!(offset(&world, node).y, 80.0);
+    // Someone reads something further up.
+    wheel(&mut world, 10.0, 10.0, Point::new(0.0, -30.0));
+    add(&mut world, 1);
+    assert_eq!(offset(&world, node).y, 50.0);
+    world.scene.scroll_to(node, Point::new(0.0, 1e9));
+    add(&mut world, 1);
+    assert_eq!(offset(&world, node).y, 120.0);
+    world.resize(200.0, 60.0, 1.0);
+    world.check();
+}
+
+#[test]
+fn sticky_views_stay_in_their_section() {
+    let section = || {
+        column().with([
+            block(100.0, 10.0, RED).p(PropId::Sticky, Value::Enum(Sticky::Top as u8)),
+            block(100.0, 90.0, GREEN),
+        ])
+    };
+    let mut world = World::new(200.0, 100.0);
+    let node =
+        world.add(
+            scroll(Axis::Vertical)
+                .size(100.0, 80.0)
+                .with([section(), section(), section()]),
+        );
+    let heads: Vec<NodeId> = (0..3)
+        .map(|n| world.child(world.child(node, n), 0))
+        .collect();
+    world.check();
+    for (to, expected) in [
+        (0.0, [0.0, 100.0, 200.0]),
+        (40.0, [0.0, 60.0, 160.0]),
+        // The first section leaves and takes its heading along.
+        (95.0, [-5.0, 5.0, 105.0]),
+        (150.0, [-60.0, 0.0, 50.0]),
+    ] {
+        world.scene.scroll_to(node, Point::new(0.0, to));
+        world.check();
+        let at: Vec<f32> = heads.iter().map(|&h| world.at(h)[1]).collect();
+        assert_eq!(at, expected);
+    }
+}
+
+#[test]
+fn moves_pixels_instead_of_painting() {
+    let mut world = World::new(300.0, 200.0);
+    let node = world.add(scroll(Axis::Vertical).size(300.0, 200.0).with(rows(100)));
+    world.check();
+    world.scene.scroll_to(node, Point::new(0.0, 7.0));
+    let frame = world.check();
+    assert_eq!(frame.moves.len(), 1);
+    assert_eq!((frame.moves[0].x, frame.moves[0].y), (0, -7));
+    assert_eq!(frame.damage, [IRect::new(0, 193, 300, 7)]);
+    world.scene.scroll_to(node, Point::new(0.0, 2.0));
+    let frame = world.check();
+    assert_eq!(frame.damage, [IRect::new(0, 0, 300, 5)]);
+    // Further than what is visible.
+    world.scene.scroll_to(node, Point::new(0.0, 900.0));
+    let frame = world.check();
+    assert_eq!((frame.moves.len(), frame.damage.len()), (0, 1));
+    // Less than a pixel is nothing.
+    world.scene.scroll_to(node, Point::new(0.0, 900.3));
+    assert!(world.check().is_unchanged());
+}
+
+/// Things in and over a scroll that keep pixels from being moved, or need care when they are.
+#[test]
+fn moves_the_right_pixels_whatever_is_around() {
+    let mut random = Random::new(11);
+    let r = &mut random;
+    let mut moved = 0;
+    for _ in 0..60 {
+        let scale = [1.0, 1.25, 1.5, 2.0][r.below(4) as usize];
+        let mut world = World::new(200.0, 160.0);
+        world.resize(200.0, 160.0, scale);
+        let mut inside: Vec<Spec> = rows(20).collect();
+        let sticky = r.below(3) == 0;
+        if sticky {
+            inside[2] = inside[2]
+                .clone()
+                .p(PropId::Sticky, Value::Enum(Sticky::Top as u8));
+        }
+        if r.below(4) == 0 {
+            inside[4] = inside[4]
+                .clone()
+                .f(PropId::BackdropBlur, 4.0)
+                .fill(0xffff_ff40);
+        }
+        if r.below(4) == 0 {
+            inside[5] = inside[5].clone().f(PropId::Rotate, 10.0);
+            world.allowed = 1;
+        }
+        if r.below(4) == 0 {
+            // A scroll in the scroll.
+            inside[3] = scroll(Axis::Vertical)
+                .size(80.0, 50.0)
+                .with(rows(6).collect::<Vec<_>>());
+        }
+        let mut outer = scroll(Axis::Vertical)
+            .size(120.0, 90.0)
+            .f(PropId::OffsetX, r.below(20) as f32)
+            .f(PropId::OffsetY, r.below(20) as f32 / 3.0);
+        match r.below(8) {
+            0 => outer = outer.radius(12.0),
+            1 => outer = outer.f(PropId::Opacity, 0.5),
+            2 => outer = outer.fill(0xffff_0080),
+            3 => outer = outer.f(PropId::Rotate, 3.0),
+            4 => outer = outer.border(3.0, RED).pad(4.0),
+            5 => outer = outer.f(PropId::Blur, 2.0),
+            _ => {}
+        }
+        let mut specs = vec![outer.with(inside)];
+        if r.below(3) == 0 {
+            specs.insert(0, block(60.0, 20.0, RED));
+        }
+        if r.below(3) == 0 {
+            // Something in front of a part of it.
+            specs.push(block(50.0, 30.0, BLUE).f(PropId::OffsetY, -40.0));
+        }
+        let node = world.add(column().with(specs));
+        world.check();
+        let scroll = world
+            .scene
+            .children(node)
+            .find(|&n| world.scene.kind(n) == Some(NodeKind::Scroll))
+            .unwrap();
+        for _ in 0..12 {
+            let y = offset(&world, scroll).y + r.below(61) as f32 - 30.0;
+            world.scene.scroll_to(scroll, Point::new(0.0, y));
+            if r.below(3) == 0 {
+                // Something changes at the same time.
+                let inner = world.child(scroll, r.below(20) as usize);
+                let style = world.scene.define_style(row().fill(GREEN).style);
+                world.scene.add_layer(inner, style);
+            }
+            moved += world.check().moves.len();
+        }
+    }
+    assert!(moved > 200, "{moved}");
+}
+
+#[test]
+fn says_when_it_scrolled() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        scroll(Axis::Vertical)
+            .p(PropId::Width, Value::Extent(Extent::Px(100.0)))
+            .p(PropId::Height, Value::Extent(Extent::Px(50.0)))
+            .on(EventId::Scroll)
+            .with([block(100.0, 200.0, RED)]),
+    );
+    let told = |world: &mut World| -> Vec<EventData> {
+        let calls = world.host.take().into_iter();
+        calls
+            .filter_map(|call| match call {
+                Call::Event(n, EventId::Scroll, data) if n == node => Some(data),
+                _ => None,
+            })
+            .collect()
+    };
+    let at = |y: f32| EventData::Scroll {
+        offset: Point::new(0.0, y),
+        viewport: Size::new(100.0, 50.0),
+        content: Size::new(100.0, 200.0),
+    };
+    world.check();
+    assert_eq!(told(&mut world), [at(0.0)]);
+    world.check();
+    assert_eq!(told(&mut world), []);
+    // Once in a frame, however often it moved.
+    wheel(&mut world, 5.0, 5.0, Point::new(0.0, 10.0));
+    wheel(&mut world, 5.0, 5.0, Point::new(0.0, 10.0));
+    world.check();
+    assert_eq!(told(&mut world), [at(20.0)]);
+}

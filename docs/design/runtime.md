@@ -130,7 +130,7 @@ pub trait Host {
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
     /// The size of a component root changed. `watch_size` on a node asks for this.
     fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size);
-    /// A lazy container needs these items to exist.
+    /// A lazy container needs these items to exist, and no others. An item that has the focus, a press, a gesture or a drag is always among them.
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>);
     /// Finishes the current turn: watches, tasks and view updates.
     fn settle(&mut self, scene: &mut Scene, now: f64);

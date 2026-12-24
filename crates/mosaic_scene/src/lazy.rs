@@ -1,0 +1,445 @@
+//! Containers whose children exist only near the visible part.
+//!
+//! The program makes a range of items. Space above and below stands for the others, by their height when they were last
+//! there, or by an estimate. When an estimate turns out wrong, the scroll moves by the difference, so that what is
+//! visible stays where it is.
+
+use std::ops::Range;
+
+use mosaic_abi::{NodeKind, PropId};
+
+use crate::geometry::When;
+use crate::look::yes;
+use crate::node::{Content, Flags};
+use crate::sheet::Group;
+use crate::{Host, NodeId, Point, Scene};
+
+/// Height of an item before any was laid out, in px.
+const GUESS: f32 = 40.0;
+
+/// Items this far beyond the visible part exist too, in px, or as far as half of the visible part if that is more.
+const MARGIN: f32 = 200.0;
+
+/// Items per entry of [`Heights::blocks`].
+const BLOCK: usize = 64;
+
+/// What a container with `lazy` has.
+#[derive(Debug, Default)]
+pub(crate) struct LazyNode {
+    /// Space in place of the items before and after those that exist.
+    pub pads: (f32, f32),
+    heights: Heights,
+    /// The items that exist.
+    range: Range<u32>,
+    /// The program has to be asked even if everything visible is there.
+    stale: bool,
+    /// The item that was at the top of the visible part before items came or went, and how far it was from the start of
+    /// the first one then.
+    anchor: Option<(u32, f32)>,
+    /// Space between items.
+    gap: f32,
+}
+
+/// Heights of all items, as far as they are known.
+#[derive(Debug, Default)]
+struct Heights {
+    /// NaN for unknown ones.
+    each: Vec<f32>,
+    /// For each block, the sum of the known ones, and how many are unknown.
+    blocks: Vec<(f32, u32)>,
+    /// What unknown ones count as. NaN until something was laid out.
+    estimate: f32,
+}
+
+impl Heights {
+    fn resize(&mut self, count: usize) {
+        self.each.resize(count, f32::NAN);
+        self.sum_up();
+    }
+
+    fn sum_up(&mut self) {
+        self.blocks.clear();
+        self.blocks.extend(self.each.chunks(BLOCK).map(sum_block));
+    }
+
+    fn set(&mut self, item: usize, height: f32) -> bool {
+        match self.each.get_mut(item) {
+            Some(slot) if *slot != height => *slot = height,
+            _ => return false,
+        }
+        let block = item / BLOCK;
+        let end = self.each.len().min((block + 1) * BLOCK);
+        self.blocks[block] = sum_block(&self.each[block * BLOCK..end]);
+        true
+    }
+
+    fn guess(&self) -> f32 {
+        if self.estimate.is_nan() || self.estimate <= 0.0 {
+            GUESS
+        } else {
+            self.estimate
+        }
+    }
+
+    /// Where an item starts, with `gap` after each one before it.
+    fn start_of(&self, item: usize, gap: f32) -> f32 {
+        let item = item.min(self.each.len());
+        let guess = self.guess();
+        let whole = item / BLOCK;
+        // In f64, since very long lists add up many small errors.
+        let mut sum = 0.0f64;
+        for &(known, unknown) in &self.blocks[..whole] {
+            sum += f64::from(known) + f64::from(unknown) * f64::from(guess);
+        }
+        for h in &self.each[whole * BLOCK..item] {
+            sum += f64::from(if h.is_nan() { guess } else { *h });
+        }
+        (sum + item as f64 * f64::from(gap)) as f32
+    }
+
+    /// The item at a distance from the start of the first one: the last one that starts at or before it.
+    fn item_at(&self, y: f32, gap: f32) -> usize {
+        let guess = self.guess();
+        let y = f64::from(y);
+        let gap = f64::from(gap);
+        let mut at = 0.0f64;
+        let mut item = 0;
+        for &(known, unknown) in &self.blocks {
+            let count = BLOCK.min(self.each.len() - item);
+            let next =
+                at + f64::from(known) + f64::from(unknown) * f64::from(guess) + gap * count as f64;
+            if next > y {
+                break;
+            }
+            at = next;
+            item += count;
+        }
+        for h in &self.each[item..] {
+            at += f64::from(if h.is_nan() { guess } else { *h }) + gap;
+            if at > y {
+                break;
+            }
+            item += 1;
+        }
+        item.min(self.each.len().saturating_sub(1))
+    }
+}
+
+impl LazyNode {
+    /// The item at a distance from the start of the first one, and how far it is from there itself. Nothing if none is
+    /// above that.
+    fn at_top(&self, top: f32) -> Option<(u32, f32)> {
+        if self.heights.each.is_empty() || top <= 0.0 {
+            return None;
+        }
+        let item = self.heights.item_at(top, self.gap);
+        Some((item as u32, self.heights.start_of(item, self.gap)))
+    }
+}
+
+fn sum_block(block: &[f32]) -> (f32, u32) {
+    block.iter().fold((0.0, 0), |(sum, unknown), h| {
+        if h.is_nan() {
+            (sum, unknown + 1)
+        } else {
+            (sum + h, unknown)
+        }
+    })
+}
+
+impl Scene {
+    /// Says how many items a container with `lazy` has, or that they are different ones. [`Host::items`] is called in
+    /// the next frame.
+    ///
+    /// Heights that are known stay with the numbers of the items. If some were added or removed somewhere else than at
+    /// the end, call [`splice_items`](Self::splice_items) instead.
+    pub fn set_items(&mut self, node: NodeId, count: u32) {
+        let Some(ix) = self.nodes.find(node) else {
+            return;
+        };
+        self.make_lazy(ix);
+        if let Some(lazy) = self.nodes[ix].lazy_mut()
+            && lazy.heights.each.len() != count as usize
+        {
+            lazy.heights.resize(count as usize);
+        }
+        self.items_changed(ix);
+    }
+
+    /// Says that items were taken out of a container with `lazy`, and others put in their place. Items after them keep
+    /// their heights, and what is visible stays where it is.
+    pub fn splice_items(&mut self, node: NodeId, at: u32, removed: u32, added: u32) {
+        let Some(ix) = self.nodes.find(node) else {
+            return;
+        };
+        self.make_lazy(ix);
+        let (_, (top, _), _) = self.lazy_view(ix);
+        let Some(lazy) = self.nodes[ix].lazy_mut() else {
+            return;
+        };
+        let anchor = lazy.anchor.or_else(|| lazy.at_top(top));
+        let count = lazy.heights.each.len();
+        let from = (at as usize).min(count);
+        let to = from.saturating_add(removed as usize).min(count);
+        let unknown = std::iter::repeat_n(f32::NAN, added as usize);
+        lazy.heights.each.splice(from..to, unknown);
+        lazy.heights.sum_up();
+        // `learn_heights` moves the scroll as far as the item moved.
+        lazy.anchor = anchor.map(|(item, start)| {
+            let after = |item: u32| item - (to - from) as u32 + added;
+            match item as usize {
+                at if at >= to => (after(item), start),
+                at if at >= from => (from as u32, start),
+                _ => (item, start),
+            }
+        });
+        // Which items the children are isn't known until the program was asked.
+        lazy.range = lazy.range.start..lazy.range.start;
+        self.items_changed(ix);
+    }
+
+    fn items_changed(&mut self, ix: u32) {
+        if let Some(lazy) = self.nodes[ix].lazy_mut() {
+            lazy.stale = true;
+            self.list(ix);
+            self.lazies_stale = true;
+        }
+    }
+
+    fn make_lazy(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if node.kind == NodeKind::Column && node.lazy().is_none() {
+            node.content = Content::Lazy(Box::new(LazyNode {
+                heights: Heights {
+                    estimate: f32::NAN,
+                    ..Heights::default()
+                },
+                ..LazyNode::default()
+            }));
+        }
+    }
+
+    pub(crate) fn update_lazy_style(&mut self, ix: u32) {
+        let mut lazy = false;
+        self.each_value(ix, Group::Content, |prop, value| {
+            if prop == PropId::Lazy {
+                lazy = yes(value);
+            }
+        });
+        if lazy != self.nodes[ix].lazy().is_some() {
+            if lazy {
+                self.make_lazy(ix);
+                self.items_changed(ix);
+            } else {
+                self.nodes[ix].content = Content::None;
+                self.lists_stale = true;
+                self.adjust_layout(ix);
+            }
+        }
+    }
+
+    /// Where a container starts in what its scroll shows, at offset 0, and the visible part of that: from, to.
+    fn lazy_view(&self, ix: u32) -> (f32, (f32, f32), Option<u32>) {
+        let scale = self.window.scale;
+        let base = self.nodes[ix].base_layout();
+        let inside = base.border.top.max(0.0) + base.pad.top.max(0.0);
+        let Some(scroll) = self.scroll_around(ix, true) else {
+            let rect = self.geometry().window_rect(ix, When::Now);
+            let top = -(rect.y + inside);
+            return (0.0, (top, top + self.window.size.height), None);
+        };
+        let mut start = inside;
+        let mut at = ix;
+        while at != scroll {
+            start += self.nodes[at].rect().y;
+            at = self.nodes[at].parent;
+        }
+        start -= self.nodes[scroll].layout.border.top.max(0.0);
+        let Some(state) = self.nodes[scroll].scroll() else {
+            return (start, (0.0, 0.0), None);
+        };
+        let from = state.pixels(scale).1 as f32 / scale - start;
+        (start, (from, from + state.viewport.height), Some(scroll))
+    }
+
+    /// Learns the heights of items after layout, and scrolls so that what is visible stays where it is.
+    pub(crate) fn learn_heights(&mut self) {
+        for at in 0..self.lazies.len() {
+            let ix = self.lazies[at];
+            if self.nodes[ix].has(Flags::ATTACHED) && self.nodes[ix].lazy().is_some() {
+                self.learn_heights_of(ix);
+            }
+        }
+    }
+
+    fn learn_heights_of(&mut self, ix: u32) {
+        let gap = self.nodes[ix].base_layout().gap;
+        let gap = if gap > 0.0 { gap } else { 0.0 };
+        let (_, (top, _), scroll) = self.lazy_view(ix);
+        let mut content = std::mem::take(&mut self.nodes[ix].content);
+        let mut shift = 0.0;
+        if let Content::Lazy(lazy) = &mut content {
+            let anchor = lazy.anchor.take().or_else(|| lazy.at_top(top));
+            lazy.gap = gap;
+            let children = self.nodes[ix].children.for_layout();
+            let mut sum = (0.0, 0u32);
+            for (item, &child) in lazy.range.clone().zip(children) {
+                let child = &self.nodes[child];
+                // A layer takes no space here.
+                let height = if child.is_layer() {
+                    0.0
+                } else {
+                    child.rect().height
+                };
+                lazy.heights.set(item as usize, height);
+                sum = (sum.0 + height, sum.1 + 1);
+            }
+            if lazy.heights.estimate.is_nan() && sum.1 > 0 {
+                // Whole, so that replacing one by a real height moves nothing by a part of a pixel.
+                lazy.heights.estimate = (sum.0 / sum.1 as f32).round();
+            }
+            if let Some((item, start)) = anchor {
+                shift = lazy.heights.start_of(item as usize, gap) - start;
+            }
+        }
+        self.nodes[ix].content = content;
+        self.update_pads(ix);
+        if shift != 0.0
+            && let Some(scroll) = scroll
+            && let Some(state) = self.nodes[scroll].scroll_mut()
+            && !(state.sticks && state.at_end)
+        {
+            // The content is about to be that much longer, so this isn't too far.
+            state.content.height += shift.max(0.0);
+            let to = Point::new(state.offset.x, state.offset.y + shift);
+            self.set_offset(scroll, to);
+        }
+    }
+
+    /// Leaves space for the items that don't exist.
+    fn update_pads(&mut self, ix: u32) {
+        let exist = self.nodes[ix].children.for_layout().len();
+        let Some(lazy) = self.nodes[ix].lazy_mut() else {
+            return;
+        };
+        let (count, gap) = (lazy.heights.each.len(), lazy.gap);
+        let all = lazy.heights.start_of(count, gap);
+        let pads = if exist.min(lazy.range.len()) == 0 {
+            (0.0, (all - gap).max(0.0))
+        } else {
+            let end = (lazy.range.end as usize).min(count);
+            (
+                lazy.heights.start_of(lazy.range.start as usize, gap),
+                all - lazy.heights.start_of(end, gap),
+            )
+        };
+        if lazy.pads != pads {
+            lazy.pads = pads;
+            self.adjust_layout(ix);
+        }
+    }
+
+    /// Asks the program for items that are missing near the visible part.
+    pub(crate) fn ask_for_items(&mut self, host: &mut dyn Host) {
+        self.lazies_stale = false;
+        for ix in self.lazies.clone() {
+            if self.nodes[ix].has(Flags::ATTACHED) && self.nodes[ix].lazy().is_some() {
+                self.ask_for_items_of(ix, host);
+            }
+        }
+    }
+
+    fn ask_for_items_of(&mut self, ix: u32, host: &mut dyn Host) {
+        let (_, (from, to), _) = self.lazy_view(ix);
+        let node = self.nodes.id(ix);
+        let exists = self.nodes[ix].children.for_layout().len() as u32;
+        let Some(lazy) = self.nodes[ix].lazy_mut() else {
+            return;
+        };
+        let count = lazy.heights.each.len();
+        let gap = lazy.gap;
+        let all = lazy.heights.start_of(count, gap);
+        let between = |from: f32, to: f32| -> Range<u32> {
+            if count == 0 || to <= 0.0 || from >= all || to <= from {
+                return 0..0;
+            }
+            let first = lazy.heights.item_at(from.max(0.0), gap);
+            let last = lazy.heights.item_at(to, gap);
+            first as u32..last as u32 + 1
+        };
+        let visible = between(from, to);
+        let covered = visible.is_empty()
+            || (lazy.range.start <= visible.start && visible.end <= lazy.range.end);
+        let complete = exists >= lazy.range.len() as u32;
+        if covered && complete && !lazy.stale {
+            return;
+        }
+        let margin = MARGIN.max((to - from) / 2.0);
+        let mut range = between(from - margin, to + margin);
+        if range.is_empty() && count > 0 && lazy.stale {
+            // Nothing is visible, but what exists has to be brought up to date.
+            let end = lazy.range.end.min(count as u32);
+            range = lazy.range.start.min(end)..end;
+        }
+        if range == lazy.range && !lazy.stale {
+            // The program doesn't have them.
+            return;
+        }
+        lazy.stale = false;
+        lazy.range = range.clone();
+        host.items(self, node, range);
+        // Their heights are learned after the next layout.
+        self.lazies_stale = true;
+        if let Some(ix) = self.nodes.find(node) {
+            self.update_pads(ix);
+            self.mark_layout(ix, false);
+        }
+    }
+
+    /// The items of a container with `lazy` that exist.
+    pub fn items(&self, node: NodeId) -> Option<Range<u32>> {
+        let lazy = self.nodes[self.nodes.find(node)?].lazy()?;
+        Some(lazy.range.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::Random;
+
+    #[test]
+    fn heights_add_up() {
+        let mut random = Random::new(1);
+        let mut heights = Heights {
+            estimate: f32::NAN,
+            ..Heights::default()
+        };
+        heights.resize(1000);
+        assert_eq!(heights.start_of(1000, 0.0), 1000.0 * GUESS);
+        heights.estimate = 25.0;
+        let mut plain = vec![25.0; 1000];
+        for _ in 0..300 {
+            let item = random.below(1000) as usize;
+            let height = random.below(100) as f32;
+            heights.set(item, height);
+            plain[item] = height;
+            let gap = random.below(3) as f32 * 4.0;
+            let to = random.below(1001) as usize;
+            let start: f32 = plain[..to].iter().map(|h| h + gap).sum();
+            assert_eq!(heights.start_of(to, gap), start);
+            let y = random.below(30_000) as f32 + 0.5;
+            let found = heights.item_at(y, gap);
+            let mut expected = 0;
+            let mut end = plain[0] + gap;
+            while end <= y && expected < 999 {
+                expected += 1;
+                end += plain[expected] + gap;
+            }
+            assert_eq!(found, expected);
+        }
+        heights.resize(10);
+        assert_eq!(heights.blocks.len(), 1);
+        assert_eq!(heights.item_at(1e9, 0.0), 9);
+    }
+}

@@ -1,0 +1,308 @@
+//! Lazy containers.
+
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+use mosaic_abi::{NodeKind, PropId};
+
+use super::{Call, Spec, World, block, column, view};
+use crate::test_util::Random;
+use crate::{NodeId, Point, Value};
+
+/// What a list shows: a number that names each item, and its height.
+type Items = Rc<RefCell<Vec<(u32, f32)>>>;
+
+fn lazy() -> Spec {
+    column().wide().p(PropId::Lazy, Value::Bool(true))
+}
+
+fn item(name: u32, height: f32) -> Spec {
+    block(
+        50.0,
+        height,
+        0x0000_00ff | name.wrapping_mul(0x9e37_79b9) << 8,
+    )
+}
+
+/// A program that keeps the children of a lazy container up to date, reusing those that stay by their name.
+fn follow(world: &mut World, items: &Items) {
+    let items = Rc::clone(items);
+    let mut made: Vec<(u32, NodeId)> = Vec::new();
+    world.host.items = Some(Box::new(move |scene, node, range: Range<u32>| {
+        let items = items.borrow();
+        assert!(
+            range.end as usize <= items.len(),
+            "{range:?} of {}",
+            items.len()
+        );
+        let wanted = &items[range.start as usize..range.end as usize];
+        made.retain(|&(name, child)| {
+            let stays = wanted.iter().any(|&(n, _)| n == name);
+            if !stays {
+                scene.remove(child);
+            }
+            stays
+        });
+        let mut new = Vec::new();
+        for &(name, height) in wanted {
+            let child = match made.iter().find(|&&(n, _)| n == name) {
+                Some(&(_, child)) => child,
+                None => item(name, height).build(scene),
+            };
+            new.push((name, child));
+        }
+        made = new;
+        for &(_, child) in &made {
+            scene.insert(node, child, None);
+            // Appending each in turn puts them in order.
+            let last = scene.children(node).last();
+            assert_eq!(last, Some(child));
+        }
+    }));
+}
+
+struct List {
+    world: World,
+    scroll: NodeId,
+    node: NodeId,
+    items: Items,
+    gap: f32,
+}
+
+fn list(items: Vec<(u32, f32)>, gap: f32) -> List {
+    let mut world = World::new(100.0, 200.0);
+    let count = items.len() as u32;
+    let items = Rc::new(RefCell::new(items));
+    follow(&mut world, &items);
+    let scroll = world.add(
+        view(NodeKind::Scroll)
+            .size(100.0, 200.0)
+            .with([block(50.0, 30.0, 0xff), lazy().f(PropId::Gap, gap).pad(3.0)]),
+    );
+    let node = world.child(scroll, 1);
+    world.scene.set_items(node, count);
+    world.check();
+    List {
+        world,
+        scroll,
+        node,
+        items,
+        gap,
+    }
+}
+
+impl List {
+    /// The first item that is visible, and where its top is.
+    fn first(&self) -> (u32, f32) {
+        let range = self.world.scene.items(self.node).unwrap();
+        let children = self.world.scene.children(self.node);
+        for (n, child) in range.zip(children) {
+            let [_, y, _, height] = self.world.at(child);
+            if y + height > 0.0 {
+                return (n, y);
+            }
+        }
+        panic!("nothing is visible");
+    }
+
+    fn offset(&self) -> f32 {
+        self.world.scene.scroll_state(self.scroll).unwrap().0.y
+    }
+
+    fn scroll_to(&mut self, y: f32) {
+        self.world.scene.scroll_to(self.scroll, Point::new(0.0, y));
+        self.world.check();
+        self.is_filled();
+    }
+
+    /// Items cover everything that is visible of the container.
+    fn is_filled(&self) {
+        let range = self.world.scene.items(self.node).unwrap();
+        let children: Vec<NodeId> = self.world.scene.children(self.node).collect();
+        assert_eq!(children.len(), range.len());
+        let [_, top, _, height] = self.world.at(self.node);
+        let (top, bottom) = (top + 3.0, top + height - 3.0);
+        let Some((&first, &last)) = children.first().zip(children.last()) else {
+            assert!(
+                top >= 200.0 || bottom <= 0.0 || height <= 6.0,
+                "{top} {bottom}"
+            );
+            return;
+        };
+        let from = self.world.at(first)[1];
+        let [_, y, _, h] = self.world.at(last);
+        assert!(
+            from <= top.max(self.gap) + 0.01,
+            "starts at {from}, not {top}"
+        );
+        assert!(
+            y + h + self.gap >= bottom.min(200.0) - 0.01,
+            "ends at {}, not {bottom}",
+            y + h
+        );
+        // The space for those that aren't there fits.
+        if range.start == 0 {
+            assert!((from - top).abs() < 0.01, "{from} {top}");
+        }
+        if range.end as usize == self.items.borrow().len() {
+            assert!((y + h - bottom).abs() < 0.01, "{} {bottom}", y + h);
+        }
+        for (n, &child) in range.zip(&children) {
+            assert_eq!(self.world.at(child)[3], self.items.borrow()[n as usize].1);
+        }
+    }
+}
+
+#[test]
+fn only_what_is_visible_exists() {
+    let mut l = list((0..10_000).map(|n| (n, 20.0)).collect(), 0.0);
+    l.is_filled();
+    assert!(
+        l.world.scene.node_count() < 40,
+        "{}",
+        l.world.scene.node_count()
+    );
+    let content = l.world.scene.scroll_state(l.scroll).unwrap().2.height;
+    assert_eq!(content, 30.0 + 6.0 + 10_000.0 * 20.0);
+    l.world.host.take();
+    // Small steps need nothing new most of the time.
+    let mut asked = 0;
+    for step in 0..100 {
+        l.scroll_to(step as f32 * 5.0);
+        asked += l
+            .world
+            .host
+            .take()
+            .iter()
+            .filter(|c| matches!(c, Call::Items(..)))
+            .count();
+    }
+    assert!((1..10).contains(&asked), "{asked}");
+    l.scroll_to(1e9);
+    assert_eq!(l.world.scene.items(l.node).unwrap().end, 10_000);
+    assert_eq!(l.offset(), 200_036.0 - 200.0);
+    l.scroll_to(100_000.0);
+    assert!(l.world.scene.node_count() < 50);
+}
+
+#[test]
+fn wrong_estimates_do_not_move_what_is_visible() {
+    let mut random = Random::new(5);
+    for _ in 0..10 {
+        let gap = random.below(3) as f32 * 2.0;
+        let items = (0..500)
+            .map(|n| (n, 5.0 + random.below(90) as f32))
+            .collect();
+        let mut l = list(items, gap);
+        let mut at = 0.0f32;
+        for _ in 0..40 {
+            // Heights above become known, but what is seen moves only by what was scrolled.
+            let before = l.first();
+            let by = random.below(160) as f32 - 80.0;
+            let offset = l.offset();
+            at = (at + by).max(0.0);
+            l.world
+                .scene
+                .scroll_to(l.scroll, Point::new(0.0, offset + by));
+            let now = l.world.scene.scroll_state(l.scroll).unwrap().0.y - offset;
+            l.world.check();
+            l.is_filled();
+            let range = l.world.scene.items(l.node).unwrap();
+            if range.contains(&before.0) {
+                let child = l.world.child(l.node, (before.0 - range.start) as usize);
+                let y = l.world.at(child)[1];
+                assert!((y - (before.1 - now)).abs() < 0.02, "{y} {before:?} {now}");
+            }
+        }
+        // A jump to anywhere shows items at once.
+        l.scroll_to(random.below(20_000) as f32);
+    }
+}
+
+#[test]
+fn items_come_and_go_above() {
+    let mut random = Random::new(9);
+    let r = &mut random;
+    for _ in 0..15 {
+        let mut name = 1000;
+        let items = (0..200).map(|n| (n, 10.0 + r.below(50) as f32)).collect();
+        let mut l = list(items, 4.0);
+        for _ in 0..30 {
+            l.scroll_to(l.offset() + r.below(400) as f32 - 150.0);
+            let count = l.items.borrow().len() as u32;
+            let (first, y) = l.first();
+            let watched = l.items.borrow()[first as usize].0;
+            let at = r.below(count + 1);
+            let removed = r.below(4).min(count - at);
+            let added = r.below(4);
+            let new: Vec<(u32, f32)> = (0..added)
+                .map(|_| {
+                    name += 1;
+                    (name, 10.0 + r.below(50) as f32)
+                })
+                .collect();
+            l.items
+                .borrow_mut()
+                .splice(at as usize..(at + removed) as usize, new);
+            l.world.scene.splice_items(l.node, at, removed, added);
+            let far_from_the_end = {
+                let (offset, viewport, content) = l.world.scene.scroll_state(l.scroll).unwrap();
+                offset.y > 0.0 && offset.y + viewport.height + 200.0 < content.height
+            };
+            l.world.check();
+            l.is_filled();
+            let place = l.items.borrow().iter().position(|&(n, _)| n == watched);
+            let range = l.world.scene.items(l.node).unwrap();
+            if let Some(place) = place.filter(|&p| far_from_the_end && range.contains(&(p as u32)))
+            {
+                let child = l.world.child(l.node, place - range.start as usize);
+                let now = l.world.at(child)[1];
+                assert!((now - y).abs() < 0.02, "{now} instead of {y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn counts_can_change() {
+    let mut l = list(Vec::new(), 0.0);
+    l.is_filled();
+    assert_eq!(l.world.at(l.node)[3], 6.0);
+    for count in [3, 1000, 5, 0, 40] {
+        *l.items.borrow_mut() = (0..count).map(|n| (n, 25.0)).collect();
+        l.world.scene.set_items(l.node, count);
+        l.world.check();
+        l.is_filled();
+        l.scroll_to(1e9);
+    }
+}
+
+#[test]
+fn without_a_scroll_the_window_counts() {
+    let mut world = World::new(100.0, 200.0);
+    let items = Rc::new(RefCell::new((0..1000).map(|n| (n, 20.0)).collect()));
+    follow(&mut world, &items);
+    let node = world.add(lazy());
+    world.scene.set_items(node, 1000);
+    world.check();
+    let range = world.scene.items(node).unwrap();
+    assert_eq!(range.start, 0);
+    assert!((10..40).contains(&range.end), "{range:?}");
+}
+
+#[test]
+fn a_program_that_makes_too_few_items() {
+    let mut world = World::new(100.0, 200.0);
+    let node = world.add(lazy());
+    world.host.items = Some(Box::new(|scene, node, _| {
+        if scene.children(node).next().is_none() {
+            let child = item(1, 10.0).build(scene);
+            scene.insert(node, child, None);
+        }
+    }));
+    world.scene.set_items(node, 1000);
+    let frame = world.check();
+    assert_eq!(frame.next, None);
+    assert!(world.frame().is_unchanged());
+}

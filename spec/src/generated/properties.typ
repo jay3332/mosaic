@@ -56,7 +56,7 @@
     [`justify`], [`Justify`], [`.start`], [`Row`, `Column`, `Flow`], [layout], [Placement along the main axis.],
     [`label`], [`Label`], [_required_], [`Image`], [meaning], [Name read by assistive technology.],
     [`label`], [`Label`], [_unset_], [every view], [meaning], [Name read by assistive technology.],
-    [`lazy`], [`bool`], [`false`], [`Column`], [layout], [Creates children only when they are near the visible part of the enclosing `Scroll`.],
+    [`lazy`], [`bool`], [`false`], [`Column`], [layout], [Makes the items of a `for` only when they are near the visible part of the enclosing `Scroll`, and removes them again when they are far from it, with their state. Keep what must survive scrolling outside of the items.],
     [`level`], [`int`], [_unset_], [every view], [meaning], [Heading or tree level.],
     [`line_gap`], [`px`], [`gap`], [`Grid`, `Flow`], [layout, moves], [Space between rows; the same as `gap` unless set.],
     [`live`], [`Live`], [`.off`], [every view], [meaning], [Whether changes inside are read aloud.],

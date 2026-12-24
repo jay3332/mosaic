@@ -334,7 +334,7 @@ impl Data {
             c.set_property(to, property, XA_INTEGER, &[self.owned_since as c_long]);
         } else if target == a.MULTIPLE {
             let mut pairs = c.property_longs(to, property);
-            for pair in pairs.chunks_exact_mut(2) {
+            for pair in pairs.as_chunks_mut::<2>().0 {
                 if pair[0] == a.MULTIPLE || !self.answer(c, to, pair[0], pair[1]) {
                     pair[1] = 0;
                 }

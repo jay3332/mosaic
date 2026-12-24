@@ -294,6 +294,21 @@ impl PartialEq for Value {
     }
 }
 
+impl Default for Font {
+    /// What text looks like when nothing says otherwise.
+    fn default() -> Self {
+        Self {
+            family: Str::from("system"),
+            size: 16.0,
+            line: 24.0,
+            weight: 400,
+            tracking: 0.0,
+            italic: false,
+            tabular: false,
+        }
+    }
+}
+
 impl Default for Transition {
     fn default() -> Self {
         Self {

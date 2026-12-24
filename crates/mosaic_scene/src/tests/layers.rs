@@ -1,0 +1,325 @@
+//! Layers: where they go, what they cover, and in which order.
+
+use mosaic_abi::{Anchor, Extent, Interaction, NodeKind, PropId};
+
+use super::{Spec, World, block, column, px, row, view};
+use crate::{Input, NodeId, Point, Size, Value};
+
+const RED: u32 = 0xff00_00ff;
+const GREEN: u32 = 0x00ff_00ff;
+const BLUE: u32 = 0x0000_ffff;
+
+fn layer(anchor: Anchor) -> Spec {
+    view(NodeKind::Layer).p(PropId::Anchor, Value::Enum(anchor as u8))
+}
+
+fn pixel(world: &World, x: i32, y: i32) -> u32 {
+    let [r, g, b, _] = world.pixels.get(x, y).to_le_bytes();
+    u32::from_be_bytes([0, r, g, b])
+}
+
+/// A window of 200 by 100 with a view at 50, 20 that is 40 by 10 and has a layer.
+fn beside(layer: Spec) -> (World, NodeId, NodeId) {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        block(40.0, 10.0, RED)
+            .f(PropId::OffsetX, 50.0)
+            .f(PropId::OffsetY, 20.0)
+            .slot(PropId::OffsetY, 0)
+            .with([layer]),
+    );
+    world.set(node, 0, Value::F32(20.0));
+    world.check();
+    let layer = world.child(node, 0);
+    (world, node, layer)
+}
+
+#[test]
+fn next_to_a_view() {
+    let cases = [
+        (Anchor::Below, [50.0, 34.0]),
+        (Anchor::BelowEnd, [70.0, 34.0]),
+        (Anchor::BelowCenter, [60.0, 34.0]),
+        // There is no room above, so it is below too.
+        (Anchor::Above, [50.0, 34.0]),
+        (Anchor::After, [94.0, 20.0]),
+        (Anchor::Before, [26.0, 20.0]),
+    ];
+    for (anchor, [x, y]) in cases {
+        let spec = layer(anchor)
+            .f(PropId::Gap, 4.0)
+            .with([block(20.0, 30.0, BLUE)]);
+        let (mut world, node, layer) = beside(spec);
+        assert_eq!(world.at(layer), [x, y, 20.0, 30.0], "{anchor:?}");
+        assert_eq!(pixel(&world, x as i32 + 1, y as i32 + 1), 0x0000ff);
+        // Near the bottom edge it is the other way around. A layer beside a view stays in the window.
+        world.set(node, 0, Value::F32(80.0));
+        world.check();
+        let y = match anchor {
+            Anchor::After | Anchor::Before => 70.0,
+            _ => 46.0,
+        };
+        assert_eq!(world.at(layer), [x, y, 20.0, 30.0], "{anchor:?}");
+        // It takes no part in the size of the view it is in.
+        assert_eq!(world.at(node), [50.0, 80.0, 40.0, 10.0]);
+    }
+}
+
+#[test]
+fn in_the_window() {
+    let cases = [
+        (Anchor::Window, [90.0, 35.0]),
+        (Anchor::WindowTop, [90.0, 8.0]),
+        (Anchor::WindowBottom, [90.0, 62.0]),
+        (Anchor::WindowStart, [8.0, 35.0]),
+        (Anchor::WindowEnd, [172.0, 35.0]),
+        (Anchor::WindowBottomEnd, [172.0, 62.0]),
+        (Anchor::WindowTopEnd, [172.0, 8.0]),
+    ];
+    for (anchor, [x, y]) in cases {
+        let spec = layer(anchor)
+            .f(PropId::Gap, 8.0)
+            .with([block(20.0, 30.0, BLUE)]);
+        let (mut world, _, layer) = beside(spec);
+        assert_eq!(world.at(layer), [x, y, 20.0, 30.0], "{anchor:?}");
+        // Start and end change sides, and the insets of the window stay free.
+        world.scene.set_rtl(true);
+        world.check();
+        assert_eq!(world.at(layer), [180.0 - x, y, 20.0, 30.0], "{anchor:?}");
+        world.scene.set_rtl(false);
+        world.input(Input::Resize {
+            size: Size::new(230.0, 100.0),
+            scale: 1.0,
+            insets: [0.0, 0.0, 0.0, 30.0],
+        });
+        world.check();
+        assert_eq!(world.at(layer), [x + 30.0, y, 20.0, 30.0], "{anchor:?}");
+    }
+}
+
+#[test]
+fn at_the_pointer_where_it_was() {
+    let mut world = World::new(200.0, 100.0);
+    world.point_at(120.0, 10.0);
+    let node = world.add(layer(Anchor::Pointer).with([block(20.0, 30.0, BLUE)]));
+    world.check();
+    let [x, y, ..] = world.at(node);
+    assert!(
+        (120.0..130.0).contains(&x) && (10.0..20.0).contains(&y),
+        "{x} {y}"
+    );
+    world.point_at(10.0, 10.0);
+    world.check();
+    assert_eq!(world.at(node)[..2], [x, y]);
+}
+
+#[test]
+fn percentages_are_of_the_parent_or_the_window() {
+    let half = |spec: Spec| spec.p(PropId::Width, Value::Extent(Extent::Ratio(0.5)));
+    let (mut world, node, popup) = beside(
+        half(layer(Anchor::Below))
+            .fill(BLUE)
+            .with([block(5.0, 5.0, RED)]),
+    );
+    assert_eq!(world.at(popup)[2], 20.0);
+    // Its size follows the view it is in.
+    let wide = world.scene.define_style(block(90.0, 10.0, RED).style);
+    world.scene.add_layer(node, wide);
+    world.check();
+    assert_eq!(world.at(popup)[2], 45.0);
+    let (mut world, _, popup) = beside(half(layer(Anchor::Window)).f(PropId::Gap, 10.0).fill(BLUE));
+    assert_eq!(world.at(popup)[2], 90.0);
+    world.resize(100.0, 100.0, 1.0);
+    world.check();
+    assert_eq!(world.at(popup)[2], 40.0);
+}
+
+#[test]
+fn larger_than_the_window() {
+    // A dialog gets no larger than the window without its gaps; what is inside can scroll.
+    let spec = layer(Anchor::Window)
+        .f(PropId::Gap, 10.0)
+        .with([view(NodeKind::Scroll)
+            .f(PropId::MinHeight, 0.0)
+            .with([block(30.0, 500.0, BLUE)])]);
+    let (mut world, _, layer) = beside(spec);
+    assert_eq!(world.at(layer), [85.0, 10.0, 30.0, 80.0]);
+    world.resize(200.0, 300.0, 1.0);
+    world.check();
+    assert_eq!(world.at(layer), [85.0, 10.0, 30.0, 280.0]);
+}
+
+#[test]
+fn follows_what_it_is_attached_to() {
+    let mut world = World::new(200.0, 100.0);
+    let scroll = world.add(view(NodeKind::Scroll).size(100.0, 50.0).with([
+        block(20.0, 30.0, RED),
+        block(20.0, 10.0, GREEN).with([layer(Anchor::Below).with([block(30.0, 10.0, BLUE)])]),
+        block(20.0, 100.0, RED),
+    ]));
+    let layer = world.child(world.child(scroll, 1), 0);
+    world.check();
+    assert_eq!(world.at(layer)[..2], [0.0, 40.0]);
+    world.scene.scroll_to(scroll, Point::new(0.0, 25.0));
+    world.check();
+    assert_eq!(world.at(layer)[..2], [0.0, 15.0]);
+    // A view with an exact place moves it when something around it moves, too.
+    let moved = world
+        .scene
+        .define_style(column().f(PropId::OffsetX, 13.0).style);
+    world.scene.add_layer(scroll, moved);
+    world.check();
+    assert_eq!(world.at(layer)[..2], [13.0, 15.0]);
+    assert_eq!(pixel(&world, 15, 17), 0x0000ff);
+}
+
+#[test]
+fn above_everything_in_the_order_they_came() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(column().with([
+        view(NodeKind::Layer).with([block(60.0, 60.0, BLUE)]),
+        block(200.0, 100.0, RED).p(PropId::Z, Value::I32(100)),
+    ]));
+    world.check();
+    assert_eq!(pixel(&world, 100, 50), 0x0000ff);
+    // Later layers cover earlier ones, wherever they are in the tree.
+    let second = world.scene.nodes.len();
+    let green = layer(Anchor::Window)
+        .with([block(40.0, 40.0, GREEN)])
+        .build(&mut world.scene);
+    world.scene.insert(node, green, Some(world.child(node, 0)));
+    assert!(world.scene.nodes.len() > second);
+    world.check();
+    assert_eq!(
+        [pixel(&world, 100, 50), pixel(&world, 75, 50)],
+        [0x00ff00, 0x0000ff]
+    );
+    // Moving a view with a layer doesn't bring the layer to the front.
+    let blue = world.child(node, 1);
+    world.scene.insert(world.scene.root(), blue, None);
+    world.check();
+    assert_eq!(pixel(&world, 100, 50), 0x00ff00);
+    // Unless it is inside the other now.
+    world.scene.insert(green, blue, None);
+    world.check();
+    assert_eq!(pixel(&world, 100, 50), 0x0000ff);
+}
+
+#[test]
+fn modal_layers_keep_the_pointer_from_what_is_behind() {
+    let mut world = World::new(200.0, 100.0);
+    let behind = world.add(block(200.0, 40.0, RED));
+    let node = world.add(
+        layer(Anchor::Window)
+            .slot(PropId::Modal, 0)
+            .p(PropId::Scrim, Value::Color(0x0000_0080))
+            .with([block(20.0, 20.0, BLUE)]),
+    );
+    world.check();
+    // The scrim is only for modal layers.
+    assert_eq!(pixel(&world, 5, 90), 0xffffff);
+    world.point_at(5.0, 5.0);
+    assert!(world.scene.is(behind, Interaction::Hovered));
+    world.set(node, 0, Value::Bool(true));
+    world.check();
+    assert_eq!(pixel(&world, 5, 90), 0x7f7f7f);
+    assert_eq!(pixel(&world, 100, 50), 0x0000ff);
+    assert!(!world.scene.is(behind, Interaction::Hovered));
+    assert!(world.scene.is(node, Interaction::Hovered));
+    world.scene.remove(node);
+    world.check();
+    assert_eq!(pixel(&world, 5, 90), 0xffffff);
+    assert!(world.scene.is(behind, Interaction::Hovered));
+}
+
+#[test]
+fn hints_show_for_the_innermost_view_at_the_pointer() {
+    let hint = |c: u32| {
+        layer(Anchor::Below)
+            .p(PropId::HoverOnly, Value::Bool(true))
+            .with([block(10.0, 10.0, c)])
+    };
+    let mut world = World::new(200.0, 100.0);
+    let outer = world.add(
+        column()
+            .size(100.0, 50.0)
+            .with([hint(RED), block(20.0, 20.0, 0xff).with([hint(BLUE)])]),
+    );
+    world.check();
+    let first = world.child(outer, 0);
+    let second = world.child(world.child(outer, 1), 0);
+    let shown = |world: &World| [first, second].map(|n| world.scene.rect(n).is_some());
+    assert_eq!(shown(&world), [false, false]);
+    world.point_at(50.0, 10.0);
+    world.check();
+    assert_eq!(shown(&world), [true, false]);
+    assert_eq!(pixel(&world, 5, 55), 0xff0000);
+    world.point_at(5.0, 5.0);
+    world.check();
+    assert_eq!(shown(&world), [false, true]);
+    // What is behind a hint can be reached.
+    world.point_at(5.0, 25.0);
+    world.check();
+    assert_eq!(shown(&world), [true, false]);
+    world.point_at(150.0, 5.0);
+    world.check();
+    assert_eq!(shown(&world), [false, false]);
+    let inner = world.child(outer, 1);
+    world.scene.focus(Some(inner), true);
+    world.check();
+    assert_eq!(shown(&world), [false, true]);
+}
+
+#[test]
+fn takes_no_place_among_its_siblings() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        row()
+            .p(PropId::Width, Value::Extent(Extent::Hug))
+            .f(PropId::Gap, 10.0)
+            .with([
+                block(20.0, 20.0, RED),
+                layer(Anchor::Window).with([block(50.0, 50.0, BLUE)]),
+                block(20.0, 20.0, RED).p(PropId::Width, px(30.0)),
+            ]),
+    );
+    world.check();
+    assert_eq!(world.at(node)[2..], [60.0, 20.0]);
+    assert_eq!(world.at(world.child(node, 2))[0], 30.0);
+}
+
+/// A layer in something that isn't shown isn't shown either, and doesn't keep the pointer.
+#[test]
+fn nothing_is_open_inside_what_is_closed() {
+    let mut world = World::new(200.0, 100.0);
+    let inner = layer(Anchor::Window)
+        .p(PropId::Modal, Value::Bool(true))
+        .p(PropId::Scrim, Value::Color(0x0000_0080))
+        .with([block(20.0, 20.0, BLUE)]);
+    let hint = layer(Anchor::Below)
+        .p(PropId::HoverOnly, Value::Bool(true))
+        .with([block(10.0, 10.0, GREEN).with([inner])]);
+    let views = [block(50.0, 20.0, RED).with([hint]), block(50.0, 20.0, RED)];
+    let row = world.add(row().with(views));
+    let [with_hint, other] = [0, 1].map(|n| world.child(row, n));
+    let hint = world.child(with_hint, 0);
+    let inner = world.child(world.child(hint, 0), 0);
+    world.point_at(75.0, 10.0);
+    world.check();
+    assert!(world.scene.is(other, Interaction::Hovered));
+    assert_eq!(world.scene.rect(inner), None);
+    assert_eq!(pixel(&world, 5, 90), 0xffffff);
+    // It opens and closes with what is around it.
+    world.scene.focus(Some(with_hint), true);
+    world.check();
+    assert_eq!(world.at(inner), [90.0, 40.0, 20.0, 20.0]);
+    assert_eq!(pixel(&world, 5, 90), 0x7f7f7f);
+    // It would close itself if the pointer could be on it.
+    world.point_at(100.0, 50.0);
+    world.check();
+    assert!(world.scene.is(world.scene.root(), Interaction::Hovered));
+    world.scene.focus(None, false);
+    world.check();
+    assert_eq!(world.scene.rect(inner), None);
+    assert_eq!(pixel(&world, 5, 90), 0xffffff);
+}

@@ -1,0 +1,701 @@
+//! Computes the values of nodes whose styles, slots, state or surroundings changed.
+
+use std::rc::Rc;
+
+use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
+use mosaic_layout::LayoutStyle;
+
+use crate::look::{Inherited, Look, case, set_layout, yes};
+use crate::node::{Content, Flags, NIL, Node, bit, dirty};
+use crate::sheet::{Group, Holding, Rule, Stack};
+use crate::{Facts, Fill, Motion, Scene, Value, edit, motion};
+
+/// How often rules that change what they depend on are looked at again.
+const MOST_ROUNDS: usize = 4;
+
+/// What the conditions of one node's rules look at.
+struct NodeFacts<'a> {
+    state: u8,
+    dark: bool,
+    reduced_motion: bool,
+    self_width: f32,
+    window_width: f32,
+    slots: &'a [Value],
+}
+
+impl Facts for NodeFacts<'_> {
+    fn interaction(&self, what: Interaction) -> bool {
+        self.state & bit(what) != 0
+    }
+    fn dark(&self) -> bool {
+        self.dark
+    }
+    fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+    fn self_width(&self) -> f32 {
+        self.self_width
+    }
+    fn window_width(&self) -> f32 {
+        self.window_width
+    }
+    fn slot(&self, index: u8) -> bool {
+        self.slots.get(usize::from(index)).is_some_and(yes)
+    }
+}
+
+impl NodeFacts<'_> {
+    fn hold(&self, rule: &Rule) -> bool {
+        rule.cond.holds(&NodeFacts {
+            slots: self.slots.get(usize::from(rule.base)..).unwrap_or(&[]),
+            ..*self
+        })
+    }
+}
+
+impl Scene {
+    /// Notes that some values of a node have to be computed again. `what` are bits of [`dirty`].
+    pub(crate) fn dirty(&mut self, ix: u32, what: u8) {
+        let node = &mut self.nodes[ix];
+        node.dirty |= what;
+        // Values depend on what is around a node, so nothing is computed before it is in the tree.
+        if node.has(Flags::ATTACHED) && !node.has(Flags::STYLE_QUEUED) {
+            node.set(Flags::STYLE_QUEUED);
+            self.restyle.push(ix);
+        }
+    }
+
+    /// Computes everything that was noted with [`dirty`](Self::dirty).
+    pub(crate) fn update_styles(&mut self) {
+        let mut at = 0;
+        // Children are added to the end while their parents are computed.
+        while let Some(&ix) = self.restyle.get(at) {
+            at += 1;
+            let node = &mut self.nodes[ix];
+            if !node.has(Flags::STYLE_QUEUED.and(Flags::ATTACHED)) {
+                continue;
+            }
+            node.clear(Flags::STYLE_QUEUED);
+            let what = std::mem::take(&mut node.dirty);
+            self.update_style(ix, what);
+        }
+        self.restyle.clear();
+    }
+
+    fn facts<'a>(&'a self, node: &'a Node, ix: u32, stack: &Stack) -> NodeFacts<'a> {
+        NodeFacts {
+            state: node.state,
+            dark: self.themes[usize::from(node.theme)].dark,
+            reduced_motion: self.reduced_motion,
+            self_width: if stack.asks.self_width {
+                self.component_width(ix)
+            } else {
+                0.0
+            },
+            window_width: self.window.size.width,
+            slots: node.slots(),
+        }
+    }
+
+    /// The rules that hold for a node, by its bits.
+    fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
+        stack.all_holding(node.rules, |rule| self.facts(node, ix, stack).hold(rule))
+    }
+
+    /// Width of the nearest node outward whose size the program watches, or of the window.
+    fn component_width(&self, ix: u32) -> f32 {
+        let mut at = ix;
+        loop {
+            let node = &self.nodes[at];
+            if node.has(Flags::WATCHED) {
+                return node.rect().width;
+            }
+            if node.parent == NIL {
+                return self.window.size.width;
+            }
+            at = node.parent;
+        }
+    }
+
+    /// Calls `f` for the values of a group that apply to a node, the strongest last.
+    pub(crate) fn each_value(&self, ix: u32, group: Group, mut f: impl FnMut(PropId, &Value)) {
+        let node = &self.nodes[ix];
+        let stack = &self.sheets.stacks[node.stack as usize];
+        if stack.groups & 1 << group as u8 == 0 {
+            return;
+        }
+        let tokens = &self.themes[usize::from(node.theme)].tokens;
+        for e in stack.applying(group, &self.holding(node, ix, stack)) {
+            f(e.prop, e.source.read(node.slots(), tokens));
+        }
+    }
+
+    /// The same as if the node had another theme.
+    pub(crate) fn each_value_in(
+        &self,
+        ix: u32,
+        theme: u8,
+        group: Group,
+        mut f: impl FnMut(PropId, &Value),
+    ) {
+        let node = &self.nodes[ix];
+        let stack = &self.sheets.stacks[node.stack as usize];
+        let theme = &self.themes[usize::from(theme)];
+        let facts = NodeFacts {
+            dark: theme.dark,
+            ..self.facts(node, ix, stack)
+        };
+        let rules = stack.holding(|rule| facts.hold(rule));
+        let holding = stack.all_holding(rules, |rule| facts.hold(rule));
+        for e in stack.applying(group, &holding) {
+            f(e.prop, e.source.read(node.slots(), &theme.tokens));
+        }
+    }
+
+    /// The value of a property of a node by its style, or its default. For inherited properties, what it uses itself.
+    pub(crate) fn value(&self, ix: u32, prop: PropId) -> Value {
+        let node = &self.nodes[ix];
+        match prop {
+            PropId::Color => return Value::Color(node.inherited.color),
+            PropId::FocusRing => return Value::Color(node.inherited.focus_ring),
+            PropId::Font => return Value::Font(node.inherited.font.clone()),
+            PropId::TextAlign => return Value::Enum(node.inherited.align as u8),
+            _ => {}
+        }
+        let stack = &self.sheets.stacks[node.stack as usize];
+        let holding = self.holding(node, ix, stack);
+        let found = stack
+            .applying(Group::of(prop), &holding)
+            .rfind(|e| e.prop == prop)
+            .map(|e| {
+                let theme = &self.themes[usize::from(node.theme)];
+                e.source.read(node.slots(), &theme.tokens)
+            });
+        match found {
+            Some(value) if !matches!(value, Value::Unset) => value.clone(),
+            _ => Value::default_of(prop),
+        }
+    }
+
+    fn update_style(&mut self, ix: u32, mut what: u8) {
+        if self.update_theme(ix) {
+            what = dirty::ALL;
+            // They look at this node first.
+            self.dirty_children(ix, dirty::RULES);
+        }
+        let mut state = self.nodes[ix].state;
+        for _ in 0..MOST_ROUNDS {
+            if what & dirty::MEANING != 0 {
+                what &= !dirty::MEANING;
+                state = self.update_meaning(ix);
+            }
+            let node = &self.nodes[ix];
+            let stack = &self.sheets.stacks[node.stack as usize];
+            let asked = (state ^ node.state) & stack.asks.state != 0;
+            self.nodes[ix].state = state;
+            if what & dirty::RULES == 0 && !asked {
+                break;
+            }
+            what &= !dirty::RULES;
+            let node = &self.nodes[ix];
+            let stack = &self.sheets.stacks[node.stack as usize];
+            if stack.rules.is_empty() {
+                break;
+            }
+            let facts = self.facts(node, ix, stack);
+            let rules = stack.holding(|rule| facts.hold(rule));
+            what |= stack.between(node.rules, rules);
+            self.nodes[ix].rules = rules;
+        }
+        if what & dirty::LAYOUT != 0 {
+            self.update_layout_style(ix);
+        }
+        if what & dirty::LOOK != 0 {
+            self.update_look(ix);
+        }
+        if what & dirty::INHERITED != 0 {
+            self.update_inherited(ix);
+        }
+        if what & dirty::CONTENT != 0 {
+            self.update_content(ix);
+        }
+    }
+
+    /// Finds out what changes the state of a node, and returns that.
+    fn update_meaning(&mut self, ix: u32) -> u8 {
+        let (mut disabled, mut selected, mut checked, mut animated) = (false, false, false, false);
+        self.each_value(ix, Group::Meaning, |prop, value| match prop {
+            PropId::Disabled => disabled = yes(value),
+            PropId::Selected => selected = yes(value),
+            PropId::Checked => {
+                checked = case(value, Tristate::from_u8, Tristate::Unset) == Tristate::On;
+            }
+            PropId::Animate => {
+                animated =
+                    matches!(value, Value::Motion(motion) if !matches!(**motion, Motion::Instant));
+            }
+            _ => {}
+        });
+        let node = &mut self.nodes[ix];
+        node.put(Flags::OWN_DISABLED, disabled);
+        node.put(Flags::ANIMATED, animated);
+        let parent = node.parent;
+        let around = node.kind != NodeKind::Layer
+            && parent != NIL
+            && self.nodes[parent].is(Interaction::Disabled);
+        let node = &self.nodes[ix];
+        let mut state = node.state;
+        for (what, on) in [
+            (Interaction::Disabled, disabled || around),
+            (Interaction::Selected, selected),
+            (Interaction::Checked, checked),
+        ] {
+            state = if on {
+                state | bit(what)
+            } else {
+                state & !bit(what)
+            };
+        }
+        if (state ^ node.state) & bit(Interaction::Disabled) != 0 {
+            self.dirty_children(ix, dirty::MEANING);
+        }
+        crate::access::changed(self, ix);
+        state
+    }
+
+    fn dirty_children(&mut self, ix: u32, what: u8) {
+        for at in 0..self.nodes.children(ix).len() {
+            let child = self.nodes.children(ix)[at];
+            self.dirty(child, what);
+        }
+    }
+
+    /// Calls `set` for every property of a group that a node has, with the value that it shows now.
+    fn build(&mut self, ix: u32, group: Group, mut set: impl FnMut(&mut Self, PropId, &Value)) {
+        if !self.nodes[ix].has(Flags::ANIMATED) && !motion::is_moving(self, ix) {
+            let mut values = std::mem::take(&mut self.values);
+            self.each_value(ix, group, |prop, value| values.push((prop, value.clone())));
+            for (prop, value) in &values {
+                set(self, *prop, value);
+            }
+            values.clear();
+            self.values = values;
+            return;
+        }
+        // Everything that rules may set can move, also back to its default. Each property has one value to go to.
+        let mut values = std::mem::take(&mut self.values);
+        let stack = &self.sheets.stacks[self.nodes[ix].stack as usize];
+        for e in stack.entries(group) {
+            if !values.iter().any(|(prop, _)| *prop == e.prop) {
+                values.push((e.prop, Value::Unset));
+            }
+        }
+        self.each_value(ix, group, |prop, value| {
+            if let Some((_, slot)) = values.iter_mut().find(|(p, _)| *p == prop) {
+                *slot = value.clone();
+            }
+        });
+        for (prop, target) in &values {
+            let value = if prop.animatable() {
+                motion::shown(self, ix, *prop, target)
+            } else {
+                target.clone()
+            };
+            set(self, *prop, &value);
+        }
+        values.clear();
+        self.values = values;
+    }
+
+    /// Whether a node's values can be the ones other nodes with the same styles have.
+    fn shares(&self, ix: u32) -> bool {
+        !self.nodes[ix].has(Flags::ANIMATED) && !motion::is_moving(self, ix)
+    }
+
+    fn update_layout_style(&mut self, ix: u32) {
+        let style = if self.shares(ix) {
+            let node = &self.nodes[ix];
+            let tokens = &self.themes[usize::from(node.theme)].tokens;
+            let slots = node.slots();
+            let stack = &self.sheets.stacks[node.stack as usize];
+            let holding = self.holding(node, ix, stack);
+            let stack = &mut self.sheets.stacks[node.stack as usize];
+            stack.shared_layout(node.theme, node.rules, |stack| {
+                let mut style = LayoutStyle::default();
+                for e in stack.applying(Group::Layout, &holding) {
+                    set_layout(&mut style, e.prop, e.source.read(slots, tokens));
+                }
+                style
+            })
+        } else {
+            let mut style = LayoutStyle::default();
+            self.build(ix, Group::Layout, |_, prop, value| {
+                set_layout(&mut style, prop, value);
+            });
+            Rc::new(style)
+        };
+        let node = &mut self.nodes[ix];
+        let before = node.base_layout();
+        if Rc::ptr_eq(before, &style) || same_layout(before, &style) {
+            return;
+        }
+        if before.sticky != style.sticky {
+            let sticks = style.sticky != Sticky::Off;
+            node.put(Flags::STICKY, sticks);
+            self.list(ix);
+        }
+        let node = &mut self.nodes[ix];
+        if let Some(own) = &mut node.own
+            && own.base.is_some()
+        {
+            own.base = Some(style);
+        } else {
+            node.layout = style;
+        }
+        self.adjust_layout(ix);
+        self.mark_layout(ix, true);
+        // Borders are part of it, but only painted.
+        self.mark_paint(ix, Flags::REPAINT);
+    }
+
+    /// Brings a node's layout style up to date with what the scene itself adds: room for items of a lazy container
+    /// that don't exist, sizes relative to the anchor of a layer, and views that take up less room while they come
+    /// or go.
+    pub(crate) fn adjust_layout(&mut self, ix: u32) {
+        let node = &self.nodes[ix];
+        let room = node.extra().map_or(1.0, |extra| extra.room);
+        let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
+        let layer = node.layer().map(|layer| layer.limits);
+        let base = node.base_layout().clone();
+        if room >= 1.0 && pads == (0.0, 0.0) && layer.is_none() {
+            if self.nodes[ix]
+                .own
+                .as_ref()
+                .is_some_and(|own| own.base.is_some())
+            {
+                self.nodes[ix].own().base = None;
+                self.nodes[ix].layout = base;
+                self.mark_layout(ix, true);
+            }
+            return;
+        }
+        let mut style = (*base).clone();
+        style.pad.top += pads.0;
+        style.pad.bottom += pads.1;
+        if let Some(limits) = layer {
+            let part = |e: Extent, of: f32| match e {
+                Extent::Ratio(part) => Extent::Px(part * of),
+                other => other,
+            };
+            style.width = part(style.width, limits.anchor.width);
+            style.height = part(style.height, limits.anchor.height);
+            // `min` ignores what isn't a number, which stands for no limit.
+            style.max_width = limits.room.width.min(style.max_width);
+            style.max_height = limits.room.height.min(style.max_height);
+        }
+        if room < 1.0 {
+            let along_x = matches!(
+                self.nodes.parent(ix).map(|p| self.nodes[p].kind),
+                Some(NodeKind::Row | NodeKind::Flow)
+            );
+            let node = &self.nodes[ix];
+            let natural = node.extra().and_then(|extra| extra.natural);
+            let natural = natural.unwrap_or_else(|| node.rect().size().into());
+            if along_x {
+                style.width = Extent::Px(natural.width * room.max(0.0));
+                style.min_width = f32::NAN;
+            } else {
+                style.height = Extent::Px(natural.height * room.max(0.0));
+                style.min_height = f32::NAN;
+            }
+        }
+        let node = &mut self.nodes[ix];
+        node.own().base = Some(base);
+        if !same_layout(&node.layout, &style) {
+            node.layout = Rc::new(style);
+            self.mark_layout(ix, true);
+        }
+    }
+
+    fn update_look(&mut self, ix: u32) {
+        let look = if self.shares(ix) {
+            let node = &self.nodes[ix];
+            let tokens = &self.themes[usize::from(node.theme)].tokens;
+            let slots = node.slots();
+            let stack = &self.sheets.stacks[node.stack as usize];
+            let holding = self.holding(node, ix, stack);
+            let stack = &mut self.sheets.stacks[node.stack as usize];
+            stack.shared_look(node.theme, node.rules, |stack| {
+                let mut look = Look::default();
+                for e in stack.applying(Group::Look, &holding) {
+                    look.set(e.prop, e.source.read(slots, tokens));
+                }
+                look
+            })
+        } else {
+            let mut look = Look::default();
+            self.build(ix, Group::Look, |_, prop, value| look.set(prop, value));
+            Rc::new(look)
+        };
+        let node = &self.nodes[ix];
+        if Rc::ptr_eq(&node.look, &look) || node.look == look {
+            return;
+        }
+        let moves = node.look.moves(&look);
+        self.remember(ix);
+        for fill in [&look.background, &look.scrim] {
+            if let Fill::Paint(paint) = fill {
+                self.want_pictures(&paint.clone());
+            }
+        }
+        if look.z != 0
+            && let Some(parent) = self.nodes.parent(ix)
+        {
+            self.nodes[parent].set(Flags::HAS_Z);
+        }
+        let node = &mut self.nodes[ix];
+        let blurs = look.backdrop_blur > 0.0;
+        let listed = blurs != node.has(Flags::BACKDROP);
+        node.put(Flags::BACKDROP, blurs);
+        node.look = look;
+        if listed {
+            self.list(ix);
+        }
+        self.mark_paint(ix, if moves { Flags::MOVED } else { Flags::REPAINT });
+        // Something in it may have a layer attached.
+        self.layers_stale |= moves && !self.layers.is_empty();
+    }
+
+    /// Notes the pictures of a fill, so that the host is asked for them.
+    fn want_pictures(&mut self, paint: &crate::Paint) {
+        match paint {
+            crate::Paint::Picture(image) => self.pictures.want(*image),
+            crate::Paint::Layers(all) => all.iter().for_each(|p| self.want_pictures(p)),
+            _ => {}
+        }
+    }
+
+    fn update_inherited(&mut self, ix: u32) {
+        let node = &self.nodes[ix];
+        let from = match node.parent {
+            NIL => Rc::default(),
+            parent => self.nodes[parent].inherited.clone(),
+        };
+        let from = match node.own_theme() {
+            Some(theme) if ix != self.root => Rc::new(self.start_again(theme, &from)),
+            _ => from,
+        };
+        if ix == self.root && self.themes.len() > 1 {
+            // Others start with the values of this one.
+            for other in self.nodes.alive().collect::<Vec<_>>() {
+                if self.nodes[other].own_theme().is_some() {
+                    self.dirty(other, dirty::INHERITED);
+                }
+            }
+        }
+        let node = &self.nodes[ix];
+        let stack = &self.sheets.stacks[node.stack as usize];
+        let new = if stack.groups & dirty::INHERITED == 0 {
+            from
+        } else if self.shares(ix) {
+            let key = stack.inherited_key(node.theme, node.rules);
+            if let (Some(key), Some((parent, rules, result))) = (key, &stack.inherited)
+                && *rules == key
+                && Rc::ptr_eq(parent, &from)
+            {
+                result.clone()
+            } else {
+                let made = Rc::new(self.make_inherited(ix, &from));
+                if let Some(key) = key {
+                    let stack = self.nodes[ix].stack as usize;
+                    self.sheets.stacks[stack].inherited = Some((from, key, made.clone()));
+                }
+                made
+            }
+        } else {
+            Rc::new(self.make_inherited(ix, &from))
+        };
+        let node = &mut self.nodes[ix];
+        if Rc::ptr_eq(&node.inherited, &new) {
+            return;
+        }
+        let old = std::mem::replace(&mut node.inherited, new);
+        let new = &node.inherited;
+        if !old.differs(new) {
+            // Children still share the old one. That would cost memory, but nothing else.
+            return self.dirty_children(ix, dirty::INHERITED);
+        }
+        let (reshapes, ring, color) = (
+            old.reshapes(new),
+            old.focus_ring != new.focus_ring && node.is(Interaction::FocusVisible),
+            old.color != new.color,
+        );
+        match node.kind {
+            NodeKind::Text | NodeKind::Span | NodeKind::TextInput => {
+                if reshapes {
+                    self.stale_text(ix);
+                } else if color {
+                    self.repaint_text(ix);
+                }
+            }
+            NodeKind::Icon if color => self.mark_paint(ix, Flags::REPAINT),
+            _ => {}
+        }
+        if ring {
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+        self.dirty_children(ix, dirty::INHERITED);
+    }
+
+    fn make_inherited(&mut self, ix: u32, from: &Rc<Inherited>) -> Inherited {
+        let mut made = (**from).clone();
+        self.build(ix, Group::Inherited, |scene, prop, value| {
+            made.set(prop, value, from, scene.fonts.get_mut());
+        });
+        made
+    }
+
+    /// Notes that a text, or the text around a span, has to be laid out again.
+    pub(crate) fn stale_text(&mut self, ix: u32) {
+        let ix = match self.nodes[ix].kind {
+            NodeKind::Span => match self.nodes.parent(ix) {
+                Some(parent) => parent,
+                None => return,
+            },
+            _ => ix,
+        };
+        let node = &mut self.nodes[ix];
+        if !node.has(Flags::STALE_TEXT) {
+            node.set(Flags::STALE_TEXT);
+            self.stale_texts.push(ix);
+        }
+    }
+
+    fn repaint_text(&mut self, ix: u32) {
+        let ix = match self.nodes[ix].kind {
+            NodeKind::Span => self.nodes.parent(ix).unwrap_or(ix),
+            _ => ix,
+        };
+        self.mark_paint(ix, Flags::REPAINT);
+    }
+
+    /// Computes what only nodes of one kind have.
+    fn update_content(&mut self, ix: u32) {
+        match self.nodes[ix].kind {
+            NodeKind::Text => self.update_text(ix),
+            NodeKind::Span => self.update_span(ix),
+            NodeKind::TextInput => edit::update(self, ix),
+            NodeKind::Image => self.update_image(ix),
+            NodeKind::Icon => self.update_icon(ix),
+            NodeKind::Scroll => self.update_scroll_style(ix),
+            NodeKind::Layer => self.update_layer_style(ix),
+            NodeKind::Column => self.update_lazy_style(ix),
+            _ => {}
+        }
+    }
+
+    fn update_image(&mut self, ix: u32) {
+        let mut new = crate::picture::ImageNode::default();
+        self.each_value(ix, Group::Content, |prop, value| match (prop, value) {
+            (PropId::Source, Value::Image(image)) => new.source = *image,
+            (PropId::Source, _) => new.source = crate::ImageRef(0),
+            (PropId::Fit, _) => {
+                new.fit = case(value, mosaic_abi::Fit::from_u8, mosaic_abi::Fit::Cover);
+            }
+            _ => {}
+        });
+        self.pictures.want(new.source);
+        let node = &mut self.nodes[ix];
+        let before = match &node.content {
+            Content::Image(image) if *image == new => return,
+            Content::Image(image) => self.pictures.size(image.source),
+            _ => crate::Size::default(),
+        };
+        node.content = Content::Image(new);
+        if before != self.pictures.size(new.source) {
+            self.mark_layout(ix, false);
+        }
+        self.mark_paint(ix, Flags::REPAINT);
+    }
+
+    fn update_icon(&mut self, ix: u32) {
+        let mut icon = None;
+        let mut lines = f32::NAN;
+        self.each_value(ix, Group::Content, |prop, value| match (prop, value) {
+            (PropId::Data, Value::Icon(data)) => icon = Some(data.clone()),
+            (PropId::Data, _) => icon = None,
+            (PropId::StrokeWidth, Value::F32(v)) => lines = *v,
+            (PropId::StrokeWidth, _) => lines = f32::NAN,
+            _ => {}
+        });
+        let new = icon.map(|icon| {
+            let own = icon.stroke.max(0.0);
+            // A filled icon has no lines that could be thicker.
+            let lines = if lines.is_finite() && own > 0.0 {
+                lines.max(0.0)
+            } else {
+                own
+            };
+            let (number, path) = self.pictures.icon(&icon);
+            Box::new(crate::picture::IconNode {
+                icon,
+                lines,
+                number,
+                path,
+            })
+        });
+        let node = &mut self.nodes[ix];
+        let old = match &node.content {
+            Content::Icon(old) => Some(old),
+            _ => None,
+        };
+        if old == new.as_ref() {
+            return;
+        }
+        let resized = old.map(|i| i.icon.size) != new.as_ref().map(|i| i.icon.size);
+        node.content = new.map_or(Content::None, Content::Icon);
+        if resized {
+            self.mark_layout(ix, false);
+        }
+        self.mark_paint(ix, Flags::REPAINT);
+    }
+}
+
+/// Whether two styles are the same, limits that aren't set (NaN) included.
+fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
+    let unset = |style: &LayoutStyle| {
+        let mut style = style.clone();
+        for v in [
+            &mut style.min_width,
+            &mut style.max_width,
+            &mut style.min_height,
+            &mut style.max_height,
+            &mut style.line_gap,
+            &mut style.fill,
+            &mut style.aspect,
+        ] {
+            if v.is_nan() {
+                *v = -1.0;
+            }
+        }
+        style
+    };
+    unset(a) == unset(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn styles_without_limits_are_the_same() {
+        let a = LayoutStyle::default();
+        assert!(same_layout(&a, &a.clone()));
+        let b = LayoutStyle {
+            max_width: 10.0,
+            ..a.clone()
+        };
+        assert!(!same_layout(&a, &b));
+        assert!(same_layout(&b, &b.clone()));
+    }
+}

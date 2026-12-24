@@ -68,10 +68,16 @@ fn check1(
 #[test]
 fn trigonometry() {
     let mut r = Rng(1);
+    // Apple's tangents are up to 2 units off themselves.
+    let tan = if cfg!(target_vendor = "apple") {
+        4.0
+    } else {
+        2.0
+    };
     for (low, high) in [(-30.0, 1.0), (0.0, 10.0), (10.0, 30.0), (30.0, 50.0)] {
         check1("sin", math::sin, f64::sin, 1.0, || r.wide(low, high));
         check1("cos", math::cos, f64::cos, 1.0, || r.wide(low, high));
-        check1("tan", math::tan, f64::tan, 2.0, || r.wide(low, high));
+        check1("tan", math::tan, f64::tan, tan, || r.wide(low, high));
     }
     // Near multiples of π/2, where most digits cancel.
     for i in 1..20_000u32 {

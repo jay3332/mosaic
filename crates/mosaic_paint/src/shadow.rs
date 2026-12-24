@@ -134,8 +134,8 @@ impl Shadows {
         let (x, left, right) = Zones::new(r.left, r.right, (tl.x.max(bl.x), tr.x.max(br.x)), reach);
         let (y, top, bottom) = Zones::new(r.top, r.bottom, (tl.y.max(tr.y), bl.y.max(br.y)), reach);
         let mut radii = [0; 8];
-        for (to, r) in radii.chunks_exact_mut(2).zip(&shape.radii) {
-            to.copy_from_slice(&[r.x.to_bits(), r.y.to_bits()]);
+        for (to, r) in radii.as_chunks_mut::<2>().0.iter_mut().zip(&shape.radii) {
+            *to = [r.x.to_bits(), r.y.to_bits()];
         }
         let key: Key = (
             radii,

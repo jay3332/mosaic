@@ -277,6 +277,9 @@ impl Sink for Mask {
 pub(crate) struct Clip {
     /// Nothing outside is painted.
     pub bounds: IRect,
+    /// What the bounds would be if shapes covered the whole rectangle around them. When only a part of a picture is
+    /// painted, `bounds` can get smaller than that part of the bounds for the whole picture; this doesn't.
+    pub outer: IRect,
     shape: Option<Rc<Shape>>,
 }
 
@@ -291,6 +294,7 @@ impl Clip {
     pub fn rect(bounds: IRect) -> Self {
         Self {
             bounds,
+            outer: bounds,
             shape: None,
         }
     }
@@ -304,6 +308,7 @@ impl Clip {
     /// Reduces the clip to a rectangle.
     pub fn intersect_rect(&mut self, r: &IRect) {
         self.bounds = self.bounds.intersect(r);
+        self.outer = self.outer.intersect(r);
     }
 
     /// Reduces the clip to a shape. `draw` passes its coverage within the bounds to a sink.

@@ -1,0 +1,525 @@
+//! Paints nodes, back to front.
+//!
+//! For each node: a blur of what is behind it, shadows, background, shadows inside, border, content, children by `z`,
+//! and the focus ring. Layers come after everything else, each with its scrim.
+
+use mosaic_abi::{Blend, NodeKind, Overflow};
+use mosaic_paint::{Affine, Border, Color, IRect, Layer, LineStyle, Painter, PlacedGlyph, RRect};
+use mosaic_text::FontDb;
+
+use crate::canvas::Replay;
+use crate::fill::{Filler, behind_border};
+use crate::geometry::{Geometry, When, blur_reach, grown};
+use crate::glyphs::{Drawn, Glyphs, paint_icon};
+use crate::look::Look;
+use crate::node::{Content, Flags, Node};
+use crate::picture::{IconNode, ImageNode};
+use crate::place::{Place, overlap, thickness, to_px};
+use crate::present::RING;
+use crate::text::{Block, Ink, TextNode, TextPainter};
+use crate::{Scene, edit, input};
+
+/// Something left to do. The last one is next.
+enum Step {
+    /// Paint the children in a range, all of which are placed from the same point.
+    Children {
+        parent: u32,
+        from: u32,
+        to: u32,
+        inner: Place,
+    },
+    /// The same for some that were sorted by `z`, in `Walk::sorted`.
+    Sorted { from: u32, to: u32, inner: Place },
+    /// A node's children are done.
+    End(End),
+}
+
+/// How to get back to how things were before a node.
+struct End {
+    node: u32,
+    edges: IRect,
+    clip: IRect,
+    opacity: f32,
+    turned: bool,
+    /// Restore the painter this many times: once for a turn, once for a clip.
+    turn: bool,
+    clipped: bool,
+    group: bool,
+}
+
+/// Paints the nodes of a scene.
+pub(crate) struct Walk<'a> {
+    pub painter: &'a mut dyn Painter,
+    pub geometry: Geometry<'a>,
+    pub fonts: &'a mut FontDb,
+    pub glyphs: &'a mut Glyphs,
+    pub filler: Filler<'a>,
+    /// What can be seen, in the coordinates of the node that is being painted.
+    pub clip: IRect,
+    /// Something around the node is turned or scaled.
+    pub turned: bool,
+    work: Vec<Step>,
+    sorted: Vec<u32>,
+}
+
+impl Scene {
+    /// Paints a part of the window, given in device pixels. Call it for each part that [`Scene::frame`] asks for, after
+    /// moving pixels as it says.
+    ///
+    /// Painting a part gives exactly the same pixels as painting everything, if it is a part that `frame` gave.
+    pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
+        let layers: Vec<u32> = self.layers_in_order().collect();
+        let clip = area
+            .intersect(&painter.clip_bounds())
+            .intersect(&self.window.pixels());
+        self.glyphs.begin();
+        if self.pictures.renumbered {
+            self.pictures.renumbered = false;
+            self.glyphs.forget_icons();
+        }
+        painter.save();
+        painter.clip_rrect(&to_px(clip).into());
+        painter.fill_rect(to_px(clip), Color::hex(self.backdrop));
+        let geometry = Geometry {
+            nodes: &self.nodes,
+            old: &self.old,
+            scale: self.window.scale,
+            rtl: self.rtl,
+        };
+        let mut walk = Walk {
+            painter,
+            geometry,
+            fonts: self.fonts.get_mut(),
+            glyphs: &mut self.glyphs,
+            filler: Filler {
+                pictures: &self.pictures,
+                scale: self.window.scale,
+                opacity: 1.0,
+            },
+            clip,
+            turned: false,
+            work: Vec::new(),
+            sorted: Vec::new(),
+        };
+        walk.tree(self.root);
+        let window = self.window.pixels();
+        for ix in layers {
+            walk.layer(ix, window);
+        }
+        painter.restore();
+    }
+}
+
+impl Walk<'_> {
+    /// Paints a node that is placed from the corner of the window, and everything in it.
+    fn tree(&mut self, ix: u32) {
+        self.node(ix, Place::default());
+        while let Some(step) = self.work.pop() {
+            match step {
+                Step::Children {
+                    parent,
+                    from,
+                    to,
+                    inner,
+                } => {
+                    let nodes = self.geometry.nodes;
+                    let child = nodes.children(parent)[from as usize];
+                    if from + 1 < to {
+                        self.work.push(Step::Children {
+                            parent,
+                            from: from + 1,
+                            to,
+                            inner,
+                        });
+                    }
+                    if !nodes[child].is_layer() {
+                        self.node(child, inner);
+                    }
+                }
+                Step::Sorted { from, to, inner } => {
+                    let child = self.sorted[from as usize];
+                    if from + 1 < to {
+                        self.work.push(Step::Sorted {
+                            from: from + 1,
+                            to,
+                            inner,
+                        });
+                    } else {
+                        self.sorted.truncate(from as usize);
+                    }
+                    self.node(child, inner);
+                }
+                Step::End(end) => self.end(&end),
+            }
+        }
+    }
+
+    fn layer(&mut self, ix: u32, window: IRect) {
+        if !self.geometry.is_shown(ix, When::Now) {
+            return;
+        }
+        let nodes = self.geometry.nodes;
+        let look = &nodes[ix].look;
+        if !look.scrim.is_clear() && nodes[ix].layer().is_some_and(|l| l.modal) {
+            let area = to_px(window);
+            let own = nodes[ix].extra().map_or(1.0, |extra| extra.opacity);
+            let before = self.filler.opacity;
+            self.filler.opacity *= own.clamp(0.0, 1.0);
+            self.filler
+                .fill(self.painter, &look.scrim, &area.into(), &area);
+            self.filler.opacity = before;
+        }
+        self.tree(ix);
+    }
+
+    /// Paints a node, except for its children, for which it leaves steps to do.
+    fn node(&mut self, ix: u32, from: Place) {
+        let geometry = self.geometry;
+        let node = &geometry.nodes[ix];
+        if !geometry.is_shown(ix, When::Now) || node.kind == NodeKind::Span {
+            return;
+        }
+        let look: &Look = &node.look;
+        let pose = geometry.pose(ix, When::Now);
+        let (place, edges) = geometry.step(from, node.rect(), pose.offset);
+        let ink = grown(edges, node.over, geometry.scale);
+        if !overlap(&ink, &self.clip) || pose.opacity <= 0.0 {
+            return;
+        }
+        let mut end = End {
+            node: ix,
+            edges,
+            clip: self.clip,
+            opacity: self.filler.opacity,
+            turned: self.turned,
+            turn: false,
+            clipped: false,
+            group: false,
+        };
+        let mut bounds = to_px(ink);
+        if let Some(turn) = geometry.turn(look, &pose, edges) {
+            let Some(back) = turn.invert() else { return };
+            self.painter.save();
+            self.painter.transform(&turn);
+            self.clip = back.bounds(&to_px(self.clip)).outer().grow(1);
+            // More than what it paints, but always the same, whatever part of the window is painted.
+            bounds = back.bounds(&bounds);
+            self.turned = true;
+            end.turn = true;
+        }
+        let shape = geometry.shape(look, edges);
+        if look.backdrop_blur > 0.0 {
+            // While a view fades in, what is behind it gets blurred gradually too.
+            let sigma = look.backdrop_blur * geometry.scale * pose.opacity;
+            self.painter.backdrop_blur(&shape, sigma);
+        }
+        let blend = blend(look.blend);
+        let alone = blend == mosaic_paint::Blend::Normal && look.blur <= 0.0;
+        if alone && (pose.opacity == 1.0 || paints_once(node)) {
+            self.filler.opacity *= pose.opacity;
+        } else {
+            self.painter.push_layer(&Layer {
+                bounds,
+                opacity: pose.opacity * self.filler.opacity,
+                blend,
+                blur: look.blur * geometry.scale,
+            });
+            // What is outside can be blurred into it.
+            self.clip = self.clip.grow(blur_reach(look.blur * geometry.scale));
+            self.filler.opacity = 1.0;
+            end.group = true;
+        }
+        self.look(node, look, &shape, edges);
+        let paints_outside = matches!(node.content, Content::Text(_) | Content::Canvas(_));
+        if node.clips() && (paints_outside || !node.children.as_slice().is_empty()) {
+            let [top, right, bottom, left] = geometry.borders(&node.layout);
+            let inner = shape.inset(top, right, bottom, left);
+            self.painter.save();
+            self.painter.clip_rrect(&inner);
+            let inside = geometry.inside(&node.layout, edges);
+            self.clip = self.clip.intersect(&inside);
+            end.clipped = true;
+        }
+        self.content(node, place, &shape);
+        self.children(ix, node, place, end);
+    }
+
+    /// Paints the box.
+    fn look(&mut self, node: &Node, look: &Look, shape: &RRect, edges: IRect) {
+        let filler = self.filler;
+        if look.shadow.is_some() {
+            filler.shadows(self.painter, look, shape, false);
+        }
+        let widths = self.geometry.borders(&node.layout);
+        if !look.background.is_clear() {
+            let inner = behind_border(look, widths, shape);
+            filler.fill(self.painter, &look.background, &inner, &to_px(edges));
+        }
+        if look.shadow.is_some() {
+            let [top, right, bottom, left] = widths;
+            let inner = shape.inset(top, right, bottom, left);
+            filler.shadows(self.painter, look, &inner, true);
+        }
+        filler.border(self.painter, look, widths, shape);
+    }
+
+    /// Paints what only some kinds of nodes have.
+    fn content(&mut self, node: &Node, place: Place, shape: &RRect) {
+        match &node.content {
+            Content::Text(text) => self.text(node, text, place),
+            Content::Input(input) => edit::paint(self, node, input, place),
+            Content::Image(image) => self.image(node, *image, shape),
+            Content::Icon(icon) => self.icon(node, icon, place),
+            Content::Canvas(drawing) => {
+                let (at, _) = self.content_box(node, place);
+                let mut replay = Replay {
+                    painter: &mut *self.painter,
+                    db: self.fonts,
+                    glyphs: self.glyphs,
+                    filler: self.filler,
+                    turned: self.turned,
+                };
+                replay.draw(drawing, at);
+            }
+            _ => {}
+        }
+    }
+
+    /// Where the content of a node starts, and its box without padding and border.
+    pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
+        let s = self.geometry.scale;
+        let [top, right, bottom, left] = self.geometry.insets(&node.layout);
+        let rect = node.rect();
+        let (width, height) = (
+            (rect.width - left - right).max(0.0),
+            (rect.height - top - bottom).max(0.0),
+        );
+        (
+            place.step(left * s, top * s),
+            place.edges(left * s, top * s, (left + width) * s, (top + height) * s),
+        )
+    }
+
+    fn text(&mut self, node: &Node, text: &TextNode, place: Place) {
+        let nodes = self.geometry.nodes;
+        let (at, inside) = self.content_box(node, place);
+        let own = Ink {
+            color: node.inherited.color,
+            underline: text.underline,
+            strikethrough: text.strikethrough,
+        };
+        let children = node.children.for_layout();
+        let ink = |span: usize| {
+            let mut spans =
+                children
+                    .iter()
+                    .map(|&ix| &nodes[ix])
+                    .filter_map(|n| match &n.content {
+                        Content::Span(span) => Some((n, span)),
+                        _ => None,
+                    });
+            match spans.nth(span) {
+                Some((n, span)) => Ink {
+                    color: n.inherited.color,
+                    underline: own.underline || span.underline,
+                    strikethrough: own.strikethrough || span.strikethrough,
+                },
+                None => own,
+            }
+        };
+        let cut = (text.overflow == Overflow::Clip).then_some(inside);
+        self.block(&text.block, node, at, cut, ink);
+    }
+
+    /// Paints a paragraph. `cut` is what cuts it, if something does.
+    pub fn block(
+        &mut self,
+        block: &Block,
+        node: &Node,
+        at: Place,
+        cut: Option<IRect>,
+        ink: impl Fn(usize) -> Ink,
+    ) {
+        let s = self.geometry.scale;
+        let [_, right, _, left] = self.geometry.insets(&node.layout);
+        block.settle(self.fonts, node.rect().width - left - right);
+        let limits = cut.unwrap_or_else(|| {
+            let [left, top, right, bottom] = block.extent().map(|v| v * s);
+            at.edges(left, top, right, bottom)
+        });
+        let paragraph = block.paragraph.borrow();
+        let mut text = TextPainter {
+            painter: &mut *self.painter,
+            db: self.fonts,
+            glyphs: self.glyphs,
+            scale: s,
+            turned: self.turned,
+            opacity: self.filler.opacity,
+        };
+        text.paragraph(&paragraph, at, limits, |run| ink(run.span));
+    }
+
+    fn image(&mut self, node: &Node, image: ImageNode, shape: &RRect) {
+        let Some(picture) = self.filler.pictures.get(image.source) else {
+            return;
+        };
+        let [top, right, bottom, left] = self.geometry.insets(&node.layout);
+        let s = self.geometry.scale;
+        // Rounded corners cut the picture too.
+        let inner = if [top, right, bottom, left] == [0.0; 4] {
+            *shape
+        } else {
+            let [t, r, b, l] = [top, right, bottom, left].map(|v| (v * s).round());
+            shape.inset(t, r, b, l)
+        };
+        if !inner.rect.is_empty() {
+            let area = inner.rect;
+            self.filler
+                .picture(self.painter, picture, &inner, &area, image.fit);
+        }
+    }
+
+    fn icon(&mut self, node: &Node, icon: &IconNode, place: Place) {
+        let (_, inside) = self.content_box(node, place);
+        let side = inside.width().min(inside.height()) as u32;
+        let own = icon.icon.size;
+        let color = self.filler.color(node.inherited.color);
+        if side == 0 || own <= 0.0 || color.a == 0 {
+            return;
+        }
+        let scale = side as f32 / own;
+        let lines = icon.lines * scale;
+        let x = inside.left + (inside.width() as i32 - side as i32) / 2;
+        let y = inside.top + (inside.height() as i32 - side as i32) / 2;
+        if self.turned || side > 256 {
+            self.painter.save();
+            self.painter
+                .transform(&Affine::translate(x as f32, y as f32));
+            paint_icon(self.painter, &icon.path, scale, lines, color);
+            self.painter.restore();
+            return;
+        }
+        let number = self
+            .glyphs
+            .icon(icon.number, &icon.path, scale, side, lines);
+        if let Drawn::Mask(mask) = self.glyphs.get(number) {
+            self.painter
+                .glyphs(&[PlacedGlyph { mask, x, y }], &color.into());
+        }
+    }
+
+    /// Leaves steps for the children and for what comes after them.
+    fn children(&mut self, ix: u32, node: &Node, place: Place, end: End) {
+        let list = node.children.as_slice();
+        let is_scroll = node.kind == NodeKind::Scroll;
+        let inside = !list.is_empty() && node.kind != NodeKind::Text;
+        let busy = end.turn
+            || end.clipped
+            || end.group
+            || end.opacity != self.filler.opacity
+            || is_scroll
+            || node.has_ring();
+        if busy {
+            self.work.push(Step::End(end));
+        }
+        if !inside || self.clip.is_empty() {
+            return;
+        }
+        let inner = self.geometry.inner(ix, place, When::Now);
+        if node.has(Flags::HAS_Z) {
+            let from = self.sorted.len();
+            let nodes = self.geometry.nodes;
+            self.sorted
+                .extend(list.iter().filter(|&&ix| !nodes[ix].is_layer()));
+            self.sorted[from..].sort_by_key(|&ix| nodes[ix].look.z);
+            let to = self.sorted.len();
+            if from < to {
+                self.work.push(Step::Sorted {
+                    from: from as u32,
+                    to: to as u32,
+                    inner,
+                });
+            }
+            return;
+        }
+        let (from, to) = self.geometry.visible(node, inner, &self.clip);
+        if from < to {
+            self.work.push(Step::Children {
+                parent: ix,
+                from,
+                to,
+                inner,
+            });
+        }
+    }
+
+    /// What comes after the children of a node.
+    fn end(&mut self, end: &End) {
+        let node = &self.geometry.nodes[end.node];
+        if node.kind == NodeKind::Scroll {
+            input::paint_over(self, node, end.edges);
+        }
+        if end.clipped {
+            self.painter.restore();
+        }
+        if node.has_ring() {
+            self.ring(node, end.edges);
+        }
+        if end.group {
+            self.painter.pop_layer();
+        }
+        if end.turn {
+            self.painter.restore();
+        }
+        self.clip = end.clip;
+        self.turned = end.turned;
+        self.filler.opacity = end.opacity;
+    }
+
+    fn ring(&mut self, node: &Node, edges: IRect) {
+        let color = node.inherited.focus_ring;
+        let s = self.geometry.scale;
+        let (width, gap) = (thickness(RING.0 * s), (RING.1 * s).round());
+        let shape = self.geometry.shape(&node.look, edges);
+        let border = Border {
+            widths: [width; 4],
+            style: LineStyle::Solid,
+        };
+        let color = self.filler.color(color);
+        self.painter
+            .border(&shape.spread(width + gap), &border, &color.into());
+    }
+}
+
+/// Whether a node paints at most one thing that doesn't overlap itself, so that its opacity can be that of the paint.
+fn paints_once(node: &Node) -> bool {
+    let look = &node.look;
+    let b = &node.layout.border;
+    let border =
+        look.border_color & 0xff != 0 && [b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0);
+    let content = match &node.content {
+        Content::None | Content::Span(_) | Content::Lazy(_) => 0,
+        Content::Image(_) | Content::Icon(_) => 1,
+        Content::Text(text) if text.underline || text.strikethrough => 2,
+        Content::Text(_) if node.children.as_slice().is_empty() => 1,
+        _ => 2,
+    };
+    let children = !node.children.as_slice().is_empty() && node.kind != NodeKind::Text;
+    let background = match &look.background {
+        crate::Fill::Color(c) => u32::from(c & 0xff != 0),
+        crate::Fill::Paint(paint) => match &**paint {
+            crate::Paint::Layers(_) => 2,
+            _ => 1,
+        },
+    };
+    let ring = node.has_ring();
+    let shadow = look.shadow.as_ref().map_or(0, |layers| layers.len() as u32);
+    !children && content + background + u32::from(border) + u32::from(ring) + shadow <= 1
+}
+
+fn blend(blend: Blend) -> mosaic_paint::Blend {
+    mosaic_paint::Blend::ALL
+        .get(blend as usize)
+        .copied()
+        .unwrap_or_default()
+}

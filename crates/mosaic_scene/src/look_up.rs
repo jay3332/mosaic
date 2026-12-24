@@ -1,0 +1,58 @@
+//! Questions about what is on the screen, for tests and tools.
+
+use mosaic_abi::EventId;
+
+use crate::geometry::When;
+use crate::node::Flags;
+use crate::{NodeId, Point, Scene, Size};
+
+impl Scene {
+    /// Whether the program listens to an event of a node.
+    pub fn listens(&self, node: NodeId, event: EventId) -> bool {
+        self.nodes
+            .find(node)
+            .is_some_and(|ix| self.nodes[ix].listens(event))
+    }
+
+    /// The layers that are open, from the back to the front.
+    pub fn open_layers(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.layers_in_order()
+            .filter(|&ix| self.nodes[ix].layer().is_some_and(|layer| layer.open))
+            .map(|ix| self.nodes.id(ix))
+    }
+
+    /// The part of the box of a node that is in the window and that no view around it cuts off, in px, as of the last
+    /// frame. Nothing if there is none. Other views can still be in front of it.
+    pub fn visible_part(&self, node: NodeId) -> Option<(Point, Size)> {
+        let ix = self.nodes.find(node)?;
+        if !self.nodes[ix].has(Flags::ATTACHED) {
+            return None;
+        }
+        let window = self.window.pixels();
+        let clip = self
+            .geometry()
+            .locate(ix, When::Now, window)?
+            .clip
+            .intersect(&window);
+        let all = self.geometry().window_rect(ix, When::Now);
+        let s = self.window.scale;
+        let (left, top) = (
+            all.x.max(clip.left as f32 / s),
+            all.y.max(clip.top as f32 / s),
+        );
+        let right = (all.x + all.width).min(clip.right as f32 / s);
+        let bottom = (all.y + all.height).min(clip.bottom as f32 / s);
+        (left < right && top < bottom)
+            .then(|| (Point::new(left, top), Size::new(right - left, bottom - top)))
+    }
+
+    /// The view that a mouse at a point of the window is on, in px. Nothing outside of the window's content.
+    pub fn view_at(&self, point: Point) -> Option<NodeId> {
+        Some(self.nodes.id(self.hit(point)?))
+    }
+
+    /// Whether the window goes from right to left.
+    pub fn is_rtl(&self) -> bool {
+        self.rtl
+    }
+}

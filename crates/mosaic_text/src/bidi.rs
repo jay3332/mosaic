@@ -15,7 +15,8 @@ pub(crate) fn levels(chars: &[Char], direction: Direction, out: &mut Vec<u8>) ->
     let base = match direction {
         Direction::LeftToRight => 0,
         Direction::RightToLeft => 1,
-        Direction::Auto => first_strong(chars),
+        Direction::Auto => first_strong(chars).unwrap_or(0),
+        Direction::AutoElseRight => first_strong(chars).unwrap_or(1),
     };
     // Most text has nothing that could go the other way.
     if base == 1
@@ -38,19 +39,19 @@ const fn turns(class: u8) -> bool {
 }
 
 /// The direction of the first letter outside of isolates. Rules P2 and P3.
-fn first_strong(chars: &[Char]) -> u8 {
+fn first_strong(chars: &[Char]) -> Option<u8> {
     use bc::*;
     let mut depth = 0u32;
     for c in chars {
         match c.props().bidi() {
             LRI | RLI | FSI => depth += 1,
             PDI => depth = depth.saturating_sub(1),
-            L if depth == 0 => return 0,
-            R | AL if depth == 0 => return 1,
+            L if depth == 0 => return Some(0),
+            R | AL if depth == 0 => return Some(1),
             _ => {}
         }
     }
-    0
+    None
 }
 
 #[cfg(not(feature = "shaping"))]
@@ -228,6 +229,7 @@ mod tests {
         let mut out = vec![9];
         let chars: Vec<Char> = "Grüße, 123!".chars().map(Char::new).collect();
         assert_eq!(levels(&chars, Direction::Auto, &mut out), 0);
+        assert_eq!(levels(&chars, Direction::AutoElseRight, &mut out), 0);
         assert!(out.is_empty());
     }
 }

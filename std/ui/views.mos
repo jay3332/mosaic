@@ -131,7 +131,8 @@ export intrinsic component Column {
   property gap: px = 0px
   property align: Align = .stretch
   property justify: Justify = .start
-  /// Creates children only when they are near the visible part of the enclosing `Scroll`.
+  /// Makes the items of a `for` only when they are near the visible part of the enclosing `Scroll`, and removes them
+  /// again when they are far from it, with their state. Keep what must survive scrolling outside of the items.
   property lazy: bool = false
 }
 

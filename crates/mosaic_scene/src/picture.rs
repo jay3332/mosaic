@@ -1,0 +1,228 @@
+//! Pictures and icons.
+
+use std::rc::Rc;
+
+use mosaic_abi::Fit;
+use mosaic_paint::{Image, Path, Rect as PxRect};
+
+use crate::glyphs::QuickMap;
+use crate::{Icon, ImageRef, Size, Str};
+
+/// A picture that is ready to be painted.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    /// Its pixels.
+    pub image: Rc<Image>,
+    /// Its natural size in px. A picture made for sharp screens has more pixels than that.
+    pub size: Size,
+}
+
+impl Picture {
+    /// A picture whose pixels are one px large.
+    pub fn new(image: Image) -> Self {
+        let size = Size::new(image.width() as f32, image.height() as f32);
+        Self {
+            image: Rc::new(image),
+            size,
+        }
+    }
+}
+
+/// What an `Image` node has.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct ImageNode {
+    pub source: ImageRef,
+    pub fit: Fit,
+}
+
+impl Default for ImageNode {
+    fn default() -> Self {
+        Self {
+            source: ImageRef(0),
+            fit: Fit::Cover,
+        }
+    }
+}
+
+/// What an `Icon` node has.
+#[derive(Debug)]
+pub(crate) struct IconNode {
+    pub icon: Rc<Icon>,
+    /// Thickness of its lines at its own size, or 0 when it is filled.
+    pub lines: f32,
+    /// Tells its path from others.
+    pub number: u32,
+    pub path: Rc<Path>,
+}
+
+impl PartialEq for IconNode {
+    fn eq(&self, other: &Self) -> bool {
+        // Equal data has the same number as long as both exist.
+        self.number == other.number
+            && self.lines == other.lines
+            && self.icon.size == other.icon.size
+    }
+}
+
+/// More icons than this are only kept while they are used.
+const MOST_ICONS: usize = 1024;
+
+struct Parsed {
+    /// Keeps the address in use.
+    _text: Str,
+    path: Rc<Path>,
+}
+
+/// Pictures by the numbers the host gave them, and icons that were read.
+#[derive(Default)]
+pub(crate) struct Pictures {
+    /// `None` for those the host was asked for.
+    images: QuickMap<u32, Option<Picture>>,
+    /// Asked for since the last time the host was told.
+    pub wanted: Vec<ImageRef>,
+    icons: Vec<Option<Parsed>>,
+    /// Where the path data of an icon is in memory, and the number of the icon.
+    numbers: QuickMap<usize, u32>,
+    /// Icons were removed, so their numbers will mean others.
+    pub renumbered: bool,
+}
+
+impl Pictures {
+    pub fn get(&self, image: ImageRef) -> Option<&Picture> {
+        self.images.get(&image.0)?.as_ref()
+    }
+
+    /// Natural size, or nothing while it isn't known.
+    pub fn size(&self, image: ImageRef) -> Size {
+        self.get(image).map_or(Size::default(), |p| p.size)
+    }
+
+    /// Notes that a picture is about to be shown.
+    pub fn want(&mut self, image: ImageRef) {
+        if image.0 != 0 && !self.images.contains_key(&image.0) {
+            self.images.insert(image.0, None);
+            self.wanted.push(image);
+        }
+    }
+
+    pub fn set(&mut self, image: ImageRef, picture: Option<Picture>) {
+        match picture {
+            Some(picture) => {
+                self.images.insert(image.0, Some(picture));
+            }
+            None => {
+                self.images.remove(&image.0);
+            }
+        }
+    }
+
+    /// Reads the path of an icon, or finds it.
+    pub fn icon(&mut self, icon: &Icon) -> (u32, Rc<Path>) {
+        let address = icon.path.address();
+        if let Some(&number) = self.numbers.get(&address)
+            && let Some(Some(parsed)) = self.icons.get(number as usize)
+        {
+            return (number, parsed.path.clone());
+        }
+        if self.icons.len() >= MOST_ICONS {
+            self.forget_unused();
+        }
+        // Path data with a mistake shows nothing; tools report it.
+        let path = Rc::new(Path::from_svg(&icon.path).unwrap_or_default());
+        let parsed = Some(Parsed {
+            _text: icon.path.clone(),
+            path: path.clone(),
+        });
+        let free = self.icons.iter().position(Option::is_none);
+        let number = match free {
+            Some(n) => {
+                self.icons[n] = parsed;
+                n
+            }
+            None => {
+                self.icons.push(parsed);
+                self.icons.len() - 1
+            }
+        } as u32;
+        self.numbers.insert(address, number);
+        (number, path)
+    }
+
+    fn forget_unused(&mut self) {
+        let icons = &mut self.icons;
+        self.numbers.retain(|_, number| {
+            let slot = &mut icons[*number as usize];
+            let used = slot
+                .as_ref()
+                .is_some_and(|icon| Rc::strong_count(&icon.path) > 1);
+            if !used {
+                *slot = None;
+            }
+            used
+        });
+        self.renumbered = true;
+    }
+}
+
+/// Where all of a picture goes so that it fits a box.
+pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRect {
+    let (width, height) = (area.width(), area.height());
+    let (own_width, own_height) = (picture.width, picture.height);
+    if own_width <= 0.0 || own_height <= 0.0 {
+        return *area;
+    }
+    let by = match fit {
+        Fit::Fill => return *area,
+        Fit::Cover => (width / own_width).max(height / own_height),
+        Fit::Contain => (width / own_width).min(height / own_height),
+        Fit::None => scale,
+    };
+    let (w, h) = (own_width * by, own_height * by);
+    // The free space on both sides is divided into whole pixels, so that nothing gets blurred that doesn't have to.
+    let side = |low: f32, room: f32, size: f32| low + ((room - size) * 0.5 + 0.01).floor();
+    let even = |v: f32| {
+        if (v - v.round()).abs() < 0.01 {
+            v.round()
+        } else {
+            v
+        }
+    };
+    let (w, h) = (even(w), even(h));
+    PxRect::new(side(area.left, width, w), side(area.top, height, h), w, h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fitting() {
+        let area = PxRect::new(10.0, 10.0, 100.0, 50.0);
+        let fit = |fit| fitted(fit, Size::new(20.0, 20.0), &area, 2.0);
+        assert_eq!(fit(Fit::Fill), area);
+        assert_eq!(fit(Fit::Cover), PxRect::new(10.0, -15.0, 100.0, 100.0));
+        assert_eq!(fit(Fit::Contain), PxRect::new(35.0, 10.0, 50.0, 50.0));
+        assert_eq!(fit(Fit::None), PxRect::new(40.0, 15.0, 40.0, 40.0));
+    }
+
+    #[test]
+    fn icons_are_read_once() {
+        let icon = |path: &Str| Icon {
+            name: Str::default(),
+            size: 24.0,
+            path: path.clone(),
+            stroke: 2.0,
+        };
+        let mut pictures = Pictures::default();
+        let line = Str::from("M4 12h16");
+        let (first, path) = pictures.icon(&icon(&line));
+        assert!(!path.is_empty());
+        let (again, same) = pictures.icon(&icon(&line));
+        assert!(first == again && Rc::ptr_eq(&path, &same));
+        for n in 0..3 * MOST_ICONS {
+            pictures.icon(&icon(&Str::from(format!("M4 {n}h16"))));
+        }
+        assert!(pictures.icons.len() <= MOST_ICONS + 1 && pictures.renumbered);
+        assert_eq!(pictures.icon(&icon(&line)).0, first);
+    }
+}

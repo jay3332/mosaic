@@ -1,0 +1,116 @@
+//! Themes: tables with the values of tokens. The window has one, and parts of it can have others.
+//!
+//! `Node::theme` says which one a node uses. That is its own, or else that of its parent.
+
+use mosaic_abi::PropId;
+
+use crate::look::Inherited;
+use crate::node::{NIL, dirty};
+use crate::sheet::{Asks, Group};
+use crate::{NodeId, Scene, Value};
+
+/// Names a theme of a [`Scene`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ThemeId(u8);
+
+/// The values of all tokens.
+#[derive(Debug, Default)]
+pub(crate) struct Theme {
+    pub tokens: Vec<Value>,
+    pub dark: bool,
+}
+
+impl Scene {
+    /// Sets the values of all tokens for the window, and whether they are those of a dark theme.
+    pub fn set_theme(&mut self, tokens: Vec<Value>, dark: bool) {
+        let old = std::mem::replace(&mut self.themes[0], Theme { tokens, dark });
+        let new = &self.themes[0].tokens;
+        let changed = |n: u32| old.tokens.get(n as usize) != new.get(n as usize);
+        let groups = self.sheets.tokens_changed(changed);
+        let turned = old.dark != dark;
+        self.dirty_stacks(|stack, asks| {
+            groups[stack] | if turned && asks.dark { dirty::RULES } else { 0 }
+        });
+    }
+
+    /// Makes a theme for parts of the window known, for [`use_theme`](Self::use_theme). Themes live as long as the
+    /// scene. There can be 255; further ones are that of the window.
+    pub fn define_theme(&mut self, tokens: Vec<Value>, dark: bool) -> ThemeId {
+        let Ok(id) = u8::try_from(self.themes.len()) else {
+            return ThemeId(0);
+        };
+        self.themes.push(Theme { tokens, dark });
+        ThemeId(id)
+    }
+
+    /// Gives a node and everything inside it another theme than what is around it, or the same again.
+    ///
+    /// `color`, `font` and `focus_ring` start again there with the window's values, which are those of
+    /// [`root`](Self::root), taken from this theme.
+    pub fn use_theme(&mut self, node: NodeId, theme: Option<ThemeId>) {
+        if let Some(ix) = self.nodes.find(node)
+            && self.nodes[ix].own_theme() != theme.map(|t| t.0)
+        {
+            self.nodes[ix].own().theme = theme.map(|t| t.0);
+            // Styles look at what is around the node first, so this finds out.
+            self.dirty(ix, dirty::ALL);
+        }
+    }
+
+    /// Notes what has to be computed again for every node, by its styles.
+    pub(crate) fn dirty_stacks(&mut self, what: impl Fn(usize, &Asks) -> u8) {
+        let stacks: Vec<u8> = self
+            .sheets
+            .stacks
+            .iter()
+            .enumerate()
+            .map(|(n, stack)| what(n, &stack.asks))
+            .collect();
+        if stacks.iter().all(|&groups| groups == 0) {
+            return;
+        }
+        let nodes: Vec<u32> = self.nodes.alive().collect();
+        // More than a few changes are cheaper to paint at once than to compare with what was there.
+        let mut count = 0;
+        for ix in nodes {
+            let groups = stacks[self.nodes[ix].stack as usize];
+            if groups != 0 {
+                self.dirty(ix, groups);
+                count += 1;
+            }
+        }
+        if count > 500 {
+            self.damage.all();
+        }
+    }
+
+    /// Finds out which theme a node uses. True if it is another one than before: then all values are different.
+    pub(crate) fn update_theme(&mut self, ix: u32) -> bool {
+        let node = &self.nodes[ix];
+        let theme = match (node.own_theme(), node.parent) {
+            (Some(own), _) => own,
+            (None, NIL) => 0,
+            (None, parent) => self.nodes[parent].theme,
+        };
+        std::mem::replace(&mut self.nodes[ix].theme, theme) != theme
+    }
+
+    /// What a node with a theme of its own inherits: the window's values in that theme.
+    pub(crate) fn start_again(&mut self, theme: u8, around: &Inherited) -> Inherited {
+        let mut made = Inherited {
+            align: around.align,
+            ..Inherited::default()
+        };
+        let mut values = Vec::new();
+        self.each_value_in(self.root, theme, Group::Inherited, |prop, value| {
+            values.push((prop, value.clone()));
+        });
+        let first = Inherited::default();
+        for (prop, value) in &values {
+            if *prop != PropId::TextAlign {
+                made.set(*prop, value, &first, self.fonts.get_mut());
+            }
+        }
+        made
+    }
+}

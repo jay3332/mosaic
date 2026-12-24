@@ -117,6 +117,11 @@ impl Str {
         self.header == other.header
     }
 
+    /// Tells this text from others that exist at the same time.
+    pub(crate) fn address(&self) -> usize {
+        self.header.as_ptr() as usize
+    }
+
     /// Gives up ownership; undo with [`Str::from_raw`].
     pub fn into_raw(self) -> *const StrHeader {
         let raw = self.header.as_ptr();

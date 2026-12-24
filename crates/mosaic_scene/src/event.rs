@@ -20,6 +20,38 @@ pub struct Size {
     pub height: f32,
 }
 
+impl Point {
+    /// Makes a point.
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+}
+
+impl Size {
+    /// Makes a size.
+    pub const fn new(width: f32, height: f32) -> Self {
+        Self { width, height }
+    }
+}
+
+impl From<mosaic_layout::Point> for Point {
+    fn from(p: mosaic_layout::Point) -> Self {
+        Self::new(p.x, p.y)
+    }
+}
+
+impl From<mosaic_layout::Size> for Size {
+    fn from(s: mosaic_layout::Size) -> Self {
+        Self::new(s.width, s.height)
+    }
+}
+
+impl From<Size> for mosaic_layout::Size {
+    fn from(s: Size) -> Self {
+        Self::new(s.width, s.height)
+    }
+}
+
 /// Modifier keys held down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Modifiers {

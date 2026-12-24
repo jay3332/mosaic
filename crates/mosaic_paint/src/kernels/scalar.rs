@@ -184,8 +184,8 @@ pub const fn average4(a: u32, b: u32, c: u32, d: u32) -> u32 {
 pub(super) fn halve(dst: &mut [u32], top: &[u32], bottom: &[u32]) {
     for ((d, t), b) in dst
         .iter_mut()
-        .zip(top.chunks_exact(2))
-        .zip(bottom.chunks_exact(2))
+        .zip(top.as_chunks::<2>().0)
+        .zip(bottom.as_chunks::<2>().0)
     {
         *d = average4(t[0], t[1], b[0], b[1]);
     }

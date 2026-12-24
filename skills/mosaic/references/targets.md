@@ -30,7 +30,7 @@ The same program runs in a terminal: a cell is 8 by 16 px, colors stay, borders 
 ## Speed
 
 - Only code that depends on a changed value runs again. There is nothing to memoize.
-- Long lists: `Scroll { Column(lazy: true) { for … key … } }` makes only what is near the visible part.
+- Long lists: `Scroll { Column(lazy: true) { for … key … } }` makes only what is near the visible part. Items that scroll far away are removed with their state, so keep what the user did to an item (expanded, typed, chosen) in the list or a `Set` of ids outside of it.
 - Heavy work in a `computed` runs once per change. In a view block it runs with the block.
 - `animate`, `enter` and `when` rules don't run program code. Don't animate with `clock.frame()` what they can do.
 - For hot loops write a `kernel`: a simple `reference`, and faster versions that are checked against it.
