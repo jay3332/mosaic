@@ -28,12 +28,6 @@ pub(crate) fn msi(
         let data = sign(data, &name, &app.name, options)?;
         let mut files = vec![(name, data)];
         for (name, data) in app.read_files()? {
-            if name.eq_ignore_ascii_case(&files[0].0) {
-                return Err(Error::invalid(
-                    "files",
-                    "has one with the name of the program",
-                ));
-            }
             files.push((name.to_owned(), data));
         }
         let licenses = app.licenses();

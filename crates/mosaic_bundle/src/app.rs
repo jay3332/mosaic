@@ -2,6 +2,7 @@
 
 use crate::Error;
 use crate::decompose::decompose;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// The description of an app. [`App::new`] fills in what most don't need.
@@ -61,7 +62,7 @@ pub struct App {
 #[derive(Clone, Debug)]
 pub struct File {
     /// Where it goes: a path with `/` below the program's folder on Windows and Linux, `Resources` on macOS, the app on iOS, and the assets on
-    /// Android.
+    /// Android. All of them have to fit on every system, so upper and lower case don't make two names of one.
     pub name: String,
     /// Where it is now.
     pub path: PathBuf,
@@ -324,7 +325,23 @@ impl App {
                 "has to have lower-case letters, digits, `+`, `-` and `.`, and begin with a letter";
             return Err(wrong("url_schemes", why));
         }
-        for (i, file) in self.files.iter().enumerate() {
+        // What some systems take for the same: they don't tell apart upper and lower case, or two ways to write an accent.
+        let key = |path: &str| decompose(path).to_lowercase();
+        // What packages have at the place where the first part of a path is.
+        let program = self.command.to_lowercase();
+        let own = [
+            &program,
+            &format!("{program}.exe"),
+            "licenses.txt",
+            "appicon.icns",
+            "assets.car",
+            "info.plist",
+            "pkginfo",
+            "_codesignature",
+            "embedded.mobileprovision",
+        ];
+        let mut known: BTreeMap<String, (&str, bool)> = BTreeMap::new();
+        for file in &self.files {
             let is_good = |p: &str| {
                 !p.is_empty()
                     && !p.starts_with('.')
@@ -338,9 +355,24 @@ impl App {
                 );
                 return Err(wrong("files", &why));
             }
-            let is_same = |f: &File| f.name.eq_ignore_ascii_case(&file.name);
-            if self.files[..i].iter().any(is_same) {
-                return Err(wrong("files", &format!("has `{}` twice", file.name)));
+            let first = file.name.split('/').next().unwrap_or_default();
+            if own.contains(&key(first).as_str()) {
+                let why = format!("has `{first}`, a name that packages need themselves");
+                return Err(wrong("files", &why));
+            }
+            // The folders, and the file itself.
+            let folders = file.name.match_indices('/').map(|(at, _)| (at, false));
+            for (end, is_file) in folders.chain([(file.name.len(), true)]) {
+                let path = &file.name[..end];
+                let before = known.insert(key(path), (path, is_file));
+                if let Some((other, was_file)) = before
+                    && (is_file || was_file || other != path)
+                {
+                    let why = format!(
+                        "has `{other}` and `{path}`, which can't be next to each other everywhere"
+                    );
+                    return Err(wrong("files", &why));
+                }
             }
         }
         for one in &self.debian_depends {
@@ -367,6 +399,54 @@ mod tests {
         App::new("予定", "com.example.Thing", "1.0")
             .check()
             .unwrap();
+    }
+
+    #[test]
+    fn files_have_places_of_their_own() {
+        let check = |names: &[&str]| {
+            let file = |name: &&str| File {
+                name: (*name).to_owned(),
+                path: "x".into(),
+            };
+            let app = App {
+                files: names.iter().map(file).collect(),
+                ..App::new("To-do", "com.example.todo", "1.2.3")
+            };
+            match app.check() {
+                Ok(()) => true,
+                Err(Error::Invalid { field: "files", .. }) => false,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(check(&[
+            "a/x",
+            "a/y",
+            "ab",
+            "data/Info.plist",
+            "PrivacyInfo.xcprivacy"
+        ]));
+        for names in [
+            ["a", "a"],
+            ["ä.txt", "Ä.txt"],
+            ["é.txt", "e\u{301}.txt"],
+            ["data", "data/x.txt"],
+            ["Data/a/x", "data/a"],
+            ["Data/x.txt", "data/y.txt"],
+            ["a/b/x", "a/B/y"],
+        ] {
+            assert!(!check(&names), "{names:?}");
+            assert!(!check(&[names[1], names[0]]), "{names:?}");
+        }
+        for name in [
+            "Licenses.txt",
+            "To-Do",
+            "to-do.exe",
+            "to-do/x",
+            "INFO.plist",
+            "Assets.car/x",
+        ] {
+            assert!(!check(&[name]), "{name}");
+        }
     }
 
     #[test]

@@ -48,12 +48,6 @@ fn usr(app: &App, program: &Program, icon: Option<&Icon>, root: &str) -> Result<
         // Files are beside the program, as on Windows, so they have a folder of their own.
         let folder = format!("{root}usr/lib/{name}");
         for (file, data) in files {
-            if file == name {
-                return Err(Error::invalid(
-                    "files",
-                    "has one with the name of the program",
-                ));
-            }
             tree.file(format!("{folder}/{file}"), data);
         }
         tree.program(format!("{folder}/{name}"), program.data.clone());
