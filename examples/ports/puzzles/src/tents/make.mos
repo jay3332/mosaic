@@ -1,0 +1,110 @@
+//! Makes the puzzles of Tents: first the tents, then a tree for each of them, and then a look at
+//! whether the solver finds them again with the right effort.
+
+import frame.puzzle.{Invented}
+import frame.random.{Random}
+import tents.matching.{matched}
+import tents.solver.{Level, solved}
+import tents.squares.{Grid, Square}
+
+struct Maker {
+  grid: Grid
+  random: Random
+  squares: List<Square> = []
+  /// Numbers the squares that can have a tree, in the order in which they were met. The others
+  /// have -1.
+  places: List<int> = []
+  place_count: int = 0
+
+  func is_near_tent(square: int) -> bool = grid.around(square).any(at => squares[at] == .tent)
+
+  /// Puts tents on squares that are taken by chance, never two side by side. `false` when they
+  /// don't fit.
+  mutating func pitch(count: int) -> bool {
+    var order = (0..<grid.count).map(i => i)
+    squares = List.filled(grid.count, .blank)
+    places = List.filled(grid.count, -1)
+    place_count = 0
+    var left = count
+    var i = 0
+    while left > 0 {
+      if i + left > grid.count { return false }
+      let which = i + random.upto(grid.count - i)
+      let square = order[which]
+      order[which] = order[i]
+      order[i] = square
+      i += 1
+      if is_near_tent(square) { continue }
+      squares[square] = .tent
+      left -= 1
+      for at in grid.neighbors(square) {
+        if places[at] < 0 {
+          places[at] = place_count
+          place_count += 1
+        }
+      }
+    }
+    return true
+  }
+
+  /// Which trees each tent can have, as numbers of places.
+  func choices() -> List<List<int>> =
+    squares.indices.filter(at => squares[at] == .tent).map(at => grid.neighbors(at).map(to => places[to]))
+
+  /// Puts a tree beside each tent. `false` when there aren't enough places.
+  mutating func plant() -> bool {
+    let choices = choices()
+    let found = matched(choices, place_count, random)
+    random = found.random
+    if found.count < choices.count { return false }
+    for (at, place) in places.enumerated() {
+      if place >= 0 && found.lefts[place] >= 0 { squares[at] = .tree }
+    }
+    return true
+  }
+
+  /// A line without tree and tent looks ugly. It would tell nothing, because its number is 0.
+  func has_empty_line() -> bool =
+    (0..<grid.w + grid.h).any(i => grid.line(i).all(at => squares[at] == .blank))
+}
+
+/// A fifth of the squares gets a tent. A quarter would be the most that fits, and then all grids
+/// look the same.
+export func campground(grid: Grid, wanted: Level, random: Random) -> Invented {
+  // Hardly any grid this small is tricky, and the search would not end.
+  let level: Level = if grid.w <= 4 && grid.h <= 4 { .easy } else { wanted }
+  let lower: Level = if level == .tricky { .easy } else { .trivial }
+  var maker = Maker(grid: grid, random: random)
+  while true {
+    if !maker.pitch(grid.count / 5) || !maker.plant() || maker.has_empty_line() { continue }
+    let puzzle = maker.squares.map(s => if s == .tree { .tree } else { Square.blank })
+    let numbers = grid.numbers(maker.squares)
+    if solved(grid, puzzle, numbers, lower).0 == .open && solved(grid, puzzle, numbers, level).0 == .solved {
+      return Invented(desc: described(puzzle, numbers), solution: "S${tents_text(grid, maker.squares)}")
+    }
+  }
+}
+
+/// The part of a move that puts all these tents.
+export func tents_text(grid: Grid, squares: List<Square>) -> string =
+  squares.enumerated().filter(s => s.1 == .tent).map(s => ";T${s.0 % grid.w},${s.0 / grid.w}").join("")
+
+/// The trees as letters for the blank squares before each of them, and then the numbers. A tree
+/// after the end closes the last run.
+func described(squares: List<Square>, numbers: List<int>) -> string {
+  var out = ""
+  var run = 0
+  for square in squares.concat([.tree]) {
+    if square == .tree {
+      out += if run == 0 { "_" } else { "${char.from_code(96 + run) ?? 'a'}" }
+      run = 0
+    } else {
+      run += 1
+      if run > 25 {
+        out += "z"
+        run = 1
+      }
+    }
+  }
+  return out + numbers.map(n => ",$n").join("")
+}

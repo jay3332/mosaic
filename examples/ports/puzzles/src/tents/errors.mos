@@ -1,0 +1,72 @@
+//! What can't be right in Tents. A grid without blank squares is either solved or has a mark here.
+
+import frame.groups.{Groups}
+import tents.squares.{Grid, Square}
+
+export struct Mistakes {
+  /// Trees with too few places for tents, and tents with too few trees.
+  squares: List<bool>
+  /// The numbers at the edge that can't be reached.
+  numbers: List<bool>
+  /// The points between two tents that are too close, counted in half tiles.
+  touching: List<(int, int)>
+}
+
+export func mistakes_in(grid: Grid, squares: List<Square>, numbers: List<int>) -> Mistakes {
+  let lonely_tents = lonely(grid, squares, counts_blanks: false)
+  let lonely_trees = lonely(grid, squares, counts_blanks: true)
+  return Mistakes(
+    squares: lonely_tents.zip(lonely_trees).map(m => m.0 || m.1),
+    numbers: numbers.enumerated().map(n => {
+      let (i, number) = n
+      let line = grid.line(i)
+      let tents = line.count_where(at => squares[at] == .tent)
+      return tents > number || tents + line.count_where(at => squares[at] == .blank) < number
+    }),
+    touching: touching(grid, squares),
+  )
+}
+
+/// Looks at groups of trees and tents that are side by side, and marks tents in a group with fewer
+/// trees. With `counts_blanks`, every blank square could be a tent, and the trees are marked for
+/// which that isn't enough.
+///
+/// This doesn't see each group that can't be paired. But then a tree has three tents around it, and
+/// two of them touch over a corner, so there is another mark.
+func lonely(grid: Grid, squares: List<Square>, counts_blanks: bool) -> List<bool> {
+  let is_tent = (at: int) => squares[at] == .tent || (counts_blanks && squares[at] == .blank)
+  var groups = Groups.of(grid.count)
+  for at in squares.indices {
+    if squares[at] != .tree { continue }
+    for other in grid.neighbors(at) {
+      if is_tent(other) { groups.join(at, other) }
+    }
+  }
+  let roots = squares.indices.map(at => groups.root(at))
+  var more_trees = List.filled(grid.count, 0)
+  for (at, root) in roots.enumerated() {
+    if squares[at] == .tree {
+      more_trees[root] += 1
+    } else if is_tent(at) {
+      more_trees[root] -= 1
+    }
+  }
+  return squares.indices.map(at => if counts_blanks {
+    squares[at] == .tree && more_trees[roots[at]] > 0
+  } else {
+    squares[at] == .tent && more_trees[roots[at]] < 0
+  })
+}
+
+func touching(grid: Grid, squares: List<Square>) -> List<(int, int)> {
+  var out: Set<(int, int)> = []
+  for at in squares.indices {
+    if squares[at] != .tent { continue }
+    for other in grid.around(at) {
+      if squares[other] == .tent {
+        out.insert((at % grid.w + other % grid.w + 1, at / grid.w + other / grid.w + 1))
+      }
+    }
+  }
+  return out.to_list()
+}
