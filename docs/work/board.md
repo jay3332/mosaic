@@ -92,7 +92,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 
 ### bundle-2
 
-What the review of `mosaic_bundle` found. Two readers looked at it who didn't write it: one searched, one tried to show that the first is wrong. What is left is in [`findings/bundle.md`](findings/bundle.md), with how to see it, a correction and the tests it needs. All parts are there now: Apple and Windows, Android with names and keys, Linux, and what an app gives with the interface (17 of 48 came at 22:15 UTC). Take the ones marked *serious* first, each with its test and in a commit of its own. Where you know better, say why. `targetSdkVersion` stays the cloud's.
+What the review of `mosaic_bundle` found. Two readers looked at it who didn't write it: one searched, one tried to show that the first is wrong. What is left is in [`findings/bundle.md`](findings/bundle.md), with how to see it, a correction and the tests it needs. All parts are there now: Apple and Windows, Android with names and keys, Linux, and what an app gives with the interface. 61 in all, 20 of them serious. Take the ones marked *serious* first, each with its test and in a commit of its own. Where you know better, say why. `targetSdkVersion` stays the cloud's.
 
 ### runtime-apple
 
