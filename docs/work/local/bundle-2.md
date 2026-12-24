@@ -69,7 +69,8 @@ Mac (M1 Max, macOS 26.3.1, Rust 1.98.1), and Windows and Ubuntu in CI.
 | AppImage on real Ubuntu, in CI | started, and unpacked with the same 9,000 files | passes |
 | `.dmg` | mounted. `codesign --verify --deep --strict` on the app in it, all files as in the `.app` | passes |
 | `.apk`, `.aab` | `zipalign`, `apksigner`, `aapt`, and what bundletool makes from the `.aab` | accepted, and the same in both |
-| Damaged programs | 120,000 changed headers of three programs once, 4,600 in each run of the tests | no panic, all end |
+| Damaged programs | 4,600 changed headers of four programs in each run of the tests | no panic, all end |
+| The same with 40,000 for each kind, once | `.app`, `.exe` and `.deb` got through. I stopped the run in the part for `.apk`, which was slow, so the test as a whole never ended | no panic until then |
 | CI | Linux and Windows: running | |
 
 **Nobody has tried:** a certificate in a cloud (only a script that writes down the call, compared with Microsoft's page). Opening a file of an own kind on an Android phone, and *Open in* on an iPhone. Bluetooth on Android 6 to 11. How Explorer shows a program with several icons. Whether Windows lists the app for `mailto` in its settings. A full disk: only a write that fails in the middle. Everything that needs a real Developer ID or certificate for Windows.
@@ -78,7 +79,7 @@ Mac (M1 Max, macOS 26.3.1, Rust 1.98.1), and Windows and Ubuntu in CI.
 
 ## Questions
 
-None that stop anything. For Jay, as before: who has the certificates? And whoever has a phone can tap `my.list.todo` in its list of files, with an app that has invented `todo`.
+None that stop anything. For the user, as before: who has the certificates? And whoever has a phone can tap `my.list.todo` in its list of files, with an app that has invented `todo`.
 
 ## For others
 
