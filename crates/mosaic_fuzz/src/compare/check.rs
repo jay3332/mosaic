@@ -166,9 +166,12 @@ impl Checker {
         };
         let all = || {
             // Whether children fit is a question for the prover, and the generator doesn't know the
-            // answer.
-            let is_known = |d: &Diagnostic| {
-                d.code == "layout.overflow" || d.code == "name.unused" && is_unused(d)
+            // answer. Nor does it know whether something reads a variable after its last change, and it
+            // drops results.
+            let is_known = |d: &Diagnostic| match d.code {
+                "layout.overflow" | "statement.lost_change" | "statement.lost_error" => true,
+                "name.unused" => is_unused(d),
+                _ => false,
             };
             checked
                 .diagnostics
