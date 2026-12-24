@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 pub mod bus;
+#[cfg(target_os = "linux")]
+pub mod desk;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(target_os = "linux")]
@@ -297,7 +299,11 @@ impl Image {
         let test = test.name().unwrap_or("test").replace("::", "-");
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         std::fs::create_dir_all(&folder).unwrap();
-        let path = Path::new(&folder).join(format!("{test}-{count}-{name}.ppm"));
+        // Cargo puts a number behind the name of the file with the tests.
+        let program = std::env::current_exe().unwrap();
+        let program = program.file_stem().unwrap().to_string_lossy();
+        let program = program.rsplit_once('-').map_or(&*program, |p| p.0);
+        let path = Path::new(&folder).join(format!("{program}-{test}-{count}-{name}.ppm"));
         let mut data = format!("P6 {} {} 255\n", self.width, self.height).into_bytes();
         data.extend(self.rgb.as_flattened());
         std::fs::write(path, data).unwrap();
@@ -354,6 +360,39 @@ impl Image {
             self.height
         );
         self.rgb[y * self.width + x]
+    }
+
+    /// The left and top of the content of a probe with this size, if all of it can be seen and every pixel is right, except near a pointer.
+    pub fn find_probe(
+        &self,
+        width: usize,
+        height: usize,
+        pointer: Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+        // A pointer covers at most one of them.
+        let marks = [
+            (0, 0),
+            (width - 1, 0),
+            (0, height - 1),
+            (width - 1, height - 1),
+        ];
+        let marks = marks.map(|(x, y)| (x, y, color(x, y, width, height)));
+        for top in 0..(self.height + 1).saturating_sub(height) {
+            for left in 0..(self.width + 1).saturating_sub(width) {
+                let is = |m: &&(usize, usize, [u8; 3])| near(self.at(left + m.0, top + m.1), m.2);
+                if marks.iter().filter(is).count() < 3 {
+                    continue;
+                }
+                let inside = |p: &(usize, usize)| p.0 >= left && p.1 >= top;
+                let pointer = pointer.filter(inside).map(|p| (p.0 - left, p.1 - top));
+                let place = Place(left, top, width, height);
+                if self.difference(place, pointer).is_none() {
+                    return Some((left, top));
+                }
+            }
+        }
+        None
     }
 
     /// The first difference between the picture of a probe with this size and what is at this place, except near a pointer. Allows the

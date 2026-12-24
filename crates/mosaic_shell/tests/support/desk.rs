@@ -1,0 +1,516 @@
+//! GNOME and KDE, the desktops that people have, without a display. `desk.py` is their user.
+
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+
+use super::*;
+
+/// The pixels of each display. All scales up to 2 divide them.
+pub const SCREEN: (u32, u32) = (1920, 1200);
+
+/// Where a display is, in logical pixels, and its scale.
+#[derive(Clone, Copy, Debug)]
+pub struct Display {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+}
+
+/// Where the content of a window is: the display, and left and top in its pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Found {
+    pub display: usize,
+    pub left: usize,
+    pub top: usize,
+}
+
+/// A desktop with message buses, folders and settings of its own, and a person who uses it.
+pub struct Desk {
+    pub folder: Folder,
+    pub displays: Vec<Display>,
+    /// Where the pointer is on the desktop. It isn't in pictures, but the probe paints a dot there.
+    pointer: Option<(f64, f64)>,
+    /// What programs find in `XDG_CURRENT_DESKTOP`.
+    desktop: &'static str,
+    person: Person,
+    /// The last ones end first.
+    running: Vec<Running>,
+}
+
+/// `desk.py` while it runs.
+struct Person {
+    _process: Running,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+impl Person {
+    fn start(mut command: Command) -> Self {
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        Self {
+            input: child.stdin.take().unwrap(),
+            output: BufReader::new(child.stdout.take().unwrap()),
+            _process: Running(child),
+        }
+    }
+
+    /// The next line that it says. It never waits forever.
+    fn listen(&mut self) -> String {
+        let mut line = String::new();
+        self.output.read_line(&mut line).unwrap();
+        line.trim().to_owned()
+    }
+}
+
+/// Numbers of buttons in Linux.
+pub const LEFT: u32 = 0x110;
+
+const SOCKET: &str = "wayland-desk";
+
+/// A program that is named by a variable, or the usual one.
+fn program(variable: &str, usual: &str) -> PathBuf {
+    std::env::var_os(variable).map_or_else(|| usual.into(), PathBuf::from)
+}
+
+fn exists(program: &Path) -> bool {
+    if program.is_absolute() {
+        return program.exists() || {
+            eprintln!("skipped: there is no {}", program.display());
+            false
+        };
+    }
+    installed(&[program.to_str().unwrap()])
+}
+
+fn script() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/desk.py")
+}
+
+/// Nothing of the desktop the tests run on is touched.
+fn isolated(program: impl AsRef<std::ffi::OsStr>, folder: &Folder, desktop: &str) -> Command {
+    let mut command = Command::new(program);
+    let bus = |name| format!("unix:path={}", folder.join(name).display());
+    for name in ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XMODIFIERS"]
+        .into_iter()
+        .chain(["AT_SPI_BUS_ADDRESS", "DESKTOP_STARTUP_ID", "LANGUAGE"])
+        .chain(["XDG_ACTIVATION_TOKEN", "XDG_SESSION_ID", "XDG_SEAT"])
+    {
+        command.env_remove(name);
+    }
+    command
+        .env("HOME", &folder.0)
+        .env("XDG_RUNTIME_DIR", &folder.0)
+        .env("XDG_CONFIG_HOME", folder.join("config"))
+        .env("XDG_CACHE_HOME", folder.join("cache"))
+        .env("XDG_DATA_HOME", folder.join("data"))
+        .env("XDG_STATE_HOME", folder.join("state"))
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("XDG_CURRENT_DESKTOP", desktop)
+        .env("DBUS_SESSION_BUS_ADDRESS", bus("bus"))
+        .env("DBUS_SYSTEM_BUS_ADDRESS", bus("system"))
+        // Settings in a file, so that a program hears when another one changes them.
+        .env("GSETTINGS_BACKEND", "keyfile")
+        .env("LC_ALL", "C.UTF-8");
+    command
+}
+
+impl Desk {
+    /// Buses and folders.
+    fn begin(name: &str) -> (Folder, Vec<Running>) {
+        let folder = Folder::new(name);
+        for name in ["config/glib-2.0/settings", "cache", "data", "state"] {
+            std::fs::create_dir_all(folder.join(name)).unwrap();
+        }
+        let (session, _) = bus::start(&folder);
+        // Programs of the desktop want to talk to the one of the system, too. Nobody is there who answers.
+        let (system, _) = bus::start_as(&folder, "system");
+        (folder, vec![system, session])
+    }
+
+    /// GNOME's shell with displays of these scales, next to each other.
+    pub fn gnome(name: &str, scales: &[f64]) -> Option<Self> {
+        let shell = program("MOSAIC_GNOME_SHELL", "gnome-shell");
+        if !exists(&shell) || !installed(&["dbus-daemon", "pipewire"]) {
+            return None;
+        }
+        let python = bus::python_for(&script(), &["gnome"])?;
+        let (folder, mut running) = Self::begin(name);
+        let settings = "[org/gnome/mutter]\nexperimental-features=['scale-monitor-framebuffer']\n\n\
+             [org/gnome/shell]\nwelcome-dialog-last-shown-version='999'\n\n\
+             [org/gnome/desktop/interface]\nenable-animations=false\n\n\
+             [org/gnome/desktop/notifications]\nshow-banners=false\n";
+        std::fs::write(folder.join("config/glib-2.0/settings/keyfile"), settings).unwrap();
+        // Mutter knows a finger's place only as one in a recording of a display, and those go through PipeWire.
+        running.push(start(&folder, &mut isolated("pipewire", &folder, "GNOME")));
+        until("PipeWire starts", || folder.join("pipewire-0").exists());
+        let mut command = isolated(shell, &folder, "GNOME");
+        command.args(["--headless", "--wayland", "--wayland-display", SOCKET]);
+        for _ in scales {
+            command.arg(format!("--virtual-monitor={}x{}", SCREEN.0, SCREEN.1));
+        }
+        running.push(start(&folder, &mut command));
+        // Until then something invisible is above all windows.
+        until("the shell has started", || {
+            let said = std::fs::read(log(&folder, "gnome-shell")).unwrap();
+            String::from_utf8_lossy(&said).contains("GNOME Shell started")
+        });
+        Some(Self::with(folder, running, &python, "GNOME", scales))
+    }
+
+    /// KDE's KWin with displays of these scales, next to each other.
+    pub fn kde(name: &str, scales: &[f64]) -> Option<Self> {
+        let kwin = program("MOSAIC_KWIN", "kwin_wayland");
+        if !exists(&kwin) || !installed(&["dbus-daemon"]) {
+            return None;
+        }
+        let python = bus::python_for(&script(), &["kde"])?;
+        let (folder, mut running) = Self::begin(name);
+        std::fs::write(
+            folder.join("config/kdeglobals"),
+            "[KDE]\nAnimationDurationFactor=0\n",
+        )
+        .unwrap();
+        // The installed one has a capability, for which a container may not have the permission. A copy has none.
+        let kwin = which(&kwin);
+        let copy = folder.join("kwin_wayland");
+        std::fs::copy(kwin, &copy).unwrap();
+        let mut command = isolated(copy, &folder, "KDE");
+        command
+            .args(["--virtual", "--no-lockscreen", "--no-global-shortcuts"])
+            .args(["--socket", SOCKET])
+            .args(["--width", &SCREEN.0.to_string()])
+            .args(["--height", &SCREEN.1.to_string()])
+            .args(["--output-count", &scales.len().to_string()])
+            // Else only programs that say so in their `.desktop` file may play the user and take pictures.
+            .env("KWIN_WAYLAND_NO_PERMISSION_CHECKS", "1")
+            .env("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1");
+        running.push(start(&folder, &mut command));
+        Some(Self::with(folder, running, &python, "KDE", scales))
+    }
+
+    fn with(
+        folder: Folder,
+        running: Vec<Running>,
+        python: &str,
+        desktop: &'static str,
+        scales: &[f64],
+    ) -> Self {
+        until("the desktop starts", || folder.join(SOCKET).exists());
+        let mut command = isolated(python, &folder, desktop);
+        command
+            .arg(script())
+            .arg(desktop.to_lowercase())
+            .env("WAYLAND_DISPLAY", SOCKET);
+        let mut person = Person::start(command);
+        assert_eq!(person.listen(), "ready");
+        let mut desk = Self {
+            folder,
+            displays: Vec::new(),
+            pointer: None,
+            desktop,
+            person,
+            running,
+        };
+        desk.set_scales(scales);
+        desk
+    }
+
+    pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
+        let mut command = isolated(program, &self.folder, self.desktop);
+        command.env("WAYLAND_DISPLAY", SOCKET);
+        command
+    }
+
+    /// Keeps a program of the desktop running until the end.
+    pub fn run(&mut self, command: &mut Command) {
+        self.running.push(start(&self.folder, command));
+    }
+
+    /// Starts the probe, and waits until its window is on a display.
+    pub fn probe(&self, variables: &[(&str, &str)]) -> Probe {
+        let mut probe = Probe::start(self.command(probe_path("")), variables);
+        probe.wait_for(&["frame 1 "]);
+        probe
+    }
+
+    /// Tells the person what to do, and returns what they say.
+    #[track_caller]
+    pub fn ask(&mut self, words: &str) -> String {
+        writeln!(self.person.input, "{words}").unwrap();
+        let answer = self.person.listen();
+        let Some(answer) = answer.strip_prefix("done") else {
+            panic!("{words}: {answer}");
+        };
+        answer.trim().to_owned()
+    }
+
+    /// Changes the scales of the displays, as in the settings of the desktop.
+    #[track_caller]
+    pub fn set_scales(&mut self, scales: &[f64]) {
+        let scales: Vec<_> = scales.iter().map(f64::to_string).collect();
+        let answer = self.ask(&format!("displays {}", scales.join(" ")));
+        let numbers: Vec<f64> = answer
+            .split(' ')
+            .map(|word| word.parse().unwrap())
+            .collect();
+        let display = |n: &[f64; 5]| Display {
+            left: n[0],
+            top: n[1],
+            width: n[2],
+            height: n[3],
+            scale: n[4],
+        };
+        self.displays = numbers.as_chunks().0.iter().map(display).collect();
+        self.away();
+    }
+
+    /// Moves the pointer into the last corner, where nothing happens.
+    pub fn away(&mut self) {
+        let last = self.displays[self.displays.len() - 1];
+        self.point(last.left + last.width - 1.0, last.top + last.height - 1.0);
+    }
+
+    pub fn picture(&mut self, display: usize) -> Image {
+        let file = self.folder.join("picture.ppm");
+        self.ask(&format!("picture {display} {}", file.display()));
+        Image::read(&file)
+    }
+
+    /// Waits until the probe's window is somewhere, with content of this size in logical pixels that is exact in those of the display.
+    #[track_caller]
+    pub fn find(&mut self, width: f64, height: f64) -> Found {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let last = Instant::now() >= end;
+            for display in 0..self.displays.len() {
+                let image = self.picture(display);
+                let on = self.displays[display];
+                let pixels = |v: f64| (v * on.scale).round() as usize;
+                let pointer = self
+                    .pointer
+                    .filter(|p| p.0 >= on.left && p.1 >= on.top)
+                    .map(|p| (pixels(p.0 - on.left), pixels(p.1 - on.top)));
+                let place = image.find_probe(pixels(width), pixels(height), pointer);
+                if let Some((left, top)) = place {
+                    return Found { display, left, top };
+                }
+                if last {
+                    image.keep(&format!("wrong-{display}"));
+                }
+            }
+            assert!(!last, "no exact picture with {width}x{height}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Moves the pointer to a place in the content of a window, in its own logical pixels.
+    pub fn point_in(&mut self, window: Found, x: f64, y: f64) {
+        let (x, y) = self.global(window, x, y);
+        self.point(x, y);
+    }
+
+    /// Where a place in a window is on the desktop.
+    pub fn global(&self, window: Found, x: f64, y: f64) -> (f64, f64) {
+        let display = self.displays[window.display];
+        let place = |start: f64, pixels: usize, at: f64| start + pixels as f64 / display.scale + at;
+        (
+            place(display.left, window.left, x),
+            place(display.top, window.top, y),
+        )
+    }
+
+    pub fn point(&mut self, x: f64, y: f64) {
+        self.ask(&format!("point {x} {y}"));
+        self.pointer = Some((x, y));
+        pause();
+    }
+
+    /// Presses or releases a button, by its number in Linux.
+    pub fn button(&mut self, button: u32, down: bool) {
+        self.ask(&format!("button {button} {}", u32::from(down)));
+        pause();
+    }
+
+    pub fn click(&mut self) {
+        self.button(LEFT, true);
+        self.button(LEFT, false);
+    }
+
+    /// Presses or releases a key, by its number in Linux.
+    pub fn key(&mut self, code: u32, down: bool) {
+        self.ask(&format!("key {code} {}", u32::from(down)));
+        pause();
+    }
+
+    pub fn tap(&mut self, code: u32) {
+        self.key(code, true);
+        self.key(code, false);
+    }
+
+    /// Presses a key while another is held.
+    pub fn chord(&mut self, modifier: u32, code: u32) {
+        self.key(modifier, true);
+        self.tap(code);
+        self.key(modifier, false);
+    }
+
+    /// Turns the wheel by whole notches.
+    pub fn wheel(&mut self, notches: i32) {
+        self.ask(&format!("wheel {notches}"));
+        pause();
+    }
+
+    /// Moves two fingers on a trackpad, and lifts them.
+    pub fn swipe(&mut self, steps: &[f64]) {
+        for step in steps {
+            self.ask(&format!("swipe {step}"));
+            pause();
+        }
+        self.ask("lift");
+        pause();
+    }
+
+    /// Puts a finger on the screen or moves it there, or takes it away.
+    pub fn finger(&mut self, finger: u32, place: Option<(f64, f64)>) {
+        let place = place.map_or(String::new(), |(x, y)| format!(" {x} {y}"));
+        self.ask(&format!("finger {finger}{place}"));
+        pause();
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        while self.running.pop().is_some() {}
+    }
+}
+
+fn pause() {
+    std::thread::sleep(Duration::from_millis(20));
+}
+
+/// Starts a program that belongs to the desktop. What it says is in a file that `KEEP=1` keeps.
+fn start(folder: &Folder, command: &mut Command) -> Running {
+    let name = Path::new(command.get_program()).file_name().unwrap();
+    let log = File::create(log(folder, &name.to_string_lossy())).unwrap();
+    command.stderr(log.try_clone().unwrap()).stdout(log);
+    Running::start(command)
+}
+
+fn log(folder: &Folder, program: &str) -> PathBuf {
+    folder.join(&format!("{program}.log"))
+}
+
+/// The file of a program.
+fn which(program: &Path) -> PathBuf {
+    if program.is_absolute() {
+        return program.to_owned();
+    }
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&paths).map(|p| p.join(program));
+    found.into_iter().find(|p| p.exists()).unwrap()
+}
+
+/// Clicks and types in the window of a probe, which has to have the focus.
+#[track_caller]
+pub fn hears_its_user(desk: &mut Desk, probe: &mut Probe, window: Found) {
+    desk.point_in(window, 50.0, 60.0);
+    probe.wait_for(&["phase: Move, position: Point { x: 50.0, y: 60.0 }"]);
+    desk.click();
+    probe.wait_for(&["phase: Down", "button: Some(Primary), buttons: Buttons(1)"]);
+    probe.wait_for(&["phase: Up", "buttons: Buttons(0)"]);
+    const A: u32 = 30;
+    desk.tap(A);
+    probe.wait_for(&["Key", "pressed: true", r#"text: "a", physical: KeyA"#]);
+    probe.wait_for(&["Key", "pressed: false", "physical: KeyA"]);
+    desk.finger(1, Some(desk.global(window, 100.0, 120.0)));
+    probe.wait_for(&[
+        "kind: Touch",
+        "phase: Down, position: Point { x: 100.0, y: 120.0 }",
+    ]);
+    desk.finger(1, Some(desk.global(window, 110.0, 130.0)));
+    probe.wait_for(&[
+        "kind: Touch",
+        "phase: Move, position: Point { x: 110.0, y: 130.0 }",
+    ]);
+    desk.finger(1, None);
+    probe.wait_for(&["kind: Touch", "phase: Up"]);
+}
+
+/// Moves the pointer over a window, and out of it again.
+#[track_caller]
+fn points_exactly(desk: &mut Desk, probe: &mut Probe, window: Found) {
+    probe.forget();
+    desk.point_in(window, 31.0, 47.0);
+    desk.point_in(window, 300.0, 200.0);
+    // It hears of the first one, too, and of some places twice.
+    loop {
+        let line = probe.wait_for(&["phase: Move"]);
+        let number = |name: &str| -> f64 {
+            let rest = line.split(name).nth(1).unwrap();
+            let end = rest.find([',', ' ']).unwrap();
+            rest[..end].parse().unwrap()
+        };
+        // A pointer is on a whole pixel of the display.
+        if (number("x: ") - 300.0).abs() < 1.0 && (number("y: ") - 200.0).abs() < 1.0 {
+            break;
+        }
+    }
+    desk.away();
+}
+
+/// Changes the scale while a window is open, and opens another one at each scale.
+#[track_caller]
+pub fn is_exact_at_every_scale(desk: &mut Desk) {
+    let mut probe = desk.probe(&[]);
+    desk.find(480.0, 320.0);
+    for scale in [1.25, 1.5, 2.0, 1.0] {
+        desk.set_scales(&[scale]);
+        probe.wait_for(&["Resized", "width: 480.0, height: 320.0", &says(scale)]);
+        let window = desk.find(480.0, 320.0);
+        points_exactly(desk, &mut probe, window);
+        let new = desk.probe(&[("PROBE_SIZE", "400x200"), ("PROBE_LOG_FRAMES", "1")]);
+        desk.find(400.0, 200.0);
+        // Already the first picture was right.
+        let lines = new.lines();
+        let mut frames = lines.iter().filter(|l| l.starts_with("frame "));
+        let right = format!("scale={scale} ");
+        assert!(frames.all(|l| l.contains(&right)), "{lines:?}");
+        probe.forget();
+    }
+}
+
+/// A scale as the probe prints it.
+fn says(scale: f64) -> String {
+    format!("scale: {scale:?}")
+}
+
+/// Drags a window by its title bar from one display to the other.
+#[track_caller]
+pub fn moves_to_the_other_display(desk: &mut Desk) {
+    let mut probe = desk.probe(&[]);
+    let window = desk.find(480.0, 320.0);
+    let from = desk.global(window, 200.0, -18.0);
+    let target = 1 - window.display;
+    let there = desk.displays[target];
+    let to = (there.left + 500.0, there.top + 300.0);
+    desk.point(from.0, from.1);
+    desk.button(LEFT, true);
+    // Our own title bar waits until the hand has moved a little.
+    desk.point(from.0 + 8.0, from.1);
+    for step in 1..=10 {
+        let part = |from: f64, to: f64| from + (to - from) * f64::from(step) / 10.0;
+        desk.point(part(from.0, to.0), part(from.1, to.1));
+    }
+    desk.button(LEFT, false);
+    let moved = desk.find(480.0, 320.0);
+    assert_eq!(moved.display, target);
+    probe.wait_for(&["Resized", &says(there.scale)]);
+    let place = desk.global(moved, 200.0, -18.0);
+    let near = (place.0 - to.0).abs() <= 1.0 && (place.1 - to.1).abs() <= 1.0;
+    assert!(near, "{place:?} instead of {to:?}");
+    points_exactly(desk, &mut probe, moved);
+}
