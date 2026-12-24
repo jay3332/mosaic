@@ -170,6 +170,27 @@ impl Item {
     }
 }
 
+/// The places of items in the order of their keys, the smallest first, and those with equal keys as they come.
+///
+/// Every type that is sorted takes 5 kB in a program, so this sorts one that is for everything.
+fn order(keys: impl Iterator<Item = f32>) -> Vec<usize> {
+    let mut all: Vec<u64> = keys
+        .enumerate()
+        .map(|(i, key)| {
+            // The bits of floating-point numbers are in order already, only negative ones are the wrong way around.
+            let bits = key.to_bits();
+            let bits = if bits >> 31 == 0 {
+                bits | 1 << 31
+            } else {
+                !bits
+            };
+            u64::from(bits) << 32 | i as u64
+        })
+        .collect();
+    all.sort_unstable();
+    all.into_iter().map(|v| v as u32 as usize).collect()
+}
+
 /// Counts numbers as parts of what a hash is made of.
 fn count(h: &mut DefaultHasher, numbers: &[f32]) {
     for v in numbers {
@@ -290,11 +311,16 @@ impl<'a> Frame<'a> {
             (Vec::new(), Vec::new())
         };
 
-        let (mut clear, mut solid): (Vec<_>, Vec<_>) = visible
-            .into_iter()
-            .partition(|d| d.material.is_transparent());
-        clear.sort_by(|a, b| b.far.total_cmp(&a.far));
-        solid.sort_by(|a, b| a.far.total_cmp(&b.far));
+        let (mut clear, mut solid) = (Vec::new(), Vec::new());
+        for i in order(visible.iter().map(|d| d.far)) {
+            let draw = visible[i];
+            if draw.material.is_transparent() {
+                clear.push(draw);
+            } else {
+                solid.push(draw);
+            }
+        }
+        clear.reverse();
         Self {
             view,
             to_screen,
@@ -319,7 +345,7 @@ fn lamps(scene: &Scene, origin: Vec3, visible: &[Draw]) -> Vec<(Lamp, bool)> {
     if bounds.is_empty() {
         return Vec::new();
     }
-    let mut out: Vec<(f32, Lamp, bool)> = Vec::new();
+    let (mut out, mut strengths) = (Vec::new(), Vec::new());
     for (light, matrix) in scene.lights() {
         let matrix = Matrix {
             at: matrix.at - origin,
@@ -340,13 +366,14 @@ fn lamps(scene: &Scene, origin: Vec3, visible: &[Draw]) -> Vec<(Lamp, bool)> {
             RECTANGLE => 4.0 * area / (near * near + area),
             _ => 1.0 / (near * near).max(area).max(1e-3),
         };
-        out.push((vec3(x, y, z).largest() * falls, lamp, light.shadows));
+        out.push((lamp, light.shadows));
+        strengths.push(vec3(x, y, z).largest() * falls);
     }
     if out.len() > LAMPS {
-        out.sort_by(|a, b| b.0.total_cmp(&a.0));
-        out.truncate(LAMPS);
+        let strongest = order(strengths.iter().map(|s| -s));
+        out = strongest[..LAMPS].iter().map(|&i| out[i]).collect();
     }
-    out.into_iter().map(|(_, l, s)| (l, s)).collect()
+    out
 }
 
 /// Whether a light can make a difference for something in a box.
@@ -439,11 +466,12 @@ impl Seen<'_> {
         }
         // Squares whose sizes are powers of two leave no gaps on a curve that goes through all quarters in turn, if the
         // large ones come first.
-        let mut order: Vec<usize> = (0..shadows.len()).filter(|&i| !on[i].is_empty()).collect();
-        order.sort_by_key(|&i| halved[i]);
         let mut next = 0_u32;
         const FINEST: u32 = 12;
-        for i in order {
+        for i in order(halved.iter().map(|&h| h as f32)) {
+            if on[i].is_empty() {
+                continue;
+            }
             let h = halved[i].min(FINEST);
             let even = |v: u32| (0..16).fold(0, |out, bit| out | (v >> (2 * bit) & 1) << bit);
             let place = |v: u32| (even(v) * size) >> FINEST;
