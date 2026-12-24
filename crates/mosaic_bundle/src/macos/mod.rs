@@ -90,7 +90,7 @@ fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<T
     }
     for (name, data) in app.read_files()? {
         // As a disk image has it, or the file there wouldn't be the one that is in the signature.
-        tree.file(format!("Contents/Resources/{}", decompose(name)), data);
+        tree.given(format!("Contents/Resources/{}", decompose(name)), data);
     }
     let licenses = app.licenses();
     if !licenses.is_empty() {

@@ -26,6 +26,12 @@ impl Tree {
         self.0.insert(path.into(), Node::File { data, is_program });
     }
 
+    /// A file that the app brings, which can be a program too. Its content says so, because Windows has no other mark for it.
+    pub fn given(&mut self, path: impl Into<String>, data: Vec<u8>) {
+        let is_program = is_program(&data);
+        self.0.insert(path.into(), Node::File { data, is_program });
+    }
+
     pub fn link(&mut self, path: impl Into<String>, to: impl Into<String>) {
         self.0.insert(path.into(), Node::Link(to.into()));
     }
@@ -78,6 +84,17 @@ impl Tree {
     }
 }
 
+/// Scripts, and programs and libraries for Linux and macOS.
+fn is_program(data: &[u8]) -> bool {
+    match data {
+        [b'#', b'!', ..] | [0x7f, b'E', b'L', b'F', ..] => true,
+        [0xce | 0xcf, 0xfa, 0xed, 0xfe, ..] => true,
+        // For several processors. Classes of Java begin like this too, and have a version here, which is above 44.
+        [0xca, 0xfe, 0xba, 0xbe | 0xbf, 0, 0, 0, count, ..] => *count < 20,
+        _ => false,
+    }
+}
+
 #[cfg(unix)]
 pub(crate) fn make_program(path: &Path, is_program: bool) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -103,4 +120,30 @@ pub(crate) fn clear(folder: &Path, mark: &str) -> Result<(), Error> {
         ));
     }
     std::fs::remove_dir_all(folder).map_err(|e| Error::file(folder, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_are_known_by_their_content() {
+        for program in [
+            &b"#!/bin/sh\n"[..],
+            b"\x7fELF\x02",
+            b"\xcf\xfa\xed\xfe\x0c",
+            b"\xca\xfe\xba\xbe\0\0\0\x02\x01",
+        ] {
+            assert!(is_program(program), "{program:?}");
+        }
+        for other in [
+            &b""[..],
+            b"#",
+            b"# !",
+            b"MZ",
+            b"\xca\xfe\xba\xbe\0\0\0\x34\0",
+        ] {
+            assert!(!is_program(other), "{other:?}");
+        }
+    }
 }

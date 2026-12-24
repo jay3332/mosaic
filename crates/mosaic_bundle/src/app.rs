@@ -50,7 +50,8 @@ pub struct App {
     pub license: String,
     /// The licenses of everything in the program that others have written.
     pub notices: String,
-    /// Files that go with the program. Most programs need none, because Mosaic puts them into the program.
+    /// Files that go with the program. Most programs need none, because Mosaic puts them into the program. Scripts and programs among them can be
+    /// run on macOS and Linux.
     pub files: Vec<File>,
     /// Packages for Debian that it needs, apart from those whose libraries it is linked with, which are found by themselves.
     pub debian_depends: Vec<String>,

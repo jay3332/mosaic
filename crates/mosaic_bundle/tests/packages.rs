@@ -129,10 +129,16 @@ fn app(folder: &Folder) -> App {
             is_own: true,
         }],
         permissions: vec![(Permission::Camera, "To see you.".into())],
-        files: vec![File {
-            name: "data/grüße für Vie\u{ea}\u{323}t.txt".into(),
-            path: folder.file("greeting", b"Hello!"),
-        }],
+        files: vec![
+            File {
+                name: "data/grüße für Vie\u{ea}\u{323}t.txt".into(),
+                path: folder.file("greeting", b"Hello!"),
+            },
+            File {
+                name: "tools/helper".into(),
+                path: folder.file("helper", b"#!/bin/sh\necho Hello!\n"),
+            },
+        ],
         ..App::new("Hellö & <Co>", "org.example.hello", "1.2.3")
     }
 }
@@ -177,20 +183,26 @@ fn programs(folder: &Folder) -> Vec<Program> {
     all.into_iter().map(read).collect()
 }
 
-/// All files below a path, with their content.
-fn read_all(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+/// All files below a path, or the path itself.
+fn paths(path: &Path) -> Vec<PathBuf> {
     if path.is_file() {
-        return vec![(
-            path.file_name().unwrap().into(),
-            std::fs::read(path).unwrap(),
-        )];
+        return vec![path.to_owned()];
     }
-    let mut all: Vec<_> = std::fs::read_dir(path)
-        .unwrap()
-        .flat_map(|e| read_all(&e.unwrap().path()))
-        .collect();
+    let entries = std::fs::read_dir(path).unwrap();
+    let mut all: Vec<_> = entries.flat_map(|e| paths(&e.unwrap().path())).collect();
     all.sort();
     all
+}
+
+/// Their names and what is in them.
+fn read_all(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let read = |path: PathBuf| {
+        (
+            path.file_name().unwrap().into(),
+            std::fs::read(path).unwrap(),
+        )
+    };
+    paths(path).into_iter().map(read).collect()
 }
 
 fn contains(data: &[u8], text: &[u8]) -> bool {
@@ -441,6 +453,19 @@ fn the_system_accepts_its_own_packages() {
             b"the_system_accepts_its_own_packages"
         ));
     };
+    // The programs among all files below a folder, by their rights.
+    #[cfg(unix)]
+    let can_run = |folder: &Path| {
+        use std::os::unix::fs::PermissionsExt;
+        let is_program = |path: &PathBuf| path.metadata().unwrap().permissions().mode() & 0o111;
+        let mut names = Vec::new();
+        for path in paths(folder) {
+            if is_program(&path) == 0o111 {
+                names.push(path.file_name().unwrap().to_owned());
+            }
+        }
+        assert_eq!(names, [app.command.as_str(), "helper"]);
+    };
     if cfg!(target_os = "macos") {
         let hardened = Options {
             mac_identity: Some("-".into()),
@@ -468,6 +493,11 @@ fn the_system_accepts_its_own_packages() {
             let inside = mount.join(path.file_name().unwrap());
             let signed = Command::new("codesign").args(verify).arg(&inside).output();
             let files = read_all(&inside);
+            #[cfg(unix)]
+            {
+                can_run(path);
+                can_run(&inside);
+            }
             check(Command::new("hdiutil").arg("detach").arg(&mount));
             let signed = signed.unwrap();
             assert!(signed.status.success(), "{signed:?}");
@@ -501,6 +531,8 @@ fn the_system_accepts_its_own_packages() {
         let to = folder.0.join("unpacked");
         if check(Command::new("dpkg-deb").arg("--extract").arg(path).arg(&to)) {
             lists(&to.join("usr/bin").join(&app.command));
+            #[cfg(unix)]
+            can_run(&to.join("usr/lib"));
         }
     }
 }

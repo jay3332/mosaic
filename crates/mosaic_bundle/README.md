@@ -39,7 +39,9 @@ To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg p
 When something is missing, `Error::Missing` has its name and the command that installs it.
 
 - **Files** that go with the program are next to it on Windows and Linux, in `Resources` on macOS, in the app on iOS, and in the assets on Android,
-  which aren't files there: they have to be read through Android's `AssetManager`.
+  which aren't files there: they have to be read through Android's `AssetManager`. On macOS and Linux, scripts and programs among them can be run,
+  whatever rights they have on the disk. Apple wants a signature of its own in each program among them before it notarizes the app. iOS and Android
+  don't let an app run its files.
 - **The icon** is an SVG or PNG. All sizes are drawn from it. iOS and Android get one without transparent places.
 - **`.deb`** finds out by itself from which glibc on the program runs, and which packages its libraries are in.
 - **`.exe`**, also the one in an `.msi`, gets the version of the app, a manifest, and `LICENSES`, instead of its own. From its own manifest, only
