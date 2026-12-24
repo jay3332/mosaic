@@ -75,7 +75,7 @@ test('a module that is not there', options, async () => {
   assert.equal(kind, "start: the compiler can't be loaded: 404 Not Found");
 });
 
-// Threads of Chromium have a stack of 500 kB for JavaScript and WebAssembly, half of what a page has.
+// A thread has less stack than a page: 85 % of it in Chromium 159, measured with a function that calls itself.
 test('the deepest programs', options, async () => {
   const answers = await page.evaluate(async () => {
     const [{ compile, open }, { deepest }] = await Promise.all([import('/compiler/module.js'), import('/test/deep.mjs')]);

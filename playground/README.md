@@ -16,9 +16,12 @@ node --test playground/test/*.test.mjs       # tests it
 | `compiler/index.js` | **What the page uses**: a class whose functions give promises. All types are in it, as JSDoc |
 | `compiler/worker.js` | The thread that the compiler runs on |
 | `compiler/module.js` | The module without a thread: `open(module).ask({ do: 'check', … })`. For tests, and for Node |
+| `speed.mjs` | Says how long checking 200 lines takes, in Node and in Chromium |
 | `test/` | Tests of the module and of `compiler/`, in Node and in Chromium |
 
-Everything here is served as it is: there are no packages, and nothing has to be put together.
+Everything here is served as it is: there are no packages, and nothing has to be put together. The server should send `mosaic.wasm` as `application/wasm`, because it is compiled while it is loading then, and compressed with brotli.
+
+The tests in Chromium and the second half of `speed.mjs` need [Playwright](https://playwright.dev) with a Chromium, wherever it is: `NODE_PATH=<folder> node --test …`. Without it they are skipped, and the output says so.
 
 ## The compiler in the page
 
@@ -79,7 +82,7 @@ If somebody has typed while the answer was on its way, it is about a text that i
 
 ### What is out of date
 
-`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler never begins with them. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked.
+`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked.
 
 ### When there is no answer
 

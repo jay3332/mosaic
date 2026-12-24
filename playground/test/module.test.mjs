@@ -1,5 +1,6 @@
 // The module by itself: `node build.mjs`, then `node --test test/*.test.mjs`.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Stopped, open } from '../compiler/module.js';
@@ -62,4 +63,22 @@ test('it can be asked for a long time', () => {
   }
   // Names stay in memory, and nothing else.
   assert.ok(compiler.memory - before < 2 ** 20, `${before}, then ${compiler.memory}`);
+});
+
+test('too deep for the stack is a clean stop', () => {
+  // A stack of 120 kB, which is far less than browsers have. `browser.test.mjs` has the deepest programs with the stack that there really is.
+  const script = `
+    import { readFileSync } from 'node:fs';
+    import { Stopped, open } from ${JSON.stringify(new URL('../compiler/module.js', import.meta.url).href)};
+    const module = new WebAssembly.Module(readFileSync(new URL(${JSON.stringify(new URL('../mosaic.wasm', import.meta.url).href)})));
+    const check = text => open(module).ask({ do: 'check', files: [{ path: 'main.mos', text }] });
+    try {
+      check('const a = ' + 'if true { '.repeat(250) + '1' + ' } else { 2 }'.repeat(250));
+      console.log('an answer');
+    } catch (error) {
+      console.log(error instanceof Stopped, error.message);
+    }
+    console.log(check('const a = b').errors);`;
+  const said = execFileSync(process.execPath, ['--stack-size=120', '--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(said, 'true the program is nested too deeply\n1\n');
 });
