@@ -1,0 +1,790 @@
+//! Exact fractions.
+
+use std::cmp::Ordering;
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::num::NonZero;
+use std::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
+use std::str::FromStr;
+
+use crate::bigint::BigInt;
+
+/// An exact fraction in lowest terms.
+///
+/// Sixteen bytes while numerator and denominator fit 64 bits. Anything larger moves to the heap, so arithmetic
+/// never overflows and never rounds.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Rational(Repr);
+
+/// A value that fits `Small` is never `Big`, which makes equality and hashing structural.
+#[derive(Clone, PartialEq, Eq)]
+enum Repr {
+    /// Numerator and positive denominator.
+    Small(i64, NonZero<i64>),
+    Big(Box<Fraction>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Fraction {
+    num: BigInt,
+    den: BigInt,
+}
+
+use Repr::{Big, Small};
+
+const UNIT: NonZero<i64> = NonZero::new(1).unwrap();
+
+pub(crate) fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    if a == 0 || b == 0 {
+        return a | b;
+    }
+    let shift = (a | b).trailing_zeros();
+    a >>= a.trailing_zeros();
+    loop {
+        b >>= b.trailing_zeros();
+        if a > b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        b -= a;
+        if b == 0 {
+            return a << shift;
+        }
+    }
+}
+
+/// From a fraction already in lowest terms with a positive denominator.
+#[inline]
+fn from_reduced(num: i128, den: i128) -> Rational {
+    debug_assert!(den > 0);
+    if let (Ok(num), Ok(den)) = (i64::try_from(num), i64::try_from(den))
+        && let Some(den) = NonZero::new(den)
+    {
+        return Rational(Small(num, den));
+    }
+    Rational(Big(Box::new(Fraction {
+        num: BigInt::from(num),
+        den: BigInt::from(den),
+    })))
+}
+
+impl Fraction {
+    /// Lowest terms, and back to `Small` when it fits. The denominator must be positive.
+    fn normalized(self) -> Rational {
+        let gcd = self.num.gcd(&self.den);
+        let (num, den) = if gcd.is_one() {
+            (self.num, self.den)
+        } else {
+            (self.num.div_floor(&gcd).0, self.den.div_floor(&gcd).0)
+        };
+        Self { num, den }.into_rational()
+    }
+
+    /// Must be in lowest terms. Becomes `Small` when it fits.
+    fn into_rational(self) -> Rational {
+        if let (Some(num), Some(den)) =
+            (self.num.to_i64(), self.den.to_i64().and_then(NonZero::new))
+        {
+            return Rational(Small(num, den));
+        }
+        Rational(Big(Box::new(self)))
+    }
+}
+
+impl Rational {
+    /// 0
+    pub const ZERO: Self = Self(Small(0, UNIT));
+    /// 1
+    pub const ONE: Self = Self(Small(1, UNIT));
+    /// -1
+    pub const MINUS_ONE: Self = Self(Small(-1, UNIT));
+
+    /// `num / den`. Panics if `den` is 0.
+    pub fn new(num: i64, den: i64) -> Self {
+        assert!(den != 0, "a fraction can't have the denominator 0");
+        let gcd = i128::from(gcd_u64(num.unsigned_abs(), den.unsigned_abs()));
+        let sign = if den < 0 { -1 } else { 1 };
+        from_reduced(sign * i128::from(num) / gcd, sign * i128::from(den) / gcd)
+    }
+
+    /// Exactly the value of a finite float.
+    pub fn from_f64(value: f64) -> Option<Self> {
+        if !value.is_finite() {
+            return None;
+        }
+        let bits = value.to_bits();
+        let exponent = (bits >> 52 & 0x7ff) as i32;
+        let fraction = (bits & ((1 << 52) - 1)) as i128;
+        let (mantissa, exponent) = if exponent == 0 {
+            (fraction, -1074)
+        } else {
+            (fraction | 1 << 52, exponent - 1075)
+        };
+        let num = BigInt::from(if value < 0.0 { -mantissa } else { mantissa });
+        let shift = exponent.unsigned_abs() as usize;
+        let fraction = if exponent < 0 {
+            Fraction {
+                num,
+                den: BigInt::one().shifted_left(shift),
+            }
+        } else {
+            Fraction {
+                num: num.shifted_left(shift),
+                den: BigInt::one(),
+            }
+        };
+        Some(fraction.normalized())
+    }
+
+    /// The nearest float, within one unit in the last place.
+    pub fn to_f64(&self) -> f64 {
+        match &self.0 {
+            Small(num, den) => *num as f64 / den.get() as f64,
+            Big(fraction) => {
+                let (num, up) = fraction.num.to_scaled_f64();
+                let (den, down) = fraction.den.to_scaled_f64();
+                num / den * 2f64.powi(up - down)
+            }
+        }
+    }
+
+    /// Numerator and denominator when both fit 64 bits.
+    pub fn to_parts(&self) -> Option<(i64, i64)> {
+        match &self.0 {
+            Small(num, den) => Some((*num, den.get())),
+            Big(_) => None,
+        }
+    }
+
+    /// The value if it is an integer of at most 64 bits.
+    pub fn to_i64(&self) -> Option<i64> {
+        match &self.0 {
+            Small(num, UNIT) => Some(*num),
+            _ => None,
+        }
+    }
+
+    /// Whether this is 0.
+    #[inline]
+    pub fn is_zero(&self) -> bool {
+        matches!(self.0, Small(0, _))
+    }
+
+    /// Whether this is 1.
+    #[inline]
+    pub fn is_one(&self) -> bool {
+        matches!(self.0, Small(1, UNIT))
+    }
+
+    /// Whether this is above 0.
+    #[inline]
+    pub fn is_positive(&self) -> bool {
+        match &self.0 {
+            Small(num, _) => *num > 0,
+            Big(fraction) => !fraction.num.is_negative(),
+        }
+    }
+
+    /// Whether this is below 0.
+    #[inline]
+    pub fn is_negative(&self) -> bool {
+        match &self.0 {
+            Small(num, _) => *num < 0,
+            Big(fraction) => fraction.num.is_negative(),
+        }
+    }
+
+    /// Whether this is a whole number.
+    #[inline]
+    pub fn is_integer(&self) -> bool {
+        match &self.0 {
+            Small(_, den) => *den == UNIT,
+            Big(fraction) => fraction.den.is_one(),
+        }
+    }
+
+    /// The largest integer that isn't above this.
+    pub fn floor(&self) -> Self {
+        match &self.0 {
+            Small(_, UNIT) => self.clone(),
+            Small(num, den) => Self(Small(num.div_euclid(den.get()), UNIT)),
+            Big(fraction) => Fraction {
+                num: fraction.num.div_floor(&fraction.den).0,
+                den: BigInt::one(),
+            }
+            .normalized(),
+        }
+    }
+
+    /// The smallest integer that isn't below this.
+    pub fn ceil(&self) -> Self {
+        -(-self).floor()
+    }
+
+    /// The distance to 0.
+    pub fn abs(&self) -> Self {
+        if self.is_negative() {
+            -self
+        } else {
+            self.clone()
+        }
+    }
+
+    /// `1 / self`. Panics on 0.
+    pub fn recip(&self) -> Self {
+        match &self.0 {
+            Small(num, den) => {
+                assert!(*num != 0, "division by 0");
+                let sign = i128::from(num.signum());
+                from_reduced(sign * i128::from(den.get()), sign * i128::from(*num))
+            }
+            Big(fraction) => {
+                let den = fraction.num.abs();
+                let num = if fraction.num.is_negative() {
+                    fraction.den.negated()
+                } else {
+                    fraction.den.clone()
+                };
+                Fraction { num, den }.normalized()
+            }
+        }
+    }
+
+    /// The largest fraction that both are whole multiples of. Never negative; `gcd(0, x)` is `|x|`.
+    pub fn gcd(&self, other: &Self) -> Self {
+        if let (Small(a, b), Small(c, d)) = (&self.0, &other.0) {
+            let num = gcd_u64(a.unsigned_abs(), c.unsigned_abs());
+            if *b == UNIT && *d == UNIT {
+                return from_reduced(i128::from(num), 1);
+            }
+            // Coprime, because each numerator is coprime to its own denominator.
+            let shared = gcd_u64(b.get().unsigned_abs(), d.get().unsigned_abs()) as i128;
+            let den = i128::from(b.get()) / shared * i128::from(d.get());
+            return from_reduced(i128::from(num), if num == 0 { 1 } else { den });
+        }
+        let (a, b) = (self.to_fraction(), other.to_fraction());
+        let shared = a.den.gcd(&b.den);
+        Fraction {
+            num: a.num.gcd(&b.num),
+            den: a.den.div_floor(&shared).0.mul(&b.den),
+        }
+        .normalized()
+    }
+
+    /// `self += a * b`, the inner step of elimination.
+    #[inline]
+    pub fn add_product(&mut self, a: &Self, b: &Self) {
+        if let (Small(s, UNIT), Small(a, UNIT), Small(b, UNIT)) = (&self.0, &a.0, &b.0)
+            && let Some(sum) = a.checked_mul(*b).and_then(|product| s.checked_add(product))
+        {
+            self.0 = Small(sum, UNIT);
+            return;
+        }
+        *self = &*self + &(a * b);
+    }
+
+    /// About how many times as long it takes to calculate this as a number that fits 64 bits, minus 1.
+    #[inline]
+    pub(crate) fn extra_work(&self) -> u64 {
+        match &self.0 {
+            Small(..) => 0,
+            Big(fraction) => 50 + ((fraction.num.bits() + fraction.den.bits()) / 4) as u64,
+        }
+    }
+
+    fn to_fraction(&self) -> Fraction {
+        match &self.0 {
+            Small(num, den) => Fraction {
+                num: BigInt::from(i128::from(*num)),
+                den: BigInt::from(i128::from(den.get())),
+            },
+            Big(fraction) => (**fraction).clone(),
+        }
+    }
+
+    #[inline(never)]
+    fn sum_slow(&self, other: &Self, negate: bool) -> Self {
+        let sign = if negate { -1 } else { 1 };
+        if let (Small(a, b), Small(c, d)) = (&self.0, &other.0) {
+            // With 64-bit parts, `a * d + c * b` stays below 2^127.
+            let (a, c) = (i128::from(*a), sign * i128::from(*c));
+            let shared = gcd_u64(b.get().unsigned_abs(), d.get().unsigned_abs());
+            let (b, d) = (i128::from(b.get()), i128::from(d.get()));
+            if shared == 1 {
+                return from_reduced(a * d + c * b, b * d);
+            }
+            let wide = i128::from(shared);
+            let num = a * (d / wide) + c * (b / wide);
+            // Any factor the sum still shares with the denominator divides `shared`.
+            let rest = i128::from(gcd_u64((num % wide).unsigned_abs() as u64, shared));
+            return from_reduced(num / rest, b / wide * (d / rest));
+        }
+        if other.is_zero() {
+            return self.clone();
+        }
+        if self.is_zero() {
+            return if negate { -other } else { other.clone() };
+        }
+        let (a, b) = (self.to_fraction(), other.to_fraction());
+        let add = |a_factor: &BigInt, b_factor: &BigInt| {
+            let right = b.num.mul(b_factor);
+            a.num
+                .mul(a_factor)
+                .add(&if negate { right.negated() } else { right })
+        };
+        let shared = a.den.gcd(&b.den);
+        if shared.is_one() {
+            return Fraction {
+                num: add(&b.den, &a.den),
+                den: a.den.mul(&b.den),
+            }
+            .into_rational();
+        }
+        let (a_rest, b_rest) = (a.den.divided(&shared), b.den.divided(&shared));
+        let num = add(&b_rest, &a_rest);
+        // Any factor the sum still shares with the denominator divides `shared`.
+        let rest = num.gcd(&shared);
+        Fraction {
+            num: num.divided(&rest),
+            den: a_rest.mul(&b.den.divided(&rest)),
+        }
+        .into_rational()
+    }
+
+    #[inline(never)]
+    fn cmp_slow(&self, other: &Self) -> Ordering {
+        let sign = |value: &Self| i32::from(value.is_positive()) - i32::from(value.is_negative());
+        let order = sign(self).cmp(&sign(other));
+        if order.is_ne() || self.is_zero() {
+            return order;
+        }
+        // Most numbers have different sizes.
+        let (a, b) = (self.magnitude(), other.magnitude());
+        if (a - b).abs() >= 2 {
+            return if self.is_negative() {
+                b.cmp(&a)
+            } else {
+                a.cmp(&b)
+            };
+        }
+        let (a, b) = (self.to_fraction(), other.to_fraction());
+        a.num.mul(&b.den).cmp(&b.num.mul(&a.den))
+    }
+
+    #[inline(never)]
+    fn product_slow(&self, other: &Self) -> Self {
+        if let (Small(a, b), Small(c, d)) = (&self.0, &other.0) {
+            let left = i128::from(gcd_u64(a.unsigned_abs(), d.get().unsigned_abs()));
+            let right = i128::from(gcd_u64(c.unsigned_abs(), b.get().unsigned_abs()));
+            return from_reduced(
+                i128::from(*a) / left * (i128::from(*c) / right),
+                i128::from(b.get()) / right * (i128::from(d.get()) / left),
+            );
+        }
+        if self.is_zero() || other.is_zero() {
+            return Self::ZERO;
+        }
+        let (a, b) = (self.to_fraction(), other.to_fraction());
+        let (left, right) = (a.num.gcd(&b.den), b.num.gcd(&a.den));
+        Fraction {
+            num: a.num.divided(&left).mul(&b.num.divided(&right)),
+            den: a.den.divided(&right).mul(&b.den.divided(&left)),
+        }
+        .into_rational()
+    }
+
+    /// The magnitude is at least 2 to the power of this minus 1, and less than 2 to the power of this plus 1.
+    fn magnitude(&self) -> i64 {
+        let small = |value: u64| i64::from(u64::BITS - value.leading_zeros());
+        match &self.0 {
+            Small(num, den) => small(num.unsigned_abs()) - small(den.get().unsigned_abs()),
+            Big(fraction) => fraction.num.bits() as i64 - fraction.den.bits() as i64,
+        }
+    }
+}
+
+impl Default for Rational {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+impl Ord for Rational {
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (&self.0, &other.0) {
+            (Small(a, b), Small(c, d)) if b == d => a.cmp(c),
+            (Small(a, b), Small(c, d)) => {
+                (i128::from(*a) * i128::from(d.get())).cmp(&(i128::from(*c) * i128::from(b.get())))
+            }
+            _ => self.cmp_slow(other),
+        }
+    }
+}
+
+impl PartialOrd for Rational {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Hash for Rational {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match &self.0 {
+            Small(num, den) => {
+                state.write_u64(*num as u64);
+                state.write_u64(den.get() as u64);
+            }
+            Big(fraction) => {
+                fraction.num.hash(state);
+                fraction.den.hash(state);
+            }
+        }
+    }
+}
+
+impl Neg for &Rational {
+    type Output = Rational;
+    #[inline]
+    fn neg(self) -> Rational {
+        match &self.0 {
+            Small(num, den) => match num.checked_neg() {
+                Some(num) => Rational(Small(num, *den)),
+                None => from_reduced(-i128::from(*num), i128::from(den.get())),
+            },
+            // The most negative 64-bit number fits, its opposite doesn't.
+            Big(fraction) => Fraction {
+                num: fraction.num.negated(),
+                den: fraction.den.clone(),
+            }
+            .normalized(),
+        }
+    }
+}
+
+impl Neg for Rational {
+    type Output = Self;
+    #[inline]
+    fn neg(self) -> Self {
+        -&self
+    }
+}
+
+impl Add for &Rational {
+    type Output = Rational;
+    #[inline]
+    fn add(self, other: Self) -> Rational {
+        if let (Small(a, UNIT), Small(b, UNIT)) = (&self.0, &other.0)
+            && let Some(sum) = a.checked_add(*b)
+        {
+            return Rational(Small(sum, UNIT));
+        }
+        self.sum_slow(other, false)
+    }
+}
+
+impl Sub for &Rational {
+    type Output = Rational;
+    #[inline]
+    fn sub(self, other: Self) -> Rational {
+        if let (Small(a, UNIT), Small(b, UNIT)) = (&self.0, &other.0)
+            && let Some(difference) = a.checked_sub(*b)
+        {
+            return Rational(Small(difference, UNIT));
+        }
+        self.sum_slow(other, true)
+    }
+}
+
+impl Mul for &Rational {
+    type Output = Rational;
+    #[inline]
+    fn mul(self, other: Self) -> Rational {
+        if let (Small(a, UNIT), Small(b, UNIT)) = (&self.0, &other.0)
+            && let Some(product) = a.checked_mul(*b)
+        {
+            return Rational(Small(product, UNIT));
+        }
+        self.product_slow(other)
+    }
+}
+
+impl Div for &Rational {
+    type Output = Rational;
+    #[inline]
+    // Dividing is multiplying with the reciprocal.
+    #[allow(clippy::suspicious_arithmetic_impl)]
+    fn div(self, other: Self) -> Rational {
+        if other.is_one() {
+            return self.clone();
+        }
+        self * &other.recip()
+    }
+}
+
+/// The same operators for every mix of owned and borrowed numbers.
+macro_rules! forward {
+    ($($trait:ident $method:ident)*) => {$(
+        impl $trait for Rational {
+            type Output = Rational;
+            #[inline]
+            fn $method(self, other: Rational) -> Rational {
+                $trait::$method(&self, &other)
+            }
+        }
+        impl $trait<&Rational> for Rational {
+            type Output = Rational;
+            #[inline]
+            fn $method(self, other: &Rational) -> Rational {
+                $trait::$method(&self, other)
+            }
+        }
+        impl $trait<Rational> for &Rational {
+            type Output = Rational;
+            #[inline]
+            fn $method(self, other: Rational) -> Rational {
+                $trait::$method(self, &other)
+            }
+        }
+    )*};
+}
+forward!(Add add Sub sub Mul mul Div div);
+
+impl AddAssign<&Rational> for Rational {
+    #[inline]
+    fn add_assign(&mut self, other: &Rational) {
+        *self = &*self + other;
+    }
+}
+
+impl SubAssign<&Rational> for Rational {
+    #[inline]
+    fn sub_assign(&mut self, other: &Rational) {
+        *self = &*self - other;
+    }
+}
+
+impl MulAssign<&Rational> for Rational {
+    #[inline]
+    fn mul_assign(&mut self, other: &Rational) {
+        *self = &*self * other;
+    }
+}
+
+macro_rules! from_integers {
+    ($($int:ty)*) => {$(
+        impl From<$int> for Rational {
+            #[inline]
+            fn from(value: $int) -> Self {
+                from_reduced(value as i128, 1)
+            }
+        }
+    )*};
+}
+from_integers!(i8 i16 i32 i64 u8 u16 u32 u64 usize isize);
+
+impl From<&Rational> for Rational {
+    fn from(value: &Rational) -> Self {
+        value.clone()
+    }
+}
+
+impl fmt::Display for Rational {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Small(num, UNIT) => write!(f, "{num}"),
+            Small(num, den) => write!(f, "{num}/{den}"),
+            Big(fraction) if fraction.den.is_one() => write!(f, "{}", fraction.num),
+            Big(fraction) => write!(f, "{}/{}", fraction.num, fraction.den),
+        }
+    }
+}
+
+impl fmt::Debug for Rational {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+/// The text isn't a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParseRationalError;
+
+impl fmt::Display for ParseRationalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("expected a number such as `12`, `-0.25` or `3/4`")
+    }
+}
+
+impl std::error::Error for ParseRationalError {}
+
+impl FromStr for Rational {
+    type Err = ParseRationalError;
+
+    /// Reads `12`, `-0.25` and `3/4`, exactly.
+    fn from_str(text: &str) -> Result<Self, ParseRationalError> {
+        if let Some((num, den)) = text.split_once('/') {
+            let (num, den) = (Self::from_str(num)?, Self::from_str(den)?);
+            return if den.is_zero() {
+                Err(ParseRationalError)
+            } else {
+                Ok(num / den)
+            };
+        }
+        let (negative, digits) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
+        let (whole, decimals) = digits.split_once('.').unwrap_or((digits, "0"));
+        if whole.is_empty() || decimals.is_empty() {
+            return Err(ParseRationalError);
+        }
+        let ten = Self::from(10);
+        let mut value = Self::ZERO;
+        let mut scale = Self::ONE;
+        for (part, fractional) in [(whole, false), (decimals, true)] {
+            for c in part.chars() {
+                let digit = c.to_digit(10).ok_or(ParseRationalError)?;
+                value = value * &ten + Self::from(digit);
+                if fractional {
+                    scale *= &ten;
+                }
+            }
+        }
+        let value = value / scale;
+        Ok(if negative { -value } else { value })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Random;
+
+    fn extreme(random: &mut Random) -> Rational {
+        let mut pick = || match random.below(8) {
+            0 => i64::MIN,
+            1 => i64::MAX,
+            2 => 0,
+            3 => random.next() as i64,
+            4 => 1 << random.below(63),
+            _ => random.between(-12, 12),
+        };
+        let (num, den) = (pick(), pick());
+        Rational::new(num, if den == 0 { 1 } else { den })
+    }
+
+    fn is_canonical(value: &Rational) -> bool {
+        match &value.0 {
+            Small(num, den) => den.get() > 0 && gcd_u64(num.unsigned_abs(), den.get() as u64) == 1,
+            Big(fraction) => {
+                fraction.num.gcd(&fraction.den).is_one()
+                    && !fraction.den.is_negative()
+                    && !fraction.den.is_zero()
+                    && (fraction.num.to_i64().is_none() || fraction.den.to_i64().is_none())
+            }
+        }
+    }
+
+    #[test]
+    fn stays_small() {
+        assert_eq!(size_of::<Rational>(), 16);
+    }
+
+    #[test]
+    fn field_laws_hold_at_the_edges() {
+        let mut random = Random::new(4);
+        for _ in 0..50_000 {
+            let (a, b, c) = (
+                extreme(&mut random),
+                extreme(&mut random),
+                extreme(&mut random),
+            );
+            assert_eq!(&a + &b, &b + &a);
+            assert_eq!((&a + &b) + &c, &a + (&b + &c));
+            assert_eq!((&a * &b) * &c, &a * (&b * &c));
+            assert_eq!(&a * (&b + &c), &a * &b + &a * &c);
+            assert_eq!((&a - &b) + &b, a);
+            assert_eq!(-(-&a), a);
+            if !b.is_zero() {
+                assert_eq!((&a / &b) * &b, a);
+            }
+            let mut sum = a.clone();
+            sum.add_product(&b, &c);
+            assert_eq!(sum, &a + &b * &c);
+            for value in [&a + &b, &a * &b, &a - &b, -&a, sum] {
+                assert!(is_canonical(&value), "{value}");
+            }
+            assert_eq!(a.cmp(&b), (&a - &b).cmp(&Rational::ZERO));
+            assert_eq!(a < b, (&a - &b).is_negative());
+        }
+    }
+
+    #[test]
+    fn rounds_toward_the_right_side() {
+        let mut random = Random::new(5);
+        for _ in 0..20_000 {
+            let value = extreme(&mut random) * extreme(&mut random);
+            let (floor, ceil) = (value.floor(), value.ceil());
+            assert!(floor.is_integer() && ceil.is_integer());
+            assert!(floor <= value && &value - &floor < Rational::ONE);
+            assert!(ceil >= value && &ceil - &value < Rational::ONE);
+        }
+    }
+
+    #[test]
+    fn gcd_makes_coefficients_coprime_integers() {
+        let mut random = Random::new(6);
+        for _ in 0..20_000 {
+            let (a, b) = (extreme(&mut random), extreme(&mut random));
+            let gcd = a.gcd(&b);
+            assert!(is_canonical(&gcd));
+            if gcd.is_zero() {
+                assert!(a.is_zero() && b.is_zero());
+                continue;
+            }
+            let (x, y) = (&a / &gcd, &b / &gcd);
+            assert!(x.is_integer() && y.is_integer());
+            assert!(x.gcd(&y).is_one());
+        }
+    }
+
+    #[test]
+    fn floats_convert_exactly() {
+        assert_eq!(Rational::from_f64(0.75), Some(Rational::new(3, 4)));
+        assert_eq!(Rational::from_f64(-1e3), Some(Rational::from(-1000)));
+        assert_eq!(Rational::from_f64(f64::NAN), None);
+        assert_ne!(Rational::from_f64(0.1), Some(Rational::new(1, 10)));
+        for value in [
+            f64::MAX,
+            f64::MIN_POSITIVE,
+            5e-324,
+            1.0 / 3.0,
+            -123456.789e100,
+        ] {
+            let exact = Rational::from_f64(value).unwrap();
+            if value.abs() > 1e-300 {
+                assert_eq!(exact.to_f64(), value);
+            }
+            assert_eq!(exact.is_negative(), value < 0.0);
+        }
+    }
+
+    #[test]
+    fn reads_and_prints() {
+        for (text, expected) in [
+            ("12", "12"),
+            ("-0.25", "-1/4"),
+            ("3/4", "3/4"),
+            ("1.50", "3/2"),
+            ("-0.5/2", "-1/4"),
+        ] {
+            assert_eq!(text.parse::<Rational>().unwrap().to_string(), expected);
+        }
+        for text in ["", "-", "1.", ".5", "1/0", "1e3", "x", "1.-5"] {
+            assert_eq!(text.parse::<Rational>(), Err(ParseRationalError), "{text}");
+        }
+        let long = "123456789012345678901234567890";
+        assert_eq!(long.parse::<Rational>().unwrap().to_string(), long);
+    }
+}
