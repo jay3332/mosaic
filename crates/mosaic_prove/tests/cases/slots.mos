@@ -1,0 +1,48 @@
+//! Whatever is passed in.
+
+component Panel {
+  property children: View
+  Column(pad: 16px, gap: 8px) {
+    Box(height: 40px)
+    children
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert self.children[0].width == self.width - 32px  // proved
+    assert self.children[0].height == 40px  // proved
+    assert forall v in self.children { v.left >= 16px }  // unknown
+    // A `Scroll` that is passed in makes the panel as high as the window, which can be less than this.
+    assert self.height >= 72px  // unknown
+    assert self.height == 72px  // refuted
+    // What is passed in can be too wide.
+    assert fits(self)  // refuted
+  }
+}
+
+component Framed {
+  Panel {
+    Text("Hello", overflow: .ellipsis)
+    Box(height: 30px)
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert fits(self)  // proved
+    assert self.height == 142px  // proved
+    assert self.children.count == 3  // proved
+  }
+}
+
+component Scrolling {
+  property children: View
+  Scroll(height: 200px) {
+    Column(pad: 8px) {
+      children
+    }
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert self.height == 200px  // proved
+    assert self.children[0].width == self.width  // proved
+    assert self.children[0].inside(self)  // proved
+  }
+}

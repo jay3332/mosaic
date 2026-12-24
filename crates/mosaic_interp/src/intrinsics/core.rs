@@ -1,0 +1,78 @@
+//! Functions that are part of how programs run: the clock, routes, `claim`, `print`, `panic`, and reading by position and key.
+
+use super::Intrinsic::{Later, Now};
+use super::{Table, Wait};
+use crate::{Code, Cx, Trap, Value};
+
+pub(super) const TABLE: &Table = &[
+    ("claim", Now(claim)),
+    ("clock.frame", Later(|_, _| Ok(Wait::Frame))),
+    ("clock.now", Now(now)),
+    ("clock.sleep", Later(sleep)),
+    ("clock.utc_offset", Now(utc_offset)),
+    ("list.at", Now(list_at)),
+    ("map.get", Now(map_get)),
+    ("panic", Now(panic)),
+    ("print", Now(print)),
+    ("router.view", Now(route)),
+    ("testclock.advance", Now(advance)),
+    ("testclock.frame", Later(|_, _| Ok(Wait::Frame))),
+    ("testclock.now", Now(now)),
+    ("testclock.sleep", Later(sleep)),
+    ("testclock.utc_offset", Now(|_, _| Ok(Value::Float(0.0)))),
+];
+
+fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
+    let gesture = cx.instance().clone();
+    cx.runtime.claim(&gesture);
+    Ok(Value::Void)
+}
+
+fn now(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
+    let clock = cx.runtime.test_clock(cx.scope);
+    let time = cx.runtime.time_of(clock.as_ref());
+    let epoch = if clock.is_some() { 0.0 } else { cx.platform().epoch() };
+    Ok(Value::structure([Value::Float(epoch + time)]))
+}
+
+fn sleep(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait, Trap> {
+    Ok(Wait::Sleep(args[0].as_float()))
+}
+
+fn utc_offset(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let at = args[0].as_struct()[0].as_float();
+    Ok(Value::Float(cx.platform().utc_offset(at)))
+}
+
+fn advance(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let clock = cx.instance().clone();
+    cx.runtime.advance(clock.instance(), args[0].as_float())?;
+    Ok(Value::Void)
+}
+
+/// What the app shows for a path, or `none`.
+fn route(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let view = cx.runtime.route_view(args[0].as_str());
+    Ok(Value::option(view))
+}
+
+fn list_at(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (list, index) = (args[0].as_list(), args[1].as_int());
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| list.get(i))
+        .ok_or_else(|| Trap::index(index, list.len()))
+}
+
+fn map_get(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    Ok(Value::option(args[0].as_map().get(&args[1]).cloned()))
+}
+
+fn panic(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    Err(Trap::new(Code::Panic, args[0].as_str().as_str()))
+}
+
+fn print(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    cx.platform().print(args[0].as_str());
+    Ok(Value::Void)
+}

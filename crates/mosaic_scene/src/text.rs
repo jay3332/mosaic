@@ -12,7 +12,7 @@ use crate::look::{Inherited, case, whole, yes};
 use crate::node::{Content, Flags};
 use crate::place::{Place, overlap, round, thickness, to_px};
 use crate::sheet::Group;
-use crate::{Scene, Str, Value, edit};
+use crate::{Scene, Str, Value, access, edit};
 
 /// What a `Text` node has.
 pub(crate) struct TextNode {
@@ -21,6 +21,8 @@ pub(crate) struct TextNode {
     pub overflow: Overflow,
     pub underline: bool,
     pub strikethrough: bool,
+    /// The part that is selected, in characters. Empty most of the time.
+    pub selected: (u32, u32),
     pub block: Block,
 }
 
@@ -40,6 +42,7 @@ impl Default for TextNode {
             overflow: Overflow::Wrap,
             underline: false,
             strikethrough: false,
+            selected: (0, 0),
             block: Block::default(),
         }
     }
@@ -171,6 +174,7 @@ impl Scene {
         };
         node.content = Content::Span(Box::new(new));
         if reshape {
+            access::changed(self, ix);
             self.stale_text(ix);
         } else if let Some(parent) = self.nodes.parent(ix) {
             self.mark_paint(parent, Flags::REPAINT);
@@ -181,20 +185,26 @@ impl Scene {
     pub(crate) fn update_paragraphs(&mut self) {
         let mut stale = std::mem::take(&mut self.stale_texts);
         for ix in stale.drain(..) {
-            let node = &mut self.nodes[ix];
-            if !node.has(Flags::STALE_TEXT.and(Flags::ATTACHED)) {
-                continue;
-            }
-            node.clear(Flags::STALE_TEXT);
-            match node.kind {
-                NodeKind::Text => self.update_paragraph(ix),
-                NodeKind::TextInput => edit::update_paragraph(self, ix),
-                _ => continue,
-            }
-            self.mark_layout(ix, false);
-            self.mark_paint(ix, Flags::REPAINT);
+            self.refresh_text(ix);
         }
         self.stale_texts = stale;
+    }
+
+    /// Makes the paragraph of a node again if its text or font changed.
+    pub(crate) fn refresh_text(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if !node.has(Flags::STALE_TEXT.and(Flags::ATTACHED)) {
+            return;
+        }
+        node.clear(Flags::STALE_TEXT);
+        match node.kind {
+            NodeKind::Text => self.update_paragraph(ix),
+            NodeKind::TextInput => edit::update_paragraph(self, ix),
+            _ => return,
+        }
+        self.mark_layout(ix, false);
+        self.mark_paint(ix, Flags::REPAINT);
+        access::changed(self, ix);
     }
 
     fn update_paragraph(&mut self, ix: u32) {

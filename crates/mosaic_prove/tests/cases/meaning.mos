@@ -1,0 +1,86 @@
+//! What assistive technology, the keyboard and the eye get.
+
+component Toolbar {
+  property title: string
+  property busy: bool = false
+  event save()
+  event close()
+  Row(gap: 8px) {
+    Text(title, overflow: .ellipsis, fill: true)
+    Button(busy: busy, on click => save()) { Text("Save") }
+    Box(size: 24px, label: "Close", on click => close())
+  }
+  spec {
+    assert accessible(self)  // proved
+    assert self.controls.count == 2  // proved
+    assert forall c in self.controls { c.role is .button }  // proved
+    assert forall c in self.controls { c.label != "" }  // proved
+    // What the spinner is called isn't a part of it.
+    assert self.controls[0].label == "Save"  // proved
+    assert busy || self.controls[0].label == "Save"  // proved
+    assert self.controls[1].width >= 44px  // refuted
+  }
+}
+
+component Unlabeled {
+  property name: string
+  event open()
+  Row {
+    Box(size: 24px, on click => open())
+    Box(size: 24px, label: name, on click => open())
+  }
+  spec {
+    assert self.controls[0].label != ""  // refuted
+    assert self.controls[1].label != ""  // refuted
+  }
+  spec {
+    given name != ""
+    assert self.controls[1].label != ""  // proved
+  }
+}
+
+component Colors {
+  property strong: bool
+  Column(background: color.surface) {
+    Text("dark on light", color: color.text, overflow: .ellipsis)
+    Text("weak", color: if strong { color.text } else { color.line }, overflow: .ellipsis)
+    Box(background: color.accent) { Text("on accent", color: color.on_accent, overflow: .ellipsis) }
+  }
+  spec {
+    assert self.texts[0].contrast >= 7.0  // proved
+    assert self.texts[1].contrast >= 4.5  // refuted
+    assert !strong || self.texts[1].contrast >= 4.5  // proved
+    assert self.texts[2].contrast >= 4.5  // proved
+  }
+}
+
+component Form {
+  property locked: bool
+  event send()
+  Column(gap: 8px) {
+    TextInput(label: "Name", value: "")
+    Button(disabled: locked, on click => send()) { Text("Send") }
+  }
+  spec {
+    given self.width in 200px..1000px
+    assert forall c in self.controls { c.reachable_by_keyboard }  // refuted
+    assert self.controls[0].reachable_by_keyboard  // proved
+    assert self.controls[1].reachable_by_keyboard == !locked  // proved
+    assert self.controls[1].handles(click) == !locked  // proved
+    assert self.controls[0].role is .text_field  // proved
+  }
+}
+
+/// Something in a closed part isn't visible.
+component Hidden {
+  property open: bool
+  Column {
+    Box(height: if open { 20px } else { 0px }, opacity: if open { 1.0 } else { 0.0 }) {}
+    Box(height: 20px)
+  }
+  spec {
+    given self.width in 200px..1000px
+    assert self.children[0].visible == open  // proved
+    assert self.children[1].visible  // proved
+  }
+}

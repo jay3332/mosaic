@@ -1,0 +1,342 @@
+//! Changing the text of a field, together with the program.
+//!
+//! These are the rules of "Edit" in the specification: the user's action gives a new text, the program is told, and then
+//! the field shows whatever the program wants. The caret stays as far from the end as it was in the new text, which is
+//! right for programs that write everything in capitals or put spaces into numbers.
+
+use std::borrow::Cow;
+use std::ops::Range;
+
+use mosaic_abi::{EventId, PropId};
+use mosaic_text::unicode::{Graphemes, Props};
+
+use crate::node::Flags;
+use crate::text::string;
+use crate::{EventData, Host, Scene, Str};
+
+use super::field::{
+    Composing, InputNode, Rights, after_cluster, editor, field, field_mut, line_break, prepare,
+    rights, selection_changed,
+};
+use super::history::{Kind, Step, part, replaced};
+use super::moves::Selection;
+
+/// Text and what is selected in it.
+struct Before {
+    text: Str,
+    selection: Selection,
+}
+
+/// Text as it can be put into a field: with the right line breaks, and no longer than there is room.
+fn fitting(text: &str, multiline: bool, room: usize) -> Cow<'_, str> {
+    let clean = if !text.contains(line_break) {
+        Cow::Borrowed(text)
+    } else if multiline {
+        Cow::Owned(text.replace("\r\n", "\n").replace(line_break, "\n"))
+    } else {
+        Cow::Owned(text.replace(line_break, ""))
+    };
+    if clean.len() <= room || clean.chars().count() <= room {
+        return clean;
+    }
+    let mut graphemes = Graphemes::new();
+    let mut end = 0;
+    for (at, c) in clean.char_indices().take(room + 1) {
+        if graphemes.starts_cluster(Props::of(c)) {
+            end = at;
+        }
+    }
+    Cow::Owned(clean[..end].into())
+}
+
+/// What is typed takes the place of a part of a text. The result is the new text, what was put into it, and the caret.
+fn put(base: &Str, range: &Range<usize>, by: &str, rights: Rights) -> (Str, Str, Selection) {
+    let kept = base.char_count() - range.len();
+    let by: Str = fitting(by, rights.multiline, rights.most.saturating_sub(kept))
+        .as_ref()
+        .into();
+    let new = replaced(base, range.start, range.end, &by);
+    let caret = after_cluster(&new, range.start + by.char_count());
+    (new, by, Selection::new(caret, caret))
+}
+
+/// The caret at a distance from the end of a text.
+fn from_end(text: &Str, distance: usize) -> Selection {
+    let at = after_cluster(text, text.char_count().saturating_sub(distance));
+    Selection::new(at, at)
+}
+
+/// Tells the program about a new text, and gets the one it wants. `None` if the field is gone.
+fn ask(scene: &mut Scene, ix: u32, new: &Str, host: &mut dyn Host) -> Option<Str> {
+    let id = scene.nodes.id(ix);
+    // What happened before comes first. It can change the text too.
+    if scene.deliver(host) {
+        if scene.nodes.find(id) != Some(ix) {
+            return None;
+        }
+        prepare(scene, ix);
+    }
+    if *new != field(scene, ix)?.value && scene.nodes[ix].listens(EventId::Change) {
+        host.event(scene, id, EventId::Change, &EventData::Text(new.clone()));
+        if scene.nodes.find(id) != Some(ix) {
+            return None;
+        }
+    }
+    let value = string(&scene.value(ix, PropId::Value));
+    field_mut(scene, ix)?.value = value.clone();
+    Some(value)
+}
+
+/// Shows what the program made of a change that would have given the text `new` with the caret of `after`.
+fn show(scene: &mut Scene, ix: u32, value: &Str, new: Str, after: Selection) {
+    let distance = new.char_count() - after.caret.index;
+    let taken = *value == new;
+    if let Some(editor) = editor(scene, ix) {
+        editor.selection = if taken {
+            after
+        } else {
+            from_end(value, distance)
+        };
+        editor.refused = (!taken).then_some((new, distance));
+    }
+    if scene.nodes[ix].has(Flags::ATTACHED) {
+        scene.stale_text(ix);
+    }
+    selection_changed(scene, ix);
+}
+
+/// Takes what is being composed out of a field. The result is what was there before.
+fn before(scene: &mut Scene, ix: u32) -> Option<Before> {
+    let input = field_mut(scene, ix)?;
+    let selection = input.selection();
+    let composing = input.editor.as_mut().and_then(|e| e.composing.take());
+    Some(match composing {
+        Some(composing) => Before {
+            text: composing.base,
+            selection: composing.before,
+        },
+        None => Before {
+            text: input.value.clone(),
+            selection,
+        },
+    })
+}
+
+/// Replaces a part of a text, unless the user may not do that.
+fn change(
+    scene: &mut Scene,
+    ix: u32,
+    before: Before,
+    range: Range<usize>,
+    by: &str,
+    kind: Kind,
+    host: &mut dyn Host,
+) {
+    let Some(rights) = rights(scene, ix) else {
+        return;
+    };
+    let (new, by, after) = put(&before.text, &range, by, rights);
+    let Some(value) = ask(scene, ix, &new, host) else {
+        return;
+    };
+    let taken = value == new;
+    scene.edit.handles.by_touch = false;
+    show(scene, ix, &value, new, after);
+    if value == before.text {
+        return;
+    }
+    let Some(editor) = editor(scene, ix) else {
+        return;
+    };
+    let after = editor.selection;
+    editor.history.add(if taken {
+        let removed = part(&before.text, range.start, range.end).into();
+        Step::new(range.start, removed, by, before.selection, after, kind)
+    } else {
+        Step::between(&before.text, &value, before.selection, after, Kind::Whole)
+    });
+}
+
+/// Text that was typed, pasted, or that an input method is done with.
+pub(super) fn insert(scene: &mut Scene, ix: u32, text: &Str, host: &mut dyn Host) {
+    prepare(scene, ix);
+    let composed = field(scene, ix).is_some_and(InputNode::is_composing);
+    if text.is_empty() && !composed {
+        return;
+    }
+    if composed && rights(scene, ix).is_none() {
+        return settle(scene, ix);
+    }
+    let Some(before) = before(scene, ix) else {
+        return;
+    };
+    let single = text.chars().count() == 1 && !composed;
+    let kind = if single { Kind::Typing } else { Kind::Whole };
+    let range = before.selection.range();
+    change(scene, ix, before, range, text, kind, host);
+}
+
+/// Deletes a part of the text, in characters.
+pub(super) fn delete(
+    scene: &mut Scene,
+    ix: u32,
+    range: Range<usize>,
+    single: bool,
+    host: &mut dyn Host,
+) {
+    if range.is_empty() {
+        return;
+    }
+    let Some(before) = before(scene, ix) else {
+        return;
+    };
+    let kind = if single { Kind::Deleting } else { Kind::Whole };
+    change(scene, ix, before, range, "", kind, host);
+}
+
+/// Another text takes the place of all of it.
+pub(super) fn replace(scene: &mut Scene, ix: u32, text: &Str, host: &mut dyn Host) {
+    prepare(scene, ix);
+    settle(scene, ix);
+    if let Some(before) = before(scene, ix) {
+        let range = 0..before.text.char_count();
+        change(scene, ix, before, range, text, Kind::Whole, host);
+    }
+}
+
+/// Text that an input method is still working on. It stays on the screen as it is, whatever the program makes of it.
+pub(super) fn compose(
+    scene: &mut Scene,
+    ix: u32,
+    text: &Str,
+    selection: Option<(u32, u32)>,
+    host: &mut dyn Host,
+) {
+    prepare(scene, ix);
+    let composes = field(scene, ix).is_some_and(InputNode::is_composing);
+    let Some(rights) = rights(scene, ix) else {
+        return settle(scene, ix);
+    };
+    if text.is_empty() && !composes {
+        return;
+    }
+    let Some(Before {
+        text: base,
+        selection: before,
+    }) = before(scene, ix)
+    else {
+        return;
+    };
+    if text.is_empty() {
+        // As if it had never begun.
+        if let Some(value) = ask(scene, ix, &base, host) {
+            show(scene, ix, &value, base.clone(), before);
+            if value != base
+                && let Some(editor) = editor(scene, ix)
+            {
+                editor.history.clear();
+            }
+        }
+        return;
+    }
+    // How long it may be only counts when it is done.
+    let by = fitting(text, rights.multiline, usize::MAX);
+    let range = before.range();
+    let count = by.chars().count();
+    let shown = replaced(&base, range.start, range.end, &by);
+    let at = |n: u32| range.start + (n as usize).min(count);
+    let (from, to) = selection.unwrap_or((u32::MAX, u32::MAX));
+    let selection = Selection::new(at(from), at(to));
+    let range = range.start..range.start + count;
+    let Some(editor) = editor(scene, ix) else {
+        return;
+    };
+    editor.selection = selection;
+    editor.history.close();
+    editor.composing = Some(Box::new(Composing {
+        base,
+        before,
+        shown: shown.clone(),
+        range,
+    }));
+    scene.edit.handles.by_touch = false;
+    if ask(scene, ix, &shown, host).is_some() {
+        scene.stale_text(ix);
+        selection_changed(scene, ix);
+    }
+}
+
+/// Ends composing with what is there, because the user does something else. The program hears of the text after this
+/// input if it doesn't have it already.
+pub(super) fn settle(scene: &mut Scene, ix: u32) {
+    let rights = rights(scene, ix);
+    let Some(input) = field_mut(scene, ix) else {
+        return;
+    };
+    let value = input.value.clone();
+    let Some(editor) = &mut input.editor else {
+        return;
+    };
+    let Some(composing) = editor.composing.take() else {
+        return;
+    };
+    let Composing {
+        base,
+        before,
+        shown,
+        range,
+    } = *composing;
+    let at = editor.selection;
+    let (new, _, end) = match rights {
+        Some(rights) => {
+            let by = part(&shown, range.start, range.end);
+            put(&base, &before.range(), by, rights)
+        }
+        None => (value.clone(), Str::default(), from_end(&value, 0)),
+    };
+    // The caret can be in the middle of what was composed.
+    let after = if new == shown { at } else { end };
+    show(scene, ix, &value, new.clone(), after);
+    if let Some(editor) = super::field::editor(scene, ix)
+        && value != base
+    {
+        let step = Step::between(&base, &value, before, editor.selection, Kind::Whole);
+        editor.history.add(step);
+    }
+    if new != value {
+        scene.raise(ix, EventId::Change, EventData::Text(new));
+    }
+}
+
+/// Goes one step back or forward in what the user did.
+pub(super) fn undo(scene: &mut Scene, ix: u32, undo: bool, host: &mut dyn Host) {
+    if rights(scene, ix).is_none() {
+        return;
+    }
+    let Some(input) = field(scene, ix) else {
+        return;
+    };
+    let step = input.editor.as_ref().and_then(|e| e.history.next(undo));
+    let Some(step) = step.cloned() else {
+        return;
+    };
+    let old = input.value.clone();
+    let (new, after) = if undo {
+        (step.undo(&old), step.before)
+    } else {
+        (step.redo(&old), step.after)
+    };
+    let Some(value) = ask(scene, ix, &new, host) else {
+        return;
+    };
+    let (taken, same) = (value == new, value == old);
+    show(scene, ix, &value, new, after);
+    if let Some(editor) = editor(scene, ix) {
+        if taken {
+            editor.history.moved(undo);
+        } else if !same {
+            // The other steps are about texts that never were.
+            editor.history.clear();
+        }
+    }
+}

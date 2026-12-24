@@ -1,0 +1,610 @@
+//! `if`, `match` and blocks, as statements and where their value is used.
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{Arm, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_syntax::ast;
+
+use super::expr::can_be_none;
+use super::infer::is_flexible;
+use super::pattern::{Lowered, Role};
+use super::{Body, LocalName, Part, VarKind, Want};
+use crate::patterns;
+use crate::refine::Facts;
+
+/// A block that runs only sometimes, with what is known when it does.
+struct Branch<'a> {
+    block: &'a ast::Block,
+    /// Names from the condition or pattern before it.
+    names: Vec<(Symbol, LocalName)>,
+    facts: Facts,
+}
+
+/// An arm whose body wasn't looked at yet.
+struct Head<'a> {
+    pattern: Pattern,
+    guard: Option<Expr>,
+    branch: Branch<'a>,
+    span: Span,
+}
+
+/// The end of a branch: what is known there, unless it can't be reached.
+type End = Option<Facts>;
+
+impl<'a> Body<'_, 'a> {
+    // Conditions
+
+    /// The conditions of an `if` or `while` as one expression. The names that they bind stay in scope.
+    pub(super) fn condition_list(&mut self, condition: &'a ast::Condition) -> Expr {
+        let mut all: Option<Expr> = None;
+        for part in &condition.parts {
+            let part = match part {
+                ast::ConditionPart::Expr(e) => self.condition(e),
+                ast::ConditionPart::Let(pattern, value) => self.let_condition(pattern, value),
+            };
+            self.assume(&part, true);
+            all = Some(match all {
+                None => part,
+                Some(before) => {
+                    let span = before.span.to(part.span);
+                    let kind = ExprKind::And(Box::new(before), Box::new(part));
+                    Expr::new(kind, TypeTable::BOOL, span)
+                }
+            });
+        }
+        // The parser reports a condition without parts.
+        all.unwrap_or_else(|| Expr::new(ExprKind::Error, TypeTable::BOOL, Span::default()))
+    }
+
+    /// `let p = e` in a condition
+    fn let_condition(&mut self, pattern: &'a ast::Pattern, value: &'a ast::Expr) -> Expr {
+        let value = self.value(value, None);
+        let ty = value.ty;
+        let errors = self.c.diagnostics.len();
+        let Lowered { ir, pat } =
+            self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
+        let span = pattern.span.to(value.span);
+        if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
+            return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
+        }
+        if self.c.always_matches(ty, &pat) {
+            self.always_matches(pattern, ty, "`let … = …` alone gives names to a value");
+        }
+        let kind = ExprKind::Is(Box::new(value), Box::new(ir));
+        Expr::new(kind, TypeTable::BOOL, span)
+    }
+
+    /// A pattern that should test something, and doesn't.
+    pub(super) fn always_matches(&mut self, pattern: &ast::Pattern, ty: TyId, note: &str) {
+        let shown = self.show(ty);
+        let is_optional = matches!(self.c.kind(ty), Ty::Optional(_));
+        self.report(
+            Diagnostic::error(
+                "match.always",
+                pattern.span,
+                if is_optional {
+                    "`_` also stands for `none`, so this always matches".to_string()
+                } else {
+                    format!("this matches every `{shown}`, so there is nothing to test")
+                },
+            )
+            .note(if is_optional { "`!= none` tests whether there is a value" } else { note }),
+        );
+    }
+
+    // Branches
+
+    /// Looks at a branch with its names and facts.
+    fn branch(
+        &mut self,
+        branch: &Branch<'a>,
+        f: impl FnOnce(&mut Self, &'a ast::Block) -> Expr,
+    ) -> (Expr, End) {
+        let from = self.names.len();
+        let outer = std::mem::replace(&mut self.block, from);
+        self.names.extend(branch.names.iter().copied());
+        self.flow.back(branch.facts.clone());
+        let value = f(self, branch.block);
+        let end = (value.ty != TypeTable::NEVER).then(|| self.flow.fork());
+        self.end_names(from);
+        self.block = outer;
+        (value, end)
+    }
+
+    /// What is known after branches that started with the facts `before`.
+    fn meet(&mut self, before: Facts, ends: Vec<End>) {
+        let mut live: Vec<Facts> = ends.into_iter().flatten().collect();
+        match live.len() {
+            0 => {
+                self.flow.back(before);
+            }
+            1 => {
+                self.flow.back(live.swap_remove(0));
+            }
+            _ => self.flow.join(before, &live),
+        }
+    }
+
+    /// Finds the values of branches, with one type.
+    fn branch_values(
+        &mut self,
+        branches: &[Branch<'a>],
+        before: Facts,
+        want: Want,
+    ) -> (Vec<Expr>, TyId) {
+        if let Some(ty) = want {
+            let mut values = Vec::with_capacity(branches.len());
+            let mut ends = Vec::with_capacity(branches.len());
+            for branch in branches {
+                let (value, end) = self.branch(branch, |b, block| {
+                    let value = b.block_value(block, want);
+                    b.settle(value, ty, block)
+                });
+                values.push(value);
+                ends.push(end);
+            }
+            let all_leave = ends.iter().all(Option::is_none);
+            self.meet(before, ends);
+            let ty = if all_leave { TypeTable::NEVER } else { ty };
+            let values = values.into_iter().map(|v| to_type(v, ty)).collect();
+            return (values, ty);
+        }
+
+        let mut found: Vec<Option<Expr>> = vec![None; branches.len()];
+        let mut ends: Vec<End> = vec![None; branches.len()];
+        let mut parts = Vec::new();
+        for (i, branch) in branches.iter().enumerate() {
+            let is_flexible = last_value(branch.block).is_some_and(is_flexible);
+            if is_flexible {
+                continue;
+            }
+            let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
+            parts.push(Part {
+                ty: value.ty,
+                span: value_span(branch.block),
+            });
+            found[i] = Some(value);
+            ends[i] = end;
+        }
+        // Only flexible ones: the first that has a type by itself decides.
+        if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
+            let own = branches.iter().enumerate().find(|(i, b)| {
+                found[*i].is_none() && last_value(b.block).is_some_and(|e| !can_be_none(e))
+            });
+            let own = own.or_else(|| branches.iter().enumerate().find(|(i, _)| found[*i].is_none()));
+            if let Some((i, branch)) = own {
+                let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
+                parts.push(Part {
+                    ty: value.ty,
+                    span: value_span(branch.block),
+                });
+                found[i] = Some(value);
+                ends[i] = end;
+            }
+        }
+        let mut ty = self.join_branches(branches, &parts);
+        let has_none = branches
+            .iter()
+            .any(|b| last_value(b.block).is_some_and(can_be_none));
+        let is_value = !matches!(ty, TypeTable::ERROR | TypeTable::NEVER | TypeTable::VOID);
+        if has_none && is_value && !matches!(self.c.kind(ty), Ty::Optional(_)) {
+            ty = self.c.optional(ty);
+        }
+        let mut values = Vec::with_capacity(branches.len());
+        for ((i, branch), found) in branches.iter().enumerate().zip(found) {
+            let value = match found {
+                Some(value) if ty == TypeTable::ERROR => value,
+                Some(value) => self.settle(value, ty, branch.block),
+                None => {
+                    let (value, end) = self.branch(branch, |b, block| {
+                        let value = b.block_value(block, Some(ty));
+                        b.settle(value, ty, block)
+                    });
+                    ends[i] = end;
+                    value
+                }
+            };
+            values.push(value);
+        }
+        self.meet(before, ends);
+        (values, ty)
+    }
+
+    /// The type of all branches together.
+    fn join_branches(&mut self, branches: &[Branch<'a>], parts: &[Part]) -> TyId {
+        let is_void = |p: &&Part| p.ty == TypeTable::VOID;
+        let Some(void) = parts.iter().find(is_void) else {
+            return self.join(parts);
+        };
+        let other = parts
+            .iter()
+            .find(|p| !matches!(p.ty, TypeTable::VOID | TypeTable::NEVER));
+        match other {
+            None if parts.len() == branches.len() => TypeTable::VOID,
+            None => {
+                self.no_value(void.span, "the other branches have a value");
+                TypeTable::ERROR
+            }
+            Some(other) if other.ty == TypeTable::ERROR => TypeTable::ERROR,
+            Some(other) => {
+                let shown = self.show(other.ty);
+                self.no_value(void.span, &format!("the other branches give a `{shown}`"));
+                TypeTable::ERROR
+            }
+        }
+    }
+
+    fn no_value(&mut self, span: Span, why: &str) {
+        self.report(
+            Diagnostic::error(
+                "type.void",
+                span,
+                "this block has no value, because its last statement has none",
+            )
+            .note(why),
+        );
+    }
+
+    /// Converts the value of a block to the type of its place.
+    fn settle(&mut self, value: Expr, ty: TyId, block: &'a ast::Block) -> Expr {
+        if value.ty == TypeTable::VOID && ty != TypeTable::VOID && ty != TypeTable::ERROR {
+            if let Some(e) = last_value(block) {
+                self.as_value(value, e);
+            } else {
+                let shown = self.show(ty);
+                self.no_value(value_span(block), &format!("a `{shown}` is expected"));
+            }
+            return Expr::new(ExprKind::Error, ty, block.span);
+        }
+        if value.ty == TypeTable::NEVER {
+            return value;
+        }
+        self.convert(value, ty, value_span(block))
+    }
+
+    // Blocks
+
+    /// The value of a block: that of its last statement.
+    pub(super) fn block_value(&mut self, block: &'a ast::Block, want: Want) -> Expr {
+        let Some((last, before)) = block.stmts.split_last() else {
+            return self.void(block.span);
+        };
+        let ast::StmtKind::Expr(e) = &last.kind else {
+            return self.steps(block);
+        };
+        self.scoped(|b| {
+            let mut stmts = Vec::new();
+            if let Some(at) = b.statements(before, &mut stmts) {
+                if at + 1 == before.len() {
+                    b.unreachable(last.span);
+                }
+                b.not_reached(last);
+                return Expr::new(ExprKind::Block(stmts, None), TypeTable::NEVER, block.span);
+            }
+            let is_void = want == Some(TypeTable::VOID);
+            let outer = std::mem::replace(&mut b.task_ok, is_void);
+            let value = b.expr(e, want);
+            b.task_ok = outer;
+            let value = match b.c.kind(value.ty) {
+                Ty::Task(_) if is_void => b.dropped(value),
+                Ty::Task(_) => b.as_value(value, e),
+                _ => value,
+            };
+            b.after_defers(block);
+            if stmts.is_empty() {
+                return value;
+            }
+            let ty = value.ty;
+            let kind = if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
+                stmts.push(Stmt {
+                    span: value.span,
+                    kind: StmtKind::Expr(value),
+                });
+                ExprKind::Block(stmts, None)
+            } else {
+                ExprKind::Block(stmts, Some(Box::new(value)))
+            };
+            Expr::new(kind, ty, block.span)
+        })
+    }
+
+    // If
+
+    /// The conditions of an `if`, and what holds in its branches.
+    fn if_head(&mut self, i: &'a ast::If) -> (Expr, Branch<'a>, Facts, Facts) {
+        let before = self.flow.fork();
+        let from = self.names.len();
+        let outer = std::mem::replace(&mut self.block, from);
+        let condition = self.condition_list(&i.cond);
+        let names = self.names.split_off(from);
+        self.block = outer;
+        let then = Branch {
+            block: &i.then,
+            names,
+            facts: self.flow.fork(),
+        };
+        self.flow.back(before.clone());
+        self.assume(&condition, false);
+        let otherwise = self.flow.fork();
+        (condition, then, otherwise, before)
+    }
+
+    /// An `if` whose value is used, or that is the value of a block.
+    pub(super) fn if_value(&mut self, i: &'a ast::If, span: Span, want: Want) -> Expr {
+        let Some(or_else) = &i.or_else else {
+            return self.if_statement(i, span);
+        };
+        let (condition, then, otherwise, before) = self.if_head(i);
+        let otherwise = Branch {
+            block: or_else,
+            names: Vec::new(),
+            facts: otherwise,
+        };
+        let (values, ty) = self.branch_values(&[then, otherwise], before, want);
+        if ty == TypeTable::ERROR {
+            return self.error(span);
+        }
+        let mut values = values.into_iter().map(Box::new);
+        let (Some(then), otherwise) = (values.next(), values.next()) else {
+            return self.error(span);
+        };
+        Expr::new(ExprKind::If(Box::new(condition), then, otherwise), ty, span)
+    }
+
+    /// An `if` whose value nobody uses.
+    pub(super) fn if_statement(&mut self, i: &'a ast::If, span: Span) -> Expr {
+        let (condition, then, otherwise, before) = self.if_head(i);
+        let (then, then_end) = self.branch(&then, Self::steps);
+        let Some(or_else) = &i.or_else else {
+            self.meet(before, vec![then_end, Some(otherwise)]);
+            let then = Box::new(to_type(then, TypeTable::VOID));
+            let kind = ExprKind::If(Box::new(condition), then, None);
+            return Expr::new(kind, TypeTable::VOID, span);
+        };
+        let otherwise = Branch {
+            block: or_else,
+            names: Vec::new(),
+            facts: otherwise,
+        };
+        let (otherwise, other_end) = self.branch(&otherwise, Self::steps);
+        let ty = match (&then_end, &other_end) {
+            (None, None) => TypeTable::NEVER,
+            _ => TypeTable::VOID,
+        };
+        self.meet(before, vec![then_end, other_end]);
+        let kind = ExprKind::If(
+            Box::new(condition),
+            Box::new(to_type(then, ty)),
+            Some(Box::new(to_type(otherwise, ty))),
+        );
+        Expr::new(kind, ty, span)
+    }
+
+    // Match
+
+    pub(super) fn match_value(&mut self, m: &'a ast::Match, span: Span, want: Want) -> Expr {
+        self.match_with(m, span, |b, branches, before| {
+            b.branch_values(branches, before, want)
+        })
+    }
+
+    /// A `match` whose value nobody uses.
+    pub(super) fn match_statement(&mut self, m: &'a ast::Match, span: Span) -> Expr {
+        self.match_with(m, span, |b, branches, before| {
+            let mut values = Vec::with_capacity(branches.len());
+            let mut ends = Vec::with_capacity(branches.len());
+            for branch in branches {
+                let (value, end) = b.branch(branch, Self::steps);
+                values.push(value);
+                ends.push(end);
+            }
+            let leaves = ends.iter().all(Option::is_none);
+            let ty = if leaves { TypeTable::NEVER } else { TypeTable::VOID };
+            b.meet(before, ends);
+            (values.into_iter().map(|v| to_type(v, ty)).collect(), ty)
+        })
+    }
+
+    fn match_with(
+        &mut self,
+        m: &'a ast::Match,
+        span: Span,
+        bodies: impl FnOnce(&mut Self, &[Branch<'a>], Facts) -> (Vec<Expr>, TyId),
+    ) -> Expr {
+        let value = self.value(&m.value, None);
+        let before = self.flow.fork();
+        let (heads, is_complete) = self.heads(m, &value, span);
+        let (patterns, branches): (Vec<_>, Vec<_>) = heads
+            .into_iter()
+            .map(|h| ((h.pattern, h.guard, h.span), h.branch))
+            .unzip();
+        let (values, ty) = bodies(self, &branches, before);
+        if value.ty == TypeTable::NEVER {
+            // No arm is ever reached.
+            return Expr { span, ..value };
+        }
+        if ty == TypeTable::ERROR || value.ty == TypeTable::ERROR || !is_complete {
+            let ty = if value.ty == TypeTable::ERROR { TypeTable::ERROR } else { ty };
+            return Expr::new(ExprKind::Error, ty, span);
+        }
+        let arms = patterns
+            .into_iter()
+            .zip(values)
+            .map(|((pattern, guard, _), body)| Arm {
+                pattern,
+                guard,
+                body,
+            });
+        let kind = ExprKind::Match(Box::new(value), arms.collect());
+        Expr::new(kind, ty, span)
+    }
+
+    /// Patterns and guards of all arms, and whether every value has an arm.
+    fn heads(&mut self, m: &'a ast::Match, value: &Expr, span: Span) -> (Vec<Head<'a>>, bool) {
+        let ty = value.ty;
+        let mut heads = Vec::with_capacity(m.arms.len());
+        let mut arms = Vec::with_capacity(m.arms.len());
+        let mut all_right = true;
+        for arm in &m.arms {
+            // What the arms before don't match.
+            let rest = self.flow.fork();
+            let from = self.names.len();
+            let outer = std::mem::replace(&mut self.block, from);
+            let reported = self.c.diagnostics.len();
+            let Lowered { ir, pat } = self.pattern(&arm.pattern, ty, true, Role::Arm);
+            all_right &= self.c.diagnostics.len() == reported;
+            self.matched(value, &ir, true);
+            let guard = arm.guard.as_ref().map(|guard| {
+                let guard = self.condition(guard);
+                self.assume(&guard, true);
+                guard
+            });
+            let names = self.names.split_off(from);
+            self.block = outer;
+            let facts = self.flow.back(rest);
+            if guard.is_none() {
+                self.not_matched(value, &ir);
+            }
+            arms.push(patterns::Arm {
+                pattern: pat,
+                guarded: guard.is_some(),
+            });
+            heads.push(Head {
+                pattern: ir,
+                guard,
+                branch: Branch {
+                    block: &arm.body,
+                    names,
+                    facts,
+                },
+                span: arm.span,
+            });
+        }
+        // A wrong pattern could match anything, so nothing can be said about the others.
+        if !all_right || self.c.has_error(ty) || ty == TypeTable::NEVER {
+            return (heads, all_right);
+        }
+        let coverage = self.c.coverage(ty, &arms);
+        for unreachable in &coverage.unreachable {
+            self.never_reached(m, unreachable);
+        }
+        if coverage.missing.is_empty() && !coverage.more {
+            return (heads, true);
+        }
+        self.missing_arms(m, &coverage, ty, span);
+        (heads, false)
+    }
+
+    fn never_reached(&mut self, m: &'a ast::Match, what: &patterns::Unreachable) {
+        let arm = &m.arms[what.arm];
+        let mut diagnostic = Diagnostic::warning(
+            "match.unreachable",
+            what.span,
+            if what.whole {
+                "no value gets here, because the arms before match all of them"
+            } else {
+                "no value is matched by this alternative, because something before matches all of them"
+            },
+        );
+        if let Some(by) = what.covered_by {
+            diagnostic = diagnostic.label(m.arms[by].pattern.span, "this matches them");
+        }
+        if what.whole {
+            let line = self.c.whole_line(arm.span);
+            diagnostic = diagnostic.fix(FixStatus::Likely, "Remove the arm", line, "");
+        }
+        self.report(diagnostic);
+    }
+
+    fn missing_arms(
+        &mut self,
+        m: &'a ast::Match,
+        coverage: &patterns::Coverage,
+        ty: TyId,
+        span: Span,
+    ) {
+        let shown = self.show(ty);
+        let word = Span::new(span.file, span.start, m.value.span.end);
+        let examples = coverage.missing.iter().take(4).map(|m| &m.example);
+        let mut list = crate::text::list_of_names(examples);
+        if coverage.missing.len() > 4 || coverage.more {
+            list.push_str(" and more");
+        }
+        let diagnostic = Diagnostic::error(
+            "match.missing",
+            word,
+            if list.is_empty() {
+                format!("not every `{shown}` has an arm")
+            } else {
+                format!("no arm is for {list}")
+            },
+        );
+        let mut patterns: Vec<&str> = Vec::new();
+        for missing in &coverage.missing {
+            patterns.push(&missing.pattern);
+        }
+        if coverage.more || patterns.len() > 8 {
+            patterns = vec!["_"];
+        }
+        let (at, text) = self.new_arms(m, &patterns, span);
+        let title = if patterns.len() == 1 { "Add the arm" } else { "Add the arms" };
+        self.report(diagnostic.fix(FixStatus::Likely, title, at, text));
+    }
+
+    /// Arms to add, in the style of those that are there.
+    fn new_arms(&self, m: &ast::Match, patterns: &[&str], span: Span) -> (Span, String) {
+        let text = &self.c.project.sources.file(span.file).text;
+        let indent_of = |at: u32| {
+            let line = text[..at as usize].rfind('\n').map_or(0, |i| i + 1);
+            let rest = &text[line..at as usize];
+            let width = rest.len() - rest.trim_start().len();
+            rest[..width].to_string()
+        };
+        let body = "=> panic(\"not written yet\")";
+        let Some(last) = m.arms.last() else {
+            // `match e { }`
+            let open = text[m.value.span.end as usize..span.end as usize].find('{');
+            let from = m.value.span.end + open.map_or(0, |at| at as u32 + 1);
+            let outer = indent_of(span.start);
+            let mut new: String = patterns
+                .iter()
+                .map(|p| format!("\n{outer}  case {p} {body}"))
+                .collect();
+            new.push_str(&format!("\n{outer}"));
+            let end = span.end.saturating_sub(1).max(from);
+            return (Span::new(span.file, from, end), new);
+        };
+        let between = &text[last.span.end as usize..span.end as usize];
+        let new = if between.contains('\n') {
+            let indent = indent_of(last.span.start);
+            let arms = patterns.iter();
+            arms.map(|p| format!("\n{indent}case {p} {body}")).collect()
+        } else {
+            let arms = patterns.iter();
+            arms.map(|p| format!("  case {p} {body}")).collect()
+        };
+        (last.span.at_end(), new)
+    }
+}
+
+/// The last expression of a block, if that is what its last statement is.
+fn last_value(block: &ast::Block) -> Option<&ast::Expr> {
+    match block.stmts.last().map(|s| &s.kind) {
+        Some(ast::StmtKind::Expr(e)) => Some(e),
+        _ => None,
+    }
+}
+
+/// The place that a message about the value of a block is for.
+fn value_span(block: &ast::Block) -> Span {
+    block.stmts.last().map_or(block.span, |s| s.span)
+}
+
+/// Lets code that never ends stand where a type is expected.
+pub(super) fn to_type(value: Expr, ty: TyId) -> Expr {
+    if value.ty != TypeTable::NEVER || ty == TypeTable::NEVER {
+        return value;
+    }
+    let span = value.span;
+    let kind = ExprKind::Convert(Conversion::FromNever, Box::new(value));
+    Expr::new(kind, ty, span)
+}

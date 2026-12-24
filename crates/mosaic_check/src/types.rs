@@ -1,0 +1,648 @@
+//! Types as they are written.
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{GenericParam, RefinedId, StructId, TraitId, Ty, TyId, TypeTable};
+use mosaic_syntax::ast::{self, Ident, TypeKind};
+
+use crate::checker::Checker;
+use crate::decl::{
+    AliasId, AliasState, Def, Entry, FuncInfo, ModuleId, OpaqueDeclId, Owner, Place, Structural,
+    TypeDef, TypeParams,
+};
+use crate::index::{DefinitionId, DefinitionKind, Meaning};
+use crate::syms::sym;
+use crate::text::{count_of, similar};
+
+/// What the names in a type can mean, besides the names of the module.
+#[derive(Clone)]
+pub(crate) struct TypeScope {
+    pub module: ModuleId,
+    /// Type parameters by position.
+    pub names: TypeParams,
+    /// What `Self` is.
+    pub this: Option<TyId>,
+}
+
+impl TypeScope {
+    pub fn module(module: ModuleId) -> Self {
+        Self {
+            module,
+            names: TypeParams::from([]),
+            this: None,
+        }
+    }
+}
+
+/// Type arguments that must have traits. Looked at when all implementations are known.
+pub(crate) struct Obligation {
+    pub duty: Duty,
+    /// The type parameters around it, which say what their traits are.
+    pub generics: Vec<GenericParam>,
+}
+
+pub(crate) enum Duty {
+    /// The key of a map.
+    Key(TyId, Span),
+    /// The item of a set.
+    Item(TyId, Span),
+    /// The arguments of a declared type, with their places.
+    Applied(TypeDef, Vec<TyId>, Vec<Span>),
+}
+
+impl<'a> Checker<'a> {
+    /// The type that is written, or [`TypeTable::ERROR`] after a report.
+    pub fn written(&mut self, ty: &'a ast::Type, scope: &TypeScope) -> TyId {
+        match &ty.kind {
+            TypeKind::Error => TypeTable::ERROR,
+            TypeKind::Optional(inner) => {
+                let id = self.written(inner, scope);
+                match id {
+                    TypeTable::ERROR => id,
+                    TypeTable::VOID | TypeTable::NEVER => {
+                        self.void_part(inner.span, id, "an optional");
+                        TypeTable::ERROR
+                    }
+                    _ => self.optional(id),
+                }
+            }
+            TypeKind::Tuple(parts) => {
+                let mut ids = Vec::with_capacity(parts.len());
+                for part in parts {
+                    let id = self.written(part, scope);
+                    if matches!(id, TypeTable::VOID | TypeTable::NEVER) {
+                        self.void_part(part.span, id, "a tuple");
+                        ids.push(TypeTable::ERROR);
+                    } else {
+                        ids.push(id);
+                    }
+                }
+                self.ty(Ty::Tuple(ids))
+            }
+            TypeKind::Func {
+                is_async,
+                params,
+                ret,
+            } => {
+                let params = params.iter().map(|p| self.written(p, scope)).collect();
+                let ret = self.written(ret, scope);
+                self.ty(Ty::Func {
+                    is_async: *is_async,
+                    params,
+                    ret,
+                })
+            }
+            TypeKind::Named(path, args) => self.named(ty.span, path, args, scope),
+        }
+    }
+
+    fn void_part(&mut self, span: Span, ty: TyId, of: &str) {
+        let name = self.show(ty);
+        self.report(Diagnostic::error(
+            "type.void",
+            span,
+            format!("`{name}` has no values, so it can't be part of {of}"),
+        ));
+    }
+
+    fn named(
+        &mut self,
+        span: Span,
+        path: &'a ast::Path,
+        args: &'a [ast::Type],
+        scope: &TypeScope,
+    ) -> TyId {
+        let Some(def) = self.type_name(path, scope) else {
+            for arg in args {
+                self.written(arg, scope);
+            }
+            return TypeTable::ERROR;
+        };
+        let name = path.parts[path.parts.len() - 1];
+        let def = match def {
+            TypeName::Param(ty) => {
+                if !args.is_empty() {
+                    self.wrong_args(span, name, 0, args.len());
+                }
+                return ty;
+            }
+            TypeName::Def(def) => def,
+        };
+        let ids: Vec<TyId> = args.iter().map(|a| self.written(a, scope)).collect();
+        let params = self.type_params(def);
+        if params.len() != ids.len() {
+            self.wrong_args(span, name, params.len(), ids.len());
+            return TypeTable::ERROR;
+        }
+        if matches!(def, TypeDef::List | TypeDef::Map | TypeDef::Set) {
+            for (id, arg) in ids.iter().zip(args) {
+                if matches!(*id, TypeTable::VOID | TypeTable::NEVER) {
+                    self.void_part(arg.span, *id, "a collection");
+                    return TypeTable::ERROR;
+                }
+            }
+        }
+        let duty = match def {
+            TypeDef::Map => Some(Duty::Key(ids[0], args[0].span)),
+            TypeDef::Set => Some(Duty::Item(ids[0], args[0].span)),
+            TypeDef::List | TypeDef::Plain(_) => None,
+            _ if ids.is_empty() => None,
+            _ => {
+                let spans = args.iter().map(|a| a.span).collect();
+                Some(Duty::Applied(def, ids.clone(), spans))
+            }
+        };
+        if let Some(duty) = duty {
+            self.obligations.push(Obligation {
+                duty,
+                generics: Vec::new(),
+            });
+        }
+        self.applied(def, ids)
+    }
+
+    fn wrong_args(&mut self, span: Span, name: Ident, wanted: usize, given: usize) {
+        let message = if wanted == 0 {
+            format!("`{}` has no type parameters", name.name)
+        } else if given == 0 {
+            let example = if wanted == 1 { "int" } else { "string, int" };
+            format!(
+                "`{}` needs {} in `< >`, as in `{}<{example}>`",
+                name.name,
+                count_of(wanted, "type"),
+                name.name
+            )
+        } else {
+            format!(
+                "`{}` has {}, and is given {}",
+                name.name,
+                count_of(wanted, "type parameter"),
+                given
+            )
+        };
+        let mut diagnostic = Diagnostic::error("type.arguments", span, message);
+        if wanted == 0 && given > 0 {
+            let args = Span::new(span.file, name.span.end, span.end);
+            diagnostic = diagnostic.fix(FixStatus::Likely, "Remove the types in `< >`", args, "");
+        }
+        self.report(diagnostic);
+    }
+
+    /// The type parameters of a declaration.
+    pub fn type_params(&mut self, def: TypeDef) -> Vec<GenericParam> {
+        let hashable = vec![(Structural::Hashable.id(), Vec::new())];
+        let param = |name: &str, bounds: Vec<(TraitId, Vec<TyId>)>| GenericParam {
+            name: Symbol::new(name),
+            bounds,
+        };
+        match def {
+            TypeDef::Struct(id) => self.program.structs[id].generics.clone(),
+            TypeDef::Enum(id) => self.program.enums[id].generics.clone(),
+            TypeDef::Opaque(id) => self.opaque_decls[id].generics.clone(),
+            TypeDef::Alias(id) => self.alias(id).0,
+            TypeDef::Plain(_) => Vec::new(),
+            TypeDef::List => vec![param("T", Vec::new())],
+            TypeDef::Set => vec![param("T", hashable)],
+            TypeDef::Map => vec![param("K", hashable), param("V", Vec::new())],
+        }
+    }
+
+    /// The type that a declaration gives with type arguments, as many as it has parameters.
+    pub fn applied(&mut self, def: TypeDef, args: Vec<TyId>) -> TyId {
+        let ty = match def {
+            TypeDef::Struct(id) => Ty::Struct(id, args),
+            TypeDef::Enum(id) => Ty::Enum(id, args),
+            TypeDef::Opaque(id) => return self.opaque(id, args),
+            TypeDef::Plain(ty) => return ty,
+            TypeDef::List => Ty::List(args[0]),
+            TypeDef::Set => Ty::Set(args[0]),
+            TypeDef::Map => Ty::Map(args[0], args[1]),
+            TypeDef::Alias(id) => {
+                let (_, ty) = self.alias(id);
+                return self.subst(ty, &args, None);
+            }
+        };
+        self.ty(ty)
+    }
+
+    /// Follows an alias or the base of a refinement type.
+    pub fn alias(&mut self, id: AliasId) -> (Vec<GenericParam>, TyId) {
+        let decl = &self.aliases[id];
+        let (ast, module, def) = (decl.ast, decl.module, decl.def);
+        match &decl.state {
+            AliasState::Known(generics, ty) => return (generics.clone(), *ty),
+            AliasState::Open => {
+                self.report(
+                    Diagnostic::error(
+                        "type.alias_cycle",
+                        ast.name.span,
+                        format!("`{}` stands for itself", ast.name.name),
+                    )
+                    .note("follow what it is defined by: it leads back here"),
+                );
+                self.aliases[id].state = AliasState::Known(Vec::new(), TypeTable::ERROR);
+                return (Vec::new(), TypeTable::ERROR);
+            }
+            AliasState::New => {}
+        }
+        self.aliases[id].state = AliasState::Open;
+        let from = self.obligations.len();
+        let (mut generics, names) = self.generics(&ast.generics, &TypeScope::module(module));
+        let scope = TypeScope {
+            module,
+            names: names.clone(),
+            this: None,
+        };
+        self.bounds(&ast.generics, &mut generics, &scope);
+        let mut ty = match &ast.ty {
+            Some(ty) => self.written(ty, &scope),
+            None => TypeTable::ERROR,
+        };
+        if let AliasState::Known(generics, ty) = &self.aliases[id].state {
+            // It was found to be a circle on the way.
+            return (generics.clone(), *ty);
+        }
+        self.settle(from, &mut generics);
+        if let Some(condition) = &ast.condition {
+            if let Some(first) = ast.generics.first() {
+                self.report(Diagnostic::error(
+                    "type.arguments",
+                    first.name.span,
+                    format!("`{}` has a condition, so it can't have type parameters", ast.name.name),
+                ));
+                generics.clear();
+            }
+            if ty != TypeTable::ERROR {
+                ty = self.new_refined(id, ty, condition);
+            }
+        }
+        self.index.definitions[def].meaning = Meaning::Type(ty);
+        self.aliases[id].state = AliasState::Known(generics.clone(), ty);
+        (generics, ty)
+    }
+
+    fn new_refined(&mut self, alias: AliasId, base: TyId, condition: &'a ast::Expr) -> TyId {
+        let decl = &self.aliases[alias];
+        let (ast, module, exported, def) = (decl.ast, decl.module, decl.exported, decl.def);
+        self.follow_facts = true;
+        let next = RefinedId(self.program.refined.len() as u32);
+        let func = self.new_func(
+            Symbol::new(&format!("{}.condition", ast.name.name)),
+            condition.span,
+            FuncInfo::made(module, Owner::Condition(next), TypeParams::from([])),
+        );
+        let refined = self.program.refined.push(mosaic_ir::Refined {
+            name: ast.name.name,
+            base,
+            condition: func,
+            span: ast.name.span,
+        });
+        assert_eq!(refined, next);
+        self.refined.push(Place {
+            ast,
+            module,
+            exported,
+            def,
+        });
+        self.ty(Ty::Refined(refined))
+    }
+
+    // Names
+
+    /// What a path in a type means. `None` after a report.
+    fn type_name(&mut self, path: &ast::Path, scope: &TypeScope) -> Option<TypeName> {
+        let name = *path.parts.last()?;
+        if path.parts.len() == 1 {
+            if name.name == sym().self_type {
+                if let Some(this) = scope.this {
+                    return Some(TypeName::Param(this));
+                }
+                self.report(Diagnostic::error(
+                    "name.self",
+                    name.span,
+                    "`Self` is only known in a trait and in an `extend`",
+                ));
+                return None;
+            }
+            let params = scope.names.iter().enumerate().rev();
+            for (i, (param, def)) in params {
+                if *param == name.name {
+                    self.index.refer(name.span, *def);
+                    return Some(TypeName::Param(self.ty(Ty::Param(i as u32, *param))));
+                }
+            }
+        }
+        let entry = self.path_entry(path, scope.module, Wanted::Type)?;
+        match entry.def {
+            Def::Type(def) => Some(TypeName::Def(def)),
+            Def::Error => None,
+            // Types of foreign code get their meaning with it.
+            Def::Other(id) if self.others[id].is_extern() => None,
+            other => {
+                let what = self.what(other);
+                let mut diagnostic = Diagnostic::error(
+                    "type.not_a_type",
+                    name.span,
+                    format!("`{}` is {what}, not a type", name.name),
+                );
+                match other {
+                    Def::Trait(_) => {
+                        diagnostic = diagnostic.note(format!(
+                            "to take every type that has the trait, use a type parameter: `func f<T: {}>(value: T)`",
+                            name.name
+                        ));
+                    }
+                    Def::Other(id) if self.others[id].is_view() => {
+                        diagnostic = diagnostic
+                            .note("components are used as values of the type `View`")
+                            .fix(FixStatus::Likely, "Use `View`", name.span, "View");
+                    }
+                    _ => {}
+                }
+                self.report(diagnostic);
+                None
+            }
+        }
+    }
+
+    /// Looks up `a.b.C` in the modules, for types, traits, services and so on. Reports what isn't found.
+    pub fn path_entry(
+        &mut self,
+        path: &ast::Path,
+        module: ModuleId,
+        wanted: Wanted,
+    ) -> Option<Entry> {
+        let (first, rest) = path.parts.split_first()?;
+        let Some(mut entry) = self.lookup(module, first.name) else {
+            self.unknown_name(*first, module, wanted, &[]);
+            return None;
+        };
+        if let Some(def) = self.definition_of(entry.def) {
+            self.index.refer(first.span, def);
+        }
+        for part in rest {
+            let Def::Module(inside) = entry.def else {
+                if entry.def == Def::Error {
+                    return None;
+                }
+                let what = self.what(entry.def);
+                self.report(Diagnostic::error(
+                    "type.unknown_member",
+                    part.span,
+                    format!("`{}` is {what}, and has nothing named `{}` that could stand here", self.text(first.span), part.name),
+                ));
+                return None;
+            };
+            entry = self.module_item(inside, *part, module)?;
+        }
+        Some(entry)
+    }
+
+    /// `module.item`, reported if it doesn't exist or isn't exported.
+    pub fn module_item(&mut self, inside: ModuleId, name: Ident, from: ModuleId) -> Option<Entry> {
+        let found = self.modules[inside].names.get(&name.name).copied();
+        let Some(entry) = found.filter(|e| e.import.is_none()) else {
+            let path = self.modules[inside].path.clone();
+            let mut diagnostic = Diagnostic::error(
+                "import.unknown_item",
+                name.span,
+                format!("the module `{path}` has no item `{}`", name.name),
+            );
+            let names = self.modules[inside].names.iter();
+            let mut names: Vec<&str> = names
+                .filter(|(_, e)| e.exported && e.import.is_none())
+                .map(|(n, _)| n.as_str())
+                .collect();
+            names.sort_unstable();
+            if let Some(better) = similar(name.name.as_str(), names) {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    format!("Use `{better}`"),
+                    name.span,
+                    better,
+                );
+            }
+            self.report(diagnostic);
+            return None;
+        };
+        if !entry.exported && inside != from {
+            self.not_exported(name, inside, entry);
+        } else if let Some(def) = self.definition_of(entry.def) {
+            self.index.refer(name.span, def);
+        }
+        Some(entry)
+    }
+
+    /// Looks up a name in a module and the prelude. An import with this name counts as used.
+    pub fn lookup(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
+        let is_reserved = crate::collect::is_reserved(name);
+        if !is_reserved && let Some(entry) = self.modules[module].names.get(&name).copied() {
+            if let Some(import) = entry.import {
+                self.modules[module].imports[import as usize].used = true;
+            }
+            return Some(entry);
+        }
+        self.prelude.get(&name).copied()
+    }
+
+    /// What something is, for messages: `a trait`.
+    pub fn what(&self, def: Def) -> &'static str {
+        match def {
+            Def::Error => "something unknown",
+            Def::Type(_) => "a type",
+            Def::Trait(_) => "a trait",
+            Def::Func(_) => "a function",
+            Def::Const(_) => "a constant",
+            Def::Module(_) => "a module",
+            Def::Service(_) => "a service",
+            Def::Context(_) => "a context",
+            Def::Other(id) => self.others[id].what(),
+        }
+    }
+
+    // Type parameters
+
+    /// Declares the type parameters of a type or a module's function, without their bounds.
+    pub fn generics(
+        &mut self,
+        generics: &'a [ast::Generic],
+        outer: &TypeScope,
+    ) -> (Vec<GenericParam>, TypeParams) {
+        let mut names: Vec<(Symbol, DefinitionId)> = outer.names.to_vec();
+        let mut params = Vec::new();
+        for (i, param) in generics.iter().enumerate() {
+            let name = param.name;
+            if let Some(same) = generics[..i].iter().find(|p| p.name.name == name.name) {
+                self.report(
+                    Diagnostic::error(
+                        "function.duplicate_parameter",
+                        name.span,
+                        format!("there are two type parameters with the name `{}`", name.name),
+                    )
+                    .label(same.name.span, "the first one is here"),
+                );
+            }
+            self.check_reserved(name);
+            let kind = DefinitionKind::TypeParam;
+            let def = self.index.define(name.name, kind, name.span, None, None);
+            names.push((name.name, def));
+            params.push(GenericParam {
+                name: name.name,
+                bounds: Vec::new(),
+            });
+        }
+        (params, TypeParams::from(names))
+    }
+
+    /// Finds the bounds of type parameters. `params` ends with those of `generics`.
+    pub fn bounds(
+        &mut self,
+        generics: &'a [ast::Generic],
+        params: &mut [GenericParam],
+        scope: &TypeScope,
+    ) {
+        let from = params.len() - generics.len();
+        for (param, ast) in params[from..].iter_mut().zip(generics) {
+            for bound in &ast.bounds {
+                if let Some((of, args)) = self.trait_ref(bound, scope) {
+                    if !param.bounds.contains(&(of, args.clone())) {
+                        param.bounds.push((of, args));
+                    }
+                }
+            }
+        }
+    }
+
+    /// `Comparable`, `Into<int>`
+    pub fn trait_ref(
+        &mut self,
+        ty: &'a ast::Type,
+        scope: &TypeScope,
+    ) -> Option<(TraitId, Vec<TyId>)> {
+        let TypeKind::Named(path, args) = &ty.kind else {
+            if !matches!(ty.kind, TypeKind::Error) {
+                self.report(Diagnostic::error(
+                    "type.not_a_type",
+                    ty.span,
+                    "a trait is needed here, not a type",
+                ));
+            }
+            return None;
+        };
+        let entry = self.path_entry(path, scope.module, Wanted::Trait)?;
+        let name = *path.parts.last()?;
+        let id = match entry.def {
+            Def::Trait(id) => id,
+            Def::Error => return None,
+            other => {
+                let what = self.what(other);
+                self.report(
+                    Diagnostic::error(
+                        "type.not_a_type",
+                        name.span,
+                        format!("`{}` is {what}, and a trait is needed here", name.name),
+                    )
+                    .label(entry.span, "declared here"),
+                );
+                return None;
+            }
+        };
+        let args: Vec<TyId> = args.iter().map(|a| self.written(a, scope)).collect();
+        let wanted = match &self.traits[id] {
+            Some(place) => place.ast.generics.len(),
+            None => 0,
+        };
+        if wanted != args.len() {
+            self.wrong_args(ty.span, name, wanted, args.len());
+            return None;
+        }
+        Some((id, args))
+    }
+
+    /// Gives the obligations that were found since `from` the type parameters around them. A type parameter that is
+    /// the key of a map or in a set is hashable without saying so.
+    pub fn settle(&mut self, from: usize, generics: &mut [GenericParam]) {
+        if generics.is_empty() {
+            return;
+        }
+        let hashable = Structural::Hashable.id();
+        for obligation in &self.obligations[from..] {
+            if let Duty::Key(ty, _) | Duty::Item(ty, _) = obligation.duty {
+                self.hashed_params(ty, &mut |i| {
+                    if let Some(param) = generics.get_mut(i as usize)
+                        && !param.bounds.iter().any(|(of, _)| *of == hashable)
+                    {
+                        param.bounds.push((hashable, Vec::new()));
+                    }
+                });
+            }
+        }
+        for obligation in &mut self.obligations[from..] {
+            obligation.generics = generics.to_vec();
+        }
+    }
+
+    /// Calls `f` for each type parameter that must be hashable for `ty` to be.
+    fn hashed_params(&self, ty: TyId, f: &mut dyn FnMut(u32)) {
+        match self.kind(ty) {
+            Ty::Param(i, _) => f(*i),
+            Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => self.hashed_params(*t, f),
+            Ty::Tuple(parts) => parts.iter().for_each(|p| self.hashed_params(*p, f)),
+            Ty::Map(k, v) => {
+                self.hashed_params(*k, f);
+                self.hashed_params(*v, f);
+            }
+            _ => {}
+        }
+    }
+
+    /// The scope of the inside of a type: its type parameters.
+    pub fn declared_scope(&self, module: ModuleId, names: &TypeParams) -> TypeScope {
+        TypeScope {
+            module,
+            names: names.clone(),
+            this: None,
+        }
+    }
+
+    /// `Self` for a struct.
+    pub fn struct_type(&mut self, id: StructId) -> TyId {
+        let args = params_of(&self.program.structs[id].generics);
+        let args = args.into_iter().map(|t| self.ty(t)).collect();
+        self.ty(Ty::Struct(id, args))
+    }
+
+    /// `Self` for an enum.
+    pub fn enum_type(&mut self, id: mosaic_ir::EnumId) -> TyId {
+        let args = params_of(&self.program.enums[id].generics);
+        let args = args.into_iter().map(|t| self.ty(t)).collect();
+        self.ty(Ty::Enum(id, args))
+    }
+
+    /// An opaque type without type parameters.
+    pub fn plain_opaque(&mut self, id: OpaqueDeclId) -> TyId {
+        self.opaque(id, Vec::new())
+    }
+}
+
+/// Type parameters as types, by position.
+pub(crate) fn params_of(generics: &[GenericParam]) -> Vec<Ty> {
+    let params = generics.iter().enumerate();
+    params.map(|(i, g)| Ty::Param(i as u32, g.name)).collect()
+}
+
+/// What a name in a type means.
+enum TypeName {
+    /// A type parameter or `Self`.
+    Param(TyId),
+    Def(TypeDef),
+}
+
+/// What kind of thing a name should be, for messages about unknown names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Wanted {
+    Type,
+    Trait,
+    Value,
+    /// A service or context.
+    Need,
+}

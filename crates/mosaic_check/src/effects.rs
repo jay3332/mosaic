@@ -1,0 +1,519 @@
+//! Which code does more than giving a value, and where that isn't allowed.
+//!
+//! While code is checked, each function notes its [`Effect`]s: what it does itself, and what it calls. When all code is
+//! there, the calls are followed, and what [`Checker::effects`] finds is held against what the program promises. The rules
+//! are in *Purity and needs* in chapter 6 of the specification.
+
+use mosaic_base::diagnostic::Edit;
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::FuncId;
+
+use crate::checker::Checker;
+use crate::decl::{Needed, Owner, Source};
+
+/// Something that code does besides giving its value, or that constants can't do.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Effect {
+    pub kind: EffectKind,
+    pub span: Span,
+}
+
+/// The kinds of [`Effect`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum EffectKind {
+    /// Gives a state a new value.
+    Write(Symbol),
+    /// Tells the parent, or does something with a gesture.
+    Emit(Symbol),
+    /// Calls a function. What that means is known when all code has been checked.
+    Call(FuncId),
+    /// Calls a function value whose type allows effects.
+    Action,
+    /// `await`
+    Wait,
+    /// Starts a task.
+    Start,
+    /// Passes a lambda to a function that runs it before it returns.
+    Closure(FuncId),
+
+    // These aren't effects.
+    /// `print`
+    Print,
+    /// Reads a state, property, service, context or token.
+    Read(Symbol),
+    /// Changes a variable of the function itself.
+    Local,
+}
+
+impl EffectKind {
+    /// Whether it is an effect whatever is called.
+    fn is_certain(self) -> bool {
+        matches!(
+            self,
+            Self::Write(_) | Self::Emit(_) | Self::Action | Self::Wait | Self::Start
+        )
+    }
+
+    /// The function that decides whether this is an effect.
+    fn calls(self) -> Option<FuncId> {
+        match self {
+            Self::Call(func) | Self::Closure(func) => Some(func),
+            _ => None,
+        }
+    }
+}
+
+/// A statement whose value is dropped, and that does nothing if none of these calls does something.
+pub(crate) struct PendingUnused {
+    pub calls: Vec<FuncId>,
+    pub diagnostic: Diagnostic,
+}
+
+/// A function used as a value of a type that promises that it has no effects.
+pub(crate) struct Passed {
+    /// The function or lambda.
+    pub func: FuncId,
+    pub span: Span,
+    /// For a lambda that is an argument of a call which can only use it while it runs: the function that is called.
+    pub directly_to: Option<FuncId>,
+}
+
+/// What a function does, with everything that it calls.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) struct Does {
+    pub effects: bool,
+    pub prints: bool,
+    pub reads: bool,
+}
+
+impl Does {
+    fn add(&mut self, other: Self) -> bool {
+        let before = *self;
+        self.effects |= other.effects;
+        self.prints |= other.prints;
+        self.reads |= other.reads;
+        *self != before
+    }
+
+    /// What one effect does by itself.
+    fn itself(kind: EffectKind) -> Self {
+        Self {
+            effects: kind.is_certain(),
+            prints: kind == EffectKind::Print,
+            reads: matches!(kind, EffectKind::Read(_)),
+        }
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// Whether a call can change states, as far as the head of the function says.
+    pub fn may_change_state(&self, func: FuncId) -> bool {
+        let info = &self.funcs[func];
+        info.needs.is_some() || self.is_of_instance(func)
+    }
+
+    /// Follows the calls of all functions, and reports effects where there must be none.
+    pub fn effects(&mut self) {
+        let does = self.follow_calls();
+        self.hidden_effects(&does);
+        for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
+            self.function_effects(id, &does);
+        }
+        for pending in std::mem::take(&mut self.pending_unused) {
+            let does_something = pending.calls.iter().any(|f| {
+                let does = does[f.0 as usize];
+                does.effects || does.prints
+            });
+            if !does_something {
+                self.report(pending.diagnostic);
+            }
+        }
+        self.does = does;
+    }
+
+    /// What each function does.
+    fn follow_calls(&self) -> Vec<Does> {
+        let count = self.funcs.len();
+        let mut does = vec![Does::default(); count];
+        let mut callers: Vec<Vec<u32>> = vec![Vec::new(); count];
+        let mut todo = Vec::new();
+        for (id, info) in self.funcs.iter_enumerated() {
+            let index = id.0 as usize;
+            does[index] = self.declared(id);
+            // What a trait says about a function holds for every implementation.
+            if !matches!(info.owner, Owner::Trait(_) | Owner::Service(_)) {
+                for effect in &info.effects {
+                    does[index].add(Does::itself(effect.kind));
+                    if let Some(func) = effect.kind.calls() {
+                        callers[func.0 as usize].push(id.0);
+                    }
+                }
+            }
+            if does[index] != Does::default() {
+                todo.push(id.0);
+            }
+        }
+        while let Some(id) = todo.pop() {
+            let mut out = does[id as usize];
+            // An effect that isn't allowed is reported once, in the function that has it.
+            if out.effects && self.must_be_pure(FuncId(id)) {
+                out.effects = false;
+            }
+            for caller in std::mem::take(&mut callers[id as usize]) {
+                if does[caller as usize].add(out) {
+                    todo.push(caller);
+                }
+                callers[id as usize].push(caller);
+            }
+        }
+        does
+    }
+
+    /// What the head of a function says about it, for functions without code to look at.
+    fn declared(&self, id: FuncId) -> Does {
+        let info = &self.funcs[id];
+        let has_code = match info.source {
+            Source::Func(ast) => ast.body.is_some(),
+            Source::Value(_) => true,
+            Source::Intrinsic | Source::None => false,
+        };
+        let needs = info.needs.is_some();
+        match info.owner {
+            Owner::Service(_) => Does {
+                effects: true,
+                prints: false,
+                reads: true,
+            },
+            Owner::Trait(_) => Does {
+                effects: needs,
+                prints: false,
+                reads: needs,
+            },
+            _ if has_code => Does {
+                // Naming a service is enough to keep it out of constants.
+                reads: info.needs.as_ref().is_some_and(|n| !n.is_empty()),
+                ..Does::default()
+            },
+            _ => Does {
+                effects: needs || self.program.funcs[id].is_async && info.def.is_some(),
+                prints: self.lang.print == Some(id),
+                reads: needs,
+            },
+        }
+    }
+
+    /// Whether a function is one that must have no effects because it doesn't say that it has some.
+    fn must_be_pure(&self, id: FuncId) -> bool {
+        let info = &self.funcs[id];
+        matches!(info.owner, Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_))
+            && info.needs.is_none()
+    }
+
+    fn hidden_effects(&mut self, does: &[Does]) {
+        for passed in std::mem::take(&mut self.passed) {
+            if !does[passed.func.0 as usize].effects {
+                continue;
+            }
+            let is_lambda = self.funcs[passed.func].owner == Owner::Made;
+            let mut diagnostic = Diagnostic::error(
+                "effect.hidden",
+                passed.span,
+                if is_lambda {
+                    "this lambda has effects, and the type that is expected here is for functions without".to_string()
+                } else {
+                    format!(
+                        "`{}` has effects, and the type that is expected here is for functions without",
+                        self.func_name(passed.func)
+                    )
+                },
+            );
+            match passed.directly_to {
+                Some(to) if !does[to.0 as usize].effects => continue,
+                Some(to) => {
+                    diagnostic = diagnostic.note(format!(
+                        "`{}` has effects itself, so nobody could tell when those of the lambda happen",
+                        self.func_name(to)
+                    ));
+                }
+                None => {
+                    diagnostic = diagnostic
+                        .note("only the types `(…) -> void` and `async (…) -> T` allow effects");
+                }
+            }
+            if let Some(why) = self.why(passed.func, does) {
+                diagnostic = diagnostic.note(why);
+            }
+            self.report(diagnostic);
+        }
+    }
+
+    /// The chain of calls that leads from a function to an effect: `` `save` calls `store`, which waits ``.
+    pub fn why(&self, func: FuncId, does: &[Does]) -> Option<String> {
+        let mut at = func;
+        let mut out = String::new();
+        for step in 0..4 {
+            let found = self.funcs[at].effects.iter().find(|e| self.is_effect(e, does))?;
+            let subject = match step {
+                0 if self.funcs[at].owner == Owner::Made => "it".to_string(),
+                0 => format!("`{}`", self.func_name(at)),
+                _ => ", which".to_string(),
+            };
+            out.push_str(&subject);
+            out.push(' ');
+            match found.kind {
+                EffectKind::Call(next) => {
+                    out.push_str(&format!("calls `{}`", self.func_name(next)));
+                    if self.funcs[next].effects.is_empty() {
+                        return Some(out);
+                    }
+                    at = next;
+                }
+                EffectKind::Closure(next) => {
+                    out.push_str("runs a lambda");
+                    at = next;
+                }
+                other => {
+                    out.push_str(does_what(other));
+                    return Some(out);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    fn is_effect(&self, effect: &Effect, does: &[Does]) -> bool {
+        let called = effect.kind.calls().is_some_and(|f| {
+            does[f.0 as usize].effects && !self.must_be_pure(f)
+        });
+        effect.kind.is_certain() || called
+    }
+
+    /// Checks the effects of a function against its head.
+    fn function_effects(&mut self, id: FuncId, does: &[Does]) {
+        let info = &self.funcs[id];
+        if info.needs_wrong
+            || !matches!(
+                info.owner,
+                Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_)
+            )
+        {
+            return;
+        }
+        let mut calls = Vec::new();
+        self.each_call(id, &mut calls);
+        if self.missing_needs(id, &calls) {
+            return;
+        }
+        self.unused_needs(id);
+        if !self.must_be_pure(id) {
+            return;
+        }
+        let effects = self.funcs[id].effects.iter();
+        let Some(effect) = effects.copied().find(|e| self.is_effect(e, does)) else {
+            return;
+        };
+        let mut diagnostic = self.not_pure(&effect, does);
+        let info = &self.funcs[id];
+        match (info.owner, info.source) {
+            (Owner::Condition(_), _) => {
+                diagnostic = diagnostic.note("the condition of a refinement type must be pure");
+            }
+            (_, Source::Value(_)) => diagnostic = diagnostic.note("a computed value must be pure"),
+            _ => {
+                let name = self.func_name(id);
+                diagnostic = diagnostic.note(format!(
+                    "functions are pure unless they say otherwise, and `{name}` doesn't"
+                ));
+                if !self.program.funcs[id].inout_self
+                    && !matches!(info.owner, Owner::Extend(e) if self.extends[e].implements.is_some())
+                    && let Some(edit) = self.needs_edit(id, &[])
+                {
+                    diagnostic = diagnostic.fix_edits(
+                        FixStatus::Likely,
+                        format!("Let `{name}` have effects"),
+                        vec![edit],
+                    );
+                }
+            }
+        }
+        self.report(diagnostic);
+    }
+
+    /// An effect in code that must be pure.
+    pub fn not_pure(&self, effect: &Effect, does: &[Does]) -> Diagnostic {
+        let message = match effect.kind {
+            EffectKind::Call(func) => {
+                format!("`{}` has effects, so it can't be called in pure code", self.func_name(func))
+            }
+            EffectKind::Closure(_) => {
+                "this lambda has effects, so it can't run in pure code".to_string()
+            }
+            EffectKind::Write(name) => {
+                format!("this changes `{name}`, which pure code can't do")
+            }
+            other => format!("this {}, which pure code can't do", does_what(other)),
+        };
+        let diagnostic = Diagnostic::error("effect.not_pure", effect.span, message);
+        match effect.kind {
+            EffectKind::Call(func) | EffectKind::Closure(func)
+                if !self.funcs[func].effects.is_empty() =>
+            {
+                match self.why(func, does) {
+                    Some(why) => diagnostic.note(why),
+                    None => diagnostic,
+                }
+            }
+            _ => diagnostic,
+        }
+    }
+
+    /// All calls of a function, with those in its lambdas.
+    fn each_call(&self, id: FuncId, out: &mut Vec<(FuncId, Span)>) {
+        for effect in &self.funcs[id].effects {
+            if let EffectKind::Call(func) = effect.kind {
+                out.push((func, effect.span));
+            }
+        }
+        // Lambdas come after the function that they are in.
+        for inner in &self.funcs[id].closures {
+            self.each_call(*inner, out);
+        }
+    }
+
+    /// Reports calls of functions that need something which this one doesn't have.
+    fn missing_needs(&mut self, id: FuncId, calls: &[(FuncId, Span)]) -> bool {
+        let mut missing: Vec<(Needed, Symbol, Span, FuncId)> = Vec::new();
+        for (func, span) in calls {
+            if matches!(self.funcs[*func].owner, Owner::Service(_)) {
+                continue;
+            }
+            for need in self.funcs[*func].needs.clone().unwrap_or_default() {
+                if need.what == Needed::Error {
+                    continue;
+                }
+                let own = self.funcs[id].needs.as_mut();
+                let own = own.and_then(|n| n.iter_mut().find(|o| o.what == need.what));
+                match own {
+                    Some(own) => own.used = true,
+                    None if missing.iter().any(|m| m.0 == need.what) => {}
+                    None => missing.push((need.what, need.name.name, *span, *func)),
+                }
+            }
+        }
+        let is_code = matches!(self.funcs[id].source, Source::Func(_));
+        let names: Vec<Symbol> = missing.iter().map(|m| m.1).collect();
+        let Some((_, name, span, func)) = missing.first().copied() else {
+            return false;
+        };
+        let what = crate::text::list_of_names(names.iter());
+        let mut diagnostic = Diagnostic::error(
+            "needs.missing",
+            span,
+            format!(
+                "`{}` needs {what}, and `{}` doesn't have {}",
+                self.func_name(func),
+                self.func_name(id),
+                if names.len() == 1 { "it" } else { "them" }
+            ),
+        );
+        let _ = name;
+        if is_code && let Some(edit) = self.needs_edit(id, &names) {
+            diagnostic = diagnostic.fix_edits(
+                FixStatus::Certain,
+                format!("Add {what} to `needs`"),
+                vec![edit],
+            );
+        }
+        self.report(diagnostic);
+        true
+    }
+
+    fn unused_needs(&mut self, id: FuncId) {
+        let info = &self.funcs[id];
+        let Source::Func(ast) = info.source else {
+            return;
+        };
+        // An implementation has the needs that the trait gives it.
+        let is_given = match info.owner {
+            Owner::Extend(e) => self.extends[e].implements.is_some(),
+            Owner::Trait(_) => true,
+            _ => false,
+        };
+        if ast.body.is_none() || is_given {
+            return;
+        }
+        let needs = info.needs.clone().unwrap_or_default();
+        for (i, need) in needs.iter().enumerate().filter(|(_, n)| !n.used) {
+            let name = need.name;
+            let span = match (needs.get(i + 1), i.checked_sub(1).map(|b| &needs[b])) {
+                (Some(next), _) => Span::new(name.span.file, name.span.start, next.name.span.start),
+                (None, Some(before)) => Span::new(name.span.file, before.name.span.end, name.span.end),
+                (None, None) => name.span,
+            };
+            self.report(
+                Diagnostic::warning(
+                    "needs.unused",
+                    name.span,
+                    format!("`{}` doesn't use `{}`", self.func_name(id), name.name),
+                )
+                .fix(FixStatus::Certain, format!("Remove `{}`", name.name), span, ""),
+            );
+        }
+    }
+
+    /// Adds names to the `needs` of a function, or `needs { }` if there are none to add.
+    pub fn needs_edit(&self, id: FuncId, names: &[Symbol]) -> Option<Edit> {
+        let ast = self.funcs[id].source.func()?;
+        let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        let names = names.join(", ");
+        if let Some(span) = ast.needs_span {
+            return Some(match ast.needs.last() {
+                Some(last) => Edit {
+                    span: last.span.at_end(),
+                    text: format!(", {names}"),
+                },
+                None => Edit {
+                    span,
+                    text: format!("needs {{ {names} }}"),
+                },
+            });
+        }
+        let at = match &ast.ret {
+            Some(ret) => ret.span.at_end(),
+            None => self.after_params(ast)?,
+        };
+        let text = if names.is_empty() {
+            " needs { }".to_string()
+        } else {
+            format!(" needs {{ {names} }}")
+        };
+        Some(Edit { span: at, text })
+    }
+
+    /// The place behind the parameters of a function, where its result type would be written.
+    pub fn after_params(&self, ast: &mosaic_syntax::ast::Func) -> Option<Span> {
+        let file = &self.project.sources.file(ast.span.file).text;
+        let from = ast.params.last().map_or(ast.name.span.end, |p| {
+            let ty = p.ty.as_ref().map_or(p.name.span.end, |t| t.span.end);
+            p.default.as_ref().map_or(ty, |d| d.span.end)
+        });
+        let close = file[from as usize..].find(')')?;
+        let at = from + close as u32 + 1;
+        Some(Span::new(ast.span.file, at, at))
+    }
+}
+
+/// What a certain effect does, after `this` or a name.
+pub(crate) fn does_what(kind: EffectKind) -> &'static str {
+    match kind {
+        EffectKind::Write(_) => "changes a state",
+        EffectKind::Emit(_) => "sends an event",
+        EffectKind::Action => "calls a function value that can have effects",
+        EffectKind::Wait => "waits",
+        EffectKind::Start => "starts a task",
+        EffectKind::Print => "prints",
+        EffectKind::Read(_) => "reads something that can change",
+        EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
+        EffectKind::Local => "changes a variable",
+    }
+}

@@ -44,7 +44,10 @@ struct Program {
 }
 
 impl Host for Program {
-    fn event(&mut self, _: &mut Scene, _: NodeId, _: EventId, _: &EventData) -> bool {
+    fn event(&mut self, scene: &mut Scene, node: NodeId, _: EventId, data: &EventData) -> bool {
+        if let EventData::Text(text) = data {
+            scene.set(node, 0, 0, Value::Str(text.clone()));
+        }
         false
     }
     fn arrange(&mut self, _: &mut ArrangeCx<'_>, _: NodeId, _: Size) -> Size {
@@ -433,4 +436,44 @@ fn main() {
         nodes.iter().for_each(|&node| w.scene.remove(node));
         w.frame();
     });
+    typing();
+}
+
+/// A field that is typed into in the middle of its text.
+fn typing() {
+    let paragraph = "Some words that are long enough to wrap in a window, and then a few more. ";
+    for (name, multiline, text) in [
+        ("a field with one line", false, "someone@example.com".into()),
+        ("50 KB of text", true, format!("{}\n", paragraph.repeat(4)).repeat(170)),
+    ] {
+        let mut w = Window::new(1.0);
+        let extent = |v| StyleValue::Const(Value::Extent(v));
+        let style = w.scene.define_style(StyleDef {
+            base: vec![
+                (PropId::Width, extent(Extent::Px(600.0))),
+                (PropId::Height, extent(Extent::Px(if multiline { 700.0 } else { 40.0 }))),
+                (PropId::Value, StyleValue::Slot(0)),
+                (PropId::Multiline, StyleValue::Const(Value::Bool(multiline))),
+            ],
+            rules: vec![],
+        });
+        let field = w.scene.create(NodeKind::TextInput, style);
+        let middle = text.chars().count() / 2;
+        w.scene.set(field, 0, 0, Value::Str(text.as_str().into()));
+        w.scene.listen(field, EventId::Change);
+        w.scene.insert(w.scene.root(), field, None);
+        w.frame();
+        w.scene.focus(Some(field), false);
+        w.scene.select(field, middle, middle);
+        w.frame();
+        measure(&format!("type a letter in {name}"), 200, |n| {
+            let letter = if n % 6 == 5 { " " } else { "e" };
+            w.scene.input(Input::Text(letter.into()), &mut w.program);
+            w.frame();
+        });
+        measure(&format!("the caret blinks in {name}"), 200, |_| {
+            w.now += 600.0;
+            w.frame();
+        });
+    }
 }

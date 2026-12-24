@@ -9,3 +9,4 @@ node_modules/
 /build
 *.vsix
 .mosaic/
+__pycache__/

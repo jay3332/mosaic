@@ -7,7 +7,7 @@ use crate::geometry::When;
 use crate::look::{case, yes};
 use crate::node::{Content, Flags};
 use crate::sheet::Group;
-use crate::{Point, Scene, Size, input};
+use crate::{Point, Scene, Size, access, input, motion};
 
 /// What a `Layer` node has.
 #[derive(Debug)]
@@ -79,6 +79,7 @@ impl Scene {
                 layer.modal = modal;
                 layer.hover_only = hover_only;
                 if changed {
+                    access::changed(self, ix);
                     // Other things may be under the pointer now, too.
                     self.mark_paint(ix, Flags::REPAINT);
                     if has_scrim {
@@ -122,6 +123,8 @@ impl Scene {
             // Layers around this one come before it, so they are open or not already.
             let open =
                 input::layer_is_open(self, ix) && self.geometry().is_there(parent, When::Now);
+            let open = motion::layer_stays_open(self, ix, open);
+            let node = &self.nodes[ix];
             let Some(layer) = node.layer() else { continue };
             if !open && !layer.open {
                 continue;

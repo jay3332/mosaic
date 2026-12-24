@@ -1,0 +1,494 @@
+//! Finding members of types.
+
+use std::rc::Rc;
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{EnumId, FuncId, GenericParam, StructId, TraitId, Ty, TyId, TypeTable};
+use mosaic_syntax::ast::Ident;
+
+use crate::checker::Checker;
+use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
+use crate::syms::sym;
+use crate::text::similar;
+
+/// Where code stands, as far as types and members are concerned.
+#[derive(Clone)]
+pub(crate) struct Env {
+    pub module: ModuleId,
+    /// Type parameters around the code, whose bounds say what they can do.
+    pub generics: Rc<[GenericParam]>,
+    /// In a trait, that trait: `Self` has its functions.
+    pub this_trait: Option<TraitId>,
+}
+
+impl Env {
+    pub fn module(module: ModuleId) -> Self {
+        Self {
+            module,
+            generics: Rc::from([]),
+            this_trait: None,
+        }
+    }
+}
+
+/// A member that a name can mean.
+#[derive(Clone, Debug)]
+pub(crate) enum Candidate {
+    Member {
+        id: MemberId,
+        /// What the type parameters of its block are, as far as the type says.
+        args: Vec<Option<TyId>>,
+        /// The type it was found for: `T`, or a base of it.
+        on: TyId,
+    },
+    /// A function of a trait that the type has.
+    Trait {
+        of: TraitId,
+        args: Vec<TyId>,
+        method: u32,
+        on: TyId,
+    },
+    /// `value.with(…)`
+    With(StructId, TyId),
+    /// `E.cases`
+    AllCases(EnumId),
+    /// `value.name`
+    CaseName(EnumId, TyId),
+}
+
+/// The type that a type member is looked up in.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TypeOrName {
+    Type(TyId),
+    /// The name of a type with type parameters, without arguments: `Set` in `Set.from(xs)`.
+    Name(TypeDef),
+}
+
+impl<'a> Checker<'a> {
+    pub fn is_visible(&self, seen: Visibility, from: ModuleId) -> bool {
+        match seen {
+            Visibility::Everywhere => true,
+            Visibility::Package(package) => self.modules[from].package == package,
+            Visibility::Module(module) => module == from,
+        }
+    }
+
+    /// A function of the library for values of a type, by its name.
+    pub fn func_named(&self, ty: TyId, name: &str) -> Option<FuncId> {
+        let found = self.by_name.get(&(self.head(ty)?, Symbol::new(name)))?;
+        found.iter().find_map(|m| match self.members[*m].kind {
+            MemberKind::Func(func) | MemberKind::Mutating(func) if self.is_std_func(func) => Some(func),
+            _ => None,
+        })
+    }
+
+    /// Whether an enum has no payloads, so that it has `all` and `name`.
+    pub fn is_plain_enum(&self, id: EnumId) -> bool {
+        let cases = &self.program.enums[id].cases;
+        cases.iter().all(|c| c.payload.is_empty())
+    }
+
+    /// Members for values, as in `e.name`. Several only if they are functions of the same name.
+    pub fn value_members(&mut self, ty: TyId, name: Symbol, env: &Env) -> Vec<Candidate> {
+        let mut ty = ty;
+        loop {
+            let found = self.members_on(ty, name, true, env);
+            if !found.is_empty() {
+                return found;
+            }
+            ty = match self.kind(ty) {
+                Ty::Refined(id) => self.program.refined[*id].base,
+                _ if ty == TypeTable::RATIO => TypeTable::FLOAT,
+                _ => return found,
+            };
+        }
+    }
+
+    fn members_on(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Vec<Candidate> {
+        match *self.kind(ty) {
+            Ty::Struct(id, _) if values && name == sym().with => {
+                return vec![Candidate::With(id, ty)];
+            }
+            Ty::Enum(id, _) if values && name == sym().name && self.is_plain_enum(id) => {
+                return vec![Candidate::CaseName(id, ty)];
+            }
+            Ty::Enum(id, _) if !values && name == sym().cases && self.is_plain_enum(id) => {
+                return vec![Candidate::AllCases(id)];
+            }
+            _ => {}
+        }
+        let mut found = Vec::new();
+        if let Some(head) = self.head(ty) {
+            for id in self.by_name.get(&(head, name)).cloned().unwrap_or_default() {
+                let member = self.members[id];
+                if member.kind.is_for_values() != values {
+                    continue;
+                }
+                if let Ok(args) = self.applies(&member, Some(ty), env) {
+                    found.push(Candidate::Member { id, args, on: ty });
+                }
+            }
+            self.keep_most_specific(&mut found);
+        }
+        if found.is_empty() {
+            found = self.trait_members(ty, name, values, env);
+        }
+        found
+    }
+
+    /// Of `extend List<string>` and `extend<T> List<T>`, the first one is meant for a `List<string>`.
+    fn keep_most_specific(&self, found: &mut Vec<Candidate>) {
+        if found.len() < 2 {
+            return;
+        }
+        let params = |c: &Candidate| match c {
+            Candidate::Member { args, .. } => args.len(),
+            _ => 0,
+        };
+        // Blocks for the same types, with other bounds, give functions that the arguments tell apart.
+        let least = found.iter().map(params).min().unwrap_or(0);
+        found.retain(|c| params(c) == least);
+    }
+
+    /// Whether a member can be used on a type in some code: gives what the type parameters of its block are.
+    fn applies(
+        &mut self,
+        member: &Member,
+        ty: Option<TyId>,
+        env: &Env,
+    ) -> Result<Vec<Option<TyId>>, Unfit> {
+        let extend = &self.extends[member.of];
+        if !self.is_visible(extend.seen, env.module) {
+            return Err(Unfit::Hidden);
+        }
+        let mut args = vec![None; extend.generics.len()];
+        let Some(ty) = ty else {
+            return Ok(args);
+        };
+        if !self.unify(extend.ty, ty, &mut args) {
+            return Err(Unfit::OtherArguments);
+        }
+        if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
+            return Ok(args);
+        }
+        let bounds: Vec<_> = extend.generics.iter().map(|g| g.bounds.clone()).collect();
+        let known: Vec<TyId> = args.iter().map(|a| a.unwrap_or(TypeTable::ERROR)).collect();
+        for (arg, bounds) in known.iter().zip(&bounds) {
+            for (of, trait_args) in bounds {
+                let trait_args = self.subst_all(trait_args, &known, None);
+                if !self.implements(*arg, *of, &trait_args, env) {
+                    return Err(Unfit::Bound(*arg, *of));
+                }
+            }
+        }
+        Ok(args)
+    }
+
+    /// Functions that a type has from a trait: by the bounds of a type parameter, by a default, or built in.
+    fn trait_members(
+        &mut self,
+        ty: TyId,
+        name: Symbol,
+        values: bool,
+        env: &Env,
+    ) -> Vec<Candidate> {
+        let mut found = Vec::new();
+        for (of, method) in self.trait_methods.get(&name).cloned().unwrap_or_default() {
+            let func = self.program.traits[of].methods[method as usize];
+            if self.sig(func).this.is_some() != values {
+                continue;
+            }
+            for args in self.trait_args(ty, of, env) {
+                found.push(Candidate::Trait {
+                    of,
+                    args,
+                    method,
+                    on: ty,
+                });
+            }
+        }
+        found
+    }
+
+    /// The type arguments with which a type has a trait: none if it doesn't have it.
+    fn trait_args(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
+        match *self.kind(ty) {
+            Ty::Param(i, _) => {
+                let bounds = env.generics.get(i as usize).map(|g| &g.bounds[..]);
+                let bounds = bounds.unwrap_or_default().iter();
+                return bounds
+                    .filter(|(id, _)| *id == of)
+                    .map(|(_, args)| args.clone())
+                    .collect();
+            }
+            Ty::SelfTy => {
+                if env.this_trait != Some(of) {
+                    return Vec::new();
+                }
+                let own = crate::types::params_of(&self.program.traits[of].generics);
+                return vec![own.into_iter().map(|t| self.ty(t)).collect()];
+            }
+            Ty::Error | Ty::Never => return Vec::new(),
+            _ => {}
+        }
+        if self.program.traits[of].generics.is_empty() {
+            return if self.implements(ty, of, &[], env) {
+                vec![Vec::new()]
+            } else {
+                Vec::new()
+            };
+        }
+        let mut all = Vec::new();
+        for index in self.impls.get(&of).cloned().unwrap_or_default() {
+            let implementation = &self.program.impls[index as usize];
+            let mut found = vec![None; implementation.generics.len()];
+            if self.unify(implementation.ty, ty, &mut found)
+                && let Some(params) = found.into_iter().collect::<Option<Vec<_>>>()
+            {
+                let args = implementation.args.clone();
+                all.push(self.subst_all(&args, &params, None));
+            }
+        }
+        all
+    }
+
+    /// Members of the type itself, as in `T.name`.
+    pub fn type_members(&mut self, of: TypeOrName, name: Symbol, env: &Env) -> Vec<Candidate> {
+        let mut ty = match of {
+            TypeOrName::Type(ty) => ty,
+            TypeOrName::Name(def) => return self.members_of_name(def, name, env),
+        };
+        loop {
+            let found = self.members_on(ty, name, false, env);
+            if !found.is_empty() {
+                return found;
+            }
+            ty = match self.kind(ty) {
+                Ty::Refined(id) => self.program.refined[*id].base,
+                _ => return found,
+            };
+        }
+    }
+
+    fn members_of_name(&mut self, def: TypeDef, name: Symbol, env: &Env) -> Vec<Candidate> {
+        let Some(head) = self.head_of_name(def) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for id in self.by_name.get(&(head, name)).cloned().unwrap_or_default() {
+            let member = self.members[id];
+            if !member.kind.is_for_values()
+                && let Ok(args) = self.applies(&member, None, env)
+            {
+                let on = self.extends[member.of].ty;
+                found.push(Candidate::Member { id, args, on });
+            }
+        }
+        found
+    }
+
+    /// The head that a name without type arguments stands for.
+    pub fn head_of_name(&mut self, def: TypeDef) -> Option<Head> {
+        Some(match def {
+            TypeDef::Struct(id) => Head::Struct(id),
+            TypeDef::Enum(id) => Head::Enum(id),
+            TypeDef::Opaque(id) => Head::Opaque(id),
+            TypeDef::List => Head::List,
+            TypeDef::Map => Head::Map,
+            TypeDef::Set => Head::Set,
+            TypeDef::Plain(ty) => return self.head(ty),
+            TypeDef::Alias(id) => {
+                let (_, ty) = self.alias(id);
+                return self.head(ty);
+            }
+        })
+    }
+
+    // Messages
+
+    /// Reports that there is no such member, with the best help there is.
+    pub fn unknown_member(&mut self, ty: TyId, name: Ident, values: bool, env: &Env) {
+        if self.has_error(ty) || name.name == Symbol::EMPTY {
+            return;
+        }
+        let shown = self.show(ty);
+        // Below a `?`?
+        if let Ty::Optional(_) = self.kind(ty) {
+            let below = self.below_optionals(ty);
+            if values && !self.value_members(below, name.name, env).is_empty() {
+                self.report(
+                    Diagnostic::error(
+                        "type.optional",
+                        name.span,
+                        format!("this is a `{shown}`, which can be `none` and then has no `{}`", name.name),
+                    )
+                    .note(format!(
+                        "`?.{0}` gives `none` in that case; `if let` or `??` say what else to do",
+                        name.name
+                    ))
+                    .fix(
+                        FixStatus::Likely,
+                        format!("Use `?.{}`", name.name),
+                        self.dot_before(name),
+                        "?.",
+                    ),
+                );
+                return;
+            }
+        }
+        let mut diagnostic = Diagnostic::error(
+            "type.unknown_member",
+            name.span,
+            format!("`{shown}` has no member `{}`", name.name),
+        );
+        // In the other group?
+        let others = self.members_in_group(ty, name.name, !values, env);
+        if let Some(first) = others.first() {
+            let what = match first {
+                Candidate::Member { id, .. } => self.members[*id].kind.what(),
+                _ => "a function",
+            };
+            let message = if values {
+                format!("`{}` is {what} of the type, and is written `{shown}.{}`", name.name, name.name)
+            } else {
+                format!("`{}` is {what} of values, and `{shown}` is the type", name.name)
+            };
+            self.report(Diagnostic::error("type.unknown_member", name.span, message));
+            return;
+        }
+        if let Some(reason) = self.why_unfit(ty, name.name, values, env) {
+            diagnostic = diagnostic.note(reason);
+            self.report(diagnostic);
+            return;
+        }
+        let names = self.member_names(ty, values, env);
+        let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                format!("Use `{better}`"),
+                name.span,
+                better,
+            );
+        } else if names.is_empty() {
+            diagnostic = diagnostic.note(match self.kind(ty) {
+                Ty::Param(_, p) => {
+                    format!("nothing is known about `{p}`, except what a bound says: `{p}: Comparable`")
+                }
+                _ => format!("`{shown}` has no members{}", if values { "" } else { " of the type itself" }),
+            });
+        }
+        self.report(diagnostic);
+    }
+
+    fn members_in_group(
+        &mut self,
+        ty: TyId,
+        name: Symbol,
+        values: bool,
+        env: &Env,
+    ) -> Vec<Candidate> {
+        if values {
+            self.value_members(ty, name, env)
+        } else {
+            self.type_members(TypeOrName::Type(ty), name, env)
+        }
+    }
+
+    /// The `.` or `?.` before a member.
+    pub fn dot_before(&self, name: Ident) -> Span {
+        let text = &self.project.sources.file(name.span.file).text;
+        let before = &text[..name.span.start as usize];
+        let start = before.rfind('.').unwrap_or(before.len());
+        Span::new(name.span.file, start as u32, name.span.start)
+    }
+
+    /// Why a member that exists can't be used on this type here.
+    fn why_unfit(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Option<String> {
+        let mut ty = ty;
+        loop {
+            if let Some(head) = self.head(ty) {
+                for id in self.by_name.get(&(head, name)).cloned().unwrap_or_default() {
+                    let member = self.members[id];
+                    if member.kind.is_for_values() != values {
+                        continue;
+                    }
+                    let extend = &self.extends[member.of];
+                    let (on, module) = (extend.ty, extend.module);
+                    match self.applies(&member, Some(ty), env) {
+                        Err(Unfit::Bound(arg, of)) => {
+                            let arg = self.show(arg);
+                            let of = self.program.traits[of].name;
+                            return Some(format!("it needs `{arg}` to have the trait `{of}`"));
+                        }
+                        Err(Unfit::OtherArguments) => {
+                            return Some(format!("only `{}` has it", self.show(on)));
+                        }
+                        Err(Unfit::Hidden) => {
+                            let path = &self.modules[module].path;
+                            return Some(format!("the module `{path}` adds it, only for itself; `export extend` shares it"));
+                        }
+                        Ok(_) => {}
+                    }
+                }
+            }
+            match self.kind(ty) {
+                Ty::Refined(id) => ty = self.program.refined[*id].base,
+                _ => return None,
+            }
+        }
+    }
+
+    /// Every name that could stand after the dot, for suggestions and completion.
+    pub fn member_names(&mut self, ty: TyId, values: bool, env: &Env) -> Vec<Symbol> {
+        let mut names = Vec::new();
+        let mut at = ty;
+        loop {
+            if let Some(head) = self.head(at) {
+                for id in self.by_head.get(&head).cloned().unwrap_or_default() {
+                    let member = self.members[id];
+                    if member.kind.is_for_values() == values
+                        && self.applies(&member, Some(at), env).is_ok()
+                    {
+                        names.push(member.name);
+                    }
+                }
+            }
+            match *self.kind(at) {
+                Ty::Struct(..) if values => names.push(sym().with),
+                Ty::Enum(id, _) if self.is_plain_enum(id) => {
+                    names.push(if values { sym().name } else { sym().cases });
+                }
+                Ty::Param(i, _) => {
+                    let bounds = env.generics.get(i as usize).map(|g| g.bounds.clone());
+                    for (of, _) in bounds.unwrap_or_default() {
+                        for func in self.program.traits[of].methods.clone() {
+                            let sig = self.sig(func);
+                            if sig.this.is_some() == values {
+                                names.push(sig.name);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            at = match self.kind(at) {
+                Ty::Refined(id) => self.program.refined[*id].base,
+                _ if at == TypeTable::RATIO && values => TypeTable::FLOAT,
+                _ => break,
+            };
+        }
+        names.sort_unstable_by_key(|n| n.as_str());
+        names.dedup();
+        names
+    }
+}
+
+/// Why a member isn't for a type.
+enum Unfit {
+    Hidden,
+    /// It is for other type arguments: `extend List<string>`.
+    OtherArguments,
+    /// This type argument lacks a trait.
+    Bound(TyId, TraitId),
+}

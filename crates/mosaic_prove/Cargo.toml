@@ -1,0 +1,21 @@
+[package]
+name = "mosaic_prove"
+description = "Proves what a Mosaic program says about itself, or finds an example where it is wrong"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_abi.workspace = true
+mosaic_base.workspace = true
+mosaic_ir.workspace = true
+mosaic_layout.workspace = true
+mosaic_solver.workspace = true
+
+[dev-dependencies]
+mosaic_syntax.workspace = true
+
+[lints]
+workspace = true

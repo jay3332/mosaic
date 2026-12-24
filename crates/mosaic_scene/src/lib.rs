@@ -82,6 +82,10 @@ mod theme;
 mod tree;
 mod value;
 
+pub use access::{
+    AccessActions, AccessField, AccessNode, AccessRange, AccessRun, AccessText, AccessTree,
+    AccessUpdate,
+};
 pub use canvas::{Canvas, Rect, Stroke};
 pub use event::*;
 pub use host::{ArrangeCx, Frame, Host, Move};

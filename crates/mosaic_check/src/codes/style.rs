@@ -1,0 +1,296 @@
+//! `token`, `theme`, `template`, `style`, `asset` and `text`.
+
+use super::{Entry, error, warning};
+
+pub const ENTRIES: &[Entry] = &[
+    warning(
+        "asset.font",
+        "The font may be missing",
+        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the package, or use one that is always there, such as `system`.",
+        r#"
+theme Office {
+  font { title = Font(family: "Garamont", size: 28px, line: 34px) }
+}
+"#,
+        r#"
+theme Office {
+  font { title = Font(family: "system", size: 28px, line: 34px) }
+}
+"#,
+    ),
+    error(
+        "style.condition",
+        "This is only known in a `when`",
+        "Whether the pointer is over a view, or the view is pressed or has the focus, is only known to the rules of its look: `when hovered { set background = color.hover }`. For anything else, listen to the event and keep a state.",
+        r#"
+component Save {
+  event save()
+  Button(on click => save(), opacity: if hovered { 80% } else { 100% }) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  Button(on click => save(), when hovered { set opacity = 80% }) { "Save" }
+}
+"#,
+    ),
+    warning(
+        "style.literal",
+        "A fixed value where the theme has one",
+        "Colors, space, fonts, radii, shadows and motion come from the theme, so that everything fits together and can be changed in one place. Take the token that comes closest. If the value is meant exactly so, write `raw` in front.",
+        r#"
+component Note {
+  Text("Hi", pad: 13px)
+}
+"#,
+        r#"
+component Note {
+  Column { Text("Hi", pad: space.md)  Text("Hi", pad: raw 13px) }
+}
+"#,
+    ),
+    error(
+        "style.rule_property",
+        "The pointer can only change the look",
+        "A rule about `hovered`, `pressed`, `focused` and the like changes arguments that every view has. It can't change a property of the component, because the code of the component would then depend on the pointer.",
+        r#"
+component Save {
+  event save()
+  Button(on click => save(), when hovered { set busy = true }) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  Button(on click => save(), when hovered { set opacity = 80% }) { "Save" }
+}
+"#,
+    ),
+    error(
+        "template.cycle",
+        "The template uses itself",
+        "A template takes over the settings of those that it uses, so it can't use itself, directly or through others.",
+        r#"
+template Calm for Button {
+  use Quiet
+}
+
+template Quiet for Button {
+  use Calm
+  set opacity = 80%
+}
+"#,
+        r#"
+template Calm for Button {
+  use Quiet
+}
+
+template Quiet for Button {
+  set opacity = 80%
+}
+"#,
+    ),
+    error(
+        "template.duplicate",
+        "Two templates have the same name",
+        "Templates for different components may share a name, but not those for the same one.",
+        r#"
+template Calm for Button { set opacity = 80% }
+template Calm for Button { set background = color.surface }
+"#,
+        r#"
+template Calm for Button {
+  set opacity = 80%
+  set background = color.surface
+}
+"#,
+    ),
+    error(
+        "template.property",
+        "The component has no such property",
+        "`set` changes a property of the component that the template is for, or an argument that every view has, and the value has its type.",
+        r#"
+template Calm for Button {
+  set colour = color.text_muted
+}
+"#,
+        r#"
+template Calm for Button {
+  set color = color.text_muted
+}
+"#,
+    ),
+    error(
+        "template.unknown",
+        "There is no such template for this component",
+        "`use` names a template for this component or for `View`, or a gesture. A template for another component doesn't count.",
+        r#"
+template Calm for Button { set opacity = 80% }
+
+component Note {
+  Text("Hi", use Calm)
+}
+"#,
+        r#"
+template Calm for View { set opacity = 80% }
+
+component Note {
+  Text("Hi", use Calm)
+}
+"#,
+    ),
+    error(
+        "text.children",
+        "This can't stand in a `Text`",
+        "A `Text` holds strings and `Span`s, which flow together as one text. A `Span` stands nowhere else. To put a picture next to a text, use a `Row`.",
+        r#"
+component Saved {
+  Text { Icon(.check)  "Saved" }
+}
+"#,
+        r#"
+component Saved {
+  Row(gap: space.sm) { Icon(.check)  Text("Saved") }
+}
+"#,
+    ),
+    error(
+        "theme.contrast",
+        "The text is hard to read",
+        "A color named `on_x` is for text on `x`, and the `text` colors are for text on the surfaces. Each pair needs enough contrast to be read by nearly everyone: 4.5 to 1. The message names the nearest color that has enough.",
+        r#"
+theme Sun {
+  color {
+    accent = #ffd84d
+    on_accent = #ffffff
+  }
+}
+"#,
+        r#"
+theme Sun {
+  color {
+    accent = #ffd84d
+    on_accent = #3d2f00
+  }
+}
+"#,
+    ),
+    error(
+        "theme.cycle",
+        "The token needs its own value",
+        "Tokens may be made from others in any order, but not in a circle. The message shows the way around.",
+        r#"
+theme Wide {
+  space {
+    md = space.lg * 0.5
+    lg = space.md * 2
+  }
+}
+
+component Note { Text("Hi", pad: space.md, theme: Wide) }
+"#,
+        r#"
+theme Wide {
+  space {
+    md = 16px
+    lg = space.md * 2
+  }
+}
+
+component Note { Text("Hi", pad: space.md, theme: Wide) }
+"#,
+    ),
+    error(
+        "theme.duplicate_token",
+        "The token gets two values",
+        "A theme gives every token one value. Another value for the dark form is an `if look.dark { … } else { … }`, or stands in a theme that extends this one.",
+        r#"
+theme Wide {
+  space {
+    md = 16px
+    md = 20px
+  }
+}
+"#,
+        r#"
+theme Wide {
+  space { md = 20px }
+}
+"#,
+    ),
+    error(
+        "theme.missing_token",
+        "A theme lacks a token that is used",
+        "The library's themes know the tokens of the library. A token of your own needs a value in every theme that the program uses. Extend the theme that has it, or name that theme in the `app`.",
+        r#"
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  window Main(title: "Mosaic") { Logo() }
+}
+"#,
+        r#"
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Logo() }
+}
+"#,
+    ),
+    error(
+        "theme.pair",
+        "There is no color for what this stands on",
+        "A color named `on_x` is for text on the color `x`, so `x` has to be there. Add it, or give the color another name.",
+        r#"
+theme Sea {
+  color { on_brand = #ffffff }
+}
+"#,
+        r#"
+theme Sea {
+  color {
+    brand = #0a5f7a
+    on_brand = #ffffff
+  }
+}
+"#,
+    ),
+    error(
+        "token.no_theme",
+        "There is no theme here",
+        "The value of a token depends on where a view stands, because themes can change on the way. Constants and services stand nowhere. Read the token in the component.",
+        r#"
+service marks {
+  func tint(urgent: bool) -> Color = if urgent { color.danger } else { color.text }
+}
+"#,
+        r#"
+func tint(urgent: bool) -> Color = if urgent { color.danger } else { color.text }
+"#,
+    ),
+    error(
+        "token.unknown",
+        "The theme has no such token",
+        "The group has no token with this name. The message suggests one that is close. To add one, give it a value in your theme.",
+        r#"
+component Note {
+  Text("Hi", color: color.text_mutted)
+}
+"#,
+        r#"
+component Note {
+  Text("Hi", color: color.text_muted)
+}
+"#,
+    ),
+];

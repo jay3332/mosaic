@@ -3,10 +3,13 @@
 //! [`World`] is a window with its pixels, brought up to date the way real windows are: moved and painted only where a
 //! frame says so. [`Spec`] describes views.
 
+mod access;
 mod frames;
 mod hooks;
+mod input;
 mod layers;
 mod lists;
+mod motion;
 mod pictures;
 mod random;
 mod scrolling;
@@ -56,6 +59,8 @@ pub(crate) struct Fake {
     pub arrange: Option<OnArrange>,
     pub images: HashMap<u32, Picture>,
     pub wake: Option<f64>,
+    /// Views whose handlers use every key.
+    pub uses: Vec<NodeId>,
 }
 
 impl Fake {
@@ -71,7 +76,7 @@ impl Host for Fake {
             f(scene, node, event, data);
             self.event = Some(f);
         }
-        false
+        event == EventId::Key && self.uses.contains(&node)
     }
 
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size {

@@ -1,0 +1,487 @@
+//! Places: what can be assigned to, and what mutating functions can be called on.
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{
+    Conversion, Expr, ExprKind, Place, PlaceRoot, PlaceStep, Stmt, StmtKind, Ty, TyId,
+    TypeTable,
+};
+use mosaic_syntax::ast;
+
+use super::instance::{Change, InstanceKind};
+use super::members::Object;
+use super::{Body, VarId, VarKind};
+use crate::effects::EffectKind;
+
+/// What a place is needed for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Use {
+    /// `place = e`
+    Assign,
+    /// `place += e`
+    Change,
+    /// `place.name(…)`, for a mutating function with this name.
+    Mutate(Symbol),
+}
+
+impl<'a> Body<'_, 'a> {
+    /// `target = value`, `target += value`
+    pub(super) fn assign(
+        &mut self,
+        target: &'a ast::Expr,
+        op: Option<ast::BinaryOp>,
+        value: &'a ast::Expr,
+        span: Span,
+    ) -> Vec<Stmt> {
+        let how = if op.is_some() { Use::Change } else { Use::Assign };
+        let mut read = self.expr(target, None);
+        if read.ty == TypeTable::ERROR {
+            self.expr(value, Some(TypeTable::ERROR));
+            return Vec::new();
+        }
+        if let Some(op) = op
+            && matches!(&read.kind, ExprKind::Call(func, ..) if Some(*func) == self.c.lang.map_get)
+        {
+            self.expr(value, None);
+            self.change_entry(target, op, value, read.ty, span);
+            return Vec::new();
+        }
+        let mut before = Vec::new();
+        let is_number = matches!(
+            self.c.kind(read.ty),
+            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_)
+        );
+        if op.is_some() && !is_number {
+            // The place is read by the value, which is then assigned, so its positions must be evaluated first.
+            self.name_positions(&mut read, &mut before);
+        }
+        let place = self.place(read.clone(), Object::Written(target), how);
+        let value = match op {
+            None => {
+                let ty = place.as_ref().map_or(read.ty, |p| p.ty);
+                self.check(value, ty)
+            }
+            Some(op) => {
+                let whole = self.binary_with(op, read.clone(), target, value, span);
+                self.convert(whole, read.ty, span)
+            }
+        };
+        let Some(place) = place else {
+            return Vec::new();
+        };
+        self.wrote(&place, target.span);
+        self.assigned_part(&place, &read, &value);
+        let kind = match value.kind {
+            ExprKind::Binary(op, _, right) if how == Use::Change && is_number => {
+                StmtKind::AssignOp(op, place, *right)
+            }
+            _ => StmtKind::Assign(place, value),
+        };
+        before.push(Stmt { kind, span });
+        before
+    }
+
+    /// Reports `map[key] += value`.
+    fn change_entry(
+        &mut self,
+        target: &'a ast::Expr,
+        op: ast::BinaryOp,
+        value: &'a ast::Expr,
+        found: TyId,
+        span: Span,
+    ) {
+        let mut diagnostic = Diagnostic::error(
+            "assign.map_entry",
+            target.span,
+            "an entry of a map can't be changed with an operator, because it may be missing",
+        );
+        let first = match *self.c.kind(found) {
+            Ty::Optional(item) => match self.c.kind(item) {
+                Ty::Int(_) => Some("0"),
+                Ty::Float | Ty::Float32 => Some("0.0"),
+                Ty::Str => Some("\"\""),
+                Ty::Dim(mosaic_ir::Dim::Px) => Some("0px"),
+                _ => None,
+            },
+            _ => None,
+        };
+        let place = self.c.text(target.span);
+        match first {
+            Some(first) => {
+                let value = match &value.kind {
+                    ast::ExprKind::Binary(..) | ast::ExprKind::If(_) | ast::ExprKind::Match(_) => {
+                        format!("({})", self.c.text(value.span))
+                    }
+                    _ => self.c.text(value.span).to_string(),
+                };
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    format!("Start with `{first}` when there is no entry"),
+                    span,
+                    format!("{place} = ({place} ?? {first}) {} {value}", op.text()),
+                );
+            }
+            None => {
+                diagnostic = diagnostic.note(format!(
+                    "say what counts then: `{place} = ({place} ?? …) {} …`",
+                    op.text()
+                ));
+            }
+        }
+        self.report(diagnostic);
+    }
+
+    /// Evaluates the positions in the path of a place now.
+    fn name_positions(&mut self, read: &mut Expr, before: &mut Vec<Stmt>) {
+        match &mut read.kind {
+            ExprKind::Field(of, _) | ExprKind::Convert(_, of) => self.name_positions(of, before),
+            ExprKind::Call(func, _, values) if Some(*func) == self.c.lang.list_at => {
+                if let [list, index] = &mut values[..] {
+                    self.name_positions(list, before);
+                    let value = std::mem::replace(
+                        index,
+                        Expr::new(ExprKind::Error, TypeTable::INT, index.span),
+                    );
+                    *index = self.name_value(value, before);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Notes that a place gets another value.
+    pub(super) fn wrote(&mut self, place: &Place, span: Span) {
+        match place.root {
+            PlaceRoot::Local(local) => {
+                let var = self.frame().vars[local.0 as usize];
+                self.frame().effects.push(crate::effects::Effect {
+                    kind: EffectKind::Local,
+                    span,
+                });
+                if let Some(var) = var {
+                    self.stale(var, span);
+                }
+            }
+            PlaceRoot::Cell(cell) => {
+                let name = self.cell_name(cell);
+                self.effect(EffectKind::Write(name), span);
+            }
+        }
+    }
+
+    fn cell_name(&self, cell: mosaic_ir::CellId) -> Symbol {
+        let members = self.instance.iter().flat_map(|i| &i.members);
+        let mut cells = members.filter(|(_, m)| {
+            matches!(m.kind, InstanceKind::Cell(id, ..) if id == cell)
+        });
+        cells.next().map_or(Symbol::EMPTY, |(name, _)| *name)
+    }
+
+    /// Warns about lambdas before this assignment that keep the old value.
+    fn stale(&mut self, var: VarId, span: Span) {
+        let variable = &mut self.vars[var];
+        let name = variable.name;
+        for mention in std::mem::take(&mut variable.mentions) {
+            self.report(
+                Diagnostic::warning(
+                    "lambda.stale",
+                    mention,
+                    format!("this lambda keeps the value that `{name}` has now"),
+                )
+                .label(span, format!("`{name}` gets another value here, which the lambda doesn't see")),
+            );
+        }
+    }
+
+    /// After a mutating call.
+    pub(super) fn changed(&mut self, place: &Place, span: Span) {
+        self.wrote(place, span);
+        self.assigned(place, None);
+    }
+
+    /// Finds the place that an expression reads, or reports why it isn't one.
+    pub(super) fn place(&mut self, read: Expr, at: Object<'a>, how: Use) -> Option<Place> {
+        let ty = read.ty;
+        if self.c.has_error(ty) {
+            return None;
+        }
+        let span = match at {
+            Object::Written(e) => e.span,
+            Object::SelfValue(_) => read.span,
+        };
+        let mut path = Vec::new();
+        let mut of_entry = ty;
+        let root = self.steps_to(read, span, how, true, &mut path, &mut of_entry)?;
+        path.reverse();
+        Some(Place {
+            root,
+            path,
+            ty: of_entry,
+        })
+    }
+
+    /// Adds the steps of a place from the last to the first, and gives the variable.
+    fn steps_to(
+        &mut self,
+        read: Expr,
+        whole: Span,
+        how: Use,
+        is_last: bool,
+        path: &mut Vec<PlaceStep>,
+        ty: &mut TyId,
+    ) -> Option<PlaceRoot> {
+        let span = read.span;
+        match read.kind {
+            ExprKind::Local(local) => {
+                let Some(var) = self.frame().vars[local.0 as usize] else {
+                    self.not_a_place(whole, how, "the result of an expression");
+                    return None;
+                };
+                self.writable(var, whole, how).then_some(PlaceRoot::Local(local))
+            }
+            ExprKind::Cell(cell) => {
+                let instance = self.instance.clone();
+                let change = instance.iter().flat_map(|i| i.members.values()).find_map(|m| {
+                    match m.kind {
+                        InstanceKind::Cell(id, _, change) if id == cell => Some(change),
+                        _ => None,
+                    }
+                });
+                if change == Some(Change::Assigned) {
+                    return Some(PlaceRoot::Cell(cell));
+                }
+                let name = self.cell_name(cell);
+                self.not_a_place(
+                    whole,
+                    how,
+                    &format!("`{name}`, which isn't a `state`"),
+                );
+                None
+            }
+            ExprKind::Field(of, i) => {
+                path.push(PlaceStep::Field(i));
+                self.steps_to(*of, whole, how, false, path, ty)
+            }
+            ExprKind::Call(func, args, mut values) if Some(func) == self.c.lang.list_at => {
+                let index = values.pop()?;
+                let list = values.pop()?;
+                let _ = args;
+                path.push(PlaceStep::Index(index));
+                self.steps_to(list, whole, how, false, path, ty)
+            }
+            ExprKind::Call(func, args, mut values) if Some(func) == self.c.lang.map_get => {
+                if !is_last || how != Use::Assign {
+                    self.map_entry(span, whole, how);
+                    return None;
+                }
+                let key = values.pop()?;
+                let map = values.pop()?;
+                path.push(PlaceStep::Key(key));
+                *ty = args[1];
+                self.steps_to(map, whole, how, false, path, ty)
+            }
+            ExprKind::Convert(Conversion::Refine, of) => {
+                let shown = self.show(of.ty);
+                self.report(
+                    Diagnostic::error(
+                        "assign.refined",
+                        whole,
+                        format!("a part of a `{shown}` can't change alone, because its condition is about the whole value"),
+                    )
+                    .note("give the whole a new value, as in `range = range.with(end: 5)`"),
+                );
+                None
+            }
+            ExprKind::Convert(Conversion::Retag, _) => {
+                self.not_a_place(whole, how, "a part of a number");
+                None
+            }
+            ExprKind::Global(_) => {
+                self.not_a_place(whole, how, "a constant");
+                None
+            }
+            ExprKind::ServiceCell(..) => {
+                self.not_a_place(whole, how, "a value of a service, which only the service changes");
+                None
+            }
+            ExprKind::Error => None,
+            ExprKind::Call(func, ..) => {
+                let is_computed = matches!(
+                    self.c.funcs[func].source,
+                    crate::decl::Source::Value(_) | crate::decl::Source::Intrinsic
+                );
+                let what = if is_computed {
+                    "a computed value"
+                } else {
+                    "the result of a call"
+                };
+                self.not_a_place(whole, how, what);
+                None
+            }
+            ExprKind::Match(..) => {
+                self.not_a_place(whole, how, "something behind `?.`");
+                None
+            }
+            _ => {
+                self.not_a_place(whole, how, "the result of an expression");
+                None
+            }
+        }
+    }
+
+    fn not_a_place(&mut self, span: Span, how: Use, what: &str) {
+        let diagnostic = match how {
+            Use::Assign | Use::Change => Diagnostic::error(
+                "assign.target",
+                span,
+                format!("this is {what}, so nothing can be assigned to it"),
+            ),
+            Use::Mutate(name) => Diagnostic::error(
+                "assign.mutating",
+                span,
+                format!("`{name}` changes the value it is called on, and this is {what}"),
+            )
+            .note("only a `var`, a `state` or a part of one can change"),
+        };
+        self.report(diagnostic);
+    }
+
+    fn map_entry(&mut self, span: Span, whole: Span, how: Use) {
+        let text = self.shorten(span);
+        let diagnostic = match how {
+            Use::Mutate(name) => Diagnostic::error(
+                "assign.mutating",
+                whole,
+                format!("`{name}` can't change an entry of a map in place, because the entry may be missing"),
+            )
+            .note(format!(
+                "take it out, change it and put it back: `var item = {text} ?? …`, then `{text} = item`"
+            )),
+            Use::Change | Use::Assign => Diagnostic::error(
+                "assign.map_entry",
+                whole,
+                "a part of an entry of a map can't be assigned to, because the entry may be missing",
+            )
+            .note(format!(
+                "take it out, change it and put it back: `var item = {text} ?? …`, then `{text} = item`"
+            )),
+        };
+        self.report(diagnostic);
+    }
+
+    /// Whether a variable can change here.
+    fn writable(&mut self, var: VarId, span: Span, how: Use) -> bool {
+        let frame = self.frames.len() - 1;
+        let variable = &self.vars[var];
+        let (name, declared) = (variable.name, variable.span);
+        if variable.kind.is_mutable() {
+            if variable.frame == frame {
+                return true;
+            }
+            self.report(
+                Diagnostic::error(
+                    "lambda.captured",
+                    span,
+                    format!("a lambda has its own copy of `{name}`, so it can't change it"),
+                )
+                .label(declared, "the variable is outside of the lambda")
+                .note("a `state` can be changed from a lambda, or the lambda can give back the new value"),
+            );
+            return false;
+        }
+        let code = match how {
+            Use::Assign | Use::Change => "assign.target",
+            Use::Mutate(_) => "assign.mutating",
+        };
+        let what = match how {
+            Use::Assign | Use::Change => "can't be assigned to".to_string(),
+            Use::Mutate(func) => format!("can't be changed by `{func}`"),
+        };
+        let mut diagnostic = match variable.kind {
+            VarKind::SelfValue => Diagnostic::error(
+                code,
+                span,
+                format!("this changes `self`, and only a `mutating func` can do that"),
+            ),
+            VarKind::Let => Diagnostic::error(
+                code,
+                span,
+                format!("`{name}` is a `let`, so it {what}"),
+            ),
+            VarKind::Pattern => Diagnostic::error(
+                code,
+                span,
+                format!("`{name}` is bound by a pattern, so it {what}"),
+            ),
+            _ => Diagnostic::error(
+                code,
+                span,
+                format!("`{name}` is a parameter, so it {what}"),
+            ),
+        };
+        match variable.kind {
+            VarKind::Let => {
+                if let Some(word) = self.let_before(declared) {
+                    diagnostic = diagnostic.fix(
+                        FixStatus::Certain,
+                        format!("Make `{name}` a `var`"),
+                        word,
+                        "var",
+                    );
+                }
+            }
+            VarKind::SelfValue => {
+                if let Some(func) = self.func
+                    && self.default_of.is_none()
+                    && let Some(ast) = self.c.funcs[func].source.func()
+                    && !ast.is_static
+                    && !ast.is_async
+                    && let Some(word) = self.func_word(ast)
+                {
+                    diagnostic = diagnostic.fix(
+                        FixStatus::Likely,
+                        format!("Make `{}` mutating", ast.name.name),
+                        word,
+                        "mutating ",
+                    );
+                }
+            }
+            _ => {
+                diagnostic = diagnostic.note(format!("a `var` can start with its value: `var new = {name}`"));
+            }
+        }
+        self.report(diagnostic);
+        false
+    }
+
+    /// The word `let` before a name that is declared by itself.
+    fn let_before(&self, name: Span) -> Option<Span> {
+        let text = &self.c.project.sources.file(name.file).text;
+        let before = &text[..name.start as usize];
+        let trimmed = before.trim_end();
+        if !trimmed.ends_with("let") {
+            return None;
+        }
+        let end = trimmed.len() as u32;
+        // `if let x` isn't a declaration that could be a `var`.
+        let line = trimmed.rsplit('\n').next().unwrap_or("").trim_start();
+        (line == "let" || line.ends_with("{ let") || line.ends_with("; let"))
+            .then(|| Span::new(name.file, end - 3, end))
+    }
+
+    /// The place before `func` in the head of a function.
+    pub(super) fn func_word(&self, ast: &ast::Func) -> Option<Span> {
+        let text = &self.c.project.sources.file(ast.name.span.file).text;
+        let at = text[..ast.name.span.start as usize].rfind("func")? as u32;
+        Some(Span::new(ast.name.span.file, at, at))
+    }
+
+    /// The type of an item, for places and `for`.
+    pub(super) fn item_type(&mut self, ty: TyId) -> Option<TyId> {
+        match *self.c.kind(self.c.underlying(ty)) {
+            Ty::List(item) | Ty::Set(item) => Some(item),
+            Ty::Map(k, v) => Some(self.c.ty(Ty::Tuple(vec![k, v]))),
+            Ty::Str => Some(TypeTable::CHAR),
+            _ => None,
+        }
+    }
+}

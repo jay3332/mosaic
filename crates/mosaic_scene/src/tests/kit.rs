@@ -1,0 +1,286 @@
+//! What AccessKit makes of the accessibility tree.
+
+use accesskit::{
+    Action, ActionData, ActionRequest, NodeId as KitId, Role as KitRole, TextPosition,
+    TextSelection, TreeId, TreeUpdate,
+};
+use accesskit_consumer::{FilterResult, NodeRef, Tree};
+use mosaic_abi::{EventId, NodeKind, PropId, Role, Tristate};
+
+use super::interfaces::{LIGHT, PHOTO, all, photo};
+use super::{Spec, World, column, row, string, text, view};
+use crate::test_util::Random;
+use crate::{AssistAction, Input, NodeId, Point, Value};
+
+struct Nothing;
+
+impl accesskit_consumer::TreeChangeHandler for Nothing {
+    fn node_added(&mut self, _: &NodeRef) {}
+    fn node_updated(&mut self, _: &NodeRef, _: &NodeRef) {}
+    fn focus_moved(&mut self, _: Option<&NodeRef>, _: Option<&NodeRef>) {}
+    fn node_removed(&mut self, _: &NodeRef) {}
+}
+
+fn shown(spec: &Spec) -> World {
+    let mut world = World::new(800.0, 600.0);
+    world.host.images.insert(PHOTO.0, photo());
+    let node = spec.build(&mut world.scene);
+    let root = world.scene.root();
+    world.scene.insert(root, node, None);
+    world.frame();
+    world
+}
+
+fn everything(_: &NodeRef) -> FilterResult {
+    FilterResult::Include
+}
+
+/// The tree as text.
+fn written(tree: &Tree) -> String {
+    fn write(node: &NodeRef, depth: usize, out: &mut String) {
+        let selection = node.raw_text_selection();
+        let line = format!(
+            "{:1$}{2:?} {3:?} {4:?} {5:?} {6:?} {7:?} {8:?}\n",
+            "",
+            depth,
+            node.role(),
+            node.label(),
+            node.value(),
+            node.description(),
+            node.bounding_box(),
+            node.is_focused(),
+            selection,
+        );
+        out.push_str(&line);
+        for child in node.children() {
+            write(&child, depth + 2, out);
+        }
+    }
+    let mut out = String::new();
+    write(&tree.state().root(), 0, &mut out);
+    out
+}
+
+fn find<'a>(tree: &'a Tree, role: KitRole, label: &str) -> NodeRef<'a> {
+    fn search<'a>(node: NodeRef<'a>, role: KitRole, label: &str) -> Option<NodeRef<'a>> {
+        if node.role() == role && node.label().unwrap_or_default() == label {
+            return Some(node);
+        }
+        node.children()
+            .find_map(|child| search(child, role, label))
+    }
+    search(tree.state().root(), role, label).unwrap_or_else(|| panic!("no {role:?} {label:?}"))
+}
+
+#[test]
+fn roles_and_states() {
+    let mut world = shown(&LIGHT.form());
+    let tree = Tree::new(world.scene.accesskit_tree(), true);
+    let checkbox = find(&tree, KitRole::CheckBox, "Remember me");
+    assert_eq!(checkbox.toggled(), Some(accesskit::Toggled::False));
+    assert!(checkbox.is_clickable(&everything));
+    let name = find(&tree, KitRole::TextInput, "Name");
+    assert_eq!(name.placeholder(), Some("Ana de Vries"));
+    assert!(name.supports_text_ranges());
+    let secret = find(&tree, KitRole::PasswordInput, "Password");
+    assert_eq!(secret.value().as_deref(), Some("••••••"));
+    let about = find(&tree, KitRole::MultilineTextInput, "About you");
+    assert_eq!(
+        about.document_range().text(),
+        "I like maps,\nand long walks."
+    );
+    let link = find(&tree, KitRole::Link, "the terms");
+    assert_eq!(link.url(), Some("/terms"));
+    let radio = find(&tree, KitRole::RadioButton, "Once a week");
+    assert_eq!(radio.position_in_set(), Some(1));
+    assert_eq!(radio.size_of_set_from_container(&everything), Some(2));
+    let off = find(&tree, KitRole::Button, "Not yet");
+    assert!(off.is_disabled());
+}
+
+/// Bounds are in pixels of the window, whatever its scale is.
+#[test]
+fn scales() {
+    let mut world = shown(&row().with([text("Hi").size(50.0, 20.0)]));
+    let mut tree = Tree::new(world.scene.accesskit_tree(), true);
+    let right = |tree: &Tree| {
+        let node = find(tree, KitRole::Label, "Hi");
+        node.bounding_box().map(|b| (b.x1, b.y1))
+    };
+    assert_eq!(right(&tree), Some((50.0, 20.0)));
+    world.resize(800.0, 600.0, 2.0);
+    world.frame();
+    let update = world.scene.accesskit_update().expect("the scale changed");
+    tree.update_and_process_changes(update, &mut Nothing);
+    assert_eq!(right(&tree), Some((100.0, 40.0)));
+    assert!(world.scene.accesskit_update().is_none());
+}
+
+fn asked(node: KitId, action: Action, data: Option<ActionData>) -> ActionRequest {
+    ActionRequest {
+        action,
+        target_tree: TreeId::ROOT,
+        target_node: node,
+        data,
+    }
+}
+
+#[test]
+fn what_is_asked_becomes_input() {
+    let mut world = World::new(400.0, 300.0);
+    let node = world.add(column().with([
+        row()
+            .on(EventId::Click)
+            .p(PropId::Expanded, Value::Enum(Tristate::Off as u8))
+            .with([text("More")]),
+        view(NodeKind::TextInput)
+            .size(200.0, 60.0)
+            .p(PropId::Multiline, Value::Bool(true))
+            .p(PropId::Value, string("One\ne\u{301}t two")),
+        row().is(Role::Group).called("Old"),
+    ]));
+    world.frame();
+    let update: TreeUpdate = world.scene.accesskit_tree();
+    let [button, field, old] = [0, 1, 2].map(|n| world.child(node, n));
+    let assist = |node: NodeId, action| Input::Assist {
+        node: node.to_u64(),
+        action,
+    };
+    let id = |node: NodeId| KitId(node.to_u64());
+    let scene = &world.scene;
+    let ask = |node, action, data| scene.accesskit_input(&asked(node, action, data));
+    #[track_caller]
+    fn check<const N: usize>(got: Vec<Input>, right: [Input; N]) {
+        assert_eq!(format!("{got:?}"), format!("{right:?}"));
+    }
+    check(
+        ask(id(button), Action::Expand, None),
+        [assist(button, AssistAction::Press)]
+    );
+    check(
+        ask(id(button), Action::ScrollIntoView, None),
+        [assist(button, AssistAction::ScrollIntoView)]
+    );
+    check(
+        ask(
+            id(field),
+            Action::SetValue,
+            Some(ActionData::Value("New".into()))
+        ),
+        [assist(field, AssistAction::SetText("New".into()))]
+    );
+    check(
+        ask(
+            id(field),
+            Action::ReplaceSelectedText,
+            Some(ActionData::Value("x".into()))
+        ),
+        [assist(field, AssistAction::Focus), Input::Text("x".into())]
+    );
+    // From the start of the second line to behind the letter with an accent.
+    let runs: Vec<KitId> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == KitRole::TextRun)
+        .map(|(id, _)| *id)
+        .collect();
+    let selection = |from: (usize, usize), to: (usize, usize)| {
+        let place = |(run, letter)| TextPosition {
+            node: runs[run],
+            character_index: letter,
+        };
+        Some(ActionData::SetTextSelection(TextSelection {
+            anchor: place(from),
+            focus: place(to),
+        }))
+    };
+    check(
+        ask(
+            id(field),
+            Action::SetTextSelection,
+            selection((1, 0), (1, 1))
+        ),
+        [assist(field, AssistAction::Focus), Input::Select(4, 6)]
+    );
+    // Behind a line break is the next line.
+    check(
+        ask(
+            id(field),
+            Action::SetTextSelection,
+            selection((0, 4), (0, 0))
+        ),
+        [assist(field, AssistAction::Focus), Input::Select(4, 0)]
+    );
+    // Some ask runs.
+    check(
+        ask(runs[0], Action::Focus, None),
+        [assist(field, AssistAction::Focus)]
+    );
+    // Views that are gone, and what makes no sense.
+    check(ask(KitId(12345), Action::Click, None), []);
+    check(ask(id(field), Action::Blur, None), []);
+    check(
+        ask(
+            id(field),
+            Action::SetTextSelection,
+            selection((1, 0), (1, 99))
+        ),
+        []
+    );
+    world.scene.remove(old);
+    world.frame();
+    let scene = &world.scene;
+    check(scene.accesskit_input(&asked(id(old), Action::Click, None)), []);
+}
+
+/// The consumer panics when an update mentions items that aren't there, so this also checks that none does.
+#[test]
+fn updates_lead_to_the_same_tree() {
+    for (name, spec) in all(LIGHT) {
+        let mut world = shown(&spec);
+        let mut tree = Tree::new(world.scene.accesskit_tree(), true);
+        let mut random = Random::new(3);
+        let mut changes = 0;
+        for step in 0..60 {
+            let items = world.scene.access_tree().items;
+            let node = items[random.below(items.len() as u32) as usize].node;
+            match random.below(6) {
+                0 if step > 20 => world.scene.remove(node),
+                1 => {
+                    let parent = world.scene.root();
+                    let new = LIGHT.button("New").build(&mut world.scene);
+                    let before = world.scene.children(parent).next();
+                    world.scene.insert(parent, new, before);
+                }
+                2 => world.scene.focus(Some(node), true),
+                3 => {
+                    let (from, to) = (random.below(9), random.below(9));
+                    world.scene.select(node, from as usize, to as usize);
+                }
+                4 => {
+                    let every = items.iter().map(|item| world.scene.parent(item.node));
+                    let parents: Vec<NodeId> = every.flatten().collect();
+                    for parent in parents {
+                        let to = Point::new(0.0, random.below(300) as f32);
+                        world.scene.scroll_to(parent, to);
+                    }
+                }
+                _ => {
+                    let width = 500.0 + random.below(300) as f32;
+                    let scale = [1.0, 2.0][random.below(2) as usize];
+                    world.resize(width, 600.0, scale);
+                }
+            }
+            world.frame();
+            if let Some(update) = world.scene.accesskit_update() {
+                changes += 1;
+                tree.update_and_process_changes(update, &mut Nothing);
+            }
+            let state = std::mem::take(&mut world.scene.access);
+            let right = Tree::new(world.scene.accesskit_tree(), true);
+            world.scene.access = state;
+            assert_eq!(written(&tree), written(&right), "{name} step {step}");
+        }
+        assert!(changes > 10, "{name} {changes}");
+    }
+}

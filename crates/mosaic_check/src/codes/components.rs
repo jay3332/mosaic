@@ -1,0 +1,608 @@
+//! `component`, `event`, `bind`, `state`, `computed`, `context`, `watch`, `view`, `layout` and `access`.
+
+use super::{Entry, error, warning};
+
+pub const ENTRIES: &[Entry] = &[
+    error(
+        "access.no_label",
+        "The control has no name",
+        "People who can't see the screen hear what a control is called. A text inside is enough. For a control with only a picture, say it with `label:`.",
+        r#"
+component Close {
+  event close()
+  Box(on click => close()) { Icon(.x) }
+}
+"#,
+        r#"
+component Close {
+  event close()
+  Box(label: "Close", on click => close()) { Icon(.x) }
+}
+"#,
+    ),
+    error(
+        "access.small_target",
+        "The control is too small to hit",
+        "Controls are at least 24px wide and high, so that a finger, or a hand that trembles, can hit them. An icon may be smaller than the control around it.",
+        r#"
+component Save {
+  event save()
+  Button(height: 16px, on click => save()) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  Button(height: 32px, on click => save()) { "Save" }
+}
+"#,
+    ),
+    error(
+        "bind.property",
+        "The property can't be bound",
+        "`bind` passes a value and takes changes back, so the component has to tell about changes: with an event `change` for the property, or `name_change` for a property `name`. For others, pass the value and handle the event yourself.",
+        r#"
+component Volume {
+  state level = 50%
+  Progress(label: "Volume", value: bind level)
+}
+"#,
+        r#"
+component Volume {
+  state level = 50%
+  Progress(label: "Volume", value: level)
+}
+"#,
+    ),
+    error(
+        "bind.target",
+        "Nothing here can take the changes",
+        "`bind` needs a place that this component may change: its `state`, a part of one, or a property of its own that can be bound. The item of a `for` is a copy, so go through the list: `value: bind items[i].text`.",
+        r#"
+component Name {
+  state name = "Ana"
+  computed shown = name.trim()
+  TextField(label: "Name", value: bind shown)
+}
+"#,
+        r#"
+component Name {
+  state name = "Ana"
+  TextField(label: "Name", value: bind name)
+}
+"#,
+    ),
+    error(
+        "bind.type",
+        "The changes have another type",
+        "The value goes in both directions, so the state has exactly the type that the event brings. Pass the value and handle the event to convert on the way.",
+        r#"
+component Name {
+  state name: string? = none
+  TextField(label: "Name", value: bind name)
+}
+"#,
+        r#"
+component Name {
+  state name = ""
+  TextField(label: "Name", value: bind name)
+}
+"#,
+    ),
+    error(
+        "component.assign_property",
+        "A property belongs to the parent",
+        "The parent decides the value of a property, so the component can't change it. Tell the parent with an event, or keep a value of your own in a `state`.",
+        r#"
+component Counter {
+  property count: int
+  Button(on click => count += 1) { "$count" }
+}
+"#,
+        r#"
+component Counter {
+  property count: int
+  event change(count: int)
+  Button(on click => change(count + 1)) { "$count" }
+}
+"#,
+    ),
+    error(
+        "component.default",
+        "A default can't use what the component remembers",
+        "The default of a property is found out before the component has its state. It may use other properties and tokens. What depends on the state is a `computed`.",
+        r#"
+component Panel {
+  state open = false
+  property title: string = if open { "Less" } else { "More" }
+  Button(on click => open = !open) { title }
+}
+"#,
+        r#"
+component Panel {
+  state open = false
+  computed title = if open { "Less" } else { "More" }
+  Button(on click => open = !open) { title }
+}
+"#,
+    ),
+    error(
+        "component.duplicate_argument",
+        "The argument is given twice",
+        "Every property gets one value. Children stand either in the braces or after `children:`.",
+        r#"
+component Title {
+  Text("Hi", color: color.text, color: color.accent)
+}
+"#,
+        r#"
+component Title {
+  Text("Hi", color: color.accent)
+}
+"#,
+    ),
+    error(
+        "component.duplicate_member",
+        "Two members have the same name",
+        "Properties, events, states, computed values and functions of a component share their names.",
+        r#"
+component Name {
+  property name: string
+  state name = ""
+  Text(name)
+}
+"#,
+        r#"
+component Name {
+  property name: string
+  state draft = ""
+  TextField(label: name, value: bind draft)
+}
+"#,
+    ),
+    error(
+        "component.missing_property",
+        "A property has no value",
+        "A property without a default has to be given where the component is used. If there is a value that mostly fits, give the property a default.",
+        r#"
+component Greeting {
+  property name: string
+  Text("Hello, $name")
+}
+
+component Page { Greeting() }
+"#,
+        r#"
+component Greeting {
+  property name: string
+  Text("Hello, $name")
+}
+
+component Page { Greeting(name: "Ana") }
+"#,
+    ),
+    error(
+        "component.no_children",
+        "The component takes no children",
+        "Views in braces go to the property `children: View`, and this component has none.",
+        r#"
+component Header {
+  Divider { "Mosaic" }
+}
+"#,
+        r#"
+component Header {
+  Column { "Mosaic"  Divider() }
+}
+"#,
+    ),
+    error(
+        "component.root",
+        "A component has exactly one root view",
+        "Sizes, colors and events that are given to a component go to its root view, so there has to be one, and only one. Put several views into a `Column`, a `Row` or a `Box`.",
+        r#"
+component Greeting {
+  Text("Hello")
+  Text("How are you?")
+}
+"#,
+        r#"
+component Greeting {
+  Column {
+    Text("Hello")
+    Text("How are you?")
+  }
+}
+"#,
+    ),
+    error(
+        "component.self",
+        "`self` isn't a value in a component",
+        "In a component, `self` only stands in front of a member, as in `self.width`. A component can't be passed on. Pass the values that are needed.",
+        r#"
+component Name {
+  property name: string
+  computed me = self
+  Text(name)
+}
+"#,
+        r#"
+component Name {
+  property name: string
+  computed me = self.name
+  Text(me)
+}
+"#,
+    ),
+    error(
+        "component.semantics",
+        "`semantics` has something that doesn't belong there",
+        "A component describes itself once with `semantics(…)`: with `role`, `label`, `hint`, `checked` and the other arguments about meaning. Looks and sizes go to the root view.",
+        r#"
+component Star {
+  semantics(role: .image, label: "Star", width: 24px)
+  Icon(.star)
+}
+"#,
+        r#"
+component Star {
+  semantics(role: .image, label: "Star")
+  Icon(.star, width: 24px)
+}
+"#,
+    ),
+    error(
+        "component.unknown_argument",
+        "The component has no such property",
+        "The name is neither a property of the component nor one of the arguments that every view takes, such as `width`, `pad`, `background` and `label`. The message suggests what was probably meant.",
+        r#"
+component Title {
+  Text("Hi", backgroundColor: color.surface)
+}
+"#,
+        r#"
+component Title {
+  Text("Hi", background: color.surface)
+}
+"#,
+    ),
+    error(
+        "computed.cycle",
+        "The value needs itself",
+        "A computed value can't depend on itself, directly or through others. The message shows the way around.",
+        r#"
+component Rectangle {
+  computed width_now = height_now * 2
+  computed height_now = width_now / 2
+  Box(width: width_now, height: height_now)
+}
+"#,
+        r#"
+component Rectangle {
+  state width_now = 200px
+  computed height_now = width_now / 2
+  Box(width: width_now, height: height_now)
+}
+"#,
+    ),
+    error(
+        "context.not_consumed",
+        "The component doesn't say that it uses this",
+        "Contexts and services come from outside, so a component names them with `consume`, and a function of a module with `needs { … }`. So everybody sees what it depends on.",
+        r#"
+component Now {
+  state now = clock.now()
+  Text("${now.ms}")
+}
+"#,
+        r#"
+component Now {
+  consume clock
+  state now = clock.now()
+  Text("${now.ms}")
+}
+"#,
+    ),
+    error(
+        "context.type",
+        "The value doesn't fit the context",
+        "A context has one type everywhere, the one that it is declared with.",
+        r#"
+context locale: string = "en"
+
+component Page {
+  provide locale = 49 { Text("Hallo") }
+}
+"#,
+        r#"
+context locale: string = "en"
+
+component Page {
+  provide locale = "de" { Text("Hallo") }
+}
+"#,
+    ),
+    error(
+        "event.duplicate",
+        "The event has two handlers",
+        "Put both into one handler: `on click { save()  close() }`.",
+        r#"
+component Save {
+  event save()
+  event close()
+  Button(on click => save(), on click => close()) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  event close()
+  Button(on click { save(); close() }) { "Save" }
+}
+"#,
+    ),
+    error(
+        "event.parameters",
+        "The handler takes more than the event brings",
+        "A handler can leave out parameters, but not have more than the event.",
+        r#"
+component Name {
+  state name = ""
+  TextField(label: "Name", value: name, on change(old, new) => name = new)
+}
+"#,
+        r#"
+component Name {
+  state name = ""
+  TextField(label: "Name", value: name, on change(new) => name = new)
+}
+"#,
+    ),
+    error(
+        "event.unhandled",
+        "Nobody handles the event",
+        "An event that nobody listens to is mostly forgotten, and then a button does nothing. Handle it with `on name => …`. If a component can do without, declare the event with a `?`: `event close?()`.",
+        r#"
+component Page {
+  Button { "Save" }
+}
+"#,
+        r#"
+component Page {
+  state saved = false
+  Button(on click => saved = true) { if saved { "Saved" } else { "Save" } }
+}
+"#,
+    ),
+    error(
+        "event.unknown",
+        "There is no such event",
+        "Neither the component nor any view has an event with this name. The message suggests what was probably meant.",
+        r#"
+component Save {
+  event save()
+  Button(on click => save(), on clik => save()) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  Button(on click => save()) { "Save" }
+}
+"#,
+    ),
+    error(
+        "layout.cyclic",
+        "The size depends on the content, and the content on the size",
+        "`self.width` and `self.height` can be read only if the root view gets its size from outside: with `.fill`, a length, or by being stretched. Otherwise the content would decide the size that decides the content.",
+        r#"
+component Name {
+  Row(width: .hug) { if self.width > 200px { "Ana Lopez" } else { "Ana" } }
+}
+"#,
+        r#"
+component Name {
+  Row(width: .fill) { if self.width > 200px { "Ana Lopez" } else { "Ana" } }
+}
+"#,
+    ),
+    warning(
+        "layout.overflow",
+        "The children can stick out",
+        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`.",
+        r#"
+component Person {
+  property name: string
+  Row(width: .fill) { Box(width: 400px, height: 40px)  Text(name) }
+}
+"#,
+        r#"
+component Person {
+  property name: string
+  Row(width: .fill) { Box(width: 40px, height: 40px)  Text(name, fill: true, overflow: .ellipsis) }
+}
+"#,
+    ),
+    error(
+        "state.in_view",
+        "Views can't change anything while they are made",
+        "Views and computed values are made whenever something they read has changed. If this changed a state, it would never end. Change states in a handler, a `watch` or `mount`. What follows from a state is a `computed`.",
+        r#"
+component Counter {
+  state count = 0
+  func next() -> int { count += 1; return count }
+  Text("${next()}")
+}
+"#,
+        r#"
+component Counter {
+  state count = 0
+  func next() { count += 1 }
+  Button(on click => next()) { "$count" }
+}
+"#,
+    ),
+    error(
+        "state.not_owner",
+        "Only the owner changes a state",
+        "The state of a service is changed by the functions of the service, so there is one place to look when it is wrong. Add a function to the service, and call it.",
+        r#"
+service cart { state count = 0 }
+
+component Add {
+  consume cart
+  Button(on click => cart.count += 1) { "Add" }
+}
+"#,
+        r#"
+service cart {
+  state count = 0
+  func add() { count += 1 }
+}
+
+component Add {
+  consume cart
+  Button(on click => cart.add()) { "Add" }
+}
+"#,
+    ),
+    error(
+        "state.order",
+        "The state isn't there yet",
+        "States get their first values from top to bottom, and this one uses one further down. Change their order.",
+        r#"
+component Range {
+  state end = start + 10
+  state start = 5
+  Text("$start to $end")
+}
+"#,
+        r#"
+component Range {
+  state start = 5
+  state end = start + 10
+  Text("$start to $end")
+}
+"#,
+    ),
+    error(
+        "state.view",
+        "Views can't be kept",
+        "A view belongs to the place where it is made, so a state can't hold one. Keep what the view shows, such as an `enum` or a number, and make the view from it.",
+        r#"
+component Panel {
+  state content: View = Text("Hello")
+  Box { content }
+}
+"#,
+        r#"
+component Panel {
+  state content = "Hello"
+  Box { Text(content) }
+}
+"#,
+    ),
+    warning(
+        "view.duplicate_key",
+        "Two items have the same key",
+        "Keys tell the items of a list apart, so that each keeps its state when the list changes. Two of them had the same one while the program ran. Use something that is different for each, such as an `id`.",
+        r#"
+component Names {
+  state names = ["Ana", "Ben", "Ana"]
+  Column {
+    for name in names key name { Text(name, enter: .fade) }
+  }
+}
+"#,
+        r#"
+component Names {
+  state names = [(1, "Ana"), (2, "Ben"), (3, "Ana")]
+  Column {
+    for (id, name) in names key id { Text(name, enter: .fade) }
+  }
+}
+"#,
+    ),
+    error(
+        "view.key",
+        "The items need a key",
+        "Something in the loop has a memory: a state, a text field, or a transition. When the list changes, a key tells which item is which. Write one that stays the same: `for item in items key item.id { … }`.",
+        r#"
+component Names {
+  property names: List<string>
+  Column {
+    for name in names { Text(name, enter: .fade) }
+  }
+}
+"#,
+        r#"
+component Names {
+  property names: List<string>
+  Column {
+    for name in names key name { Text(name, enter: .fade) }
+  }
+}
+"#,
+    ),
+    error(
+        "view.statement",
+        "Only views belong here",
+        "Between the braces of a view stand views, texts, `if`, `match`, `for`, `let` and `provide`. Other statements go into a function or a handler.",
+        r#"
+component Count {
+  property names: List<string>
+  Column {
+    var count = names.count
+    Text("$count")
+  }
+}
+"#,
+        r#"
+component Count {
+  property names: List<string>
+  Column {
+    let count = names.count
+    Text("$count")
+  }
+}
+"#,
+    ),
+    error(
+        "view.type",
+        "This isn't a view",
+        "Every expression between the braces of a view is shown, so it is a view or a text. Put a number into a text: `\"$count\"`.",
+        r#"
+component Count {
+  property count: int
+  Row { count }
+}
+"#,
+        r#"
+component Count {
+  property count: int
+  Row { "$count" }
+}
+"#,
+    ),
+    error(
+        "watch.type",
+        "Changes of this can't be seen",
+        "`watch` runs when a value is no longer equal to the one before, and functions and views can't be compared. Watch what they are made from.",
+        r#"
+component Search {
+  property load: () -> int
+  state count = 0
+  Text("$count")
+  watch load { count += 1 }
+}
+"#,
+        r#"
+component Search {
+  property query: string
+  state count = 0
+  Text("$count")
+  watch query { count += 1 }
+}
+"#,
+    ),
+];

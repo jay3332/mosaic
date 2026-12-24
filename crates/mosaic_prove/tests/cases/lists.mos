@@ -1,0 +1,102 @@
+//! Any number of items.
+
+struct Person { name: string  age: int }
+
+component People {
+  property people: List<Person>
+  Column(gap: 8px, pad: 10px) {
+    for person in people {
+      Row(gap: 6px, height: 40px) {
+        Box(size: 24px)
+        Text(person.name, overflow: .ellipsis, fill: true)
+      }
+    }
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert fits(self)  // proved
+    assert forall a, b in self.children where b.index == a.index + 1 { a.bottom + 8px <= b.top }  // proved
+    assert forall a, b in self.children where a.index < b.index { a.bottom < b.top }  // proved
+    assert forall v in self.children { v.height == 40px && v.left == 10px }  // proved
+    assert self.children.count == people.count  // proved
+    assert self.children.count <= 10  // refuted
+    assert people.count == 0 || self.height == 48px * float(people.count) + 12px  // proved
+  }
+  spec {
+    given people.count <= 3
+    given self.width in 100px..2000px
+    assert self.height <= 156px  // proved
+    assert forall p in people { p.age >= 0 }  // refuted
+  }
+  spec {
+    given forall p in people { p.age >= 18 }
+    assert forall p in people { p.age > 10 }  // proved
+    assert people.count == 0 || people[0].age >= 18  // proved
+  }
+}
+
+/// A list inside of a list, with something before and after.
+component Groups {
+  property groups: List<List<string>>
+  Column {
+    Box(height: 10px)
+    for group in groups {
+      Column(pad: 4px) {
+        for name in group { Text(name, overflow: .ellipsis) }
+      }
+    }
+    Box(height: 20px)
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert forall t in self.texts { t.left == 4px }  // proved
+    assert forall t in self.texts { t.top >= 14px }  // proved
+    assert self.height >= 30px  // proved
+    assert groups.count > 0 || self.height == 30px  // proved
+    assert self.height <= 100px  // refuted
+  }
+}
+
+/// A row that isn't wide enough for many.
+component Chips {
+  property names: List<string>
+  Row(gap: 4px) {
+    for name in names { Box(width: 80px, min_width: 80px, height: 20px) }
+  }
+  spec {
+    given self.width in 300px..2000px
+    assert fits(self)  // refuted
+    assert forall v in self.children { v.width == 80px }  // proved
+  }
+  spec {
+    given self.width in 300px..2000px
+    given names.count <= 3
+    assert fits(self)  // proved
+  }
+}
+
+/// A constant number of items.
+component Dots {
+  Row(gap: 2px) {
+    for i in 0..<5 { Box(width: 10px * float(i + 1), height: 4px) }
+  }
+  spec {
+    given self.width in 160px..2000px
+    assert self.children.count == 5  // proved
+    assert forall a, b in self.children where a.index < b.index { a.width < b.width }  // proved
+    assert self.children[4].right == 158px  // proved
+  }
+}
+
+/// Lines of tags.
+component Tags {
+  property tags: List<string>
+  Flow(gap: 6px) {
+    for tag in tags { Text(tag, overflow: .ellipsis, height: 24px) }
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert forall v in self.children { v.right <= self.width }  // proved
+    assert forall a, b in self.children where a.index != b.index { !a.overlaps(b) }  // proved
+  }
+}

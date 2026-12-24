@@ -1,0 +1,94 @@
+//! Comparing what is on the screen with pictures in files.
+
+use std::io::{Error, ErrorKind, Result};
+use std::path::{Component, Path};
+
+use mosaic_image::{Options, Pixels, decode};
+use mosaic_paint::{Image, Pixmap, png};
+use mosaic_scene::Picture;
+
+/// Compares a picture with `name.png` in a folder: true if all pixels are the same. If there is no such file, it is made from the picture,
+/// which is right then. If the file is different, the picture is written to `name.new.png`.
+///
+/// # Errors
+/// When a file can't be read or written, isn't a picture, or the name leads out of the folder.
+pub fn compare_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bool> {
+    let is_inside = Path::new(name)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    if name.is_empty() || !is_inside {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            format!("{name:?} can't be the name of a picture"),
+        ));
+    }
+    let encoded = png::encode(picture);
+    let file = folder.join(format!("{name}.png"));
+    match std::fs::read(&file) {
+        Ok(approved) if approved == encoded => Ok(true),
+        Ok(approved) => {
+            // Other programs write the same pixels in other ways.
+            if pixels(&approved)? == pixels(&encoded)? {
+                return Ok(true);
+            }
+            std::fs::write(folder.join(format!("{name}.new.png")), encoded)?;
+            Ok(false)
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            std::fs::write(file, encoded)?;
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The picture in a file, if it is one of a known kind.
+pub fn decode_picture(file: &[u8]) -> Option<Picture> {
+    let pixels = decode(file, Options::default()).ok()?;
+    let packed = pixels.data.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]));
+    let pixmap = Pixmap::from_pixels(pixels.width, pixels.height, packed.collect())?;
+    Some(Picture::new(Image::new(pixmap)))
+}
+
+fn pixels(file: &[u8]) -> Result<Pixels> {
+    decode(file, Options::default())
+        .map_err(|error| Error::new(ErrorKind::InvalidData, format!("{error:?}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn made_then_compared() {
+        let folder = std::env::temp_dir().join(format!("mosaic-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut picture = Pixmap::new(3, 2);
+        picture.pixels_mut().fill(0xff20_4060);
+        assert!(compare_picture(&folder, "a", &picture).unwrap());
+        assert!(compare_picture(&folder, "a", &picture).unwrap());
+        assert!(!folder.join("a.new.png").exists());
+
+        let before = std::fs::read(folder.join("a.png")).unwrap();
+        picture.pixels_mut()[4] = 0xff20_4061;
+        assert!(!compare_picture(&folder, "a", &picture).unwrap());
+        assert_eq!(std::fs::read(folder.join("a.png")).unwrap(), before);
+        // What was written is the new picture.
+        std::fs::rename(folder.join("a.new.png"), folder.join("a.png")).unwrap();
+        assert!(compare_picture(&folder, "a", &picture).unwrap());
+
+        assert!(!compare_picture(&folder, "a", &Pixmap::new(2, 3)).unwrap());
+        std::fs::write(folder.join("b.png"), "no picture").unwrap();
+        assert_eq!(
+            compare_picture(&folder, "b", &picture).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+        for name in ["", "../a", "/a"] {
+            assert_eq!(
+                compare_picture(&folder, name, &picture).unwrap_err().kind(),
+                ErrorKind::InvalidInput
+            );
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

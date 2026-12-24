@@ -1,0 +1,227 @@
+//! Writing values as JSON.
+
+use std::fmt::Write;
+
+use mosaic_ir::const_intrinsics::{color_hex, float_to_string};
+use mosaic_ir::{Program, Ty, TyId};
+
+use super::DEEPEST;
+use crate::value::room_for;
+use crate::{Code, Trap, Value};
+
+pub(super) fn encode(
+    program: &Program,
+    ty: TyId,
+    value: &Value,
+    pretty: bool,
+) -> Result<String, Trap> {
+    let mut writer = Writer {
+        program,
+        out: String::new(),
+        depth: 0,
+        pretty,
+    };
+    writer.value(ty, value)?;
+    room_for(writer.out.len(), 1)?;
+    Ok(writer.out)
+}
+
+struct Writer<'p> {
+    program: &'p Program,
+    out: String,
+    depth: usize,
+    pretty: bool,
+}
+
+type Done = Result<(), Trap>;
+
+impl Writer<'_> {
+    fn value(&mut self, ty: TyId, value: &Value) -> Done {
+        match (self.program.types.get(ty), value) {
+            (Ty::Refined(id), _) => return self.value(self.program.refined[*id].base, value),
+            (Ty::Optional(_), Value::None) => self.out.push_str("null"),
+            (Ty::Optional(inner), _) => {
+                let inner = *inner;
+                return match value {
+                    Value::Some(value) => self.value(inner, value),
+                    _ => self.value(inner, value),
+                };
+            }
+            (Ty::Bool, Value::Bool(value)) => {
+                self.out.push_str(if *value { "true" } else { "false" })
+            }
+            (Ty::Int(_) | Ty::Dim(_), Value::Int(value)) => self.display(value),
+            (Ty::Int(_), Value::UInt64(value)) => self.display(value),
+            (Ty::Float | Ty::Float32 | Ty::Dim(_), Value::Float(value)) => {
+                let text = if value.is_finite() {
+                    &float_to_string(*value)
+                } else {
+                    "null"
+                };
+                self.out.push_str(text);
+            }
+            (Ty::Char, Value::Char(value)) => self.string(value.encode_utf8(&mut [0; 4])),
+            (Ty::Str, Value::Str(value)) => self.string(value),
+            (Ty::Color, Value::Color(value)) => self.string(&color_hex(*value)),
+            _ => return self.nested(ty, value),
+        }
+        Ok(())
+    }
+
+    /// Something with parts.
+    fn nested(&mut self, ty: TyId, value: &Value) -> Done {
+        if self.depth == DEEPEST {
+            return Err(Trap::new(
+                Code::TooDeep,
+                format!("a value nested more than {DEEPEST} deep can't be written as JSON"),
+            ));
+        }
+        let program = self.program;
+        match (program.types.get(ty), value) {
+            (Ty::Tuple(types), Value::Struct(parts)) => {
+                self.array(types.iter().copied().zip(parts.iter()))
+            }
+            (Ty::List(item), Value::List(list)) => match list.as_values() {
+                Some(values) => self.array(values.iter().map(|value| (*item, value))),
+                None => self.bytes(&list.to_bytes()),
+            },
+            (Ty::Set(item), Value::Set(set)) => self.array(set.iter().map(|value| (*item, value))),
+            (Ty::Map(key, item), Value::Map(map)) => {
+                self.entries('{', '}', map.iter(), |this, (name, value)| {
+                    this.key(&key_text(program, *key, name)?);
+                    this.value(*item, value)
+                })
+            }
+            (Ty::Struct(id, _), Value::Struct(parts)) => {
+                let fields = program.structs[*id].fields.iter().zip(parts.iter());
+                let fields = fields.filter(|(_, value)| !matches!(value, Value::None));
+                self.entries('{', '}', fields, |this, (field, value)| {
+                    this.key(field.name.as_str());
+                    this.value(field.ty, value)
+                })
+            }
+            (Ty::Enum(id, _), Value::Enum(case, payload)) => {
+                let case = &program.enums[*id].cases[*case as usize];
+                if case.payload.is_empty() {
+                    self.string(case.name.as_str());
+                    return Ok(());
+                }
+                self.entries('{', '}', [()].into_iter(), |this, ()| {
+                    this.key(case.name.as_str());
+                    if let ([(None, ty)], [value]) = (&*case.payload, payload.as_slice()) {
+                        return this.value(*ty, value);
+                    }
+                    let parts = case.payload.iter().zip(payload.iter()).enumerate();
+                    this.entries('{', '}', parts, |this, (i, ((name, ty), value))| {
+                        match name {
+                            Some(name) => this.key(name.as_str()),
+                            None => this.key(&i.to_string()),
+                        }
+                        this.value(*ty, value)
+                    })
+                })
+            }
+            (_, value) => Err(Trap::new(
+                Code::Unsupported,
+                format!("{} can't be written as JSON", value.kind()),
+            )),
+        }
+    }
+
+    fn array<'v>(&mut self, items: impl Iterator<Item = (TyId, &'v Value)>) -> Done {
+        self.entries('[', ']', items, |this, (ty, value)| this.value(ty, value))
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) -> Done {
+        self.entries('[', ']', bytes.iter(), |this, byte| {
+            this.display(byte);
+            Ok(())
+        })
+    }
+
+    fn entries<T>(
+        &mut self,
+        open: char,
+        close: char,
+        items: impl Iterator<Item = T>,
+        mut write: impl FnMut(&mut Self, T) -> Done,
+    ) -> Done {
+        self.out.push(open);
+        self.depth += 1;
+        let mut empty = true;
+        for item in items {
+            if !empty {
+                self.out.push(',');
+            }
+            empty = false;
+            self.line();
+            write(self, item)?;
+        }
+        self.depth -= 1;
+        if !empty {
+            self.line();
+        }
+        self.out.push(close);
+        Ok(())
+    }
+
+    fn line(&mut self) {
+        if self.pretty {
+            self.out.push('\n');
+            self.out.extend(std::iter::repeat_n("  ", self.depth));
+        }
+    }
+
+    fn key(&mut self, name: &str) {
+        self.string(name);
+        self.out.push_str(if self.pretty { ": " } else { ":" });
+    }
+
+    fn display(&mut self, value: &impl std::fmt::Display) {
+        write!(self.out, "{value}").expect("writing to a string always works");
+    }
+
+    fn string(&mut self, text: &str) {
+        self.out.push('"');
+        let mut rest = text;
+        while let Some(at) = rest
+            .bytes()
+            .position(|b| b < 0x20 || b == b'"' || b == b'\\')
+        {
+            self.out.push_str(&rest[..at]);
+            match rest.as_bytes()[at] {
+                b'"' => self.out.push_str("\\\""),
+                b'\\' => self.out.push_str("\\\\"),
+                b'\n' => self.out.push_str("\\n"),
+                b'\r' => self.out.push_str("\\r"),
+                b'\t' => self.out.push_str("\\t"),
+                other => {
+                    write!(self.out, "\\u{other:04x}").expect("writing to a string always works")
+                }
+            }
+            rest = &rest[at + 1..];
+        }
+        self.out.push_str(rest);
+        self.out.push('"');
+    }
+}
+
+/// A key of a map as text.
+fn key_text(program: &Program, ty: TyId, key: &Value) -> Result<String, Trap> {
+    Ok(match (program.types.get(ty), key) {
+        (Ty::Refined(id), _) => return key_text(program, program.refined[*id].base, key),
+        (_, Value::Str(text)) => text.as_str().to_owned(),
+        (_, Value::Int(number)) => number.to_string(),
+        (_, Value::UInt64(number)) => number.to_string(),
+        (Ty::Enum(id, _), Value::Enum(case, _)) => program.enums[*id].cases[*case as usize]
+            .name
+            .as_str()
+            .to_owned(),
+        (_, other) => {
+            return Err(Trap::new(
+                Code::Unsupported,
+                format!("{} can't be a key in JSON", other.kind()),
+            ));
+        }
+    })
+}

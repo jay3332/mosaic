@@ -1,0 +1,31 @@
+//! Values that change while the component is there. Without the state graph every value of their type is possible.
+
+component Counter {
+  state count = 0
+  state open = false
+  Column {
+    if open { Box(height: 50px) }
+    Text("$count", overflow: .ellipsis)
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert fits(self)  // proved
+    assert self.height <= 74px  // proved
+    // Wrong from the start.
+    assert open  // refuted
+    // Only wrong later, if at all.
+    assert !open  // unknown
+    assert count < 100  // unknown
+    assert self.children.count >= 1  // proved
+  }
+}
+
+component Copy {
+  property start: int
+  state count = start
+  Box(height: 20px)
+  spec {
+    assert count == start  // unknown
+    assert count > 0  // refuted
+  }
+}

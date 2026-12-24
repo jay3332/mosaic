@@ -1,0 +1,45 @@
+//! Statements about what code computes.
+
+enum Plan { case free  case pro(seats: int)  case team(seats: int, name: string) }
+
+func price(plan: Plan) -> int = match plan {
+  case free => 0
+  case pro(seats) => seats * 10
+  case team(seats, _) => if seats > 100 { 800 } else { seats * 8 }
+}
+
+func clamp(x: int, low: int, high: int) -> int {
+  if x < low { return low }
+  if x > high { return high }
+  return x
+}
+
+func total(prices: List<int>) -> int {
+  var sum = 0
+  for price in prices { sum += price }
+  return sum
+}
+
+component Bill {
+  property plan: Plan
+  property n: int
+  property prices: List<int>
+  computed cost = price(plan)
+  Box(height: 10px, width: 1px * float(clamp(n, 0, 100)))
+  spec {
+    given match plan {
+      case free => true
+      case pro(seats) => seats in 1..50
+      case team(seats, _) => seats in 1..10000
+    }
+    assert cost >= 0  // proved
+    assert cost <= 800  // proved
+    assert cost < 800  // refuted
+    assert cost == 0 || !(plan is .free)  // proved
+    assert self.width <= 100px  // proved
+    assert self.width >= 1px  // refuted
+    assert clamp(n, 0, 100) == n || n < 0 || n > 100  // proved
+    assert clamp(n, 5, 10) - 5 in 0..5  // proved
+    assert total([1, 2, 3]) == 6  // proved
+  }
+}

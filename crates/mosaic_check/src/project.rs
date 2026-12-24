@@ -1,0 +1,240 @@
+//! The files that are checked together.
+
+use std::sync::{Arc, LazyLock, OnceLock};
+
+use mosaic_base::{FileId, IndexVec, SourceMap, define_index};
+use mosaic_syntax::Parsed;
+
+include!(concat!(env!("OUT_DIR"), "/std.rs"));
+
+define_index! {
+    /// A package of a [`Project`].
+    PackageId;
+}
+
+/// Files of the standard library, parsed once for the whole process. They have the first ids in every project.
+static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
+    let files = STD.iter().enumerate();
+    files
+        .map(|(i, (_, text))| Arc::new(mosaic_syntax::parse(FileId(i as u32), text)))
+        .collect()
+});
+
+/// A package: a folder with modules.
+#[derive(Clone, Debug)]
+pub(crate) struct Package {
+    /// The name in its `mosaic.toml`.
+    pub name: String,
+    /// The source root as shown in messages, such as `src/`.
+    pub folder: String,
+    /// Names that imports find other packages under.
+    pub dependencies: Vec<(String, PackageId)>,
+}
+
+/// A file and what it is a module of.
+#[derive(Clone, Debug)]
+pub(crate) struct File {
+    pub package: PackageId,
+    /// Below the source root: `cards/track_row.mos`.
+    pub path: String,
+    /// Made at the first use, and again after a change.
+    parsed: OnceLock<Arc<Parsed>>,
+    /// Taken out again. Ids stay as they are.
+    removed: bool,
+}
+
+/// Packages with their files, and the standard library.
+///
+/// A project keeps the syntax trees of its files, so checking again after a change parses only what has changed.
+///
+/// ```
+/// let mut project = mosaic_check::Project::new();
+/// let app = project.add_package("app", "src/");
+/// let main = project.add_file(app, "main.mos", "export func twice(n: int) -> int = n * 2\n");
+/// assert!(mosaic_check::check(&project).diagnostics.is_empty());
+///
+/// project.set_file(main, "export func twice(n: int) -> int = n * 2.0\n");
+/// assert_eq!(mosaic_check::check(&project).diagnostics[0].code, "type.operator");
+/// ```
+#[derive(Clone, Debug)]
+pub struct Project {
+    pub(crate) sources: SourceMap,
+    pub(crate) packages: IndexVec<PackageId, Package>,
+    pub(crate) files: IndexVec<FileIx, File>,
+}
+
+define_index! {
+    /// The same number as the [`FileId`].
+    FileIx;
+}
+
+/// The standard library.
+pub(crate) const STD_PACKAGE: PackageId = PackageId(0);
+
+impl Default for Project {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Project {
+    /// A project with nothing but the standard library.
+    pub fn new() -> Self {
+        let mut project = Self {
+            sources: SourceMap::new(),
+            packages: IndexVec::new(),
+            files: IndexVec::new(),
+        };
+        project.packages.push(Package {
+            name: "std".into(),
+            folder: "std/".into(),
+            dependencies: Vec::new(),
+        });
+        for (path, text) in STD {
+            project.add_file(STD_PACKAGE, path, *text);
+        }
+        project
+    }
+
+    /// A project whose only package is a single file.
+    pub fn single(path: &str, text: impl Into<Arc<str>>) -> Self {
+        let mut project = Self::new();
+        let (folder, file) = path.rsplit_once('/').map_or(("", path), |(f, p)| (f, p));
+        let folder = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+        let name = file.trim_end_matches(".mos");
+        let package = project.add_package(name, folder);
+        project.add_file(package, file, text);
+        project
+    }
+
+    /// Adds a package. The first one is the one that is built, the others are found by [`Self::add_dependency`].
+    ///
+    /// `folder` is the source root as messages should show it, with a `/` at the end or empty.
+    pub fn add_package(&mut self, name: &str, folder: impl Into<String>) -> PackageId {
+        self.packages.push(Package {
+            name: name.into(),
+            folder: folder.into(),
+            dependencies: Vec::new(),
+        })
+    }
+
+    /// Lets imports in `of` find the package `on` under `name`.
+    pub fn add_dependency(&mut self, of: PackageId, name: &str, on: PackageId) {
+        self.packages[of].dependencies.push((name.into(), on));
+    }
+
+    /// Adds a file. `path` leads to it below the source root of the package: `cards/track_row.mos`.
+    pub fn add_file(&mut self, package: PackageId, path: &str, text: impl Into<Arc<str>>) -> FileId {
+        let shown = format!("{}{path}", self.packages[package].folder);
+        let id = self.sources.add(shown, text);
+        let file = File {
+            package,
+            path: path.into(),
+            parsed: OnceLock::new(),
+            removed: false,
+        };
+        if package == STD_PACKAGE {
+            let _ = file.parsed.set(PARSED_STD[id.0 as usize].clone());
+        }
+        let ix = self.files.push(file);
+        debug_assert_eq!(ix.0, id.0);
+        id
+    }
+
+    /// Replaces the text of a file.
+    pub fn set_file(&mut self, file: FileId, text: impl Into<Arc<str>>) {
+        let text = text.into();
+        let entry = &mut self.files[FileIx(file.0)];
+        entry.removed = false;
+        if *self.sources.file(file).text != *text {
+            entry.parsed = OnceLock::new();
+            self.sources.update(file, text);
+        }
+    }
+
+    /// Takes a file out. Its id isn't used again, except by [`Self::set_file`], which puts it back.
+    pub fn remove_file(&mut self, file: FileId) {
+        self.files[FileIx(file.0)].removed = true;
+    }
+
+    /// The texts of all files.
+    pub fn sources(&self) -> &SourceMap {
+        &self.sources
+    }
+
+    /// The file with this path as messages show it.
+    pub fn find(&self, path: &str) -> Option<FileId> {
+        self.sources.find(path)
+    }
+
+    /// The package that is built, if there is one.
+    pub fn root(&self) -> Option<PackageId> {
+        (self.packages.len() > 1).then_some(PackageId(1))
+    }
+
+    /// The name of a package.
+    pub fn package_name(&self, package: PackageId) -> &str {
+        &self.packages[package].name
+    }
+
+    /// Whether a file belongs to the standard library.
+    pub fn is_std(&self, file: FileId) -> bool {
+        self.files[FileIx(file.0)].package == STD_PACKAGE
+    }
+
+    /// Tokens, comments and syntax tree of a file.
+    pub fn parsed(&self, file: FileId) -> &Arc<Parsed> {
+        let text = &self.sources.file(file).text;
+        let entry = &self.files[FileIx(file.0)];
+        entry
+            .parsed
+            .get_or_init(|| Arc::new(mosaic_syntax::parse(file, text)))
+    }
+
+    /// Ids of the files that are there.
+    pub fn files(&self) -> impl Iterator<Item = FileId> + '_ {
+        let files = self.files.iter_enumerated();
+        files.filter(|(_, f)| !f.removed).map(|(ix, _)| FileId(ix.0))
+    }
+
+    /// Parses every file that hasn't been, on several threads when that pays off.
+    pub(crate) fn parse_all(&self) {
+        let mut todo: Vec<(usize, FileId)> = self
+            .files()
+            .filter(|f| self.files[FileIx(f.0)].parsed.get().is_none())
+            .map(|f| (self.sources.file(f).text.len(), f))
+            .collect();
+        let total: usize = todo.iter().map(|(size, _)| size).sum();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let threads = threads.min(todo.len()).min(total / LEAST_WORK).min(8);
+        if threads < 2 {
+            for (_, file) in todo {
+                self.parsed(file);
+            }
+            return;
+        }
+        // Whoever is done takes the largest file that is left.
+        todo.sort_by_key(|(size, file)| (std::cmp::Reverse(*size), *file));
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                std::thread::Builder::new()
+                    .stack_size(PARSER_STACK)
+                    .spawn_scoped(scope, || {
+                        while let Some((_, file)) =
+                            todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                        {
+                            self.parsed(*file);
+                        }
+                    })
+                    .expect("starting a thread");
+            }
+        });
+    }
+}
+
+/// Bytes of source for which a thread is worth starting.
+const LEAST_WORK: usize = 100_000;
+
+/// Room for the deepest nesting that the parser follows.
+const PARSER_STACK: usize = 8 << 20;

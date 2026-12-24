@@ -1,0 +1,304 @@
+//! `app`, `route`, `test` and `explore`.
+
+use super::{Entry, error, warning};
+
+pub const ENTRIES: &[Entry] = &[
+    error(
+        "app.duplicate",
+        "The package has two apps",
+        "An `app` says what is built from the package, so there is one. Two apps that share code are two packages that depend on a third.",
+        r#"
+component Hello { Text("Hello") }
+
+app First {
+  window Main(title: "First") { Hello() }
+}
+
+app Second {
+  window Main(title: "Second") { Hello() }
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+app First {
+  window Main(title: "First") { Hello() }
+}
+"#,
+    ),
+    error(
+        "app.missing",
+        "There is nothing to run",
+        "A package is run by its `app`, or else by its component `App`, or else by the only component that it exports. That component must not need properties. Write one of them.",
+        r#"
+export component Greeting {
+  property name: string
+  Text("Hello, $name")
+}
+"#,
+        r#"
+component Greeting {
+  property name: string
+  Text("Hello, $name")
+}
+
+export component App { Greeting(name: "Ana") }
+"#,
+    ),
+    error(
+        "app.provide",
+        "Only services are provided here",
+        "`provide` in an `app` chooses the implementation of a service for the whole app. The value of a context is given around the views that need it.",
+        r#"
+context locale: string = "en"
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  provide locale = "de"
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+        r#"
+context locale: string = "en"
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  window Main(title: "Hello") {
+    provide locale = "de" { Hello() }
+  }
+}
+"#,
+    ),
+    error(
+        "app.setting",
+        "The app has no such setting",
+        "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
+        r#"
+component Hello { Text("Hello") }
+
+app Greeter {
+  name = "Greeter"
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+app Greeter {
+  title = "Greeter"
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+    ),
+    error(
+        "app.target",
+        "There is no such target",
+        "The targets are `web`, `macos`, `windows`, `linux`, `ios`, `android` and `terminal`. Without `targets`, an app is made for all of them.",
+        r#"
+component Hello { Text("Hello") }
+
+app Greeter {
+  targets { web, iphone }
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+app Greeter {
+  targets { web, ios }
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+    ),
+    error(
+        "app.window",
+        "The window can't be made like this",
+        "A window has a name of its own, and may have `title`, `width`, `height`, `min_width` and `min_height`, all constant. An app without a window needs a route, which is shown in a window that comes by itself.",
+        r#"
+component Hello { Text("Hello") }
+
+app Greeter {
+  window Main(title: "Hello", width: 300px, min_width: 600px) { Hello() }
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+app Greeter {
+  window Main(title: "Hello", width: 600px, min_width: 300px) { Hello() }
+}
+"#,
+    ),
+    error(
+        "explore.judge",
+        "This can't be judged",
+        "`judge` names what is looked at in the pictures: `contrast`, `alignment`, `rhythm`, `hierarchy`, `balance` and `density`, joined by `&&`.",
+        r#"
+component Hello { Text("Hello") }
+
+explore Hello {
+  across self.width in [320px, 768px]
+  judge beauty
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+explore Hello {
+  across self.width in [320px, 768px]
+  judge hierarchy && balance
+}
+"#,
+    ),
+    error(
+        "explore.target",
+        "This can't be explored",
+        "`explore` names a component, and each line in it something that can be changed from outside: a property, `self.width`, `self.height`, or a token such as `theme.color.accent`. Each of them stands there once.",
+        r#"
+component Hello { Text("Hello") }
+
+explore Hello {
+  across self.depth in [1px, 2px]
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+explore Hello {
+  across self.width in [320px, 768px]
+}
+"#,
+    ),
+    error(
+        "route.none",
+        "There is nothing to show in the `Router`",
+        "`Router()` shows the view of the current route, and the app has none. Add routes, or put the view where the `Router` stands.",
+        r#"
+app Notes {
+  window Main(title: "Notes") { Router() }
+}
+"#,
+        r#"
+component Home { Text("Notes") }
+
+app Notes {
+  route "/" => Home()
+  window Main(title: "Notes") { Router() }
+}
+"#,
+    ),
+    error(
+        "route.pattern",
+        "The route isn't written correctly",
+        "A route starts with `/` and has no `/` at its end. A part `:id` stands for any one part, and `*rest` at the end for all that follow.",
+        r#"
+component Home { Text("Notes") }
+
+app Notes {
+  route "home" => Home()
+}
+"#,
+        r#"
+component Home { Text("Notes") }
+
+app Notes {
+  route "/home" => Home()
+}
+"#,
+    ),
+    warning(
+        "route.unreachable",
+        "The route is never used",
+        "Routes are tried from the top, and one above fits every place that this one is for. Move it up.",
+        r#"
+component Home { Text("Notes") }
+component Note { property id: string; Text(id) }
+
+app Notes {
+  route "/:id" => Note(id: route.id)
+  route "/home" => Home()
+}
+"#,
+        r#"
+component Home { Text("Notes") }
+component Note { property id: string; Text(id) }
+
+app Notes {
+  route "/home" => Home()
+  route "/:id" => Note(id: route.id)
+}
+"#,
+    ),
+    error(
+        "route.value",
+        "The route has no such value",
+        "`route.id` is the part of the address that stands for `:id` in this route. Other components get it as a property.",
+        r#"
+component Note { property id: string; Text(id) }
+
+app Notes {
+  route "/notes/:id" => Note(id: route.note)
+}
+"#,
+        r#"
+component Note { property id: string; Text(id) }
+
+app Notes {
+  route "/notes/:id" => Note(id: route.id)
+}
+"#,
+    ),
+    error(
+        "test.duplicate",
+        "Two tests have the same name",
+        "The name tells which test failed, so each needs its own.",
+        r#"
+test "adds" { expect 1 + 1 == 2 }
+test "adds" { expect 2 + 2 == 4 }
+"#,
+        r#"
+test "adds small numbers" { expect 1 + 1 == 2 }
+test "adds larger numbers" { expect 2 + 2 == 4 }
+"#,
+    ),
+    error(
+        "test.outside_test",
+        "This only works in a test",
+        "`render` makes a component without a window, and `expect` fails a test. Neither is part of a program. To stop a program that has gone wrong, use `panic(\"…\")`.",
+        r#"
+func half(n: int) -> int {
+  expect n % 2 == 0
+  return n / 2
+}
+"#,
+        r#"
+func half(n: int) -> int = n / 2
+
+test "halves even numbers" { expect half(4) == 2 }
+"#,
+    ),
+    error(
+        "test.with",
+        "This can't be given to a test",
+        "`with` gives implementations of services, values of contexts, and settings such as `theme`, each with its own type.",
+        r#"
+component Hello { Text("Hello") }
+
+test "greets" {
+  let view = render Hello() with { colour: 3 }
+  expect view.text == "Hello"
+}
+"#,
+        r#"
+component Hello { Text("Hello") }
+
+test "greets" {
+  let view = render Hello() with { clock: TestClock() }
+  expect view.text == "Hello"
+}
+"#,
+    ),
+];

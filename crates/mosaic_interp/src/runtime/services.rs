@@ -1,0 +1,149 @@
+//! Services and contexts: who provides them, and when they are made.
+
+use std::rc::Rc;
+
+use mosaic_ir::{CellId, CompId, ContextId, ServiceId};
+
+use super::{Props, Runtime};
+use crate::instance::{ContextCell, Entry, How, Inst, Level, Provided, Scope};
+use crate::plan::CompPlan;
+use crate::{Code, Trap, Value};
+
+impl Runtime {
+    /// The instance of a service that the code of an instance uses. Code outside of any instance has what the whole program has.
+    pub(crate) fn service_for(&mut self, scope: Option<&Rc<Scope>>, service: ServiceId) -> Result<Rc<Scope>, Trap> {
+        let Some(scope) = scope else {
+            let level = self.root.clone();
+            return self.service_at(&level, service);
+        };
+        let user = scope.instance();
+        if let Some(found) = known(user, service) {
+            return Ok(found);
+        }
+        let level = user.level.clone();
+        let made = self.service_at(&level, service)?;
+        // Making it can have made this one use it already.
+        if known(user, service).is_none() {
+            user.inst().services.borrow_mut().push((service, made.clone()));
+            made.inst().users.borrow_mut().push(Rc::downgrade(user));
+        }
+        Ok(made)
+    }
+
+    fn service_at(&mut self, level: &Rc<Level>, service: ServiceId) -> Result<Rc<Scope>, Trap> {
+        if let Some((provided, at)) = level.service(service) {
+            return self.provided(service, &provided, &at);
+        }
+        let Some(comp) = self.program.services[service].default else {
+            let name = self.program.services[service].name;
+            return Err(Trap::new(Code::Unsupported, format!("nothing provides the service `{name}`")));
+        };
+        let provided = Provided::new(How::Default(comp));
+        let base = self.base.clone();
+        base.entries.borrow_mut().push(Entry::Service(service, provided.clone()));
+        self.provided(service, &provided, &base)
+    }
+
+    fn provided(&mut self, service: ServiceId, provided: &Rc<Provided>, level: &Rc<Level>) -> Result<Rc<Scope>, Trap> {
+        if provided.is_making.get() {
+            let name = self.program.services[service].name;
+            let message = format!("the implementation of `{name}` needs itself to be made, through the services that it uses");
+            return Err(Trap::new(Code::ServiceCycle, message));
+        }
+        if let Some(instance) = provided.instance.get() {
+            return Ok(instance.clone());
+        }
+        // An implementation that the program doesn't replace sees what the program provides, any other everything but itself.
+        let inside = if Rc::ptr_eq(level, &self.base) { self.root.clone() } else { level.without(service) };
+        let above = provided.above.borrow().upgrade();
+        let window = above.as_ref().map_or(0, |scope| scope.inst().window);
+        let values;
+        let (comp, props) = match &provided.how {
+            How::Default(comp) => (*comp, Props::None),
+            How::App(at) => {
+                let program = self.program.clone();
+                let given = &program.app.as_ref().expect("the app provides it").provides[*at].1;
+                let value = |(cell, code): &(CellId, mosaic_ir::Code)| Ok((*cell, self.run_code(None, code)?));
+                values = given.props.iter().map(value).collect::<Result<Vec<_>, Trap>>()?;
+                (given.comp, Props::Values(&values))
+            }
+            How::Plan(plan, scope) => (plan.comp, Props::Plan(plan, scope.as_ref())),
+            How::Values(comp, values) => (*comp, Props::Values(values)),
+            How::Made => unreachable!("it is there"),
+        };
+        let instance = self.new_service(comp, inside, window)?;
+        match &above {
+            Some(scope) => *instance.above.borrow_mut() = Rc::downgrade(scope),
+            None => self.services.push(instance.clone()),
+        }
+        provided.is_making.set(true);
+        // It is in the tree at once.
+        let _ = provided.instance.set(instance.clone());
+        let done = self.create(&instance, props, None);
+        provided.is_making.set(false);
+        done.map(|()| instance)
+    }
+
+    fn new_service(&mut self, comp: CompId, level: Rc<Level>, window: u32) -> Result<Rc<Scope>, Trap> {
+        let plan = self.plan(comp)?;
+        let cells = self.facts.sizes[comp].0;
+        Ok(Scope::new(plan, mosaic_ir::BlockId(0), cells, None, level, Some(Box::new(Inst::new(window)))))
+    }
+
+    /// Makes an instance of a service for code that asks for one: `TestClock()` in a test.
+    pub(crate) fn make_service_now(&mut self, comp: CompId, values: Vec<(CellId, Value)>) -> Result<Rc<Scope>, Trap> {
+        let level = self.root.clone();
+        let instance = self.new_service(comp, level, 0)?;
+        self.services.push(instance.clone());
+        self.create(&instance, Props::Values(&values), None)?;
+        Ok(instance)
+    }
+
+    /// The cell with the value of a context, as an instance sees it.
+    pub(super) fn context_for(&mut self, scope: Option<&Rc<Scope>>, context: ContextId) -> Result<Rc<ContextCell>, Trap> {
+        let user = scope.map(|scope| scope.instance().clone());
+        if let Some(user) = &user {
+            let contexts = user.inst().contexts.borrow();
+            if let Some((_, cell)) = contexts.iter().find(|(c, _)| *c == context) {
+                return Ok(cell.clone());
+            }
+        }
+        let level = user.as_ref().map_or(&self.root, |user| &user.level).clone();
+        let cell = match level.context(context).or_else(|| self.base.context(context)) {
+            Some(cell) => cell,
+            None => {
+                let program = self.program.clone();
+                let value = self.run_code(None, &program.contexts[context].default)?;
+                let cell = Rc::new(ContextCell { value: value.into(), ..ContextCell::default() });
+                self.base.entries.borrow_mut().push(Entry::Context(context, cell.clone()));
+                cell
+            }
+        };
+        if let Some(user) = &user {
+            user.inst().contexts.borrow_mut().push((context, cell.clone()));
+            cell.users.borrow_mut().push(Rc::downgrade(user));
+        }
+        Ok(cell)
+    }
+
+    /// Gives a context another value, for everything that reads it.
+    pub(super) fn set_context(&mut self, context: ContextId, cell: &ContextCell, value: Value) {
+        if crate::value::identical(&cell.value.borrow(), &value) {
+            return;
+        }
+        let old = cell.value.replace(value);
+        drop(old);
+        cell.changed.set(self.now.next());
+        for user in crate::instance::living(&cell.users) {
+            if let Some(readers) = CompPlan::readers_of(&user.plan.context_readers, context) {
+                super::changes::mark(&user, readers);
+            }
+            self.now.touched(&user);
+        }
+    }
+}
+
+fn known(user: &Scope, service: ServiceId) -> Option<Rc<Scope>> {
+    let services = user.inst().services.borrow();
+    services.iter().find(|(s, _)| *s == service).map(|(_, instance)| instance.clone())
+}

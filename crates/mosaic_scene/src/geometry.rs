@@ -41,11 +41,26 @@ pub(crate) struct Pose {
     pub scale: f32,
     pub rotate: f32,
     pub opacity: f32,
+    /// Wider and higher than it is, from its top left corner, after everything else.
+    pub stretch: (f32, f32),
 }
 
 impl Pose {
     pub fn transforms(&self) -> bool {
-        self.scale != 1.0 || self.rotate != 0.0
+        self.scale != 1.0 || self.rotate != 0.0 || self.stretch != (1.0, 1.0)
+    }
+
+    /// Turns and scales a box around its origin, where the box starts at a corner.
+    pub fn turn(&self, look: &Look, rtl: bool, corner: PxPoint, size: (f32, f32)) -> Affine {
+        let (x, y) = origin_of(look.origin, rtl);
+        let center = PxPoint::new(corner.x + size.0 * x, corner.y + size.1 * y);
+        let m = Affine::rotate(self.rotate).then_inner(&Affine::scale(self.scale, self.scale));
+        let m = m.around(center);
+        if self.stretch == (1.0, 1.0) {
+            return m;
+        }
+        let stretch = Affine::scale(self.stretch.0, self.stretch.1).around(corner);
+        stretch.then_inner(&m)
     }
 }
 
@@ -117,6 +132,13 @@ impl<'a> Geometry<'a> {
         }
     }
 
+    fn extra(&self, ix: u32, when: When) -> Option<&'a Extra> {
+        match self.old(ix, when) {
+            Some(old) => old.extra.as_ref(),
+            None => self.nodes[ix].extra(),
+        }
+    }
+
     pub fn rect(&self, ix: u32, when: When) -> Rect {
         let node = &self.nodes[ix];
         match when {
@@ -141,6 +163,7 @@ impl<'a> Geometry<'a> {
             scale: look.scale,
             rotate: look.rotate,
             opacity: look.opacity,
+            stretch: (1.0, 1.0),
         };
         let mut shift = |by: Point| {
             pose.offset.x += by.x;
@@ -148,14 +171,11 @@ impl<'a> Geometry<'a> {
         };
         if let Some(own) = &node.own {
             shift(old.map_or(own.stuck, |old| old.stuck));
-            let extra = match old {
-                Some(old) => old.extra.as_ref(),
-                None => own.extra.as_deref(),
-            };
-            if let Some(extra) = extra {
+            if let Some(extra) = self.extra(ix, when) {
                 shift(extra.offset);
                 pose.scale *= extra.scale;
                 pose.rotate += extra.rotate;
+                pose.stretch = extra.stretch;
                 pose.opacity *= extra.opacity.clamp(0.0, 1.0);
             }
         }
@@ -207,11 +227,9 @@ impl<'a> Geometry<'a> {
         if !pose.transforms() {
             return None;
         }
-        let (x, y) = origin_of(look.origin, self.rtl);
         let r = to_px(edges);
-        let center = PxPoint::new(r.left + r.width() * x, r.top + r.height() * y);
-        let m = Affine::rotate(pose.rotate).then_inner(&Affine::scale(pose.scale, pose.scale));
-        Some(m.around(center))
+        let corner = PxPoint::new(r.left, r.top);
+        Some(pose.turn(look, self.rtl, corner, (r.width(), r.height())))
     }
 
     /// Where the children of a node are placed from.
@@ -298,7 +316,8 @@ impl<'a> Geometry<'a> {
             found.spread = Some((before.saturating_add(by), clip));
             found.clip = found.clip.grow(by);
         }
-        if look.clip || node.kind == NodeKind::Scroll {
+        let folded = self.extra(ix, when).is_some_and(Extra::folds);
+        if look.clip || folded || node.kind == NodeKind::Scroll {
             let inside = self.inside(&node.layout, found.edges);
             let inside = match m {
                 Some(m) => m.bounds(&to_px(inside)).outer(),
@@ -378,20 +397,26 @@ impl<'a> Geometry<'a> {
         RRect::new(to_px(edges), radii)
     }
 
+    /// The turn of a node, relative to its top left corner, in px.
+    pub fn own_turn(&self, ix: u32, when: When) -> Affine {
+        let pose = self.pose(ix, when);
+        if !pose.transforms() {
+            return Affine::IDENTITY;
+        }
+        let rect = self.rect(ix, when);
+        let size = (rect.width, rect.height);
+        pose.turn(self.look(ix, when), self.rtl, PxPoint::default(), size)
+    }
+
     /// From coordinates relative to a node's top left corner to those of the window, both in px.
     pub fn window_of(&self, ix: u32, when: When) -> Affine {
         let mut all = Affine::IDENTITY;
         let mut at = ix;
         loop {
-            let look = self.look(at, when);
             let pose = self.pose(at, when);
             let rect = self.rect(at, when);
             if pose.transforms() {
-                let (x, y) = origin_of(look.origin, self.rtl);
-                let center = PxPoint::new(rect.width * x, rect.height * y);
-                let m =
-                    Affine::rotate(pose.rotate).then_inner(&Affine::scale(pose.scale, pose.scale));
-                all = m.around(center).then_inner(&all);
+                all = self.own_turn(at, when).then_inner(&all);
             }
             let mut by = (rect.x + pose.offset.x, rect.y + pose.offset.y);
             let node = &self.nodes[at];

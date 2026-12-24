@@ -1,0 +1,220 @@
+//! Who hears of a key, and what it does if nobody uses it.
+
+use mosaic_abi::{Anchor, EventId, NodeKind, PropId};
+
+use super::super::{Call, Spec, block, column, row, view};
+use super::{Stage, hears, yes};
+use crate::{Button, EventData, Key, Modifiers, NamedKey, Point, Value};
+
+const RED: u32 = 0xff00_00ff;
+
+const NOTHING: [&str; 0] = [];
+
+fn stop() -> Spec {
+    block(40.0, 40.0, RED).p(PropId::Focusable, yes())
+}
+
+#[test]
+fn from_the_inside_out_until_one_uses_it() {
+    let inner = stop().on(EventId::Key);
+    let middle = row().on(EventId::Key).with([inner]);
+    let mut stage = Stage::new(column().on(EventId::Key).with([middle, stop()]));
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.log(), NOTHING, "nothing had the focus");
+    assert_eq!(stage.focused(), "c");
+    assert!(stage.key(NamedKey::Tab));
+    assert_eq!(stage.log(), ["c key", "b key", "a key"]);
+    assert_eq!(stage.focused(), "d");
+    stage.key(NamedKey::Tab);
+    let middle = stage.node("b");
+    stage.host.uses.push(middle);
+    stage.log();
+    assert!(stage.key(NamedKey::Tab));
+    assert_eq!(stage.log(), ["c key", "b key"]);
+    assert_eq!(stage.focused(), "c");
+    // Nothing to do, and nobody used it.
+    stage.host.uses.clear();
+    assert!(!stage.key(NamedKey::F2));
+}
+
+#[test]
+fn what_a_key_says() {
+    let mut stage = Stage::new(stop().on(EventId::Key));
+    stage.key(NamedKey::Tab);
+    let key = Key {
+        named: NamedKey::Character,
+        text: "s".into(),
+        modifiers: Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+        repeated: true,
+        command: true,
+    };
+    stage.host.take();
+    stage.press_key(key.clone());
+    let calls = stage.host.take();
+    assert!(matches!(&calls[..], [Call::Event(_, _, EventData::Key(got))] if *got == key));
+}
+
+#[test]
+fn pressing_controls() {
+    let mut stage = Stage::new(row().with([
+        stop().on(EventId::Click).on(EventId::Key),
+        stop(),
+        block(40.0, 40.0, RED).p(PropId::Href, Value::Str("/x".into())),
+    ]));
+    let button = stage.node("b");
+    stage.key(NamedKey::Tab);
+    for named in [NamedKey::Enter, NamedKey::Space] {
+        assert!(stage.key(named));
+        assert_eq!(stage.log(), ["b key", "b click"]);
+        // Held down, it is used but clicks only once.
+        assert!(stage.press_key(Key {
+            named,
+            repeated: true,
+            ..Key::default()
+        }));
+        assert_eq!(stage.log(), ["b key"]);
+        let modifiers = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert!(!stage.press_key(Key {
+            named,
+            modifiers,
+            ..Key::default()
+        }));
+        assert_eq!(stage.log(), ["b key"]);
+    }
+    stage.host.uses.push(button);
+    stage.key(NamedKey::Enter);
+    assert_eq!(stage.log(), ["b key"]);
+    stage.key(NamedKey::Escape);
+    stage.host.uses.clear();
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "c");
+    assert!(!stage.key(NamedKey::Enter));
+    stage.key(NamedKey::Tab);
+    assert!(stage.key(NamedKey::Enter));
+    assert_eq!(stage.asks(), [crate::Ask::Open("/x".into())]);
+}
+
+/// A handler takes the focused view away. Those around it still hear of the key, and it does nothing else there.
+#[test]
+fn a_key_that_removes_what_has_the_focus() {
+    let inner = stop().on(EventId::Key).on(EventId::Click);
+    let mut stage = Stage::new(row().on(EventId::Key).with([inner, stop()]));
+    stage.key(NamedKey::Tab);
+    stage.on_event(|scene, node, _, _| {
+        if scene.focused() == Some(node) {
+            scene.remove(node);
+        }
+    });
+    assert!(!stage.key(NamedKey::Enter));
+    assert_eq!(stage.log(), ["b key", "a key"]);
+    assert_eq!(stage.focused(), "");
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "c");
+}
+
+/// A handler moves the focus and doesn't use the key: it counts for what has the focus then.
+#[test]
+fn a_key_that_moves_the_focus() {
+    let mut stage = Stage::new(row().with([
+        stop().on(EventId::Key),
+        stop().on(EventId::Click),
+    ]));
+    stage.key(NamedKey::Tab);
+    let other = stage.node("c");
+    stage.on_event(move |scene, _, _, _| scene.focus(Some(other), true));
+    stage.key(NamedKey::Enter);
+    assert_eq!(stage.log(), ["b key", "c click"]);
+}
+
+#[test]
+fn a_text_field_types() {
+    let field = view(NodeKind::TextInput).size(100.0, 30.0).on(EventId::Key);
+    let tall = block(50.0, 900.0, RED);
+    let list = column().with([field, tall]);
+    let mut stage = Stage::new(view(NodeKind::Scroll).size(200.0, 200.0).with([list]));
+    stage.key(NamedKey::Tab);
+    stage.log();
+    // The platform sends what these type.
+    assert!(!stage.key(NamedKey::Space));
+    assert!(!stage.press_key(Key {
+        text: "x".into(),
+        ..Key::default()
+    }));
+    assert_eq!(stage.log(), ["c key", "c key"]);
+    stage.check();
+    assert_eq!(stage.offset("a").y, 0.0);
+    assert!(stage.key(NamedKey::PageDown));
+}
+
+#[test]
+fn sliders() {
+    let slider = hears(stop(), &[EventId::Increment, EventId::Decrement]);
+    let mut stage = Stage::new(row().with([slider]));
+    stage.key(NamedKey::Tab);
+    for (key, event) in [
+        (NamedKey::Up, "b increment"),
+        (NamedKey::Right, "b increment"),
+        (NamedKey::Down, "b decrement"),
+        (NamedKey::Left, "b decrement"),
+    ] {
+        assert!(stage.key(key));
+        assert_eq!(stage.log(), [event], "{key:?}");
+    }
+}
+
+#[test]
+fn the_menu_key() {
+    let mut stage = Stage::new(
+        column()
+            .on(EventId::ContextMenu)
+            .pad(10.0)
+            .with([stop(), stop()]),
+    );
+    stage.key(NamedKey::Tab);
+    stage.key(NamedKey::Tab);
+    for shift in [false, true] {
+        let named = if shift { NamedKey::F10 } else { NamedKey::Menu };
+        let modifiers = Modifiers {
+            shift,
+            ..Modifiers::default()
+        };
+        assert!(stage.press_key(Key {
+            named,
+            modifiers,
+            ..Key::default()
+        }));
+        let calls = stage.host.take();
+        let [Call::Event(node, EventId::ContextMenu, EventData::Pointer(p))] = calls[..] else {
+            panic!("{calls:?}");
+        };
+        assert_eq!(stage.name(node), "a");
+        // In the middle of what has the focus.
+        assert_eq!(p.position, Point::new(30.0, 70.0));
+        assert_eq!((p.window_position, p.button), (Point::new(30.0, 70.0), Button::Secondary));
+    }
+    // A menu at the pointer goes there as well.
+    let menu = view(NodeKind::Layer)
+        .p(PropId::Anchor, Value::Enum(Anchor::Pointer as u8))
+        .with([block(10.0, 10.0, RED)]);
+    let menu = stage.put(menu);
+    stage.check();
+    let [x, y, ..] = stage.at(menu);
+    assert!((30.0..40.0).contains(&x) && (70.0..80.0).contains(&y), "{x} {y}");
+}
+
+#[test]
+fn a_disabled_view_keeps_keys_from_those_around_it() {
+    let inner = row().p(PropId::Disabled, yes()).with([stop()]);
+    let mut stage = Stage::new(row().on(EventId::Key).with([inner]));
+    stage.click(10.0, 10.0);
+    assert_eq!(stage.focused(), "");
+    assert!(!stage.key(NamedKey::Tab));
+    stage.key(NamedKey::Enter);
+    assert_eq!(stage.log(), NOTHING);
+}

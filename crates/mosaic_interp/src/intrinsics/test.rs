@@ -1,0 +1,306 @@
+//! `TestView`, `Found` and `TestRandom`. The clock of tests belongs to the runtime.
+
+use std::rc::Rc;
+
+use mosaic_abi::{Interaction, Role, Tristate};
+use mosaic_paint::{Pixmap, Renderer};
+use mosaic_scene::{Modifiers, NamedKey, NodeId, Scene, Size};
+
+use super::Intrinsic::Now;
+use super::Table;
+use crate::drawing;
+use crate::random::Random;
+use crate::testing::{self, Act, Hands, Window};
+use crate::value::Handle;
+use crate::{Code, Cx, Trap, Value};
+
+pub(super) const TABLE: &Table = &[
+    ("found.bounds", Now(bounds)),
+    (
+        "found.checked",
+        Now(|cx, a| {
+            look(cx, a, |scene, node| {
+                testing::describe(scene, node).checked == Tristate::On
+            })
+        }),
+    ),
+    (
+        "found.click",
+        Now(|cx, a| hands(cx, a, |hands, node, _| hands.click(node, 1))),
+    ),
+    (
+        "found.disabled",
+        Now(|cx, a| look(cx, a, |scene, node| scene.is(node, Interaction::Disabled))),
+    ),
+    (
+        "found.double_click",
+        Now(|cx, a| hands(cx, a, |hands, node, _| hands.click(node, 2))),
+    ),
+    (
+        "found.drag",
+        Now(|cx, a| {
+            hands(cx, a, |hands, node, a| {
+                hands.drag(node, drawing::point(&a[1]))
+            })
+        }),
+    ),
+    (
+        "found.focus",
+        Now(|cx, a| hands(cx, a, |hands, node, _| hands.focus(node))),
+    ),
+    (
+        "found.focused",
+        Now(|cx, a| look(cx, a, |scene, node| scene.is(node, Interaction::Focused))),
+    ),
+    (
+        "found.hover",
+        Now(|cx, a| hands(cx, a, |hands, node, _| hands.hover(node).map(drop))),
+    ),
+    (
+        "found.label",
+        Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).label)),
+    ),
+    (
+        "found.scroll",
+        Now(|cx, a| {
+            hands(cx, a, |hands, node, a| {
+                hands.scroll(node, drawing::point(&a[1]))
+            })
+        }),
+    ),
+    (
+        "found.selected",
+        Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).selected)),
+    ),
+    (
+        "found.text",
+        Now(|cx, a| look(cx, a, |scene, node| testing::text(scene, Some(node)))),
+    ),
+    ("found.type", Now(fill)),
+    (
+        "found.value",
+        Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).value)),
+    ),
+    ("testrandom.float", Now(random)),
+    ("testview.by_id", Now(by_id)),
+    ("testview.events", Now(|cx, a| cx.events(window(&a[0])))),
+    ("testview.find", Now(find)),
+    ("testview.find_all", Now(find_all)),
+    ("testview.has", Now(has)),
+    ("testview.matches_picture", Now(matches_picture)),
+    ("testview.press", Now(press)),
+    ("testview.resize", Now(resize)),
+    (
+        "testview.shortcut",
+        Now(|cx, a| keys(cx, a, |hands, a| hands.shortcut(a[1].as_str()))),
+    ),
+    (
+        "testview.spoken",
+        Now(|cx, a| {
+            Ok(testing::spoken(cx.scene(window(&a[0]))?)
+                .into_iter()
+                .map(Value::from)
+                .collect::<Vec<_>>()
+                .into())
+        }),
+    ),
+    (
+        "testview.text",
+        Now(|cx, a| Ok(testing::text(cx.scene(window(&a[0]))?, None).into())),
+    ),
+    (
+        "testview.type",
+        Now(|cx, a| keys(cx, a, |hands, a| hands.type_text(a[1].as_str()))),
+    ),
+];
+
+/// The number of the window of a `TestView`.
+fn window(view: &Value) -> u32 {
+    match view.as_handle() {
+        Handle::TestView(window) => *window,
+        other => unreachable!("{other:?} instead of a TestView"),
+    }
+}
+
+/// The window and the node of a `Found`, which must still be in it.
+fn found(cx: &mut Cx<'_>, found: &Value) -> Result<(u32, NodeId), Trap> {
+    let Handle::Found { window, node } = *found.as_handle() else {
+        unreachable!("{found:?} instead of a Found");
+    };
+    if testing::is_there(cx.scene(window)?, node) {
+        Ok((window, node))
+    } else {
+        Err(Trap::new(Code::TestGone, "this view has been removed"))
+    }
+}
+
+fn found_value(window: u32, node: NodeId) -> Value {
+    Value::Handle(Rc::new(Handle::Found { window, node }))
+}
+
+/// A window of a test, for [`Hands`].
+struct Rendered<'c, 'a> {
+    cx: &'c mut Cx<'a>,
+    window: u32,
+}
+
+impl Window for Rendered<'_, '_> {
+    fn scene(&mut self) -> Result<&mut Scene, Trap> {
+        self.cx.scene(self.window)
+    }
+
+    fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap> {
+        self.cx.act(self.window, act)
+    }
+}
+
+/// Answers a question about a view.
+fn look<T: Into<Value>>(
+    cx: &mut Cx<'_>,
+    args: &[Value],
+    f: fn(&Scene, NodeId) -> T,
+) -> Result<Value, Trap> {
+    let (window, node) = found(cx, &args[0])?;
+    Ok(f(cx.scene(window)?, node).into())
+}
+
+/// Does something with a view.
+fn hands(
+    cx: &mut Cx<'_>,
+    args: &[Value],
+    f: fn(&mut Hands<'_>, NodeId, &[Value]) -> Result<(), Trap>,
+) -> Result<Value, Trap> {
+    let (window, node) = found(cx, &args[0])?;
+    f(&mut Hands::new(&mut Rendered { cx, window }), node, args)?;
+    Ok(Value::Void)
+}
+
+/// Uses the keyboard in a window.
+fn keys(
+    cx: &mut Cx<'_>,
+    args: &[Value],
+    f: fn(&mut Hands<'_>, &[Value]) -> Result<(), Trap>,
+) -> Result<Value, Trap> {
+    let window = window(&args[0]);
+    f(&mut Hands::new(&mut Rendered { cx, window }), args)?;
+    Ok(Value::Void)
+}
+
+fn bounds(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (window, node) = found(cx, &args[0])?;
+    let Some((at, size)) = testing::place(cx.scene(window)?, node) else {
+        return Err(Trap::new(
+            Code::TestGone,
+            "this view isn't shown, so it has no bounds",
+        ));
+    };
+    Ok(Value::structure(
+        [at.x, at.y, size.width, size.height].map(|side| f64::from(side).into()),
+    ))
+}
+
+fn fill(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (window, node) = found(cx, &args[0])?;
+    let field = testing::text_field(cx.scene(window)?, node)?;
+    Hands::new(&mut Rendered { cx, window }).fill(field, args[1].as_str())?;
+    Ok(Value::Void)
+}
+
+fn role(value: &Value) -> Role {
+    Role::from_u8(value.as_case() as u8).expect("the cases of `Role` are those of the scene")
+}
+
+fn find(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (window, role, label) = (window(&args[0]), role(&args[1]), args[2].as_str());
+    let name = role.name();
+    let what = if label.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {:?}", label.as_str())
+    };
+    Ok(found_value(
+        window,
+        testing::find(cx.scene(window)?, role, label).only(&what)?,
+    ))
+}
+
+fn find_all(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let window = window(&args[0]);
+    let all = testing::find_all(cx.scene(window)?, role(&args[1]));
+    Ok(Value::list(
+        all.into_iter()
+            .map(|node| found_value(window, node))
+            .collect(),
+    ))
+}
+
+fn has(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let scene = cx.scene(window(&args[0]))?;
+    Ok((!testing::find(scene, role(&args[1]), args[2].as_str())
+        .found
+        .is_empty())
+    .into())
+}
+
+fn by_id(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let window = window(&args[0]);
+    Ok(found_value(
+        window,
+        testing::by_id(cx.scene(window)?, args[1].as_str())?,
+    ))
+}
+
+/// The cases of `NamedKey`, in their order.
+const KEYS: [NamedKey; 30] = {
+    use NamedKey::*;
+    [
+        Character, Enter, Tab, Space, Escape, Backspace, Delete, Up, Down, Left, Right, Home, End,
+        PageUp, PageDown, Insert, Menu, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, Other,
+    ]
+};
+
+fn press(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let named = KEYS[args[1].as_case() as usize];
+    let held = args[2].as_struct();
+    let modifiers = Modifiers {
+        shift: held[0].as_bool(),
+        control: held[1].as_bool(),
+        alt: held[2].as_bool(),
+        meta: held[3].as_bool(),
+    };
+    let window = window(&args[0]);
+    let text = if named == NamedKey::Space { " " } else { "" };
+    Hands::new(&mut Rendered { cx, window }).press(named, text, modifiers)?;
+    Ok(Value::Void)
+}
+
+fn resize(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let [width, height] = [1, 2].map(|i| args[i].as_float() as f32);
+    cx.resize(window(&args[0]), Size::new(width, height))?;
+    Ok(Value::Void)
+}
+
+fn matches_picture(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let scene = cx.scene(window(&args[0]))?;
+    // Windows of tests have one device pixel for each px.
+    let Size { width, height } = scene.window_size();
+    let mut picture = Pixmap::new(
+        width.round().max(0.0) as u32,
+        height.round().max(0.0) as u32,
+    );
+    let area = picture.bounds();
+    let mut renderer = Renderer::new();
+    scene.paint(&mut renderer.paint(&mut picture, area), area);
+    let file = cx.span().file;
+    Ok(cx
+        .platform()
+        .matches_picture(file, args[1].as_str(), &picture)?
+        .into())
+}
+
+fn random(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
+    let seed = cx.property("seed").as_int();
+    let numbers =
+        |random: &mut Option<Random>| random.get_or_insert_with(|| Random::new(seed)).float();
+    Ok(cx.instance().native(numbers).into())
+}

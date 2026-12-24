@@ -1,0 +1,172 @@
+//! Turns: what happens after a cause until the program is at rest again.
+
+use std::rc::Rc;
+
+use super::Runtime;
+use crate::instance::{Flags, Scope};
+use crate::views::scopes_in;
+use crate::{Code, Trap};
+
+/// How often a turn may go through watches, tasks and views, and how often a frame may lay out and run what follows from that.
+pub(super) const ROUNDS: u32 = 100;
+
+/// Rounds without any work are only there to clear flags. There can't be many.
+const IDLE_ROUNDS: u32 = 10_000;
+
+/// Anything that is left to do in a turn.
+const LEFT: Flags = Flags::WATCHES
+    .and(Flags::WATCHES_IN)
+    .and(Flags::LOADS)
+    .and(Flags::LOADS_IN)
+    .and(Flags::BEGIN)
+    .and(Flags::VIEWS_IN)
+    .and(Flags::DUE);
+
+/// What to do with an instance whose flag is set. True if it started something.
+type Look = fn(&mut Runtime, &Rc<Scope>) -> Result<bool, Trap>;
+
+impl Runtime {
+    /// One turn: runs the code that is its cause, and finishes it. After a stop, nothing runs.
+    pub(super) fn turn(&mut self, cause: &str, code: impl FnOnce(&mut Self) -> Result<(), Trap>) {
+        if self.stopped.is_some() {
+            return;
+        }
+        if self.is_in_turn {
+            // Nothing in the runtime does this.
+            self.stop(Trap::new(Code::Unsupported, "a turn began inside of another one"));
+            return;
+        }
+        self.begin_turn();
+        self.do_in_turn(cause, code);
+        self.finish_turn(cause);
+    }
+
+    pub(super) fn begin_turn(&mut self) {
+        self.is_in_turn = true;
+        // Any window can depend on any service.
+        self.windows.iter_mut().for_each(|window| window.is_stale = true);
+        self.now.begin_code();
+    }
+
+    /// Runs code of the turn that has begun.
+    pub(super) fn do_in_turn(&mut self, cause: &str, code: impl FnOnce(&mut Self) -> Result<(), Trap>) {
+        if self.stopped.is_some() {
+            return;
+        }
+        if let Err(trap) = code(self) {
+            self.stop(trap.in_turn(|| cause.to_owned()));
+        }
+    }
+
+    pub(super) fn finish_turn(&mut self, cause: &str) {
+        self.do_in_turn(cause, Self::settle);
+        self.now.end_code();
+        self.is_in_turn = false;
+        if self.stopped.is_none() {
+            self.move_focus();
+            self.sweep_removed();
+        }
+    }
+
+    /// Stops the program. The first reason counts.
+    pub(super) fn stop(&mut self, trap: Trap) {
+        if self.stopped.is_none() {
+            self.stopped = Some(trap);
+        }
+        self.ready.clear();
+        self.ready_outside.clear();
+        self.timers.clear();
+        self.known.clear();
+        self.frame_waiters.clear();
+    }
+
+    /// Something happens in this round of the turn, if it still may.
+    pub(super) fn work(&mut self) -> Result<(), Trap> {
+        if self.rounds_left == 0 {
+            return Err(Trap::new(Code::TurnEndless, "what the program does in this turn leads to more of the same, without an end"));
+        }
+        self.has_worked = true;
+        Ok(())
+    }
+
+    /// Runs tasks, watches, `async computed` and views until nothing is out of date.
+    fn settle(&mut self) -> Result<(), Trap> {
+        self.rounds_left = ROUNDS;
+        for _ in 0..IDLE_ROUNDS {
+            self.has_worked = false;
+            self.round()?;
+            if self.has_worked {
+                self.rounds_left -= 1;
+            }
+            if !self.is_unsettled() {
+                // What is made outside of a turn may take any number of steps.
+                self.rounds_left = ROUNDS;
+                return Ok(());
+            }
+        }
+        Err(Trap::new(Code::Unsupported, "a turn doesn't end, though nothing is left to do"))
+    }
+
+    fn round(&mut self) -> Result<(), Trap> {
+        self.now.begin_code();
+        while let Some(task) = self.ready.pop_front() {
+            self.work()?;
+            self.resume(&task, None)?;
+        }
+        let mut started = self.sweep(Flags::WATCHES, Flags::WATCHES_IN, Self::look_at_watches)?;
+        started |= self.sweep(Flags::LOADS, Flags::LOADS_IN, Self::look_at_loads)?;
+        self.now.end_code();
+        if started { Ok(()) } else { self.update_all() }
+    }
+
+    /// Whether something may be left to do.
+    pub(super) fn is_unsettled(&self) -> bool {
+        !self.ready.is_empty() || self.tops().iter().any(|top| top.flags.get().has(LEFT))
+    }
+
+    /// The instances that aren't in others: services of the program, then what windows show.
+    pub(super) fn tops(&self) -> Vec<Rc<Scope>> {
+        self.services.iter().chain(self.windows.iter().filter_map(|window| window.top.as_ref())).cloned().collect()
+    }
+
+    /// Goes to every instance with a flag, in the order of the tree.
+    fn sweep(&mut self, own: Flags, inside: Flags, look: Look) -> Result<bool, Trap> {
+        let mut started = false;
+        for top in self.tops() {
+            started |= self.sweep_in(&top, own, inside, look)?;
+        }
+        Ok(started)
+    }
+
+    fn sweep_in(&mut self, scope: &Rc<Scope>, own: Flags, inside: Flags, look: Look) -> Result<bool, Trap> {
+        let flags = scope.flags.get();
+        if scope.gone.get() || !flags.has(own.and(inside)) {
+            return Ok(false);
+        }
+        // What is flagged from here on has another epoch.
+        self.now.begin_code();
+        scope.clear(own.and(inside));
+        let mut started = flags.has(own) && scope.inst.is_some() && look(self, scope)?;
+        if flags.has(inside) || scope.flags.get().has(inside) {
+            for inner in scopes_in(scope) {
+                started |= self.sweep_in(&inner, own, inside, look)?;
+            }
+        }
+        Ok(started)
+    }
+
+    /// Runs what the last frame has shown for the first time: `mount`s and `appear` handlers, in the order of the tree. False if there is
+    /// nothing.
+    pub(super) fn run_fresh(&mut self) -> bool {
+        let is_fresh = |top: &Rc<Scope>| top.flags.get().has(Flags::FRESH.and(Flags::FRESH_IN));
+        if !self.tops().iter().any(is_fresh) {
+            return false;
+        }
+        self.turn("the first frame of a view", |rt| {
+            let mut fresh = Vec::new();
+            rt.tops().iter().for_each(|top| super::frames::find_fresh(top, &mut fresh));
+            fresh.into_iter().try_for_each(|new| rt.greet(&new))
+        });
+        true
+    }
+}

@@ -1,0 +1,499 @@
+//! A world that only exists in memory, for tests of programs and for tools that show a program without running it for real.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::path::PathBuf;
+
+use mosaic_base::FileId;
+use mosaic_paint::Pixmap;
+use mosaic_scene::Str;
+
+use super::{Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request};
+use crate::foreign::{Name, Table};
+use crate::random::Random;
+use crate::{Code, Trap, Value};
+
+/// Has storage, files and a clipboard, all empty at first, and nothing else: messages of the system and sharing give `false`, and nobody
+/// chooses a file. HTTP requests and foreign functions stop the program, unless there is an answer for them here.
+///
+/// Every operation ends as soon as the program waits, in the order in which they were started.
+#[derive(Debug)]
+pub struct Memory {
+    /// What `files` works with.
+    pub files: Files,
+    /// What `storage` works with.
+    pub storage: BTreeMap<String, Str>,
+    /// The text on the clipboard.
+    pub clipboard: Option<Str>,
+    /// Every line that was printed.
+    pub printed: Vec<String>,
+    /// Every operation that was started, in order.
+    pub requests: Vec<Request>,
+    /// Addresses that the program wanted to open.
+    pub opened: Vec<String>,
+    /// Titles that the program gave to windows, in order.
+    pub titles: Vec<(u32, String)>,
+    /// Windows that the program wanted to close.
+    pub closed: Vec<u32>,
+    /// What stands in for foreign functions.
+    pub foreign: Table,
+    /// The name of the target.
+    pub name: String,
+    /// The language of the person.
+    pub language: String,
+    /// The folders of modules, for the pictures of tests. Those of other modules are only kept here.
+    pub folders: HashMap<FileId, PathBuf>,
+    pictures: Vec<(FileId, String, Pixmap)>,
+    http: Vec<Script>,
+    choices: VecDeque<Vec<(Str, Str, Vec<u8>)>>,
+    decisions: VecDeque<bool>,
+    random: Random,
+    ready: VecDeque<(OperationId, Answer)>,
+}
+
+/// Answers for one kind of request.
+#[derive(Debug)]
+struct Script {
+    method: String,
+    url: String,
+    answers: VecDeque<Result<HttpResponse, HttpFailure>>,
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self {
+            files: Files::default(),
+            storage: BTreeMap::new(),
+            clipboard: None,
+            printed: Vec::new(),
+            requests: Vec::new(),
+            opened: Vec::new(),
+            titles: Vec::new(),
+            closed: Vec::new(),
+            foreign: Table::default(),
+            name: "web".to_owned(),
+            language: "en-US".to_owned(),
+            folders: HashMap::new(),
+            pictures: Vec::new(),
+            http: Vec::new(),
+            choices: VecDeque::new(),
+            decisions: VecDeque::new(),
+            // The same as `TestRandom()`.
+            random: Random::new(1),
+            ready: VecDeque::new(),
+        }
+    }
+}
+
+impl Memory {
+    /// Prepares an answer to requests with a method such as `GET` and an address. Several are given one after the other, and then the last one
+    /// again and again.
+    pub fn answer_http(
+        &mut self,
+        method: &str,
+        url: &str,
+        answer: Result<HttpResponse, HttpFailure>,
+    ) {
+        let known = self
+            .http
+            .iter_mut()
+            .find(|script| script.method == method && script.url == url);
+        match known {
+            Some(script) => script.answers.push_back(answer),
+            None => self.http.push(Script {
+                method: method.to_owned(),
+                url: url.to_owned(),
+                answers: VecDeque::from([answer]),
+            }),
+        }
+    }
+
+    /// Prepares what is chosen the next time the program asks for files: names, media types and contents.
+    pub fn choose_files(&mut self, files: Vec<(Str, Str, Vec<u8>)>) {
+        self.choices.push_back(files);
+    }
+
+    /// Prepares the result of the next `save_as`, message of the system or sharing.
+    pub fn decide(&mut self, agreed: bool) {
+        self.decisions.push_back(agreed);
+    }
+
+    fn http(&mut self, method: &str, url: &str) -> Result<Answer, Trap> {
+        let script = self
+            .http
+            .iter_mut()
+            .find(|script| script.method == method && script.url == url);
+        let Some(script) = script else {
+            return Err(Trap::new(
+                Code::TestOutside,
+                format!(
+                    "{method} {url} needs the network, which isn't there. Give `http` a service that answers itself, for example with \
+                     `with {{ http: FakeHttp() }}`"
+                ),
+            ));
+        };
+        let answer = if script.answers.len() > 1 {
+            script.answers.pop_front()
+        } else {
+            script.answers.front().cloned()
+        };
+        Ok(Answer::Http(
+            answer.expect("a script has at least one answer"),
+        ))
+    }
+}
+
+impl Platform for Memory {
+    fn random(&mut self) -> f64 {
+        self.random.float()
+    }
+
+    fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        self.requests.push(request.clone());
+        let answer = match request {
+            Request::Http { method, url, .. } => self.http(method, &url)?,
+            Request::ReadFile(path) => Answer::Bytes(self.files.read(&path).map(<[u8]>::to_vec)),
+            Request::WriteFile(path, data) => Answer::Done(self.files.write(&path, data)),
+            Request::RemoveFile(path) => Answer::Done(self.files.remove(&path)),
+            Request::ListFolder(path) => {
+                let names = self.files.list(&path);
+                Answer::Names(names.map(|names| names.iter().map(|name| Str::new(name)).collect()))
+            }
+            Request::ChooseFiles { many, .. } => {
+                let mut files = self.choices.pop_front().unwrap_or_default();
+                if !many {
+                    files.truncate(1);
+                }
+                Answer::Files(files)
+            }
+            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
+                Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
+            }
+            Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
+            Request::Foreign {
+                function,
+                arguments,
+            } => {
+                let result = self.foreign.call(Code::TestOutside, &function, &arguments);
+                if result
+                    .as_ref()
+                    .is_err_and(|stop| stop.code() == Code::TestOutside)
+                {
+                    return result.map(drop);
+                }
+                Answer::Foreign(result)
+            }
+        };
+        self.ready.push_back((id, answer));
+        Ok(())
+    }
+
+    fn finished(&mut self) -> Option<(OperationId, Answer)> {
+        self.ready.pop_front()
+    }
+
+    fn cancel(&mut self, id: OperationId) {
+        self.ready.retain(|(other, _)| *other != id);
+    }
+
+    fn stored(&mut self, key: &str) -> Option<Str> {
+        self.storage.get(key).cloned()
+    }
+
+    fn store(&mut self, key: &str, value: Option<&Str>) {
+        match value {
+            Some(value) => self.storage.insert(key.to_owned(), value.clone()),
+            None => self.storage.remove(key),
+        };
+    }
+
+    fn copy_text(&mut self, text: &str) {
+        self.clipboard = Some(Str::new(text));
+    }
+
+    fn set_title(&mut self, window: u32, title: &str) {
+        self.titles.push((window, title.to_owned()));
+    }
+
+    fn close_window(&mut self, window: u32) {
+        self.closed.push(window);
+    }
+
+    fn open_url(&mut self, url: &str) {
+        self.opened.push(url.to_owned());
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn language(&self) -> &str {
+        &self.language
+    }
+
+    fn print(&mut self, line: &str) {
+        self.printed.push(line.to_owned());
+    }
+
+    fn matches_picture(
+        &mut self,
+        file: FileId,
+        name: &str,
+        picture: &Pixmap,
+    ) -> Result<bool, Trap> {
+        if let Some(folder) = self.folders.get(&file) {
+            return super::compare_picture(folder, name, picture).map_err(|error| {
+                Trap::new(
+                    Code::TestOutside,
+                    format!("the picture {name:?} can't be compared: {error}"),
+                )
+            });
+        }
+        let known = self
+            .pictures
+            .iter()
+            .find(|(module, known, _)| *module == file && known == name);
+        if let Some((_, _, known)) = known {
+            return Ok(known == picture);
+        }
+        self.pictures.push((file, name.to_owned(), picture.clone()));
+        Ok(true)
+    }
+
+    fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
+        self.foreign.call(Code::TestOutside, function, arguments)
+    }
+}
+
+/// Files in memory. A path is a list of names with `/` in between; `.` and `..` mean what they mean elsewhere, and there is no difference
+/// between a path with `/` at the start and without. Folders come and go with what is in them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Files(BTreeMap<Vec<String>, Vec<u8>>);
+
+impl Files {
+    fn path(path: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        for name in path.split('/') {
+            match name {
+                "" | "." => {}
+                ".." => {
+                    names.pop();
+                }
+                name => names.push(name.to_owned()),
+            }
+        }
+        names
+    }
+
+    fn is_folder(&self, path: &[String]) -> bool {
+        // Everything in a folder comes directly after it.
+        path.is_empty()
+            || self
+                .0
+                .range(path.to_vec()..)
+                .find(|(file, _)| *file != path)
+                .is_some_and(|(file, _)| file.starts_with(path))
+    }
+
+    /// The content of a file.
+    pub fn read(&self, path: &str) -> Result<&[u8], FileFailure> {
+        let names = Self::path(path);
+        match self.0.get(&names) {
+            Some(content) => Ok(content),
+            None if self.is_folder(&names) => {
+                Err(FileFailure::Other(format!("{path:?} is a folder")))
+            }
+            None => Err(FileFailure::NotFound),
+        }
+    }
+
+    /// Writes a file, and the folders around it.
+    pub fn write(&mut self, path: &str, content: Vec<u8>) -> Result<(), FileFailure> {
+        let names = Self::path(path);
+        if self.is_folder(&names) {
+            return Err(FileFailure::Other(format!("{path:?} is a folder")));
+        }
+        if let Some(around) = (1..names.len()).find(|n| self.0.contains_key(&names[..*n])) {
+            return Err(FileFailure::Other(format!(
+                "{:?} is a file, not a folder",
+                names[..around].join("/")
+            )));
+        }
+        self.0.insert(names, content);
+        Ok(())
+    }
+
+    /// Removes a file.
+    pub fn remove(&mut self, path: &str) -> Result<(), FileFailure> {
+        let names = Self::path(path);
+        match self.0.remove(&names) {
+            Some(_) => Ok(()),
+            None if self.is_folder(&names) => {
+                Err(FileFailure::Other(format!("{path:?} is a folder")))
+            }
+            None => Err(FileFailure::NotFound),
+        }
+    }
+
+    /// Names of the files and folders directly in a folder, in alphabetical order.
+    pub fn list(&self, path: &str) -> Result<Vec<&str>, FileFailure> {
+        let names = Self::path(path);
+        if !self.is_folder(&names) {
+            return Err(match self.0.contains_key(&names) {
+                true => FileFailure::Other(format!("{path:?} is a file")),
+                false => FileFailure::NotFound,
+            });
+        }
+        let inside = self
+            .0
+            .range(names.clone()..)
+            .map(|(file, _)| file)
+            .take_while(|file| file.starts_with(&names));
+        let found: BTreeSet<&str> = inside
+            .filter_map(|file| file.get(names.len()))
+            .map(String::as_str)
+            .collect();
+        Ok(found.into_iter().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files() {
+        let mut files = Files::default();
+        assert_eq!(files.list(""), Ok(vec![]));
+        assert_eq!(files.list("notes"), Err(FileFailure::NotFound));
+        files.write("notes/b.txt", b"b".to_vec()).unwrap();
+        files.write("/notes/./a.txt", b"a".to_vec()).unwrap();
+        files
+            .write("notes/old/../old/c.txt", b"c".to_vec())
+            .unwrap();
+        files.write("notes.txt", b"n".to_vec()).unwrap();
+        assert_eq!(files.list("notes/"), Ok(vec!["a.txt", "b.txt", "old"]));
+        assert_eq!(files.list("."), Ok(vec!["notes", "notes.txt"]));
+        assert_eq!(files.read("notes/a.txt"), Ok(&b"a"[..]));
+        assert_eq!(files.read("notes/x.txt"), Err(FileFailure::NotFound));
+        assert!(matches!(files.read("notes"), Err(FileFailure::Other(_))));
+        assert!(matches!(
+            files.write("notes/a.txt/x", vec![]),
+            Err(FileFailure::Other(_))
+        ));
+        assert!(matches!(
+            files.write("notes", vec![]),
+            Err(FileFailure::Other(_))
+        ));
+        assert!(matches!(
+            files.list("notes/a.txt"),
+            Err(FileFailure::Other(_))
+        ));
+        assert_eq!(files.remove("notes/old/c.txt"), Ok(()));
+        assert_eq!(files.remove("notes/old/c.txt"), Err(FileFailure::NotFound));
+        assert_eq!(files.list("notes/old"), Err(FileFailure::NotFound));
+        assert_eq!(files.list("notes"), Ok(vec!["a.txt", "b.txt"]));
+    }
+
+    fn answers(memory: &mut Memory, requests: Vec<Request>) -> Vec<Answer> {
+        for (i, request) in requests.into_iter().enumerate() {
+            memory.start(OperationId(i as u64), request).unwrap();
+        }
+        std::iter::from_fn(|| memory.finished())
+            .map(|(_, answer)| answer)
+            .collect()
+    }
+
+    #[test]
+    fn operations() {
+        let mut memory = Memory::default();
+        let path = Str::new("a.txt");
+        let requests = vec![
+            Request::ReadFile(path.clone()),
+            Request::WriteFile(path.clone(), vec![1, 2]),
+            Request::ReadFile(path.clone()),
+            Request::ListFolder(Str::new("")),
+            Request::ChooseFiles {
+                types: vec![],
+                many: true,
+            },
+            Request::SaveAs(path.clone(), vec![]),
+            Request::ReadClipboard,
+        ];
+        assert_eq!(
+            answers(&mut memory, requests),
+            [
+                Answer::Bytes(Err(FileFailure::NotFound)),
+                Answer::Done(Ok(())),
+                Answer::Bytes(Ok(vec![1, 2])),
+                Answer::Names(Ok(vec![path])),
+                Answer::Files(vec![]),
+                Answer::Agreed(false),
+                Answer::Text(None),
+            ]
+        );
+    }
+
+    #[test]
+    fn cancelled_operations_have_no_answer() {
+        let mut memory = Memory::default();
+        memory
+            .start(OperationId(1), Request::ReadClipboard)
+            .unwrap();
+        memory
+            .start(OperationId(2), Request::ReadClipboard)
+            .unwrap();
+        memory.cancel(OperationId(1));
+        assert_eq!(
+            memory.finished(),
+            Some((OperationId(2), Answer::Text(None)))
+        );
+        assert_eq!(memory.finished(), None);
+    }
+
+    fn get(url: &str) -> Request {
+        Request::Http {
+            method: "GET",
+            url: Str::new(url),
+            headers: vec![],
+            body: Str::default(),
+            timeout: 30_000.0,
+        }
+    }
+
+    #[test]
+    fn requests_without_an_answer_stop() {
+        let mut memory = Memory::default();
+        let stop = memory
+            .start(OperationId(0), get("https://a.example/"))
+            .unwrap_err();
+        assert_eq!(stop.code(), Code::TestOutside);
+        assert!(
+            stop.message().contains("GET https://a.example/"),
+            "{}",
+            stop.message()
+        );
+    }
+
+    #[test]
+    fn requests_with_answers() {
+        let mut memory = Memory::default();
+        let page = |body: &str| {
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: Str::new(body),
+            })
+        };
+        memory.answer_http("GET", "https://a.example/", page("one"));
+        memory.answer_http("GET", "https://a.example/", Err(HttpFailure::Offline));
+        let requests = vec![get("https://a.example/"); 3];
+        assert_eq!(
+            answers(&mut memory, requests),
+            [
+                Answer::Http(page("one")),
+                Answer::Http(Err(HttpFailure::Offline)),
+                Answer::Http(Err(HttpFailure::Offline))
+            ]
+        );
+    }
+}

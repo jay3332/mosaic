@@ -12,6 +12,7 @@ use crate::edit::InputNode;
 use crate::layer::LayerNode;
 use crate::lazy::LazyNode;
 use crate::look::{Inherited, Look};
+use crate::motion::Moving;
 use crate::picture::{IconNode, ImageNode};
 use crate::scroll::ScrollNode;
 use crate::text::{SpanNode, TextNode};
@@ -28,6 +29,11 @@ impl NodeId {
     /// One number, for accessibility trees and C. Never 0.
     pub fn to_u64(self) -> u64 {
         u64::from(self.generation.get()) << 32 | u64::from(self.index)
+    }
+
+    /// Where the node is while it exists.
+    pub(crate) fn index(self) -> u32 {
+        self.index
     }
 
     /// The id that [`to_u64`](Self::to_u64) was called on.
@@ -101,6 +107,16 @@ impl Flags {
     pub const LISTED: Self = Self(1 << 25);
     /// The program has heard of another size than the one it knew in this frame.
     pub const TOLD: Self = Self(1 << 26);
+    /// Not new anymore, so its `autofocus` does nothing.
+    pub const MET: Self = Self(1 << 27);
+    /// Something about it moves, or did a moment ago: in the list of `motion`.
+    pub const MOVING: Self = Self(1 << 28);
+    /// Its styles have `enter`, `exit` or `shared`.
+    pub const GOES: Self = Self(1 << 29);
+    /// Its children changed places, and `motion` will look at them.
+    pub const REORDERED: Self = Self(1 << 30);
+    /// Made because its place was scrolled to, so it was there all the time for whoever looks.
+    pub const SILENT: Self = Self(1 << 31);
 
     pub const fn and(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -155,6 +171,8 @@ pub(crate) struct Own {
     pub width: f32,
     /// How a transition changes its look now.
     pub extra: Option<Box<Extra>>,
+    /// What moves about it.
+    pub motion: Option<Box<Moving>>,
     /// A theme that is used here and inside.
     pub theme: Option<u8>,
 }
@@ -170,10 +188,18 @@ pub(crate) struct Extra {
     pub scale: f32,
     /// Turned, in degrees.
     pub rotate: f32,
-    /// Part of its height, in a column, or of its width, in a row, that it takes up. 1 is all of it.
+    /// Part of its height, in a column, or of its width, in a row, that it takes up. 1 is all of it. What is inside is
+    /// laid out as if it had all of it, and cut.
     pub room: f32,
-    /// Its size without that. [`Scene::set_extra`](crate::Scene::set_extra) fills it in.
-    pub natural: Option<Size>,
+    /// Times its width and height when painted, from its top left corner.
+    pub stretch: (f32, f32),
+}
+
+impl Extra {
+    /// Whether it is smaller than what is inside it.
+    pub fn folds(&self) -> bool {
+        self.room < 1.0
+    }
 }
 
 impl Default for Extra {
@@ -184,7 +210,7 @@ impl Default for Extra {
             scale: 1.0,
             rotate: 0.0,
             room: 1.0,
-            natural: None,
+            stretch: (1.0, 1.0),
         }
     }
 }
@@ -373,12 +399,31 @@ impl Node {
 
     /// Cuts what is inside it at its edge.
     pub fn clips(&self) -> bool {
-        self.look.clip || self.kind == NodeKind::Scroll
+        self.look.clip || self.kind == NodeKind::Scroll || self.folds()
+    }
+
+    /// Whether it takes up less room than it needs, because it comes or goes.
+    pub fn folds(&self) -> bool {
+        self.extra().is_some_and(Extra::folds)
     }
 
     /// Its box, its edges included. Relative to its parent's.
     pub fn rect(&self) -> Rect {
         self.cache.rect()
+    }
+
+    /// The box that its content is made for: larger than [`rect`](Self::rect) if it [`folds`](Self::folds).
+    pub fn full_rect(&self, rtl: bool) -> Rect {
+        let mut rect = self.rect();
+        if self.folds() {
+            let size = self.cache.full_size();
+            // Lines start at the right then, and that is the side that stays.
+            if rtl {
+                rect.x += rect.width - size.width;
+            }
+            (rect.width, rect.height) = (size.width, size.height);
+        }
+        rect
     }
 
     pub fn scroll(&self) -> Option<&ScrollNode> {
@@ -512,6 +557,12 @@ impl Nodes {
             .then_some(id.index)
     }
 
+    /// The same for nodes that are leaving, too.
+    pub fn find_any(&self, id: NodeId) -> Option<u32> {
+        let node = self.all.get(id.index as usize)?;
+        (node.generation == id.generation && node.has(Flags::ALIVE)).then_some(id.index)
+    }
+
     pub fn id(&self, ix: u32) -> NodeId {
         NodeId {
             index: ix,
@@ -528,6 +579,13 @@ impl Nodes {
         self[ix].children.as_slice()
     }
 
+    /// The id of the node at an index, if there is one.
+    #[cfg(feature = "accesskit")]
+    pub fn id_at(&self, ix: u32) -> Option<NodeId> {
+        let there = self.all.get(ix as usize)?.has(Flags::ALIVE);
+        there.then(|| self.id(ix))
+    }
+
     /// Every node in use, attached or not, in no particular order.
     pub fn alive(&self) -> impl Iterator<Item = u32> + '_ {
         (0..self.all.len() as u32).filter(|&ix| self[ix].has(Flags::ALIVE))
@@ -535,6 +593,11 @@ impl Nodes {
 
     pub fn len(&self) -> usize {
         self.all.len() - self.free.len() - self.freed.len()
+    }
+
+    /// More than the index of any node.
+    pub fn slots(&self) -> usize {
+        self.all.len()
     }
 
     /// Calls `f` for a node and everything inside it, parents before children, children in order.

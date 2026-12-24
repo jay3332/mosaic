@@ -3,12 +3,13 @@
 use mosaic_abi::{Axis, EventId, PropId, Sticky};
 use mosaic_layout::{content_size, sticky_shift};
 
+use crate::input::Bars;
 use crate::look::yes;
 use crate::node::{Content, Flags};
 use crate::place::round;
 use crate::sheet::Group;
 use crate::tree::View;
-use crate::{EventData, NodeId, Point, Scene, Size};
+use crate::{EventData, NodeId, Point, Scene, Size, motion};
 
 /// What a `Scroll` node has.
 #[derive(Debug, Default)]
@@ -27,6 +28,7 @@ pub(crate) struct ScrollNode {
     pub at_end: bool,
     /// What the program last heard.
     told: (Point, Size, Size),
+    pub bars: Bars,
 }
 
 impl ScrollNode {
@@ -162,7 +164,6 @@ impl Scene {
     }
 
     /// Pulls a scroll beyond its end, or lets it go back.
-    #[allow(dead_code, reason = "for `motion.rs`")]
     pub(crate) fn set_pull(&mut self, ix: u32, pull: Point) {
         let scale = self.window.scale;
         self.remember(ix);
@@ -184,6 +185,8 @@ impl Scene {
     /// Scrolls a `Scroll` to an offset in px, or as close to it as possible.
     pub fn scroll_to(&mut self, node: NodeId, offset: Point) {
         if let Some(ix) = self.nodes.find(node) {
+            motion::hold(self, ix);
+            self.set_pull(ix, Point::default());
             self.set_offset(ix, offset);
         }
     }

@@ -1,0 +1,427 @@
+//! Scrolling with wheels, fingers and keys.
+
+use mosaic_abi::{Anchor, Axis, EventId, Interaction, NodeKind, PropId};
+
+use super::super::{Call, Spec, block, column, row, view};
+use super::{Stage, yes};
+use crate::PointerAction::{Down, Move, Up};
+use crate::{EventData, Input, Key, Modifiers, NamedKey, Point, System, Value};
+
+const RED: u32 = 0xff00_00ff;
+
+const NOTHING: [&str; 0] = [];
+
+fn scroll(axis: Axis, inside: Spec) -> Spec {
+    view(NodeKind::Scroll)
+        .p(PropId::Axis, Value::Enum(axis as u8))
+        .size(200.0, 100.0)
+        .with([inside])
+}
+
+fn tall() -> Spec {
+    block(200.0, 1000.0, RED)
+}
+
+/// Frames until nothing moves. How far each scrolled.
+fn settle(stage: &mut Stage, name: &str) -> Vec<f32> {
+    let mut seen = Vec::new();
+    for _ in 0..1000 {
+        let before = stage.offset(name);
+        stage.check();
+        let now = stage.offset(name);
+        if now == before && seen.len() > 3 {
+            return seen;
+        }
+        seen.push(now.x + now.y);
+    }
+    panic!("still moves: {seen:?}");
+}
+
+#[test]
+fn nested_scrolls_take_turns() {
+    let inner = scroll(Axis::Vertical, block(200.0, 130.0, RED));
+    let outer = column().with([inner, tall()]);
+    let mut stage = Stage::new(scroll(Axis::Vertical, outer).on(EventId::Wheel));
+    // The one around it has a handler. What is further inside comes before that.
+    stage.wheel(10.0, 10.0, 0.0, 20.0);
+    assert_eq!((stage.offset("c").y, stage.offset("a").y), (20.0, 0.0));
+    stage.wheel(10.0, 10.0, 0.0, 20.0);
+    assert_eq!((stage.offset("c").y, stage.offset("a").y), (30.0, 0.0));
+    assert_eq!(stage.log(), NOTHING);
+    stage.wheel(10.0, 10.0, 0.0, 20.0);
+    assert_eq!((stage.offset("c").y, stage.offset("a").y), (30.0, 0.0));
+    assert_eq!(stage.log(), ["a wheel"]);
+    // Up again.
+    stage.wheel(10.0, 10.0, 0.0, -50.0);
+    assert_eq!((stage.offset("c").y, stage.offset("a").y), (0.0, 0.0));
+}
+
+#[test]
+fn a_wheel_goes_by_its_larger_direction() {
+    let inner = scroll(Axis::Horizontal, block(1000.0, 100.0, RED));
+    let outer = column().with([inner, tall()]);
+    let mut stage = Stage::new(scroll(Axis::Vertical, outer));
+    stage.wheel(10.0, 10.0, 5.0, 20.0);
+    assert_eq!((stage.offset("c").x, stage.offset("a").y), (0.0, 20.0));
+    stage.wheel(10.0, 10.0, 20.0, 5.0);
+    assert_eq!((stage.offset("c").x, stage.offset("a").y), (20.0, 20.0));
+}
+
+fn steps(stage: &mut Stage, dy: f32, shift: bool) -> bool {
+    let time = stage.now;
+    let world = &mut stage.world;
+    let input = Input::Wheel {
+        time,
+        position: Point::new(10.0, 10.0),
+        delta: Point::new(0.0, dy),
+        precise: false,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
+    };
+    world.scene.input(input, &mut world.host)
+}
+
+/// A wheel with steps. Each adds to where the last ones go.
+#[test]
+fn steps_of_a_wheel_are_smooth() {
+    let mut stage = Stage::new(scroll(Axis::Vertical, tall()));
+    assert!(steps(&mut stage, 100.0, false));
+    stage.check();
+    stage.check();
+    let first = stage.offset("a").y;
+    assert!(first > 0.0 && first < 90.0, "{first}");
+    assert!(steps(&mut stage, 100.0, false));
+    let seen = settle(&mut stage, "a");
+    assert_eq!(stage.offset("a").y, 200.0);
+    assert!(seen.windows(2).all(|two| two[0] <= two[1]), "{seen:?}");
+    assert!(!steps(&mut stage, 100.0, true), "nothing to the side");
+    // The pointer is over other things, frame by frame, without moving.
+    stage.scene.set_reduced_motion(true);
+    assert!(steps(&mut stage, 100.0, false));
+    stage.check();
+    assert_eq!(stage.offset("a").y, 300.0);
+}
+
+#[test]
+fn shift_turns_a_wheel_sideways() {
+    for rtl in [false, true] {
+        let mut stage = Stage::new(scroll(Axis::Horizontal, block(1000.0, 100.0, RED)));
+        stage.scene.set_rtl(rtl);
+        stage.scene.set_reduced_motion(true);
+        stage.check();
+        let time = stage.now;
+        let input = Input::Wheel {
+            time,
+            position: Point::new(200.0, 10.0),
+            delta: Point::new(0.0, 100.0),
+            precise: false,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        };
+        stage.pointer(Down, (crate::PointerKind::Touch, 1), crate::Button::Primary, 0.0, 290.0);
+        stage.input(input);
+        let by = if rtl { -100.0 } else { 100.0 };
+        let x = stage.offset("a").x;
+        // At x = 200 there is nothing in a window from left to right.
+        assert_eq!(x, if rtl { by } else { 0.0 });
+    }
+}
+
+#[test]
+fn a_wheel_handler_gets_all_of_it() {
+    let inner = row().on(EventId::Wheel).with([block(200.0, 1000.0, RED)]);
+    let mut stage = Stage::new(scroll(Axis::Vertical, inner));
+    stage.wheel(10.0, 10.0, 3.0, 20.0);
+    let calls = stage.host.take();
+    assert!(matches!(
+        calls[..],
+        [Call::Event(_, EventId::Wheel, EventData::Wheel { delta: Point { x: 3.0, y: 20.0 }, .. })]
+    ));
+    assert_eq!(stage.offset("a").y, 0.0);
+}
+
+/// Moves a finger in steps of 10 ms.
+fn swipe(stage: &mut Stage, from: f32, to: f32, steps: usize) {
+    stage.finger(1, Down, 50.0, from);
+    for n in 1..=steps {
+        stage.wait(10.0);
+        let y = from + (to - from) * n as f32 / steps as f32;
+        stage.finger(1, Move, 50.0, y);
+    }
+}
+
+#[test]
+fn a_scroll_goes_on_when_a_finger_lets_go() {
+    for system in [System::Apple, System::Other] {
+        let mut stage = Stage::new(scroll(Axis::Vertical, tall().on(EventId::Click)));
+        stage.scene.set_system(system);
+        swipe(&mut stage, 90.0, 10.0, 8);
+        let held = stage.offset("a").y;
+        // 10 px were needed to know that it isn't a tap.
+        assert!((held - 70.0).abs() < 0.01, "{held}");
+        stage.finger(1, Up, 50.0, 10.0);
+        let seen = settle(&mut stage, "a");
+        assert!(seen.windows(2).all(|two| two[0] <= two[1]), "{seen:?}");
+        let end = stage.offset("a").y;
+        assert!(end > held + 60.0, "{system:?}: {end}");
+        assert_eq!(stage.log(), NOTHING);
+        // The other way, stopped by a tap that does nothing else.
+        stage.wait(1000.0);
+        swipe(&mut stage, 10.0, 90.0, 8);
+        stage.finger(1, Up, 50.0, 90.0);
+        stage.check();
+        stage.check();
+        let at = stage.offset("a").y;
+        stage.finger(1, Down, 50.0, 50.0);
+        stage.check();
+        stage.finger(1, Up, 50.0, 50.0);
+        stage.check();
+        assert_eq!(stage.offset("a").y, at);
+        assert_eq!(stage.log(), NOTHING);
+        stage.tap(50.0, 50.0);
+        assert_eq!(stage.log(), ["b click #1"]);
+    }
+}
+
+/// A finger that rested before it was lifted throws nothing.
+#[test]
+fn a_finger_that_rests() {
+    let mut stage = Stage::new(scroll(Axis::Vertical, tall()));
+    swipe(&mut stage, 90.0, 10.0, 8);
+    let at = stage.offset("a").y;
+    stage.wait(300.0);
+    stage.finger(1, Up, 50.0, 10.0);
+    settle(&mut stage, "a");
+    assert_eq!(stage.offset("a").y, at);
+}
+
+fn pull(stage: &Stage, name: &str) -> f32 {
+    let ix = stage.scene.nodes.find(stage.node(name)).expect("there");
+    stage.scene.nodes[ix].scroll().expect("a scroll").pull.y
+}
+
+#[test]
+fn pulled_beyond_the_end() {
+    let mut stage = Stage::new(scroll(Axis::Vertical, tall()));
+    swipe(&mut stage, 20.0, 60.0, 4);
+    // At its start it leaves the finger to others. It is alone here, but nobody scrolls the other way by accident.
+    assert_eq!((stage.offset("a").y, pull(&stage, "a")), (0.0, 0.0));
+    stage.finger(1, Up, 50.0, 60.0);
+    // Down a little first, and then far back.
+    swipe(&mut stage, 60.0, 40.0, 2);
+    assert_eq!(stage.offset("a").y, 10.0);
+    stage.finger(1, Move, 50.0, 90.0);
+    let far = pull(&stage, "a");
+    assert_eq!(stage.offset("a").y, 0.0);
+    assert!(far < -10.0 && far > -40.0, "{far}");
+    stage.check();
+    // Back at the edge, it scrolls again: nothing of the way is lost.
+    stage.finger(1, Move, 50.0, 40.0);
+    assert!((stage.offset("a").y - 10.0).abs() < 0.01);
+    assert_eq!(pull(&stage, "a"), 0.0);
+    stage.finger(1, Move, 50.0, 90.0);
+    stage.wait(300.0);
+    stage.finger(1, Up, 50.0, 90.0);
+    let mut last = far;
+    for _ in 0..200 {
+        stage.check();
+        let now = pull(&stage, "a");
+        assert!(now >= last - 0.001 && now <= 0.0, "{last} {now}");
+        last = now;
+    }
+    assert_eq!(last, 0.0);
+    // Not for those who don't want things to move.
+    stage.scene.set_reduced_motion(true);
+    swipe(&mut stage, 60.0, 40.0, 2);
+    stage.finger(1, Move, 50.0, 90.0);
+    assert_eq!(pull(&stage, "a"), 0.0);
+}
+
+#[test]
+fn fingers_take_turns() {
+    let mut stage = Stage::new(scroll(Axis::Vertical, tall()));
+    swipe(&mut stage, 90.0, 50.0, 4);
+    assert_eq!(stage.offset("a").y, 30.0);
+    // The second finger does nothing while the first is there.
+    stage.finger(2, Down, 80.0, 90.0);
+    stage.finger(2, Move, 80.0, 60.0);
+    assert_eq!(stage.offset("a").y, 30.0);
+    stage.finger(1, Move, 50.0, 40.0);
+    assert_eq!(stage.offset("a").y, 40.0);
+    // It goes on where the second one is, without a jump, and nothing is thrown.
+    stage.finger(1, Up, 50.0, 40.0);
+    stage.check();
+    assert_eq!(stage.offset("a").y, 40.0);
+    stage.finger(2, Move, 80.0, 50.0);
+    assert_eq!(stage.offset("a").y, 50.0);
+    stage.wait(300.0);
+    stage.finger(2, Up, 80.0, 50.0);
+    stage.check();
+    assert_eq!(stage.offset("a").y, 50.0);
+}
+
+#[test]
+fn a_finger_on_nested_scrolls() {
+    let inner = scroll(Axis::Vertical, block(200.0, 130.0, RED));
+    let mut stage = Stage::new(scroll(Axis::Vertical, column().with([inner, tall()])));
+    swipe(&mut stage, 90.0, 60.0, 3);
+    stage.wait(300.0);
+    stage.finger(1, Up, 50.0, 60.0);
+    assert_eq!((stage.offset("c").y, stage.offset("a").y), (20.0, 0.0));
+    swipe(&mut stage, 90.0, 40.0, 5);
+    // This press belongs to the inner one to its end.
+    assert_eq!((stage.offset("c").y, stage.offset("a").y), (30.0, 0.0));
+    stage.wait(300.0);
+    stage.finger(1, Up, 50.0, 40.0);
+    for _ in 0..200 {
+        stage.check();
+    }
+    swipe(&mut stage, 90.0, 40.0, 5);
+    assert_eq!((stage.offset("c").y, stage.offset("a").y), (30.0, 40.0));
+}
+
+/// The item that the finger is on is removed, as in a lazy list, or the scroll itself.
+#[test]
+fn removing_what_scrolls() {
+    let list = column().with([block(200.0, 300.0, RED), block(200.0, 900.0, RED)]);
+    let mut stage = Stage::new(row().with([scroll(Axis::Vertical, list)]));
+    swipe(&mut stage, 90.0, 50.0, 4);
+    stage.remove("d");
+    stage.check();
+    stage.finger(1, Move, 50.0, 40.0);
+    assert_eq!(stage.offset("b").y, 40.0);
+    stage.remove("b");
+    stage.check();
+    stage.finger(1, Move, 50.0, 30.0);
+    stage.finger(1, Up, 50.0, 30.0);
+    stage.check();
+    assert_eq!(stage.those(Interaction::Pressed), "");
+}
+
+fn after_key(stage: &mut Stage, key: Key) -> Point {
+    stage.press_key(key);
+    stage.check();
+    stage.offset("a")
+}
+
+#[test]
+fn scrolling_with_keys() {
+    let mut stage = Stage::new(scroll(Axis::Vertical, tall()));
+    stage.scene.set_reduced_motion(true);
+    let key = |named| Key {
+        named,
+        ..Key::default()
+    };
+    let back = Key {
+        named: NamedKey::Space,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        ..Key::default()
+    };
+    // Nothing has the focus and nothing was pressed: the first scroll there is.
+    for (key, to) in [
+        (key(NamedKey::Down), 40.0),
+        (key(NamedKey::Down), 80.0),
+        (key(NamedKey::Up), 40.0),
+        (key(NamedKey::Space), 100.0),
+        (key(NamedKey::PageDown), 160.0),
+        (back, 100.0),
+        (key(NamedKey::PageUp), 40.0),
+        (key(NamedKey::End), 900.0),
+        (key(NamedKey::Right), 900.0),
+        (key(NamedKey::Home), 0.0),
+    ] {
+        let what = format!("{key:?}");
+        assert_eq!(after_key(&mut stage, key).y, to, "{what}");
+    }
+    // At its end, the key wasn't used.
+    assert!(!stage.key(NamedKey::Up));
+    assert!(!stage.press_key(Key {
+        named: NamedKey::Down,
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+        ..Key::default()
+    }));
+}
+
+#[test]
+fn sideways_with_keys() {
+    for rtl in [false, true] {
+        let mut stage = Stage::new(scroll(Axis::Horizontal, block(1000.0, 100.0, RED)));
+        stage.scene.set_reduced_motion(true);
+        stage.scene.set_rtl(rtl);
+        stage.check();
+        let (forward, sign) = match rtl {
+            true => (NamedKey::Left, -1.0),
+            false => (NamedKey::Right, 1.0),
+        };
+        for (named, to) in [
+            (forward, 40.0),
+            (NamedKey::Down, 40.0),
+            (NamedKey::Space, 200.0),
+            (NamedKey::End, 800.0),
+            (NamedKey::Home, 0.0),
+        ] {
+            let key = Key {
+                named,
+                ..Key::default()
+            };
+            assert_eq!(after_key(&mut stage, key).x, sign * to, "{named:?}");
+        }
+    }
+}
+
+/// Which of several scrolls a key moves.
+#[test]
+fn what_keys_scroll() {
+    let stop = || block(50.0, 20.0, RED).p(PropId::Focusable, yes());
+    let one = |inside| scroll(Axis::Vertical, column().with([inside, tall()]));
+    let mut stage = Stage::new(column().with([one(stop()), one(stop())]));
+    stage.scene.set_reduced_motion(true);
+    let offsets = |stage: &Stage| (stage.offset("b").y, stage.offset("f").y);
+    let mut then = |act: &dyn Fn(&mut Stage), expected: (f32, f32)| {
+        act(&mut stage);
+        stage.key(NamedKey::Down);
+        stage.check();
+        assert_eq!(offsets(&stage), expected);
+    };
+    then(&|_| (), (40.0, 0.0));
+    then(&|stage| stage.click(100.0, 150.0), (40.0, 40.0));
+    let focus = |name: &'static str| {
+        move |stage: &mut Stage| {
+            let node = stage.node(name);
+            stage.scene.focus(Some(node), false);
+        }
+    };
+    then(&focus("d"), (40.0, 40.0));
+    // It was scrolled to what has the focus first.
+    assert_eq!(offsets(&stage), (40.0, 40.0));
+    // Behind a dialog, nothing moves.
+    let dialog = view(NodeKind::Layer)
+        .p(PropId::Anchor, Value::Enum(Anchor::Window as u8))
+        .p(PropId::Modal, yes())
+        .with([block(20.0, 20.0, RED)]);
+    let dialog = stage.put(dialog);
+    stage.check();
+    assert!(!stage.key(NamedKey::Down));
+    stage.scene.remove(dialog);
+    stage.put(
+        view(NodeKind::Layer)
+            .p(PropId::Anchor, Value::Enum(Anchor::Window as u8))
+            .p(PropId::Modal, yes())
+            .with([scroll(Axis::Vertical, tall())]),
+    );
+    stage.check();
+    assert!(stage.key(NamedKey::Down));
+    stage.check();
+    assert_eq!(offsets(&stage), (40.0, 40.0));
+    assert_eq!(stage.offset("m").y, 40.0);
+}

@@ -1,0 +1,133 @@
+//! Which view is at a point, and where the point is in it.
+
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
+
+use super::super::{Call, block, column, row, string, text, view};
+use super::{Stage, hears, yes};
+use crate::{EventData, Point, Pointer, Size, Value};
+
+const RED: u32 = 0xff00_00ff;
+
+/// What is hovered at a point, from the outside in, without the window itself.
+fn hovered(stage: &mut Stage, x: f32, y: f32) -> String {
+    stage.moved(x, y);
+    stage.those(Interaction::Hovered)
+}
+
+/// What the last event with a pointer said.
+fn pointer(stage: &mut Stage) -> Pointer {
+    let calls = stage.host.take();
+    let mut pointers = calls.into_iter().rev().filter_map(|call| match call {
+        Call::Event(_, _, EventData::Pointer(pointer)) => Some(pointer),
+        _ => None,
+    });
+    pointers.next().expect("no pointer event")
+}
+
+#[test]
+fn boxes_that_meet_are_never_both_hit() {
+    let mut stage = Stage::new(row().with([block(20.0, 20.0, RED), block(20.0, 20.0, RED)]));
+    assert_eq!(hovered(&mut stage, 0.0, 0.0), "ab");
+    assert_eq!(hovered(&mut stage, 19.9, 19.9), "ab");
+    assert_eq!(hovered(&mut stage, 20.0, 0.0), "ac");
+    assert_eq!(hovered(&mut stage, 39.9, 5.0), "ac");
+    assert_eq!(hovered(&mut stage, 5.0, 20.0), "");
+}
+
+#[test]
+fn corners_clips_and_what_sticks_out() {
+    let inner = || block(40.0, 40.0, RED).f(PropId::OffsetX, 30.0);
+    let mut stage = Stage::new(column().with([
+        block(40.0, 40.0, RED).radius(20.0),
+        block(40.0, 40.0, RED).with([inner()]),
+        block(40.0, 40.0, RED).p(PropId::Clip, yes()).with([inner()]),
+        block(40.0, 0.0, RED),
+        block(40.0, 40.0, RED).f(PropId::Opacity, 0.0),
+    ]));
+    assert_eq!(hovered(&mut stage, 2.0, 2.0), "a");
+    assert_eq!(hovered(&mut stage, 20.0, 20.0), "ab");
+    assert_eq!(hovered(&mut stage, 60.0, 60.0), "acd", "sticks out");
+    assert_eq!(hovered(&mut stage, 35.0, 100.0), "aef");
+    assert_eq!(hovered(&mut stage, 60.0, 100.0), "a", "cut off");
+    assert_eq!(hovered(&mut stage, 20.0, 130.0), "ah", "can't be seen");
+}
+
+#[test]
+fn the_one_in_front_is_hit() {
+    let over = |z: i32| {
+        block(40.0, 40.0, RED)
+            .p(PropId::Z, Value::I32(z))
+            .f(PropId::OffsetX, -20.0)
+    };
+    let mut stage = Stage::new(row().with([block(40.0, 40.0, RED), over(0), over(-1)]));
+    assert_eq!(hovered(&mut stage, 30.0, 5.0), "ac");
+    assert_eq!(hovered(&mut stage, 50.0, 5.0), "ac");
+    assert_eq!(hovered(&mut stage, 70.0, 5.0), "ad");
+}
+
+#[test]
+fn transforms_are_undone() {
+    let inner = hears(block(20.0, 20.0, RED), &[EventId::PointerDown]);
+    let spec = block(100.0, 100.0, RED)
+        .f(PropId::Rotate, 90.0)
+        .f(PropId::Scale, 2.0)
+        .with([inner]);
+    let mut stage = Stage::new(column().pad(100.0).with([spec]));
+    // The middle stays at 150, 150. The top left corner is now at the top right, twice as far away.
+    assert_eq!(hovered(&mut stage, 240.0, 60.0), "abc");
+    assert_eq!(hovered(&mut stage, 60.0, 60.0), "ab");
+    stage.down(240.0, 60.0);
+    let seen = pointer(&mut stage);
+    let Point { x, y } = seen.position;
+    assert!((x - 5.0).abs() < 0.01 && (y - 5.0).abs() < 0.01, "{seen:?}");
+    assert_eq!(seen.window_position, Point::new(240.0, 60.0));
+    assert_eq!(seen.view_size, Size::new(20.0, 20.0));
+}
+
+#[test]
+fn positions_count_from_the_start_in_both_directions() {
+    let spec = hears(block(100.0, 50.0, RED), &[EventId::PointerDown]);
+    let mut stage = Stage::new(row().with([spec]));
+    stage.down(10.0, 5.0);
+    assert_eq!(pointer(&mut stage).position, Point::new(10.0, 5.0));
+    stage.up(10.0, 5.0);
+    stage.scene.set_rtl(true);
+    stage.check();
+    stage.down(390.0, 5.0);
+    let seen = pointer(&mut stage);
+    assert_eq!(seen.position, Point::new(10.0, 5.0));
+    assert_eq!(seen.window_position, Point::new(390.0, 5.0));
+}
+
+/// A `Span` has no box: its letters are what can be hit.
+#[test]
+fn links_in_a_text() {
+    let span = |text: &str| view(NodeKind::Span).p(PropId::Text, string(text));
+    let words = text("").with([
+        span("Read "),
+        span("the terms").on(EventId::Click),
+        span(" first"),
+    ]);
+    let mut stage = Stage::new(column().p(PropId::Width, super::super::px(400.0)).with([words]));
+    let [_, top, _, height] = stage.at(stage.node("b"));
+    let middle = top + height / 2.0;
+    let widths: Vec<String> = (0..300)
+        .map(|x| hovered(&mut stage, x as f32 + 0.5, middle))
+        .collect();
+    let count = |what: &str| widths.iter().filter(|names| *names == what).count();
+    let [first, second, third] = ["abc", "abd", "abe"].map(count);
+    assert!(first > 20 && second > first && third > 20, "{widths:?}");
+    assert_eq!(widths[299], "ab", "beside the letters");
+    // From the start to the end of its letters.
+    let link = widths.iter().position(|names| names == "abd").expect("a link") as f32;
+    for (x, clicked) in [
+        (link - 2.0, false),
+        (link + 2.0, true),
+        (link + second as f32 - 2.0, true),
+        (link + second as f32 + 2.0, false),
+    ] {
+        stage.host.take();
+        stage.click(x, middle);
+        assert_eq!(stage.log() == ["d click"], clicked, "at {x}");
+    }
+}

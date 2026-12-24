@@ -1,0 +1,250 @@
+//! Tasks: `await`, `spawn`, and calls of async functions.
+
+use mosaic_base::diagnostic::Edit;
+use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_ir::{Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_syntax::ast;
+
+use super::infer::Given;
+use super::{Body, Want};
+use crate::effects::EffectKind;
+
+impl<'a> Body<'_, 'a> {
+    /// Whether `await` can stand here.
+    pub(super) fn can_wait(&self) -> bool {
+        self.frames.last().is_some_and(|f| f.is_async && !f.in_defer)
+    }
+
+    /// The call of an async function gives a task.
+    pub(super) fn start_task(&mut self, mut call: Expr, given: Given<'a>) -> Expr {
+        if call.ty == TypeTable::ERROR {
+            return call;
+        }
+        let task = self.c.ty(Ty::Task(call.ty));
+        give_type(&mut call, task);
+        // Before anything is said about the task, the position of its name is where it starts.
+        let _ = given;
+        call
+    }
+
+    /// An expression that must be a task.
+    fn task(&mut self, e: &'a ast::Expr, want: Want) -> Option<(Expr, TyId)> {
+        let outer = std::mem::replace(&mut self.task_ok, true);
+        let value = self.expr(e, want);
+        self.task_ok = outer;
+        match *self.c.kind(value.ty) {
+            Ty::Task(result) => Some((value, result)),
+            Ty::Error => None,
+            Ty::Void if starts_maybe(e) => {
+                let diagnostic = self.no_task_without_value(e.span);
+                self.report(diagnostic);
+                None
+            }
+            _ => {
+                let shown = self.show(value.ty);
+                let what = if value.ty == TypeTable::VOID {
+                    "this is no task".to_string()
+                } else {
+                    format!("this is a `{shown}`, not a task")
+                };
+                self.report(self.not_awaitable(e, &what));
+                None
+            }
+        }
+    }
+
+    fn not_awaitable(&self, e: &ast::Expr, what: &str) -> Diagnostic {
+        let diagnostic = Diagnostic::error(
+            "async.operand",
+            e.span,
+            format!("{what}, so there is nothing to wait for"),
+        );
+        match self.word_before(e.span, "await") {
+            Some(word) => diagnostic.fix(FixStatus::Certain, "Remove `await`", word, ""),
+            None => diagnostic,
+        }
+    }
+
+    /// A word right before a place, with the space after it.
+    fn word_before(&self, span: Span, word: &str) -> Option<Span> {
+        let text = &self.c.project.sources.file(span.file).text;
+        let before = &text[..span.start as usize];
+        let start = before.trim_end().strip_suffix(word)?.len() as u32;
+        Some(Span::new(span.file, start, span.start))
+    }
+
+    /// `await e`
+    pub(super) fn await_(&mut self, e: &'a ast::Expr, span: Span, want: Want) -> Expr {
+        let word = Span::new(span.file, span.start, span.start + 5);
+        let allowed = self.waits_here(word, "await");
+        let mut operand = e;
+        while let ast::ExprKind::Paren(inner) = &operand.kind {
+            operand = inner;
+        }
+        let (tasks, result) = if let ast::ExprKind::Tuple(parts) = &operand.kind {
+            let mut tasks = Vec::with_capacity(parts.len());
+            let mut results = Vec::with_capacity(parts.len());
+            for part in parts {
+                if let Some((task, result)) = self.task(part, None) {
+                    tasks.push(task);
+                    results.push(result);
+                }
+            }
+            if tasks.len() < parts.len() {
+                return self.error(span);
+            }
+            let types = tasks.iter().map(|t| t.ty).collect();
+            let ty = self.c.ty(Ty::Tuple(types));
+            let tasks = Expr::new(ExprKind::Tuple(tasks), ty, operand.span);
+            (tasks, self.c.ty(Ty::Tuple(results)))
+        } else {
+            let Some(found) = self.task(operand, want) else {
+                return self.error(span);
+            };
+            found
+        };
+        if !allowed {
+            return Expr::new(ExprKind::Error, result, span);
+        }
+        self.effect(EffectKind::Wait, word);
+        Expr::new(ExprKind::Await(Box::new(tasks)), result, span)
+    }
+
+    /// `spawn f()`. The result is a task, which only a `let` or a statement takes.
+    pub(super) fn spawn(&mut self, e: &'a ast::Expr, span: Span) -> Expr {
+        let word = Span::new(span.file, span.start, span.start + 5);
+        let allowed = self.waits_here(word, "spawn");
+        let mut operand = e;
+        while let ast::ExprKind::Paren(inner) = &operand.kind {
+            operand = inner;
+        }
+        let outer = std::mem::replace(&mut self.task_ok, true);
+        let value = self.expr(operand, None);
+        self.task_ok = outer;
+        let is_call = matches!(operand.kind, ast::ExprKind::Call(_));
+        match self.c.kind(value.ty) {
+            Ty::Task(_) if is_call => {}
+            Ty::Error => return self.error(span),
+            Ty::Void if starts_maybe(operand) => {
+                let diagnostic = self.no_task_without_value(operand.span);
+                self.report(diagnostic);
+                return self.error(span);
+            }
+            _ => {
+                let diagnostic = Diagnostic::error(
+                    "async.operand",
+                    operand.span,
+                    "`spawn` starts a task by calling an `async` function, and this isn't such a call",
+                );
+                let before = Span::new(span.file, span.start, operand.span.start);
+                self.report(diagnostic.fix(FixStatus::Certain, "Remove `spawn`", before, ""));
+                return self.error(span);
+            }
+        }
+        if !allowed {
+            return self.error(span);
+        }
+        self.effect(EffectKind::Start, word);
+        let ty = value.ty;
+        Expr::new(ExprKind::Spawn(Box::new(value)), ty, span)
+    }
+
+    /// Whether code can wait here, reported if it can't.
+    fn waits_here(&mut self, word: Span, name: &str) -> bool {
+        if self.can_wait() {
+            return true;
+        }
+        if self.frame().in_defer {
+            if name == "await" {
+                self.report(Diagnostic::error(
+                    "defer.leaves",
+                    word,
+                    "code after `defer` runs while the block is being left, so it can't wait",
+                ));
+                return false;
+            }
+            self.report(
+                Diagnostic::error(
+                    "async.no_wait",
+                    word,
+                    "code after `defer` can't wait, so it has no use for `spawn`",
+                )
+                .note("a call of an `async` function by itself starts a task"),
+            );
+            return false;
+        }
+        // Whoever waits has effects, which would only repeat this.
+        self.needs_wrong = true;
+        let mut diagnostic = Diagnostic::error(
+            "async.no_wait",
+            word,
+            match &self.frame().lambda {
+                Some(_) => format!("`{name}` can only stand in an `async` lambda, and this one isn't `async`"),
+                None => format!("`{name}` can only stand in code that can wait, such as an `async` function"),
+            },
+        );
+        if let Some(lambda) = self.frame().lambda {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                "Make the lambda `async`",
+                lambda.at_start(),
+                "async ",
+            );
+        } else if let Some(edits) = self.make_async() {
+            diagnostic =
+                diagnostic.fix_edits(FixStatus::Likely, "Make the function `async`", edits);
+        }
+        self.report(diagnostic);
+        false
+    }
+
+    /// The changes that make the function around the code `async`.
+    fn make_async(&self) -> Option<Vec<Edit>> {
+        if self.default_of.is_some() || self.frames.len() > 1 {
+            return None;
+        }
+        let func = self.func?;
+        let ast = self.c.funcs[func].source.func()?;
+        if ast.is_mutating {
+            return None;
+        }
+        let mut edits = vec![Edit {
+            span: self.func_word(ast)?,
+            text: "async ".into(),
+        }];
+        if self.c.funcs[func].needs.is_none() && !self.c.is_of_instance(func) {
+            edits.push(self.c.needs_edit(func, &[])?);
+        }
+        Some(edits)
+    }
+}
+
+/// Gives a call another type, also if other values are named before it.
+fn give_type(call: &mut Expr, task: TyId) {
+    call.ty = task;
+    if let ExprKind::Block(stmts, value) = &mut call.kind {
+        if value.is_none()
+            && let Some(Stmt {
+                kind: StmtKind::Expr(last),
+                ..
+            }) = stmts.pop()
+        {
+            *value = Some(Box::new(last));
+        }
+        if let Some(value) = value {
+            give_type(value, task);
+        }
+    }
+}
+
+/// Whether a chain has a `?.`, after which there may be no task.
+fn starts_maybe(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Member {
+            object, optional, ..
+        } => *optional || starts_maybe(object),
+        ast::ExprKind::Call(call) => starts_maybe(&call.callee),
+        ast::ExprKind::Index(object, _) => starts_maybe(object),
+        _ => false,
+    }
+}

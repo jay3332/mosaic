@@ -1,0 +1,360 @@
+//! Tasks: starting, waiting, going on, ending and cancelling them, and what they do for `watch` and `async computed`.
+
+use std::rc::Rc;
+
+use mosaic_base::Span;
+use mosaic_ir::FuncId;
+
+use super::Runtime;
+use super::time::Timer;
+use crate::code::Chunk;
+use crate::context::{Cx, Outside};
+use crate::instance::Scope;
+use crate::intrinsics::Wait;
+use crate::platform::{Answer, OperationId};
+use crate::stack::Saved;
+use crate::task::{Body, Pending, State, Task, Told};
+use crate::value::{identical, unchanged};
+use crate::{Closure, Trap, Value};
+
+impl Runtime {
+    /// Calls an `async` function that nobody awaits. It runs until it ends or waits.
+    pub(crate) fn start_task(
+        &mut self,
+        chunk: Rc<Chunk>,
+        scope: Option<Rc<Scope>>,
+        captures: &[Value],
+        args: &mut [Value],
+        owner: Option<Rc<Scope>>,
+    ) -> Result<Rc<Task>, Trap> {
+        let task = Task::new(owner);
+        if let Some(owner) = &task.owner {
+            owner.inst().tasks.borrow_mut().push(task.clone());
+        }
+        self.run_task(&task, chunk, scope, captures, args)?;
+        self.check_owner(&task)?;
+        Ok(task)
+    }
+
+    /// Calls a function value for a task that awaits it. Gives the result if it isn't `async`.
+    pub(crate) fn call_for(&mut self, closure: &Closure, args: &mut [Value], caller: &Rc<Task>) -> Result<Result<Value, Rc<Task>>, Trap> {
+        let crate::value::Callee::Func(func) = closure.callee else {
+            return self.call_closure(closure, args, &mut Outside::Nothing).map(Ok);
+        };
+        let chunk = self.compiled(func)?;
+        if !chunk.is_async {
+            return match self.call_closure(closure, args, &mut Outside::Nothing)? {
+                // `i => load(i)` gives a task, which isn't one of these calls but means the same.
+                Value::Task(task) => Ok(Err(task)),
+                value => Ok(Ok(value)),
+            };
+        }
+        let task = Task::new(caller.owner.clone());
+        task.is_awaited.set(true);
+        caller.calls.borrow_mut().push(task.clone());
+        self.run_task(&task, chunk, closure.scope.clone(), &closure.captures, args)?;
+        Ok(Err(task))
+    }
+
+    /// A task of an instance that is removed is cancelled as soon as it waits.
+    pub(crate) fn check_owner(&mut self, task: &Rc<Task>) -> Result<(), Trap> {
+        let is_late = task.owner.as_ref().is_some_and(|owner| owner.gone.get());
+        if is_late && task.state.get() == State::Waiting && !task.is_awaited.get() {
+            return self.cancel(task);
+        }
+        Ok(())
+    }
+
+    /// The end of a task.
+    pub(crate) fn finish(&mut self, task: &Rc<Task>, value: Value) -> Result<(), Trap> {
+        if task.state.get() == State::Cancelled {
+            // It was cancelled while its `defer`s ran, or by them.
+            return Ok(());
+        }
+        task.state.set(State::Done);
+        task.value.replace(value.clone());
+        self.leave_owner(task);
+        if let (Told::Load(at), Some(owner)) = (task.told.get(), &task.owner) {
+            self.load_ended(&owner.clone(), at as usize, value);
+        }
+        for waiting in task.awaiters.take() {
+            waiting.left.set(waiting.left.get().saturating_sub(1));
+            if waiting.left.get() == 0 && waiting.state.get() == State::Waiting {
+                waiting.state.set(State::Ready);
+                let queue = if self.is_outside(&waiting) { &mut self.ready_outside } else { &mut self.ready };
+                queue.push_back(waiting);
+            }
+        }
+        Ok(())
+    }
+
+    fn leave_owner(&self, task: &Rc<Task>) {
+        if let Some(owner) = task.owner.as_ref().filter(|_| !task.is_awaited.get()) {
+            let mut tasks = owner.inst().tasks.borrow_mut();
+            // The newest are the most likely to end.
+            if let Some(at) = tasks.iter().rposition(|other| Rc::ptr_eq(other, task)) {
+                tasks.remove(at);
+            }
+        }
+    }
+
+    /// Cancels a task from the inside out. Its `defer`s run.
+    pub(crate) fn cancel(&mut self, task: &Rc<Task>) -> Result<(), Trap> {
+        match task.state.replace(State::Cancelled) {
+            old @ (State::Done | State::Cancelled) => {
+                task.state.set(old);
+                self.leave_owner(task);
+                return Ok(());
+            }
+            State::Ready => {
+                self.ready.retain(|other| !Rc::ptr_eq(other, task));
+                self.ready_outside.retain(|other| !Rc::ptr_eq(other, task));
+            }
+            State::Running | State::Waiting => {}
+        }
+        self.leave_owner(task);
+        loop {
+            let last = task.calls.borrow_mut().pop();
+            let Some(call) = last else { break };
+            self.cancel(&call)?;
+        }
+        task.map.take();
+        task.awaiters.take();
+        if let Some(pending) = task.pending.take() {
+            self.drop_pending(&pending);
+        }
+        if let Body::Code(mut saved) = task.body.take()
+            && let Some(cleanup) = saved.chunk.cleanup(saved.pc)
+        {
+            saved.pc = cleanup;
+            self.stack.restore(saved, Some(task.clone()));
+            self.run(&mut Outside::Nothing)?;
+        }
+        Ok(())
+    }
+
+    /// Lets a task go on. `result` is what it was waiting for outside of the program.
+    pub(super) fn resume(&mut self, task: &Rc<Task>, result: Option<Value>) -> Result<(), Trap> {
+        if matches!(task.state.get(), State::Done | State::Cancelled) {
+            return Ok(());
+        }
+        task.state.set(State::Running);
+        match task.body.take() {
+            Body::Code(saved) => {
+                self.stack.restore(saved, Some(task.clone()));
+                if let Some(result) = result {
+                    let frame = self.stack.frames.last().expect("just restored");
+                    let at = frame.v as usize + task.result_at.get() as usize;
+                    self.stack.values[at] = result;
+                }
+                self.run(&mut Outside::Nothing)?;
+            }
+            Body::Worker(map, at, call) => self.go_on_with_map(task, &map, at, &call)?,
+            Body::Nothing | Body::Defers(_) => {}
+        }
+        self.check_owner(task)
+    }
+
+    /// Notes what a task waits for outside of the program.
+    pub(crate) fn begin_waiting(&mut self, task: &Rc<Task>, wait: Wait, func: FuncId, scope: Option<&Rc<Scope>>) -> Result<Pending, Trap> {
+        let number = self.numbers;
+        self.numbers += 1;
+        Ok(match wait {
+            // Even what is known at once comes in a later turn.
+            Wait::Done(value) => {
+                self.known.push_back((number, task.clone(), value));
+                Pending::Known(number)
+            }
+            Wait::Sleep(ms) => {
+                let clock = self.test_clock(scope);
+                let due = self.time_of(clock.as_ref()) + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
+                self.timers.insert(Timer { due, number, clock, task: task.clone(), gives: Value::Void });
+                Pending::Timer(number)
+            }
+            Wait::Frame => match self.test_clock(scope) {
+                Some(clock) => {
+                    let (due, gives) = (self.time_of(Some(&clock)) + super::time::TEST_FRAME, Value::Float(super::time::TEST_FRAME));
+                    self.timers.insert(Timer { due, number, clock: Some(clock), task: task.clone(), gives });
+                    Pending::Timer(number)
+                }
+                None => {
+                    self.frame_waiters.push(task.clone());
+                    Pending::Frame(self.painted_at)
+                }
+            },
+            Wait::Operation(request, finish) => {
+                let id = OperationId(number);
+                self.platform.start(id, request)?;
+                self.operations.insert(id.0, task.clone());
+                Pending::Operation(id, finish, func)
+            }
+        })
+    }
+
+    fn drop_pending(&mut self, pending: &Pending) {
+        match pending {
+            Pending::Timer(number) => self.timers.remove(*number),
+            Pending::Known(number) => self.known.retain(|(other, ..)| other != number),
+            Pending::Frame(_) => self.frame_waiters.retain(|task| task.state.get() != State::Cancelled),
+            Pending::Operation(id, ..) => {
+                self.operations.remove(&id.0);
+                self.platform.cancel(*id);
+            }
+        }
+    }
+
+    /// Lets the task go on that waits for an operation.
+    pub(super) fn answer(&mut self, task: &Rc<Task>, answer: Answer) -> Result<(), Trap> {
+        let Some(Pending::Operation(_, finish, func)) = task.pending.take() else { return Ok(()) };
+        let (scope, span) = match &*task.body.borrow() {
+            Body::Code(Saved { scope, chunk, pc, .. }) => {
+                (scope.clone(), chunk.spans.get((*pc as usize).wrapping_sub(1)).copied().unwrap_or_default())
+            }
+            _ => (None, Span::default()),
+        };
+        let mut cx = Cx { runtime: self, outside: Outside::Nothing, scope: scope.as_ref(), func, span };
+        let value = finish(&mut cx, answer).map_err(|trap| trap.at(span))?;
+        self.resume(task, Some(value))
+    }
+
+    // Watches
+
+    /// Starts those watches of an instance whose value is another one, one after the other.
+    pub(super) fn look_at_watches(&mut self, scope: &Rc<Scope>) -> Result<bool, Trap> {
+        let plan = scope.plan.clone();
+        let mut started = false;
+        for (at, watch) in plan.watches.iter().enumerate() {
+            let seen = match scope.inst().watches.borrow().get(at) {
+                Some(state) if state.seen != 0 => state.seen,
+                _ => continue,
+            };
+            if !self.has_changed(scope, &watch.value.deps, seen)? {
+                continue;
+            }
+            let value = self.evaluate(&watch.value.code, scope)?;
+            let run = {
+                let mut watches = scope.inst().watches.borrow_mut();
+                let state = &mut watches[at];
+                state.seen = self.now.now();
+                if identical(&state.known, &value) {
+                    continue;
+                }
+                state.known = value;
+                state.run.take()
+            };
+            self.work()?;
+            started = true;
+            self.now.begin_code();
+            if let Some(run) = run {
+                self.cancel(&run)?;
+            }
+            let run = self.call_func(watch.func, Some(scope), &mut [])?;
+            self.now.end_code();
+            if let Some(state) = scope.inst().watches.borrow_mut().get_mut(at) {
+                state.run = run.filter(|run| !run.is_done());
+            }
+        }
+        Ok(started)
+    }
+
+    /// Watches that need the size of the instance remember their value now that it is known.
+    pub(super) fn watch_sizes(&mut self, scope: &Rc<Scope>) -> Result<(), Trap> {
+        let plan = scope.plan.clone();
+        for (at, watch) in plan.watches.iter().enumerate() {
+            let waits = scope.inst().watches.borrow().get(at).is_some_and(|state| state.seen == 0);
+            if waits {
+                let value = self.evaluate(&watch.value.code, scope)?;
+                let mut watches = scope.inst().watches.borrow_mut();
+                watches[at].known = value;
+                watches[at].seen = self.now.now();
+            }
+        }
+        Ok(())
+    }
+
+    // Async computed
+
+    /// Starts those `async computed` of an instance that are due.
+    pub(super) fn look_at_loads(&mut self, scope: &Rc<Scope>) -> Result<bool, Trap> {
+        let mut started = false;
+        for at in 0..scope.plan.loads.len() {
+            if self.load_is_due(scope, at)? {
+                self.work()?;
+                started = true;
+                self.now.begin_code();
+                self.start_load(scope, at)?;
+                self.now.end_code();
+            }
+        }
+        Ok(started)
+    }
+
+    fn load_is_due(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
+        let plan = scope.plan.clone();
+        let old = match scope.inst().loads.borrow().get(at) {
+            Some(load) if load.asked => return Ok(true),
+            Some(load) => load.inputs.clone(),
+            None => return Ok(false),
+        };
+        let Some(old) = old else { return Ok(scope.inst().is_sized.get()) };
+        for (cell, old) in plan.loads[at].inputs.iter().zip(&old) {
+            let new = self.read_cell(scope, *cell)?;
+            if !unchanged(old, &new) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Starts an `async computed`, in place of the run before.
+    pub(super) fn start_load(&mut self, scope: &Rc<Scope>, at: usize) -> Result<(), Trap> {
+        let plan = scope.plan.clone();
+        let load = &plan.loads[at];
+        let run = {
+            let mut loads = scope.inst().loads.borrow_mut();
+            loads[at].asked = false;
+            loads[at].run.take()
+        };
+        if let Some(run) = run {
+            self.cancel(&run)?;
+        }
+        self.now.write(scope, load.cell, Value::case(0, []));
+        let inputs = load.inputs.iter().map(|cell| self.read_cell(scope, *cell)).collect::<Result<Vec<_>, _>>()?;
+        scope.inst().loads.borrow_mut()[at].inputs = Some(inputs);
+        let Value::Task(task) = self.evaluate(&load.call, scope).map_err(|trap| trap.at(load.span))? else {
+            return Err(Trap::new(crate::Code::Unsupported, "an `async computed` calls something that isn't `async`").at(load.span));
+        };
+        if task.is_done() {
+            let value = task.value.borrow().clone();
+            self.load_ended(scope, at, value);
+        } else {
+            task.told.set(Told::Load(at as u32));
+            scope.inst().loads.borrow_mut()[at].run = Some(task);
+        }
+        Ok(())
+    }
+
+    fn load_ended(&mut self, scope: &Rc<Scope>, at: usize, value: Value) {
+        let plan = scope.plan.clone();
+        let load = &plan.loads[at];
+        if let Some(state) = scope.inst().loads.borrow_mut().get_mut(at) {
+            state.run = None;
+        }
+        let ready = match value {
+            Value::Enum(case, mut parts) if load.fallible => {
+                let part = parts.make_mut().first_mut().map(Value::take).unwrap_or_default();
+                if case == 0 { Ok(part) } else { Err(part) }
+            }
+            value => Ok(value),
+        };
+        match ready {
+            Ok(value) => {
+                self.now.write(scope, load.cell, Value::case(2, [value.clone()]));
+                if let Some(last) = load.last {
+                    self.now.write(scope, last, Value::some(value));
+                }
+            }
+            Err(error) => self.now.write(scope, load.cell, Value::case(1, [error])),
+        }
+    }
+}

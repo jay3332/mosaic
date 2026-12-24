@@ -1,0 +1,358 @@
+//! `async`, `load`, `service` and `gesture`.
+
+use super::{Entry, error, warning};
+
+pub const ENTRIES: &[Entry] = &[
+    error(
+        "async.forgotten",
+        "It isn't clear whether to wait",
+        "In code that waits, a call of an async function says what is meant: `await save()` goes on when it is done, and `spawn save()` goes on at once while it runs.",
+        r#"
+async func pause() needs { clock } { await clock.sleep(1s) }
+
+async func twice() needs { clock } {
+  pause()
+  await pause()
+}
+"#,
+        r#"
+async func pause() needs { clock } { await clock.sleep(1s) }
+
+async func twice() needs { clock } {
+  await pause()
+  await pause()
+}
+"#,
+    ),
+    error(
+        "async.no_wait",
+        "This code can't wait",
+        "`await` and `spawn` stand in an `async func`, a handler, a `watch` or a `mount`. Everything else gives its value at once.",
+        r#"
+func pause() needs { clock } {
+  await clock.sleep(1s)
+}
+"#,
+        r#"
+async func pause() needs { clock } {
+  await clock.sleep(1s)
+}
+"#,
+    ),
+    error(
+        "async.operand",
+        "There is nothing to wait for",
+        "`await` stands before the call of an async function, or a tuple of such calls. `spawn` stands before one call. A value that is there already needs neither.",
+        r#"
+func half(n: int) -> int = n / 2
+
+async func quarter(n: int) -> int {
+  let first = await half(n)
+  return first / 2
+}
+"#,
+        r#"
+func half(n: int) -> int = n / 2
+
+async func quarter(n: int) -> int {
+  let first = half(n)
+  return first / 2
+}
+"#,
+    ),
+    error(
+        "async.task_value",
+        "The result isn't there yet",
+        "An async function gives its result later, so the call itself can't be used as a value. Write `await` in front of it.",
+        r#"
+async func roll() -> int needs { clock, random } {
+  await clock.sleep(1s)
+  return random.int(1, 6)
+}
+
+async func score() -> int needs { clock, random } {
+  let first = await roll()
+  return first + roll()
+}
+"#,
+        r#"
+async func roll() -> int needs { clock, random } {
+  await clock.sleep(1s)
+  return random.int(1, 6)
+}
+
+async func score() -> int needs { clock, random } {
+  let first = await roll()
+  return first + await roll()
+}
+"#,
+    ),
+    error(
+        "gesture.claim",
+        "Only gestures can claim a press",
+        "`claim()` says that a press belongs to this gesture alone, so it stands in a handler or function of a `gesture`. Elsewhere, there is nothing to claim for.",
+        r#"
+component Pad {
+  Box(label: "Pad", on pointer_down => claim())
+}
+"#,
+        r#"
+gesture Hold() {
+  when idle {
+    on pointer_down => claim()
+  }
+}
+
+component Pad {
+  Box(label: "Pad", use Hold())
+}
+"#,
+    ),
+    error(
+        "gesture.go",
+        "`go` stands in a handler of a phase",
+        "`go name` ends the handler and changes the phase, so it only stands directly in the handlers of a `when`, not in a function or a lambda.",
+        r#"
+gesture Hold() {
+  when idle {
+    on pointer_down => press()
+  }
+  when held {
+    on pointer_up => go idle
+  }
+  func press() { go held }
+}
+"#,
+        r#"
+gesture Hold() {
+  when idle {
+    on pointer_down => go held
+  }
+  when held {
+    on pointer_up => go idle
+  }
+}
+"#,
+    ),
+    error(
+        "gesture.handler",
+        "A phase can't handle this",
+        "A phase has at most one handler for each of `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`, and none of them waits. Other events are handled by the view.",
+        r#"
+gesture Hold() {
+  event done()
+  when idle {
+    on click => done()
+  }
+}
+"#,
+        r#"
+gesture Hold() {
+  event done()
+  when idle {
+    on pointer_down => done()
+  }
+}
+"#,
+    ),
+    error(
+        "gesture.phase",
+        "The phase doesn't exist, or exists twice",
+        "A gesture has at least one phase, `when name { … }`. Each has its own name, and `go` names one of them.",
+        r#"
+gesture Hold() {
+  when idle {
+    on pointer_down => go hold
+  }
+  when held {
+    on pointer_up => go idle
+  }
+}
+"#,
+        r#"
+gesture Hold() {
+  when idle {
+    on pointer_down => go held
+  }
+  when held {
+    on pointer_up => go idle
+  }
+}
+"#,
+    ),
+    warning(
+        "gesture.unreachable",
+        "Nothing leads to this phase",
+        "A gesture starts in its first phase, and no `go` names this one, so its handlers never run.",
+        r#"
+gesture Hold() {
+  event done()
+  when idle {
+    on pointer_down => done()
+  }
+  when held {
+    on pointer_up => go idle
+  }
+}
+"#,
+        r#"
+gesture Hold() {
+  event done()
+  when idle {
+    on pointer_down => go held
+  }
+  when held {
+    on pointer_up { done(); go idle }
+  }
+}
+"#,
+    ),
+    error(
+        "load.call",
+        "There is nothing to load",
+        "An `async computed` calls an async function again whenever what it is given changes, and shows how far it is. A value that is there at once is a plain `computed`.",
+        r#"
+component Double {
+  property n: int
+  async computed twice = n * 2
+  Text(if twice is .ready(_) { "Ready" } else { "Loading" })
+}
+"#,
+        r#"
+component Double {
+  property n: int
+  computed twice = n * 2
+  Text("$twice")
+}
+"#,
+    ),
+    error(
+        "service.cycle",
+        "The services need each other to begin",
+        "To make the first value of one, the other has to be there already, and the other way round. Give one of them a first value that needs nobody, and ask later, in a function.",
+        r#"
+service left {
+  consume right
+  state size: int = right.size + 1
+}
+
+service right {
+  consume left
+  state size: int = left.size + 1
+}
+"#,
+        r#"
+service left {
+  consume right
+  state size: int = right.size + 1
+}
+
+service right {
+  state size: int = 1
+}
+"#,
+    ),
+    error(
+        "service.incomplete",
+        "The implementation lacks a function",
+        "A service says what every implementation can do. Functions without a body in the service need one in each implementation.",
+        r#"
+service payments {
+  async func charge(cents: int) -> bool
+}
+
+service FakePayments for payments {
+}
+"#,
+        r#"
+service payments {
+  async func charge(cents: int) -> bool
+}
+
+service FakePayments for payments {
+  async func charge(cents: int) -> bool = cents < 1000
+}
+"#,
+    ),
+    error(
+        "service.missing",
+        "Nobody provides the service",
+        "The service has functions without a body, so it only works with an implementation, and none is given on the way to this place. Provide one in the `app`, or around the views that need it: `provide payments = ShopPayments() { … }`.",
+        r#"
+service greeting {
+  func text(name: string) -> string
+}
+
+component Hello {
+  consume greeting
+  Text(greeting.text("Ana"))
+}
+
+app Greeter {
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+        r#"
+service greeting {
+  func text(name: string) -> string
+}
+
+service GermanGreeting for greeting {
+  func text(name: string) -> string = "Hallo, $name"
+}
+
+component Hello {
+  consume greeting
+  Text(greeting.text("Ana"))
+}
+
+app Greeter {
+  provide greeting = GermanGreeting()
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+    ),
+    error(
+        "service.not_a_service",
+        "This isn't a service",
+        "After `for` stands the service that is implemented, and after `provide name =` an implementation of that very service.",
+        r#"
+struct Payments { total: int }
+
+service FakePayments for Payments {
+}
+"#,
+        r#"
+service payments {
+  func total() -> int
+}
+
+service FakePayments for payments {
+  func total() -> int = 0
+}
+"#,
+    ),
+    error(
+        "service.signature",
+        "The implementation differs from the service",
+        "Whoever uses the service relies on the types that it declares, so an implementation has the same parameters and results.",
+        r#"
+service payments {
+  async func charge(cents: int) -> bool
+}
+
+service FakePayments for payments {
+  async func charge(euros: float) -> bool = euros < 10.0
+}
+"#,
+        r#"
+service payments {
+  async func charge(cents: int) -> bool
+}
+
+service FakePayments for payments {
+  async func charge(cents: int) -> bool = cents < 1000
+}
+"#,
+    ),
+];

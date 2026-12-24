@@ -1,0 +1,141 @@
+//! "Did you mean …?": names that are close to one that wasn't found, and what names from other languages and
+//! frameworks are called in Mosaic.
+//!
+//! ```
+//! use mosaic_check::suggest::{Use, foreign, similar};
+//!
+//! let hint = foreign("onPress", Use::Argument).unwrap();
+//! assert_eq!(hint.write, "on click => …");
+//!
+//! let names = ["title", "subtitle", "cover"];
+//! assert_eq!(similar("titel", names), Some("title"));
+//! ```
+//!
+//! What the parser can tell by itself is not here: `null`, `Some(x)`, `new`, tags, and units such as `rem` have their
+//! errors and fixes in `mosaic_syntax`.
+
+mod types;
+mod values;
+mod views;
+
+#[cfg(test)]
+mod tests;
+
+/// How a name that wasn't found is used, which decides what it could stand for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Use {
+    /// Where a type stands: `x: String`.
+    Type,
+    /// A component in a view: `VStack { … }`. Also for any other name that starts with a capital: `Math.max(a, b)`.
+    Component,
+    /// The name of an argument of a component: `onPress: …`, `backgroundColor: …`.
+    Argument,
+    /// An event after `on`: `on press`.
+    Event,
+    /// A name that is called or used as a value, without anything before it: `println(…)`, `useState(…)`.
+    Value,
+    /// A name after a `.`: `items.length`, `text.toUpperCase()`.
+    Member,
+}
+
+/// What a name from elsewhere is called in Mosaic.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Foreign {
+    /// The name as it is known elsewhere.
+    pub name: &'static str,
+    /// What to write in its place. Empty if there is no such single name; then only the hint helps.
+    pub write: &'static str,
+    /// `write` can replace the name as it stands, and the rest keeps its meaning: certain enough for a fix.
+    pub same: bool,
+    /// More about it, as a sentence for a note. Empty if `write` says everything.
+    pub hint: &'static str,
+}
+
+/// A name that is only called differently.
+const fn same(name: &'static str, write: &'static str) -> Foreign {
+    Foreign {
+        name,
+        write,
+        same: true,
+        hint: "",
+    }
+}
+
+/// A name for which something else is written, and why.
+const fn near(name: &'static str, write: &'static str, hint: &'static str) -> Foreign {
+    Foreign {
+        name,
+        write,
+        same: false,
+        hint,
+    }
+}
+
+/// A name for which there is nothing to write in its place.
+const fn gone(name: &'static str, hint: &'static str) -> Foreign {
+    near(name, "", hint)
+}
+
+/// What `name` means elsewhere, for a name that Mosaic doesn't know there. Case and `_` or `-` between words don't
+/// matter.
+///
+/// Whether the new name exists at this very place is for the caller to know: not every component has an event `close`.
+pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
+    let tables: &[&[Foreign]] = match used {
+        Use::Type => &[types::TYPES],
+        Use::Component => &[views::COMPONENTS, values::VALUES],
+        Use::Argument => &[views::ARGUMENTS],
+        Use::Event => &[views::EVENTS],
+        Use::Value => &[values::VALUES, views::COMPONENTS],
+        Use::Member => &[values::MEMBERS],
+    };
+    let mut entries = tables.iter().copied().flatten();
+    entries.find(|entry| same_words(entry.name, name))
+}
+
+/// The closest of some names, if one is close enough to be meant: one that only differs in how its words are joined,
+/// then one with a few other letters, then one with the same words in another order.
+pub fn similar<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let known: Vec<&str> = known.into_iter().filter(|known| *known != name).collect();
+    if let Some(found) = known.iter().find(|known| same_words(known, name)) {
+        return Some(found);
+    }
+    if let Some(found) = mosaic_base::diagnostic::closest(name, known.iter().copied()) {
+        return Some(found);
+    }
+    let words = sorted_words(name);
+    if words.len() < 2 {
+        return None;
+    }
+    known.into_iter().find(|known| sorted_words(known) == words)
+}
+
+fn letters(name: &str) -> impl Iterator<Item = char> {
+    let letters = name.chars().filter(|c| !matches!(c, '_' | '-'));
+    letters.flat_map(char::to_lowercase)
+}
+
+fn same_words(a: &str, b: &str) -> bool {
+    letters(a).eq(letters(b))
+}
+
+/// `backgroundColor` and `color_background` give the same.
+fn sorted_words(name: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut before = '_';
+    for c in name.chars() {
+        let starts = matches!(c, '_' | '-') || c.is_uppercase() && !before.is_uppercase();
+        if starts && words.last().is_some_and(|word| !word.is_empty()) {
+            words.push(String::new());
+        }
+        if !matches!(c, '_' | '-') {
+            words
+                .last_mut()
+                .expect("never empty")
+                .extend(c.to_lowercase());
+        }
+        before = c;
+    }
+    words.sort_unstable();
+    words
+}

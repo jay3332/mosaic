@@ -1,9 +1,9 @@
-//! What the rest of the scene offers to `motion.rs`, used here the way it will.
+//! What the rest of the scene offers to `motion`, used here without it.
 
-use mosaic_abi::{Interaction, NodeKind, PropId};
+use mosaic_abi::{NodeKind, PropId};
 
-use super::{World, block, column, row, text, view};
-use crate::node::{Extra, Flags};
+use super::{World, block, column, row, view};
+use crate::node::Extra;
 use crate::{NodeId, Point, Value};
 
 const RED: u32 = 0xff00_00ff;
@@ -11,54 +11,6 @@ const BLUE: u32 = 0x0000_ffff;
 
 fn index(world: &World, node: NodeId) -> u32 {
     world.scene.nodes.find(node).expect("it is gone")
-}
-
-fn painted(world: &World, x: i32, y: i32) -> [u8; 4] {
-    world.pixels.get(x, y).to_ne_bytes()
-}
-
-/// A view that leaves takes up no room, but is painted where it was, among its siblings.
-#[test]
-fn leaving() {
-    let mut world = World::new(200.0, 100.0);
-    let lines = [RED, BLUE, RED].map(|color| block(50.0, 20.0, color).with([text("x")]));
-    let node = world.add(column().with(lines));
-    let [first, second, third] = [0, 1, 2].map(|n| world.child(node, n));
-    world.check();
-    world.point_at(5.0, 25.0);
-    assert!(world.scene.is(second, Interaction::Hovered));
-    let (ix, parent) = (index(&world, second), index(&world, node));
-    let scene = &mut world.scene;
-    scene.nodes[ix].set(Flags::LEAVING);
-    scene.nodes[parent].set(Flags::LIST_CHANGED);
-    scene.mark_layout(parent, false);
-    world.check();
-    assert_eq!(world.at(third), [0.0, 20.0, 50.0, 20.0]);
-    assert_eq!(world.at(node)[3], 40.0);
-    // The third is in front of it.
-    assert_eq!(painted(&world, 40, 25), [255, 0, 0, 255]);
-    assert!(world.scene.is(third, Interaction::Hovered));
-    // It moves away to the side, without any layout.
-    for step in 1..=4 {
-        let extra = Extra {
-            offset: Point::new(step as f32 * 20.0, 0.0),
-            opacity: 1.0 - step as f32 * 0.2,
-            ..Extra::default()
-        };
-        world.scene.set_extra(ix, Some(extra));
-        world.check();
-        assert_eq!(world.at(third), [0.0, 20.0, 50.0, 20.0]);
-    }
-    assert_ne!(painted(&world, 120, 25), [255; 4]);
-    // Others can still come and go.
-    let new = world.add_to(node, block(50.0, 20.0, BLUE));
-    world.scene.insert(node, new, Some(first));
-    world.check();
-    world.scene.remove_now(ix);
-    world.check();
-    assert_eq!(painted(&world, 120, 25), painted(&world, 199, 99));
-    assert_eq!(world.scene.children(node).count(), 3);
-    assert_eq!(world.at(third), [0.0, 40.0, 50.0, 20.0]);
 }
 
 /// Views that fold up take up less and less room.

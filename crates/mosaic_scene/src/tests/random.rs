@@ -732,7 +732,9 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                         opacity: r.below(5) as f32 / 4.0,
                         offset: Point::new(r.below(30) as f32 - 15.0, 0.0),
                         scale: 0.75 + r.below(3) as f32 / 4.0,
-                        ..Extra::default()
+                        rotate: 0.0,
+                        room: pick(r, &[1.0, 1.0, 0.5, 0.0, 1.25]),
+                        stretch: pick(r, &[(1.0, 1.0), (1.0, 1.0), (0.5, 1.25)]),
                     });
                     log.push(format!("{step}: extra {at} {extra:?}"));
                     let view = model.views[at].as_mut().expect("a view");
@@ -789,7 +791,7 @@ fn run(seed: u64, edits: usize, gentle: bool) {
             let node = &world.scene.nodes[ix];
             let more = node
                 .extra()
-                .is_some_and(|e| (e.scale, e.rotate) != (1.0, 0.0));
+                .is_some_and(|e| (e.scale, e.stretch) != (1.0, (1.0, 1.0)));
             node.look.transforms() || more
         };
         if !frame.moves.is_empty() && world.scene.nodes.alive().any(turned) {
@@ -814,7 +816,7 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                 Ok(fresh) => fresh,
                 Err(what) => panic!(
                     "{what}\nhovered {:?}\nat step {step}, seed {seed}\n{}",
-                    world.scene.input,
+                    world.scene.fresh_hover(),
                     log.join("\n")
                 ),
             };

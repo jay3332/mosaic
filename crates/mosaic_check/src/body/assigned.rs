@@ -1,0 +1,191 @@
+//! Which variables a piece of code may assign, found before it is checked.
+
+use mosaic_base::Symbol;
+use mosaic_syntax::ast::{self, ArgKind, ExprKind, StmtKind, StrPart};
+
+use crate::hash::Set;
+
+/// What a piece of code may change.
+#[derive(Default, Debug)]
+pub(super) struct Assigned {
+    /// Names that places start with.
+    pub names: Vec<Symbol>,
+    /// `self` or a part of it.
+    pub is_self: bool,
+    /// There is an `await`.
+    pub waits: bool,
+    /// Names of what is called.
+    pub calls: Vec<Symbol>,
+}
+
+impl Assigned {
+    /// Looks through a block. `mutating` has the names of all mutating functions.
+    pub fn in_block(&mut self, block: &ast::Block, mutating: &Set<Symbol>) {
+        for stmt in &block.stmts {
+            self.stmt(stmt, mutating);
+        }
+    }
+
+    fn stmt(&mut self, stmt: &ast::Stmt, m: &Set<Symbol>) {
+        match &stmt.kind {
+            StmtKind::Let { value, or_else, .. } => {
+                self.expr(value, m);
+                if let Some(block) = or_else {
+                    self.in_block(block, m);
+                }
+            }
+            StmtKind::Assign { target, value, .. } => {
+                self.place(target);
+                self.expr(target, m);
+                self.expr(value, m);
+            }
+            StmtKind::Expr(e) | StmtKind::Defer(e) | StmtKind::Expect(e) => self.expr(e, m),
+            StmtKind::Return(value) => {
+                if let Some(value) = value {
+                    self.expr(value, m);
+                }
+            }
+            StmtKind::While(condition, body) => {
+                self.condition(condition, m);
+                self.in_block(body, m);
+            }
+            StmtKind::For { iter, body, .. } => {
+                self.expr(iter, m);
+                self.in_block(body, m);
+            }
+            StmtKind::Provide { value, body, .. } => {
+                self.expr(value, m);
+                self.in_block(body, m);
+            }
+            StmtKind::Break | StmtKind::Continue | StmtKind::Go(_) => {}
+        }
+    }
+
+    /// Looks through the conditions of a loop.
+    pub fn condition(&mut self, condition: &ast::Condition, m: &Set<Symbol>) {
+        for part in &condition.parts {
+            match part {
+                ast::ConditionPart::Expr(e) | ast::ConditionPart::Let(_, e) => self.expr(e, m),
+            }
+        }
+    }
+
+    /// The variable that a place starts with.
+    fn place(&mut self, mut e: &ast::Expr) {
+        loop {
+            match &e.kind {
+                ExprKind::Member { object, .. } => e = object,
+                ExprKind::Index(object, _) | ExprKind::Paren(object) => e = object,
+                ExprKind::Name(name) => {
+                    self.names.push(*name);
+                    return;
+                }
+                ExprKind::SelfValue => {
+                    self.is_self = true;
+                    return;
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// Looks through an expression.
+    pub fn expr(&mut self, e: &ast::Expr, m: &Set<Symbol>) {
+        match &e.kind {
+            ExprKind::Number(_)
+            | ExprKind::Bool(_)
+            | ExprKind::None
+            | ExprKind::Char(_)
+            | ExprKind::Color(_)
+            | ExprKind::Name(_)
+            | ExprKind::SelfValue
+            | ExprKind::Implied(_)
+            // What a lambda or view does happens later, and to copies.
+            | ExprKind::Lambda(_)
+            | ExprKind::Render(_)
+            | ExprKind::Error => {}
+            ExprKind::Str(parts) => {
+                for part in parts {
+                    if let StrPart::Expr(e) = part {
+                        self.expr(e, m);
+                    }
+                }
+            }
+            ExprKind::List(items) | ExprKind::Tuple(items) => {
+                items.iter().for_each(|e| self.expr(e, m));
+            }
+            ExprKind::Map(entries) => {
+                for (k, v) in entries {
+                    self.expr(k, m);
+                    self.expr(v, m);
+                }
+            }
+            ExprKind::Paren(a)
+            | ExprKind::Unary(_, a)
+            | ExprKind::Is(a, _)
+            | ExprKind::Try(a)
+            | ExprKind::Spawn(a)
+            | ExprKind::Member { object: a, .. } => self.expr(a, m),
+            ExprKind::Await(a) => {
+                self.waits = true;
+                self.expr(a, m);
+            }
+            ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
+                self.expr(a, m);
+                self.expr(b, m);
+            }
+            ExprKind::Range { start, end, .. } => {
+                self.expr(start, m);
+                self.expr(end, m);
+            }
+            ExprKind::Call(call) => {
+                match &call.callee.kind {
+                    ExprKind::Member { object, name, .. } => {
+                        if m.contains(&name.name) {
+                            self.place(object);
+                        }
+                        self.calls.push(name.name);
+                        self.expr(object, m);
+                        if let ExprKind::Name(service) = &object.kind {
+                            self.calls.push(*service);
+                        }
+                    }
+                    ExprKind::Name(name) => {
+                        self.is_self |= m.contains(name);
+                        self.calls.push(*name);
+                    }
+                    _ => self.expr(&call.callee, m),
+                }
+                for arg in call.args.iter().flatten() {
+                    if let ArgKind::Value { value, .. } = &arg.kind {
+                        self.expr(value, m);
+                    }
+                }
+            }
+            ExprKind::If(i) => {
+                self.condition(&i.cond, m);
+                self.in_block(&i.then, m);
+                if let Some(block) = &i.or_else {
+                    self.in_block(block, m);
+                }
+            }
+            ExprKind::Match(ma) => {
+                self.expr(&ma.value, m);
+                for arm in &ma.arms {
+                    if let Some(guard) = &arm.guard {
+                        self.expr(guard, m);
+                    }
+                    self.in_block(&arm.body, m);
+                }
+            }
+            ExprKind::Block(block) => self.in_block(block, m),
+            ExprKind::Quantifier(q) => {
+                self.expr(&q.domain, m);
+                if let Some(filter) = &q.filter {
+                    self.expr(filter, m);
+                }
+                self.expr(&q.body, m);
+            }
+        }
+    }
+}

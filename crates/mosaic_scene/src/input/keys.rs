@@ -1,0 +1,155 @@
+//! Keys: first for the handlers around what has the focus, and then for what keys usually do.
+
+use mosaic_abi::EventId;
+
+use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, Scene, edit};
+
+impl Scene {
+    /// The layer in front, or the outermost view of the window. Keys go there when nothing has the focus.
+    pub(super) fn key_layer(&self) -> u32 {
+        let mut layers = self.layers_in_order().rev();
+        layers
+            .find(|&ix| self.is_shown_layer(ix))
+            .unwrap_or(self.root)
+    }
+
+    /// True if a handler or something in the scene has used it.
+    pub(super) fn key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
+        self.input.by_key = true;
+        if self.offer_key(key, host) {
+            return true;
+        }
+        // Handlers may have changed what has the focus.
+        self.deliver(host);
+        self.check_focus();
+        self.deliver(host);
+
+        let mods = key.modifiers;
+        let plain = !(mods.control || mods.alt || mods.meta);
+        let text_input = self.text_input();
+        if plain
+            && matches!(key.named, NamedKey::Up | NamedKey::Down)
+            && text_input.is_some()
+            && self.focus_in_group(key.named, mods.shift)
+        {
+            return true;
+        }
+        if edit::key(self, text_input, key, host) {
+            return true;
+        }
+        if text_input.is_some() && matches!(key.named, NamedKey::Character | NamedKey::Space) {
+            // It is typed.
+            return false;
+        }
+        if key.named == NamedKey::Menu || key.named == NamedKey::F10 && mods.shift && plain {
+            return self.open_menu(mods, host);
+        }
+        plain && self.plain_key(key, host)
+    }
+
+    /// Offers a key to handlers from the inside out until one uses it.
+    fn offer_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
+        let from = self.focused_ix().unwrap_or_else(|| self.key_layer());
+        if self.is_off(from) {
+            return false;
+        }
+        let chain: Vec<_> = self
+            .chain(from)
+            .filter(|&ix| self.nodes[ix].listens(EventId::Key))
+            .map(|ix| self.nodes.id(ix))
+            .collect();
+        if chain.is_empty() {
+            return false;
+        }
+        let data = EventData::Key(key.clone());
+        for id in chain {
+            let claims = self.claimed_presses();
+            if self.tell_with(id, EventId::Key, &data, host) {
+                return true;
+            }
+            if self.claimed_presses() > claims {
+                // A gesture that claims a press lets nothing go further out.
+                return false;
+            }
+        }
+        false
+    }
+
+    /// What a key does without Control, Alt and Meta if no handler has used it.
+    fn plain_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
+        let focused = self.focused_ix();
+        if matches!(key.named, NamedKey::Enter | NamedKey::Space)
+            && let Some(ix) = focused.filter(|&ix| self.can_click(ix))
+        {
+            if !key.repeated {
+                self.click_without_pointer(ix, key.modifiers, host);
+            }
+            return true;
+        }
+        match key.named {
+            NamedKey::Escape => return self.dismiss_front(host),
+            NamedKey::Tab => {
+                let moved = self.focus_by_tab(key.modifiers.shift);
+                if let Some(ix) = self.text_input().filter(|_| moved) {
+                    edit::select_all(self, ix);
+                }
+                return moved;
+            }
+            _ => {}
+        }
+        if self.focus_in_group(key.named, key.modifiers.shift) {
+            return true;
+        }
+        let step = match key.named {
+            NamedKey::Up | NamedKey::Right => Some(EventId::Increment),
+            NamedKey::Down | NamedKey::Left => Some(EventId::Decrement),
+            _ => None,
+        };
+        if let Some((event, ix)) = step.zip(focused)
+            && self.nodes[ix].listens(event)
+        {
+            let id = self.nodes.id(ix);
+            self.tell(id, event, host);
+            return true;
+        }
+        self.scroll_by_key(key)
+    }
+
+    /// Escape: the layer in front that is modal or can be dismissed.
+    fn dismiss_front(&mut self, host: &mut dyn Host) -> bool {
+        let front = self.layers_in_order().rev().find(|&ix| {
+            let node = &self.nodes[ix];
+            let modal = node.layer().is_some_and(|layer| layer.modal);
+            self.is_shown_layer(ix) && (modal || node.listens(EventId::Dismiss))
+        });
+        let Some(ix) = front else { return false };
+        // A modal layer without a handler stays, and so do those behind it.
+        let id = self.nodes.id(ix);
+        self.tell(id, EventId::Dismiss, host);
+        true
+    }
+
+    /// The menu key: a menu for the view with the focus.
+    fn open_menu(&mut self, modifiers: Modifiers, host: &mut dyn Host) -> bool {
+        let from = self.focused_ix().unwrap_or_else(|| self.key_layer());
+        if self.is_off(from) {
+            return false;
+        }
+        let listens = |&ix: &u32| self.nodes[ix].listens(EventId::ContextMenu);
+        let Some(ix) = self.chain(from).find(listens) else {
+            return false;
+        };
+        // It opens at what has the focus, also if something around that has the handler.
+        let mut data = self.pointer_at_middle(from, Button::Secondary, modifiers);
+        if let EventData::Pointer(pointer) = &mut data
+            && ix != from
+        {
+            pointer.position = self.position_in(ix, pointer.window_position);
+            pointer.view_size = self.size_of(ix);
+        }
+        self.input.pointer = self.middle_of(from);
+        let id = self.nodes.id(ix);
+        self.tell_with(id, EventId::ContextMenu, &data, host);
+        true
+    }
+}

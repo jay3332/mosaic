@@ -1,0 +1,830 @@
+//! Dumps, and the problems found in interfaces: none in those that are made well, and in broken ones exactly what is
+//! broken.
+
+use mosaic_abi::{Align, Anchor, Axis, EventId, Extent, NodeKind, Overflow, PropId, Role};
+
+use super::interfaces::{DARK, LIGHT, PHOTO, all, gradient, icon, photo};
+use super::{Spec, World, block, column, px, row, string, text, view};
+use crate::{AccessActions, Called, Checks, NodeId, Point, Problem, ProblemKind, Scene, Value};
+
+type Kind = ProblemKind;
+
+fn shown(spec: &Spec, width: f32, height: f32, scale: f32) -> World {
+    let mut world = World::new(width, height);
+    world.resize(width, height, scale);
+    world.host.images.insert(PHOTO.0, photo());
+    let node = spec.build(&mut world.scene);
+    let root = world.scene.root();
+    world.scene.insert(root, node, None);
+    world.frame();
+    world.frame();
+    world
+}
+
+fn problems(world: &mut World) -> Vec<Problem> {
+    world.scene.problems(Checks::default())
+}
+
+/// The first words in a view.
+fn words(world: &World, node: NodeId) -> String {
+    let tree = world.scene.access_tree();
+    let label = |node| tree.get(node).map(|item| item.label.to_string());
+    if let Some(label) = label(node).filter(|label| !label.is_empty()) {
+        return label;
+    }
+    if let Value::Str(id) = world.scene.prop(node, PropId::Id)
+        && !id.is_empty()
+    {
+        return id.to_string();
+    }
+    let mut work = vec![node];
+    while let Some(node) = work.pop() {
+        if let Value::Str(text) = world.scene.prop(node, PropId::Text)
+            && !text.is_empty()
+        {
+            return text.to_string();
+        }
+        let children: Vec<NodeId> = world.scene.children(node).collect();
+        work.extend(children.iter().rev());
+    }
+    String::new()
+}
+
+/// Checks that exactly these problems are found, given by their kinds and the words of the views.
+#[track_caller]
+fn expect(name: &str, world: &mut World, expected: &[(Kind, &str)]) {
+    let found = problems(world);
+    let short: Vec<(Kind, String)> = found
+        .iter()
+        .map(|problem| (problem.kind, words(world, problem.node)))
+        .collect();
+    let same = short.len() == expected.len()
+        && short
+            .iter()
+            .zip(expected)
+            .all(|((kind, words), (right, part))| kind == right && words.contains(part));
+    if !same {
+        world.save(&format!("problems-{name}"));
+        let root = world.scene.root();
+        panic!(
+            "{name}: expected {expected:?}, found {short:?}\n{}{}",
+            Problem::list(&found),
+            world.scene.dump(root)
+        );
+    }
+    for problem in &found {
+        // A sentence about what is wrong, and one about what to do.
+        assert!(problem.message.len() > 40, "{problem:?}");
+        assert!(problem.message.ends_with(['.', ')']), "{problem:?}");
+    }
+}
+
+#[test]
+fn well_made_interfaces_have_no_problems() {
+    for (theme, look) in [("light", LIGHT), ("dark", DARK)] {
+        for (name, spec) in all(look) {
+            let least = match name {
+                "form" | "picker" => 360.0,
+                _ => 760.0,
+            };
+            for (width, height, scale) in [
+                (least, 640.0, 1.0),
+                (1280.0, 800.0, 1.0),
+                (1024.0, 760.0, 1.5),
+                (900.0, 1200.0, 2.0),
+            ] {
+                let mut world = shown(&spec, width, height, scale);
+                expect(&format!("{theme}-{name}-{width}"), &mut world, &[]);
+                world.save(&format!("{theme}-{name}-{width}"));
+            }
+            let mut world = shown(&spec, 1000.0, 700.0, 1.0);
+            world.scene.set_rtl(true);
+            world.frame();
+            expect(&format!("{theme}-{name}-rtl"), &mut world, &[]);
+        }
+    }
+}
+
+/// Whatever part of a page is on the screen, and wherever the focus is.
+#[test]
+fn well_made_interfaces_have_no_problems_while_used() {
+    for (name, spec) in all(LIGHT) {
+        let mut world = shown(&spec, 760.0, 420.0, 1.0);
+        let tree = world.scene.access_tree();
+        let stops = tree
+            .items
+            .iter()
+            .filter(|item| item.actions.has(AccessActions::FOCUS));
+        for item in stops {
+            world.scene.focus(Some(item.node), true);
+            world.frame();
+            world.frame();
+            expect(&format!("used-{name}"), &mut world, &[]);
+        }
+    }
+}
+
+/// Breaks one thing, and says what that is.
+struct Case {
+    name: &'static str,
+    spec: Spec,
+    expected: Vec<(Kind, &'static str)>,
+}
+
+fn case(name: &'static str, spec: Spec, kind: Kind, words: &'static str) -> Case {
+    Case {
+        name,
+        spec,
+        expected: vec![(kind, words)],
+    }
+}
+
+fn clipped(spec: Spec) -> Spec {
+    spec.p(PropId::Overflow, Value::Enum(Overflow::Clip as u8))
+}
+
+#[test]
+fn broken_forms() {
+    let form = || LIGHT.form();
+    let cases = [
+        case(
+            "wide field",
+            form().change("card", |card| {
+                let mut card = card;
+                card.children[1].children[1] = LIGHT
+                    .button("Much wider than the card")
+                    .p(PropId::Width, px(500.0));
+                card
+            }),
+            Kind::Outside,
+            "Much wider",
+        ),
+        case(
+            "lines too close",
+            form().change("It takes a minute, and you can change everything later.", |t| {
+                t.f(PropId::OffsetY, -14.0)
+            }),
+            Kind::Overlap,
+            "It takes a minute",
+        ),
+        case(
+            "cut button",
+            form().change("Create account", |t| {
+                clipped(t).p(PropId::Width, px(60.0))
+            }),
+            Kind::CutText,
+            "Create account",
+        ),
+        case(
+            "pale text",
+            form().change("It takes a minute, and you can change everything later.", |t| {
+                t.color(0x9a9a_a4ff)
+            }),
+            Kind::Contrast,
+            "It takes a minute",
+        ),
+        case(
+            "pale link",
+            form().change("the terms", |t| t.color(0x8fb2_ffff)),
+            Kind::Contrast,
+            "the terms",
+        ),
+        case(
+            "pale border",
+            form().change("card", |mut card| {
+                card.children[4].children[1] = view(NodeKind::TextInput)
+                    .called("Bio")
+                    .high(84.0)
+                    .pads(10.0, 8.0)
+                    .radius(8.0)
+                    .fill(0xffff_ffff)
+                    .border(1.0, 0xdddd_e4ff);
+                card
+            }),
+            Kind::Contrast,
+            "Bio",
+        ),
+        case(
+            "pale checkbox",
+            form().change("card", |mut card| {
+                let checkbox = &mut card.children[9];
+                checkbox.children[0] = view(NodeKind::Box)
+                    .size(18.0, 18.0)
+                    .radius(5.0)
+                    .border(1.0, 0xcfcf_d8ff);
+                card
+            }),
+            Kind::Contrast,
+            "Remember me",
+        ),
+        case(
+            "pale mark",
+            form().change("card", |mut card| {
+                let checkbox = &mut card.children[8];
+                checkbox.children[0].children[0] = icon("M5 12l5 5L20 7", 14.0, 0x5b86_f0ff);
+                card
+            }),
+            Kind::Contrast,
+            "",
+        ),
+        case(
+            "no label",
+            form().change("card", |mut card| {
+                card.children[1] = column().with([field_without_name()]);
+                card
+            }),
+            Kind::NoName,
+            "",
+        ),
+        case(
+            "no ring",
+            form().change("card", |card| {
+                card.p(PropId::FocusRing, Value::Color(0))
+            }),
+            Kind::FocusRing,
+            "",
+        ),
+        case(
+            "ring like the background",
+            form().change("card", |card| {
+                card.p(PropId::FocusRing, Value::Color(0xf8f8_f8ff))
+            }),
+            Kind::FocusRing,
+            "",
+        ),
+        case(
+            "cut rings",
+            form().change("card", |card| {
+                card.with([view(NodeKind::Scroll).wide().high(60.0).with([
+                    column().wide().with([LIGHT.button("Close to the edge").wide()]),
+                ])])
+            }),
+            Kind::FocusRing,
+            "Close to the edge",
+        ),
+    ];
+    check(cases, 640.0, 900.0);
+}
+
+fn field_without_name() -> Spec {
+    view(NodeKind::TextInput)
+        .high(36.0)
+        .pads(10.0, 8.0)
+        .radius(8.0)
+        .border(1.0, LIGHT.strong)
+        .p(PropId::Placeholder, string("Ana de Vries"))
+}
+
+#[test]
+fn broken_dashboards() {
+    let dashboard = || LIGHT.dashboard();
+    let cases = [
+        case(
+            "small button",
+            dashboard().change("Add", |add| add.size(16.0, 16.0).pad(0.0)),
+            Kind::Small,
+            "Add",
+        ),
+        case(
+            "no words for an icon",
+            dashboard().change("Add", |add| add.called("")),
+            Kind::NoName,
+            "",
+        ),
+        case(
+            "nothing in a list",
+            dashboard().change("chart", |mut chart| {
+                chart.children[1] = column().wide().high(120.0);
+                chart
+            }),
+            Kind::Empty,
+            "",
+        ),
+        case(
+            "nothing in a card",
+            dashboard().change("chart", |mut chart| {
+                chart.children.clear();
+                chart.high(120.0)
+            }),
+            Kind::Empty,
+            "chart",
+        ),
+        case(
+            "lines without an end",
+            dashboard().change("Bogdan Ionescu-Constantinescu of the Danube", |t| {
+                t.p(PropId::Overflow, Value::Enum(Overflow::Wrap as u8))
+                    .p(PropId::MaxLines, Value::I32(1))
+            }),
+            Kind::CutText,
+            "Bogdan",
+        ),
+        case(
+            "large number",
+            dashboard().change("€12,480", |t| {
+                clipped(t.font(72.0, 80.0, 650)).p(
+                    PropId::Overflow,
+                    Value::Enum(Overflow::Clip as u8),
+                )
+            }),
+            Kind::CutText,
+            "€12,480",
+        ),
+        case(
+            "white on a gradient",
+            dashboard().change("chart", |chart| {
+                chart.with([view(NodeKind::Box)
+                    .wide()
+                    .pad(12.0)
+                    .paint(gradient(90.0, 0x1d3f_b0ff, 0xdfe7_ffff))
+                    .with([text("A line of white text that goes to the bright end of it")
+                        .color(0xffff_ffff)
+                        .short()])])
+            }),
+            Kind::Contrast,
+            "A line of white",
+        ),
+        case(
+            "only for the mouse",
+            dashboard().change("chart", |chart| {
+                chart.with([block(120.0, 24.0, LIGHT.soft).on(EventId::Drag)])
+            }),
+            Kind::Keyboard,
+            "",
+        ),
+        case(
+            "too wide for the window",
+            dashboard().change("chart", |chart| {
+                chart.p(PropId::MinWidth, Value::F32(900.0))
+            }),
+            Kind::Outside,
+            // It is as wide as what is inside needs.
+            "Income",
+        ),
+    ];
+    check(cases, 1000.0, 900.0);
+}
+
+#[test]
+fn broken_dialogs() {
+    let dialog = || LIGHT.dialog();
+    let cases = [
+        case(
+            "wider than the window",
+            dialog().change("dialog", |d| {
+                d.p(PropId::MinWidth, Value::F32(1200.0))
+            }),
+            Kind::Outside,
+            "Delete the project?",
+        ),
+        case(
+            "pale button",
+            dialog().change("Delete", |t| t.color(0xf0a0_a4ff)),
+            Kind::Contrast,
+            "Delete",
+        ),
+        case(
+            "taller than itself",
+            dialog().change("dialog", |d| d.high(150.0)),
+            Kind::Outside,
+            "Delete the project?",
+        ),
+    ];
+    check(cases, 1000.0, 700.0);
+}
+
+#[test]
+fn broken_chats() {
+    let chat = || LIGHT.chat();
+    let cases = [
+        // The picture is bright there.
+        case(
+            "white on a picture",
+            chat().change("shade", |shade| {
+                shade.p(PropId::Background, Value::Color(0))
+            }),
+            Kind::Contrast,
+            "The harbor",
+        ),
+        case(
+            "time over the message",
+            chat().change("Hi! Are you there already?", |t| {
+                t.f(PropId::OffsetY, 14.0)
+            }),
+            Kind::Overlap,
+            "10:21",
+        ),
+        case(
+            "cut message",
+            chat().change("shade", |shade| {
+                shade.change("title", |t| {
+                    t.p(PropId::Text, string("The harbor early in the morning"))
+                        .p(PropId::Width, px(300.0))
+                        .font(20.0, 26.0, 400)
+                })
+            }),
+            Kind::CutText,
+            "The harbor early",
+        ),
+        case(
+            "menu for long presses",
+            chat().change("shade", |shade| shade.on(EventId::LongPress)),
+            Kind::Keyboard,
+            "shade",
+        ),
+        case(
+            "send without a name",
+            chat().change("Send", |send| send.called("")),
+            Kind::NoName,
+            // That is its tooltip.
+            "Send it",
+        ),
+    ];
+    check(cases, 860.0, 640.0);
+}
+
+#[track_caller]
+fn check<const N: usize>(cases: [Case; N], width: f32, height: f32) {
+    let mut wrong = String::new();
+    for case in cases {
+        let mut world = shown(&case.spec, width, height, 1.0);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            expect(case.name, &mut world, &case.expected);
+        }));
+        if let Err(what) = result {
+            let what = what.downcast_ref::<String>().cloned();
+            wrong.push_str(&what.unwrap_or_default());
+            wrong.push('\n');
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+// Single rules.
+
+/// A window with these views on white, with a visible ring.
+fn plain(views: impl IntoIterator<Item = Spec>) -> World {
+    let spec = column()
+        .wide()
+        .p(PropId::Height, Value::Extent(Extent::Fill(1.0)))
+        .pad(20.0)
+        .gap(10.0)
+        .fill(0xffff_ffff)
+        .p(PropId::FocusRing, Value::Color(LIGHT.accent))
+        .with(views);
+    shown(&spec, 300.0, 300.0, 1.0)
+}
+
+#[test]
+fn numbers_and_suggestions() {
+    let mut world = plain([
+        text("Pale").color(0x9999_99ff),
+        row().with([text("Wide")
+            .p(PropId::Width, px(300.0))
+            .fill(0xeeee_eeff)]),
+        view(NodeKind::Box)
+            .size(12.0, 20.0)
+            .fill(LIGHT.accent)
+            .called("Dot")
+            .on(EventId::Click),
+    ]);
+    let found = problems(&mut world);
+    let kinds: Vec<Kind> = found.iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, [Kind::Contrast, Kind::Outside, Kind::Small], "{found:?}");
+    let [pale, wide, small] = &found[..] else {
+        unreachable!()
+    };
+    assert!((pale.found - 2.85).abs() < 0.01, "{pale:?}");
+    assert_eq!((pale.needed, pale.other), (4.5, None));
+    assert_eq!(
+        pale.message,
+        "Text \"Pale\" has a contrast of 2.84:1 (#999999 on #ffffff), less than 4.5:1. #767676 would be enough."
+    );
+    assert_eq!((wide.found, wide.needed), (40.0, 0.0));
+    assert!(wide.message.contains("reaches 40px beyond the right edge of Row"));
+    assert_eq!((small.found, small.needed), (12.0, 24.0));
+    assert!(small.message.contains("Box button \"Dot\" is 12x20px"));
+    let list = Problem::list(&found);
+    assert_eq!(list.lines().count(), 4);
+    assert!(list.starts_with("problems:\n  contrast: Text \"Pale\""), "{list}");
+    assert_eq!(Problem::list(&[]), "problems: none\n");
+}
+
+/// The size of text decides, and how strong it is.
+#[test]
+fn large_text_needs_less_contrast() {
+    let gray = |size: f32, weight: u16| {
+        text("Gray")
+            .font(size, size * 1.4, weight)
+            .color(0x8c8c_8cff)
+    };
+    let mut world = plain([gray(24.0, 400), gray(19.0, 700), gray(19.0, 400), gray(14.0, 700)]);
+    let found = problems(&mut world);
+    // Both have the same colors, so that is one problem.
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].kind, found[0].more), (Kind::Contrast, 1));
+}
+
+/// What is painted counts, not what the style says.
+#[test]
+fn contrast_as_painted() {
+    let on = |back: u32, front: u32| {
+        view(NodeKind::Box)
+            .pad(8.0)
+            .fill(back)
+            .with([text("Hello there").color(front)])
+    };
+    let mut world = plain([
+        // Dark, but nearly nothing of it is left.
+        text("Faded").f(PropId::Opacity, 0.3),
+        // Both are half as strong.
+        on(0x0000_00ff, 0xffff_ffff).f(PropId::Opacity, 0.4),
+        on(0x0000_00ff, 0xffff_ffff).f(PropId::Opacity, 0.9),
+        // Behind something, so nobody expects to read it.
+        view(NodeKind::Box).with([
+            text("Under it").color(0xfefe_feff),
+            block(100.0, 24.0, 0x2222_22ff),
+        ]),
+    ]);
+    let found: Vec<(Kind, String)> = problems(&mut world)
+        .iter()
+        .map(|p| (p.kind, words(&world, p.node)))
+        .collect();
+    let faded = (Kind::Contrast, "Faded".to_owned());
+    let half = (Kind::Contrast, "Hello there".to_owned());
+    assert_eq!(found, [faded, half]);
+}
+
+#[test]
+fn touch_needs_more_space() {
+    let mut world = plain([
+        LIGHT.button("Fine for a mouse"),
+        LIGHT.button("Fine for all").high(44.0),
+    ]);
+    expect("touch", &mut world, &[]);
+    let found = world.scene.problems(Checks { touch: true });
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].kind, found[0].needed), (Kind::Small, 44.0));
+    assert_eq!(words(&world, found[0].node), "Fine for a mouse");
+}
+
+/// A mistake in a component isn't told as often as the component is used.
+#[test]
+fn many_of_the_same_are_one_problem() {
+    let mut world = plain([column().gap(10.0)]);
+    let list = world.child(world.child(world.scene.root(), 0), 0);
+    let scene = &mut world.scene;
+    let define = |scene: &mut Scene, spec: Spec| scene.define_style(spec.style);
+    let line = define(scene, row().gap(4.0));
+    let word = text("").slot(PropId::Text, 0).slot(PropId::Color, 1);
+    let word = define(scene, word);
+    let dot = define(scene, block(14.0, 14.0, LIGHT.accent).called("Remove"));
+    for n in 0..6 {
+        let line = scene.create(NodeKind::Row, line);
+        let word = scene.create(NodeKind::Text, word);
+        let dot = scene.create(NodeKind::Box, dot);
+        scene.listen(dot, EventId::Click);
+        scene.insert(line, word, None);
+        scene.insert(line, dot, None);
+        scene.insert(list, line, None);
+        scene.set(word, 0, 0, string(&format!("Number {n}")));
+        // The fourth is the worst.
+        let gray = 0xaaaa_aaff + if n == 3 { 0x1111_1100 } else { n << 8 };
+        scene.set(word, 0, 1, Value::Color(gray));
+    }
+    world.frame();
+    let found = problems(&mut world);
+    let each: Vec<(Kind, u32)> = found.iter().map(|p| (p.kind, p.more)).collect();
+    assert_eq!(each, [(Kind::Contrast, 5), (Kind::Small, 5)], "{found:?}");
+    assert!(found[0].message.contains("\"Number 3\""));
+    assert!(found[1].message.ends_with("(And 5 more like it.)"));
+}
+
+#[test]
+fn what_is_scrolled_is_not_outside() {
+    let long = || column().with((0..20).map(|_| text("One of many lines").short()));
+    let mut world = plain([
+        view(NodeKind::Scroll).size(200.0, 80.0).with([long()]),
+        view(NodeKind::Scroll)
+            .size(200.0, 40.0)
+            .p(PropId::Axis, Value::Enum(Axis::Horizontal as u8))
+            .with([row().with([text("Much too long for that, but it can be scrolled to its end")])]),
+        // It only goes up and down.
+        view(NodeKind::Scroll).size(200.0, 40.0).with([
+            text("Much too long for that, and nobody can get there").p(PropId::Width, px(400.0)),
+        ]),
+    ]);
+    expect("scrolls", &mut world, &[(Kind::CutText, "and nobody can get there")]);
+    let list = world.child(world.scene.root(), 0);
+    let scroll = world.child(list, 0);
+    // Half of a line at the edge is fine.
+    world.scene.scroll_to(scroll, Point::new(0.0, 33.0));
+    world.frame();
+    expect("scrolled", &mut world, &[(Kind::CutText, "and nobody can get there")]);
+}
+
+/// Decoration may stick out, and pages may wait out of sight.
+#[test]
+fn outside_on_purpose() {
+    let mut world = plain([
+        // A dot at the corner of a picture.
+        view(NodeKind::Box).size(40.0, 40.0).fill(LIGHT.soft).with([
+            block(60.0, 60.0, 0x2457_e022).radius(30.0),
+        ]),
+        // Pages side by side.
+        row()
+            .size(200.0, 40.0)
+            .p(PropId::Clip, Value::Bool(true))
+            .with((0..3).map(|n| {
+                row()
+                    .size(200.0, 40.0)
+                    .with([text(["One", "Two", "Three"][n])])
+            })),
+        // Nothing is there to see.
+        row().size(100.0, 30.0).fill(LIGHT.soft).with([
+            text("Here"),
+            view(NodeKind::Box).size(120.0, 6.0),
+        ]),
+    ]);
+    expect("on purpose", &mut world, &[]);
+}
+
+#[test]
+fn texts_that_only_look_as_if_they_overlap() {
+    let over = |a: Spec, b: Spec| view(NodeKind::Box).size(200.0, 30.0).with([a, b]);
+    let end = |s: Spec| s.p(PropId::AlignSelf, Value::Enum(Align::End as u8));
+    let card = view(NodeKind::Box).fill(0xffff_ffff).wide().high(30.0);
+    let mut world = plain([
+        over(text("Left"), end(text("Right"))),
+        over(text("Below"), card.with([text("Above")])),
+        over(text("Gone").f(PropId::Opacity, 0.0), text("There")),
+        over(text("This is read"), text("And this too").f(PropId::OffsetX, 30.0)),
+    ]);
+    expect("overlap", &mut world, &[(Kind::Overlap, "And this too")]);
+}
+
+/// Small links in text are fine as long as nothing else is close.
+#[test]
+fn small_links() {
+    let link = |words: &str| {
+        text(words)
+            .font(12.0, 16.0, 400)
+            .p(PropId::Href, string("/"))
+    };
+    let mut world = plain([link("Alone")]);
+    expect("link", &mut world, &[]);
+    let mut world = plain([column().with([link("One"), link("Two")])]);
+    let found = problems(&mut world);
+    assert!(found.iter().all(|p| p.kind == Kind::Small), "{found:?}");
+    assert_eq!(found.iter().map(|p| p.more + 1).sum::<u32>(), 2);
+}
+
+#[test]
+fn reached_by_keyboard() {
+    let hot = |event| block(60.0, 30.0, LIGHT.soft).on(event);
+    let focusable = |s: Spec| s.p(PropId::Focusable, Value::Bool(true));
+    let mut world = plain([
+        focusable(hot(EventId::Drag)),
+        hot(EventId::Drop).with([LIGHT.button("Choose")]).wide().high(50.0),
+        row().on(EventId::Key).with([focusable(block(30.0, 30.0, 0xff)), hot(EventId::Drag)]),
+        // Looking different is no use.
+        hot(EventId::Hover),
+        hot(EventId::DoubleClick).called("Twice"),
+        LIGHT.button("Skipped").p(PropId::TabIndex, Value::I32(-1)),
+    ]);
+    expect(
+        "keyboard",
+        &mut world,
+        &[(Kind::Keyboard, "Twice"), (Kind::Keyboard, "Skipped")],
+    );
+}
+
+#[test]
+fn space_that_is_empty() {
+    let mut world = plain([
+        // Between two others.
+        row().wide().high(40.0).with([
+            text("Left"),
+            view(NodeKind::Box).grow(),
+            text("Right"),
+        ]),
+        // A mark that isn't there now.
+        row().with([view(NodeKind::Box).size(16.0, 16.0), text("Option")]),
+        // A color.
+        block(60.0, 20.0, LIGHT.accent),
+        // A picture that is still loading.
+        block(60.0, 40.0, LIGHT.soft).is(Role::Image).called("Map"),
+        column().size(120.0, 60.0).named("nothing"),
+        // One problem, not three.
+        column()
+            .size(120.0, 40.0)
+            .named("around")
+            .with([row().size(100.0, 40.0).with([row().size(80.0, 40.0)])]),
+    ]);
+    expect(
+        "empty",
+        &mut world,
+        &[(Kind::Empty, "nothing"), (Kind::Empty, "around")],
+    );
+}
+
+/// What is just appearing isn't judged, and neither is what waits for a pointer.
+#[test]
+fn what_is_not_there_yet() {
+    let hint = view(NodeKind::Layer)
+        .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
+        .p(PropId::HoverOnly, Value::Bool(true))
+        .fill(0xffff_ffff)
+        .with([text("Pale").color(0xeeee_eeff)]);
+    let mut world = plain([LIGHT.button("Go").with([hint])]);
+    expect("closed", &mut world, &[]);
+    let button = world.child(world.child(world.scene.root(), 0), 0);
+    let ix = world.scene.nodes.find(button).expect("it is there");
+    world.scene.set_extra(
+        ix,
+        Some(crate::node::Extra {
+            opacity: 0.2,
+            ..Default::default()
+        }),
+    );
+    world.frame();
+    expect("appearing", &mut world, &[]);
+}
+
+#[test]
+fn dumps() {
+    let mut world = World::new(390.0, 200.0);
+    let node = world.add(
+        row()
+            .wide()
+            .pad(16.0)
+            .gap(12.0)
+            .p(PropId::Align, Value::Enum(Align::Center as u8))
+            .with([
+                view(NodeKind::Image).size(40.0, 40.0).called("Ana \"A\" de Vries"),
+                text("Ana de Vries").grow(),
+                LIGHT.button("Invite").size(88.0, 44.0).named("invite"),
+                view(NodeKind::TextInput)
+                    .size(20.0, 20.5)
+                    .called("Code")
+                    .p(PropId::Disabled, Value::Bool(true))
+                    .p(PropId::Placeholder, string("123\n4")),
+            ]),
+    );
+    world.frame();
+    let expected = "\
+Row 390x76 pad 16 gap 12
+  Image image \"Ana \\\"A\\\" de Vries\" 16,18 40x40
+  Text \"Ana de Vries\" 68,26 174x24
+  Row button #invite 254,16 88x44 pad 0 14  on click
+    Text \"Invite\" 279.4,28 37.2x20
+  TextInput \"Code\" placeholder \"123\\n4\" 354,27.8 20x20.5 disabled
+";
+    let dump = world.scene.dump(node);
+    assert_eq!(dump, expected);
+    // The outermost component is known by its name, and nobody wants to know how a button is made.
+    let button = world.child(node, 2);
+    let named = world.scene.dump_with(node, &mut |id| {
+        let called = |name: &str, closed| {
+            Some(Called {
+                name: name.into(),
+                closed,
+            })
+        };
+        match id {
+            _ if id == node => called("InviteRow", false),
+            _ if id == button => called("Button", true),
+            _ => None,
+        }
+    });
+    let expected = "\
+InviteRow 390x76 pad 16 gap 12
+  Image image \"Ana \\\"A\\\" de Vries\" 16,18 40x40
+  Text \"Ana de Vries\" 68,26 174x24
+  Button button #invite \"Invite\" 254,16 88x44 pad 0 14  on click
+  TextInput \"Code\" placeholder \"123\\n4\" 354,27.8 20x20.5 disabled
+";
+    assert_eq!(named, expected);
+}
+
+/// The same scene gives the same text, however it came about.
+#[test]
+fn dumps_do_not_depend_on_the_past() {
+    for (name, spec) in all(LIGHT) {
+        let mut first = shown(&spec, 800.0, 600.0, 1.0);
+        let mut second = World::new(300.0, 100.0);
+        second.host.images.insert(PHOTO.0, photo());
+        // Other views were in its slots before.
+        let other = second.add(LIGHT.chat());
+        second.frame();
+        second.scene.remove(other);
+        second.frame();
+        second.add_to(second.scene.root(), spec);
+        second.resize(800.0, 600.0, 1.0);
+        second.frame();
+        second.frame();
+        let (a, b) = (first.scene.root(), second.scene.root());
+        assert_eq!(first.scene.dump(a), second.scene.dump(b), "{name}");
+        let list = |world: &mut World| Problem::list(&problems(world));
+        assert_eq!(list(&mut first), list(&mut second), "{name}");
+    }
+}

@@ -1,0 +1,88 @@
+//! Constants, also those with parts.
+
+use mosaic_ir::{Const, Expr, ExprKind, Program, Ty, TypeTable};
+use mosaic_scene::Str;
+
+use super::Compiler;
+use crate::cells::{can_be_none, underlying};
+use crate::code::{N, Op, V};
+use crate::{List, Map, Set, Value};
+
+/// The bits of a constant that fits in a number register.
+pub(super) fn bits(c: &Const) -> Option<u64> {
+    Some(match c {
+        Const::Bool(v) => u64::from(*v),
+        // The low bits are the same with and without a sign.
+        Const::Int(v) => *v as u64,
+        Const::Float(v) => v.to_bits(),
+        Const::Char(v) => u64::from(u32::from(*v)),
+        Const::Color(v) => u64::from(*v),
+        Const::Str(_) | Const::Void => return None,
+    })
+}
+
+/// The value of an expression that is only made of constants.
+pub(crate) fn value(program: &Program, e: &Expr) -> Option<Value> {
+    let all = |parts: &[Expr]| parts.iter().map(|p| value(program, p)).collect::<Option<Vec<_>>>();
+    Some(match &e.kind {
+        ExprKind::Const(c) => match c {
+            Const::Bool(v) => Value::Bool(*v),
+            Const::Int(v) if matches!(program.types.get(underlying(program, e.ty)), Ty::Int(mosaic_ir::IntTy::U64)) => {
+                Value::UInt64(*v as u64)
+            }
+            Const::Int(v) => Value::Int(*v as i64),
+            Const::Float(v) => Value::Float(*v),
+            Const::Char(v) => Value::Char(*v),
+            Const::Color(v) => Value::Color(*v),
+            Const::Str(v) => Value::Str(Str::new(v.as_str())),
+            Const::Void => Value::Void,
+        },
+        ExprKind::None => Value::None,
+        ExprKind::Some(inner) => {
+            let v = value(program, inner)?;
+            if can_be_none(program, inner.ty) { Value::some(v) } else { v }
+        }
+        ExprKind::Struct(parts) | ExprKind::Tuple(parts) => Value::Struct(all(parts)?.into()),
+        ExprKind::Variant(case, parts) => Value::Enum(*case, all(parts)?.into()),
+        ExprKind::List(items) => match program.types.get(underlying(program, e.ty)) {
+            Ty::Set(_) => Value::Set(all(items)?.into_iter().collect::<Set>()),
+            Ty::List(item) if *item == TypeTable::UINT8 => {
+                Value::bytes(all(items)?.iter().map(|v| v.as_int() as u8).collect())
+            }
+            _ => Value::List(List::from(all(items)?)),
+        },
+        ExprKind::Map(entries) => {
+            let mut map = Map::new();
+            for (k, v) in entries {
+                map.insert(value(program, k)?, value(program, v)?);
+            }
+            Value::Map(map)
+        }
+        _ => return None,
+    })
+}
+
+impl Compiler<'_> {
+    /// Remembers a constant value.
+    pub(super) fn constant(&mut self, value: Value) -> u32 {
+        self.chunk.values.push(value);
+        self.chunk.values.len() as u32 - 1
+    }
+
+    pub(super) fn load(&mut self, d: V, value: Value) {
+        let k = self.constant(value);
+        self.emit(Op::Val { d, k });
+    }
+
+    pub(super) fn load_bits(&mut self, d: N, bits: u64) {
+        if let Ok(k) = i32::try_from(bits as i64) {
+            self.emit(Op::Int { d, k });
+            return;
+        }
+        let k = self.chunk.numbers.iter().position(|b| *b == bits).unwrap_or_else(|| {
+            self.chunk.numbers.push(bits);
+            self.chunk.numbers.len() - 1
+        });
+        self.emit(Op::Num { d, k: k as u32 });
+    }
+}

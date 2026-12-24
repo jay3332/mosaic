@@ -1,0 +1,609 @@
+//! Loops.
+//!
+//! Rounds run one by one as long as it is known whether there is another one, or if there can only be a few. Otherwise the loop is replaced
+//! by what holds in every round:
+//!
+//! 1. Everything that a round can change is unknown at the start of *some* round. The round runs once from there. What stops the program or
+//!    leaves the loop in any round shows up here, because nothing says which round it is.
+//! 2. From a fixed list of simple facts about the changed numbers those are kept that a round preserves ([`Candidate`]). The solver decides that.
+//! 3. The same facts hold for the values at the end, which are unknown too, where the condition doesn't hold any more.
+//!
+//! Nothing here says that a loop ends. An answer holds for programs that get to the end.
+
+use std::collections::BTreeSet;
+
+use mosaic_ir::{
+    CellId, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Program, Stmt,
+    StmtKind, Ty, TyId, visit,
+};
+use mosaic_solver::{Formula, Outcome, Relation, Term};
+
+use super::{Frame, Loop, Machine, State};
+use crate::math::{Range, is_false, is_true};
+use crate::scope::Scope;
+use crate::value::{List, Value};
+
+/// A place that a round can change.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Changed {
+    Local(LocalId),
+    Cell(CellId),
+}
+
+/// A number whose value at the start of rounds is followed: of a variable, or how many items it has.
+struct Followed {
+    first: Term,
+    some: Term,
+    after: Term,
+    last: Term,
+}
+
+/// Something that may hold at the start of every round.
+struct Candidate {
+    /// At the start of some round.
+    some: Formula,
+    /// After that round.
+    after: Formula,
+    /// At the end.
+    last: Formula,
+}
+
+/// What a loop goes through.
+enum Rounds<'a> {
+    While(&'a Expr),
+    /// Numbers from the first to before the second.
+    Numbers(Term, Term, &'a Pattern),
+    /// Items of a list of this length, from this position on.
+    Items {
+        list: Value,
+        from: Term,
+        count: Term,
+        pattern: &'a Pattern,
+        ty: TyId,
+    },
+}
+
+impl Rounds<'_> {
+    /// The same loop without the first rounds.
+    fn after(&self, rounds: i64) -> Self {
+        match self {
+            Self::While(cond) => Self::While(cond),
+            Self::Numbers(start, end, pattern) => {
+                Self::Numbers(start + rounds, end.clone(), pattern)
+            }
+            Self::Items {
+                list,
+                from,
+                count,
+                pattern,
+                ty,
+            } => Self::Items {
+                list: list.clone(),
+                from: from + rounds,
+                count: count.clone(),
+                pattern,
+                ty: *ty,
+            },
+        }
+    }
+}
+
+impl Machine<'_> {
+    pub(super) fn while_loop(&mut self, cond: &Expr, body: &Expr, frame: &mut Frame) {
+        self.rounds(&Rounds::While(cond), body, frame);
+    }
+
+    pub(super) fn for_loop(
+        &mut self,
+        pattern: &Pattern,
+        iter: &Iter,
+        body: &Expr,
+        frame: &mut Frame,
+    ) {
+        let rounds = match iter {
+            Iter::Range {
+                start,
+                end,
+                exclusive,
+            } => {
+                let (start, end) = (self.expr(start, frame), self.expr(end, frame));
+                if is_false(&self.path) {
+                    return;
+                }
+                let (start, mut end) = (self.num(&start), self.num(&end));
+                if !exclusive {
+                    end = end + 1;
+                }
+                Rounds::Numbers(start, end, pattern)
+            }
+            Iter::Value(list) => {
+                let value = self.expr(list, frame);
+                if is_false(&self.path) {
+                    return;
+                }
+                let ty = match self.base(list.ty) {
+                    Ty::List(item) | Ty::Set(item) => *item,
+                    _ => mosaic_ir::TypeTable::ERROR,
+                };
+                let count = self.count(&value);
+                Rounds::Items {
+                    list: value,
+                    from: Term::zero(),
+                    count,
+                    pattern,
+                    ty,
+                }
+            }
+        };
+        self.rounds(&rounds, body, frame);
+    }
+
+    fn rounds(&mut self, rounds: &Rounds<'_>, body: &Expr, frame: &mut Frame) {
+        if self.few(rounds, frame) {
+            self.one_by_one(rounds, body, frame);
+        } else {
+            self.any_round(rounds, body, frame);
+        }
+    }
+
+    /// Whether going through the rounds one by one ends soon.
+    fn few(&mut self, rounds: &Rounds<'_>, frame: &mut Frame) -> bool {
+        let most = i64::from(self.limits.rounds);
+        let range = match rounds {
+            Rounds::Numbers(start, end, _) => self.g.cx.range(&(end - start)),
+            Rounds::Items { from, count, .. } => self.g.cx.range(&(count - from)),
+            Rounds::While(cond) => {
+                // It is tried, unless the first condition compares something that has no limits.
+                let before = self.state(frame);
+                let (when, _) = self.isolated(|m| m.condition(cond, frame));
+                self.restore(frame, before);
+                return match &when {
+                    Formula::Const(_) => true,
+                    Formula::Linear(linear) => {
+                        let range = self.g.cx.range(&linear.term);
+                        let size = range.hi.zip(range.lo).map(|(hi, lo)| hi - lo);
+                        size.is_some_and(|size| size <= most.into())
+                    }
+                    _ => false,
+                };
+            }
+        };
+        let constant = range.lo.is_some() && range.lo == range.hi;
+        constant || range.hi.is_some_and(|hi| hi <= most.into())
+    }
+
+    fn one_by_one(&mut self, rounds: &Rounds<'_>, body: &Expr, frame: &mut Frame) {
+        let entered = self.path.clone();
+        let returned = frame.returned.len();
+        let mut exits: Vec<(Formula, State)> = Vec::new();
+        let mut unsure = 0;
+        for round in 0i64.. {
+            let more = self.start_round(rounds, &round.into(), frame);
+            let leaves = self.path.clone() & !&more;
+            if !is_false(&leaves) {
+                exits.push((leaves, self.state(frame)));
+            }
+            self.path = self.path.clone() & &more;
+            if is_false(&self.path) {
+                break;
+            }
+            unsure += u32::from(!is_true(&more));
+            if unsure > self.limits.rounds || !self.step() {
+                // Too many after all. The rest is any number of rounds.
+                self.any_round(&rounds.after(round), body, frame);
+                if !is_false(&self.path) {
+                    exits.push((self.path.clone(), self.state(frame)));
+                }
+                break;
+            }
+            self.bind_round(rounds, &round.into(), frame);
+            let around = self.round(body, frame);
+            exits.extend(around.broken);
+            if is_false(&self.path) {
+                break;
+            }
+        }
+        self.leave_loop(exits, frame);
+        if frame.returned.len() == returned && !is_false(&self.path) {
+            self.path = entered;
+        }
+    }
+
+    /// Goes on after the loop, in whichever way it was left.
+    fn leave_loop(&mut self, exits: Vec<(Formula, State)>, frame: &mut Frame) {
+        let mut exits = exits.into_iter().rev();
+        let Some((mut path, mut state)) = exits.next() else {
+            self.path = Formula::FALSE;
+            return;
+        };
+        for (when, other) in exits {
+            state = self.join_states(&when, other, state);
+            path = when | path;
+        }
+        self.path = path;
+        self.restore(frame, state);
+    }
+
+    /// Whether there is a round with this number.
+    fn start_round(&mut self, rounds: &Rounds<'_>, round: &Term, frame: &mut Frame) -> Formula {
+        match rounds {
+            Rounds::While(cond) => self.condition(cond, frame),
+            Rounds::Numbers(start, end, _) => self.g.cx.lt(&(start + round), end),
+            Rounds::Items { from, count, .. } => self.g.cx.lt(&(from + round), count),
+        }
+    }
+
+    fn bind_round(&mut self, rounds: &Rounds<'_>, round: &Term, frame: &mut Frame) {
+        match rounds {
+            Rounds::While(_) => {}
+            Rounds::Numbers(start, _, pattern) => {
+                self.bind(pattern, &Value::Num(start + round), frame);
+            }
+            Rounds::Items {
+                list,
+                from,
+                pattern,
+                ty,
+                ..
+            } => {
+                let item = self.item_at(list, &(from + round), *ty);
+                self.bind(pattern, &item, frame);
+            }
+        }
+    }
+
+    /// Runs the body. Afterwards the state is that at the end of the round, also after `continue`.
+    fn round(&mut self, body: &Expr, frame: &mut Frame) -> Loop {
+        frame.loops.push(Loop::default());
+        self.expr(body, frame);
+        let mut around = frame.loops.pop().expect("pushed above");
+        let skipped = std::mem::take(&mut around.skipped);
+        for (when, state) in skipped {
+            let now = self.state(frame);
+            if is_false(&self.path) {
+                self.path = when;
+                self.restore(frame, state);
+            } else {
+                let joined = self.join_states(&when, state, now);
+                self.path = self.path.clone() | when;
+                self.restore(frame, joined);
+            }
+        }
+        around
+    }
+
+    fn any_round(&mut self, rounds: &Rounds<'_>, body: &Expr, frame: &mut Frame) {
+        let entered = self.path.clone();
+        let returned = frame.returned.len();
+        let issues = self.issues.len();
+        let changed = self.changed_by(rounds, body, frame);
+        // Cells that function values change, which can't be seen in the code.
+        let mut also: Vec<(Scope, CellId)> = Vec::new();
+        // What came out of code that stopped isn't a value of its type, so nothing may be concluded from it.
+        let alive = entered.clone() & self.unharmed();
+        let first = self.state(frame);
+        let first_when = self.condition_of(rounds, frame);
+
+        // Some round, whose number is `at`.
+        let why = self.g.cx.note("the number of rounds of a loop");
+        let (at, some, some_when, around) = loop {
+            // Facts of a try that is dropped stay. They are true of the first round, so each try has its own number.
+            let at = self.g.cx.loose_int(why, Range::from(0));
+            self.forget(&changed, &also, frame);
+            let before = self.touched.len();
+            let some = self.state(frame);
+            let more = self.start_round(rounds, &at, frame);
+            let some_when = more.clone();
+            self.path = entered.clone() & more;
+            self.bind_round(rounds, &at, frame);
+            let around = self.round(body, frame);
+            let own = frame.scope.clone();
+            let is_known = |(scope, id): &(Scope, CellId)| {
+                let same = |(s, i): &(Scope, CellId)| s.id() == scope.id() && i == id;
+                let in_code = |own: &Scope| {
+                    let cells = &self.program.comps[own.instance().comp].cells;
+                    changed.contains(&Changed::Cell(*id))
+                        && cells.get(*id).is_some_and(|c| own.home(c.block).id() == scope.id())
+                };
+                also.iter().any(same) || own.as_ref().is_some_and(in_code)
+            };
+            let new = self.touched[before..].iter().filter(|cell| !is_known(cell));
+            let new: Vec<_> = new.cloned().collect();
+            if new.is_empty() {
+                break (at, some, some_when, around);
+            }
+            // Once more, where these are unknown at the start of a round too.
+            also.extend(new);
+            self.issues.truncate(issues);
+            frame.returned.truncate(returned);
+            self.path = entered.clone();
+            self.restore(frame, first.clone());
+        };
+        let repeats = self.path.clone();
+        let after = self.state(frame);
+        let after_when = self.under(&Formula::TRUE, |m| m.condition_of(rounds, frame));
+
+        // The end, after `rounds` rounds.
+        self.path = entered.clone();
+        self.restore(frame, first.clone());
+        self.forget(&changed, &also, frame);
+        let last = self.state(frame);
+        let count = match rounds {
+            Rounds::While(_) => self.g.cx.loose_int(why, Range::from(0)),
+            Rounds::Numbers(start, end, _) => self.g.cx.positive(end - start),
+            Rounds::Items { from, count, .. } => self.g.cx.positive(count - from),
+        };
+        let done = match rounds {
+            Rounds::While(cond) => !self.condition(cond, frame),
+            _ => Formula::TRUE,
+        };
+
+        let mut candidates = Vec::new();
+        for what in &changed {
+            if let Some(numbers) = self.followed(*what, [&first, &some, &after, &last]) {
+                self.guess(&numbers, &at, &count, &repeats, &mut candidates);
+            }
+        }
+        if let (Rounds::While(_), Some([a, b, c])) =
+            (rounds, terms_of([&first_when, &some_when, &after_when]))
+        {
+            // The compared value goes past its limit by less than one round.
+            let last_when = !&done;
+            if let Formula::Linear(end) = &last_when {
+                let kept = |x: &Term| x.le(0) | x.le(&a);
+                candidates.push(Candidate {
+                    some: kept(&b),
+                    after: kept(&c),
+                    last: kept(&end.term),
+                });
+            }
+        }
+        self.keep_preserved(&repeats, &mut candidates);
+        for candidate in &candidates {
+            self.g.cx.fact_when(&alive, candidate.some.clone());
+        }
+
+        // It was left in that round, or it ended.
+        let broken = Formula::or(around.broken.iter().map(|(when, _)| when.clone()));
+        let left = Formula::or(
+            frame.returned[returned..]
+                .iter()
+                .map(|(when, ..)| when.clone())
+                .chain([broken.clone()]),
+        );
+        let ended = entered.clone() & !&left;
+        let alive = ended.clone() & self.unharmed();
+        self.g.cx.fact_when(&alive, done);
+        for candidate in candidates {
+            self.g.cx.fact_when(&alive, candidate.last);
+        }
+        self.path = ended;
+        let mut exits = around.broken;
+        if !is_false(&self.path) {
+            exits.push((self.path.clone(), last));
+        }
+        self.leave_loop(exits, frame);
+        if frame.returned.len() == returned && !is_false(&self.path) {
+            self.path = entered;
+        }
+    }
+
+    /// Nothing went wrong so far.
+    fn unharmed(&mut self) -> Formula {
+        self.steps += self.issues.len() as u64;
+        !Formula::or(self.issues.iter().map(|issue| issue.when.clone()))
+    }
+
+    /// The condition of a `while` in the current state.
+    fn condition_of(&mut self, rounds: &Rounds<'_>, frame: &mut Frame) -> Formula {
+        match rounds {
+            Rounds::While(cond) => {
+                let before = self.state(frame);
+                let path = self.path.clone();
+                let (when, _) = self.isolated(|m| m.condition(cond, frame));
+                self.path = path;
+                self.restore(frame, before);
+                when
+            }
+            _ => Formula::TRUE,
+        }
+    }
+
+    fn numbers_in(&mut self, what: Changed, state: &State) -> Option<Term> {
+        let value = match what {
+            Changed::Local(id) => state.locals.get(id.0 as usize)?.clone()?,
+            Changed::Cell(id) => {
+                let found = state.cells.iter().find(|((_, cell), _)| *cell == id);
+                found?.1.1.clone()
+            }
+        };
+        match self.settle(&value) {
+            Value::Num(term) => Some(term),
+            Value::Str(text) => Some(self.texts.count(&mut self.g.cx, &text)),
+            Value::List(List::Known(items)) => Some((items.len() as i64).into()),
+            Value::List(List::Unknown(list)) => Some(list.count.clone()),
+            _ => None,
+        }
+    }
+
+    fn followed(&mut self, what: Changed, states: [&State; 4]) -> Option<Followed> {
+        let [first, some, after, last] = states.map(|state| self.numbers_in(what, state));
+        Some(Followed {
+            first: first?,
+            some: some?,
+            after: after?,
+            last: last?,
+        })
+    }
+
+    /// Facts that many loops keep: a number only goes up or down, or it changes by the same amount in each round.
+    fn guess(
+        &mut self,
+        n: &Followed,
+        at: &Term,
+        count: &Term,
+        repeats: &Formula,
+        all: &mut Vec<Candidate>,
+    ) {
+        let next = at + 1;
+        let mut add = |f: &dyn Fn(&Term, &Term) -> Formula| {
+            all.push(Candidate {
+                some: f(&n.some, at),
+                after: f(&n.after, &next),
+                last: f(&n.last, count),
+            });
+        };
+        let step = &n.after - &n.some;
+        if let Some(step) = step.as_constant() {
+            add(&|x, k| x.eq(&n.first + k * step.clone()));
+            return;
+        }
+        if is_false(repeats) {
+            return;
+        }
+        add(&|x, _| x.ge(&n.first));
+        add(&|x, _| x.le(&n.first));
+        add(&|x, k| x.le(&n.first + k));
+        add(&|x, k| x.ge(&n.first + k));
+    }
+
+    /// Drops the candidates that a round doesn't preserve.
+    fn keep_preserved(&mut self, repeats: &Formula, candidates: &mut Vec<Candidate>) {
+        while !candidates.is_empty() {
+            let known = Formula::and(candidates.iter().map(|c| c.some.clone())) & repeats;
+            let before = candidates.len();
+            // Each question goes through all facts.
+            self.steps += (before * self.g.cx.solver.facts().len()) as u64;
+            if self.steps >= self.limits.steps {
+                candidates.clear();
+                return;
+            }
+            let [usual, short] = self.limits.solver;
+            let solver = &mut self.g.cx.solver;
+            solver.set_step_limit(short.min(usual));
+            candidates.retain(|c| {
+                matches!(
+                    solver.prove(&known.clone().implies(c.after.clone())),
+                    Outcome::Unsat(_)
+                )
+            });
+            self.g.cx.solver.set_step_limit(usual);
+            if candidates.len() == before {
+                break;
+            }
+        }
+    }
+
+    /// Gives everything that a round can change an unknown value.
+    fn forget(
+        &mut self,
+        changed: &BTreeSet<Changed>,
+        also: &[(Scope, CellId)],
+        frame: &mut Frame,
+    ) {
+        for (scope, id) in also {
+            self.forget_cell(scope, *id);
+        }
+        for what in changed {
+            match *what {
+                Changed::Local(id) => {
+                    let ty = frame.types.get(id.0 as usize).copied();
+                    let ty = ty.unwrap_or(mosaic_ir::TypeTable::ERROR);
+                    let new = self.any("a variable that a loop changes", ty);
+                    frame.set(id, new);
+                }
+                Changed::Cell(id) => {
+                    if let Some(scope) = frame.scope.clone() {
+                        self.forget_cell(&scope, id);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn forget_cell(&mut self, scope: &Scope, id: CellId) {
+        let ty = self.program.comps[scope.instance().comp].cells[id].ty;
+        let value = self.any("a cell that a loop changes", ty);
+        self.write_cell_quietly(scope, id, value);
+    }
+
+    /// What a round can change: found by looking at the code.
+    fn changed_by(
+        &self,
+        rounds: &Rounds<'_>,
+        body: &Expr,
+        frame: &Frame,
+    ) -> BTreeSet<Changed> {
+        let mut finder = Finder {
+            program: self.program,
+            changed: BTreeSet::new(),
+        };
+        if let Rounds::While(cond) = rounds {
+            visit::read::Visitor::expr(&mut finder, cond);
+        }
+        visit::read::Visitor::expr(&mut finder, body);
+        let mut changed = finder.changed;
+        // A local without a value is set in each round before it is read.
+        changed.retain(|what| match what {
+            Changed::Local(id) => matches!(frame.locals.get(id.0 as usize), Some(Some(_))),
+            Changed::Cell(_) => true,
+        });
+        changed
+    }
+}
+
+/// The compared terms, if all three are the same kind of comparison.
+fn terms_of(all: [&Formula; 3]) -> Option<[Term; 3]> {
+    let [Formula::Linear(a), Formula::Linear(b), Formula::Linear(c)] = all else {
+        return None;
+    };
+    let same = a.relation == b.relation && b.relation == c.relation && a.relation != Relation::Eq;
+    same.then(|| [a.term.clone(), b.term.clone(), c.term.clone()])
+}
+
+struct Finder<'p> {
+    program: &'p Program,
+    changed: BTreeSet<Changed>,
+}
+
+impl visit::read::Visitor for Finder<'_> {
+    fn place(&mut self, place: &Place) {
+        self.changed.insert(match place.root {
+            PlaceRoot::Local(id) => Changed::Local(id),
+            PlaceRoot::Cell(id) => Changed::Cell(id),
+        });
+        visit::read::walk_place(self, place);
+    }
+
+    fn pattern(&mut self, pattern: &Pattern) {
+        match pattern {
+            Pattern::Bind(PatternVar::Local(id)) => {
+                self.changed.insert(Changed::Local(*id));
+            }
+            Pattern::Bind(PatternVar::Cell(id)) => {
+                self.changed.insert(Changed::Cell(*id));
+            }
+            _ => {}
+        }
+        visit::read::walk_pattern(self, pattern);
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        if let StmtKind::Let(id, _) = &s.kind {
+            self.changed.insert(Changed::Local(*id));
+        }
+        visit::read::walk_stmt(self, s);
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        if let ExprKind::Call(func, ..)
+        | ExprKind::CallMut(func, ..)
+        | ExprKind::Closure(func, _) = &e.kind
+        {
+            let writes = self.program.funcs[*func].writes.iter();
+            self.changed
+                .extend(writes.map(|i| Changed::Cell(CellId(i as u32))));
+        }
+        visit::read::walk_expr(self, e);
+    }
+}

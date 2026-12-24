@@ -1,0 +1,22 @@
+//! The components in `cases/`.
+
+use mosaic_ir::{CompId, Program};
+
+/// The hand-made components, by file.
+pub const FILES: [(&str, &str); 8] = [
+    ("layout", include_str!("../cases/layout.mos")),
+    ("text", include_str!("../cases/text.mos")),
+    ("conditions", include_str!("../cases/conditions.mos")),
+    ("lists", include_str!("../cases/lists.mos")),
+    ("meaning", include_str!("../cases/meaning.mos")),
+    ("slots", include_str!("../cases/slots.mos")),
+    ("states", include_str!("../cases/states.mos")),
+    ("code", include_str!("../cases/code.mos")),
+];
+
+/// The components of the source, without those that every source has.
+pub fn own_comps(program: &Program) -> Vec<CompId> {
+    let comps = program.comps.iter_enumerated();
+    let own = comps.filter(|(_, c)| !c.specs.is_empty());
+    own.map(|(id, _)| id).collect()
+}

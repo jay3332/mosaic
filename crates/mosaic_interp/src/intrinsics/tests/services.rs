@@ -1,0 +1,275 @@
+use std::slice::from_ref;
+
+use mosaic_scene::Str;
+
+use super::*;
+use crate::platform::{FileFailure, HttpFailure, HttpResponse, OperationId};
+
+/// Calls a function that waits, and lets the platform finish it.
+fn wait_for(library: &mut Library, name: &str, args: &mut [Value]) -> Result<Value, Trap> {
+    let Some(Intrinsic::Later(run)) = find(name) else {
+        panic!("no function {name} that waits")
+    };
+    let runtime = &mut library.runtime;
+    let mut cx = Cx {
+        runtime,
+        outside: Outside::Nothing,
+        scope: None,
+        func: FuncId(0),
+        span: Span::default(),
+    };
+    let Wait::Operation(request, finish) = run(&mut cx, args)? else {
+        panic!("{name} doesn't ask the platform")
+    };
+    cx.platform().start(OperationId(1), request)?;
+    let (id, answer) = cx.platform().finished().expect("an answer");
+    assert_eq!(id, OperationId(1));
+    finish(&mut cx, answer)
+}
+
+/// The world of a program with one function, which no library function here looks at.
+fn library(change: impl FnOnce(&mut Memory)) -> Library {
+    let mut builder = Builder::new();
+    declare(&mut builder, "print", "s>v");
+    let mut memory = Memory::default();
+    change(&mut memory);
+    Library {
+        runtime: Runtime::bare(builder.finish(), memory),
+    }
+}
+
+fn case(n: u32, payload: Vec<Value>) -> Value {
+    Value::Enum(n, payload.into())
+}
+
+#[test]
+fn files() {
+    let mut world = library(|_| {});
+    let mut call = |name: &str, args: &[Value]| wait_for(&mut world, name, &mut args.to_vec());
+    let path = Value::str("notes/a.txt");
+    assert_eq!(
+        call("files.read", from_ref(&path)),
+        Ok(Value::error(case(0, vec![])))
+    );
+    assert_eq!(
+        call("files.write", &[path.clone(), "hé".into()]),
+        Ok(Value::ok(Value::Void))
+    );
+    assert_eq!(
+        call("files.read", from_ref(&path)),
+        Ok(Value::ok("hé".into()))
+    );
+    assert_eq!(
+        call("files.read_bytes", from_ref(&path)),
+        Ok(Value::ok(Value::bytes(vec![b'h', 0xc3, 0xa9])))
+    );
+    assert_eq!(
+        call("files.list", &["notes".into()]),
+        Ok(Value::ok(strs(&["a.txt"])))
+    );
+    assert_eq!(
+        call(
+            "files.write_bytes",
+            &[path.clone(), Value::bytes(vec![0xff])]
+        ),
+        Ok(Value::ok(Value::Void))
+    );
+    let wrong = call("files.read", from_ref(&path)).unwrap();
+    assert_eq!(
+        (wrong.as_case(), wrong.as_payload()[0].as_case()),
+        (1, 2),
+        "not UTF-8 is `failed`"
+    );
+    assert_eq!(
+        call("files.remove", from_ref(&path)),
+        Ok(Value::ok(Value::Void))
+    );
+    assert_eq!(
+        call("files.remove", from_ref(&path)),
+        Ok(Value::error(case(0, vec![])))
+    );
+    assert_eq!(
+        call("files.choose", &[strs(&["png"]), true.into()]),
+        Ok(strs(&[]))
+    );
+    assert_eq!(
+        call("files.save_as", &[path, Value::bytes(vec![])]),
+        Ok(false.into())
+    );
+}
+
+#[test]
+fn chosen_files() {
+    let file = |name: &str| (Str::new(name), Str::new("image/png"), vec![1, 2]);
+    let mut world = library(|memory| {
+        memory.choose_files(vec![file("a.png"), file("b.png")]);
+        memory.choose_files(vec![file("a.png"), file("b.png")]);
+        memory.decide(true);
+    });
+    let item = |name: &str| case(1, vec![name.into(), Value::bytes(vec![1, 2])]);
+    let mut args = [strs(&[]), Value::Bool(true)];
+    assert_eq!(
+        wait_for(&mut world, "files.choose", &mut args),
+        Ok(vec![item("a.png"), item("b.png")].into())
+    );
+    let mut args = [strs(&[]), Value::Bool(false)];
+    assert_eq!(
+        wait_for(&mut world, "files.choose", &mut args),
+        Ok(vec![item("a.png")].into())
+    );
+    let mut message = ["Done".into(), "".into()];
+    assert_eq!(
+        wait_for(&mut world, "notifications.show", &mut message),
+        Ok(true.into())
+    );
+    assert_eq!(
+        wait_for(&mut world, "notifications.show", &mut message),
+        Ok(false.into())
+    );
+}
+
+fn request(method: u32, url: &str) -> [Value; 1] {
+    let mut headers = Map::default();
+    headers.insert("accept".into(), "text/plain".into());
+    let timeout = 30_000.0;
+    [Value::structure([
+        url.into(),
+        case(method, vec![]),
+        headers.into(),
+        "body".into(),
+        timeout.into(),
+    ])]
+}
+
+#[test]
+fn http() {
+    let url = "https://a.example/";
+    let answer = |status, body: &str| {
+        let headers = [("X-A", "1"), ("x-a", "2"), ("B", "3")]
+            .map(|(name, value)| (Str::new(name), Str::new(value)));
+        Ok(HttpResponse {
+            status,
+            headers: headers.to_vec(),
+            body: Str::new(body),
+        })
+    };
+    let mut world = library(|memory| {
+        let answers = [
+            answer(204, "ok"),
+            answer(300, "moved"),
+            answer(404, "no"),
+            Err(HttpFailure::Offline),
+            Err(HttpFailure::Timeout),
+            Err(HttpFailure::Other("why".to_owned())),
+        ];
+        answers
+            .into_iter()
+            .for_each(|answer| memory.answer_http("PATCH", url, answer));
+    });
+    let mut send = || wait_for(&mut world, "http.send", &mut request(3, url));
+    let mut headers = Map::default();
+    headers.insert("x-a".into(), "1, 2".into());
+    headers.insert("b".into(), "3".into());
+    assert_eq!(
+        send(),
+        Ok(Value::ok(Value::structure([
+            Value::Int(204),
+            headers.into(),
+            "ok".into()
+        ])))
+    );
+    assert_eq!(
+        send(),
+        Ok(Value::error(case(2, vec![Value::Int(300), "moved".into()])))
+    );
+    assert_eq!(
+        send(),
+        Ok(Value::error(case(2, vec![Value::Int(404), "no".into()])))
+    );
+    assert_eq!(send(), Ok(Value::error(case(0, vec![]))));
+    assert_eq!(send(), Ok(Value::error(case(1, vec![]))));
+    assert_eq!(send(), Ok(Value::error(case(3, vec!["why".into()]))));
+    let other = wait_for(&mut world, "http.send", &mut request(0, url));
+    assert_eq!(stop(other), Code::TestOutside, "GET has no answer");
+}
+
+/// Calls a function that gives its result at once.
+fn at_once(library: &mut Library, name: &str, args: &[Value]) -> Value {
+    let Some(Intrinsic::Now(run)) = find(name) else {
+        panic!("no function {name} that gives its result at once")
+    };
+    let runtime = &mut library.runtime;
+    let mut cx = Cx {
+        runtime,
+        outside: Outside::Nothing,
+        scope: None,
+        func: FuncId(0),
+        span: Span::default(),
+    };
+    run(&mut cx, &mut args.to_vec()).unwrap()
+}
+
+fn memory(library: &mut Library) -> &mut Memory {
+    let platform: &mut dyn std::any::Any = library.runtime.platform();
+    platform.downcast_mut().expect("the platform of the test")
+}
+
+#[test]
+fn storage_clipboard_and_window() {
+    let mut world = library(|_| {});
+    let key = Value::str("key");
+    assert_eq!(
+        at_once(&mut world, "storage.get", from_ref(&key)),
+        Value::None
+    );
+    at_once(&mut world, "storage.set", &[key.clone(), "value".into()]);
+    assert_eq!(
+        at_once(&mut world, "storage.get", from_ref(&key)),
+        "value".into()
+    );
+    at_once(&mut world, "storage.remove", from_ref(&key));
+    assert_eq!(at_once(&mut world, "storage.get", &[key]), Value::None);
+
+    assert_eq!(
+        wait_for(&mut world, "clipboard.read_text", &mut []),
+        Ok(Value::None)
+    );
+    at_once(&mut world, "clipboard.write_text", &["copied".into()]);
+    assert_eq!(
+        wait_for(&mut world, "clipboard.read_text", &mut []),
+        Ok("copied".into())
+    );
+
+    for url in [
+        "https://a.example",
+        "HTTP://b.example",
+        "mailto:a@b.example",
+        "tel:1",
+        "javascript:alert(1)",
+        "file:///etc",
+        "nothing",
+        "",
+    ] {
+        at_once(&mut world, "window.open_url", &[url.into()]);
+    }
+    at_once(&mut world, "window.set_title", &["Title".into()]);
+    at_once(&mut world, "print", &["line".into()]);
+    assert_eq!(at_once(&mut world, "system.platform", &[]), "web".into());
+    assert_eq!(at_once(&mut world, "system.language", &[]), "en-US".into());
+    let first = at_once(&mut world, "random.float", &[]);
+    assert_eq!(first, Random::new(1).float().into());
+
+    let memory = memory(&mut world);
+    assert_eq!(
+        memory.opened,
+        [
+            "https://a.example",
+            "HTTP://b.example",
+            "mailto:a@b.example",
+            "tel:1"
+        ]
+    );
+    assert_eq!(memory.titles, [(0, "Title".to_owned())]);
+    assert_eq!(memory.printed, ["line"]);
+    assert_eq!(memory.files.read("nothing"), Err(FileFailure::NotFound));
+}

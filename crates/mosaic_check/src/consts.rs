@@ -1,0 +1,358 @@
+//! Constants: which types they can have, circles, and what stops while they are evaluated.
+
+use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_ir::opt::evaluate::{Evaluator, Outcome, Why};
+use mosaic_ir::{Expr, FuncId, GlobalId, Ty, TyId, TypeTable};
+
+use crate::checker::{Checker, Mention};
+use crate::effects::{Effect, EffectKind, does_what};
+use crate::hash::Map;
+
+/// How much work computing one constant can be, in about as many expressions.
+const STEPS: u64 = 5_000_000;
+
+/// A constant value for a refinement type, whose condition couldn't be proved.
+pub(crate) struct PendingProof {
+    /// The conditions of the type and those that it is based on.
+    pub conditions: Vec<FuncId>,
+    pub value: Expr,
+    /// What to report if the condition isn't true.
+    pub otherwise: Diagnostic,
+}
+
+impl<'a> Checker<'a> {
+    /// Checks all constants, when all code is there.
+    pub fn constants(&mut self) {
+        for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
+            let effects = self.globals[id].effects.clone();
+            self.constant_effects(&effects, "a constant");
+        }
+        for (effects, _) in std::mem::take(&mut self.context_code) {
+            self.constant_effects(&effects, "the default of a context");
+        }
+        for effects in std::mem::take(&mut self.default_effects) {
+            self.default_is_pure(&effects);
+        }
+        for id in (0..self.refined.len()).map(|i| mosaic_ir::RefinedId(i as u32)) {
+            let condition = self.program.refined[id].condition;
+            let does = self.does[condition.0 as usize];
+            if does.prints && !does.effects {
+                let effects = self.funcs[condition].effects.iter();
+                if let Some(effect) = effects.copied().find(|e| self.prints_or_reads(e)) {
+                    self.report(Diagnostic::error(
+                        "effect.not_pure",
+                        effect.span,
+                        "the condition of a refinement type can't print",
+                    ));
+                }
+            }
+        }
+        self.circles();
+        self.evaluate();
+    }
+
+    /// Whether something isn't allowed in constants although it is no effect.
+    fn prints_or_reads(&self, effect: &Effect) -> bool {
+        match effect.kind {
+            EffectKind::Print | EffectKind::Read(_) => true,
+            EffectKind::Call(func) | EffectKind::Closure(func) => {
+                let does = self.does[func.0 as usize];
+                does.prints || does.reads
+            }
+            _ => false,
+        }
+    }
+
+    fn has_effect(&self, effect: &Effect) -> bool {
+        match effect.kind {
+            EffectKind::Call(func) | EffectKind::Closure(func) => {
+                self.does[func.0 as usize].effects
+            }
+            EffectKind::Print | EffectKind::Read(_) | EffectKind::Local => false,
+            _ => true,
+        }
+    }
+
+    fn constant_effects(&mut self, effects: &[Effect], of: &str) {
+        let bad = effects
+            .iter()
+            .find(|e| self.has_effect(e) || self.prints_or_reads(e));
+        let Some(effect) = bad else {
+            return;
+        };
+        let message = match effect.kind {
+            EffectKind::Call(func) => {
+                let name = self.func_name(func);
+                let does = self.does[func.0 as usize];
+                let what = if does.effects {
+                    "has effects"
+                } else if does.prints {
+                    "prints"
+                } else {
+                    "needs something that isn't there yet"
+                };
+                format!("`{name}` {what}, so {of} can't use it")
+            }
+            EffectKind::Closure(_) => format!("this lambda has effects, so {of} can't use it"),
+            EffectKind::Read(name) => {
+                format!("`{name}` has no value before the program runs, so {of} can't use it")
+            }
+            other => format!("this {}, which {of} can't do", does_what(other)),
+        };
+        let mut diagnostic = Diagnostic::error("const.not_pure", effect.span, message);
+        if let EffectKind::Call(func) = effect.kind
+            && let Some(why) = self.why(func, &self.does)
+            && !self.funcs[func].effects.is_empty()
+        {
+            diagnostic = diagnostic.note(why);
+        }
+        diagnostic = diagnostic.note("constants are evaluated while compiling");
+        self.report(diagnostic);
+    }
+
+    fn default_is_pure(&mut self, effects: &[Effect]) {
+        if let Some(effect) = effects.iter().find(|e| self.has_effect(e)) {
+            let diagnostic = self.not_pure(effect, &self.does);
+            self.report(diagnostic.note("a default must be pure"));
+        }
+    }
+
+    /// Types that constants can't have.
+    pub fn const_type(&mut self, id: GlobalId, ty: TyId) {
+        let ast = self.globals[id].ast;
+        let what = match ty {
+            TypeTable::VOID => "has no value".to_string(),
+            TypeTable::NEVER => "never gets a value".to_string(),
+            _ => {
+                let mut bad = None;
+                self.has_view_or_action(ty, &mut Vec::new(), &mut bad);
+                match bad {
+                    Some(TypeTable::VIEW) => "holds a `View`, which only exists in a component".into(),
+                    Some(action) => {
+                        let shown = self.show(action);
+                        format!("holds a `{shown}`, which can have effects")
+                    }
+                    None => return,
+                }
+            }
+        };
+        self.report(Diagnostic::error(
+            "const.type",
+            ast.ty.as_ref().map_or(ast.name.span, |t| t.span),
+            format!("a constant can't have the type `{}`: it {what}", self.show(ty)),
+        ));
+    }
+
+    fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
+        if bad.is_some() || seen.contains(&ty) {
+            return;
+        }
+        seen.push(ty);
+        let parts: Vec<TyId> = match self.kind(ty).clone() {
+            Ty::View => {
+                *bad = Some(ty);
+                return;
+            }
+            Ty::Func { is_async, ret, .. } => {
+                if is_async || ret == TypeTable::VOID {
+                    *bad = Some(ty);
+                }
+                return;
+            }
+            Ty::Struct(id, args) => {
+                let fields = self.program.structs[id].fields.iter();
+                let parts: Vec<TyId> = fields.map(|f| f.ty).collect();
+                self.subst_all(&parts, &args, None)
+            }
+            Ty::Enum(id, args) => {
+                let cases = self.program.enums[id].cases.iter();
+                let parts = cases.flat_map(|c| c.payload.iter().map(|(_, ty)| *ty));
+                let parts: Vec<TyId> = parts.collect();
+                self.subst_all(&parts, &args, None)
+            }
+            Ty::Refined(id) => vec![self.program.refined[id].base],
+            other => {
+                let mut parts = Vec::new();
+                crate::checker::each_part(&other, &mut |p| parts.push(p));
+                parts
+            }
+        };
+        for part in parts {
+            self.has_view_or_action(part, seen, bad);
+        }
+    }
+
+    /// Constants that need their own value, directly or through other constants and functions.
+    fn circles(&mut self) {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Mark {
+            Open(usize),
+            Done,
+        }
+        let mut marks: Map<Mention, Mark> = Map::default();
+        let mut found = Vec::new();
+        for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
+            if marks.contains_key(&Mention::Const(id)) {
+                continue;
+            }
+            // The way to where the search is, with how many mentions of each have been followed.
+            let mut path: Vec<(Mention, usize, Span)> = Vec::new();
+            let start = self.globals[id].ast.name.span;
+            path.push((Mention::Const(id), 0, start));
+            marks.insert(Mention::Const(id), Mark::Open(0));
+            while let Some((at, next, _)) = path.last_mut() {
+                let uses = match *at {
+                    Mention::Const(id) => &self.globals[id].uses,
+                    Mention::Func(id) => &self.funcs[id].uses,
+                };
+                let Some((to, span)) = uses.get(*next).copied() else {
+                    marks.insert(*at, Mark::Done);
+                    path.pop();
+                    continue;
+                };
+                *next += 1;
+                match marks.get(&to) {
+                    Some(Mark::Done) => {}
+                    Some(Mark::Open(from)) => {
+                        // Functions that call each other are fine.
+                        let circle = &path[*from..];
+                        let first = circle.iter().position(|p| matches!(p.0, Mention::Const(_)));
+                        if let Some(first) = first {
+                            let mut steps: Vec<(Mention, Span)> =
+                                circle.iter().skip(1).map(|p| (p.0, p.2)).collect();
+                            steps.push((to, span));
+                            let count = steps.len();
+                            steps.rotate_left(first % count);
+                            found.push(steps);
+                        }
+                    }
+                    None => {
+                        marks.insert(to, Mark::Open(path.len()));
+                        path.push((to, 0, span));
+                    }
+                }
+            }
+        }
+        for steps in found {
+            self.report_circle(&steps);
+        }
+    }
+
+    /// `steps` are mentions, each of them inside of the one before, and the last one leads back to where the first one is.
+    fn report_circle(&mut self, steps: &[(Mention, Span)]) {
+        let Some((Mention::Const(last), _)) = steps.last().copied() else {
+            return;
+        };
+        let name = self.program.globals[last].name;
+        let mut diagnostic = Diagnostic::error(
+            "const.cycle",
+            steps[0].1,
+            if steps.len() == 1 {
+                format!("the constant `{name}` can't be made from itself")
+            } else {
+                format!("the constant `{name}` needs its own value")
+            },
+        );
+        let named = |c: &Self, m: Mention| match m {
+            Mention::Const(id) => c.program.globals[id].name,
+            Mention::Func(id) => c.func_name(id),
+        };
+        for pair in steps.windows(2) {
+            let (from, to) = (named(self, pair[0].0), named(self, pair[1].0));
+            diagnostic = diagnostic.label(pair[1].1, format!("`{from}` uses `{to}` here"));
+        }
+        self.report(diagnostic);
+    }
+
+    /// Evaluates the constants of the project, and values whose place in a refinement type couldn't be proved.
+    fn evaluate(&mut self) {
+        let own: Vec<GlobalId> = self
+            .globals
+            .iter_enumerated()
+            .filter(|(_, g)| !self.modules[g.module].is_std)
+            .map(|(id, _)| id)
+            .collect();
+        let proofs = std::mem::take(&mut self.pending_proofs);
+        if own.is_empty() && proofs.is_empty() {
+            return;
+        }
+        let mut found = Vec::new();
+        let mut is_generic = false;
+        let mut evaluator = Evaluator::new(&self.program, STEPS);
+        let everything = !proofs.is_empty();
+        let all = (0..self.globals.len()).map(|i| GlobalId(i as u32));
+        let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
+        for (id, outcome) in evaluator.globals(roots) {
+            is_generic |= outcome == Outcome::Generic;
+            if let Outcome::Stops(places, why) = outcome {
+                let value = &self.program.globals[id];
+                found.push(self.stops(value.name, value.value.expr.span, &places, &why));
+            }
+        }
+        for proof in proofs {
+            let mut holds = true;
+            for condition in &proof.conditions {
+                match evaluator.holds(*condition, &proof.value) {
+                    (Outcome::Done, yes) => holds &= yes,
+                    _ => holds = false,
+                }
+            }
+            if !holds {
+                found.push(proof.otherwise);
+            }
+        }
+        drop(evaluator);
+        let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);
+        if is_generic && is_right {
+            found = self.evaluate_generic();
+        }
+        self.diagnostics.extend(found);
+    }
+
+    /// The same for constants that call functions of traits, which are known when all type arguments are put in.
+    fn evaluate_generic(&self) -> Vec<Diagnostic> {
+        let options = mosaic_ir::mono::MonoOptions {
+            keep_all: true,
+            ..Default::default()
+        };
+        // A program that this can't handle has a mistake that is reported elsewhere.
+        let Ok(program) = mosaic_ir::mono::mono_with(self.program.clone(), &options) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        let mut evaluator = Evaluator::new(&program, STEPS);
+        for (id, outcome) in evaluator.globals(program.globals.indices()) {
+            let value = &program.globals[id];
+            let span = value.value.expr.span;
+            if let Outcome::Stops(places, why) = outcome
+                && !self.project.is_std(span.file)
+            {
+                found.push(self.stops(value.name, span, &places, &why));
+            }
+        }
+        found
+    }
+
+    /// A constant that can't be computed. `places` lead from where it stops to the constant.
+    fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
+        let inside =
+            |s: &&Span| s.file == value.file && value.start <= s.start && s.end <= value.end;
+        let at = places.iter().find(inside).copied().unwrap_or(value);
+        let why = match why {
+            Why::Panic(message) => format!("it panics with \"{message}\""),
+            Why::DividesByZero => "it divides by zero".to_string(),
+            Why::Overflow => "a result doesn't fit in its type".to_string(),
+            Why::Outside => "an index isn't in its list".to_string(),
+        };
+        let mut diagnostic = Diagnostic::error(
+            "const.stops",
+            at,
+            format!("the constant `{name}` can't be computed, because {why}"),
+        );
+        let outside = places.iter().find(|s| !self.project.is_std(s.file));
+        if let Some(outside) = outside.filter(|s| !inside(s)) {
+            diagnostic = diagnostic.label(*outside, "it stops here");
+        }
+        diagnostic
+    }
+}

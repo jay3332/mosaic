@@ -1,0 +1,589 @@
+//! What `mosaic.toml` says.
+
+use mosaic_base::diagnostic::closest;
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
+
+use super::files::is_module_name;
+use super::toml::{self, CODE, Entry, Table, Value, quote};
+use super::version::Version;
+
+/// The systems that programs run on, as `targets` of an `app` names them.
+const TARGETS: [&str; 7] = [
+    "web", "macos", "windows", "linux", "ios", "android", "terminal",
+];
+
+/// A `mosaic.toml`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Manifest {
+    /// `name`
+    pub name: String,
+    /// `version`
+    pub version: Version,
+    /// `source`: the folder with the modules, relative to the package.
+    pub source: String,
+    /// The value of `source` if it is written, and otherwise the start of the file.
+    pub source_span: Span,
+    /// `[dependencies]`, in the order of the file.
+    pub dependencies: Vec<Dependency>,
+    /// `[link.x]`: how native libraries are found.
+    pub links: Vec<Link>,
+}
+
+/// A package that imports find under a name.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Dependency {
+    /// The name for imports.
+    pub name: String,
+    /// The name in the file.
+    pub span: Span,
+    /// Where the package is.
+    pub source: Source,
+}
+
+/// Where a package comes from.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Source {
+    /// A folder.
+    Path {
+        /// Relative to the package that depends on it.
+        path: String,
+        /// The value in the file.
+        span: Span,
+    },
+    /// A repository.
+    Git {
+        /// Its address.
+        url: String,
+        /// The least version that will do.
+        version: Version,
+        /// The value of `version` in the file.
+        span: Span,
+    },
+}
+
+/// How the native library of an `extern … link "x"` is found.
+///
+/// ```toml
+/// [link.sqlite3]
+/// include = ["native"]
+/// sources = ["native/sqlite3.c"]
+///
+/// [link.sqlite3.linux]
+/// folders = ["/usr/local/lib"]
+/// static = false
+/// ```
+#[derive(Clone, PartialEq, Debug)]
+pub struct Link {
+    /// The name after `link`.
+    pub library: String,
+    /// The name in the file.
+    pub span: Span,
+    /// What holds everywhere.
+    pub settings: LinkSettings,
+    /// What holds for some targets, in addition.
+    pub targets: Vec<(String, LinkSettings)>,
+}
+
+impl Link {
+    /// The settings for a target: lists together, and `static` from the target if it says something.
+    pub fn for_target(&self, target: &str) -> LinkSettings {
+        let mut settings = self.settings.clone();
+        for (name, more) in &self.targets {
+            if name == target {
+                settings.include.extend_from_slice(&more.include);
+                settings.folders.extend_from_slice(&more.folders);
+                settings.sources.extend_from_slice(&more.sources);
+                settings.is_static = more.is_static.or(settings.is_static);
+            }
+        }
+        settings
+    }
+}
+
+/// Settings for one library. Paths are relative to the package.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct LinkSettings {
+    /// `include`: folders with headers.
+    pub include: Vec<String>,
+    /// `folders`: folders with the library.
+    pub folders: Vec<String>,
+    /// `sources`: C files that are compiled into the program. With them, no library is looked for.
+    pub sources: Vec<String>,
+    /// `static`: whether the library becomes a part of the program.
+    pub is_static: Option<bool>,
+}
+
+/// Reads a `mosaic.toml`. What is missing or wrong is reported, and has a value that lets the rest go on.
+pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
+    let (table, errors) = toml::read(file, text);
+    let mut reader = Reader { errors };
+    let manifest = reader.manifest(&table, Span::new(file, 0, 0));
+    (manifest, reader.errors)
+}
+
+struct Reader {
+    errors: Vec<Diagnostic>,
+}
+
+impl Reader {
+    fn manifest(&mut self, table: &Table, start: Span) -> Manifest {
+        let has_errors = !self.errors.is_empty();
+        let mut manifest = Manifest {
+            name: "app".into(),
+            version: Version::default(),
+            source: "src".into(),
+            source_span: start,
+            dependencies: Vec::new(),
+            links: Vec::new(),
+        };
+        let (mut name, mut version) = (false, false);
+        for entry in &table.entries {
+            let value = &entry.value;
+            match &*entry.key {
+                "name" => {
+                    name = true;
+                    if let Some(text) = self.name(value) {
+                        manifest.name = text;
+                    }
+                }
+                "version" => {
+                    version = true;
+                    if let Some(found) = self.version(value, true) {
+                        manifest.version = found;
+                    }
+                }
+                "source" => {
+                    manifest.source_span = value.span;
+                    if let Some(path) = self.inner_path(value) {
+                        manifest.source = path;
+                    }
+                }
+                "dependencies" => {
+                    if let Some(table) = self.table(value, "`charts = { path = \"../charts\" }`") {
+                        let read = table
+                            .entries
+                            .iter()
+                            .filter_map(|entry| self.dependency(entry));
+                        manifest.dependencies = read.collect();
+                    }
+                }
+                "link" => {
+                    if let Some(table) = self.table(value, "`[link.sqlite3]`") {
+                        let read = table.entries.iter().filter_map(|entry| self.link(entry));
+                        manifest.links = read.collect();
+                    }
+                }
+                // Everything stands in a table, as in the files of other languages.
+                "package" | "project" if value.as_table().is_some() => {
+                    (name, version) = (true, true);
+                    let message = format!(
+                        "`name` and `version` stand at the top, not in `[{}]`",
+                        entry.key
+                    );
+                    let mut error = Diagnostic::error(CODE, value.span, message);
+                    if value.span.start < entry.span.start {
+                        error = error.fix(FixStatus::Likely, "remove the header", value.span, "");
+                    }
+                    self.errors.push(error);
+                }
+                _ => self.unknown(
+                    entry,
+                    &["name", "version", "source", "dependencies", "link"],
+                ),
+            }
+        }
+        // After a mistake in the form, the key may be there all the same.
+        for (found, key, example) in [(name, "name", "app"), (version, "version", "0.1.0")] {
+            if !found && !has_errors {
+                let line = format!("{key} = {}\n", quote(example));
+                let error = Diagnostic::error(CODE, start, format!("`{key}` is missing")).fix(
+                    FixStatus::Likely,
+                    format!("add `{}`", line.trim_end()),
+                    start,
+                    line,
+                );
+                self.errors.push(error);
+            }
+        }
+        manifest
+    }
+
+    fn name(&mut self, value: &Value) -> Option<String> {
+        let name = self.string(value)?;
+        if is_package_name(name) {
+            return Some(name.to_owned());
+        }
+        let message = format!("`{name}` can't be the name of a package");
+        let mut error = Diagnostic::error(CODE, value.span, message)
+            .note("A name has lower-case letters, digits and `_`, and starts with a letter.");
+        let better = snake_case(name);
+        if is_package_name(&better) {
+            error = error.fix(
+                FixStatus::Likely,
+                format!("use `{better}`"),
+                value.span,
+                quote(&better),
+            );
+        }
+        self.errors.push(error);
+        None
+    }
+
+    /// `whole`: all three numbers are needed.
+    fn version(&mut self, value: &Value, whole: bool) -> Option<Version> {
+        let text = match &value.kind {
+            toml::Kind::Str(text) => text.clone(),
+            toml::Kind::Int(number) => number.to_string(),
+            toml::Kind::Float(number) => format!("{number:?}"),
+            _ => String::new(),
+        };
+        let form = if whole { "`\"2.1.0\"`" } else { "`\"2.1\"`" };
+        let read = Version::parse_short(text.trim());
+        let is_string = value.as_str().is_some();
+        if let Some(version) = read
+            && is_string
+            && (!whole || Version::parse(&text).is_some())
+        {
+            return Some(version);
+        }
+        let message = if !is_string {
+            format!(
+                "a version is a string such as {form}, and this is {}",
+                value.describe()
+            )
+        } else if read.is_some() {
+            format!("the version of a package has three numbers, such as {form}")
+        } else {
+            format!("`{text}` isn't a version such as {form}")
+        };
+        let mut error = Diagnostic::error(CODE, value.span, message);
+        // `^2.1`, `~2.1`, `>=2.1` and `v2.1` all come close to what a version means here.
+        let trimmed = text
+            .trim()
+            .trim_start_matches(['^', '~', '>', '=', 'v', ' ']);
+        if let Some(better) = Version::parse_short(trimmed) {
+            let better = if whole {
+                better.to_string()
+            } else {
+                trimmed.to_owned()
+            };
+            error = error.fix(
+                FixStatus::Likely,
+                format!("write `\"{better}\"`"),
+                value.span,
+                quote(&better),
+            );
+        }
+        if !whole && read.is_none() {
+            error = error.note("It means this version or a later one with the same first number, so signs such as `^` aren't needed.");
+        }
+        self.errors.push(error);
+        None
+    }
+
+    fn dependency(&mut self, entry: &Entry) -> Option<Dependency> {
+        let name = &entry.key;
+        if !is_module_name(name) {
+            let message = format!("imports can't use the name `{name}`");
+            let mut error = Diagnostic::error(CODE, entry.span, message)
+                .note("The name of a dependency is a name as in the language, which starts with a lower-case letter.");
+            let better = snake_case(name);
+            if is_module_name(&better) {
+                error = error.fix(
+                    FixStatus::Likely,
+                    format!("use `{better}`"),
+                    entry.span,
+                    better,
+                );
+            }
+            self.errors.push(error);
+            return None;
+        }
+        let Some(table) = entry.value.as_table() else {
+            let message = format!("`{name}` needs a `path`, or `git` and `version`");
+            let mut error = Diagnostic::error(CODE, entry.value.span, message).note(
+                "There is no registry of packages: a dependency is a folder or a git repository.",
+            );
+            if let Some(path) = entry.value.as_str()
+                && path.starts_with('.')
+            {
+                let table = format!("{{ path = {} }}", quote(path));
+                error = error.fix(FixStatus::Likely, "make it a path", entry.value.span, table);
+            }
+            self.errors.push(error);
+            return None;
+        };
+        let count = self.errors.len();
+        let (mut path, mut git, mut version) = (None, None, None);
+        for part in &table.entries {
+            match &*part.key {
+                "path" => path = self.string(&part.value).map(|text| (text, part.value.span)),
+                "git" => git = self.string(&part.value).map(|text| (text, part.value.span)),
+                "version" => {
+                    let read = self.version(&part.value, false);
+                    version = read.map(|version| (version, part.value.span));
+                }
+                "tag" | "rev" | "branch" | "commit" => {
+                    let message = format!("a dependency has no `{}`, only a `version`", part.key);
+                    let error = Diagnostic::error(CODE, part.span, message)
+                        .note("The version names a tag, and `mosaic.lock` keeps its commit.");
+                    self.errors.push(error);
+                }
+                _ => self.unknown(part, &["path", "git", "version"]),
+            }
+        }
+        if self.errors.len() > count {
+            return None;
+        }
+        let source = match (path, git, version) {
+            (Some((path, span)), None, None) => {
+                if path.is_empty() || is_absolute(path) {
+                    let message = "the path of a dependency is relative to the package";
+                    self.errors.push(Diagnostic::error(CODE, span, message));
+                    return None;
+                }
+                Source::Path {
+                    path: path.to_owned(),
+                    span,
+                }
+            }
+            (None, Some((url, span)), Some((version, version_span))) => {
+                if !is_address(url) {
+                    let message = format!("`{url}` isn't the address of a repository");
+                    let error = Diagnostic::error(CODE, span, message)
+                        .note("Addresses start with `https://`, `ssh://`, `git@` or `file://`. For a folder, use `path`.");
+                    self.errors.push(error);
+                    return None;
+                }
+                Source::Git {
+                    url: url.to_owned(),
+                    version,
+                    span: version_span,
+                }
+            }
+            (None, Some((_, span)), None) => {
+                let error =
+                    Diagnostic::error(CODE, entry.span, format!("`{name}` has no `version`")).fix(
+                        FixStatus::Likely,
+                        "add a version",
+                        span.at_end(),
+                        ", version = \"1.0\"",
+                    );
+                self.errors.push(error);
+                return None;
+            }
+            (Some((_, span)), None, Some((_, version))) => {
+                let message = "a `path` leads to one version, so there is no `version` next to it";
+                self.errors
+                    .push(Diagnostic::error(CODE, version, message).label(span, "the path"));
+                return None;
+            }
+            (Some((_, path)), Some((_, git)), _) => {
+                let message =
+                    format!("`{name}` has a `path` and a `git`, but it comes from one place");
+                self.errors
+                    .push(Diagnostic::error(CODE, git, message).label(path, "the path"));
+                return None;
+            }
+            (None, None, _) => {
+                let message = format!("`{name}` needs a `path`, or `git` and `version`");
+                self.errors
+                    .push(Diagnostic::error(CODE, entry.span, message));
+                return None;
+            }
+        };
+        Some(Dependency {
+            name: name.clone(),
+            span: entry.span,
+            source,
+        })
+    }
+
+    fn link(&mut self, entry: &Entry) -> Option<Link> {
+        let table = self.table(&entry.value, "`[link.sqlite3]`")?;
+        let mut link = Link {
+            library: entry.key.clone(),
+            span: entry.span,
+            settings: LinkSettings::default(),
+            targets: Vec::new(),
+        };
+        let keys = ["include", "folders", "sources", "static"];
+        for part in &table.entries {
+            if self.link_setting(part, &mut link.settings) {
+                continue;
+            }
+            if !TARGETS.contains(&&*part.key) {
+                self.unknown(part, &[&keys[..], &TARGETS].concat());
+                continue;
+            }
+            let Some(table) = self.table(&part.value, "`[link.sqlite3.linux]`") else {
+                continue;
+            };
+            let mut settings = LinkSettings::default();
+            for part in &table.entries {
+                if !self.link_setting(part, &mut settings) {
+                    self.unknown(part, &keys);
+                }
+            }
+            link.targets.push((part.key.clone(), settings));
+        }
+        Some(link)
+    }
+
+    /// Reads one setting. `false`: it isn't one.
+    fn link_setting(&mut self, entry: &Entry, settings: &mut LinkSettings) -> bool {
+        let list = match &*entry.key {
+            "include" => &mut settings.include,
+            "folders" => &mut settings.folders,
+            "sources" => &mut settings.sources,
+            "static" => {
+                match entry.value.kind {
+                    toml::Kind::Bool(value) => settings.is_static = Some(value),
+                    _ => self.wrong(&entry.value, "`true` or `false`"),
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        let Some(items) = entry.value.as_array() else {
+            let value = &entry.value;
+            let message = format!(
+                "this should be a list of paths, but it is {}",
+                value.describe()
+            );
+            let mut error = Diagnostic::error(CODE, value.span, message);
+            if let Some(path) = value.as_str() {
+                error = error.fix(
+                    FixStatus::Certain,
+                    "make it a list",
+                    value.span,
+                    format!("[{}]", quote(path)),
+                );
+            }
+            self.errors.push(error);
+            return true;
+        };
+        list.extend(
+            items
+                .iter()
+                .filter_map(|item| self.string(item))
+                .map(str::to_owned),
+        );
+        true
+    }
+
+    // Values.
+
+    fn string<'v>(&mut self, value: &'v Value) -> Option<&'v str> {
+        let text = value.as_str();
+        if text.is_none() {
+            self.wrong(value, "a string");
+        }
+        text
+    }
+
+    fn table<'v>(&mut self, value: &'v Value, example: &str) -> Option<&'v Table> {
+        let table = value.as_table();
+        if table.is_none() {
+            self.wrong(value, &format!("a table such as {example}"));
+        }
+        table
+    }
+
+    /// A path to something in the package.
+    fn inner_path(&mut self, value: &Value) -> Option<String> {
+        let path = self.string(value)?;
+        let mut depth = 0;
+        for part in path.split(['/', '\\']) {
+            match part {
+                "" | "." => {}
+                ".." => depth -= 1,
+                _ => depth += 1,
+            }
+            if depth < 0 {
+                break;
+            }
+        }
+        if depth < 0 || is_absolute(path) {
+            let message = "the folder with the modules is inside of the package";
+            self.errors
+                .push(Diagnostic::error(CODE, value.span, message));
+            return None;
+        }
+        Some(path.to_owned())
+    }
+
+    fn wrong(&mut self, value: &Value, wanted: &str) {
+        let message = format!("this should be {wanted}, but it is {}", value.describe());
+        self.errors
+            .push(Diagnostic::error(CODE, value.span, message));
+    }
+
+    fn unknown(&mut self, entry: &Entry, known: &[&str]) {
+        let message = format!("`{}` has no meaning here", entry.key);
+        let mut error = Diagnostic::error(CODE, entry.span, message);
+        if let Some(better) = closest(&entry.key, known.iter().copied()) {
+            error = error.fix(
+                FixStatus::Likely,
+                format!("use `{better}`"),
+                entry.span,
+                better,
+            );
+        } else {
+            let known: Vec<String> = known.iter().map(|key| format!("`{key}`")).collect();
+            error = error.note(format!("The keys are {}.", known.join(", ")));
+        }
+        self.errors.push(error);
+    }
+}
+
+/// Lower-case letters, digits and `_`, starting with a letter.
+fn is_package_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// `MyApp` and `my-app` as `my_app`.
+pub(super) fn snake_case(name: &str) -> String {
+    let mut result = String::new();
+    let mut after_lower = false;
+    for c in name.chars() {
+        if c.is_alphanumeric() {
+            if c.is_uppercase() && after_lower {
+                result.push('_');
+            }
+            after_lower = !c.is_uppercase();
+            result.extend(c.to_lowercase());
+        } else {
+            if !result.is_empty() && !result.ends_with('_') {
+                result.push('_');
+            }
+            after_lower = false;
+        }
+    }
+    result.trim_end_matches('_').to_owned()
+}
+
+/// On any system, so that a package works the same everywhere.
+fn is_absolute(path: &str) -> bool {
+    path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':')
+}
+
+/// Whether `git` can get something from there without running a program that the address names.
+fn is_address(url: &str) -> bool {
+    let schemes = ["https://", "http://", "ssh://", "git://", "file://"];
+    let known = schemes
+        .iter()
+        .any(|scheme| url.len() > scheme.len() && url.starts_with(scheme));
+    // `user@host:path`
+    let short = url.split_once(':').is_some_and(|(host, path)| {
+        host.contains('@')
+            && !host.starts_with('-')
+            && !host.contains('/')
+            && !path.starts_with(':')
+            && !path.is_empty()
+    });
+    (known || short) && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+}

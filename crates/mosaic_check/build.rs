@@ -1,0 +1,47 @@
+//! Writes the list of files of the standard library, which `src/project.rs` includes.
+
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::{env, fs, io};
+
+fn main() -> io::Result<()> {
+    let root = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../../std");
+    let mut files = Vec::new();
+    collect(&root, &root, &mut files)?;
+    files.sort();
+
+    let mut list = String::from(
+        "/// Every file of the standard library, sorted: its path in `std`, such as `core/math.mos`, and its text.\n\
+         static STD: &[(&str, &str)] = &[\n",
+    );
+    for (path, place) in &files {
+        writeln!(list, "    ({path:?}, include_str!({place:?})),")
+            .expect("a string takes everything");
+    }
+    list.push_str("];\n");
+    let out = Path::new(&env::var("OUT_DIR").expect("set by cargo")).join("std.rs");
+    fs::write(out, list)
+}
+
+/// Adds the path in `root` and the place of each `.mos` file in `folder`. Cargo runs this again when a folder or a file
+/// in it changes.
+fn collect(root: &Path, folder: &Path, files: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
+    println!("cargo::rerun-if-changed={}", folder.display());
+    for entry in fs::read_dir(folder)? {
+        let place = entry?.path();
+        if place.is_dir() {
+            collect(root, &place, files)?;
+        } else if place
+            .extension()
+            .is_some_and(|extension| extension == "mos")
+        {
+            let inside = place.strip_prefix(root).expect("found in it");
+            let names: Vec<_> = inside
+                .iter()
+                .map(|name| name.to_str().expect("file names in std are plain"))
+                .collect();
+            files.push((names.join("/"), fs::canonicalize(&place)?));
+        }
+    }
+    Ok(())
+}

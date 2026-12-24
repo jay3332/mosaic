@@ -1,0 +1,388 @@
+//! The keyboard focus: who has it, how it moves, and how layers take it and give it back.
+
+use mosaic_abi::{EventId, Interaction, PropId};
+
+use super::Part;
+use super::order::Place;
+use crate::geometry::When;
+use crate::look::yes;
+use crate::node::{Flags, dirty};
+use crate::{EventData, NodeId, Scene, edit};
+
+#[derive(Default)]
+pub(super) struct Focus {
+    /// The view with the focus and those around it in its chain, from the inside out.
+    pub chain: Vec<NodeId>,
+    /// It is `focus_visible`: the last input that moved the focus was a key.
+    pub visible: bool,
+    /// The program has moved the focus since somebody set this to false.
+    pub asked: bool,
+    /// New views with `autofocus`.
+    pub wanted: Vec<NodeId>,
+    /// Where Tab goes on when nothing has the focus.
+    pub place: Option<Place>,
+    /// Layers that the focus has gone into.
+    entered: Vec<Entered>,
+    /// The layers that were shown when it was last looked, except those with `hover_only`.
+    known: Vec<NodeId>,
+    /// Which item of a focus group had the focus last.
+    pub last: Vec<(NodeId, NodeId)>,
+    /// Has to be scrolled into view.
+    pub reveal: Option<NodeId>,
+    /// The window doesn't have the keyboard.
+    away: bool,
+}
+
+/// A layer that the focus has gone into.
+struct Entered {
+    layer: NodeId,
+    /// What had it before.
+    before: Option<NodeId>,
+}
+
+impl Focus {
+    pub fn first(&self) -> Option<NodeId> {
+        self.chain.first().copied()
+    }
+}
+
+impl Scene {
+    /// Gives a view the keyboard focus, or the first view inside it that can have it. If there is none, nothing happens.
+    /// `None` takes the focus away from the view that has it.
+    ///
+    /// `visible` shows it even if the last thing that happened wasn't a key. Call this at the end of a turn, when the
+    /// tree is up to date: it counts more than `autofocus` of the views that are there by then.
+    pub fn focus(&mut self, node: Option<NodeId>, visible: bool) {
+        let to = match node {
+            Some(id) => {
+                let found = self.there(id).and_then(|ix| self.first_that_can_focus(ix));
+                let Some(ix) = found else { return };
+                Some(ix)
+            }
+            None => None,
+        };
+        self.input.focus.asked = true;
+        self.input.focus.wanted.clear();
+        for at in 0..self.restyle.len() {
+            let ix = self.restyle[at];
+            self.nodes[ix].set(Flags::MET);
+        }
+        self.give_focus(to, visible || self.input.by_key);
+        self.input.focus.reveal = self.input.focus.first();
+    }
+
+    /// The node that has the keyboard focus.
+    pub fn focused(&self) -> Option<NodeId> {
+        self.focused_ix().map(|ix| self.nodes.id(ix))
+    }
+
+    pub(super) fn focused_ix(&self) -> Option<u32> {
+        self.input.focus.first().and_then(|id| self.there(id))
+    }
+
+    /// The `TextInput` that has the focus.
+    pub(super) fn text_input(&self) -> Option<u32> {
+        self.focused_ix().filter(|&ix| self.is_text_input(ix))
+    }
+
+    /// Moves the focus to a view that can have it, or takes it away. Raises `blur` and `focus`.
+    pub(super) fn give_focus(&mut self, to: Option<u32>, visible: bool) {
+        let new: Vec<NodeId> = to
+            .into_iter()
+            .flat_map(|ix| self.chain(ix))
+            .map(|ix| self.nodes.id(ix))
+            .collect();
+        let old = std::mem::take(&mut self.input.focus.chain);
+        let (was, is) = (old.first().copied(), new.first().copied());
+        if let Some(ix) = to {
+            self.note_entering(ix, was);
+        }
+        if was != is
+            && let Some(ix) = was.and_then(|id| self.nodes.find(id))
+        {
+            self.set_state(ix, Interaction::FocusVisible, false);
+        }
+        if let Some(ix) = to {
+            self.set_state(ix, Interaction::FocusVisible, visible);
+        }
+        for id in old.iter().filter(|id| !new.contains(id)) {
+            let Some(ix) = self.nodes.find(*id) else {
+                continue;
+            };
+            self.set_state(ix, Interaction::Focused, false);
+            if self.there(*id).is_some() {
+                self.raise(ix, EventId::Blur, EventData::None);
+            }
+        }
+        for &id in &new {
+            let Some(ix) = self.nodes.find(id) else {
+                continue;
+            };
+            self.set_state(ix, Interaction::Focused, true);
+            if !old.contains(&id) {
+                self.raise(ix, EventId::Focus, EventData::None);
+            }
+        }
+        self.input.focus.chain = new;
+        self.input.focus.visible = visible && to.is_some();
+        if was == is {
+            return;
+        }
+        if let Some(ix) = was.and_then(|id| self.nodes.find(id))
+            && self.is_text_input(ix)
+        {
+            edit::focused(self, ix, false);
+        }
+        if let Some(ix) = to {
+            self.input.focus.place = None;
+            self.remember_item(ix);
+            if self.is_text_input(ix) && !self.input.focus.away {
+                edit::focused(self, ix, true);
+            }
+        }
+    }
+
+    /// Notes what had the focus before it went into layers.
+    fn note_entering(&mut self, to: u32, was: Option<NodeId>) {
+        if self.layers.is_empty() {
+            return;
+        }
+        let layers: Vec<u32> = self
+            .around(to)
+            .filter(|&ix| self.nodes[ix].is_layer())
+            .collect();
+        for ix in layers {
+            let layer = self.nodes.id(ix);
+            let inside = was
+                .and_then(|id| self.nodes.find(id))
+                .is_some_and(|was| was == ix || self.contains(ix, was));
+            let entered = &mut self.input.focus.entered;
+            if !inside && !entered.iter().any(|entered| entered.layer == layer) {
+                entered.push(Entered { layer, before: was });
+            }
+        }
+    }
+
+    pub(super) fn window_focus(&mut self, on: bool) {
+        if std::mem::replace(&mut self.input.focus.away, !on) == !on {
+            return;
+        }
+        if let Some(ix) = self.text_input() {
+            edit::focused(self, ix, on);
+        }
+    }
+
+    // Who can have it.
+
+    /// Whether a view can have the focus: it wants keys, isn't disabled, can be seen, and isn't behind a modal layer.
+    pub(super) fn can_focus(&self, ix: u32) -> bool {
+        self.wants_keys(ix) && self.is_reachable(ix, self.front_modal())
+    }
+
+    /// Whether it is a control, or has `focusable`.
+    pub(super) fn wants_keys(&self, ix: u32) -> bool {
+        self.wants_keys_with(ix, &self.part(ix))
+    }
+
+    pub(super) fn wants_keys_with(&self, ix: u32, part: &Part) -> bool {
+        part.focusable
+            || part.link
+            || self.is_text_input(ix)
+            || self.nodes[ix].listens(EventId::Click)
+    }
+
+    /// Whether keys can get to a view, by where it is.
+    fn is_reachable(&self, ix: u32, modal: Option<usize>) -> bool {
+        if self.is_off(ix) || !self.around(ix).all(|at| self.lets_focus_in(at)) {
+            return false;
+        }
+        match modal {
+            Some(modal) => self
+                .layer_of(ix)
+                .and_then(|layer| self.layers.iter().position(|&other| other == layer))
+                .is_some_and(|at| at >= modal),
+            None => true,
+        }
+    }
+
+    /// Whether a view is shown and isn't a hint, whatever is around it.
+    pub(super) fn lets_focus_in(&self, ix: u32) -> bool {
+        let node = &self.nodes[ix];
+        if node.has(Flags::LEAVING) {
+            return false;
+        }
+        // Where new views are isn't known before the next layout.
+        let new = node.has(Flags::FRESH);
+        match node.layer() {
+            Some(layer) => !layer.hover_only && (layer.open || new),
+            None if node.is_layer() => !yes(&self.value(ix, PropId::HoverOnly)),
+            None => new || self.geometry().is_shown(ix, When::Now),
+        }
+    }
+
+    /// Where in `Scene::layers` the modal layer is that is in front of the others.
+    pub(super) fn front_modal(&self) -> Option<usize> {
+        self.layers.iter().rposition(|&ix| {
+            self.nodes[ix].has(Flags::ATTACHED)
+                && self.is_modal(ix)
+                && self.around(ix).all(|at| self.lets_focus_in(at))
+        })
+    }
+
+    fn is_modal(&self, ix: u32) -> bool {
+        let node = &self.nodes[ix];
+        match node.layer() {
+            Some(layer) if node.dirty & (dirty::CONTENT | dirty::RULES) == 0 => layer.modal,
+            _ => yes(&self.value(ix, PropId::Modal)) && !yes(&self.value(ix, PropId::HoverOnly)),
+        }
+    }
+
+    /// The layers that are shown and can be hit, the one in front last.
+    pub(super) fn shown_layers(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.layers_in_order()
+            .filter(|&ix| self.is_shown_layer(ix))
+            .map(|ix| self.nodes.id(ix))
+    }
+
+    pub(super) fn is_shown_layer(&self, ix: u32) -> bool {
+        self.nodes[ix].layer().is_some_and(|layer| layer.open)
+            && !self.is_in_hint(ix)
+            && !self.is_leaving(ix)
+    }
+
+    // What changes it without anyone asking.
+
+    /// If what has the focus was removed or can't have it any longer, nothing has it.
+    pub(super) fn check_focus(&mut self) {
+        let Some(id) = self.input.focus.first() else {
+            return;
+        };
+        let modal = self.front_modal();
+        let found = self.there(id).filter(|&ix| {
+            // Layers can have it when nothing in them can.
+            let wants = self.nodes[ix].is_layer() || self.wants_keys(ix);
+            wants && self.is_reachable(ix, modal)
+        });
+        let Some(ix) = found else {
+            if let Some(ix) = self.there(id).filter(|&ix| self.is_reachable(ix, None)) {
+                // Only layers are in the way. When they are gone, it gets the focus back.
+                for at in 0..self.layers.len() {
+                    let layer = self.layers[at];
+                    if modal.is_some_and(|modal| at <= modal)
+                        && self.is_modal(layer)
+                        && !self.contains(layer, ix)
+                    {
+                        self.note_entering(layer, Some(id));
+                    }
+                }
+            }
+            self.note_place();
+            return self.give_focus(None, false);
+        };
+        self.input.focus.place = None;
+        let mut old = self.input.focus.chain.iter();
+        let mut same = true;
+        for at in self.chain(ix) {
+            same &= old.next() == Some(&self.nodes.id(at))
+                && self.nodes[at].is(Interaction::Focused);
+        }
+        if !same || old.next().is_some() {
+            // It was moved to another place.
+            self.give_focus(Some(ix), self.input.focus.visible);
+        }
+    }
+
+    /// After layout: layers that are new take the focus, those that are gone give it back, and new views with
+    /// `autofocus` get it.
+    pub(super) fn settle_focus(&mut self) {
+        self.check_focus();
+        let wanted = std::mem::take(&mut self.input.focus.wanted);
+        if !(self.layers.is_empty() && self.input.focus.known.is_empty()) {
+            self.settle_layers(&wanted);
+        } else if !wanted.is_empty() {
+            self.focus_wanted(self.root, &wanted, &[]);
+        }
+        if let Some(id) = self.input.focus.reveal.take()
+            && let Some(ix) = self.there(id)
+        {
+            self.reveal(ix);
+        }
+    }
+
+    fn settle_layers(&mut self, wanted: &[NodeId]) {
+        let shown: Vec<NodeId> = self.shown_layers().collect();
+        let known = std::mem::replace(&mut self.input.focus.known, shown.clone());
+        // The last one first, because the one before it may get the focus back.
+        while let Some(at) = self
+            .input
+            .focus
+            .entered
+            .iter()
+            .rposition(|entered| !shown.contains(&entered.layer))
+        {
+            let gone = self.input.focus.entered.remove(at);
+            self.leave_layer(&gone);
+        }
+        let new: Vec<u32> = shown
+            .iter()
+            .filter(|layer| !known.contains(layer))
+            .filter_map(|&layer| self.there(layer))
+            .collect();
+        if !wanted.is_empty() {
+            self.focus_wanted(self.root, wanted, &new);
+        }
+        for ix in new {
+            let has_focus = |scene: &Self| {
+                let focused = scene.focused_ix();
+                focused.is_some_and(|focused| focused == ix || scene.contains(ix, focused))
+            };
+            if has_focus(self) || self.focus_wanted(ix, wanted, &[]) {
+                continue;
+            }
+            if self.nodes[ix].layer().is_some_and(|layer| layer.modal)
+                && self.is_reachable(ix, self.front_modal())
+            {
+                let first = self.first_stop_in(ix).unwrap_or(ix);
+                self.give_focus(Some(first), self.input.by_key);
+                self.reveal_later(first);
+            }
+        }
+    }
+
+    /// Gives the focus to the first of some views that is in another one and can have it, unless it is in one of the
+    /// layers in `except`.
+    fn focus_wanted(&mut self, around: u32, wanted: &[NodeId], except: &[u32]) -> bool {
+        let candidates: Vec<u32> = wanted
+            .iter()
+            .filter_map(|&id| self.there(id))
+            .filter(|&ix| ix == around || self.contains(around, ix))
+            .filter(|&ix| !except.iter().any(|&layer| self.contains(layer, ix)))
+            .filter(|&ix| self.can_focus(ix))
+            .collect();
+        let first = match candidates[..] {
+            [] => return false,
+            [only] => Some(only),
+            _ => self.in_tree_order(around, &candidates).first().copied(),
+        };
+        let Some(ix) = first else { return false };
+        self.give_focus(Some(ix), self.input.by_key);
+        self.reveal_later(ix);
+        true
+    }
+
+    /// A layer isn't shown anymore.
+    fn leave_layer(&mut self, gone: &Entered) {
+        let inside = match (self.focused_ix(), self.nodes.find(gone.layer)) {
+            (Some(ix), Some(layer)) => self.contains(layer, ix),
+            (None, _) => true,
+            _ => false,
+        };
+        if inside
+            && let Some(ix) = gone.before.and_then(|id| self.there(id))
+            && self.can_focus(ix)
+        {
+            self.give_focus(Some(ix), self.input.by_key);
+            self.reveal_later(ix);
+        }
+    }
+}

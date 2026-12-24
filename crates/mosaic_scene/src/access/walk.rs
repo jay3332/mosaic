@@ -1,0 +1,383 @@
+//! Makes the tree.
+
+use std::rc::Rc;
+
+use mosaic_abi::{Interaction, Live, NodeKind};
+use mosaic_paint::IRect;
+
+use super::meaning::{Fact, Meaning, fact, is_named_by_texts, paragraph};
+use super::{AccessActions, AccessNode, AccessTree, around, text};
+use crate::geometry::{Geometry, Located, When};
+use crate::node::{Content, Flags, Nodes};
+use crate::place::{Place, to_px};
+use crate::{Point, Rect, Scene, Str};
+
+/// What was found out about nodes, by their indices. It stays until [`Known::forget`].
+#[derive(Default)]
+pub(super) struct Known {
+    all: Vec<Entry>,
+    /// Goes up with every tree.
+    round: u32,
+}
+
+#[derive(Default, Clone)]
+struct Entry {
+    fact: Option<Fact>,
+    /// What is written in it, if someone needed that.
+    texts: Option<Str>,
+    /// In which round it was forgotten last, plus one. Then everything around it was, too.
+    forgotten: u32,
+}
+
+impl Known {
+    /// Forgets what a node means, and what is written in the nodes around it.
+    pub fn forget(&mut self, nodes: &Nodes, ix: u32) {
+        let mark = self.round.wrapping_add(1);
+        if let Some(entry) = self.all.get_mut(ix as usize) {
+            entry.fact = None;
+        }
+        let mut at = Some(ix);
+        while let Some(ix) = at {
+            if let Some(entry) = self.all.get_mut(ix as usize) {
+                if entry.forgotten == mark {
+                    return;
+                }
+                entry.forgotten = mark;
+                entry.texts = None;
+            }
+            at = nodes.parent(ix);
+        }
+    }
+
+    fn entry(&mut self, ix: u32) -> &mut Entry {
+        let ix = ix as usize;
+        if self.all.len() <= ix {
+            self.all.resize(ix + 1, Entry::default());
+        }
+        &mut self.all[ix]
+    }
+
+    pub fn fact(&mut self, scene: &Scene, ix: u32) -> &Fact {
+        let entry = self.entry(ix);
+        entry.fact.get_or_insert_with(|| fact(scene, ix))
+    }
+
+    /// The texts in a node and the labels of its pictures, with spaces between them. What is in a layer that belongs to
+    /// it, like a tooltip, isn't its name.
+    pub fn texts(&mut self, scene: &Scene, ix: u32) -> Str {
+        if let Some(known) = &self.entry(ix).texts {
+            return known.clone();
+        }
+        let (mut first, mut more) = (Str::default(), String::new());
+        let mut work = vec![ix];
+        while let Some(at) = work.pop() {
+            let node = &scene.nodes[at];
+            if at != ix && (node.is_layer() || !is_shown(scene, at) || self.fact(scene, at).hidden) {
+                continue;
+            }
+            let part = match node.kind {
+                NodeKind::Text | NodeKind::Span => paragraph(scene, node),
+                NodeKind::Image | NodeKind::Icon => {
+                    let meaning = &self.fact(scene, at).meaning;
+                    meaning.as_ref().map_or(Str::default(), |m| m.label.clone())
+                }
+                _ => {
+                    work.extend(node.children.as_slice().iter().rev());
+                    continue;
+                }
+            };
+            if part.is_empty() {
+                continue;
+            }
+            if first.is_empty() {
+                first = part;
+            } else {
+                more.push(' ');
+                more.push_str(&part);
+            }
+        }
+        let all = if more.is_empty() {
+            first
+        } else {
+            more.insert_str(0, &first);
+            more.into()
+        };
+        self.entry(ix).texts = Some(all.clone());
+        all
+    }
+}
+
+/// Whether a node is there, as far as itself is concerned.
+pub(super) fn is_shown(scene: &Scene, ix: u32) -> bool {
+    let node = &scene.nodes[ix];
+    // Spans have no box of their own.
+    !node.has(Flags::LEAVING)
+        && (node.kind == NodeKind::Span || scene.geometry().is_shown(ix, When::Now))
+}
+
+/// What holds for the views in a view.
+#[derive(Clone, Copy)]
+struct Around {
+    /// Number of the item around them.
+    item: usize,
+    /// The label of an item around them has their texts already.
+    is_labelled: bool,
+    /// In front of it is a modal layer.
+    is_behind: bool,
+    is_in_scroll: bool,
+    live: Live,
+    /// The number of the item of a lazy container that they are, or are in, and how many of those there are.
+    row: Option<(u32, u32)>,
+    /// Where they are placed from.
+    found: Located,
+}
+
+/// Items, and what is only needed while they are made.
+pub(super) struct Made {
+    pub items: Vec<AccessNode>,
+    /// Which one in a lazy container each item is, if it is in one.
+    pub rows: Vec<Option<(u32, u32)>>,
+}
+
+/// Makes the tree of a window.
+pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
+    known.round = known.round.wrapping_add(1);
+    let window = scene.window.pixels();
+    let outside = Located {
+        place: Place::default(),
+        edges: window,
+        inner: Place::default(),
+        clip: window,
+        m: None,
+        turn: None,
+        spread: None,
+    };
+    let modal = front(scene);
+    let mut made = Made {
+        items: Vec::new(),
+        rows: Vec::new(),
+    };
+    let mut places = vec![0; scene.nodes.slots()];
+    let mut work = vec![(
+        scene.root,
+        Around {
+            item: 0,
+            is_labelled: false,
+            is_behind: modal.is_some(),
+            is_in_scroll: false,
+            live: Live::Off,
+            row: None,
+            found: outside,
+        },
+    )];
+    while let Some((ix, mut around)) = work.pop() {
+        let node = &scene.nodes[ix];
+        let is_root = ix == scene.root;
+        if !is_shown(scene, ix) {
+            continue;
+        }
+        let fact = known.fact(scene, ix);
+        if fact.hidden && !is_root {
+            continue;
+        }
+        around.live = around.live.max(fact.live);
+        let meaning = fact.meaning.clone();
+        if node.is_layer() {
+            around.found = outside;
+            around.is_labelled = false;
+            around.is_in_scroll = false;
+            around.row = None;
+            around.is_behind = modal.is_some_and(|modal| !is_in_front(scene, ix, modal));
+        }
+        let geometry = scene.geometry();
+        if node.kind != NodeKind::Span {
+            geometry.enter(&mut around.found, ix, When::Now);
+        }
+        let meaning = meaning.filter(|m| {
+            !around.is_behind && (!around.is_labelled || m.is_control)
+        });
+        if is_root || meaning.is_some() {
+            let bounds = match node.kind {
+                NodeKind::Span => span_bounds(scene, ix, &around.found),
+                _ => bounds(&geometry, &around.found, &around.found.edges),
+            };
+            let place = made.items.len();
+            let empty;
+            let m = match &meaning {
+                Some(m) => m,
+                None => {
+                    empty = Rc::new(Meaning::default());
+                    &empty
+                }
+            };
+            let mut item = item(scene, ix, m, &around, bounds);
+            let is_named = item.label.is_empty() && is_named_by_texts(m.role);
+            if is_named {
+                item.label = known.texts(scene, ix);
+            }
+            if !is_root {
+                let outer = &mut made.items[around.item];
+                outer.children.push(item.node);
+                item.parent = Some(outer.node);
+            }
+            places[ix as usize] = place as u32 + 1;
+            made.items.push(item);
+            made.rows.push(around.row.take());
+            around.item = place;
+            around.is_labelled |= is_named;
+        }
+        if node.kind == NodeKind::Span {
+            continue;
+        }
+        let list = node.children.as_slice();
+        if list.is_empty() {
+            continue;
+        }
+        if node.kind != NodeKind::Text {
+            geometry.cut(&mut around.found, ix, When::Now);
+        }
+        around.is_in_scroll |= node.kind == NodeKind::Scroll;
+        let rows = node.lazy().map(|lazy| lazy.numbers());
+        let mut next = rows.map_or(0, |(first, _)| first);
+        let from = work.len();
+        for &child in list {
+            let row = match &rows {
+                Some((_, count)) => Some((next, *count)),
+                None => around.row,
+            };
+            next += u32::from(!scene.nodes[child].has(Flags::LEAVING));
+            work.push((child, Around { row, ..around }));
+        }
+        work[from..].reverse();
+    }
+    let mut tree = AccessTree {
+        focus: scene.root(),
+        items: Vec::new(),
+        places,
+    };
+    around::number(&mut made, &tree.places);
+    around::name(scene, known, &mut made.items, &tree.places);
+    tree.items = made.items;
+    around::focus(scene, &mut tree);
+    tree
+}
+
+/// The modal layer in front, if there is one.
+pub(crate) fn front(scene: &Scene) -> Option<u32> {
+    scene
+        .layers_in_order()
+        .rev()
+        .find(|&ix| scene.nodes[ix].layer().is_some_and(|l| l.open && l.modal))
+}
+
+/// Whether a layer is `modal` itself or in front of it.
+pub(crate) fn is_in_front(scene: &Scene, ix: u32, modal: u32) -> bool {
+    scene
+        .layers_in_order()
+        .skip_while(|&at| at != modal)
+        .any(|at| at == ix)
+}
+
+fn item(scene: &Scene, ix: u32, m: &Meaning, around: &Around, bounds: Rect) -> AccessNode {
+    let node = &scene.nodes[ix];
+    let disabled = node.is(Interaction::Disabled);
+    let mut actions = if disabled {
+        AccessActions::NONE
+    } else {
+        m.actions
+    };
+    if around.is_in_scroll {
+        actions = actions.and(AccessActions::SCROLL_INTO_VIEW);
+    }
+    AccessNode {
+        node: scene.nodes.id(ix),
+        parent: None,
+        children: Vec::new(),
+        role: m.role,
+        label: m.label.clone(),
+        value: m.value.clone(),
+        hint: m.hint.clone(),
+        placeholder: m.placeholder.clone(),
+        id: m.id.clone(),
+        level: m.level,
+        checked: m.checked,
+        expanded: m.expanded,
+        selected: m.selected,
+        disabled,
+        modal: m.modal,
+        live: around.live,
+        range: m.range,
+        field: m.field,
+        bounds,
+        actions,
+        labelled_by: None,
+        described_by: None,
+        controls: None,
+        active: None,
+        position: None,
+        count: None,
+        text: m.runs.as_ref().map(|runs| {
+            let place = around.found.place;
+            let (x, y) = (place.x as f32 + place.rest_x, place.y as f32 + place.rest_y);
+            let at = match &around.found.m {
+                Some(m) => m.apply(mosaic_paint::Point::new(x, y)),
+                None => mosaic_paint::Point::new(x, y),
+            };
+            let s = scene.window.scale;
+            text::text(scene, ix, runs, Point::new(at.x / s, at.y / s))
+        }),
+    }
+}
+
+/// The part of a rectangle in the coordinates of a node that can be seen, in px of the window.
+fn bounds(geometry: &Geometry<'_>, found: &Located, edges: &IRect) -> Rect {
+    let mut r = *edges;
+    if let Some(turn) = &found.turn {
+        r = turn.bounds(&to_px(r)).outer();
+    }
+    if let Some(m) = &found.m {
+        r = m.bounds(&to_px(r)).outer();
+    }
+    let clip = &found.clip;
+    let x = |v: i32| v.clamp(clip.left, clip.right.max(clip.left)) as f32 / geometry.scale;
+    let y = |v: i32| v.clamp(clip.top, clip.bottom.max(clip.top)) as f32 / geometry.scale;
+    let (left, top) = (x(r.left), y(r.top));
+    Rect::new(left, top, x(r.right) - left, y(r.bottom) - top)
+}
+
+/// The same for the letters of a span. `found` is about the text around it.
+fn span_bounds(scene: &Scene, ix: u32, found: &Located) -> Rect {
+    let geometry = scene.geometry();
+    let nowhere = IRect::new(found.edges.left, found.edges.top, 0, 0);
+    let Some(parent) = scene.nodes.parent(ix) else {
+        return bounds(&geometry, found, &nowhere);
+    };
+    let text = &scene.nodes[parent];
+    let Content::Text(content) = &text.content else {
+        return bounds(&geometry, found, &nowhere);
+    };
+    let number = text
+        .children
+        .for_layout()
+        .iter()
+        .filter(|&&child| scene.nodes[child].kind == NodeKind::Span)
+        .position(|&child| child == ix);
+    let [top, right, _, left] = geometry.insets(&text.layout);
+    let width = text.rect().width - left - right;
+    content
+        .block
+        .settle(&mut scene.fonts.borrow_mut(), width);
+    let s = geometry.scale;
+    let start = found.place.step(left * s, top * s);
+    let paragraph = content.block.paragraph.borrow();
+    let mut all: Option<IRect> = None;
+    for (n, line) in paragraph.lines().iter().enumerate() {
+        for run in paragraph.runs(n).filter(|run| Some(run.span) == number) {
+            let (x, width) = run.ink;
+            let bottom = line.top() + line.height();
+            let part = start.edges(x * s, line.top() * s, (x + width) * s, bottom * s);
+            all = Some(all.map_or(part, |all| all.union(&part)));
+        }
+    }
+    bounds(&geometry, found, &all.unwrap_or(nowhere))
+}

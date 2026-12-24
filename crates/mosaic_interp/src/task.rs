@@ -1,0 +1,121 @@
+//! Calls of `async` functions.
+
+use std::cell::{Cell, RefCell};
+use std::fmt;
+use std::rc::Rc;
+
+use mosaic_ir::FuncId;
+
+use crate::instance::Scope;
+use crate::intrinsics::Finish;
+use crate::platform::OperationId;
+use crate::stack::Saved;
+use crate::{Closure, List, Value};
+
+/// A call of an `async` function that runs, waits, or has ended.
+pub struct Task {
+    /// The instance that it belongs to. It is cancelled with it.
+    pub(crate) owner: Option<Rc<Scope>>,
+    pub(crate) state: Cell<State>,
+    /// The result, when it is done.
+    pub(crate) value: RefCell<Value>,
+    /// The calls that it waits for, and that are its own.
+    pub(crate) calls: RefCell<Vec<Rc<Task>>>,
+    /// For how many tasks it still waits.
+    pub(crate) left: Cell<u32>,
+    pub(crate) awaiters: RefCell<Vec<Rc<Task>>>,
+    /// What it waits for outside of the program.
+    pub(crate) pending: RefCell<Option<Pending>>,
+    /// Which value register gets the result of that.
+    pub(crate) result_at: Cell<u16>,
+    /// It is one of the calls of another task.
+    pub(crate) is_awaited: Cell<bool>,
+    /// The `map_async` that it runs.
+    pub(crate) map: RefCell<Option<Rc<MapAsync>>>,
+    /// Who else wants to know the result.
+    pub(crate) told: Cell<Told>,
+    pub(crate) body: RefCell<Body>,
+}
+
+/// How far a task is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum State {
+    Running,
+    Waiting,
+    /// In the queue.
+    Ready,
+    Done,
+    Cancelled,
+}
+
+/// What goes on when a task is resumed.
+#[derive(Default)]
+pub(crate) enum Body {
+    #[default]
+    Nothing,
+    /// A frame of the stack.
+    Code(Saved),
+    /// One of the calls in `map_async` after the other: the one that it waits for, with its position.
+    Worker(Rc<MapAsync>, usize, Rc<Task>),
+    /// A `mount` that has ended: its `defer`s.
+    Defers(Saved),
+}
+
+/// What a task waits for outside of the program.
+pub(crate) enum Pending {
+    /// The number of a timer.
+    Timer(u64),
+    /// Nothing, but it goes on in a later turn.
+    Known(u64),
+    /// The next frame of the display, and when it began to wait.
+    Frame(f64),
+    /// What makes the result of its answer, and for which function.
+    Operation(OperationId, Finish, FuncId),
+}
+
+/// Who wants to know the result besides those who wait.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Told {
+    #[default]
+    Nobody,
+    /// The `async computed` with this number in its owner.
+    Load(u32),
+}
+
+/// `items.map_async(change, at_once)`
+pub(crate) struct MapAsync {
+    pub workers: RefCell<Vec<Rc<Task>>>,
+    pub items: List,
+    pub change: Rc<Closure>,
+    pub next: Cell<usize>,
+    pub results: RefCell<Vec<Value>>,
+}
+
+impl Task {
+    pub(crate) fn new(owner: Option<Rc<Scope>>) -> Rc<Self> {
+        Rc::new(Self {
+            owner,
+            state: Cell::new(State::Running),
+            value: RefCell::default(),
+            calls: RefCell::default(),
+            left: Cell::new(0),
+            awaiters: RefCell::default(),
+            pending: RefCell::default(),
+            result_at: Cell::new(0),
+            is_awaited: Cell::new(false),
+            map: RefCell::default(),
+            told: Cell::default(),
+            body: RefCell::default(),
+        })
+    }
+
+    pub(crate) fn is_done(&self) -> bool {
+        self.state.get() == State::Done
+    }
+}
+
+impl fmt::Debug for Task {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a task that is {:?}", self.state.get())
+    }
+}

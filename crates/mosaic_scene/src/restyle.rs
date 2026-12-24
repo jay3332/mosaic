@@ -184,7 +184,12 @@ impl Scene {
             self.dirty_children(ix, dirty::RULES);
         }
         let mut state = self.nodes[ix].state;
-        for _ in 0..MOST_ROUNDS {
+        // One that is leaving looks as it did. Nothing about its state is true anymore.
+        let rounds = match self.nodes[ix].has(Flags::LEAVING) {
+            true => 0,
+            false => MOST_ROUNDS,
+        };
+        for _ in 0..rounds {
             if what & dirty::MEANING != 0 {
                 what &= !dirty::MEANING;
                 state = self.update_meaning(ix);
@@ -224,6 +229,7 @@ impl Scene {
     /// Finds out what changes the state of a node, and returns that.
     fn update_meaning(&mut self, ix: u32) -> u8 {
         let (mut disabled, mut selected, mut checked, mut animated) = (false, false, false, false);
+        let (mut autofocus, mut goes) = (false, false);
         self.each_value(ix, Group::Meaning, |prop, value| match prop {
             PropId::Disabled => disabled = yes(value),
             PropId::Selected => selected = yes(value),
@@ -234,11 +240,23 @@ impl Scene {
                 animated =
                     matches!(value, Value::Motion(motion) if !matches!(**motion, Motion::Instant));
             }
+            PropId::Autofocus => autofocus = yes(value),
+            PropId::Enter | PropId::Exit | PropId::Shared => goes |= *value != Value::Unset,
             _ => {}
         });
         let node = &mut self.nodes[ix];
+        let new = !node.has(Flags::MET);
+        node.set(Flags::MET);
+        if autofocus && new {
+            crate::input::wants_focus(self, ix);
+        }
+        let node = &mut self.nodes[ix];
         node.put(Flags::OWN_DISABLED, disabled);
         node.put(Flags::ANIMATED, animated);
+        if goes != node.has(Flags::GOES) {
+            motion::goes(self, ix, goes);
+        }
+        let node = &self.nodes[ix];
         let parent = node.parent;
         let around = node.kind != NodeKind::Layer
             && parent != NIL
@@ -359,15 +377,13 @@ impl Scene {
     }
 
     /// Brings a node's layout style up to date with what the scene itself adds: room for items of a lazy container
-    /// that don't exist, sizes relative to the anchor of a layer, and views that take up less room while they come
-    /// or go.
+    /// that don't exist, and sizes relative to the anchor of a layer.
     pub(crate) fn adjust_layout(&mut self, ix: u32) {
         let node = &self.nodes[ix];
-        let room = node.extra().map_or(1.0, |extra| extra.room);
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
         let layer = node.layer().map(|layer| layer.limits);
         let base = node.base_layout().clone();
-        if room >= 1.0 && pads == (0.0, 0.0) && layer.is_none() {
+        if pads == (0.0, 0.0) && layer.is_none() {
             if self.nodes[ix]
                 .own
                 .as_ref()
@@ -392,22 +408,6 @@ impl Scene {
             // `min` ignores what isn't a number, which stands for no limit.
             style.max_width = limits.room.width.min(style.max_width);
             style.max_height = limits.room.height.min(style.max_height);
-        }
-        if room < 1.0 {
-            let along_x = matches!(
-                self.nodes.parent(ix).map(|p| self.nodes[p].kind),
-                Some(NodeKind::Row | NodeKind::Flow)
-            );
-            let node = &self.nodes[ix];
-            let natural = node.extra().and_then(|extra| extra.natural);
-            let natural = natural.unwrap_or_else(|| node.rect().size().into());
-            if along_x {
-                style.width = Extent::Px(natural.width * room.max(0.0));
-                style.min_width = f32::NAN;
-            } else {
-                style.height = Extent::Px(natural.height * room.max(0.0));
-                style.min_height = f32::NAN;
-            }
         }
         let node = &mut self.nodes[ix];
         node.own().base = Some(base);

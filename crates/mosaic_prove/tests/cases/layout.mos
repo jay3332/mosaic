@@ -1,0 +1,221 @@
+//! Boxes: what follows from sizes, gaps and padding.
+
+struct Person { name: string  photo: image? = none }
+
+/// The example of the design.
+component InviteRow {
+  property person: Person
+  property action: string = "Invite"
+  event invite()
+
+  Row(pad: space.lg, gap: space.md) {
+    Avatar(name: person.name, photo: person.photo, diameter: 40px)
+    Text(person.name, fill: true, min_width: 48px, overflow: .ellipsis)
+    Button(min_width: 44px, max_width: 160px, height: 44px, on click => invite()) { Text(action, overflow: .ellipsis) }
+  }
+
+  spec {
+    given self.width in 320px..7680px
+    assert forall v in self.children { v.left >= self.left + 16px && v.right <= self.right - 16px }  // proved
+    assert forall a, b in self.children where b.index == a.index + 1 { a.right + 12px <= b.left }  // proved
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }  // proved
+    assert forall c in self.controls { c.width >= 44px && c.height >= 44px }  // proved
+    assert forall c in self.controls { c.handles(click) }  // proved
+    assert fits(self)  // proved
+    assert self.height == 76px  // proved
+  }
+  spec {
+    // Without a limit it can be too narrow.
+    assert forall v in self.children { v.right <= self.right - 16px }  // refuted
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert forall t in self.texts { t.width >= t.natural_width }  // refuted
+    assert forall c in self.controls { c.width >= 60px }  // refuted
+    assert self.children[1].width >= 100px  // refuted
+    assert self.children[1].width >= 48px  // proved
+  }
+}
+
+/// A row whose middle takes what is left.
+component Sides {
+  Row(width: .fill, height: 50px, pad_x: 10px, gap: 5px) {
+    Box(width: 100px, height: 20px)
+    Box(fill: true, height: 20px)
+    Box(width: 60px, height: 20px)
+  }
+  spec {
+    given self.width >= 200px
+    assert self.children[1].width == self.width - 190px  // proved
+    assert self.children[2].right == self.width - 10px  // proved
+    assert forall a, b in self.children where a.index != b.index { !a.overlaps(b) }  // proved
+    assert self.children[1].width >= 20px  // refuted
+    assert self.children[1].width >= 10px  // proved
+    assert self.children[1].natural_width == 0px  // proved
+  }
+  spec {
+    // Fixed widths stay when there is less room.
+    assert forall a, b in self.children where a.index < b.index { a.right + 5px <= b.left }  // proved
+    assert self.children[2].width == 60px  // proved
+  }
+}
+
+/// Two weights.
+component Weights {
+  Row(height: 40px, align: .stretch) {
+    Box(fill: 1.0)
+    Box(fill: 3.0)
+  }
+  spec {
+    given self.width in 100px..1000px
+    assert self.children[0].width * 3.0 == self.children[1].width  // proved
+    assert self.children[1].left == self.children[0].right  // proved
+    assert self.children[0].width <= 250px  // proved
+    assert self.children[0].width <= 240px  // refuted
+    assert forall v in self.children { v.height == 40px }  // proved
+  }
+}
+
+/// A column with a size in percent and one that stretches.
+component Parts {
+  Column(pad: 8px, gap: 4px) {
+    Box(width: 50%, height: 30px)
+    Box(height: 30px, max_width: 300px)
+    Box(width: 200px, height: 30px, align_self: .end)
+  }
+  spec {
+    given self.width in 240px..2000px
+    assert self.children[0].width * 2.0 == self.width - 16px  // proved
+    assert self.children[1].width <= 300px  // proved
+    assert self.children[1].width == 300px  // refuted
+    assert self.children[2].right == self.width - 8px  // proved
+    assert self.height == 114px  // proved
+    assert forall v in self.descendants { v.inside(self) }  // proved
+  }
+}
+
+/// Things at the end, in the middle and spread out.
+component Placed {
+  Column {
+    Row(justify: .end, height: 20px) { Box(width: 50px, height: 20px) }
+    Row(justify: .between, height: 20px) {
+      Box(width: 50px, height: 20px)
+      Box(width: 50px, height: 20px)
+    }
+    Row(justify: .center, align: .end, height: 20px) { Box(width: 50px, height: 10px) }
+  }
+  spec {
+    given self.width in 200px..1000px
+    assert self.children[0].children[0].right == self.width  // proved
+    assert self.children[1].children[1].right == self.width  // proved
+    assert self.children[1].children[1].left - self.children[1].children[0].right >= 100px  // proved
+    assert self.children[2].children[0].left * 2.0 == self.width - 50px  // proved
+    assert self.children[2].children[0].top == 50px  // proved
+  }
+}
+
+/// A row in a row of its own size.
+component Nested {
+  Box(align: .center) {
+    Row(gap: 6px, pad: 3px) {
+      Box(width: 10px, height: 10px)
+      Box(width: 20px, height: 30px)
+    }
+  }
+  spec {
+    given self.width in 50px..1000px
+    assert self.children[0].width == 42px  // proved
+    assert self.children[0].height == 36px  // proved
+    assert self.children[0].left * 2.0 == self.width - 42px  // proved
+  }
+}
+
+/// A grid whose number of columns depends on the width.
+component Cards {
+  Grid(columns: .fit(min: 200px), gap: 10px, pad: 10px) {
+    Box(height: 50px)
+    Box(height: 70px)
+    Box(height: 30px)
+  }
+  spec {
+    given self.width in 220px..2000px
+    assert forall v in self.children { v.width >= 200px }  // proved
+    assert forall v in self.children { v.right <= self.width - 10px }  // proved
+    assert forall a, b in self.children where a.index != b.index { !a.overlaps(b) }  // proved
+  }
+}
+
+component TwoColumns {
+  Grid(columns: 2, gap: 10px) {
+    Box(height: 50px)
+    Box(height: 70px)
+    Box(height: 30px)
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert self.children[0].width == self.children[1].width  // proved
+    assert self.children[2].top == 80px  // proved
+    assert self.children[1].left == self.children[0].right + 10px  // proved
+    assert self.children[0].width >= 46px  // refuted
+  }
+}
+
+/// Lines of things that fit.
+component Wrapping {
+  Flow(gap: 8px) {
+    Box(width: 100px, height: 20px)
+    Box(width: 150px, height: 20px)
+    Box(width: 80px, height: 20px)
+  }
+  spec {
+    given self.width in 150px..1000px
+    assert forall v in self.children { v.right <= self.width }  // proved
+    assert forall a, b in self.children where a.index != b.index { !a.overlaps(b) }  // proved
+    assert self.height <= 76px  // proved
+    assert self.height <= 48px  // refuted
+  }
+}
+
+/// A picture that keeps its shape.
+component Cover {
+  property art: image
+  Column {
+    Image(art, label: "Cover", width: .fill, aspect: 2.0)
+    Box(height: 10px)
+  }
+  spec {
+    given self.width in 100px..1000px
+    assert self.children[0].height * 2.0 == self.width  // proved
+    assert self.height <= 510px  // proved
+  }
+}
+
+/// A row of its own width that doesn't fit into narrow windows.
+component Broad {
+  Row(gap: 10px) {
+    Box(min_width: 300px, height: 20px)
+    Box(min_width: 300px, height: 20px)
+  }
+  spec {
+    given self.width >= 320px
+    assert fits(self)  // refuted
+  }
+  spec {
+    given self.width >= 610px
+    assert fits(self)  // proved
+  }
+}
+
+/// Something in front of the rest at a fixed place.
+component Badge {
+  Box(width: 40px, height: 40px) {
+    Box(size: 10px, align_self: .top_end, offset_x: 3px, offset_y: -3px)
+    Box(size: 10px, align_self: .bottom_start)
+  }
+  spec {
+    assert self.children[0].inside(self)  // refuted
+    assert self.children[1].inside(self)  // proved
+    assert !self.children[0].overlaps(self.children[1])  // proved
+    assert self.children[0].left == 33px  // proved
+  }
+}

@@ -1,0 +1,99 @@
+//! Texts: whatever they say and whatever the font is.
+
+component Title {
+  property title: string
+  Column(pad: 16px) {
+    Text(title, font: font.title)
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert fits(self)  // proved
+    // One word can be wider than the window.
+    assert self.children[0].width >= self.children[0].natural_width  // refuted
+    assert self.children[0].left == 16px  // proved
+    assert self.height >= 68px  // proved
+    assert self.height == 68px  // refuted
+  }
+}
+
+component OneLine {
+  property title: string
+  Row(gap: 8px, pad: 8px) {
+    Box(size: 24px)
+    Text(title, fill: true, overflow: .ellipsis)
+  }
+  spec {
+    given self.width in 48px..2000px
+    assert fits(self)  // proved
+    assert self.height == 40px  // proved
+    assert self.children[1].width == self.width - 48px  // proved
+    assert self.children[1].width >= self.children[1].natural_width  // refuted
+  }
+}
+
+component Cut {
+  property title: string
+  Row { Text(title, overflow: .clip) }
+  spec {
+    given self.width >= 300px
+    assert fits(self)  // refuted
+  }
+}
+
+/// At most three lines.
+component Summary {
+  property text: string
+  Column {
+    Text(text, overflow: .ellipsis, max_lines: 3)
+    Box(height: 1px)
+  }
+  spec {
+    given self.width in 200px..800px
+    assert self.height <= 73px  // proved
+    assert self.height <= 72px  // refuted
+    assert self.children[1].top >= 24px  // proved
+  }
+}
+
+/// The same string in the same font is as wide.
+component Twice {
+  property name: string
+  Column(align: .start) {
+    Text(name, overflow: .ellipsis)
+    Text(name, overflow: .ellipsis)
+    Text(name, overflow: .ellipsis, font: font.title)
+  }
+  spec {
+    given self.width in 100px..1000px
+    assert self.children[0].width == self.children[1].width  // proved
+    assert self.children[0].width == self.children[2].width  // refuted
+    assert self.children[0].natural_width == self.children[1].natural_width  // proved
+  }
+}
+
+/// Two texts share a row.
+component Pair {
+  property left: string
+  property right: string
+  Row(gap: 10px, justify: .between) {
+    Text(left, overflow: .ellipsis)
+    Text(right, overflow: .ellipsis)
+  }
+  spec {
+    given self.width in 100px..1000px
+    assert self.children[0].right + 10px <= self.children[1].left  // proved
+    assert self.children[1].right <= self.width  // proved
+    assert self.children[1].right == self.width  // proved
+    // Not if both are long.
+    assert self.children[0].width == self.children[0].natural_width  // refuted
+  }
+}
+
+/// A label that is always the same can still be wide in some font.
+component Constant {
+  Row(width: 100px) { Text("OK", overflow: .clip) }
+  spec {
+    assert self.texts[0].width >= self.texts[0].natural_width  // refuted
+    assert self.texts[0].width <= 100px  // proved
+  }
+}

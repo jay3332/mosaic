@@ -8,6 +8,7 @@ use mosaic_paint::IRect;
 use mosaic_text::FontDb;
 
 use crate::damage::Damage;
+use crate::edit::EditState;
 use crate::geometry::{Geometry, Old, When};
 use crate::glyphs::{Glyphs, QuickMap};
 use crate::input::InputState;
@@ -16,7 +17,9 @@ use crate::node::{Content, Flags, NIL, Nodes, bit, dirty};
 use crate::picture::Pictures;
 use crate::sheet::{Sheets, StyleId};
 use crate::theme::Theme;
-use crate::{Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, Value, access};
+use crate::{
+    Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, System, Value, access,
+};
 
 /// The window a scene is in.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -50,6 +53,7 @@ pub struct Scene {
     pub(crate) themes: Vec<Theme>,
     pub(crate) reduced_motion: bool,
     pub(crate) rtl: bool,
+    pub(crate) system: System,
     /// Fills the window behind everything, as `0xRRGGBBAA`.
     pub(crate) backdrop: u32,
     /// In a cell because text is measured while layout reads the tree.
@@ -91,7 +95,7 @@ pub struct Scene {
     pub(crate) asks: Vec<Ask>,
 
     pub(crate) input: InputState,
-    #[allow(dead_code, reason = "`motion.rs` has no state yet")]
+    pub(crate) edit: EditState,
     pub(crate) motion: MotionState,
     pub(crate) access: access::AccessState,
 
@@ -118,6 +122,7 @@ impl Scene {
             themes: vec![Theme::default()],
             reduced_motion: false,
             rtl: false,
+            system: System::default(),
             backdrop: 0xffff_ffff,
             fonts: RefCell::new(fonts),
             pictures: Pictures::default(),
@@ -145,6 +150,7 @@ impl Scene {
             raised: Vec::new(),
             asks: Vec::new(),
             input: InputState::default(),
+            edit: EditState::default(),
             motion: MotionState::default(),
             access: access::AccessState::default(),
             work: Vec::new(),
@@ -178,6 +184,7 @@ impl Scene {
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if std::mem::replace(&mut self.reduced_motion, reduced) != reduced {
             self.dirty_stacks(|_, asks| if asks.reduced_motion { dirty::RULES } else { 0 });
+            crate::motion::reduced(self);
         }
     }
 
@@ -187,6 +194,7 @@ impl Scene {
             return;
         }
         self.window_changed = true;
+        access::moved(self);
         self.damage.all();
         self.fonts_changed();
         for at in 0..self.scrolls.len() {
@@ -196,6 +204,11 @@ impl Scene {
             }
         }
         self.recount();
+    }
+
+    /// The kind of system the program runs on. Shortcuts and handles of selected text go by it.
+    pub fn set_system(&mut self, system: System) {
+        self.system = system;
     }
 
     /// How far nodes paint beyond their boxes has to be found out again.
@@ -302,7 +315,10 @@ impl Scene {
         if same {
             let list = self.nodes.children(parent);
             let at = position(list, child);
-            let next = at.and_then(|at| list.get(at + 1)).copied();
+            // Those that are leaving don't count.
+            let after = at.and_then(|at| list.get(at + 1..)).unwrap_or(&[]);
+            let next = after.iter().find(|&&ix| !self.nodes[ix].has(Flags::LEAVING));
+            let next = next.copied();
             if next == before {
                 return;
             }
@@ -344,6 +360,8 @@ impl Scene {
 
     /// Notes that a node got or lost children, or their order changed.
     pub(crate) fn children_changed(&mut self, ix: u32) {
+        access::changed(self, ix);
+        self.note_reorder(ix, 0.0);
         let node = &mut self.nodes[ix];
         if node.has(Flags::HAS_LEAVING) {
             node.set(Flags::LIST_CHANGED);
@@ -374,7 +392,12 @@ impl Scene {
         let Some(ix) = self.nodes.find(node) else {
             return;
         };
-        if ix != self.root && !crate::motion::leave(self, ix) {
+        if ix == self.root {
+            return;
+        }
+        if crate::motion::leave(self, ix) {
+            access::changed(self, ix);
+        } else {
             self.remove_now(ix);
         }
     }
@@ -417,7 +440,7 @@ impl Scene {
         nodes.walk(ix, &mut work, |nodes, ix| {
             let node = &mut nodes[ix];
             node.set(Flags::ATTACHED.and(Flags::FRESH));
-            node.clear(Flags::STYLE_QUEUED);
+            node.clear(Flags::STYLE_QUEUED.and(Flags::SILENT));
             // Nothing that layout knew about it helps in the new place.
             node.cache = NodeCache::default();
             node.shown = Rect::default();
@@ -447,7 +470,6 @@ impl Scene {
         for ix in special {
             self.list(ix);
         }
-        access::changed(self, ix);
     }
 
     /// Everything inside `ix` is about to leave the window.
@@ -477,17 +499,15 @@ impl Scene {
                     .and(Flags::LISTED)
                     .and(Flags::RESIZED),
             );
-            if node.state != 0
-                || node.any(Flags::ANIMATED.and(Flags::LEAVING))
-                || node.kind == NodeKind::TextInput
-                || crate::motion::is_moving(self, ix)
-            {
+            if node.state != 0 || node.kind == NodeKind::TextInput || self.edit.watches(ix) {
                 crate::input::detached(self, ix);
+                crate::edit::detached(self, ix);
+            }
+            if crate::motion::has_motion(self, ix) {
                 crate::motion::detached(self, ix);
             }
         }
         self.work = work;
-        access::removed(self, ix);
     }
 
     /// Puts a node with something special into the lists for that. Nodes that have it no longer are taken out by
@@ -557,6 +577,7 @@ impl Scene {
             .retain(|&ix| nodes[ix].has(Flags::PAINT_QUEUED));
         self.redraw.retain(|&ix| nodes[ix].has(Flags::REDRAW));
         self.resized.retain(|&ix| nodes[ix].has(Flags::RESIZED));
+        self.motion.sweep(nodes);
         self.lists_stale = false;
         self.nodes.recycle();
     }
@@ -578,6 +599,10 @@ impl Scene {
     pub(crate) fn mark_paint(&mut self, ix: u32, why: Flags) {
         let node = &mut self.nodes[ix];
         node.set(why);
+        if why.0 & Flags::MOVED.and(Flags::SCROLLED).0 != 0 || node.kind == NodeKind::TextInput {
+            // Text moves inside of its field, too.
+            self.access.stale = true;
+        }
         if node.has(Flags::ATTACHED) && !node.has(Flags::PAINT_QUEUED) {
             node.set(Flags::PAINT_QUEUED);
             self.repaint.push(ix);
@@ -648,6 +673,7 @@ impl Scene {
             return;
         }
         node.state ^= bit(what);
+        self.access.stale |= what == Interaction::Focused;
         let ring = what == Interaction::FocusVisible && node.inherited.focus_ring & 0xff != 0;
         let asks = self.sheets.stacks[node.stack as usize].asks.state;
         if asks & bit(what) != 0 {

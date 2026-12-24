@@ -66,7 +66,7 @@ pub struct Modifiers {
 }
 
 /// What is pointing. Numbered as in the standard library.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum PointerKind {
     /// Mouse or trackpad.
@@ -76,6 +76,19 @@ pub enum PointerKind {
     Touch,
     /// A pen.
     Pen,
+}
+
+/// The kind of system a program runs on, for what people expect to be different: shortcuts, how far a word goes, and the
+/// handles of selected text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum System {
+    /// macOS, iOS and their relatives.
+    Apple,
+    /// Windows.
+    Windows,
+    /// Linux, Android and everything else.
+    #[default]
+    Other,
 }
 
 /// A button. Numbered as in the standard library.
@@ -142,6 +155,9 @@ pub enum Input {
         /// Start and end of the selection or caret.
         selection: Option<(u32, u32)>,
     },
+    /// An input method selects a part of the text it was given with [`TextInputState`], in characters: where the selection
+    /// starts, and where the caret is. [`Input::Text`] then takes the place of that part.
+    Select(u32, u32),
     /// The window gained or lost the keyboard.
     WindowFocus(bool),
     /// The size of the window or how many device pixels a px has changed.
@@ -153,6 +169,8 @@ pub enum Input {
         /// Parts covered by the system: top, right, bottom, left.
         insets: [f32; 4],
     },
+    /// Something that can be dropped is dragged over the window, here, or no longer. [`Input::Drop`] ends this too.
+    DragOver(Option<Point>),
     /// Things were dropped.
     Drop {
         /// Where.
@@ -379,7 +397,7 @@ pub enum Ask {
 }
 
 /// Where and what is being typed.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextInputState {
     /// Place of the caret in the window.
     pub caret: (Point, Size),
@@ -387,4 +405,9 @@ pub struct TextInputState {
     pub kind: mosaic_abi::InputKind,
     /// Lines are allowed.
     pub multiline: bool,
+    /// The text in the field, without what is being composed. Phones correct and complete words with it. Empty if the
+    /// field hides its characters.
+    pub text: Str,
+    /// Where in it the selection starts, and where the caret is, in characters.
+    pub selection: (u32, u32),
 }

@@ -1,0 +1,203 @@
+//! What stops a program.
+
+use std::fmt;
+
+use mosaic_base::Span;
+use mosaic_ir::const_intrinsics::Stop;
+
+/// Why a program stopped, or a test failed. The names are those of appendix E of the specification.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Code {
+    /// The result of integer arithmetic doesn't fit its type.
+    IntOverflow,
+    /// An integer was divided by zero.
+    IntDivideByZero,
+    /// A shift by a negative number of bits or by too many.
+    IntShift,
+    /// Rounding gave a number that isn't an `int`.
+    FloatToInt,
+    /// `fixed` with a number of decimals below 0 or above 100.
+    FloatDigits,
+    /// A position that the list doesn't have.
+    ListIndex,
+    /// A collection or text with more than 2³¹ - 1 items.
+    ListTooLong,
+    /// `panic`
+    Panic,
+    /// Too many calls inside each other.
+    TooDeep,
+    /// The program uses more memory than it may.
+    OutOfMemory,
+    /// A turn or frame that never ends.
+    TurnEndless,
+    /// Two lists in a call of `over` have different counts.
+    KernelCounts,
+    /// Service implementations need each other to be made.
+    ServiceCycle,
+    /// Foreign code called a function value when it couldn't.
+    ExternCallback,
+    /// Something that can't be given to a foreign function.
+    ExternArgument,
+    /// A closed handle was given to a foreign function.
+    ExternClosed,
+    /// Foreign code gave a value of another type.
+    ExternResult,
+    /// A foreign function failed.
+    ExternFailed,
+    /// `expect` of something false.
+    TestExpect,
+    /// A view that a test looks for isn't there, or there is more than one.
+    TestNotFound,
+    /// A view that a test uses is gone or can't be reached.
+    TestGone,
+    /// A test waits for something that never happens.
+    TestWaits,
+    /// A test calls something outside.
+    TestOutside,
+    /// Whoever runs the program stopped it: it took too many steps, or isn't wanted any more. Not part of the language.
+    Interrupted,
+    /// The program isn't what the checker makes, or uses something that the interpreter can't do. Not part of the language.
+    Unsupported,
+}
+
+impl Code {
+    /// The code as shown to people: `int.overflow`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::IntOverflow => "int.overflow",
+            Self::IntDivideByZero => "int.divide_by_zero",
+            Self::IntShift => "int.shift",
+            Self::FloatToInt => "float.to_int",
+            Self::FloatDigits => "float.digits",
+            Self::ListIndex => "list.index",
+            Self::ListTooLong => "list.too_long",
+            Self::Panic => "program.panic",
+            Self::TooDeep => "program.too_deep",
+            Self::OutOfMemory => "program.out_of_memory",
+            Self::TurnEndless => "turn.endless",
+            Self::KernelCounts => "kernel.counts",
+            Self::ServiceCycle => "service.cycle",
+            Self::ExternCallback => "extern.callback",
+            Self::ExternArgument => "extern.argument",
+            Self::ExternClosed => "extern.closed",
+            Self::ExternResult => "extern.result",
+            Self::ExternFailed => "extern.failed",
+            Self::TestExpect => "test.expect",
+            Self::TestNotFound => "test.not_found",
+            Self::TestGone => "test.gone",
+            Self::TestWaits => "test.waits",
+            Self::TestOutside => "test.outside",
+            Self::Interrupted => "program.interrupted",
+            Self::Unsupported => "program.unsupported",
+        }
+    }
+}
+
+/// A stop of the program: nothing of it runs afterwards.
+///
+/// Library functions make one with [`Trap::new`]. Who calls them adds the place in the source, and the runtime the turn.
+#[derive(Clone, PartialEq)]
+pub struct Trap(Box<Details>);
+
+#[derive(Clone, PartialEq)]
+struct Details {
+    code: Code,
+    message: String,
+    span: Option<Span>,
+    turn: Option<String>,
+}
+
+impl Trap {
+    /// A stop without a place.
+    #[cold]
+    pub fn new(code: Code, message: impl Into<String>) -> Self {
+        Self(Box::new(Details {
+            code,
+            message: message.into(),
+            span: None,
+            turn: None,
+        }))
+    }
+
+    /// A stop by arithmetic.
+    #[cold]
+    pub fn arithmetic(stop: Stop) -> Self {
+        let code = match stop {
+            Stop::Overflow => Code::IntOverflow,
+            Stop::DivisionByZero => Code::IntDivideByZero,
+            Stop::ShiftAmount => Code::IntShift,
+        };
+        Self::new(code, stop.message())
+    }
+
+    /// `index` isn't a position in a list of `count` items.
+    #[cold]
+    pub fn index(index: i64, count: usize) -> Self {
+        let items = if count == 1 { "item" } else { "items" };
+        Self::new(
+            Code::ListIndex,
+            format!("position {index} is outside of a list with {count} {items}"),
+        )
+    }
+
+    /// Why.
+    pub fn code(&self) -> Code {
+        self.0.code
+    }
+
+    /// For people.
+    pub fn message(&self) -> &str {
+        &self.0.message
+    }
+
+    /// Where, if known.
+    pub fn span(&self) -> Option<Span> {
+        self.0.span
+    }
+
+    /// The cause of the turn in which it happened, such as `click`.
+    pub fn turn(&self) -> Option<&str> {
+        self.0.turn.as_deref()
+    }
+
+    /// Says where it happened, unless something further inside has said so.
+    #[must_use]
+    pub fn at(mut self, span: Span) -> Self {
+        self.0.span.get_or_insert(span);
+        self
+    }
+
+    /// Says in which turn it happened, unless that is known.
+    #[must_use]
+    pub fn in_turn(mut self, cause: impl FnOnce() -> String) -> Self {
+        self.0.turn.get_or_insert_with(cause);
+        self
+    }
+}
+
+impl From<Stop> for Trap {
+    fn from(stop: Stop) -> Self {
+        Self::arithmetic(stop)
+    }
+}
+
+impl fmt::Display for Trap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.0.code.name(), self.0.message)
+    }
+}
+
+impl fmt::Debug for Trap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)?;
+        if let Some(span) = self.0.span {
+            write!(f, " at {span:?}")?;
+        }
+        if let Some(turn) = &self.0.turn {
+            write!(f, " in {turn}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Trap {}

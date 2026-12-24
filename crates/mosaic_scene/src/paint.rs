@@ -106,6 +106,7 @@ impl Scene {
         for ix in layers {
             walk.layer(ix, window);
         }
+        edit::paint_handles(&self.edit, painter, clip);
         painter.restore();
     }
 }
@@ -208,6 +209,7 @@ impl Walk<'_> {
             end.turn = true;
         }
         let shape = geometry.shape(look, edges);
+        let folds = node.folds();
         if look.backdrop_blur > 0.0 {
             // While a view fades in, what is behind it gets blurred gradually too.
             let sigma = look.backdrop_blur * geometry.scale * pose.opacity;
@@ -230,7 +232,11 @@ impl Walk<'_> {
             end.group = true;
         }
         self.look(node, look, &shape, edges);
-        let paints_outside = matches!(node.content, Content::Text(_) | Content::Canvas(_));
+        let paints_outside = match &node.content {
+            Content::Text(_) | Content::Canvas(_) => true,
+            Content::Image(_) | Content::Icon(_) | Content::Input(_) => folds,
+            _ => false,
+        };
         if node.clips() && (paints_outside || !node.children.as_slice().is_empty()) {
             let [top, right, bottom, left] = geometry.borders(&node.layout);
             let inner = shape.inset(top, right, bottom, left);
@@ -240,7 +246,12 @@ impl Walk<'_> {
             self.clip = self.clip.intersect(&inside);
             end.clipped = true;
         }
-        self.content(node, place, &shape);
+        if folds {
+            let (_, edges) = geometry.step(from, node.full_rect(geometry.rtl), pose.offset);
+            self.content(node, place, &geometry.shape(look, edges), edges);
+        } else {
+            self.content(node, place, &shape, edges);
+        }
         self.children(ix, node, place, end);
     }
 
@@ -264,10 +275,10 @@ impl Walk<'_> {
     }
 
     /// Paints what only some kinds of nodes have.
-    fn content(&mut self, node: &Node, place: Place, shape: &RRect) {
+    fn content(&mut self, node: &Node, place: Place, shape: &RRect, edges: IRect) {
         match &node.content {
             Content::Text(text) => self.text(node, text, place),
-            Content::Input(input) => edit::paint(self, node, input, place),
+            Content::Input(input) => edit::paint(self, node, input, place, edges),
             Content::Image(image) => self.image(node, *image, shape),
             Content::Icon(icon) => self.icon(node, icon, place),
             Content::Canvas(drawing) => {
@@ -288,12 +299,13 @@ impl Walk<'_> {
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
         let s = self.geometry.scale;
-        let [top, right, bottom, left] = self.geometry.insets(&node.layout);
-        let rect = node.rect();
+        let [top, right, bottom, mut left] = self.geometry.insets(&node.layout);
+        let rect = node.full_rect(self.geometry.rtl);
         let (width, height) = (
             (rect.width - left - right).max(0.0),
             (rect.height - top - bottom).max(0.0),
         );
+        left += rect.x - node.rect().x;
         (
             place.step(left * s, top * s),
             place.edges(left * s, top * s, (left + width) * s, (top + height) * s),
@@ -328,6 +340,9 @@ impl Walk<'_> {
             }
         };
         let cut = (text.overflow == Overflow::Clip).then_some(inside);
+        if text.selected.0 < text.selected.1 {
+            edit::paint_selected(self, node, text, at, cut);
+        }
         self.block(&text.block, node, at, cut, ink);
     }
 
@@ -342,7 +357,8 @@ impl Walk<'_> {
     ) {
         let s = self.geometry.scale;
         let [_, right, _, left] = self.geometry.insets(&node.layout);
-        block.settle(self.fonts, node.rect().width - left - right);
+        let width = node.full_rect(self.geometry.rtl).width;
+        block.settle(self.fonts, width - left - right);
         let limits = cut.unwrap_or_else(|| {
             let [left, top, right, bottom] = block.extent().map(|v| v * s);
             at.edges(left, top, right, bottom)
@@ -500,7 +516,11 @@ fn paints_once(node: &Node) -> bool {
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
         Content::Image(_) | Content::Icon(_) => 1,
-        Content::Text(text) if text.underline || text.strikethrough => 2,
+        Content::Text(text)
+            if text.underline || text.strikethrough || text.selected.0 < text.selected.1 =>
+        {
+            2
+        }
         Content::Text(_) if node.children.as_slice().is_empty() => 1,
         _ => 2,
     };

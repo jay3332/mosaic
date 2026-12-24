@@ -1,0 +1,400 @@
+//! Everything that scrolls: wheels, fingers, keys, and views that have to be seen.
+
+use mosaic_abi::{Axis, EventId, NodeKind};
+use mosaic_layout::Rect;
+use mosaic_paint::Rect as PxRect;
+
+use super::hit::Path;
+use super::{minus, plus};
+use crate::geometry::When;
+use crate::{
+    EventData, Host, Key, Modifiers, NamedKey, NodeId, Point, Scene, edit, motion,
+};
+
+/// How far an arrow key scrolls, in px.
+const LINE: f32 = 40.0;
+
+/// A scroll that can move by less than this is at its end.
+const LEAST: f32 = 0.5;
+
+/// How much of a movement beyond the end can be seen at first. The further, the less.
+const GIVES: f32 = 0.55;
+
+/// How far a scroll is pulled when a finger is this far beyond its end.
+fn pull_for(beyond: f32, view: f32) -> f32 {
+    if view <= 0.0 {
+        return 0.0;
+    }
+    let part = 1.0 - 1.0 / (beyond.abs() * GIVES / view + 1.0);
+    part * view * beyond.signum()
+}
+
+/// The other way round.
+fn beyond_for(pull: f32, view: f32) -> f32 {
+    if view <= 0.0 {
+        return 0.0;
+    }
+    let part = (pull.abs() / view).min(0.99);
+    (1.0 / (1.0 - part) - 1.0) * view / GIVES * pull.signum()
+}
+
+/// Only the part of a movement along the axis along which it is longer.
+fn along(by: Point) -> Point {
+    match by.x.abs() > by.y.abs() {
+        true => Point::new(by.x, 0.0),
+        false => Point::new(0.0, by.y),
+    }
+}
+
+impl Scene {
+    pub(super) fn wheel(
+        &mut self,
+        position: Point,
+        delta: Point,
+        precise: bool,
+        modifiers: Modifiers,
+        host: &mut dyn Host,
+    ) -> bool {
+        self.input.pointer = position;
+        if let Some(at) = &mut self.input.hover.at {
+            *at = position;
+        }
+        let path = self.path_at(position);
+        let off = self.is_path_off(&path);
+        let mut by = delta;
+        if modifiers.shift && !precise && by.x == 0.0 {
+            // Such a wheel has only one direction. This is how people scroll sideways with it.
+            by = Point::new(if self.rtl { -by.y } else { by.y }, 0.0);
+        }
+        for &id in path.chain() {
+            let Some(ix) = self.there(id) else { continue };
+            if !off && self.nodes[ix].listens(EventId::Wheel) {
+                let data = EventData::Wheel {
+                    delta: self.movement(Point::default(), delta),
+                    modifiers,
+                };
+                host.event(self, id, EventId::Wheel, &data);
+                return true;
+            }
+            if self.is_text_input(ix) && edit::scroll_by(self, ix, by) {
+                return true;
+            }
+            if self.nodes[ix].scroll().is_none() {
+                continue;
+            }
+            if precise {
+                if self.can_scroll(ix, along(by)) {
+                    motion::push(self, ix, by);
+                    return true;
+                }
+            } else if self.can_go_on(ix, along(by)) {
+                self.glide_by(ix, by);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether a view is a `Scroll` that can move in this direction from where it is.
+    pub(super) fn can_scroll(&self, ix: u32, by: Point) -> bool {
+        let from = self.nodes[ix].scroll().map(|scroll| scroll.offset);
+        from.is_some_and(|from| self.can_scroll_from(ix, from, by))
+    }
+
+    /// The same from where it will be when it doesn't move anymore.
+    fn can_go_on(&self, ix: u32, by: Point) -> bool {
+        self.can_scroll_from(ix, motion::aim(self, ix), by)
+    }
+
+    fn can_scroll_from(&self, ix: u32, from: Point, by: Point) -> bool {
+        let Some(scroll) = self.nodes[ix].scroll() else {
+            return false;
+        };
+        let step = |by: f32| if by == 0.0 { 0.0 } else { by.signum() * LEAST };
+        let least = Point::new(from.x + step(by.x), from.y + step(by.y));
+        by != Point::default() && scroll.clamped(least, self.rtl) == least
+    }
+
+    fn glide_by(&mut self, ix: u32, by: Point) {
+        self.glide_to(ix, plus(motion::aim(self, ix), by));
+    }
+
+    fn glide_to(&mut self, ix: u32, to: Point) {
+        let rtl = self.rtl;
+        let to = self.nodes[ix].scroll().map(|scroll| scroll.clamped(to, rtl));
+        if let Some(to) = to.filter(|&to| to != motion::aim(self, ix)) {
+            motion::glide(self, ix, to);
+        }
+    }
+
+    // Fingers.
+
+    /// Stops what moves under a finger. True if something did visibly.
+    pub(super) fn hold_scrolls(&mut self, path: &Path) -> bool {
+        let mut moved = false;
+        for &id in &path.all {
+            if let Some(ix) = self.there(id)
+                && self.nodes[ix].scroll().is_some()
+            {
+                moved |= motion::hold(self, ix);
+            }
+        }
+        moved
+    }
+
+    /// Scrolls by a distance, and pulls the scroll beyond its end by some of what is left of that. The result is what is
+    /// left.
+    pub(super) fn scroll_with_finger(&mut self, ix: u32, by: Point) -> Point {
+        let rtl = self.rtl;
+        let Some(scroll) = self.nodes[ix].scroll() else {
+            return Point::default();
+        };
+        let (view, content) = (scroll.viewport, scroll.content);
+        let want = plus(scroll.offset, by);
+        let to = scroll.clamped(want, rtl);
+        let mut beyond = minus(want, to);
+        if content.width <= view.width {
+            beyond.x = 0.0;
+        }
+        if content.height <= view.height {
+            beyond.y = 0.0;
+        }
+        self.set_offset(ix, to);
+        if !self.reduced_motion {
+            let pull = Point {
+                x: pull_for(beyond.x, view.width),
+                y: pull_for(beyond.y, view.height),
+            };
+            self.set_pull(ix, pull);
+        }
+        beyond
+    }
+
+    /// How far a finger would be beyond the end of a scroll that is pulled as far as this one.
+    pub(super) fn pulled_beyond(&self, ix: u32) -> Point {
+        self.nodes[ix].scroll().map_or(Point::default(), |scroll| {
+            let (pull, view) = (scroll.pull, scroll.viewport);
+            Point {
+                x: beyond_for(pull.x, view.width),
+                y: beyond_for(pull.y, view.height),
+            }
+        })
+    }
+
+    /// The last finger has let go. `velocity` is that of the offset.
+    pub(super) fn let_scroll_go(&mut self, ix: u32, velocity: Point) {
+        let Some(scroll) = self.nodes[ix].scroll() else {
+            return;
+        };
+        let side = |v: f32, view: f32, content: f32| if content > view { v } else { 0.0 };
+        let velocity = Point {
+            x: side(velocity.x, scroll.viewport.width, scroll.content.width),
+            y: side(velocity.y, scroll.viewport.height, scroll.content.height),
+        };
+        motion::fling(self, ix, velocity);
+    }
+
+    // Keys.
+
+    /// Scrolls what is around the focus. If nothing has it, what was pressed last, or else the first scroll there is.
+    pub(super) fn scroll_by_key(&mut self, key: &Key) -> bool {
+        let front = self.key_layer();
+        let around = |ix: u32| self.layer_of(ix) == self.layer_of(front);
+        let from = match self.focused_ix() {
+            Some(ix) => Some(ix),
+            None => self
+                .input
+                .last
+                .and_then(|last| self.there(last.view?))
+                .filter(|&ix| around(ix)),
+        };
+        let found = from.and_then(|ix| {
+            self.chain(ix)
+                .find_map(|ix| Some((ix, self.step_for(ix, key)?)))
+        });
+        let found = match found {
+            None if self.input.focus.first().is_none() => self.first_scroll_for(front, key),
+            found => found,
+        };
+        match found {
+            Some((ix, by)) => {
+                self.glide_by(ix, by);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The first scroll in a layer or the window that a key can move.
+    fn first_scroll_for(&self, from: u32, key: &Key) -> Option<(u32, Point)> {
+        let candidates = self.scrolls.iter().copied();
+        let mut work: Vec<u32> = candidates
+            .filter(|&ix| self.there(self.nodes.id(ix)).is_some())
+            .filter(|&ix| self.layer_of(ix).unwrap_or(self.root) == from)
+            .filter(|&ix| self.geometry().is_there(ix, When::Now) && self.step_for(ix, key).is_some())
+            .collect();
+        // Mostly there is only one.
+        if work.len() > 1 {
+            work = self.in_tree_order(from, &work);
+        }
+        let first = *work.first()?;
+        Some((first, self.step_for(first, key)?))
+    }
+
+    /// How far a key moves a scroll, if it can still go that way.
+    fn step_for(&self, ix: u32, key: &Key) -> Option<Point> {
+        let node = &self.nodes[ix];
+        let scroll = node.scroll()?;
+        let axis = node.layout.axis;
+        let sideways = axis == Axis::Horizontal;
+        let (along_y, by) = match key.named {
+            NamedKey::Up => (true, -LINE),
+            NamedKey::Down => (true, LINE),
+            NamedKey::Left => (false, -LINE),
+            NamedKey::Right => (false, LINE),
+            named => {
+                let view = if sideways {
+                    scroll.viewport.width
+                } else {
+                    scroll.viewport.height
+                };
+                // A little of what was seen before stays.
+                let page = (view - LINE).max(view / 2.0);
+                let by = match named {
+                    NamedKey::PageUp => -page,
+                    NamedKey::Space if key.modifiers.shift => -page,
+                    NamedKey::PageDown | NamedKey::Space => page,
+                    NamedKey::Home => -f32::MAX,
+                    NamedKey::End => f32::MAX,
+                    _ => return None,
+                };
+                (!sideways, if sideways && self.rtl { -by } else { by })
+            }
+        };
+        if axis != Axis::Both && along_y == sideways {
+            return None;
+        }
+        let by = match along_y {
+            true => Point::new(0.0, by),
+            false => Point::new(by, 0.0),
+        };
+        self.can_go_on(ix, by).then_some(by)
+    }
+
+    // Seeing what has the focus.
+
+    /// Scrolls everything around a view as little as needed to see all of it, or its top start corner if it is too large.
+    pub(super) fn reveal(&mut self, ix: u32) {
+        let ix = self.box_of(ix);
+        // How far scrolls on the way will have moved it.
+        let mut moved = Point::default();
+        let mut at = ix;
+        while !self.nodes[at].is_layer()
+            && let Some(parent) = self.nodes.parent(at)
+        {
+            at = parent;
+            if self.nodes[at].kind != NodeKind::Scroll {
+                continue;
+            }
+            let Some((to, now)) = self.offset_to_see(at, ix, moved) else {
+                return;
+            };
+            self.glide_to(at, to);
+            let end = motion::aim(self, at);
+            moved = plus(moved, minus(now, end));
+        }
+    }
+
+    /// Where a scroll has to go so that a view inside it can be seen, and where it is now.
+    fn offset_to_see(&self, scroll: u32, view: u32, moved: Point) -> Option<(Point, Point)> {
+        let geometry = self.geometry();
+        let from = geometry.window_of(view, When::Now);
+        let to = geometry.window_of(scroll, When::Now).invert()?;
+        let size = self.nodes[view].rect().size();
+        let r: PxRect = to.then_inner(&from).bounds(&PxRect {
+            left: 0.0,
+            top: 0.0,
+            right: size.width,
+            bottom: size.height,
+        });
+        let node = &self.nodes[scroll];
+        let state = node.scroll()?;
+        let s = self.window.scale;
+        let [top, _, _, left] = geometry.borders(&node.layout).map(|v| v / s);
+        let (x, y) = state.pixels(s);
+        let now = Point::new(x as f32 / s, y as f32 / s);
+        let aim = motion::aim(self, scroll);
+        let r = Rect {
+            x: r.left - left + now.x + moved.x,
+            y: r.top - top + now.y + moved.y,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        };
+        let to = Point {
+            x: least_move(aim.x, state.viewport.width, r.x, r.width, self.rtl),
+            y: least_move(aim.y, state.viewport.height, r.y, r.height, false),
+        };
+        Some((to, now))
+    }
+}
+
+/// The offset closest to `offset` at which something is visible: all of it, or where it starts if it is too large.
+/// `reversed` is for things that start at their far end.
+fn least_move(offset: f32, view: f32, from: f32, size: f32, reversed: bool) -> f32 {
+    let to = from + size;
+    if size > view + 0.01 {
+        let start = if reversed { to } else { from };
+        let seen = (offset..=offset + view).contains(&start);
+        return match (seen, reversed) {
+            (true, _) => offset,
+            (false, true) => to - view,
+            (false, false) => from,
+        };
+    }
+    // Less than what rounding does isn't worth moving for.
+    if from < offset - 0.01 {
+        from
+    } else if to > offset + view + 0.01 {
+        to - view
+    } else {
+        offset
+    }
+}
+
+impl Scene {
+    /// A view has to be seen after the next layout.
+    pub(super) fn reveal_later(&mut self, ix: u32) {
+        let id: NodeId = self.nodes.id(ix);
+        self.input.focus.reveal = Some(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pulling_and_its_inverse_agree() {
+        for beyond in [-900.0, -40.0, 0.0, 3.0, 250.0, 2000.0f32] {
+            let pull = pull_for(beyond, 400.0);
+            assert!(pull.abs() <= beyond.abs() * GIVES + 0.001 && pull.abs() < 400.0);
+            let back = beyond_for(pull, 400.0);
+            assert!((back - beyond).abs() < 0.1 + beyond.abs() * 0.001, "{beyond} {back}");
+        }
+        assert_eq!(pull_for(10.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn scrolls_as_little_as_needed() {
+        // Visible already, below, above.
+        assert_eq!(least_move(100.0, 200.0, 150.0, 50.0, false), 100.0);
+        assert_eq!(least_move(100.0, 200.0, 280.0, 50.0, false), 130.0);
+        assert_eq!(least_move(100.0, 200.0, 80.0, 50.0, false), 80.0);
+        // Too large: its start counts, and that may be visible.
+        assert_eq!(least_move(100.0, 200.0, 50.0, 300.0, false), 50.0);
+        assert_eq!(least_move(100.0, 200.0, 150.0, 300.0, false), 100.0);
+        assert_eq!(least_move(-300.0, 200.0, -500.0, 300.0, true), -400.0);
+        // Exactly as large as the view.
+        assert_eq!(least_move(0.0, 200.0, 10.0, 200.0, false), 10.0);
+    }
+}

@@ -1,0 +1,122 @@
+//! Views that depend on something.
+
+enum Status { case active  case paused  case failed(reason: string) }
+
+component Card {
+  property status: Status
+  property count: int
+  property compact: bool = false
+  Row(pad: if compact { 4px } else { 12px }, gap: 8px) {
+    match status {
+      case active { Box(size: 10px, background: color.accent) }
+      case paused { Box(size: 20px, background: color.line) }
+      case failed(reason) {
+        Text(reason, overflow: .ellipsis, max_width: 120px)
+        Box(size: 12px)
+      }
+    }
+    if count > 99 {
+      Text("99+", overflow: .ellipsis)
+    } else {
+      Text("$count", overflow: .ellipsis)
+    }
+  }
+  spec {
+    given self.width in 200px..1000px
+    assert fits(self)  // proved
+    assert self.children[0].left >= 4px  // proved
+    assert self.children[0].left >= 5px  // refuted
+    assert self.children[0].left == (if compact { 4px } else { 12px })  // proved
+    assert self.children.count == 2  // refuted
+    assert self.children.count == (if status is .failed { 3 } else { 2 })  // proved
+    assert self.children.count <= 3  // proved
+    assert compact || self.children[0].left == 12px  // proved
+  }
+  spec {
+    given self.width in 200px..1000px
+    given !compact
+    given status is .active || status is .paused
+    assert self.children[0].width <= 20px  // proved
+    assert self.children[0].left == 12px  // proved
+  }
+  spec {
+    given count > 5
+    given count < 3
+    assert false  // contradiction
+  }
+}
+
+/// Another tree below a width.
+component Responsive {
+  property title: string
+  Box {
+    if self.width < 600px {
+      Column(gap: 10px) {
+        Box(height: 100px)
+        Text(title, overflow: .ellipsis)
+      }
+    } else {
+      Row(gap: 10px) {
+        Box(width: 200px, height: 100px)
+        Text(title, overflow: .ellipsis, fill: true, min_width: 0px)
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..2000px
+    assert fits(self)  // proved
+    assert self.height == (if self.width < 600px { 134px } else { 100px })  // proved
+    assert self.texts[0].width >= 390px  // refuted
+    assert self.width >= 600px || self.children[0].children[0].width == self.width  // proved
+  }
+}
+
+/// Rules that change the padding.
+component Rules {
+  Row(pad: 16px, when self.width < 480px { set pad = 8px }, when hovered { set pad_x = 12px }) {
+    Box(fill: true, height: 10px)
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert self.children[0].left <= 16px  // proved
+    assert self.children[0].left == 16px || self.width < 480px  // refuted
+    assert self.children[0].left != 10px  // proved
+    assert self.children[0].width >= 72px  // proved
+  }
+}
+
+/// An optional part.
+component Notice {
+  property message: string? = none
+  property action: string? = none
+  Column(gap: 4px) {
+    if let text = message { Text(text, overflow: .ellipsis) }
+    if let text = action, message != none { Text(text, overflow: .ellipsis) }
+  }
+  spec {
+    given self.width in 100px..2000px
+    assert self.children.count <= 2  // proved
+    assert message != none || self.children.count == 0  // proved
+    assert self.height <= 52px  // proved
+    assert self.children.count != 1  // refuted
+  }
+}
+
+/// Numbers that are computed.
+component Meter {
+  property value: float
+  property total: int
+  computed part = if value < 0.0 { 0.0 } else if value > 1.0 { 1.0 } else { value }
+  computed steps = if total < 1 { 1 } else { total }
+  Box(width: 200px, height: 8px) {
+    Box(width: 200px * part, height: 8px)
+    Box(width: 200px / float(steps), height: 2px)
+  }
+  spec {
+    assert self.children[0].width <= 200px  // proved
+    assert self.children[0].width >= 0px  // proved
+    assert self.children[0].width <= 199px  // refuted
+    assert fits(self)  // proved
+    assert self.children[1].width > 1px  // refuted
+  }
+}

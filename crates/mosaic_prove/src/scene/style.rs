@@ -1,0 +1,334 @@
+//! Values of properties, and the style that layout sees.
+
+use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, PropId, Sticky};
+use mosaic_ir::{Ty, TyId};
+use mosaic_solver::{Formula, Term};
+
+use crate::boxes::{Cases, Ext, Limit, Sides, Style, Tracks};
+use crate::exec::Machine;
+use crate::math::{Range, is_false, is_true};
+use crate::text::Text;
+use crate::value::{List, Value};
+
+/// The value of a property, where it is set.
+#[derive(Clone, Debug)]
+pub struct Setting {
+    /// Something sets it.
+    pub set: Formula,
+    /// Its value then.
+    pub value: Value,
+}
+
+/// The properties that something sets, whatever the conditions.
+#[derive(Clone, Debug, Default)]
+pub struct Settings(Vec<(PropId, Setting)>);
+
+impl Settings {
+    /// Only a text.
+    pub fn of_text(text: Text) -> Self {
+        let setting = Setting {
+            set: Formula::TRUE,
+            value: Value::Str(text),
+        };
+        Self(vec![(PropId::Text, setting)])
+    }
+
+    /// What is known about a property. `None` if nothing sets it.
+    pub fn get(&self, prop: PropId) -> Option<&Setting> {
+        let found = self.0.iter().find(|(p, _)| *p == prop)?;
+        Some(&found.1)
+    }
+
+    /// Whether a property is set in every case.
+    pub fn is_always_set(&self, prop: PropId) -> bool {
+        self.get(prop).is_some_and(|s| is_true(&s.set))
+    }
+
+    /// Whether a property is set.
+    pub fn is_set(&self, prop: PropId) -> Formula {
+        self.get(prop).map_or(Formula::FALSE, |s| s.set.clone())
+    }
+}
+
+impl Machine<'_> {
+    /// Puts a value on top of what a property has, where `when` holds. `none` leaves what is below.
+    pub(super) fn apply(
+        &mut self,
+        settings: &mut Settings,
+        prop: PropId,
+        value: Value,
+        ty: TyId,
+        when: &Formula,
+    ) {
+        let (when, value) = if let Ty::Optional(_) = self.base(ty) {
+            let (some, parts) = self.case_of(&value, 1);
+            let Some(value) = parts.into_iter().next() else {
+                return;
+            };
+            (when.clone() & some, value)
+        } else {
+            (when.clone(), value)
+        };
+        if is_false(&when) {
+            return;
+        }
+        let new = match settings.0.iter().position(|(p, _)| *p == prop) {
+            Some(index) => {
+                let old = settings.0.remove(index).1;
+                Setting {
+                    set: old.set | &when,
+                    value: self.join(&when, value, old.value),
+                }
+            }
+            None => Setting { set: when, value },
+        };
+        settings.0.push((prop, new));
+    }
+
+    /// A property of type `bool`, or `checked`, which counts if it is `on`.
+    pub fn flag(&mut self, settings: &Settings, prop: PropId) -> Formula {
+        let Some(setting) = settings.get(prop) else {
+            return Formula::FALSE;
+        };
+        let holds = if prop == PropId::Checked {
+            self.case_of(&setting.value, mosaic_abi::Tristate::On as u32)
+                .0
+        } else {
+            self.truth(&setting.value)
+        };
+        setting.set.clone() & holds
+    }
+
+    /// A property that is a number.
+    pub fn number_of(&mut self, settings: &Settings, prop: PropId, otherwise: Term) -> Term {
+        let Some(setting) = settings.get(prop) else {
+            return otherwise;
+        };
+        let value = self.num(&setting.value);
+        self.g.cx.ite(&setting.set, value, otherwise)
+    }
+
+    /// A property that is an enum of the scene.
+    pub fn choice_of<T: Clone + PartialEq>(
+        &mut self,
+        settings: &Settings,
+        prop: PropId,
+        of: fn(u8) -> Option<T>,
+        otherwise: T,
+    ) -> Cases<T> {
+        let Some(setting) = settings.get(prop) else {
+            return Cases::one(otherwise);
+        };
+        let mut all = vec![(!&setting.set, otherwise)];
+        for case in self.cases(&setting.value).iter() {
+            if let Some(value) = u8::try_from(case.tag).ok().and_then(of) {
+                all.push((setting.set.clone() & &case.when, value));
+            }
+        }
+        Cases::new(all).merged()
+    }
+
+    /// The text of a property, `""` without one.
+    pub fn string_of(&mut self, settings: &Settings, prop: PropId) -> Text {
+        let empty = Text::constant("");
+        let Some(setting) = settings.get(prop) else {
+            return empty;
+        };
+        let text = self.text(&setting.value);
+        Text::either(&setting.set, text, empty)
+    }
+
+    fn length_of(&mut self, settings: &Settings, prop: PropId) -> Term {
+        let length = self.number_of(settings, prop, Term::zero());
+        self.g.cx.positive(length)
+    }
+
+    fn limit_of(&mut self, settings: &Settings, prop: PropId) -> Limit {
+        let Some(setting) = settings.get(prop) else {
+            return Limit::unset();
+        };
+        let value = self.num(&setting.value);
+        Limit {
+            set: setting.set.clone(),
+            value: self.g.cx.positive(value),
+        }
+    }
+
+    fn extent(&mut self, value: &Value) -> Cases<Ext> {
+        let mut all = Vec::new();
+        for case in self.cases(value).iter() {
+            let mut number = || match case.parts.first() {
+                Some(part) => {
+                    let value = self.num(part);
+                    self.g.cx.positive(value)
+                }
+                None => Term::zero(),
+            };
+            let ext = match case.tag {
+                1 => Ext::Hug,
+                2 => Ext::Fill(number()),
+                3 => Ext::Px(number()),
+                4 => Ext::Part(number()),
+                _ => Ext::Auto,
+            };
+            all.push((case.when.clone(), ext));
+        }
+        if all.is_empty() {
+            return Cases::default();
+        }
+        Cases::new(all)
+    }
+
+    fn extent_of(&mut self, settings: &Settings, prop: PropId) -> Cases<Ext> {
+        let Some(setting) = settings.get(prop) else {
+            return Cases::default();
+        };
+        let set = self.extent(&setting.value);
+        Cases::split(&setting.set, || set, Cases::default)
+    }
+
+    fn span_of(&mut self, settings: &Settings, prop: PropId) -> Cases<u16> {
+        let Some(setting) = settings.get(prop) else {
+            return Cases::one(1);
+        };
+        let span = self.number_of(settings, prop, 1.into());
+        let span = self.g.cx.clamp(span, Some(1.into()), Some(1000.into()));
+        match self.g.cx.choices(&span) {
+            Some(all) if all.len() <= 8 => {
+                let whole = |v: &mosaic_solver::Rational| v.to_i64().unwrap_or(1) as u16;
+                Cases::new(all.iter().map(|(when, v)| (when.clone(), whole(v))))
+            }
+            _ => {
+                // More than one column is all that layout can use of a number that isn't known.
+                let one = self.g.cx.le(&span, &1.into());
+                let _ = setting;
+                Cases::either(&one, 1, u16::MAX)
+            }
+        }
+    }
+
+    fn tracks_of(&mut self, settings: &Settings) -> Cases<Tracks> {
+        let Some(setting) = settings.get(PropId::Columns) else {
+            return Cases::default();
+        };
+        let setting = setting.clone();
+        let mut all = vec![(!&setting.set, Tracks::default())];
+        for case in self.cases(&setting.value).iter() {
+            let when = setting.set.clone() & &case.when;
+            let Some(part) = case.parts.first() else {
+                continue;
+            };
+            match case.tag {
+                0 => {
+                    let count = self.num(part);
+                    let count = self.g.cx.clamp(count, Some(1.into()), Some(1000.into()));
+                    all.extend(self.counts(&when, &count));
+                }
+                1 => {
+                    let least = self.num(part);
+                    all.push((when, Tracks::Fit(self.g.cx.positive(least))));
+                }
+                _ => {
+                    let list = self.settle(part);
+                    let Value::List(List::Known(items)) = list else {
+                        // Columns that aren't known are as good as any number of them.
+                        let why = self.g.cx.note("the columns of a grid");
+                        let count = self.g.cx.loose_int(why, Range::new(1, 1000));
+                        all.extend(self.counts(&when, &count));
+                        self.issue_outside(&when, "columns that depend on a list");
+                        continue;
+                    };
+                    let tracks = items.iter().map(|item| self.extent(item)).collect();
+                    all.push((when, Tracks::List(tracks)));
+                }
+            }
+        }
+        Cases::new(all)
+    }
+
+    fn issue_outside(&mut self, when: &Formula, what: &str) {
+        self.outside_if(when.clone(), what);
+    }
+
+    /// A number of columns that isn't constant, as one case for each up to 24.
+    fn counts(&mut self, when: &Formula, count: &Term) -> Vec<(Formula, Tracks)> {
+        const MOST: i64 = 24;
+        if let Some(all) = self.g.cx.choices(count)
+            && all.len() <= MOST as usize
+        {
+            let whole = |v: &mosaic_solver::Rational| v.to_i64().unwrap_or(1) as u16;
+            return all
+                .into_iter()
+                .map(|(this, v)| (when.clone() & this, Tracks::Count(whole(&v))))
+                .collect();
+        }
+        let mut all = Vec::new();
+        for n in 1..=MOST {
+            let this = self.g.cx.eq(count, &n.into());
+            all.push((when.clone() & this, Tracks::Count(n as u16)));
+        }
+        let more = when.clone() & self.g.cx.lt(&MOST.into(), count);
+        self.issue_outside(&more, "a grid with more than 24 columns");
+        all.push((more, Tracks::Count(MOST as u16 + 1)));
+        all
+    }
+
+    /// The style that layout sees.
+    pub(super) fn layout_style(&mut self, kind: NodeKind, s: &Settings) -> Style {
+        use PropId as P;
+        let sides = |m: &mut Self, [top, end, bottom, start]: [PropId; 4]| Sides {
+            top: m.length_of(s, top),
+            end: m.length_of(s, end),
+            bottom: m.length_of(s, bottom),
+            start: m.length_of(s, start),
+        };
+        let some = |of: fn(u8) -> Option<Align>| of;
+        let mut style = Style {
+            width: self.extent_of(s, P::Width),
+            height: self.extent_of(s, P::Height),
+            min_width: self.limit_of(s, P::MinWidth),
+            max_width: self.limit_of(s, P::MaxWidth),
+            min_height: self.limit_of(s, P::MinHeight),
+            max_height: self.limit_of(s, P::MaxHeight),
+            fill: self.length_of(s, P::Fill),
+            aspect: self.length_of(s, P::Aspect),
+            pad: sides(self, [P::PadTop, P::PadEnd, P::PadBottom, P::PadStart]),
+            border: sides(
+                self,
+                [P::BorderTop, P::BorderEnd, P::BorderBottom, P::BorderStart],
+            ),
+            gap: self.length_of(s, P::Gap),
+            column_span: self.span_of(s, P::ColumnSpan),
+            row_span: self.span_of(s, P::RowSpan),
+            align_self: self.align(s, P::AlignSelf, some(Align::from_u8)),
+            sticky: self.choice_of(s, P::Sticky, Sticky::from_u8, Sticky::Off),
+            offset_x: self.number_of(s, P::OffsetX, Term::zero()),
+            offset_y: self.number_of(s, P::OffsetY, Term::zero()),
+            ..Style::default()
+        };
+        if !matches!(kind, NodeKind::Text | NodeKind::Image | NodeKind::Icon) {
+            style.line_gap = self.limit_of(s, P::LineGap);
+            style.align = self.align(s, P::Align, some(Align::from_u8));
+            style.justify = self.choice_of(s, P::Justify, Justify::from_u8, Justify::Start);
+            style.axis = self.choice_of(s, P::Axis, Axis::from_u8, Axis::Vertical);
+            style.anchor = self.choice_of(s, P::Anchor, Anchor::from_u8, Anchor::Window);
+            style.columns = self.tracks_of(s);
+        }
+        style
+    }
+
+    /// Where children go. Unset isn't the same as any value.
+    fn align(
+        &mut self,
+        settings: &Settings,
+        prop: PropId,
+        of: fn(u8) -> Option<Align>,
+    ) -> Cases<Option<Align>> {
+        let Some(setting) = settings.get(prop) else {
+            return Cases::one(None);
+        };
+        let set = setting.set.clone();
+        let some = self.choice_of(settings, prop, of, Align::Start);
+        Cases::split(&set, || some.map(|a| Some(*a)), || Cases::one(None)).merged()
+    }
+}

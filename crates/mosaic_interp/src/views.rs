@@ -1,0 +1,261 @@
+//! What blocks show: nodes of the scene, instances of components, and places where other blocks come and go.
+
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+use mosaic_abi::EventId;
+use mosaic_ir::FuncId;
+use mosaic_scene::NodeId;
+
+use crate::Value;
+use crate::instance::{Level, Provided, Scope};
+use crate::plan::{LayerPlan, NodePlan, UsePlan};
+
+/// A component with values for its properties, made by a function that gives a view.
+pub struct Made {
+    pub(crate) usage: Rc<UsePlan>,
+    /// Where its handlers belong.
+    pub(crate) scope: Option<Rc<Scope>>,
+    /// The values of its codes.
+    pub(crate) given: Box<[Value]>,
+}
+
+/// What a view of a block has become. The items of a block are in the order of its views.
+#[derive(Default)]
+pub(crate) enum Item {
+    /// Waits for the size of the instance, maybe with a box in its place.
+    #[default]
+    Waiting,
+    StandIn(Rc<NodeView>),
+    Node(Rc<NodeView>),
+    Comp(Rc<Scope>),
+    /// `if` and `match`: which block is shown, counted in the plan, and its instance.
+    Choice(Option<u32>, Option<Rc<Scope>>),
+    For(Box<Items>),
+    Slot(Shown),
+    /// A block for which something is provided.
+    Provide(Rc<Scope>, Option<Rc<Provided>>),
+}
+
+/// The blocks of a `for`.
+#[derive(Default)]
+pub(crate) struct Items {
+    /// The key of each, if there are keys.
+    pub keys: Vec<Value>,
+    pub blocks: Vec<Rc<Scope>>,
+    /// For a lazy column, in which `blocks` has only some of the items.
+    pub lazy: Option<Lazy>,
+}
+
+/// The items of a lazy column.
+pub(crate) struct Lazy {
+    /// All of them.
+    pub values: Vec<Value>,
+    /// Which one each block shows.
+    pub places: Vec<usize>,
+    /// The column.
+    pub node: NodeId,
+}
+
+/// What a slot shows.
+#[derive(Default)]
+pub(crate) enum Shown {
+    #[default]
+    Nothing,
+    Text(Rc<NodeView>),
+    Block(Rc<Scope>),
+    Comp(Rc<Scope>, Rc<Made>),
+}
+
+/// A node of the scene with the code that belongs to it.
+pub(crate) struct NodeView {
+    pub id: NodeId,
+    /// The block that it is written in.
+    pub scope: Rc<Scope>,
+    /// Nothing for text in a slot, and for what stands in for a view.
+    pub plan: Option<Rc<NodePlan>>,
+    pub children: RefCell<Vec<Item>>,
+    /// What draws it or places its children.
+    pub inner: Option<Rc<Scope>>,
+    pub gestures: RefCell<Vec<Rc<Scope>>>,
+    /// The components of which this is the root view, from the inside out.
+    pub root: Option<Rc<Root>>,
+    /// The instances that know their size from this node.
+    pub sized: RefCell<Vec<Rc<Scope>>>,
+    /// For what is in it, if it has another theme.
+    pub level: Option<Rc<Level>>,
+    /// It didn't have its `appear` yet.
+    pub is_fresh: Cell<bool>,
+    /// Pointers that went down on it and aren't up yet.
+    pub presses: RefCell<Vec<Press>>,
+}
+
+/// A pointer that is down.
+#[derive(Clone)]
+pub(crate) struct Press {
+    pub pointer: i32,
+    /// The gesture that has it for itself.
+    pub claimed: Option<Rc<Scope>>,
+}
+
+/// What an instance of a component is at the place where it is shown: what the call there adds to its root view.
+pub(crate) struct Root {
+    pub instance: RefCell<Weak<Scope>>,
+    pub usage: Option<Rc<UsePlan>>,
+    /// Where the code of the call belongs.
+    pub site: Option<Rc<Scope>>,
+    pub given: RefCell<Option<Rc<Made>>>,
+    /// The component around it, if this is its root view too.
+    pub next: Option<Rc<Root>>,
+    /// The root view, while there is one.
+    pub node: Cell<Option<NodeId>>,
+    /// The style layer there with what the call adds.
+    pub layer: Cell<u8>,
+    pub gestures: RefCell<Vec<Rc<Scope>>>,
+}
+
+/// Where views are made.
+#[derive(Clone)]
+pub(crate) struct Place {
+    pub level: Rc<Level>,
+    /// The components whose root view this is.
+    pub root: Option<Rc<Root>>,
+    pub window: u32,
+    /// What is directly in the same node has changed.
+    pub moved: Rc<Cell<bool>>,
+}
+
+impl Root {
+    pub(crate) fn new(usage: Option<Rc<UsePlan>>, site: Option<Rc<Scope>>, given: Option<Rc<Made>>, next: Option<Rc<Self>>) -> Rc<Self> {
+        Rc::new(Self {
+            instance: RefCell::default(),
+            usage,
+            site,
+            given: RefCell::new(given),
+            next,
+            node: Cell::new(None),
+            layer: Cell::new(0),
+            gestures: RefCell::default(),
+        })
+    }
+
+    /// What the call adds, if anything.
+    pub(crate) fn outer(&self) -> Option<&LayerPlan> {
+        self.usage.as_ref()?.outer.as_ref()
+    }
+
+    /// This and the components around it whose root view is the same.
+    pub(crate) fn chain(self: &Rc<Self>) -> impl Iterator<Item = &Rc<Self>> {
+        std::iter::successors(Some(self), |root| root.next.as_ref())
+    }
+
+    /// The value that a function gave with a view.
+    pub(crate) fn given(&self, index: u16) -> Value {
+        self.given.borrow().as_ref().map_or(Value::Void, |made| made.given[index as usize].clone())
+    }
+}
+
+impl NodeView {
+    /// The gestures of the node: its own, then those that calls add.
+    pub(crate) fn all_gestures(&self) -> Vec<Rc<Scope>> {
+        let mut all = self.gestures.borrow().clone();
+        for root in self.root.iter().flat_map(|root| root.chain()) {
+            all.extend(root.gestures.borrow().iter().cloned());
+        }
+        all
+    }
+
+    /// The handlers of an event, and where they belong: those of the node, then those that calls add.
+    pub(crate) fn handlers(&self, event: EventId) -> Vec<(FuncId, Option<Rc<Scope>>)> {
+        let mut found = Vec::new();
+        let mut add = |layer: &LayerPlan, scope: Option<&Rc<Scope>>| {
+            let matching = layer.handlers.iter().filter(|(e, _)| *e == event);
+            found.extend(matching.map(|(_, func)| (*func, scope.cloned())));
+        };
+        if let Some(plan) = &self.plan {
+            add(&plan.layer, Some(&self.scope));
+        }
+        for root in self.root.iter().flat_map(|root| root.chain()) {
+            if let Some(outer) = root.outer() {
+                add(outer, root.site.as_ref());
+            }
+        }
+        found
+    }
+
+    /// Whether it, a call or a gesture has a handler for the event.
+    pub(crate) fn listens(&self, event: EventId) -> bool {
+        self.plan.as_ref().is_some_and(|plan| plan.layer.events.contains(event))
+            || self.root.iter().flat_map(|root| root.chain()).filter_map(|root| root.outer()).any(|layer| layer.events.contains(event))
+    }
+}
+
+impl Item {
+    /// Calls `f` for each node that is directly in the node around the item.
+    pub(crate) fn nodes(&self, f: &mut impl FnMut(NodeId)) {
+        match self {
+            Self::Waiting | Self::Choice(_, None) | Self::Slot(Shown::Nothing) => {}
+            Self::Node(node) | Self::StandIn(node) | Self::Slot(Shown::Text(node)) => f(node.id),
+            Self::Comp(scope) | Self::Choice(_, Some(scope)) | Self::Slot(Shown::Block(scope) | Shown::Comp(scope, _)) | Self::Provide(scope, _) => {
+                nodes_of(&scope.contents.borrow(), f);
+            }
+            Self::For(items) => items.blocks.iter().for_each(|block| nodes_of(&block.contents.borrow(), f)),
+        }
+    }
+
+    /// Calls `f` for each instance and block instance directly in it, in the order of the tree.
+    pub(crate) fn scopes(&self, f: &mut impl FnMut(&Rc<Scope>)) {
+        match self {
+            Self::Waiting | Self::Choice(_, None) | Self::Slot(Shown::Nothing) => {}
+            Self::Node(node) | Self::StandIn(node) | Self::Slot(Shown::Text(node)) => {
+                node.inner.iter().for_each(&mut *f);
+                node.all_gestures().iter().for_each(&mut *f);
+                node.children.borrow().iter().for_each(|item| item.scopes(f));
+            }
+            Self::Comp(scope) | Self::Choice(_, Some(scope)) | Self::Slot(Shown::Block(scope) | Shown::Comp(scope, _)) => f(scope),
+            Self::For(items) => items.blocks.iter().for_each(f),
+            Self::Provide(scope, provided) => {
+                if let Some(service) = provided.as_ref().and_then(|p| p.instance.get()) {
+                    f(service);
+                }
+                f(scope);
+            }
+        }
+    }
+
+    /// Forgets everything that could hold on to it.
+    pub(crate) fn dissolve(&self) {
+        self.scopes(&mut |scope| scope.dissolve());
+        if let Self::Node(node) = self {
+            for item in node.children.take() {
+                item.dissolve();
+            }
+            node.sized.take();
+            node.gestures.take();
+        }
+    }
+}
+
+/// Calls `f` for the outermost nodes of some items.
+pub(crate) fn nodes_of(items: &[Item], f: &mut impl FnMut(NodeId)) {
+    items.iter().for_each(|item| item.nodes(f));
+}
+
+/// Instances and block instances directly in something, in the order of the tree.
+pub(crate) fn scopes_in(scope: &Scope) -> Vec<Rc<Scope>> {
+    let mut found = Vec::new();
+    scope.contents.borrow().iter().for_each(|item| item.scopes(&mut |inner| found.push(inner.clone())));
+    found
+}
+
+impl Place {
+    /// The same place, for something that isn't the root view of anything.
+    pub(crate) fn inside(level: &Rc<Level>, window: u32) -> Self {
+        Self { level: level.clone(), root: None, window, moved: Rc::default() }
+    }
+
+    /// The same place with another level.
+    pub(crate) fn with(&self, level: Rc<Level>) -> Self {
+        Self { level, ..self.clone() }
+    }
+}

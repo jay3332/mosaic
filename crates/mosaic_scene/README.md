@@ -88,9 +88,32 @@ Use `hit` for the node at a point, `set_state` for `hovered`, `pressed`, `focuse
 
 ### `edit/`
 
-`press`, `drag`, `release`, `deselect`, `key`, `insert`, `compose`, `replace` and `focused` are called by `input`; their comments say when.
+Fields that are typed into, and selecting in a `Text` with `selectable`. `mod.rs` has everything that others call.
 
-`update(ix)` is called when values of a `TextInput` changed, `update_paragraph(ix)` before layout when its text or font did, `paint` from `paint.rs` inside the clip of the field. `InputNode` is the node's `Content`. Text that is measured or painted is in a `Block`. After changing the text call `stale_text`; for the caret or selection alone, `mark_paint(ix, Flags::REPAINT)`.
+| Module | What it does |
+| --- | --- |
+| `field.rs` | `InputNode`, the `Content` of a `TextInput`. What is typed into has an `Editor` too: selection, scrolling, history |
+| `change.rs` | Changing the text together with the program, and input methods |
+| `history.rs` | Undo and redo |
+| `keys.rs`, `commands.rs`, `moves.rs` | What keys stand for on each `System`, doing it, and where the caret goes |
+| `pointer.rs` | Pressing and dragging, also beyond an edge |
+| `texts.rs` | Selecting from one `Text` to another |
+| `caret.rs`, `handles.rs`, `paint.rs` | The caret and its blinking, what fingers hold, and everything that is painted |
+
+| Called | From | Purpose |
+| --- | --- | --- |
+| `press`, `drag`, `release`, `deselect`, `grab`, `is_text`, `scroll_by` | `input` | Pointers |
+| `key`, `insert`, `compose`, `select`, `select_all`, `replace`, `focused` | `input` | Keys, input methods, assistive technology, the focus |
+| `update(ix)`, `update_paragraph(ix)` | `restyle.rs`, `text.rs` | Values of a `TextInput` changed; its text or font did, before layout |
+| `advance(now)`, `after_layout()`, `finish()`, `next()` | `frame` | Blinking and scrolling while a pointer is beyond an edge; bringing the caret into view; what changes just before painting, and `Ask::TextInput`; when the next frame is needed |
+| `paint`, `paint_selected`, `paint_handles`, `over_scrolls` | `paint.rs`, `present.rs` | A field, what is behind selected text, and handles, which lie above everything and don't move when something scrolls |
+| `detached(ix)` | `scene.rs` | Forget it |
+
+Positions are in characters (`char`) of the value. Where the text on the screen is another one, as with `secure`, `InputNode::to_shown` and `to_text` translate. `prepare(ix)` brings text and lines up to date between two frames; call it before asking a paragraph where something is.
+
+A change goes like this: the new text is made, the program gets it in a turn of its own (`ask`), and then the field shows whatever `value` is (`show`), with the caret as far from the end as it would have been. If the program answers later, `InputNode::set_value` does the same with what was refused. A value that has nothing to do with typing moves the caret with the text around it, and ends undo.
+
+After changing the text call `stale_text`, for the caret or the selection alone `selection_changed`. The blinking caret is painted by itself.
 
 ### `motion.rs`
 
@@ -118,6 +141,7 @@ Use `hit` for the node at a point, `set_state` for `hovered`, `pressed`, `focuse
 - `define_theme` and `use_theme` are for the argument `theme`, `set_theme` for the window.
 - `Host::arrange` gets the limits as a `Size` with `UNLIMITED` for no limit, and passes itself on to `ArrangeCx`.
 - `Host::image_wanted` and `set_image` bring pictures; `take_asks` gives what only the platform can do.
+- `set_system` says whose key bindings and habits text editing has. `Input::Select` is for input methods that move the caret, and `TextInputState` has the text around it for them. `selection` and `select` are for everyone else.
 - `set_items`, `splice_items` and `items` are for lazy containers. `splice_items` says where items came and went, so that what is visible stays in place.
 
 ## Tests and measurements

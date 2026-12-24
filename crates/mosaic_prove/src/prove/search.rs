@@ -1,0 +1,483 @@
+//! Looks for a run in which a statement doesn't hold.
+//!
+//! The solver knows cases in which it doesn't. Some of them are only possible because the model says less than the program does. So the search
+//! asks for simple ones, in a state in which the component starts, turns them into examples, and runs these. Only a run counts.
+
+use mosaic_abi::Interaction;
+use mosaic_ir::{CellKind, Code, CompId, ExprKind};
+use mosaic_solver::{Formula, Minimum, Model, Outcome, Rational, Term};
+
+use super::example::Round;
+use super::{Asked, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_refute};
+use crate::answer::{Reason, Refutation, Verdict, Why};
+use crate::boxes::{Content, Lines, NodeId};
+use crate::exec::IssueKind;
+use crate::math::is_false;
+use crate::replay::{Example, Replay};
+
+/// The most views of which it matters that only one can be pointed at.
+const MOST_POINTED_AT: usize = 48;
+
+/// Widths that a person would try first, in px.
+const USUAL_WIDTHS: [i64; 3] = [320, 768, 1280];
+
+/// A usual height of a window, in px.
+const USUAL_HEIGHT: i64 = 800;
+
+/// How often the solver is told what was wrong with the case that it found.
+const MOST_ROUNDS: usize = 5;
+
+/// How many items of a list an example has that nothing but a condition on inputs is about.
+const MOST_ITEMS: i64 = 2;
+
+/// Tries a case that the solver found.
+type Run<'a, 'p> = &'a mut dyn FnMut(&Case<'p>, &Model, &mut Tried) -> Option<Replay<'p>>;
+
+/// What an example should have little of, most important first.
+struct Goals {
+    all: Vec<Term>,
+}
+
+/// What came out of trying examples.
+#[derive(Default)]
+struct Tried {
+    /// Why the first one couldn't be run.
+    problem: Option<String>,
+    /// The solver gave up.
+    is_too_hard: bool,
+}
+
+impl<'p> Prover<'p> {
+    /// Finds an example in which a statement doesn't hold, or says why that isn't known.
+    pub(super) fn refute(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        case: &mut Case<'p>,
+        asked: &Asked,
+    ) -> Verdict {
+        case.look_at_items();
+        let start = case.start();
+        let person = case.one_person();
+        let mut tried = Tried::default();
+        let has_states = !case.machine.changing.is_empty();
+        for from_start in [true, false] {
+            if !from_start && !has_states {
+                break;
+            }
+            for slack in [Rational::ONE, Rational::new(1, 8)] {
+                let strict = case.ask(statement, &slack);
+                let goals = case.goals();
+                let issues = strict.outside.iter().chain(&case.machine.scene.outside);
+                let outside = Formula::or(issues.map(|issue| issue.when.clone()));
+                let mut known = vec![person.clone(), !outside];
+                let still = case.machine.g.scroll_offsets().iter().map(|s| s.eq(0));
+                known.extend(still);
+                if from_start {
+                    known.push(start.clone());
+                }
+                let mut run = |case: &Case<'p>, model: &Model, tried: &mut Tried| {
+                    self.run(comp, givens, statement, case, model, tried)
+                };
+                if let Some(replay) =
+                    case.search(&strict.holds, &known, &goals, &mut tried, &mut run)
+                {
+                    let refutation = self.refutation(comp, givens, statement, replay);
+                    if from_start {
+                        return Verdict::Refuted(Box::new(refutation));
+                    }
+                    return self.in_another_state(statement, refutation);
+                }
+            }
+        }
+        Verdict::Unknown(case.reasons(statement, asked, tried))
+    }
+
+    /// The statement is wrong in a state that isn't the first one.
+    fn in_another_state(&self, statement: &Code, mut refutation: Refutation) -> Verdict {
+        let more = self.options.more.as_ref();
+        if let Some(steps) = more.and_then(|more| more.way_to(&refutation.example)) {
+            refutation.steps = steps;
+            return Verdict::Refuted(Box::new(refutation));
+        }
+        Verdict::Unknown(vec![Reason {
+            span: statement.expr.span,
+            why: Why::MaybeUnreachable(refutation.inputs),
+        }])
+    }
+
+    /// Runs what the solver found, with whole numbers if that works.
+    fn run(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        case: &Case<'p>,
+        model: &Model,
+        tried: &mut Tried,
+    ) -> Option<Replay<'p>> {
+        for round in [Round::Near, Round::Down, Round::Not] {
+            let example = case.example(model, round);
+            if std::env::var("MOSAIC_PROVE_TRY").is_ok() {
+                eprintln!("TRY {round:?} {example:?}");
+            }
+            match self.fails(comp, givens, statement, example) {
+                Ok(replay) => return Some(replay),
+                Err(Some(problem)) => {
+                    if std::env::var("MOSAIC_PROVE_TRY").is_ok() {
+                        eprintln!("PROBLEM {problem}");
+                    }
+                    tried.problem.get_or_insert(problem);
+                }
+                Err(None) => {}
+            }
+        }
+        None
+    }
+
+    /// Runs an example. `Ok` if the statement doesn't hold in it, `Err(None)` if it does, and otherwise why there is no such run.
+    pub(super) fn fails(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        example: Example,
+    ) -> Result<Replay<'p>, Option<String>> {
+        let more = self.options.more.clone();
+        let mut replay = Replay::new(self.program, comp, example, more, &self.names)?;
+        for given in givens {
+            if !replay.holds(given, &slack_of_givens(), true)? {
+                return Err(None);
+            }
+        }
+        if replay.holds(statement, &slack_to_refute(), false)? {
+            return Err(None);
+        }
+        Ok(replay)
+    }
+}
+
+impl<'p> Case<'p> {
+    /// A condition on inputs can be about every item of a list, also those that nothing else asks for.
+    fn look_at_items(&mut self) {
+        let m = &mut self.machine;
+        for list in m.lists.clone() {
+            if list.laws.borrow().is_empty() {
+                continue;
+            }
+            for index in 0..MOST_ITEMS {
+                m.item_of(&list, &index.into());
+            }
+        }
+    }
+
+    /// Every cell that code changes has the value that it starts with.
+    fn start(&mut self) -> Formula {
+        let m = &mut self.machine;
+        let mut all = Vec::new();
+        let mut index = 0;
+        // Looking at a first value can bring up other cells.
+        while let Some((home, id)) = m.changing.get(index).cloned() {
+            index += 1;
+            let cell = &m.program.comps[home.instance().comp].cells[id];
+            let value = m.cell(&home, id);
+            match &cell.kind {
+                CellKind::State(code) => {
+                    m.reset_steps();
+                    let (first, issues) = m.isolated(|m| m.code(code, Some(&home)));
+                    all.push(m.equal(&value, &first));
+                    all.extend(issues.into_iter().map(|issue| !issue.when));
+                }
+                CellKind::Async { call, .. } => {
+                    // A service can answer whatever it wants. What other code makes of that isn't known here.
+                    let mut call = &call.expr;
+                    while let ExprKind::Await(inner) = &call.kind {
+                        call = inner;
+                    }
+                    if !matches!(call.kind, ExprKind::CallService(..)) {
+                        all.push(m.case_of(&value, 0).0);
+                    }
+                }
+                _ => all.push(m.case_of(&value, 0).0),
+            }
+        }
+        Formula::and(all)
+    }
+
+    /// There is one pointer and one focus.
+    fn one_person(&mut self) -> Formula {
+        let m = &self.machine;
+        let mut all = Vec::new();
+        for what in [
+            Interaction::Hovered,
+            Interaction::Pressed,
+            Interaction::Focused,
+            Interaction::FocusVisible,
+        ] {
+            let mut who: Vec<(NodeId, Formula)> = Vec::new();
+            for (index, seen) in m.scene.nodes.iter().enumerate() {
+                let does = seen.interactions.iter().find(|(w, _)| *w == what);
+                if let Some((_, does)) = does {
+                    let id = NodeId(index as u32);
+                    who.push((id, does.clone() & m.g.there(id)));
+                    if what != Interaction::Hovered {
+                        all.push(does.clone().implies(!&seen.disabled));
+                    }
+                }
+            }
+            if who.len() > MOST_POINTED_AT {
+                continue;
+            }
+            for (i, (a, first)) in who.iter().enumerate() {
+                for (b, second) in &who[i + 1..] {
+                    // Parents come first.
+                    let mut around = std::iter::successors(Some(*b), |n| m.g.node(*n).parent);
+                    all.push(if around.any(|n| n == *a) {
+                        second.clone().implies(first.clone())
+                    } else {
+                        !(first.clone() & second)
+                    });
+                }
+            }
+        }
+        Formula::and(all)
+    }
+
+    fn goals(&mut self) -> Goals {
+        let m = &mut self.machine;
+        let mut items = Term::zero();
+        for list in m.lists.clone() {
+            items += m.g.cx.only_if(&list.exists, list.count.clone());
+        }
+        let mut special = Vec::new();
+        for seen in &m.scene.nodes {
+            special.extend(seen.interactions.iter().map(|(_, does)| does.clone()));
+        }
+        let mut sizes = Vec::new();
+        for later in m.seen.clone() {
+            use crate::value::Value;
+            match later.value.get() {
+                Some(Value::Bool(holds)) => special.push(holds.clone()),
+                Some(Value::Cases(cases)) => special.extend(
+                    cases
+                        .iter()
+                        .filter(|case| case.tag != 0)
+                        .map(|case| case.when.clone()),
+                ),
+                Some(Value::Num(number)) => sizes.push(number.clone()),
+                _ => {}
+            }
+        }
+        special.sort_by_key(|f| format!("{f:?}"));
+        special.dedup_by_key(|f| format!("{f:?}"));
+        let mut specials = Term::zero();
+        for holds in special {
+            specials += m.g.cx.only_if(&holds, 1.into());
+        }
+        let g = &m.g;
+        let [width, height] = [g.given_width.clone(), g.given_height.clone()];
+        let window = g.window.clone();
+        let cx = &mut m.g.cx;
+        let off_width = USUAL_WIDTHS.map(|usual| cx.abs(&width - usual));
+        let off_height = cx.abs(&height - USUAL_HEIGHT);
+        let off = cx.min(off_width) + off_height;
+        let apart = cx.abs(&window.0 - &width) + cx.abs(&window.1 - &height);
+        let mut content: Term = m.texts.counts().cloned().sum();
+        for (_, _, _, widths) in m.texts.measured() {
+            content += widths.natural.clone() * 4 + &widths.least;
+        }
+        for size in sizes {
+            content += m.g.cx.abs(size);
+        }
+        for (index, seen) in m.scene.nodes.iter().enumerate() {
+            if seen.foreign != crate::scene::Foreign::No {
+                let id = NodeId(index as u32);
+                for metric in [crate::boxes::Metric::Width, crate::boxes::Metric::Height] {
+                    content += m.g.known(id, metric).unwrap_or_default();
+                }
+            }
+        }
+        Goals {
+            all: vec![items, specials, apart + off, content],
+        }
+    }
+
+    /// Goes through cases in which a condition doesn't hold, the simplest first, until one of them runs that way.
+    fn search(
+        &mut self,
+        condition: &Formula,
+        known: &[Formula],
+        goals: &Goals,
+        tried: &mut Tried,
+        run: Run<'_, 'p>,
+    ) -> Option<Replay<'p>> {
+        let mut usual = self.machine.g.cx.usual.clone();
+        usual.extend(self.machine.g.plain_boxes());
+        let solver = |case: &mut Self, facts: Vec<Formula>| {
+            let solver = &mut case.machine.g.cx.solver;
+            solver.push();
+            for fact in facts {
+                solver.assert(fact);
+            }
+        };
+        solver(self, known.to_vec());
+        let mut found = None;
+        for is_usual in [true, false] {
+            if is_usual && usual.is_empty() {
+                continue;
+            }
+            solver(self, if is_usual { usual.clone() } else { Vec::new() });
+            found = self.closer(condition, goals, is_usual, tried, run);
+            self.machine.g.cx.solver.pop();
+            if found.is_some() {
+                break;
+            }
+        }
+        self.machine.g.cx.solver.pop();
+        found
+    }
+
+    /// Cases that are more and more like runs.
+    fn closer(
+        &mut self,
+        condition: &Formula,
+        goals: &Goals,
+        alike: bool,
+        tried: &mut Tried,
+        run: Run<'_, 'p>,
+    ) -> Option<Replay<'p>> {
+        for _ in 0..MOST_ROUNDS {
+            let model = self.simplest(condition, &goals.all, tried)?;
+            if let Some(replay) = run(self, &model, tried) {
+                return Some(replay);
+            }
+            let lines = self.lines_as_run(&model);
+            if !lines.is_empty() {
+                let solver = &mut self.machine.g.cx.solver;
+                solver.push();
+                for fact in lines {
+                    solver.assert(fact);
+                }
+                let last = &goals.all[goals.all.len() - 1..];
+                let better = self.simplest(condition, last, &mut Tried::default());
+                self.machine.g.cx.solver.pop();
+                if let Some(better) = better
+                    && let Some(replay) = run(self, &better, tried)
+                {
+                    return Some(replay);
+                }
+            }
+            let cx = &mut self.machine.g.cx;
+            let mut facts = cx.corrections(&model);
+            if alike {
+                facts.extend(cx.corrections_if_alike(&model));
+            }
+            if facts.is_empty() {
+                return None;
+            }
+            for fact in facts {
+                cx.solver.assert(fact);
+            }
+        }
+        None
+    }
+
+    /// The simplest case in which a condition doesn't hold.
+    fn simplest(&mut self, condition: &Formula, goals: &[Term], tried: &mut Tried) -> Option<Model> {
+        let solver = &mut self.machine.g.cx.solver;
+        match solver.prove_or_minimize(condition, goals) {
+            Outcome::Sat(Minimum { model, .. }) => Some(model),
+            Outcome::Unsat(_) => None,
+            // The simplest one is hard to find. Is there any?
+            Outcome::Unknown(_) => match solver.prove(condition) {
+                Outcome::Sat(model) => Some(model),
+                Outcome::Unsat(_) => None,
+                Outcome::Unknown(_) => {
+                    tried.is_too_hard = true;
+                    None
+                }
+            },
+        }
+    }
+
+    /// Texts break as they do when an example runs. The solver can't say that in general, since it is about a width divided by another
+    /// one, but it can for the widths that texts have in a case that it found.
+    fn lines_as_run(&self, model: &Model) -> Vec<Formula> {
+        let mut all = Vec::new();
+        for node in &self.machine.g.nodes {
+            let Content::Text(text) = &node.content else {
+                continue;
+            };
+            let Lines::Wrap { hard, .. } = &text.lines else {
+                continue;
+            };
+            for (width, count) in text.wrapped() {
+                let room = model.eval(&width);
+                if !room.is_positive() {
+                    continue;
+                }
+                let more = &count - hard;
+                let from = more.clone() * room.clone();
+                // Many small pieces, or a single one.
+                let breaks = text.natural.gt(from.clone())
+                    & text.natural.le(from + &room)
+                    & text.least.le(0);
+                let one = text.natural.eq(&text.least) & count.eq(hard);
+                all.push(width.eq(room));
+                all.push(text.natural.le(&width) | breaks | one);
+            }
+        }
+        all
+    }
+
+    /// Why no example was found.
+    fn reasons(&self, statement: &Code, asked: &Asked, tried: Tried) -> Vec<Reason> {
+        let span = statement.expr.span;
+        let mut reasons = Vec::new();
+        if tried.is_too_hard {
+            reasons.push(Reason {
+                span,
+                why: Why::TooHard,
+            });
+        }
+        let cx = &self.machine.g.cx;
+        for id in cx.loose_in(std::slice::from_ref(&asked.holds)) {
+            if reasons.len() == MOST_REASONS {
+                break;
+            }
+            let loose = &cx.loose[id.0 as usize];
+            reasons.push(Reason {
+                span: loose.span,
+                why: Why::Loose(loose.what.clone()),
+            });
+        }
+        let issues = asked.outside.iter().chain(&self.machine.scene.outside);
+        for issue in issues {
+            if reasons.len() < MOST_REASONS && !is_false(&issue.when) {
+                if let IssueKind::Outside(what) = &issue.kind {
+                    reasons.push(Reason {
+                        span: issue.span,
+                        why: Why::Outside(what.clone()),
+                    });
+                }
+            }
+        }
+        if let Some(problem) = tried.problem
+            && reasons.len() < MOST_REASONS
+        {
+            reasons.push(Reason {
+                span,
+                why: Why::NotReplayed(problem),
+            });
+        }
+        if reasons.is_empty() {
+            // The difference is too small to be sure of, or the example that the solver found only just isn't one.
+            reasons.push(Reason {
+                span,
+                why: Why::Loose("a difference of less than 1/16 px".into()),
+            });
+        }
+        reasons
+    }
+}

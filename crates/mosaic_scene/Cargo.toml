@@ -11,15 +11,19 @@ repository.workspace = true
 default = ["picture-emoji"]
 # Emoji fonts whose glyphs are PNG files, as on many Linux systems and Android. Needs an inflater.
 picture-emoji = ["mosaic_paint/png"]
+# Turns the accessibility tree into updates for AccessKit.
+accesskit = ["dep:accesskit"]
 
 [dependencies]
 mosaic_abi.workspace = true
 mosaic_layout.workspace = true
 mosaic_text.workspace = true
 mosaic_paint.workspace = true
+accesskit = { version = "0.25", default-features = false, optional = true }
 
 [dev-dependencies]
 mosaic_paint = { workspace = true, features = ["png"] }
+accesskit_consumer = "0.39"
 
 [lints]
 workspace = true

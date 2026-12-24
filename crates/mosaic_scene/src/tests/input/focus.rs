@@ -1,0 +1,385 @@
+//! Tab, focus groups, and where the focus goes when views come and go.
+
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Tristate};
+
+use super::super::{Spec, block, column, row, view};
+use super::{Stage, hears, yes};
+use crate::{NamedKey, Point, Value};
+
+const RED: u32 = 0xff00_00ff;
+
+const FOCUS: [EventId; 2] = [EventId::Focus, EventId::Blur];
+
+/// A view that can have the focus.
+fn stop() -> Spec {
+    block(20.0, 20.0, RED).p(PropId::Focusable, yes())
+}
+
+fn index(at: i32) -> Spec {
+    stop().p(PropId::TabIndex, Value::I32(at))
+}
+
+/// 0 is vertical, 1 horizontal, 2 both.
+fn group(kind: u8) -> Spec {
+    column().p(PropId::FocusGroup, Value::Enum(kind))
+}
+
+/// Where Tab goes, one after the other.
+fn tabs(stage: &mut Stage, count: usize, back: bool) -> String {
+    (0..count)
+        .map(|_| {
+            if back {
+                stage.shift(NamedKey::Tab);
+            } else {
+                stage.key(NamedKey::Tab);
+            }
+            stage.focused().to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn tab_goes_through_the_tree() {
+    let mut stage = Stage::new(column().with([
+        stop(),
+        block(20.0, 20.0, RED).on(EventId::Click),
+        block(20.0, 20.0, RED),
+        row().with([view(NodeKind::TextInput), stop().p(PropId::Disabled, yes())]),
+        block(20.0, 20.0, RED).p(PropId::Href, Value::Str("/".into())),
+        index(-1),
+        index(7),
+        index(3).with([index(3)]),
+    ]));
+    assert_eq!(tabs(&mut stage, 8, false), "klj" .to_owned() + "bcfhk");
+    assert_eq!(tabs(&mut stage, 8, true), "hfcbjlkh");
+    assert_eq!(stage.those(Interaction::FocusVisible), "h");
+    // -1 can be reached in other ways.
+    let node = stage.node("i");
+    stage.scene.focus(Some(node), false);
+    assert_eq!(stage.focused(), "i");
+}
+
+#[test]
+fn a_press_moves_the_focus() {
+    let mut stage = Stage::new(hears(row().size(300.0, 50.0), &FOCUS).with([
+        hears(stop(), &FOCUS).with([block(10.0, 10.0, RED)]),
+        hears(stop(), &FOCUS),
+    ]));
+    stage.down(5.0, 5.0);
+    assert_eq!(stage.log(), ["b focus", "a focus"]);
+    assert_eq!(stage.those(Interaction::Focused), "ab");
+    assert_eq!(stage.those(Interaction::FocusVisible), "");
+    stage.up(5.0, 5.0);
+    stage.click(25.0, 5.0);
+    assert_eq!(stage.log(), ["b blur", "d focus"]);
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.log(), ["d blur", "b focus"]);
+    assert_eq!(stage.those(Interaction::FocusVisible), "b");
+    // Pressing it again shows that the last input wasn't a key.
+    stage.click(5.0, 5.0);
+    assert_eq!(stage.log(), Vec::<String>::new());
+    assert_eq!(stage.those(Interaction::FocusVisible), "");
+    stage.click(200.0, 5.0);
+    assert_eq!(stage.log(), ["b blur", "a blur"]);
+    assert_eq!(stage.focused(), "");
+}
+
+/// With a finger, it is known only at the end that this isn't scrolling.
+#[test]
+fn a_finger_moves_the_focus_when_it_is_lifted() {
+    use crate::PointerAction::{Down, Move, Up};
+    let list = column().with([stop(), stop(), block(20.0, 200.0, RED)]);
+    let mut stage = Stage::new(view(NodeKind::Scroll).size(100.0, 60.0).with([list]));
+    stage.tap(5.0, 5.0);
+    assert_eq!(stage.focused(), "c");
+    stage.finger(1, Down, 5.0, 25.0);
+    assert_eq!(stage.focused(), "c");
+    stage.finger(1, Move, 5.0, 5.0);
+    stage.finger(1, Up, 5.0, 5.0);
+    assert_eq!(stage.focused(), "c");
+}
+
+#[test]
+fn a_handler_decides_before_the_press_does() {
+    let mut stage = Stage::new(row().with([stop().on(EventId::PointerDown), stop()]));
+    let other = stage.node("c");
+    stage.on_event(move |scene, _, _, _| scene.focus(Some(other), false));
+    stage.click(5.0, 5.0);
+    assert_eq!(stage.focused(), "c");
+    stage.on_event(move |scene, _, _, _| scene.focus(None, false));
+    stage.click(5.0, 5.0);
+    assert_eq!(stage.focused(), "");
+    stage.host.event = None;
+    stage.click(5.0, 5.0);
+    assert_eq!(stage.focused(), "b");
+}
+
+#[test]
+fn focus_from_code() {
+    let mut stage = Stage::new(column().with([
+        row().with([block(10.0, 10.0, RED), stop(), stop()]),
+        row().with([block(10.0, 10.0, RED)]),
+        row().slot(PropId::Disabled, 0).with([stop()]),
+    ]));
+    let focus = |stage: &mut Stage, name: &str| {
+        let node = stage.node(name);
+        stage.scene.focus(Some(node), false);
+        stage.focused().to_owned()
+    };
+    // The first one inside that can have it.
+    assert_eq!(focus(&mut stage, "b"), "d");
+    assert_eq!(focus(&mut stage, "f"), "d", "nothing happens");
+    assert_eq!(focus(&mut stage, "i"), "i");
+    assert_eq!(stage.those(Interaction::FocusVisible), "");
+    let node = stage.node("h");
+    stage.set(node, 0, yes());
+    assert_eq!(focus(&mut stage, "b"), "d");
+    assert_eq!(focus(&mut stage, "i"), "d");
+    // After a key, it is shown.
+    stage.key(NamedKey::F1);
+    assert_eq!(focus(&mut stage, "e"), "e");
+    assert_eq!(stage.those(Interaction::FocusVisible), "e");
+}
+
+#[test]
+fn focus_groups_are_one_stop() {
+    let mut stage = Stage::new(column().with([
+        stop(),
+        group(0).with([stop(), stop(), stop()]),
+        stop(),
+    ]));
+    assert_eq!(tabs(&mut stage, 4, false), "bdgb");
+    assert_eq!(tabs(&mut stage, 2, false), "dg");
+    assert_eq!(tabs(&mut stage, 1, true), "d");
+    for (key, to) in [
+        (NamedKey::Down, "e"),
+        (NamedKey::Down, "f"),
+        (NamedKey::Down, "d"),
+        (NamedKey::Up, "f"),
+        (NamedKey::Home, "d"),
+        (NamedKey::End, "f"),
+        (NamedKey::Right, "f"),
+    ] {
+        stage.key(key);
+        assert_eq!(stage.focused(), to, "{key:?}");
+    }
+    // The one that had it last is the stop.
+    assert_eq!(tabs(&mut stage, 3, false), "gbf");
+    let node = stage.node("f");
+    stage.scene.remove(node);
+    assert_eq!(tabs(&mut stage, 3, false), "gbd");
+}
+
+#[test]
+fn a_chosen_item_is_the_stop_of_its_group() {
+    let chosen = |slot: PropId| stop().slot(slot, 0);
+    let mut stage = Stage::new(column().with([
+        stop(),
+        group(2).with([stop(), chosen(PropId::Selected), chosen(PropId::Checked)]),
+    ]));
+    let (selected, checked) = (stage.node("e"), stage.node("f"));
+    stage.set(checked, 0, Value::Enum(Tristate::On as u8));
+    stage.check();
+    assert_eq!(tabs(&mut stage, 2, false), "bf");
+    stage.key(NamedKey::Right);
+    assert_eq!(stage.focused(), "d");
+    // Where the focus is now is where Tab goes on from.
+    assert_eq!(tabs(&mut stage, 2, false), "bf");
+    stage.set(selected, 0, yes());
+    stage.check();
+    assert_eq!(tabs(&mut stage, 2, false), "be");
+}
+
+#[test]
+fn groups_from_right_to_left() {
+    let mut stage = Stage::new(group(1).with([stop(), stop(), stop()]));
+    let node = stage.node("b");
+    stage.scene.focus(Some(node), false);
+    stage.key(NamedKey::Right);
+    assert_eq!(stage.focused(), "c");
+    stage.scene.set_rtl(true);
+    stage.check();
+    stage.key(NamedKey::Left);
+    assert_eq!(stage.focused(), "d");
+    stage.key(NamedKey::Right);
+    assert_eq!(stage.focused(), "c");
+    stage.key(NamedKey::Down);
+    assert_eq!(stage.focused(), "c");
+}
+
+/// Each view belongs to the innermost group around it.
+#[test]
+fn groups_in_groups() {
+    let inner = group(1).with([stop(), stop()]);
+    let mut stage = Stage::new(group(0).with([stop(), inner, stop()]));
+    assert_eq!(tabs(&mut stage, 3, false), "bdb");
+    stage.key(NamedKey::Down);
+    assert_eq!(stage.focused(), "f");
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "d");
+    stage.key(NamedKey::Right);
+    assert_eq!(stage.focused(), "e");
+}
+
+#[test]
+fn a_text_field_in_a_group_keeps_its_own_keys() {
+    let field = || view(NodeKind::TextInput).size(80.0, 30.0);
+    let mut stage = Stage::new(group(2).with([
+        field(),
+        field().p(PropId::Multiline, yes()),
+        stop(),
+    ]));
+    stage.click(5.0, 5.0);
+    assert_eq!(stage.focused(), "b");
+    for key in [NamedKey::Right, NamedKey::Left, NamedKey::Home, NamedKey::End] {
+        stage.key(key);
+        assert_eq!(stage.focused(), "b", "{key:?}");
+    }
+    stage.key(NamedKey::Down);
+    assert_eq!(stage.focused(), "c");
+    stage.key(NamedKey::Down);
+    assert_eq!(stage.focused(), "c", "several lines");
+}
+
+#[test]
+fn removing_what_has_the_focus() {
+    let item = || row().with([stop(), stop()]);
+    let mut stage = Stage::new(hears(column(), &FOCUS).with([item(), item(), item()]));
+    let node = stage.node("f");
+    stage.scene.focus(Some(node), false);
+    stage.log();
+    stage.remove("e");
+    stage.check();
+    assert_eq!(stage.focused(), "");
+    assert_eq!(stage.log(), ["a blur"]);
+    assert_eq!(stage.those(Interaction::Focused), "");
+    // Tab goes on from where it was, in both directions.
+    assert_eq!(tabs(&mut stage, 1, false), "i");
+    stage.scene.focus(Some(node), false);
+    let node = stage.node("i");
+    stage.scene.focus(Some(node), false);
+    stage.remove("h");
+    // What came after it is gone too, before anyone looks.
+    assert_eq!(tabs(&mut stage, 1, true), "d");
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "c", "around the end");
+}
+
+#[test]
+fn disabling_what_has_the_focus() {
+    let field = view(NodeKind::TextInput).slot(PropId::Disabled, 0);
+    let mut stage = Stage::new(column().with([stop(), field.on(EventId::Blur), stop()]));
+    let node = stage.node("c");
+    stage.scene.focus(Some(node), false);
+    stage.set(node, 0, yes());
+    stage.check();
+    assert_eq!(stage.focused(), "");
+    assert_eq!(stage.log(), ["c blur"]);
+    assert_eq!(tabs(&mut stage, 1, false), "d");
+    stage.set(node, 0, Value::Bool(false));
+    assert_eq!(tabs(&mut stage, 1, true), "c");
+}
+
+/// A view that is moved in the tree keeps the focus. Only those hear of it that are around it no longer, or now.
+#[test]
+fn moving_what_has_the_focus() {
+    let list = |inside: Option<Spec>| hears(row().size(50.0, 20.0), &FOCUS).with(inside);
+    let inner = hears(stop(), &FOCUS);
+    let mut stage = Stage::new(hears(column(), &FOCUS).with([list(Some(inner)), list(None)]));
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.log(), ["c focus", "b focus", "a focus"]);
+    let (inner, other) = (stage.node("c"), stage.node("d"));
+    stage.scene.insert(other, inner, None);
+    stage.check();
+    assert_eq!(stage.focused(), "c");
+    assert_eq!(stage.log(), ["b blur", "d focus"]);
+    assert_eq!(stage.those(Interaction::Focused), "acd");
+    assert_eq!(stage.those(Interaction::FocusVisible), "c");
+}
+
+#[test]
+fn autofocus() {
+    let wants = || stop().slot(PropId::Autofocus, 0).p(PropId::Autofocus, yes());
+    let mut stage = Stage::new(column().with([stop(), wants(), wants()]));
+    assert_eq!(stage.focused(), "c", "the first of two");
+    // It counts only when a view is made.
+    let node = stage.node("b");
+    stage.scene.focus(Some(node), false);
+    let (list, wanted) = (stage.node("a"), stage.node("d"));
+    stage.scene.insert(list, wanted, Some(node));
+    stage.check();
+    assert_eq!(stage.focused(), "b");
+    let late = stage.put_in("a", stop().slot(PropId::Autofocus, 0));
+    stage.check();
+    stage.set(late, 0, yes());
+    stage.check();
+    assert_eq!(stage.focused(), "b");
+    // A call in the same turn counts more, whatever comes first.
+    let other = stage.node("c");
+    stage.put_in("a", wants());
+    stage.scene.focus(Some(other), false);
+    stage.check();
+    assert_eq!(stage.focused(), "c");
+    stage.put_in("a", wants().p(PropId::Disabled, yes()));
+    stage.check();
+    assert_eq!(stage.focused(), "c");
+    stage.put_in("a", row().with([block(1.0, 1.0, RED), wants()]));
+    stage.check();
+    assert_ne!(stage.focused(), "c");
+}
+
+#[test]
+fn what_gets_the_focus_is_scrolled_into_view() {
+    let inner = || {
+        let list = column().with([block(100.0, 200.0, RED), stop(), block(100.0, 200.0, RED)]);
+        view(NodeKind::Scroll).size(100.0, 100.0).with([list])
+    };
+    let list = column().with([stop(), block(100.0, 300.0, RED), inner(), stop()]);
+    let mut stage = Stage::new(view(NodeKind::Scroll).size(200.0, 150.0).with([list]));
+    stage.key(NamedKey::Tab);
+    stage.key(NamedKey::Tab);
+    stage.check();
+    let node = stage.node("h");
+    assert_eq!(stage.focused(), "h");
+    assert_eq!(stage.offset("e").y, 120.0);
+    assert_eq!(stage.offset("a").y, 270.0);
+    assert_eq!(stage.at(node)[1], 130.0);
+    stage.key(NamedKey::Tab);
+    stage.check();
+    assert_eq!(stage.offset("a").y, 290.0);
+    // A press doesn't scroll.
+    let first = stage.node("a");
+    stage.scene.scroll_to(first, Point::new(0.0, 280.0));
+    stage.check();
+    stage.click(5.0, 145.0);
+    stage.check();
+    assert_eq!(stage.focused(), "j");
+    assert_eq!(stage.offset("a").y, 280.0);
+    stage.key(NamedKey::Tab);
+    stage.check();
+    assert_eq!((stage.focused(), stage.offset("a").y), ("c", 0.0));
+}
+
+/// The window can lose the keyboard. What has the focus keeps it.
+#[test]
+fn the_window_goes_away() {
+    let field = hears(view(NodeKind::TextInput), &FOCUS);
+    let mut stage = Stage::new(column().with([field]));
+    stage.key(NamedKey::Tab);
+    stage.log();
+    stage.input(crate::Input::WindowFocus(false));
+    stage.check();
+    assert!(stage.log().is_empty());
+    assert_eq!(stage.those(Interaction::Focused), "ab");
+}
+
+/// What is pressed that can't have the focus is a place in the tree too.
+#[test]
+fn tab_goes_on_from_what_was_pressed() {
+    let part = || row().size(100.0, 40.0).with([stop()]);
+    let mut stage = Stage::new(column().with([part(), part(), part()]));
+    stage.click(60.0, 60.0);
+    assert_eq!(tabs(&mut stage, 1, false), "e");
+    stage.click(60.0, 60.0);
+    assert_eq!(tabs(&mut stage, 1, true), "c");
+}

@@ -8,10 +8,10 @@
 
 use mosaic_abi::NodeKind;
 use mosaic_layout::Rect;
-use mosaic_paint::{Affine, IRect, Point as PxPoint, Rect as PxRect};
+use mosaic_paint::{IRect, Point as PxPoint, Rect as PxRect};
 
 use crate::geometry::{Located, Pose, When, blur_reach, grown, reach};
-use crate::look::{Look, origin_of};
+use crate::look::Look;
 use crate::node::{Content, Flags, NIL, Order};
 use crate::place::union;
 use crate::{Move, Scene};
@@ -320,7 +320,7 @@ impl Scene {
             }
             Content::Text(text) => {
                 let [top, right, _, left] = self.geometry().insets(&node.layout);
-                let width = rect.width - left - right;
+                let width = node.full_rect(self.rtl).width - left - right;
                 text.block.settle(&mut self.fonts.borrow_mut(), width);
                 if text.overflow != mosaic_abi::Overflow::Clip {
                     let [l, t, r, b] = text.block.extent();
@@ -351,10 +351,9 @@ impl Scene {
             all = all.inset(-by, -by, -by, -by);
         }
         if pose.transforms() {
-            let (x, y) = origin_of(look.origin, self.rtl);
-            let m = Affine::rotate(pose.rotate).then_inner(&Affine::scale(pose.scale, pose.scale));
-            let center = PxPoint::new(rect.width * x, rect.height * y);
-            all = m.around(center).bounds(&all).inset(-1.0, -1.0, -1.0, -1.0);
+            let size = (rect.width, rect.height);
+            let turn = pose.turn(look, self.rtl, PxPoint::default(), size);
+            all = turn.bounds(&all).inset(-1.0, -1.0, -1.0, -1.0);
         }
         all
     }
@@ -515,6 +514,7 @@ impl Scene {
         let mut over = Vec::new();
         self.look_around(ix, &area, window, &mut over)?;
         crate::input::over_scroll(self, ix, &mut over);
+        crate::edit::over_scrolls(self, &mut over);
         for place in &over {
             let place = place.intersect(&area);
             if !place.is_empty() {

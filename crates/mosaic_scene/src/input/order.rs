@@ -1,0 +1,376 @@
+//! Where Tab and the arrow keys go.
+
+use mosaic_abi::{Interaction, NodeKind};
+
+use crate::node::Flags;
+use crate::{NamedKey, NodeId, Scene};
+
+/// A view that Tab or an arrow key can go to.
+#[derive(Clone, Copy, Debug)]
+struct Stop {
+    ix: u32,
+    /// Those above 0 come first.
+    tab_index: i32,
+    /// How many views come before it in the tree.
+    rank: usize,
+    /// The focus group that it is in.
+    group: Option<u32>,
+}
+
+impl Stop {
+    /// Stops in the order of this come one after the other.
+    fn key(&self) -> (i32, usize) {
+        let index = match self.tab_index {
+            0 => i32::MAX,
+            above => above,
+        };
+        (index, self.rank)
+    }
+}
+
+/// A place in the tree, from the inside out: next to which view it was in the one around it. The innermost view that is
+/// still there counts.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Place(Vec<Step>);
+
+#[derive(Clone, Copy, Debug)]
+struct Step {
+    around: NodeId,
+    /// The first one after the place.
+    next: Option<NodeId>,
+    /// How many were before it.
+    before: usize,
+}
+
+/// All stops, and where the place is that Tab starts from.
+struct Stops {
+    all: Vec<Stop>,
+    /// The first rank after it.
+    place: Option<usize>,
+}
+
+/// Where to walk to next.
+enum Walk {
+    /// A view, the focus group around it, and whether keys can get to where it is.
+    Enter(u32, Option<u32>, bool),
+    /// The place is here.
+    Place,
+}
+
+impl Scene {
+    // Finding stops.
+
+    /// Everything that Tab or arrow keys can go to in a part of the tree.
+    fn stops_in(&self, from: u32) -> Stops {
+        let modal = self.front_modal();
+        let place = self.input.focus.place.as_ref().and_then(|p| self.find(p));
+        let mut stops = Stops {
+            all: Vec::new(),
+            place: None,
+        };
+        let mut rank = 0;
+        let mut work = vec![Walk::Enter(from, None, modal.is_none())];
+        while let Some(step) = work.pop() {
+            let Walk::Enter(ix, mut group, mut allowed) = step else {
+                stops.place = Some(rank);
+                continue;
+            };
+            if !self.lets_focus_in(ix) || self.is_disabled(ix) {
+                // The place can be in there.
+                if place.is_some_and(|(around, _)| around == ix || self.contains(ix, around)) {
+                    stops.place = Some(rank);
+                }
+                continue;
+            }
+            let node = &self.nodes[ix];
+            if node.kind == NodeKind::Layer {
+                let at = self.layers.iter().position(|&layer| layer == ix);
+                allowed = modal.is_none_or(|modal| at.is_some_and(|at| at >= modal));
+                group = None;
+            }
+            rank += 1;
+            let part = self.part(ix);
+            if allowed && part.tab_index >= 0 && self.wants_keys_with(ix, &part) {
+                stops.all.push(Stop {
+                    ix,
+                    tab_index: part.tab_index,
+                    rank,
+                    group,
+                });
+            }
+            if part.group.is_some() {
+                group = Some(ix);
+            }
+            let children = node.children.as_slice();
+            let at = place.filter(|(around, _)| *around == ix).map(|(_, at)| at);
+            for (n, &child) in children.iter().enumerate().rev() {
+                if at == Some(n + 1) {
+                    work.push(Walk::Place);
+                }
+                work.push(Walk::Enter(child, group, allowed));
+            }
+            if at == Some(0) {
+                work.push(Walk::Place);
+            }
+        }
+        stops
+    }
+
+    /// The first view in another one, or that one itself, that can have the focus.
+    pub(super) fn first_that_can_focus(&self, from: u32) -> Option<u32> {
+        let mut work = vec![from];
+        while let Some(ix) = work.pop() {
+            if self.can_focus(ix) {
+                return Some(ix);
+            }
+            work.extend(self.nodes.children(ix).iter().rev());
+        }
+        None
+    }
+
+    /// Where Tab goes first in a layer.
+    pub(super) fn first_stop_in(&self, layer: u32) -> Option<u32> {
+        let stops = self.stops_in(layer);
+        let first = self.tab_order(&stops.all, None).first().copied()?;
+        Some(first.ix)
+    }
+
+    /// Those of some views that are there, in the order of the tree.
+    pub(super) fn in_tree_order(&self, from: u32, views: &[u32]) -> Vec<u32> {
+        let mut found = Vec::with_capacity(views.len());
+        let mut work = vec![from];
+        while let Some(ix) = work.pop() {
+            if views.contains(&ix) {
+                found.push(ix);
+                if found.len() == views.len() {
+                    break;
+                }
+            }
+            work.extend(self.nodes.children(ix).iter().rev());
+        }
+        found
+    }
+
+    /// The stops for Tab: of each focus group only one item, the focused one if it is in there.
+    fn tab_order(&self, all: &[Stop], focused: Option<u32>) -> Vec<Stop> {
+        let mut order: Vec<Stop> = Vec::new();
+        let mut groups: Vec<u32> = Vec::new();
+        for stop in all {
+            let Some(group) = stop.group else {
+                order.push(*stop);
+                continue;
+            };
+            if groups.contains(&group) {
+                continue;
+            }
+            groups.push(group);
+            let items = items_of(all, group);
+            order.extend(self.entry_of(group, &items, focused));
+        }
+        order.sort_by_key(Stop::key);
+        order
+    }
+
+    /// The item of a focus group that Tab goes to.
+    fn entry_of(&self, group: u32, items: &[Stop], focused: Option<u32>) -> Option<Stop> {
+        let id = self.nodes.id(group);
+        let last = self.input.focus.last.iter();
+        let last = last
+            .filter(|(group, _)| *group == id)
+            .find_map(|(_, item)| self.there(*item));
+        let is = |ix: Option<u32>| items.iter().find(|stop| Some(stop.ix) == ix);
+        let chosen = items.iter().find(|stop| {
+            let node = &self.nodes[stop.ix];
+            node.is(Interaction::Checked) || node.is(Interaction::Selected)
+        });
+        is(focused)
+            .or(chosen)
+            .or_else(|| is(last))
+            .or(items.first())
+            .copied()
+    }
+
+    // Moving.
+
+    /// Moves the focus to the next or the previous stop. False if there is none.
+    pub(super) fn focus_by_tab(&mut self, back: bool) -> bool {
+        let focused = self.focused_ix();
+        let stops = self.stops_in(self.root);
+        let order = self.tab_order(&stops.all, focused);
+        let at = focused.and_then(|ix| order.iter().position(|stop| stop.ix == ix));
+        let count = order.len();
+        if count == 0 {
+            return false;
+        }
+        let to = match (at, stops.place) {
+            (Some(at), _) if back => (at + count - 1) % count,
+            (Some(at), _) => (at + 1) % count,
+            (None, Some(rank)) => {
+                // From a place in the tree, only those go on that are in the order of the tree.
+                let first = order.partition_point(|stop| stop.tab_index > 0);
+                let after = order[first..].partition_point(|stop| stop.rank <= rank) + first;
+                if back { after + count - 1 } else { after }
+            }
+            .rem_euclid(count),
+            (None, None) if back => count - 1,
+            (None, None) => 0,
+        };
+        self.focus_by_key(order[to].ix);
+        true
+    }
+
+    /// Moves the focus inside a focus group with an arrow key, Home or End. False if that isn't what the key does here.
+    pub(super) fn focus_in_group(&mut self, named: NamedKey, shift: bool) -> bool {
+        let Some(focused) = self.focused_ix() else {
+            return false;
+        };
+        let Some((group, kind)) = self.group_of(focused) else {
+            return false;
+        };
+        let (vertical, horizontal) = (kind != 1, kind != 0);
+        let forward = match named {
+            NamedKey::Down if vertical => true,
+            NamedKey::Up if vertical => false,
+            NamedKey::Right if horizontal => !self.rtl,
+            NamedKey::Left if horizontal => self.rtl,
+            NamedKey::Home => true,
+            NamedKey::End => false,
+            _ => return false,
+        };
+        let ends = matches!(named, NamedKey::Home | NamedKey::End);
+        if self.is_text_input(focused) {
+            let one_line = !crate::look::yes(&self.value(focused, mosaic_abi::PropId::Multiline));
+            let up_or_down = matches!(named, NamedKey::Up | NamedKey::Down);
+            if !(one_line && up_or_down) || shift {
+                return false;
+            }
+        }
+        let around = self.layer_of(group).unwrap_or(self.root);
+        let mut items = items_of(&self.stops_in(around).all, group);
+        items.sort_by_key(Stop::key);
+        let count = items.len();
+        if count == 0 {
+            return false;
+        }
+        let at = items.iter().position(|stop| stop.ix == focused);
+        let to = match (at, forward) {
+            (Some(at), true) if !ends => (at + 1) % count,
+            (Some(at), false) if !ends => (at + count - 1) % count,
+            (_, true) => 0,
+            (_, false) => count - 1,
+        };
+        self.focus_by_key(items[to].ix);
+        true
+    }
+
+    fn focus_by_key(&mut self, ix: u32) {
+        self.give_focus(Some(ix), true);
+        self.reveal_later(ix);
+    }
+
+    /// The focus group that a view belongs to, and which keys that uses.
+    fn group_of(&self, ix: u32) -> Option<(u32, u8)> {
+        self.chain(ix)
+            .skip(1)
+            .find_map(|at| Some((at, self.part(at).group?)))
+    }
+
+    /// Notes that an item of a focus group has the focus.
+    pub(super) fn remember_item(&mut self, ix: u32) {
+        let Some((group, _)) = self.group_of(ix) else {
+            return;
+        };
+        let (group, item) = (self.nodes.id(group), self.nodes.id(ix));
+        let mut last = std::mem::take(&mut self.input.focus.last);
+        last.retain(|&(other, _)| other != group && self.nodes.find(other).is_some());
+        last.push((group, item));
+        self.input.focus.last = last;
+    }
+
+    // Places.
+
+    /// Where in a view that is still there a place is: before which child.
+    fn find(&self, place: &Place) -> Option<(u32, usize)> {
+        place.0.iter().find_map(|step| {
+            let around = self.there(step.around)?;
+            let children = self.nodes.children(around);
+            let next = step.next.and_then(|id| {
+                let next = self.nodes.find(id)?;
+                children.iter().position(|&child| child == next)
+            });
+            Some((around, next.unwrap_or(step.before.min(children.len()))))
+        })
+    }
+
+    /// The place of a view, which may just be on its way out of the tree.
+    fn place_of(&self, ix: u32) -> Place {
+        let mut steps = Vec::new();
+        let mut at = ix;
+        while let Some(parent) = self.nodes.parent(at) {
+            let children = self.nodes.children(parent);
+            let before = children.iter().position(|&child| child == at);
+            let before = before.unwrap_or(children.len());
+            let next = children.get(before + 1).map(|&next| self.nodes.id(next));
+            steps.push(Step {
+                around: self.nodes.id(parent),
+                next,
+                before,
+            });
+            at = parent;
+        }
+        Place(steps)
+    }
+
+    /// Called for a view with some state that is taken out of the tree. What is around it comes before what is inside.
+    pub(super) fn focus_detached(&mut self, ix: u32) {
+        let id = self.nodes.id(ix);
+        let outermost = self
+            .nodes
+            .parent(ix)
+            .is_none_or(|parent| self.nodes[parent].has(Flags::ATTACHED));
+        if outermost && self.input.focus.chain.contains(&id) {
+            self.input.focus.place = Some(self.place_of(ix));
+        }
+    }
+
+    /// Keeps the place of the view that is about to lose the focus.
+    pub(super) fn note_place(&mut self) {
+        // If the view with the focus was taken out, its place was noted then.
+        let chain = &self.input.focus.chain;
+        let first = chain.iter().position(|&id| self.there(id).is_some());
+        let Some((at, around)) = first.and_then(|at| Some((at, self.there(chain[at])?))) else {
+            return;
+        };
+        let found = match at.checked_sub(1) {
+            None => Some(around),
+            // One that is on its way out is still among the children of what is around it.
+            Some(inside) => {
+                let mut children = self.nodes.children(around).iter().copied();
+                children.find(|&ix| self.nodes.id(ix) == chain[inside])
+            }
+        };
+        if let Some(ix) = found {
+            self.input.focus.place = Some(self.place_of(ix));
+        }
+    }
+
+    /// Something was pressed that can't have the focus. Tab goes on from there.
+    pub(super) fn tab_goes_on_at(&mut self, ix: u32) {
+        let mut place = self.place_of(ix);
+        // What is inside of it comes next.
+        place.0.insert(
+            0,
+            Step {
+                around: self.nodes.id(ix),
+                next: self.nodes.children(ix).first().map(|&c| self.nodes.id(c)),
+                before: 0,
+            },
+        );
+        self.input.focus.place = Some(place);
+    }
+}
+
+fn items_of(all: &[Stop], group: u32) -> Vec<Stop> {
+    let items = all.iter().filter(|stop| stop.group == Some(group));
+    items.copied().collect()
+}

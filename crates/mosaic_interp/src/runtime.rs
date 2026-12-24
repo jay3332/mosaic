@@ -1,0 +1,416 @@
+//! A running program.
+
+mod cells;
+mod changes;
+mod convert;
+mod events;
+mod frames;
+mod items;
+mod make;
+mod nodes;
+mod remove;
+mod routes;
+mod services;
+mod tasks;
+mod tests;
+mod theme;
+mod time;
+mod turns;
+mod update;
+mod windows;
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::fmt;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use mosaic_base::{Idx, IndexVec, Span};
+use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
+use mosaic_scene::{ImageRef, Picture, Scene, Str};
+use mosaic_text::FontDb;
+
+use crate::cells::Facts;
+use crate::code::Chunk;
+use crate::context::Outside;
+use crate::drawing::Images;
+use crate::exec::TICKS;
+use crate::instance::{Level, Scope};
+use crate::plan::{Plans, ProvidePlan};
+use crate::platform::Platform;
+use crate::stack::Stack;
+use crate::task::Task;
+use crate::value::Theme;
+use crate::{Trap, Value};
+
+pub(crate) use self::changes::Changes;
+pub(crate) use self::convert::wants_motion;
+pub use self::windows::{Look, WindowInfo};
+
+use self::cells::Global;
+use self::theme::InForce;
+use self::windows::{Around, Window};
+
+/// A running program: its instances, tasks and windows.
+///
+/// It does nothing by itself. Whoever runs it calls [`start`](Self::start), passes [`input`](Self::input) on, asks for a
+/// [`frame`](Self::frame) when something happened or is [due](Self::wake_at), and reports what operations of the [`Platform`] gave.
+/// A program that stops stays as it is: see [`stopped`](Self::stopped).
+pub struct Runtime {
+    pub(crate) program: Rc<Program>,
+    pub(crate) facts: Facts,
+    pub(crate) code: Compiled,
+    pub(crate) plans: Plans,
+    /// Compiled `mount`s, which differ from other functions in what happens at their end.
+    mounts: HashMap<FuncId, Rc<Chunk>>,
+    platform: Box<dyn Platform>,
+    fonts: Rc<dyn Fn() -> FontDb>,
+
+    // What runs
+    pub(crate) stack: Stack,
+    pub(crate) ticks: u32,
+    pub(crate) steps: u64,
+    pub(crate) step_limit: Option<u64>,
+    pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) most_calls: usize,
+    /// Where the native stack was when the runtime was entered, and how much of it may be used.
+    pub(crate) stack_start: Option<usize>,
+    pub(crate) stack_limit: usize,
+    stopped: Option<Trap>,
+
+    // Values
+    pub(crate) now: Changes,
+    globals: Vec<Global>,
+    images: Images,
+
+    // The tree
+    /// Services that aren't provided to only a part of the tree, in the order in which they were made.
+    services: Vec<Rc<Scope>>,
+    windows: Vec<Window>,
+    /// What the app or a test provides.
+    root: Rc<Level>,
+    /// What services implement themselves.
+    base: Rc<Level>,
+    /// Facts for services without any window.
+    nowhere: Around,
+    look: Look,
+    /// Instances that are gone, but that something may still hold on to.
+    removed: Vec<Weak<Scope>>,
+    removed_before: usize,
+    routes: Vec<Option<Rc<routes::Route>>>,
+
+    // Themes
+    theme_now: InForce,
+    themes: Vec<Rc<theme::Table>>,
+    themes_changed: u64,
+    computing: Option<Theme>,
+    dark_token: Option<TokenId>,
+    enter_token: Option<TokenId>,
+    exit_token: Option<TokenId>,
+
+    // Turns
+    is_in_turn: bool,
+    /// Rounds that this turn may still have.
+    rounds_left: u32,
+    has_worked: bool,
+    ready: VecDeque<Rc<Task>>,
+    /// The same for the code of a test itself.
+    ready_outside: VecDeque<Rc<Task>>,
+    wanted_focus: Option<(Option<Str>, Option<Rc<Scope>>)>,
+    claims: Vec<events::Claim>,
+
+    // Time and operations
+    /// What the clock of the platform shows during this turn, in ms.
+    time: f64,
+    painted_at: f64,
+    /// Numbers for timers and operations.
+    numbers: u64,
+    timers: time::Timers,
+    /// What was there at once, and is given to those who wait in a later turn.
+    known: VecDeque<(u64, Rc<Task>, Value)>,
+    frame_waiters: Vec<Rc<Task>>,
+    operations: BTreeMap<u64, Rc<Task>>,
+
+    // Frames
+    /// Which window's scene is outside, while it calls.
+    lent: Option<u32>,
+    /// An empty scene that takes its place.
+    spare: Option<Scene>,
+    frame_rounds: u32,
+    /// The turn in which instances hear of new sizes has begun.
+    is_sizing: bool,
+    just_sized: Vec<Rc<Scope>>,
+
+    // Tests
+    is_test: bool,
+    clock_service: Option<ServiceId>,
+    test_clock_comp: Option<CompId>,
+    warnings: Vec<Warning>,
+}
+
+/// Settings of a [`Runtime`].
+#[derive(Clone)]
+pub struct Options {
+    /// Makes the fonts for each window. [`FontDb::bundled`] if not set.
+    pub fonts: Rc<dyn Fn() -> FontDb>,
+    /// The program stops after about so many steps of its code, for running programs that may never end.
+    pub step_limit: Option<u64>,
+    /// Another thread can set this to stop the program.
+    pub cancel: Arc<AtomicBool>,
+    /// How many calls may be active at the same time.
+    pub most_calls: usize,
+    /// How many bytes of the stack of the thread may be used.
+    pub stack_limit: usize,
+    /// What the person prefers.
+    pub look: Look,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            fonts: Rc::new(FontDb::bundled),
+            step_limit: None,
+            cancel: Arc::default(),
+            most_calls: 10_000,
+            stack_limit: 1 << 20,
+            look: Look { dark: false, reduced_motion: false, rtl: false },
+        }
+    }
+}
+
+impl fmt::Debug for Options {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Options {{ step_limit: {:?}, look: {:?} }}", self.step_limit, self.look)
+    }
+}
+
+/// Something that is probably a mistake in the program, but doesn't stop it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Warning {
+    /// For people.
+    pub message: String,
+    /// Where.
+    pub span: Span,
+}
+
+/// Functions that were compiled because they were called.
+#[derive(Default)]
+pub(crate) struct Compiled(IndexVec<FuncId, Option<Rc<Chunk>>>);
+
+impl Compiled {
+    #[inline]
+    pub(crate) fn get(&self, func: FuncId) -> Option<Rc<Chunk>> {
+        self.0.raw.get(func.index())?.clone()
+    }
+
+    pub(crate) fn set(&mut self, func: FuncId, chunk: Rc<Chunk>) {
+        while self.0.len() <= func.index() {
+            self.0.push(None);
+        }
+        self.0[func] = Some(chunk);
+    }
+}
+
+/// Where the values for the properties of a new instance come from.
+pub(crate) enum Props<'a> {
+    /// There are none.
+    None,
+    Values(&'a [(CellId, Value)]),
+    /// Code of a `provide`, and the block that it belongs to.
+    Plan(&'a ProvidePlan, Option<&'a Rc<Scope>>),
+    /// The call that the root of the instance knows.
+    Call,
+}
+
+impl Runtime {
+    /// Prepares a program. Nothing of it runs yet.
+    pub fn new(program: Rc<Program>, platform: Box<dyn Platform>, options: Options) -> Self {
+        let base = Level::new(None, Vec::new(), None);
+        let (clock_service, test_clock_comp) = Self::find_clock(&program);
+        let token = |name| theme::token_named(&program, name);
+        let look = options.look;
+        Self {
+            facts: Facts::new(&program),
+            code: Compiled::default(),
+            plans: Plans::default(),
+            mounts: HashMap::new(),
+            platform,
+            fonts: options.fonts,
+            stack: Stack::default(),
+            ticks: TICKS,
+            steps: 0,
+            step_limit: options.step_limit,
+            cancel: options.cancel,
+            most_calls: options.most_calls,
+            stack_start: None,
+            stack_limit: options.stack_limit,
+            stopped: None,
+            now: Changes::default(),
+            globals: program.globals.iter().map(|_| Global::default()).collect(),
+            images: Images::default(),
+            services: Vec::new(),
+            windows: Vec::new(),
+            root: Level::new(Some(base.clone()), Vec::new(), None),
+            base,
+            nowhere: Around {
+                width: 0.0,
+                height: 0.0,
+                dark: look.dark,
+                reduced_motion: look.reduced_motion,
+                rtl: look.rtl,
+                theme: None,
+                changed: 0,
+            },
+            look,
+            removed: Vec::new(),
+            removed_before: 0,
+            routes: Vec::new(),
+            theme_now: InForce::default(),
+            themes: Vec::new(),
+            themes_changed: 0,
+            computing: None,
+            dark_token: token("look.dark"),
+            enter_token: token("motion.enter"),
+            exit_token: token("motion.exit"),
+            is_in_turn: false,
+            rounds_left: turns::ROUNDS,
+            has_worked: false,
+            ready: VecDeque::new(),
+            ready_outside: VecDeque::new(),
+            wanted_focus: None,
+            claims: Vec::new(),
+            time: 0.0,
+            painted_at: 0.0,
+            numbers: 1,
+            timers: time::Timers::default(),
+            known: VecDeque::new(),
+            frame_waiters: Vec::new(),
+            operations: BTreeMap::new(),
+            lent: None,
+            spare: None,
+            frame_rounds: 0,
+            is_sizing: false,
+            just_sized: Vec::new(),
+            is_test: false,
+            clock_service,
+            test_clock_comp,
+            warnings: Vec::new(),
+            program,
+        }
+    }
+
+    /// Only for trying library functions.
+    #[cfg(test)]
+    pub(crate) fn bare(program: Program, platform: impl Platform) -> Self {
+        Self::new(Rc::new(program), Box::new(platform), Options::default())
+    }
+
+    /// What the whole program has.
+    #[cfg(test)]
+    pub(crate) fn top_level(&self) -> Rc<Level> {
+        self.root.clone()
+    }
+
+    /// The program calls from here on: how deep they may go counts from this place.
+    pub(crate) fn enter(&mut self) {
+        let here = 0u8;
+        self.stack_start = Some(std::ptr::from_ref(&here).addr());
+    }
+
+    /// The program that runs.
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
+    /// The world around it.
+    pub fn platform(&mut self) -> &mut dyn Platform {
+        &mut *self.platform
+    }
+
+    /// Why the program has stopped, if it has. Nothing of it runs any more then.
+    pub fn stopped(&self) -> Option<&Trap> {
+        self.stopped.as_ref()
+    }
+
+    /// What is probably wrong with the program.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+
+    fn warn(&mut self, warning: Warning) {
+        self.warnings.push(warning);
+    }
+
+    /// About how many steps the code of the program took so far.
+    pub fn steps(&self) -> u64 {
+        self.steps + u64::from(TICKS - self.ticks)
+    }
+
+    /// Calls a function that is outside of any component, without a turn around it: for tools and measurements. An `async` one gives a
+    /// task.
+    ///
+    /// # Errors
+    /// With the reason when the function stops.
+    pub fn call(&mut self, func: FuncId, args: &mut [Value]) -> Result<Value, Trap> {
+        self.enter();
+        let chunk = self.compiled(func)?;
+        if chunk.is_async {
+            return self.start_task(chunk, None, &[], args, None).map(Value::Task);
+        }
+        self.call_chunk(chunk, None, &[], args, &mut Outside::Nothing)
+    }
+
+    /// Gives all windows a picture that the platform didn't have at hand, or says with nothing that there is none.
+    pub fn set_picture(&mut self, image: ImageRef, picture: Option<Picture>) {
+        for window in &mut self.windows {
+            window.scene.set_image(image, picture.clone());
+        }
+    }
+
+    /// Text for people that shows a value of a type of the program.
+    pub fn show_value(&self, ty: mosaic_ir::TyId, value: &Value) -> String {
+        crate::value::show(&self.program, ty, value)
+    }
+
+    pub(crate) fn images(&mut self) -> &mut Images {
+        &mut self.images
+    }
+
+    /// Calls a function in a foreign library.
+    pub(crate) fn foreign(&mut self, library: mosaic_ir::ExternId, function: u32, arguments: &[Value]) -> Result<Value, Trap> {
+        let function = crate::foreign::Name::new(&self.program, library, function);
+        self.platform.foreign(&function, arguments)
+    }
+
+    fn compiled_mount(&mut self, func: FuncId) -> Result<Rc<Chunk>, Trap> {
+        if let Some(chunk) = self.mounts.get(&func) {
+            return Ok(chunk.clone());
+        }
+        let program = self.program.clone();
+        let source = crate::compile::Source { program: &program, facts: &self.facts };
+        let chunk = Rc::new(crate::compile::mount(source, func)?);
+        self.mounts.insert(func, chunk.clone());
+        Ok(chunk)
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        // Instances, tasks and functions refer to each other.
+        for top in self.tops() {
+            top.dissolve();
+        }
+        for scope in std::mem::take(&mut self.removed).iter().filter_map(Weak::upgrade) {
+            scope.dissolve();
+        }
+        for level in [&self.root, &self.base] {
+            level.entries.borrow_mut().clear();
+        }
+    }
+}
+
+impl fmt::Debug for Runtime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a program with {} windows, stopped: {:?}", self.windows().count(), self.stopped)
+    }
+}

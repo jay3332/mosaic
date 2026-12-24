@@ -1,0 +1,397 @@
+//! The start and end of a program, its windows, and what is around it.
+
+use std::rc::Rc;
+
+use mosaic_base::Symbol;
+use mosaic_ir::{BlockId, CellId, CompId, Expr};
+use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
+
+use super::{Props, Runtime};
+use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
+use crate::platform::{Answer, OperationId};
+use crate::value::Theme;
+use crate::views::{NodeView, Root};
+use crate::{Code, Trap, Value};
+
+/// A window with what it shows.
+pub(super) struct Window {
+    pub scene: Scene,
+    /// Nothing after it was closed.
+    pub top: Option<Rc<Scope>>,
+    /// The rendered component of a test, which is kept for its events.
+    pub heard: Option<Rc<Scope>>,
+    /// Which view each node belongs to, by the place of the node in the scene.
+    pub nodes: Vec<Option<Rc<NodeView>>>,
+    /// The styles of the program that the scene knows.
+    pub styles: Vec<Option<StyleId>>,
+    pub text_style: Option<StyleId>,
+    pub around: Around,
+    /// Which window of the app it is.
+    pub of_app: Option<usize>,
+    /// The time that a `TestClock` has to come to for the next frame.
+    pub next: Option<f64>,
+    /// Something has happened since the last frame.
+    pub is_stale: bool,
+}
+
+/// What a program can know about a window and the system.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Around {
+    pub width: f64,
+    pub height: f64,
+    pub dark: bool,
+    pub reduced_motion: bool,
+    pub rtl: bool,
+    /// In place of the themes of the app.
+    pub theme: Option<Theme>,
+    /// When any of this changed last.
+    pub changed: u64,
+}
+
+/// What is around a program when it starts, and what the person prefers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// Dark colors are preferred.
+    pub dark: bool,
+    /// Less motion is preferred.
+    pub reduced_motion: bool,
+    /// Text goes from right to left.
+    pub rtl: bool,
+}
+
+/// Facts about a window of the app, for whoever makes the real one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowInfo {
+    /// Its name in the app, or that of the component.
+    pub name: Symbol,
+    /// `title`, `width`, `min_width`, … with their values.
+    pub args: Vec<(Symbol, Value)>,
+}
+
+impl Runtime {
+    /// Starts the program: provides the services of the app and opens its windows, or one with a component if there is no `app`. A stop is in
+    /// [`stopped`](Self::stopped).
+    ///
+    /// Windows have no size until the first [`Input::Resize`]; send that before the first frame.
+    pub fn start(&mut self, comp: Option<CompId>, now: f64) {
+        self.enter();
+        self.pass_time(now);
+        let program = self.program.clone();
+        let Some(app) = &program.app else {
+            match comp.or_else(|| main_component(&program)) {
+                Some(comp) => drop(self.open(comp, Vec::new())),
+                None => self.stop(Trap::new(Code::Unsupported, "there is no `app` and no component to show")),
+            }
+            return;
+        };
+        for (at, (service, _)) in app.provides.iter().enumerate() {
+            let entry = Entry::Service(*service, Provided::new(How::App(at)));
+            self.root.entries.borrow_mut().push(entry);
+        }
+        for (at, window) in app.windows.iter().enumerate() {
+            if let Some(number) = self.open(window.comp, Vec::new()) {
+                self.windows[number as usize].of_app = Some(at);
+            }
+        }
+        if app.windows.is_empty() {
+            if let Err(trap) = self.open_router() {
+                self.stop(trap);
+            }
+        }
+    }
+
+    /// Opens a window with a component. Gives its number, unless the program has stopped.
+    pub fn open(&mut self, comp: CompId, props: Vec<(CellId, Value)>) -> Option<u32> {
+        self.enter();
+        if self.stopped.is_some() {
+            return None;
+        }
+        let level = self.root.clone();
+        let look = self.look;
+        let window = self.new_window(Size::default(), look, None);
+        self.turn("the start", |rt| {
+            let given: Vec<CellId> = props.iter().map(|(cell, _)| *cell).collect();
+            rt.needs_nothing_but(comp, &given)?;
+            rt.fill_window(window, comp, &props, level, false)
+        });
+        self.stopped.is_none().then_some(window)
+    }
+
+    /// Makes an empty window.
+    pub(super) fn new_window(&mut self, size: Size, look: Look, theme: Option<Theme>) -> u32 {
+        let mut scene = Scene::new((self.fonts)());
+        scene.set_reduced_motion(look.reduced_motion);
+        scene.set_rtl(look.rtl);
+        let around = Around {
+            width: size.width.into(),
+            height: size.height.into(),
+            dark: look.dark,
+            reduced_motion: look.reduced_motion,
+            rtl: look.rtl,
+            theme,
+            changed: self.now.now(),
+        };
+        self.windows.push(Window {
+            scene,
+            top: None,
+            heard: None,
+            nodes: Vec::new(),
+            styles: Vec::new(),
+            text_style: None,
+            around,
+            of_app: None,
+            next: None,
+            is_stale: true,
+        });
+        self.windows.len() as u32 - 1
+    }
+
+    /// Makes the component that a window shows.
+    pub(super) fn fill_window(
+        &mut self,
+        window: u32,
+        comp: CompId,
+        props: &[(CellId, Value)],
+        level: Rc<Level>,
+        is_heard: bool,
+    ) -> Result<(), Trap> {
+        self.show_theme(window)?;
+        let plan = self.plan(comp)?;
+        let root = Root::new(None, None, None, None);
+        let mut inst = Inst::new(window);
+        inst.root = Some(root.clone());
+        inst.heard = is_heard.then(Default::default);
+        let cells = self.facts.sizes[comp].0;
+        let top = Scope::new(plan, BlockId(0), cells, None, level, Some(Box::new(inst)));
+        *root.instance.borrow_mut() = Rc::downgrade(&top);
+        let place = &mut self.windows[window as usize];
+        place.top = Some(top.clone());
+        place.heard = is_heard.then(|| top.clone());
+        self.create(&top, Props::Values(props), None)?;
+        let parent = self.scene_of(window).root();
+        self.order(window, parent, &top.contents.borrow());
+        Ok(())
+    }
+
+    /// The numbers of the windows that are open.
+    pub fn windows(&self) -> impl Iterator<Item = u32> + '_ {
+        self.windows.iter().enumerate().filter(|(_, window)| window.top.is_some()).map(|(at, _)| at as u32)
+    }
+
+    /// What the app says about a window.
+    ///
+    /// # Panics
+    /// When there was never a window with this number.
+    pub fn window_info(&mut self, window: u32) -> Result<WindowInfo, Trap> {
+        let program = self.program.clone();
+        let at = &self.windows[window as usize];
+        let of_app = at.of_app.and_then(|at| program.app.as_ref()?.windows.get(at));
+        let Some(of_app) = of_app else {
+            let name = at.top.as_ref().map_or(Symbol::new(""), |top| program.comps[top.plan.comp].name);
+            return Ok(WindowInfo { name, args: Vec::new() });
+        };
+        let value = |(name, expr): &(Symbol, Expr)| Ok((*name, self.run_expr(None, &Default::default(), expr)?));
+        let args = of_app.args.iter().map(value).collect::<Result<_, Trap>>()?;
+        Ok(WindowInfo { name: of_app.name, args })
+    }
+
+    /// The scene of a window, for painting it and for what it asks of the system.
+    ///
+    /// # Panics
+    /// When there was never a window with this number.
+    pub fn window_scene(&mut self, window: u32) -> &mut Scene {
+        self.scene_of(window)
+    }
+
+    pub(super) fn around(&self, window: u32) -> &Around {
+        // Services outside of any window go by the first one.
+        self.windows.get(window as usize).or(self.windows.first()).map_or(&self.nowhere, |window| &window.around)
+    }
+
+    pub(super) fn environment_changed(&self, window: u32) -> u64 {
+        self.around(window).changed
+    }
+
+    /// A window has another size.
+    pub(super) fn window_resized(&mut self, window: u32, size: Size) {
+        let (width, height) = (f64::from(size.width.max(0.0)), f64::from(size.height.max(0.0)));
+        if self.around(window).width == width && self.around(window).height == height {
+            return;
+        }
+        self.turn("a new size of the window", |rt| {
+            let around = &mut rt.windows[window as usize].around;
+            (around.width, around.height) = (width, height);
+            rt.environment_is_new(window);
+            Ok(())
+        });
+    }
+
+    /// The person prefers something else now, for all windows.
+    pub fn set_look(&mut self, look: Look) {
+        if self.look == look {
+            return;
+        }
+        self.look = look;
+        self.turn("a change in the settings of the system", |rt| {
+            for window in 0..rt.windows.len() as u32 {
+                let around = &mut rt.windows[window as usize].around;
+                let was_dark = std::mem::replace(&mut around.dark, look.dark);
+                (around.reduced_motion, around.rtl) = (look.reduced_motion, look.rtl);
+                let scene = rt.scene_of(window);
+                scene.set_reduced_motion(look.reduced_motion);
+                scene.set_rtl(look.rtl);
+                if was_dark != look.dark {
+                    rt.show_theme(window)?;
+                    let top = rt.windows[window as usize].top.clone();
+                    rt.services.iter().chain(&top).for_each(super::theme::scope_moved);
+                }
+                rt.environment_is_new(window);
+            }
+            Ok(())
+        });
+    }
+
+    /// Notes everything that depends on facts about a window.
+    fn environment_is_new(&mut self, window: u32) {
+        let stamp = self.now.next();
+        self.windows[window as usize].around.changed = stamp;
+        for top in self.tops() {
+            mark_environment(&top, window);
+        }
+    }
+
+    /// Closes a window. When it was the first one, the whole program ends. True if it goes on.
+    pub fn close(&mut self, window: u32) -> bool {
+        if window == 0 || self.windows().all(|open| open == window) {
+            self.end();
+            return false;
+        }
+        self.close_window(window);
+        true
+    }
+
+    pub(super) fn close_window(&mut self, window: u32) {
+        self.turn("the end of a window", |rt| {
+            let Some(top) = rt.windows[window as usize].top.clone() else { return Ok(()) };
+            let items = [crate::views::Item::Comp(top.clone())];
+            let done = rt.remove_items(&items, window);
+            rt.windows[window as usize].top = None;
+            done
+        });
+    }
+
+    /// Ends the program: windows from the last to the first, then services.
+    pub fn end(&mut self) {
+        let open: Vec<u32> = self.windows().collect();
+        open.into_iter().rev().for_each(|window| self.close_window(window));
+        self.turn("the end of the program", |rt| {
+            while let Some(service) = rt.services.last().cloned() {
+                rt.remove_scope(&service)?;
+                rt.services.retain(|other| !Rc::ptr_eq(other, &service));
+            }
+            Ok(())
+        });
+    }
+
+    // Time and answers
+
+    /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
+    pub fn wake_at(&self) -> Option<f64> {
+        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty();
+        let timer = self.timers.first(None);
+        if waiting { Some(timer.map_or(self.time, |timer| timer.min(self.time))) } else { timer }
+    }
+
+    /// Lets everything go on that is due by a time in ms, without making a frame.
+    pub fn wake(&mut self, now: f64) {
+        self.pass_time(now);
+        self.fire_timers(None);
+        self.go_on_with_known();
+    }
+
+    /// What was known at once goes on now.
+    pub(super) fn go_on_with_known(&mut self) -> bool {
+        let known = std::mem::take(&mut self.known);
+        let some = !known.is_empty();
+        for (_, task, value) in known {
+            task.pending.take();
+            self.go_on("a finished operation", &task, value);
+        }
+        some
+    }
+
+    /// An operation of the platform has finished. Nothing happens if nobody waits for it any more.
+    pub fn finished(&mut self, id: OperationId, answer: Answer) {
+        let Some(task) = self.operations.remove(&id.0) else { return };
+        if self.is_outside(&task) {
+            if let Err(trap) = self.answer(&task, answer) {
+                self.stop(trap);
+            }
+        } else {
+            self.turn("a finished operation", |rt| rt.answer(&task, answer));
+        }
+    }
+
+    /// Lets a task go on that waited for something outside of the program.
+    pub(super) fn go_on(&mut self, cause: &str, task: &Rc<crate::task::Task>, value: Value) {
+        if self.stopped.is_some() {
+            return;
+        }
+        if self.is_outside(task) {
+            // The body of a test is outside of all turns.
+            if let Err(trap) = self.resume(task, Some(value)) {
+                self.stop(trap);
+            }
+        } else {
+            self.turn(cause, |rt| rt.resume(task, Some(value)));
+        }
+    }
+
+    /// The scene of a window of a test.
+    pub(crate) fn scene(&mut self, window: u32) -> Result<&mut Scene, Trap> {
+        if self.is_in_turn && self.lent.is_none() {
+            return Err(Trap::new(Code::Unsupported, "only the code of a test can look at what it has rendered"));
+        }
+        Ok(self.scene_of(window))
+    }
+
+    /// Does something with the window of a test, and lets the program run until it is idle.
+    pub(crate) fn act(&mut self, window: u32, act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64)) -> Result<(), Trap> {
+        self.leave_test()?;
+        let time = self.window_time(window);
+        self.with_host(window, |scene, host| act(scene, host, time));
+        self.run_until_idle()
+    }
+
+    /// Changes the size of the window of a test.
+    pub(crate) fn resize_test(&mut self, window: u32, size: Size) -> Result<(), Trap> {
+        self.leave_test()?;
+        self.input_now(window, Input::Resize { size, scale: 1.0, insets: [0.0; 4] });
+        self.run_until_idle()
+    }
+
+    /// The root node of what a window shows, for tools.
+    pub fn root_node(&self, window: u32) -> Option<NodeId> {
+        self.windows.get(window as usize)?.top.as_ref()?.inst().root.as_ref()?.node.get()
+    }
+}
+
+fn mark_environment(scope: &Rc<Scope>, window: u32) {
+    if scope.inst().window == window || scope.inst().root.is_none() {
+        if scope.inst.is_some() {
+            super::changes::mark(scope, &scope.plan.environment_readers);
+        }
+    } else {
+        return;
+    }
+    for inner in crate::views::scopes_in(scope) {
+        mark_environment(&inner, window);
+    }
+}
+
+/// What a program without an `app` shows: its only component, or the one called `App`.
+fn main_component(program: &mosaic_ir::Program) -> Option<CompId> {
+    let is_view = |comp: &mosaic_ir::Component| matches!(comp.kind, mosaic_ir::CompKind::View);
+    let named = program.comps.iter_enumerated().find(|(_, comp)| comp.name.as_str() == "App" && is_view(comp));
+    named.or_else(|| program.comps.iter_enumerated().rev().find(|(_, comp)| is_view(comp))).map(|(id, _)| id)
+}

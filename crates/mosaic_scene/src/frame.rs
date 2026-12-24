@@ -8,7 +8,7 @@ use crate::canvas::Canvas;
 use crate::node::{Content, Flags, dirty};
 use crate::scene::Window;
 use crate::tree::View;
-use crate::{EventData, Frame, Host, NodeId, Scene, Size, access, input, motion};
+use crate::{EventData, Frame, Host, NodeId, Scene, Size, access, edit, input, motion};
 
 /// How often layout may lead to changes that need layout again: items of lazy containers, sizes of layers, conditions
 /// about widths. What isn't settled by then waits for the next frame.
@@ -34,6 +34,7 @@ impl Scene {
         self.sweep();
         self.deliver(host);
         motion::advance(self, now);
+        edit::advance(self, now);
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);
         }
@@ -54,6 +55,7 @@ impl Scene {
             if looks < MOST_LOOKS {
                 looks += 1;
                 input::after_layout(self);
+                edit::after_layout(self);
             }
             if !scrolls_told {
                 scrolls_told = true;
@@ -72,6 +74,8 @@ impl Scene {
         motion::after_layout(self);
         self.arrange(host);
         self.draw_canvases(host);
+        edit::finish(self);
+        input::update_bars(self);
         let (moves, damage) = self.present();
         Frame {
             moves,
@@ -92,6 +96,7 @@ impl Scene {
             host.wake_at(),
             motion::next(self),
             input::next(self),
+            edit::next(self),
         ]
         .into_iter()
         .flatten()
@@ -116,6 +121,7 @@ impl Scene {
         }
         self.window_changed = true;
         self.layers_stale = true;
+        access::moved(self);
         self.damage.all();
         if old.scale != new.scale {
             // That depends on how large a pixel is.
@@ -160,9 +166,15 @@ impl Scene {
                 }
                 continue;
             }
+            motion::start_exits(self);
             self.update_styles();
+            motion::start_enters(self);
             self.update_paragraphs();
             let laid_out = self.update_layout(host);
+            if laid_out && motion::measured(self) {
+                // Sizes that nothing had before, and that nothing has yet.
+                continue;
+            }
             let scrolled = std::mem::take(&mut self.scroll_moved);
             // First, because it knows better than the end of a scroll where that has to go.
             if laid_out || self.lazies_stale {
@@ -380,7 +392,7 @@ impl Scene {
                 break;
             }
             for (node, event, data) in std::mem::take(&mut self.raised) {
-                if self.nodes.find(node).is_some() {
+                if self.there(node).is_some() {
                     host.event(self, node, event, &data);
                     any = true;
                 }
@@ -401,7 +413,7 @@ impl Scene {
     fn drawing_size(&self, ix: u32) -> Size {
         let node = &self.nodes[ix];
         let [top, right, bottom, left] = self.geometry().insets(&node.layout);
-        let rect = node.rect();
+        let rect = node.full_rect(self.rtl);
         Size {
             width: (rect.width - left - right).max(0.0),
             height: (rect.height - top - bottom).max(0.0),
