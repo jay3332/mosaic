@@ -2,10 +2,15 @@
 
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::builder::{self, discard, make};
-use mosaic_ir::{BinaryOp, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId, TypeTable as T};
+use mosaic_ir::{
+    BinaryOp, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId, TypeTable as T,
+};
 use mosaic_syntax::ast::{self, ArgKind};
 
 use super::lower::{Env, Lower};
+
+type With = Vec<(ast::Ident, Option<ast::Expr>)>;
+type Codes<Id> = Vec<(Id, mosaic_ir::Code)>;
 
 /// The names and values that a call is given.
 pub type Args<'a> = Vec<(Option<Symbol>, &'a ast::Expr)>;
@@ -396,6 +401,23 @@ impl Lower {
             locals: IndexVec::new(),
         };
         made.closure(id, captures)
+    }
+
+    /// What a test has after `with`.
+    pub(super) fn given_with(&mut self, with: &With) -> (Codes<ServiceId>, Codes<ContextId>) {
+        let (mut services, mut contexts) = (Vec::new(), Vec::new());
+        for (name, value) in with {
+            let mut env = Env::new(None, T::VOID);
+            let value = value.as_ref().expect("nothing is known by its name here");
+            let context = self.contexts.get(&name.name).copied();
+            let ty = context.map(|context| self.b.program.contexts[context].ty);
+            let code = self.code(&mut env, value, ty);
+            match context {
+                Some(context) => contexts.push((context, code)),
+                None => services.push((self.services[&name.name], code)),
+            }
+        }
+        (services, contexts)
     }
 
     pub(super) fn render(&mut self, env: &mut Env, render: &ast::Render) -> Expr {

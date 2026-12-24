@@ -164,3 +164,5 @@ export service store { func load(id: int) -> string }
 >> context.not_consumed 3:22 `store`: the service `store` is used, but nothing here says that it is needed
 >>   note: `needs` tells callers and tests what a function depends on
 >>   fix (certain): add `store` to `needs`: 3:19 `` -> ` needs { store }`
+>> type.mismatch 3:33 `"1"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("1")` reads a number, and gives `none` for other texts

@@ -1,0 +1,746 @@
+//! A program that runs for a tool.
+
+use std::fmt;
+use std::rc::Rc;
+
+use mosaic_base::json::Json;
+use mosaic_ir::{CellId, CompId, Program, TyId};
+use mosaic_paint::{Pixmap, Renderer, png};
+use mosaic_scene::{Checks, Host, Input, NodeId, Problem, Scene, Size};
+
+use super::action::Action;
+use super::outside::{Player, Recorder};
+use super::recording::{Recording, Step};
+use super::sample::sample;
+use crate::context::Outside;
+use crate::data::Data;
+use crate::platform::Platform;
+use crate::runtime::{Restored, Snapshot, Turn, Usual};
+use crate::testing::{self, Act, Item};
+use crate::value::Theme;
+use crate::{Code, Cx, Look, Options, Runtime, Trap, Value};
+
+/// What to run, and what is around it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setup {
+    /// The component, by its name or its whole path, or the app of the program.
+    pub component: Option<String>,
+    /// Properties of the component.
+    pub props: Vec<(String, Given)>,
+    /// Makes up values for properties that need one and aren't given.
+    pub samples: bool,
+    /// The size of the window in px.
+    pub size: Size,
+    /// Device pixels for each px.
+    pub scale: f32,
+    /// What the person prefers.
+    pub look: Look,
+    /// The name of a theme, in place of the themes of the app.
+    pub theme: Option<String>,
+    /// Values for tokens such as `color.accent`, in every theme.
+    pub tokens: Vec<(String, Data)>,
+    /// Services by name, each with the component that implements it where the program provides nothing itself.
+    pub services: Vec<(String, String)>,
+    /// Motion takes no time, as in tests.
+    pub still: bool,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            component: None,
+            props: Vec::new(),
+            samples: true,
+            size: Size::new(1280.0, 800.0),
+            scale: 1.0,
+            look: Look {
+                dark: false,
+                reduced_motion: false,
+                rtl: false,
+            },
+            theme: None,
+            tokens: Vec::new(),
+            services: Vec::new(),
+            still: true,
+        }
+    }
+}
+
+/// A value from outside of the program.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Given {
+    /// As `json.decode` reads it.
+    Json(Json),
+    /// Exactly this.
+    Data(Data),
+}
+
+/// Something that whoever calls asked for and can't have, as opposed to a mistake in the program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wrong(pub String);
+
+impl fmt::Display for Wrong {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Wrong {}
+
+/// A program that runs without a display. Its time stands still unless somebody lets it [pass](Self::advance).
+pub struct Session {
+    runtime: Runtime,
+    program: Rc<Program>,
+    setup: Setup,
+    options: Options,
+    window: u32,
+    /// The setup at the start and what was done, if somebody wants to know.
+    steps: Option<(Setup, Vec<Step>)>,
+}
+
+/// What a program goes on from.
+struct From<'a> {
+    snapshot: &'a Snapshot,
+    with_loads: bool,
+    now: f64,
+    numbers: u64,
+}
+
+impl Session {
+    /// Starts a program, and lets it go on until it waits for something. If it stops, that is in [`stopped`](Self::stopped).
+    ///
+    /// Name the component in [`MonoOptions::roots`](mosaic_ir::mono::MonoOptions::roots) when making the program: one that nothing uses is
+    /// left out otherwise, and in an optimized program a property that always has the same value isn't one anymore.
+    ///
+    /// # Errors
+    /// When the setup names something that doesn't exist or doesn't fit.
+    pub fn start(
+        program: Rc<Program>,
+        platform: Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        Self::begin(program, platform, setup, options, None)
+    }
+
+    /// The same, and notes everything for [`recording`](Self::recording).
+    ///
+    /// # Errors
+    /// As for [`start`](Self::start).
+    pub fn record(
+        program: Rc<Program>,
+        platform: Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        let platform = Box::new(Recorder::new(platform));
+        let mut session = Self::begin(program, platform, setup, options, None)?;
+        session.steps = Some((session.setup.clone(), Vec::new()));
+        Ok(session)
+    }
+
+    /// Does everything again that was recorded. What comes from outside of the program comes from the recording.
+    ///
+    /// # Errors
+    /// As for [`start`](Self::start), or when the program asks for something else than it did then. That can only be if it is another program.
+    pub fn replay(
+        program: Rc<Program>,
+        recording: &Recording,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        let platform = Box::new(Player::new(recording.outside.clone()));
+        let setup = recording.setup.clone();
+        let mut session = Self::begin(program, platform, setup, options, None)?;
+        for step in &recording.steps {
+            session.step(step)?;
+        }
+        let platform: &mut dyn std::any::Any = session.runtime.platform();
+        match platform.downcast_mut::<Player>().map(Player::strayed) {
+            Some(Some(message)) => Err(Wrong(message)),
+            _ => Ok(session),
+        }
+    }
+
+    fn begin(
+        program: Rc<Program>,
+        platform: Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+        from: Option<&From<'_>>,
+    ) -> Result<Self, Wrong> {
+        let mut options = options;
+        options.look = setup.look;
+        let mut runtime = Runtime::new(program.clone(), platform, options.clone());
+        let comp = match &setup.component {
+            Some(name) => Some(component(&program, name)?),
+            None => None,
+        };
+        // Items that are made without a name never get one.
+        runtime.want_names();
+        surround(&mut runtime, &program, &setup)?;
+        let props = match comp {
+            Some(comp) => properties(&mut runtime, comp, &setup)?,
+            None => Vec::new(),
+        };
+        let now = from.map_or(0.0, |from| from.now);
+        if let Some(from) = from {
+            runtime.keep(from.snapshot, from.with_loads);
+            runtime.count_from(from.numbers);
+        }
+        match comp {
+            Some(comp) => {
+                runtime.wake(now);
+                runtime.open(comp, props);
+            }
+            None => runtime.start(None, now),
+        }
+        let mut session = Self {
+            runtime,
+            program,
+            setup,
+            options,
+            window: 0,
+            steps: None,
+        };
+        session.fit();
+        let _ = session.runtime.settle_now();
+        Ok(session)
+    }
+
+    /// Tells every window how large it is.
+    fn fit(&mut self) {
+        let input = self.sized();
+        for window in self.runtime.windows().collect::<Vec<_>>() {
+            self.runtime.input(window, input.clone());
+        }
+    }
+
+    fn sized(&self) -> Input {
+        Input::Resize {
+            size: self.setup.size,
+            scale: self.setup.scale,
+            insets: [0.0; 4],
+        }
+    }
+
+    /// Everything that was done since the start, if this session is [recorded](Self::record) and still has its first program.
+    pub fn recording(&mut self) -> Option<Recording> {
+        let (setup, steps) = self.steps.clone()?;
+        let platform: &mut dyn std::any::Any = self.runtime.platform();
+        Some(Recording {
+            setup,
+            steps,
+            outside: platform.downcast_mut::<Recorder>()?.answers(),
+        })
+    }
+
+    fn note(&mut self, step: impl FnOnce() -> Step) {
+        if let Some((_, steps)) = &mut self.steps {
+            steps.push(step());
+        }
+    }
+
+    fn step(&mut self, step: &Step) -> Result<(), Wrong> {
+        // Actions that fail did so the first time too.
+        match step {
+            Step::Input(window, input) => {
+                self.window = *window;
+                self.input(input.clone());
+            }
+            Step::Pass(ms) => drop(self.advance(*ms)),
+            Step::Act(window, action) => {
+                self.window = *window;
+                drop(self.act(action));
+            }
+            Step::Look(look) => self.set_look(*look),
+            Step::Size(size) => self.resize(*size),
+            Step::Restore(snapshot) => drop(self.restore(snapshot)?),
+        }
+        Ok(())
+    }
+
+    // What happens
+
+    /// Does what a person would do, and lets the program go on until it waits for something.
+    ///
+    /// # Errors
+    /// When there is no such view, or it can't be used like this: the message says what there is. The session goes on then. When the program
+    /// has stopped, that is the error.
+    pub fn act(&mut self, action: &Action) -> Result<(), Trap> {
+        let window = self.window;
+        self.note(|| Step::Act(window, action.clone()));
+        self.is_running()?;
+        action.run(self)?;
+        self.is_running()
+    }
+
+    /// Something happened to the window. True if something in it had a use for it.
+    pub fn input(&mut self, input: Input) -> bool {
+        let window = self.window;
+        self.note(|| Step::Input(window, input.clone()));
+        let is_used = self.runtime.input(window, input);
+        let _ = self.runtime.settle_now();
+        is_used
+    }
+
+    /// Lets time pass, in ms. Timers, answers and motion come at their time.
+    ///
+    /// # Errors
+    /// When the program stops, or has stopped before.
+    pub fn advance(&mut self, ms: f64) -> Result<(), Trap> {
+        self.note(|| Step::Pass(ms));
+        self.pass(ms)
+    }
+
+    pub(super) fn pass(&mut self, ms: f64) -> Result<(), Trap> {
+        self.is_running()?;
+        self.runtime.pass(ms)
+    }
+
+    /// Changes a property of the component that is shown.
+    ///
+    /// # Errors
+    /// When it has no such property, the value doesn't fit, or the program stops.
+    pub(super) fn give(&mut self, name: &str, value: &Given) -> Result<(), Trap> {
+        let wrong = |message: String| Trap::new(Code::TestNotFound, message);
+        let Some(comp) = self.component() else {
+            return Err(wrong("nothing is shown".to_owned()));
+        };
+        let Some(cell) = self.runtime.property_of(comp, name) else {
+            return Err(wrong(self.runtime.no_property(comp, name)));
+        };
+        let ty = self.program.comps[comp].cells[cell].ty;
+        let value = given(&mut self.runtime, ty, value)
+            .map_err(|Wrong(why)| wrong(format!("this can't be `{name}`: {why}")))?;
+        self.runtime.give_property(self.window, name, value)?;
+        self.runtime.settle_now()
+    }
+
+    /// Changes what the person prefers.
+    pub fn set_look(&mut self, look: Look) {
+        self.setup.look = look;
+        self.note(|| Step::Look(look));
+        self.runtime.set_look(look);
+        let _ = self.runtime.settle_now();
+    }
+
+    /// Changes the size of all windows.
+    pub fn resize(&mut self, size: Size) {
+        self.note(|| Step::Size(size));
+        self.resize_now(size);
+    }
+
+    pub(super) fn resize_now(&mut self, size: Size) {
+        self.setup.size = size;
+        self.fit();
+        let _ = self.runtime.settle_now();
+    }
+
+    // Going back, and going on with something else
+
+    /// The state of the program by itself.
+    pub fn snapshot(&mut self) -> Snapshot {
+        self.runtime.snapshot()
+    }
+
+    /// Goes back to a state, or on to one of another session with the same setup. Tasks and timers that were under way then aren't: the
+    /// program starts with this state, and its `mount`s run again.
+    ///
+    /// # Errors
+    /// Never for a snapshot of the same program.
+    pub fn restore(&mut self, snapshot: &Snapshot) -> Result<Restored, Wrong> {
+        self.note(|| Step::Restore(Box::new(snapshot.clone())));
+        let steps = self.steps.take();
+        let restored = self.go_on_with(self.program.clone(), snapshot, true);
+        self.steps = steps;
+        restored
+    }
+
+    /// Goes on with a changed program. State stays where a component with the same path has a state with the same name and type; what is
+    /// lost is in the result. Everything else is made anew: what loads loads again, and `mount`s run again. A recording ends here.
+    ///
+    /// # Errors
+    /// When the changed program doesn't have what the setup names. The session goes on with the old one then.
+    pub fn reload(&mut self, program: Rc<Program>) -> Result<Restored, Wrong> {
+        let snapshot = self.snapshot();
+        self.go_on_with(program, &snapshot, false)
+    }
+
+    fn go_on_with(
+        &mut self,
+        program: Rc<Program>,
+        snapshot: &Snapshot,
+        with_loads: bool,
+    ) -> Result<Restored, Wrong> {
+        // Finds out whether it can start at all, while there is still a way back.
+        let mut trial = Runtime::new(
+            program.clone(),
+            Box::new(crate::platform::Nowhere::default()),
+            self.options.clone(),
+        );
+        surround(&mut trial, &program, &self.setup)?;
+        if let Some(name) = &self.setup.component {
+            properties(&mut trial, component(&program, name)?, &self.setup)?;
+        }
+        drop(trial);
+        let (window, now) = (self.window, self.runtime.time_now());
+        let is_traced = self.runtime.is_recorded();
+        let turns = self.runtime.take_turns();
+        let from = From {
+            snapshot,
+            with_loads,
+            now,
+            numbers: self.runtime.numbers(),
+        };
+        let mut next = Self::begin(
+            program,
+            self.runtime.take_platform(),
+            self.setup.clone(),
+            self.options.clone(),
+            Some(&from),
+        )?;
+        let restored = next.runtime.stop_keeping();
+        next.runtime.keep_places(snapshot);
+        let _ = next.runtime.settle_now();
+        if is_traced {
+            next.runtime.trace();
+            next.runtime.add_turns(turns);
+        }
+        if next.runtime.windows().any(|open| open == window) {
+            next.window = window;
+        }
+        *self = next;
+        Ok(restored)
+    }
+
+    // What there is to see
+
+    /// Why the program has stopped, if it has.
+    pub fn stopped(&self) -> Option<&Trap> {
+        self.runtime.stopped()
+    }
+
+    fn is_running(&self) -> Result<(), Trap> {
+        self.runtime.stopped().cloned().map_or(Ok(()), Err)
+    }
+
+    /// From now on, notes what happens and why.
+    pub fn trace(&mut self) {
+        self.runtime.trace();
+    }
+
+    /// What has happened since the last call or since [`trace`](Self::trace).
+    pub fn take_turns(&mut self) -> Vec<Turn> {
+        self.runtime.take_turns()
+    }
+
+    /// The program that runs.
+    pub fn program(&self) -> &Rc<Program> {
+        &self.program
+    }
+
+    /// What is around the program now.
+    pub fn setup(&self) -> &Setup {
+        &self.setup
+    }
+
+    /// The runtime itself.
+    pub fn runtime(&mut self) -> &mut Runtime {
+        &mut self.runtime
+    }
+
+    /// The platform that the session was started with, if it is of this type.
+    pub fn platform<T: Platform>(&mut self) -> Option<&mut T> {
+        let platform: &mut dyn std::any::Any = self.runtime.platform();
+        if platform.is::<Recorder>() {
+            let inner: &mut dyn std::any::Any = platform.downcast_mut::<Recorder>()?.inner();
+            return inner.downcast_mut();
+        }
+        platform.downcast_mut()
+    }
+
+    /// The time of the program, in ms since its start.
+    pub fn now(&self) -> f64 {
+        self.runtime.time_now()
+    }
+
+    /// When something happens by itself, in ms since the start. Nothing if the program waits for a person or an answer.
+    pub fn next(&self) -> Option<f64> {
+        self.runtime.next_moment_at()
+    }
+
+    /// When code of the program goes on by itself. Unlike [`next`](Self::next) this isn't about what only moves on the screen.
+    pub(crate) fn next_code(&self) -> Option<f64> {
+        self.runtime.next_code_at()
+    }
+
+    /// The numbers of the open windows.
+    pub fn windows(&self) -> Vec<u32> {
+        self.runtime.windows().collect()
+    }
+
+    /// The window that everything is about from now on. False if it isn't open.
+    pub fn use_window(&mut self, window: u32) -> bool {
+        let is_open = self.runtime.windows().any(|open| open == window);
+        if is_open {
+            self.window = window;
+        }
+        is_open
+    }
+
+    /// The component that the window shows.
+    pub fn component(&self) -> Option<CompId> {
+        self.runtime.shown(self.window)
+    }
+
+    /// Where the view of a node is in the source.
+    pub fn source_of(&self, node: NodeId) -> Option<mosaic_base::Span> {
+        self.runtime.span_of(self.window, node)
+    }
+
+    /// The scene of the window.
+    pub fn scene(&mut self) -> &mut Scene {
+        self.runtime.window_scene(self.window)
+    }
+
+    /// What is on the screen as a tree with places, sizes and words, where components have their names.
+    pub fn tree(&self) -> String {
+        self.runtime.tree_of(self.window)
+    }
+
+    /// What assistive technology sees. [`show_items`](super::show_items) makes text of it.
+    pub fn items(&mut self) -> Vec<Item> {
+        testing::items(self.scene())
+    }
+
+    /// What people will have trouble with. With `touch`, controls have to be large enough for fingers.
+    pub fn problems(&mut self, touch: bool) -> Vec<Problem> {
+        self.scene().problems(Checks { touch })
+    }
+
+    /// The picture of the window, with [`scale`](Setup::scale) device pixels for each px.
+    pub fn picture(&mut self) -> Pixmap {
+        let scale = self.setup.scale;
+        paint(self.scene(), scale)
+    }
+
+    /// The same as a PNG file.
+    pub fn png(&mut self) -> Vec<u8> {
+        png::encode(&self.picture())
+    }
+}
+
+/// Paints a scene as of its last frame.
+pub(crate) fn paint(scene: &mut Scene, scale: f32) -> Pixmap {
+    let Size { width, height } = scene.window_size();
+    let side = |side: f32| (side * scale).round().max(0.0) as u32;
+    let mut picture = Pixmap::new(side(width), side(height));
+    let area = picture.bounds();
+    let mut renderer = Renderer::new();
+    scene.paint(&mut renderer.paint(&mut picture, area), area);
+    picture
+}
+
+impl testing::Window for Session {
+    fn scene(&mut self) -> Result<&mut Scene, Trap> {
+        Ok(Session::scene(self))
+    }
+
+    fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap> {
+        let time = self.runtime.time_now();
+        self.runtime.lend(
+            self.window,
+            &mut |scene: &mut Scene, host: &mut dyn Host| {
+                act(scene, host, time);
+            },
+        );
+        self.runtime.settle_now()
+    }
+}
+
+/// A component by its name or path.
+fn component(program: &Program, name: &str) -> Result<CompId, Wrong> {
+    let views = || {
+        let all = program.comps.iter_enumerated();
+        all.filter(|(id, _)| Runtime::is_view(program, *id))
+    };
+    if let Some((id, _)) = views().find(|(_, comp)| comp.path.as_str() == name) {
+        return Ok(id);
+    }
+    let found: Vec<_> = views()
+        .filter(|(_, comp)| comp.name.as_str() == name)
+        .collect();
+    match found[..] {
+        [(id, _)] => Ok(id),
+        [] => {
+            let mut names: Vec<_> = views()
+                .filter(|(_, comp)| !comp.name.as_str().contains('$'))
+                .map(|(_, comp)| comp.name.as_str())
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            Err(Wrong(format!(
+                "there is no component `{name}`. There are: {}",
+                names.join(", ")
+            )))
+        }
+        _ => {
+            let paths: Vec<_> = found.iter().map(|(_, comp)| comp.path.as_str()).collect();
+            Err(Wrong(format!(
+                "several components are called `{name}`: {}",
+                paths.join(", ")
+            )))
+        }
+    }
+}
+
+/// Gives a runtime what is around its program.
+fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(), Wrong> {
+    let theme = match &setup.theme {
+        None => None,
+        Some(name) => {
+            let mut themes = program.themes.iter_enumerated();
+            let found = themes.find(|(_, theme)| theme.name.as_str() == name);
+            let Some((id, _)) = found else {
+                let names: Vec<_> = program.themes.iter().map(|t| t.name.as_str()).collect();
+                return Err(Wrong(format!(
+                    "there is no theme `{name}`. There are: {}",
+                    names.join(", ")
+                )));
+            };
+            Some(Theme {
+                id,
+                dark: setup.look.dark.then_some(true),
+            })
+        }
+    };
+    let mut tokens = Vec::new();
+    for (name, value) in &setup.tokens {
+        let is_it = |token: &str| {
+            token
+                .strip_prefix(name.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        };
+        let wanted: Vec<_> = program
+            .tokens
+            .iter_enumerated()
+            .filter(|(_, token)| is_it(token.name.as_str()))
+            .map(|(id, token)| (id, token.ty))
+            .collect();
+        if wanted.is_empty() {
+            return Err(Wrong(format!("there is no token `{name}`")));
+        }
+        for (id, ty) in wanted {
+            let value = runtime
+                .value_of(ty, value)
+                .map_err(|why| Wrong(format!("this can't be the token `{name}`: {why}")))?;
+            tokens.push((id, value));
+        }
+    }
+    for (service, implementation) in &setup.services {
+        let found = program
+            .services
+            .iter_enumerated()
+            .find(|(_, s)| s.name.as_str() == service);
+        let Some((id, _)) = found else {
+            return Err(Wrong(format!("there is no service `{service}`")));
+        };
+        let implements =
+            |comp: &mosaic_ir::Component| comp.implements.as_ref().is_some_and(|i| i.service == id);
+        let comp = program
+            .comps
+            .iter_enumerated()
+            .find(|(_, comp)| comp.name.as_str() == implementation && implements(comp));
+        let Some((comp, _)) = comp else {
+            let known = program.comps.iter().filter(|comp| implements(comp));
+            let known: Vec<_> = known.map(|comp| comp.name.as_str()).collect();
+            return Err(Wrong(format!(
+                "`{implementation}` doesn't implement the service `{service}`. These do: {}",
+                known.join(", ")
+            )));
+        };
+        runtime.stand_in(id, comp);
+    }
+    runtime.set_usual(Usual {
+        size: setup.size,
+        theme,
+        tokens,
+        is_still: setup.still,
+    });
+    Ok(())
+}
+
+/// The values for the properties of a component.
+fn properties(
+    runtime: &mut Runtime,
+    comp: CompId,
+    setup: &Setup,
+) -> Result<Vec<(CellId, Value)>, Wrong> {
+    let program = runtime.program.clone();
+    let mut props = Vec::new();
+    for (name, value) in &setup.props {
+        let Some(cell) = runtime.property_of(comp, name) else {
+            return Err(Wrong(runtime.no_property(comp, name)));
+        };
+        let value = given(runtime, program.comps[comp].cells[cell].ty, value)
+            .map_err(|Wrong(why)| Wrong(format!("this can't be `{name}`: {why}")))?;
+        props.push((cell, value));
+    }
+    for prop in &program.comps[comp].props {
+        if prop.default.is_some() || props.iter().any(|(cell, _)| *cell == prop.cell) {
+            continue;
+        }
+        let cell = &program.comps[comp].cells[prop.cell];
+        let made_up = setup
+            .samples
+            .then(|| sample(runtime, cell.ty, cell.name.as_str()))
+            .flatten();
+        let Some(value) = made_up.and_then(|data| runtime.value_of(cell.ty, &data).ok()) else {
+            return Err(Wrong(format!(
+                "`{}` needs a value for `{}`, a `{}`",
+                program.comps[comp].name,
+                cell.name,
+                mosaic_ir::print::ty(&program, cell.ty)
+            )));
+        };
+        props.push((prop.cell, value));
+    }
+    Ok(props)
+}
+
+/// Makes a value of a type of the program.
+fn given(runtime: &mut Runtime, ty: TyId, value: &Given) -> Result<Value, Wrong> {
+    match value {
+        Given::Data(data) => runtime.value_of(ty, data).map_err(Wrong),
+        Given::Json(json) => {
+            let mut cx = Cx {
+                runtime,
+                outside: Outside::Nothing,
+                scope: None,
+                func: mosaic_ir::FuncId(0),
+                span: Default::default(),
+            };
+            let read = crate::json::decode(&mut cx, ty, &json.to_string());
+            match read.map_err(|trap| Wrong(trap.message().to_owned()))? {
+                Value::Enum(0, parts) => Ok(parts.as_slice()[0].clone()),
+                Value::Enum(_, parts) => Err(Wrong(json_error(parts.as_slice()))),
+                _ => unreachable!("`decode` gives a `Result`"),
+            }
+        }
+    }
+}
+
+/// A `JsonError` in words.
+fn json_error(parts: &[Value]) -> String {
+    let texts = |value: &Value| match value {
+        Value::Struct(parts) => {
+            let texts = parts.as_slice().iter().filter_map(|part| match part {
+                Value::Str(text) if !text.is_empty() => Some(text.to_string()),
+                _ => None,
+            });
+            texts.collect::<Vec<_>>().join(" at ")
+        }
+        other => format!("{other:?}"),
+    };
+    parts.iter().map(texts).collect::<Vec<_>>().join(", ")
+}

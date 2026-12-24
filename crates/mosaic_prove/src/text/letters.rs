@@ -16,11 +16,9 @@ pub fn widest(c: char) -> Option<Rational> {
         c if is_break(c) => Some(Rational::ZERO),
         'm' | 'w' | '%' | '&' | '@' | 'A'..='Z' => Some(Rational::new(3, 2)),
         ' '..='~' => Some(Rational::ONE),
-        '\u{a0}'..='\u{17f}'
-        | '\u{370}'..='\u{45f}'
-        | '\u{2010}'..='\u{2026}'
-        | '€'
-        | '−' => Some(Rational::new(3, 2)),
+        '\u{a0}'..='\u{17f}' | '\u{370}'..='\u{45f}' | '\u{2010}'..='\u{2026}' | '€' | '−' => {
+            Some(Rational::new(3, 2))
+        }
         _ => None,
     }
 }
@@ -201,7 +199,22 @@ mod tests {
 
     #[test]
     fn numbers_have_as_many_characters_as_they_need() {
-        for number in [0, 7, 9, 10, 99, 100, 12345, -1, -9, -10, -99, -100, i32::MIN, i32::MAX] {
+        for number in [
+            0,
+            7,
+            9,
+            10,
+            99,
+            100,
+            12345,
+            -1,
+            -9,
+            -10,
+            -99,
+            -100,
+            i32::MIN,
+            i32::MAX,
+        ] {
             let mut cx = Cx::new();
             let n = cx.int("n", Range::new(i64::from(i32::MIN), i64::from(i32::MAX)));
             let count = digits(&mut cx, &n);

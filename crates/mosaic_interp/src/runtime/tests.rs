@@ -10,7 +10,7 @@ use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
 use crate::instance::{ContextCell, Entry, How, Level, Provided, Scope, service_in};
-use crate::value::Handle;
+use crate::value::{Handle, Theme};
 use crate::{Code, Trap, Value};
 
 /// How many frames in a row a test may need, and how often things may go on at one time of its clock.
@@ -47,13 +47,68 @@ impl Runtime {
                 self.stand_ins.push((service, comp));
             }
         }
+        self.look = Look::default();
+        self.usual.is_still = true;
         let test = &program.tests[test];
-        let done = self.run_body(test.func).map_err(|trap| trap.at(test.span));
+        let done = self
+            .provide_around(test)
+            .and_then(|()| self.run_body(test.func))
+            .map_err(|trap| trap.at(test.span));
         if let Err(trap) = done {
             self.stop(trap);
         }
         self.end();
         self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// Evaluates what a test has after `with`. It is around everything that the test does.
+    fn provide_around(&mut self, test: &mosaic_ir::Test) -> Result<(), Trap> {
+        let mut entries = Vec::new();
+        for (service, code) in &test.services {
+            let provided = match &code.expr.kind {
+                mosaic_ir::ExprKind::MakeService(comp, props) => {
+                    let mut values = Vec::with_capacity(props.len());
+                    for (cell, value) in props {
+                        values.push((*cell, self.run_expr(None, &code.locals, value)?));
+                    }
+                    Provided::new(How::Values(*comp, values))
+                }
+                _ => given_service(Some(self.run_expr(None, &code.locals, &code.expr)?)),
+            };
+            entries.push(Entry::Service(*service, provided));
+        }
+        let (mut look, mut theme) = (self.look, self.usual.theme);
+        for (context, code) in &test.contexts {
+            let value = self.run_expr(None, &code.locals, &code.expr)?;
+            entries.push(self.context_entry(*context, value, &mut look, &mut theme));
+        }
+        (self.look, self.usual.theme) = (look, theme);
+        if !entries.is_empty() {
+            self.root = Level::outermost(Some(self.root.clone()), entries);
+        }
+        Ok(())
+    }
+
+    /// A context for what is rendered. Facts about the window are given like contexts, with these names.
+    fn context_entry(
+        &self,
+        context: mosaic_ir::ContextId,
+        value: Value,
+        look: &mut Look,
+        theme: &mut Option<Theme>,
+    ) -> Entry {
+        match (self.program.contexts[context].name.as_str(), &value) {
+            ("dark", Value::Bool(dark)) => look.dark = *dark,
+            ("reduced_motion", Value::Bool(reduced)) => look.reduced_motion = *reduced,
+            ("direction", Value::Enum(direction, _)) => look.rtl = *direction == 1,
+            ("theme", Value::Theme(given)) => *theme = Some(*given),
+            _ => {}
+        }
+        let cell = ContextCell {
+            value: value.into(),
+            ..ContextCell::default()
+        };
+        Entry::Context(context, Rc::new(cell))
     }
 
     fn run_body(&mut self, func: FuncId) -> Result<(), Trap> {
@@ -200,26 +255,9 @@ impl Runtime {
             };
             entries.push(Entry::Service(*service, provided));
         }
-        let mut look = Look {
-            dark: false,
-            reduced_motion: false,
-            rtl: false,
-        };
-        let mut theme = None;
+        let (mut look, mut theme) = (self.look, None);
         for (context, value) in plan.contexts.iter().zip(values.by_ref()) {
-            // Facts about the window are given like contexts, with these names.
-            match (self.program.contexts[*context].name.as_str(), &value) {
-                ("dark", Value::Bool(dark)) => look.dark = *dark,
-                ("reduced_motion", Value::Bool(reduced)) => look.reduced_motion = *reduced,
-                ("direction", Value::Enum(direction, _)) => look.rtl = *direction == 1,
-                ("theme", Value::Theme(given)) => theme = Some(*given),
-                _ => {}
-            }
-            let cell = ContextCell {
-                value: value.into(),
-                ..ContextCell::default()
-            };
-            entries.push(Entry::Context(*context, Rc::new(cell)));
+            entries.push(self.context_entry(*context, value, &mut look, &mut theme));
         }
         let size = match (values.next(), values.next()) {
             (Some(width), Some(height)) => {

@@ -145,7 +145,9 @@ fn clauses(program: &Program, comp: CompId, side: &'static str) -> Vec<Clauses> 
         });
         let givens = of_types.iter().cloned().chain(givens).collect();
         let asserts = spec.asserts.iter();
-        let asserts = asserts.map(|e| (reader.condition(e), e.expr.span)).collect();
+        let asserts = asserts
+            .map(|e| (reader.condition(e), e.expr.span))
+            .collect();
         let budgets = spec.budgets.iter();
         let budgets = budgets.map(|(code, device)| (*device, reader.budget(code), code.expr.span));
         Clauses {
@@ -240,8 +242,7 @@ fn lost(old: &[Clauses], new: &[Clauses], known: &[Symbol]) -> Vec<Lost> {
                 let (Some(limit), Some(most)) = (limit, most) else {
                     return false;
                 };
-                other == device
-                    && Norm::Most(limit.clone()).implies(&Norm::Most(most.clone()))
+                other == device && Norm::Most(limit.clone()).implies(&Norm::Most(most.clone()))
             });
             if !is_kept {
                 add(How::Budgeted, *span);
@@ -256,8 +257,16 @@ fn hash(specs: &[Clauses]) -> String {
     let mut texts: Vec<String> = Vec::new();
     for spec in specs {
         let mut text: Vec<String> = Vec::new();
-        text.extend(spec.givens.iter().map(|given| format!("given {}", given.holds)));
-        text.extend(spec.asserts.iter().map(|(holds, _)| format!("assert {holds}")));
+        text.extend(
+            spec.givens
+                .iter()
+                .map(|given| format!("given {}", given.holds)),
+        );
+        text.extend(
+            spec.asserts
+                .iter()
+                .map(|(holds, _)| format!("assert {holds}")),
+        );
         text.extend(spec.budgets.iter().map(|(on, most, _)| {
             let most = most.clone().map(Norm::Most);
             format!("budget {most:?} on {on:?}")

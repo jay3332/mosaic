@@ -129,7 +129,7 @@ pub(super) struct Joined {
 }
 
 /// What is taken to hold whenever a loop starts a round.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Head {
     pub vars: Vec<(u32, Val)>,
     pub phis: Vec<Bounds>,

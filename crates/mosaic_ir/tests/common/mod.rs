@@ -731,6 +731,8 @@ pub fn sample() -> Sample {
     b.program.tests.push(Test {
         name: "shows a title".into(),
         func: test,
+        services: Vec::new(),
+        contexts: vec![(locale, Code::constant(string("nl")))],
         span: s,
     });
 

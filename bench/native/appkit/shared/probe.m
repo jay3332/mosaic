@@ -18,6 +18,7 @@
 static NSString *mode;
 static NSWindow *window;
 static uint64_t started;
+static BOOL wasActive;
 
 static uint64_t wallClock(void) { return clock_gettime_nsec_np(CLOCK_REALTIME); }
 static uint64_t clockNow(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
@@ -122,7 +123,7 @@ static NSNumber *rowCount(void) { return @(round(NSHeight(list().documentView.fr
 static NSDictionary *conditions(void) {
     NSSize size = window.contentLayoutRect.size;
     return @{ @"width": @(size.width), @"height": @(size.height), @"scale": @(window.backingScaleFactor), @"hz": @(window.screen.maximumFramesPerSecond),
-              @"visible": @((window.occlusionState & NSWindowOcclusionStateVisible) != 0), @"active": @(NSApp.active) };
+              @"visible": @((window.occlusionState & NSWindowOcclusionStateVisible) != 0), @"active": @(wasActive) };
 }
 
 static void ready(void);
@@ -407,9 +408,15 @@ __attribute__((constructor)) static void begin(void) {
     size_t size = sizeof info;
     sysctl((int[]){ CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() }, 4, &info, &size, NULL, 0);
     started = info.kp_proc.p_starttime.tv_sec * NSEC_PER_SEC + info.kp_proc.p_starttime.tv_usec * NSEC_PER_USEC;
-    [NSUserDefaults.standardUserDefaults setVolatileDomain:@{ @"NSQuitAlwaysKeepsWindows": @NO } forName:NSArgumentDomain];
+    // Light, and with nothing from last time. Changing the appearance later would draw everything twice.
+    [NSUserDefaults.standardUserDefaults setVolatileDomain:@{ @"NSQuitAlwaysKeepsWindows": @NO, @"NSRequiresAquaSystemAppearance": @YES } forName:NSArgumentDomain];
     takeOver();
-    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua]; }];
-    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; }];
+    void (^on)(NSNotificationName, void (^)(void)) = ^(NSNotificationName name, void (^block)(void)) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) { block(); }];
+    };
+    // Without a place in the Dock, so that nothing makes it the active program.
+    on(NSApplicationWillFinishLaunchingNotification, ^{ [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; });
+    on(NSApplicationDidFinishLaunchingNotification, ^{ [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; });
+    on(NSApplicationDidBecomeActiveNotification, ^{ wasActive = YES; });
     watchStart();
 }

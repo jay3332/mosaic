@@ -310,7 +310,7 @@ impl Runtime {
                 if self.stack.numbers[nb + s as usize] != 0 {
                     return Ok(Next::Same);
                 }
-                let mut message = "this isn't true".to_owned();
+                let mut trap = Trap::new(Code::TestExpect, "this isn't true");
                 if let Some(sides) = &chunk.expects[k as usize].sides {
                     let [a, b] = sides.map(|(register, ty)| {
                         let value = match register {
@@ -325,10 +325,11 @@ impl Runtime {
                         };
                         crate::value::show(&self.program, ty, &value)
                     });
-                    message =
+                    let message =
                         format!("this isn't true: the left side is {a}, the right side is {b}");
+                    trap = trap.with_message(message).with_sides([a, b]);
                 }
-                Err(Trap::new(Code::TestExpect, message))
+                Err(trap)
             }
             Op::Broken { k } => Err(Trap::new(
                 Code::Unsupported,
@@ -447,9 +448,7 @@ impl Runtime {
             Some(caller) => Task::call_of(caller),
             None => {
                 let task = Task::new(from.map(|scope| scope.instance().clone()));
-                if let Some(owner) = &task.owner {
-                    owner.inst().tasks.borrow_mut().push(task.clone());
-                }
+                self.give_owner(&task);
                 task
             }
         };

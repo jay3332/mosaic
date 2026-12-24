@@ -38,11 +38,16 @@ fn sources() -> Vec<(String, String)> {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
     let files = std::fs::read_dir(folder).expect("the examples");
     let files = files.map(|file| file.expect("a file").path());
-    let mut files: Vec<_> = files.filter(|path| path.extension().is_some_and(|e| e == "mos")).collect();
+    let mut files: Vec<_> = files
+        .filter(|path| path.extension().is_some_and(|e| e == "mos"))
+        .collect();
     files.sort();
     let read = |path: std::path::PathBuf| {
         let source = std::fs::read_to_string(&path).expect("a text");
-        (path.file_name().unwrap().to_string_lossy().into_owned(), source)
+        (
+            path.file_name().unwrap().to_string_lossy().into_owned(),
+            source,
+        )
     };
     files.into_iter().map(read).collect()
 }
@@ -56,13 +61,25 @@ fn at_work() -> Duration {
 }
 
 /// Shows what is said about a component. Whether everything about it is known, and how long that took.
-fn look(checker: &Checker<'_, '_>, sources: &SourceMap, comp: CompId, name: &str) -> (bool, Duration) {
+fn look(
+    checker: &Checker<'_, '_>,
+    sources: &SourceMap,
+    comp: CompId,
+    name: &str,
+) -> (bool, Duration) {
     let start = at_work();
     let said = checker.component(comp);
     let time = at_work() - start;
     let is_known = said.iter().all(|found| found.code != "spec.unknown");
     let codes: Vec<_> = said.iter().map(|found| found.message.as_str()).collect();
-    println!("{name}: {time:?} {}", if said.is_empty() { "fits".into() } else { codes.join("; ") });
+    println!(
+        "{name}: {time:?} {}",
+        if said.is_empty() {
+            "fits".into()
+        } else {
+            codes.join("; ")
+        }
+    );
     if std::env::var_os("MOSAIC_PROVE_SHOW").is_some() {
         for found in &said {
             println!("{}", render::text(sources, found, false));
@@ -106,5 +123,8 @@ fn there_is_an_answer_for_most_components() {
     for (time, name) in slowest.iter().rev().take(8) {
         println!("  {name}: {time:?}");
     }
-    assert!(all > 0 && known * 100 >= all * ANSWERED, "only {known} of {all}");
+    assert!(
+        all > 0 && known * 100 >= all * ANSWERED,
+        "only {known} of {all}"
+    );
 }

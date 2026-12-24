@@ -114,6 +114,14 @@ impl Compiler {
         if self.is_msvc() { "obj" } else { "o" }
     }
 
+    pub(super) fn include(&self, folder: &Path) -> String {
+        format!("{}{}", if self.is_msvc() { "/I" } else { "-I" }, folder.display())
+    }
+
+    pub(super) fn link_folder(&self, folder: &Path) -> String {
+        format!("{}{}", if self.is_msvc() { "/LIBPATH:" } else { "-L" }, folder.display())
+    }
+
     pub(super) fn link_library(&self, name: &str) -> String {
         if self.is_msvc() { format!("{name}.lib") } else { format!("-l{name}") }
     }
@@ -126,7 +134,7 @@ impl Compiler {
     /// For the linker, which is called through the compiler.
     pub(super) fn link_flags(&self, options: &Options) -> Vec<String> {
         if self.is_msvc() {
-            return texts(if options.develop { &["/nologo"] } else { &["/nologo", "/link", "/OPT:REF", "/OPT:ICF"] });
+            return texts(if options.develop { &["/nologo", "/link"] } else { &["/nologo", "/link", "/OPT:REF", "/OPT:ICF"] });
         }
         let mut flags = Vec::new();
         if options.sanitize {

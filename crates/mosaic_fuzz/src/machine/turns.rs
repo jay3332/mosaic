@@ -71,6 +71,11 @@ impl<'p> Eval<'p> {
             }
             if !has_started {
                 for top in self.tops() {
+                    self.screen.there = [
+                        self.screen.places.len(),
+                        self.screen.nodes.len(),
+                        self.screen.spots.len(),
+                    ];
                     self.update(Content::Place(top))?;
                 }
             }
@@ -269,13 +274,13 @@ impl<'p> Eval<'p> {
             if self.screen.fresh.is_empty() {
                 return Ok(());
             }
-            let mut rounds = 0;
+            let mut turns = 0;
             while !self.screen.fresh.is_empty() {
-                self.turn(Self::mount)?;
-                rounds += 1;
-                if rounds > ROUNDS {
+                if turns == ROUNDS {
                     return Self::endless();
                 }
+                self.turn(Self::mount)?;
+                turns += 1;
             }
         }
         Self::endless()

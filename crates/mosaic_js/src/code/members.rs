@@ -606,12 +606,24 @@ impl<'p> Gen<'p> {
         js::Func::arrow(params, stmts)
     }
 
+    /// A function that makes a service without giving it any properties: `up => instance`.
+    pub fn default_maker(&mut self, comp: CompId) -> js::Expr {
+        let maker = self.service_maker(comp);
+        if self.program.comps[comp].props.is_empty() {
+            return maker.into();
+        }
+        let up = self.var("up");
+        let mut args = vec![up.into()];
+        args.extend(self.properties(comp, &mut Vec::new()));
+        js::Func::giving(vec![up], js::Expr::call(maker.into(), args, self.at)).into()
+    }
+
     /// The implementation of a service in the scope of the code.
     pub(super) fn service_of(&mut self, id: ServiceId) -> js::Expr {
         let owner = self.owner();
         let mut args = vec![owner, js::Expr::Str(self.service_name(id).text)];
         if let Some(default) = self.defaults[id] {
-            args.push(self.service_maker(default).into());
+            args.push(self.default_maker(default));
         }
         self.call("service", args, self.at)
     }
@@ -677,23 +689,30 @@ impl<'p> Gen<'p> {
         comp: CompId,
         given: &'p [(CellId, Expr)],
     ) -> js::Expr {
-        let program = self.program;
         let maker = self.service_maker(comp);
         let parts: Vec<_> = given.iter().map(|(_, e)| (e, Want::Keep)).collect();
-        let mut values: Vec<_> = self.values(&parts).into_iter().map(Some).collect();
-        let owner = self.owner();
-        let mut args = vec![owner];
+        let values = self.values(&parts);
+        let mut values: Vec<_> = given.iter().map(|(cell, _)| *cell).zip(values).collect();
+        let mut args = vec![self.owner()];
+        args.extend(self.properties(comp, &mut values));
+        js::Expr::call(maker.into(), args, self.at)
+    }
+
+    /// The values of all properties, from those that are given or their defaults. `null` is one that the instance computes itself.
+    fn properties(&mut self, comp: CompId, given: &mut Vec<(CellId, js::Expr)>) -> Vec<js::Expr> {
+        let program = self.program;
+        let mut values = Vec::with_capacity(program.comps[comp].props.len());
         for prop in &program.comps[comp].props {
             let at = given.iter().position(|(cell, _)| *cell == prop.cell);
-            args.push(match (at, &prop.default) {
-                (Some(i), _) => values[i].take().expect("a property is given once"),
+            values.push(match (at, &prop.default) {
+                (Some(i), _) => given.swap_remove(i).1,
                 (None, Some(default)) if !reads_cells(default) => {
                     self.code(None, default, Want::Keep)
                 }
                 _ => js::Expr::Null,
             });
         }
-        js::Expr::call(maker.into(), args, self.at)
+        values
     }
 
     /// Sends an event of the component to its user.

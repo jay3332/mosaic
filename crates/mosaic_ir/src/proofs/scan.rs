@@ -164,12 +164,15 @@ impl<'p> Scan<'p> {
         self.is_outside = true;
         program.tokens.iter().filter_map(|t| t.derived.as_ref()).for_each(|e| self.expr(e));
         program.themes.iter().flat_map(|t| &t.values).for_each(|e| self.expr(e));
+        for test in &program.tests {
+            test.services.iter().for_each(|(_, code)| self.code(code));
+            test.contexts.iter().for_each(|(_, code)| self.code(code));
+        }
         for x in &program.explores {
             self.open_comps[x.comp.index()] = true;
             for d in x.vary.iter().chain(&x.across) {
                 self.code(&d.values);
             }
-            x.judge.iter().for_each(|code| self.code(code));
         }
         if let Some(app) = &program.app {
             for window in &app.windows {

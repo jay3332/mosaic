@@ -1,0 +1,146 @@
+use super::answers::*;
+use super::*;
+
+/// Written, read and written again: the same.
+#[track_caller]
+fn same<T>(one: &T, write: fn(&T) -> Json, read: fn(&Json) -> Option<T>) {
+    let text = write(one).to_string();
+    let again = read(&Json::parse(&text).expect("this is JSON"));
+    let again = again.unwrap_or_else(|| panic!("{text} can't be read"));
+    assert_eq!(write(&again).to_string(), text);
+}
+
+#[test]
+fn numbers_are_exact() {
+    for number in [
+        0.1,
+        -0.0,
+        1e300,
+        f64::NAN,
+        f64::INFINITY,
+        123_456_789.123_456_78,
+    ] {
+        let text = num(number).to_string();
+        let again = read_num(&Json::parse(&text).unwrap()).unwrap();
+        assert_eq!(again.to_bits(), number.to_bits(), "{text}");
+    }
+    assert_eq!(read_small(&num(0.1f32.into())), Some(0.1));
+}
+
+#[test]
+fn input_can_be_read_again() {
+    let held = Modifiers {
+        shift: true,
+        meta: true,
+        ..Modifiers::default()
+    };
+    let (position, name) = (Point::new(1.5, 0.1), Str::new("ä \"b\""));
+    let assist = |action| Input::Assist {
+        node: u64::MAX,
+        action,
+    };
+    let all = [
+        Input::Pointer {
+            time: 16.7,
+            action: PointerAction::Leave,
+            position,
+            kind: PointerKind::Pen,
+            id: -3,
+            button: Button::Middle,
+            pressure: 0.3,
+            modifiers: held,
+        },
+        Input::Wheel {
+            time: 1.0,
+            position,
+            delta: position,
+            precise: true,
+            modifiers: held,
+        },
+        Input::Key {
+            time: 0.0,
+            key: Key {
+                named: mosaic_scene::NamedKey::F12,
+                text: name.clone(),
+                modifiers: held,
+                repeated: true,
+                command: false,
+            },
+        },
+        Input::Text(name.clone()),
+        Input::Compose {
+            text: name.clone(),
+            selection: Some((1, 2)),
+        },
+        Input::Compose {
+            text: Str::new(""),
+            selection: None,
+        },
+        Input::Select(3, 4),
+        Input::WindowFocus(false),
+        Input::Resize {
+            size: Size::new(3.0, 4.5),
+            scale: 1.25,
+            insets: [1.0, 2.0, 3.0, 4.0],
+        },
+        Input::DragOver(None),
+        Input::DragOver(Some(position)),
+        Input::Drop {
+            position,
+            items: vec![
+                DropItem::Text(name.clone()),
+                DropItem::File {
+                    name: name.clone(),
+                    data: Rc::from([1, 255]),
+                },
+            ],
+        },
+        Input::Paste(name.clone()),
+        assist(AssistAction::Press),
+        assist(AssistAction::SetText(name)),
+    ];
+    for one in &all {
+        same(one, input, read_input);
+    }
+}
+
+#[test]
+fn answers_can_be_read_again() {
+    let text = |text: &str| Str::new(text);
+    let response = HttpResponse {
+        status: 404,
+        headers: vec![(text("a"), text("b"))],
+        body: text("no"),
+    };
+    let stop = Trap::new(Code::ExternFailed, "why");
+    let answers = [
+        Answer::Http(Ok(response)),
+        Answer::Http(Err(HttpFailure::Other("x".into()))),
+        Answer::Bytes(Ok(vec![0, 200])),
+        Answer::Bytes(Err(FileFailure::NotFound)),
+        Answer::Done(Ok(())),
+        Answer::Names(Ok(vec![text("a")])),
+        Answer::Files(vec![(text("a"), text("b"), vec![1])]),
+        Answer::Agreed(true),
+        Answer::Text(None),
+        Answer::Text(Some(text("a"))),
+        Answer::Foreign(Ok(Value::some(Value::Int(i64::MIN)))),
+        Answer::Foreign(Err(stop.clone())),
+    ];
+    for one in answers {
+        same(&Outside::Finished(7, 9, one), outside, read_outside);
+    }
+    let picture = outside::picture(1, 2, Size::new(0.5, 1.0), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    let rest = [
+        Outside::Epoch(1.7e12),
+        Outside::Random(0.123_456_789),
+        Outside::Started(Err(stop)),
+        Outside::Stored(None),
+        Outside::Picture(picture),
+        Outside::Matches(Ok(false)),
+        Outside::Lost("why".into()),
+    ];
+    for one in &rest {
+        same(one, outside, read_outside);
+    }
+}

@@ -280,6 +280,211 @@ README: a helper program for macOS needs a signature of its own before the app c
 
 Tests: a helper and a text file in Kind::MacApp have 0755 and 0644. The same modes are in the catalog of the .dmg and in the listing of `dpkg-deb -c`. The packages are the same whatever mode the source file has.
 
+## Android, and names and keys of apps
+
+### targetSdkVersion is 35, but Google Play has demanded 36 since 31 August 2026
+
+Blocks. crates/mosaic_bundle/src/android/mod.rs:23
+
+Seen: aapt prints targetSdkVersion:'35' for a package made here. Google's page says, word for word: "Starting August 31 2026: New apps and app updates must target Android 16 (API level 36) or higher to be submitted to Google Play". Lower limits exist only for Wear OS, Automotive, TV and XR. The extension ended on 1 November 2026, and private apps inside one organization are exempt. It blocks Play only: an .apk on a web site isn't affected.
+
+**Correction.** `const NEWEST: u32 = 36;`. Built: the .apk verifies, and both it and the APK that bundletool makes from the .aab show 36.
+
+What changes in the shell, from AOSP's WindowOnBackInvokedDispatcher: with target 35, registerOnBackInvokedCallback is refused with a log line, because the manifest doesn't enable it. So the path in MosaicActivity.handleBack has never run on Android 13 to 15 either. With 36, on Android 16, it is the only path, and KEYCODE_BACK isn't sent any more. By reading, it works: tap(KEYCODE_BACK) reaches Event::Key, and mosaic_rt closes the program when nobody uses the key. Nobody has seen it on a device.
+
+Put the date of the next check (every August) into the comment.
+
+A test has to check that the manifest has targetSdkVersion 36. By hand, once on Android 16: Back in a page of the app, and Back at the start of the app.
+
+### An app's own file `Licenses.txt` gives an .apk and .aab that are broken, reported as success
+
+Serious. crates/mosaic_bundle/src/android/mod.rs:72
+
+Seen: Ok for both kinds, two entries in each, `apksigner verify` says "DOES NOT VERIFY / ERROR: Duplicate entry: assets/Licenses.txt", and bundletool says "Multiple entries with same key". Android itself refuses such a file: libziparchive returns kDuplicateEntry ("We don't accept it", zip_archive.cc of Android 8).
+
+I also tried the other kinds, which the finding only read:
+- .app and the iOS project: the app's file is silently replaced by the licenses.
+- .msi: two rows in File for the same path, and two components with the same ComponentId.
+- `licenses.txt` in lower case: the .msi is broken in the same way, and .app and iOS get two files that differ only in case, which can't both exist on a usual Mac.
+- `Licenses.txt/a`: .app and iOS stop with "Is a directory", but only after half of the folder is written.
+
+**Correction.** The proposed check is right, with two additions:
+- Also refuse names that begin with `Licenses.txt/`, ignoring case.
+- Do the same among the app's own files: one file must not be the folder of another (`a` and `a/b`).
+
+Put it in App::check, so that it holds for all kinds. Do it only when licenses() isn't empty, or always, which is easier to explain. Keep the safety net in Zip::add: a repeated name makes finish() and sign_package() fail.
+
+A test has to check: `Licenses.txt`, `licenses.txt` and `Licenses.txt/a` with a license give Error::Invalid for `files`; `docs/Licenses.txt` is allowed; and a Zip with the same name twice doesn't finish.
+
+### With Permission::Bluetooth, scans find nothing on Android 6 to 11
+
+Minor. crates/mosaic_bundle/src/android/mod.rs:123
+
+The manifest is as described, seen with aapt, and Google's page says that ACCESS_FINE_LOCATION "is necessary" on Android 11 and lower. Its example for neverForLocation has exactly `ACCESS_FINE_LOCATION` with maxSdkVersion 30.
+
+Less severe than stated, because no app made with Mosaic can use Bluetooth yet. BLUETOOTH_SCAN also needs consent at runtime on newer phones, and nothing in the shell asks for it. The only call of requestPermissions in the crates is in mosaic_rt's Services.java, for notifications. That file isn't among the four that dex.rs compiles. So "works on the developer's newer phone" holds only for an app that brings its own Java. It becomes serious as soon as the shell can ask.
+
+**Correction.** As proposed: ("ACCESS_FINE_LOCATION", 30) for Bluetooth when Permission::Location isn't in the list, and `location` in its list of features that aren't required. Tried: aapt shows the permission with maxSdkVersion 30 and android.hardware.location as not required, in the .apk and in what bundletool makes. Declaring it twice would do no harm on a device, because the parser ignores the second one, but leaving it out is cleaner.
+
+Worth its own note: Camera, Microphone, Location, Photos, Contacts and Calendars are declared too, but nothing can ask for them at runtime.
+
+A test has to check: Bluetooth alone has ACCESS_FINE_LOCATION once, with 30; Bluetooth with Location has it once, without a limit; and the feature `location` isn't required in both cases.
+
+### Files of a kind that the app invented are not offered to it on Android
+
+Serious. crates/mosaic_bundle/src/android/mod.rs:190
+
+Confirmed in the source of Android 14: FileSystemProvider.getDocumentType takes the type from the ending and otherwise returns MIME_TYPE_DEFAULT. IntentFilter.matchData refuses when the type isn't in the filter, and compares with case. The manifest has only the app's MIME type.
+
+"Silently does nothing" is too strong: the filter works when the sender states the type, such as mail or a download whose server names it.
+
+The correction isn't enough as proposed. I ran Android's own PatternMatcher: `.*\.todo` fits `/document/primary:Download/x.todo`, but not `my.list.todo` and not `v1.2/x.todo`. The pattern stops at the first dot.
+
+**Correction.** For each ending of a kind with is_own, one separate filter with VIEW and DEFAULT and these data elements:
+- scheme=content, host=*, mimeType=application/octet-stream
+- one pathPattern for each number of dots before the ending: `.*\.todo`, `.*\..*\.todo`, `.*\..*\..*\.todo`, and one more
+- pathSuffix=`.todo`, which Android 12 and later use for any number of dots
+
+Numbers from public-final.xml: host 0x01010028, pathPattern 0x0101002c, pathSuffix 0x0101061e. In the binary form the text has one backslash, not the two of XML sources. In the .aab it has to be doubled, so do the finding about backslashes first. Built with both: the .apk and bundletool's APK have the same patterns.
+
+Limits for the README: addresses without a name (`/document/msf:33` of the downloads) and endings in capitals still don't fit. Only a filter for every application/octet-stream would catch those, and then the app is offered for every unknown file.
+
+Write MIME types with to_ascii_lowercase().
+
+A test has to check the texts of the patterns in both forms, that there is one filter for each ending and none for kinds that aren't is_own, and that `application/X-Todo` is written in lower case. By hand: tap `my.list.todo` in the Files app on a device.
+
+### Nothing marks the test key as one, nothing says that it was used, and it lies in a cache folder
+
+Serious. crates/mosaic_bundle/src/android/sign.rs:147
+
+Seen: with misspelled variables bundle() returns Ok and nothing is said. The certificate is CN=Android Test, 2048 bits, until 2099-12-31. Google's page says that stores don't accept "apps signed with a debug certificate", and that keys must be valid past 22 October 2033, which this one is. So nothing supports the README's promise that stores refuse this key. Whether Play takes it stays open.
+
+Two limits:
+- The README and the comment on Signing do say that a test key is used without variables.
+- On Play the damage is smaller: the key would only be the upload key, which can be reset there. Losing it is final only for an .apk that is given out directly.
+
+**Correction.** 1. The warning needs no new field: Options::signing is public, so the command can test `matches!(options.signing, Signing::Test(_))`. Show it with every .apk and .aab. A field in Package is fine too. Best is an explicit release build that is an error without a key.
+2. Subject C=US, O=Android, CN=Android Debug: harmless and useful, but it doesn't prove that stores refuse it. certificate() writes only one name part today and needs three. Keys that exist keep their old certificate, because it is in the same file.
+3. Keep the key in the folder for data: XDG_DATA_HOME or ~/.local/share, ~/Library/Application Support, LOCALAPPDATA. The AppImage runtimes can stay in the cache.
+4. README: say "never publish with it" instead of "which stores don't accept".
+
+A test has to check that openssl or keytool reads the new subject, that the path of the key isn't below the cache, and that the command prints the warning with Signing::Test and not with the others.
+
+### Making the test key fails when two builds start together, and an interrupted write breaks all later builds
+
+Minor. crates/mosaic_bundle/src/android/sign.rs:111
+
+Seen: two processes with an empty folder, 15 times, and in all 15 one of them ended with "File exists (os error 17)". On a full tmpfs: "No space left on device", a file of 0 bytes stays, and with free space again the next build says "the key for signing isn't in its file", without the name of the file.
+
+**Correction.** The proposed way is right. Built: three processes at once, 12 times, 36 of 36 worked, and only android-test-key.pem was left.
+- Call Signer::read first and make a key only on NotFound.
+- Write to a .part file with a name of its own.
+- Then hard_link, and treat AlreadyExists as success.
+- Remove the .part in every case, also after an error.
+- Return Signer::read(path).
+
+Don't fall back to rename blindly: it replaces the key that another process may have used already. Without hard links use create_new on the final path, and when that says AlreadyExists, read the file.
+
+Empty files from the old version still stop the build, so the message has to name the file (see the finding about messages).
+
+A test has to check: several threads call Signer::test on the same new path, all succeed with the same certificate, and exactly one file is in the folder. Its mode is still 0600.
+
+### Without HOME the test key is taken from the shared temporary folder, whoever put it there
+
+Minor. crates/mosaic_bundle/src/lib.rs:135
+
+Seen: user nobody made the key in $TMPDIR/mosaic. Then root without HOME and XDG_CACHE_HOME signed with it, and both packages had the same certificate (6666e916…). A key file with mode 0666 is taken too. By the code, the AppImage runtimes come from the same folder. That matters more, because this program would be in the AppImage that strangers start. It is rare, because HOME has to be missing.
+
+**Correction.** Right in substance, but Options::default() can't return an error. So let cache() give an empty path when no folder is known, and make Signer::test and the search for the runtimes stop on an empty path with Error::Missing: "a folder for the test key … set HOME, or choose one in Options". Remove temp_dir() from cache().
+
+The check of owner and rights is a second line of defence. Create the folder with mode 0700, and refuse a key file that others can write to (mode & 0o022). To compare the owner without unsafe code, compare the uid of the file with that of a file that was just created.
+
+A test has to check, in a process of its own without HOME, XDG_CACHE_HOME and LOCALAPPDATA: with a key in $TMPDIR/mosaic, the .apk is an error and nothing is signed. With Signing::Test(path) given, it works.
+
+### The camera permission still hides the app from devices without autofocus
+
+Minor. crates/mosaic_bundle/src/android/mod.rs:133
+
+Google's table of permissions that imply features has `CAMERA` → `android.hardware.camera` and `android.hardware.camera.autofocus`. Its text says that both lines with required="false" are needed to switch the filter off. The manifest made here has only the first, seen with aapt.
+
+**Correction.** `Permission::Camera => &["camera", "camera.autofocus"]`. Built: aapt lists both as not required, in the .apk and in what bundletool makes from the .aab.
+
+Other rows of the same table that matter here are covered: microphone, bluetooth, and location. The parts location.gps and location.network are only implied up to target 20.
+
+A test has to check that the manifest for Camera has both features with required=false.
+
+### Files that don't get smaller are stored without alignment, so zipalign refuses the .apk
+
+Minor. crates/mosaic_bundle/src/zip.rs:71
+
+Seen: with 5,001 random bytes and a file of 3 bytes, `zipalign -c -v 4` prints "assets/big/日本.bin (BAD - 2)", "assets/s.txt (BAD - 1)" and "Verification FAILED". Google's page on zipalign asks for all uncompressed files to be aligned. AOSP's Asset.cpp (ensureAlignment) copies the whole file when it isn't at a multiple of 4. The app runs anyway, and only uses more memory.
+
+**Correction.** As proposed: stored files of Pack::Small get the same extra field with 4. Built: `zipalign -c -v 4` says "Verification successful", apksigner verifies, and bundletool takes the .aab.
+
+A test has to check in zip.rs: a file that can't be compressed, added with Pack::Small after a name of odd length, begins at a multiple of 4. A file that is compressed gets no extra field. Include an empty file.
+
+### A backslash in the app's name disappears in what Play makes from the .aab
+
+Minor. crates/mosaic_bundle/src/android/xml.rs:218
+
+Seen with bundletool 1.18.3 and aapt2: `TeX\Edit` becomes `TeXEdit`, `¯\_(ツ)_/¯` becomes `¯_(ツ)_/¯`, `a\u` becomes `a`, and `x\ny` gets a line break. The .apk is right in all four cases.
+
+**Correction.** `Value::Text(text) => (text.replace('\\', "\\\\"), None)` in Element::node. Built: label and patterns are then the same in the .apk and in bundletool's APK, both as value and as raw text. Do this together with the patterns for file endings, which contain backslashes and would lose them otherwise.
+
+A test has to check that the protobuf form of a label `a\b` has two backslashes and the binary form has one. By hand once: bundletool build-apks and `aapt dump badging` give the same label as the .apk.
+
+### More than 65,535 files give a broken package without an error
+
+Minor. crates/mosaic_bundle/src/zip.rs:96
+
+Seen: a development build panics at zip.rs:96 ("attempt to add with overflow"). A release build doesn't check overflow, so the counter wraps. I made a ZIP by hand with 65,618 entries and the wrapped count 82, and apksigner prints exactly "DOES NOT VERIFY / ERROR: Missing META-INF/MANIFEST.MF". aapt and zipalign can't open it. Very few apps have that many files.
+
+**Correction.** `count: usize`, written as u16 in end(), and None from finish() and sign_package() from 65,535 on. That value means ZIP64 in the format (APPNOTE 4.4.1.4), so 65,534 is the most. Built: 65,600 files give an error. Its text "are too large for a package of Android" has to name the number of files, or people look for a large file.
+
+In App::check, compare the names with a HashSet of lower-case names instead of each with all before it. With 65,500 files the program was still running after 100 seconds here, on a busy machine.
+
+A test has to check on Zip alone: 65,534 entries finish and 65,535 don't, for both functions, also with overflow checks switched on.
+
+### Messages of failed Java tools repeat JAVA_TOOL_OPTIONS, including passwords in it
+
+Minor. crates/mosaic_bundle/src/android/dex.rs:122
+
+Seen for apksigner and jarsigner: the first line of the message is "Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStorePassword=SECRETPW". The password of the keystore wasn't in any message. Without Java, apksigner gives "exec: java: not found" as Error::Tool.
+
+The correction leaves a gap. With JDK_JAVA_OPTIONS the line is "NOTE: Picked up JDK_JAVA_OPTIONS: -Dhttps.proxyPassword=SECRET2", seen with apksigner. `starts_with("Picked up ")` doesn't catch that.
+
+**Correction.** In `noise`: `|| l.trim_start_matches("NOTE: ").starts_with("Picked up ")`. Built: with both variables set, neither value is in the message. `\t... 9 more` is noise too.
+
+For missing Java, don't look for the English text, because shells translate it. apksigner is a shell script that ends with `exec java`, and its exit code without Java is 127, seen. So on Unix treat `output.status.code() == Some(127)` as Error::Missing for a JDK. By their form this holds for d8 too, which I couldn't try.
+
+A test has to check run() with a small script that prints both kinds of lines and fails, where the message has neither value, and one that ends with 127, which gives Error::Missing.
+
+### The temporary folder has a name that can be foreseen, and one left over stops the build
+
+Minor. crates/mosaic_bundle/src/android/dex.rs:140
+
+Seen: with the folder mosaic-bundle-<process number>-0 already there, signing with a keystore ends with "File exists (os error 17)". It also happened by itself: a build that I killed left mosaic-bundle-28295-1 with unsigned.aab in /tmp. The code creates it with usual rights, so others can only write to it with an umask such as 000. An existing folder of a stranger is refused, not used.
+
+**Correction.** As proposed: 8 random bytes from getrandom, which the crate has already, a new attempt on AlreadyExists, and on Unix DirBuilder with mode 0700.
+
+A test has to check that two folders in one process have different names that don't follow from the process number, that the mode is 0700 on Unix, and that the folder is gone after drop.
+
+### Messages about key files name neither the file nor the reason
+
+Minor. crates/mosaic_bundle/src/android/sign.rs:67
+
+Seen, each as described:
+- EC key as `BEGIN EC PRIVATE KEY`: "isn't in its file"
+- .p12, DER and UTF-16: "stream did not contain valid UTF-8"
+- EC key as PKCS#8: a good reason, but without the file
+- no Error::Key has the path
+
+UTF-8 with a mark at the beginning works. An EC keystore works for the .apk and fails for the .aab with "key algorithm not compatible with signature algorithm".
+
+**Correction.** As proposed: read bytes, and say for anything that isn't UTF-8 that it isn't a PEM file and that a .p12 or .jks goes into MOSAIC_ANDROID_KEYSTORE with MOSAIC_ANDROID_KEY_ALIAS and the password. That advice is right: a .p12 as the keystore signed an .apk here. Add an arm for "EC PRIVATE KEY", and put the path into every error of Signer::read, so that a broken test key can be found and deleted. UTF-16 from PowerShell deserves its own words, because that file is a PEM file.
+
+A test has to check that the message for each of these files contains the path and the way out, and still nothing from the file, as a_test_key_is_kept_and_stays_secret does today.
+
 ## Still being read
 
-Android, and names and keys of apps, Linux, What an app gives, and the interface.
+Linux, What an app gives, and the interface.
