@@ -268,7 +268,7 @@ impl<'a> Body<'_, 'a> {
                 )
                 .fix(
                     FixStatus::Likely,
-                    format!("Use `{name}.from`, which gives `none` for other values"),
+                    format!("use `{name}.from`, which gives `none` for other values"),
                     given.name,
                     "from",
                 ),

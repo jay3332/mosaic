@@ -123,7 +123,7 @@ impl<'a> Body<'_, 'a> {
             Span::new(question.file, start, start + 1)
         });
         self.report(match place {
-            Some(place) => diagnostic.fix(FixStatus::Certain, "Use `.` alone", place, ""),
+            Some(place) => diagnostic.fix(FixStatus::Certain, "use `.` alone", place, ""),
             None => diagnostic,
         });
     }
@@ -159,6 +159,15 @@ impl<'a> Body<'_, 'a> {
 
     /// One `.name`, `( )` or `[ ]`, with what stands before it.
     pub(super) fn link(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
+        let needs_value = want.is_some_and(|w| {
+            !matches!(self.c.kind(w), Ty::Optional(_)) && !self.c.is_open(w) && !self.c.has_error(w)
+        });
+        if needs_value {
+            self.needs_value = match &e.kind {
+                ast::ExprKind::Call(call) => call.callee.span,
+                _ => e.span,
+            };
+        }
         let passing = self.passing.take();
         match &e.kind {
             ast::ExprKind::Member { object, name, .. } => {
@@ -201,9 +210,7 @@ impl<'a> Body<'_, 'a> {
         let left = self.value(a, optional);
         let left = self.to_base(left);
         if self.c.has_error(left.ty) {
-            self.quiet_implied = true;
             self.value(b, Some(TypeTable::ERROR));
-            self.quiet_implied = false;
             return self.error(span);
         }
         let Ty::Optional(inner) = *self.c.kind(left.ty) else {
@@ -220,7 +227,7 @@ impl<'a> Body<'_, 'a> {
                         a.span,
                         format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace"),
                     )
-                    .fix(FixStatus::Certain, "Remove the other value", span, text),
+                    .fix(FixStatus::Certain, "remove the other value", span, text),
                 );
             }
             return left;
@@ -283,7 +290,7 @@ impl<'a> Body<'_, 'a> {
                         mark,
                         format!("this is a `{shown}`, which always has its value, so `?` has nothing to do"),
                     )
-                    .fix(FixStatus::Certain, "Remove the `?`", mark, ""),
+                    .fix(FixStatus::Certain, "remove the `?`", mark, ""),
                 );
                 return found;
             }

@@ -285,7 +285,7 @@ impl<'a> Body<'_, 'a> {
             };
             let diagnostic = Diagnostic::error("match.always", pattern.span, message);
             let rest = Span::new(span.file, value_span.end, block.span.end);
-            self.report(diagnostic.fix(FixStatus::Certain, "Remove the `else`", rest, ""));
+            self.report(diagnostic.fix(FixStatus::Certain, "remove the `else`", rest, ""));
         }
         self.matched(&value, &ir, true);
         let otherwise = if otherwise.ty == TypeTable::NEVER {
@@ -326,7 +326,7 @@ impl<'a> Body<'_, 'a> {
             let space = if before.ends_with(char::is_whitespace) { "" } else { " " };
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Leave with `{word}`"),
+                format!("leave with `{word}`"),
                 end.at_start(),
                 format!("{space}{word} "),
             );
@@ -394,8 +394,8 @@ impl<'a> Body<'_, 'a> {
                     span,
                     format!("`{name}` is `async`, and nothing says whether to wait for it"),
                 )
-                .fix(FixStatus::Likely, "Wait until it has ended", span.at_start(), "await ")
-                .fix(FixStatus::Likely, "Let it run on its own", span.at_start(), "spawn "),
+                .fix(FixStatus::Likely, "wait until it has ended", span.at_start(), "await ")
+                .fix(FixStatus::Likely, "let it run on its own", span.at_start(), "spawn "),
             );
             return self.error(span);
         }
@@ -428,13 +428,13 @@ impl<'a> Body<'_, 'a> {
                 let between = Span::new(e.span.file, a.span.end, b.span.start);
                 let at = self.c.text(between).find("==").map_or(0, |at| at as u32);
                 let sign = Span::new(e.span.file, between.start + at, between.start + at + 2);
-                diagnostic.fix(FixStatus::Likely, "Assign the value with `=`", sign, "=")
+                diagnostic.fix(FixStatus::Likely, "assign the value with `=`", sign, "=")
             }
             _ => match self.c.kind(value.ty) {
                 Ty::Func { params, .. }
                     if params.is_empty() && !matches!(e.kind, ast::ExprKind::Lambda(_)) =>
                 {
-                    diagnostic.fix(FixStatus::Likely, "Call it", e.span.at_end(), "()")
+                    diagnostic.fix(FixStatus::Likely, "call it", e.span.at_end(), "()")
                 }
                 _ => diagnostic,
             },
@@ -553,7 +553,7 @@ impl<'a> Body<'_, 'a> {
         {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Give the function the result type `{shown}`"),
+                format!("give the function the result type `{shown}`"),
                 at,
                 format!(" -> {shown}"),
             );
@@ -688,7 +688,7 @@ impl<'a> Body<'_, 'a> {
                     )
                     .fix(
                         FixStatus::Certain,
-                        "Remove it",
+                        "remove it",
                         b.with_word_before(key.span, "key"),
                         "",
                     ),
@@ -770,7 +770,7 @@ impl<'a> Body<'_, 'a> {
         diagnostic = match self.c.kind(ty) {
             Ty::Int(_) => diagnostic.fix(
                 FixStatus::Likely,
-                format!("Go through the numbers below `{text}`"),
+                format!("go through the numbers below `{text}`"),
                 e.span.at_start(),
                 "0..<",
             ),

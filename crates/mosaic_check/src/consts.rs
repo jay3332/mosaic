@@ -18,6 +18,8 @@ pub(crate) struct PendingProof {
     pub value: Expr,
     /// What to report if the condition isn't true.
     pub otherwise: Diagnostic,
+    /// Its message if the condition is known to be false.
+    pub wrong: String,
 }
 
 impl<'a> Checker<'a> {
@@ -291,14 +293,20 @@ impl<'a> Checker<'a> {
         }
         for proof in proofs {
             let mut holds = true;
+            let mut otherwise = proof.otherwise;
             for condition in &proof.conditions {
                 match evaluator.holds(*condition, &proof.value) {
-                    (Outcome::Done, yes) => holds &= yes,
+                    (Outcome::Done, true) => {}
+                    (Outcome::Done, false) => {
+                        holds = false;
+                        otherwise.message.clone_from(&proof.wrong);
+                        otherwise.notes.clear();
+                    }
                     _ => holds = false,
                 }
             }
             if !holds {
-                found.push(proof.otherwise);
+                found.push(otherwise);
             }
         }
         drop(evaluator);

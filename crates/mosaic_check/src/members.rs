@@ -8,6 +8,7 @@ use mosaic_syntax::ast::Ident;
 
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
+use crate::suggest::{Foreign, Use, foreign};
 use crate::syms::sym;
 use crate::text::similar;
 
@@ -306,8 +307,9 @@ impl<'a> Checker<'a> {
 
     // Messages
 
-    /// Reports that there is no such member, with the best help there is.
-    pub fn unknown_member(&mut self, ty: TyId, name: Ident, values: bool, env: &Env) {
+    /// Reports that there is no such member, with the best help there is. `object` is what stands before the `.`,
+    /// and `needs_value` says that the member can't be `none` where it stands.
+    pub fn unknown_member(&mut self, ty: TyId, name: Ident, values: bool, object: Span, needs_value: bool, env: &Env) {
         if self.has_error(ty) || name.name == Symbol::EMPTY {
             return;
         }
@@ -315,24 +317,37 @@ impl<'a> Checker<'a> {
         // Below a `?`?
         if let Ty::Optional(_) = self.kind(ty) {
             let below = self.below_optionals(ty);
-            if values && !self.value_members(below, name.name, env).is_empty() {
-                self.report(
-                    Diagnostic::error(
-                        "type.optional",
-                        name.span,
-                        format!("this is a `{shown}`, which can be `none` and then has no `{}`", name.name),
-                    )
-                    .note(format!(
-                        "`?.{0}` gives `none` in that case; `if let` or `??` say what else to do",
+            let found = if values { self.value_members(below, name.name, env) } else { Vec::new() };
+            if let Some(first) = found.first() {
+                let diagnostic = Diagnostic::error(
+                    "type.optional",
+                    name.span,
+                    format!("this is a `{shown}`, which can be `none` and then has no `{}`", name.name),
+                );
+                let mutates = self.changes_value(first);
+                self.report(if needs_value && !mutates {
+                    diagnostic.note(format!(
+                        "`?.{0}` gives `none` in that case; `?.{0} ?? …` gives another value, and `if let` can do something else",
                         name.name
                     ))
-                    .fix(
-                        FixStatus::Likely,
-                        format!("Use `?.{}`", name.name),
-                        self.dot_before(name),
-                        "?.",
-                    ),
-                );
+                } else if mutates {
+                    diagnostic.note(format!(
+                        "`{}` changes a value in its place, so the value has to be taken out first: `if let`",
+                        name.name
+                    ))
+                } else {
+                    diagnostic
+                        .note(format!(
+                            "`?.{0}` gives `none` in that case; `if let` or `??` say what else to do",
+                            name.name
+                        ))
+                        .fix(
+                            FixStatus::Likely,
+                            format!("use `?.{}`", name.name),
+                            self.dot_before(name),
+                            "?.",
+                        )
+                });
                 return;
             }
         }
@@ -348,12 +363,18 @@ impl<'a> Checker<'a> {
                 Candidate::Member { id, .. } => self.members[*id].kind.what(),
                 _ => "a function",
             };
+            let of_type = values && !shown.contains(['<', '(', '?']);
             let message = if values {
                 format!("`{}` is {what} of the type, and is written `{shown}.{}`", name.name, name.name)
             } else {
                 format!("`{}` is {what} of values, and `{shown}` is the type", name.name)
             };
-            self.report(Diagnostic::error("type.unknown_member", name.span, message));
+            diagnostic = Diagnostic::error("type.unknown_member", name.span, message);
+            if of_type {
+                let title = format!("use `{shown}.{}`", name.name);
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, object, shown);
+            }
+            self.report(diagnostic);
             return;
         }
         if let Some(reason) = self.why_unfit(ty, name.name, values, env) {
@@ -363,10 +384,26 @@ impl<'a> Checker<'a> {
         }
         let names = self.member_names(ty, values, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
+        if let Some(foreign) = foreign(name.name.as_str(), Use::Member)
+            && has_what_is_written(foreign, &names)
+        {
+            if !foreign.hint.is_empty() {
+                diagnostic = diagnostic.note(foreign.hint);
+            }
+            if foreign.same {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Certain,
+                    format!("use `{}`", foreign.write),
+                    name.span,
+                    foreign.write,
+                );
+            } else if !foreign.write.is_empty() && foreign.hint.is_empty() {
+                diagnostic = diagnostic.note(format!("in Mosaic, this is `{}`", foreign.write));
+            }
+        } else if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Use `{better}`"),
+                format!("use `{better}`"),
                 name.span,
                 better,
             );
@@ -379,6 +416,16 @@ impl<'a> Checker<'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// Whether a member is a mutating function.
+    pub fn changes_value(&self, member: &Candidate) -> bool {
+        match member {
+            Candidate::Member { id, .. } => {
+                matches!(self.members[*id].kind, MemberKind::Mutating(_))
+            }
+            _ => false,
+        }
     }
 
     fn members_in_group(
@@ -491,4 +538,13 @@ enum Unfit {
     OtherArguments,
     /// This type argument lacks a trait.
     Bound(TyId, TraitId),
+}
+
+/// Whether the member that is written in place of a name from elsewhere is one of `names`.
+fn has_what_is_written(foreign: &Foreign, names: &[&str]) -> bool {
+    let write = foreign.write;
+    let end = write.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+    let (word, rest) = write.split_at(end.unwrap_or(write.len()));
+    let is_member = rest.is_empty() || rest.starts_with(['(', '[', '.']);
+    !is_member || word.is_empty() || names.contains(&word) || matches!(word, "if" | "x" | "int" | "float" | "min" | "max")
 }

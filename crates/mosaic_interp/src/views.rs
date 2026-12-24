@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 
 use mosaic_abi::EventId;
 use mosaic_ir::FuncId;
-use mosaic_scene::NodeId;
+use mosaic_scene::{NodeId, PointerKind};
 
 use crate::Value;
 use crate::instance::{Level, Provided, Scope};
@@ -87,15 +87,26 @@ pub(crate) struct NodeView {
     /// It didn't have its `appear` yet.
     pub is_fresh: Cell<bool>,
     /// Pointers that went down on it and aren't up yet.
-    pub presses: RefCell<Vec<Press>>,
+    pub presses: RefCell<Vec<Rc<Press>>>,
 }
 
 /// A pointer that is down.
-#[derive(Clone)]
 pub(crate) struct Press {
-    pub pointer: i32,
+    pub pointer: (PointerKind, i32),
+    /// How many of the gestures have heard that it went down. One more means the handlers too.
+    pub reached: Cell<usize>,
     /// The gesture that has it for itself.
-    pub claimed: Option<Rc<Scope>>,
+    pub claimed: RefCell<Option<Rc<Scope>>>,
+    /// The others have heard that it is claimed.
+    pub told: Cell<bool>,
+    pub is_over: Cell<bool>,
+}
+
+impl Press {
+    /// Whether this gesture has claimed it.
+    pub(crate) fn is_of(&self, gesture: &Rc<Scope>) -> bool {
+        self.claimed.borrow().as_ref().is_some_and(|claimed| Rc::ptr_eq(claimed, gesture))
+    }
 }
 
 /// What an instance of a component is at the place where it is shown: what the call there adds to its root view.
@@ -163,6 +174,25 @@ impl NodeView {
             all.extend(root.gestures.borrow().iter().cloned());
         }
         all
+    }
+
+    /// What is known about a pointer that is down on the node. A new one is noted if this says so.
+    pub(crate) fn press(&self, pointer: (PointerKind, i32), is_new: bool) -> Option<Rc<Press>> {
+        let mut presses = self.presses.borrow_mut();
+        let known = presses.iter().find(|press| press.pointer == pointer).cloned();
+        known.or_else(|| {
+            is_new.then(|| {
+                let press = Rc::new(Press {
+                    pointer,
+                    reached: Cell::new(0),
+                    claimed: RefCell::new(None),
+                    told: Cell::new(false),
+                    is_over: Cell::new(false),
+                });
+                presses.push(press.clone());
+                press
+            })
+        })
     }
 
     /// The handlers of an event, and where they belong: those of the node, then those that calls add.

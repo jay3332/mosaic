@@ -2,6 +2,13 @@
 
 use std::fmt::Display;
 
+use mosaic_base::Span;
+
+/// Whether a place is a part of another.
+pub(crate) fn is_inside(inner: Span, outer: Span) -> bool {
+    inner.file == outer.file && outer.start <= inner.start && inner.end <= outer.end
+}
+
 /// `` `a`, `b` and `c` ``
 pub(crate) fn list_of_names<T: Display>(names: impl Iterator<Item = T>) -> String {
     let names: Vec<String> = names.map(|n| format!("`{n}`")).collect();
@@ -23,5 +30,7 @@ pub(crate) fn count_of(count: usize, word: &str) -> String {
 
 /// The known name that is most likely meant.
 pub(crate) fn similar<'n>(name: &str, known: impl IntoIterator<Item = &'n str>) -> Option<&'n str> {
-    crate::suggest::similar(name, known)
+    let found = crate::suggest::similar(name, known)?;
+    // Almost any two names of one or two letters are close.
+    (name.len() > 2 || found.eq_ignore_ascii_case(name)).then_some(found)
 }

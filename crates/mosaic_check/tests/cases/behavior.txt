@@ -1,0 +1,190 @@
+What code does after checking: `eq` panics if two texts differ, and constants are evaluated.
+
+## arithmetic and order
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+const t1 = eq("${1 + 2 * 3 - 8 / 3 % 2}", "7")
+const t2 = eq("${(1 + 2) * 3}", "9")
+const t3 = eq("${7 / 2} ${-7 / 2} ${-7 % 3}", "3 -3 -1")
+const t4 = eq("${7.0 / 2}", "3.5")
+const t5 = eq("${1 << 3 | 1} ${6 & 3} ${6 ^ 3}", "9 2 5")
+const t6 = eq("${12px * 2 + 1px}", "25px")
+const t7 = eq("${10px / 4px}", "2.5")
+const t8 = eq("${1 < 2 && !(2 < 1) || false}", "true")
+
+## named arguments and defaults
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func show(a: int, b: int = 10, c: string = "c") -> string = "${a},${b},${c}"
+const t1 = eq(show(1), "1,10,c")
+const t2 = eq(show(c: "x", a: 2), "2,10,x")
+const t3 = eq(show(1, c: "y"), "1,10,y")
+struct P { x: int = 1, y: int = 2 }
+const t4 = eq("${P().x}${P(y: 5).y}${P(3).with(y: 9).y}${P(3).with(y: 9).x}", "1593")
+
+## variables, loops and mutation
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func collect() -> string {
+  var out: List<string> = []
+  for i in 0..<3 { out.push("${i}") }
+  for (i, c) in "ab".chars().enumerated() { out.push("${i}${c}") }
+  var n = 5
+  while n > 0 { n -= 2; if n == 1 { continue }; out.push("n${n}") }
+  for x in [1, 2, 3, 4] { if x == 3 { break }; out.push("x${x}") }
+  return out.join(" ")
+}
+const t1 = eq(collect(), "0 1 2 0a 1b n3 n-1 x1 x2")
+func copies() -> string {
+  let a = [1, 2]
+  var b = a
+  b.push(3)
+  b[0] = 9
+  return "${a.count} ${b.count} ${a[0]} ${b[0]}"
+}
+const t2 = eq(copies(), "2 3 1 9")
+struct Point2 { x: int, y: int }
+struct Line2 { from: Point2, to: Point2 }
+func parts() -> string {
+  var ls = [Line2(Point2(1, 2), Point2(3, 4)), Line2(Point2(5, 6), Point2(7, 8))]
+  ls[1].from.x += 10
+  ls[0].to = ls[1].from
+  return "${ls[0].to.x} ${ls[1].from.x} ${ls[0].from.x}"
+}
+const t3 = eq(parts(), "15 15 1")
+
+## maps
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func count(words: List<string>) -> Map<string, int> {
+  var counts: Map<string, int> = [:]
+  for word in words { counts[word] = (counts[word] ?? 0) + 1 }
+  return counts
+}
+const c = count(["a", "b", "a"])
+const t1 = eq("${c["a"] ?? 0} ${c["b"] ?? 0} ${c["x"] ?? -1}", "2 1 -1")
+const t2 = eq("${"a" in c} ${"x" in c}", "true false")
+
+## optionals
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+struct Inner { n: int, more: List<int> = [] }
+struct Outer { inner: Inner? }
+const some = Outer(Inner(4, [7]))
+const nothing: Outer? = none
+const t1 = eq("${some.inner?.n ?? 0} ${nothing?.inner?.n ?? -1}", "4 -1")
+const t2 = eq("${some.inner?.more.first ?? 0}", "7")
+func add(a: int?, b: int?) -> int? = a? + b?
+const t3 = eq("${add(1, 2) ?? 0} ${add(1, none) ?? -1}", "3 -1")
+func pick(a: int?) -> string = if let x = a, x > 2 { "big ${x}" } else { "no" }
+const t4 = eq(pick(3) + pick(1) + pick(none), "big 3nono")
+func other(a: int?) -> int { let x = a else { return -1 }; return x * 2 }
+const t5 = eq("${other(4)} ${other(none)}", "8 -1")
+const t6 = eq("${(none ?? 3) + 1}", "4")
+>> type.unknown 14:19 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+
+## matching
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+enum Shape { case circle(r: int)  case box(w: int, h: int)  case dot }
+func text(s: Shape?) -> string = match s {
+  case none => "none"
+  case circle(0) => "point"
+  case circle(r) if r > 10 => "big"
+  case circle(r) => "circle ${r}"
+  case box(a, 1) | box(1, a) => "line ${a}"
+  case box => "box"
+  case dot => "dot"
+}
+const all: List<Shape?> = [none, .circle(0), .circle(11), .circle(2), .box(5, 1), .box(1, 6), .box(2, 2), .dot]
+const t1 = eq(all.map(text).join(";"), "none;point;big;circle 2;line 5;line 6;box;dot")
+func size(n: int) -> string = match n { case 0 => "0"  case 1..9 => "small"  case 10..<20 | 30 => "mid"  case x => "n${x}" }
+const t2 = eq([0, 9, 10, 20, 30].map(size).join(" "), "0 small mid n20 mid")
+const t3 = eq("${Shape.circle(3) is circle(1..5)} ${Shape.dot is circle}", "true false")
+func pair(p: (bool, int)) -> string = match p { case (true, 1) => "a"  case (_, 1) => "b"  case (true, _) => "c"  case _ => "d" }
+const t4 = eq(pair((true, 1)) + pair((false, 1)) + pair((true, 2)) + pair((false, 3)), "abcd")
+
+## results
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+enum Problem { case parsing(string)  case missing(int) }
+func parse(s: string) -> Result<int, string> = if let n = int.parse(s) { .ok(n) } else { .error("bad ${s}") }
+func twice(s: string) -> Result<int, Problem> { let n = parse(s)?; return .ok(n * 2) }
+func text(r: Result<int, Problem>) -> string = match r {
+  case ok(n) => "${n}"
+  case error(parsing(s)) => s
+  case error(missing(n)) => "missing ${n}"
+}
+const t1 = eq(text(twice("4")) + " " + text(twice("x")), "8 bad x")
+
+## lambdas
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func adder(n: int) -> ((int) -> int) = x => x + n
+const t1 = eq("${adder(3)(4)}", "7")
+func compose<A, B, C>(f: (A) -> B, g: (B) -> C) -> ((A) -> C) = x => g(f(x))
+const t2 = eq(compose((n: int) => n + 1, (n: int) => "<${n}>")(1), "<2>")
+func kept() -> int { var n = 1; n = 5; let f = () => n; return f() + 1 }
+const t3 = eq("${kept()}", "6")
+const t4 = eq([3, 1, 2].sorted_with((a, b) => b.compare(a)).map(x => "${x}").join(""), "321")
+const t5 = eq([[1, 2], [3]].map(xs => xs.map(x => x * 10).sum()).map(x => "${x}").join(","), "30,30")
+
+## traits and generics
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+trait Named { func title() -> string  func greeting() -> string = "Hello ${title()}" }
+struct User { name: string }
+struct Robot { id: int }
+extend User: Named { func title() -> string = name }
+extend Robot: Named { func title() -> string = "R${id}"  func greeting() -> string = "Beep" }
+func both<T: Named>(x: T) -> string = x.greeting() + " " + x.title()
+const t1 = eq(both(User("Ana")) + " " + both(Robot(2)), "Hello Ana Ana Beep R2")
+extend User: Describable { func describe() -> string = "user ${name}" }
+const t2 = eq("${User("Bo")}", "user Bo")
+struct Version2 { major: int, minor: int }
+extend Version2: Comparable { func compare(other: Version2) -> Order = (major, minor).compare((other.major, other.minor)) }
+const t3 = eq("${Version2(1, 2) < Version2(1, 3)} ${Version2(2, 0) <= Version2(1, 9)}", "true false")
+const t4 = eq([Version2(2, 0), Version2(1, 5), Version2(1, 2)].sorted().map(v => "${v.major}.${v.minor}").join(" "), "1.2 1.5 2.0")
+const t5 = eq("${("a", 2) < ("a", 3)} ${max("a", "b")}", "true b")
+
+## evaluation order of named arguments
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+struct Log { seen: List<string> = [] }
+extend Log {
+  mutating func add(s: string) -> int { seen.push(s); return seen.count }
+}
+func join(a: int, b: int, c: int) -> string = "${a}${b}${c}"
+func order() -> string {
+  var log = Log()
+  let text = join(c: log.add("x"), a: log.add("y"), b: log.add("z"))
+  return text + log.seen.join("")
+}
+const t1 = eq(order(), "231xyz")
+
+## conversions
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func third(x: float) -> float = x / 3
+const n = 9
+const t1 = eq("${third(float(n))}", "3")
+const t2 = eq("${int64(n) + 1} ${px(n)} ${(2.5).round()} ${uint8.from(300) ?? 0}", "10 9px 3 0")
+func wide(a: uint8, b: int) -> int = a + b
+const t3 = eq("${wide(200, 100)}", "300")
+type Percent = int where self >= 0 && self <= 100
+const t4 = eq("${Percent.clamp(300)} ${Percent.from(-1) ?? 7} ${Percent.from(50) ?? 7}", "100 7 50")
+func plus(p: Percent) -> int = p + 1
+const t5 = eq("${plus(100)}", "101")
+>> type.operator 6:38 `a + b`: `+` doesn't work between a `uint8` and an `int`
+>>   fix (certain): make both an `int`: 6:38 `a` -> `int(a)`
+
+## ranges, in and lists
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func text(xs: List<int>) -> string = xs.map(x => "${x}").join(",")
+const t1 = eq(text(1..4) + " " + text(0..<3) + " " + text(3..1), "1,2,3,4 0,1,2 ")
+const t2 = eq("${3 in 1..3} ${3 in 1..<3} ${2 in [1, 2]} ${"b" in "abc"}", "true false true true")
+const s: Set<int> = [1, 2, 2, 3]
+const t3 = eq("${s.count} ${s == [3, 2, 1]}", "3 true")
+>> type.operator 4:67 `"abc"`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 4:60 `"b" in "abc"` -> `"abc".contains("b")`
+
+## defer and blocks
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func nested(n: int) -> int {
+  let a = { let b = n * 2; b + 1 }
+  let c = if a > 5 { let d = a - 5; d * 10 } else { 0 }
+  return a + c
+}
+const t1 = eq("${nested(1)} ${nested(4)}", "3 49")
+>> syntax.block_value 3:11 `{`: a block is not a value here
+>>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.

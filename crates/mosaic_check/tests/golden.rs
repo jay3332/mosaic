@@ -1,0 +1,221 @@
+//! Programs and exactly what the checker says about them.
+//!
+//! Every file in `cases` has many programs. Each starts with `## name`, and ends with the diagnostics, marked with `>>`.
+//! A program without any must be right, and then its code is validated, made concrete and optimized too.
+//! `UPDATE=1 cargo test -p mosaic_check --test golden` writes the diagnostics anew. Read them all before keeping them.
+
+mod common;
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use common::{apply, check_all, project, sound};
+use mosaic_base::{Diagnostic, FixStatus, SourceMap};
+
+/// One program of a file.
+struct Case {
+    name: String,
+    code: String,
+    expected: String,
+}
+
+fn cases(text: &str) -> Vec<Case> {
+    let mut cases: Vec<Case> = Vec::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("## ") {
+            cases.push(Case {
+                name: name.to_owned(),
+                code: String::new(),
+                expected: String::new(),
+            });
+            continue;
+        }
+        let Some(case) = cases.last_mut() else {
+            continue;
+        };
+        let into = if line.starts_with(">>") {
+            &mut case.expected
+        } else {
+            &mut case.code
+        };
+        into.push_str(line);
+        into.push('\n');
+    }
+    for case in &mut cases {
+        case.code = format!("{}\n", case.code.trim_end());
+    }
+    cases
+}
+
+/// Diagnostics as they stand in the files.
+fn shown(sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
+    let mut out = String::new();
+    let place = |span: mosaic_base::Span| {
+        let file = sources.file(span.file);
+        let before = &file.text[..span.start as usize];
+        let line = before.matches('\n').count() + 1;
+        let column = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
+        let text = &file.text[span.start as usize..span.end as usize];
+        let text = match text.split_once('\n') {
+            Some((first, _)) => format!("{first}…"),
+            None => text.to_owned(),
+        };
+        let path = file.path.rsplit('/').next().unwrap_or("");
+        let path = if path == "main.mos" {
+            String::new()
+        } else {
+            format!("{path}:")
+        };
+        format!("{path}{line}:{column} `{text}`")
+    };
+    for d in diagnostics {
+        let kind = if d.is_error() { "" } else { "warning " };
+        let _ = writeln!(out, ">> {kind}{} {}: {}", d.code, place(d.span), d.message);
+        for label in &d.labels {
+            let _ = writeln!(out, ">>   {}: {}", place(label.span), label.message);
+        }
+        for note in &d.notes {
+            let _ = writeln!(out, ">>   note: {note}");
+        }
+        for fix in &d.fixes {
+            let status = match fix.status {
+                FixStatus::Proved => "proved",
+                FixStatus::Certain => "certain",
+                FixStatus::Likely => "likely",
+            };
+            let edits: Vec<String> = fix
+                .edits
+                .iter()
+                .map(|e| format!("{} -> `{}`", place(e.span), e.text.replace('\n', "\\n")))
+                .collect();
+            let _ = writeln!(out, ">>   fix ({status}): {}: {}", fix.title, edits.join(", "));
+        }
+    }
+    out
+}
+
+/// What is wrong with a case: another result than the expected one, or a fix that doesn't help.
+fn run(case: &Case) -> (String, Vec<String>) {
+    let project = project(&case.code);
+    let checked = check_all(&project);
+    let found = shown(project.sources(), &checked.diagnostics);
+    let mut problems = Vec::new();
+    if checked.diagnostics.iter().any(Diagnostic::is_error) {
+        fixes_help(&case.code, &checked.diagnostics, &mut problems);
+    } else {
+        problems.extend(sound(checked.program));
+    }
+    (found, problems)
+}
+
+/// Each fix by itself removes its diagnostic, and brings no error that wasn't there.
+fn fixes_help(code: &str, diagnostics: &[Diagnostic], problems: &mut Vec<String>) {
+    let errors = |diagnostics: &[Diagnostic]| -> Vec<&'static str> {
+        diagnostics.iter().filter(|d| d.is_error()).map(|d| d.code).collect()
+    };
+    let before = errors(diagnostics);
+    for d in diagnostics {
+        for fix in &d.fixes {
+            let Some(fixed) = apply(code, fix) else {
+                problems.push(format!("`{}` changes something else", fix.title));
+                continue;
+            };
+            // Something to fill in is no program yet.
+            if fixed.contains('…') {
+                continue;
+            }
+            let after = check_all(&project(&fixed)).diagnostics;
+            let left = errors(&after);
+            let count = |all: &[&str], code: &str| all.iter().filter(|c| **c == code).count();
+            // Without a mistake in the syntax, more of the code is checked.
+            let is_worse = !d.code.starts_with("syntax.")
+                && left.iter().any(|c| count(&left, c) > count(&before, c));
+            let is_same = d.is_error() && count(&left, d.code) >= count(&before, d.code);
+            if is_worse || is_same {
+                problems.push(format!(
+                    "the fix `{}` for {} leads to {left:?} in\n{fixed}",
+                    fix.title, d.code
+                ));
+            }
+        }
+    }
+}
+
+fn files() -> Vec<PathBuf> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
+    let entries = std::fs::read_dir(folder).unwrap();
+    let mut files: Vec<PathBuf> = entries.map(|e| e.unwrap().path()).collect();
+    if let Ok(only) = std::env::var("CASES") {
+        files.retain(|f| f.file_stem().unwrap().to_str().unwrap().contains(&only));
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn golden() {
+    let update = std::env::var_os("UPDATE").is_some();
+    let texts: Vec<(PathBuf, String)> = files()
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            (path, text)
+        })
+        .collect();
+    let all: Vec<(usize, Case)> = texts
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (_, text))| cases(text).into_iter().map(move |c| (i, c)))
+        .collect();
+    // Each on whichever thread is free.
+    let results = Mutex::new(vec![None; all.len()]);
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((_, case)) = all.get(i) else {
+                        return;
+                    };
+                    let result = std::panic::catch_unwind(|| run(case))
+                        .unwrap_or_else(|_| (">> panic\n".into(), vec!["it panics".into()]));
+                    results.lock().unwrap()[i] = Some(result);
+                }
+            });
+        }
+    });
+    let results = results.into_inner().unwrap();
+    let mut wrong = String::new();
+    let mut new: Vec<String> = vec![String::new(); texts.len()];
+    for ((file, case), result) in all.iter().zip(results) {
+        let (found, problems) = result.unwrap();
+        let name = texts[*file].0.file_stem().unwrap().to_str().unwrap();
+        if found != case.expected && !update {
+            let _ = writeln!(
+                wrong,
+                "== {name}, {}\n{}expected:\n{}found:\n{found}",
+                case.name, case.code, case.expected
+            );
+        }
+        for problem in problems {
+            let _ = writeln!(wrong, "== {name}, {}: {problem}", case.name);
+        }
+        let into = &mut new[*file];
+        let space = if into.is_empty() { "" } else { "\n" };
+        let _ = write!(into, "{space}## {}\n{}{found}", case.name, case.code);
+    }
+    if update {
+        for ((path, old), new) in texts.iter().zip(&new) {
+            let head = old.find("## ").map_or("", |at| &old[..at]);
+            let new = format!("{head}{new}");
+            if *old != new {
+                std::fs::write(path, new).unwrap();
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{wrong}");
+}

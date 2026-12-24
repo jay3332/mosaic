@@ -27,8 +27,8 @@ pub enum Kind {
     Joined(Vec<Text>),
     /// A number as text.
     Number(Term, Shown),
-    /// The first if the condition holds, otherwise the second.
-    Either(Formula, Text, Text),
+    /// The first if the condition holds, otherwise the second. The number is how often such a choice is inside of another one.
+    Either(Formula, Text, Text, u32),
 }
 
 /// How a number is written.
@@ -66,7 +66,7 @@ impl fmt::Debug for Text {
             Kind::Unknown(id) => write!(f, "text{id}"),
             Kind::Joined(parts) => f.debug_list().entries(parts).finish(),
             Kind::Number(term, _) => write!(f, "{term:?}"),
-            Kind::Either(when, a, b) => write!(f, "({when:?} ? {a:?} : {b:?})"),
+            Kind::Either(when, a, b, _) => write!(f, "({when:?} ? {a:?} : {b:?})"),
         }
     }
 }
@@ -93,7 +93,16 @@ impl Text {
         if is_false(when) {
             return otherwise;
         }
-        Self(Rc::new(Kind::Either(when.clone(), then, otherwise)))
+        let depth = 1 + then.depth().max(otherwise.depth());
+        Self(Rc::new(Kind::Either(when.clone(), then, otherwise, depth)))
+    }
+
+    /// How often one choice is inside of another one.
+    pub fn depth(&self) -> u32 {
+        match &*self.0 {
+            Kind::Either(.., depth) => *depth,
+            _ => 0,
+        }
     }
 
     /// Strings one after another.
@@ -157,7 +166,7 @@ impl Text {
             Kind::Const(text) => vec![(Formula::TRUE, Key::Const(text.clone()))],
             Kind::Unknown(id) => vec![(Formula::TRUE, Key::Unknown(*id))],
             Kind::Number(term, shown) => vec![(Formula::TRUE, Key::Number(term.clone(), *shown))],
-            Kind::Either(when, a, b) => {
+            Kind::Either(when, a, b, _) => {
                 let mut all = Vec::new();
                 for (when, text) in [(when.clone(), a), (!when, b)] {
                     for (inner, key) in text.alternatives() {

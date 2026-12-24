@@ -1,0 +1,265 @@
+Names: unknown, duplicate, unused, imported.
+
+## an unknown name
+func f(count: int) -> int = cuont
+func g() -> int = nowhere
+>> name.unknown 1:29 `cuont`: there is no name `cuont` here
+>>   fix (likely): use `count`: 1:29 `cuont` -> `count`
+>> name.unknown 2:19 `nowhere`: there is no name `nowhere` here
+
+## an unknown name is reported once in a function
+func f() -> int = nowhere + nowhere * nowhere
+>> name.unknown 1:19 `nowhere`: there is no name `nowhere` here
+
+## a name from another language
+func f(x: int?) -> bool = x == null
+func g(x: int?) -> bool = x == nil
+>> syntax.none 1:32 `null`: `null` is written `none`
+>>   fix (certain): write `none`: 1:32 `null` -> `none`
+>> syntax.none 2:32 `nil`: `nil` is written `none`
+>>   fix (certain): write `none`: 2:32 `nil` -> `none`
+
+## duplicates
+func f() { }
+func f() { }
+struct A { }
+enum A { case a }
+>> name.duplicate 2:6 `f`: this module already has something with the name `f`
+>>   1:6 `f`: the first one is here
+>> name.duplicate 4:6 `A`: this module already has something with the name `A`
+>>   3:8 `A`: the first one is here
+
+## duplicates in a block
+func f() -> int {
+  let a = 1
+  let a = 2
+  if true { let a = 3; print("${a}") }
+  return a
+}
+>> name.duplicate 3:7 `a`: this block already has an `a`
+>>   2:7 `a`: the first one is here
+>>   note: a `var` can get a new value: leave out the `let`
+
+## duplicate parameters
+func f(a: int, a: int) { }
+func g<T, T>(a: T) { }
+>> function.duplicate_parameter 1:16 `a`: there are two parameters with the name `a`
+>>   1:8 `a`: the first one is here
+>> function.duplicate_parameter 2:11 `T`: there are two type parameters with the name `T`
+>>   2:8 `T`: the first one is here
+
+## names in the wrong case
+func Foo() { }
+struct point { }
+const Big = 3
+func f(X: int) { let Y = X; print("${Y}") }
+enum Shape { case Circle }
+>> naming.case 1:6 `Foo`: function names are written in snake_case, unlike `Foo`
+>>   fix (likely): rename it to `foo`: 1:6 `Foo` -> `foo`
+>> naming.case 2:8 `point`: struct names are written in UpperCamelCase, unlike `point`
+>>   fix (likely): rename it to `Point`: 2:8 `point` -> `Point`
+>> naming.case 3:7 `Big`: constant names are written in snake_case, unlike `Big`
+>>   fix (likely): rename it to `big`: 3:7 `Big` -> `big`
+>> naming.case 4:8 `X`: parameter names are written in snake_case, unlike `X`
+>>   fix (likely): rename it to `x`: 4:8 `X` -> `x`, 4:26 `X` -> `x`
+>> naming.case 4:22 `Y`: variable names are written in snake_case, unlike `Y`
+>>   fix (likely): rename it to `y`: 4:22 `Y` -> `y`, 4:38 `Y` -> `y`
+>> naming.case 5:19 `Circle`: case names are written in snake_case, unlike `Circle`
+>>   fix (likely): rename it to `circle`: 5:19 `Circle` -> `circle`
+
+## reserved names
+func f(string: int) -> int = string
+const px = 3
+>> name.reserved 1:8 `string`: `string` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 1:8 `string` -> `string_value`, 1:30 `string` -> `string_value`
+>> name.reserved 2:7 `px`: `px` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 2:7 `px` -> `px_value`
+
+## unused names
+func f(xs: List<int>) -> int {
+  let a = 1
+  var b = 2
+  for x in xs { }
+  for _ in xs { }
+  let _ = 3
+  let (c, d) = (1, 2)
+  return c
+}
+>> warning name.unused 2:7 `a`: nothing uses the name `a`
+>>   fix (certain): use `_` where a value isn't needed: 2:7 `a` -> `_`
+>> warning name.unused 3:7 `b`: nothing uses the name `b`
+>>   fix (certain): use `_` where a value isn't needed: 3:7 `b` -> `_`
+>> warning name.unused 4:7 `x`: nothing uses the name `x`
+>>   fix (certain): use `_` where a value isn't needed: 4:7 `x` -> `_`
+>> warning name.unused 7:11 `d`: nothing uses the name `d`
+>>   fix (certain): use `_` where a value isn't needed: 7:11 `d` -> `_`
+
+## unused parameters are fine
+func f(a: int) -> int = 1
+
+## unused parameter of a lambda
+const a = [1, 2].map(x => 1)
+const b = [1, 2].map(_ => 1)
+>> warning name.unused 1:22 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 1:22 `x` -> `_`
+
+## a shadowed prelude name
+struct Point { a: int }
+func min(a: int) -> int = a
+const a = Point(a: min(3))
+
+## imports
+// file: main.mos
+import shapes
+import shapes.{area, Shape as Form}
+import shapes as forms
+const a = shapes.area(2)
+const b = area(3)
+const c: Form = .dot
+const d = forms.area(2)
+// file: shapes.mos
+export func area(n: int) -> int = n * n
+export enum Shape { case dot }
+>> syntax.import 3:15 `as`: only names in braces can be renamed: `import a.b.{C as D}`
+
+## wrong imports
+// file: main.mos
+import shape
+import shapes.{aria, hidden, area}
+import shapes.{area as area2}
+const a = shapes.area(2)
+// file: shapes.mos
+export func area(n: int) -> int = n * n
+func hidden() { }
+>> import.unknown_module 1:8 `shape`: there is no module `shape`
+>>   fix (likely): import `shapes`: 1:8 `shape` -> `shapes`
+>> import.unknown_item 2:16 `aria`: the module `shapes` has no item `aria`
+>>   fix (likely): import `area`: 2:16 `aria` -> `area`
+>> import.not_exported 2:22 `hidden`: `hidden` isn't exported by the module `shapes`
+>>   shapes.mos:2:6 `hidden`: declared here
+>>   fix (likely): export `hidden`: shapes.mos:2:1 `` -> `export `
+>> warning import.unused 2:30 `area`: nothing in this module uses `area`
+>>   fix (certain): remove `area` from the import: 2:28 `, area` -> ``
+>> warning import.unused 3:16 `area as area2`: nothing in this module uses `area2`
+>>   fix (certain): remove the import: 3:1 `import shapes.{area as area2}…` -> ``
+>> name.unknown 4:11 `shapes`: there is no name `shapes` here
+>>   note: `shapes` is a module, which can be imported
+>>   fix (certain): import `shapes`: 3:30 `` -> `\nimport shapes`
+
+## a name that another module exports
+// file: main.mos
+const a = area(2)
+const b: Form = .dot
+// file: shapes.mos
+export func area(n: int) -> int = n * n
+export enum Form { case dot }
+>> name.unknown 1:11 `area`: there is no name `area` here
+>>   note: the module `shapes` exports it
+>>   fix (certain): import it from `shapes`: 1:1 `` -> `import shapes.{area}\n\n`
+>> name.unknown 2:10 `Form`: there is no type `Form` here
+>>   note: the module `shapes` exports it
+>>   fix (certain): import it from `shapes`: 1:1 `` -> `import shapes.{Form}\n\n`
+
+## a private name of a module
+// file: main.mos
+import shapes
+const a = shapes.hidden()
+const b = shapes.nothing()
+// file: shapes.mos
+func hidden() -> int = 3
+>> import.not_exported 2:18 `hidden`: `hidden` isn't exported by the module `shapes`
+>>   shapes.mos:1:6 `hidden`: declared here
+>>   fix (likely): export `hidden`: shapes.mos:1:1 `` -> `export `
+>> import.unknown_item 3:18 `nothing`: the module `shapes` has no item `nothing`
+
+## modules in folders, and circles of imports
+// file: main.mos
+import data.users.{User, find}
+const a = find("a")?.name ?? ""
+// file: data/users.mos
+import data.groups.{Group}
+export struct User { name: string, group: Group? }
+export func find(name: string) -> User? = User(name, none)
+// file: data/groups.mos
+import data.users.{User}
+export struct Group { members: List<User> }
+>> warning import.unused 1:20 `User`: nothing in this module uses `User`
+>>   fix (certain): remove `User` from the import: 1:20 `User, ` -> ``
+
+## a module isn't a value
+// file: main.mos
+import shapes
+const a = shapes
+func f(x: shapes) { }
+// file: shapes.mos
+export const x = 3
+>> name.not_a_value 2:11 `shapes`: `shapes` is a module, not a value
+>>   note: its items are used as `shapes.name`
+>> type.not_a_type 3:11 `shapes`: `shapes` is a module, not a type
+
+## an import with the name of an item
+// file: main.mos
+import shapes.{area}
+func area() -> int = area(2)
+// file: shapes.mos
+export func area(n: int) -> int = n * n
+>> name.duplicate 1:16 `area`: this module already has something with the name `area`
+>>   2:6 `area`: the first one is here
+>>   note: `as` gives an imported item another name: `area as other`
+>> call.arguments 2:27 `2`: `area` takes no arguments, and is given 1
+
+## exported things name only exported types
+struct Hidden { x: int }
+export struct Shown { h: Hidden }
+export func f(h: Hidden) -> int = h.x
+export func g() -> List<Hidden> = []
+export const c = Hidden(1)
+export enum E { case a(Hidden) }
+func fine(h: Hidden) -> int = h.x
+>> export.private_type 2:26 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
+>>   1:8 `Hidden`: `Hidden` is declared here
+>>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
+>> export.private_type 3:18 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
+>>   1:8 `Hidden`: `Hidden` is declared here
+>>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
+>> export.private_type 4:25 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
+>>   1:8 `Hidden`: `Hidden` is declared here
+>>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
+>> export.private_type 5:14 `c`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
+>>   1:8 `Hidden`: `Hidden` is declared here
+>>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
+>> export.private_type 6:24 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
+>>   1:8 `Hidden`: `Hidden` is declared here
+>>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
+
+## importing json
+import json
+func f(n: int) -> string = json.encode(n)
+
+## json without import
+func f(n: int) -> string = json.encode(n)
+
+## types used as values
+struct A { }
+enum B { case a }
+const a = A
+const b = B
+const c = int
+trait T { func f() -> int }
+const d = T
+>> name.not_a_value 3:11 `A`: `A` is a type, not a value
+>>   note: a value is made with `A()`
+>> name.not_a_value 4:11 `B`: `B` is a type, not a value
+>> name.not_a_value 5:11 `int`: `int` is a type, not a value
+>> name.not_a_value 7:11 `T`: `T` is a trait, not a value
+
+## a case with payload without it
+enum Shape { case circle(int)  case dot }
+const a: Shape = Shape.circle
+>> name.not_a_value 2:18 `Shape.circle`: the case `circle` of `Shape` has a payload, so it needs one here
+>>   1:26 `int`: declared here
+>>   note: it takes `int`
+
+## self outside of types
+func f() -> int = self
+>> name.self 1:19 `self`: there is no `self` here, because this isn't part of a type

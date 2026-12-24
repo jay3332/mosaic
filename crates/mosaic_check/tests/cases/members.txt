@@ -1,0 +1,314 @@
+Structs, enums, and what belongs to types.
+
+## making structs
+struct Point2 { x: int, y: int = 2 }
+const a = Point2(1)
+const b = Point2(1, 3)
+const c = Point2(x: 1, y: 3)
+const d = Point2(y: 3, x: 1)
+const e = Point2(1, y: 3)
+
+## making structs wrongly
+struct Point2 { x: int, y: int = 2 }
+const a = Point2()
+const b = Point2(1, 2, 3)
+const c = Point2(x: 1, z: 3)
+const d = Point2(x: 1, x: 3)
+const e = Point2(x: 1, 3)
+const f = Point2("a")
+>> call.arguments 2:18 `)`: `Point2` also needs `x: int`
+>>   1:17 `x`: declared here
+>> call.arguments 3:24 `3`: `Point2` takes 2 arguments, and is given 3
+>>   note: its parameters: `x: int`, `y: int`
+>> call.unknown_name 4:24 `z`: `Point2` has no parameter `z`
+>>   note: the one that isn't given yet is `y`
+>> call.arguments 5:24 `x: 3`: `x` is given twice
+>>   5:18 `x: 1`: the first time here
+>> call.order 6:24 `3`: an argument without a name can't follow one with a name
+>>   fix (likely): name it `y`: 6:24 `` -> `y: `
+>> type.mismatch 7:18 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## with
+struct Point2 { x: int, y: int = 2 }
+func a(p: Point2) -> Point2 = p.with(x: 1)
+func b(p: Point2) -> Point2 = p.with(x: 1, y: 2)
+func c(p: Point2) -> Point2 = p.with(z: 1)
+func d(p: Point2) -> Point2 = p.with(1)
+func e(p: Point2) -> Point2 = p.with(x: "a")
+func f(p: Point2) -> Point2 = p.with()
+>> call.unknown_name 4:38 `z`: `with` has no parameter `z`
+>>   note: its parameters: `x: int`, `y: int`
+>> call.arguments 5:38 `1`: `with` changes fields by their names
+>>   note: its parameters: `x: int`, `y: int`
+>> type.mismatch 6:41 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## fields
+struct Point2 { x: int, y: int }
+func a(p: Point2) -> int = p.x
+func b(p: Point2) -> int = p.z
+func c(p: Point2) -> int = p.X
+func d() -> int = Point2.x
+>> type.unknown_member 3:30 `z`: `Point2` has no member `z`
+>> type.unknown_member 4:30 `X`: `Point2` has no member `X`
+>>   fix (likely): use `x`: 4:30 `X` -> `x`
+>> type.unknown_member 5:26 `x`: `x` is a field of values, and `Point2` is the type
+
+## a field of an optional
+struct Point2 { x: int, y: int }
+func a(p: Point2?) -> int = p.x
+func b(p: Point2?) -> int? = p?.x
+func c(p: Point2?) -> int = p?.x ?? 0
+func d(p: Point2) -> int? = p?.x
+>> type.optional 2:31 `x`: this is a `Point2?`, which can be `none` and then has no `x`
+>>   note: `?.x` gives `none` in that case; `if let` or `??` say what else to do
+>>   fix (likely): use `?.x`: 2:30 `.` -> `?.`
+>> type.not_optional 5:29 `p`: this is a `Point2`, which is never `none`
+>>   fix (certain): use `.` alone: 5:30 `?` -> ``
+
+## a longer chain
+struct Inner { n: int, more: Inner? }
+struct Outer { inner: Inner? }
+func a(o: Outer?) -> int? = o?.inner?.n
+func b(o: Outer) -> int? = o.inner?.more?.more?.n
+func c(o: Outer?) -> string? = o?.inner?.n.padded(3)
+
+## two members with one name
+struct A { x: int, x: string }
+enum B { case a  case a }
+struct C { with: int }
+>> type.duplicate_member 1:20 `x`: there is already a member with the name `x`
+>>   1:12 `x`: the first one is here
+>> type.duplicate_member 2:23 `a`: there is already a member with the name `a`
+>>   2:15 `a`: the first one is here
+>> type.duplicate_member 3:12 `with`: the name `with` is taken here
+>>   note: every struct has `with`, which gives a changed copy
+
+## enum cases
+enum Shape { case circle(radius: float)  case square(float)  case dot }
+const a: Shape = .dot
+const b: Shape = .circle(radius: 1)
+const c: Shape = .circle(2)
+const d = Shape.square(3)
+const e = Shape.dot
+const f: List<Shape> = [.dot, .square(1)]
+
+## enum cases wrongly
+enum Shape { case circle(radius: float)  case square(float)  case dot }
+const a: Shape = .dott
+const b: Shape = .circle
+const c: Shape = .dot(1)
+const d: Shape = .circle(size: 1)
+const e = Shape.triangle
+const f = .dot
+const g: int = .dot
+>> type.unknown_implied 2:19 `dott`: `Shape` has nothing named `.dott`
+>>   fix (likely): use `.dot`: 2:19 `dott` -> `dot`
+>> name.not_a_value 3:18 `.circle`: the case `circle` of `Shape` has a payload, so it needs one here
+>>   1:34 `float`: declared here
+>>   note: it takes `radius: float`
+>> call.arguments 4:23 `1`: `dot` takes no arguments, and is given 1
+>> call.unknown_name 5:26 `size`: `circle` has no parameter `size`
+>>   note: the one that isn't given yet is `radius`
+>> type.unknown_member 6:17 `triangle`: `Shape` has no member `triangle`
+>> type.unknown 7:12 `dot`: nothing here says which type `.dot` belongs to
+>>   note: write the type before it: `Direction.dot`
+>> type.unknown_implied 8:17 `dot`: `int` has nothing named `.dot`
+>>   note: it has `.from`, `.greatest`, `.least`, `.parse` and `.zero`
+
+## cases and name
+enum Color2 { case red  case green }
+enum Shape { case circle(float)  case dot }
+const a: List<Color2> = Color2.cases
+const b: string = Color2.red.name
+const c = Shape.dot.name
+const d = Shape.cases
+>> type.unknown_member 5:21 `name`: `Shape` has no member `name`
+>>   note: `Shape` has no members
+>> type.unknown_member 6:17 `cases`: `Shape` has no member `cases`
+
+## implied members look through optionals
+enum Level { case low  case high }
+const a: Level? = .low
+func f(l: Level?) -> bool = l == .low
+func g(l: Level) -> bool = l == .high || l != .low
+
+## implied static members
+extend Point2 {
+  const origin: Point2 = Point2(0, 0)
+  static func at(n: int) -> Point2 = Point2(n, n)
+}
+struct Point2 { x: int, y: int }
+const a: Point2 = .origin
+const b: Point2 = .at(2)
+const c: Point2 = .nowhere
+>> type.unknown_implied 8:20 `nowhere`: `Point2` has nothing named `.nowhere`
+>>   note: it has `.at` and `.origin`
+
+## methods and self
+struct Counter { count: int }
+extend Counter {
+  computed double: int = count * 2
+  computed same: int = self.count
+  func plus(n: int) -> Counter = Counter(count + n)
+  func twice() -> Counter = plus(count).plus(0)
+  mutating func add(n: int) { count += n }
+  mutating func reset() { self = Counter(0) }
+  static func zero() -> Counter = Counter(0)
+}
+func f() -> int {
+  var c = Counter.zero()
+  c.add(2)
+  c.reset()
+  return c.double + c.same + c.twice().count
+}
+
+## a mutating function on something fixed
+struct Counter { count: int }
+extend Counter { mutating func add(n: int) { count += n } }
+func a() -> int {
+  let c = Counter(1)
+  c.add(2)
+  return c.count
+}
+func b(c: Counter) { c.add(1) }
+func c() { Counter(1).add(1) }
+func d(xs: List<Counter>) -> int {
+  for x in xs { x.add(1) }
+  return 0
+}
+func e() -> int {
+  var m = ["a": Counter(1)]
+  m["a"].add(1)
+  return m.count
+}
+func g() -> int {
+  var xs = [Counter(1)]
+  xs[0].add(1)
+  return xs[0].count
+}
+>> assign.mutating 5:3 `c`: `c` is a `let`, so it can't be changed by `add`
+>>   fix (certain): make `c` a `var`: 4:3 `let` -> `var`
+>> assign.mutating 8:22 `c`: `c` is a parameter, so it can't be changed by `add`
+>>   note: a `var` can start with its value: `var new = c`
+>> assign.mutating 9:12 `Counter(1)`: `add` changes the value it is called on, and this is the result of an expression
+>>   note: only a `var`, a `state` or a part of one can change
+>> assign.mutating 11:17 `x`: `x` is bound by a pattern, so it can't be changed by `add`
+>>   note: a `var` can start with its value: `var new = x`
+>> assign.map_entry 16:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
+>>   16:10 `add`: this would change it
+>>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+
+## self in a static function
+struct Counter { count: int }
+extend Counter {
+  static func a() -> int = count
+  static func b() -> int = self.count
+}
+func c() -> int = self.count
+>> name.unknown 3:28 `count`: `count` is a field of a value, and static functions and constants have no `self`
+>> name.self 4:28 `self`: there is no `self` here: static functions and constants belong to the type, not to a value
+>> name.self 6:19 `self`: there is no `self` here, because this isn't part of a type
+
+## static and not
+struct Counter { count: int }
+extend Counter {
+  static func zero() -> Counter = Counter(0)
+  func next() -> int = count + 1
+  computed double: int = count * 2
+}
+func a(c: Counter) -> Counter = c.zero()
+func b() -> int = Counter.next()
+func c(c: Counter) -> int = c.next
+func d(c: Counter) -> int = c.double()
+func e() -> int = Counter.double
+>> type.unknown_member 7:35 `zero`: `zero` is a static function of the type, and is written `Counter.zero`
+>>   fix (likely): use `Counter.zero`: 7:33 `c` -> `Counter`
+>> type.unknown_member 8:27 `next`: `next` is a function of values, and `Counter` is the type
+>> type.mismatch 9:29 `c.next`: this is a `() -> int`, and an `int` is expected
+>>   fix (likely): call it: 9:35 `` -> `()`
+>> call.not_callable 10:31 `double`: `double` is an `int`, not a function
+>>   fix (certain): remove the parentheses: 10:37 `()` -> ``
+>> type.unknown_member 11:27 `double`: `double` is a computed value of values, and `Counter` is the type
+
+## assigning to a part
+struct Point2 { x: int, y: int }
+struct Line2 { from: Point2, to: Point2 }
+func f() -> Line2 {
+  var l = Line2(Point2(1, 2), Point2(3, 4))
+  l.from.x = 5
+  l.to.y += 1
+  l.to = l.from
+  return l
+}
+
+## assigning to what is fixed
+struct Point2 { x: int, y: int }
+const origin = Point2(0, 0)
+func a(p: Point2) { p.x = 1 }
+func b() -> Point2 { let p = Point2(1, 2); p.x = 1; return p }
+func c() { origin.x = 1 }
+func d(n: int) -> int { n += 1; return n }
+func e() { for i in 0..3 { i = 2 } }
+func f() { Point2(1, 2).x = 3 }
+func g(s: string) { s.count = 2 }
+>> assign.target 3:21 `p.x`: `p` is a parameter, so it can't be assigned to
+>>   note: a `var` can start with its value: `var new = p`
+>> assign.target 4:44 `p.x`: `p` is a `let`, so it can't be assigned to
+>>   fix (certain): make `p` a `var`: 4:22 `let` -> `var`
+>> assign.target 5:12 `origin.x`: this is a constant, so nothing can be assigned to it
+>> assign.target 6:25 `n`: `n` is a parameter, so it can't be assigned to
+>>   note: a `var` can start with its value: `var new = n`
+>> assign.target 7:28 `i`: `i` is bound by a pattern, so it can't be assigned to
+>>   note: a `var` can start with its value: `var new = i`
+>> assign.target 8:12 `Point2(1, 2).x`: this is the result of an expression, so nothing can be assigned to it
+>> assign.target 9:21 `s.count`: this is a computed value, so nothing can be assigned to it
+
+## assigning an entry
+func a() -> Map<string, int> {
+  var m = ["a": 1]
+  m["b"] = 2
+  m["a"] = none
+  return m
+}
+func b() -> Map<string, List<int>> {
+  var m: Map<string, List<int>> = [:]
+  m["a"].push(1)
+  m["a"][0] = 1
+  return m
+}
+func c() -> Map<string, string> {
+  var m: Map<string, string> = [:]
+  m["a"] += "b"
+  return m
+}
+>> type.mismatch 4:12 `none`: an entry of a map is always a value, so it can't be `none`
+>>   fix (certain): remove the entry: 4:3 `m["a"] = none` -> `m.remove("a")`
+>> assign.map_entry 9:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
+>>   9:10 `push`: this would change it
+>>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>> assign.map_entry 10:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
+>>   10:10 `0`: this would change it
+>>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>> assign.map_entry 15:3 `m["a"]`: an entry of a map can't be changed with an operator, because it may be missing
+>>   fix (likely): start with `""` when there is no entry: 15:3 `m["a"] += "b"` -> `m["a"] = (m["a"] ?? "") + "b"`
+
+## suggestions for members
+func a(s: string) -> int = s.length
+func b(xs: List<int>) { xs.append(1) }
+func c(xs: List<int>) -> int = xs.size()
+func d(xs: List<int>) -> int = xs.cout
+func e(s: string) -> string = s.toUpperCase()
+>> type.unknown_member 1:30 `length`: `string` has no member `length`
+>>   fix (certain): use `count`: 1:30 `length` -> `count`
+>> assign.mutating 2:25 `xs`: `xs` is a parameter, so it can't be changed by `append`
+>>   note: a `var` can start with its value: `var new = xs`
+>> type.mismatch 2:35 `1`: this is an `int`, and a `List<int>` is expected
+>>   fix (likely): make a list with this one item: 2:35 `1` -> `[1]`
+>> type.unknown_member 3:35 `size`: `List<int>` has no member `size`
+>>   note: `count` is written without parentheses.
+>> type.unknown_member 4:35 `cout`: `List<int>` has no member `cout`
+>>   fix (likely): use `count`: 4:35 `cout` -> `count`
+>> type.unknown_member 5:33 `toUpperCase`: `string` has no member `toUpperCase`
+>>   fix (certain): use `upper`: 5:33 `toUpperCase` -> `upper`

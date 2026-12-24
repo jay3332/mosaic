@@ -33,6 +33,10 @@ pub(super) enum Named {
     Service(ServiceId, u32),
 }
 
+/// Why a lambda can't wait in some places.
+pub(super) const ONLY_ASYNC: &str =
+    "only a function that takes an `async` one waits for it, as `map_async` does for the items of a list";
+
 /// What the place of a lambda says about it.
 struct Shape {
     params: Vec<TyId>,
@@ -43,6 +47,8 @@ struct Shape {
     is_short: bool,
     /// Something about it was reported.
     is_wrong: bool,
+    /// A function that isn't `async` is expected.
+    sync_wanted: bool,
 }
 
 /// What was there before a lambda was checked for the first time.
@@ -105,6 +111,7 @@ impl<'a> Body<'_, 'a> {
             }
         };
         let is_wrong = shape.is_wrong
+            || frame.is_wrong
             || ret == TypeTable::ERROR
             || shape.params.iter().any(|p| self.c.has_error(*p));
         let value = self.closure(frame, code, ret, &shape, span);
@@ -154,6 +161,7 @@ impl<'a> Body<'_, 'a> {
             is_async: l.is_async,
             is_short: false,
             is_wrong: false,
+            sync_wanted: false,
         };
         let mut wanted = None;
         match expected {
@@ -162,6 +170,7 @@ impl<'a> Body<'_, 'a> {
                 params,
                 ret,
             }) => {
+                shape.sync_wanted = !is_async;
                 shape.ret = Some(ret).filter(|r| !matches!(self.c.kind(*r), Ty::Infer(_)));
                 if params.len() == l.params.len() {
                     wanted = Some(params);
@@ -184,14 +193,16 @@ impl<'a> Body<'_, 'a> {
                     shape.is_wrong = true;
                     let shown = want.map(|w| self.show(w)).unwrap_or_default();
                     let word = Span::new(span.file, span.start, self.start_of(l, span));
-                    self.report(
-                        Diagnostic::error(
-                            "type.mismatch",
-                            Span::new(span.file, span.start, span.start + 5),
-                            format!("this lambda is `async`, and the type that is expected isn't: `{shown}`"),
-                        )
-                        .fix(FixStatus::Likely, "Remove `async`", word, ""),
+                    let diagnostic = Diagnostic::error(
+                        "type.mismatch",
+                        Span::new(span.file, span.start, span.start + 5),
+                        format!("this lambda is `async`, and the type that is expected isn't: `{shown}`"),
                     );
+                    self.report(if self.c.text(l.body.span).contains("await") {
+                        diagnostic.note(ONLY_ASYNC)
+                    } else {
+                        diagnostic.fix(FixStatus::Likely, "remove `async`", word, "")
+                    });
                 }
             }
             Some(Ty::Error) => {
@@ -234,7 +245,7 @@ impl<'a> Body<'_, 'a> {
                             )
                             .fix(
                                 FixStatus::Certain,
-                                format!("Write `{shown}`"),
+                                format!("write `{shown}`"),
                                 written.span,
                                 shown,
                             ),
@@ -282,7 +293,7 @@ impl<'a> Body<'_, 'a> {
             )
             .fix(
                 FixStatus::Likely,
-                "Make it `async`",
+                "make it `async`",
                 span.at_start(),
                 "async ",
             ),
@@ -318,7 +329,7 @@ impl<'a> Body<'_, 'a> {
             let place = Span::new(span.file, self.start_of(l, span), head.end - 2);
             diagnostic = diagnostic.fix(
                 FixStatus::Certain,
-                "Add `_` for what isn't used",
+                "add `_` for what isn't used",
                 place,
                 format!("{new} "),
             );
@@ -339,6 +350,7 @@ impl<'a> Body<'_, 'a> {
         self.enter(ret, shape.is_async);
         let frame = self.frame();
         frame.lambda = Some(span);
+        frame.sync_wanted = shape.sync_wanted;
         frame.params = l.params.len() as u32;
         // It runs later, when states can have other values. Variables keep theirs.
         self.states_changed();
@@ -347,7 +359,9 @@ impl<'a> Body<'_, 'a> {
                 if param.name.name == crate::syms::sym().underscore {
                     b.temporary(*ty, param.name.span);
                 } else {
-                    b.declare(param.name, *ty, VarKind::LambdaParam);
+                    let (var, _) = b.declare(param.name, *ty, VarKind::LambdaParam);
+                    // Nobody knows which one is too much.
+                    b.vars[var].used = shape.is_wrong;
                 }
             }
             b.scoped(|b| b.lambda_body(l, shape, known))

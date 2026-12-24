@@ -1,6 +1,6 @@
 //! Line break opportunities. UAX 14, rules LB1 to LB31.
 
-use super::{FINAL_QUOTE, INITIAL_QUOTE, Props, RESERVED_PICT, lb};
+use super::{Props, lb};
 
 /// What may happen before a character.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,11 +22,19 @@ struct Unit {
     len: u32,
 }
 
+// The first four are bits of the character's properties, in the same order.
 const EAST_ASIAN: u8 = 1;
 const INITIAL: u8 = 2;
 const FINAL: u8 = 4;
-const JOINER_LAST: u8 = 8;
-const RESERVED: u8 = 16;
+const RESERVED: u8 = 8;
+const JOINER_LAST: u8 = 16;
+const _: () = assert!(
+    super::WIDE >> FIRST_FLAG == EAST_ASIAN as u32
+        && super::INITIAL_QUOTE >> FIRST_FLAG == INITIAL as u32
+        && super::FINAL_QUOTE >> FIRST_FLAG == FINAL as u32
+        && super::RESERVED_PICT >> FIRST_FLAG == RESERVED as u32
+);
+const FIRST_FLAG: u32 = super::WIDE.trailing_zeros();
 
 impl Unit {
     const fn is(self, flag: u8) -> bool {
@@ -70,6 +78,14 @@ impl LineBreaker {
             }
             flags = if a.class == lb::RI { flags + 1 } else { 0 };
             number = number.after(a.class);
+            // Most text needs none of the rules below: words never part, and a line may start with each.
+            let b = units[i].class;
+            if plain(b) && plain(units[solid].class) && (a.class == lb::SP || plain(a.class)) && !a.is(JOINER_LAST) {
+                if a.class == lb::SP {
+                    out(at, Break::Allowed);
+                }
+                continue;
+            }
             match decide(units, i, solid, flags, number) {
                 Break::Never => {}
                 b => out(at, b),
@@ -92,20 +108,9 @@ impl LineBreaker {
                 }
                 class = lb::AL;
             }
-            let mut flags = joiner;
-            for (from, to) in [
-                (super::WIDE, EAST_ASIAN),
-                (INITIAL_QUOTE, INITIAL),
-                (FINAL_QUOTE, FINAL),
-                (RESERVED_PICT, RESERVED),
-            ] {
-                if c.has(from) {
-                    flags |= to;
-                }
-            }
             self.units.push(Unit {
                 class,
-                flags,
+                flags: joiner | (c.bits >> FIRST_FLAG & 15) as u8,
                 len: 1,
             });
         }
@@ -131,6 +136,10 @@ impl Number {
     }
 }
 
+/// Letters and digits, which never part and don't care what else is next to them.
+const fn plain(class: u8) -> bool {
+    matches!(class, lb::AL | lb::NU)
+}
 const fn letter(class: u8) -> bool {
     matches!(class, lb::AL | lb::HL | lb::DOTTED_CIRCLE)
 }

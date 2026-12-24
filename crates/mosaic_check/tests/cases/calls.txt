@@ -1,0 +1,285 @@
+Calls, arguments, inference and function values.
+
+## arguments
+func add(a: int, b: int = 1, c: int = 2) -> int = a + b + c
+const a = add(1)
+const b = add(1, 2)
+const c = add(1, c: 3)
+const d = add(c: 3, a: 1, b: 2)
+const e = add(1, 2, 3)
+
+## wrong arguments
+func add(a: int, b: int = 1, c: int = 2) -> int = a + b + c
+const a = add()
+const b = add(1, 2, 3, 4)
+const c = add(1, d: 3)
+const d = add(1, a: 2)
+const e = add(a: 1, 2)
+const f = add("a")
+const g = add(b: 2)
+>> call.arguments 2:15 `)`: `add` also needs `a: int`
+>>   1:10 `a`: declared here
+>> call.arguments 3:24 `4`: `add` takes 3 arguments, and is given 4
+>>   note: its parameters: `a: int`, `b: int`, `c: int`
+>> call.unknown_name 4:18 `d`: `add` has no parameter `d`
+>>   note: its parameters: `a: int`, `b: int`, `c: int`
+>> call.arguments 5:18 `a: 2`: `a` is given twice
+>>   5:15 `1`: the first time here
+>> call.order 6:21 `2`: an argument without a name can't follow one with a name
+>>   fix (likely): name it `b`: 6:21 `` -> `b: `
+>> type.mismatch 7:15 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> call.arguments 8:19 `)`: `add` also needs `a: int`
+>>   1:10 `a`: declared here
+
+## calling what isn't a function
+const n = 3
+const a = n(1)
+const b = "a"()
+func f() -> int = f()()
+>> call.not_callable 2:11 `n`: `n` is an `int`, not a function
+>> call.not_callable 3:11 `"a"`: `"a"` is a `string`, not a function
+>>   fix (certain): remove the parentheses: 3:14 `()` -> ``
+>> call.not_callable 4:19 `f()`: `f()` is an `int`, not a function
+>>   fix (certain): remove the parentheses: 4:22 `()` -> ``
+
+## an unknown function
+func a(n: int) -> int = flour(n)
+func floor2(n: int) -> int = n
+func b(n: int) -> int = floor3(n)
+>> name.unknown 1:25 `flour`: there is no name `flour` here
+>> name.unknown 3:25 `floor3`: there is no name `floor3` here
+>>   fix (likely): use `floor2`: 3:25 `floor3` -> `floor2`
+
+## a function without its call
+func now() -> int = 3
+func a() -> int = now
+func b(xs: List<int>) -> int = xs.first
+>> type.mismatch 2:19 `now`: this is a `() -> int`, and an `int` is expected
+>>   fix (likely): call it: 2:22 `` -> `()`
+>> type.optional 3:32 `xs.first`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## defaults
+func a(n: int, m: int = n) -> int = m
+func b(n: int = 2 * 3) -> int = n
+struct S { x: int, y: int = x }
+func c(xs: List<int> = []) -> int = xs.count
+func d(n: int = "a") -> int = n
+>> call.default 1:25 `n`: a default can't use the parameter `n`, because it is evaluated before that has a value
+>>   note: make it an optional with the default `none`, and choose the value inside
+>> call.default 3:29 `x`: a default can't use the field `x`, because it is evaluated before that has a value
+>>   note: make it an optional with the default `none`, and choose the value inside
+>> type.mismatch 5:17 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## generic functions
+func first<T>(xs: List<T>, or_else: T) -> T = xs.first ?? or_else
+const a = first([1, 2], 3)
+const b = first(["a"], "b")
+const c: float = first([1, 2], 3)
+const d = first([1, 2], "a")
+const e = first([], 3)
+>> type.mismatch 5:18 `1`: this is an `int`, and a `string` is expected
+>>   fix (certain): make it a text: 5:18 `1` -> `"1"`
+>> type.mismatch 5:21 `2`: this is an `int`, and a `string` is expected
+>>   fix (certain): make it a text: 5:21 `2` -> `"2"`
+>> type.unknown 6:17 `[]`: nothing here says which type the items of `[]` has
+>>   note: write the type where the value goes, as in `let names: List<string> = []`
+
+## inference by the expected type
+func empty<T>() -> List<T> = []
+const a: List<int> = empty()
+const b = empty<string>()
+const c = empty()
+func f() -> List<float> = empty()
+>> type.unknown 4:11 `empty`: nothing in this call says what `T` is
+>>   note: write it in `< >`, or give the result a type: `let x: … = empty(…)`
+
+## type arguments
+func same<T>(x: T) -> T = x
+const a = same<int>(3)
+const b = same<float>(3)
+const c = same<int, int>(3)
+const d = same<string>(3)
+func plain(x: int) -> int = x
+const e = plain<int>(3)
+>> type.arguments 4:16 `int, int`: `same` has 1 type parameter, and is given 2
+>> type.mismatch 5:24 `3`: this is an `int`, and a `string` is expected
+>>   fix (certain): make it a text: 5:24 `3` -> `"3"`
+>> type.arguments 7:17 `int`: `plain` has no type parameters, and is given 1
+
+## bounds
+func smallest<T: Comparable>(xs: List<T>) -> T? = xs.min()
+const a = smallest([3, 1])
+const b = smallest(["a"])
+struct Point2 { x: int, y: int }
+const c = smallest([Point2(1, 2)])
+func d<T>(xs: List<T>) -> T? = smallest(xs)
+func e<T: Comparable>(xs: List<T>) -> T? = smallest(xs)
+>> generic.bound 5:11 `smallest`: `smallest` needs a type with the trait `Comparable` for `T`, and `Point2` doesn't have it
+>>   note: `extend Point2: Comparable { … }` gives it
+>> generic.bound 6:32 `smallest`: `smallest` needs a type with the trait `Comparable` for `T`, and `T` doesn't have it
+>>   note: a bound asks for it: `T: Comparable`
+
+## lambdas
+const a = [1, 2].map(x => x * 2)
+const b = [1, 2].map((x: int) => x * 2)
+const c = [1, 2].fold(0, (sum, x) => sum + x)
+const d = [1, 2].map(x => "${x}")
+const e: List<float> = [1, 2].map(x => float(x))
+const f = [1, 2].filter(x => { let y = x * 2; return y > 2 })
+
+## wrong lambdas
+const a = [1, 2].map((x, y) => x)
+const b = [1, 2].map(() => 1)
+const c = [1, 2].filter(x => x)
+const d = [1, 2].map((x: string) => x)
+const e = x => x
+const f = [1, 2].map(3)
+>> type.parameters 1:22 `(x, y) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>> type.parameters 2:22 `() =>`: this lambda has no parameters, and the function that is expected here has 1
+>>   fix (certain): add `_` for what isn't used: 2:22 `() ` -> `_ `
+>> type.mismatch 3:30 `x`: this is an `int`, and a `bool` is expected
+>> type.mismatch 4:26 `string`: this parameter is an `int` here
+>>   fix (certain): write `int`: 4:26 `string` -> `int`
+>> type.unknown 5:11 `x`: nothing here says which type `x` has
+>>   note: write it: `(x: int) => …`
+
+## the result of a lambda
+const a = [1, 2].map(x => { if x > 1 { return 1 }; return 2 })
+const b = [1, 2].map(x => { if x > 1 { return none }; return x })
+const c = [1, 2].map(x => { if x > 1 { return "a" }; return x })
+const d = [1, 2].map(x => { if x > 1 { return 1 } })
+>> type.no_join 3:61 `x`: this is an `int`, and the values before it are a `string`
+>>   3:47 `"a"`: a `string`
+>>   note: if both fit one type, write that type where the value goes
+>> function.missing_return 4:51 `}`: this lambda must give an `int`, and its end can be reached without one
+
+## functions as values
+func twice(n: int) -> int = n * 2
+struct Wrapped { n: int }
+extend Wrapped { static func of(n: int) -> Wrapped = Wrapped(n) }
+enum Shape { case circle(int)  case dot }
+const a = [1, 2].map(twice)
+const b = [1, 2].map(Wrapped)
+const c = [1, 2].map(Wrapped.of)
+const d = [1, 2].map(Shape.circle)
+const e: List<Shape> = [1, 2].map(.circle)
+const f = [1, 2].map(float)
+>> name.not_a_value 6:22 `Wrapped`: `Wrapped` is a type, not a value
+>>   note: a value is made with `Wrapped(n: …)`
+>> name.not_a_value 8:22 `Shape.circle`: the case `circle` of `Shape` has a payload, so it needs one here
+>>   4:26 `int`: declared here
+>>   note: it takes `int`
+>> type.unknown_implied 9:36 `circle`: `(int) -> Shape` has nothing named `.circle`
+>>   note: a `(int) -> Shape` has no cases or constants
+>> name.not_a_value 10:22 `float`: `float` is a type, not a value
+
+## functions that don't fit
+func twice(n: int) -> int = n * 2
+func two(a: int, b: int) -> int = a + b
+const a = ["a"].map(twice)
+const b = [1].map(two)
+const c: (int) -> string = twice
+>> type.mismatch 3:21 `twice`: `change` must be a `(string) -> U`, and this is a `(int) -> int`
+>>   collections.mos:43:15 `change`: declared here
+>> type.mismatch 4:19 `two`: `change` must be a `(int) -> U`, and this is a `(int, int) -> int`
+>>   collections.mos:43:15 `change`: declared here
+>> type.mismatch 5:28 `twice`: this is a `(int) -> int`, and a `(int) -> string` is expected
+
+## generic functions as values
+func same<T>(x: T) -> T = x
+const a = [1, 2].map(same)
+const b: (string) -> string = same
+const c = same
+>> type.unknown 4:11 `same`: nothing here says what `T` is for `same`
+>>   note: its parameters: `x: T`
+>>   note: a lambda whose parameters have types says it
+
+## a function type with other parameters
+func apply(f: (int) -> int, n: int) -> int = f(n)
+const a = apply(n => n + 1, 2)
+const b = apply(f: n => n + 1, n: 2)
+const c = apply((n) => "a", 2)
+func d(f: (int) -> int) -> int = f()
+func e(f: (int) -> int) -> int = f(1, 2)
+func g(f: (int) -> int) -> int = f("a")
+func h(f: (int) -> int) -> int = f(n: 1)
+>> warning name.unused 4:18 `n`: nothing uses the parameter `n`
+>>   fix (certain): use `_` where a value isn't needed: 4:18 `n` -> `_`
+>> type.mismatch 4:24 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> call.arguments 5:36 `)`: `f` also needs an `int`
+>>   5:34 `f`: declared here
+>> call.arguments 6:39 `2`: `f` takes 1 argument, and is given 2
+>>   note: its parameters: `int`
+>> type.mismatch 7:36 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> call.unknown_name 8:36 `n`: `f` has no parameter `n`
+>>   note: its parameters: `int`
+
+## copies in lambdas
+func a() -> int {
+  var n = 1
+  let f = () => { n = 2 }
+  f()
+  return n
+}
+func b() -> int {
+  var xs = [1]
+  let f = () => { xs.push(2) }
+  f()
+  return xs.count
+}
+func c() -> int {
+  var n = 1
+  let f = () => n
+  n = 2
+  return f()
+}
+func d() -> int {
+  var n = 1
+  n = 2
+  let f = () => n
+  return f()
+}
+>> lambda.captured 3:19 `n`: a lambda has its own copy of `n`, so it can't change it
+>>   2:7 `n`: the variable is outside of the lambda
+>>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+>> lambda.captured 9:19 `xs`: a lambda has its own copy of `xs`, so it can't change it
+>>   8:7 `xs`: the variable is outside of the lambda
+>>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+>> warning lambda.stale 15:17 `n`: this lambda keeps the value that `n` has now
+>>   16:3 `n`: `n` gets another value here, which the lambda doesn't see
+
+## the block and the parameters of a lambda
+func f() -> int {
+  let add = (a: int, b: int) => a + b
+  let add_more = (a: int) => {
+    let c = add(a, 1)
+    return c * 2
+  }
+  return add_more(3)
+}
+
+## nested lambdas
+func f(rows: List<List<int>>, by: int) -> List<List<int>> = rows.map(row => row.map(x => x * by))
+
+## inference goes through several arguments
+func pick<A, B>(a: A, make: (A) -> B, use: (B) -> int) -> int = use(make(a))
+const a = pick(1, x => "${x}", s => s.count)
+const b = pick("a", s => [s], xs => xs.count)
+
+## call of a result with a name of a local function value
+func f(change: (int) -> int) -> int {
+  let g = change
+  return g(1) + change(2)
+}
+
+## recursion
+func fact(n: int) -> int = if n <= 1 { 1 } else { n * fact(n - 1) }
+func even(n: int) -> bool = if n == 0 { true } else { odd(n - 1) }
+func odd(n: int) -> bool = if n == 0 { false } else { even(n - 1) }
+const a = fact(5)
+const b = even(10)

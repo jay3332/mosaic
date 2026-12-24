@@ -302,7 +302,7 @@ impl<'a> Body<'_, 'a> {
                         let name = sig.params[free].name;
                         diagnostic = diagnostic.fix(
                             FixStatus::Likely,
-                            format!("Name it `{name}`"),
+                            format!("name it `{name}`"),
                             arg.span.at_start(),
                             format!("{name}: "),
                         );
@@ -402,7 +402,7 @@ impl<'a> Body<'_, 'a> {
             (Some(better), _) => {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    format!("Use `{better}`"),
+                    format!("use `{better}`"),
                     name.span,
                     better,
                 );
@@ -515,7 +515,7 @@ impl<'a> Body<'_, 'a> {
                 None if self.unify_argument(ty, found.ty, known) => {}
                 None => {
                     *failed = true;
-                    self.wrong_argument(&sig.params[param], &found, arg.value);
+                    self.wrong_argument(sig, param, types[param], known, &found, arg.value);
                 }
             }
             arg.found = Some(found);
@@ -529,12 +529,31 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn wrong_argument(&mut self, param: &ParamSig, found: &Expr, at: &ast::Expr) {
+    fn wrong_argument(
+        &mut self,
+        sig: &Sig,
+        param: usize,
+        ty: TyId,
+        known: &[Option<TyId>],
+        found: &Expr,
+        at: &ast::Expr,
+    ) {
         if self.c.has_error(found.ty) {
             return;
         }
         let shown = self.show(found.ty);
-        let wanted = self.show(param.ty);
+        // What isn't known yet is shown by its name.
+        let known: Vec<Option<TyId>> = known
+            .iter()
+            .zip(&sig.generics)
+            .enumerate()
+            .map(|(i, (known, generic))| {
+                Some(known.unwrap_or_else(|| self.c.ty(Ty::Param(i as u32, generic.name))))
+            })
+            .collect();
+        let wanted = self.c.fill(ty, &known);
+        let wanted = self.show(wanted);
+        let param = &sig.params[param];
         let name = if param.name == Symbol::EMPTY {
             "a value".to_string()
         } else {
@@ -811,12 +830,12 @@ pub(super) fn is_flexible(e: &ast::Expr) -> bool {
     }
 }
 
-fn is_int_arithmetic(e: &ast::Expr) -> bool {
+/// A whole number without a unit, or arithmetic made only of them.
+pub(super) fn is_int_arithmetic(e: &ast::Expr) -> bool {
     match &e.kind {
-        ast::ExprKind::Number(_)
-        | ast::ExprKind::Paren(_)
-        | ast::ExprKind::Unary(..)
-        | ast::ExprKind::Binary(..) => is_flexible(e),
+        ast::ExprKind::Number(_) => is_flexible(e),
+        ast::ExprKind::Paren(a) | ast::ExprKind::Unary(ast::UnaryOp::Neg, a) => is_int_arithmetic(a),
+        ast::ExprKind::Binary(..) => is_flexible(e),
         _ => false,
     }
 }

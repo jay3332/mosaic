@@ -254,6 +254,7 @@ impl<'a> Checker<'a> {
         self.prepare_facts();
         self.bodies();
         self.effects();
+        self.endless_copies();
         self.constants();
         self.unused_imports();
         mosaic_ir::effects::compute(&mut self.program);
@@ -492,10 +493,17 @@ impl<'a> Checker<'a> {
         actual: TyId,
         found: &mut [Option<TyId>],
     ) -> bool {
+        let types = &self.program.types;
         if actual == TypeTable::ERROR || pattern == TypeTable::ERROR {
+            // The items of a `List<X>` where there is no `X` have no type, and that is reported already.
+            if let Ty::Param(i, _) = types.get(pattern)
+                && !CALL
+                && let Some(slot @ None) = found.get_mut(*i as usize)
+            {
+                *slot = Some(TypeTable::ERROR);
+            }
             return true;
         }
-        let types = &self.program.types;
         let one = |a: TyId, b: TyId, found: &mut [Option<TyId>]| {
             self.unify_with::<CALL>(a, b, found)
         };

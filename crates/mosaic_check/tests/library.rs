@@ -1,0 +1,176 @@
+//! The library: no diagnostics, sound code, and every generic function with several types.
+
+mod common;
+
+use common::{check_all, sound};
+use mosaic_check::Project;
+use mosaic_ir::{
+    Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot, Program, Stmt, StmtKind,
+    TraitId, Ty, TyId, TypeTable,
+};
+
+#[test]
+fn nothing_is_said_about_the_library() {
+    let project = Project::new();
+    let checked = check_all(&project);
+    assert!(checked.diagnostics.is_empty());
+    let count = checked.program.funcs.len();
+    assert!(count > 350, "only {count} functions");
+    let missing: Vec<&str> = checked
+        .program
+        .funcs
+        .iter()
+        .filter(|f| matches!(f.body, FuncBody::Expr(ref e) if e.ty == TypeTable::ERROR))
+        .map(|f| f.name.as_str())
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+    let problems = sound(checked.program);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Puts types in the place of type parameters.
+fn subst(program: &mut Program, ty: TyId, args: &[TyId]) -> TyId {
+    let old = program.types.get(ty).clone();
+    let mut one = |ty: TyId| subst(program, ty, args);
+    let new = match old {
+        Ty::Param(i, _) => return args[i as usize],
+        Ty::Optional(t) => Ty::Optional(one(t)),
+        Ty::List(t) => Ty::List(one(t)),
+        Ty::Set(t) => Ty::Set(one(t)),
+        Ty::Task(t) => Ty::Task(one(t)),
+        Ty::Map(k, v) => Ty::Map(one(k), one(v)),
+        Ty::Tuple(ts) => Ty::Tuple(ts.into_iter().map(one).collect()),
+        Ty::Struct(id, ts) => Ty::Struct(id, ts.into_iter().map(one).collect()),
+        Ty::Enum(id, ts) => Ty::Enum(id, ts.into_iter().map(one).collect()),
+        Ty::Func {
+            is_async,
+            params,
+            ret,
+        } => Ty::Func {
+            is_async,
+            params: params.into_iter().map(&mut one).collect(),
+            ret: one(ret),
+        },
+        _ => return ty,
+    };
+    program.types.intern(new)
+}
+
+/// Types to try for a type parameter with some traits.
+fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
+    let name = |program: &Program, id: TraitId| program.traits[id].name.as_str().to_owned();
+    let bounds: Vec<String> = param.bounds.iter().map(|(id, _)| name(program, *id)).collect();
+    if bounds.iter().any(|b| b == "Summable") {
+        return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
+    }
+    let pair = program.types.intern(Ty::Tuple(vec![TypeTable::INT, TypeTable::STR]));
+    let mut all = vec![TypeTable::INT, TypeTable::STR, pair];
+    if bounds.iter().all(|b| b != "Comparable" && b != "Describable") {
+        let list = program.types.intern(Ty::List(TypeTable::STR));
+        all.push(program.types.intern(Ty::Optional(list)));
+    } else if bounds.iter().any(|b| b == "Describable") {
+        all.retain(|ty| *ty != pair);
+    }
+    all
+}
+
+/// Adds a function without type parameters that calls a generic one.
+fn call_with(program: &mut Program, id: FuncId, args: &[TyId]) {
+    let old = &program.funcs[id];
+    let (span, inout, is_async) = (old.span, old.inout_self, old.is_async);
+    let (ret, needs) = (old.ret, old.needs.clone());
+    let params: Vec<Local> = old.locals.raw[..old.params as usize].to_vec();
+    let mut locals: Vec<Local> = Vec::new();
+    for (i, param) in params.into_iter().enumerate() {
+        locals.push(Local {
+            ty: subst(program, param.ty, args),
+            mutable: false,
+            name: format!("p{i}").as_str().into(),
+            ..param
+        });
+    }
+    let ret = subst(program, ret, args);
+    let count = locals.len() as u32;
+    let read = |i: usize, locals: &[Local]| Expr::new(ExprKind::Local(LocalId(i as u32)), locals[i].ty, span);
+    let first = usize::from(inout);
+    let values: Vec<Expr> = (first..locals.len()).map(|i| read(i, &locals)).collect();
+    let mut body = if inout {
+        let this = read(0, &locals);
+        let place = LocalId(count);
+        locals.push(Local {
+            mutable: true,
+            ..locals[0].clone()
+        });
+        let target = Place {
+            root: PlaceRoot::Local(place),
+            path: Vec::new(),
+            ty: this.ty,
+        };
+        let call = ExprKind::CallMut(id, args.to_vec(), Box::new(target), values);
+        let copy = Stmt {
+            kind: StmtKind::Let(place, this),
+            span,
+        };
+        let call = Expr::new(call, ret, span);
+        Expr::new(ExprKind::Block(vec![copy], Some(Box::new(call))), ret, span)
+    } else {
+        Expr::new(ExprKind::Call(id, args.to_vec(), values), ret, span)
+    };
+    if is_async {
+        let task = program.types.intern(Ty::Task(ret));
+        body.ty = task;
+        body = Expr::new(ExprKind::Await(Box::new(body)), ret, span);
+    }
+    let shown: Vec<String> = args.iter().map(|a| mosaic_ir::print::ty(program, *a)).collect();
+    let name = format!("{}<{}>", program.funcs[id].name, shown.join(","));
+    let old = &program.funcs[id];
+    let new = Func {
+        name: name.as_str().into(),
+        generics: Vec::new(),
+        locals: locals.into_iter().collect(),
+        params: count,
+        defaults: vec![None; count as usize],
+        inout_self: false,
+        ret,
+        needs,
+        body: FuncBody::Expr(body),
+        ..old.clone()
+    };
+    program.funcs.push(new);
+}
+
+#[test]
+fn generic_functions_with_several_types() {
+    let project = Project::new();
+    let mut program = check_all(&project).program;
+    let generic: Vec<FuncId> = program
+        .funcs
+        .indices()
+        .filter(|id| {
+            let f = &program.funcs[*id];
+            // Closures are only made by the code around them, and functions of traits by `extend`.
+            let has_code = !matches!(f.body, FuncBody::None) && !f.name.as_str().contains("lambda");
+            !f.generics.is_empty() && f.captures == 0 && has_code
+        })
+        .collect();
+    assert!(generic.len() > 90, "{}", generic.len());
+    let mut count = 0;
+    for id in generic {
+        let params = program.funcs[id].generics.clone();
+        let choices: Vec<Vec<TyId>> = params.iter().map(|p| choices(&mut program, p)).collect();
+        let most = choices.iter().map(Vec::len).max().unwrap_or(0);
+        for i in 0..most {
+            // Each type once for the first, and others next to it.
+            let args: Vec<TyId> = choices
+                .iter()
+                .enumerate()
+                .map(|(n, all)| all[(i + n) % all.len()])
+                .collect();
+            call_with(&mut program, id, &args);
+            count += 1;
+        }
+    }
+    assert!(count > 300, "{count}");
+    let problems = sound(program);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

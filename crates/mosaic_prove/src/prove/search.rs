@@ -119,15 +119,9 @@ impl<'p> Prover<'p> {
     ) -> Option<Replay<'p>> {
         for round in [Round::Near, Round::Down, Round::Not] {
             let example = case.example(model, round);
-            if std::env::var("MOSAIC_PROVE_TRY").is_ok() {
-                eprintln!("TRY {round:?} {example:?}");
-            }
             match self.fails(comp, givens, statement, example) {
                 Ok(replay) => return Some(replay),
                 Err(Some(problem)) => {
-                    if std::env::var("MOSAIC_PROVE_TRY").is_ok() {
-                        eprintln!("PROBLEM {problem}");
-                    }
                     tried.problem.get_or_insert(problem);
                 }
                 Err(None) => {}

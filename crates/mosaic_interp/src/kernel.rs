@@ -197,11 +197,15 @@ fn on_lanes(
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use mosaic_base::{Span, Symbol};
-    use mosaic_ir::builder::{Builder, int};
-    use mosaic_ir::{Kernel, Verify};
+    use mosaic_ir::builder::{Body, Builder, if_else, int, lt};
+    use mosaic_ir::{Expr, FuncBody, Kernel, Opaque, TyId, Verify};
 
     use super::*;
+    use crate::platform::Memory;
+    use crate::{Options, Runtime};
 
     /// A kernel of two numbers with a portable and a `simd` implementation. The functions are only names here.
     fn program() -> (Program, KernelId, [FuncId; 3]) {
@@ -321,5 +325,94 @@ mod tests {
             Err(Trap::new(Code::Panic, format!("{count}")))
         });
         assert_eq!(found, []);
+    }
+
+    /// `min` with a portable implementation and one on lanes that is called `lanes`, in a program that runs.
+    fn min(lanes: &str) -> (Builder, KernelId) {
+        let mut b = Builder::new();
+        let ty = b.ty(Ty::Int(IntTy::I32));
+        let params = [("a", ty), ("b", ty)];
+        let reference = b.func("reference", &params, ty, |f| {
+            if_else(lt(f.param(0), f.param(1)), f.param(0), f.param(1))
+        });
+        let portable = b.func("portable", &params, ty, |f| {
+            if_else(lt(f.param(1), f.param(0)), f.param(1), f.param(0))
+        });
+        let of_lanes = b.program.opaques.push(Opaque {
+            name: Symbol::new("Lanes<int>"),
+            foreign: None,
+            close: None,
+        });
+        let of_lanes = b.ty(Ty::Opaque(of_lanes));
+        let simd = b.intrinsic(lanes, &[("a", of_lanes), ("b", of_lanes)], of_lanes);
+        let func = b.declare("min", &params, ty);
+        let kernel = b.program.kernels.push(Kernel {
+            func,
+            reference,
+            impls: vec![
+                (Symbol::new("portable"), portable),
+                (Symbol::new("simd"), simd),
+            ],
+            verify: Verify::Exhaustive,
+            keep: None,
+        });
+        b.program.funcs[func].body = FuncBody::Kernel(kernel);
+        (b, kernel)
+    }
+
+    fn runtime(b: Builder) -> (Rc<Program>, Runtime) {
+        let program = Rc::new(b.finish());
+        let platform = Box::new(Memory::default());
+        (
+            program.clone(),
+            Runtime::new(program, platform, Options::default()),
+        )
+    }
+
+    #[test]
+    fn implementations_that_run() {
+        for (lanes, count) in [("Lanes.min", 0), ("Lanes.max", LANES.len())] {
+            let (b, kernel) = min(lanes);
+            let (program, mut runtime) = runtime(b);
+            let sets: Vec<Vec<Value>> = (0..100)
+                .map(|i| vec![Value::Int(i * 37 % 101), Value::Int(i * 53 % 97)])
+                .collect();
+            let run = &mut |func, args: &mut [Value]| runtime.call(func, args);
+            let found = compare(&program, kernel, &sets, run);
+            assert_eq!(found.len(), count, "{lanes}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn over_lists() {
+        let (mut b, kernel) = min("Lanes.min");
+        let ty = b.ty(Ty::Int(IntTy::I32));
+        let list = b.list(ty);
+        let kernel_ty = b.func_ty(&[ty, ty], ty);
+        let func = b.program.kernels[kernel].func;
+        let (f, x) = (("f", kernel_ty), |ty| ("x", ty));
+        let one = b.intrinsic("kernel.over", &[f, x(list), x(ty)], list);
+        let each = b.intrinsic("kernel.over", &[f, x(list), x(list)], list);
+        let mut main = |over, second: fn(&mut Body<'_>, TyId) -> Expr| {
+            b.func("main", &[], list, |body| {
+                let min = body.closure(func, Vec::new());
+                let first = body.list(ty, vec![int(5), int(1), int(9)]);
+                let second = second(body, ty);
+                body.call(over, vec![min, first, second])
+            })
+        };
+        let same = main(one, |_, _| int(4));
+        let lists = main(each, |b, ty| b.list(ty, vec![int(7), int(0), int(8)]));
+        let counts = main(each, |b, ty| b.list(ty, vec![int(7)]));
+        let (_, mut runtime) = runtime(b);
+        let ints = |values: [i64; 3]| Ok(Value::list(values.map(Value::Int).to_vec()));
+        assert_eq!(runtime.call(same, &mut []), ints([4, 1, 4]));
+        assert_eq!(runtime.call(lists, &mut []), ints([5, 0, 8]));
+        let stop = runtime.call(counts, &mut []).unwrap_err();
+        assert_eq!(stop.code(), Code::KernelCounts);
+        assert_eq!(
+            runtime.call(func, &mut [Value::Int(3), Value::Int(2)]),
+            Ok(Value::Int(2))
+        );
     }
 }

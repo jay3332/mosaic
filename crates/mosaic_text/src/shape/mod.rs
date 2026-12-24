@@ -1,5 +1,6 @@
 //! From characters to glyphs.
 
+mod cells;
 #[cfg(feature = "shaping")]
 mod complex;
 #[cfg(any(not(feature = "shaping"), test))]
@@ -7,6 +8,8 @@ mod simple;
 #[cfg(feature = "shaping")]
 mod words;
 
+pub use cells::Cells;
+pub(crate) use cells::shape as shape_cells;
 #[cfg(feature = "shaping")]
 pub(crate) use complex::Shaper;
 #[cfg(not(feature = "shaping"))]
@@ -85,7 +88,6 @@ pub(crate) struct Request<'a> {
     pub id: FontId,
     pub style: &'a TextStyle,
     pub script: Script,
-    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     pub rtl: bool,
     #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     pub locale: &'a str,

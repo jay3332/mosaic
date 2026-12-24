@@ -9,7 +9,7 @@ use crate::{paragraph::Char, style::Direction, unicode::bc};
 /// left, odd ones from the right.
 pub(crate) fn levels(chars: &[Char], direction: Direction, out: &mut Vec<u8>) -> u8 {
     out.clear();
-    if !cfg!(feature = "shaping") {
+    if !cfg!(feature = "bidi") {
         return 0;
     }
     let base = match direction {
@@ -54,10 +54,10 @@ fn first_strong(chars: &[Char]) -> Option<u8> {
     None
 }
 
-#[cfg(not(feature = "shaping"))]
+#[cfg(not(feature = "bidi"))]
 fn resolve(_: &[Char], _: u8, _: &mut Vec<u8>) {}
 
-#[cfg(feature = "shaping")]
+#[cfg(feature = "bidi")]
 fn resolve(chars: &[Char], base: u8, out: &mut Vec<u8>) {
     use unicode_bidi::{BidiInfo, Level};
     let text: String = chars.iter().map(|c| c.get()).collect();
@@ -112,10 +112,10 @@ const fn is_neutral_space(class: u8) -> bool {
 }
 
 /// Our character classes, in the shape the crate wants.
-#[cfg(feature = "shaping")]
+#[cfg(feature = "bidi")]
 struct Classes;
 
-#[cfg(feature = "shaping")]
+#[cfg(feature = "bidi")]
 impl unicode_bidi::BidiDataSource for Classes {
     fn bidi_class(&self, c: char) -> unicode_bidi::BidiClass {
         use unicode_bidi::BidiClass as C;
@@ -164,7 +164,7 @@ pub(crate) fn reorder<T>(parts: &mut [T], level: impl Fn(&T) -> u8) {
     }
 }
 
-#[cfg(all(test, feature = "shaping"))]
+#[cfg(all(test, feature = "bidi"))]
 mod tests {
     use super::*;
 

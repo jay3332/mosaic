@@ -1,0 +1,63 @@
+Constants.
+
+## order doesn't matter
+const a = b + 1
+const b = c * 2
+const c = 3
+
+## circles
+const a = b + 1
+const b = a * 2
+const c = f()
+func f() -> int = c
+func g(n: int) -> int = if n == 0 { d } else { 1 }
+const d = g(1)
+>> const.cycle 1:11 `b`: the constant `a` needs its own value
+>>   2:11 `a`: `b` uses `a` here
+>> const.cycle 3:11 `f`: the constant `c` needs its own value
+>>   4:19 `c`: `f` uses `c` here
+>> const.cycle 6:11 `g`: the constant `d` needs its own value
+>>   5:37 `d`: `g` uses `d` here
+
+## what stops
+const a = 2_000_000_000 + 2_000_000_000
+const b = 1 / 0
+const c = [1, 2][3]
+const d: int = panic("no way")
+func half(n: int) -> int = if n % 2 == 0 { n / 2 } else { panic("odd") }
+const e = half(4)
+const f = half(5)
+const g = 1.0 / 0.0
+>> const.stops 1:11 `2_000_000_000 + 2_000_000_000`: the constant `a` can't be computed, because a result doesn't fit in its type
+>> const.stops 2:11 `1 / 0`: the constant `b` can't be computed, because it divides by zero
+>> const.stops 3:11 `[1, 2][3]`: the constant `c` can't be computed, because an index isn't in its list
+>> const.stops 4:16 `panic("no way")`: the constant `d` can't be computed, because it panics with "no way"
+>> const.stops 7:11 `half(5)`: the constant `f` can't be computed, because it panics with "odd"
+>>   5:59 `panic("odd")`: it stops here
+
+## what isn't known while compiling
+const a = random.id()
+func b() -> string needs { random } = random.id()
+const c = b()
+>> const.not_pure 1:11 `random`: a constant can't use the service `random`
+>>   note: constants are evaluated while compiling; a function with `needs`, a component or a service can use it
+>> const.not_pure 3:11 `b`: `b` has effects, so a constant can't use it
+>>   note: `b` calls `random.id`
+>>   note: constants are evaluated while compiling
+
+## constants of types that aren't values
+const a = (n: int) => n + 1
+const b: () -> void = () => { }
+func nothing() { }
+const c = nothing()
+struct Holder { act: () -> void }
+const d = Holder(act: () => { })
+>> const.type 2:10 `() -> void`: a constant can't have the type `() -> void`: it holds a `() -> void`, which can have effects
+>> type.void 4:11 `nothing()`: `nothing` doesn't give a value
+>> const.type 6:7 `d`: a constant can't have the type `Holder`: it holds a `() -> void`, which can have effects
+
+## what is computed
+const sorted_numbers = [3, 1, 2].sorted()
+const total = sorted_numbers.sum()
+const label = "${total} in all"
+const words = "a b c".split(" ")

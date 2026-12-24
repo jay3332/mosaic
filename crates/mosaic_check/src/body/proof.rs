@@ -38,12 +38,12 @@ impl Flow {
         }
     }
 
-    /// The facts, to come back to them.
     /// Whether anything asks for facts.
     pub fn is_on(&self) -> bool {
         self.on
     }
 
+    /// The facts, to come back to them.
     pub fn fork(&self) -> Facts {
         self.facts.clone()
     }
@@ -805,10 +805,21 @@ impl<'a> Body<'_, 'a> {
                 conditions,
                 value: value.clone(),
                 otherwise: diagnostic,
+                wrong: self.not_one(id, value),
             });
         } else {
             self.report(diagnostic);
         }
+    }
+
+    /// What to say about a constant for which the condition is false.
+    fn not_one(&self, id: RefinedId, value: &Expr) -> String {
+        let name = self.c.program.refined[id].name;
+        let condition = self.c.refined[id].ast.condition.as_ref();
+        let condition = condition.map_or("", |c| self.c.text(c.span));
+        let text = self.c.text(value.span);
+        let text = if text.contains('\n') { "this" } else { &format!("`{text}`") };
+        format!("{text} isn't a `{name}`, which is only for `{condition}`")
     }
 
     fn unproved(&self, id: RefinedId, misfit: &Misfit, value: &Expr, span: Span) -> Diagnostic {
@@ -855,17 +866,17 @@ impl<'a> Body<'_, 'a> {
             let (title, new) = match repair {
                 Repair::Clamp(low, high) => match (literal(*low), literal(*high)) {
                     (Some(low), Some(high)) => (
-                        format!("Bring it into the range from {low} to {high}"),
+                        format!("bring it into the range from {low} to {high}"),
                         format!("clamp({text}, {low}, {high})"),
                     ),
                     _ => continue,
                 },
                 Repair::AtLeast(low) => match literal(*low) {
-                    Some(low) => (format!("Use at least {low}"), format!("max({text}, {low})")),
+                    Some(low) => (format!("use at least {low}"), format!("max({text}, {low})")),
                     None => continue,
                 },
                 Repair::AtMost(high) => match literal(*high) {
-                    Some(high) => (format!("Use at most {high}"), format!("min({text}, {high})")),
+                    Some(high) => (format!("use at most {high}"), format!("min({text}, {high})")),
                     None => continue,
                 },
                 Repair::From => {

@@ -52,7 +52,9 @@ pub(crate) struct Shaper {
     advances: Advances,
     locale: Box<str>,
     language: Option<Language>,
+    // Memory that is used again.
     codes: Vec<u32>,
+    glyphs: Vec<Glyph>,
 }
 
 impl Default for Shaper {
@@ -66,6 +68,7 @@ impl Default for Shaper {
             locale: "".into(),
             language: None,
             codes: Vec::new(),
+            glyphs: Vec::new(),
         }
     }
 }
@@ -433,8 +436,8 @@ impl Shaper {
         let (left, right) = (usize::from(left) * 2, usize::from(right) * 2);
         let mut flags = 0;
         if count < left + right {
-            // Only if something is very odd.
-            flags = OPEN_LEFT * u32::from(left > 0) | OPEN_RIGHT * u32::from(right > 0);
+            // A space is gone.
+            flags = if left > 0 { OPEN_LEFT } else { OPEN_RIGHT };
         } else if request.rtl {
             if after && open_after(0, 1) {
                 flags |= OPEN_LEFT;
@@ -461,12 +464,13 @@ impl Shaper {
         } else {
             0..0
         };
-        let glyphs = inside.clone().map(|n| {
+        self.glyphs.clear();
+        self.glyphs.extend(inside.map(|n| {
             let mut glyph = glyph(n);
             glyph.cluster = glyph.cluster.wrapping_sub(2);
             glyph
-        });
-        self.words.add(key, flags, inside.len(), glyphs)
+        }));
+        self.words.add(key, flags, &self.glyphs)
     }
 }
 

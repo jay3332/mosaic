@@ -150,7 +150,7 @@ impl Default for Limits {
             depth: 64,
             recursion: 4,
             rounds: 32,
-            solver: [2_000_000, 20_000],
+            solver: [2_000_000, 5_000],
         }
     }
 }

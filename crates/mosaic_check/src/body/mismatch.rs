@@ -45,6 +45,27 @@ impl<'a> Body<'_, 'a> {
         .note("`??` gives another value in that case, and `if let x = …` runs code only if there is one")
     }
 
+    /// How a number becomes one of an integer type that may not hold it, as an expression whose value can be `none`.
+    pub(super) fn fallible(&self, from: TyId, to: TyId, span: Span) -> Option<String> {
+        let Ty::Int(to) = *self.c.kind(to) else {
+            return None;
+        };
+        let text = self.c.text(span);
+        let object = self.as_object(span);
+        let name = to.name();
+        match self.c.kind(from) {
+            Ty::Float | Ty::Float32 if matches!(to, IntTy::I32 | IntTy::I64) => {
+                Some(format!("{name}.from({text})"))
+            }
+            Ty::Float | Ty::Float32 => Some(format!("{name}.from({object}.round())")),
+            Ty::Int(IntTy::U64) => (to == IntTy::I64).then(|| format!("{object}.to_int64()")),
+            Ty::Int(IntTy::I64) if to == IntTy::I32 => Some(format!("{object}.to_int()")),
+            Ty::Int(_) if to == IntTy::I32 => Some(format!("int64({text}).to_int()")),
+            Ty::Int(_) => Some(format!("{name}.from({text})")),
+            _ => None,
+        }
+    }
+
     /// The source of an expression, in a form that a `.` can follow.
     fn as_object(&self, span: Span) -> String {
         let text = self.c.text(span);
@@ -74,35 +95,61 @@ impl<'a> Body<'_, 'a> {
         let replace = |diagnostic: Diagnostic, status, title: String, new: String| {
             diagnostic.fix(status, title, span, new)
         };
+        let digits = text.trim_start_matches('-').replace('_', "");
+        let is_literal = digits.starts_with(|c: char| c.is_ascii_digit())
+            && digits.parse::<f64>().is_ok();
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
+            (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
+                let whole = text.split('.').next().unwrap_or_default().to_string();
+                let is_whole = text
+                    .split_once('.')
+                    .is_some_and(|(_, rest)| rest.chars().all(|c| c == '0'));
+                if is_whole {
+                    let title = "write it without a fraction".into();
+                    replace(diagnostic, FixStatus::Certain, title, whole)
+                } else {
+                    diagnostic.note(format!("a `{name}` has no fraction"))
+                }
+            }
+            (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Str) if is_literal => replace(
+                diagnostic,
+                FixStatus::Certain,
+                "write it as a text".into(),
+                format!("\"{text}\""),
+            ),
             (Ty::Float | Ty::Float32, Ty::Int(IntTy::I32)) => replace(
                 diagnostic.note("`round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes"),
                 FixStatus::Likely,
-                "Round to the nearest whole number".into(),
+                "round to the nearest whole number".into(),
                 format!("{object}.round()"),
             ),
             (Ty::Int(IntTy::U32), Ty::Float) => replace(
                 diagnostic,
                 FixStatus::Certain,
-                "Convert it".into(),
+                "convert it".into(),
                 format!("float({text})"),
             ),
             (Ty::Int(_), Ty::Float) => replace(
                 diagnostic.note("a `float` holds whole numbers up to 2^53 exactly"),
                 FixStatus::Likely,
-                "Take the nearest `float`".into(),
+                "take the nearest `float`".into(),
                 format!("{object}.to_float()"),
             ),
-            (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Int(_)) => {
-                let through = if matches!(self.c.kind(base), Ty::Int(_)) {
-                    text
-                } else {
-                    format!("{object}.round()")
-                };
-                diagnostic.note(format!(
-                    "`{name}.from({through})` gives a `{name}?`, which is `none` for a number that doesn't fit"
-                ))
-            }
+            (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Int(_)) => match self.fallible(base, target, span) {
+                Some(new) => {
+                    let diagnostic = diagnostic.note(format!(
+                        "`{new}` gives a `{name}?`, which is `none` for a number that doesn't fit"
+                    ));
+                    if target == to {
+                        let title = "use 0 for a number that doesn't fit".into();
+                        replace(diagnostic, FixStatus::Likely, title, format!("{new} ?? 0"))
+                    } else {
+                        let title = "use `none` for a number that doesn't fit".into();
+                        replace(diagnostic, FixStatus::Likely, title, new)
+                    }
+                }
+                None => diagnostic,
+            },
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Dim(dim)) => {
                 self.number_to_dimension(diagnostic, dim, target, &text, &object, span)
             }
@@ -110,9 +157,9 @@ impl<'a> Body<'_, 'a> {
                 let unit = unit_word(base);
                 let number = format!("{object} / {unit}");
                 let (title, new) = if target == TypeTable::FLOAT {
-                    (format!("Divide by `{unit}`"), number)
+                    (format!("divide by `{unit}`"), number)
                 } else {
-                    (format!("Divide by `{unit}`, and round"), format!("({number}).round()"))
+                    (format!("divide by `{unit}`, and round"), format!("({number}).round()"))
                 };
                 replace(diagnostic, FixStatus::Likely, title, new)
             }
@@ -126,20 +173,26 @@ impl<'a> Body<'_, 'a> {
                 replace(
                     diagnostic,
                     FixStatus::Certain,
-                    "Put it into a text".into(),
+                    "put it into a text".into(),
                     new,
                 )
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => diagnostic.note(format!(
                 "`{name}.parse({text})` reads a number, and gives `none` for other texts"
             )),
+            (_, Ty::List(item)) if self.fits(from, item) => replace(
+                diagnostic,
+                FixStatus::Likely,
+                "make a list with this one item".into(),
+                format!("[{text}]"),
+            ),
             (Ty::List(a), Ty::List(b)) if self.fits(a, b) => {
                 let item = self.show(b);
                 match (self.c.kind(a), self.c.kind(b)) {
                     (Ty::Int(_), Ty::Float) => replace(
                         diagnostic.note("only a value itself is converted, not what is inside of it"),
                         FixStatus::Likely,
-                        "Convert each item".into(),
+                        "convert each item".into(),
                         format!("{object}.map(x => float(x))"),
                     ),
                     _ => diagnostic.note(format!(
@@ -150,11 +203,11 @@ impl<'a> Body<'_, 'a> {
             (Ty::List(a), Ty::Set(b)) if a == b => replace(
                 diagnostic,
                 FixStatus::Certain,
-                "Make a set of it".into(),
+                "make a set of it".into(),
                 format!("Set.from({text})"),
             ),
             (Ty::Func { ret, params, .. }, _) if params.is_empty() && self.fits(ret, to) => {
-                diagnostic.fix(FixStatus::Likely, "Call it", span.at_end(), "()")
+                diagnostic.fix(FixStatus::Likely, "call it", span.at_end(), "()")
             }
             (Ty::Func { is_async: a, params: p, ret: r }, Ty::Func { is_async: b, params: q, ret: s })
                 if p == q && r == s && a != b =>
@@ -185,7 +238,7 @@ impl<'a> Body<'_, 'a> {
             let status = if unit == "px" { FixStatus::Certain } else { FixStatus::Likely };
             return diagnostic.fix(
                 status,
-                format!("Give it the unit `{unit}`"),
+                format!("give it the unit `{unit}`"),
                 span.at_end(),
                 unit,
             );
@@ -195,7 +248,7 @@ impl<'a> Body<'_, 'a> {
                 let name = self.show(target);
                 diagnostic.fix(
                     FixStatus::Certain,
-                    format!("Make it a `{name}`"),
+                    format!("make it a `{name}`"),
                     span,
                     format!("{name}({text})"),
                 )

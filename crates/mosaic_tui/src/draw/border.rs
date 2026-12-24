@@ -1,0 +1,273 @@
+//! Borders of boxes.
+
+use mosaic_abi::LineStyle;
+use mosaic_paint::IRect;
+use mosaic_scene::{CellsBox, CellsLines};
+
+use super::lines::{Arms, DOUBLE, DOWN, LEFT, RIGHT, THICK, THIN, UP};
+use super::{Drawer, common, contains};
+use crate::color::{alpha, is_near, mix};
+use crate::grid::{Cell, attr};
+
+/// From this thickness in px on, lines are made of blocks.
+const BLOCKS: f32 = 4.0;
+
+const TOP_SIDE: usize = 0;
+const RIGHT_SIDE: usize = 1;
+const BOTTOM_SIDE: usize = 2;
+const LEFT_SIDE: usize = 3;
+
+fn weight(px: f32) -> u8 {
+    match px {
+        ..1.75 => THIN,
+        ..2.75 => THICK,
+        _ => DOUBLE,
+    }
+}
+
+/// Whether a box is one line high with a border all around, which then has no room above and below.
+pub(super) fn is_flat(area: &CellsBox, lines: &CellsLines) -> bool {
+    area.edges.bottom - area.edges.top == 1
+        && lines.widths[TOP_SIDE] > 0.0
+        && lines.widths[BOTTOM_SIDE] > 0.0
+        && !lines.room[TOP_SIDE]
+}
+
+impl Drawer<'_> {
+    /// Puts a part of a line into a cell. Where there already is one of the same color, they cross.
+    pub(super) fn put_line(
+        &mut self,
+        x: i32,
+        y: i32,
+        arms: Arms,
+        letter: u32,
+        color: u32,
+        opacity: f32,
+    ) {
+        let Some(&before) = self.grid.get(x, y) else {
+            return;
+        };
+        self.put(x, y, letter, color, opacity);
+        let layer = self.layer;
+        let Some(cell) = self.grid.get_mut(x, y) else {
+            return;
+        };
+        cell.attrs |= u16::from(layer) << attr::LAYER;
+        if before.layer() == layer
+            && is_near(before.fg, cell.fg)
+            && let Some(old) = Arms::of(before.text)
+        {
+            let both = arms.and(old);
+            if both != arms {
+                cell.text = both.letter();
+            }
+        }
+    }
+
+    pub(super) fn draw_border(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
+        let e = area.edges;
+        let part = common(&e, &area.clip, self.grid.bounds());
+        if part.is_empty() {
+            return;
+        }
+        if e.bottom - e.top == 1 && e.right - e.left <= 3 && lines.widths.iter().all(|w| *w > 0.0) {
+            return self.draw_mark(area, lines, color);
+        }
+        if is_flat(area, lines) {
+            return self.draw_flat(area, lines, color);
+        }
+        let has: [bool; 4] = std::array::from_fn(|n| lines.widths[n] > 0.0 && lines.room[n]);
+        let [top, right, bottom, left] = has;
+        let sides = usize::from(right) + usize::from(left);
+        // A thick line at one side only is a mark rather than a frame.
+        let is_mark = !top && !bottom && sides == 1;
+        let thickest = lines.widths.iter().fold(0.0, |a: f32, b| a.max(*b));
+        let in_blocks = thickest >= if is_mark { BLOCKS - 1.0 } else { BLOCKS };
+        let mut cell = |x: i32, y: i32| {
+            let on = [
+                top && y == e.top,
+                right && x == e.right - 1,
+                bottom && y == e.bottom - 1,
+                left && x == e.left,
+            ];
+            if in_blocks {
+                let letter = block(on);
+                return self.put(x, y, letter as u32, color, area.opacity);
+            }
+            let (arms, letter) = part_of(on, area, lines);
+            self.put_line(x, y, arms, letter, color, area.opacity);
+        };
+        for (on, y) in [(top, e.top), (bottom, e.bottom - 1)] {
+            if on && y >= part.top && y < part.bottom {
+                (part.left..part.right).for_each(|x| cell(x, y));
+            }
+        }
+        // The corners are done.
+        let from = part.top.max(e.top + i32::from(top));
+        let to = part.bottom.min(e.bottom - i32::from(bottom));
+        for (on, x) in [(left, e.left), (right, e.right - 1)] {
+            if on && x >= part.left && x < part.right {
+                (from..to).for_each(|y| cell(x, y));
+            }
+        }
+    }
+
+    /// The border of a box that is one line high: its ends.
+    fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
+        let e = area.edges;
+        for (side, x, letter) in [
+            (LEFT_SIDE, e.left, '▏'),
+            (RIGHT_SIDE, e.right - 1, '▕'),
+        ] {
+            if lines.widths[side] > 0.0 && lines.room[side] && contains(&area.clip, x, e.top) {
+                self.put(x, e.top, letter as u32, color, area.opacity);
+            }
+        }
+    }
+
+    /// A small box with a border, as in front of a choice: `☐` or `○`, and `◉` if the border fills most of it.
+    fn draw_mark(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
+        let e = area.edges;
+        let (x, y) = (e.left, e.top);
+        if !contains(&area.clip, x, y) {
+            return;
+        }
+        let is_round = area.radii.iter().all(|r| *r >= 8.0);
+        let is_full = lines.widths[TOP_SIDE] >= 3.0;
+        if is_round {
+            // It is painted as a letter, so what it is filled with would be a square around it.
+            self.unfill(e, &area.clip);
+        }
+        let letter = match (is_round, is_full) {
+            (true, true) => '◉',
+            (true, false) => '○',
+            (false, true) => '■',
+            (false, false) => '□',
+        };
+        let a = alpha(color, area.opacity);
+        let behind = self.grid.get(x, y).map_or(0, |cell| self.behind(cell));
+        // On its own color nothing would be seen: whatever fills it says enough.
+        if is_round || !is_near(behind, mix(behind, color, a)) {
+            self.put(x, y, letter as u32, color, area.opacity);
+        }
+    }
+
+    /// Gives cells the color of what is next to them.
+    fn unfill(&mut self, e: IRect, clip: &IRect) {
+        let next = |x: i32| self.grid.get(x, e.top).map(|cell| cell.bg);
+        let Some(bg) = next(e.left - 1).or_else(|| next(e.right)) else {
+            return;
+        };
+        let part = common(&e, clip, self.grid.bounds());
+        for y in part.top..part.bottom {
+            self.grid.row_mut(y, part.left, part.right).fill(Cell::blank(bg));
+        }
+    }
+
+    /// Where lines end at others of the same layer and color, they join.
+    pub fn join_lines(&mut self, area: IRect) {
+        let area = area.intersect(&self.grid.bounds());
+        for y in area.top..area.bottom {
+            for x in area.left..area.right {
+                let Some(&cell) = self.grid.get(x, y) else {
+                    continue;
+                };
+                if cell.layer() == 0 {
+                    continue;
+                }
+                let Some(own) = Arms::of(cell.text) else {
+                    continue;
+                };
+                let mut arms = own;
+                for (side, back, dx, dy) in [
+                    (UP, DOWN, 0, -1),
+                    (RIGHT, LEFT, 1, 0),
+                    (DOWN, UP, 0, 1),
+                    (LEFT, RIGHT, -1, 0),
+                ] {
+                    if own.get(side) != 0 {
+                        continue;
+                    }
+                    if let Some(next) = self.grid.get(x + dx, y + dy)
+                        && next.layer() == cell.layer()
+                        && is_near(next.fg, cell.fg)
+                        && let Some(other) = Arms::of(next.text)
+                    {
+                        arms = arms.with(side, other.get(back));
+                    }
+                }
+                if arms != own
+                    && let Some(cell) = self.grid.get_mut(x, y)
+                {
+                    cell.text = arms.letter();
+                }
+            }
+        }
+    }
+}
+
+/// The line in a cell at some sides of a box, and its character.
+fn part_of(on: [bool; 4], area: &CellsBox, lines: &CellsLines) -> (Arms, u32) {
+    let [top, right, bottom, left] = on;
+    let width = |side: usize| weight(lines.widths[side]);
+    let sideways = match (top, bottom) {
+        (true, _) => width(TOP_SIDE),
+        (_, true) => width(BOTTOM_SIDE),
+        _ => 0,
+    };
+    let upright = match (left, right) {
+        (true, _) => width(LEFT_SIDE),
+        (_, true) => width(RIGHT_SIDE),
+        _ => 0,
+    };
+    let is_corner = sideways != 0 && upright != 0;
+    let arms = if is_corner {
+        Arms::default()
+            .with(UP, if top { 0 } else { upright })
+            .with(DOWN, if bottom { 0 } else { upright })
+            .with(LEFT, if left { 0 } else { sideways })
+            .with(RIGHT, if right { 0 } else { sideways })
+    } else if sideways != 0 {
+        Arms::sideways(sideways)
+    } else {
+        Arms::upright(upright)
+    };
+    let letter = if is_corner && sideways == THIN && upright == THIN {
+        let round = |n: usize| area.radii[n] > 0.0;
+        match (top, left) {
+            (true, true) if round(0) => '╭' as u32,
+            (true, false) if round(1) => '╮' as u32,
+            (false, false) if round(2) => '╯' as u32,
+            (false, true) if round(3) => '╰' as u32,
+            _ => arms.letter(),
+        }
+    } else {
+        match (is_corner, lines.style, sideways, upright) {
+            (false, LineStyle::Dashed, THIN, 0) => '╌' as u32,
+            (false, LineStyle::Dashed, THICK, 0) => '╍' as u32,
+            (false, LineStyle::Dashed, 0, THIN) => '╎' as u32,
+            (false, LineStyle::Dashed, 0, THICK) => '╏' as u32,
+            (false, LineStyle::Dotted, THIN, 0) => '┈' as u32,
+            (false, LineStyle::Dotted, THICK, 0) => '┉' as u32,
+            (false, LineStyle::Dotted, 0, THIN) => '┊' as u32,
+            (false, LineStyle::Dotted, 0, THICK) => '┋' as u32,
+            _ => arms.letter(),
+        }
+    };
+    (arms, letter)
+}
+
+/// A part of a frame made of blocks: top, right, bottom, left.
+fn block(on: [bool; 4]) -> char {
+    match on {
+        [true, _, _, true] => '▛',
+        [true, true, ..] => '▜',
+        [_, _, true, true] => '▙',
+        [_, true, true, _] => '▟',
+        [true, ..] => '▀',
+        [_, _, true, _] => '▄',
+        [_, true, ..] => '▐',
+        [.., true] => '▌',
+        _ => ' ',
+    }
+}

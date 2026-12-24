@@ -89,8 +89,6 @@ pub struct Runtime {
     windows: Vec<Window>,
     /// What the app or a test provides.
     root: Rc<Level>,
-    /// What services implement themselves.
-    base: Rc<Level>,
     /// Facts for services without any window.
     nowhere: Around,
     look: Look,
@@ -117,7 +115,6 @@ pub struct Runtime {
     /// The same for the code of a test itself.
     ready_outside: VecDeque<Rc<Task>>,
     wanted_focus: Option<(Option<Str>, Option<Rc<Scope>>)>,
-    claims: Vec<events::Claim>,
 
     // Time and operations
     /// What the clock of the platform shows during this turn, in ms.
@@ -143,6 +140,8 @@ pub struct Runtime {
 
     // Tests
     is_test: bool,
+    /// What tests have in place of the implementations of the library.
+    stand_ins: Vec<(ServiceId, CompId)>,
     clock_service: Option<ServiceId>,
     test_clock_comp: Option<CompId>,
     warnings: Vec<Warning>,
@@ -225,7 +224,6 @@ pub(crate) enum Props<'a> {
 impl Runtime {
     /// Prepares a program. Nothing of it runs yet.
     pub fn new(program: Rc<Program>, platform: Box<dyn Platform>, options: Options) -> Self {
-        let base = Level::new(None, Vec::new(), None);
         let (clock_service, test_clock_comp) = Self::find_clock(&program);
         let token = |name| theme::token_named(&program, name);
         let look = options.look;
@@ -250,8 +248,7 @@ impl Runtime {
             images: Images::default(),
             services: Vec::new(),
             windows: Vec::new(),
-            root: Level::new(Some(base.clone()), Vec::new(), None),
-            base,
+            root: Level::outermost(None, Vec::new()),
             nowhere: Around {
                 width: 0.0,
                 height: 0.0,
@@ -278,7 +275,6 @@ impl Runtime {
             ready: VecDeque::new(),
             ready_outside: VecDeque::new(),
             wanted_focus: None,
-            claims: Vec::new(),
             time: 0.0,
             painted_at: 0.0,
             numbers: 1,
@@ -292,6 +288,7 @@ impl Runtime {
             is_sizing: false,
             just_sized: Vec::new(),
             is_test: false,
+            stand_ins: Vec::new(),
             clock_service,
             test_clock_comp,
             warnings: Vec::new(),
@@ -403,9 +400,7 @@ impl Drop for Runtime {
         for scope in std::mem::take(&mut self.removed).iter().filter_map(Weak::upgrade) {
             scope.dissolve();
         }
-        for level in [&self.root, &self.base] {
-            level.entries.borrow_mut().clear();
-        }
+        self.root.dissolve();
     }
 }
 

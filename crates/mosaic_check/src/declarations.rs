@@ -20,17 +20,18 @@ use crate::types::{Duty, Obligation, TypeScope};
 
 impl<'a> Checker<'a> {
     pub fn declarations(&mut self) {
+        let mut wrong: Set<ExtendId> = Set::default();
         for id in (0..self.extends.len()).map(|i| ExtendId(i as u32)) {
-            if self.extends[id].implements.is_some() {
-                self.implementation(id);
+            if self.extends[id].implements.is_some() && !self.implementation(id) {
+                wrong.insert(id);
             }
         }
-        self.overlaps();
+        self.overlaps(&mut wrong);
         for duty in std::mem::take(&mut self.obligations) {
             self.duty(duty);
         }
         self.infinite_types();
-        self.member_names_differ();
+        self.member_names_differ(&wrong);
         self.private_types();
     }
 
@@ -44,7 +45,8 @@ impl<'a> Checker<'a> {
 
     // Implementations
 
-    fn implementation(&mut self, block: ExtendId) {
+    /// Whether the type may have the trait. If not, its other mistakes only follow from that.
+    fn implementation(&mut self, block: ExtendId) -> bool {
         let extend = &self.extends[block];
         let (of, args) = extend.implements.clone().expect("only called for these");
         let ast = extend.ast.expect("written");
@@ -65,13 +67,14 @@ impl<'a> Checker<'a> {
             };
             self.report(Diagnostic::error("trait.overlap", trait_span, message));
             self.extends[block].implements = None;
-            return;
+            return false;
         }
         // Who may.
         let package = self.modules[module].package;
         let trait_module = self.traits[of].as_ref().map(|t| t.module);
         let owns_trait = trait_module.is_some_and(|m| self.modules[m].package == package);
-        if !owns_trait && self.package_of(ty) != Some(package) {
+        let allowed = owns_trait || self.package_of(ty) == Some(package);
+        if !allowed {
             self.report(
                 Diagnostic::error(
                     "trait.foreign",
@@ -139,7 +142,7 @@ impl<'a> Checker<'a> {
             if let Some((at, text)) = self.stubs(ast, &missing, &args, ty) {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    "Add what is missing, to be written",
+                    "add what is missing, to be written",
                     at,
                     text,
                 );
@@ -156,6 +159,7 @@ impl<'a> Checker<'a> {
         });
         self.impl_blocks.push(block);
         self.impls.entry(of).or_default().push(index);
+        allowed
     }
 
     fn member_of_block(&self, block: ExtendId, ty: TyId, name: Symbol) -> Option<MemberId> {
@@ -341,13 +345,14 @@ impl<'a> Checker<'a> {
             .label(first, format!("`{trait_name}` is declared here"));
         if let Some((at, text)) = fix {
             diagnostic =
-                diagnostic.fix(FixStatus::Likely, format!("Change it to `{text}`"), at, text);
+                diagnostic.fix(FixStatus::Likely, format!("change it to `{text}`"), at, text);
         }
         self.report(diagnostic);
         false
     }
 
-    fn overlaps(&mut self) {
+    /// Finds blocks that give the same trait to the same type, and adds the later ones to `wrong`.
+    fn overlaps(&mut self, wrong: &mut Set<ExtendId>) {
         let mut groups: Map<(TraitId, Head), Vec<u32>> = Map::default();
         for (i, implementation) in self.program.impls.iter().enumerate() {
             if let Some(head) = self.head(implementation.ty) {
@@ -375,8 +380,11 @@ impl<'a> Checker<'a> {
                     if !same {
                         continue;
                     }
-                    let first = self.extends[self.impl_blocks[*first as usize]].span;
-                    let second = self.extends[self.impl_blocks[*second as usize]].span;
+                    let (first, second) = (self.impl_blocks[*first as usize], self.impl_blocks[*second as usize]);
+                    if wrong.contains(&first) || !wrong.insert(second) {
+                        continue;
+                    }
+                    let (first, second) = (self.extends[first].span, self.extends[second].span);
                     let shown = self.show(b_ty);
                     let name = self.program.traits[of].name;
                     self.report(
@@ -574,7 +582,7 @@ impl<'a> Checker<'a> {
                     .note("an optional or a list can be empty, which ends it")
                     .fix(
                         FixStatus::Likely,
-                        "Make this part optional",
+                        "make this part optional",
                         span.at_end(),
                         "?",
                     );
@@ -665,7 +673,8 @@ impl<'a> Checker<'a> {
 
     // Names of members
 
-    fn member_names_differ(&mut self) {
+    /// Reports members with the same name, except in the blocks of `wrong`.
+    fn member_names_differ(&mut self, wrong: &Set<ExtendId>) {
         self.built_in_names();
         let mut clashes: Vec<(MemberId, MemberId)> = Vec::new();
         for ids in self.by_name.values() {
@@ -683,6 +692,9 @@ impl<'a> Checker<'a> {
         for (first, second) in clashes {
             let (a, b) = (self.members[first], self.members[second]);
             if a.kind.is_for_values() != b.kind.is_for_values() || !self.can_meet(&a, &b) {
+                continue;
+            }
+            if wrong.contains(&a.of) || wrong.contains(&b.of) {
                 continue;
             }
             let (on_a, on_b) = (&self.extends[a.of], &self.extends[b.of]);
@@ -976,7 +988,7 @@ impl<'a> Checker<'a> {
         if let Some(item) = item {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Export `{name}` too"),
+                format!("export `{name}` too"),
                 item.span.at_start(),
                 "export ",
             );

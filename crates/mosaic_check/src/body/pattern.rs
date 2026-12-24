@@ -275,13 +275,13 @@ impl<'a> Body<'_, 'a> {
             diagnostic = match similar(name.name.as_str(), cases) {
                 Some(better) => diagnostic.fix(
                     FixStatus::Likely,
-                    format!("Use `{better}`"),
+                    format!("use `{better}`"),
                     name.span,
                     better,
                 ),
                 None => diagnostic.fix(
                     FixStatus::Likely,
-                    "Use `_` for a part that doesn't matter",
+                    "use `_` for a part that doesn't matter",
                     name.span,
                     "_",
                 ),
@@ -484,7 +484,7 @@ impl<'a> Body<'_, 'a> {
         if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Use `{better}`"),
+                format!("use `{better}`"),
                 name.span,
                 better,
             );
@@ -564,9 +564,10 @@ impl<'a> Body<'_, 'a> {
             );
             if count == 0 || args.is_empty() {
                 let after = Span::new(p.span.file, name.span.end, p.span.end);
+                let binds = args.iter().any(|a| !matches!(a.kind, PatternKind::Any));
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
-                    "Leave out the parentheses, which matches any payload",
+                    if binds { FixStatus::Likely } else { FixStatus::Certain },
+                    "leave out the parentheses, which matches any payload",
                     after,
                     "",
                 );
@@ -575,7 +576,7 @@ impl<'a> Body<'_, 'a> {
             {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    "Use `_` for the parts that don't matter",
+                    "use `_` for the parts that don't matter",
                     last.span.at_end(),
                     ", _".repeat(count - args.len()),
                 );
@@ -661,7 +662,7 @@ impl<'a> Body<'_, 'a> {
                 let unit = super::call::unit_word(ty).trim_start_matches('1');
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    format!("Give it the unit `{unit}`"),
+                    format!("give it the unit `{unit}`"),
                     e.span.at_end(),
                     unit,
                 );

@@ -12,6 +12,7 @@ use super::expr::dimension;
 use super::infer::is_inert;
 use super::{Body, Part, Want};
 use crate::decl::Structural;
+use crate::text::is_inside;
 
 /// The left side of an operator: written, or already found, as in `t += e`.
 struct Side<'a> {
@@ -87,7 +88,7 @@ impl<'a> Body<'_, 'a> {
         if matches!(self.c.kind(ty), Ty::Optional(_)) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                "Test whether there is a value",
+                "test whether there is a value",
                 span,
                 format!("({text} != none)"),
             );
@@ -110,10 +111,10 @@ impl<'a> Body<'_, 'a> {
         );
         let is_simple = text.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
         let test = match self.c.kind(value.ty) {
-            Ty::Optional(_) => Some(("Test whether there is a value", "!= none")),
-            Ty::Int(_) => Some(("Compare it with 0", "!= 0")),
+            Ty::Optional(_) => Some(("test whether there is a value", "!= none")),
+            Ty::Int(_) => Some(("compare it with 0", "!= 0")),
             Ty::List(_) | Ty::Set(_) | Ty::Map(..) | Ty::Str => {
-                Some(("Test whether it has something", ".count > 0"))
+                Some(("test whether it has something", ".count > 0"))
             }
             _ => None,
         };
@@ -428,7 +429,12 @@ impl<'a> Body<'_, 'a> {
         let message = if x == y {
             format!("`{sign}` doesn't work on a `{from}`")
         } else {
-            format!("`{sign}` doesn't work between a `{from}` and a `{to}`")
+            // The type of a literal is only the one that was tried.
+            let named = |e: &ast::Expr, ty: &str| match &e.kind {
+                ast::ExprKind::Number(n) if n.unit.is_none() => "a number".to_string(),
+                _ => format!("a `{ty}`"),
+            };
+            format!("`{sign}` doesn't work between {} and {}", named(a, &from), named(b, &to))
         };
         let mut diagnostic = Diagnostic::error("type.operator", span, message);
         let (kx, ky) = (self.c.kind(x).clone(), self.c.kind(y).clone());
@@ -451,7 +457,7 @@ impl<'a> Body<'_, 'a> {
                 "other values go into a text with an interpolation: `\"…${{{value}}}\"`"
             ));
             if let Some(new) = self.as_interpolation(a, b, x == TypeTable::STR) {
-                diagnostic = diagnostic.fix(FixStatus::Likely, "Use an interpolation", span, new);
+                diagnostic = diagnostic.fix(FixStatus::Likely, "use an interpolation", span, new);
             }
         } else if below_x != x || below_y != y {
             let side = if below_x != x { a } else { b };
@@ -463,7 +469,7 @@ impl<'a> Body<'_, 'a> {
                 (Ty::List(_), Ty::List(_)) if op == Op::Add => {
                     let (l, r) = (self.c.text(a.span), self.c.text(b.span));
                     let new = format!("{l}.concat({r})");
-                    diagnostic = diagnostic.fix(FixStatus::Likely, "Use `concat`", span, new);
+                    diagnostic = diagnostic.fix(FixStatus::Likely, "use `concat`", span, new);
                 }
                 (Ty::Int(int), Ty::Float | Ty::Float32 | Ty::Dim(_))
                     if *int == IntTy::I32 || int.bits() < 32 =>
@@ -475,7 +481,7 @@ impl<'a> Body<'_, 'a> {
                         let new = wrap(self, a, name);
                         diagnostic = diagnostic.fix(
                             FixStatus::Certain,
-                            format!("Make the `{from}` a `{name}`"),
+                            format!("make the `{from}` a `{name}`"),
                             a.span,
                             new,
                         );
@@ -491,7 +497,7 @@ impl<'a> Body<'_, 'a> {
                         let new = wrap(self, b, name);
                         diagnostic = diagnostic.fix(
                             FixStatus::Certain,
-                            format!("Make the `{to}` a `{name}`"),
+                            format!("make the `{to}` a `{name}`"),
                             b.span,
                             new,
                         );
@@ -510,7 +516,7 @@ impl<'a> Body<'_, 'a> {
                     let new = wrap(self, side, name);
                     diagnostic = diagnostic.fix(
                         FixStatus::Certain,
-                        format!("Make both a `{name}`"),
+                        format!("make both a `{name}`"),
                         side.span,
                         new,
                     );
@@ -527,6 +533,9 @@ impl<'a> Body<'_, 'a> {
                 }
                 (Ty::Dim(_), Ty::Float | Ty::Float32) => {
                     diagnostic = self.dimension_note(diagnostic, x, b, y);
+                }
+                (_, Ty::Dim(_)) if matches!(op, Op::Div | Op::Rem) => {
+                    diagnostic = diagnostic.note(format!("only a `{to}` can be divided by a `{to}`"));
                 }
                 (Ty::Float | Ty::Float32, Ty::Dim(_)) => {
                     diagnostic = self.dimension_note(diagnostic, y, a, x);
@@ -550,7 +559,7 @@ impl<'a> Body<'_, 'a> {
         if let ast::ExprKind::Number(_) = other.kind {
             return diagnostic.fix(
                 FixStatus::Likely,
-                format!("Give the number the unit `{unit}`"),
+                format!("give the number the unit `{unit}`"),
                 other.span.at_end(),
                 unit,
             );
@@ -561,7 +570,7 @@ impl<'a> Body<'_, 'a> {
         {
             return diagnostic.fix(
                 FixStatus::Likely,
-                format!("Make the number a `{name}`"),
+                format!("make the number a `{name}`"),
                 other.span,
                 format!("{name}({text})"),
             );
@@ -649,10 +658,7 @@ impl<'a> Body<'_, 'a> {
     /// A flexible side of a comparison, beside a value of a type.
     fn beside(&mut self, e: &'a ast::Expr, ty: TyId) -> Expr {
         if self.c.has_error(ty) {
-            self.quiet_implied = true;
-            let value = self.value(e, Some(TypeTable::ERROR));
-            self.quiet_implied = false;
-            return value;
+            return self.value(e, Some(TypeTable::ERROR));
         }
         if super::expr::can_be_none(e) && !matches!(self.c.kind(ty), Ty::Optional(_)) {
             let shown = self.show(ty);
@@ -687,7 +693,7 @@ impl<'a> Body<'_, 'a> {
                 let text = self.c.text(e.span);
                 diagnostic = diagnostic.fix(
                     FixStatus::Certain,
-                    format!("Make it a `{name}`"),
+                    format!("make it a `{name}`"),
                     e.span,
                     format!("{name}({text})"),
                 );
@@ -699,7 +705,7 @@ impl<'a> Body<'_, 'a> {
                 let unit = super::call::unit_word(self.c.underlying(ty)).trim_start_matches('1');
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    format!("Give the number the unit `{unit}`"),
+                    format!("give the number the unit `{unit}`"),
                     e.span.at_end(),
                     unit,
                 );
@@ -878,13 +884,25 @@ impl<'a> Body<'_, 'a> {
         {
             return self.in_range(x, start, end, *exclusive, span);
         }
-        let place = self.value(s, None);
+        // Items such as `.name` take on the type of what is looked for.
+        let mut found = None;
+        let mut want = None;
+        if self.is_flexible(s) && !self.is_flexible(x) {
+            let value = self.value(x, None);
+            want = Some(if self.c.has_error(value.ty) {
+                TypeTable::ERROR
+            } else {
+                self.c.list(value.ty)
+            });
+            found = Some(value);
+        }
+        let place = self.value(s, want);
         let place = self.to_base(place);
         let (item, needed) = match self.c.kind(place.ty) {
             Ty::Error => {
-                self.quiet_implied = true;
-                self.value(x, Some(TypeTable::ERROR));
-                self.quiet_implied = false;
+                if found.is_none() {
+                    self.value(x, Some(TypeTable::ERROR));
+                }
                 return failed;
             }
             Ty::List(item) => (*item, Structural::Equatable),
@@ -900,19 +918,20 @@ impl<'a> Body<'_, 'a> {
                     let (part, text) = (self.c.text(x.span), self.c.text(s.span));
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
-                        "Use `contains`",
+                        "use `contains`",
                         span,
                         format!("{text}.contains({part})"),
                     );
                 }
                 self.report(diagnostic);
-                self.quiet_implied = true;
                 self.value(x, None);
-                self.quiet_implied = false;
                 return failed;
             }
         };
-        let value = self.check(x, item);
+        let value = match found {
+            Some(value) => self.convert(value, item, x.span),
+            None => self.check(x, item),
+        };
         if self.c.has_error(value.ty) || self.c.has_error(place.ty) {
             return failed;
         }
@@ -1129,9 +1148,14 @@ impl<'a> Body<'_, 'a> {
                 Expr::new(ExprKind::Call(func, vec![k, v], vec![of, key]), ty, span)
             }
             Ty::Error | Ty::Never => {
-                self.quiet_implied = true;
                 self.value(index, Some(TypeTable::ERROR));
-                self.quiet_implied = false;
+                self.error(span)
+            }
+            Ty::Optional(_)
+                if self.is_entry(&of) && self.assigning.is_some_and(|a| is_inside(span, a)) =>
+            {
+                self.value(index, None);
+                self.change_in_entry(of.span, index.span);
                 self.error(span)
             }
             _ => {

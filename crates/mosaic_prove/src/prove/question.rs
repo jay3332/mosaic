@@ -5,8 +5,8 @@ use mosaic_ir::{Expr, FuncBody, FuncId, Local, LocalId, Stmt};
 use mosaic_solver::{Formula, Minimum, Outcome, Term};
 
 use super::example::leaves_in;
-use super::{MOST_REASONS, Prover, reason_of};
-use crate::answer::{Fact, Input, Part, Reason, Refutation, Stats, Verdict, Why};
+use super::{MOST_REASONS, Prover, reason_of, stats};
+use crate::answer::{Fact, Input, Part, Reason, Refutation, Verdict, Why};
 use crate::boxes::Geometry;
 use crate::exec::{Frame, Issue, IssueKind, Leaves, Machine, Origin};
 use crate::math::{Cx, is_true};
@@ -25,6 +25,9 @@ pub struct Question<'a> {
     /// What should hold.
     pub goal: &'a Expr,
 }
+
+/// How often an example is tried whose products come out differently in a run.
+const MOST_ROUNDS: usize = 5;
 
 /// A question with its parts as formulas.
 struct Parts {
@@ -140,36 +143,33 @@ impl<'p> Prover<'p> {
                 why: Why::TooHard,
             }])
         };
-        match m.g.cx.solver.prove(&goal) {
-            Outcome::Unsat(proof) => {
-                let vars = m.g.cx.solver.vars();
-                return Verdict::Proved(Stats {
-                    variables: vars.numbers().len() + vars.bools().len(),
-                    facts: m.g.cx.solver.facts().len(),
-                    steps: proof.len(),
-                });
-            }
+        match m.g.cx.prove(&goal) {
+            Outcome::Unsat(proof) => return Verdict::Proved(stats(&m.g.cx, &proof)),
             Outcome::Unknown(_) => return too_hard(),
             Outcome::Sat(_) => {}
         }
         // The smallest values for which it is wrong.
         let size = size_of_values(&mut m);
-        let goal = parts.reached.implies(parts.holds.clone() | any);
-        let mut models = Vec::new();
-        match m.g.cx.solver.prove_or_minimize(&goal, &[size]) {
-            Outcome::Sat(Minimum { model, .. }) => models.push(model),
-            Outcome::Unsat(_) => {}
-            Outcome::Unknown(_) => match m.g.cx.solver.prove(&goal) {
-                Outcome::Sat(model) => models.push(model),
-                Outcome::Unknown(_) => return too_hard(),
-                Outcome::Unsat(_) => {}
-            },
-        }
-        for model in models {
+        let goal = parts.reached.clone().implies(parts.holds.clone() | any);
+        for _ in 0..MOST_ROUNDS {
+            let model = match m.g.cx.solver.prove_or_minimize(&goal, &[size.clone()]) {
+                Outcome::Sat(Minimum { model, .. }) => model,
+                Outcome::Unsat(_) => break,
+                Outcome::Unknown(_) => match m.g.cx.solver.prove(&goal) {
+                    Outcome::Sat(model) => model,
+                    Outcome::Unknown(_) => return too_hard(),
+                    Outcome::Unsat(_) => break,
+                },
+            };
             let leaves = leaves_in(&m, &model, &|term| model.eval(term));
             if let Some(refutation) = self.check(span, leaves, &ask) {
                 return Verdict::Refuted(Box::new(refutation));
             }
+            let facts = m.g.cx.corrections(&model);
+            if facts.is_empty() {
+                break;
+            }
+            facts.into_iter().for_each(|fact| m.g.cx.fact(fact));
         }
         let mut reasons: Vec<Reason> = parts.outside.iter().map(reason_of).collect();
         let cx = &m.g.cx;

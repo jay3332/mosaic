@@ -5,8 +5,9 @@
 use super::Look;
 use crate::{
     bidi,
+    few::Few,
     font::{FontDb, FontId, GlyphFormat},
-    shape::{Glyph, Request},
+    shape::{Glyph, Request, shape_cells},
     style::{Direction, TextStyle},
     unicode::{Break, Graphemes, LineBreaker, Props, Script},
 };
@@ -21,7 +22,7 @@ impl Char {
     const CLUSTER: u32 = 1 << 21;
     const BREAK: u32 = 1 << 22;
     const SPACE: u32 = 1 << 23;
-    const SAFE: u32 = 1 << 24;
+    const JOINED: u32 = 1 << 24;
     const IDEOGRAPH: u32 = 1 << 25;
 
     pub const fn new(c: char) -> Self {
@@ -64,7 +65,7 @@ impl Char {
     }
     /// Cutting the text before it doesn't change any glyph.
     pub const fn is_safe(self) -> bool {
-        self.0 & Self::SAFE != 0
+        self.0 & Self::JOINED == 0
     }
     /// Justified text gets wider after it.
     pub const fn stretches(self) -> bool {
@@ -136,7 +137,7 @@ pub(crate) struct Shaped {
     pub base: u8,
     /// Some characters have another level.
     pub mixed: bool,
-    pub runs: Vec<Run>,
+    pub runs: Few<Run>,
     pub glyphs: Vec<Glyph>,
     pub segments: Vec<Segment>,
 }
@@ -149,7 +150,7 @@ pub(crate) struct Block {
     pub chars: Vec<Char>,
     /// Characters of the line break after it.
     pub newline: u8,
-    pub parts: Vec<Part>,
+    pub parts: Few<Part>,
     pub shaped: Option<Shaped>,
 }
 
@@ -177,37 +178,36 @@ pub(crate) struct Clusters<'a> {
     pub end: u32,
 }
 
+impl<'a> Clusters<'a> {
+    fn split(&self) -> Option<(&'a Glyph, &'a [Glyph])> {
+        if self.rtl {
+            self.glyphs.split_last()
+        } else {
+            self.glyphs.split_first()
+        }
+    }
+}
+
 impl Iterator for Clusters<'_> {
     type Item = Cluster;
 
+    #[inline]
     fn next(&mut self) -> Option<Cluster> {
-        let first = if self.rtl {
-            self.glyphs.last()
-        } else {
-            self.glyphs.first()
-        }?;
+        let (first, rest) = self.split()?;
+        self.glyphs = rest;
         let mut out = Cluster {
             start: first.cluster,
             end: self.end,
-            advance: 0.0,
+            advance: 0.0 + first.advance,
             is_unsafe: first.is_unsafe(),
         };
-        while let Some(g) = if self.rtl {
-            self.glyphs.last()
-        } else {
-            self.glyphs.first()
-        } {
-            if g.cluster != out.start {
-                out.end = g.cluster;
+        while let Some((glyph, rest)) = self.split() {
+            if glyph.cluster != out.start {
+                out.end = glyph.cluster;
                 break;
             }
-            out.advance += g.advance;
-            let len = self.glyphs.len();
-            self.glyphs = if self.rtl {
-                &self.glyphs[..len - 1]
-            } else {
-                &self.glyphs[1..]
-            };
+            out.advance += glyph.advance;
+            self.glyphs = rest;
         }
         Some(out)
     }
@@ -307,18 +307,26 @@ impl Block {
         at + spaces as u32
     }
 
-    /// Finds everything out that doesn't depend on the width.
-    pub fn shape(&mut self, db: &mut FontDb, looks: &[Look], direction: Direction, wrap: bool) {
+    /// Finds everything out that doesn't depend on the width. Returns true if there are tabs.
+    pub fn shape(
+        &mut self,
+        db: &mut FontDb,
+        looks: &[Look],
+        direction: Direction,
+        wrap: bool,
+    ) -> bool {
         let mut scratch = std::mem::take(&mut db.scratch);
         let mut shaped = Shaped::default();
-        self.analyze(&mut scratch, wrap);
-        shaped.base = bidi::levels(&self.chars, direction, &mut scratch.levels);
-        shaped.mixed = scratch.levels.iter().any(|l| *l != shaped.base);
-        self.itemize(db, looks, &scratch, &mut shaped);
+        if !self.analyze_ascii(db, looks, direction, wrap, &mut scratch, &mut shaped) {
+            self.analyze(&mut scratch, wrap);
+            shaped.base = bidi::levels(&self.chars, direction, &mut scratch.levels);
+            shaped.mixed = scratch.levels.iter().any(|l| *l != shaped.base);
+            self.itemize(db, looks, &scratch, &mut shaped);
+        }
         db.scratch = scratch;
 
         shaped.glyphs.reserve(self.chars.len());
-        for run in &mut shaped.runs {
+        for run in &mut *shaped.runs {
             let first = shaped.glyphs.len();
             if run.kind == Kind::Text {
                 let style = &looks[run.style as usize].text;
@@ -333,15 +341,76 @@ impl Block {
             }
             run.glyphs = (first as u32, shaped.glyphs.len() as u32);
         }
-        for run in &shaped.runs {
-            for (n, cluster) in shaped.clusters(run).enumerate() {
-                if n == 0 || !cluster.is_unsafe {
-                    self.chars[cluster.start as usize].set(Char::SAFE);
-                }
-            }
-        }
         self.segment(&mut shaped);
+        let tabs = shaped.runs.iter().any(|r| r.kind == Kind::Tab);
         self.shaped = Some(shaped);
+        tabs
+    }
+
+    /// Does the work of [`analyze`](Self::analyze), [`bidi::levels`] and [`itemize`](Self::itemize) for most text at
+    /// once: printable ASCII characters, read from the left, that the fonts of all styles have. Returns false if this
+    /// text is something else.
+    fn analyze_ascii(
+        &mut self,
+        db: &FontDb,
+        looks: &[Look],
+        direction: Direction,
+        wrap: bool,
+        scratch: &mut Scratch,
+        out: &mut Shaped,
+    ) -> bool {
+        let mut seen = 0;
+        let mut before = 0;
+        for c in &mut self.chars {
+            let kind = ASCII.get(c.code() as usize).copied().unwrap_or(OTHER);
+            // A line can start with a letter or digit after a space, as long as there are no signs.
+            let start = (before & !kind & BLANK) / BLANK;
+            before = kind;
+            seen |= kind;
+            let flags = Char::CLUSTER
+                | Char::SPACE / u32::from(BLANK) * u32::from(kind & BLANK)
+                | Char::BREAK * u32::from(start);
+            *c = Char(c.code() | flags);
+        }
+        if seen & OTHER != 0 {
+            return false;
+        }
+        let letters = seen & LETTER != 0;
+        let from_left = match direction {
+            Direction::Auto | Direction::LeftToRight => true,
+            Direction::AutoElseRight => letters,
+            Direction::RightToLeft => false,
+        };
+        let known = |part: &Part| db.font(looks[part.style as usize].font).has_ascii();
+        if !from_left || !self.parts.iter().all(known) {
+            return false;
+        }
+        if !wrap || seen & SIGN != 0 {
+            // Signs have rules of their own.
+            scratch.props.clear();
+            scratch.props.extend(self.chars.iter().map(|c| c.props()));
+            self.find_breaks(scratch, wrap);
+        }
+        let script = if letters {
+            Script::latin()
+        } else {
+            Script::COMMON
+        };
+        let mut start = 0;
+        for part in &*self.parts {
+            out.runs.push(Run {
+                start,
+                end: part.end,
+                glyphs: (0, 0),
+                style: part.style,
+                font: looks[part.style as usize].font,
+                script,
+                level: 0,
+                kind: Kind::Text,
+            });
+            start = part.end;
+        }
+        true
     }
 
     /// Marks clusters, spaces and possible line breaks.
@@ -371,16 +440,25 @@ impl Block {
                 self.chars[i - 1].0 &= !Char::SPACE;
             }
         }
-        if wrap {
-            let chars = &mut self.chars;
-            scratch
-                .breaker
-                .run(scratch.props.iter().copied(), |at, _: Break| {
-                    if chars[at].starts_cluster() {
-                        chars[at].set(Char::BREAK);
-                    }
-                });
+        self.find_breaks(scratch, wrap);
+    }
+
+    /// Marks where a line may start.
+    fn find_breaks(&mut self, scratch: &mut Scratch, wrap: bool) {
+        for c in &mut self.chars {
+            c.0 &= !Char::BREAK;
         }
+        if !wrap {
+            return;
+        }
+        let chars = &mut self.chars;
+        scratch
+            .breaker
+            .run(scratch.props.iter().copied(), |at, _: Break| {
+                if chars[at].starts_cluster() {
+                    chars[at].set(Char::BREAK);
+                }
+            });
     }
 
     /// Splits the text wherever font, style, script or direction change.
@@ -415,7 +493,8 @@ impl Block {
             }
             let level = scratch.levels.get(at).copied().unwrap_or(out.base);
             let last = out.runs.last_mut();
-            let simple = end == at + 1 && c.is_ascii() && db.font(look.font).has(c.get());
+            let simple = db.as_cells().is_some()
+                || end == at + 1 && c.is_ascii() && db.font(look.font).has(c.get());
             let font = if kind != Kind::Text || simple {
                 look.font
             } else {
@@ -448,8 +527,8 @@ impl Block {
         }
     }
 
-    /// Measures the text between possible line breaks.
-    fn segment(&self, shaped: &mut Shaped) {
+    /// Measures the text between possible line breaks, and marks where glyphs don't depend on what is before.
+    fn segment(&mut self, shaped: &mut Shaped) {
         let mut segments: Vec<Segment> = Vec::new();
         let mut from = 0;
         while from < self.len() {
@@ -472,30 +551,61 @@ impl Block {
             }
             from = end;
         }
-        let mut n = 0;
-        for run in &shaped.runs {
-            if run.kind == Kind::Tab {
-                while segments[n].end <= run.start {
-                    n += 1;
-                }
-                segments[n].tabs = true;
-                continue;
-            }
+        let mut rest = segments.iter_mut();
+        let mut segment = rest.next();
+        for run in &*shaped.runs {
+            let first = &mut self.chars[run.start as usize..];
             for cluster in shaped.clusters(run) {
-                while segments[n].end <= cluster.start {
-                    n += 1;
+                while let Some(s) = &segment
+                    && s.end <= cluster.start
+                {
+                    segment = rest.next();
                 }
-                let segment = &mut segments[n];
-                if cluster.start < segment.ink {
+                let Some(segment) = &mut segment else {
+                    break;
+                };
+                if cluster.is_unsafe || cluster.end != cluster.start + 1 {
+                    let inside = cluster.start + u32::from(!cluster.is_unsafe)..cluster.end;
+                    for at in inside {
+                        first[(at - run.start) as usize].set(Char::JOINED);
+                    }
+                }
+                if run.kind == Kind::Tab {
+                    segment.tabs = true;
+                } else if cluster.start < segment.ink {
                     segment.width += cluster.advance;
                 } else {
                     segment.space += cluster.advance;
                 }
             }
+            // A run always starts where text can be cut.
+            first[0].0 &= !Char::JOINED;
         }
         shaped.segments = segments;
     }
 }
+
+// Kinds of ASCII characters.
+const BLANK: u8 = 1;
+const LETTER: u8 = 2;
+const DIGIT: u8 = 4;
+const SIGN: u8 = 8;
+const OTHER: u8 = 16;
+
+static ASCII: [u8; 128] = {
+    let mut out = [OTHER; 128];
+    let mut c = 0x20;
+    while c < 0x7F {
+        out[c as usize] = match c {
+            b' ' => BLANK,
+            b'0'..=b'9' => DIGIT,
+            b'A'..=b'Z' | b'a'..=b'z' => LETTER,
+            _ => SIGN,
+        };
+        c += 1;
+    }
+    out
+};
 
 /// Chinese characters and kana are shaped together: fonts treat them alike, and Japanese alternates between them.
 fn shaping_script(script: Script) -> Script {
@@ -588,6 +698,7 @@ impl FontDb {
         out: &mut Vec<Glyph>,
     ) {
         let first = out.len();
+        let cells = self.as_cells().copied();
         let (shaper, font_ref, locale) = self.shaping(font);
         let request = Request {
             chars,
@@ -599,6 +710,9 @@ impl FontDb {
             rtl,
             locale,
         };
+        if let Some(cells) = cells {
+            return shape_cells(&cells, &request, out);
+        }
         shaper.shape(&request, out);
         // A font may delete glyphs.
         let start = if rtl {

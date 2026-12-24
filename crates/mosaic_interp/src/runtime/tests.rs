@@ -9,7 +9,7 @@ use super::time::TestTime;
 use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
-use crate::instance::{ContextCell, Entry, How, Level, Provided, Scope};
+use crate::instance::{ContextCell, Entry, How, Level, Provided, Scope, service_in};
 use crate::task::Task;
 use crate::value::Handle;
 use crate::{Code, Trap, Value};
@@ -41,8 +41,7 @@ impl Runtime {
                 comp.name.as_str() == stand_in && implemented.is_some() && implemented == service.map(|(id, _)| id)
             });
             if let (Some((service, _)), Some((comp, _))) = (service, comp) {
-                let entry = Entry::Service(service, Provided::new(How::Default(comp)));
-                self.base.entries.borrow_mut().push(entry);
+                self.stand_ins.push((service, comp));
             }
         }
         let test = &program.tests[test];
@@ -153,7 +152,10 @@ impl Runtime {
     fn window_clock(&self, window: u32) -> Option<Rc<Scope>> {
         let service = self.clock_service?;
         let top = self.windows[window as usize].top.as_ref()?;
-        let (provided, _) = top.level.service(service).or_else(|| self.base.service(service))?;
+        let provided = match top.level.service(service) {
+            Some((provided, _)) => provided,
+            None => service_in(&top.level.defaults().1.borrow(), service)?,
+        };
         self.test_clock(provided.instance.get())
     }
 
@@ -189,7 +191,7 @@ impl Runtime {
             _ => USUAL,
         };
         let around = scope.map_or(&self.root, |scope| &scope.level).clone();
-        let level = if entries.is_empty() { around } else { Level::new(Some(around), entries, None) };
+        let level = if entries.is_empty() { around } else { Level::outermost(Some(around), entries) };
         let window = self.new_window(size, look, theme);
         let resize = mosaic_scene::Input::Resize { size, scale: 1.0, insets: [0.0; 4] };
         self.with_host(window, |scene, host| scene.input(resize, host));

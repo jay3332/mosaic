@@ -330,7 +330,7 @@ impl<'a> Checker<'a> {
                 {
                     diagnostic = diagnostic.fix_edits(
                         FixStatus::Likely,
-                        format!("Let `{name}` have effects"),
+                        format!("let `{name}` have effects"),
                         vec![edit],
                     );
                 }
@@ -420,7 +420,7 @@ impl<'a> Checker<'a> {
         if is_code && let Some(edit) = self.needs_edit(id, &names) {
             diagnostic = diagnostic.fix_edits(
                 FixStatus::Certain,
-                format!("Add {what} to `needs`"),
+                format!("add {what} to `needs`"),
                 vec![edit],
             );
         }
@@ -456,7 +456,7 @@ impl<'a> Checker<'a> {
                     name.span,
                     format!("`{}` doesn't use `{}`", self.func_name(id), name.name),
                 )
-                .fix(FixStatus::Certain, format!("Remove `{}`", name.name), span, ""),
+                .fix(FixStatus::Certain, format!("remove `{}`", name.name), span, ""),
             );
         }
     }

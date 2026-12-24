@@ -1,0 +1,48 @@
+Texts with values in them.
+
+## what has a text
+func a(n: int, x: float, b: bool, c: char, s: string) -> string = "${n} ${x} ${b} ${c} ${s}"
+func b(w: px, t: Duration, r: Ratio, d: deg, z: ByteSize) -> string = "${w} ${t} ${r} ${d} ${z}"
+
+## what has none
+enum Shape { case circle(int)  case dot }
+struct Point2 { x: int }
+func a(x: int?) -> string = "${x}"
+func b(xs: List<int>) -> string = "${xs}"
+func c(xs: List<string>) -> string = "${xs}"
+func d(s: Shape) -> string = "${s}"
+func e(p: Point2) -> string = "${p}"
+func f(c: Color) -> string = "${c}"
+func g(x: string?) -> string = "${x}"
+func h(f: (int) -> int) -> string = "${f}"
+func i(p: (int, int)) -> string = "${p}"
+>> type.not_describable 3:32 `x`: an `int?` can be `none`, which has no text
+>>   note: `??` gives a value for that case: `${x ?? …}`
+>> type.not_describable 4:38 `xs`: a `List<int>` has no text
+>> type.not_describable 5:41 `xs`: a `List<string>` has no text
+>>   fix (likely): put its items in a row: 5:43 `` -> `.join(", ")`
+>> type.not_describable 6:33 `s`: a `Shape` has no text
+>>   note: `extend Shape: Describable { … }` gives it
+>> type.not_describable 7:34 `p`: a `Point2` has no text
+>>   note: `extend Point2: Describable { … }` gives it
+>> type.not_describable 8:33 `c`: a `Color` has no text
+>> type.not_describable 9:35 `x`: a `string?` can be `none`, which has no text
+>>   note: `??` gives a value for that case: `${x ?? …}`
+>>   fix (likely): use an empty text for `none`: 9:36 `` -> ` ?? ""`
+>> type.not_describable 10:40 `f`: a `(int) -> int` has no text
+>> type.not_describable 11:38 `p`: a `(int, int)` has no text
+
+## names in the short form
+func a(name: string) -> string = "Hello $name"
+
+## nested
+func a(xs: List<int>) -> string = "all: ${xs.map(x => "<${x}>").join(", ")}"
+
+## print takes a text
+func a(n: int) { print(n) }
+func b(n: int) { print("${n}") }
+func c(n: int) -> never = panic(n)
+>> type.mismatch 1:24 `n`: this is an `int`, and a `string` is expected
+>>   fix (certain): put it into a text: 1:24 `n` -> `"$n"`
+>> type.mismatch 3:33 `n`: this is an `int`, and a `string` is expected
+>>   fix (certain): put it into a text: 3:33 `n` -> `"$n"`

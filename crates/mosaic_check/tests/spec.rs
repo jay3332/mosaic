@@ -1,0 +1,79 @@
+//! The examples of the specification: a line with a comment `error some.code` has that error, and nothing else has one.
+
+mod common;
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use common::{check_all, project};
+
+/// Codes that aren't reported yet, because they belong to components, views, tests, kernels or apps.
+fn is_later(code: &str) -> bool {
+    let known = mosaic_check::codes::explain(code).is_some();
+    assert!(known, "`{code}` in the specification doesn't exist");
+    // This list has to become empty.
+    LATER.iter().any(|start| code.starts_with(start))
+}
+
+const LATER: &[&str] = &[
+    "access.", "app.", "asset.", "bind.", "budget.", "component.", "computed.", "context.", "event.", "explore.",
+    "expect.", "extern.", "gesture.", "kernel.", "layout.", "load.", "platform.", "property.", "ref.", "route.",
+    "service.", "spec.", "state.", "style.", "task.", "template.", "test.", "theme.", "view.", "watch.",
+];
+
+#[test]
+fn examples_are_right() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/src/chapters");
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    // The first chapters show how things are written, with names that don't exist.
+    files.retain(|f| !["01", "02", "03"].iter().any(|n| f.file_name().unwrap().to_str().unwrap().starts_with(n)));
+    let mut wrong = String::new();
+    let mut count = 0;
+    for path in files {
+        let text = std::fs::read_to_string(&path).unwrap();
+        for (at, block) in text.match_indices("```mosaic\n") {
+            let code = &text[at + block.len()..];
+            let code = &code[..code.find("```").unwrap()];
+            count += 1;
+            let line = text[..at].matches('\n').count() + 1;
+            let name = format!("{}:{line}", path.file_name().unwrap().to_str().unwrap());
+            compare(&name, code, &mut wrong);
+        }
+    }
+    assert!(count > 50, "the examples are written in another way now");
+    assert!(wrong.is_empty(), "\n{wrong}");
+}
+
+fn compare(name: &str, code: &str, wrong: &mut String) {
+    // Views and statements by themselves belong to something around them.
+    let parsed = mosaic_syntax::parse(mosaic_base::FileId(0), code);
+    if parsed.diagnostics.iter().any(|d| d.code == "syntax.misplaced") {
+        return;
+    }
+    let mut expected: Vec<(usize, &str)> = Vec::new();
+    for (i, line) in code.lines().enumerate() {
+        if let Some((_, comment)) = line.split_once("// error ") {
+            let code = comment.split([':', ' ', ',']).next().unwrap();
+            if code.contains('.') && !is_later(code) {
+                expected.push((i + 1, code));
+            }
+        }
+    }
+    let project = project(code);
+    let checked = check_all(&project);
+    let mut found: Vec<(usize, &str)> = Vec::new();
+    let mut shown = String::new();
+    for d in checked.diagnostics.iter().filter(|d| d.is_error()) {
+        let before = &code[..d.span.start as usize];
+        found.push((before.matches('\n').count() + 1, d.code));
+        shown.push_str(&mosaic_base::render::text(project.sources(), d, false));
+    }
+    found.dedup();
+    if found != expected {
+        let _ = writeln!(wrong, "== {name}\n{code}expected: {expected:?}\n{shown}");
+    }
+}

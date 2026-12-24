@@ -1,0 +1,393 @@
+Conditions, patterns, loops and results.
+
+## if as a value
+func a(x: int) -> int = if x > 0 { 1 } else { 2 }
+func b(x: int) -> int = if x > 0 { 1 }
+func c(x: int) -> int = if x > 0 { 1 } else { "a" }
+func d(x: int) -> float = if x > 0 { 1 } else { 2.5 }
+func e(x: int) -> int = if x > 0 { 1 } else if x < 0 { 2 } else { 3 }
+func f(x: int) -> int? = if x > 0 { x } else { none }
+>> type.missing_else 2:25 `if x > 0 { 1 }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.mismatch 3:47 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## branches of different types
+func f(x: int) {
+  let a = if x > 0 { 1 } else { "a" }
+  let b = if x > 0 { 1 } else { none }
+  let c = if x > 0 { 1 } else { 2.5 }
+  print("${b ?? 0} ${c}")
+}
+>> type.no_join 2:33 `"a"`: this is a `string`, and the values before it are an `int`
+>>   2:22 `1`: an `int`
+>>   note: if both fit one type, write that type where the value goes
+
+## a branch without a value
+func f(x: int) -> int {
+  let a = if x > 0 { print("a") } else { 2 }
+  return a
+}
+>> type.void 2:22 `print("a")`: this block has no value, because its last statement has none
+>>   note: the other branches have a value
+
+## if let
+func a(x: int?) -> int { if let y = x { return y }; return 0 }
+func b(x: int?) -> int = if let y = x { y } else { 0 }
+func c(x: int) -> int = if let y = x { y } else { 0 }
+func d(x: int?, z: int?) -> int = if let a = x, let b = z, a > b { a } else { 0 }
+func e(x: int?) -> int = if let y = x { 1 } else { 0 }
+>> match.always 3:32 `y`: this matches every `int`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+>> warning name.unused 5:33 `y`: nothing uses the name `y`
+>>   fix (certain): only test whether there is a value: 5:33 `y = x` -> `x != none`
+
+## while let
+func f(xs: List<int>) -> int {
+  var rest = xs
+  var sum = 0
+  while let x = rest.pop() { sum += x }
+  return sum
+}
+
+## let else
+func a(x: int?) -> int { let y = x else { return 0 }; return y }
+func b(x: int?) -> int { let y = x else { print("a") }; return y }
+func c(x: int) -> int { let y = x else { return 0 }; return y }
+func d(xs: List<int?>) -> int {
+  var sum = 0
+  for x in xs { let y = x else { continue }; sum += y }
+  return sum
+}
+enum Shape { case circle(int)  case dot }
+func e(s: Shape) -> int { let .circle(r) = s else { return 0 }; return r }
+func f(s: Shape) -> int { let circle(r) = s else { return 0 }; return r }
+>> statement.else_continues 2:54 `}`: the block after `else` must leave, because the names before it have no value then
+>>   note: `return`, `break`, `continue` and `panic(…)` leave
+>> match.always 3:29 `y`: this matches every `int`, so the block after `else` never runs
+>>   fix (certain): remove the `else`: 3:34 ` else { return 0 }` -> ``
+
+## match on an enum
+enum Shape { case circle(int)  case box(w: int, h: int)  case dot }
+func a(s: Shape) -> int = match s {
+  case circle(r) => r
+  case box(w, h) => w * h
+  case dot => 0
+}
+func b(s: Shape) -> int = match s {
+  case circle(r) => r
+  case dot => 0
+}
+func c(s: Shape) -> int = match s {
+  case circle => 1
+  case _ => 0
+}
+func d(s: Shape) -> int = match s {
+  case circle(1) => 1
+  case box(_, 2) => 2
+  case dot => 0
+}
+func e(s: Shape) -> int = match s {
+  case circle(r) if r > 2 => 1
+  case box => 0
+  case dot => 0
+}
+>> match.missing 7:27 `match s`: no arm is for `box(_, _)`
+>>   fix (likely): add the arm: 9:16 `` -> `\n  case box(_, _) => panic("not written yet")`
+>> match.missing 15:27 `match s`: no arm is for `circle(2)` and `box(_, 3)`
+>>   fix (likely): add the arms: 18:16 `` -> `\n  case circle(_) => panic("not written yet")\n  case box(_, _) => panic("not written yet")`
+>> match.missing 20:27 `match s`: no arm is for `circle(_)`
+>>   fix (likely): add the arm: 23:16 `` -> `\n  case circle(_) => panic("not written yet")`
+
+## wrong patterns for an enum
+enum Shape { case circle(int)  case box(w: int, h: int)  case dot }
+func a(s: Shape) -> int = match s {
+  case circl(r) => r
+  case _ => 0
+}
+func b(s: Shape) -> int = match s {
+  case doot => 1
+  case circle(a, b) => a + b
+  case box(w) => w
+  case dot(_) => 2
+  case _ => 0
+}
+func c(s: Shape) -> int = match s {
+  case 3 => 1
+  case "a" => 2
+  case (a, b) => 3
+  case _ => 0
+}
+>> match.unknown_case 3:8 `circl`: `Shape` has no case `circl`
+>>   fix (likely): use `circle`: 3:8 `circl` -> `circle`
+>> match.unknown_case 7:8 `doot`: `Shape` has no case `doot`
+>>   fix (likely): use `dot`: 7:8 `doot` -> `dot`
+>> match.payload 8:8 `circle(a, b)`: the case `circle` has 1 part, and this pattern is for 2
+>> match.payload 9:8 `box(w)`: the case `box` has 2 parts, and this pattern is for 1
+>>   fix (likely): use `_` for the parts that don't matter: 9:13 `` -> `, _`
+>> match.payload 10:8 `dot(x)`: the case `dot` has no parts, and this pattern is for 1
+>>   fix (certain): leave out the parentheses, which matches any payload: 10:11 `(x)` -> ``
+>> match.pattern_type 14:8 `3`: this is an `int`, and the value is a `Shape`
+>> match.pattern_type 15:8 `"a"`: this is a `string`, and the value is a `Shape`
+>> match.pattern_type 16:8 `(a, b)`: this pattern is for a tuple, and the value is a `Shape`
+
+## unreachable arms
+enum Shape { case circle(int)  case dot }
+func a(s: Shape) -> int = match s {
+  case circle(_) => 1
+  case circle(2) => 2
+  case dot => 0
+  case _ => 3
+}
+func b(n: int) -> int = match n {
+  case 1..5 => 1
+  case 3 => 2
+  case 4..8 => 3
+  case _ => 0
+}
+func c(n: int) -> int = match n {
+  case _ => 0
+  case 1 => 1
+}
+>> warning match.unreachable 4:8 `circle(2)`: no value gets here, because the arms before match all of them
+>>   3:8 `circle(_)`: this matches them
+>>   fix (likely): remove the arm: 4:3 `case circle(2) => 2…` -> ``
+>> warning match.unreachable 6:8 `_`: no value gets here, because the arms before match all of them
+>>   fix (likely): remove the arm: 6:3 `case _ => 3…` -> ``
+>> warning match.unreachable 10:8 `3`: no value gets here, because the arms before match all of them
+>>   9:8 `1..5`: this matches them
+>>   fix (likely): remove the arm: 10:3 `case 3 => 2…` -> ``
+>> warning match.unreachable 16:8 `1`: no value gets here, because the arms before match all of them
+>>   15:8 `_`: this matches them
+>>   fix (likely): remove the arm: 16:3 `case 1 => 1…` -> ``
+
+## numbers, texts and bools
+func a(n: int) -> int = match n {
+  case 0 => 1
+  case 1 | 2 => 2
+  case 3..<10 => 3
+}
+func b(s: string) -> int = match s {
+  case "a" | "b" => 1
+}
+func c(b: bool) -> int = match b {
+  case true => 1
+}
+func d(b: bool, c: bool) -> int = match (b, c) {
+  case (true, _) => 1
+  case (_, true) => 2
+}
+func e(c: char) -> int = match c {
+  case 'a'..'z' => 1
+  case _ => 0
+}
+func f(n: uint8) -> int = match n {
+  case 0..99 => 1
+  case 100..255 => 2
+}
+func g(x: float) -> int = match x {
+  case 0.0..1.0 => 1
+  case _ => 2
+}
+>> match.missing 1:25 `match n`: no arm is for `10`
+>>   fix (likely): add the arm: 4:19 `` -> `\n  case _ => panic("not written yet")`
+>> match.missing 6:28 `match s`: no arm is for `"other"`
+>>   fix (likely): add the arm: 7:22 `` -> `\n  case _ => panic("not written yet")`
+>> match.missing 9:26 `match b`: no arm is for `false`
+>>   fix (likely): add the arm: 10:17 `` -> `\n  case false => panic("not written yet")`
+>> match.missing 12:35 `match (b, c)`: no arm is for `(false, false)`
+>>   fix (likely): add the arm: 14:22 `` -> `\n  case (false, false) => panic("not written yet")`
+
+## optionals in patterns
+func a(x: int?) -> int = match x {
+  case none => 0
+  case 1 => 1
+  case let y => y
+}
+func b(x: int?) -> int = match x {
+  case none => 0
+}
+enum Shape { case circle(int)  case dot }
+func c(s: Shape?) -> int = match s {
+  case none => 0
+  case circle(r) => r
+  case dot => 1
+}
+func d(s: Shape?) -> int = match s {
+  case circle(r) => r
+  case dot => 1
+}
+>> syntax.pattern 4:8 `let`: names in a pattern bind without `let`
+>>   fix (certain): remove `let`: 4:8 `let ` -> ``
+>> match.missing 6:26 `match x`: no arm is for the case that there is a value
+>>   fix (likely): add the arm: 7:17 `` -> `\n  case value => panic("not written yet")`
+>> match.missing 15:28 `match s`: no arm is for `none`
+>>   fix (likely): add the arm: 17:16 `` -> `\n  case none => panic("not written yet")`
+
+## alternatives
+enum Shape { case circle(int)  case box(int, int)  case name(string)  case dot }
+func a(s: Shape) -> int = match s {
+  case circle(n) | box(n, _) => n
+  case _ => 0
+}
+func b(s: Shape) -> int = match s {
+  case circle(n) | box(_, m) => 1
+  case _ => 0
+}
+func c(s: Shape) -> int = match s {
+  case circle(n) | name(n) => 1
+  case _ => 0
+}
+func d(s: Shape) -> int = match s {
+  case box(a, a) => a
+  case _ => 0
+}
+>> warning name.unused 7:15 `n`: nothing uses the name `n`
+>>   fix (certain): use `_` where a value isn't needed: 7:15 `n` -> `_`
+>> match.alternatives 7:27 `m`: only this alternative binds `m`
+>>   note: all alternatives bind the same names, so that the code can use them
+>> warning name.unused 11:15 `n`: nothing uses the name `n`
+>>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`
+>> match.alternatives 11:25 `n`: `n` is a `string` here, and an `int` in the first alternative
+>>   11:15 `n`: an `int`
+>> match.duplicate_name 15:15 `a`: this pattern binds `a` twice
+>>   15:12 `a`: the first time here
+
+## is
+enum Shape { case circle(int)  case dot }
+func a(s: Shape) -> bool = s is circle
+func b(s: Shape) -> bool = s is .circle(3)
+func c(s: Shape) -> bool = s is circle(r)
+func d(s: Shape) -> bool = s is circl
+func e(s: Shape) -> bool = s is circle(_) && !(s is dot)
+func f(x: int?) -> bool = x is none
+func g(n: int) -> bool = n is 1..3
+>> match.binds_nothing 4:40 `r`: nothing could use `r` after `is`
+>>   note: `if let … = …` tests a value and names its parts
+>>   fix (likely): use `_` for a part that doesn't matter: 4:40 `r` -> `_`
+>> match.binds_nothing 5:33 `circl`: nothing could use `circl` after `is`
+>>   note: `if let … = …` tests a value and names its parts
+>>   fix (likely): use `circle`: 5:33 `circl` -> `circle`
+
+## the values of arms
+enum Shape { case circle(int)  case dot }
+func f(s: Shape) {
+  let a = match s { case circle(r) => r  case dot => "a" }
+  let b = match s { case circle(r) => r  case dot => none }
+  let c = match s { case circle(r) => { print("x"); r }  case dot => 1 }
+  print("${b ?? c}")
+}
+>> type.no_join 3:54 `"a"`: this is a `string`, and the values before it are an `int`
+>>   3:39 `r`: an `int`
+>>   note: if both fit one type, write that type where the value goes
+
+## loops
+func a(xs: List<int>, m: Map<string, int>, s: Set<int>, t: string) -> int {
+  var n = 0
+  for x in xs { n += x }
+  for (k, v) in m { n += v + k.count }
+  for x in s { n += x }
+  for c in t { if c == 'a' { n += 1 } }
+  for i in 0..<10 { n += i }
+  for (i, x) in xs.enumerated() { n += i * x }
+  return n
+}
+
+## loops over something else
+func a(n: int) { for i in n { print("${i}") } }
+func b(x: List<int>?) { for i in x { print("${i}") } }
+func c(x: float) { for i in 0.0..x { print("${i}") } }
+func d(p: (int, int)) { for i in p { print("${i}") } }
+>> type.not_iterable 1:27 `n`: `for` can't go through an `int`
+>>   fix (likely): go through the numbers below `n`: 1:27 `` -> `0..<`
+>> type.not_iterable 2:34 `x`: `for` can't go through a `List<int>?`
+>>   note: `if let` takes care of `none` first
+>> type.range 3:29 `0.0..x`: a range of `float` has no list of values, only one of integers has
+>>   note: `x in a..b` tests whether a value is between two others
+>> type.not_iterable 4:34 `p`: `for` can't go through a `(int, int)`
+>>   note: lists, sets, maps, texts and ranges of integers have items
+
+## patterns in loops and let
+func f(ps: List<(int, string)>, os: List<int?>) {
+  for (n, s) in ps { print("${n}${s}") }
+  for (1, s) in ps { print(s) }
+  let (a, b) = (1, "a")
+  let (c, 2) = (1, 2)
+  print("${a}${b}${c}")
+}
+>> match.refutable 3:7 `(1, s)`: this pattern doesn't match every value
+>>   note: for example, not `(2, _)`
+>>   note: `match` or `if let` in the loop can choose the items
+>> match.refutable 5:7 `(c, 2)`: this pattern doesn't match every value
+>>   note: for example, not `(_, 3)`
+>>   note: `let … = … else { … }` says what happens otherwise, with a block that leaves
+
+## break and continue
+func a() { break }
+func b(xs: List<int>) {
+  for x in xs { if x > 1 { break }; if x < 0 { continue }; print("${x}") }
+}
+func c(xs: List<int>) { for x in xs { let f = () => { break }; f(); print("${x}") } }
+>> statement.no_loop 1:12 `break`: there is no loop here for `break`
+>> statement.no_loop 5:55 `break`: there is no loop here for `break`
+>>   note: a lambda can't leave the loop around it; `return` ends the lambda
+>> effect.not_pure 5:64 `f`: this calls a function value that can have effects, which pure code can't do
+>>   note: functions are pure unless they say otherwise, and `c` doesn't
+>>   fix (likely): let `c` have effects: 5:22 `` -> ` needs { }`
+
+## results
+func a(x: int) -> int { if x > 0 { return 1 } }
+func b(x: int) -> int { x + 1 }
+func c(x: int) -> int { if x > 0 { return 1 } else { return 2 } }
+func d(x: int) -> int { while true { if x > 0 { return 1 } } }
+func e(x: int) { return 1 }
+func f(x: int) -> int { return }
+func g(x: bool) -> int { match x { case true => { return 1 }  case false => { return 2 } } }
+func h() -> int { panic("no") }
+func i(x: int) -> int { print("a") }
+>> function.missing_return 1:47 `}`: `a` must give an `int`, and its end can be reached without one
+>> function.missing_return 2:25 `x + 1`: `b` must give an `int`, but this value is dropped
+>>   note: the result of a block is what stands after `return`
+>>   fix (certain): return it: 2:25 `` -> `return `
+>> statement.return 5:25 `1`: this is an `int`, and `e` has no result
+>>   fix (likely): give the function the result type `int`: 5:15 `` -> ` -> int`
+>> statement.return 6:25 `return`: `f` gives an `int`, so `return` needs a value
+>> function.missing_return 9:36 `}`: `i` must give an `int`, and its end can be reached without one
+
+## code that is never reached
+func a() -> int { return 1; print("a") }
+func b() { while true { }; print("a") }
+func c(xs: List<int>) { for x in xs { continue; print("${x}") } }
+func d(x: int) -> int { if x > 0 { return 1 } else { return 2 }; return 3 }
+>> warning statement.unreachable 1:29 `print("a")`: nothing gets here, because what stands before always leaves
+>> warning statement.unreachable 2:28 `print("a")`: nothing gets here, because what stands before always leaves
+>> warning statement.unreachable 3:49 `print("${x}")`: nothing gets here, because what stands before always leaves
+>> warning statement.unreachable 4:66 `return 3`: nothing gets here, because what stands before always leaves
+
+## values that are dropped
+func a(x: int) { x + 1 }
+func pure2(x: int) -> int = x
+func b(x: int) { pure2(x) }
+func c(xs: List<int>) { var ys = xs; ys.pop(); ys.push(1) }
+func d(x: int) { let _ = pure2(x) }
+func e(x: int) { "a" }
+func g(xs: List<int>) { xs.map(x => x + 1) }
+>> warning statement.unused 1:18 `x + 1`: nothing uses this value, and making it does nothing else
+>> warning statement.unused 3:18 `pure2(x)`: nothing uses this value, and making it does nothing else
+>> warning statement.unused 6:18 `"a"`: nothing uses this value, and making it does nothing else
+>> warning statement.unused 7:25 `xs.map(x => x + 1)`: nothing uses this value, and making it does nothing else
+
+## defer
+func a() { defer print("a"); print("b") }
+func b() -> int { defer { return 1 }; return 2 }
+func c(x: int?) -> int? { defer { print("${x?}") }; return 1 }
+func d(xs: List<int>) { for x in xs { defer { break }; print("${x}") } }
+func e(xs: List<int>) { defer { for x in xs { if x > 1 { break } } }; print("b") }
+>> defer.leaves 2:27 `return`: code after `defer` can't return, because the function is being left already
+>> defer.leaves 3:45 `?`: code after `defer` can't leave the function, which `?` does if there is no value
+>> defer.leaves 4:47 `break`: code after `defer` can't `break` a loop around it
+
+## key in a loop without views
+func a(xs: List<int>) { for x in xs key x { print("${x}") } }
+>> statement.key 1:41 `x`: `key` tells the views of a loop apart, and this loop makes none
+>>   fix (certain): remove it: 1:36 ` key x` -> ``

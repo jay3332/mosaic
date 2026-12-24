@@ -71,6 +71,8 @@ struct Variable {
     used: bool,
     /// Where lambdas mention it, until it is assigned to.
     mentions: Vec<Span>,
+    /// What can be written if nothing uses it, where `_` would mean something else.
+    instead: Option<(Span, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,6 +118,10 @@ struct Frame {
     must_wait: bool,
     /// The place of the lambda, if this is one.
     lambda: Option<Span>,
+    /// The type that is expected for the lambda isn't `async`.
+    sync_wanted: bool,
+    /// The lambda does something that no lambda can.
+    is_wrong: bool,
     /// `e?` returned `none` from a lambda whose result nobody has said.
     returns_none: bool,
     /// Code that must not leave: the expression after `defer`.
@@ -214,6 +220,10 @@ pub(crate) struct Body<'c, 'a> {
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
     quiet_implied: bool,
+    /// The member that was last found to stand where no `none` can.
+    needs_value: Span,
+    /// The place that is assigned to, while it is looked at.
+    assigning: Option<Span>,
     /// What the innermost part of an optional chain stands for: the object of this member is the value that was found.
     chain: Vec<(*const ast::Expr, Expr)>,
     /// How many lambdas around the code are checked a second time.
@@ -250,6 +260,8 @@ impl<'c, 'a> Body<'c, 'a> {
             passing: None,
             implied: None,
             quiet_implied: false,
+            needs_value: Span::default(),
+            assigning: None,
             chain: Vec::new(),
             reruns: 0,
             flow,
@@ -268,6 +280,8 @@ impl<'c, 'a> Body<'c, 'a> {
             is_async,
             must_wait: is_async,
             lambda: None,
+            sync_wanted: false,
+            is_wrong: false,
             returns_none: false,
             in_defer: false,
             defer_in_loop: false,
@@ -357,6 +371,7 @@ impl<'c, 'a> Body<'c, 'a> {
             kind,
             used: false,
             mentions: Vec::new(),
+            instead: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -369,7 +384,9 @@ impl<'c, 'a> Body<'c, 'a> {
             .rev()
             .find(|(n, _)| *n == name.name);
         if let Some((_, LocalName::Var(first))) = same {
-            let first = self.vars[*first].span;
+            let first = &mut self.vars[*first];
+            first.used = true;
+            let first = first.span;
             self.c.report(
                 Diagnostic::error(
                     "name.duplicate",
@@ -401,26 +418,32 @@ impl<'c, 'a> Body<'c, 'a> {
                 var.kind,
                 VarKind::Let | VarKind::Var | VarKind::Pattern | VarKind::LambdaParam
             );
-            if !var.used && counts && name != Symbol::EMPTY {
+            // A value with a mistake is used once that is corrected.
+            if !var.used && counts && name != Symbol::EMPTY && !self.c.has_error(var.ty) {
                 let what = if var.kind == VarKind::LambdaParam {
                     "parameter"
                 } else {
                     "name"
                 };
-                let span = var.span;
-                self.c.report(
-                    Diagnostic::warning(
-                        "name.unused",
-                        span,
-                        format!("nothing uses the {what} `{name}`"),
-                    )
-                    .fix(
+                let diagnostic = Diagnostic::warning(
+                    "name.unused",
+                    var.span,
+                    format!("nothing uses the {what} `{name}`"),
+                );
+                self.c.report(match &var.instead {
+                    Some((span, test)) => diagnostic.fix(
                         FixStatus::Certain,
-                        "Use `_` where a value isn't needed",
-                        span,
+                        "only test whether there is a value",
+                        *span,
+                        test.clone(),
+                    ),
+                    None => diagnostic.fix(
+                        FixStatus::Certain,
+                        "use `_` where a value isn't needed",
+                        var.span,
                         "_",
                     ),
-                );
+                });
             }
         }
     }
@@ -500,6 +523,7 @@ impl<'a> Checker<'a> {
         for id in (0..self.refined.len()).map(|i| mosaic_ir::RefinedId(i as u32)) {
             self.function_body(self.program.refined[id].condition);
         }
+        self.service_cells_without_types();
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             self.function_body(id);
         }
@@ -516,6 +540,34 @@ impl<'a> Checker<'a> {
             self.context_code.push((effects, uses));
         }
         self.private_types_of_constants();
+    }
+
+    /// Finds the types of states of services from their first values, for the code that uses the services. What is wrong
+    /// with the values is reported when the services themselves are checked.
+    fn service_cells_without_types(&mut self) {
+        for id in (0..self.services.len()).map(|i| mosaic_ir::ServiceId(i as u32)) {
+            let place = self.services[id].place;
+            for member in &place.ast.members {
+                let ast::MemberKind::State(cell) = &member.kind else {
+                    continue;
+                };
+                let Some(def) = self.service_cells.get(&(id, cell.name.name)).copied() else {
+                    continue;
+                };
+                if cell.ty.is_some() {
+                    continue;
+                }
+                let reported = self.diagnostics.len();
+                let env = Env::module(place.module);
+                let ty = self.constant_code(&cell.value, None, env, None).0.expr.ty;
+                self.diagnostics.truncate(reported);
+                let cells = &mut self.program.services[id].cells;
+                if let Some((_, slot)) = cells.iter_mut().find(|(name, _)| *name == cell.name.name) {
+                    *slot = ty;
+                    self.index.definitions[def].meaning = Meaning::Type(ty);
+                }
+            }
+        }
     }
 
     fn env_of(&self, func: FuncId, generics: Rc<[GenericParam]>) -> Env {
@@ -725,7 +777,7 @@ impl<'a> Body<'_, 'a> {
                 if ast.ret.is_none() && let Some(at) = self.c.after_params(ast) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
-                        format!("Give the function the result type `{shown}`"),
+                        format!("give the function the result type `{shown}`"),
                         at,
                         format!(" -> {shown}"),
                     );
@@ -810,7 +862,7 @@ impl<'a> Body<'_, 'a> {
             .note("the result of a block is what stands after `return`")
             .fix(
                 FixStatus::Certain,
-                "Return it",
+                "return it",
                 e.span.at_start(),
                 "return ",
             );

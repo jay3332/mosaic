@@ -1,0 +1,38 @@
+// u[1]: scale and offset from pixels of the target to those of the source
+// u[2]: the part of the source that is used, which doesn't always end between pixels if it is mirrored
+// u[3]: whether that is mirrored beyond its edges; how many pairs of columns to average, if any; the axis to blur
+// u[4]: number of weights, and the first weight
+// u[5]...: distances from the center and weights, two each
+out vec4 result;
+
+vec4 at(vec2 p) {
+  vec4 r = u[2];
+  float w = 1.;
+  if (u[3].x > 0.) {
+    vec2 size = r.zw - r.xy;
+    p = r.xy + size - abs(mod(p - r.xy, 2. * size) - size);
+  } else {
+    // Between the outermost pixels and nothing.
+    vec2 k = clamp(min(p - r.xy, r.zw - p) + .5, 0., 1.);
+    w = k.x * k.y;
+  }
+  return w * textureLod(t3, clamp(p, floor(r.xy) + .5, ceil(r.zw) - .5) / vec2(textureSize(t3, 0)), 0.);
+}
+
+void main() {
+  vec2 p = pixel() * u[1].xy + u[1].zw;
+  result = vec4(0);
+  int n = int(u[3].y);
+  if (n > 0) {
+    for (int i = 0; i < n * n; i++)
+      result += at(p + vec2(2 * (i % n) - n + 1, 2 * (i / n) - n + 1));
+    result /= float(n * n);
+    return;
+  }
+  result = at(p) * u[4].y;
+  for (int i = 0; i < int(u[4].x); i++) {
+    vec4 v = u[5 + i / 2];
+    vec2 w = i % 2 == 0 ? v.xy : v.zw;
+    result += (at(p + u[3].zw * w.x) + at(p - u[3].zw * w.x)) * w.y;
+  }
+}

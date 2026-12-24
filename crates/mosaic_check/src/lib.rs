@@ -9,6 +9,7 @@ mod consts;
 mod decl;
 mod declarations;
 mod effects;
+mod expansion;
 mod finish;
 mod hash;
 mod index;

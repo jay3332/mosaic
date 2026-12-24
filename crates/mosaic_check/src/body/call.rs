@@ -165,9 +165,7 @@ impl<'a> Body<'_, 'a> {
         let marks = self.c.diagnostics.len();
         for arg in given.args {
             if let ast::ArgKind::Value { value, .. } = &arg.kind {
-                self.quiet_implied = true;
                 self.expr(value, Some(TypeTable::ERROR));
-                self.quiet_implied = false;
             }
         }
         // What only follows from the missing function isn't worth a word, but unknown names are.
@@ -404,7 +402,7 @@ impl<'a> Body<'_, 'a> {
                 );
                 match given.parens {
                     Some(parens) if given.args.is_empty() && given.children.is_none() => diagnostic
-                        .fix(FixStatus::Certain, "Remove the parentheses", parens, ""),
+                        .fix(FixStatus::Certain, "remove the parentheses", parens, ""),
                     _ => diagnostic,
                 }
             };
@@ -558,7 +556,7 @@ impl<'a> Body<'_, 'a> {
                     )
                     .fix(
                         FixStatus::Certain,
-                        "Remove the parentheses",
+                        "remove the parentheses",
                         given.parens.unwrap_or(given.name),
                         "",
                     ),
@@ -691,7 +689,7 @@ impl<'a> Body<'_, 'a> {
                 let known = args.iter().map(|a| Some(*a)).collect();
                 self.make_struct(id, known, given, want)
             }
-            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) => self.convert_call(ty, given),
+            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) => self.convert_call(ty, given, want),
             _ => {
                 self.quietly(given);
                 self.no_such_call(Some(ty), given);
@@ -740,7 +738,7 @@ impl<'a> Body<'_, 'a> {
                     let new = if plain { format!("\"${value}\"") } else { format!("\"${{{value}}}\"") };
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
-                        "Use an interpolation",
+                        "use an interpolation",
                         given.name.to(parens),
                         new,
                     );
@@ -793,7 +791,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `int64(n)`, `float(n)`, `px(x)`
-    fn convert_call(&mut self, ty: TyId, given: Given<'a>) -> Expr {
+    fn convert_call(&mut self, ty: TyId, given: Given<'a>, want: Want) -> Expr {
         let span = given.span;
         let name = self.show(ty);
         if matches!(ty, TypeTable::DURATION | TypeTable::RATIO | TypeTable::BYTES) {
@@ -842,14 +840,16 @@ impl<'a> Body<'_, 'a> {
             // `float(1.5)` changes nothing, but its place is the whole call.
             Ok(value) => Expr { span, ..value },
             Err(value) => {
-                self.lossy(ty, &value, arg, given);
+                self.lossy(ty, &value, arg, given, want);
                 Expr::new(ExprKind::Error, ty, span)
             }
         }
     }
 
     /// A conversion that could lose something.
-    fn lossy(&mut self, ty: TyId, value: &Expr, arg: &'a ast::Expr, given: Given<'a>) {
+    fn lossy(&mut self, ty: TyId, value: &Expr, arg: &'a ast::Expr, given: Given<'a>, want: Want) {
+        // Where the number itself is needed, what is `none` needs another one.
+        let needs_value = want.is_some_and(|w| !matches!(self.c.kind(w), Ty::Optional(_)));
         let (to, from) = (self.show(ty), self.show(value.ty));
         let text = self.c.text(arg.span).to_string();
         let simple = matches!(
@@ -874,7 +874,7 @@ impl<'a> Body<'_, 'a> {
                     .note("`round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes")
                     .fix(
                         FixStatus::Likely,
-                        "Round to the nearest whole number",
+                        "round to the nearest whole number",
                         whole,
                         format!("{object}.round()"),
                     );
@@ -882,20 +882,17 @@ impl<'a> Body<'_, 'a> {
             (Ty::Int(_), Ty::Float) => {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    "Take the nearest `float`",
+                    "take the nearest `float`",
                     whole,
                     format!("{object}.to_float()"),
                 );
             }
             (Ty::Float | Ty::Float32 | Ty::Int(_), Ty::Int(_)) => {
-                diagnostic = diagnostic
-                    .note(format!("`{to}.from({text})` gives a `{to}?`, which is `none` for a value that doesn't fit"))
-                    .fix(
-                        FixStatus::Likely,
-                        format!("Use `{to}.from`, which can give `none`"),
-                        given.name.at_end(),
-                        ".from",
-                    );
+                if let Some(new) = self.fallible(value.ty, ty, arg.span) {
+                    diagnostic = diagnostic
+                        .note(format!("`{new}` gives a `{to}?`, which is `none` for a number that doesn't fit"));
+                    diagnostic = or_zero(diagnostic, new, whole, needs_value);
+                }
             }
             (Ty::Dim(_), Ty::Float | Ty::Int(_)) => {
                 let unit = unit_word(value.ty);
@@ -906,7 +903,7 @@ impl<'a> Body<'_, 'a> {
                 )
                 .fix(
                     FixStatus::Likely,
-                    format!("Divide by a unit: the number of `{}`", unit.trim_start_matches('1')),
+                    format!("divide by a unit: the number of `{}`", unit.trim_start_matches('1')),
                     whole,
                     format!("{object} / {unit}"),
                 );
@@ -917,12 +914,8 @@ impl<'a> Body<'_, 'a> {
                     given.name,
                     format!("a text doesn't always hold a `{to}`"),
                 )
-                .fix(
-                    FixStatus::Likely,
-                    format!("Use `{to}.parse`, which gives `none` for other texts"),
-                    given.name.at_end(),
-                    ".parse",
-                );
+                .note(format!("`{to}.parse({text})` gives a `{to}?`, which is `none` for other texts"));
+                diagnostic = or_zero(diagnostic, format!("{to}.parse({text})"), whole, needs_value);
             }
             (Ty::Optional(_), _) => {
                 diagnostic = Diagnostic::error(
@@ -1007,4 +1000,15 @@ pub(super) fn after(before: Vec<mosaic_ir::Stmt>, value: Expr) -> Expr {
         ExprKind::Block(before, Some(Box::new(value)))
     };
     Expr::new(kind, ty, span)
+}
+
+/// The fix for a conversion that can fail: `new`, whose value can be `none`.
+fn or_zero(diagnostic: Diagnostic, new: String, whole: Span, needs_value: bool) -> Diagnostic {
+    if needs_value {
+        let title = "use 0 where there is no such number";
+        diagnostic.fix(FixStatus::Likely, title, whole, format!("{new} ?? 0"))
+    } else {
+        let title = "use `none` where there is no such number";
+        diagnostic.fix(FixStatus::Likely, title, whole, new)
+    }
 }

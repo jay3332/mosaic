@@ -81,28 +81,28 @@ impl Runtime {
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
-        let goes_on = frame.next.is_some_and(|next| next <= time);
-        if goes_on && self.frame_rounds >= ROUNDS {
+        let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
+        if self.frame_rounds >= ROUNDS && goes_on(self) {
             let message = "what the program does after a layout leads to another layout, without an end";
             self.stop(Trap::new(Code::TurnEndless, message).in_turn(|| "a frame".to_owned()));
         }
         frame
     }
 
-    /// Something happened to a window, such as a key press.
-    pub fn input(&mut self, window: u32, input: Input) {
+    /// Something happened to a window, such as a key press. False if nothing in it had a use for this.
+    pub fn input(&mut self, window: u32, input: Input) -> bool {
         self.enter();
-        self.input_now(window, input);
+        self.input_now(window, input)
     }
 
-    pub(super) fn input_now(&mut self, window: u32, input: Input) {
+    pub(super) fn input_now(&mut self, window: u32, input: Input) -> bool {
         if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } = &input {
             self.pass_time(*time);
         }
         if let Input::Resize { size, .. } = &input {
             self.window_resized(window, *size);
         }
-        self.with_host(window, |scene, host| scene.input(input, host));
+        self.with_host(window, |scene, host| scene.input(input, host))
     }
 
     /// Lends a scene and the program to something that needs both.

@@ -60,7 +60,7 @@ impl<'a> Body<'_, 'a> {
             format!("{what}, so there is nothing to wait for"),
         );
         match self.word_before(e.span, "await") {
-            Some(word) => diagnostic.fix(FixStatus::Certain, "Remove `await`", word, ""),
+            Some(word) => diagnostic.fix(FixStatus::Certain, "remove `await`", word, ""),
             None => diagnostic,
         }
     }
@@ -137,7 +137,7 @@ impl<'a> Body<'_, 'a> {
                     "`spawn` starts a task by calling an `async` function, and this isn't such a call",
                 );
                 let before = Span::new(span.file, span.start, operand.span.start);
-                self.report(diagnostic.fix(FixStatus::Certain, "Remove `spawn`", before, ""));
+                self.report(diagnostic.fix(FixStatus::Certain, "remove `spawn`", before, ""));
                 return self.error(span);
             }
         }
@@ -183,16 +183,18 @@ impl<'a> Body<'_, 'a> {
                 None => format!("`{name}` can only stand in code that can wait, such as an `async` function"),
             },
         );
-        if let Some(lambda) = self.frame().lambda {
+        if self.frame().sync_wanted {
+            diagnostic = diagnostic.note(super::lambda::ONLY_ASYNC);
+        } else if let Some(lambda) = self.frame().lambda {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                "Make the lambda `async`",
+                "make the lambda `async`",
                 lambda.at_start(),
                 "async ",
             );
         } else if let Some(edits) = self.make_async() {
             diagnostic =
-                diagnostic.fix_edits(FixStatus::Likely, "Make the function `async`", edits);
+                diagnostic.fix_edits(FixStatus::Likely, "make the function `async`", edits);
         }
         self.report(diagnostic);
         false

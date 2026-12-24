@@ -1,0 +1,111 @@
+//! The inputs of an `async computed`, found in the text of the program.
+
+use super::*;
+use crate::walk::Visit;
+
+/// A cell whose change starts an `async computed` again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Input {
+    /// A member of the same component.
+    Member(Id),
+    /// A cell of a service.
+    Shared(usize, Id),
+    /// The value of a context.
+    Context(usize),
+}
+
+struct Finds<'p> {
+    program: &'p Program,
+    part: usize,
+    reads: Vec<Input>,
+    writes: Vec<Input>,
+    funcs: Vec<usize>,
+}
+
+impl Finds<'_> {
+    fn read(&mut self, input: Input) {
+        if !self.reads.contains(&input) {
+            self.reads.push(input);
+        }
+    }
+
+    fn follow(&mut self, func: usize) {
+        if self.funcs.contains(&func) {
+            return;
+        }
+        self.funcs.push(func);
+        let program = self.program;
+        let declared = &program.funcs[func];
+        match &declared.body {
+            Some(Body::Expr(e)) => self.walk_expr(e),
+            Some(Body::Block(block)) => self.walk_block(block),
+            None => {}
+        }
+        // A function of a trait can be any of those that implement it.
+        if let Owner::Trait(of) = declared.owner {
+            for i in &program.impls {
+                if i.of == Bound::Trait(of) {
+                    let like = |f: &&usize| program.name(program.funcs[**f].name) == program.name(declared.name);
+                    if let Some(func) = i.funcs.iter().find(like) {
+                        self.follow(*func);
+                    }
+                }
+            }
+        }
+    }
+
+    fn member(&mut self, id: Id) {
+        for member in &self.program.parts[self.part].members {
+            if let Member::Computed(of, _, value) = member
+                && *of == id
+            {
+                self.walk_expr(value);
+                return;
+            }
+        }
+        self.read(Input::Member(id));
+    }
+}
+
+impl Visit for Finds<'_> {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            Kind::Member(id) => self.member(*id),
+            Kind::Shared(part, id) => self.read(Input::Shared(*part, *id)),
+            Kind::Consumed(part) => {
+                if let PartKind::Context(..) = self.program.parts[*part].kind {
+                    self.read(Input::Context(*part));
+                }
+            }
+            Kind::Method { on, func, .. } if matches!(on.kind, Kind::Consumed(_)) => {
+                // Functions of other services aren't looked into.
+                let _ = func;
+            }
+            Kind::Call { func, .. } | Kind::Method { func, .. } | Kind::TypeCall { func, .. } => self.follow(*func),
+            Kind::Computed(_, func) | Kind::FuncValue(func) => self.follow(*func),
+            Kind::Const(id) => {
+                if let Some(value) = self.program.constant(*id) {
+                    self.walk_expr(value);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        if let Stmt::Assign(place, ..) | Stmt::Mutate { on: place, .. } | Stmt::MutateOwn { on: place, .. } = s
+            && let Root::State(id) = place.root
+        {
+            self.writes.push(Input::Member(id));
+        }
+    }
+}
+
+/// The inputs of a call in a component.
+pub(crate) fn inputs(program: &Program, part: usize, call: &Expr) -> Vec<Input> {
+    let mut finds = Finds { program, part, reads: Vec::new(), writes: Vec::new(), funcs: Vec::new() };
+    finds.walk_expr(call);
+    let Finds { mut reads, writes, .. } = finds;
+    reads.retain(|r| !writes.contains(r));
+    reads
+}

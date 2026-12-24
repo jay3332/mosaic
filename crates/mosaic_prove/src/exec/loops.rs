@@ -23,6 +23,9 @@ use crate::math::{Range, is_false, is_true};
 use crate::scope::Scope;
 use crate::value::{List, Value};
 
+/// A question to the solver takes about as long as this many expressions, even if there is nothing to consider.
+const STEPS_OF_A_QUESTION: u64 = 250;
+
 /// A place that a round can change.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Changed {
@@ -473,7 +476,8 @@ impl Machine<'_> {
             let known = Formula::and(candidates.iter().map(|c| c.some.clone())) & repeats;
             let before = candidates.len();
             // Each question goes through all facts.
-            self.steps += (before * self.g.cx.solver.facts().len()) as u64;
+            let facts = self.g.cx.solver.facts().len() as u64;
+            self.steps += before as u64 * (STEPS_OF_A_QUESTION + 4 * facts);
             if self.steps >= self.limits.steps {
                 candidates.clear();
                 return;
@@ -481,13 +485,14 @@ impl Machine<'_> {
             let [usual, short] = self.limits.solver;
             let solver = &mut self.g.cx.solver;
             solver.set_step_limit(short.min(usual));
+            let mut undecided = 0;
             candidates.retain(|c| {
-                matches!(
-                    solver.prove(&known.clone().implies(c.after.clone())),
-                    Outcome::Unsat(_)
-                )
+                let answer = solver.prove(&known.clone().implies(c.after.clone()));
+                undecided += u64::from(matches!(answer, Outcome::Unknown(_)));
+                answer.is_unsat()
             });
-            self.g.cx.solver.set_step_limit(usual);
+            solver.set_step_limit(usual);
+            self.steps += undecided * short;
             if candidates.len() == before {
                 break;
             }

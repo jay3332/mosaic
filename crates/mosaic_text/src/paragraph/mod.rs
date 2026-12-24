@@ -14,6 +14,7 @@ pub use runs::{GlyphRun, Glyphs, PlacedGlyph};
 pub(crate) use block::{Block, Char, Scratch};
 
 use crate::{
+    few::Few,
     font::{FontDb, FontId},
     geometry::Size,
     shape::Glyph,
@@ -37,6 +38,18 @@ pub(crate) struct Look {
     /// Part of the line above and below the baseline.
     above: f32,
     below: f32,
+}
+
+impl Look {
+    const fn new(text: TextStyle) -> Self {
+        Self {
+            text,
+            font: FontId(0),
+            ready: false,
+            above: 0.0,
+            below: 0.0,
+        }
+    }
 }
 
 /// Where a span ends, and what it is painted with.
@@ -68,9 +81,9 @@ struct SpanEnd {
 pub struct Paragraph {
     style: ParagraphStyle,
     /// Styles in use. The first is that of the paragraph.
-    looks: Vec<Look>,
-    spans: Vec<SpanEnd>,
-    blocks: Vec<Block>,
+    looks: Few<Look>,
+    spans: Few<SpanEnd>,
+    blocks: Few<Block>,
     /// Fonts were looked up in this generation of the database.
     generation: Option<u32>,
     natural: Option<f32>,
@@ -86,26 +99,20 @@ pub struct Paragraph {
     whole: bool,
     truncated: bool,
     size: Size,
-    lines: Vec<Line>,
-    fragments: Vec<Fragment>,
+    lines: Few<Line>,
+    fragments: Few<Fragment>,
     /// Glyphs that only exist because of where lines were broken.
     extra: Vec<Glyph>,
 }
 
 impl Default for Paragraph {
     fn default() -> Self {
-        Self::new(&[], ParagraphStyle::default())
-    }
-}
-
-impl Paragraph {
-    /// Creates a paragraph from pieces of text.
-    pub fn new(spans: &[Span<'_>], style: ParagraphStyle) -> Self {
-        let mut out = Self {
+        let style = ParagraphStyle::default();
+        Self {
             style,
-            looks: Vec::new(),
-            spans: Vec::with_capacity(spans.len()),
-            blocks: Vec::new(),
+            looks: Few::One(Look::new(style.text)),
+            spans: Few::None,
+            blocks: Few::One(Block::default()),
             generation: None,
             natural: None,
             least: None,
@@ -115,10 +122,17 @@ impl Paragraph {
             whole: false,
             truncated: false,
             size: Size::default(),
-            lines: Vec::new(),
-            fragments: Vec::new(),
+            lines: Few::None,
+            fragments: Few::None,
             extra: Vec::new(),
-        };
+        }
+    }
+}
+
+impl Paragraph {
+    /// Creates a paragraph from pieces of text.
+    pub fn new(spans: &[Span<'_>], style: ParagraphStyle) -> Self {
+        let mut out = Self::default();
         out.update(spans, style);
         out
     }
@@ -169,14 +183,7 @@ impl Paragraph {
             .iter()
             .position(|l| l.text == text)
             .unwrap_or_else(|| {
-                let font = FontId(0);
-                self.looks.push(Look {
-                    text,
-                    font,
-                    ready: false,
-                    above: 0.0,
-                    below: 0.0,
-                });
+                self.looks.push(Look::new(text));
                 self.looks.len() - 1
             });
         // More styles than a paragraph can have; what is left looks like the paragraph.
@@ -190,8 +197,20 @@ impl Paragraph {
         let mut block = Block::default();
         for span in spans {
             let style = self.look(span.style.cleaned());
-            block.chars.reserve(span.text.len());
-            let mut chars = span.text.chars().peekable();
+            let text = span.text;
+            block.chars.reserve(text.len());
+            // Without a short way out, because the compiler looks at many bytes at once then.
+            let simple = |ok, b: u8| ok & b.is_ascii() & !matches!(b, 0x0A..=0x0D);
+            let mut chars = if text.bytes().fold(true, simple) {
+                let chars = text.bytes().map(|b| Char::new(char::from(b)));
+                block.chars.extend(chars);
+                at += text.len() as u32;
+                ""
+            } else {
+                text
+            }
+            .chars()
+            .peekable();
             while let Some(c) = chars.next() {
                 at += 1;
                 if !Char::new(c).is_newline() {
@@ -222,7 +241,7 @@ impl Paragraph {
     }
 
     /// Takes over the glyphs of blocks at the start and at the end that are the same as before.
-    fn reuse(&mut self, mut old: Vec<Block>) {
+    fn reuse(&mut self, mut old: Few<Block>) {
         fn take(new: &mut Block, old: &mut Block) -> bool {
             let same = new.same(old);
             if same {
@@ -271,11 +290,15 @@ impl Paragraph {
             let free = look.text.line - metrics.ascent - metrics.descent;
             look.above = metrics.ascent + free / 2.0;
             look.below = look.text.line - look.above;
+            if let Some(cells) = db.as_cells() {
+                look.above = cells.height * 0.75;
+                look.below = cells.height * 0.25;
+                self.tab = cells.width * 8.0;
+                continue;
+            }
             if n == 0 {
-                self.tab = 8.0
-                    * font
-                        .glyph(' ')
-                        .map_or(size * 0.25, |g| font.advance(g, size));
+                // Found out when there is a tab.
+                self.tab = 0.0;
             }
         }
     }
@@ -290,7 +313,18 @@ impl Paragraph {
 
     fn shape(&mut self, db: &mut FontDb, block: usize) {
         if self.blocks[block].shaped.is_none() {
-            self.blocks[block].shape(db, &self.looks, self.style.direction, wraps(&self.style));
+            let tabs = self.blocks[block].shape(
+                db,
+                &self.looks,
+                self.style.direction,
+                wraps(&self.style),
+            );
+            if tabs && self.tab == 0.0 {
+                let look = &self.looks[0];
+                let (font, size) = (db.font(look.font), look.text.size);
+                let space = font.glyph(' ');
+                self.tab = 8.0 * space.map_or(size * 0.25, |g| font.advance(g, size));
+            }
         }
     }
 
@@ -423,7 +457,7 @@ impl Paragraph {
         static EMPTY: Shaped = Shaped {
             base: 0,
             mixed: false,
-            runs: Vec::new(),
+            runs: Few::None,
             glyphs: Vec::new(),
             segments: Vec::new(),
         };
@@ -459,7 +493,7 @@ fn max_lines(style: &ParagraphStyle) -> u32 {
 }
 
 /// Characters with their clusters marked, as shaping gets them.
-#[cfg(all(test, feature = "shaping"))]
+#[cfg(test)]
 pub(crate) fn chars_for_tests(text: &str) -> Vec<Char> {
     let mut block = Block {
         chars: text.chars().map(Char::new).collect(),

@@ -63,7 +63,7 @@ impl Props {
     pub(crate) const fn word(self) -> u8 {
         (self.bits >> 12 & 31) as u8
     }
-    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
+    #[cfg_attr(not(feature = "bidi"), allow(dead_code))]
     pub(crate) const fn bidi(self) -> u8 {
         (self.bits >> 17 & 31) as u8
     }
@@ -147,6 +147,10 @@ impl Script {
     /// Takes the script of what it is attached to, such as accents.
     pub const INHERITED: Self = Self(2);
 
+    /// `Latn`
+    pub(crate) fn latin() -> Self {
+        Props::of('a').script()
+    }
     /// The ISO 15924 code, such as `Latn`.
     pub fn tag(self) -> [u8; 4] {
         SCRIPT_TAGS[self.0 as usize]

@@ -1,0 +1,31 @@
+//! Paints with a graphics processor what `mosaic_paint` paints without one.
+//!
+//! [`Renderer::paint`] gives a [`Canvas`], which is a [`Painter`](mosaic_paint::Painter) like that of the software
+//! renderer. It only writes down what to paint. [`Renderer::finish`] then sends that to a [`Device`] in as few pieces as
+//! possible: nearly everything is an instance of one rectangle, with a shader that computes shapes, gradients, clips and
+//! shadows, so a usual window takes one or two draw calls.
+//!
+//! The software renderer defines what is right. The pictures of this one differ from it only in the last bits and along
+//! edges.
+
+mod atlas;
+mod blur;
+mod canvas;
+mod damage;
+pub mod device;
+mod gl;
+mod map;
+#[cfg(not(target_arch = "wasm32"))]
+mod names;
+mod record;
+mod renderer;
+mod sheet;
+mod tiles;
+pub mod window;
+
+pub use canvas::Canvas;
+pub use device::{Device, Info, Load, Target};
+pub use gl::Gl;
+pub use mosaic_paint;
+pub use renderer::{Renderer, Stats};
+pub use window::{Gpu, Lost, Window};

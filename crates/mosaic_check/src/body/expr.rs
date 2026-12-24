@@ -1,12 +1,14 @@
 //! Expressions, except for those with a file of their own.
 
+use mosaic_base::diagnostic::Label;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 
-use super::infer::is_flexible;
+use super::infer::{is_flexible, is_int_arithmetic};
 use super::{Body, Part, Want};
 use crate::decl::Structural;
+use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
     /// An expression whose value is used. `want` is the type that its place expects; the result can still have another
@@ -29,6 +31,10 @@ impl<'a> Body<'_, 'a> {
                 if let ast::ExprKind::If(i) = &inner.kind
                     && i.or_else.is_none()
                 {
+                    // Its value was dropped only because of this.
+                    self.c
+                        .diagnostics
+                        .retain(|d| d.code != "statement.unused" || !is_inside(d.span, e.span));
                     self.report(
                         Diagnostic::error(
                             "type.missing_else",
@@ -58,7 +64,7 @@ impl<'a> Body<'_, 'a> {
                 if self.can_wait() {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
-                        format!("Wait for its result, a `{shown}`"),
+                        format!("wait for its result, a `{shown}`"),
                         e.span.at_start(),
                         "await ",
                     );
@@ -94,6 +100,9 @@ impl<'a> Body<'_, 'a> {
     /// Any expression. The result can have the type `void`, or that of a task where [`Body::task_ok`] says so.
     pub(super) fn expr(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
         let passing = self.passing.take();
+        // Something around it was reported, so nobody needs to hear that its type isn't known.
+        let outer_quiet = self.quiet_implied;
+        self.quiet_implied |= want == Some(TypeTable::ERROR);
         let want = want.filter(|w| *w != TypeTable::ERROR);
         let implied = std::mem::replace(&mut self.implied, want);
         let value = match &e.kind {
@@ -112,6 +121,7 @@ impl<'a> Body<'_, 'a> {
         };
         self.passing = None;
         self.implied = implied;
+        self.quiet_implied = outer_quiet;
         self.c.index.types.push((e.span, value.ty));
         value
     }
@@ -396,7 +406,9 @@ impl<'a> Body<'_, 'a> {
         };
         let item = item.filter(|i| !self.c.is_open(*i));
         if let Some(item) = item {
+            let reported = self.c.diagnostics.len();
             let values = items.iter().map(|i| self.check(i, item)).collect();
+            self.merge_same(reported, items);
             let ty = if is_set { self.c.ty(Ty::Set(item)) } else { self.c.list(item) };
             return Expr::new(ExprKind::List(values), ty, span);
         }
@@ -424,6 +436,37 @@ impl<'a> Body<'_, 'a> {
         }
         let ty = if is_set { self.c.ty(Ty::Set(item)) } else { self.c.list(item) };
         Expr::new(ExprKind::List(values), ty, span)
+    }
+
+    /// Makes one diagnostic of those that say the same about several items, after the first `reported`.
+    fn merge_same(&mut self, reported: usize, items: &[ast::Expr]) {
+        if self.c.diagnostics.len() < reported + 2 {
+            return;
+        }
+        let new = self.c.diagnostics.split_off(reported);
+        let mut merged: Vec<Diagnostic> = Vec::with_capacity(new.len());
+        for mut d in new {
+            let is_item = items.iter().any(|i| i.span == d.span);
+            let same = merged.iter_mut().find(|m| {
+                let (a, b) = (m.fixes.first(), d.fixes.first());
+                is_item
+                    && (m.code, &m.message) == (d.code, &d.message)
+                    && items.iter().any(|i| i.span == m.span)
+                    && a.map(|f| (f.status, &f.title)) == b.map(|f| (f.status, &f.title))
+            });
+            match same {
+                Some(first) => {
+                    let label = "here too".to_owned();
+                    first.labels.push(Label { span: d.span, message: label });
+                    first.fixes.truncate(1);
+                    if let (Some(fix), Some(more)) = (first.fixes.first_mut(), d.fixes.first_mut()) {
+                        fix.edits.append(&mut more.edits);
+                    }
+                }
+                None => merged.push(d),
+            }
+        }
+        self.c.diagnostics.append(&mut merged);
     }
 
     fn map(&mut self, entries: &'a [(ast::Expr, ast::Expr)], span: Span, want: Want) -> Expr {
@@ -581,6 +624,17 @@ impl<'a> Body<'_, 'a> {
         result.unwrap_or(TypeTable::NEVER)
     }
 
+    /// Whether a number literal can become a value of a type, or the literal decides the type.
+    pub(super) fn takes_numbers(&mut self, ty: TyId) -> bool {
+        let below = self.c.below_optionals(ty);
+        let base = self.c.underlying(below);
+        let kind = self.c.kind(base);
+        matches!(
+            kind,
+            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Error | Ty::Never | Ty::Infer(_)
+        )
+    }
+
     /// The type that values of two types have in common.
     pub(super) fn join_two(&mut self, a: TyId, b: TyId) -> Option<TyId> {
         if a == b {
@@ -623,6 +677,20 @@ impl<'a> Body<'_, 'a> {
             found.push(Some(expr));
         }
         let mut ty = self.join(&parts);
+        if !self.takes_numbers(ty) && values.iter().any(|v| is_int_arithmetic(v)) {
+            let all: Vec<Part> = values
+                .iter()
+                .zip(&found)
+                .filter_map(|(value, found)| {
+                    let ty = match found {
+                        Some(expr) => expr.ty,
+                        None => is_int_arithmetic(value).then_some(TypeTable::INT)?,
+                    };
+                    Some(Part { ty, span: value.span })
+                })
+                .collect();
+            ty = self.join(&all);
+        }
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
             // Only flexible ones: the first that has a type by itself decides.
             let own = values

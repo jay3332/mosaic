@@ -1,0 +1,346 @@
+Which types there are, what fits where, and how to get from one to another.
+
+## a value of another type
+func f() -> int = "a"
+>> type.mismatch 1:19 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## a number in place of a text
+func f(n: int) -> string = n
+>> type.mismatch 1:28 `n`: this is an `int`, and a `string` is expected
+>>   fix (certain): put it into a text: 1:28 `n` -> `"$n"`
+
+## a float in place of an int
+func f(x: float) -> int = x
+>> type.mismatch 1:27 `x`: this is a `float`, and an `int` is expected
+>>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
+>>   fix (likely): round to the nearest whole number: 1:27 `x` -> `x.round()`
+
+## an int in place of a float adapts only when it is a literal
+func a() -> float = 1
+func b(n: int) -> float = n
+
+## int to int64 is implicit, and back is not
+func a(n: int) -> int64 = n
+func b(n: int64) -> int = n
+>> type.mismatch 2:27 `n`: this is an `int64`, and an `int` is expected
+>>   note: `int.from(n)` gives an `int?`, which is `none` for a number that doesn't fit
+
+## uint8 widens
+func a(n: uint8) -> int = n
+func b(n: uint8) -> uint16 = n
+func c(n: uint16) -> int = n
+func d(n: uint32) -> int64 = n
+func e(n: int8) -> int16 = n
+
+## uint32 doesn't fit in int
+func a(n: uint32) -> int = n
+>> type.mismatch 1:28 `n`: this is a `uint32`, and an `int` is expected
+>>   note: `int.from(n)` gives an `int?`, which is `none` for a number that doesn't fit
+
+## int8 doesn't fit in uint8
+func a(n: int8) -> uint8 = n
+>> type.mismatch 1:28 `n`: this is an `int8`, and a `uint8` is expected
+>>   note: `uint8.from(n)` gives a `uint8?`, which is `none` for a number that doesn't fit
+
+## float32 to float
+func a(x: float32) -> float = x
+func b(x: float) -> float32 = x
+>> type.mismatch 2:31 `x`: this is a `float`, and a `float32` is expected
+
+## literals out of range
+const a = 9_000_000_000
+const b: uint8 = 256
+const c: uint8 = -1
+const d: int8 = -128
+const e: int8 = 128
+const f: int64 = 9_000_000_000
+const g: uint64 = 18_446_744_073_709_551_615
+const h: int = -2_147_483_648
+const i: int = 2_147_483_648
+>> number.range 1:11 `9_000_000_000`: `9_000_000_000` doesn't fit in `int`, which goes from -2147483648 to 2147483647
+>>   note: `int64` holds larger numbers: `let n: int64 = …`
+>> number.range 2:18 `256`: `256` doesn't fit in `uint8`, which goes from 0 to 255
+>> number.range 3:18 `-1`: `-1` doesn't fit in `uint8`, which goes from 0 to 255
+>> number.range 5:17 `128`: `128` doesn't fit in `int8`, which goes from -128 to 127
+>> number.range 9:16 `2_147_483_648`: `2_147_483_648` doesn't fit in `int`, which goes from -2147483648 to 2147483647
+>>   note: `int64` holds larger numbers: `let n: int64 = …`
+
+## a literal with a fraction isn't an int
+const a: int = 1.5
+const b: int = 2.0
+>> type.mismatch 1:16 `1.5`: this is a `float`, and an `int` is expected
+>>   note: an `int` has no fraction
+>> type.mismatch 2:16 `2.0`: this is a `float`, and an `int` is expected
+>>   fix (certain): write it without a fraction: 2:16 `2.0` -> `2`
+
+## units
+const a: px = 12px
+const b: Duration = 2s
+const c: Duration = 300ms
+const d: Ratio = 40%
+const e: deg = 90deg
+const f: ByteSize = 2mb
+const g: fr = 1fr
+
+## a number without its unit
+const a: px = 12
+const b: Duration = 300
+>> type.mismatch 1:15 `12`: this is an `int`, and a `px` is expected
+>>   fix (certain): give it the unit `px`: 1:17 `` -> `px`
+>> type.mismatch 2:21 `300`: this is an `int`, and a `Duration` is expected
+>>   fix (likely): give it the unit `ms`: 2:24 `` -> `ms`
+
+## the unit of something else
+const a: px = 2s
+>> type.mismatch 1:15 `2s`: this is a `Duration`, and a `px` is expected
+
+## a variable without its unit
+func f(n: int) -> px = n
+func g(x: float) -> px = x
+>> type.mismatch 1:24 `n`: this is an `int`, and a `px` is expected
+>>   fix (certain): make it a `px`: 1:24 `n` -> `px(n)`
+>> type.mismatch 2:26 `x`: this is a `float`, and a `px` is expected
+>>   fix (certain): make it a `px`: 2:26 `x` -> `px(x)`
+
+## a dimension in place of a number
+func f(w: px) -> float = w
+func g(w: px) -> int = w
+>> type.mismatch 1:26 `w`: this is a `px`, and a `float` is expected
+>>   fix (likely): divide by `1px`: 1:26 `w` -> `w / 1px`
+>> type.mismatch 2:24 `w`: this is a `px`, and an `int` is expected
+>>   fix (likely): divide by `1px`, and round: 2:24 `w` -> `(w / 1px).round()`
+
+## conversions by type name
+func a(n: int) -> float = float(n)
+func b(n: int) -> int64 = int64(n)
+func c(n: int) -> px = px(n)
+func d(x: float) -> px = px(x)
+func e(n: uint8) -> int = int(n)
+func f(x: float32) -> float = float(x)
+func g(n: int64) -> float = n.to_float()
+
+## conversions that lose something
+func a(x: float) -> int = int(x)
+func b(n: int64) -> int = int(n)
+func c(n: int) -> uint8 = uint8(n)
+func d(n: int64) -> float = float(n)
+>> type.conversion 1:27 `int`: a `float` can't always become an `int` without losing something
+>>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
+>>   fix (likely): round to the nearest whole number: 1:27 `int(x)` -> `x.round()`
+>> type.conversion 2:27 `int`: an `int64` can't always become an `int` without losing something
+>>   note: `int.from(n)` gives an `int?`, which is `none` for a value that doesn't fit
+>>   fix (likely): use `int.from`, and 0 where it gives `none`: 2:27 `int(n)` -> `int.from(n) ?? 0`
+>> type.conversion 3:27 `uint8`: an `int` can't always become a `uint8` without losing something
+>>   note: `uint8.from(n)` gives a `uint8?`, which is `none` for a value that doesn't fit
+>>   fix (likely): use `uint8.from`, and 0 where it gives `none`: 3:27 `uint8(n)` -> `uint8.from(n) ?? 0`
+>> type.conversion 4:29 `float`: an `int64` can't always become a `float` without losing something
+>>   fix (likely): take the nearest `float`: 4:29 `float(n)` -> `n.to_float()`
+
+## the functions that a lossy conversion needs
+func a(x: float) -> int = x.round()
+func b(n: int64) -> int = n.to_int() ?? 0
+func c(n: int) -> uint8 = uint8.from(n) ?? 0
+func d(x: float) -> int? = int.from(x)
+
+## a type called with too much
+func a(n: int) -> float = float(n, 2)
+func b() -> float = float()
+>> call.arguments 1:32 `(n, 2)`: `float` takes one value
+>> call.arguments 2:26 `()`: `float` takes one value
+
+## a type called with a text
+func a(s: string) -> int = int(s)
+func b(s: string) -> float = float(s)
+>> type.conversion 1:28 `int`: a text doesn't always hold an `int`
+>>   note: `int.parse(s)` gives an `int?`, which is `none` for other texts
+>>   fix (likely): use `int.parse`, and 0 where it gives `none`: 1:28 `int(s)` -> `int.parse(s) ?? 0`
+>> type.conversion 2:30 `float`: a text doesn't always hold a `float`
+>>   note: `float.parse(s)` gives a `float?`, which is `none` for other texts
+>>   fix (likely): use `float.parse`, and 0 where it gives `none`: 2:30 `float(s)` -> `float.parse(s) ?? 0`
+
+## optional
+func a(n: int) -> int? = n
+func b() -> int? = none
+func c(n: int?) -> int = n
+func d() -> int = none
+>> type.optional 3:26 `n`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.mismatch 4:19 `none`: an `int` is always there, so it can't be `none`
+>>   note: `int?` is the type of an `int` or `none`
+
+## optional of optional
+func a(n: int) -> int?? = n
+func b(n: int?) -> int?? = n
+
+## none without a type
+func f() {
+  let x = none
+  print("${x == none}")
+}
+>> type.unknown 2:11 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+
+## empty list without a type
+func f() {
+  let x = []
+  print("${x.count}")
+}
+>> type.unknown 2:11 `[]`: nothing here says which type the items of `[]` has
+>>   note: write the type where the value goes, as in `let names: List<string> = []`
+
+## lists
+const a: List<float> = [1, 2.5]
+const b: List<int> = [1, 2.5]
+const c = [1, 2.5]
+const d = [1, "a"]
+>> type.mismatch 2:26 `2.5`: this is a `float`, and an `int` is expected
+>>   note: an `int` has no fraction
+>> type.no_join 4:15 `"a"`: this is a `string`, and the values before it are an `int`
+>>   4:12 `1`: an `int`
+>>   note: if both fit one type, write that type where the value goes
+
+## list of optionals
+const a: List<int?> = [1, none]
+const b = [1, none]
+
+## maps
+const a: Map<string, int> = ["a": 1, "b": 2]
+const b: Map<string, int> = [:]
+const c = ["a": 1, "b": 2]
+const d = [:]
+>> type.unknown 4:11 `[:]`: nothing here says which type the entries of `[:]` has
+>>   note: write the type where the value goes, as in `let ages: Map<string, int> = [:]`
+
+## the same key twice
+const a = ["a": 1, "b": 2, "a": 3]
+>> warning map.duplicate_key 1:28 `"a"`: the key `"a"` is given twice, and only this value counts
+>>   1:12 `"a"`: the first time here
+
+## keys must be hashable
+struct Point2 { x: int, y: int }
+const a = [Point2(1, 2): 1]
+func f(m: Map<(int) -> int, int>) -> int = m.count
+>> generic.missing 3:15 `(int) -> int`: `(int) -> int` can't be hashed, so the keys of a map can't have this type
+>> type.unknown_member 3:46 `count`: `Map<(int) -> int, int>` has no member `count`
+>>   note: it needs `(int) -> int` to have the trait `Hashable`
+
+## sets
+const a: Set<int> = [1, 2, 2]
+const b: Set<int> = []
+func has(s: Set<string>) -> bool = s.contains("a") && "b" in s
+
+## tuples
+const a: (int, string) = (1, "a")
+const b: (int, string) = (1, 2)
+const c: (int, string) = (1, "a", 2)
+const d = a.0
+const e = a.2
+const f: (float, float) = (1, 2)
+>> type.mismatch 2:30 `2`: this is an `int`, and a `string` is expected
+>>   fix (certain): make it a text: 2:30 `2` -> `"2"`
+>> type.mismatch 3:26 `(1, "a", 2)`: this is a `(int, string, int)`, and a `(int, string)` is expected
+>> type.tuple_index 5:13 `2`: `(int, string)` has no part `.2`
+>>   note: parts are counted from 0, so the last one is `.1`
+
+## tuples aren't converted as a whole, only their written parts
+func f(p: (int, int)) -> (float, float) = p
+>> type.mismatch 1:43 `p`: this is a `(int, int)`, and a `(float, float)` is expected
+
+## void has no values
+func f() -> void { }
+func g() {
+  let x = f()
+  print("${x}")
+}
+func h(x: void) { }
+func i(xs: List<void>) { }
+>> type.void 3:11 `f()`: `f` doesn't give a value
+>> type.void 6:8 `x`: `void` has no values, so a parameter can't have it
+>> type.void 7:17 `void`: `void` has no values, so it can't be part of a collection
+
+## type arguments
+func a(xs: List) { }
+func b(xs: List<int, int>) { }
+func c(x: int<string>) { }
+func d(x: Map<string>) { }
+>> type.arguments 1:12 `List`: `List` needs 1 type in `< >`, as in `List<int>`
+>> type.arguments 2:12 `List<int, int>`: `List` has 1 type parameter, and is given 2
+>> type.arguments 3:11 `int<string>`: `int` has no type parameters
+>>   fix (likely): remove the types in `< >`: 3:14 `<string>` -> ``
+>> type.arguments 4:11 `Map<string>`: `Map` has 2 type parameters, and is given 1
+
+## a trait is not a type
+func f(x: Comparable) { }
+>> type.not_a_type 1:11 `Comparable`: `Comparable` is a trait, not a type
+>>   note: to take every type that has the trait, use a type parameter: `func f<T: Comparable>(value: T)`
+
+## a misspelled type
+func f(x: strin) { }
+func g(x: Lst<int>) { }
+>> name.unknown 1:11 `strin`: there is no type `strin` here
+>>   fix (likely): use `string`: 1:11 `strin` -> `string`
+>> name.unknown 2:11 `Lst`: there is no type `Lst` here
+>>   fix (likely): use `List`: 2:11 `Lst` -> `List`
+
+## a type from another language
+func a(x: str) { }
+func b(x: Boolean) { }
+func c(x: number) { }
+func d(x: Array<int>) { }
+func e(x: double) { }
+>> name.unknown 1:11 `str`: there is no type `str` here
+>>   fix (certain): use `string`: 1:11 `str` -> `string`
+>> name.unknown 2:11 `Boolean`: there is no type `Boolean` here
+>>   fix (certain): use `bool`: 2:11 `Boolean` -> `bool`
+>> name.unknown 3:11 `number`: there is no type `number` here
+>>   note: A number is an `int`, or a `float` if it has a fraction.
+>> name.unknown 4:11 `Array`: there is no type `Array` here
+>>   fix (certain): use `List`: 4:11 `Array` -> `List`
+>> name.unknown 5:11 `double`: there is no type `double` here
+>>   fix (certain): use `float`: 5:11 `double` -> `float`
+
+## alias
+type Name = string
+type Pair<T> = (T, T)
+
+## alias in a circle
+type A = B
+type B = List<A>
+>> type.alias_cycle 1:6 `A`: `A` stands for itself
+>>   note: follow what it is defined by: it leads back here
+
+## structs that need themselves
+struct A { next: A }
+struct B { c: C }
+struct C { b: (B, int) }
+struct D { next: D?, all: List<D> }
+>> type.infinite 1:8 `A`: every `A` would contain another one, without end
+>>   1:18 `A`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 1:19 `` -> `?`
+>> type.infinite 2:8 `B`: every `B` would contain another one, through `C` and `(B, int)`
+>>   2:15 `C`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 2:16 `` -> `?`
+
+## enums that need themselves
+enum A { case more(A) }
+enum B { case more(B)  case done }
+>> type.infinite 1:6 `A`: every `A` would contain another one, without end
+>>   1:20 `A`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 1:21 `` -> `?`
+
+## json value
+func f(text: string) -> int {
+  let value: Result<List<int>, JsonError> = json.decode(text)
+  return match value {
+    case ok(items) => items.count
+    case error(_) => 0
+  }
+}
+
+## never fits everywhere
+func f(x: int?) -> int = x ?? panic("no")
+func g(x: int) -> string = if x > 0 { "a" } else { panic("no") }

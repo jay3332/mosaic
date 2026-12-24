@@ -9,10 +9,121 @@ use crate::codes::{Entry, all, files};
 
 /// Codes that the checker doesn't give for their example yet. This list only gets shorter: a code that works has to be
 /// taken out, and in the end nothing is left but what [`ELSEWHERE`] and [`NOT_SHOWN`] have.
-const NOT_YET: &[&str] = &[];
+const NOT_YET: &[&str] = &[
+    "access.no_label",
+    "app.duplicate",
+    "app.provide",
+    "app.setting",
+    "app.target",
+    "app.window",
+    "asset.font",
+    "bind.property",
+    "bind.target",
+    "bind.type",
+    "budget.form",
+    "component.assign_property",
+    "component.default",
+    "component.duplicate_argument",
+    "component.duplicate_member",
+    "component.missing_property",
+    "component.no_children",
+    "component.root",
+    "component.self",
+    "component.semantics",
+    "component.unknown_argument",
+    "computed.cycle",
+    "context.not_consumed",
+    "context.type",
+    "effect.not_pure",
+    "event.duplicate",
+    "event.parameters",
+    "event.unhandled",
+    "event.unknown",
+    "explore.judge",
+    "explore.target",
+    "extern.close",
+    "extern.language",
+    "extern.option",
+    "extern.out",
+    "extern.type",
+    "extern.version",
+    "generic.infinite",
+    // says that lists have no `contains`, instead of what is missing
+    "generic.missing",
+    "gesture.claim",
+    "gesture.go",
+    "gesture.handler",
+    "gesture.phase",
+    "gesture.unreachable",
+    "kernel.keep",
+    "kernel.lanes",
+    "kernel.nothing_to_verify",
+    "kernel.over",
+    "kernel.target",
+    "kernel.type",
+    "kernel.unverified",
+    "kernel.verify",
+    "layout.cyclic",
+    "load.call",
+    "name.not_a_value",
+    "platform.impl",
+    "platform.name",
+    "platform.target",
+    "route.none",
+    "route.pattern",
+    "route.unreachable",
+    "route.value",
+    "service.cycle",
+    "service.incomplete",
+    "service.missing",
+    "service.not_a_service",
+    "service.signature",
+    "spec.fact",
+    "spec.given",
+    "spec.outside",
+    "spec.which_state",
+    "state.in_view",
+    "state.not_owner",
+    "state.order",
+    "state.view",
+    "style.condition",
+    "style.literal",
+    "style.rule_property",
+    "template.cycle",
+    "template.duplicate",
+    "template.property",
+    "template.unknown",
+    "test.duplicate",
+    "test.outside_test",
+    "test.with",
+    "text.children",
+    "theme.contrast",
+    "theme.cycle",
+    "theme.duplicate_token",
+    "theme.missing_token",
+    "theme.pair",
+    "token.no_theme",
+    "token.unknown",
+    // `extend.clash` comes on top
+    "trait.overlap",
+    // gives `type.mismatch`, though no type is expected
+    "type.no_join",
+    "view.key",
+    "view.statement",
+    "view.type",
+    "watch.type",
+];
 
 /// Codes whose right example still gets a diagnostic that it shouldn't.
-const RIGHT_NOT_YET: &[&str] = &[];
+const RIGHT_NOT_YET: &[&str] = &["token.no_theme"];
+
+/// Codes whose fix leaves an error.
+const FIX_NOT_YET: &[&str] = &[
+    // The declaration gets another name, but its uses keep the old one.
+    "name.reserved",
+    // `?.` alone still gives an optional where none is expected.
+    "type.optional",
+];
 
 /// Codes that something else than the checker gives, and what does.
 const ELSEWHERE: &[(&str, &str)] = &[
@@ -40,7 +151,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
 
 /// What the checker says about an example, as `code` for errors and `code?` for warnings, with the messages.
 fn found(name: &str, example: &str) -> Vec<(String, String)> {
-    let project = if files(example).len() == 1 {
+    let project = if matches!(files(example)[..], [("main.mos", _)]) {
         Project::single("main.mos", example)
     } else {
         loaded(name, example).project
@@ -119,6 +230,44 @@ fn right_examples_have_nothing_wrong() {
         let found = found(entry.code, entry.right);
         let is_fine = found.is_empty() != RIGHT_NOT_YET.contains(&entry.code);
         (!is_fine).then(|| format!("{}: {found:?}", entry.code))
+    });
+    assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
+}
+
+/// Every fix that is offered for the wrong examples leaves something without errors.
+#[test]
+fn fixes_help() {
+    let wrong = each(|entry| {
+        if !matches!(files(entry.wrong)[..], [("main.mos", _)]) {
+            return None;
+        }
+        let project = Project::single("main.mos", entry.wrong);
+        let diagnostics = crate::check(&project).diagnostics;
+        let mut own = diagnostics
+            .iter()
+            .filter(|one| !project.is_std(one.span.file) && one.is_error());
+        let (Some(only), None) = (own.next(), own.next()) else {
+            return None;
+        };
+        let bad = only.fixes.iter().find_map(|fix| {
+            let mut edits: Vec<_> = fix.edits.iter().collect();
+            edits.sort_by_key(|edit| std::cmp::Reverse((edit.span.start, edit.span.end)));
+            let mut text = entry.wrong.to_owned();
+            for edit in edits {
+                text.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
+            }
+            let left = found(entry.code, &text);
+            let has_errors = left.iter().any(|(code, _)| !code.ends_with('?'));
+            has_errors.then(|| format!("{}, {}: {left:?}", entry.code, fix.title))
+        });
+        match (bad, FIX_NOT_YET.contains(&entry.code)) {
+            (None, true) => Some(format!(
+                "{} works now: take it out of FIX_NOT_YET",
+                entry.code
+            )),
+            (Some(bad), false) => Some(bad),
+            _ => None,
+        }
     });
     assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
 }

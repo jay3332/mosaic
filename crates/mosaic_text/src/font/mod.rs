@@ -145,6 +145,8 @@ pub struct Font {
     ascii: u128,
     has_color: bool,
     has_bitmaps: bool,
+    /// It stands for the font of a terminal: every character is its own glyph.
+    is_terminal: bool,
 }
 
 fn axis(tag: &[u8; 4]) -> Tag {
@@ -236,7 +238,17 @@ impl Font {
             ascii,
             has_color,
             has_bitmaps,
+            is_terminal: false,
             model: Some(model),
+        }
+    }
+
+    /// Stands for the font of a terminal.
+    pub(crate) fn terminal() -> Self {
+        Self {
+            ascii: u128::MAX,
+            is_terminal: true,
+            ..Self::none()
         }
     }
 
@@ -262,6 +274,7 @@ impl Font {
             ascii: 0,
             has_color: false,
             has_bitmaps: false,
+            is_terminal: false,
         }
     }
 
@@ -290,6 +303,10 @@ impl Font {
 
     /// The glyph for a character, before any shaping.
     pub fn glyph(&self, c: char) -> Option<u32> {
+        if self.is_terminal {
+            // Not every terminal has the hyphen that isn't the ASCII one.
+            return (c != '\u{2010}').then_some(c as u32);
+        }
         let glyph = self.model.as_ref()?.charmap().map_unicode(c)?;
         (glyph != GlyphId::NOTDEF).then_some(glyph.to_u32())
     }
@@ -301,6 +318,12 @@ impl Font {
         } else {
             self.glyph(c).is_some()
         }
+    }
+
+    /// It has glyphs for all printable ASCII characters.
+    pub(crate) const fn has_ascii(&self) -> bool {
+        const ALL: u128 = u128::MAX >> 33;
+        self.ascii >> 32 & ALL == ALL
     }
 
     /// Width of a glyph at a size, before kerning.

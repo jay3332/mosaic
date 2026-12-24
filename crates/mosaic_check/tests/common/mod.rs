@@ -1,0 +1,88 @@
+//! What several tests need.
+
+#![allow(dead_code)]
+
+use mosaic_base::Fix;
+use mosaic_check::{Checked, Project, check, codes};
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::validate::{Stage, validate};
+use mosaic_ir::{Program, print};
+
+/// A project from a text, which can have several files.
+pub fn project(text: &str) -> Project {
+    let mut project = Project::new();
+    let package = project.add_package("example", "example/");
+    for (path, text) in codes::files(text) {
+        project.add_file(package, path, text);
+    }
+    project
+}
+
+/// Checks a project, and that nothing is said about the library.
+pub fn check_all(project: &Project) -> Checked {
+    let checked = check(project);
+    let in_library = |span: mosaic_base::Span| project.is_std(span.file);
+    if let Some(d) = checked.diagnostics.iter().find(|d| in_library(d.span)) {
+        let shown = mosaic_base::render::text(project.sources(), d, false);
+        panic!("the library has a mistake: {shown}");
+    }
+    checked
+}
+
+/// What is wrong with the code for a program without errors, before and after the next steps.
+pub fn sound(program: Program) -> Vec<String> {
+    let problems = validate(&program, Stage::Checked);
+    if !problems.is_empty() {
+        return named("after checking", problems, &program);
+    }
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = match mono_with(program, &options) {
+        Ok(program) => program,
+        Err(error) => return vec![format!("mono: {}", error.message)],
+    };
+    let problems = validate(&program, Stage::Mono);
+    if !problems.is_empty() {
+        return named("after mono", problems, &program);
+    }
+    let program = opt(program, &OptOptions::default());
+    let problems = validate(&program, Stage::Mono);
+    named("after opt", problems, &program)
+}
+
+fn named(when: &str, problems: Vec<String>, program: &Program) -> Vec<String> {
+    let text = print::program(program);
+    let shown = |problem: String| {
+        // The function that it is about, if it names one.
+        let mut words = problem.split(['`', ' ', ':', ',']);
+        let func = words.find(|w| w.contains('#') && text.contains(*w));
+        let code = func.and_then(|f| {
+            let at = text.find(&format!("fn {f}"))?;
+            let end = text[at..].find("\nfn ").map_or(text.len(), |e| at + e);
+            Some(text[at..].chars().take((end - at).min(1500)).collect::<String>())
+        });
+        format!("{when}: {problem}\n{}", code.unwrap_or_default())
+    };
+    problems.into_iter().take(5).map(shown).collect()
+}
+
+/// A text of one file after a fix. `None` if the places in it make no sense.
+pub fn apply(text: &str, fix: &Fix) -> Option<String> {
+    if codes::files(text).len() > 1 {
+        return Some("…".into());
+    }
+    let mut edits: Vec<_> = fix.edits.iter().collect();
+    edits.sort_by_key(|e| std::cmp::Reverse((e.span.start, e.span.end)));
+    let mut text = text.to_owned();
+    for edit in edits {
+        let (start, end) = (edit.span.start as usize, edit.span.end as usize);
+        if !text.is_char_boundary(start) || !text.is_char_boundary(end) || start > end {
+            return None;
+        }
+        text.replace_range(start..end, &edit.text);
+    }
+    Some(text)
+}

@@ -8,10 +8,13 @@ use mosaic_ir::{Dim, IntTy, Ty, TyId};
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::expr::whole;
-use super::{IssueKind, Machine};
-use crate::math::{LooseId, Range, is_false, is_true};
+use super::{Issue, IssueKind, LARGEST_TRUTH, Machine};
+use crate::math::{LooseId, Range, is_false, is_larger_than, is_true};
 use crate::text::Text;
 use crate::value::{Case, Choice, Fragment, Function, Later, List, UnknownList, Value};
+
+/// How often one of two values can be one of two values before they are joined at once.
+const DEEPEST_CHOICE: u32 = 64;
 
 /// Where values from outside come from.
 #[derive(Clone, Debug)]
@@ -518,12 +521,11 @@ impl Machine<'_> {
             (_, Value::Void) => a,
             _ if a.is_same(&b) => a,
             (Value::Later(_) | Value::Either(_), _) | (_, Value::Later(_) | Value::Either(_)) => {
-                Value::Either(Rc::new(Choice {
-                    when: when.clone(),
-                    then: a,
-                    otherwise: b,
-                    joined: OnceCell::new(),
-                }))
+                if a.depth().max(b.depth()) >= DEEPEST_CHOICE {
+                    let (a, b) = (self.settle(&a), self.settle(&b));
+                    return self.join_settled(when, a, b);
+                }
+                Value::Either(Rc::new(Choice::new(when.clone(), a, b, true)))
             }
             _ => self.join_settled(when, a, b),
         }
@@ -533,8 +535,18 @@ impl Machine<'_> {
         match (a, b) {
             (Value::Void, b) => b,
             (a, Value::Void) => a,
-            (Value::Bool(a), Value::Bool(b)) => Value::Bool(Formula::ite(when.clone(), a, b)),
+            (Value::Bool(a), Value::Bool(b)) => {
+                let holds = Formula::ite(when.clone(), a, b);
+                Value::Bool(if is_larger_than(&holds, LARGEST_TRUTH) {
+                    self.g.cx.name(&holds)
+                } else {
+                    holds
+                })
+            }
             (Value::Num(a), Value::Num(b)) => Value::Num(self.g.cx.ite(when, a, b)),
+            (Value::Str(a), Value::Str(b)) if a.depth().max(b.depth()) >= DEEPEST_CHOICE => {
+                self.any("one of many strings", mosaic_ir::TypeTable::STR)
+            }
             (Value::Str(a), Value::Str(b)) => Value::Str(Text::either(when, a, b)),
             (Value::Parts(a), Value::Parts(b)) if a.len() == b.len() => {
                 let parts = self.join_all(when, &a, &b);
@@ -572,12 +584,16 @@ impl Machine<'_> {
                 Value::Cases(Rc::new(all))
             }
             (a, b) if a.is_same(&b) => a,
-            (a, b) => Value::Either(Rc::new(Choice {
-                when: when.clone(),
-                then: a,
-                otherwise: b,
-                joined: OnceCell::from(None),
-            })),
+            (a, b) if a.depth().max(b.depth()) >= DEEPEST_CHOICE => {
+                self.issues.push(Issue {
+                    // Not only where the code is now, since the value may be used elsewhere.
+                    when: Formula::TRUE,
+                    span: self.g.cx.at,
+                    kind: IssueKind::Outside("one of many values".into()),
+                });
+                self.opaque()
+            }
+            (a, b) => Value::Either(Rc::new(Choice::new(when.clone(), a, b, false))),
         }
     }
 

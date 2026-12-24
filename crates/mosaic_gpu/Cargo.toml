@@ -1,0 +1,27 @@
+[package]
+name = "mosaic_gpu"
+description = "Painting with a graphics processor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_paint.workspace = true
+# The common type for window handles.
+raw-window-handle = "0.6"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+mosaic_paint = { workspace = true, features = ["png"] }
+
+# For the test in a browser: see tests/web.cjs.
+[[example]]
+name = "web"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true

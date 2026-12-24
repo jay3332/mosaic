@@ -1,0 +1,303 @@
+//! What painting doesn't use but shaders and 3D views will: distances, several samples per pixel, smaller versions of
+//! textures, large numbers, and indices.
+
+#[allow(dead_code)]
+mod common;
+
+use mosaic_gpu::device::{
+    Attribute, BufferKind, Cull, Depth, Draw, Filter, Format, Layout, Mix, Pass, PipelineInfo,
+    Primitive, Shader, TextureInfo,
+};
+use mosaic_gpu::{Device, Load, Target};
+use mosaic_paint::IRect;
+
+const SIZE: u32 = 64;
+const ALL: IRect = IRect {
+    left: 0,
+    top: 0,
+    right: SIZE as i32,
+    bottom: SIZE as i32,
+};
+
+/// x, y and z go from -1 to 1. Up is up, and small z is near.
+const SPACE: [&str; 2] = [
+    "layout(location = 0) in vec3 at;
+     layout(location = 1) in vec4 color;
+     layout(location = 2) in vec2 offset;
+     out vec4 tint;
+     void main() {
+         tint = color;
+         gl_Position = vec4(at + vec3(offset, 0.0), 1.0);
+         gl_Position.y *= -target.z;
+     }",
+    "in vec4 tint;
+     out vec4 result;
+     void main() { result = tint * u[0]; }",
+];
+
+const FULL: [&str; 2] = [
+    "out vec2 uv;
+     void main() {
+         uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+         gl_Position = place(uv * u[0].xy);
+     }",
+    "in vec2 uv;
+     out vec4 result;
+     void main() { result = texture(t0, uv * u[0].z) * u[0].w; }",
+];
+
+fn bytes(numbers: &[f32]) -> Vec<u8> {
+    numbers.iter().flat_map(|n| n.to_ne_bytes()).collect()
+}
+
+fn info(format: Format, samples: u32) -> TextureInfo {
+    TextureInfo {
+        samples,
+        ..TextureInfo::new(SIZE, SIZE, format)
+    }
+}
+
+/// Paints a texture all over a target, with some factors.
+fn cover(d: &mut dyn Device, from: mosaic_gpu::device::Texture, to: Target, u: [f32; 4]) {
+    let pipeline = d
+        .pipeline(&PipelineInfo {
+            shader: Shader { glsl: FULL },
+            layouts: &[],
+            primitive: Primitive::Strip,
+            mix: Mix::Replace,
+            depth: Depth::Ignore,
+            cull: Cull::None,
+            format: Format::Rgba8,
+            samples: 1,
+        })
+        .unwrap();
+    d.begin(&Pass {
+        target: to,
+        depth: None,
+        resolve: None,
+        load: Load::Discard,
+        area: ALL,
+    });
+    d.draw(&Draw {
+        pipeline,
+        uniforms: &[u],
+        textures: &[Some(from)],
+        buffers: &[],
+        indices: None,
+        clip: ALL,
+        count: 4,
+        instances: 1,
+    });
+    d.end();
+    d.free_pipeline(pipeline);
+}
+
+#[test]
+fn shapes_in_space() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let samples = d.info().max_samples.min(4);
+        assert!(samples == 4, "every driver has these");
+        // Two triangles, of which the second is behind the first, and one that shows its back.
+        let (near, far, back) = (
+            [1.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0, 1.0],
+        );
+        let mut vertices = Vec::new();
+        for (x, y, z, c) in [
+            (-0.8, -0.8, -0.5, near),
+            (0.4, -0.8, -0.5, near),
+            (-0.8, 0.6, -0.5, near),
+            (-0.9, -0.9, 0.5, far),
+            (0.8, -0.9, 0.5, far),
+            (-0.9, 0.9, 0.5, far),
+            (-1.0, -1.0, -0.9, back),
+            (-1.0, 1.0, -0.9, back),
+            (1.0, -1.0, -0.9, back),
+        ] {
+            vertices.extend([x, y, z]);
+            vertices.extend(c);
+        }
+        let vertices = bytes(&vertices);
+        let vertex = d.buffer(BufferKind::Vertices, vertices.len() as u32);
+        d.write_buffer(vertex, 0, &vertices);
+        // The second one is a bit to the right, and mostly outside of what may be painted.
+        let offsets = bytes(&[9.0, 9.0, 0.0, 0.0, 0.05, 0.0]);
+        let offset = d.buffer(BufferKind::Vertices, offsets.len() as u32);
+        d.write_buffer(offset, 0, &offsets);
+        let short: Vec<u8> = (0..9_u16).flat_map(u16::to_ne_bytes).collect();
+        let long: Vec<u8> = [7_u32, 7, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+            .into_iter()
+            .flat_map(u32::to_ne_bytes)
+            .collect();
+        for (index, wide) in [(short, false), (long, true)] {
+            let indices = d.buffer(BufferKind::Indices, index.len() as u32);
+            d.write_buffer(indices, 0, &index);
+            let color = d.texture(&info(Format::Rgba8, samples));
+            let depth = d.texture(&info(Format::Depth, samples));
+            let result = d.texture(&info(Format::Rgba8, 1));
+            let pipeline = d
+                .pipeline(&PipelineInfo {
+                    shader: Shader { glsl: SPACE },
+                    layouts: &[
+                        Layout {
+                            stride: 28,
+                            instances: false,
+                            attributes: &[(Attribute::Float(3), 0), (Attribute::Float(4), 12)],
+                        },
+                        Layout {
+                            stride: 8,
+                            instances: true,
+                            attributes: &[(Attribute::Float(2), 0)],
+                        },
+                    ],
+                    primitive: Primitive::Triangles,
+                    mix: Mix::Over,
+                    depth: Depth::Nearer,
+                    cull: Cull::Back,
+                    format: Format::Rgba8,
+                    samples,
+                })
+                .unwrap();
+            d.begin(&Pass {
+                target: Target::Texture(color),
+                depth: Some(depth),
+                resolve: Some(result),
+                load: Load::Clear([0.0, 0.0, 0.0, 1.0]),
+                area: ALL,
+            });
+            d.draw(&Draw {
+                pipeline,
+                uniforms: &[[1.0; 4]],
+                textures: &[],
+                buffers: &[(vertex, 0), (offset, 8)],
+                indices: Some((indices, if wide { 8 } else { 0 }, wide)),
+                clip: ALL,
+                count: 9,
+                instances: 2,
+            });
+            d.end();
+            let pixels = d.read(Target::Texture(result), ALL);
+            let at = |x: usize, y: usize| pixels[y * SIZE as usize + x];
+            // The corner with the right angle is at the bottom left.
+            assert_eq!(at(10, 50), 0xff00_00ff);
+            // Only the second one is higher up.
+            assert_eq!(at(5, 8), 0xff00_ff00);
+            // Nothing is at the top right, and the back isn't visible at the lower edge.
+            assert_eq!(at(60, 4), 0xff00_0000);
+            assert_eq!(at(1, 63), 0xff00_0000);
+            // Edges are soft.
+            let soft = pixels.iter().filter(|p| {
+                let green = **p >> 8 & 255;
+                green > 20 && green < 235
+            });
+            assert!(soft.count() > 20);
+            for texture in [color, depth, result] {
+                d.free_texture(texture);
+            }
+            d.free_buffer(indices);
+            d.free_pipeline(pipeline);
+        }
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+#[test]
+fn textures() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let shown = d.texture(&info(Format::Rgba8, 1));
+        // Stripes that are thinner than pixels become gray.
+        let stripes = d.texture(&TextureInfo {
+            width: 256,
+            height: 256,
+            filter: Filter::Mipmaps,
+            repeat: true,
+            levels: 9,
+            ..info(Format::Rgba8, 1)
+        });
+        let data: Vec<u8> = (0..256 * 256_u32)
+            .flat_map(|i| [255 * (i % 2) as u8, 255 * (i % 2) as u8, 0, 255])
+            .collect();
+        d.write_texture(stripes, 0, IRect::new(0, 0, 256, 256), &data);
+        d.make_mipmaps(stripes);
+        let size = SIZE as f32;
+        cover(d, stripes, Target::Texture(shown), [size, size, 3.0, 1.0]);
+        for p in d.read(Target::Texture(shown), ALL) {
+            let [r, g, b, a] = p.to_le_bytes();
+            assert!(
+                r.abs_diff(127) <= 2 && r == g && b == 0 && a == 255,
+                "{p:08x}"
+            );
+        }
+        // Numbers beyond 1 stay what they are.
+        if d.info().float_targets {
+            let large = d.texture(&info(Format::Rgba16f, 1));
+            let load = Load::Clear([8.0, 4.0, 2.0, 8.0]);
+            d.begin(&Pass {
+                target: Target::Texture(large),
+                depth: None,
+                resolve: None,
+                load,
+                area: ALL,
+            });
+            d.end();
+            let copy = d.texture(&info(Format::Rgba16f, 1));
+            d.copy(Target::Texture(large), ALL, Target::Texture(copy), (0, 0));
+            cover(d, copy, Target::Texture(shown), [size, size, 1.0, 0.125]);
+            let pixels = d.read(Target::Texture(shown), ALL);
+            assert!(pixels.iter().all(|&p| p == 0xff40_80ff || p == 0xff3f_7fff));
+            d.free_texture(large);
+            d.free_texture(copy);
+        }
+        // The upper left corner is the first pixel, in both directions.
+        let corner = d.texture(&info(Format::Rgba8, 1));
+        d.write_texture(corner, 0, ALL, &[0; 4 * (SIZE * SIZE) as usize]);
+        d.write_texture(corner, 0, IRect::new(0, 0, 2, 1), &[255; 8]);
+        let to = IRect::new(0, 0, 2, 1);
+        d.copy(Target::Texture(corner), to, Target::Texture(shown), (5, 7));
+        let pixels = d.read(Target::Texture(shown), IRect::new(5, 7, 3, 2));
+        assert_eq!(pixels[..2], [u32::MAX; 2]);
+        assert_ne!(pixels[2], u32::MAX);
+        assert_ne!(pixels[3], u32::MAX);
+        for texture in [stripes, shown, corner] {
+            d.free_texture(texture);
+        }
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+#[test]
+fn what_is_wrong_with_a_shader() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let error = r.device().pipeline(&PipelineInfo {
+            shader: Shader {
+                glsl: [
+                    FULL[0],
+                    "out vec4 result;\nvoid main() { result = nonsense; }",
+                ],
+            },
+            layouts: &[],
+            primitive: Primitive::Strip,
+            mix: Mix::Replace,
+            depth: Depth::Ignore,
+            cull: Cull::None,
+            format: Format::Rgba8,
+            samples: 1,
+        });
+        assert!(error.is_err_and(|e| e.contains("nonsense")));
+    })
+    .unwrap();
+}

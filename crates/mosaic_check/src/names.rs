@@ -86,7 +86,7 @@ impl<'a> Checker<'a> {
                 FixStatus::Likely
             };
             let edit = self.add_import(module, &first.path, name.name);
-            let title = format!("Import it from `{}`", first.path);
+            let title = format!("import it from `{}`", first.path);
             self.report(diagnostic.fix_edits(status, title, vec![edit]));
             return;
         }
@@ -95,6 +95,21 @@ impl<'a> Checker<'a> {
                 .label(span, "declared here")
                 .note(format!("the module `{path}` has it, but doesn't `export` it"));
             self.report(diagnostic);
+            return;
+        }
+
+        if let Some(path) = self.module_called(name.name, module)
+            && self.text(Span::new(name.span.file, name.span.end, name.span.end + 1)) == "."
+        {
+            if !self.reported.insert((module, name.name)) {
+                return;
+            }
+            let edit = self.add_line(module, &format!("import {path}"));
+            self.report(
+                diagnostic
+                    .note(format!("`{path}` is a module, which can be imported"))
+                    .fix_edits(FixStatus::Certain, format!("import `{path}`"), vec![edit]),
+            );
             return;
         }
 
@@ -111,7 +126,7 @@ impl<'a> Checker<'a> {
             if foreign.same {
                 diagnostic = diagnostic.fix(
                     FixStatus::Certain,
-                    format!("Use `{}`", foreign.write),
+                    format!("use `{}`", foreign.write),
                     name.span,
                     foreign.write,
                 );
@@ -134,12 +149,38 @@ impl<'a> Checker<'a> {
         if let Some(better) = similar(text, known) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Use `{better}`"),
+                format!("use `{better}`"),
                 name.span,
                 better,
             );
         }
         self.report(diagnostic);
+    }
+
+    /// How a module is imported whose last name is this one.
+    fn module_called(&self, name: Symbol, from: ModuleId) -> Option<String> {
+        let paths = self.modules.iter_enumerated().filter_map(|(id, module)| {
+            let last = module.path.rsplit('.').next();
+            let matches = id != from && !module.is_std && last == Some(name.as_str());
+            matches.then(|| self.path_from(id, from)).flatten()
+        });
+        paths.min_by_key(|path| (path.len(), path.clone()))
+    }
+
+    /// How a module is written in the imports of another one, if it can be.
+    fn path_from(&self, module: ModuleId, from: ModuleId) -> Option<String> {
+        let module = &self.modules[module];
+        let package = self.modules[from].package;
+        if module.package == package {
+            return Some(module.path.clone());
+        }
+        let mut dependencies = self.project.packages[package].dependencies.iter();
+        let (dependency, _) = dependencies.find(|(_, on)| *on == module.package)?;
+        Some(if module.path == *dependency {
+            dependency.clone()
+        } else {
+            format!("{dependency}.{}", module.path)
+        })
     }
 
     /// Other modules that have a name: those that export it, and one that keeps it for itself.
@@ -150,7 +191,6 @@ impl<'a> Checker<'a> {
         wanted: Wanted,
     ) -> (Vec<Exported>, Option<(String, Span)>) {
         let package = self.modules[from].package;
-        let dependencies = &self.project.packages[package].dependencies;
         let mut found = Vec::new();
         let mut hidden = None;
         for (id, module) in self.modules.iter_enumerated() {
@@ -163,17 +203,7 @@ impl<'a> Checker<'a> {
             if entry.import.is_some() || !wanted.accepts(entry.def) {
                 continue;
             }
-            let path = if module.package == package {
-                module.path.clone()
-            } else if let Some((dependency, _)) =
-                dependencies.iter().find(|(_, on)| *on == module.package)
-            {
-                if module.path == *dependency {
-                    dependency.clone()
-                } else {
-                    format!("{dependency}.{}", module.path)
-                }
-            } else {
+            let Some(path) = self.path_from(id, from) else {
                 continue;
             };
             if entry.exported {
@@ -193,12 +223,10 @@ impl<'a> Checker<'a> {
     /// The edit that makes `name` of the module at `path` known in `module`.
     fn add_import(&self, module: ModuleId, path: &str, name: Symbol) -> Edit {
         let ast = self.modules[module].ast;
-        let mut last = None;
         for item in &ast.items {
             let ItemKind::Import(import) = &item.kind else {
                 continue;
             };
-            last = Some(item.span);
             let parts: Vec<&str> = import.path.iter().map(|p| p.name.as_str()).collect();
             if parts.join(".") == path
                 && let Some(names) = &import.names
@@ -211,13 +239,20 @@ impl<'a> Checker<'a> {
                 };
             }
         }
-        let file = self.modules[module].file;
+        self.add_line(module, &format!("import {path}.{{{name}}}"))
+    }
+
+    /// The edit that adds an import to those that are there.
+    fn add_line(&self, module: ModuleId, import: &str) -> Edit {
+        let items = self.modules[module].ast.items.iter();
+        let last = items.rev().find(|i| matches!(i.kind, ItemKind::Import(_)));
         if let Some(last) = last {
             return Edit {
-                span: last.at_end(),
-                text: format!("\nimport {path}.{{{name}}}"),
+                span: last.span.at_end(),
+                text: format!("\n{import}"),
             };
         }
+        let file = self.modules[module].file;
         // Below the description of the module.
         let text = &self.project.sources.file(file).text;
         let docs: usize = text
@@ -225,7 +260,7 @@ impl<'a> Checker<'a> {
             .take_while(|line| line.starts_with("//!"))
             .map(str::len)
             .sum();
-        let line = format!("import {path}.{{{name}}}\n");
+        let line = format!("{import}\n");
         Edit {
             span: Span::new(file, docs as u32, docs as u32),
             text: match docs {

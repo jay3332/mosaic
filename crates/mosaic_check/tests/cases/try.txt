@@ -1,0 +1,39 @@
+Results and optionals that are passed on.
+
+## optionals
+func first_two(xs: List<int>) -> int? { let a = xs.first?; return a + xs.get(1)? }
+func a(x: int?) -> int = x?
+func b(x: int) -> int? = x?
+func c(x: int?) -> Result<int, string> = .ok(x?)
+>> try.type 2:27 `?`: `?` returns `none` of the `int?`, and this function gives an `int`
+>>   note: `let x = … else { … }` says what happens without a value
+>> try.type 3:27 `?`: this is an `int`, which always has its value, so `?` has nothing to do
+>>   fix (certain): remove the `?`: 3:27 `?` -> ``
+>> try.type 4:47 `?`: `?` returns `none` of the `int?`, and this function gives a `Result<int, string>`
+>>   note: `let x = … else { … }` says what happens without a value
+
+## results
+func parse(s: string) -> Result<int, string> = if let n = int.parse(s) { .ok(n) } else { .error("not a number") }
+func a(s: string) -> Result<int, string> = .ok(parse(s)? * 2)
+func b(s: string) -> int? = parse(s)?
+func c(s: string) -> Result<int, int> = .ok(parse(s)?)
+>> try.type 3:37 `?`: `?` returns the error of the `Result<int, string>`, and this function gives an `int?`
+>>   note: `match` says what happens with an error
+>> try.type 4:53 `?`: `?` would return a `string` as the error, and the function gives an `int`
+>>   note: `map_error` makes an `int` of it first
+
+## errors of one case
+enum Problem { case parsing(string)  case missing(int) }
+enum Two { case a(string)  case b(string) }
+func parse(s: string) -> Result<int, string> = .error(s)
+func a(s: string) -> Result<int, Problem> = .ok(parse(s)?)
+func b(s: string) -> Result<int, Two> = .ok(parse(s)?)
+>> try.type 5:53 `?`: `?` would return a `string` as the error, and the function gives a `Two`
+>>   note: exactly one case of `Two` with a single `string` would take it
+
+## in lambdas
+func parse(s: string) -> Result<int, string> = .error(s)
+const a = ["1"].map(s => parse(s)?)
+func b(xs: List<string>) -> List<int?> = xs.map(s => int.parse(s)?)
+>> try.type 2:34 `?`: nothing says what this lambda returns, so `?` can't return the error
+>>   note: write the type where the lambda goes: `let load: () -> Result<int, string> = …`

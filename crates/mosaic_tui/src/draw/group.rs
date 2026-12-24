@@ -1,0 +1,100 @@
+//! Groups that are painted as one, and then shown with an opacity.
+
+use mosaic_paint::IRect;
+
+use super::Drawer;
+use crate::color::{OWN, mix};
+use crate::grid::{Cell, attr, text};
+
+/// What was there before.
+pub(super) struct Group {
+    area: IRect,
+    /// 0 to 255.
+    opacity: u32,
+    cells: Vec<Cell>,
+}
+
+/// If letters are in front of others, those that can be seen better are shown.
+const HALF: u32 = 128;
+
+/// From here on nothing can be read behind something.
+const COVERS: u32 = 216;
+
+impl Drawer<'_> {
+    pub(super) fn open_group(&mut self, area: IRect, opacity: f32) {
+        let mut area = area.intersect(&self.grid.bounds());
+        if area.is_empty() {
+            area = IRect::default();
+        }
+        let mut cells = Vec::with_capacity(((area.right - area.left) * (area.bottom - area.top)) as usize);
+        for y in area.top..area.bottom {
+            cells.extend_from_slice(self.grid.row(y, area.left, area.right));
+        }
+        self.groups.push(Group {
+            area,
+            opacity: (opacity.clamp(0.0, 1.0) * 255.0).round() as u32,
+            cells,
+        });
+    }
+
+    pub(super) fn close_group(&mut self) {
+        let Some(group) = self.groups.pop() else {
+            return;
+        };
+        let area = group.area;
+        let width = (area.right - area.left) as usize;
+        if width == 0 {
+            return;
+        }
+        let look = self.look;
+        for (y, below) in (area.top..area.bottom).zip(group.cells.chunks(width)) {
+            let row = self.grid.row_mut(y, area.left, area.right);
+            let is_rest = |row: &[Cell], x: usize| row.get(x).is_some_and(|c| c.text == text::REST);
+            let mut x = 0;
+            while x < width {
+                // Halves of characters stay together.
+                let mut end = x + 1;
+                while is_rest(row, end) || is_rest(below, end) {
+                    end += 1;
+                }
+                let (old, new) = (&below[x..end], &mut row[x..end]);
+                x = end;
+                if old == new {
+                    continue;
+                }
+                let is_empty = |cells: &[Cell]| {
+                    cells.iter().all(|c| c.text == text::BLANK && c.attrs & attr::SHOWN == 0)
+                };
+                let same = old.iter().zip(&*new).all(|(old, new)| old.text == new.text);
+                let shows_new = same
+                    || !is_empty(new) && (group.opacity >= HALF || is_empty(old))
+                    || group.opacity >= COVERS;
+                for (old, new) in old.iter().zip(new) {
+                    *new = blend(old, new, group.opacity, shows_new, same, (look.fg, look.bg));
+                }
+            }
+        }
+    }
+}
+
+fn blend(old: &Cell, new: &Cell, opacity: u32, shows_new: bool, same: bool, own: (u32, u32)) -> Cell {
+    let bg = |cell: &Cell| if cell.bg == OWN { own.1 } else { cell.bg };
+    let fg = |cell: &Cell| if cell.fg == OWN { own.0 } else { cell.fg };
+    let behind = match old.bg == new.bg {
+        true => old.bg,
+        false => mix(bg(old), bg(new), opacity),
+    };
+    let (shown, color) = if same {
+        (new, mix(fg(old), fg(new), opacity))
+    } else if shows_new {
+        (new, mix(bg(old), fg(new), opacity))
+    } else {
+        (old, mix(fg(old), bg(new), opacity))
+    };
+    let is_blank = shown.text == text::BLANK && shown.attrs & attr::SHOWN == 0;
+    Cell {
+        bg: behind,
+        fg: if is_blank { OWN } else { color },
+        ..*shown
+    }
+}

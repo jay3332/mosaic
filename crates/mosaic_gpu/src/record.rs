@@ -1,0 +1,539 @@
+//! What a frame consists of, before it is known where everything goes.
+
+use mosaic_paint::{Affine, Blend, Coverage, IRect, Image};
+
+use crate::atlas::Atlas;
+use crate::device::{Device, Format, Mix, Texture, TextureInfo};
+use crate::sheet::Place;
+
+/// How a quad computes the part of a pixel that is covered. Numbers are those in `quad.frag`.
+pub(crate) mod kind {
+    pub const SOLID: u32 = 0;
+    /// An upright rectangle with one radius for all corners.
+    pub const ROUNDED: u32 = 1;
+    /// What is left when a smaller one is taken away.
+    pub const RING: u32 = 2;
+    /// Any rounded rectangle through any transform.
+    pub const GENERAL: u32 = 3;
+    pub const GENERAL_RING: u32 = 4;
+    /// A mask from the atlas.
+    pub const MASK: u32 = 5;
+    /// A blurred box.
+    pub const PATCH: u32 = 6;
+    /// Everything but a blurred box.
+    pub const AROUND_PATCH: u32 = 7;
+}
+
+/// Where a quad's colors come from.
+pub(crate) mod ink {
+    pub const GRADIENT: u32 = 1 << 4;
+    pub const ATLAS: u32 = 2 << 4;
+    pub const EXTRA: u32 = 3 << 4;
+}
+
+/// A rectangle of pixels, as the device gets it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(C)]
+pub(crate) struct Quad {
+    pub area: [i16; 4],
+    pub shape: [f32; 4],
+    pub more: [f32; 2],
+    /// Premultiplied, or how much of the ink is left.
+    pub color: u32,
+    pub refs: [u32; 3],
+}
+
+impl Quad {
+    pub fn area(&self) -> IRect {
+        let [left, top, right, bottom] = self.area.map(i32::from);
+        IRect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+}
+
+/// Types that are nothing but numbers.
+///
+/// # Safety
+/// There must be no gaps between fields.
+pub(crate) unsafe trait Plain: Copy + PartialEq {}
+
+// SAFETY: 8, 16, 8, 4 and 12 bytes, none of which needs an alignment of more than 4.
+unsafe impl Plain for Quad {}
+// SAFETY: an array of numbers.
+unsafe impl Plain for [f32; 4] {}
+
+/// The bytes of some values.
+pub(crate) fn bytes<T: Plain>(values: &[T]) -> &[u8] {
+    // SAFETY: there are no gaps, so all bytes are initialized, and any address is aligned for bytes.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), size_of_val(values)) }
+}
+
+/// A texture that isn't an atlas.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Extra {
+    #[default]
+    None,
+    /// A large picture, by its number in [`Pictures`].
+    Picture(u32),
+    /// Another layer.
+    Layer(u32),
+    /// What was behind something, blurred: a layer, and one of its captures.
+    Behind(u32, u32),
+}
+
+/// The textures that quads need: pages of an atlas plus 1, or 0 if there is no need for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Uses {
+    pub mask: u16,
+    pub color: u16,
+    pub clip: u16,
+    pub extra: Extra,
+}
+
+impl Uses {
+    /// Everything that both need, if that is possible.
+    fn join(self, o: Self) -> Option<Self> {
+        let page = |a: u16, b: u16| (a == b || a == 0 || b == 0).then_some(a.max(b));
+        let extra = match (self.extra, o.extra) {
+            (Extra::None, e) | (e, Extra::None) => e,
+            (a, b) if a == b => a,
+            _ => return None,
+        };
+        Some(Self {
+            mask: page(self.mask, o.mask)?,
+            color: page(self.color, o.color)?,
+            clip: page(self.clip, o.clip)?,
+            extra,
+        })
+    }
+}
+
+/// How quads combine with what is there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Combine {
+    Fixed(Mix),
+    /// With a copy of what is there, in the shader. The captures to take it from.
+    Behind(u32),
+}
+
+/// Quads that are drawn at once.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Batch {
+    pub first: u32,
+    pub count: u32,
+    pub uses: Uses,
+    pub combine: Combine,
+    pub bounds: IRect,
+}
+
+/// Something that needs the pixels painted so far.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Capture {
+    pub area: IRect,
+    /// Not blurred if 0.
+    pub sigma: f32,
+    /// Where the shader finds out about it.
+    pub record: u32,
+    /// The copy.
+    pub place: Place,
+    /// Number of its blur.
+    pub blur: Option<u32>,
+}
+
+/// A point between batches where painting has to stop to copy pixels.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cut {
+    pub batch: u32,
+    /// The first quad after it.
+    quad: u32,
+    /// First of the captures; they end with those of the next cut.
+    pub capture: u32,
+}
+
+/// A rounded or other clip that isn't just a rectangle.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MaskClip {
+    pub key: u64,
+    /// The pixels of the picture that the mask is for.
+    pub area: IRect,
+    pub page: u16,
+    pub at: (i32, i32),
+}
+
+/// What may be painted on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Clip {
+    pub bounds: IRect,
+    /// What `bounds` would be if all shapes covered their whole rectangle.
+    pub outer: IRect,
+    /// What `outer` would be if all of the picture was painted.
+    pub whole: IRect,
+    /// Where no shape has an influence.
+    pub solid: IRect,
+    /// The first record of a shape that isn't a mask.
+    pub shapes: u32,
+    pub mask: Option<MaskClip>,
+    /// The first record of all.
+    pub first: u32,
+}
+
+/// Larger than any picture.
+const EVERYWHERE: IRect = IRect {
+    left: i32::MIN,
+    top: i32::MIN,
+    right: i32::MAX,
+    bottom: i32::MAX,
+};
+
+impl Clip {
+    pub const fn rect(bounds: IRect) -> Self {
+        Self {
+            bounds,
+            outer: bounds,
+            whole: bounds,
+            solid: EVERYWHERE,
+            shapes: 0,
+            mask: None,
+            first: 0,
+        }
+    }
+
+    pub fn intersect_rect(&mut self, r: &IRect) {
+        self.bounds = self.bounds.intersect(r);
+        self.outer = self.outer.intersect(r);
+        self.whole = self.whole.intersect(r);
+    }
+
+    /// The record that something within `area` needs, and its page.
+    pub fn at(&self, area: &IRect) -> (u32, u16) {
+        if self.first == 0 || self.solid.contains(area) {
+            return (0, 0);
+        }
+        (self.first, self.mask.map_or(0, |m| m.page + 1))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct State {
+    pub m: Affine,
+    pub clip: Clip,
+}
+
+impl State {
+    pub const fn new(bounds: IRect) -> Self {
+        Self {
+            m: Affine::IDENTITY,
+            clip: Clip::rect(bounds),
+        }
+    }
+}
+
+/// Quads that are painted on the same surface. The first layer is the picture itself.
+pub(crate) struct Layer {
+    pub quads: Vec<Quad>,
+    pub batches: Vec<Batch>,
+    pub captures: Vec<Capture>,
+    pub cuts: Vec<Cut>,
+    /// Everything that may be painted on it.
+    pub bounds: IRect,
+    pub touched: IRect,
+    pub depth: u32,
+    pub opacity: u8,
+    pub blend: Blend,
+    /// In pixels.
+    pub sigma: f32,
+    /// Whether it is painted at all.
+    pub used: bool,
+    /// Where the shader finds out about it.
+    pub record: u32,
+    /// Where its pixels, those that are touched, go.
+    pub place: Place,
+    /// Number of its blur.
+    pub blur: Option<u32>,
+    /// Number of its first quad among all.
+    pub first: u32,
+    /// The state to go back to.
+    pub outer: State,
+    /// Number of saved states when it started.
+    pub saved: usize,
+}
+
+impl Layer {
+    pub fn new() -> Self {
+        Self {
+            quads: Vec::new(),
+            batches: Vec::new(),
+            captures: Vec::new(),
+            cuts: Vec::new(),
+            bounds: IRect::EMPTY,
+            touched: IRect::EMPTY,
+            depth: 0,
+            opacity: 255,
+            blend: Blend::Normal,
+            sigma: 0.0,
+            used: false,
+            record: 0,
+            place: Place::default(),
+            blur: None,
+            first: 0,
+            outer: State::new(IRect::EMPTY),
+            saved: 0,
+        }
+    }
+
+    /// Forgets everything painted.
+    pub fn clear(&mut self) {
+        self.quads.clear();
+        self.batches.clear();
+        self.captures.clear();
+        self.cuts.clear();
+        self.touched = IRect::EMPTY;
+        self.used = false;
+        self.blur = None;
+        self.sigma = 0.0;
+    }
+
+    /// Adds a quad to the last batch, or to a new one.
+    pub fn push(&mut self, quad: Quad, uses: Uses, combine: Combine) {
+        let area = quad.area();
+        self.touched = self.touched.union(&area);
+        let n = self.quads.len() as u32;
+        self.quads.push(quad);
+        let fresh = self.cuts.last().is_some_and(|c| c.quad == n);
+        if let Some(last) = self.batches.last_mut()
+            && !fresh
+            && last.combine == combine
+            && let Some(uses) = last.uses.join(uses)
+        {
+            last.uses = uses;
+            last.count += 1;
+            last.bounds = last.bounds.union(&area);
+            return;
+        }
+        self.batches.push(Batch {
+            first: n,
+            count: 1,
+            uses,
+            combine,
+            bounds: area,
+        });
+    }
+
+    /// Makes sure that everything painted so far inside `area` can be copied before what follows. Returns the capture's
+    /// number.
+    pub fn capture(&mut self, area: IRect, sigma: f32, record: u32) -> u32 {
+        // If nothing has been painted there since the last time, it can be done together with that.
+        let ready = self.cuts.last().is_some_and(|c| {
+            let since = &self.quads[c.quad as usize..];
+            since.len() < 1000 && since.iter().all(|q| q.area().intersect(&area).is_empty())
+        });
+        if !ready {
+            self.cuts.push(Cut {
+                batch: self.batches.len() as u32,
+                quad: self.quads.len() as u32,
+                capture: self.captures.len() as u32,
+            });
+        }
+        self.captures.push(Capture {
+            area,
+            sigma,
+            record,
+            place: Place::default(),
+            blur: None,
+        });
+        self.captures.len() as u32 - 1
+    }
+
+    /// Whether no pixel is painted twice, as far as that is cheap to find out.
+    pub fn is_flat(&self) -> bool {
+        let quads = &self.quads[..];
+        quads.len() <= 64
+            && quads.iter().enumerate().all(|(i, a)| {
+                let a = a.area();
+                quads[..i].iter().all(|b| b.area().intersect(&a).is_empty())
+            })
+    }
+}
+
+/// A picture with a texture of its own.
+struct Picture {
+    key: u64,
+    texture: Texture,
+    bytes: usize,
+    used: u32,
+}
+
+/// Pictures that are too large for the atlas.
+#[derive(Default)]
+pub(crate) struct Pictures {
+    all: Vec<Option<Picture>>,
+    now: u32,
+    pub sent: usize,
+}
+
+/// Bytes of pictures that weren't used recently.
+const SPARE_PICTURES: usize = 64 << 20;
+
+impl Pictures {
+    /// Finds a picture, or sends it to the device.
+    pub fn get(&mut self, image: &Image, device: &mut dyn Device) -> u32 {
+        let key = image.id();
+        let found = self.all.iter_mut().enumerate().find_map(|(i, p)| {
+            let p = p.as_mut().filter(|p| p.key == key)?;
+            p.used = self.now;
+            Some(i)
+        });
+        if let Some(i) = found {
+            return i as u32;
+        }
+        let (width, height) = (image.width(), image.height());
+        let texture = device.texture(&TextureInfo::new(width, height, Format::Rgba8));
+        let pixels = image.pixmap().bytes();
+        device.write_texture(texture, 0, image.pixmap().bounds(), pixels);
+        self.sent += pixels.len();
+        let picture = Some(Picture {
+            key,
+            texture,
+            bytes: pixels.len(),
+            used: self.now,
+        });
+        if let Some(i) = self.all.iter().position(Option::is_none) {
+            self.all[i] = picture;
+            return i as u32;
+        }
+        self.all.push(picture);
+        self.all.len() as u32 - 1
+    }
+
+    pub fn texture(&self, i: u32) -> Option<Texture> {
+        Some(self.all.get(i as usize)?.as_ref()?.texture)
+    }
+
+    /// Ends a frame. Pictures that weren't used for long go, and others too if they take much memory.
+    pub fn next(&mut self, device: &mut dyn Device) {
+        let now = self.now;
+        loop {
+            let unused = self.all.iter_mut().filter_map(|p| {
+                let idle = now - p.as_ref()?.used;
+                (idle > 0).then_some((idle, p))
+            });
+            let (mut bytes, mut oldest) = (0, None::<(u32, &mut Option<Picture>)>);
+            for (idle, p) in unused {
+                bytes += p.as_ref().map_or(0, |p| p.bytes);
+                if oldest.as_ref().is_none_or(|o| idle > o.0) {
+                    oldest = Some((idle, p));
+                }
+            }
+            let Some((idle, oldest)) = oldest else { break };
+            if idle < 1000 && bytes <= SPARE_PICTURES {
+                break;
+            }
+            if let Some(p) = oldest.take() {
+                device.free_texture(p.texture);
+            }
+        }
+        self.now += 1;
+        self.sent = 0;
+    }
+
+    pub fn clear(&mut self, device: &mut dyn Device) {
+        for p in self.all.drain(..).flatten() {
+            device.free_texture(p.texture);
+        }
+    }
+}
+
+/// Everything that is written while painting, and kept from frame to frame.
+pub(crate) struct Recorder {
+    pub layers: Vec<Layer>,
+    /// How many of them are in use.
+    pub used: usize,
+    /// Layers that are still open.
+    pub open: Vec<u32>,
+    pub state: State,
+    pub saved: Vec<State>,
+    /// Numbers for shaders. The first is never used, so that 0 can stand for nothing.
+    pub data: Vec<[f32; 4]>,
+    pub masks: Atlas,
+    pub colors: Atlas,
+    pub pictures: Pictures,
+    pub coverage: Coverage,
+    pub scratch: Vec<u8>,
+    pub parts: Vec<IRect>,
+    /// What everything that blurs its backdrop covers. If any of its pixels are painted, all must be.
+    pub backdrops: Vec<IRect>,
+    /// The color of the first quad of the picture, if that covers all of it.
+    pub background: Option<u32>,
+    pub ramp: mosaic_paint::kernels::Ramp,
+    pub limit: u32,
+}
+
+impl Recorder {
+    /// `limit` is the largest size of a texture.
+    pub fn new(limit: u32) -> Self {
+        Self {
+            layers: Vec::new(),
+            used: 0,
+            open: Vec::new(),
+            state: State::new(IRect::EMPTY),
+            saved: Vec::new(),
+            data: Vec::new(),
+            masks: Atlas::new(Format::R8, limit),
+            colors: Atlas::new(Format::Rgba8, limit),
+            pictures: Pictures::default(),
+            coverage: Coverage::new(),
+            scratch: Vec::new(),
+            parts: Vec::new(),
+            backdrops: Vec::new(),
+            background: None,
+            ramp: Default::default(),
+            limit,
+        }
+    }
+
+    /// Starts a new picture, of which only `area` will be painted.
+    pub fn begin(&mut self, picture: IRect, area: IRect) {
+        self.used = 0;
+        self.open.clear();
+        self.saved.clear();
+        self.data.clear();
+        self.data.push([0.0; 4]);
+        self.background = None;
+        self.backdrops.clear();
+        self.state = State::new(area);
+        self.state.clip.whole = picture;
+        self.open_layer(area);
+    }
+
+    /// Uses another layer, which is empty.
+    pub fn open_layer(&mut self, bounds: IRect) -> &mut Layer {
+        let i = self.used;
+        self.used += 1;
+        if self.layers.len() < self.used {
+            self.layers.push(Layer::new());
+        }
+        let depth = self.open.len() as u32;
+        self.open.push(i as u32);
+        let layer = &mut self.layers[i];
+        layer.clear();
+        layer.bounds = bounds;
+        layer.depth = depth;
+        layer
+    }
+
+    /// The layer being painted on.
+    pub fn top(&mut self) -> &mut Layer {
+        let i = self.open.last().copied().unwrap_or_default();
+        &mut self.layers[i as usize]
+    }
+
+    /// Adds numbers for shaders. Returns the position of the first.
+    pub fn add(&mut self, data: &[[f32; 4]]) -> u32 {
+        self.data.extend_from_slice(data);
+        (self.data.len() - data.len()) as u32
+    }
+}

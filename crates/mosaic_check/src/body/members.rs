@@ -16,7 +16,7 @@ use crate::decl::{Def, MemberKind, Needed, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
 use crate::syms::sym;
-use crate::text::similar;
+use crate::text::{is_inside, similar};
 
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
@@ -135,7 +135,7 @@ impl<'a> Body<'_, 'a> {
         if let Some(better) = similar(name.name.as_str(), names) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Use `{better}`"),
+                format!("use `{better}`"),
                 name.span,
                 better,
             );
@@ -173,7 +173,7 @@ impl<'a> Body<'_, 'a> {
                 if let Some(better) = similar(name.name.as_str(), names) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
-                        format!("Use `{better}`"),
+                        format!("use `{better}`"),
                         name.span,
                         better,
                     );
@@ -197,7 +197,16 @@ impl<'a> Body<'_, 'a> {
         }
         let found = self.c.value_members(value.ty, name.name, &self.env);
         if found.is_empty() {
-            self.c.unknown_member(value.ty, name, true, &self.env);
+            if self.is_entry(&value)
+                && let below = self.c.below_optionals(value.ty)
+                && let Some(first) = self.c.value_members(below, name.name, &self.env).first()
+                && (self.assigning.is_some_and(|a| is_inside(name.span, a)) || self.c.changes_value(first))
+            {
+                self.change_in_entry(value.span, name.span);
+                return Target::Error;
+            }
+            let needs_value = self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
+            self.c.unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
@@ -431,7 +440,7 @@ impl<'a> Body<'_, 'a> {
                     self.c.applied(def, args)
                 }
             };
-            self.c.unknown_member(ty, name, false, &self.env);
+            self.c.unknown_member(ty, name, false, name.span, false, &self.env);
             return Target::Error;
         }
         self.type_candidates(&found, name, of)
@@ -567,7 +576,7 @@ impl<'a> Body<'_, 'a> {
         if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Use `.{better}`"),
+                format!("use `.{better}`"),
                 name.span,
                 better,
             );
@@ -577,7 +586,7 @@ impl<'a> Body<'_, 'a> {
                 .note(format!("`{other}` has it, and becomes a `{shown}` by itself{how}"))
                 .fix(
                     FixStatus::Certain,
-                    format!("Use `{other}.{}`", name.name),
+                    format!("use `{other}.{}`", name.name),
                     Span::new(name.span.file, name.span.start - 1, name.span.start),
                     format!("{other}."),
                 );

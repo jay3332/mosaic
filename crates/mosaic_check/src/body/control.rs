@@ -5,7 +5,7 @@ use mosaic_ir::{Arm, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, Ty
 use mosaic_syntax::ast;
 
 use super::expr::can_be_none;
-use super::infer::is_flexible;
+use super::infer::{is_flexible, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, VarKind, Want};
 use crate::patterns;
@@ -68,6 +68,19 @@ impl<'a> Body<'_, 'a> {
         }
         if self.c.always_matches(ty, &pat) {
             self.always_matches(pattern, ty, "`let … = …` alone gives names to a value");
+        }
+        if let ast::PatternKind::Name(_) = pattern.kind
+            && matches!(self.c.kind(ty), Ty::Optional(_))
+            && let Some((_, LocalName::Var(var))) = self.names.last()
+            && self.vars[*var].span == pattern.span
+        {
+            // `_` would also match `none`.
+            let text = self.c.text(value.span);
+            let test = if text.contains(' ') { format!("({text}) != none") } else { format!("{text} != none") };
+            let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
+            let word = before.trim_end().strip_suffix("let");
+            let whole = Span::new(span.file, word.map_or(span.start, |w| w.len() as u32), span.end);
+            self.vars[*var].instead = Some((whole, test));
         }
         let kind = ExprKind::Is(Box::new(value), Box::new(ir));
         Expr::new(kind, TypeTable::BOOL, span)
@@ -182,6 +195,22 @@ impl<'a> Body<'_, 'a> {
             }
         }
         let mut ty = self.join_branches(branches, &parts);
+        let is_number = |b: &Branch<'a>| last_value(b.block).is_some_and(is_int_arithmetic);
+        if !self.takes_numbers(ty) && ty != TypeTable::VOID && branches.iter().any(is_number) {
+            let all: Vec<Part> = branches
+                .iter()
+                .zip(&found)
+                .filter_map(|(branch, found)| {
+                    let ty = match found {
+                        Some(expr) => expr.ty,
+                        None => is_number(branch).then_some(TypeTable::INT)?,
+                    };
+                    let span = value_span(branch.block);
+                    Some(Part { ty, span })
+                })
+                .collect();
+            ty = self.join(&all);
+        }
         let has_none = branches
             .iter()
             .any(|b| last_value(b.block).is_some_and(can_be_none));
@@ -510,7 +539,7 @@ impl<'a> Body<'_, 'a> {
         }
         if what.whole {
             let line = self.c.whole_line(arm.span);
-            diagnostic = diagnostic.fix(FixStatus::Likely, "Remove the arm", line, "");
+            diagnostic = diagnostic.fix(FixStatus::Likely, "remove the arm", line, "");
         }
         self.report(diagnostic);
     }
@@ -534,6 +563,8 @@ impl<'a> Body<'_, 'a> {
             word,
             if list.is_empty() {
                 format!("not every `{shown}` has an arm")
+            } else if list == "`value`" {
+                "no arm is for the case that there is a value".to_string()
             } else {
                 format!("no arm is for {list}")
             },
@@ -546,7 +577,7 @@ impl<'a> Body<'_, 'a> {
             patterns = vec!["_"];
         }
         let (at, text) = self.new_arms(m, &patterns, span);
-        let title = if patterns.len() == 1 { "Add the arm" } else { "Add the arms" };
+        let title = if patterns.len() == 1 { "add the arm" } else { "add the arms" };
         self.report(diagnostic.fix(FixStatus::Likely, title, at, text));
     }
 

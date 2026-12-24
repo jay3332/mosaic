@@ -33,13 +33,15 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Vec<Stmt> {
         let how = if op.is_some() { Use::Change } else { Use::Assign };
+        let outer = self.assigning.replace(target.span);
         let mut read = self.expr(target, None);
+        self.assigning = outer;
         if read.ty == TypeTable::ERROR {
             self.expr(value, Some(TypeTable::ERROR));
             return Vec::new();
         }
         if let Some(op) = op
-            && matches!(&read.kind, ExprKind::Call(func, ..) if Some(*func) == self.c.lang.map_get)
+            && self.is_entry(&read)
         {
             self.expr(value, None);
             self.change_entry(target, op, value, read.ty, span);
@@ -58,6 +60,10 @@ impl<'a> Body<'_, 'a> {
         let value = match op {
             None => {
                 let ty = place.as_ref().map_or(read.ty, |p| p.ty);
+                if self.is_entry(&read) && matches!(value.kind, ast::ExprKind::None) {
+                    self.remove_entry(target, value.span, span);
+                    return Vec::new();
+                }
                 self.check(value, ty)
             }
             Some(op) => {
@@ -78,6 +84,46 @@ impl<'a> Body<'_, 'a> {
         };
         before.push(Stmt { kind, span });
         before
+    }
+
+    /// Whether a value is `map[key]`.
+    pub(super) fn is_entry(&self, value: &Expr) -> bool {
+        matches!(&value.kind, ExprKind::Call(func, ..) if Some(*func) == self.c.lang.map_get)
+    }
+
+    /// Reports `map[key] = none`.
+    fn remove_entry(&mut self, target: &'a ast::Expr, value: Span, span: Span) {
+        let mut diagnostic = Diagnostic::error(
+            "type.mismatch",
+            value,
+            "an entry of a map is always a value, so it can't be `none`",
+        );
+        if let ast::ExprKind::Index(map, key) = &target.kind {
+            let (map, key) = (self.c.text(map.span), self.c.text(key.span));
+            diagnostic = diagnostic.fix(
+                FixStatus::Certain,
+                "remove the entry",
+                span,
+                format!("{map}.remove({key})"),
+            );
+        }
+        self.report(diagnostic);
+    }
+
+    /// Reports `map[key].push(value)` and `map[key].field = value`.
+    pub(super) fn change_in_entry(&mut self, entry: Span, step: Span) {
+        let place = self.c.text(entry);
+        self.report(
+            Diagnostic::error(
+                "assign.map_entry",
+                entry,
+                "an entry of a map can't be changed in its place, because it may be missing",
+            )
+            .label(step, "this would change it")
+            .note(format!(
+                "take it out, change it and put it back: `var entry = {place} ?? …`, and `{place} = entry` in the end"
+            )),
+        );
     }
 
     /// Reports `map[key] += value`.
@@ -115,7 +161,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    format!("Start with `{first}` when there is no entry"),
+                    format!("start with `{first}` when there is no entry"),
                     span,
                     format!("{place} = ({place} ?? {first}) {} {value}", op.text()),
                 );
@@ -386,6 +432,8 @@ impl<'a> Body<'_, 'a> {
                 .label(declared, "the variable is outside of the lambda")
                 .note("a `state` can be changed from a lambda, or the lambda can give back the new value"),
             );
+            // The lambda is meant to be another one, so nothing more is said about its use.
+            self.frame().is_wrong = true;
             return false;
         }
         let code = match how {
@@ -423,7 +471,7 @@ impl<'a> Body<'_, 'a> {
                 if let Some(word) = self.let_before(declared) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Certain,
-                        format!("Make `{name}` a `var`"),
+                        format!("make `{name}` a `var`"),
                         word,
                         "var",
                     );
@@ -439,7 +487,7 @@ impl<'a> Body<'_, 'a> {
                 {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
-                        format!("Make `{}` mutating", ast.name.name),
+                        format!("make `{}` mutating", ast.name.name),
                         word,
                         "mutating ",
                     );

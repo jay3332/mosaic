@@ -11,7 +11,7 @@ use mosaic_syntax::ast::{self, ExprKind as E, MemberKind, StmtKind as S};
 
 use super::{
     Env, Small, at,
-    code::value_of,
+    calls::value_of,
 };
 
 /// What parentheses after a view can have besides properties of a component.

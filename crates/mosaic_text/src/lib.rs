@@ -11,9 +11,13 @@
 //! `shaping` (on by default) follows every rule of a font: ligatures, contextual forms, right-to-left and Indic
 //! scripts. Without it an app is about 550 kB smaller and lays all text out from left to right, with kerning and
 //! accents, which is right for Latin, Greek, Cyrillic, Chinese, Japanese and Korean.
+//!
+//! `bidi`, which is part of `shaping`, is only about the order of text that is read from the right. A program for
+//! terminals needs nothing else: there, [`FontDb::cells`] takes the place of fonts.
 
 pub mod assets;
 mod bidi;
+mod few;
 mod font;
 mod geometry;
 mod hash;
@@ -31,6 +35,7 @@ pub use font::{
 };
 pub use geometry::{Rect, Size};
 pub use paragraph::{Affinity, Cursor, GlyphRun, Glyphs, Line, Paragraph, PlacedGlyph};
+pub use shape::Cells;
 pub use style::{Align, Direction, Overflow, ParagraphStyle, Span, TextStyle};
 
 /// Splits a horizontal glyph position in device pixels into a whole pixel and a quarter: 0, 1, 2 or 3. A cache of

@@ -9,7 +9,7 @@ use crate::{
     assets,
     hash::Map,
     paragraph::Scratch,
-    shape::Shaper,
+    shape::{Cells, Shaper},
     style::TextStyle,
     unicode::{Props, Script},
 };
@@ -133,6 +133,8 @@ pub struct FontDb {
     covering: Map<u32, u32>,
     fallbacks: Map<(u32, Look), Option<FontId>>,
     generation: u32,
+    /// Set when this stands for the one font of a terminal.
+    cells: Option<Cells>,
     shaper: Shaper,
     pub(crate) scratch: Scratch,
 }
@@ -169,6 +171,7 @@ impl FontDb {
             covering: Map::default(),
             fallbacks: Map::default(),
             generation: 0,
+            cells: None,
             shaper: Shaper::default(),
             scratch: Scratch::default(),
         }
@@ -187,6 +190,31 @@ impl FontDb {
         let mut db = Self::new();
         db.add_bundled();
         db
+    }
+
+    /// Without fonts, for a terminal: every line is one cell high, every character one or two cells wide whatever its
+    /// style is, and the glyphs of a paragraph are the characters themselves. The number of a
+    /// [`PlacedGlyph`](crate::PlacedGlyph) is the code of a character, and those that share a cell have the same
+    /// position. Arabic letters are replaced by the characters for their connected forms, which terminals don't do.
+    pub fn cells(cells: Cells) -> Self {
+        Self {
+            cells: Some(cells),
+            fonts: vec![Font::terminal()],
+            ..Self::new()
+        }
+    }
+
+    /// Changes how a terminal shows text, once it is known better. Does nothing for other databases.
+    pub fn set_cells(&mut self, cells: Cells) {
+        if self.cells.is_some_and(|before| before != cells) {
+            self.cells = Some(cells);
+            self.changed();
+        }
+    }
+
+    /// How the terminal shows text, if this is for one.
+    pub fn as_cells(&self) -> Option<&Cells> {
+        self.cells.as_ref()
     }
 
     /// Registers the fonts that come with Mosaic, and makes `system` and `system_mono` stand for them.
@@ -337,6 +365,9 @@ impl FontDb {
 
     /// The font for a style.
     pub fn find(&mut self, style: &TextStyle) -> FontId {
+        if self.cells.is_some() {
+            return FontId(0);
+        }
         let key = (style.family, Look::of(style));
         if let Some(id) = self.found.get(&key) {
             return *id;

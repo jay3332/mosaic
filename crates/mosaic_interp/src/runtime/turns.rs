@@ -155,11 +155,14 @@ impl Runtime {
         Ok(started)
     }
 
+    pub(super) fn has_fresh(&self) -> bool {
+        self.tops().iter().any(|top| top.flags.get().has(Flags::FRESH.and(Flags::FRESH_IN)))
+    }
+
     /// Runs what the last frame has shown for the first time: `mount`s and `appear` handlers, in the order of the tree. False if there is
     /// nothing.
     pub(super) fn run_fresh(&mut self) -> bool {
-        let is_fresh = |top: &Rc<Scope>| top.flags.get().has(Flags::FRESH.and(Flags::FRESH_IN));
-        if !self.tops().iter().any(is_fresh) {
+        if !self.has_fresh() {
             return false;
         }
         self.turn("the first frame of a view", |rt| {

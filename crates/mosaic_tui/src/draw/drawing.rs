@@ -1,0 +1,279 @@
+//! What a `Canvas` paints: lines as braille dots, eight in a cell, and areas as blocks.
+
+use mosaic_paint::{
+    Affine, Border, Canvas, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap, PlacedGlyph,
+    RRect, Rect, Renderer, Shadow, Stroke,
+};
+use mosaic_scene::{CellPainter, CellsDrawing, CellsText};
+
+use super::picture::straight;
+use super::{Drawer, common};
+use crate::color::{OWN, mix};
+use crate::grid::{Cell, text};
+
+/// Dots in a cell.
+const ACROSS: i32 = 2;
+const DOWN: i32 = 4;
+
+/// Px of a dot.
+const DOT: f32 = 4.0;
+
+/// How much of a dot a line has to cover, of 255.
+const SEEN: u32 = 108;
+
+/// The bits of the dots of a braille character, row by row.
+const BRAILLE: [u32; 8] = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80];
+
+/// Blocks, and the dots that they fill.
+const BLOCKS: [(char, u8); 12] = [
+    ('▀', 0b0000_1111),
+    ('▂', 0b1100_0000),
+    ('▆', 0b1111_1100),
+    ('▌', 0b0101_0101),
+    ('▘', 0b0000_0101),
+    ('▝', 0b0000_1010),
+    ('▖', 0b0101_0000),
+    ('▗', 0b1010_0000),
+    ('▚', 0b1010_0101),
+    ('▞', 0b0101_1010),
+    ('▛', 0b0101_1111),
+    ('▜', 0b1010_1111),
+];
+
+/// Paints lines and small things into one picture, and larger ones into another.
+struct Split<'a> {
+    lines: Canvas<'a>,
+    areas: Canvas<'a>,
+}
+
+impl Split<'_> {
+    fn both(&mut self, f: impl Fn(&mut Canvas<'_>)) {
+        f(&mut self.lines);
+        f(&mut self.areas);
+    }
+
+    /// Where something belongs. The dots of a chart would get lost among areas.
+    fn of(&mut self, bounds: &Rect) -> &mut dyn Painter {
+        let bounds = self.lines.current_transform().bounds(bounds);
+        if bounds.width().min(bounds.height()) < 2.5 {
+            &mut self.lines
+        } else {
+            &mut self.areas
+        }
+    }
+
+    /// Lines are never thinner than a dot.
+    fn thick(&self, width: f32) -> f32 {
+        width.max(1.0 / self.lines.current_transform().mean_scale().max(1e-3))
+    }
+}
+
+impl Painter for Split<'_> {
+    fn save(&mut self) {
+        self.both(|c| c.save());
+    }
+
+    fn restore(&mut self) {
+        self.both(|c| c.restore());
+    }
+
+    fn transform(&mut self, m: &Affine) {
+        self.both(|c| c.transform(m));
+    }
+
+    fn current_transform(&self) -> Affine {
+        self.lines.current_transform()
+    }
+
+    fn clip_bounds(&self) -> IRect {
+        self.lines.clip_bounds()
+    }
+
+    fn clip_rrect(&mut self, shape: &RRect) {
+        self.both(|c| c.clip_rrect(shape));
+    }
+
+    fn clip_path(&mut self, path: &Path, rule: FillRule) {
+        self.both(|c| c.clip_path(path, rule));
+    }
+
+    fn fill_rrect(&mut self, shape: &RRect, paint: &Paint<'_>) {
+        self.of(&shape.rect).fill_rrect(shape, paint);
+    }
+
+    fn border(&mut self, shape: &RRect, border: &Border, paint: &Paint<'_>) {
+        let mut border = Border { ..*border };
+        for width in &mut border.widths {
+            if *width > 0.0 {
+                *width = self.thick(*width);
+            }
+        }
+        self.lines.border(shape, &border, paint);
+    }
+
+    fn shadow(&mut self, _: &RRect, _: &Shadow) {}
+
+    fn fill_path(&mut self, path: &Path, rule: FillRule, paint: &Paint<'_>) {
+        self.of(&path.bounds()).fill_path(path, rule, paint);
+    }
+
+    fn stroke_path(&mut self, path: &Path, stroke: &Stroke<'_>, paint: &Paint<'_>) {
+        let stroke = Stroke {
+            width: self.thick(stroke.width),
+            ..*stroke
+        };
+        self.lines.stroke_path(path, &stroke, paint);
+    }
+
+    // Letters are characters, and come separately.
+    fn glyphs(&mut self, _: &[PlacedGlyph], _: &Paint<'_>) {}
+
+    fn backdrop_blur(&mut self, _: &RRect, _: f32) {}
+
+    fn push_layer(&mut self, layer: &Layer) {
+        let layer = Layer { blur: 0.0, ..*layer };
+        self.both(|c| c.push_layer(&layer));
+    }
+
+    fn pop_layer(&mut self) {
+        self.both(|c| c.pop_layer());
+    }
+}
+
+impl Drawer<'_> {
+    pub(super) fn draw_drawing(&mut self, drawing: &mut CellsDrawing<'_>) {
+        let part = common(&drawing.clip, &drawing.clip, self.grid.bounds());
+        if part.is_empty() {
+            return;
+        }
+        let size = (
+            ((part.right - part.left) * ACROSS) as u32,
+            ((part.bottom - part.top) * DOWN) as u32,
+        );
+        let (mut lines, mut areas) = (Pixmap::new(size.0, size.1), Pixmap::new(size.0, size.1));
+        let bounds = lines.bounds();
+        let (mut first, mut second) = (Renderer::new(), Renderer::new());
+        let mut split = Split {
+            lines: first.paint(&mut lines, bounds),
+            areas: second.paint(&mut areas, bounds),
+        };
+        let mut to_dots = Affine::scale(1.0 / DOT, 1.0 / DOT);
+        to_dots.e = -(part.left * ACROSS) as f32;
+        to_dots.f = -(part.top * DOWN) as f32;
+        split.transform(&to_dots);
+        // Letters go over everything, so that they can be read.
+        let mut texts: Vec<(i32, i32, Cell)> = Vec::new();
+        drawing.paint(&mut split, &mut |line| self.write_apart(line, &mut texts));
+        drop(split);
+        for y in part.top..part.bottom {
+            self.grid.cut(y, part.left, part.right);
+            for x in part.left..part.right {
+                self.put_dots(x, y, part, &lines, &areas);
+            }
+        }
+        for (x, y, cell) in texts {
+            if let Some(to) = self.grid.get_mut(x, y) {
+                *to = Cell { bg: to.bg, ..cell };
+            }
+        }
+    }
+
+    /// Turns letters into cells without putting them anywhere yet.
+    fn write_apart(&mut self, line: &CellsText<'_>, out: &mut Vec<(i32, i32, Cell)>) {
+        let bounds = self.grid.bounds();
+        if line.row < 0 || line.row >= bounds.bottom {
+            return;
+        }
+        // The usual way, into a row that is put back afterwards.
+        let before = self.grid.row(line.row, 0, bounds.right).to_vec();
+        let row = self.grid.row_mut(line.row, 0, bounds.right);
+        row.iter_mut().for_each(|cell| cell.text = text::BLANK);
+        self.text(line);
+        let row = self.grid.row_mut(line.row, 0, bounds.right);
+        for (x, (cell, old)) in (0..).zip(row.iter_mut().zip(before)) {
+            if cell.text != text::BLANK {
+                out.push((x, line.row, *cell));
+            }
+            *cell = old;
+        }
+    }
+
+    fn put_dots(&mut self, x: i32, y: i32, part: IRect, lines: &Pixmap, areas: &Pixmap) {
+        let own = self.look.bg;
+        let Some(cell) = self.grid.get_mut(x, y) else {
+            return;
+        };
+        let at = |pixels: &Pixmap, n: i32| {
+            let (x, y) = ((x - part.left) * ACROSS, (y - part.top) * DOWN);
+            straight(pixels.get(x + n % ACROSS, y + n / ACROSS))
+        };
+        let line: [(u32, u32); 8] = std::array::from_fn(|n| at(lines, n as i32));
+        let area: [(u32, u32); 8] = std::array::from_fn(|n| at(areas, n as i32));
+        let has_line = line.iter().any(|(_, a)| *a >= SEEN);
+        let has_area = area.iter().any(|(_, a)| *a > 0);
+        if !has_line && !has_area {
+            return;
+        }
+        let behind = if cell.bg == OWN { own } else { cell.bg };
+        let dots = area.map(|(color, a)| mix(behind, color, a));
+        if has_line {
+            let bg = if has_area { mean(&dots, 0xff) } else { cell.bg };
+            let mut letter = 0x2800;
+            let mut seen = 0;
+            for (n, (_, a)) in line.iter().enumerate() {
+                if *a >= SEEN {
+                    letter |= BRAILLE[n];
+                    seen |= 1 << n;
+                }
+            }
+            let strongest = line.iter().map(|(_, a)| *a).max().unwrap_or(255);
+            let fg = mean(&line.map(|(color, _)| color), seen);
+            // An edge of a line that isn't covered is not a line that can be seen through.
+            let strength = if strongest > 160 { 255 } else { strongest };
+            let below = if has_area { bg } else { behind };
+            *cell = Cell {
+                text: letter,
+                fg: mix(below, fg, strength),
+                ..Cell::blank(bg)
+            };
+            return;
+        }
+        let whole = mean(&dots, 0xff);
+        let mut best = (error(&dots, 0xff, whole), ' ', 0xff);
+        for (letter, filled) in BLOCKS {
+            let sum = error(&dots, filled, mean(&dots, filled))
+                + error(&dots, !filled, mean(&dots, !filled));
+            // Something simple is better than something a little nearer.
+            if sum * 5 < best.0 * 4 && best.0 > 200 {
+                best = (sum, letter, filled);
+            }
+        }
+        *cell = match best {
+            (_, ' ', _) => Cell::blank(whole),
+            (_, letter, filled) => Cell {
+                text: letter as u32,
+                fg: mean(&dots, filled),
+                ..Cell::blank(mean(&dots, !filled))
+            },
+        };
+    }
+}
+
+/// The mean of some of the colors.
+fn mean(colors: &[u32; 8], which: u8) -> u32 {
+    let count = which.count_ones().max(1);
+    let sum = |shift: u32| {
+        let all = colors.iter().enumerate().filter(|(n, _)| which >> n & 1 != 0);
+        all.map(|(_, c)| c >> shift & 0xff).sum::<u32>()
+    };
+    [24, 16, 8].iter().fold(0xff, |out, &shift| out | (sum(shift) + count / 2) / count << shift)
+}
+
+/// How far some of the colors are from another.
+fn error(colors: &[u32; 8], which: u8, from: u32) -> u32 {
+    let all = colors.iter().enumerate().filter(|(n, _)| which >> n & 1 != 0);
+    all.map(|(_, c)| {
+        [24, 16, 8].iter().map(|&s| (c >> s & 0xff).abs_diff(from >> s & 0xff).pow(2)).sum::<u32>()
+    })
+    .sum()
+}

@@ -409,7 +409,7 @@ impl<'a> Checker<'a> {
             )
             .fix(
                 FixStatus::Likely,
-                "Give it another name",
+                "give it another name",
                 name.span,
                 format!("{}_value", name.name),
             ),
@@ -578,7 +578,7 @@ impl<'a> Checker<'a> {
                     .note(format!("`{}` is an item of the module `{owner}`", last.name))
                     .fix(
                         FixStatus::Certain,
-                        format!("Import the item `{}`", last.name),
+                        format!("import the item `{}`", last.name),
                         dot,
                         format!(".{{{}}}", last.name),
                     ),
@@ -621,7 +621,7 @@ impl<'a> Checker<'a> {
         if let Some(better) = better {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Import `{better}`"),
+                format!("import `{better}`"),
                 whole,
                 better.to_string(),
             );
@@ -670,7 +670,7 @@ impl<'a> Checker<'a> {
         if is_module && count == 1 && package == self.modules[module].package {
             diagnostic = diagnostic.fix(
                 FixStatus::Certain,
-                format!("Import the module `{inner}`"),
+                format!("import the module `{inner}`"),
                 item.span,
                 format!("import {inner}"),
             );
@@ -682,7 +682,7 @@ impl<'a> Checker<'a> {
             if let Some(better) = crate::text::similar(name.name.as_str(), names.iter().copied()) {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    format!("Import `{better}`"),
+                    format!("import `{better}`"),
                     name.span,
                     better,
                 );
@@ -712,7 +712,7 @@ impl<'a> Checker<'a> {
         {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                format!("Export `{}`", name.name),
+                format!("export `{}`", name.name),
                 item.span.at_start(),
                 "export ",
             );
@@ -759,7 +759,7 @@ impl<'a> Checker<'a> {
                 if alone {
                     let line = self.whole_line(item.span);
                     diagnostic =
-                        diagnostic.fix(FixStatus::Certain, "Remove this import", line, "");
+                        diagnostic.fix(FixStatus::Certain, "remove this import", line, "");
                 }
                 self.modules[module].imports[place as usize].used = true;
                 self.report(diagnostic);
@@ -812,7 +812,7 @@ impl<'a> Checker<'a> {
                 let all_unused = others.clone().all(|other| !other.used);
                 if import.alone || all_unused {
                     let line = self.whole_line(import.item);
-                    diagnostic = diagnostic.fix(FixStatus::Certain, "Remove the import", line, "");
+                    diagnostic = diagnostic.fix(FixStatus::Certain, "remove the import", line, "");
                 } else {
                     // The comma after the name goes with it, or the one before the last name.
                     let next = module.imports.get(i + 1).filter(|n| n.item == import.item);
@@ -831,7 +831,7 @@ impl<'a> Checker<'a> {
                     };
                     diagnostic = diagnostic.fix(
                         FixStatus::Certain,
-                        format!("Remove `{}` from the import", import.name),
+                        format!("remove `{}` from the import", import.name),
                         span,
                         "",
                     );

@@ -60,6 +60,26 @@ pub struct Choice {
     pub otherwise: Value,
     /// Both as one, once someone looked. `None` if they can't be one, such as lists of different lengths.
     pub joined: OnceCell<Option<Value>>,
+    /// How often such a choice is inside of another one.
+    depth: u32,
+}
+
+impl Choice {
+    /// One of two values, which are only made one when someone looks, or never.
+    pub fn new(when: Formula, then: Value, otherwise: Value, can_join: bool) -> Self {
+        let depth = 1 + then.depth().max(otherwise.depth());
+        Self {
+            when,
+            then,
+            otherwise,
+            joined: if can_join {
+                OnceCell::new()
+            } else {
+                OnceCell::from(None)
+            },
+            depth,
+        }
+    }
 }
 
 /// One case that an enum value may be. The conditions of all cases of a value exclude each other, and one holds.
@@ -223,6 +243,15 @@ impl Value {
     /// A string.
     pub fn string(text: &str) -> Self {
         Self::Str(Text::constant(text))
+    }
+
+    /// How often one [`Choice`] is inside of another one.
+    pub fn depth(&self) -> u32 {
+        match self {
+            Self::Either(both) => both.depth,
+            Self::Str(text) => text.depth(),
+            _ => 0,
+        }
     }
 
     /// Certainly the same value as another one. `false` says nothing.

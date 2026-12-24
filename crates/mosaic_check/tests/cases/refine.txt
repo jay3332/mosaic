@@ -1,0 +1,157 @@
+Refinement types.
+
+## constants
+type Percent = int where self >= 0 && self <= 100
+const a: Percent = 50
+const b: Percent = 101
+const c: Percent = -1
+const d: List<Percent> = [1, 2, 300]
+>> refine.unproved 3:20 `101`: `101` isn't a `Percent`, which is only for `self >= 0 && self <= 100`
+>> refine.unproved 4:20 `-1`: `-1` isn't a `Percent`, which is only for `self >= 0 && self <= 100`
+>> refine.unproved 5:33 `300`: `300` isn't a `Percent`, which is only for `self >= 0 && self <= 100`
+
+## values that are known to fit
+type Percent = int where self >= 0 && self <= 100
+func a(n: int) -> Percent = n
+func b(n: int) -> Percent = if n >= 0 && n <= 100 { n } else { 0 }
+func c(n: int) -> Percent { if n < 0 { return 0 }; return min(n, 100) }
+func d(p: Percent) -> int = p
+func e(p: Percent) -> int = p + 1
+func f(p: Percent) -> Percent = p + 1
+func g(p: Percent) -> Percent = 100 - p
+func h(n: int) -> Percent = clamp(n, 0, 100)
+func i(n: int) -> Percent? = Percent.from(n)
+func j(n: int) -> Percent = Percent.clamp(n)
+func k(p: Percent, q: Percent) -> Percent = (p + q) / 2
+>> refine.unproved 2:29 `n`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: for example, 101 doesn't fit
+>>   note: `Percent.from(n)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 2:29 `n` -> `clamp(n, 0, 100)`
+>> refine.unproved 7:33 `p + 1`: this can be 1 to 101, and `Percent` is only for `self >= 0 && self <= 100`
+>>   note: for example, it is 101 when `p` is 100
+>>   note: `Percent.from(p + 1)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 7:33 `p + 1` -> `clamp(p + 1, 0, 100)`
+
+## loops
+type Percent = int where self >= 0 && self <= 100
+func a() -> List<Percent> {
+  var all: List<Percent> = []
+  for i in 0..100 { all.push(i) }
+  return all
+}
+func b() -> List<Percent> {
+  var all: List<Percent> = []
+  for i in 0..101 { all.push(i) }
+  return all
+}
+func c() -> List<Percent> {
+  var all: List<Percent> = []
+  var i = 0
+  while i <= 100 { all.push(i); i += 1 }
+  return all
+}
+>> refine.unproved 9:30 `i`: this can be 0 to 101, and `Percent` is only for `self >= 0 && self <= 100`
+>>   note: for example, 101 doesn't fit
+>>   note: `Percent.from(i)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 9:30 `i` -> `clamp(i, 0, 100)`
+>> refine.unproved 15:29 `i`: this can be at most 100, and `Percent` is only for `self >= 0 && self <= 100`
+>>   note: for example, -1 doesn't fit
+>>   note: `Percent.from(i)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 15:29 `i` -> `clamp(i, 0, 100)`
+
+## texts
+type Name = string where self.count > 0
+const a: Name = "Ana"
+const b: Name = ""
+func c(s: string) -> Name = s
+func d(s: string) -> Name = if s.count > 0 { s } else { "?" }
+func e(s: string) -> Name? = Name.from(s)
+func f(n: Name) -> string = n.upper()
+>> refine.unproved 3:17 `""`: `""` isn't a `Name`, which is only for `self.count > 0`
+>> refine.unproved 4:29 `s`: nothing here shows that this is a `Name`, which is only for `self.count > 0`
+>>   note: `Name.from(s)` gives a `Name?`, which is `none` for other values; an `if` with the condition shows it too
+
+## structs
+struct Span2 { start: int, end: int }
+type Range2 = Span2 where self.start <= self.end
+func a(n: int) -> Range2 = Span2(n, n)
+func b(a: int, b: int) -> Range2 = Span2(a, b)
+func c(a: int, b: int) -> Range2 = Span2(min(a, b), max(a, b))
+func d(r: Range2) -> Range2 {
+  var s = r
+  s.end = 3
+  return s
+}
+func e(r: Range2) -> bool = r.start <= r.end
+>> refine.unproved 3:28 `Span2(n, n)`: nothing here shows that this is a `Range2`, which is only for `self.start <= self.end`
+>>   note: `Range2.from(Span2(n, n))` gives a `Range2?`, which is `none` for other values; an `if` with the condition shows it too
+>> refine.unproved 4:36 `Span2(a, b)`: nothing here shows that this is a `Range2`, which is only for `self.start <= self.end`
+>>   note: `Range2.from(Span2(a, b))` gives a `Range2?`, which is `none` for other values; an `if` with the condition shows it too
+>> refine.unproved 5:36 `Span2(min(a, b), max(a, b))`: nothing here shows that this is a `Range2`, which is only for `self.start <= self.end`
+>>   note: `Range2.from(Span2(min(a, b), max(a, b)))` gives a `Range2?`, which is `none` for other values; an `if` with the condition shows it too
+>> assign.refined 8:3 `s.end`: a part of a `Range2` can't change alone, because its condition is about the whole value
+>>   note: give the whole a new value, as in `range = range.with(end: 5)`
+
+## refinements of refinements
+type Positive = int where self > 0
+type Small = Positive where self < 10
+const a: Small = 5
+const b: Small = 10
+const c: Small = 0
+func d(s: Small) -> Positive = s
+func e(p: Positive) -> Small = p
+func f(p: Positive) -> Small = if p < 10 { p } else { 1 }
+>> refine.unproved 4:18 `10`: `10` isn't a `Small`, which is only for `self < 10`
+>> refine.unproved 5:18 `0`: `0` isn't a `Small`, which is only for `self < 10`
+>> refine.unproved 7:32 `p`: this can be at least 1, and `Small` is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: `Small.from(p)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 1 to 9: 7:32 `p` -> `clamp(p, 1, 9)`
+
+## the condition itself
+type A = int where self
+type B = int where random.int(0, self) > 0
+type C = int where { print("a"); self > 0 }
+>> type.mismatch 1:20 `self`: this is an `int`, and a `bool` is expected
+>> context.not_consumed 2:20 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: only functions with `needs`, components and services can use it
+>> syntax.block_value 3:20 `{`: a block is not a value here
+>>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+
+## matching a value with a refinement type
+type Percent = int where self >= 0 && self <= 100
+func f(p: Percent) -> string = match p {
+  case 0 => "none"
+  case 1..99 => "some"
+  case _ => "all"
+}
+func g(p: Percent) -> string = match p {
+  case 0 => "none"
+  case 1..100 => "some"
+}
+>> match.missing 7:32 `match p`: no arm is for `101`
+>>   fix (likely): add the arm: 9:24 `` -> `\n  case _ => panic("not written yet")`
+
+## floats
+type Unit2 = float where self >= 0.0 && self <= 1.0
+const a: Unit2 = 0.5
+const b: Unit2 = 1
+const c: Unit2 = 1.5
+func d(x: float) -> Unit2 = x
+func e(x: float) -> Unit2 = clamp(x, 0.0, 1.0)
+func f(x: float) -> Unit2 = if x >= 0.0 && x <= 1.0 { x } else { 0.0 }
+>> refine.unproved 4:18 `1.5`: `1.5` isn't a `Unit2`, which is only for `self >= 0.0 && self <= 1.0`
+>> refine.unproved 5:29 `x`: nothing here shows that this is a `Unit2`, which is only for `self >= 0.0 && self <= 1.0`
+>>   note: for example, 2 doesn't fit
+>>   note: `Unit2.from(x)` gives a `Unit2?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0.0 to 1.0: 5:29 `x` -> `clamp(x, 0.0, 1.0)`
+
+## a condition that only evaluating can answer
+type Even = int where self % 2 == 0
+const a: Even = 4
+const b: Even = 5
+type Word = string where self.chars().all(c => c.is_letter())
+const c: Word = "word"
+const d: Word = "two words"
+>> refine.unproved 3:17 `5`: `5` isn't an `Even`, which is only for `self % 2 == 0`
+>> refine.unproved 6:17 `"two words"`: `"two words"` isn't a `Word`, which is only for `self.chars().all(c => c.is_letter())`

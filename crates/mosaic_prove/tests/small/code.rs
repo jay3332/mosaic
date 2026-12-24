@@ -2,15 +2,14 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Arm, BinaryOp, CellId, CellKind, CompId, Const, Conversion, Dim, Expr, ExprKind, FuncBody,
-    FuncId, Iter, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Quantifier, Stmt,
-    StmtKind, StructId, Ty, TyId, TypeTable as T, UnaryOp, builder::make,
+    Arm, BinaryOp, CellId, CellKind, CompId, Const, Conversion, Expr, ExprKind,
+    Pattern, PatternVar, Quantifier, StructId, Ty, TyId, TypeTable as T, UnaryOp, builder::make,
 };
-use mosaic_syntax::ast::{self, ExprKind as E, StmtKind as S};
+use mosaic_syntax::ast::{self, ExprKind as E};
 
-use super::{Callable, Env, Small, at};
+use super::{Env, Small, at};
 
-fn boxed(e: Expr) -> Box<Expr> {
+pub(super) fn boxed(e: Expr) -> Box<Expr> {
     Box::new(e)
 }
 
@@ -19,7 +18,7 @@ impl Small {
         self.b.program.types.get(ty)
     }
 
-    fn optional_of(&self, ty: Option<TyId>) -> Option<TyId> {
+    pub(super) fn optional_of(&self, ty: Option<TyId>) -> Option<TyId> {
         match self.base(ty?) {
             Ty::Optional(inner) => Some(*inner),
             _ => None,
@@ -36,7 +35,7 @@ impl Small {
         self.fit(value, want)
     }
 
-    fn fit(&mut self, value: Expr, want: Option<TyId>) -> Expr {
+    pub(super) fn fit(&mut self, value: Expr, want: Option<TyId>) -> Expr {
         let Some(want) = want else { return value };
         let have = value.ty;
         if have == want || have == T::NEVER || want == T::VOID {
@@ -73,7 +72,7 @@ impl Small {
         panic!("{:?} where {:?} is wanted: {value:?}", ty(have), ty(want));
     }
 
-    fn number(&self, n: &ast::Number, want: Option<TyId>) -> (Const, TyId) {
+    pub(super) fn number(&self, n: &ast::Number, want: Option<TyId>) -> (Const, TyId) {
         use ast::{NumberValue as N, Unit as U};
         let value = match n.value {
             N::Int(v) => v as f64,
@@ -103,7 +102,7 @@ impl Small {
         (Const::Float(value), ty)
     }
 
-    fn plain(&mut self, e: &ast::Expr, want: Option<TyId>, env: &mut Env) -> Expr {
+    pub(super) fn plain(&mut self, e: &ast::Expr, want: Option<TyId>, env: &mut Env) -> Expr {
         let span = e.span;
         let constant = |c: Const, ty| at(ExprKind::Const(c), ty, span);
         match &e.kind {
@@ -226,7 +225,7 @@ impl Small {
         }
     }
 
-    fn if_else(&mut self, both: &ast::If, want: Option<TyId>, env: &mut Env, span: Span) -> Expr {
+    pub(super) fn if_else(&mut self, both: &ast::If, want: Option<TyId>, env: &mut Env, span: Span) -> Expr {
         let names = env.names.len();
         let cond = self.condition(&both.cond, env);
         let is_step = want == Some(T::VOID) || both.or_else.is_none();
@@ -267,7 +266,7 @@ impl Small {
         all.expect("a condition")
     }
 
-    fn string(&mut self, parts: &[ast::StrPart], env: &mut Env, span: Span) -> Expr {
+    pub(super) fn string(&mut self, parts: &[ast::StrPart], env: &mut Env, span: Span) -> Expr {
         let mut all: Vec<Expr> = parts
             .iter()
             .map(|part| match part {
@@ -291,7 +290,7 @@ impl Small {
         }
     }
 
-    fn variable(&mut self, name: Symbol, env: &mut Env, span: Span) -> Option<Expr> {
+    pub(super) fn variable(&mut self, name: Symbol, env: &mut Env, span: Span) -> Option<Expr> {
         if let Some((_, id)) = env.names.iter().rev().find(|(n, _)| *n == name) {
             return Some(at(ExprKind::Local(*id), env.locals[*id].ty, span));
         }
@@ -327,13 +326,13 @@ impl Small {
     }
 
     /// The cell for something that every component has.
-    fn made_cell(&mut self, comp: CompId, name: &str, ty: TyId, kind: CellKind) -> CellId {
+    pub(super) fn made_cell(&mut self, comp: CompId, name: &str, ty: TyId, kind: CellKind) -> CellId {
         let known = self.b.program.comps[comp].member(name.into());
         known.unwrap_or_else(|| self.b.cell(comp, name, ty, kind))
     }
 
     /// `Type.name`, `space.lg`, `self.width`, `person.name`, `v.left`
-    fn member(&mut self, object: &ast::Expr, name: Symbol, env: &mut Env, span: Span) -> Expr {
+    pub(super) fn member(&mut self, object: &ast::Expr, name: Symbol, env: &mut Env, span: Span) -> Expr {
         if let E::Name(of) = object.kind
             && self.variable(of, env, span).is_none()
         {
@@ -404,7 +403,7 @@ impl Small {
         }
     }
 
-    fn field(&self, id: StructId, name: Symbol) -> (u32, TyId) {
+    pub(super) fn field(&self, id: StructId, name: Symbol) -> (u32, TyId) {
         let fields = &self.b.program.structs[id].fields;
         let index = fields.iter().position(|f| f.name == name);
         let index = index.unwrap_or_else(|| panic!("no field {name}"));
@@ -412,7 +411,7 @@ impl Small {
     }
 
     /// The type of what a spec can ask a view.
-    fn fact_ty(&mut self, name: &str) -> TyId {
+    pub(super) fn fact_ty(&mut self, name: &str) -> TyId {
         match name {
             "left" | "top" | "right" | "bottom" | "width" | "height" | "natural_width"
             | "natural_height" => T::PX,
@@ -436,7 +435,7 @@ impl Small {
     }
 
     /// A case of an enum, or a constant of a type.
-    fn case(
+    pub(super) fn case(
         &mut self,
         ty: TyId,
         name: Symbol,
@@ -471,7 +470,7 @@ impl Small {
         at(ExprKind::Variant(tag as u32, args), ty, span)
     }
 
-    fn binary(
+    pub(super) fn binary(
         &mut self,
         op: ast::BinaryOp,
         a: &ast::Expr,
@@ -643,7 +642,7 @@ impl Small {
         }
     }
 
-    fn literal(&mut self, e: &ast::Expr, ty: TyId) -> Const {
+    pub(super) fn literal(&mut self, e: &ast::Expr, ty: TyId) -> Const {
         let value = self.expr(e, Some(ty), &mut Env::default());
         match value.kind {
             ExprKind::Const(c) => c,
@@ -654,390 +653,5 @@ impl Small {
             },
             other => panic!("not a literal: {other:?}"),
         }
-    }
-
-    /// A function that every backend has.
-    fn intrinsic(&mut self, name: &str, params: &[TyId], ret: TyId) -> FuncId {
-        let funcs = self.b.program.funcs.iter_enumerated();
-        for (id, f) in funcs {
-            let tys = f.locals.iter().map(|l| l.ty);
-            let is_it = matches!(&f.body, FuncBody::Intrinsic(n) if *n == name);
-            if is_it && tys.eq(params.iter().copied()) {
-                return id;
-            }
-        }
-        let params: Vec<_> = params.iter().map(|ty| ("it", *ty)).collect();
-        self.b.intrinsic(name, &params, ret)
-    }
-
-    fn call(&mut self, call: &ast::Call, want: Option<TyId>, env: &mut Env, span: Span) -> Expr {
-        let args = call.args.as_deref().unwrap_or_default();
-        match &call.callee.kind {
-            E::Implied(name) => {
-                return self.case(want.expect("a type"), name.name, Some(args), env, span);
-            }
-            E::Name(name) => {
-                let known = self.methods.get(name).or_else(|| self.funcs.get(name));
-                if let Some(callable) = known.cloned() {
-                    return self.call_of(&callable, args, env, span);
-                }
-                if let Some(ty) = self.types.get(name).copied() {
-                    return self.construct(ty, args, env, span);
-                }
-                if let Some((comp, _)) = env.comp {
-                    let mut events = self.b.program.comps[comp].events.iter();
-                    if let Some(event) = events.position(|e| e.name == *name) {
-                        let args = args.iter().map(|a| self.expr(value_of(a), None, env));
-                        let args = args.collect();
-                        return at(ExprKind::Emit(event as u32, args), T::VOID, span);
-                    }
-                    if self.comps.contains_key(name) {
-                        let ast::Expr { span, .. } = call.callee;
-                        let usage = self.usage(call, *name, env, span);
-                        return at(ExprKind::MakeView(Box::new(usage)), T::VIEW, span);
-                    }
-                }
-                match name.as_str() {
-                    "panic" => {
-                        let message = self.expr(value_of(&args[0]), Some(T::STR), env);
-                        return at(ExprKind::Panic(boxed(message)), T::NEVER, span);
-                    }
-                    "float" => {
-                        let value = self.expr(value_of(&args[0]), None, env);
-                        let to = Conversion::IntToFloat;
-                        return at(ExprKind::Convert(to, boxed(value)), T::FLOAT, span);
-                    }
-                    "round" => {
-                        let value = self.expr(value_of(&args[0]), Some(T::FLOAT), env);
-                        let round = self.intrinsic("float.round", &[T::FLOAT], T::INT);
-                        let kind = ExprKind::Call(round, Vec::new(), vec![value]);
-                        return at(kind, T::INT, span);
-                    }
-                    _ => {}
-                }
-                if let Some(callee) = self.variable(*name, env, span) {
-                    let Ty::Func { params, ret, .. } = self.base(callee.ty).clone() else {
-                        panic!("`{name}` can't be called")
-                    };
-                    let args = args.iter().zip(params);
-                    let args = args.map(|(a, ty)| self.expr(value_of(a), Some(ty), env));
-                    let args = args.collect();
-                    return at(ExprKind::CallValue(boxed(callee), args), ret, span);
-                }
-                panic!("no function `{name}`")
-            }
-            E::Member { object, name, .. } => {
-                if let E::Name(of) = object.kind
-                    && let Some(ty) = self.types.get(&of).copied()
-                {
-                    return self.case(ty, name.name, Some(args), env, span);
-                }
-                let of = self.expr(object, None, env);
-                self.call_on(of, name.name, args, env, span)
-            }
-            other => panic!("a call of {other:?}"),
-        }
-    }
-
-    fn call_on(
-        &mut self,
-        of: Expr,
-        name: Symbol,
-        args: &[ast::Arg],
-        env: &mut Env,
-        span: Span,
-    ) -> Expr {
-        match (self.base(of.ty).clone(), name.as_str()) {
-            (Ty::ViewRef, "handles") => {
-                let E::Name(event) = value_of(&args[0]).kind else {
-                    panic!("the name of an event")
-                };
-                let event = at(ExprKind::Const(Const::Str(event)), T::STR, span);
-                at(
-                    ExprKind::SpecCall(boxed(of), name, vec![event]),
-                    T::BOOL,
-                    span,
-                )
-            }
-            (Ty::ViewRef, _) => {
-                let args = args.iter().map(|a| self.expr(value_of(a), None, env));
-                let args = args.collect();
-                at(ExprKind::SpecCall(boxed(of), name, args), T::BOOL, span)
-            }
-            (Ty::List(item), "push") => {
-                let value = self.expr(value_of(&args[0]), Some(item), env);
-                let push = self.intrinsic("list.push", &[of.ty, item], T::VOID);
-                self.b.program.funcs[push].inout_self = true;
-                let place = place_of(of);
-                let kind = ExprKind::CallMut(push, Vec::new(), Box::new(place), vec![value]);
-                at(kind, T::VOID, span)
-            }
-            (ty, name) => panic!("{ty:?}.{name}(…)"),
-        }
-    }
-
-    fn call_of(
-        &mut self,
-        callable: &Callable,
-        args: &[ast::Arg],
-        env: &mut Env,
-        span: Span,
-    ) -> Expr {
-        let func = &self.b.program.funcs[callable.id];
-        let ret = func.ret;
-        let tys: Vec<_> = func.locals.iter().map(|l| l.ty).collect();
-        let given = in_order(args, |i| callable.params[i].name.name, callable.params.len());
-        let params = callable.params.iter().zip(tys);
-        let args = params.zip(given).map(|((param, ty), given)| {
-            let value = given.or(param.default.as_ref());
-            self.expr(value.expect("an argument"), Some(ty), env)
-        });
-        let args = args.collect();
-        at(
-            ExprKind::Call(callable.id, Vec::new(), args),
-            ret,
-            span,
-        )
-    }
-
-    fn construct(&mut self, ty: TyId, args: &[ast::Arg], env: &mut Env, span: Span) -> Expr {
-        let Ty::Struct(id, _) = *self.base(ty) else {
-            panic!("{:?} can't be made like this", self.base(ty))
-        };
-        let fields = self.fields[&ty].clone();
-        let tys: Vec<_> = self.b.program.structs[id]
-            .fields
-            .iter()
-            .map(|f| f.ty)
-            .collect();
-        let given = in_order(args, |i| fields[i].name.name, fields.len());
-        let parts = fields.iter().zip(tys).zip(given);
-        let parts = parts.map(|((field, ty), given)| {
-            let value = given.or(field.default.as_ref());
-            let value = value.unwrap_or_else(|| panic!("no value for {}", field.name.name));
-            self.expr(value, Some(ty), env)
-        });
-        let parts = parts.collect();
-        at(ExprKind::Struct(parts), ty, span)
-    }
-
-    /// Statements. `is_step` if nobody uses the value of the last one, which is also what a wanted `void` means.
-    pub(super) fn block(
-        &mut self,
-        block: &ast::Block,
-        want: Option<TyId>,
-        env: &mut Env,
-        is_step: bool,
-    ) -> Expr {
-        let names = env.names.len();
-        let mut stmts = Vec::new();
-        let mut value = None;
-        for (i, stmt) in block.stmts.iter().enumerate() {
-            let is_last = i + 1 == block.stmts.len();
-            if let S::Expr(e) = &stmt.kind
-                && is_last
-                && !is_step
-            {
-                value = Some(boxed(self.expr(e, want, env)));
-                continue;
-            }
-            self.stmt(stmt, env, &mut stmts);
-        }
-        env.names.truncate(names);
-        let leaves = |s: &Stmt| match &s.kind {
-            StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue => true,
-            StmtKind::Expr(e) => e.ty == T::NEVER,
-            _ => false,
-        };
-        let ty = match &value {
-            Some(value) => value.ty,
-            None if stmts.last().is_some_and(leaves) => T::NEVER,
-            None => T::VOID,
-        };
-        if stmts.is_empty()
-            && let Some(value) = value
-        {
-            return *value;
-        }
-        at(ExprKind::Block(stmts, value), ty, block.span)
-    }
-
-    fn stmt(&mut self, s: &ast::Stmt, env: &mut Env, out: &mut Vec<Stmt>) {
-        let kind = match &s.kind {
-            S::Let {
-                mutable,
-                pattern,
-                ty,
-                value,
-                ..
-            } => {
-                let want = ty.as_ref().map(|ty| self.ty(ty));
-                let value = self.expr(value, want, env);
-                match &pattern.kind {
-                    ast::PatternKind::Name(name) => {
-                        StmtKind::Let(env.local(*name, value.ty, *mutable), value)
-                    }
-                    _ => {
-                        let pattern = self.pattern(pattern, value.ty, env);
-                        StmtKind::LetPattern(pattern, value, None)
-                    }
-                }
-            }
-            S::Assign { target, op, value } => {
-                let target = self.expr(target, None, env);
-                let ty = target.ty;
-                let place = place_of(target);
-                let value = self.expr(value, Some(ty), env);
-                match op {
-                    None => StmtKind::Assign(place, value),
-                    Some(ast::BinaryOp::Add) => StmtKind::AssignOp(BinaryOp::Add, place, value),
-                    Some(ast::BinaryOp::Sub) => StmtKind::AssignOp(BinaryOp::Sub, place, value),
-                    Some(ast::BinaryOp::Mul) => StmtKind::AssignOp(BinaryOp::Mul, place, value),
-                    Some(op) => panic!("{op:?}="),
-                }
-            }
-            S::Expr(e) => StmtKind::Expr(self.expr(e, Some(T::VOID), env)),
-            S::Return(value) => {
-                let ret = env.ret;
-                let value = value.as_ref().map(|e| self.expr(e, ret, env));
-                StmtKind::Return(value)
-            }
-            S::Break => StmtKind::Break,
-            S::Continue => StmtKind::Continue,
-            S::While(cond, body) => {
-                let names = env.names.len();
-                let cond = self.condition(cond, env);
-                let body = self.block(body, None, env, true);
-                env.names.truncate(names);
-                StmtKind::While(cond, body)
-            }
-            S::For {
-                pattern,
-                iter,
-                body,
-                ..
-            } => {
-                let names = env.names.len();
-                let (iter, ty) = match &iter.kind {
-                    E::Range {
-                        exclusive,
-                        start,
-                        end,
-                    } => {
-                        let start = self.expr(start, Some(T::INT), env);
-                        let end = self.expr(end, Some(T::INT), env);
-                        let exclusive = *exclusive;
-                        (
-                            Iter::Range {
-                                start,
-                                end,
-                                exclusive,
-                            },
-                            T::INT,
-                        )
-                    }
-                    _ => {
-                        let list = self.expr(iter, None, env);
-                        let (Ty::List(item) | Ty::Set(item)) = *self.base(list.ty) else {
-                            panic!("a list")
-                        };
-                        (Iter::Value(list), item)
-                    }
-                };
-                let pattern = self.pattern(pattern, ty, env);
-                let body = self.block(body, None, env, true);
-                env.names.truncate(names);
-                StmtKind::For {
-                    pattern,
-                    iter,
-                    body,
-                }
-            }
-            other => panic!("not supported: {other:?}"),
-        };
-        out.push(Stmt { kind, span: s.span });
-    }
-
-    /// The share of the free space that `fill` asks for: `true`, `2` or a number.
-    pub(super) fn weight(&mut self, value: Expr) -> Expr {
-        let float = |v: f64| make(ExprKind::Const(Const::Float(v)), T::FLOAT);
-        match (&value.kind, value.ty) {
-            (ExprKind::Const(Const::Int(v)), _) => float(*v as f64),
-            (_, T::BOOL) => {
-                let kind =
-                    ExprKind::If(boxed(value), boxed(float(1.0)), Some(boxed(float(0.0))));
-                make(kind, T::FLOAT)
-            }
-            _ => value,
-        }
-    }
-
-    pub(super) fn is_number(&self, ty: TyId) -> bool {
-        matches!(
-            self.base(ty),
-            Ty::Float | Ty::Dim(Dim::Px | Dim::Ratio | Dim::Deg | Dim::Fr)
-        )
-    }
-}
-
-pub(super) fn value_of(arg: &ast::Arg) -> &ast::Expr {
-    match &arg.kind {
-        ast::ArgKind::Value { value, .. } => value,
-        other => panic!("a value, not {other:?}"),
-    }
-}
-
-/// Arguments by parameter: those without a name come first.
-fn in_order(
-    args: &[ast::Arg],
-    name: impl Fn(usize) -> Symbol,
-    count: usize,
-) -> Vec<Option<&ast::Expr>> {
-    let mut all = vec![None; count];
-    for (i, arg) in args.iter().enumerate() {
-        let ast::ArgKind::Value {
-            name: label, value, ..
-        } = &arg.kind
-        else {
-            panic!("a value")
-        };
-        let index = match label {
-            Some(label) => (0..count)
-                .find(|i| name(*i) == label.name)
-                .unwrap_or_else(|| panic!("no parameter {}", label.name)),
-            None => i,
-        };
-        all[index] = Some(value);
-    }
-    all
-}
-
-/// An expression as something that can be assigned to.
-fn place_of(e: Expr) -> Place {
-    let ty = e.ty;
-    match e.kind {
-        ExprKind::Local(id) => Place {
-            root: PlaceRoot::Local(id),
-            path: Vec::new(),
-            ty,
-        },
-        ExprKind::Cell(id) => Place {
-            root: PlaceRoot::Cell(id),
-            path: Vec::new(),
-            ty,
-        },
-        ExprKind::Field(of, index) => {
-            let mut place = place_of(*of);
-            place.path.push(PlaceStep::Field(index));
-            Place { ty, ..place }
-        }
-        // `xs[i]` was made a call.
-        ExprKind::Call(_, _, mut args) if args.len() == 2 => {
-            let index = args.pop().expect("an index");
-            let mut place = place_of(args.pop().expect("a list"));
-            place.path.push(PlaceStep::Index(index));
-            Place { ty, ..place }
-        }
-        other => panic!("can't assign to {other:?}"),
     }
 }

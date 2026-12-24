@@ -390,7 +390,7 @@ impl Scope {
                 root.gestures.take();
             }
         }
-        self.level.entries.borrow_mut().clear();
+        self.level.dissolve();
     }
 }
 
@@ -413,6 +413,9 @@ pub(crate) struct Level {
     pub hidden: Option<ServiceId>,
     /// The theme for what is shown here, if it is another one than around it.
     pub theme: Option<Rc<ThemeAt>>,
+    /// What the program or a `render` with services of its own provides also has the implementations and values that nobody provides, made when
+    /// they are first needed.
+    pub defaults: Option<Rc<RefCell<Vec<Entry>>>>,
 }
 
 /// What a level provides.
@@ -460,18 +463,63 @@ pub(crate) struct ContextCell {
     pub users: RefCell<Vec<Weak<Scope>>>,
 }
 
+pub(crate) fn service_in(entries: &[Entry], wanted: ServiceId) -> Option<Rc<Provided>> {
+    entries.iter().find_map(|entry| match entry {
+        Entry::Service(service, provided) if *service == wanted => Some(provided.clone()),
+        _ => None,
+    })
+}
+
+pub(crate) fn context_in(entries: &[Entry], wanted: ContextId) -> Option<Rc<ContextCell>> {
+    entries.iter().find_map(|entry| match entry {
+        Entry::Context(context, cell) if *context == wanted => Some(cell.clone()),
+        _ => None,
+    })
+}
+
 impl Level {
     pub(crate) fn new(around: Option<Rc<Self>>, entries: Vec<Entry>, theme: Option<Rc<ThemeAt>>) -> Rc<Self> {
-        Rc::new(Self { around, entries: Rc::new(RefCell::new(entries)), hidden: None, theme })
+        Rc::new(Self { around, entries: Rc::new(RefCell::new(entries)), hidden: None, theme, defaults: None })
+    }
+
+    /// What `app` or `with` provides.
+    pub(crate) fn outermost(around: Option<Rc<Self>>, entries: Vec<Entry>) -> Rc<Self> {
+        let entries = Rc::new(RefCell::new(entries));
+        Rc::new(Self { around, entries, hidden: None, theme: None, defaults: Some(Rc::default()) })
+    }
+
+    /// What the implementations see that nobody provides, and where they are kept.
+    pub(crate) fn defaults(&self) -> (Rc<Self>, Rc<RefCell<Vec<Entry>>>) {
+        let mut level = self;
+        loop {
+            match (&level.defaults, level.around.as_deref()) {
+                (Some(defaults), _) => return (level.hiding(None), defaults.clone()),
+                (None, Some(around)) => level = around,
+                (None, None) => unreachable!("every place is inside of what the program provides"),
+            }
+        }
+    }
+
+    /// Lets go of everything, which could refer to this again.
+    pub(crate) fn dissolve(&self) {
+        self.entries.take();
+        if let Some(defaults) = &self.defaults {
+            defaults.take();
+        }
     }
 
     /// The same for the implementation of one of its services.
     pub(crate) fn without(&self, service: ServiceId) -> Rc<Self> {
+        self.hiding(Some(service))
+    }
+
+    fn hiding(&self, hidden: Option<ServiceId>) -> Rc<Self> {
         Rc::new(Self {
             around: self.around.clone(),
             entries: self.entries.clone(),
-            hidden: Some(service),
+            hidden,
             theme: self.theme.clone(),
+            defaults: self.defaults.clone(),
         })
     }
 
@@ -480,11 +528,7 @@ impl Level {
         let mut at = Some(self);
         while let Some(level) = at {
             if level.hidden != Some(wanted) {
-                let entries = level.entries.borrow();
-                let found = entries.iter().find_map(|entry| match entry {
-                    Entry::Service(service, provided) if *service == wanted => Some(provided.clone()),
-                    _ => None,
-                });
+                let found = service_in(&level.entries.borrow(), wanted);
                 if let Some(found) = found {
                     return Some((found, level.clone()));
                 }
@@ -509,11 +553,7 @@ impl Level {
     pub(crate) fn context(&self, wanted: ContextId) -> Option<Rc<ContextCell>> {
         let mut at = Some(self);
         while let Some(level) = at {
-            let entries = level.entries.borrow();
-            let found = entries.iter().find_map(|entry| match entry {
-                Entry::Context(context, cell) if *context == wanted => Some(cell.clone()),
-                _ => None,
-            });
+            let found = context_in(&level.entries.borrow(), wanted);
             if found.is_some() {
                 return found;
             }

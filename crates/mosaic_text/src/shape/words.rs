@@ -12,7 +12,9 @@ pub(super) const OPEN_LEFT: u32 = 1 << 31;
 pub(super) const OPEN_RIGHT: u32 = 1 << 30;
 /// The text can't be cut between the piece and the space after it without shaping again.
 pub(super) const CUT: u32 = 1 << 29;
-const COUNT: u32 = CUT - 1;
+/// Its glyphs have offsets.
+const MOVED: u32 = 1 << 28;
+const COUNT: u32 = MOVED - 1;
 
 /// Everything that decides what a piece looks like.
 pub(super) struct Key<'a> {
@@ -42,8 +44,8 @@ impl<'a> Key<'a> {
     }
 }
 
-/// Entries one after the other: the hash, the head of the key, flags with the number of words that the glyphs take,
-/// the characters, the glyphs.
+/// Entries one after the other: the hash, the head of the key, flags with the number of glyphs, the characters, the
+/// glyphs, and their offsets if there are any.
 #[derive(Default)]
 struct Half {
     data: Vec<u32>,
@@ -75,7 +77,9 @@ impl Half {
 
     /// Length of the entry at a place.
     fn len(&self, at: usize) -> usize {
-        HEAD + (self.data[at + 1] & 0xFF) as usize + (self.data[at + 2] & COUNT) as usize
+        let info = self.data[at + 2];
+        let glyph = if info & MOVED != 0 { 4 } else { 2 };
+        HEAD + (self.data[at + 1] & 0xFF) as usize + (info & COUNT) as usize * glyph
     }
 
     /// Words by which the memory grows when an entry of a length is added.
@@ -183,23 +187,18 @@ impl Words {
         data.len()
     }
 
-    /// Keeps a piece. Clusters are counted from its start. There are at most `count` glyphs.
-    pub fn add(
-        &mut self,
-        key: &Key<'_>,
-        flags: u32,
-        count: usize,
-        glyphs: impl Iterator<Item = Glyph>,
-    ) -> Place {
-        let at = self.start(HEAD + key.chars.len() + count * 4);
+    /// Keeps a piece. Clusters are counted from its start.
+    pub fn add(&mut self, key: &Key<'_>, flags: u32, glyphs: &[Glyph]) -> Place {
+        let moved = glyphs.iter().any(|g| g.dx != 0.0 || g.dy != 0.0);
+        let at = self.start(HEAD + key.chars.len() + glyphs.len() * 4);
         let data = &mut self.young.data;
-        data.extend([key.hash, key.head, 0]);
+        let info = flags | if moved { MOVED } else { 0 } | glyphs.len() as u32;
+        data.extend([key.hash, key.head, info]);
         data.extend(key.chars.iter().map(|c| c.shaped()));
-        let first = data.len();
-        for glyph in glyphs {
-            glyph.pack(data);
+        data.extend(glyphs.iter().flat_map(|g| g.pack()));
+        if moved {
+            data.extend(glyphs.iter().flat_map(|g| [g.dx.to_bits(), g.dy.to_bits()]));
         }
-        data[at + 2] = flags | (data.len() - first) as u32;
         self.young.index(at);
         Place { old: false, at }
     }
@@ -207,46 +206,42 @@ impl Words {
     /// Adds the glyphs of a piece that starts at a character. Returns its flags.
     pub fn read(&self, place: Place, start: u32, out: &mut Vec<Glyph>) -> u32 {
         let half = if place.old { &self.old } else { &self.young };
-        let entry = &half.data[place.at..place.at + half.len(place.at)];
-        let mut words = entry[HEAD + (entry[1] & 0xFF) as usize..].iter().copied();
-        out.reserve(words.len() / 2);
-        while let Some(glyph) = Glyph::unpack(&mut words, start) {
-            out.push(glyph);
+        let entry = &half.data[place.at..];
+        let (info, count) = (entry[2], (entry[2] & COUNT) as usize);
+        let words = &entry[HEAD + (entry[1] & 0xFF) as usize..];
+        let (glyphs, offsets) = words.split_at(count * 2);
+        let first = out.len();
+        out.extend(
+            glyphs
+                .chunks_exact(2)
+                .map(|g| Glyph::unpack(g[0], g[1], start)),
+        );
+        if info & MOVED != 0 {
+            for (glyph, offset) in out[first..].iter_mut().zip(offsets.chunks_exact(2)) {
+                glyph.dx = f32::from_bits(offset[0]);
+                glyph.dy = f32::from_bits(offset[1]);
+            }
         }
-        entry[2]
+        info
     }
 }
 
 impl Glyph {
-    /// Has an offset. In between are the six bits of the cluster.
-    const MOVED: u32 = 1 << 30;
-
-    /// Two words for most glyphs. No glyph id of a font has all 24 bits set, so that stands for a hidden one.
-    fn pack(self, out: &mut Vec<u32>) {
-        let id = if self.is_hidden() { 0xFF_FFFF } else { self.id() };
-        let moved = self.dx.to_bits() | self.dy.to_bits() != 0;
-        out.push(
-            id | (self.cluster & 63) << 24
-                | if moved { Self::MOVED } else { 0 }
-                | self.bits & Self::UNSAFE,
-        );
-        out.push(self.advance.to_bits());
-        if moved {
-            out.extend([self.dx.to_bits(), self.dy.to_bits()]);
-        }
+    /// Everything but the offset. The cluster takes the six bits between the glyph and its flags.
+    fn pack(&self) -> [u32; 2] {
+        [
+            self.bits | (self.cluster & 63) << 24,
+            self.advance.to_bits(),
+        ]
     }
 
-    fn unpack(words: &mut impl Iterator<Item = u32>, start: u32) -> Option<Self> {
-        let bits = words.next()?;
-        let mut glyph = Self::new(bits, start + (bits >> 24 & 63), f32::from_bits(words.next()?));
-        glyph.bits |= bits & Self::UNSAFE;
-        if glyph.id() == 0xFF_FFFF {
-            glyph.hide();
+    fn unpack(bits: u32, advance: u32, start: u32) -> Self {
+        Self {
+            bits: bits & !(63 << 24),
+            cluster: start + (bits >> 24 & 63),
+            advance: f32::from_bits(advance),
+            dx: 0.0,
+            dy: 0.0,
         }
-        if bits & Self::MOVED != 0 {
-            glyph.dx = f32::from_bits(words.next()?);
-            glyph.dy = f32::from_bits(words.next()?);
-        }
-        Some(glyph)
     }
 }

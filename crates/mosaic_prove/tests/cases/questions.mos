@@ -1,0 +1,63 @@
+//! Questions about code alone: conditions of types, and functions that should do the same. The answer is behind the name of each function.
+
+func larger(a: int, b: int) -> int = if a > b { a } else { b }
+
+func smaller(a: int, b: int) -> int = if a < b { a } else { b }
+
+// These should always say yes.
+
+func in_range(x: int) -> bool {  // proved
+  let y = larger(0, smaller(x, 10))
+  return y >= 0 && y <= 10
+}
+
+func even(x: int) -> bool = x / 2 * 2 == x  // refuted x=1
+
+func small_square(x: int) -> bool = x < 0 || x > 1000 || x * x <= 1000000  // proved
+
+func square_is_large(x: int) -> bool = x < 0 || x > 1000 || x * x <= 999000  // refuted x=1000
+
+func every_item(xs: List<int>) -> bool {  // proved
+  var count = 0
+  for x in xs { count += 1 }
+  return count == xs.count
+}
+
+func sum_is_positive(xs: List<int>) -> bool {  // refuted xs=[-1]
+  var sum = 0
+  for x in xs { sum += x }
+  return sum >= 0
+}
+
+func counts(n: int) -> bool {  // proved
+  var i = 0
+  while i < n { i += 1 }
+  return i == n || n < 0
+}
+
+func share(total: px, part: px) -> bool =  // proved
+  part < 0px || part > total || total <= 0px || part / total <= 1.0
+
+// Of each two, the first says what the second should give.
+
+func average(a: int, b: int) -> int = (a + b) / 2
+
+func average_of_positive(a: int, b: int) -> int {  // refuted a=-1 b=0
+  return a + (b - a) / 2
+}
+
+func largest(a: int, b: int) -> int = larger(a, b)
+
+func largest_by_steps(a: int, b: int) -> int {  // proved
+  if a > b { return a }
+  return b
+}
+
+func lift(x: int) -> int = if x > 0 { x * 2 } else { 0 }
+
+func lift_by_loop(x: int) -> int {  // unknown
+  var sum = 0
+  var i = 0
+  while i < x { sum += 2; i += 1 }
+  return sum
+}

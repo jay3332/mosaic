@@ -3,13 +3,13 @@
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, PropId};
-use mosaic_scene::{Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, Size, Str};
+use mosaic_scene::{Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str};
 
 use super::Runtime;
 use crate::context::Outside;
 use crate::instance::Scope;
 use crate::value::{Fields, List};
-use crate::views::{Item, NodeView, Press, Shown};
+use crate::views::{Item, NodeView, Shown};
 use crate::{Trap, Value};
 
 fn point(point: Point) -> Value {
@@ -88,61 +88,65 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     vec![one]
 }
 
-/// A claim that was made in this turn.
-pub(super) struct Claim {
-    node: Rc<NodeView>,
-    gesture: Rc<Scope>,
-    /// Pointers.
-    presses: Vec<i32>,
-}
-
 impl Runtime {
     /// An event of the scene for a node: a turn. True if a handler has used the key.
     pub(super) fn event_for(&mut self, view: &Rc<NodeView>, event: EventId, data: &EventData) -> bool {
         let args = arguments(data);
-        let id = match data {
-            EventData::Pointer(pointer) => Some(pointer.id),
+        let pointer = match data {
+            EventData::Pointer(pointer) => Some((pointer.kind, pointer.id)),
             _ => None,
         };
-        if let (EventId::PointerDown, Some(pointer)) = (event, id) {
-            view.presses.borrow_mut().push(Press { pointer, claimed: None });
-        }
         let mut is_used = false;
         self.turn(event.name(), |rt| {
-            is_used = rt.offer(view, event, id, &args)?;
+            is_used = rt.offer(view, event, pointer, &args)?;
             Ok(())
         });
-        if let (EventId::PointerUp | EventId::PointerCancel, Some(pointer)) = (event, id) {
-            view.presses.borrow_mut().retain(|press| press.pointer != pointer);
-        }
-        self.settle_claims(view, data);
         is_used
     }
 
     /// Runs what a node has for an event: gestures, then handlers, those of the node itself before those that calls add.
-    fn offer(&mut self, view: &Rc<NodeView>, event: EventId, pointer: Option<i32>, args: &[Value]) -> Result<bool, Trap> {
-        // A pointer that a gesture has claimed is only for that one.
-        let claimed = pointer.and_then(|pointer| {
-            let presses = view.presses.borrow();
-            presses.iter().find(|press| press.pointer == pointer).and_then(|press| press.claimed.clone())
-        });
-        for gesture in view.all_gestures() {
-            if claimed.as_ref().is_some_and(|claimed| !Rc::ptr_eq(claimed, &gesture)) {
-                continue;
+    ///
+    /// A press that a gesture has claimed is only for that one. The scene tells the node once that such a press is over, which is for
+    /// everyone else here that has heard of it.
+    fn offer(&mut self, view: &Rc<NodeView>, event: EventId, pointer: Option<(PointerKind, i32)>, args: &[Value]) -> Result<bool, Trap> {
+        let press = pointer.and_then(|pointer| view.press(pointer, event == EventId::PointerDown));
+        let owner = press.as_ref().and_then(|press| press.claimed.borrow().clone());
+        let is_for_others =
+            event == EventId::PointerCancel && owner.is_some() && press.as_ref().is_some_and(|press| !press.told.replace(true));
+        let is_over = event == EventId::PointerUp || event == EventId::PointerCancel && !is_for_others;
+        if let Some(press) = &press {
+            press.is_over.set(is_over);
+        }
+        // Whether the gesture with this number, or the handlers behind them, hear of it. Nobody does as soon as the press is claimed on
+        // the way.
+        let hears = |number: usize, gesture: Option<&Rc<Scope>>| {
+            let Some(press) = &press else { return true };
+            let is_owner = matches!((&owner, gesture), (Some(owner), Some(gesture)) if Rc::ptr_eq(owner, gesture));
+            match event {
+                EventId::PointerDown if press.claimed.borrow().is_some() => return false,
+                EventId::PointerDown => press.reached.set(number + 1),
+                _ if is_for_others => return !is_owner && number < press.reached.get(),
+                _ if owner.is_some() => return is_owner,
+                EventId::PointerCancel => return number < press.reached.get(),
+                _ => {}
             }
-            if self.offer_gesture(view, &gesture, event, args)? {
-                return Ok(true);
+            true
+        };
+        let gestures = view.all_gestures();
+        let mut is_used = false;
+        for (number, gesture) in gestures.iter().enumerate() {
+            is_used = is_used || hears(number, Some(gesture)) && self.offer_gesture(view, gesture, event, args)?;
+        }
+        // Also asked if there is no handler: the press has come this far.
+        if !is_used && hears(gestures.len(), None) {
+            for (func, scope) in view.handlers(event) {
+                is_used = is_used || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
             }
         }
-        if claimed.is_some() {
-            return Ok(false);
+        if is_over {
+            view.presses.borrow_mut().retain(|press| Some(press.pointer) != pointer);
         }
-        for (func, scope) in view.handlers(event) {
-            if self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(is_used)
     }
 
     /// Runs the handlers of a gesture in its phase.
@@ -160,14 +164,8 @@ impl Runtime {
                 break;
             }
         }
-        if event == EventId::PointerCancel {
-            // It may still have another finger for itself.
-            let mine = |press: &Press| press.claimed.as_ref().is_some_and(|claimed| Rc::ptr_eq(claimed, gesture));
-            let pointer = args.first().map(|p| p.as_struct()[7].as_int());
-            let holds_on = view.presses.borrow().iter().any(|press| Some(i64::from(press.pointer)) != pointer && mine(press));
-            if !holds_on {
-                self.now.write(gesture, phases.phase, Value::Int(0));
-            }
+        if event == EventId::PointerCancel && !view.presses.borrow().iter().any(|press| press.is_of(gesture) && !press.is_over.get()) {
+            self.now.write(gesture, phases.phase, Value::Int(0));
         }
         Ok(is_used)
     }
@@ -185,18 +183,14 @@ impl Runtime {
         Ok(matches!(result, Value::Bool(true)))
     }
 
-    /// `claim()`: from now on, everything that is pressed on the view belongs to this gesture.
+    /// `claim()`: every press that began in the view and that nobody has claimed belongs to this gesture now.
     pub(crate) fn claim(&mut self, gesture: &Rc<Scope>) {
         let gesture = gesture.instance();
-        let node = gesture.above.borrow().upgrade().and_then(|_| self.node_with(gesture));
-        let Some(node) = node else { return };
-        let mut presses = Vec::new();
-        for press in node.presses.borrow_mut().iter_mut().filter(|press| press.claimed.is_none()) {
-            press.claimed = Some(gesture.clone());
-            presses.push(press.pointer);
-        }
-        if !presses.is_empty() {
-            self.claims.push(Claim { node, gesture: gesture.clone(), presses });
+        let Some(view) = self.node_with(gesture).filter(|_| !gesture.gone.get()) else { return };
+        for pointer in self.scene_of(gesture.inst().window).claim(view.id) {
+            if let Some(press) = view.press(pointer, true) {
+                press.claimed.replace(Some(gesture.clone()));
+            }
         }
     }
 
@@ -205,40 +199,6 @@ impl Runtime {
         let window = self.windows.get(gesture.inst().window as usize)?;
         let mut nodes = window.nodes.iter().flatten();
         nodes.find(|node| node.all_gestures().iter().any(|other| Rc::ptr_eq(other, gesture))).cloned()
-    }
-
-    /// After a turn with claims: whoever else had the press on these nodes hears that it is over, in another turn.
-    fn settle_claims(&mut self, view: &NodeView, data: &EventData) {
-        while !self.claims.is_empty() && self.stopped.is_none() {
-            let claims = std::mem::take(&mut self.claims);
-            for claim in &claims {
-                let window = claim.gesture.inst().window;
-                self.tell_claim(window, claim.node.id);
-                for pointer in &claim.presses {
-                    // Where the pointer is now, as far as this event says.
-                    let args = match data {
-                        EventData::Pointer(p) if p.id == *pointer && view.id == claim.node.id => arguments(data),
-                        _ => arguments(&EventData::Pointer(Pointer { id: *pointer, ..Pointer::default() })),
-                    };
-                    self.turn(EventId::PointerCancel.name(), |rt| rt.cancel_others(claim, &args));
-                }
-            }
-        }
-    }
-
-    /// Tells the scene that nobody else may use a press on this node: neither what is around it nor the scene itself, for scrolling.
-    fn tell_claim(&mut self, _window: u32, _node: NodeId) {}
-
-    fn cancel_others(&mut self, claim: &Claim, args: &[Value]) -> Result<(), Trap> {
-        for gesture in claim.node.all_gestures() {
-            if !Rc::ptr_eq(&gesture, &claim.gesture) {
-                self.offer_gesture(&claim.node, &gesture, EventId::PointerCancel, args)?;
-            }
-        }
-        for (func, scope) in claim.node.handlers(EventId::PointerCancel) {
-            self.call_handler(func, scope.as_ref(), args)?;
-        }
-        Ok(())
     }
 
     /// A component tells whoever uses it that something happened. The handlers run at once.

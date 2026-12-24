@@ -130,19 +130,19 @@ impl<'a> Body<'_, 'a> {
             )
             .note("`??` gives a value for that case: `${x ?? …}`");
             if inner == TypeTable::STR {
-                diagnostic = self.wrap_in_string(diagnostic, at, "Use an empty text for `none`", " ?? \"\"");
+                diagnostic = self.wrap_in_string(diagnostic, at, "use an empty text for `none`", " ?? \"\"");
             }
             self.report(diagnostic);
             return;
         }
         let has_name = matches!(self.c.kind(ty), Ty::Enum(id, _) if self.c.is_plain_enum(*id));
         if has_name {
-            diagnostic = self.wrap_in_string(diagnostic, at, "Use the name of the case", ".name");
+            diagnostic = self.wrap_in_string(diagnostic, at, "use the name of the case", ".name");
         } else if let Ty::List(item) = *self.c.kind(ty)
             && item == TypeTable::STR
             && !self.c.value_members(ty, Symbol::new("join"), &self.env).is_empty()
         {
-            diagnostic = self.wrap_in_string(diagnostic, at, "Put its items in a row", ".join(\", \")");
+            diagnostic = self.wrap_in_string(diagnostic, at, "put its items in a row", ".join(\", \")");
         } else if let Some(of) = self.c.lang.describable
             && matches!(self.c.kind(ty), Ty::Struct(..) | Ty::Enum(..) | Ty::Param(..))
         {

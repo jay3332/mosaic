@@ -11,7 +11,9 @@ repository.workspace = true
 default = ["shaping"]
 # Complex scripts, ligatures and right-to-left text. Without it: character map, kerning and mark placement,
 # which is right for Latin, Greek, Cyrillic and CJK, and about 550 kB smaller.
-shaping = ["dep:harfrust", "dep:unicode-bidi"]
+shaping = ["bidi", "dep:harfrust"]
+# Text that is read from the right, without anything else that `shaping` brings: enough for terminals, about 40 kB.
+bidi = ["dep:unicode-bidi"]
 
 [dependencies]
 # Both share one font type, so their versions move together.

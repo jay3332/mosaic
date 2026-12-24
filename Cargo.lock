@@ -261,6 +261,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_fuzz"
+version = "0.1.0"
+dependencies = [
+ "mosaic_abi",
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_syntax",
+]
+
+[[package]]
+name = "mosaic_gpu"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_paint",
+ "raw-window-handle",
+]
+
+[[package]]
 name = "mosaic_image"
 version = "0.1.0"
 
@@ -270,10 +291,12 @@ version = "0.1.0"
 dependencies = [
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_check",
  "mosaic_image",
  "mosaic_ir",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_syntax",
  "mosaic_text",
 ]
 
@@ -368,6 +391,18 @@ dependencies = [
  "harfrust",
  "read-fonts",
  "unicode-bidi",
+]
+
+[[package]]
+name = "mosaic_tui"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_abi",
+ "mosaic_paint",
+ "mosaic_scene",
+ "mosaic_text",
+ "windows-sys",
 ]
 
 [[package]]

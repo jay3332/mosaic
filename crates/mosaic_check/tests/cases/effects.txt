@@ -1,0 +1,137 @@
+Purity, needs, waiting and tasks.
+
+## needs
+func a() -> string needs { random } = random.id()
+func b() -> string needs { random } = a()
+func c() -> string = a()
+func d() -> string = random.id()
+>> needs.missing 3:22 `a`: `a` needs `random`, and `c` doesn't have it
+>>   fix (certain): add `random` to `needs`: 3:19 `` -> ` needs { random }`
+>> context.not_consumed 4:22 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: `needs` tells callers and tests what a function depends on
+>>   fix (certain): add `random` to `needs`: 4:19 `` -> ` needs { random }`
+
+## unused needs
+func a(n: int) -> int needs { random } = n
+func b(n: int) -> int needs { random, clock } { print(random.id()); return n }
+func c(n: int) -> int needs { } = n
+>> warning needs.unused 1:31 `random`: `a` doesn't use `random`
+>>   fix (certain): remove `random`: 1:31 `random` -> ``
+>> warning needs.unused 2:39 `clock`: `b` doesn't use `clock`
+>>   fix (certain): remove `clock`: 2:37 `, clock` -> ``
+
+## unknown needs
+func a() needs { randm } { }
+func b() needs { int } { }
+>> name.unknown 1:18 `randm`: there is no service or context `randm` here
+>>   fix (likely): use `random`: 1:18 `randm` -> `random`
+>> name.unknown 2:18 `int`: `int` is a type, and `needs` lists services and contexts
+>>   collections.mos:1:1 ``: declared here
+
+## effects without needs
+func each<T>(xs: List<T>, act: (T) -> void) { for x in xs { act(x) } }
+func each2<T>(xs: List<T>, act: (T) -> void) needs { } { for x in xs { act(x) } }
+func show(xs: List<int>) needs { } { each2(xs, x => print("${x}")) }
+>> effect.not_pure 1:61 `act`: this calls a function value that can have effects, which pure code can't do
+>>   note: functions are pure unless they say otherwise, and `each` doesn't
+>>   fix (likely): let `each` have effects: 1:44 `` -> ` needs { }`
+
+## hidden effects
+func a(xs: List<int>) -> List<string> needs { random } = xs.map(x => random.id())
+func b() -> (() -> string) needs { random } = () => random.id()
+func id() -> string needs { random } = random.id()
+struct Maker { next: () -> string }
+func c() -> Maker needs { random } = Maker(next: id)
+func d() -> Maker needs { random } = Maker(next: () => id())
+struct Button2 { press: () -> void }
+func e() -> Button2 needs { random } = Button2(press: () => { let _ = id() })
+>> warning name.unused 1:65 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 1:65 `x` -> `_`
+>> effect.hidden 2:47 `() => random.id()`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `random.id`
+>> effect.hidden 5:50 `id`: `id` has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: `id` calls `random.id`
+>> effect.hidden 6:50 `() => id()`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `id`, which calls `random.id`
+
+## printing is allowed in pure functions
+func a(x: int) -> int { print("${x}"); return x }
+const b = a(3)
+>> const.not_pure 2:11 `a`: `a` prints, so a constant can't use it
+>>   note: constants are evaluated while compiling
+
+## async functions
+async func load(n: int) -> int needs { } = n
+async func a() -> int needs { } = await load(1)
+async func b() -> int needs { } = load(1)
+func c() -> int needs { } = await load(1)
+async func d() needs { } { load(1) }
+async func e() needs { } { let _ = await load(1) }
+>> async.task_value 3:35 `load(1)`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, an `int`: 3:35 `` -> `await `
+>> async.no_wait 4:29 `await`: `await` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): make the function `async`: 4:1 `` -> `async `
+>> async.forgotten 5:28 `load(1)`: `load` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait until it has ended: 5:28 `` -> `await `
+>>   fix (likely): let it run on its own: 5:28 `` -> `spawn `
+
+## tasks
+async func load(n: int) -> int needs { } = n
+async func a() -> int needs { } {
+  let x = spawn load(1)
+  let y = spawn load(2)
+  let (p, q) = await (x, y)
+  return p + q
+}
+async func b() -> int needs { } {
+  let x = spawn load(1)
+  return x
+}
+async func c() -> int needs { } {
+  let x = spawn load(1)
+  return x + 1
+}
+async func d() needs { } { spawn load(1) }
+func e() needs { } { spawn load(1) }
+async func f() -> int needs { } = await 3
+async func g() needs { } { spawn 3 }
+>> async.task_value 10:10 `x`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, an `int`: 10:10 `` -> `await `
+>> async.task_value 14:10 `x`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, an `int`: 14:10 `` -> `await `
+>> async.no_wait 17:22 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): make the function `async`: 17:1 `` -> `async `
+>> async.operand 18:41 `3`: this is an `int`, not a task, so there is nothing to wait for
+>>   fix (certain): remove `await`: 18:35 `await ` -> ``
+>> async.operand 19:34 `3`: `spawn` starts a task by calling an `async` function, and this isn't such a call
+>>   fix (certain): remove `spawn`: 19:28 `spawn ` -> ``
+
+## async lambdas
+async func load(n: int) -> int needs { } = n
+async func a(xs: List<int>) -> List<int> needs { } = await xs.map_async(async x => await load(x))
+async func b(xs: List<int>) -> List<int> needs { } = await xs.map_async(x => load(x))
+async func c(xs: List<int>) -> List<int> needs { } = await xs.map_async(load)
+async func d(xs: List<int>) -> List<int> needs { } = xs.map(async x => await load(x))
+>> type.mismatch 5:61 `async`: this lambda is `async`, and the type that is expected isn't: `(int) -> int`
+>>   note: only a function that takes an `async` one waits for it, as `map_async` does for the items of a list
+
+## waiting in a block of a lambda that can't
+async func load(n: int) -> int needs { } = n
+async func a(xs: List<int>) -> List<int> needs { } = xs.map(x => await load(x))
+async func b(xs: List<int>) needs { } { defer { await load(1) }; print("a") }
+const c = await load(1)
+>> async.no_wait 2:66 `await`: `await` can only stand in an `async` lambda, and this one isn't `async`
+>>   note: only a function that takes an `async` one waits for it, as `map_async` does for the items of a list
+>> defer.leaves 3:49 `await`: code after `defer` runs while the block is being left, so it can't wait
+>> async.no_wait 4:11 `await`: `await` can only stand in code that can wait, such as an `async` function
+
+## a result that is waited for and may be missing
+async func load(n: int) -> Result<int, string> needs { } = .ok(n)
+async func a() -> Result<int, string> needs { } {
+  let x = await load(1)?
+  let y = (await load(2))?
+  return .ok(x + y)
+}

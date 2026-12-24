@@ -879,7 +879,7 @@ impl<'a> Checker<'a> {
             self.report(
                 Diagnostic::error("function.modifier", span, message).fix(
                     FixStatus::Likely,
-                    format!("Remove `{shown}`"),
+                    format!("remove `{shown}`"),
                     whole,
                     "",
                 ),

@@ -7,7 +7,7 @@ mod search;
 use std::rc::Rc;
 
 use mosaic_ir::{Code, CompId, Program};
-use mosaic_solver::{Formula, Outcome, Rational};
+use mosaic_solver::{Formula, Outcome, Proof, Rational};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
@@ -32,9 +32,6 @@ fn slack_to_refute() -> Rational {
 fn slack_of_givens() -> Rational {
     Rational::new(1, 64)
 }
-
-/// How often the solver is told more about the products that it got wrong.
-const MOST_CORRECTIONS: usize = 6;
 
 /// The most reasons that an unknown answer names.
 const MOST_REASONS: usize = 4;
@@ -217,26 +214,10 @@ impl<'p> Prover<'p> {
         let outside: Vec<_> = outside.collect();
         let any = Formula::or(outside.iter().map(|issue| issue.when.clone()));
         let goal = asked.holds.clone() & !&any;
-        for round in 0..=MOST_CORRECTIONS {
-            match cx.solver.prove(&goal) {
-                Outcome::Unsat(proof) => {
-                    let vars = cx.solver.vars();
-                    return Ok(Stats {
-                        variables: vars.numbers().len() + vars.bools().len(),
-                        facts: cx.solver.facts().len(),
-                        steps: proof.len(),
-                    });
-                }
-                Outcome::Unknown(_) => return Err(too_hard()),
-                Outcome::Sat(model) => {
-                    // It may only be wrong because the solver knows too little about products.
-                    let facts = cx.corrections(&model);
-                    if facts.is_empty() || round == MOST_CORRECTIONS {
-                        break;
-                    }
-                    facts.into_iter().for_each(|fact| cx.fact(fact));
-                }
-            }
+        match cx.prove(&goal) {
+            Outcome::Unsat(proof) => return Ok(stats(cx, &proof)),
+            Outcome::Unknown(_) => return Err(too_hard()),
+            Outcome::Sat(_) => {}
         }
         if is_false(&any) {
             return Err(None);
@@ -257,6 +238,15 @@ impl<'p> Prover<'p> {
             }
         }
         Err(Some(reasons))
+    }
+}
+
+fn stats(cx: &Cx, proof: &Proof) -> Stats {
+    let vars = cx.solver.vars();
+    Stats {
+        variables: vars.numbers().len() + vars.bools().len(),
+        facts: cx.solver.facts().len(),
+        steps: proof.len(),
     }
 }
 

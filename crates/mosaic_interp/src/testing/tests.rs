@@ -1,13 +1,14 @@
 use mosaic_abi::{Anchor, EventId, Extent, InputKind, NodeKind, PropId, Role, Tristate};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Host, NodeId, Point, Scene, Size, StyleDef, StyleValue, Value,
+    ArrangeCx, Canvas, EventData, Host, Modifiers, NamedKey, NodeId, Point, Scene, Size, StyleDef,
+    StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
 use super::*;
 use crate::{Code, Trap};
 
-/// A window whose program only notes what it hears.
+/// A window whose program notes what it hears, and keeps what is typed.
 struct Screen {
     scene: Scene,
     host: Log,
@@ -21,8 +22,11 @@ struct Log {
 }
 
 impl Host for Log {
-    fn event(&mut self, _: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool {
+    fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool {
         self.events.push((node, event, data.clone()));
+        if let (EventId::Change, EventData::Text(text)) = (event, data) {
+            scene.set(node, 0, 0, Value::Str(text.clone()));
+        }
         self.uses_keys && event == EventId::Key
     }
     /// Places the first child, and hides the others.
@@ -54,7 +58,7 @@ impl Window for Screen {
 struct View {
     kind: NodeKind,
     values: Vec<(PropId, Value)>,
-    clicks: bool,
+    hears: Vec<EventId>,
     inside: Vec<View>,
 }
 
@@ -62,7 +66,7 @@ fn view(kind: NodeKind, inside: impl IntoIterator<Item = View>) -> View {
     View {
         kind,
         values: Vec::new(),
-        clicks: false,
+        hears: Vec::new(),
         inside: inside.into_iter().collect(),
     }
 }
@@ -101,24 +105,34 @@ impl View {
         self.with(PropId::Width, Extent::Px(width))
             .with(PropId::Height, Extent::Px(height))
     }
-    fn clicks(mut self) -> Self {
-        self.clicks = true;
+    fn clicks(self) -> Self {
+        self.hears(EventId::Click)
+    }
+    fn hears(mut self, event: EventId) -> Self {
+        self.hears.push(event);
         self
     }
     fn build(mut self, scene: &mut Scene) -> NodeId {
         self.values.sort_by_key(|(prop, _)| *prop);
-        let base = self
-            .values
-            .into_iter()
-            .map(|(prop, value)| (prop, StyleValue::Const(value)))
-            .collect();
+        let mut text = None;
+        let value = |(prop, value)| {
+            if prop == PropId::Value {
+                text = Some(value);
+                return (prop, StyleValue::Slot(0));
+            }
+            (prop, StyleValue::Const(value))
+        };
+        let base = self.values.into_iter().map(value).collect();
         let style = scene.define_style(StyleDef {
             base,
             rules: Vec::new(),
         });
         let node = scene.create(self.kind, style);
-        if self.clicks {
-            scene.listen(node, EventId::Click);
+        if let Some(text) = text {
+            scene.set(node, 0, 0, text);
+        }
+        for event in self.hears {
+            scene.listen(node, event);
         }
         for child in self.inside {
             let child = child.build(scene);
@@ -172,13 +186,46 @@ fn show(views: impl IntoIterator<Item = View>) -> Screen {
 impl Screen {
     /// Every item: how deep it is, its role and its label.
     fn tree(&self) -> Vec<(u32, Role, String)> {
-        items(&self.scene)
+        let items = items(&self.scene);
+        assert_eq!(items, self.as_scene_sees_it());
+        items
             .into_iter()
             .map(|item| (item.depth, item.role, item.label))
             .collect()
     }
+    /// The same from the accessibility tree that the scene makes for assistive technology.
+    fn as_scene_sees_it(&self) -> Vec<Item> {
+        let tree = self.scene.access_tree();
+        let depth = |item: &mosaic_scene::AccessNode| {
+            let around = std::iter::successors(item.parent, |at| tree.get(*at)?.parent);
+            // The outermost view of the window is always an item there.
+            around.count() as u32 - 1
+        };
+        let others = tree.items.iter().skip(1);
+        let item = |item: &mosaic_scene::AccessNode| Item {
+            node: item.node,
+            depth: depth(item),
+            role: item.role,
+            label: item.label.as_str().into(),
+            value: item.value.as_str().into(),
+            hint: item.hint.as_str().into(),
+            level: item.level,
+            checked: item.checked,
+            selected: item.selected,
+            expanded: item.expanded,
+            disabled: item.disabled,
+        };
+        others.map(item).collect()
+    }
     fn id(&self, id: &str) -> NodeId {
         by_id(&self.scene, id).unwrap()
+    }
+    /// What the program has heard since the last time.
+    fn heard(&mut self) -> Vec<(NodeId, EventId, EventData)> {
+        std::mem::take(&mut self.host.events)
+    }
+    fn typed(&self, field: NodeId) -> String {
+        describe(&self.scene, field).value
     }
     fn hands(&mut self) -> Hands<'_> {
         Hands::new(self)
@@ -648,4 +695,186 @@ fn links_in_texts() {
     let link = find(&screen.scene, Role::Link, "the docs").found[0];
     assert_eq!(text(&screen.scene, Some(link)), "the docs");
     assert_eq!(spoken(&screen.scene)[1], "the docs, link");
+}
+
+#[test]
+fn clicks() {
+    let mut screen = show([
+        button("Save").hears(EventId::DoubleClick).id("save"),
+        view(
+            NodeKind::Scroll,
+            [row([]).size(50.0, 500.0), button("Far").id("far")],
+        )
+        .size(100.0, 100.0),
+        button("Off").with(PropId::Disabled, true).id("off"),
+    ]);
+    let [save, far, off] = ["save", "far", "off"].map(|id| screen.id(id));
+    let clicks = |screen: &mut Screen| -> Vec<_> {
+        let events = screen.heard().into_iter();
+        let count = |data: &EventData| {
+            if let EventData::Pointer(p) = data {
+                p.clicks
+            } else {
+                0
+            }
+        };
+        events
+            .map(|(node, event, data)| (node, event, count(&data)))
+            .collect()
+    };
+    screen.hands().click(save, 1).unwrap();
+    assert_eq!(clicks(&mut screen), [(save, EventId::Click, 1)]);
+    screen.now += 1000.0;
+    screen.hands().click(save, 2).unwrap();
+    let twice = [
+        (save, EventId::Click, 1),
+        (save, EventId::Click, 2),
+        (save, EventId::DoubleClick, 2),
+    ];
+    assert_eq!(clicks(&mut screen), twice);
+    screen.hands().click(far, 1).unwrap();
+    assert_eq!(clicks(&mut screen), [(far, EventId::Click, 1)]);
+    screen.hands().click(off, 1).unwrap();
+    assert_eq!(clicks(&mut screen), []);
+}
+
+#[test]
+fn links_can_be_clicked() {
+    let span = |text: &str| view(NodeKind::Span, []).with(PropId::Text, text);
+    let screen = |width: u16| {
+        let link = span("a link").with(PropId::Href, "/on").clicks().id("link");
+        let texts = [
+            span("These words are quite long, and this is "),
+            link,
+            span(" with more of these words after it"),
+        ];
+        show([view(NodeKind::Text, texts).size(width.into(), 200.0)])
+    };
+    let middle = |screen: &Screen| {
+        let (at, size) = place(&screen.scene, screen.id("link")).unwrap();
+        let middle = Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        screen.scene.view_at(middle)
+    };
+    let in_one_line = screen(390);
+    assert_eq!(middle(&in_one_line), Some(in_one_line.id("link")));
+    // It begins at the end of a line and ends in the next one, so other words are in the middle.
+    let in_two_lines = (100..390)
+        .map(screen)
+        .find(|screen| middle(screen) != Some(screen.id("link")))
+        .expect("a width at which the link is broken");
+    for mut screen in [in_one_line, in_two_lines] {
+        let link = screen.id("link");
+        screen.hands().click(link, 1).unwrap();
+        let heard: Vec<_> = screen
+            .heard()
+            .into_iter()
+            .map(|(node, event, _)| (node, event))
+            .collect();
+        assert_eq!(heard, [(link, EventId::Click)]);
+        let asks = screen.scene.take_asks();
+        let is_open = |ask: &&mosaic_scene::Ask| matches!(ask, mosaic_scene::Ask::Open(_));
+        assert_eq!(asks.iter().filter(is_open).count(), 1);
+        assert_eq!(screen.hands().focus(link), Ok(()));
+    }
+}
+
+#[test]
+fn drags() {
+    let mut screen = show([row([]).size(50.0, 50.0).hears(EventId::Drag).id("handle")]);
+    let handle = screen.id("handle");
+    screen
+        .hands()
+        .drag(handle, Point::new(100.0, 50.0))
+        .unwrap();
+    let heard = screen.heard();
+    let offsets = heard
+        .iter()
+        .filter_map(|(_, event, data)| match (event, data) {
+            (EventId::Drag, EventData::Drag(drag)) => Some(drag.offset),
+            _ => None,
+        });
+    let offsets: Vec<Point> = offsets.collect();
+    assert_eq!(offsets.last(), Some(&Point::new(100.0, 50.0)));
+    assert!(offsets.len() >= 10, "{offsets:?}");
+}
+
+#[test]
+fn typing() {
+    let field = |text: &str| {
+        view(NodeKind::TextInput, [])
+            .with(PropId::Value, text)
+            .hears(EventId::Change)
+    };
+    let mut screen = show([
+        field("old").id("one"),
+        field("").with(PropId::Multiline, true).id("many"),
+        button("Send").id("send"),
+    ]);
+    let [one, many, send] = ["one", "many", "send"].map(|id| screen.id(id));
+    screen.hands().fill(one, "Zo\u{eb} e\u{301}a").unwrap();
+    assert_eq!(screen.typed(one), "Zo\u{eb} e\u{301}a");
+    let changes = screen
+        .heard()
+        .into_iter()
+        .filter(|(_, event, _)| *event == EventId::Change);
+    assert_eq!(changes.count(), 6, "one for each key");
+    screen.hands().fill(one, "").unwrap();
+    assert_eq!(screen.typed(one), "");
+
+    screen.hands().fill(many, "a\nb").unwrap();
+    assert_eq!(screen.typed(many), "a\nb");
+    screen
+        .hands()
+        .press(NamedKey::Backspace, "", Modifiers::default())
+        .unwrap();
+    screen.hands().type_text("c d").unwrap();
+    assert_eq!(screen.typed(many), "a\nc d");
+    screen.hands().shortcut("Z").unwrap();
+    assert_ne!(screen.typed(many), "a\nc d", "undone");
+
+    // Tab goes on, and Space clicks a button.
+    screen.hands().type_text("\t").unwrap();
+    assert_eq!(screen.scene.focused(), Some(send));
+    screen.heard();
+    screen.hands().type_text(" x").unwrap();
+    let heard: Vec<_> = screen
+        .heard()
+        .into_iter()
+        .map(|(node, event, _)| (node, event))
+        .collect();
+    assert_eq!(heard, [(send, EventId::Click)]);
+}
+
+#[test]
+fn keys_that_the_program_uses_arent_typed() {
+    let field = view(NodeKind::TextInput, [])
+        .with(PropId::Value, "")
+        .hears(EventId::Change)
+        .id("field");
+    let mut screen = show([row([field]).hears(EventId::Key)]);
+    let field = screen.id("field");
+    screen.hands().fill(field, "ab").unwrap();
+    assert_eq!(screen.typed(field), "ab");
+    screen.host.uses_keys = true;
+    screen.heard();
+    screen.hands().type_text("c ").unwrap();
+    assert_eq!(screen.typed(field), "ab");
+    let texts: Vec<_> = screen
+        .heard()
+        .into_iter()
+        .filter_map(|(_, _, data)| {
+            if let EventData::Key(key) = data {
+                Some((key.named, key.text))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            (NamedKey::Character, "c".into()),
+            (NamedKey::Space, " ".into())
+        ]
+    );
 }

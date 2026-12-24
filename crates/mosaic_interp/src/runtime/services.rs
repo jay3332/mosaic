@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mosaic_ir::{CellId, CompId, ContextId, ServiceId};
 
 use super::{Props, Runtime};
-use crate::instance::{ContextCell, Entry, How, Inst, Level, Provided, Scope};
+use crate::instance::{ContextCell, Entry, How, Inst, Level, Provided, Scope, context_in, service_in};
 use crate::plan::CompPlan;
 use crate::{Code, Trap, Value};
 
@@ -32,19 +32,24 @@ impl Runtime {
 
     fn service_at(&mut self, level: &Rc<Level>, service: ServiceId) -> Result<Rc<Scope>, Trap> {
         if let Some((provided, at)) = level.service(service) {
-            return self.provided(service, &provided, &at);
+            return self.provided(service, &provided, at.without(service));
         }
-        let Some(comp) = self.program.services[service].default else {
+        // An implementation that the program doesn't replace sees everything that the program provides, any other everything but itself.
+        let (inside, defaults) = level.defaults();
+        if let Some(provided) = service_in(&defaults.borrow(), service) {
+            return self.provided(service, &provided, inside);
+        }
+        let stand_in = self.stand_ins.iter().find(|(s, _)| *s == service).map(|(_, comp)| *comp);
+        let Some(comp) = stand_in.or(self.program.services[service].default) else {
             let name = self.program.services[service].name;
             return Err(Trap::new(Code::Unsupported, format!("nothing provides the service `{name}`")));
         };
         let provided = Provided::new(How::Default(comp));
-        let base = self.base.clone();
-        base.entries.borrow_mut().push(Entry::Service(service, provided.clone()));
-        self.provided(service, &provided, &base)
+        defaults.borrow_mut().push(Entry::Service(service, provided.clone()));
+        self.provided(service, &provided, inside)
     }
 
-    fn provided(&mut self, service: ServiceId, provided: &Rc<Provided>, level: &Rc<Level>) -> Result<Rc<Scope>, Trap> {
+    fn provided(&mut self, service: ServiceId, provided: &Rc<Provided>, inside: Rc<Level>) -> Result<Rc<Scope>, Trap> {
         if provided.is_making.get() {
             let name = self.program.services[service].name;
             let message = format!("the implementation of `{name}` needs itself to be made, through the services that it uses");
@@ -53,8 +58,6 @@ impl Runtime {
         if let Some(instance) = provided.instance.get() {
             return Ok(instance.clone());
         }
-        // An implementation that the program doesn't replace sees what the program provides, any other everything but itself.
-        let inside = if Rc::ptr_eq(level, &self.base) { self.root.clone() } else { level.without(service) };
         let above = provided.above.borrow().upgrade();
         let window = above.as_ref().map_or(0, |scope| scope.inst().window);
         let values;
@@ -109,13 +112,15 @@ impl Runtime {
             }
         }
         let level = user.as_ref().map_or(&self.root, |user| &user.level).clone();
-        let cell = match level.context(context).or_else(|| self.base.context(context)) {
+        let (_, defaults) = level.defaults();
+        let known = || context_in(&defaults.borrow(), context);
+        let cell = match level.context(context).or_else(known) {
             Some(cell) => cell,
             None => {
                 let program = self.program.clone();
                 let value = self.run_code(None, &program.contexts[context].default)?;
                 let cell = Rc::new(ContextCell { value: value.into(), ..ContextCell::default() });
-                self.base.entries.borrow_mut().push(Entry::Context(context, cell.clone()));
+                defaults.borrow_mut().push(Entry::Context(context, cell.clone()));
                 cell
             }
         };

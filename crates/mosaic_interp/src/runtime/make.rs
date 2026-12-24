@@ -9,7 +9,7 @@ use mosaic_scene::{NodeId, Str};
 use super::theme::InForce;
 use super::{Props, Runtime};
 use crate::instance::{ContextCell, Entry, Flags, GIVEN, How, Inst, Level, Load, Provided, Scope, Watch};
-use crate::plan::{Default as PropDefault, NodePlan, UsePlan, ViewPlan};
+use crate::plan::{Default as PropDefault, LayerPlan, NodePlan, UsePlan, ViewPlan};
 use crate::value::View;
 use crate::views::{Item, Items, Made, NodeView, Place, Root, Shown, nodes_of};
 use crate::{Trap, Value};
@@ -264,9 +264,7 @@ impl Runtime {
             view.gestures.borrow_mut().push(gesture);
         }
         self.settle_in(&view, place)?;
-        for event in plan.layer.events.iter() {
-            self.scene_of(window).listen(id, event);
-        }
+        self.listen(window, id, &plan.layer);
         if let [ViewPlan::For(items)] = &plan.children[..]
             && plan.can_be_lazy
             && self.is_lazy(window, id)
@@ -283,6 +281,19 @@ impl Runtime {
             self.theme_now = theme;
         }
         Ok(view)
+    }
+
+    fn listen(&mut self, window: u32, node: NodeId, layer: &LayerPlan) {
+        let scene = self.scene_of(window);
+        for event in layer.events.iter() {
+            scene.listen(node, event);
+        }
+        // Whatever phases a gesture has, it must know which presses are there.
+        if !layer.gestures.is_empty() {
+            for event in [EventId::PointerDown, EventId::PointerUp, EventId::PointerCancel] {
+                scene.listen(node, event);
+            }
+        }
     }
 
     pub(super) fn is_lazy(&mut self, window: u32, node: NodeId) -> bool {
@@ -312,9 +323,7 @@ impl Runtime {
                     let gesture = self.make_instance(gesture, root.site.as_ref(), given, instance.as_ref(), &inside)?;
                     root.gestures.borrow_mut().push(gesture);
                 }
-                for event in outer.events.iter() {
-                    self.scene_of(window).listen(id, event);
-                }
+                self.listen(window, id, outer);
                 self.theme_now = theme;
             }
             if let Some(instance) = instance.filter(|instance| instance.plan.uses_size) {

@@ -7,7 +7,7 @@ use mosaic_solver::{Formula, Term};
 
 use super::{Frame, Machine};
 use crate::math::{is_false, is_true};
-use crate::value::{Choice, List, Value};
+use crate::value::{List, Value};
 
 /// A step into a value, with its position or key already computed.
 #[derive(Clone, Debug)]
@@ -169,12 +169,7 @@ impl Machine<'_> {
                 let otherwise = self.under(&!&both.when, |m| {
                     m.changed(&both.otherwise, steps, value)
                 });
-                Value::Either(Rc::new(Choice {
-                    when: both.when.clone(),
-                    then,
-                    otherwise,
-                    joined: std::cell::OnceCell::new(),
-                }))
+                self.join(&both.when, then, otherwise)
             }
             (Step::Field(index), Value::Parts(parts)) if *index < parts.len() => {
                 let mut parts = parts.to_vec();

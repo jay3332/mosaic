@@ -325,7 +325,7 @@ impl<'a> Body<'_, 'a> {
                 .note("`needs` tells callers and tests what a function depends on")
                 .fix_edits(
                     FixStatus::Certain,
-                    format!("Add `{}` to `needs`", name.name),
+                    format!("add `{}` to `needs`", name.name),
                     vec![edit],
                 );
         } else if self.instance.is_some() {
@@ -406,7 +406,7 @@ impl<'a> Body<'_, 'a> {
                     )
                     .fix(
                         FixStatus::Certain,
-                        format!("Use `{written}.{}`", name.name),
+                        format!("use `{written}.{}`", name.name),
                         name.span.at_start(),
                         format!("{written}."),
                     ),
@@ -463,7 +463,7 @@ impl<'a> Body<'_, 'a> {
             Def::Other(id) if self.c.others[id].is_view() => {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    "Make one",
+                    "make one",
                     span.at_end(),
                     "()",
                 );

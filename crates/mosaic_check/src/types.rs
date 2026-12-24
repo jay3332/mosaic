@@ -182,7 +182,7 @@ impl<'a> Checker<'a> {
         let mut diagnostic = Diagnostic::error("type.arguments", span, message);
         if wanted == 0 && given > 0 {
             let args = Span::new(span.file, name.span.end, span.end);
-            diagnostic = diagnostic.fix(FixStatus::Likely, "Remove the types in `< >`", args, "");
+            diagnostic = diagnostic.fix(FixStatus::Likely, "remove the types in `< >`", args, "");
         }
         self.report(diagnostic);
     }
@@ -354,7 +354,7 @@ impl<'a> Checker<'a> {
                     Def::Other(id) if self.others[id].is_view() => {
                         diagnostic = diagnostic
                             .note("components are used as values of the type `View`")
-                            .fix(FixStatus::Likely, "Use `View`", name.span, "View");
+                            .fix(FixStatus::Likely, "use `View`", name.span, "View");
                     }
                     _ => {}
                 }
@@ -416,7 +416,7 @@ impl<'a> Checker<'a> {
             if let Some(better) = similar(name.name.as_str(), names) {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
-                    format!("Use `{better}`"),
+                    format!("use `{better}`"),
                     name.span,
                     better,
                 );
