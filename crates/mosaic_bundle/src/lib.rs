@@ -22,6 +22,7 @@
 
 mod android;
 mod app;
+mod decompose;
 mod error;
 mod hash;
 mod icon;

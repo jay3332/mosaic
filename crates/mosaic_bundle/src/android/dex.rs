@@ -120,7 +120,7 @@ pub(super) fn run(command: &mut Command, tool: &str, install: &str) -> Result<()
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     Err(Error::Tool {
         tool: tool.to_owned(),
-        message: lines[lines.len().saturating_sub(12)..].join("\n"),
+        message: lines[..lines.len().min(8)].join("\n"),
     })
 }
 
@@ -164,7 +164,8 @@ pub(super) fn compile() -> Result<Vec<u8>, Error> {
         "8",
         "-nowarn",
         "-Xlint:none",
-        "-g:none",
+        // Newer versions of `javac` leave parameters without names otherwise, on which `d8` 34 and older stop with an error of their own.
+        "-parameters",
         "-encoding",
         "UTF-8",
     ]);

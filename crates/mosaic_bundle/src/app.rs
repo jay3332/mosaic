@@ -1,6 +1,7 @@
 //! What an app is, independent of the system.
 
 use crate::Error;
+use crate::decompose::decompose;
 use std::path::PathBuf;
 
 /// The description of an app. [`App::new`] fills in what most don't need.
@@ -166,7 +167,8 @@ impl App {
     /// An app with a command made from the name, in English, and everything else empty.
     pub fn new(name: &str, id: &str, version: &str) -> App {
         let mut command = String::new();
-        for c in name.chars() {
+        let is_accent = |c: &char| ('\u{300}'..'\u{370}').contains(c);
+        for c in decompose(name).chars().filter(|c| !is_accent(c)) {
             if c.is_ascii_alphanumeric() {
                 command.push(c.to_ascii_lowercase());
             } else if !command.is_empty() && !command.ends_with('-') {
@@ -359,6 +361,7 @@ mod tests {
     fn commands_come_from_names() {
         let command = |name| App::new(name, "com.example.Thing", "1").command;
         assert_eq!(command("To-do List!"), "to-do-list");
+        assert_eq!(command("Café Ü"), "cafe-u");
         assert_eq!(command("  A  "), "a");
         assert_eq!(command("予定"), "thing");
         App::new("予定", "com.example.Thing", "1.0")

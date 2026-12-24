@@ -3,6 +3,7 @@
 //! Apple's Technical Note 1150 describes it.
 
 use crate::Error;
+use crate::decompose::decompose;
 use crate::tree::{Node, Tree};
 use std::collections::BTreeMap;
 
@@ -53,36 +54,7 @@ impl Volume {
 
 /// Names consist of the simplest signs: an accent is a sign of its own.
 fn units(name: &str) -> Vec<u16> {
-    const TABLE: &str = include_str!("decompose.txt");
-    fn push(c: char, table: &BTreeMap<u32, &'static str>, out: &mut Vec<u16>) {
-        let code = u32::from(c);
-        if let Some(parts) = table.get(&code) {
-            for part in parts
-                .split(' ')
-                .filter_map(|p| u32::from_str_radix(p, 16).ok())
-            {
-                char::from_u32(part)
-                    .into_iter()
-                    .for_each(|c| push(c, table, out));
-            }
-        } else if (0xac00..0xd7a4).contains(&code) {
-            let i = (code - 0xac00) as u16;
-            out.extend([0x1100 + i / 588, 0x1161 + i % 588 / 28]);
-            out.extend((!i.is_multiple_of(28)).then_some(0x11a7 + i % 28));
-        } else {
-            out.extend(c.encode_utf16(&mut [0; 2]).iter());
-        }
-    }
-    if name.is_ascii() {
-        return name.encode_utf16().collect();
-    }
-    let lines = TABLE.lines().filter_map(|l| l.split_once(' '));
-    let table = lines
-        .filter_map(|(c, parts)| Some((u32::from_str_radix(c, 16).ok()?, parts)))
-        .collect();
-    let mut out = Vec::new();
-    name.chars().for_each(|c| push(c, &table, &mut out));
-    out
+    decompose(name).encode_utf16().collect()
 }
 
 /// Sorted as the tree wants it.
@@ -109,7 +81,8 @@ pub(crate) fn volume(name: &str, tree: &Tree, time: u32) -> Result<Vec<u8>, Erro
     let mut records: BTreeMap<Key, Vec<u8>> = BTreeMap::new();
     let mut next = FIRST;
     let mut numbers = BTreeMap::from([(String::new(), ROOT)]);
-    let mut children: BTreeMap<u32, u32> = BTreeMap::new();
+    // How much is in each folder, and how many folders of that.
+    let mut children: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
     let folders = tree.folders();
     for path in folders.iter().chain(tree.0.keys()) {
         numbers.insert(path.clone(), next);
@@ -127,7 +100,9 @@ pub(crate) fn volume(name: &str, tree: &Tree, time: u32) -> Result<Vec<u8>, Erro
                 format!("has a name that is too long: {path}"),
             ));
         }
-        *children.entry(parent).or_default() += 1;
+        let count = children.entry(parent).or_default();
+        count.0 += 1;
+        count.1 += u32::from(!tree.0.contains_key(path));
     }
     // Its own record, and one that leads from its number to its name.
     let mut insert = |key: Key, number: u32, is_folder: bool, record: Vec<u8>| {
@@ -160,9 +135,11 @@ pub(crate) fn volume(name: &str, tree: &Tree, time: u32) -> Result<Vec<u8>, Erro
         .iter()
         .map(|path| (place(path), numbers[path.as_str()]));
     for (key, number) in std::iter::once(((1, volume_name), ROOT)).chain(named) {
-        let count = children.get(&number).copied().unwrap_or(0);
-        let mut record = start(1, 0, count, number, 0o40755);
-        record.resize(88, 0);
+        let count = children.get(&number).copied().unwrap_or_default();
+        // The flag says that the number of folders is at the end.
+        let mut record = start(1, 0x10, count.0, number, 0o40755);
+        record.resize(84, 0);
+        record.extend(count.1.to_be_bytes());
         insert(key, number, true, record);
     }
     for (path, node) in &tree.0 {
@@ -332,18 +309,6 @@ fn btree(records: &BTreeMap<Key, Vec<u8>>, is_catalog: bool) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn accents_are_signs_of_their_own() {
-        let text = |name| String::from_utf16(&units(name)).unwrap();
-        assert_eq!(text("Café"), "Cafe\u{301}");
-        assert_eq!(text("ế"), "e\u{302}\u{301}");
-        assert_eq!(
-            text("한글"),
-            "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}"
-        );
-        assert_eq!(text("予定"), "予定");
-    }
 
     #[test]
     fn a_node_holds_what_fits() {

@@ -1,4 +1,4 @@
-"""Writes src/macos/decompose.txt: letters with accents, and the two signs of which disk images want them to consist.
+"""Writes src/decompose.txt: letters with accents, and the two signs of which disk images want them to consist.
 
     python3 crates/mosaic_bundle/tools/decompose.py
 
@@ -15,5 +15,5 @@ for first, end in ranges:
         parts = unicodedata.decomposition(chr(code))
         if parts and not parts.startswith("<"):
             lines.append(f"{code:04X} {parts}\n")
-to = pathlib.Path(__file__).resolve().parents[1] / "src/macos/decompose.txt"
+to = pathlib.Path(__file__).resolve().parents[1] / "src/decompose.txt"
 to.write_text("".join(lines))

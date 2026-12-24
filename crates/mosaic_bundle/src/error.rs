@@ -35,7 +35,7 @@ pub enum Error {
     Tool {
         /// Its name.
         tool: String,
-        /// The last lines of what it said.
+        /// The first lines of what it said.
         message: String,
     },
     /// The key or the certificate for signing can't be used.

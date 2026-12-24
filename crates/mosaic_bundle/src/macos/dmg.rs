@@ -82,7 +82,8 @@ pub(crate) fn image(volume: &[u8]) -> Vec<u8> {
     tail.extend([0; 120]);
     // Of the checksums of all parts, of which there is one.
     checksum(crc32(&crc.to_be_bytes()), &mut tail);
-    tail.extend(1u32.to_be_bytes());
+    // One volume without a table of partitions.
+    tail.extend(2u32.to_be_bytes());
     tail.extend(sectors.to_be_bytes());
     tail.extend([0; 12]);
     debug_assert_eq!(tail.len(), 512);

@@ -3,6 +3,7 @@
 //!     cargo run -p mosaic_bundle --example pack -- out branding/logo.svg program…
 //!
 //! Programs may be for different systems and processors. `PACK_DEX` is a finished `classes.dex`, and `PACK_VERSION` another version than 1.2.3.
+//! `PACK_CACHE` is a folder for the test key and the start of an AppImage.
 
 use mosaic_bundle::*;
 use std::path::Path;
@@ -51,10 +52,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }],
         ..App::new("Hellö Mosaic", "org.example.hello-mosaic", &version)
     };
-    let options = Options {
+    let mut options = Options {
         android_dex: std::env::var_os("PACK_DEX").map(Into::into),
         ..Options::default()
     };
+    if let Some(cache) = std::env::var_os("PACK_CACHE") {
+        options.signing = Signing::from_env(cache.as_ref());
+        options.appimage_runtimes = cache.into();
+    }
     let programs: Vec<Program> = programs
         .iter()
         .map(|p| Program::read(Path::new(p)))
