@@ -4,7 +4,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{args, cc, golden, path, sound};
+use common::{args, cc, golden, path, sound, used_by};
 use mosaic_bind::{Args, Bound, Problem};
 
 fn bind(line: &str) -> Result<Bound, Problem> {
@@ -89,6 +89,22 @@ fn zlib() {
     }
     sound(&bound);
     compiles(&bound);
+}
+
+/// A program in Mosaic that uses what comes from the header of SQLite.
+#[test]
+fn used() {
+    match bind("sqlite3.h --link sqlite3") {
+        Ok(bound) => {
+            let file = "c/run/people.mos";
+            let program = std::fs::read_to_string(path(file)).unwrap();
+            let program = program.replace("\r\n", "\n");
+            golden(file, &mosaic_syntax::format(&program).unwrap());
+            used_by(&bound, "people", &program);
+        }
+        Err(problem) if problem.message.contains("isn't there") => eprintln!("not tested"),
+        Err(problem) => panic!("{problem}"),
+    }
 }
 
 /// Everything in the headers that are there. Nothing about them is known, except for what is always true. All of them take
