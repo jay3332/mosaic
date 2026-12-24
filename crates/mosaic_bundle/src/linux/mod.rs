@@ -37,31 +37,37 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("libcurl.so.4", "libcurl4t64 | libcurl4"),
 ];
 
+/// The name of the package. The command could be the name of one of Debian's own, which `apt` would then replace, or be replaced by.
+fn package(app: &App) -> String {
+    app.id.to_ascii_lowercase()
+}
+
+/// Where the program is.
+fn place(app: &App) -> String {
+    format!("usr/lib/{}/{}", package(app), app.command)
+}
+
 /// The folders of `/usr`: the program, its files, the entry in menus, icons and licenses.
-fn usr(app: &App, program: &Program, icon: Option<&Icon>, root: &str) -> Result<Tree, Error> {
+fn usr(app: &App, program: &Program, icon: Option<&Icon>, exec: &str) -> Result<Tree, Error> {
     let mut tree = Tree::default();
-    let name = &app.command;
-    let files = app.read_files()?;
-    if files.is_empty() {
-        tree.program(format!("{root}usr/bin/{name}"), program.data.clone());
-    } else {
-        // Files are beside the program, as on Windows, so they have a folder of their own.
-        let folder = format!("{root}usr/lib/{name}");
-        for (file, data) in files {
-            tree.given(format!("{folder}/{file}"), data);
-        }
-        tree.program(format!("{folder}/{name}"), program.data.clone());
-        tree.link(
-            format!("{root}usr/bin/{name}"),
-            format!("../lib/{name}/{name}"),
-        );
+    // Files are beside the program, as on Windows.
+    let folder = format!("usr/lib/{}", package(app));
+    for (file, data) in app.read_files()? {
+        tree.given(format!("{folder}/{file}"), data);
     }
-    let share = format!("{root}usr/share");
+    tree.program(place(app), program.data.clone());
+    // Another package can have the same name there, and then neither can be installed next to the other. So only what needs one has it.
+    if app.has_console {
+        let name = &app.command;
+        let to = format!("../lib/{}/{name}", package(app));
+        tree.link(format!("usr/bin/{name}"), to);
+    }
+    let share = "usr/share";
     // Named like the identifier, with which Wayland finds the icon of a window.
     let id = &app.id;
     tree.file(
         format!("{share}/applications/{id}.desktop"),
-        desktop(app, icon.is_some()),
+        desktop(app, exec, icon.is_some()),
     );
     if let Some(icon) = icon {
         for size in [16, 24, 32, 48, 64, 128, 256] {
@@ -79,7 +85,7 @@ fn usr(app: &App, program: &Program, icon: Option<&Icon>, root: &str) -> Result<
 }
 
 /// The entry in menus.
-fn desktop(app: &App, has_icon: bool) -> String {
+fn desktop(app: &App, exec: &str, has_icon: bool) -> String {
     let mut out = String::from("[Desktop Entry]\nType=Application\n");
     let mut line = |key: &str, value: &str| {
         if !value.is_empty() {
@@ -92,7 +98,7 @@ fn desktop(app: &App, has_icon: bool) -> String {
     let schemes = app.url_schemes.iter();
     types.extend(schemes.map(|s| format!("x-scheme-handler/{s}")));
     let opens = if types.is_empty() { "" } else { " %U" };
-    line("Exec", &(app.command.clone() + opens));
+    line("Exec", &format!("{exec}{opens}"));
     if has_icon {
         line("Icon", &app.id);
     }
@@ -133,11 +139,7 @@ pub(crate) fn deb(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let name = app.command.to_ascii_lowercase().replace('_', "-");
-    if name.len() < 2 {
-        let why = "needs at least two letters for a package of Debian";
-        return Err(Error::invalid("command", why));
-    }
+    let name = package(app);
     if app.email.is_empty() {
         let why = "is empty, and packages for Debian have to name an address";
         return Err(Error::invalid("email", why));
@@ -151,7 +153,7 @@ pub(crate) fn deb(
             Arch::Arm => "armhf",
             Arch::Arm64 => "arm64",
         };
-        let mut tree = usr(app, program, icon.as_ref(), "")?;
+        let mut tree = usr(app, program, icon.as_ref(), &format!("/{}", place(app)))?;
         let licenses = app.licenses();
         if !licenses.is_empty() {
             tree.file(format!("usr/share/doc/{name}/copyright"), licenses);
@@ -307,15 +309,18 @@ fn image(
     options: &Options,
     out: &Path,
 ) -> Result<Package, Error> {
-    let mut tree = usr(app, program, icon, "")?;
+    let mut tree = usr(app, program, icon, &app.command)?;
     let id = &app.id;
-    tree.link("AppRun", format!("usr/bin/{}", app.command));
-    tree.file(format!("{id}.desktop"), desktop(app, icon.is_some()));
+    tree.link("AppRun", place(app));
+    tree.file(
+        format!("{id}.desktop"),
+        desktop(app, &app.command, icon.is_some()),
+    );
     if let Some(icon) = icon {
         tree.file(format!("{id}.png"), icon.png(256)?);
         tree.link(".DirIcon", format!("{id}.png"));
     }
-    let folder = format!("usr/share/doc/{}", app.command);
+    let folder = format!("usr/share/doc/{}", package(app));
     let licenses = app.licenses();
     if !licenses.is_empty() {
         tree.file(format!("{folder}/copyright"), licenses);
@@ -341,11 +346,12 @@ fn image(
 mod tests {
     use super::*;
     use crate::FileType;
+    use crate::tree::Node;
 
     #[test]
     fn menus_learn_what_it_opens() {
         let mut app = App::new("To-do", "com.example.todo", "1");
-        assert!(desktop(&app, true).contains("\nExec=to-do\nIcon=com.example.todo\n"));
+        assert!(desktop(&app, "to-do", true).contains("\nExec=to-do\nIcon=com.example.todo\n"));
         assert_eq!(mime_types(&app), None);
         app.url_schemes = vec!["todo".into()];
         app.file_types = vec![FileType {
@@ -355,11 +361,51 @@ mod tests {
             is_own: true,
             ..FileType::default()
         }];
-        let text = desktop(&app, false);
+        let text = desktop(&app, "to-do", false);
         assert!(text.contains("\nExec=to-do %U\n") && !text.contains("Icon"));
         assert!(text.contains("\nMimeType=application/x-todo;x-scheme-handler/todo;\n"));
         let types = mime_types(&app).unwrap();
         assert!(types.contains("List &amp; more") && types.contains("*.todo"));
+    }
+
+    #[test]
+    fn packages_do_not_take_the_place_of_others() {
+        let program = Program {
+            path: "time".into(),
+            system: crate::System::Linux,
+            arch: Arch::X86_64,
+            oldest: None,
+            data: b"program".to_vec(),
+        };
+        let mut app = App {
+            license: "Free".into(),
+            ..App::new("Time", "com.example.Time", "2.0")
+        };
+        let lib = "usr/lib/com.example.time/time";
+        assert_eq!(
+            (package(&app).as_str(), &*place(&app)),
+            ("com.example.time", lib)
+        );
+        let exec = format!("/{lib}");
+        let tree = usr(&app, &program, None, &exec).unwrap();
+        assert!(tree.0.contains_key(lib));
+        assert!(!tree.0.keys().any(|p| p.starts_with("usr/bin")));
+        let entry = &tree.0["usr/share/applications/com.example.Time.desktop"];
+        let Node::File { data, .. } = entry else {
+            panic!("a link");
+        };
+        assert!(
+            str::from_utf8(data)
+                .unwrap()
+                .contains("\nExec=/usr/lib/com.example.time/time\n")
+        );
+
+        app.has_console = true;
+        let tree = usr(&app, &program, None, &exec).unwrap();
+        let Node::Link(to) = &tree.0["usr/bin/time"] else {
+            panic!("a file");
+        };
+        assert_eq!(to, "../lib/com.example.time/time");
     }
 
     #[test]
@@ -391,7 +437,8 @@ mod tests {
         let (data, made) = make();
         assert!(data.starts_with(b"starthsqs"));
         assert_eq!((data, made.clone()), make());
-        let notices = |p: &crate::Part| p.name == "usr/share/doc/to-do/copyright-appimage";
+        let notices =
+            |p: &crate::Part| p.name == "usr/share/doc/com.example.todo/copyright-appimage";
         assert!(made.parts.iter().any(notices));
     }
 }

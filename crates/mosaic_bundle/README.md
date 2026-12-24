@@ -44,7 +44,8 @@ When something is missing, `Error::Missing` has its name and the command that in
   names that packages need themselves, such as `Licenses.txt`. Apple wants a signature of its own in each program among them before it notarizes the
   app. iOS and Android don't let an app run its files.
 - **The icon** is an SVG or PNG. All sizes are drawn from it. iOS and Android get one without transparent places.
-- **`.deb`** finds out by itself from which glibc on the program runs, and which packages its libraries are in.
+- **`.deb`** finds out by itself from which glibc on the program runs, and which packages its libraries are in. The package has the name of the
+  identifier, because names such as `time` belong to others. Only a program for the terminal gets a command in `/usr/bin`.
 - **`.exe`**, also the one in an `.msi`, gets the version of the app, a manifest, and `LICENSES`, instead of its own. From its own manifest, only
   what it asks for stays (`requestedExecutionLevel`). The app's icon becomes number 1. Everything else that the program has stays in it, other
   icons too. An icon with a name instead of a number would be shown before the app's, so that is an error.

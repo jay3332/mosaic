@@ -17,7 +17,8 @@ pub struct App {
     pub version: String,
     /// Counts what is given to app stores, where every upload needs a higher number. At least 1.
     pub build: u32,
-    /// The name of the program's file, without an ending. [`App::new`] makes it from the name.
+    /// The name of the program's file, without an ending. [`App::new`] makes it from the name. With `has_console`, a `.deb` makes it a command, and
+    /// can't be installed next to a package that has the same one.
     pub command: String,
     /// What it is, in a few words, without a dot at the end.
     pub summary: String,
@@ -55,7 +56,7 @@ pub struct App {
     pub files: Vec<File>,
     /// Packages for Debian that it needs, apart from those whose libraries it is linked with, which are found by themselves.
     pub debian_depends: Vec<String>,
-    /// Windows shows a console for it. Only for programs that work in a terminal.
+    /// Only for programs that work in a terminal. Windows and menus open one for it, and a `.deb` makes it a command.
     pub has_console: bool,
 }
 

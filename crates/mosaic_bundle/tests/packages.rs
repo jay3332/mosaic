@@ -533,7 +533,8 @@ fn the_system_accepts_its_own_packages() {
         let path = make(Kind::Deb);
         let to = folder.0.join("unpacked");
         if check(Command::new("dpkg-deb").arg("--extract").arg(path).arg(&to)) {
-            lists(&to.join("usr/bin").join(&app.command));
+            let files = to.join("usr/lib/org.example.hello");
+            lists(&files.join(&app.command));
             #[cfg(unix)]
             can_run(&to.join("usr/lib"));
         }
