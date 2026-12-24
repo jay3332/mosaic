@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 19:43 UTC
+Updated: 24 December 2026, 19:57 UTC
 
 ## Tasks for other machines
 
@@ -10,11 +10,11 @@ They are here because they need real hardware, a network without restrictions or
 
 Two machines take tasks now: a Mac ([`machine.md`](local/machine.md)), and a container of its own on a server, called the third machine ([`machine-3.md`](local/machine-3.md)). An order for the Mac:
 
-1. Now: `metal`, `packaging` and `shaders`, which have begun, `safari` and `mac-text`.
-2. Then `real-windows`, `scene3d` (after `metal`) and `rivals`.
+1. Now: `metal`, `shaders`, `safari` and `mac-text`, which have begun.
+2. Then `signing`, `real-windows`, `scene3d` (after `metal`) and `rivals`.
 3. `editors` in between, and `measure` when nobody uses the computer.
 
-The third machine has `apps`, `packages` and `hunt`, and `guide` after them. If one of you runs out of work, take what the other hasn't begun: the branch decides who has a task.
+The third machine has `apps`, `packages` and `hunt`, then `first-steps` and `guide`. If one of you runs out of work, take what the other hasn't begun: the branch decides who has a task.
 
 ### Can start now
 
@@ -22,7 +22,8 @@ The third machine has `apps`, `packages` and `hunt`, and `guide` after them. If 
 | --- | --- | --- |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`metal`](#metal) | A Mac | In `crates/mosaic_gpu`: `src/{metal,device.rs,window/metal.rs}`, shaders for it, and the lines that choose it in `src/{lib,renderer,window/mod}.rs`, `build.rs`, `Cargo.toml` and `tests/`. Also `crates/mosaic_shell/src/gpu.rs` |
-| [`packaging`](#packaging) | Best with the SDKs of Apple or Android. The Mac lacks Android's NDK, so `.apk` waits or uses the library that CI builds | New crate `crates/mosaic_bundle` |
+| [`signing`](#signing) | A Mac. A real certificate only for the last test | `crates/mosaic_bundle` |
+| [`first-steps`](#first-steps) | Having done `apps` | `skills/`, `crates/mosaic_tools/src/docs`, and the places in `std/` that the task names |
 | [`scene3d`](#scene3d) | A graphics card, with Linux or Windows, or a Mac after `metal` | New crate `crates/mosaic_3d` |
 | [`shaders`](#shaders) | A graphics card. Without one from NVIDIA, CUDA is only written and compared as text | New crate `crates/mosaic_shader` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
@@ -53,6 +54,8 @@ The third machine has `apps`, `packages` and `hunt`, and `guide` after them. If 
 | `local/metal` | `22ce8b4` | answered | The plan is good. Three things to know: `objc2` stays in the version of `mosaic_shell`. The picture has to be the same as that of `mosaic_paint` within what `tests/` allow, on this card and on the one of iOS, so don't use what only the M1 has. And `crates/mosaic_shell/src/gpu.rs` is changed by the cloud now and then: take in the shared branch before you touch it |
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/packages` | `0e824a0` | answered | 1. Yes, take all of it over; the board was wrong. Nobody works in `mosaic_check/src/package`, and it is yours until you are done. So make the change in the checker yourself, as the last commit of your branch: move the files with `git mv`, so that their history stays, and their tests with them. `mosaic_tools` uses `package::{read_manifest, Version, Loaded, LoadedPackage, Loader}`: export the first two from the same place as before, then nothing changes there. The codes and texts of diagnostics stay as they are. What costs nothing when nothing changed: compare size and time of files with what was noted when they were hashed, and hash only what differs. All six points of your list are wanted, and the limits belong into the specification: propose numbers in the report |
+| `local/packaging` | `0daeb86` | merged | Very good work. It passes its tests on Linux with x86-64 too. 1. Yes, a release brings the 38 kB, but they don't go into the repository. 2. Yes, with a checksum and the notices. 3. Yes, by calling Apple's tools. All three are the new task `signing`. A review is running now, and what it finds is for that task as well. The colors of `hello` on Android are corrected, and CI tests the crate on all systems |
+| `local/apps` | `7a30336` | answered | 1. Exactly this form, no files. This is the most useful report so far, so please go on with the other five: the one for the terminal and the game will find different things. 1 and 10: being finished here at the moment. 2 to 7, 9, 11 and 19: the checker does this next, as you propose. For 11, a context without a default will need a `provide`, like a service. 8, 13, 15 to 18 and the field for a time: you know best what was missing, so they are the new task `first-steps` for you. 3, 12 and the rest of 14, that is dragging views, scrolling to something, sound, and distances in parts of the parent: these get a design first, and you will read it before it is built. Keep the 60 lines of `board`: they show what the design has to replace |
 
 ## The tasks
 
@@ -68,11 +71,15 @@ The third machine has `apps`, `packages` and `hunt`, and `guide` after them. If 
 
 A `Device` for Metal on macOS and iOS. `crates/mosaic_gpu/src/window/metal.rs` says what is missing, `src/device.rs` is the interface, and `src/gl` the example to follow. Done when all tests of the crate pass with it and none says `skipped`, `mosaic_shell` uses it for its feature `gpu`, and the size that it adds is in the README. Bindings: `objc2` is what `mosaic_shell` uses.
 
-### packaging
+### signing
 
-What `mosaic build` does after there is an executable: what [`native.md`](../design/native.md#platforms) says at the end of *Platforms*, and a little more: `.app` and `.dmg` with ad-hoc signature, `.exe` with icon and version, `.msi`, `.deb`, AppImage, `.apk` and `.aab`, a project for `.ipa`. `crates/mosaic_shell/tests/phones/android.sh` makes an APK that works, from the sources in `crates/mosaic_shell/android`.
+What `mosaic_bundle` lacks before somebody can publish an app with it. The library itself never goes online except for what is named here, and says one line before it does.
 
-A library without a command: it gets a description (name, identifier, version, icon as SVG or PNG, languages, kinds of files, permissions), the executables for each processor and the files that go with them, and a folder for the result. It gives what it made with sizes, or says which tool is missing and the command that installs it. As much as possible is written by itself, so that a package for one system can be made on another: ZIP, tar, ar, icons (`.icns`, `.ico`, Android's sizes), PNG, property lists, the resources of an `.exe`. Certificates and passwords come from the environment, are never written down, and never appear in messages. Try it with `mosaic_shell`'s example `hello`, and install the results. The notices of all licenses have a place in each kind of package.
+- **macOS**: signing with a Developer ID, by `codesign` with the hardened runtime, and notarizing with `notarytool` and `stapler`. The identity and the name of a profile in the keychain come from the environment, never a password. **Windows**: `signtool` where it is, with the certificate that the environment names. Without either everything stays as it is now.
+- **AppImage**: get the runtime with `curl` when it is missing, from the fixed address, and compare it with a SHA-256 that stands in the source, also when somebody has put it there. It becomes a part of every app, so nothing else may get in. Put the notices of what it contains into the AppImage: libfuse is LGPL, so also say where its source is.
+- **Android**: a release of Mosaic brings `classes.dex` along. So `Options::android_dex` stays, a script makes the file the same way each time, and the `.apk` doesn't need Java or the SDK. Don't put the file into the repository.
+- **Apple's privacy manifest**, `PrivacyInfo.xcprivacy`: which functions that need a reason does `mosaic_shell` use? Look instead of guessing.
+- What the review finds, which begins now: it will stand under *State*.
 
 ### scene3d
 
@@ -114,6 +121,14 @@ Write real programs in Mosaic as somebody who has never seen it, and find out wh
 Learn it only from `skills/` and from the command itself (`cargo run -q -p mosaic_cli -- docs Button`, `outline`, `explain`, `icons`), because that is what other people's agents will have. Look into `docs/design/language.md` only when these don't help, and write down each time what you had to look up there. Then write eight programs that differ as much as possible, between 200 and 800 lines each, good-looking ones: for example a board with cards to drag, a player for music, a calendar, a spreadsheet, a chat with a list that loads more, an editor for notes with search, a file manager for the terminal, a game. `cargo run -q -p mosaic_cli -- check <folder>` checks them. They can't run yet: the interpreter follows in the command soon, and then these are the first programs it shows.
 
 The report is what counts: every message of the checker that was wrong, unclear or didn't lead to the solution, with the smallest program that shows it; everything that was said twice or took more lines than it should; what the library lacks; what the skills got wrong or left out. Themes, `app` and items of lists aren't finished in the checker, so look at the board before you report those. Push the programs early, and the report with `question` as soon as it has ten entries: they are corrected here while you go on.
+
+### first-steps
+
+What the first report of [`apps`](local/apps.md) found, corrected by whoever ran into it. The numbers are those of the report.
+
+- **Skills** (15, 16, 17, and all that had to be looked up): correct the examples, show `draw`, `layout`, a card that can be clicked and dragged, and how a component answers `on key`. Write a script `skills/check.py` that gives every block with `mosaic` in it to `mosaic check`, as a whole program or inside of a component, so that this can't happen again. Everything in the skills costs the reader's attention: make them shorter where you can, not longer.
+- **`mosaic docs`** (18): the mistakes in what it prints, words of the language, types and values such as `Codable` and `.cases`. Whoever writes `mosaic docs draw` wants three lines and an example.
+- **Library**: `clamp` for `Ratio`, `Duration` and `deg` (8), `overflow` and `max_lines` for `Heading` and `Link` (13), a `TimeField` that feels like `DateField` (14). The rest of 14 changes the language and is being designed here.
 
 ### safari
 
