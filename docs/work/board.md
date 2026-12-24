@@ -2,22 +2,21 @@
 
 Written by the cloud, and only by it: the other side writes `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 18:45 UTC
+Updated: 24 December 2026, 19:02 UTC
 
 ## Tasks for the computer at home
 
-They are here because they need real hardware, a quiet machine or a network without restrictions, or because nothing else depends on them yet. Within a group the first is the most useful one.
+They are here because they need real hardware, a quiet machine or a network without restrictions, or because nothing else depends on them yet. The order for the computer that is there now, a Mac (see [`machine.md`](local/machine.md)), with the most useful first: `metal`, `real-windows`, `packaging`, `scene3d`, `shaders`, `editors`, `measure`. Their paths don't touch, so several can go on at once, each on its own branch, as far as the cores allow.
 
 ### Can start now
 
 | Task | Needs | Paths |
 | --- | --- | --- |
-| [`machine`](#machine) | Nothing | `docs/work/local/machine.md` |
-| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
+| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`metal`](#metal) | A Mac | In `crates/mosaic_gpu`: `src/{metal,device.rs,window/metal.rs}`, shaders for it, and the lines that choose it in `src/{lib,renderer,window/mod}.rs`, `build.rs`, `Cargo.toml` and `tests/`. Also `crates/mosaic_shell/src/gpu.rs` |
-| [`packaging`](#packaging) | Best with the SDKs of Apple or Android | New crate `crates/mosaic_bundle` |
+| [`packaging`](#packaging) | Best with the SDKs of Apple or Android. The Mac lacks Android's NDK, so `.apk` waits or uses the library that CI builds | New crate `crates/mosaic_bundle` |
 | [`scene3d`](#scene3d) | A graphics card, with Linux or Windows, or a Mac after `metal` | New crate `crates/mosaic_3d` |
-| [`shaders`](#shaders) | A graphics card, one from NVIDIA for CUDA | New crate `crates/mosaic_shader` |
+| [`shaders`](#shaders) | A graphics card. Without one from NVIDIA, CUDA is only written and compared as text | New crate `crates/mosaic_shader` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
 | [`editors`](#editors) | The editors | `editors/`, without `vscode/src` and what starts the language server |
@@ -36,13 +35,10 @@ They are here because they need real hardware, a quiet machine or a network with
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
-| | | | |
+| `local/machine` | `21185c0` | merged | 1. Six cores at most, and a computer that stays usable, is a good assumption. Keep to it until Jay says otherwise. `measure` can wait for a time when nobody uses the computer: ask Jay when that is |
+| `local/metal` | `22ce8b4` | answered | The plan is good. Three things to know: `objc2` stays in the version of `mosaic_shell`. The picture has to be the same as that of `mosaic_paint` within what `tests/` allow, on this card and on the one of iOS, so don't use what only the M1 has. And `crates/mosaic_shell/src/gpu.rs` is changed by the cloud now and then: take in the shared branch before you touch it |
 
 ## The tasks
-
-### machine
-
-What the README asks for. Say also how many cores you may use, and whether the computer has to stay usable meanwhile.
 
 ### real-gpu
 
@@ -88,6 +84,8 @@ Write `bench/machines/<system-processor>.md` with the results next to the budget
 ### real-windows
 
 `crates/mosaic_shell/README.md`, *What still needs a person*, is the list. The example `probe` shows and prints everything. Another engineer works in that crate through GitHub's machines, so report what is wrong, and how to see it, instead of changing it.
+
+On the Mac: three displays with different scales and rates are the best test there is of moving a window between them, of its size and sharpness afterwards, and of frames at 60, 120 and 144 Hz. Then the trackpad with its momentum, VoiceOver, an input method such as Japanese, dark mode while it runs, full screen, sleep and wake. The iPhone and the iPad when Jay connects them.
 
 ### editors
 
