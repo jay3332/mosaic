@@ -1,0 +1,6 @@
+//! paint 280 fit
+
+export component Preview {
+  state visit: Date? = Date(2026, 12, 29)
+  Calendar(label: "Market day", value: bind visit, marked: day => day.weekday == .tuesday)
+}

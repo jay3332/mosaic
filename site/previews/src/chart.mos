@@ -1,0 +1,33 @@
+//! paint 354 fit --hover 330,440
+//! wide 612 fit --hover 590,180
+
+export component Preview {
+  Grid(columns: .fit(min: 280px), gap: space.xl) {
+    Column(gap: space.md) {
+      Heading("Temperature on Sunday", level: 3)
+      Chart(
+        label: "Temperature on Sunday",
+        names: ["6 am", "9 am", "noon", "3 pm", "6 pm", "9 pm"],
+        format: v => "${v.round()}°",
+        plot_height: 160px,
+        series: [
+          Series("Greenhouse", values: [13.0, 19.0, 27.0, 29.0, 23.0, 17.0]),
+          Series("Outside", values: [5.0, 9.0, 14.0, 16.0, 13.0, 10.0]),
+        ],
+      )
+    }
+    Column(gap: space.md) {
+      Heading("Visitors last week", level: 3)
+      Chart(
+        label: "Visitors last week",
+        kind: .bars,
+        names: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        plot_height: 160px,
+        series: [
+          Series("Adults", values: [34.0, 29.0, 38.0, 35.0, 47.0, 71.0, 78.0]),
+          Series("Children", values: [8.0, 9.0, 13.0, 12.0, 19.0, 44.0, 52.0]),
+        ],
+      )
+    }
+  }
+}

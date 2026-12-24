@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { escape } from './highlight.mjs';
 import { laid, single } from './pieces.mjs';
+import { looks } from './pictures.mjs';
 
 const POSTER = ['web, macos, windows,', 'linux, ios, android,', 'terminal'];
 
@@ -30,6 +31,9 @@ export function landing({ root, command, repository, highlight, href, picture })
     return marked ? `<i class=bad>${escape(marked[1])}</i>${escape(marked[2])}` : escape(line);
   });
 
+  const themed = readFileSync(join(root, 'site/previews/src/base.mos'), 'utf8');
+  const themes = /^\/\/! themes (.*)$/m.exec(themed)[1].split(' ');
+  const orchard = /^theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].split('\n');
   const lines = readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length;
   const pieces = JSON.parse(readFileSync(join(root, 'site/pages/pieces.json'), 'utf8'));
   const done = pieces.filter(p => p.done).length;
@@ -79,6 +83,11 @@ ${POSTER.map(line => `  ${line}`).join('\n')}
 <div class="t shot wide-window">${picture('shots/dashboard', 'A dashboard with a side bar, three numbers with small curves, a chart of the revenue in two years, a ring with the seats of each plan, and the beginning of a table', 1.25)}</div>
 <div class="t shot phone">${picture('shots/dashboard-phone', 'The same dashboard on a phone: the side bar has become a button, and everything stands below each other', 1.25)}</div>
 <div class="t c ends x8"><p class=say>One program of ${lines} lines, in a window and on a phone.</p><p>Also painted by Mosaic’s engine. <a href="${href('examples/dashboard')}">Read the program</a></p></div>
+</section>
+<section class=f aria-label="Themes">
+<div class="t c ends x9"><h2 class=say>Another look is one line.</h2><p>Colors, corners and room follow from a few numbers, in light and in dark. <a href="${href('reference/Base')}">What a theme can say</a></p></div>
+<pre class="t ink x10">${code(color(orchard))}</pre>
+${looks(join(root, 'site/files'), 'base', themes, 'The same program', href)}
 </section>
 <section class=f aria-label="Fidelity">
 <div class="t c x7"><h2 class=say>How alike it looks is your choice.</h2></div>

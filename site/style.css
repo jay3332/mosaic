@@ -110,6 +110,18 @@ td:first-child code{white-space:nowrap}
 .members dt code{font-size:var(--pre);color:var(--body);overflow-wrap:anywhere;font-weight:400}
 .members dt .a{color:var(--ink);font-weight:600}
 .members dd{margin-top:4px}
+.members dt{display:flex;justify-content:space-between;gap:16px}
+.text .icons{display:grid;margin:0;padding:0;list-style:none;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:var(--g);background:var(--j)}
+.text .icons li{display:flex;max-width:none;margin:0;flex-direction:column;align-items:center;gap:12px;padding:20px 8px 14px;background:var(--t);text-align:center;color:var(--ink)}
+.text .icons [hidden]{display:none}
+.text .icons svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.text .icons code{font-size:12px;line-height:15px;color:var(--mute);user-select:all}
+.seek{display:flex;align-items:center;gap:16px;background:var(--t);padding-inline:var(--pad);position:sticky;top:0;z-index:1}
+.seek:focus-within{outline:2px solid var(--act);outline-offset:-2px}
+.seek input{flex:1;min-width:0;height:64px;font-size:20px;outline:0;appearance:none}
+.seek input::placeholder{color:var(--mute);opacity:1}
+.seek p{color:var(--mute);white-space:nowrap}
+.swatches{flex:none;outline:1px solid var(--j);outline-offset:-1px}
 .members>div:target,h2:target,h3:target{box-shadow:inset 4px 0 var(--cyan)}
 .note{padding:22px var(--pad);display:grid;gap:14px;box-shadow:inset 6px 0 var(--cyan)}
 
@@ -198,4 +210,6 @@ dialog.search::backdrop{background:#05060C99}
 
 /* What a component looks like, above its program. */
 .preview{padding:36px var(--pad);display:grid;justify-items:center}.preview img{max-width:100%;height:auto;vertical-align:top}.preview .wide{display:none}.window img{outline:var(--g) solid var(--j)}
+/* One program with several themes, a tile for each. */
+.looks{display:grid;gap:var(--g);grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));background:var(--j)}.look img{width:100%;height:auto;vertical-align:top}
 @media(min-width:768px){.preview .narrow{display:none}.preview .wide{display:block}}

@@ -1,3 +1,5 @@
 dist/
 .cache/
 node_modules/
+target/
+__pycache__/

@@ -32,7 +32,7 @@ ${page.path === undefined ? `<base href="${new URL(address).pathname}">\n<meta n
 ${landing || page.path === undefined ? '' : `<link rel=alternate type=text/markdown href="${href(`${page.path.replace(/\/$/, '')}.md`)}">\n`}${(landing ? fonts.slice(0, 1) : fonts).map(f => `<link rel=preload href="${href(f)}" as=font type=font/woff2 crossorigin>`).join('\n')}
 <script>try{document.documentElement.dataset.theme=localStorage.theme||''}catch{}</script>
 ${landing ? `<style>${assets['style.css'].data}${assets['landing.css'].data}</style>` : `<link rel=stylesheet href="${href(assets['style.css'].address)}">`}${page.path?.startsWith('spec/') ? `\n<link rel=stylesheet href="${href(assets['spec.css'].address)}">` : ''}
-<script src="${href(assets['script.js'].address)}" data-root="${href('') || './'}" defer></script>
+<script src="${href(assets['script.js'].address)}" data-root="${href('') || './'}" defer></script>${page.icons ? `\n<script src="${href(assets['icons.js'].address)}" type=module></script>` : ''}
 <script type=speculationrules>{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
 <body class=${landing ? 'landing' : 'document'}>
@@ -113,14 +113,14 @@ ${foot(page, href)}
     const main = `<div class="f book">
 ${side(page, href)}
 ${page.section ? `<button class="t menu" type=button popovertarget=the-pages>${escape(page.section.title)} <span>All pages</span></button>` : ''}
-<main class="page${page.kind === 'program' ? ' program' : page.section && !pictures ? '' : ' wide'}" id=the-text>
+<main class="page${page.kind === 'program' ? ' program' : page.section && !pictures && !page.wide ? '' : ' wide'}" id=the-text>
 <div class="t title">${word ? `<p class=kicker>${escape(word[0].toUpperCase() + word.slice(1))}</p>` : ''}<h1${page.anchor ? ` id="${page.anchor}"` : ''}${long ? ' class=long' : ''}>${name(page)}</h1></div>
 ${piece(numberOf(page))}
 <article class=text>
 ${page.lead ? `<div class="t c"><p class=lead>${words(page.lead)}</p></div>` : ''}${content}
 ${lists(groups, href)}
 </article>
-${page.kind === 'program' || !page.section || pictures ? '' : contents(page)}
+${page.kind === 'program' || !page.section || pictures || page.wide ? '' : contents(page)}
 ${turn(page, href)}
 </main>
 </div>`;

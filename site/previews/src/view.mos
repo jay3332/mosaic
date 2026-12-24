@@ -1,0 +1,40 @@
+//! paint 354 fit --hover Kayak
+
+struct Boat { name: string, icon: IconData, price: string, free: bool = true }
+
+const boats = [
+  Boat("Dinghy", .sailboat, "€24"),
+  Boat("Kayak", .kayak, "€15"),
+  Boat("Ferry", .ship, "Not today", free: false),
+]
+
+export component Preview {
+  state chosen = "Dinghy"
+  Row(gap: space.md, pad: space.sm, role: .radio_group, label: "Boats", focus_group: .horizontal) {
+    for boat in boats key boat.name {
+      Column(
+        role: .radio,
+        checked: boat.name == chosen,
+        disabled: !boat.free,
+        fill: true,
+        pad: space.lg,
+        gap: space.xs,
+        align: .center,
+        background: color.surface_raised,
+        border: color.line,
+        radius: radius.lg,
+        shadow: shadow.sm,
+        cursor: .pointer,
+        animate: motion.quick,
+        when checked { set background = color.accent_soft  set border = color.accent },
+        when hovered { set shadow = shadow.md  set offset_y = -4px },
+        when disabled { set opacity = 50%  set shadow = .off },
+        on click => chosen = boat.name,
+      ) {
+        Icon(boat.icon, size: 28px, color: color.text_accent)
+        Text(boat.name, font: font.label)
+        Text(boat.price, font: font.caption, color: color.text_muted)
+      }
+    }
+  }
+}

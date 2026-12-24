@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { content, REPOSITORY, resolver } from './lib/content.mjs';
 import { highlighter } from './lib/highlight.mjs';
-import { preview, shots } from './lib/pictures.mjs';
+import { looks as looks_of, preview, shots } from './lib/pictures.mjs';
+import { grid, sprite } from './lib/icons.mjs';
 import { layout } from './lib/layout.mjs';
 import { html, markdown } from './lib/render.mjs';
 import { searchIndex } from './lib/search.mjs';
@@ -47,7 +48,7 @@ const write = (path, data) => {
 
 // Files that are used by every page have a sign of their content in the address, because browsers keep them.
 const assets = {};
-for (const name of ['style.css', 'landing.css', 'spec.css', 'script.js']) {
+for (const name of ['style.css', 'landing.css', 'spec.css', 'script.js', 'icons.js']) {
   const data = shrink(readFileSync(join(here, name), 'utf8'), name);
   assets[name] = { data, address: `${name}?${createHash('sha256').update(data).digest('hex').slice(0, 8)}` };
   if (name !== 'landing.css') write(name, data);
@@ -74,6 +75,8 @@ for (const page of site.pages.values()) {
     code: (text, language) => highlight(text, language, typeLink),
     inlineCode: text => highlight(text, 'mosaic'),
     preview: (name, alt) => preview(join(here, 'files'), name, alt, href),
+    looks: (name, looks, alt) => looks_of(join(here, 'files'), name, looks, alt, href),
+    icons: list => grid(list, href('icons-all.svg')),
     shots: name => shots(join(here, 'files'), name, page.title, href),
   };
   write(file(page.path, '.html'), render(page, html(page.blocks, context), context));
@@ -86,6 +89,7 @@ for (const page of site.pages.values()) {
   if (page.kind !== 'landing') write(file(page.path, '.md'), `# ${page.code ? `\`${page.title}\`` : page.title}\n\n${lead}${markdown(page.blocks, { link: absolute })}\n`);
 }
 
+write('icons-all.svg', sprite([...site.pages.values()].find(p => p.icons).icons));
 write('404.html', render.missing());
 write('search.json', JSON.stringify(searchIndex(site)));
 write('llms.txt', render.list(path => ADDRESS + file(path, '.md')));

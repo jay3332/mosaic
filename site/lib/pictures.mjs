@@ -27,6 +27,11 @@ export function preview(folder, name, text, address) {
   return existsSync(join(folder, `previews/${name}-wide.webp`)) ? one('', ' class=narrow') + one('-wide', ' class=wide') : one('', '');
 }
 
+/** The same program with several themes. The first one has no name in its file. */
+export function looks(folder, name, looks, text, address) {
+  return looks.map((look, i) => `<div class=look>${picture(folder, `previews/${name}${i ? `-${look.toLowerCase()}` : ''}`, `${text} with the theme ${look}`, address)}</div>`).join('');
+}
+
 /** A program in a large window and in one as wide as a phone. */
 export function shots(folder, name, title, address) {
   const one = (part, words) => `<div class=t>${picture(folder, `shots/${name}${part}`, `${title} in a window ${words}`, address, 1.25)}</div>`;

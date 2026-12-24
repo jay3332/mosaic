@@ -1,6 +1,6 @@
 // Writes the tree of `markdown.mjs` as HTML, as Markdown, and as plain text for the search.
 //
-// Besides the blocks of Markdown, pages of the reference have `members`: `{ type: 'members', title?, items: [{ id?, code, docs }] }`.
+// Besides the blocks of Markdown, pages of the reference have `members`: `{ type: 'members', title?, items: [{ id?, code, docs, colors? }] }`.
 
 import { attribute, escape } from './highlight.mjs';
 import { plain } from './markdown.mjs';
@@ -49,9 +49,12 @@ export function html(blocks, context) {
         return long ? `<div class="table long">${table.replace(/<(table|thead|tbody|tr|th|td)(?=[ >])/g, (tag, name) => `${tag} role=${role[name]}`)}</div>` : `<div class=table>${table}</div>`;
       }
       case 'members':
-        return `<dl class=members>\n${b.items.map(m => `<div${m.id ? ` id="${attribute(m.id)}"` : ''}><dt><code>${context.code(m.code, 'mosaic')}</code></dt>${m.docs?.length ? `<dd>${line(m.docs)}</dd>` : ''}</div>`).join('\n')}\n</dl>`;
+        return `<dl class=members>\n${b.items.map(m => `<div${m.id ? ` id="${attribute(m.id)}"` : ''}><dt><code>${context.code(m.code, 'mosaic')}</code>${m.colors ? swatches(m.colors) : ''}</dt>${m.docs?.length ? `<dd>${line(m.docs)}</dd>` : ''}</div>`).join('\n')}\n</dl>`;
       case 'shots': return context.shots(b.name);
-      case 'preview': return `<div class="preview${b.window ? ' window' : ''}">${context.preview(b.name, b.alt)}</div>`;
+      case 'preview':
+        if (b.looks) return `<div class=looks>${context.looks(b.name, b.looks, b.alt)}</div>`;
+        return `<div class="preview${b.window ? ' window' : ''}">${context.preview(b.name, b.alt)}</div>`;
+      case 'icons': return context.icons(b.list);
       case 'files': return `<nav class=files aria-label=Files><ul>${b.files.map(f => `<li><a href="#${f.id}"><code>${escape(f.name)}</code></a> ${f.lines}</li>`).join('')}</ul></nav>`;
       case 'html': return b.html;
     }
@@ -61,8 +64,12 @@ export function html(blocks, context) {
     const name = b.info ? `<figcaption>${escape(b.info)}</figcaption>` : '';
     return `<figure class=code>${name}<pre><code>${context.code(b.text, b.language)}</code></pre></figure>`;
   };
-  return tiles(blocks.map(b => ({ html: block(b), whole: b.type === 'html' || b.type === 'shots', alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
+  return tiles(blocks.map(b => ({ html: block(b), whole: ['html', 'shots', 'icons'].includes(b.type), alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
 }
+
+/** What a color of the theme is, light and dark, as the engine paints it. */
+const swatches = ([light, dark]) =>
+  `<svg class=swatches width=66 height=22 role=img aria-label="${light} in light, ${dark} in dark"><path d="M1 1h32v20H1z" fill="${light}"/><path d="M33 1h32v20H33z" fill="${dark}"/></svg>`;
 
 /** Puts pieces of HTML into tiles: those that are `alone` get one each, and the text between them shares one, up to the next heading. */
 export function tiles(pieces) {
@@ -128,6 +135,7 @@ export function markdown(blocks, context) {
       case 'table': return [row(b.head), `| ${b.align.map(a => ({ center: ':-:', end: '--:' })[a] ?? '---').join(' | ')} |`, ...b.rows.map(row)].join('\n');
       case 'members': return b.items.map(m => `- ${fence(m.code).join(m.code.replace(/\s*\n\s*/g, ' '))}${m.docs?.length ? `: ${line(m.docs)}` : ''}`).join('\n');
       case 'shots': case 'preview': return '';
+      case 'icons': return b.list.map(i => `- \`.${i.name}\`${i.words && `: ${i.words}`}`).join('\n');
       case 'files': return b.files.map(f => `- \`${f.name}\`, ${f.lines} lines`).join('\n');
       case 'html': return b.markdown ?? '';
     }

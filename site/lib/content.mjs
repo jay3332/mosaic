@@ -7,6 +7,7 @@
 
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, posix, relative } from 'node:path';
+import { icons } from './icons.mjs';
 import { landing } from './landing.mjs';
 import { inlines, parse, plain, slug, walk, walkInlines } from './markdown.mjs';
 import { mosaic, parallel } from './mosaic.mjs';
@@ -199,7 +200,10 @@ export async function content({ root, command, cache }) {
         for (const n of names) if (!site.reference.has(n)) site.reference.set(n, { page: words, hash: id, word: kind === 'word' });
       }
     }
-    groups[0].pages.push(words);
+    const list = icons(read('std/icons/lucide.mos'));
+    const all = document('site/pages/icons.md', { path: 'reference/icons', wide: true, icons: list });
+    all.blocks.push({ type: 'icons', list });
+    groups[0].pages.push(words, all);
     const names = JSON.parse(read('site/pages/areas.json'));
     for (const file of areas.keys()) if (!(file in names)) throw new Error(`site/pages/areas.json has no name for ${file}`);
     for (const [file, title] of Object.entries(names)) if (areas.has(file)) groups.push({ title, pages: areas.get(file), file });
@@ -238,18 +242,21 @@ export async function content({ root, command, cache }) {
 
   /** The page of one name of the library. */
   function entry(shown, path, own) {
+    const colors = JSON.parse(read('site/shots/tokens.json'));
     const blocks = [];
     const [first] = shown.declarations;
     blocks.push(program(shown.declarations.length === 1 ? first.signature : [...new Set(shown.declarations.filter(d => d.kind !== 'extend').map(d => d.signature))].join('\n') || first.signature));
     const docs = shown.declarations.filter(d => d.docs).map(d => d.docs);
     if (own) docs.unshift(own.docs);
+    // What a theme is for stands at the head of its file.
+    if (shown.kind === 'theme' && !docs.length) docs.push(/^(\/\/!.*\n)+/.exec(read(first.file))[0].replace(/^\/\/! ?/gm, ''));
     for (const d of docs) blocks.push(...parse(d).blocks);
-    const seen_as = shown.kind === 'component' && preview(shown.name);
+    const seen_as = ['component', 'theme'].includes(shown.kind) && preview(shown.name);
     if (seen_as) {
       // The picture and its program say more than the first line of the declaration.
       if (!first.signature.includes('<')) blocks.shift();
       const after = blocks.findIndex((b, i) => i && b.type !== 'paragraph' && b.type !== 'list');
-      blocks.splice(after < 0 ? blocks.length : after, 0, { type: 'preview', name: seen_as.name, alt: `${shown.name}, painted from the program below` }, program(seen_as.text));
+      blocks.splice(after < 0 ? blocks.length : after, 0, { type: 'preview', ...seen_as, alt: seen_as.looks ? 'The program below' : `${shown.name}, painted from the program below` }, program(seen_as.text));
     }
     if (own?.example) blocks.push(program(own.example.text));
     if (shown.example) {
@@ -268,7 +275,8 @@ export async function content({ root, command, cache }) {
         const full = suffix && suffix !== 'List<T>' && !/^<\w+> [\w<>]+$/.test(suffix) ? `${title} of \`${suffix}\`` : title;
         const last = blocks.findLast(b => b.type === 'heading');
         if (!(last && plain(last.inline) === plain(inlines(full)))) blocks.push(heading(2, full));
-        blocks.push({ type: 'members', items: parts.map(p => ({ id: `${p.kind === 'event' ? 'on-' : ''}${p.name}`, code: p.signature, docs: p.docs ? inlines(p.docs) : [] })) });
+        if (shown.name === 'Base' && kind === 'token') blocks.push({ type: 'paragraph', inline: [text('The two squares at a color are what it is in light and in dark.')] });
+        blocks.push({ type: 'members', items: parts.map(p => ({ id: `${p.kind === 'event' ? 'on-' : ''}${p.name}`, code: p.signature, docs: p.docs ? inlines(p.docs) : [], colors: kind === 'token' && shown.name === 'Base' ? colors[p.name] ?? colors[p.signature.split(':')[0]] : undefined })) });
       }
     }
     if (shown.kind === 'component' && shown.name !== 'View') blocks.push({ type: 'paragraph', inline: [text('It also takes everything that '), link('/reference/View', text('all views')), text(' take.')] });
@@ -290,7 +298,9 @@ export async function content({ root, command, cache }) {
     const name = component.replace(/(?<=[a-z])(?=[A-Z])/g, '_').toLowerCase();
     const file = `site/previews/src/${name}.mos`;
     if (!existsSync(join(root, file)) || !existsSync(join(root, `site/files/previews/${name}.webp`))) return;
-    return { name, text: read(file).replace(/^(\/\/! .*\n)+\n*/, '') };
+    const text = read(file);
+    const looks = /^\/\/! themes (.*)$/m.exec(text)?.[1].split(' ');
+    return { name, text: text.replace(/^(\/\/! .*\n)+\n*/, ''), window: /^\/\/! window$/m.test(text), looks };
   }
 
   // --- Programs
@@ -329,7 +339,7 @@ export async function content({ root, command, cache }) {
       return { name, id: slug(name), lines: lines[i] };
     });
     const end = blocks.findIndex(b => b.type !== 'paragraph');
-    blocks.splice(end < 0 ? blocks.length : end, 0, ...(shown ? [{ type: 'shots', name: shown }] : []), ...(parts.length > 1 ? [{ type: 'files', files: parts }] : []));
+    blocks.splice(end < 0 ? blocks.length : end, 0, ...(shown ? [{ type: 'shots', name: shown }] : existsSync(join(root, `site/files/previews/example-${shot}.webp`)) ? [{ type: 'preview', name: `example-${shot}`, alt: `${title}, painted from the program below`, window: true }] : []), ...(parts.length > 1 ? [{ type: 'files', files: parts }] : []));
     for (const [i, { file, text }] of sources.entries()) {
       if (sources.length > 1) {
         blocks.push(heading(2, parts[i].name));
@@ -338,7 +348,7 @@ export async function content({ root, command, cache }) {
       }
       blocks.push({ ...program(text.replace(/^(\/\/!.*\n)+\n*/, '')), numbered: true, file, info: '' });
     }
-    return { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: shown, files: sources.map((s, i) => ({ file: s.file, lines: lines[i] })), lines: lines.reduce((a, b) => a + b, 0), description: describe(blocks) };
+    return { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: existsSync(join(root, `site/files/shots/${shot}-card.webp`)) ? shot : undefined, files: sources.map((s, i) => ({ file: s.file, lines: lines[i] })), lines: lines.reduce((a, b) => a + b, 0), description: describe(blocks) };
   }
 
   // --- For programs that write programs

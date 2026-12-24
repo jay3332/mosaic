@@ -1,0 +1,21 @@
+//! paint 354 fit
+
+enum Span {
+  case day
+  case week
+  case month
+  computed title: string = name.capitalized()
+  computed walked: string = match self {
+    case day => "6.2 km"
+    case week => "38.4 km"
+    case month => "141 km"
+  }
+}
+
+export component Preview {
+  state span = Span.week
+  Column(gap: space.lg) {
+    Segments(label: "Period", options: Span.cases, name: s => s.title, value: bind span)
+    Stat(label: "Walked", value: span.walked)
+  }
+}

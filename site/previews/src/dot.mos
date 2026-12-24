@@ -1,0 +1,23 @@
+//! paint 300 fit
+
+struct Machine { name: string, status: string, tone: Tone = .neutral }
+
+const machines = [
+  Machine("Washer 1", "Free", tone: .success),
+  Machine("Washer 2", "12 minutes left", tone: .accent),
+  Machine("Washer 3", "Done, still full", tone: .warning),
+  Machine("Dryer 1", "Out of order", tone: .danger),
+  Machine("Dryer 2", "Reserved"),
+]
+
+export component Preview {
+  Column(gap: space.md) {
+    for machine in machines {
+      Row(gap: space.sm) {
+        Dot(tone: machine.tone)
+        Text(machine.name, fill: true)
+        Text(machine.status, color: color.text_muted)
+      }
+    }
+  }
+}

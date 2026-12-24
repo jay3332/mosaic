@@ -57,13 +57,13 @@ h2.show{letter-spacing:-.045em}
 .p{grid-column:span 2}.r3{grid-column:span 6}
 .ledger div{grid-template-columns:20px 5fr 9fr;column-gap:16px;padding:6px var(--pad)}.ledger svg{grid-row:auto}
 @media(max-width:1023px){.pic{flex-direction:row;align-items:end}}
-.y3{grid-column:span 9}.y4{grid-column:span 3}.z{grid-column:span 4}
+.y3{grid-column:span 9}.y4{grid-column:span 3}.z{grid-column:span 4}.look{grid-column:span 6}
 }
 @media(min-width:1024px){
 .wide-window{grid-column:span 9}.phone{grid-column:span 3}
 .slim{display:none}.w4{display:flex;grid-column:span 4;align-items:start}.p2{grid-column:span 8}.x2{grid-column:span 4}.p3{grid-column:span 9}.x3{grid-column:span 3}.x4{grid-column:span 7}.pic{grid-column:span 5}
 .x5{grid-column:span 4}.o1{grid-column:span 8}
-.huge{grid-column:span 8}.x6{grid-column:span 4}
+.huge{grid-column:span 8}.x6{grid-column:span 4}.look{grid-column:span 3}.x9{grid-column:span 5}.x10{grid-column:span 7}
 .x7{grid-column:span 3;grid-row:span 3}.r3{grid-column:span 3}
 .left,.ledger{grid-column:span 6}.left{grid-template-rows:auto 1fr}
 .y1{grid-column:span 4}.y2{grid-column:span 8;font-size:1.4em}

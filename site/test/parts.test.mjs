@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { missing } from '../lib/content.mjs';
 import { highlighter } from '../lib/highlight.mjs';
+import { icons } from '../lib/icons.mjs';
 import { inlines, parse, plain } from '../lib/markdown.mjs';
 import { html, markdown } from '../lib/render.mjs';
 
@@ -65,4 +66,10 @@ test('colors keep every character of a program', () => {
   }
   assert.equal(highlight('state n = 1 // "a"', 'mosaic'), '<i class=k>state</i> n = <i class=n>1</i> <i class=r>// "a"</i>');
   assert.equal(highlight('url = "https://a.b"', 'toml'), '<i class=a>url</i> = <i class=s>"https://a.b"</i>');
+});
+
+test('every icon of the library is read', () => {
+  const one = '  /// remove, throw away\n  const trash: IconData = IconData("trash", path: "M3 6h18")\n';
+  assert.deepEqual(icons(`export extend IconData {\n${one}}`), [{ name: 'trash', words: 'remove, throw away', path: 'M3 6h18' }]);
+  assert.throws(() => icons(`${one}  const other: IconData = made("other")\n`), /1 of them/);
 });
