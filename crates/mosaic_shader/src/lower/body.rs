@@ -215,14 +215,14 @@ impl<'a, 'l> Body<'a, 'l> {
         let ret = self.same(self.ret.unwrap_or(value.shape), value.shape);
         self.ret = Some(ret);
         let whole = self.whole(ret);
-        let this = self.name(LocalId(0));
         let text = match (self.this, ret) {
             (_, Shape::Error) => String::new(),
             (None, _) => value.text.clone(),
-            (Some(_), Shape::Void) => this,
+            (Some(_), Shape::Void) => self.name(LocalId(0)),
             (Some(_), _) => format!(
-                "make_{}({this}, {})",
+                "make_{}({}, {})",
                 self.cx.shapes.name(whole),
+                self.name(LocalId(0)),
                 value.text
             ),
         };

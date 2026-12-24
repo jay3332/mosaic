@@ -422,7 +422,12 @@ name = "mosaic_shader"
 version = "0.1.0"
 dependencies = [
  "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
  "mosaic_ir",
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
 ]
 
 [[package]]

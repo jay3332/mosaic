@@ -357,8 +357,12 @@ impl<'a> Body<'a, '_> {
         let symbol = match op {
             BinaryOp::Eq | BinaryOp::Ne => {
                 let equal = self.equal(&a, &b);
-                let not = if op == BinaryOp::Ne { "!" } else { "" };
-                return Val::of(format!("({not}{equal})"), Shape::Bool, &[&a, &b]);
+                let text = if op == BinaryOp::Ne {
+                    format!("(!{equal})")
+                } else {
+                    equal
+                };
+                return Val::of(text, Shape::Bool, &[&a, &b]);
             }
             BinaryOp::Lt => "<",
             BinaryOp::Le => "<=",

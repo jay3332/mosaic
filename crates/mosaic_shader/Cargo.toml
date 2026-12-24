@@ -11,5 +11,31 @@ repository.workspace = true
 mosaic_base.workspace = true
 mosaic_ir.workspace = true
 
+[dev-dependencies]
+mosaic_check.workspace = true
+mosaic_interp = { path = "../mosaic_interp" }
+
+# The versions of `mosaic_gpu`, so that they aren't there twice.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = { version = "0.5", features = ["relax-sign-encoding"] }
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSError", "NSString"] }
+objc2-metal = { version = "0.2", features = [
+    "MTLBuffer",
+    "MTLCommandBuffer",
+    "MTLCommandEncoder",
+    "MTLCommandQueue",
+    "MTLComputeCommandEncoder",
+    "MTLComputePipeline",
+    "MTLDevice",
+    "MTLLibrary",
+    "MTLPixelFormat",
+    "MTLRenderCommandEncoder",
+    "MTLRenderPass",
+    "MTLRenderPipeline",
+    "MTLResource",
+    "MTLTexture",
+    "MTLTypes",
+] }
+
 [lints]
 workspace = true
