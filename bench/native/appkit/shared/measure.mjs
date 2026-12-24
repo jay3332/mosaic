@@ -28,14 +28,14 @@ async function size(path) {
 
 const problems = new Set(), results = Object.fromEntries(pairs.map(pair => [pair.join('/'), {}]));
 
-/** The first line of every program, looked at: numbers of a window that is hidden or has another size are worth nothing. */
-async function begin(kit, program, running) {
-  const first = await running.next(), name = `${kit}/${program}`;
-  if (!first.visible) problems.add(`${name}: the window was covered`);
-  if (first.active) problems.add(`${name}: the program had the keyboard`);
-  if (first.width !== 800 || first.height !== 600) problems.add(`${name}: the window was ${first.width} by ${first.height}`);
-  results[name].screen = { width: first.width, height: first.height, scale: first.scale, hz: first.hz };
-  return first;
+/** The next line of a program, looked at: numbers of a window that is hidden or has another size are worth nothing. */
+async function next(kit, program, running) {
+  const line = await running.next(), name = `${kit}/${program}`;
+  if (!line.visible) problems.add(`${name}: the window was covered`);
+  if (line.active) problems.add(`${name}: the program had the keyboard`);
+  if (line.width !== 800 || line.height !== 600) problems.add(`${name}: the window was ${line.width} by ${line.height}`);
+  results[name].screen = { width: line.width, height: line.height, scale: line.scale, hz: line.hz };
+  return line;
 }
 
 async function measureStart() {
@@ -43,7 +43,7 @@ async function measureStart() {
   // The first round fills the system's caches and doesn't count.
   for (let round = 0; round <= rounds; round++) {
     for (const [kit, program] of shuffled(pairs)) {
-      const running = start(kit, program, 'start'), { ms, cpu, frames } = await begin(kit, program, running);
+      const running = start(kit, program, 'start'), { ms, cpu, frames } = await next(kit, program, running);
       if (round) samples[`${kit}/${program}`].push({ ms, cpu, frames });
       await running.end;
     }
@@ -54,7 +54,7 @@ async function measureStart() {
 async function measureIdle() {
   const all = pairs.map(([kit, program], place) => ({ kit, program, running: start(kit, program, 'idle', { env: { PLACE: String(place) } }) }));
   try {
-    await Promise.all(all.map(({ kit, program, running }) => begin(kit, program, running)));
+    await Promise.all(all.map(({ kit, program, running }) => next(kit, program, running)));
     await sleep(3);
     const look = () => Promise.all(all.map(({ running }) => usage(running.pid))), before = await look(), begun = performance.now();
     await sleep(5);
@@ -76,8 +76,8 @@ async function measureFrames() {
   for (const kit of shuffled(chosenKits)) {
     const name = `${kit}/rows`, scrolling = start(kit, 'rows', 'scroll');
     try {
-      await begin(kit, 'rows', scrolling);
-      const { busy, process, late, points, interval, ms } = await scrolling.next();
+      await next(kit, 'rows', scrolling);
+      const { busy, process, late, points, interval, ms } = await next(kit, 'rows', scrolling);
       same('scrolling', name, points);
       await sleep(2);
       const { memory, highest } = await usage(scrolling.pid);
@@ -86,8 +86,8 @@ async function measureFrames() {
       await scrolling.stop();
     }
     const typing = start(kit, 'rows', 'type');
-    await begin(kit, 'rows', typing);
-    const { busy, process, rows } = await typing.next();
+    await next(kit, 'rows', typing);
+    const { busy, process, rows } = await next(kit, 'rows', typing);
     same('typing', name, rows);
     results[name].type = { busy: spread(busy), process: spread(process), keys: busy.length };
     await typing.end;

@@ -118,6 +118,13 @@ static NSScrollView *list(void) {
 /// How many rows the program shows, by the height of what scrolls.
 static NSNumber *rowCount(void) { return @(round(NSHeight(list().documentView.frame) / 32)); }
 
+/// What has to be the same for all numbers. Every line has it, because somebody may have changed it meanwhile.
+static NSDictionary *conditions(void) {
+    NSSize size = window.contentLayoutRect.size;
+    return @{ @"width": @(size.width), @"height": @(size.height), @"scale": @(window.backingScaleFactor), @"hz": @(window.screen.maximumFramesPerSecond),
+              @"visible": @((window.occlusionState & NSWindowOcclusionStateVisible) != 0), @"active": @(NSApp.active) };
+}
+
 static void ready(void);
 
 static void watchStart(void) {
@@ -138,11 +145,9 @@ static void watchStart(void) {
     wait = ^{
         if (!complete || wallClock() - complete < 300 * NSEC_PER_MSEC) return after(0.05, wait);
         done = YES;
-        NSSize size = window.contentLayoutRect.size;
-        say(@{ @"event": @"start", @"ms": ms(complete - started), @"cpu": ms(cpu), @"frames": @(frames),
-               @"width": @(size.width), @"height": @(size.height), @"scale": @(window.backingScaleFactor), @"hz": @(window.screen.maximumFramesPerSecond),
-               @"visible": @((window.occlusionState & NSWindowOcclusionStateVisible) != 0), @"active": @(NSApp.active),
-               @"rows": rowCount() });
+        NSMutableDictionary *line = [conditions() mutableCopy];
+        [line addEntriesFromDictionary:@{ @"event": @"start", @"ms": ms(complete - started), @"cpu": ms(cpu), @"frames": @(frames), @"rows": rowCount() }];
+        say(line);
         ready();
     };
     after(0.05, wait);
@@ -190,6 +195,7 @@ static NSArray *column(NSData *steps, size_t offset) {
 
 static NSDictionary *times(NSString *event, NSData *steps, NSDictionary *more) {
     NSMutableDictionary *line = [@{ @"event": event, @"busy": column(steps, offsetof(Step, busy)), @"cpu": column(steps, offsetof(Step, busyTime)), @"process": column(steps, offsetof(Step, process)) } mutableCopy];
+    [line addEntriesFromDictionary:conditions()];
     [line addEntriesFromDictionary:more];
     return line;
 }
