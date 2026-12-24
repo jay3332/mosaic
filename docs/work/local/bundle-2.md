@@ -1,61 +1,89 @@
 # What the review of the package builder found
 Status: working
-Updated: 2026-12-24 21:51 UTC
-Paths: as on the board (`crates/mosaic_bundle`)
+Updated: 2026-12-24 22:42 UTC
+Paths: as on the board (`crates/mosaic_bundle`), and small changes in `mosaic_image` and `mosaic_base`, see *For others*
 
 ## Done
 
-All findings about Apple, Windows and Android, checked one by one, each corrected in a commit of its own with its test. Not touched: `targetSdkVersion`, which the cloud does. Linux and the interface aren't in the findings yet.
+All four parts of the findings: Apple and Windows, Android, Linux, and what an app gives. Each was checked first. Each serious one is a commit of its own with its test, and nearly all minor ones too. Not touched: `targetSdkVersion`, which the cloud does.
 
-**Serious**
+**Serious, Apple and Windows**
 
-- **Signatures.** A program that comes with somebody's signature is an error when the package can't get a new one. An ad-hoc one is replaced as before. The order (program, then package) was right since `signing`. Now a test unpacks the `.msi` and finds the signed program byte for byte, and on a Mac the real `codesign` checks the app inside of the mounted image.
-- **Accents.** Runs of them are in the order of Unicode 3.2, as the finding says. macOS itself agrees: its own HFS+ stored 67,442 names, random ones and every sign with two accents, exactly as this code writes them. `fsck_hfs` calls the image with the Vietnamese names corrupt before and good now.
-- **Resources of an `.exe`.** Own data, own icons and the rights in the manifest stay. An icon with a name or the number 0 is an error, because Windows would show it instead of the app's.
-- **Versions in an `.msi`.** Read from the files, and `REINSTALLMODE` is `amus`. The loss was only a conclusion in the finding. It is real: Windows in CI wrote `Disallowing installation of component … since the same component with higher versioned keyfile exists`, and the library was gone after the update.
-- **Two apps with one name.** Each installs into `Program Files\{id}`. Windows in CI showed the loss before, and none now.
-- **`Licenses.txt` and other clashes** among the files of an app are errors on every system. As a second net, a ZIP file with a repeated name isn't finished.
-- **Own kinds of files on Android** are offered by the name of the file, with the patterns of the finding.
-- **The test key for Android** has the name of Android's own test keys, is in the folder for data, and the library says in one line whenever it is used.
+- A program with somebody's signature is an error when it can't get a new one. An ad-hoc one is replaced as before.
+- Accents are in the order of Unicode 3.2. macOS agrees: its own HFS+ stored 67,442 names exactly as this code writes them. `fsck_hfs` calls the image with Vietnamese names corrupt before, and good now.
+- An `.exe` keeps its own data, icons and rights.
+- Libraries survive an update with an `.msi`. The loss was only a conclusion in the finding. It is real: Windows in CI wrote `Disallowing installation of component … since the same component with higher versioned keyfile exists`, and the library was gone.
+- Two apps with one name don't share a folder. Names of files that clash are errors.
 
-**Found on the way:** an app with an accent in the name of a file didn't pass `codesign --verify` in its own `.dmg`, because the image writes the accent in another way than the list of signed files. Now both write it in the same way.
+**Serious, Android and Linux**
 
-**Minor:** all done. The oldest system is at least macOS 11 and iOS 14. iOS gets identifiers for files of others (`FileType::identifier`, new, and a table that was compared with what macOS answers). A name with `#`, too many files in an `.msi` or `.apk`, the product code, data behind a signature, scripts among the files, Bluetooth, autofocus, alignment, backslashes in the `.aab`, two builds at once, a missing `HOME`, messages about keys and of Java, temporary folders.
+- An app is offered for files of its own kinds, by their names. The test key has the name of Android's own test keys, and every use of it is said in one line.
+- A package for Debian has the name of the identifier. Only programs for the terminal get a command in `/usr/bin`.
+- Every library that isn't known needs an entry: `libpng16.so.16=libpng16-16t64 | libpng16-16`. The package says which version of the library for C++ it needs. GCC's own list confirms the table of the finding.
+- All programs and libraries among the files count too. An AppImage has no field for what it needs, so `Package::glibc` and `Package::libraries` say it.
+- Scripts and programs among the files can be started.
 
-**New:** `MOSAIC_WINDOWS_DLIB` and `MOSAIC_WINDOWS_METADATA` for certificates in a cloud, both or none. With or without `MOSAIC_WINDOWS_CERTIFICATE`.
+**Serious, what an app gives**
 
-**Decided otherwise than the finding, or left out**
+- The project for iOS keeps everything that wasn't made here, and stops when a file was changed. `.mosaic-bundle` in it is the list. An `.app` is only replaced by the same app.
+- Packages get their name when they are complete. A full disk or a stopped run leaves the old one.
+- Names of devices such as `con` and `aux` are refused, for files, commands and apps.
+- The `.msi` leaves `mailto`, `https` and others with the program that has them. Windows offers the app in its settings.
+- An icon with text, pictures or nothing in it is an error.
 
-- **`.exe` with files of the app:** of the three ways, the error. Leaving them out with only a line in the README is still silent for whoever doesn't read it, and files next to the `.exe` could replace others in the folder for results. The error names the `.msi`.
-- **Start menu:** two apps with one name still share the entry there. A folder of its own for each app would be a click more for everybody, for a rare case. The README says it.
-- **iOS, "nothing is imported" for `txt md`:** for `md`, `docx`, `epub` and `webp` the identifier is also imported. They don't belong to Apple, and I couldn't find out whether iOS 14 has all of them. What the system declares itself counts more, so it does no harm.
-- **Owner and rights of the test key's file** aren't checked. The key now only comes from the user's own folder, or from one that the caller names.
-- **Oldest system:** as the finding says itself, `.min()` would have been wrong.
+**Found on the way**
+
+- An app with an accent in the name of a file didn't pass `codesign --verify` in its own `.dmg`.
+- `ß.txt` and `ss.txt` are one file on a Mac, so one of them was lost.
+
+**New**
+
+- `MOSAIC_WINDOWS_DLIB` and `MOSAIC_WINDOWS_METADATA` for certificates in a cloud, both or none, with or without `MOSAIC_WINDOWS_CERTIFICATE`.
+- `App::check(kinds)` is public and names all mistakes at once, one for each part of the description.
+- `Package::warnings`: an icon with few pixels, or with filters, patterns or markers.
+
+**Decided otherwise than the finding**
+
+- **`.exe` with files:** an error that names the `.msi`, not a folder with both.
+- **Start menu:** two apps with one name still share the entry there. A folder for each app would be a click more for everybody. The README says it.
+- **iOS and `md`:** the identifiers of `md`, `docx`, `epub` and `webp` are also imported, because I couldn't find out whether iOS 14 knows them. What the system says itself counts more.
+- **Project for iOS:** a change in any file that was made stops it, not only in three.
+- **Lengths:** 246 bytes for a part (what `dpkg` can install, as the part about Linux says, and not 255), 750 for a path.
+- **musl:** an error for Debian. For an AppImage it is only named, because Alpine can start it.
+- **Schemes:** the list of those that many programs open is longer than in the finding, for example `webcal`, `sip` and `magnet`.
+- **Owner of the test key's file:** not checked. The key only comes from the user's own folder now.
+- **Progress:** left out, as the finding suggests.
+- **Oldest system, start of an AppImage:** nothing was wrong any more, as the findings say. I checked that the four known files are as long as their headers say.
 
 ## How it was tested
 
-Mac (M1 Max, macOS 26.3.1, Rust 1.98.1), other things compiling at the same time.
+Mac (M1 Max, macOS 26.3.1, Rust 1.98.1), and Windows and Ubuntu in CI.
 
 | What | How | |
 | --- | --- | --- |
-| `cargo fmt -p mosaic_bundle --check`, clippy with `-D warnings` | macOS, clippy also for Linux and Windows | clean |
-| `cargo test -p mosaic_bundle` | 47, 15 and 1. The untouched shared branch has 28, 10 and 1 | pass |
+| `cargo fmt --check`, clippy with `-D warnings` | clippy also for Linux and Windows | clean |
+| `cargo test -p mosaic_bundle` | 70, 18 and 1. Before this branch it was 28, 10 and 1 | pass |
 | `cargo test -p mosaic_bundle -- --ignored` | downloads the beginning of an AppImage | passes |
-| Install, update twice (the second time with an older library), remove, with a second app of the same name | real Windows in CI, `windows_installs_updates_and_removes` | fails before in three points, passes now |
-| `.dmg` | mounted, `codesign --verify --deep --strict` on the app in it, all files the same as in the `.app` | passes |
-| `.apk` and `.aab` | `zipalign -c 4`, `apksigner verify`, `aapt`, and what bundletool 1.18.3 makes from the `.aab`: name, patterns, permissions and features | accepted, and the same in both |
-| `Info.plist` | that of the `.app` is the same as before, that of iOS has identifiers, `plutil` accepts both | good |
+| `.msi` on real Windows, in CI | installed, updated twice, removed, next to an app of the same name. `mailto` in the registry is the same before, during and after | failed before, passes now |
+| `.deb` on real Ubuntu, in CI | installed by `apt`, started, removed, with 9,000 files in one folder, long names and a library of its own. `/usr/bin/time` stays | passes |
+| AppImage on real Ubuntu, in CI | started, and unpacked with the same 9,000 files | passes |
+| `.dmg` | mounted. `codesign --verify --deep --strict` on the app in it, all files as in the `.app` | passes |
+| `.apk`, `.aab` | `zipalign`, `apksigner`, `aapt`, and what bundletool makes from the `.aab` | accepted, and the same in both |
+| Damaged programs | 120,000 changed headers of three programs once, 4,600 in each run of the tests | no panic, all end |
 | CI | Linux and Windows: running | |
 
-**Nobody has tried:** a certificate in a cloud (only a script that writes down the call, compared with Microsoft's page); opening a file of an own kind on an Android phone, and `Open in` on an iPhone; Bluetooth on Android 6 to 11; how Explorer shows the icons of a program with several; whether Google Play refuses the test key; and still everything that needs a real Developer ID or a real certificate for Windows.
+**Nobody has tried:** a certificate in a cloud (only a script that writes down the call, compared with Microsoft's page). Opening a file of an own kind on an Android phone, and *Open in* on an iPhone. Bluetooth on Android 6 to 11. How Explorer shows a program with several icons. Whether Windows lists the app for `mailto` in its settings. A full disk: only a write that fails in the middle. Everything that needs a real Developer ID or certificate for Windows.
+
+**Not covered:** versions of other libraries than those of glibc, C++ and GCC. A program that needs a function that is new in OpenSSL 3.2 gets `libssl3` without a version.
 
 ## Questions
 
-None that stop anything. For Jay, as before: who has the certificates? And whoever has a phone can tap `my.list.todo` in the Files app, once with an app that has invented `todo`.
+None that stop anything. For Jay, as before: who has the certificates? And whoever has a phone can tap `my.list.todo` in its list of files, with an app that has invented `todo`.
 
 ## For others
 
-- `Options` has `windows_dlib` and `windows_metadata`, and `FileType` has `identifier`, empty for most. Whoever writes them out has to add these.
-- `mosaic build` doesn't have to say that the test key is used, because the library does. An app with files needs `Kind::Msi` on Windows: `Kind::Exe` is an error then.
-- `mosaic_shell`: nothing asks for the camera, the microphone, the place, photos, contacts, calendars or Bluetooth while an Android app runs, so declaring them isn't enough. The review says so too.
-- CI is red without this branch too: `zz` in `crates/mosaic_paint/tests/zz_mem.rs` on macOS and Windows, `hlsl_and_cuda_compute_the_same` in `mosaic_shader` on Windows, the format of `mosaic_ir`, the jobs for the editors and the specification.
+- **`mosaic_image`** (`200941f`): `left_out` names what of an SVG isn't drawn.
+- **`mosaic_base`**: the shared branch moved `decompose` there while I corrected it. In the merge, the order of accents and its table went along. `mosaic_package` sorts accents itself, which does no harm.
+- **`mosaic_package`**: `names_that_are_the_same_elsewhere` fails on a Mac, on the shared branch too: `ß` and `ss` are one name there. That is a mistake in the rule and not only in the test, because such a version can't be put on the disk of a Mac.
+- **`mosaic build`**: `Options` has `windows_dlib` and `windows_metadata`, `FileType` has `identifier`, `Package` has `glibc`, `libraries` and `warnings`. Call `App::check` before compiling, and print the last three. An app with files needs `Kind::Msi` on Windows.
+- **`mosaic_shell`**: nothing asks for the camera, the microphone, the place, photos, contacts, calendars or Bluetooth while an Android app runs, so declaring them isn't enough. The review says so too.
