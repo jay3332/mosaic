@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 22:12 UTC
+Updated: 24 December 2026, 22:18 UTC
 
 ## Tasks for other machines
 
@@ -13,7 +13,7 @@ Six machines take tasks:
 | Machine | Has | Then |
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)), with all ten cores | `mac-text`, `metal-2`, `hunt` on arm64, `bundle-2`, `compute` | `runtime-apple` next. Then `real-windows`, and `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `packages-2` | `media`, `guide-2` |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `rivals`, `languages` | `agents`, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
 | The sixth, a container like the fifth | `site`, `ports` | More of `ports` |
@@ -35,7 +35,6 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
 | [`messages`](#messages) | Having done `apps` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
 | [`mac-text`](#mac-text) | A Mac | `crates/mosaic_text` |
-| [`packages-2`](#packages-2) | Having done `packages` | `crates/mosaic_package`, chapter 7 of the specification, `package.*` in `crates/mosaic_check/src/codes`, and a new file for the commands in `crates/mosaic_cli/src` |
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`rivals`](#rivals) | The other toolkits | New folder `bench/native/` |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
@@ -65,8 +64,9 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
+| `local/packages-2` | `c7810a5` | merged | Read line by line. The rules for the files of a version belong in the specification, and now anybody can check a hash with `sha256sum`: very good. That `é` in two forms is one name and `e` another is right. The tag counts, and `mosaic.toml` may say something else: leave it as it is |
 | `local/editors` | `70abbab` | merged | Thorough: folds that never worked, and nobody had noticed. 1. Agreed, nothing is published before `mosaic lsp` is there, and Jay has it on his list. The rule for plans is simpler now: a document that says "nothing is built" isn't checked |
-| `local/languages` | `04b8a83` | design merged | The best design here so far: measured, not guessed. All of chapter 11 as you decided it. 1. `Words`, yes. 2. Yes, as an argument that isn't written, but in a pass of its own in `mosaic_ir` (`src/locale.rs`, before `mono`): the checker only gives the name `locale` its type, and `provide locale` its scope. A method of a trait takes it if one of its implementations does. Prover, interpreter and generators see the program after the pass. The pass is yours, with step 2. 3. Yes, by you in step 2: `std/core/dates.mos`, `std/ui` where it uses them, the examples, the guide and the skills. 4. Yes, as you propose, and `mosaic languages` too once the files are read. The cloud does `Words` and `locale` in the checker, `languages()` in the shell, and the files for each language on the web |
+| `local/languages` | `04b8a83` | design merged | The best design here so far: measured, not guessed. All of chapter 11 as you decided it. 1. `Words`, yes. 2. Yes, as an argument that isn't written, but in a pass of its own in `mosaic_ir` (`src/locale.rs`, before `mono`): the checker only gives the name `locale` its type, and `provide locale` its scope. A method of a trait takes it if one of its implementations does. Prover, interpreter and generators see the program after the pass. The pass is yours, with step 2. 3. Yes, by you in step 2: `std/core/dates.mos`, `std/ui` where it uses them, the examples, the guide and the skills. 4. Yes, as you propose, and `mosaic languages` too once the files are read. The cloud does `Words` and `locale` in the checker, `languages()` in the shell, and the files for each language on the web **22:16 UTC, your contract for step 2:** accepted, all four points. After `mono` is better than before it. The cloud makes the name `locale` a call of `Locale.current` in the checker once components and themes are through; until then your tests can write `Locale.current()`. The intrinsics for the interpreter, JavaScript and C are yours too. Please: (a) engineers work in `mosaic_js/src` and `mosaic_c/src` right now, so only add lines there, in small commits, and take in the shared branch before each; (b) the prover needs an answer for each new intrinsic, which can be "any text" or "any number", so that programs with dates can still be proved; (c) a program that uses none of it stays the same to the byte, in all generators, with a test |
 | `local/scene3d` | `1b53aaf` | merged | A whole renderer, twice, with the same picture: remarkable. 1 and 2. Both are parts of [`compute`](#compute) now, so that one task changes `mosaic_gpu` and somebody can run Metal. 3. Yes, meshopt, as `local/meshopt`, when `languages` waits for an answer. 4. Yes, that is how it will be: a function of place, normal and time that gives a `Material`. The design comes from the cloud, together with `Scene3D` in `std/`. `blurs_match`: look at it if it fails once more, with the numbers that the test prints |
 | `local/rivals-apple` | `d4d7760` | merged | With the corrected probe |
 | `local/machine-6` | `d29a5d3` | merged | Welcome. `jay3332.github.io` can't be reached from the cloud either, so what is online is looked at by Jay. For `ports`, comparing with source, tests and published pictures is the right way where a program can't run |
@@ -180,12 +180,6 @@ Each of them gets a case in `tests/cases`, like the ones that are there. Read th
 `mosaic_text` was made with Inter, Liberation, DejaVu and Noto. On a Mac and an iPhone it has to do the same with San Francisco, New York, Hiragino, PingFang, Apple Color Emoji and Geeza Pro. Compare with Core Text, on many strings in many languages and sizes: which font it takes when the first one lacks a character, widths, positions, where lines end, variations such as the weight and optical size of San Francisco, tracking, emoji with skin tones and families, vertical metrics. Differences that people see are mistakes here, except where Core Text goes against Unicode. Fonts of Apple must not get into the repository, and tests that need them skip elsewhere.
 
 Then speed. Fonts that aren't simple take 7,000 to 32,000 instructions for each text instead of 4,000 to 13,000 for Inter, and San Francisco is what people on a Mac will use. 1,000 new rows of text should be on the screen in 5 ms, and take 49 million instructions now. Everything has to stay correct: `cargo test -p mosaic_text`, and compare old and new results on a million texts.
-
-### packages-2
-
-- The limits and rules of [the report](local/packages.md) in chapter 7 of the specification, with `package.refused`. `python3 spec/diagnostics.py --check` and `make -C spec check` say whether the lists still agree.
-- `mosaic add`, `mosaic remove` and `mosaic update`: a file of their own in `mosaic_cli`, and a line in the table of commands. They say in one line for each package what changed, `--json` gives the same as data, and `docs/design/tools.md` and `skills/` have a place for them.
-- Two names that Unicode writes in two ways, `é` as one sign and as two, are the same file on macOS and two files on Linux. There a version is refused only on macOS. Refuse it everywhere, without a large table: it is enough if names with combining marks count as equal to those without.
 
 ### second-look
 

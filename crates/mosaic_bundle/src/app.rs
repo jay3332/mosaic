@@ -1,8 +1,8 @@
 //! What an app is, independent of the system.
 
-use crate::decompose::decompose;
 use crate::icon::Icon;
 use crate::{Error, Kind};
+use mosaic_base::decompose;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 

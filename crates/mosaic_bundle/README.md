@@ -131,8 +131,9 @@ M1 Max while other things were compiling, two of them compiling Java.
 | `.apk`, arm64 and x86-64 | 1,325,987 | 1,227,504 |
 | `.aab`, the same | 660,318 | 1,227,504 |
 
-About 940,000 bytes of an AppImage are the part that starts it. Its notices, which came later than this table, are 14,000 more. Libraries in an `.apk` aren't compressed, because Android then uses them where they
-are instead of copying them. What a store sends to a phone has one processor and is compressed on the way.
+About 940,000 bytes of an AppImage are the part that starts it. Its notices, which came later than this table, are 14,000 more. Libraries in an `.apk`
+aren't compressed, because Android then uses them where they are instead of copying them. What a store sends to a phone has one processor and is
+compressed on the way.
 
 ## Tests
 
@@ -145,6 +146,5 @@ scripts there that write down how they are called. On a Mac the real `codesign` 
 
 ## Dependencies
 
-`mosaic_image` draws the icon, `miniz_oxide` compresses, and `getrandom` makes the test key. The tables in `src/decompose.txt` and
-`src/classes.txt` are from the Unicode Character Database, see [`LICENSE-UNICODE`](src/LICENSE-UNICODE). The Java part of Android's activity is
-taken from `mosaic_shell`.
+`mosaic_image` draws the icon, `miniz_oxide` compresses, and `getrandom` makes the test key. `mosaic_base` knows what letters with accents consist of.
+The Java part of Android's activity is taken from `mosaic_shell`.

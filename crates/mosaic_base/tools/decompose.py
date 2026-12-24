@@ -1,7 +1,7 @@
-"""Writes src/decompose.txt: letters with accents, and the two signs of which disk images want them to consist.
-And src/classes.txt: the order of the signs behind a letter.
+"""Writes src/decompose/table.txt: letters with accents, and the two signs of which they consist.
+And src/decompose/classes.txt: the order of the signs behind a letter.
 
-    python3 crates/mosaic_bundle/tools/decompose.py
+    python3 crates/mosaic_base/tools/decompose.py
 
 From the Unicode Character Database (https://www.unicode.org/license.txt), as Python has it."""
 
@@ -16,8 +16,8 @@ for first, end in ranges:
         parts = unicodedata.decomposition(chr(code))
         if parts and not parts.startswith("<"):
             lines.append(f"{code:04X} {parts}\n")
-source = pathlib.Path(__file__).resolve().parents[1] / "src"
-(source / "decompose.txt").write_text("".join(lines))
+source = pathlib.Path(__file__).resolve().parents[1] / "src/decompose"
+(source / "table.txt").write_text("".join(lines))
 
 # Apple's table is that of Unicode 3.2, and ends with the signs of 16 bits.
 classes = []

@@ -1,39 +1,42 @@
-//! Letters with accents as a letter and its accents, which disk images want in names, and with which a name becomes one for a command.
+//! Letters with accents as a letter and its accents.
+//!
+//! Unicode writes `é` as one character or as two, and on macOS these are the same name of a file.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
-/// Made by `tools/decompose.py` from the Unicode Character Database, whose license is in `LICENSE-UNICODE`.
+type Table = HashMap<char, &'static str>;
+
+/// Made by `tools/decompose.py` from the Unicode Character Database, whose license is in `decompose/LICENSE-UNICODE`.
 static TABLE: LazyLock<Table> = LazyLock::new(|| {
-    let lines = include_str!("decompose.txt").lines();
-    let lines = lines.filter_map(|l| l.split_once(' '));
-    let parts = lines.filter_map(|(c, parts)| Some((number(c)?, parts)));
-    parts.collect()
+    let lines = include_str!("decompose/table.txt").lines();
+    let lines = lines.filter_map(|line| line.split_once(' '));
+    lines
+        .filter_map(|(c, parts)| Some((number(c)?, parts)))
+        .collect()
 });
 
-/// The first and the last of some signs with the same class. Made like the other one, sorted.
+/// The first and the last of some signs with the same class, and that. Made like the table, sorted.
 static CLASSES: LazyLock<Vec<(char, char, u8)>> = LazyLock::new(|| {
     let line = |line: &str| {
         let mut parts = line.split(' ');
         let (first, last) = (number(parts.next()?)?, number(parts.next()?)?);
         Some((first, last, parts.next()?.parse().ok()?))
     };
-    include_str!("classes.txt")
+    include_str!("decompose/classes.txt")
         .lines()
         .filter_map(line)
         .collect()
 });
 
-type Table = BTreeMap<char, &'static str>;
-
 fn number(text: &str) -> Option<char> {
     u32::from_str_radix(text, 16).ok().and_then(char::from_u32)
 }
 
-fn push(c: char, table: &Table, out: &mut String) {
-    if let Some(parts) = table.get(&c) {
+fn push(c: char, out: &mut String) {
+    if let Some(parts) = TABLE.get(&c) {
         let parts = parts.split(' ').filter_map(number);
-        parts.for_each(|c| push(c, table, out));
+        parts.for_each(|c| push(c, out));
     } else if ('가'..='힣').contains(&c) {
         // Korean syllables consist of two or three letters, by a rule.
         let i = u32::from(c) - 0xac00;
@@ -52,12 +55,15 @@ fn class(c: char) -> u8 {
     before.filter(|(_, last, _)| c <= *last).map_or(0, |r| r.2)
 }
 
-pub(crate) fn decompose(text: &str) -> String {
+/// A text in which letters with accents are a letter and its accents, and Korean syllables their letters. What the file
+/// systems of Apple leave as it is stays: signs such as `≠`, and other forms of Chinese characters. Several accents
+/// of a letter get one order, however somebody has typed them.
+pub fn decompose(text: &str) -> String {
     if text.is_ascii() {
         return text.to_owned();
     }
     let mut out = String::new();
-    text.chars().for_each(|c| push(c, &TABLE, &mut out));
+    text.chars().for_each(|c| push(c, &mut out));
     // However somebody has typed the signs of a letter, there is one order.
     let mut signs: Vec<(u8, char)> = out.chars().map(|c| (class(c), c)).collect();
     for signs in signs.chunk_by_mut(|a, b| a.0 > 0 && b.0 > 0) {

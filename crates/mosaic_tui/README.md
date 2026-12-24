@@ -95,17 +95,31 @@ changes (mode 2031).
 
 ## Speed and size
 
-`examples/speed.rs` in the release profile, on a shared machine with 4 busy cores, median:
+`examples/speed.rs` in the release profile, on a machine with 4 cores that were busy with much else, median:
 
-SPEED_TABLE
+| 200 × 60 cells | Scene | Screen | Bytes |
+| --- | --- | --- | --- |
+| Everything painted and sent again | 1 µs | 325 µs | 15,808 |
+| A changed line | 6 µs | 33 µs | 38 |
+| Scrolled by three lines | 13 µs | 640 µs | 1,067 |
+| Nothing changed | 0.2 µs | 0.1 µs | 0 |
+| The first frame of a program | 24 ms, best 7.7 ms | 1.1 ms, best 1.0 ms | 15,808 |
+
+When something scrolls, its area is compared with the screen twice, as it is and moved, to choose what leaves less to send.
+
+From the start of `tasks` to its first screen it takes 11 ms (best 3) in a terminal that answers questions, and 165 ms in one that never does, since that
+is how long the program waits for it. A program where nothing moves isn't woken and sends nothing.
+
+`tasks` is 1.86 MB stripped in the release profile, and 1.37 MB with `opt-level = "s"`, one codegen unit and fat LTO. The goal of 1 MB is missed: the scene with its
+layout, input and editing is about 300 kB, this crate 120 kB, and the part of `std` that prints where a panic happened about 180 kB.
 
 ## What was tried
 
 | | |
 | --- | --- |
 | The emulator in `tests/terminal/emulator.rs` | Understands exactly what is sent, and panics at anything else. After each of many random changes to random scenes, it has to show the same as if everything was sent afresh. |
-| tmux 3.4 | 1,500 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
-| xterm 390 | 500 random programs (`MOSAIC_REAL=xterm`), and `tasks` by hand, with pictures. |
+| tmux 3.4 | 600 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
+| xterm 390 | 200 random programs (`MOSAIC_REAL=xterm`). `tasks` and programs in Mosaic with most of `std/ui` by hand, dark and light, with pictures. |
 | Real pseudo-terminals, `script` | Start, end, panic, crash, signals, Ctrl+Z, resizing, output into files (`tests/terminal/ends.rs`). |
 
 Not tried, only written by what they document: Kitty, Ghostty, WezTerm, iTerm2, foot, Alacritty, the terminal of VS Code, Windows Terminal and the console of

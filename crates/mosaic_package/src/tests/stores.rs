@@ -321,7 +321,26 @@ fn names_that_are_the_same_elsewhere() {
         ),
         (
             vec![("100644", "É", ""), ("100644", "é", "")],
-            "`É` and `é`",
+            "`É` and `é` differ only in upper and lower case",
+        ),
+        // The same letter in two ways, which looks the same everywhere.
+        (
+            vec![("100644", "e\u{301}", ""), ("100644", "é", "")],
+            "`e\\u{301}` and `é` differ only in how Unicode writes an accent",
+        ),
+        (
+            vec![
+                ("100644", "O\u{323}\u{301}", ""),
+                ("100644", "ó\u{323}", ""),
+            ],
+            "`O\\u{323}\\u{301}` and `ó\\u{323}` differ only in how Unicode writes an accent",
+        ),
+        (
+            vec![
+                ("040000", "\u{1112}\u{1161}\u{11ab}", &*one),
+                ("040000", "한", &*two),
+            ],
+            "`\u{1112}\u{1161}\u{11ab}` and `한` differ only in how",
         ),
         // Folders that would become one.
         (
@@ -341,6 +360,27 @@ fn names_that_are_the_same_elsewhere() {
             other => panic!("{expected}: {other:?}"),
         }
     }
+    // These are different everywhere.
+    let fine = [
+        "e",
+        "é",
+        "è",
+        "ẹ",
+        "ẹ\u{301}",
+        "ñ",
+        "n",
+        "ọ",
+        "か",
+        "が",
+        "한",
+        "하",
+        "ß",
+        "ss",
+    ];
+    let entries: Vec<_> = fine.iter().map(|name| ("100644", *name, "")).collect();
+    folder.commit_tree("inner", "3.0.0", &entries);
+    let found = folder.get("inner", "3").unwrap();
+    assert_eq!(paths(&found.folder).len(), fine.len());
 }
 
 #[test]

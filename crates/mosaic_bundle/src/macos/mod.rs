@@ -9,12 +9,12 @@ mod sign;
 
 pub(crate) use ios::ios_project;
 
-use crate::decompose::decompose;
 use crate::icon::Icon;
 use crate::tree::Tree;
 use crate::xml::{Dict, Plist};
 use crate::{App, Error, FileType, Options, Package, Permission, Program};
 use identity::Identity;
+use mosaic_base::decompose;
 use std::path::Path;
 
 pub(crate) fn app(
