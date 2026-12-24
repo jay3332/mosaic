@@ -650,3 +650,93 @@ fn windows_reads_the_signatures() {
         assert_eq!(answer, format!("UnknownError {hash}"));
     }
 }
+
+/// Installs, updates and removes two apps with the same name, only where nobody else uses the computer.
+#[cfg(windows)]
+#[test]
+fn windows_installs_updates_and_removes() {
+    if std::env::var_os("CI").is_none() {
+        return;
+    }
+    let folder = Folder::new("installed");
+    let options = options(&folder);
+    let programs = [Program::read(&std::env::current_exe().unwrap()).unwrap()];
+    // This program again, with a version of its own.
+    let library = |version: &str| {
+        let app = App::new("Library", "org.example.library", version);
+        let to = folder.0.join(version);
+        bundle(&app, &programs, Kind::Exe, &options, &to).unwrap()[0]
+            .path
+            .clone()
+    };
+    let (new, old) = (library("3.0.0"), library("2.0.0"));
+    let make = |id: &str, version: &str, library: &Path| {
+        let app = App {
+            files: vec![File {
+                name: "lib.dll".into(),
+                path: library.to_owned(),
+            }],
+            ..App::new("Mosaic Test", id, version)
+        };
+        let to = folder.0.join(id);
+        bundle(&app, &programs, Kind::Msi, &options, &to).unwrap()[0]
+            .path
+            .clone()
+    };
+    let mut problems = Vec::new();
+    let mut run = |what: &str, package: &Path| {
+        let log = folder.0.join("log.txt");
+        let output = Command::new("msiexec")
+            .args([what.as_ref(), package.as_os_str()])
+            .args(["/qn", "/norestart", "/l*v"])
+            .arg(&log)
+            .output()
+            .unwrap();
+        // UTF-16.
+        let text = std::fs::read(&log).unwrap_or_default();
+        let units = text.as_chunks().0.iter().map(|u| u16::from_le_bytes(*u));
+        let text = String::from_utf16_lossy(&units.collect::<Vec<_>>());
+        let name = package.file_name().unwrap().display();
+        if !output.status.success() {
+            println!("{text}");
+            problems.push(format!("{what} {name}: {}", output.status));
+        }
+        for line in text
+            .lines()
+            .filter(|l| l.contains("Disallowing installation"))
+        {
+            problems.push(format!("{what} {name}: {line}"));
+        }
+    };
+
+    let programs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap());
+    let place = |_id: &str| programs.join("Mosaic Test");
+    let is_there = |id: &str, name: &str| place(id).join(name).is_file();
+    let read = |id: &str| std::fs::read(place(id).join("lib.dll")).unwrap_or_default();
+    let (one, two) = ("org.example.one", "org.example.two");
+    let mut states = Vec::new();
+
+    run("/i", &make(one, "1.0.0", &new));
+    states.push(("installed", is_there(one, "mosaic-test.exe")));
+    run("/i", &make(one, "2.0.0", &new));
+    states.push(("kept by an update", is_there(one, "lib.dll")));
+    let last = make(one, "2.1.0", &old);
+    run("/i", &last);
+    let is_old = read(one) == std::fs::read(&old).unwrap();
+    states.push(("replaced by an older one", is_old));
+
+    let other = make(two, "1.0.0", &new);
+    run("/i", &other);
+    run("/x", &last);
+    states.push(("other program", is_there(two, "mosaic-test.exe")));
+    states.push(("other library", is_there(two, "lib.dll")));
+    run("/x", &other);
+    let is_gone = !place(one).exists() && !place(two).exists();
+    states.push(("removed without a rest", is_gone));
+
+    let wrong: Vec<_> = states.iter().filter(|s| !s.1).map(|s| s.0).collect();
+    assert!(
+        problems.is_empty() && wrong.is_empty(),
+        "{problems:#?}\nnot so: {wrong:?}"
+    );
+}
