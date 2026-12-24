@@ -64,7 +64,12 @@ impl Parser<'_> {
     /// `(a, name: b, on e => c)`, at `(`.
     pub(super) fn args(&mut self) -> Vec<Arg> {
         let open = self.pos;
-        self.list("an argument", |p| p.arg(open))
+        self.list("an argument", |p| {
+            if p.nothing_inside(open) {
+                return None;
+            }
+            p.arg(open)
+        })
     }
 
     pub(super) fn arg(&mut self, open: usize) -> Option<Arg> {

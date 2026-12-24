@@ -18,6 +18,7 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 pub(super) use block::Stray;
+pub(super) use expr::Leaving;
 
 use super::Parser;
 use crate::token::{Token, TokenKind as T};

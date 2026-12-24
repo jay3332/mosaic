@@ -2873,6 +2873,42 @@ func go(slot: Slot, for_: List<int>) -> string {
     is .in { "a" } else { "b" }
 }
 
+=== the value of nothing, from Rust
+func a() { return .ok(()) }
+func b() { match r { case .ok(()) => run(()); case .error(_) => return () } }
+func c() { return () => 3 }
+---
+1:23 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `.ok()`
+2:31 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `.ok()`
+2:42 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `run()`
+2:72 error syntax.unexpected at `()`: `()` is not a value, and `return` needs none here
+    fix (Certain): write `return`
+---
+func a() { return .ok() }
+func b() { match r { case .ok() => run(); case .error(_) => return } }
+func c() { return () => 3 }
+
+=== leaving after two question marks, from Kotlin
+func a(names: List<string>) {
+  let name = names.get(3) ?? return "none"
+  var other = names.get(4)
+    ?? names.first ?? break
+  let twice = f(names.first ?? continue)
+  "${names.get(2) ?? return}"
+}
+---
+2:30 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    fix (Certain): write `else { return "none" }`
+4:23 error syntax.expected at `break`: `??` needs another value, and `break` gives none
+    fix (Certain): write `else { break }`
+5:32 error syntax.expected at `continue`: `??` needs another value, and `continue` gives none
+    note: `continue` can stand in the `else` of a `let`: `let x = … else { continue }`
+6:22 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    note: `return` can stand in the `else` of a `let`: `let x = … else { return }`
+
 === keywords as labels and events
 component A { B(case: 1, on return => c()) }
 ---
