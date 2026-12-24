@@ -871,3 +871,38 @@ the store ends
 "#,
     );
 }
+
+#[test]
+fn a_load_has_the_inputs_that_its_text_names() {
+    check(
+        "inputs of a load",
+        r#"
+component App {
+  state least = 2
+  state n = 1
+  computed next = n + 1
+  async computed load = fetch()
+  Column { }
+  async func fetch() -> int {
+    await work()
+    return 1
+  }
+  /// The condition is never true, and is gone after optimizing. `next` is an input all the same, and `n` changes it.
+  async func work() {
+    n = 0
+    if least > 2 { print("$next") }
+    print("work")
+  }
+}
+
+test "inputs of a load" {
+  let view = render App()
+}
+
+/* log
+work
+work
+*/
+"#,
+    );
+}
