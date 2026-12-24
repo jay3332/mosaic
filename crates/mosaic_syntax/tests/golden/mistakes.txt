@@ -2829,6 +2829,50 @@ component A { find().Card { "a" } }
 ---
 1:27 error syntax.children at `{`: only a component takes children, which is named directly as in `Card { … }`
 
+=== a keyword as the name of a parameter, everywhere
+func go(to: int, extend: bool) -> int = if extend { to } else { 0 }
+func a() -> int = go(1, extend: true) + go(2, extend: false)
+extend int { func half() -> int = self / 2 }
+---
+1:18 error syntax.reserved at `extend`: `extend` is a keyword and can't be a name
+    fix (Likely): write `extend_`
+---
+func go(to: int, extend_: bool) -> int = if extend_ { to } else { 0 }
+func a() -> int = go(1, extend_: true) + go(2, extend_: false)
+extend int { func half() -> int = self / 2 }
+
+=== keywords as names of fields and variables
+struct Slot { in: int, is: bool }
+func go(slot: Slot, for: List<int>) -> string {
+  var in = slot.in
+  in += 1
+  for x in for { in = x + in * 2 }
+  let trait = [in, find(in).in]
+  if trait.count > in && !(in == 2) { return "$in ${in}" }
+  return if slot
+    is .in { "a" } else { "b" }
+}
+---
+1:15 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`
+1:24 error syntax.reserved at `is`: `is` is a keyword and can't be a name
+    fix (Likely): write `is_`
+2:21 error syntax.reserved at `for`: `for` is a keyword and can't be a name
+    fix (Likely): write `for_`
+6:7 error syntax.reserved at `trait`: `trait` is a keyword and can't be a name
+    fix (Likely): write `trait_`
+---
+struct Slot { in_: int, is_: bool }
+func go(slot: Slot, for_: List<int>) -> string {
+  var in_ = slot.in_
+  in_ += 1
+  for x in for_ { in_ = x + in_ * 2 }
+  let trait_ = [in_, find(in_).in_]
+  if trait_.count > in_ && !(in_ == 2) { return "$in_ ${in_}" }
+  return if slot
+    is .in { "a" } else { "b" }
+}
+
 === keywords as labels and events
 component A { B(case: 1, on return => c()) }
 ---

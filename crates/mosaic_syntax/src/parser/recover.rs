@@ -509,6 +509,13 @@ impl Parser<'_> {
         }
     }
 
+    /// The first diagnostic with a code that [`Self::grouped`] has for a group.
+    pub(super) fn first_of(&mut self, group: usize, code: &str) -> Option<&mut Diagnostic> {
+        let mut groups = self.recovery.groups.iter();
+        let (_, _, index) = groups.find(|(g, c, _)| *g == group && *c == code)?;
+        self.diagnostics.get_mut(*index)
+    }
+
     /// Forgets what was reported between `start` and `end`, which turned out to be in another notation.
     #[cold]
     pub(super) fn drop_diagnostics(&mut self, start: u32, end: u32) {

@@ -20,7 +20,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 pub(super) use block::Stray;
 
 use super::Parser;
-use crate::token::TokenKind as T;
+use crate::token::{Token, TokenKind as T};
 
 impl Parser<'_> {
     /// Reports that `span` holds another language's word for `better`.
@@ -90,12 +90,20 @@ impl Parser<'_> {
         self.tok.newline_before |= newline;
     }
 
-    /// A hard keyword where a name belongs.
+    /// A hard keyword where a name belongs. All places with the same one are a single mistake.
+    ///
+    /// From here on the word is read as a name wherever it can only be meant as one.
     #[cold]
     pub(super) fn reserved_name(&mut self) -> crate::ast::Ident {
         let span = self.tok.span;
+        let kind = self.tok.kind;
+        if self.is_reserved_name(kind) {
+            self.also_reserved(kind, span);
+            return self.ident();
+        }
         let word = self.word();
-        self.report(
+        self.grouped(
+            kind as usize,
             Diagnostic::error(
                 "syntax.reserved",
                 span,
@@ -108,7 +116,89 @@ impl Parser<'_> {
                 "_",
             ),
         );
+        self.read_as_names();
         self.ident()
+    }
+
+    /// Makes names of the later tokens that are the same keyword as the current one and stand where only a value fits. Their
+    /// places are added to the message about the word.
+    #[cold]
+    fn read_as_names(&mut self) {
+        let kind = self.tok.kind;
+        // The others can start a value or stand alone, so nothing tells which is meant.
+        let is_clear = matches!(
+            kind,
+            T::Let
+                | T::Var
+                | T::For
+                | T::In
+                | T::Is
+                | T::Import
+                | T::Export
+                | T::Struct
+                | T::Enum
+                | T::Trait
+                | T::Extend
+                | T::Const
+                | T::Defer
+        );
+        if !is_clear {
+            return;
+        }
+        let mut found = Vec::new();
+        for i in self.pos + 1..self.tokens.len().saturating_sub(1) {
+            if self.tokens[i].kind == kind
+                && is_used_as_name(self.tokens[i - 1], self.tokens[i], self.tokens[i + 1])
+            {
+                self.tokens[i].kind = T::Ident;
+                found.push(i);
+            }
+        }
+        for i in found {
+            self.naming.keywords.push((i, kind));
+            self.also_reserved(kind, self.tokens[i].span);
+        }
+    }
+
+    /// The name of a field, which is also behind the dot of its uses. There a keyword is no mistake by itself.
+    #[cold]
+    pub(super) fn reserved_field(&mut self) -> crate::ast::Ident {
+        let kind = self.tok.kind;
+        let name = self.reserved_name();
+        for i in 2..self.tokens.len() {
+            let is_member = self.tokens[i].kind == kind
+                && matches!(self.tokens[i - 1].kind, T::Dot | T::QuestionDot)
+                && (self.tokens[i - 2].kind.is_name()
+                    || matches!(self.tokens[i - 2].kind, T::RParen | T::RBracket));
+            if is_member {
+                self.also_reserved(kind, self.tokens[i].span);
+            }
+        }
+        name
+    }
+
+    /// Whether a keyword was reported because it is used as a name.
+    pub(super) fn is_reserved_name(&mut self, kind: T) -> bool {
+        self.first_of(kind as usize, "syntax.reserved").is_some()
+    }
+
+    /// Adds a place to the message about a keyword that is used as a name.
+    #[cold]
+    pub(super) fn also_reserved(&mut self, kind: T, span: Span) {
+        let edit = self.edit(span.end, span.end, "_");
+        if let Some(first) = self.first_of(kind as usize, "syntax.reserved")
+            && let Some(fix) = first.fixes.first_mut()
+            && !fix.edits.contains(&edit)
+        {
+            fix.edits.push(edit);
+        }
+    }
+
+    /// Makes keywords again of the tokens that were read as names, for everybody who goes through the tokens.
+    pub(super) fn restore_keywords(&mut self) {
+        for (i, kind) in std::mem::take(&mut self.naming.keywords) {
+            self.tokens[i].kind = kind;
+        }
     }
 
     /// `,` between things that are separated by line breaks. Repeated in one block, it is one mistake.
@@ -127,4 +217,91 @@ impl Parser<'_> {
         );
         self.bump();
     }
+}
+
+/// Whether a keyword that only starts something, such as `extend`, stands where a value does, with the tokens next to it.
+fn is_used_as_name(before: Token, word: Token, after: Token) -> bool {
+    let ends = after.newline_before
+        || matches!(
+            after.kind,
+            T::Eof
+                | T::RParen
+                | T::RBracket
+                | T::RBrace
+                | T::Comma
+                | T::Semi
+                | T::StrClose
+                | T::Else
+                | T::Is
+        );
+    let is_changed = matches!(
+        after.kind,
+        T::Eq | T::PlusEq | T::MinusEq | T::StarEq | T::SlashEq | T::PercentEq
+    );
+    let goes_on = matches!(
+        after.kind,
+        T::Dot
+            | T::QuestionDot
+            | T::QuestionQuestion
+            | T::DotDot
+            | T::DotDotLt
+            | T::EqEq
+            | T::NotEq
+            | T::Lt
+            | T::Le
+            | T::Gt
+            | T::Ge
+            | T::Plus
+            | T::Minus
+            | T::Star
+            | T::Slash
+            | T::Percent
+            | T::AmpAmp
+            | T::PipePipe
+    );
+    let starts_statement =
+        word.newline_before || matches!(before.kind, T::LBrace | T::Semi | T::FatArrow);
+    if starts_statement {
+        // `a` and in the next line `is .b` is a test.
+        return is_changed
+            || word.kind != T::Is && after.kind == T::Dot
+            || before.kind != T::Semi && !word.newline_before && ends;
+    }
+    let wants_value = matches!(
+        before.kind,
+        T::LParen
+            | T::LBracket
+            | T::Comma
+            | T::Colon
+            | T::StrOpen
+            | T::Eq
+            | T::PlusEq
+            | T::MinusEq
+            | T::StarEq
+            | T::SlashEq
+            | T::PercentEq
+            | T::EqEq
+            | T::Not
+            | T::NotEq
+            | T::Lt
+            | T::Le
+            | T::Gt
+            | T::Ge
+            | T::Plus
+            | T::Minus
+            | T::Star
+            | T::Slash
+            | T::Percent
+            | T::AmpAmp
+            | T::PipePipe
+            | T::QuestionQuestion
+            | T::DotDot
+            | T::DotDotLt
+            | T::If
+            | T::Match
+            | T::While
+            | T::In
+            | T::Return
+    );
+    wants_value && (ends || goes_on || after.kind == T::LBrace)
 }

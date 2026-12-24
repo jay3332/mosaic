@@ -250,7 +250,9 @@ impl Parser<'_> {
         } else {
             ExprKind::Name(self.names.get(text))
         };
-        if word.is_keyword() {
+        if word.is_keyword() && self.is_reserved_name(word) {
+            self.also_reserved(word, self.tok.span);
+        } else if word.is_keyword() {
             let at = self.tok.span.at_start();
             self.report(
                 Diagnostic::error(

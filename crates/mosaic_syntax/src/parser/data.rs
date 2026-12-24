@@ -75,7 +75,7 @@ impl Parser<'_> {
             self.declare(name, Case::Snake, "field");
             name
         } else {
-            self.reserved_name()
+            self.reserved_field()
         };
         let optional = self.question_before_colon();
         self.expect(T::Colon);

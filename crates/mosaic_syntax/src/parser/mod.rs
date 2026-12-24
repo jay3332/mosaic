@@ -171,6 +171,7 @@ impl<'a> Parser<'a> {
     fn finish(mut self, module: Module) -> Parsed {
         self.report_strays();
         self.report_names();
+        self.restore_keywords();
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();
