@@ -175,6 +175,8 @@ export extend deg {
   func tan() -> float = self.sin() / self.cos()
   /// In radians.
   func radians() -> float = self / 1deg * 0.017453292519943295
+  /// Moved to the nearest end when outside `low` to `high`.
+  func clamp(low: deg, high: deg) -> deg = max(low, min(self, high))
 }
 
 /// Below zero, or -0.0.
