@@ -2,6 +2,8 @@
 //!
 //! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has.
 
+use std::ops::Range;
+
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 
 /// The code of all errors in `mosaic.toml` and `mosaic.lock`.
@@ -112,7 +114,30 @@ pub fn read(file: FileId, text: &str) -> (Table, Vec<Diagnostic>) {
         errors: Vec::new(),
     };
     let table = reader.document();
-    (table, reader.errors)
+    let mut errors = reader.errors;
+    if !errors.is_empty()
+        && let Some(line) = merged(text)
+    {
+        let span = Span::new(file, line.start as u32, line.end as u32);
+        let message = "two versions of this file were merged, and somebody has to choose here";
+        let error = Diagnostic::error(CODE, span, message).note(
+            "Keep the lines that are right, from one side or from both, and remove the ones with `<<<<<<<`, `=======` and `>>>>>>>`.",
+        );
+        // The others only say what these lines aren't.
+        errors = vec![error];
+    }
+    (table, errors)
+}
+
+/// The first line that `git` has put into a file where two branches changed the same lines.
+fn merged(text: &str) -> Option<Range<usize>> {
+    let mut at = 0;
+    text.split_inclusive('\n').find_map(|line| {
+        let start = at;
+        at += line.len();
+        let is_mark = line.starts_with("<<<<<<< ");
+        is_mark.then(|| start..start + line.trim_end().len())
+    })
 }
 
 /// Text as a TOML string.

@@ -132,6 +132,12 @@ fn toml_mistakes() {
         ("a = { b = 1 }\n[a]\nc = 2", "a", "`a` already has a value"),
         ("[a", "", "expected `]` at the end of the header"),
         ("= 1", "=", "expected a key"),
+        // What `git` writes when it can't merge, and nothing about each of the lines.
+        (
+            "a = 1\n<<<<<<< HEAD\nb = 1\n=======\nb = 2\n>>>>>>> other\n",
+            "<<<<<<< HEAD",
+            "two versions of this file were merged, and somebody has to choose here",
+        ),
     ] {
         let (_, errors) = toml::read(FILE, text);
         let found: Vec<_> = errors.iter().map(|error| show(text, error)).collect();
