@@ -10,54 +10,54 @@ use super::stores::Folder;
 use crate::manifest::{Source, is_address};
 use crate::{Changed, NotChanged, Place, Resolver, Sources, Store, Version};
 
-const APP: &str = "name = \"app\"\nversion = \"1.0.0\"\n\n[dependencies]\n";
+pub(super) const APP: &str = "name = \"app\"\nversion = \"1.0.0\"\n\n[dependencies]\n";
 
 impl Folder {
     /// Commits a package with this in its `mosaic.toml` after the version.
-    fn release(&self, name: &str, version: &str, more: &str) {
+    pub fn release(&self, name: &str, version: &str, more: &str) {
         let text = format!("name = \"{name}\"\nversion = \"{version}\"\n{more}");
         self.write(&format!("{name}/mosaic.toml"), &text);
         self.commit(name, &[&format!("v{version}")]);
     }
 
-    fn app(&self, dependencies: &str) {
+    pub fn app(&self, dependencies: &str) {
         self.write("app/mosaic.toml", &format!("{APP}{dependencies}"));
     }
 
     /// What stands under `[dependencies]` now.
-    fn dependencies(&self) -> String {
+    pub fn dependencies(&self) -> String {
         let text = fs::read_to_string(self.at("app/mosaic.toml")).unwrap();
         text.strip_prefix(APP).unwrap().to_owned()
     }
 
-    fn lock(&self) -> String {
+    pub fn lock(&self) -> String {
         fs::read_to_string(self.at("app/mosaic.lock")).unwrap_or_default()
     }
 
-    fn resolver(&self) -> Resolver {
+    pub fn resolver(&self) -> Resolver {
         Resolver {
             store: self.store(),
             save_lock: true,
         }
     }
 
-    fn add(&self, what: &str, name: Option<&str>) -> Result<Changed, NotChanged> {
+    pub fn add(&self, what: &str, name: Option<&str>) -> Result<Changed, NotChanged> {
         let place = Place::parse(what).unwrap();
         self.resolver()
             .add(&self.at("app"), &place, name, &mut texts())
     }
 
-    fn remove(&self, names: &[&str]) -> Result<Changed, NotChanged> {
+    pub fn remove(&self, names: &[&str]) -> Result<Changed, NotChanged> {
         self.resolver().remove(&self.at("app"), names, &mut texts())
     }
 
-    fn update(&self, names: &[&str], newest: bool) -> Result<Changed, NotChanged> {
+    pub fn update(&self, names: &[&str], newest: bool) -> Result<Changed, NotChanged> {
         self.resolver()
             .update(&self.at("app"), names, newest, &mut texts())
     }
 }
 
-fn texts() -> Texts {
+pub(super) fn texts() -> Texts {
     Texts(SourceMap::new())
 }
 
@@ -305,10 +305,12 @@ fn removing() {
         "1.0.0",
         &format!("[dependencies]\nbase = {{ git = \"{base}\", version = \"1\" }}\n"),
     );
-    folder.app("gone = { path = \"../gone\" }\n");
+    folder.app("");
     folder.add(&folder.url("charts"), None).unwrap();
     folder.add(&base, None).unwrap();
     assert_eq!(folder.lock().matches("[[package]]").count(), 2);
+    let both = folder.dependencies();
+    folder.app(&format!("{both}gone = {{ path = \"../gone\" }}\n"));
 
     assert_eq!(
         why(folder.remove(&["base", "chart"])),
@@ -319,13 +321,15 @@ fn removing() {
     assert_eq!(changed.changes.len(), 2);
     assert_eq!(changed.packages.diagnostics.len(), 1);
     assert_eq!(folder.dependencies(), "gone = { path = \"../gone\" }\n");
-    assert_eq!(folder.lock().matches("[[package]]").count(), 0);
+    // It may need the same versions, so the lock keeps them.
+    assert_eq!(folder.lock().matches("[[package]]").count(), 2);
     // No network is needed.
     let mut resolver = folder.resolver();
     resolver.store.offline = true;
     let changed = resolver.remove(&folder.at("app"), &["gone"], &mut texts());
     assert_eq!(show(changed), ["gone ../gone → -"]);
     assert_eq!(folder.dependencies(), "");
+    assert_eq!(folder.lock().matches("[[package]]").count(), 0);
 }
 
 #[test]

@@ -95,7 +95,6 @@ impl Resolver {
             out: Packages::default(),
             by_folder: HashMap::new(),
             versions: HashMap::new(),
-            failed: false,
             instead: text,
             lock_place: folder.join("mosaic.lock"),
             old_lock: None,
@@ -176,8 +175,6 @@ pub(crate) struct Finding<'a> {
     out: Packages,
     by_folder: HashMap<PathBuf, usize>,
     versions: HashMap<Wanted, Asked>,
-    /// A version isn't there, so the lock isn't complete.
-    failed: bool,
     /// The text of the first `mosaic.toml`, if it isn't the one in the file.
     instead: Option<&'a str>,
     lock_place: PathBuf,
@@ -200,6 +197,9 @@ impl Finding<'_> {
         self.local(folder);
         self.read_lock();
         let choice = self.choose_versions();
+        // Whatever is wrong can hide a dependency. If its entry were lost, the next build would take the commit that the tag
+        // names by then, so the lock stays as it is until all is well.
+        let is_complete = !self.out.diagnostics.iter().any(Diagnostic::is_error);
         self.connect(&choice);
         self.find_cycles();
 
@@ -219,7 +219,7 @@ impl Finding<'_> {
             })
             .collect();
         versions.sort();
-        if !self.failed && versions != self.out.lock.versions {
+        if is_complete && versions != self.out.lock.versions {
             self.out.lock.versions = versions;
             self.has_new_lock = true;
         }
@@ -257,7 +257,6 @@ impl Finding<'_> {
             // Again with the right places.
             let file = self.sources.add(place, &self.here.show(place), &text);
             self.out.diagnostics.extend(Lock::read(file, &text).1);
-            self.failed = true;
         }
         self.old_lock = Some(text);
     }
@@ -435,7 +434,6 @@ impl Finding<'_> {
         let files = match files {
             Ok(files) => files,
             Err(problem) => {
-                self.failed = true;
                 let error = describe(&problem, asked, wanted.1, locked);
                 self.out.diagnostics.push(error);
                 return Vec::new();
@@ -474,7 +472,6 @@ impl Finding<'_> {
                     // On Windows, such an address can also make this computer sign in to another one.
                     Source::Git { url, .. } if is_far && url.starts_with("file://") => {
                         let message = format!("its dependency `{}` is a folder", dependency.name);
-                        self.failed = true;
                         self.remote_error(span, &name, &message);
                     }
                     Source::Git { .. } => wants.extend(self.ask(dependency, Some((&name, span)))),

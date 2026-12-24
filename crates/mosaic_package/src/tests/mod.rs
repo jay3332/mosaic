@@ -2,6 +2,7 @@
 
 mod changes;
 mod edits;
+mod locks;
 mod settings;
 mod stores;
 
