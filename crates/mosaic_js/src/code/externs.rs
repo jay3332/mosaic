@@ -68,10 +68,17 @@ impl<'p> Gen<'p> {
         let args: Vec<_> = (params.iter().zip(&func.locals))
             .map(|(var, local)| {
                 lends |= matches!(self.types.get(local.ty), Ty::Func { .. });
-                self.give(js::Expr::from(*var), local.ty, Some((func.name.as_str(), lend)))
+                self.give(
+                    js::Expr::from(*var),
+                    local.ty,
+                    Some((func.name.as_str(), lend)),
+                )
             })
             .collect();
-        let is_closing = program.opaques.iter().any(|opaque| opaque.close == Some(id));
+        let is_closing = program
+            .opaques
+            .iter()
+            .any(|opaque| opaque.close == Some(id));
         let run = if params.is_empty() {
             self.call("ofForeign", vec![callee], nowhere())
         } else {
@@ -205,7 +212,8 @@ impl<'p> Gen<'p> {
                 }
                 let entry = self.var("entry");
                 let [k, v] = [0, 1].map(|i| js::Expr::from(entry).index(js::Expr::int(i)));
-                let pair = js::Expr::Array(vec![self.give(k, *key, None), self.give(v, *item, None)]);
+                let pair =
+                    js::Expr::Array(vec![self.give(k, *key, None), self.give(v, *item, None)]);
                 let give = js::Func::giving(vec![entry], pair).into();
                 let array = js::Expr::global("Array");
                 new("Map", vec![method(array, "from", vec![entries, give])])
@@ -335,7 +343,8 @@ impl<'p> Gen<'p> {
             Ty::Char => simple("takeChar", Vec::new()),
             Ty::Optional(inner) => {
                 let is = |to| js::Expr::binary(Binary::Eq, v.clone(), to);
-                let is_none = js::Expr::binary(Binary::Or, is(js::Expr::Undefined), is(js::Expr::Null));
+                let is_none =
+                    js::Expr::binary(Binary::Or, is(js::Expr::Undefined), is(js::Expr::Null));
                 let taken = self.take_foreign(v.clone(), *inner);
                 let some = self.some(taken, ty);
                 js::Expr::cond(is_none, js::Expr::Undefined, some)
@@ -469,7 +478,9 @@ impl<'p> Gen<'p> {
                 | E::None
                 | E::Some(_) => false,
                 E::Block(stmts, _) => !stmts.is_empty(),
-                E::Binary(op, ..) if matches!(op, B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge) => {
+                E::Binary(op, ..)
+                    if matches!(op, B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge) =>
+                {
                     false
                 }
                 E::Binary(_, a, _) | E::Unary(_, a) => {

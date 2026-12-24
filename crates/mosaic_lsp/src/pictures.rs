@@ -141,7 +141,10 @@ mod tests {
             ("#2bc0de", Some("#2bc0de")),
             ("#2bc0de80", Some("#2bc0de80")),
             ("rgb(255, 128, 0)", Some("#ff8000")),
-            ("rgb(blue: 1, red: 2, green: 3, alpha: 50%)", Some("#02030180")),
+            (
+                "rgb(blue: 1, red: 2, green: 3, alpha: 50%)",
+                Some("#02030180"),
+            ),
             ("oklch(1.0, 0.0, 0)", Some("#ffffff")),
             ("oklch(lightness: 0, chroma: 0, hue: 0)", Some("#000000")),
             ("rgb(255, 128)", None),

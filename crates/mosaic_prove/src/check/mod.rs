@@ -1,4 +1,4 @@
-//! What `mosaic check` says about the views of a program, as diagnostics.
+//! What `mosaic check` says about the views and kernels of a program, as diagnostics.
 //!
 //! | Code | Asked of |
 //! |---|---|
@@ -6,6 +6,7 @@
 //! | the same with [`Options::strict`] | `fits(self)`, for widths from 320 to 7680 px, of every component without a `given` for its width |
 //! | `layout.overflow` | The same components otherwise. A warning, only if there is an example with texts of usual length |
 //! | `access.small_target` | Every call of a control of the library |
+//! | `kernel.refuted`, `kernel.unknown`, `kernel.too_many_inputs` | Every `impl` of a kernel |
 //!
 //! `fits(self)` takes for granted here that whatever is passed to a component fits where the component puts it: whoever passes it is asked
 //! as well.
@@ -16,7 +17,7 @@ mod targets;
 mod words;
 
 use mosaic_base::{Diagnostic, Severity, SourceMap, Span};
-use mosaic_ir::{Code, CompId, Spec};
+use mosaic_ir::{Code, CompId, KernelId, Spec};
 
 use crate::answer::{Fact, Reason, Refutation, Verdict};
 use crate::fix::{Wanted, fixes};
@@ -56,7 +57,7 @@ impl Default for Options {
     }
 }
 
-/// Finds what is wrong with the components of a program.
+/// Finds what is wrong with the components and kernels of a program.
 pub struct Checker<'a, 'p> {
     prover: &'a Prover<'p>,
     sources: &'a SourceMap,
@@ -73,11 +74,26 @@ impl<'a, 'p> Checker<'a, 'p> {
         }
     }
 
-    /// Checks every component that isn't part of the library.
+    /// Checks every component and kernel that isn't part of the library.
     pub fn program(&self) -> Vec<Diagnostic> {
-        let comps = self.prover.program.comps.indices();
+        let program = self.prover.program;
+        let comps = program.comps.indices();
         let own = comps.filter(|comp| !self.is_library(*comp));
-        own.flat_map(|comp| self.component(comp)).collect()
+        let mut all: Vec<Diagnostic> = own.flat_map(|comp| self.component(comp)).collect();
+        let kernels = program.kernels.indices();
+        let own = kernels.filter(|id| {
+            let reference = program.kernels[*id].reference;
+            !self.is_from_library(program.funcs[reference].span)
+        });
+        all.extend(own.flat_map(|id| self.kernel(id)));
+        all
+    }
+
+    /// Checks one kernel.
+    pub fn kernel(&self, id: KernelId) -> Vec<Diagnostic> {
+        let answers = self.prover.kernel(id);
+        let wrong = answers.iter().filter_map(|answer| answer.diagnostic());
+        wrong.collect()
     }
 
     /// Checks one component.
@@ -109,7 +125,10 @@ impl<'a, 'p> Checker<'a, 'p> {
     }
 
     fn is_library(&self, comp: CompId) -> bool {
-        let span = self.prover.program.comps[comp].span;
+        self.is_from_library(self.prover.program.comps[comp].span)
+    }
+
+    fn is_from_library(&self, span: Span) -> bool {
         self.sources.file(span.file).path.starts_with("std/")
     }
 

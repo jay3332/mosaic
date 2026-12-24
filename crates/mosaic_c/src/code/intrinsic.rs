@@ -1,6 +1,6 @@
 //! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
 
-use mosaic_ir::{ExprKind, Expr, Place, PlaceRoot, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -77,11 +77,17 @@ const STOPPING: &[(&str, &str)] = &[
 ];
 
 fn find(table: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
-    table.binary_search_by_key(&name, |entry| entry.0).ok().map(|i| table[i].1)
+    table
+        .binary_search_by_key(&name, |entry| entry.0)
+        .ok()
+        .map(|i| table[i].1)
 }
 
 /// Stops in a way that depends on values.
-pub(crate) const STOPS: Fx = Fx { stops: Stops::Any, ..Fx::NONE };
+pub(crate) const STOPS: Fx = Fx {
+    stops: Stops::Any,
+    ..Fx::NONE
+};
 
 impl<'p> Fun<'_, 'p> {
     /// Evaluates arguments that are only looked at.
@@ -114,7 +120,10 @@ impl<'p> Fun<'_, 'p> {
             "float.to_float32" => self.cast("float", &args[0]),
             "list.count" | "map.count" | "set.count" => {
                 let val = self.wanted(&args[0], Want::Lent);
-                let count = self.open_count(&args[0]).map_or_else(|| format!("{}->head.count", val.at(prec::ONE)), str::to_owned);
+                let count = self.open_count(&args[0]).map_or_else(
+                    || format!("{}->head.count", val.at(prec::ONE)),
+                    str::to_owned,
+                );
                 Val::new(format!("(int32_t){count}"), prec::UNARY, val.fx)
             }
             "list.at" => self.list_at(args, e),
@@ -129,11 +138,23 @@ impl<'p> Fun<'_, 'p> {
             }
             "map.get" => self.map_get(args, e),
             "map.keys" | "map.values" | "set.to_list" => {
-                let part = if name == "map.values" { MapPart::Values } else { MapPart::Keys };
+                let part = if name == "map.values" {
+                    MapPart::Values
+                } else {
+                    MapPart::Keys
+                };
                 let (map, list) = (self.cx.layouts.base(args[0].ty), self.cx.layouts.base(e.ty));
                 self.need(Item::MapList(map, part, list));
                 let vals = self.looked(args);
-                let function = format!("{}_{}", self.cx.layouts.name(map), if name == "set.to_list" { "list" } else { &name[4..] });
+                let function = format!(
+                    "{}_{}",
+                    self.cx.layouts.name(map),
+                    if name == "set.to_list" {
+                        "list"
+                    } else {
+                        &name[4..]
+                    }
+                );
                 self.call_of(&function, &vals, "", e.ty, Fx::NONE)
             }
             "set.contains" => {
@@ -160,7 +181,16 @@ impl<'p> Fun<'_, 'p> {
             }
             "print" => {
                 let vals = self.looked(args);
-                self.call_of("mos_print", &vals, "", e.ty, Fx { acts: true, ..Fx::NONE })
+                self.call_of(
+                    "mos_print",
+                    &vals,
+                    "",
+                    e.ty,
+                    Fx {
+                        acts: true,
+                        ..Fx::NONE
+                    },
+                )
             }
             "kernel.over" => self.over(args, e),
             _ if name.starts_with("lanes.") => self.lanes(&name[6..], args, e),
@@ -176,7 +206,11 @@ impl<'p> Fun<'_, 'p> {
 
     pub(crate) fn cast(&mut self, ty: &str, of: &'p Expr) -> Val {
         let val = self.wanted(of, Want::Lent);
-        Val::new(format!("({ty}){}", val.at(prec::UNARY)), prec::UNARY, val.fx)
+        Val::new(
+            format!("({ty}){}", val.at(prec::UNARY)),
+            prec::UNARY,
+            val.fx,
+        )
     }
 
     /// Who owns a part of a collection.
@@ -191,21 +225,32 @@ impl<'p> Fun<'_, 'p> {
     /// `xs[i]`
     fn list_at(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
         let vals = self.looked(args);
-        let [list, index] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
+        let [list, index] = vals.as_slice() else {
+            return Val::constant("0", Own::Plain);
+        };
         let own = self.part_own(list, e.ty);
         let fx = list.fx.and(index.fx);
         let name = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
         let is_safe = self.cx.proofs.is_safe(e);
         if let ExprKind::Local(id) = args[0].kind
-            && let Some((item, item_fx)) = self.open_item(id, &index.text, (!is_safe).then(|| self.cx.at(e.span)))
+            && let Some((item, item_fx)) =
+                self.open_item(id, &index.text, (!is_safe).then(|| self.cx.at(e.span)))
         {
             return Val::place(item, own, fx.and(item_fx));
         }
         if is_safe {
-            return Val::place(format!("{}->at[{}]", list.at(prec::ONE), index.text), own, fx.and(Fx::RELIES));
+            return Val::place(
+                format!("{}->at[{}]", list.at(prec::ONE), index.text),
+                own,
+                fx.and(Fx::RELIES),
+            );
         }
         let at = self.cx.at(e.span);
-        Val::place(format!("*{name}_at({}, {}, {at})", list.text, index.text), own, fx.and(STOPS))
+        Val::place(
+            format!("*{name}_at({}, {}, {at})", list.text, index.text),
+            own,
+            fx.and(STOPS),
+        )
     }
 
     /// A value that is behind a pointer, or `none` when the pointer is null.
@@ -216,7 +261,11 @@ impl<'p> Fun<'_, 'p> {
         self.stmt(&format!("{head}{place} = {pointer}"), fx);
         let own = self.part_own(whole, ty);
         // What it points to can still change.
-        let fx = Fx { reads: fx.reads, sees: fx.sees, ..Fx::NONE };
+        let fx = Fx {
+            reads: fx.reads,
+            sees: fx.sees,
+            ..Fx::NONE
+        };
         let none = self.cx.none(ty);
         let some = match self.cx.layouts.get(ty).repr {
             Repr::Opt(_) => {
@@ -229,44 +278,91 @@ impl<'p> Fun<'_, 'p> {
                 let value = self.cx.copy(&mut self.needs, of, &format!("*{place}"));
                 let name = self.cx.layouts.box_name(of).to_owned();
                 let text = format!("{place} ? {name}_new(&({c_type}[]){{{value}}}[0]) : NULL");
-                return Val { pointer: Some(place), ..Val::new(text, prec::COND, fx).owned_by(Own::Given) };
+                return Val {
+                    pointer: Some(place),
+                    ..Val::new(text, prec::COND, fx).owned_by(Own::Given)
+                };
             }
             _ => format!("*{place}"),
         };
-        Val { pointer: Some(place.clone()), ..Val::new(format!("{place} ? {some} : {none}"), prec::COND, fx).owned_by(own) }
+        Val {
+            pointer: Some(place.clone()),
+            ..Val::new(format!("{place} ? {some} : {none}"), prec::COND, fx).owned_by(own)
+        }
     }
 
     /// `xs.get(i)`
     fn list_get(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
         let vals = self.looked(args);
-        let [list, index] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
-        let Repr::List(of) = self.cx.layouts.get(args[0].ty).repr else { return Val::constant("0", Own::Plain) };
-        let is_simple = |val: &Val| val.text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') && !val.fx.is_active();
-        let index_val = if is_simple(index) { index.clone() } else { self.spill(index.clone(), args[1].ty) };
-        let list_val = if is_simple(list) || (list.is_place && !list.fx.is_active()) { list.clone() } else { self.spill(list.clone(), args[0].ty) };
+        let [list, index] = vals.as_slice() else {
+            return Val::constant("0", Own::Plain);
+        };
+        let Repr::List(of) = self.cx.layouts.get(args[0].ty).repr else {
+            return Val::constant("0", Own::Plain);
+        };
+        let is_simple = |val: &Val| {
+            val.text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !val.fx.is_active()
+        };
+        let index_val = if is_simple(index) {
+            index.clone()
+        } else {
+            self.spill(index.clone(), args[1].ty)
+        };
+        let list_val = if is_simple(list) || (list.is_place && !list.fx.is_active()) {
+            list.clone()
+        } else {
+            self.spill(list.clone(), args[0].ty)
+        };
         let xs = list_val.at(prec::ONE);
-        let pointer = format!("(uint32_t){} < {xs}->head.count ? &{xs}->at[{}] : NULL", index_val.at(prec::UNARY), index_val.text);
+        let pointer = format!(
+            "(uint32_t){} < {xs}->head.count ? &{xs}->at[{}] : NULL",
+            index_val.at(prec::UNARY),
+            index_val.text
+        );
         self.behind(pointer, list, of, e.ty, list_val.fx.and(index_val.fx))
     }
 
     /// `m[key]`
     fn map_get(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
         let vals = self.looked(args);
-        let [map, key] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
-        let Repr::Map(_, of) = self.cx.layouts.get(args[0].ty).repr else { return Val::constant("0", Own::Plain) };
+        let [map, key] = vals.as_slice() else {
+            return Val::constant("0", Own::Plain);
+        };
+        let Repr::Map(_, of) = self.cx.layouts.get(args[0].ty).repr else {
+            return Val::constant("0", Own::Plain);
+        };
         let name = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
-        self.behind(format!("{name}_get({}, {})", map.text, key.text), map, of, e.ty, map.fx.and(key.fx))
+        self.behind(
+            format!("{name}_get({}, {})", map.text, key.text),
+            map,
+            of,
+            e.ty,
+            map.fx.and(key.fx),
+        )
     }
 
     /// `List.filled(n, value)`
     fn list_filled(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
         let vals = self.operands(&[(&args[0], Want::Lent), (&args[1], Want::Lent)]);
-        let [count, value] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
+        let [count, value] = vals.as_slice() else {
+            return Val::constant("0", Own::Plain);
+        };
         let (count, value) = (count.clone(), value.clone());
-        let value = if value.is_place { value } else { self.spill(value, args[1].ty) };
+        let value = if value.is_place {
+            value
+        } else {
+            self.spill(value, args[1].ty)
+        };
         let name = self.cx.ty(&mut self.needs, e.ty).to_owned();
         let kind = self.cx.kind(&mut self.needs, args[1].ty);
-        let text = format!("({name})mos_list_repeat({}, {}, &{kind})", address(&value.text), count.text);
+        let text = format!(
+            "({name})mos_list_repeat({}, {}, &{kind})",
+            address(&value.text),
+            count.text
+        );
         self.called(text, e.ty, count.fx.and(value.fx).and(STOPS))
     }
 
@@ -276,21 +372,56 @@ impl<'p> Fun<'_, 'p> {
         if self.is_dead {
             return list;
         }
-        let list = if list.is_place && !list.fx.is_active() { list } else { self.spill(list, args[0].ty) };
-        let Repr::Set(of) = self.cx.layouts.get(e.ty).repr else { return list };
+        let list = if list.is_place && !list.fx.is_active() {
+            list
+        } else {
+            self.spill(list, args[0].ty)
+        };
+        let Repr::Set(of) = self.cx.layouts.get(e.ty).repr else {
+            return list;
+        };
         let name = self.cx.ty(&mut self.needs, e.ty).to_owned();
         let item = self.cx.ty(&mut self.needs, of).to_owned();
         let xs = list.at(prec::ONE);
-        let set = self.spill(Val::given(format!("{name}_new({xs}->head.count)"), list.fx), e.ty);
+        let set = self.spill(
+            Val::given(format!("{name}_new({xs}->head.count)"), list.fx),
+            e.ty,
+        );
         let (each, _) = self.temp();
-        self.stmt(&format!("MOS_EACH({item}, {each}, {}) {name}_insert(&{}, *{each})", in_macro(&xs), set.text), Fx::NONE);
+        self.stmt(
+            &format!(
+                "MOS_EACH({item}, {each}, {}) {name}_insert(&{}, *{each})",
+                in_macro(&xs),
+                set.text
+            ),
+            Fx::NONE,
+        );
         set
     }
 
     /// A call of a function of the library that changes something in its place.
-    pub(crate) fn intrinsic_mut(&mut self, name: &str, place: &'p Place, args: &'p [Expr], e: &'p Expr) -> Val {
+    pub(crate) fn intrinsic_mut(
+        &mut self,
+        name: &str,
+        place: &'p Place,
+        args: &'p [Expr],
+        e: &'p Expr,
+    ) -> Val {
         let name = &*intrinsics::normalized(name);
-        let wants: Vec<_> = args.iter().enumerate().map(|(i, a)| (a, if crate::analysis::takes_over(name, i + 1) { Want::Own } else { Want::Lent })).collect();
+        let wants: Vec<_> = args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                (
+                    a,
+                    if crate::analysis::takes_over(name, i + 1) {
+                        Want::Own
+                    } else {
+                        Want::Lent
+                    },
+                )
+            })
+            .collect();
         let (to, vals) = self.target(place, &wants);
         if self.is_dead {
             return Val::constant("0", Own::Plain);
@@ -300,7 +431,11 @@ impl<'p> Fun<'_, 'p> {
         let mut texts = Vec::new();
         let mut fx = to.fx.and(way).and(root);
         for (val, (arg, want)) in vals.into_iter().zip(&wants) {
-            let val = if *want == Want::Lent { self.kept_from(val, arg.ty, root) } else { val };
+            let val = if *want == Want::Lent {
+                self.kept_from(val, arg.ty, root)
+            } else {
+                val
+            };
             let val = self.before_way(val, arg.ty, &to, way);
             fx = val.fx.and(fx);
             texts.push(val.text);
@@ -311,51 +446,104 @@ impl<'p> Fun<'_, 'p> {
         let is_safe = self.cx.proofs.is_safe(e);
         let result = match name {
             "list.push" => self.called(format!("{ty}_push({slot}, {})", texts[0]), e.ty, fx),
-            "list.insert" => self.called(format!("{ty}_insert({slot}, {}, {}, {line})", texts[0], texts[1]), e.ty, fx.and(STOPS)),
+            "list.insert" => self.called(
+                format!("{ty}_insert({slot}, {}, {}, {line})", texts[0], texts[1]),
+                e.ty,
+                fx.and(STOPS),
+            ),
             "list.remove" => {
                 let fx = fx.and(if is_safe { Fx::RELIES } else { STOPS });
-                self.called(format!("{ty}_remove({slot}, {}, {line})", texts[0]), e.ty, fx)
+                self.called(
+                    format!("{ty}_remove({slot}, {}, {line})", texts[0]),
+                    e.ty,
+                    fx,
+                )
             }
-            "set.insert" | "set.remove" => self.called(format!("{ty}_{}({slot}, {})", &name[4..], texts[0]), e.ty, fx),
+            "set.insert" | "set.remove" => self.called(
+                format!("{ty}_{}({slot}, {})", &name[4..], texts[0]),
+                e.ty,
+                fx,
+            ),
             "map.remove" => self.map_remove(&ty, place.ty, &slot, &texts[0], e.ty, fx),
             _ => {
-                self.problem(e.span, format!("`{name}` isn't there in a compiled program"));
+                self.problem(
+                    e.span,
+                    format!("`{name}` isn't there in a compiled program"),
+                );
                 return Val::constant("0", Own::Plain);
             }
         };
         if !matches!(place.root, PlaceRoot::Cell(_)) || self.is_dead {
             return result;
         }
-        let result = if self.gives_nothing(e.ty) { result } else { self.spill(result, e.ty) };
+        let result = if self.gives_nothing(e.ty) {
+            result
+        } else {
+            self.spill(result, e.ty)
+        };
         self.changed(place.root, &to);
         result
     }
 
     /// `m.remove(key)`
-    fn map_remove(&mut self, name: &str, map: TyId, slot: &str, key: &str, ty: TyId, fx: Fx) -> Val {
-        let Repr::Map(_, of) = self.cx.layouts.get(map).repr else { return Val::constant("0", Own::Plain) };
+    fn map_remove(
+        &mut self,
+        name: &str,
+        map: TyId,
+        slot: &str,
+        key: &str,
+        ty: TyId,
+        fx: Fx,
+    ) -> Val {
+        let Repr::Map(_, of) = self.cx.layouts.get(map).repr else {
+            return Val::constant("0", Own::Plain);
+        };
         let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
-        let own = if self.cx.layouts.get(ty).counted { Own::Given } else { Own::Plain };
+        let own = if self.cx.layouts.get(ty).counted {
+            Own::Given
+        } else {
+            Own::Plain
+        };
         let (result, _) = self.temp();
         self.declared += 1;
         match self.cx.layouts.get(ty).repr {
             Repr::Opt(_) => {
                 self.line(&format!("{c_type} {result} = {{0}};"));
-                self.stmt(&format!("{result}.has = {name}_remove({slot}, {key}, &{result}.value)"), fx);
+                self.stmt(
+                    &format!("{result}.has = {name}_remove({slot}, {key}, &{result}.value)"),
+                    fx,
+                );
             }
             Repr::OptPointer(_) | Repr::OptCase { .. } => {
                 let none = self.cx.none(ty);
                 self.line(&format!("{c_type} {result} = {none};"));
-                self.stmt(&format!("(void){name}_remove({slot}, {key}, &{result})"), fx);
+                self.stmt(
+                    &format!("(void){name}_remove({slot}, {key}, &{result})"),
+                    fx,
+                );
             }
             _ => {
                 let inner = self.cx.ty(&mut self.needs, of).to_owned();
                 let (value, _) = self.temp();
                 self.line(&format!("{inner} {value};"));
                 let none = self.cx.none(ty);
-                let val = Val::place(value.clone(), if self.cx.layouts.get(of).counted { Own::Given } else { Own::Plain }, Fx::NONE);
+                let val = Val::place(
+                    value.clone(),
+                    if self.cx.layouts.get(of).counted {
+                        Own::Given
+                    } else {
+                        Own::Plain
+                    },
+                    Fx::NONE,
+                );
                 let some = self.some_of(val, of, ty);
-                self.stmt(&format!("{c_type} {result} = {name}_remove({slot}, {key}, &{value}) ? {} : {none}", some.text), fx);
+                self.stmt(
+                    &format!(
+                        "{c_type} {result} = {name}_remove({slot}, {key}, &{value}) ? {} : {none}",
+                        some.text
+                    ),
+                    fx,
+                );
             }
         }
         Val::place(result, own, Fx::NONE)

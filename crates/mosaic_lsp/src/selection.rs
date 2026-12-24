@@ -77,9 +77,8 @@ fn nested(question: &Question, mut spans: Vec<Span>) -> Json {
     let mut out = Json::Null;
     let mut last: Option<Span> = None;
     for span in spans {
-        let is_new = last.is_none_or(|last| {
-            span != last && last.start <= span.start && span.end <= last.end
-        });
+        let is_new = last
+            .is_none_or(|last| span != last && last.start <= span.start && span.end <= last.end);
         if !is_new {
             continue;
         }

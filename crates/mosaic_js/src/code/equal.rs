@@ -150,12 +150,14 @@ impl<'p> Gen<'p> {
                 first(self, all(tests).expect("there is one"))
             }
             Ty::Optional(inner) => {
-                let has = |x: &js::Expr| {
-                    js::Expr::binary(Binary::Ne, x.clone(), js::Expr::Undefined)
-                };
+                let has =
+                    |x: &js::Expr| js::Expr::binary(Binary::Ne, x.clone(), js::Expr::Undefined);
                 let [x, y] = [&a, &b].map(|x| self.inside(x.clone(), ty));
                 let inside = self.related(*inner, relation, x, y);
-                or(same, all([Some(has(&a)), Some(has(&b)), Some(inside)]).expect("tests"))
+                or(
+                    same,
+                    all([Some(has(&a)), Some(has(&b)), Some(inside)]).expect("tests"),
+                )
             }
             Ty::List(item) => {
                 let f = self.relation_or_same(*item, relation);
@@ -203,9 +205,7 @@ impl<'p> Gen<'p> {
                 self.call("sameMap", vec![a, b, text, same_item], nowhere())
             }
             // Sets with texts for their items are maps, and those are what `keys` gives.
-            Ty::Set(_) if relation == Relation::Same => {
-                self.call("sameSet", vec![a, b], nowhere())
-            }
+            Ty::Set(_) if relation == Relation::Same => self.call("sameSet", vec![a, b], nowhere()),
             Ty::Set(_) => self.call("equalSet", vec![a, b], nowhere()),
             _ => self.related(ty, relation, a, b),
         };
@@ -383,7 +383,10 @@ impl<'p> Gen<'p> {
             Ty::List(item) => {
                 let part = self.key_of_item(*item);
                 let texts = js::Expr::method(x, "map", vec![part]);
-                plus(plus(text("["), js::Expr::method(texts, "join", Vec::new())), text("]"))
+                plus(
+                    plus(text("["), js::Expr::method(texts, "join", Vec::new())),
+                    text("]"),
+                )
             }
             Ty::Set(item) => {
                 let f = if self.types.is_simple_key(*item) {
@@ -435,9 +438,7 @@ impl<'p> Gen<'p> {
             let text = self.key_part(*ty, x);
             // `'' +` isn't needed behind a text.
             value = match text {
-                js::Expr::Binary(Binary::Add, sides)
-                    if matches!(&sides.0, js::Expr::Str(s) if s.as_str().is_empty()) =>
-                {
+                js::Expr::Binary(Binary::Add, sides) if matches!(&sides.0, js::Expr::Str(s) if s.as_str().is_empty()) => {
                     plus(value, sides.1)
                 }
                 text => plus(value, text),
@@ -478,7 +479,8 @@ impl<'p> Gen<'p> {
                 let f = self.show(*inner);
                 let mut some = call(f, inside.clone());
                 if is_wrapped {
-                    some = js::Expr::cond(is(inside, js::Expr::Undefined), text("some(none)"), some);
+                    some =
+                        js::Expr::cond(is(inside, js::Expr::Undefined), text("some(none)"), some);
                 }
                 js::Expr::cond(is(x, js::Expr::Undefined), text("none"), some)
             }
@@ -489,7 +491,11 @@ impl<'p> Gen<'p> {
             Ty::Set(item) => {
                 let f = self.show(*item);
                 let items = js::Expr::method(x, "values", Vec::new());
-                self.call("showAll", vec![text("Set(["), items, f, text("])")], nowhere())
+                self.call(
+                    "showAll",
+                    vec![text("Set(["), items, f, text("])")],
+                    nowhere(),
+                )
             }
             Ty::Map(key, value) => {
                 let is_simple = self.types.is_simple_key(*key);

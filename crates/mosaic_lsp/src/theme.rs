@@ -255,7 +255,9 @@ impl<'a> Look<'a> {
             _ => None,
         };
         let faded = |color: u32, opacity: f64| {
-            let alpha = (f64::from(color & 0xff) * opacity).round().clamp(0.0, 255.0);
+            let alpha = (f64::from(color & 0xff) * opacity)
+                .round()
+                .clamp(0.0, 255.0);
             color & 0xffff_ff00 | alpha as u32
         };
         let lighter = |amount: f64| {
@@ -274,7 +276,11 @@ impl<'a> Look<'a> {
                 good.unwrap_or(0x0000_00ff)
             }
             "mix" | "covered" => {
-                let params = if name == "mix" { &["other", "amount"][..] } else { &["top"] };
+                let params = if name == "mix" {
+                    &["other", "amount"][..]
+                } else {
+                    &["top"]
+                };
                 let Value::Color(other) = self.arg(args, params, 0, names, depth)? else {
                     return None;
                 };
@@ -297,17 +303,20 @@ impl<'a> Look<'a> {
         names: &Names,
         depth: usize,
     ) -> Option<Value> {
-        let found = args.iter().enumerate().find_map(|(i, arg)| match &arg.kind {
-            ArgKind::Value {
-                name: Some(name),
-                value,
-                ..
-            } if name.name == params[at] => Some(value),
-            ArgKind::Value {
-                name: None, value, ..
-            } if i == at => Some(value),
-            _ => None,
-        });
+        let found = args
+            .iter()
+            .enumerate()
+            .find_map(|(i, arg)| match &arg.kind {
+                ArgKind::Value {
+                    name: Some(name),
+                    value,
+                    ..
+                } if name.name == params[at] => Some(value),
+                ArgKind::Value {
+                    name: None, value, ..
+                } if i == at => Some(value),
+                _ => None,
+            });
         self.value(found?, names, depth)
     }
 }
@@ -358,10 +367,15 @@ mod tests {
                     app A { theme = Night }";
         let project = Project::single("a.mos", text);
         let look = Look::of(&project);
-        let of = |name: &str| look.color(Symbol::new("color"), Symbol::new(name)).map(color_hex);
+        let of = |name: &str| {
+            look.color(Symbol::new("color"), Symbol::new(name))
+                .map(color_hex)
+        };
         assert_eq!(of("danger").as_deref(), Some("#01020380"));
         assert_eq!(of("own").as_deref(), Some("#aabbcc"));
-        let surface = look.color(Symbol::new("color"), Symbol::new("surface")).unwrap();
+        let surface = look
+            .color(Symbol::new("color"), Symbol::new("surface"))
+            .unwrap();
         assert!(color::lightness(surface) < 0.2);
     }
 }

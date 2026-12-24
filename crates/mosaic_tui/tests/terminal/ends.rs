@@ -433,7 +433,7 @@ fn mouse_and_clipboard() {
         let found = session.terminal.find(words);
         found.unwrap_or_else(|| panic!("no {words:?} in\n{}", session.terminal.text()))
     };
-    let mut mouse = |session: &mut Session, button: u32, times: usize, words: &str| {
+    let mouse = |session: &mut Session, button: u32, times: usize, words: &str| {
         let (x, y) = find(session, words);
         let (x, y) = (x + 2, y + 1);
         for _ in 0..times {
@@ -453,7 +453,9 @@ fn mouse_and_clipboard() {
     // The wheel moves the text at the right.
     assert!(session.terminal.find("Everything about it").is_some());
     mouse(&mut session, 65, 1, "lines as it takes");
-    session.wait_until("a scrolled text", |t| t.find("Everything about it").is_none());
+    session.wait_until("a scrolled text", |t| {
+        t.find("Everything about it").is_none()
+    });
     mouse(&mut session, 64, 3, "This text is longer");
     session.wait_for("Everything about it");
     // A double click selects a word, which is copied.
@@ -467,7 +469,10 @@ fn mouse_and_clipboard() {
     let start = Instant::now();
     while session.terminal.find("one zwölf").is_some() {
         session.pump(Duration::from_millis(100));
-        assert!(start.elapsed() < Duration::from_secs(30), "nothing was pasted");
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "nothing was pasted"
+        );
     }
     session.wait_for("▏ zwölf");
     // With nothing to copy, the same key ends the program.
