@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadLanguage } from '../../tree-sitter-mosaic/test/language.mjs';
-import { snippets } from '../../tree-sitter-mosaic/test/sources.mjs';
+import { isCurrent, snippets } from '../../tree-sitter-mosaic/test/sources.mjs';
 import { differences, files, isWord, read, root, textmateKinds } from './kinds.mjs';
 
 let parser;
@@ -47,8 +47,7 @@ test('agrees with tree-sitter', async t => {
 });
 
 test('agrees with tree-sitter on the examples in the documentation', async () => {
-  // Reports of work may show what isn't Mosaic, or not yet.
-  const paths = globSync('docs/**/*.md', { cwd: root }).filter(path => !/^docs.work./.test(path));
+  const paths = globSync('docs/**/*.md', { cwd: root }).filter(isCurrent);
   for (const path of paths.sort()) {
     for (const { line, text } of snippets(join(root, path))) await compare(`${path}, block at line ${line}`, text);
   }
