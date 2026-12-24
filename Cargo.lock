@@ -406,6 +406,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_play"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_ir",
+ "mosaic_js",
+ "mosaic_syntax",
+ "mosaic_tools",
+]
+
+[[package]]
 name = "mosaic_prove"
 version = "0.1.0"
 dependencies = [

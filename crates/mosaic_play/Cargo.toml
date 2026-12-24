@@ -1,0 +1,25 @@
+[package]
+name = "mosaic_play"
+description = "Mosaic in the browser: checker, fixes, formatter and generator as one WebAssembly module"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# The generator for the web. Without it, `compile` says that it isn't there.
+web = ["dep:mosaic_js", "dep:mosaic_ir"]
+
+[dependencies]
+mosaic_base.workspace = true
+mosaic_syntax.workspace = true
+mosaic_tools.workspace = true
+mosaic_ir = { workspace = true, optional = true }
+mosaic_js = { path = "../mosaic_js", optional = true }
+
+[lints]
+workspace = true

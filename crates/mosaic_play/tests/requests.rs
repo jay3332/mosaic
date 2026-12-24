@@ -1,0 +1,403 @@
+//! Every request, as the page sends it.
+
+use mosaic_base::json::Json;
+use mosaic_base::obj;
+use mosaic_play::{INTERFACE, Play};
+
+fn ask(play: &mut Play, request: &str) -> Json {
+    let answer = play.ask(request);
+    Json::parse(&answer).unwrap_or_else(|problem| panic!("{problem}: {answer}"))
+}
+
+/// A request with files.
+fn about(play: &mut Play, what: &str, files: &[(&str, &str)], more: Json) -> Json {
+    let files = files
+        .iter()
+        .map(|(path, text)| obj! { "path" => *path, "text" => *text });
+    let mut request = obj! { "do" => what, "files" => files.collect::<Vec<_>>() };
+    if let (Json::Obj(fields), Json::Obj(more)) = (&mut request, more) {
+        fields.extend(more);
+    }
+    ask(play, &request.to_string())
+}
+
+fn string<'a>(json: &'a Json, path: &str) -> &'a str {
+    let found = json.at(path).and_then(Json::as_str);
+    found.unwrap_or_else(|| panic!("no string at {path} in {json}"))
+}
+
+fn number(json: &Json, path: &str) -> usize {
+    let found = json.at(path).and_then(Json::as_i64);
+    found.unwrap_or_else(|| panic!("no number at {path} in {json}")) as usize
+}
+
+fn list<'a>(json: &'a Json, path: &str) -> &'a [Json] {
+    let found = json.at(path).and_then(Json::as_arr);
+    found.unwrap_or_else(|| panic!("no list at {path} in {json}"))
+}
+
+fn is_ok(json: &Json) -> bool {
+    json.get("ok")
+        .and_then(Json::as_bool)
+        .expect("every answer has it")
+}
+
+/// `text.slice(from, to)` in JavaScript.
+fn slice(text: &str, from: usize, to: usize) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    String::from_utf16(&units[from..to]).unwrap()
+}
+
+/// What JavaScript makes out of `changes`.
+fn changed(before: &str, file: &Json) -> String {
+    let units: Vec<u16> = before.encode_utf16().collect();
+    let (mut out, mut at) = (Vec::new(), 0);
+    for change in list(file, "changes") {
+        let (from, to) = (number(change, "from"), number(change, "to"));
+        assert!(at <= from && from <= to);
+        out.extend(&units[at..from]);
+        out.extend(string(change, "text").encode_utf16());
+        at = to;
+    }
+    out.extend(&units[at..]);
+    String::from_utf16(&out).unwrap()
+}
+
+#[test]
+fn version() {
+    let answer = ask(&mut Play::new(), r#"{"do": "version"}"#);
+    assert!(is_ok(&answer));
+    assert_eq!(number(&answer, "interface"), INTERFACE as usize);
+    assert_eq!(string(&answer, "version"), env!("CARGO_PKG_VERSION"));
+    let requests = list(&answer, "requests").iter().filter_map(Json::as_str);
+    // Nothing in the list is unknown.
+    for request in requests.filter(|request| *request != "stop") {
+        let answer = ask(&mut Play::new(), &obj! { "do" => request }.to_string());
+        let error = answer
+            .get("error")
+            .and_then(Json::as_str)
+            .unwrap_or_default();
+        assert!(
+            !error.contains("there is no request"),
+            "{request}: {answer}"
+        );
+    }
+}
+
+#[test]
+fn problems_with_places_for_javascript() {
+    let mut play = Play::new();
+    let text = "// 😀 é\nconst größe: string = \"😀\" + wrod\nconst word = \"a\"\n";
+    let answer = about(&mut play, "check", &[("main.mos", text)], Json::Null);
+    assert!(!is_ok(&answer));
+    assert_eq!(
+        (number(&answer, "errors"), number(&answer, "warnings")),
+        (1, 0)
+    );
+    assert_eq!(string(&answer, "diagnostics.0.code"), "name.unknown");
+    let problem = answer.at("diagnostics.0").unwrap();
+    assert_eq!(
+        (number(problem, "line"), number(problem, "column")),
+        (2, 29)
+    );
+    let (from, to) = (number(problem, "from"), number(problem, "to"));
+    assert_eq!(slice(text, from, to), "wrod");
+    let edit = problem.at("fixes.0.edits.0").unwrap();
+    assert_eq!(
+        slice(text, number(edit, "from"), number(edit, "to")),
+        "wrod"
+    );
+    // As everywhere else, too: in bytes.
+    assert_eq!(&text[number(edit, "start")..number(edit, "end")], "wrod");
+
+    // The same files don't have to come again.
+    let again = ask(&mut play, r#"{"do": "check"}"#);
+    assert_eq!(again, answer);
+
+    // One fix by itself, as it came.
+    let edits = problem.at("fixes.0.edits").unwrap().clone();
+    let answer = ask(
+        &mut play,
+        &obj! { "do" => "apply", "edits" => edits }.to_string(),
+    );
+    let file = answer.at("changed.0").unwrap();
+    assert_eq!(string(file, "file"), "main.mos");
+    assert_eq!(string(file, "text"), text.replace("wrod", "word"));
+    assert_eq!(changed(text, file), string(file, "text"));
+    assert_eq!(list(file, "changes").len(), 1);
+    assert!(is_ok(&ask(&mut play, r#"{"do": "check"}"#)));
+}
+
+#[test]
+fn a_program_without_problems() {
+    let mut play = Play::new();
+    for text in [
+        "",
+        "export const a = 1\n",
+        include_str!("../../../examples/todo.mos"),
+    ] {
+        let answer = about(&mut play, "check", &[("main.mos", text)], Json::Null);
+        assert_eq!(
+            answer,
+            obj! {
+                "ok" => true, "errors" => 0, "warnings" => 0, "fixable" => 0,
+                "diagnostics" => Vec::<Json>::new(),
+            }
+        );
+    }
+}
+
+#[test]
+fn the_most_basic_problems_first_and_not_too_many() {
+    let mut play = Play::new();
+    let text: String = (0..60)
+        .map(|i| format!("const a{i}: int = b{i}\n"))
+        .collect();
+    let files = [("a.mos", &*text), ("b.mos", "const c = d\n")];
+    let answer = about(&mut play, "check", &files, Json::Null);
+    assert_eq!(
+        (
+            list(&answer, "diagnostics").len(),
+            number(&answer, "omitted")
+        ),
+        (50, 11)
+    );
+    let answer = about(
+        &mut play,
+        "check",
+        &files,
+        obj! { "limit" => 2, "first" => "b.mos" },
+    );
+    let files = list(&answer, "diagnostics")
+        .iter()
+        .map(|d| string(d, "file"));
+    assert_eq!(files.collect::<Vec<_>>(), ["b.mos", "a.mos"]);
+    assert_eq!(
+        (number(&answer, "errors"), number(&answer, "omitted")),
+        (61, 59)
+    );
+}
+
+#[test]
+fn everything_that_is_certain() {
+    let mut play = Play::new();
+    let before =
+        "// 😀\nimport std.list.{x}\nexport const word = 1\r\nexport const b = wrod  +  1\n";
+    let answer = about(&mut play, "fix", &[("main.mos", before)], Json::Null);
+    let all = about(
+        &mut play,
+        "fix",
+        &[("main.mos", before)],
+        obj! { "likely" => true },
+    );
+    for answer in [answer, all] {
+        for file in list(&answer, "changed") {
+            assert_eq!(changed(before, file), string(file, "text"));
+        }
+        assert_eq!(answer.get("files"), None);
+        assert_eq!(
+            list(&answer, "fixed").is_empty(),
+            list(&answer, "changed").is_empty()
+        );
+    }
+}
+
+#[test]
+fn formatting() {
+    let mut play = Play::new();
+    let (a, b) = ("// é😀\nconst  a=1\r\n\n\n\nconst b = 2", "const = = 1\n");
+    let files = [("a.mos", a), ("b.mos", b), ("c.mos", "const c = 1\n")];
+    let answer = about(&mut play, "format", &files, Json::Null);
+    // `b.mos` has a mistake, and the others are formatted all the same.
+    assert!(!is_ok(&answer));
+    assert_eq!(string(&answer, "diagnostics.0.file"), "b.mos");
+    assert_eq!(list(&answer, "changed").len(), 1);
+    let file = answer.at("changed.0").unwrap();
+    assert_eq!(string(file, "text"), "// é😀\nconst a = 1\n\nconst b = 2\n");
+    assert_eq!(changed(a, file), string(file, "text"));
+
+    let answer = ask(&mut play, r#"{"do": "format", "file": "a.mos"}"#);
+    assert!(
+        is_ok(&answer) && list(&answer, "changed").is_empty(),
+        "{answer}"
+    );
+    let answer = ask(&mut play, r#"{"do": "format", "file": "d.mos"}"#);
+    assert_eq!(string(&answer, "error"), "there is no file `d.mos`");
+}
+
+#[test]
+fn line_breaks_of_windows_stay() {
+    let mut play = Play::new();
+    let text = "const a = 1\r\nconst b = 2\r\n";
+    about(&mut play, "files", &[("main.mos", text)], Json::Null);
+    let edit = obj! { "file" => "main.mos", "from" => 13, "to" => 13, "text" => "const c = 3\n" };
+    let answer = ask(
+        &mut play,
+        &obj! { "do" => "apply", "edits" => vec![edit] }.to_string(),
+    );
+    assert_eq!(
+        string(&answer, "changed.0.text"),
+        "const a = 1\r\nconst c = 3\r\nconst b = 2\r\n"
+    );
+}
+
+#[test]
+fn outline_with_places() {
+    let mut play = Play::new();
+    let text = "// 😀\n/// A row. More.\nexport component Row {\n  property name: string\n  Text(name)\n}\n";
+    let files = [("main.mos", text), ("cards/row.mos", "func f() {}\n")];
+    let answer = about(&mut play, "outline", &files, Json::Null);
+    assert_eq!(list(&answer, "files").len(), 2);
+    let row = answer.at("files.0.declarations.0").unwrap();
+    assert_eq!(string(row, "signature"), "component Row");
+    assert_eq!(slice(text, number(row, "from"), number(row, "to")), "Row");
+    let name = row.at("parts.0").unwrap();
+    assert_eq!(
+        slice(text, number(name, "from"), number(name, "to")),
+        "name"
+    );
+    let answer = ask(&mut play, r#"{"do": "outline", "file": "cards/row.mos"}"#);
+    assert_eq!(list(&answer, "files").len(), 1);
+}
+
+#[test]
+fn what_a_code_means() {
+    let mut play = Play::new();
+    let answer = ask(&mut play, r#"{"do": "explain", "code": "type.mismatch"}"#);
+    assert_eq!(string(&answer, "severity"), "error");
+    assert!(!string(&answer, "wrong").is_empty());
+    let answer = ask(&mut play, r#"{"do": "explain", "code": "type.mismtach"}"#);
+    assert!(string(&answer, "error").contains("there is no code"));
+}
+
+#[test]
+fn compiling() {
+    let mut play = Play::new();
+    let answer = about(
+        &mut play,
+        "compile",
+        &[("main.mos", "const a = b\n")],
+        Json::Null,
+    );
+    assert_eq!(string(&answer, "diagnostics.0.code"), "name.unknown");
+    let hello = include_str!("../../../examples/hello.mos");
+    let answer = about(&mut play, "compile", &[("main.mos", hello)], Json::Null);
+    if cfg!(feature = "web") && is_ok(&answer) {
+        assert_eq!(string(&answer, "js").len(), number(&answer, "sizes.js"));
+        assert!(string(&answer, "page").starts_with("<!doctype html>"));
+    } else {
+        assert!(
+            !is_ok(&answer) && !string(&answer, "reason").is_empty(),
+            "{answer}"
+        );
+        list(&answer, "missing");
+    }
+}
+
+#[test]
+fn several_files_that_come_and_go() {
+    let mut play = Play::new();
+    let row = ("cards/row.mos", "export const size = 1\n");
+    let main = (
+        "main.mos",
+        "import cards.row.{size}\nexport const a = size\n",
+    );
+    assert!(is_ok(&about(&mut play, "check", &[main, row], Json::Null)));
+    let answer = about(&mut play, "check", &[main], Json::Null);
+    assert_eq!(
+        string(&answer, "diagnostics.0.code"),
+        "import.unknown_module"
+    );
+    assert!(is_ok(&about(&mut play, "check", &[row, main], Json::Null)));
+    // A name that a file of the library has, too.
+    let math = ("core/math.mos", "export const pi = 3\n");
+    assert!(is_ok(&about(
+        &mut play,
+        "check",
+        &[row, main, math],
+        Json::Null
+    )));
+    assert_eq!(play.files().count(), 3);
+    assert!(is_ok(&about(&mut play, "check", &[], Json::Null)));
+    assert_eq!(play.files().count(), 0);
+}
+
+#[test]
+fn requests_that_make_no_sense() {
+    let mut play = Play::new();
+    about(
+        &mut play,
+        "files",
+        &[("main.mos", "const a = 1\n")],
+        Json::Null,
+    );
+    for (request, error) in [
+        ("", "isn't JSON"),
+        ("{", "isn't JSON"),
+        ("[]", "no `do`"),
+        ("{}", "no `do`"),
+        (r#"{"do": 1}"#, "`do` has to be a string"),
+        (r#"{"do": "hover"}"#, "no request `hover`"),
+        (
+            r#"{"do": "check", "limit": "all"}"#,
+            "`limit` has to be a number",
+        ),
+        (r#"{"do": "check", "first": "b.mos"}"#, "no file `b.mos`"),
+        (
+            r#"{"do": "check", "files": {}}"#,
+            "`files` has to be a list",
+        ),
+        (
+            r#"{"do": "check", "files": [{"path": "a.mos"}]}"#,
+            "`text` is missing",
+        ),
+        (
+            r#"{"do": "check", "files": [{"path": "a.txt", "text": ""}]}"#,
+            "doesn't end in `.mos`",
+        ),
+        (
+            r#"{"do": "check", "files": [{"path": "/a.mos", "text": ""}]}"#,
+            "can't be the name",
+        ),
+        (
+            r#"{"do": "check", "files": [{"path": "../a.mos", "text": ""}]}"#,
+            "can't be the name",
+        ),
+        (
+            r#"{"do": "check", "files": [{"path": "if.mos", "text": ""}]}"#,
+            "can't be the name",
+        ),
+        (
+            r#"{"do": "check", "files": [{"path": "A.mos", "text": ""}]}"#,
+            "can't be the name",
+        ),
+        (
+            r#"{"do": "check", "files": [{"path": "a.mos", "text": ""}, {"path": "a.mos", "text": ""}]}"#,
+            "twice",
+        ),
+        (
+            r#"{"do": "apply", "edits": [{"file": "main.mos", "from": -1, "to": 0, "text": ""}]}"#,
+            "`from`",
+        ),
+        (
+            r#"{"do": "apply", "edits": [{"file": "main.mos", "from": 5, "to": 1, "text": ""}]}"#,
+            "overlap",
+        ),
+        (
+            r#"{"do": "apply", "edits": [{"file": "main.mos", "from": 0, "to": 5, "text": ""}, {"file": "main.mos", "from": 4, "to": 6, "text": ""}]}"#,
+            "overlap",
+        ),
+    ] {
+        let answer = ask(&mut play, request);
+        assert!(
+            !is_ok(&answer) && string(&answer, "error").contains(error),
+            "{request}: {answer}"
+        );
+        list(&answer, "hints");
+        // Nothing has changed.
+        assert_eq!(
+            play.files().collect::<Vec<_>>(),
+            [("main.mos", "const a = 1\n")]
+        );
+    }
+}
