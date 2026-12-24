@@ -61,6 +61,8 @@ Beyond a limit, `git` is stopped together with all that it has started. If `mosa
 A version is refused if one of its paths can't exist on every system: names such as `con` or `a:b`, a dot or a space at the end, two that differ only in upper and lower case. Links, submodules and everything whose name starts with a dot are left out, and don't count for the hash.
 A package from the network can't have a dependency with a `file://` address.
 
+An address with a password in it isn't added, because `mosaic.toml` and `mosaic.lock` are for everybody. One that is there already works, with a warning, and messages show it without the password.
+
 ## Changing `mosaic.toml`
 
 `edit` changes the text and nothing else: comments, order, spaces and line breaks stay. The five ways to write a dependency are understood. The result is read again and compared with what was wanted; if it isn't the same, nothing is written and the message says so.

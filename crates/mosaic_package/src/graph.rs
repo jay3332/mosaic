@@ -9,7 +9,7 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
 use super::Problem;
 use super::files::{self, MOST_LOCK, MOST_MANIFEST};
 use super::lock::{Lock, LockedVersion};
-use super::manifest::{Dependency, Manifest, Source, read_manifest};
+use super::manifest::{Dependency, Manifest, Source, has_password, read_manifest};
 use super::process::at_once;
 use super::resolve::{Choice, Wanted, choose};
 use super::store::{Files, Needed, Room, Store, same_repository};
@@ -353,14 +353,25 @@ impl Finding<'_> {
         self.out.list[package].file = Some(file);
         let mut next = Vec::new();
         for dependency in self.out.list[package].manifest.dependencies.clone() {
-            if let Source::Path { path, span } = &dependency.source {
-                match find_package(&folder.join(path), path) {
+            match &dependency.source {
+                Source::Path { path, span } => match find_package(&folder.join(path), path) {
                     Ok(folder) => next.push(folder),
                     Err(message) => self
                         .out
                         .diagnostics
                         .push(Diagnostic::error(CODE, *span, message)),
+                },
+                Source::Git { url, .. } if has_password(url) => {
+                    let message = format!(
+                        "the address of `{}` has a password in it, which everybody can read",
+                        brief(&dependency.name)
+                    );
+                    let warning =
+                        Diagnostic::new(Severity::Warning, CODE, dependency.span, message)
+                            .note("A credential helper of `git` can keep it.");
+                    self.out.diagnostics.push(warning);
                 }
+                Source::Git { .. } => {}
             }
         }
         next

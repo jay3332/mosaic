@@ -7,7 +7,7 @@ use super::stores::Folder;
 use crate::{Packages, Version};
 
 impl Folder {
-    fn check(&self) -> Packages {
+    pub fn check(&self) -> Packages {
         self.resolver().packages(&self.at("app"), &mut texts())
     }
 

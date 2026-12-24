@@ -9,8 +9,9 @@ use mosaic_base::{Diagnostic, FileId, Severity};
 
 use super::edit::{nowhere, remove, set, short};
 use super::files::{self, MOST_MANIFEST};
+use super::git::without_password;
 use super::graph::{Packages, Resolver, Sources, canonical, find_package, read_remote};
-use super::manifest::{Dependency, Manifest, Source, is_address, read_manifest};
+use super::manifest::{Dependency, Manifest, Source, has_password, is_address, read_manifest};
 use super::names::is_module_name;
 use super::process::at_once;
 use super::store::same_repository;
@@ -101,7 +102,8 @@ impl Place {
             return Ok(Self::Repository { url, version });
         }
         Err(format!(
-            "`{argument}` is neither a folder nor the address of a repository, such as `https://github.com/ana/charts`"
+            "`{}` is neither a folder nor the address of a repository, such as `https://github.com/ana/charts`",
+            without_password(argument)
         ))
     }
 }
@@ -135,6 +137,10 @@ impl Resolver {
                 })?;
                 let span = nowhere();
                 (manifest.name, Source::Path { path, span }, String::new())
+            }
+            Place::Repository { url, .. } if has_password(url) => {
+                let why = "it has a password in it, which would be in `mosaic.toml` for everybody to read, and a credential helper of `git` can keep it";
+                return Err(cant_be_used(url, &why).into());
             }
             Place::Repository { url, version } => {
                 let cant = |why: &dyn std::fmt::Display| cant_be_used(url, why);
@@ -439,7 +445,7 @@ fn begins(version: Version, start: &str) -> bool {
 }
 
 fn cant_be_used(what: &str, why: &dyn std::fmt::Display) -> String {
-    format!("`{what}` can't be used: {why}")
+    format!("`{}` can't be used: {why}", without_password(what))
 }
 
 fn by_hand() -> NotChanged {

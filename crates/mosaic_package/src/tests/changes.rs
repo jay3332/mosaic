@@ -180,6 +180,46 @@ fn places() {
     assert!(!is_address("https:///x"));
 }
 
+/// Both files are for everybody who gets the sources, and messages end up in logs.
+#[test]
+fn addresses_with_passwords() {
+    let folder = Folder::new("password");
+    folder.app("");
+    for address in [
+        "https://ana:s3cret@127.0.0.1:1/x",
+        "ssh://ana:s3cret@a.b/x@2",
+    ] {
+        let message = why(folder.add(address, None));
+        assert!(
+            message.contains("password") && !message.contains("s3cret"),
+            "{message}"
+        );
+    }
+    assert_eq!(folder.dependencies(), "");
+    let message = why(folder.add("https://t0ken@127.0.0.1:1/x", None));
+    assert!(
+        message.starts_with("`https://127.0.0.1:1/x` can't be used"),
+        "{message}"
+    );
+
+    // One that is there already works, but somebody should know.
+    let line = "x = { git = \"https://ana:s3cret@127.0.0.1:1/x\", version = \"1\" }\n";
+    folder.app(line);
+    let found = folder.check();
+    let warnings: Vec<&str> = found
+        .diagnostics
+        .iter()
+        .filter(|one| !one.is_error())
+        .map(|one| &*one.message)
+        .collect();
+    let expected = "the address of `x` has a password in it, which everybody can read";
+    assert_eq!(warnings, [expected]);
+    let shown = format!("{:?}", found.diagnostics);
+    assert!(!shown.contains("s3cret"), "{shown}");
+    // It isn't a reason to refuse other changes.
+    folder.remove(&["x"]).unwrap();
+}
+
 #[test]
 fn adding() {
     let folder = Folder::new("adding");

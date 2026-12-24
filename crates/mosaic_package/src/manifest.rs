@@ -3,6 +3,7 @@
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 
+use super::git::without_password;
 use super::names::{is_module_name, is_package_name, snake_case};
 use super::toml::{self, CODE, Entry, Table, Value, quote};
 use super::version::Version;
@@ -349,7 +350,10 @@ impl Reader {
             }
             (None, Some((url, span)), Some((version, version_span))) => {
                 if !is_address(url) {
-                    let message = format!("`{url}` isn't the address of a repository");
+                    let message = format!(
+                        "`{}` isn't the address of a repository",
+                        without_password(url)
+                    );
                     let error = Diagnostic::error(CODE, span, message)
                         .note("Addresses start with `https://`, `ssh://`, `git@` or `file://`. For a folder, use `path`.");
                     self.errors.push(error);
@@ -565,6 +569,14 @@ pub(crate) fn is_address(url: &str) -> bool {
         }),
     };
     known && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// Whether an address says how to sign in, as in `https://ana:secret@example.com/charts`.
+pub(crate) fn has_password(url: &str) -> bool {
+    let rest = url.split_once("://").map_or("", |(_, rest)| rest);
+    let host = rest.split('/').next().unwrap_or_default();
+    host.rsplit_once('@')
+        .is_some_and(|(user, _)| user.contains(':'))
 }
 
 /// Whether the name of a computer, with a user in front and a port behind, is nothing else to any program that gets it. A
