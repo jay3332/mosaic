@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use super::emulator::Emulator;
+use super::emulator::{Color, Emulator};
 use super::picture;
 
 /// Where cargo puts the examples. It makes them for `cargo test`, but not for `cargo test --test terminal`.
@@ -36,8 +36,10 @@ struct Session {
     _slave: File,
     before: libc::termios,
     terminal: Emulator,
-    /// What the terminal answers when it is asked for its attributes.
+    /// Whether the terminal answers when it is asked for something.
     answers: bool,
+    /// What it says is behind letters.
+    background: &'static str,
     received: Vec<u8>,
 }
 
@@ -127,6 +129,7 @@ impl Session {
             before,
             terminal,
             answers,
+            background: "1212/1212/1212",
             received: Vec::new(),
         }
     }
@@ -167,7 +170,7 @@ impl Session {
                 "6n" => format!("\x1b[{};{}R", y + 1, x + 1),
                 "?2026$p" => "\x1b[?2026;2$y".into(),
                 "?u" => "\x1b[?0u".into(),
-                "]11" => "\x1b]11;rgb:1212/1212/1212\x1b\\".into(),
+                "]11" => format!("\x1b]11;rgb:{}\x1b\\", self.background),
                 "]10" => "\x1b]10;rgb:eeee/eeee/eeee\x1b\\".into(),
                 _ => String::new(),
             };
@@ -371,6 +374,16 @@ fn stops_and_goes_on() {
     assert_eq!(session.terminal.text(), before);
     session.type_in(b" ");
     session.wait_for("3 of 6");
+    // Stopped without being asked. Several times, as it matters what the system does first.
+    let before = session.terminal.text();
+    for _ in 0..4 {
+        let program = unsafe { libc::tcgetpgrp(session.master.as_raw_fd()) };
+        assert!(program > 0 && program != session.child.id() as i32);
+        unsafe { libc::kill(program, libc::SIGSTOP) };
+        session.wait_for("Stopped");
+        session.type_in(b"fg\r");
+        session.wait_until("the same as before", |t| t.text() == before);
+    }
     session.type_in(b"q");
     session.wait_until("shell", |t| !t.is_on_other_page());
     is_quiet(&session);
@@ -527,7 +540,7 @@ fn mouse_and_clipboard() {
     session.type_in(b"\x03");
     session.wait_until("a copied word", |t| t.clipboard == "zwölf".as_bytes());
     // It is pasted over all of it. The terminal doesn't tell what is on its clipboard, but the program knows.
-    session.type_in(b"\x01\x16");
+    session.type_in(b"\x1b[97;5u\x16");
     let start = Instant::now();
     while session.terminal.find("one zwölf").is_some() {
         session.pump(Duration::from_millis(100));
@@ -545,6 +558,58 @@ fn mouse_and_clipboard() {
     // With nothing to copy, the same key ends the program.
     std::thread::sleep(Duration::from_millis(1100));
     session.type_in(b"\x03");
+    assert!(session.end().success());
+    session.is_clean();
+}
+
+/// Option and Command with keys, as the terminals of macOS send them.
+#[test]
+fn keys_of_a_mac() {
+    let mut session = Session::start("tasks", &[], (80, 24));
+    session.wait_for("Water the plants");
+    session.type_in(b"none two three");
+    // Option with Left twice, from Terminal and Ghostty and then from kitty, and with Right.
+    session.type_in(b"\x1bb\x1b[1;3D1");
+    session.wait_for("▏ one 1two three");
+    session.type_in(b"\x1bf2");
+    session.wait_for("▏ one 1two2 three");
+    // Option with Backspace.
+    session.type_in(b"\x1b\x7f");
+    session.wait_for("▏ one  three");
+    // Letters that Option types.
+    session.type_in("å∂é".as_bytes());
+    session.wait_for("▏ one å∂é three");
+    // Command with Left, Right and Backspace, from Ghostty.
+    session.type_in(b"\x01<\x05>");
+    session.wait_for("▏ <one å∂é three>");
+    session.type_in(b"\x1b[D\x15");
+    session.wait_for("▏ > ");
+    session.type_in(b"\x03");
+    assert!(session.end().success());
+    session.is_clean();
+}
+
+/// The terminal of macOS shows many questions instead of answering them, but tells its colors.
+#[test]
+fn light_terminal_of_a_mac() {
+    let mut session = Session::start_with("tasks", &[], (80, 24), true, |c| {
+        c.env("TERM_PROGRAM", "Apple_Terminal")
+            .env("TERM_PROGRAM_VERSION", "466");
+    });
+    session.background = "ffff/ffff/ffff";
+    session.wait_for("Water the plants");
+    let sent = String::from_utf8_lossy(&session.received).into_owned();
+    assert!(!sent.contains("$p") && !sent.contains("\x1bP") && !sent.contains("\x1b[?u"));
+    let (x, y) = session.terminal.find("Book the train").unwrap();
+    let pen = &session.terminal.cell(x, y).pen;
+    let Color::Rgb(color) = pen.fg else {
+        panic!("{pen:?}")
+    };
+    assert!(
+        color.to_be_bytes()[1..].iter().all(|part| *part < 0x60),
+        "{color:06x} on white"
+    );
+    session.type_in(b"q");
     assert!(session.end().success());
     session.is_clean();
 }

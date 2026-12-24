@@ -8,7 +8,7 @@ use mosaic_scene::{Input, Key, NamedKey, Point, PointerAction, PointerKind, Size
 use crate::app::{App, Event, Notice, Options, RequestId, Shell, Target, Waker, Wish, now};
 use crate::caps::Capabilities;
 use crate::color::Depth;
-use crate::input::{Item, Mouse, Parser, Reply, encode};
+use crate::input::{Item, Mouse, Parser, Reply, by_word, encode};
 use crate::modes::{self, Modes};
 use crate::screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 use crate::sys::{self, Terminal, Woken};
@@ -249,12 +249,15 @@ impl<A: App> Runner<A> {
         let size = self.terminal.size();
         let mut capabilities = self.shell.capabilities.clone();
         capabilities.cell = size.cell;
-        if capabilities.can_be_asked {
-            self.has_probes = self.options.full_screen;
+        if capabilities.can_be_asked || capabilities.has_colors {
+            self.has_probes = self.options.full_screen && capabilities.can_be_asked;
             if self.has_probes {
                 self.parser.awaits_positions = 2;
             }
-            self.terminal.write(&modes::questions(self.has_probes))?;
+            self.terminal.write(&match capabilities.can_be_asked {
+                true => modes::questions(self.has_probes),
+                false => [modes::COLORS, b"\x1b[c"].concat(),
+            })?;
             let end = now() + if self.is_far { FAR_ANSWERS } else { ANSWERS };
             loop {
                 let left = end - now();
@@ -323,6 +326,7 @@ impl<A: App> Runner<A> {
             self.screen.set_capabilities(capabilities.clone());
             self.shell.request_frame();
         }
+        self.parser.modern_keys = capabilities.modern_keys;
         self.shell.set_capabilities(capabilities);
         Ok(())
     }
@@ -410,7 +414,9 @@ impl<A: App> Runner<A> {
         if woken.suspend {
             self.suspend()?;
         } else if woken.resumed {
-            // It was stopped without a chance to clean up, and something else used the terminal.
+            // It was stopped without a chance to clean up, and something else used the terminal. What the terminal keeps for the end must
+            // not be there twice.
+            self.terminal.write(&self.cleanup(false))?;
             self.enter()?;
             self.screen.forget();
         }
@@ -494,7 +500,10 @@ impl<A: App> Runner<A> {
             // Text of an input method, not a key.
             false
         } else {
+            let by_word = by_word(&key);
+            // Only if the program has nothing else for Alt.
             self.send(Input::Key { time, key })
+                || by_word.is_some_and(|key| self.send(Input::Key { time, key }))
         };
         if is_second || !was_used && shortcut == Some('c') {
             self.app.event(&mut self.shell, Event::CloseRequested);
@@ -697,7 +706,7 @@ impl<A: App> Runner<A> {
         self.shell.request_frame();
         self.app.notice(&mut self.shell, Notice::Resumed);
         // Its colors as well.
-        if self.shell.capabilities.can_be_asked {
+        if self.shell.capabilities.can_be_asked || self.shell.capabilities.has_colors {
             self.output.extend_from_slice(modes::COLORS);
         }
         Ok(())

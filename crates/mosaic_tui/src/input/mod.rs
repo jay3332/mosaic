@@ -12,6 +12,7 @@ mod reply;
 use mosaic_scene::{Key, NamedKey};
 
 pub(crate) use base64::{decode, encode};
+pub(crate) use keys::by_word;
 pub use mouse::Mouse;
 pub use reply::Reply;
 
@@ -56,6 +57,8 @@ pub struct Parser {
     searched: usize,
     /// The Backspace key sends Ctrl+H, as on some old terminals, and Ctrl with it sends the other one.
     pub(crate) swaps_erase: bool,
+    /// Keys come in the protocol of Kitty. Control characters are then no keys, but what the terminal has for others.
+    pub(crate) modern_keys: bool,
     /// Positions of the cursor that were asked for. They look the same as F3 with Shift.
     pub(crate) awaits_positions: u32,
 }
@@ -292,6 +295,11 @@ impl Parser {
     }
 
     fn control(&self, b: u8) -> Key {
+        if self.modern_keys
+            && let Some(key) = keys::for_command(b)
+        {
+            return key;
+        }
         keys::control(match b {
             0x08 if self.swaps_erase => 0x7f,
             0x7f if self.swaps_erase => 0x08,

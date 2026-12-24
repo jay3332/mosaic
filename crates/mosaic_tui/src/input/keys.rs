@@ -81,6 +81,51 @@ pub(super) fn control(b: u8) -> Key {
     }
 }
 
+/// What Ghostty sends for Command with Left, Right and Backspace, since that is what shells know.
+pub(super) fn for_command(b: u8) -> Option<Key> {
+    Some(match b {
+        1 => named(NamedKey::Home),
+        5 => named(NamedKey::End),
+        // All before the caret, as `mosaic_scene` knows it.
+        0x15 => Key {
+            modifiers: Modifiers {
+                shift: true,
+                ..CONTROL
+            },
+            command: true,
+            ..named(NamedKey::Backspace)
+        },
+        _ => return None,
+    })
+}
+
+/// On a Mac, Option moves by words where Control does it elsewhere, which there changes the desktop. Terminals send Alt with the arrow, or
+/// what shells know: `ESC b`, `ESC f` and `ESC d`.
+pub(crate) fn by_word(key: &Key) -> Option<Key> {
+    let held = key.modifiers;
+    if !held.alt || held.control || held.meta {
+        return None;
+    }
+    let name = match (key.named, &*key.text) {
+        (name @ (NamedKey::Left | NamedKey::Right | NamedKey::Backspace | NamedKey::Delete), _) => {
+            name
+        }
+        (NamedKey::Character, "b") => NamedKey::Left,
+        (NamedKey::Character, "f") => NamedKey::Right,
+        (NamedKey::Character, "d") => NamedKey::Delete,
+        _ => return None,
+    };
+    Some(Key {
+        modifiers: Modifiers {
+            shift: held.shift,
+            ..CONTROL
+        },
+        command: true,
+        repeated: key.repeated,
+        ..named(name)
+    })
+}
+
 fn modifiers(number: u32) -> Modifiers {
     let bits = number.saturating_sub(1);
     Modifiers {
