@@ -1,13 +1,14 @@
 //! Turns what the solver found into something that can be run, and makes it as simple as possible.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use mosaic_ir::{Code, CompId, Ty};
 use mosaic_solver::{Model, Rational, Term};
 
 use super::samples::{UsedFont, strings_for, widths_of};
 use super::{Case, Prover, slack_to_refute};
-use crate::answer::{Input, Refutation, Shown};
+use crate::answer::{Fact, Input, Part, Refutation, Shown};
 use crate::boxes::{Metric, NodeId};
 use crate::exec::{Leaf, Leaves, Machine, optional_name};
 use crate::replay::{Example, Replay};
@@ -220,7 +221,7 @@ impl<'p> Prover<'p> {
                 });
             }
         }
-        let plain = self.decisive_plain(comp, givens, statement, &replay);
+        let plain = self.decisive_plain(comp, givens, statement, &mut replay);
         inputs.extend(replay.inputs(&plain));
         for (text, font, visible) in decisive {
             let id = (text, font, visible);
@@ -273,15 +274,24 @@ impl<'p> Prover<'p> {
         comp: CompId,
         givens: &[Code],
         statement: &Code,
-        replay: &Replay<'p>,
+        replay: &mut Replay<'p>,
     ) -> Vec<String> {
         let mut plain = replay.plain();
         plain.truncate(MOST_PLAIN);
+        let slack = slack_to_refute();
+        let wrong = subjects(&replay.explain(statement, &slack));
         plain.retain(|(path, other)| {
             let mut example = replay.example.clone();
             example.leaves.insert(path.clone(), other.clone());
-            let changed = self.runs(comp, givens, example);
-            changed.is_ok_and(|mut run| run.holds(statement, &slack_to_refute(), false) == Ok(true))
+            let Ok(mut changed) = self.runs(comp, givens, example) else {
+                return false;
+            };
+            match changed.holds(statement, &slack, false) {
+                Ok(true) => true,
+                // Something else is wrong then.
+                Ok(false) => subjects(&changed.explain(statement, &slack)) != wrong,
+                Err(_) => false,
+            }
         });
         plain.into_iter().map(|(path, _)| path).collect()
     }
@@ -371,6 +381,15 @@ impl<'p> Prover<'p> {
             }
         }
     }
+}
+
+/// The views that something is wrong with.
+fn subjects(parts: &[Part]) -> Vec<Rc<str>> {
+    let views = parts.iter().filter_map(|part| match &part.fact {
+        Fact::Named(_, Shown::View(view)) | Fact::SticksOut(view, ..) => Some(view.clone()),
+        _ => None,
+    });
+    views.collect()
 }
 
 /// Whether a value isn't as small as possible.

@@ -608,10 +608,9 @@ impl<'p> Gen<'p> {
 
     /// The implementation of a service in the scope of the code.
     pub(super) fn service_of(&mut self, id: ServiceId) -> js::Expr {
-        let service = &self.program.services[id];
         let owner = self.owner();
         let mut args = vec![owner, js::Expr::Str(self.service_name(id).text)];
-        if let Some(default) = service.default {
+        if let Some(default) = self.defaults[id] {
             args.push(self.service_maker(default).into());
         }
         self.call("service", args, self.at)
@@ -626,7 +625,7 @@ impl<'p> Gen<'p> {
     ) -> js::Expr {
         let service = &self.program.services[id];
         if self.tasks.is_direct(id) {
-            let default = service.default.expect("those have one");
+            let default = self.defaults[id].expect("those have one");
             let of = self.program.comps[default].implements.as_ref();
             let func = of.expect("it implements the service").methods[method as usize];
             let parts = self.arguments(func, args);

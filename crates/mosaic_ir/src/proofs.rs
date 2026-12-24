@@ -41,6 +41,7 @@ mod cond;
 mod eval;
 mod facts;
 mod join;
+mod known;
 mod record;
 mod scan;
 mod steps;
@@ -104,6 +105,8 @@ impl<'p> Proofs<'p> {
     /// a function of the library that checks something, such as `list.at` (`xs[i]`), `list.remove`, `float.fixed`.
     /// What its operands do is another question, and so is what the code of a cell does when it is read here. False for calls of
     /// everything else that can stop. True for operations that never stop, and for code that [never runs](Self::runs).
+    /// For `/` and `%`, this includes that the divisor isn't 0, which its [range](Self::range) can't always say. The least number of a type
+    /// `% -1` is 0 in the language and doesn't stop.
     pub fn is_safe(&self, e: &Expr) -> bool {
         let is_integer = |e: &Expr| self.of_type(e.ty).is_some();
         let is_checked = match &e.kind {

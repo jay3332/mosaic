@@ -73,7 +73,7 @@ pub(crate) trait Backend {
     fn request_frame(&mut self, window: WindowId);
     fn raw_window(&self, window: WindowId) -> Option<RawWindow>;
     fn set_presentation(&mut self, window: WindowId, presentation: Presentation) {
-        // Phones and Macs decide this when the window opens.
+        // Android decides this when the window opens.
         let _ = (window, presentation);
     }
     fn wake_at(&mut self, time: Option<f64>);
@@ -196,7 +196,7 @@ impl Shell {
     }
 
     /// Changes how the window's pixels get onto the screen, beginning with the next frame, which this asks for. For programs that find out that
-    /// their GPU library doesn't work here. The library must have let go of the window. Linux, BSD and Windows only; a transparent window without
+    /// their GPU library doesn't work here. The library must have let go of the window. Does nothing on Android; a transparent window without
     /// decorations on Windows doesn't become transparent again.
     pub fn set_presentation(&mut self, window: WindowId, presentation: Presentation) {
         self.backend.set_presentation(window, presentation);

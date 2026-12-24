@@ -121,7 +121,6 @@ impl<'p> Turns<'p> {
             let mut log = self.follow.0.borrow_mut();
             log.prefix = format!("~{number}");
             log.acts.clear();
-            log.set_before = 0;
             log.others.clear();
             log.reloads.clear();
             log.inputs.clear();
@@ -144,9 +143,6 @@ impl<'p> Turns<'p> {
             let stops = issues.iter().filter(|i| matches!(i.kind, IssueKind::Stop(_)));
             self.given = !Formula::or(stops.map(|issue| issue.when.clone()));
             f(self);
-            if matches!(cause, Cause::GoOn(_)) {
-                due.touched = self.log().set_before;
-            }
             self.settle(&mut due);
         }
         let m = self.m();
@@ -192,24 +188,21 @@ impl<'p> Turns<'p> {
         self.turn(Cause::Start, span, Formula::TRUE, |t| {
             let scope = t.case.scope.clone();
             let comp = t.component();
-            let mut loads = Vec::new();
-            for (id, cell) in comp.cells.iter_enumerated() {
+            // They are loading before the first of them is started.
+            let (loads, others): (Vec<_>, Vec<_>) = comp
+                .cells
+                .iter_enumerated()
+                .partition(|(_, cell)| matches!(cell.kind, CellKind::Async { .. }));
+            for (id, cell) in loads.into_iter().chain(others) {
                 let value = match &cell.kind {
                     CellKind::State(code) => t.m().code(code, Some(&scope)),
-                    CellKind::Async { .. } => {
-                        loads.push(id);
-                        Value::case(0, Vec::new())
-                    }
+                    CellKind::Async { .. } => Value::case(0, Vec::new()),
                     CellKind::LastValue(_) => Value::none(),
                     _ => continue,
                 };
                 t.m().set_cell(&scope, id, value);
             }
-            let mut due = t.due();
-            for id in loads {
-                t.run(RootCode::Load(id), Some(&scope), Vec::new());
-            }
-            t.settle(&mut due);
+            t.first();
         });
     }
 

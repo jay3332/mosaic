@@ -149,7 +149,7 @@ impl<'p> Fun<'_, 'p> {
             return;
         }
         let is_one_place = plain || !old.fx.is_active() && old.is_place;
-        if is_one_place && plain && old.fx != Fx::NONE {
+        if is_one_place && plain && !old.is_fixed() {
             // The place is a variable or a field: the same text twice.
             let (to, way) = self.follow(&target, true);
             let result = if is_bytes { self.operate(op, &old, place.ty, &right, e, &whole) } else { self.int_op(op, int, &old, &right, e, &whole, is_safe) };

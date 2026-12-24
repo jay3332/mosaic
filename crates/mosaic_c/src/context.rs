@@ -12,6 +12,7 @@ use crate::analysis::Analysis;
 use crate::code::value::Fx;
 use crate::code::{closure, function};
 use crate::names::{self, Names};
+use crate::services::Services;
 use crate::target::Target;
 use crate::types::layout::{Layouts, Repr};
 
@@ -81,6 +82,8 @@ pub struct Cx<'p> {
     pub effects: Effects,
     /// Who calls whom, and who takes what over.
     pub analysis: Analysis,
+    /// Services that are only functions.
+    pub services: Services,
     /// Calls of foreign and library functions, for those that are used as values.
     pub wrappers: HashMap<FuncId, Code>,
     /// What calling a value of each function type can do.
@@ -107,15 +110,21 @@ impl<'p> Cx<'p> {
         let calls = Calls::of(program);
         let proofs = Proofs::of(program);
         let effects = effects::analyze(program);
-        let analysis = Analysis::of(program, &calls, &proofs, &layouts, &options.exports);
+        let services = Services::of(program);
+        let analysis = Analysis::of(program, &calls, &proofs, &layouts, &services, &options.exports);
         let wrappers = function::wrappers(program, &analysis);
         let values_fx = HashMap::new();
-        let mut cx = Self { program, sources, options, layouts, funcs, globals, calls, proofs, effects, analysis, wrappers, values_fx, lane_names: HashSet::new() };
+        let mut cx = Self { program, sources, options, layouts, funcs, globals, calls, proofs, effects, analysis, services, wrappers, values_fx, lane_names: HashSet::new() };
         cx.values_fx = closure::values_fx(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {
             cx.lane_names = program.funcs.iter_enumerated().filter(|(id, _)| cx.has_lanes(*id)).map(|(id, _)| cx.funcs[id].clone()).collect();
         }
         cx
+    }
+
+    /// Whether a function gets the instance of the component or service that it belongs to.
+    pub fn has_instance(&self, func: FuncId) -> bool {
+        self.services.has_instance(&self.program.funcs[func])
     }
 
     /// `MOS_AT(3, 14)`: a place in the source for messages.

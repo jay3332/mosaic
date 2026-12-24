@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-# Only for `tests/programs.rs`, `tests/kernels.rs` and `tests/checkout.rs`, which compile the examples and the library with the checker: `cargo test --features check`.
+# Only for `tests/programs.rs`, `tests/kernels.rs`, `tests/checkout.rs` and `tests/library.rs`, which compile the examples and the library with the checker: `cargo test --features check`.
 check = ["dep:mosaic_check"]
 
 [dependencies]
@@ -35,6 +35,10 @@ required-features = ["check"]
 
 [[test]]
 name = "checkout"
+required-features = ["check"]
+
+[[test]]
+name = "library"
 required-features = ["check"]
 
 [lints]
