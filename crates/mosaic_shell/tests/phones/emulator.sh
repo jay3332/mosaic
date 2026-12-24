@@ -20,6 +20,8 @@ for _ in 1 2 3; do
 done
 echo no | avdmanager create avd --name "phone$api" --package "$image" --device pixel_5 --force
 { echo "hw.keyboard=yes"; echo "hw.ramSize=3072"; echo "disk.dataPartition.size=4G"; } >> "$ANDROID_AVD_HOME/phone$api.avd/config.ini"
+# As good phones have it, where programs can be told of it.
+[ "$api" -lt 30 ] || echo "hw.lcd.vsync=120" >> "$ANDROID_AVD_HOME/phone$api.avd/config.ini"
 nohup emulator -avd "phone$api" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$log" 2>&1 &
 emulator=$!
 end=$((SECONDS + 420))

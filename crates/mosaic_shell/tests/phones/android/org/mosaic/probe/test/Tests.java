@@ -289,9 +289,9 @@ public final class Tests extends Instrumentation {
         throw new AssertionError(what + ": " + difference[0]);
     }
 
-    /** The graphics of the emulator with Android 7 are off by two here and there. With Android 15 every pixel is right. */
+    /** The graphics of the emulator with Android 7 mix up to a sixteenth of a neighbor into each pixel. With Android 15 every pixel is right. */
     private static boolean far(int is, int wanted) {
-        int most = Build.VERSION.SDK_INT < 26 ? 2 : 0;
+        int most = Build.VERSION.SDK_INT < 26 ? (200 - 120) / 16 : 0;
         for (int shift = 0; shift < 32; shift += 8) {
             if (Math.abs((is >> shift & 0xff) - (wanted >> shift & 0xff)) > most) {
                 return true;
@@ -757,10 +757,15 @@ public final class Tests extends Instrumentation {
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
         waitFor("notice Suspended");
         // The system does this when it needs the memory. At first the program still counts as one that is being used.
-        until("the process is gone", () -> {
-            shell("am kill " + PROBE);
-            return !pid.equals(shell("pidof " + PROBE));
-        });
+        try {
+            until("the process is gone", () -> {
+                shell("am kill --user 0 " + PROBE);
+                return !pid.equals(shell("pidof " + PROBE));
+            });
+        } catch (AssertionError e) {
+            say(shell("dumpsys activity processes " + PROBE));
+            throw e;
+        }
         front();
         waitFor("start Appearance");
         waitFor("frame 1 ");
@@ -841,6 +846,21 @@ public final class Tests extends Instrumentation {
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
         waitFor("notice Dialog", "[]");
         waitFor("Focus(true)");
+        // Now with an answer.
+        key(KeyEvent.KEYCODE_O, CONTROL);
+        waitFor("dialog RequestId");
+        waitFor("Focus(false)");
+        tapOn("Show roots");
+        SystemClock.sleep(1000);
+        tapOn("Downloads");
+        until("a file is chosen", () -> {
+            if (anywhere("mosaic.png") != null) {
+                tapOn("mosaic.png");
+            }
+            SystemClock.sleep(1500);
+            return last("notice Dialog").contains("mosaic.png");
+        });
+        waitFor("Focus(true)");
         key(KeyEvent.KEYCODE_S, CONTROL);
         waitFor("dialog RequestId");
         waitFor("Focus(false)");
@@ -854,11 +874,15 @@ public final class Tests extends Instrumentation {
             tapOn("Show roots");
             SystemClock.sleep(1000);
             tapOn("Downloads");
-            SystemClock.sleep(1000);
-            picture("folder");
         }
-        tapOn("Save");
-        waitFor("notice Dialog", "probe.png");
+        // It doesn't take it while the list of places still goes away.
+        until("it is saved", () -> {
+            if (anywhere("Save") != null) {
+                tapOn("Save");
+            }
+            SystemClock.sleep(1500);
+            return last("notice Dialog").contains("probe.png");
+        });
         waitFor("Focus(true)");
         shows("after the dialogs");
     }

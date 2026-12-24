@@ -196,6 +196,8 @@ final class Tests: XCTestCase {
             (key.exists ? key : app.keyboards.keys[letter.uppercased()]).tap()
         }
         picture("typed")
+        // The system would like to highlight the word that it may correct, but doesn't know where it is.
+        if let difference = difference() { XCTFail("while typing: \(difference)") }
         app.keyboards.keys["space"].tap()
         until("the text is there") { lines().contains { $0.lowercased().hasPrefix("text \"hello ") } }
         app.keyboards.keys["delete"].tap()

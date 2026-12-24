@@ -78,6 +78,19 @@ def empty():
     return program
 
 
+def bare():
+    """A window made with nothing but the system, where there is one way to do that."""
+    here = pathlib.Path(__file__).resolve().parent
+    program = target / f"window{suffix}"
+    if sys.platform == "darwin":
+        command = ["clang", "-Os", "-fobjc-arc", here / "window.m", "-framework", "Cocoa"]
+    elif os.name == "nt":
+        command = ["clang", "-Os", here / "window.c", "-luser32", "-lgdi32"]
+    else:
+        return None
+    return program if subprocess.run([*command, "-o", program]).returncode == 0 else None
+
+
 def used(child):
     """Processor time in ms, wake-ups if known, memory now and at most in MB."""
     if os.name == "nt":
@@ -129,6 +142,8 @@ def main():
         subprocess.run([nothing], check=True)
         times.append((time.perf_counter() - start) * 1000)
     print(f"empty program: start to end {statistics.median(times):.1f} ms")
+    if window := bare():
+        measure("only the system", window)
     without = build("--no-default-features", "--features", "x11,wayland")
     measure("without accessibility", without)
     program = build()
