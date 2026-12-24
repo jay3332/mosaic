@@ -45,6 +45,7 @@ dependencies, and every format can be left out.
 - **SVG**: shapes, paths, groups, transforms, `use`, nested `svg`, strokes with all joins, caps and dashes, linear and
   radial gradients, opacity, `clipPath`, `mask`, and style sheets with simple selectors. Left out: text, filters,
   patterns, markers, pictures inside, `foreignObject`, scripts, animation. What is left out is not drawn, the rest is.
+  `left_out` says whether there was text, a picture, a `foreignObject` or a `use` without its target.
 
 ## Sizes
 
