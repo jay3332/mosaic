@@ -343,7 +343,7 @@ impl<'a> Body<'a, '_> {
         let unused = 32 - ty.bits();
         let text = match ty {
             _ if unused == 0 => return value,
-            _ if ty.signed() => format!("(({} << {unused}u) >> {unused}u)", value.text),
+            _ if ty.signed() => format!("(int(uint({}) << {unused}u) >> {unused}u)", value.text),
             _ => format!("({} & {})", value.text, ty.range().1),
         };
         Val { text, ..value }

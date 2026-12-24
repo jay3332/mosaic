@@ -27,7 +27,7 @@ pub enum Language {
     /// The language of Direct3D, shader model 5.0 and later. Compile it with `/Gis`, because otherwise the compiler may change what
     /// floating-point arithmetic gives.
     Hlsl,
-    /// C++ for cards from NVIDIA.
+    /// C++ for cards from NVIDIA. Compile it with `-fmad=false`, because otherwise `a * b + c` is rounded once and not twice.
     Cuda,
 }
 
@@ -97,6 +97,8 @@ impl Language {
         match self {
             // The device decides about the rest of the arithmetic, but this is part of what a function means.
             Self::Metal => "#pragma clang fp contract(off)\n",
+            // Only some systems have it. It may be there more than once.
+            Self::Cuda => "typedef unsigned int uint;\n",
             _ => "",
         }
     }
