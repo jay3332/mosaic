@@ -10,7 +10,7 @@ use mosaic_base::{Diagnostic, FileId, Severity};
 
 use super::edit::{nowhere, remove, set, short};
 use super::graph::{
-    MOST_AT_ONCE, Packages, Resolver, Sources, canonical, find_package, read_remote,
+    Here, MOST_AT_ONCE, Packages, Resolver, Sources, canonical, find_package, read_remote,
 };
 use super::manifest::{Dependency, Manifest, Source, is_address, read_manifest};
 use super::names::is_module_name;
@@ -61,6 +61,10 @@ pub struct Change {
 pub enum NotChanged {
     /// Mistakes in `mosaic.toml`, or in what it would have become.
     Mistakes(Vec<Diagnostic>),
+    /// The dependency needs another name, for the reason in this sentence without a point.
+    Name(String),
+    /// What was asked for makes no sense, as a sentence without a point: something isn't there.
+    Asked(String),
     /// Something else, as a sentence without a point.
     Because(String),
 }
@@ -120,16 +124,18 @@ impl Resolver {
         if let Some(name) = name
             && !is_module_name(name)
         {
-            return Err(format!("imports can't use the name `{name}`").into());
+            let message = format!("imports can't use the name `{name}`");
+            return Err(NotChanged::Name(message));
         }
         let (own_name, source, written) = match place {
             Place::Folder(path) => {
                 let shown = path.to_string_lossy();
-                let target = find_package(path, &shown)?;
+                let target = find_package(path, &shown).map_err(NotChanged::Asked)?;
                 let manifest = read_remote(&target).map_err(|why| cant_be_used(&shown, &why))?;
                 let folder = canonical(folder).map_err(|error| error.to_string())?;
                 if folder == target {
-                    return Err("a package can't depend on itself".to_owned().into());
+                    let message = "a package can't depend on itself".to_owned();
+                    return Err(NotChanged::Asked(message));
                 }
                 let path = relative(&folder, &target).ok_or_else(|| {
                     format!("`{shown}` is on another drive, and the path of a dependency is relative to the package")
@@ -154,7 +160,7 @@ impl Resolver {
                     } else {
                         format!("it has no version {start}, but {}", last.join(", "))
                     };
-                    return Err(cant(&why).into());
+                    return Err(NotChanged::Asked(cant(&why)));
                 };
                 let files = self.store.get(url, &[(version, None)]).remove(0);
                 let files = files.map_err(|why| cant(&why))?;
@@ -203,7 +209,8 @@ impl Resolver {
             for name in names {
                 let dependency = find(manifest, name)?;
                 let Source::Git { url, version, .. } = &dependency.source else {
-                    return Err(format!("`{name}` is a folder, which has no versions").into());
+                    let message = format!("`{name}` is a folder, which has no versions");
+                    return Err(NotChanged::Asked(message));
                 };
                 wanted.push((&*dependency.name, url, *version));
             }
@@ -272,7 +279,7 @@ impl Resolver {
         for _ in 0..MOST_TRIES {
             let (old, errors) = read_manifest(FileId(0), &text);
             if !errors.is_empty() {
-                let file = sources.add(&place, "mosaic.toml", &text);
+                let file = sources.add(&place, &Here::now().show(&place), &text);
                 return Err(NotChanged::Mistakes(read_manifest(file, &text).1));
             }
             let (new_text, touched) = edit(&text, &old)?;
@@ -410,12 +417,12 @@ fn name(
         let message = format!(
             "the package is called `{own}`, which imports can't use, so it needs another name"
         );
-        return Err(message.into());
+        return Err(NotChanged::Name(message));
     }
     if find(manifest, name).is_ok() {
         let message =
             format!("there is another dependency `{name}`, so this one needs another name");
-        return Err(message.into());
+        return Err(NotChanged::Name(message));
     }
     Ok(name.to_owned())
 }
@@ -429,7 +436,7 @@ fn find<'m>(manifest: &'m Manifest, name: &str) -> Result<&'m Dependency, NotCha
         if let Some(better) = mosaic_base::diagnostic::closest(name, names) {
             message += &format!(", but `{better}`");
         }
-        message.into()
+        NotChanged::Asked(message)
     })
 }
 

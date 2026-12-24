@@ -1,20 +1,29 @@
-//! Letters with accents as a letter and its accents, which disk images want in names, and with which a name becomes one for a command.
+//! Letters with accents as a letter and its accents.
+//!
+//! Unicode writes `é` as one character or as two, and on macOS these are the same name of a file.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
-/// Made by `tools/decompose.py` from the Unicode Character Database, whose license is in `LICENSE-UNICODE`.
-const TABLE: &str = include_str!("decompose.txt");
+type Table = HashMap<char, &'static str>;
 
-type Table = BTreeMap<char, &'static str>;
+/// Made by `tools/decompose.py` from the Unicode Character Database, whose license is in `decompose/LICENSE-UNICODE`.
+static TABLE: LazyLock<Table> = LazyLock::new(|| {
+    let lines = include_str!("decompose/table.txt").lines();
+    let lines = lines.filter_map(|line| line.split_once(' '));
+    lines
+        .filter_map(|(c, parts)| Some((number(c)?, parts)))
+        .collect()
+});
 
 fn number(text: &str) -> Option<char> {
     u32::from_str_radix(text, 16).ok().and_then(char::from_u32)
 }
 
-fn push(c: char, table: &Table, out: &mut String) {
-    if let Some(parts) = table.get(&c) {
+fn push(c: char, out: &mut String) {
+    if let Some(parts) = TABLE.get(&c) {
         let parts = parts.split(' ').filter_map(number);
-        parts.for_each(|c| push(c, table, out));
+        parts.for_each(|c| push(c, out));
     } else if ('가'..='힣').contains(&c) {
         // Korean syllables consist of two or three letters, by a rule.
         let i = u32::from(c) - 0xac00;
@@ -26,15 +35,14 @@ fn push(c: char, table: &Table, out: &mut String) {
     }
 }
 
-pub(crate) fn decompose(text: &str) -> String {
+/// A text in which letters with accents are a letter and its accents, and Korean syllables their letters. What the file
+/// systems of Apple leave as it is stays: signs such as `≠`, and other forms of Chinese characters.
+pub fn decompose(text: &str) -> String {
     if text.is_ascii() {
         return text.to_owned();
     }
-    let lines = TABLE.lines().filter_map(|l| l.split_once(' '));
-    let table = lines.filter_map(|(c, parts)| Some((number(c)?, parts)));
-    let table = table.collect();
     let mut out = String::new();
-    text.chars().for_each(|c| push(c, &table, &mut out));
+    text.chars().for_each(|c| push(c, &mut out));
     out
 }
 

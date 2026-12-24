@@ -7,9 +7,11 @@ on:
     paths-ignore: [crates/mosaic_shell/**, .github/workflows/shell.yml, docs/work/**]
   pull_request:
 
+# A run of the shared branch or of `main` goes on to its end, and then the newest commit is next: `main` only moves to
+# commits that were tested on all systems.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/local/') }}
 
 permissions:
   contents: read

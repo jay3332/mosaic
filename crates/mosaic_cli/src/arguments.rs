@@ -117,7 +117,6 @@ pub const COMMON: &[Opt] = &[
 
 /// Words that other programs use for a command.
 const OTHER_NAMES: &[(&str, &str)] = &[
-    ("add", "docs"),
     ("completion", "completions"),
     ("create", "new"),
     ("doc", "docs"),
@@ -127,11 +126,16 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("icon", "icons"),
     ("info", "doctor"),
     ("init", "new"),
+    ("install", "add"),
     ("lint", "check"),
     ("ls", "outline"),
+    ("outdated", "update"),
+    ("rm", "remove"),
     ("search", "docs"),
     ("symbols", "outline"),
     ("typecheck", "check"),
+    ("uninstall", "remove"),
+    ("upgrade", "update"),
     ("verify", "check"),
 ];
 
@@ -357,10 +361,15 @@ impl Call {
         self.arguments.iter().map(PathBuf::from).collect()
     }
 
+    /// All arguments as text.
+    pub fn names(&self) -> Vec<String> {
+        let words = self.arguments.iter().map(|word| word.to_string_lossy());
+        words.map(std::borrow::Cow::into_owned).collect()
+    }
+
     /// All arguments as one text with spaces between them.
     pub fn words(&self) -> String {
-        let words = self.arguments.iter().map(|word| word.to_string_lossy());
-        words.collect::<Vec<_>>().join(" ")
+        self.names().join(" ")
     }
 }
 
