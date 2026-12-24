@@ -6,13 +6,21 @@ kernel add_light(a: uint8, b: uint8) -> uint8 {
   verify exhaustive
 }
 
-/// How much of the way from `a` to `b`, as in fading one picture into another. `t` goes from 0 to 256.
-kernel fade(a: uint8, b: uint8, t: int) -> uint8 {
+/// A share of 256.
+type Weight = int where self >= 0 && self <= 256
+
+/// How much of the way from `a` to `b`, as in fading one picture into another.
+kernel fade(a: uint8, b: uint8, t: Weight) -> uint8 {
   reference {
     let sum = int(a) * (256 - t) + int(b) * t
     return uint8.clamped((sum + 128) >> 8)
   }
   impl portable = uint8.clamped((int(a) * 256 + (int(b) - int(a)) * t + 128) >> 8)
+  impl simd {
+    let from = a.to_int()
+    let change = b.to_int().wrapping_sub(from).wrapping_mul(t)
+    return from.shift_left(8).wrapping_add(change).wrapping_add(.all(128)).shift_right(8).to_uint8_clamped()
+  }
   verify exhaustive
   keep if self.speedup >= 1.05x
 }
@@ -20,4 +28,8 @@ kernel fade(a: uint8, b: uint8, t: int) -> uint8 {
 test "fading ends where it should" {
   expect fade(10, 250, 0) == 10
   expect fade(10, 250, 256) == 250
+}
+
+test "fading many at once" {
+  expect fade.over([0, 100, 255], [255, 200, 0], 128) == [128, 150, 128]
 }

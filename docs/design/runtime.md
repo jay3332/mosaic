@@ -31,7 +31,7 @@ as far as the program is concerned; the scene shows an `exit` transition from wh
 | `SelfWidth`, `SelfHeight` | size last given to the root node; 0 before the first layout |
 | `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction` |
 
-"Differs" is structural inequality for equatable types. Values that contain functions or views always differ.
+"Differs" is structural inequality for equatable types, except that NaN is the same as itself, 0.0 and -0.0 differ, and the order of maps and sets counts. Values that contain functions or views always differ.
 
 ## 3 Turns
 

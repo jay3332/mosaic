@@ -103,8 +103,10 @@ arithmetic. Everything else (`44px + 2`) is an error.
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
 `never → T`; and the style conversions `px | Ratio | fr → Extent`, `px → Insets`, `px → Corners`, `Color → Paint`,
 `Color → Border` (1px), `bool → Tristate`, `bool → fr` (`fill: true`), `string → Label`, `string → View` (a `Text`), component call → `View`.
-Everything lossy is a named call: `x.round()`, `x.floor()`, `x.ceil()`, `x.truncate()` return `int` and stop on
-overflow; `int.from(x)` returns `int?`.
+Also `int` and `List<Extent>` → `Tracks` (`columns: 3`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
+Literals take the type that is expected, or that of the other side: `const half: float = 1 / 2` is 0.5.
+Calling a type converts without loss: `float(n)`, `int64(n)`, `px(x)`. Everything lossy has its own name: `x.round()`, `x.floor()`, `x.ceil()`, `x.truncate()` return `int` and stop on
+overflow; every integer type has `I.from(x)`, which returns `I?`.
 
 **Structs**
 
@@ -126,7 +128,7 @@ struct Track {
 Fields on one line are separated by commas: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
 idiomatic. `track.with(title: "Outro")` returns a changed copy. In a method, fields and other methods can be used without `self.`.
 `computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
-(or a path into one); it means "compute the new value and store it back", so other copies are unaffected. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
+(or a path into one); it means "compute the new value and store it back", so other copies are unaffected. Arguments are evaluated first, then the current value is taken. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
 
 **Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`.
 Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums whose cases have no payload also have
@@ -136,13 +138,13 @@ Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums wh
 Type arguments are inferred, or written `parse<int>("4")`: `<` directly after a name begins them when what follows reads as types, `>` and `(` or a children block. Generic code is specialized per type.
 
 **Traits** declare methods; `extend Track: Describable { … }` implements one, and `extend Track { … }` adds methods.
-Implementing a trait requires owning the trait or the type (package level). Built-in traits, implemented automatically when every
+Implementing a trait requires owning the trait or the type (package level). Functions added to a type of another package are visible only in the package that adds them. Built-in traits, implemented automatically when every
 part qualifies: `Equatable` (`==`), `Hashable` (map keys), `Codable` (`json`). `Comparable` is automatic for numbers, dimensions,
 strings, chars and tuples and otherwise implemented with `func compare(other: Self) -> Order`. `Describable` lets a value appear in
 string interpolation; numbers, dimensions, strings, chars and bools have it built in.
 
 **Refinement types.** `type Percent = int where self >= 0 && self <= 100`. A value flows into `Percent` only when the
-compiler proves the condition from what it knows at that point (constants, ranges, enclosing conditions, refinement types of the inputs).
+compiler proves the condition from what it knows at that point (constants, ranges, enclosing conditions, refinement types of the inputs), by linear arithmetic, so that the answer never depends on how clever a version of the compiler is.
 Otherwise it is an error whose fix suggests `Percent.from(x)` (gives `Percent?`) or `clamp`. At foreign boundaries the
 check runs at run time.
 
@@ -172,6 +174,7 @@ Precedence, loosest first. All binary operators are left-associative except comp
 - `a ?? b` gives `b` when `a` is `none`. `a?.b` gives `none` when `a` is. Postfix `e?` returns early from the enclosing function with the
   `none` or `.error(…)`. If the function's error type is an enum with exactly one case holding the inner error type, `?` wraps it.
   A `?` at the end of what `await` waits for applies to the result: `await f()?` is `(await f())?`.
+- `a + b` joins two strings, and `text += part` appends. Other types go into a string by interpolation only.
 - `x is .failed` and `x is .failed(_)` test a pattern. `x in list`, `x in 1..5` test membership.
 - `if let track = selected { … }` runs when an optional has a value; `if let .failed(e) = load { … }` matches a pattern. Conditions
   can be joined: `if let a = x, a > 3 { … }`.
@@ -189,12 +192,13 @@ func label(load: Load<int, HttpError>) -> string = match load {
 
   Patterns: literals, ranges, `_`, `none`, enum cases (with or without the dot), names (which bind), tuples, and `a | b`. A bare name that matches a
   case of the expected enum is that case. At the top level of an enum match, a bare name that is not a case is an error, so a misspelled case can't become a catch-all.
-  A guard is never a lambda, so its `=>` starts the arm. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
+  A guard is never a lambda, so its `=>` starts the arm. In a `match` on an optional, `case x` binds the value inside. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
-  has a view block as its body. Lambdas capture values, never `var` slots.
+  has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later), and they can't assign it.
+  A function value of a type that gives nothing (`() -> void`) or is `async` counts as an effect when called; one that gives a value must be pure (`effect.hidden`).
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
-- `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `map[key]` gives `V?`.
+- `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing.
 - `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic.
 
 ## 5 Statements and functions
@@ -214,13 +218,13 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 
 - `let` binds, `var` makes a slot. A type is optional when there is an initializer. `let (a, b) = pair` destructures.
   `let user = session.user else { return }` leaves early when an optional is `none`.
-- Assignment targets are slots and paths into them: `x = 1`, `items[0].done = true`, `+= -= *= /= %=`.
+- Assignment targets are slots and paths into them: `x = 1`, `items[0].done = true`, `+= -= *= /= %=`. Indexes are evaluated once, from left to right, then the right side; the rest of the slot keeps what that changed.
 - `for x in xs { … }` over lists, sets, ranges, strings (chars) and maps (`for (k, v) in m`); `xs.enumerated()` gives `(index, item)`.
-- `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, last first).
+- `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, after the result is computed, last first; it can't contain `return`, `?` or `await`).
 - A function body is `= expression` or a block. A block needs `return` to give a value; the compiler offers a fix when it is missing.
-- Parameters may have defaults. Arguments are positional or `name: value`; positional ones come first.
+- Parameters may have defaults, which can use names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
 - Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
-  Views, `computed`, `spec`, theme and default-value expressions may only call pure code.
+  Views, `computed`, `spec`, theme and default-value expressions may only call pure code. The first value of a `state` may also ask a service (`state today = clock.now()`), since it is evaluated once.
 - The parameters and result type of a `func` are always written.
 
 ## 6 Items
@@ -231,11 +235,23 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-Modules may import each other in cycles; constants may not depend on each other in cycles.
+Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
-**Constants** `const max_items: int = 50` are evaluated at compile time when possible and must be pure.
+**Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 
-**Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single `.mos` file is a package.
+**Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single `.mos` file is a package. Sources are in `src` unless `source` says otherwise.
+
+```toml
+name = "mail"
+version = "1.2.0"
+
+[dependencies]
+charts = { git = "https://github.com/ana/charts", version = "2.1" }
+shared = { path = "../shared" }
+```
+
+A version names a tag (`2.1`, `v2.1.0`) and means "this or a later compatible one". Of all versions asked for in a build, the newest is used, and never anything newer than what somebody asked for. So the same files give the same build, without a solver.
+Two incompatible major versions can be used side by side. `mosaic.lock` records commits and hashes.
 
 ## 7 Components
 
@@ -633,16 +649,28 @@ component PayButton {
 ## 15 Kernels
 
 ```mosaic
-kernel blend(dst: Pixel, src: Pixel) -> Pixel {
-  reference = src.saturating_add((dst * (255 - src.a) + 127) / 255)
-  impl avx2 { … }
-  impl neon { … }
+type Weight = int where self >= 0 && self <= 256
+
+kernel fade(a: uint8, b: uint8, t: Weight) -> uint8 {
+  reference = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
+  impl simd {
+    let from = a.to_int16()
+    let from = a.to_int()
+    let change = b.to_int().wrapping_sub(from).wrapping_mul(t)
+    return from.shift_left(8).wrapping_add(change).wrapping_add(.all(128)).shift_right(8).to_uint8_clamped()
+  }
   verify exhaustive
   keep if self.speedup >= 1.2x
 }
+
+func half_way(old: List<uint8>, new: List<uint8>) -> List<uint8> = fade.over(old, new, 128)
 ```
 
-`reference` defines the result. Each `impl` (`avx2`, `sse4`, `neon`, `wasm_simd`, or `portable` for one that works everywhere) must match it, established by `verify exhaustive`, `verify solver` or `verify sampled(n)` (reported as tested, not proved). The best version for the running CPU is picked at startup.
+- `reference` defines the result, for one set of values. `fade(10, 250, 128)` calls it for one, `fade.over(…)` for many: every parameter is a list, or one value used for all. Lists must have the same count.
+- Each `impl` must match the reference. `portable` is another formula for one set of values. `simd` works on many at once: every parameter has the type `Lanes<T>`, and so has the result. The number of lanes depends on the processor and can't be seen, so the
+  same code runs with AVX2, SSE, NEON and WebAssembly SIMD. `avx2`, `sse4`, `neon` and `wasm_simd` are like `simd` for one of them, and may also use its own operations (`std/core/simd.mos`).
+- A match is established by `verify exhaustive`, `verify solver` or `verify sampled(n)` (reported as tested, not proved). An `impl` gives the same bits and stops for the same inputs. `verify exhaustive` needs inputs of at most 32 bits together, counting refinement types (`Weight` has 257 values).
+- `mosaic bench` measures `keep if` and writes the outcome to `mosaic.lock`; versions that aren't kept are left out of builds. Among the rest, the best one that the processor can run is chosen at startup.
 
 ## 16 Interop
 

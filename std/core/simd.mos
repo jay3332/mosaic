@@ -1,0 +1,85 @@
+//! Working on many values at once, inside `impl simd` and the versions for one kind of processor of a kernel.
+//!
+//! How many lanes there are depends on the processor and can't be seen. All lanes do the same, so instead of `if` there is `select`.
+
+/// As many values as the kernel works on at once.
+export intrinsic type Lanes<T>
+
+extend<T> Lanes<T> {
+  /// The same value in every lane.
+  static intrinsic func all(value: T) -> Lanes<T>
+  intrinsic func min(other: Lanes<T>) -> Lanes<T>
+  intrinsic func max(other: Lanes<T>) -> Lanes<T>
+  intrinsic func equals(other: Lanes<T>) -> Lanes<bool>
+  intrinsic func is_less(than: Lanes<T>) -> Lanes<bool>
+  /// Each value between `low` and `high`.
+  func clamp(low: Lanes<T>, high: Lanes<T>) -> Lanes<T> = max(low).min(high)
+}
+
+extend Lanes<bool> {
+  /// `yes` in lanes that hold `true`, `no` in the others.
+  intrinsic func select<T>(yes: Lanes<T>, no: Lanes<T>) -> Lanes<T>
+  intrinsic func and(other: Lanes<bool>) -> Lanes<bool>
+  intrinsic func or(other: Lanes<bool>) -> Lanes<bool>
+  intrinsic func not() -> Lanes<bool>
+}
+
+extend Lanes<uint8> {
+  intrinsic func wrapping_add(other: Lanes<uint8>) -> Lanes<uint8>
+  intrinsic func wrapping_sub(other: Lanes<uint8>) -> Lanes<uint8>
+  /// Stops at 255.
+  intrinsic func saturating_add(other: Lanes<uint8>) -> Lanes<uint8>
+  /// Stops at 0.
+  intrinsic func saturating_sub(other: Lanes<uint8>) -> Lanes<uint8>
+  /// `(a + b + 1) / 2` without overflow.
+  intrinsic func average(other: Lanes<uint8>) -> Lanes<uint8>
+  intrinsic func bit_and(other: Lanes<uint8>) -> Lanes<uint8>
+  intrinsic func bit_or(other: Lanes<uint8>) -> Lanes<uint8>
+  intrinsic func bit_xor(other: Lanes<uint8>) -> Lanes<uint8>
+  intrinsic func to_int16() -> Lanes<int16>
+  intrinsic func to_int() -> Lanes<int>
+}
+
+extend Lanes<int16> {
+  intrinsic func wrapping_add(other: Lanes<int16>) -> Lanes<int16>
+  intrinsic func wrapping_sub(other: Lanes<int16>) -> Lanes<int16>
+  intrinsic func wrapping_mul(other: Lanes<int16>) -> Lanes<int16>
+  intrinsic func saturating_add(other: Lanes<int16>) -> Lanes<int16>
+  intrinsic func saturating_sub(other: Lanes<int16>) -> Lanes<int16>
+  /// The upper 16 bits of the 32-bit product.
+  intrinsic func multiply_high(other: Lanes<int16>) -> Lanes<int16>
+  intrinsic func shift_left(by: int) -> Lanes<int16>
+  /// Keeps the sign.
+  intrinsic func shift_right(by: int) -> Lanes<int16>
+  intrinsic func to_int() -> Lanes<int>
+  /// 0 for negative values, 255 for values above.
+  intrinsic func to_uint8_clamped() -> Lanes<uint8>
+}
+
+extend Lanes<int> {
+  intrinsic func wrapping_add(other: Lanes<int>) -> Lanes<int>
+  intrinsic func wrapping_sub(other: Lanes<int>) -> Lanes<int>
+  intrinsic func wrapping_mul(other: Lanes<int>) -> Lanes<int>
+  intrinsic func bit_and(other: Lanes<int>) -> Lanes<int>
+  intrinsic func bit_or(other: Lanes<int>) -> Lanes<int>
+  intrinsic func bit_xor(other: Lanes<int>) -> Lanes<int>
+  intrinsic func shift_left(by: int) -> Lanes<int>
+  /// Keeps the sign.
+  intrinsic func shift_right(by: int) -> Lanes<int>
+  intrinsic func to_float32() -> Lanes<float32>
+  /// Values outside of `int16` become its nearest end.
+  intrinsic func to_int16_clamped() -> Lanes<int16>
+  /// 0 for negative values, 255 for values above.
+  intrinsic func to_uint8_clamped() -> Lanes<uint8>
+}
+
+extend Lanes<float32> {
+  intrinsic func add(other: Lanes<float32>) -> Lanes<float32>
+  intrinsic func sub(other: Lanes<float32>) -> Lanes<float32>
+  intrinsic func mul(other: Lanes<float32>) -> Lanes<float32>
+  intrinsic func div(other: Lanes<float32>) -> Lanes<float32>
+  intrinsic func sqrt() -> Lanes<float32>
+  intrinsic func abs() -> Lanes<float32>
+  /// To the nearest whole number, halves to the even one. NaN becomes 0, values outside of `int` its nearest end.
+  intrinsic func to_int_clamped() -> Lanes<int>
+}

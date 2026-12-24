@@ -55,13 +55,44 @@ export extend int64 {
   intrinsic func to_int() -> int?
   /// The nearest `float`.
   intrinsic func to_float() -> float
+  /// The value as an `int64`, or `none` when it has a fraction or is out of range.
+  static intrinsic func from(value: float) -> int64?
   /// Distance from zero.
   func abs() -> int64 = if self < 0 { -self } else { self }
 }
 
+export extend int8 {
+  /// The value, or `none` when it is outside -128 to 127.
+  static intrinsic func from(value: int64) -> int8?
+}
+
+export extend int16 {
+  /// The value, or `none` when it is outside -32,768 to 32,767.
+  static intrinsic func from(value: int64) -> int16?
+}
+
 export extend uint8 {
+  /// The value, or `none` when it is outside 0 to 255.
+  static intrinsic func from(value: int64) -> uint8?
   /// The nearest value from 0 to 255.
   static intrinsic func clamped(value: int) -> uint8
+}
+
+export extend uint16 {
+  /// The value, or `none` when it is outside 0 to 65,535.
+  static intrinsic func from(value: int64) -> uint16?
+}
+
+export extend uint32 {
+  /// The value, or `none` when it is outside 0 to 4,294,967,295.
+  static intrinsic func from(value: int64) -> uint32?
+}
+
+export extend uint64 {
+  /// The value, or `none` when it is negative.
+  static intrinsic func from(value: int64) -> uint64?
+  /// The value as an `int64`, or `none` when it is out of range.
+  intrinsic func to_int64() -> int64?
 }
 
 export extend float {
