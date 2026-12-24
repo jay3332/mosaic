@@ -13,7 +13,7 @@ A small text editor for the terminal, with colors for C and C++ and a search tha
 | | Lines of code | Characters |
 | --- | --: | --: |
 | `kilo.c` | 987 | 20,640 |
-| `src/*.mos` without tests | 668 | 18,809 |
+| `src/*.mos` without tests | 668 | 18,853 |
 | Tests in `src/*.mos` | 590 | |
 
 Counted the same way on both sides: no blank lines and no comments, and characters without indentation. In the original, 138 lines handle the terminal: raw mode, escape sequences, the size of the window and a buffer for one write. They have no counterpart here. Another 105 lines draw, which the views do here. On the other side, 88 lines here are in `main.mos`, for an app, a theme and a question for the file, which the original gets from the command line, and 18 lines in `view.mos` are stand-ins for files and a window, which only tests use.
@@ -63,7 +63,7 @@ The rule was: what the C code does on purpose is done here too, also where it is
 - The name of the file from the command line, and the hint `Usage: kilo <filename>`. A program in Mosaic can't read its arguments yet. So the editor asks for the file first, in the last line of the window.
 - `HL_HIGHLIGHT_STRINGS` and `HL_HIGHLIGHT_NUMBERS`. The original sets them and never reads them.
 - Inverted letters for control characters. Part of a text can't have a background here. They are shown as pictures in the color for danger, such as `␛`, and always. The original shows them only in files that have colors, and outside of comments and quotes. Elsewhere it sends them to the terminal, which obeys them.
-- The colors that the user has chosen for the terminal. The original writes "cyan" and "yellow", and gets the ones that fit there. An app in Mosaic has one theme for all terminals. This one is dark, also in a light terminal.
+- The colors that the user has chosen for the terminal. The original writes "cyan" and "yellow", and gets the ones that fit there. An app in Mosaic has one theme for all terminals. This one has a form for dark terminals and one for light ones, with colors of its own.
 - The end of the program at a row that needs more than 4 GB.
 
 **Different on purpose**
@@ -100,7 +100,9 @@ Ctrl-C twice within a second still closes the program, whatever has changed. Tha
 
 36 tests ran, and all of them passed. They cover everything in `buffer.mos`, `editor.mos`, `screen.mos`, `search.mos` and `syntax.mos`. One of them presses 2,000 keys and compares the comments with those of a file that is read again after each one.
 
-10 tests **have not run**: those that render `EditorView` and `Main`, because nothing can render yet. So the code for saving, the messages, the warnings before closing, the colors on the screen and the question for the file passes `mosaic check`, but nobody has seen it work. `mosaic check` doesn't look into tests yet. A copy of these 10, written as functions and without the lines for the clock, the files and the window, has no errors.
+10 tests **have not run**: those that render `EditorView` and `Main`, because Mosaic can't run such tests yet. `mosaic check` doesn't look into tests either. A copy of these 10, written as functions and without the lines for the clock, the files and the window, has no errors.
+
+The editor was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, as a terminal of 160 by 50 and of 48 by 50 cells shows it, light and dark: the question for the file, a file with colors, the search, a change and the warning before closing, saving, and a new file. All of it works. It hasn't run in a real terminal.
 
 The logic was also compared with a model of the C code, which was written in Python by reading `kilo.c`, with its accidents. The original itself was not run. The comparisons aren't in this folder:
 

@@ -42,7 +42,13 @@ export component Demo {
               value: bind position,
               width: 180px,
             )
-            Segments(label: "Look", options: Shade.cases, name: s => look_name(s), value: bind shade)
+            Segments(
+              label: "Look",
+              options: Shade.cases,
+              name: s => look_name(s),
+              value: bind shade,
+              min_width: 280px,
+            )
           }
           Flow(gap: space.xl) {
             Switch(label: "Rich colors", value: bind rich_colors)
@@ -81,5 +87,5 @@ func name_of(position: Position) -> string = match position {
 func look_name(shade: Shade) -> string = match shade {
   case light => "Light"
   case dark => "Dark"
-  case app => "Like the page"
+  case app => "Like page"
 }

@@ -106,6 +106,7 @@ component CellField {
     width: 100px,
     pad: space.xs,
     border_start: color.line,
+    when focused { set background = color.selection },
     on focus => draft = formula,
     on change(text) => draft = text,
     on submit => focus.clear(),

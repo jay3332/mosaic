@@ -11,7 +11,7 @@ A grid of letters that makes music. Every letter is an operator: `A` adds the le
 | | Files | Lines | Without blank lines and comments |
 | --- | --- | --- | --- |
 | Original | 18 `.js` files in `desktop/sources/scripts/` | 3,216 | 2,573 |
-| Mosaic, app | 16 files in `src/`, without the `test` blocks | 2,369 | 1,803 |
+| Mosaic, app | 16 files in `src/`, without the `test` blocks | 2,373 | 1,807 |
 | Mosaic, tests | the `test` blocks in the same files | 880 | 857 |
 
 The original has no tests. `main.js` for Electron, the page and the style sheet aren't counted.
@@ -152,6 +152,8 @@ Different for other reasons:
 - The prompt is a text field. So it can be selected, corrected and read aloud, Space and brackets can be typed, and arrows move in the text and not in the grid. Letters without a meaning in the grid can be typed there too. While it is open, select all, copy, cut, paste and undo are for its text. The other shortcuts go on working on the grid, as in the original.
 - The grid has whole cells only, and zoom stays between a half and four. A patch that is larger than the window moves with the cursor. The original cuts it off.
 - The numbers of `!` and `?` follow the code (`!008` sends 30), and not the manual, which says 28.
+- The guide goes away when a patch is opened. The original leaves it there until the first move, on top of the patch.
+- Zooming gives cells of whole pixels, so that there is no thin line between two of them.
 - A theme can also be a JSON file with the nine colors, dropped on the window. In a drawing the `#` of a color may be missing.
 - The texts below the grid and in the guide have the letter spacing of the font. In the original each letter has a cell of its own. They are cut one letter earlier, so that two never touch.
 - What was sent last is shown. The original shows only the name of the device, and only in the first 250 frames.
@@ -169,9 +171,9 @@ Kept, though it looks odd: a place outside of the grid isn't a free cell. `:03C`
 
 - `mosaic check` finds no problems, and `mosaic fmt` has nothing to change.
 - 96 tests ran and passed. They cover every operator with its edges, notes and their ends, the clock, all commands, the cursor, the keys, the colors of the cells, and files.
-- 7 tests that render the window have not run, because nothing can run them yet.
+- 7 tests that render the window have not run, because Mosaic can't run such tests yet.
 - The rules were compared with a second version of them, a model in Python that was written from the original's code in a second reading. 5,000 random patches of up to 40 by 14 cells ran for up to 40 frames, many of them with notes and commands. The letters, claimed cells, ports, speed, cursor and all 36,460 messages were the same. So were the grid, the cursor and the marks after 3,000 random rows of up to 40 keys. Of seven wrong rules that were put in on purpose, these comparisons found five, and the tests of the port the other two. The model isn't in this folder, and it has two differences on purpose, which are in the list above: `write:a;0;0`, and knobs above 127. The original itself wasn't run.
-- The window was painted with an interpreter, with all modules in one file, at 390, 780 and 1,280 px and in a low window. It looks like the picture in the original's repository, apart from the letter spacing. A press on the grid while the prompt is open, and a window that gets lower, were tried there too. Nobody has typed into it, and nobody has heard it.
+- The window was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 390, 780 and 1,280 px and in a low window: the guide, a patch that is opened and plays, a selection, the prompt, and zoom. It looks like the picture in the original's repository, apart from the letter spacing. Nobody has heard it.
 
 ## Worth reading
 

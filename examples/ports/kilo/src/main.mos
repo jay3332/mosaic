@@ -4,7 +4,7 @@ import buffer.{Buffer}
 import syntax.{syntax_for}
 import view.{EditorView, FakeFiles, Welcome, cell_height, lines_in, reason}
 
-/// Always dark: an app has a single theme for terminals, and can't ask which colors this one has.
+/// Dark in a dark terminal and light in a light one, with colors for code that can be read on both.
 theme Phosphor: TerminalTheme {
   color {
     text_comment: Color = ink(200.0)
@@ -19,7 +19,7 @@ theme Phosphor: TerminalTheme {
   }
   font { code = Font(look.code_font, size: 13px, line: 16px) }
 
-  func ink(hue: float) -> Color = oklch(0.80, 0.12, hue)
+  func ink(hue: float) -> Color = oklch(if look.dark { 0.80 } else { 0.48 }, 0.12, hue)
 }
 
 app Kilo {
@@ -88,8 +88,8 @@ component Question {
       color: color.on_bar,
       live: .polite,
     )
-    Row(height: cell_height) {
-      Text("File: ")
+    Row(height: cell_height, gap: raw 8px) {
+      Text("File:")
       TextInput(
         label: "File",
         value: bind file,

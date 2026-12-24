@@ -70,6 +70,14 @@ export component RecordMeeting {
     finish(transcript)
   }
 
+  /// The buttons of the question "End meeting?". One after the other, so that each finds its place in a narrow window.
+  func endings(can_discard: bool) -> View {
+    if can_discard {
+      Button(color: color.text_danger, on click => throw_away()) { "Discard" }
+    }
+    Button(use Primary, on click => save()) { "Save and end" }
+  }
+
   func throw_away() {
     question = none
     discard()
@@ -95,12 +103,7 @@ export component RecordMeeting {
           title: "End meeting?",
           cancel: "Resume",
           on close => question = none,
-          actions: Row(gap: space.sm) {
-            if can_discard {
-              Button(color: color.text_danger, on click => throw_away()) { "Discard" }
-            }
-            Button(use Primary, on click => save()) { "Save and end" }
-          },
+          actions: endings(can_discard),
         ) {
           "You are ending the meeting early. What would you like to do?"
         }

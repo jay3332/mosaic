@@ -19,11 +19,11 @@ The seven tasks that toolkits are compared with: a counter, a temperature conver
 | Timer | 46 | 0 | 46 | 29 |
 | CRUD | 73 | 72 | 145 | 62 |
 | Circle drawer | 83 | 127 | 210 | 98 |
-| Cells | 62 | 182 | 244 | 95 |
-| All tasks | 360 | 402 | 762 | 341 |
+| Cells | 62 | 182 | 244 | 96 |
+| All tasks | 360 | 402 | 762 | 342 |
 | The app around them | | | | 42 |
 
-Counted the same way on both sides: no blank lines, no lines that are only a comment, no tests, and in `cells.slint` not the component `Cell`, which only feeds the preview. In characters without indentation, the seven tasks are 18,985 in the original and 8,690 here. In the original each task is a program with a window of its own. Here one app shows all of them, so its 42 lines stand apart.
+Counted the same way on both sides: no blank lines, no lines that are only a comment, no tests, and in `cells.slint` not the component `Cell`, which only feeds the preview. In characters without indentation, the seven tasks are 18,985 in the original and 8,740 here. In the original each task is a program with a window of its own. Here one app shows all of them, so its 42 lines stand apart.
 
 Two things make the numbers less equal than they look. The Slint files with Rust pay for the border between two languages, which other programs in Slint pay only once. And the port does more in some places, listed below, and less in none that the tasks ask for.
 
@@ -97,7 +97,8 @@ Nothing that the tasks ask for is left out. These things are different from the 
 
 ## How it was tested
 
-- 28 tests. The 13 that only call functions have run with an interpreter, and all passed. The other 15 render a view. **They have not run**, because Mosaic can't render yet, and are only checked for types. So nobody has seen this program yet: sizes, colors, keys and clicks are worked out from the specification, not tried.
+- 28 tests. The 13 that only call functions have run with an interpreter, and all passed. The other 15 render a view. **They have not run**, because Mosaic can't run such tests yet, and are only checked for types.
+- The seven tasks were painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: counting, both temperatures, a flight with a wrong date, names, circles with their menu, undo, and a sheet with formulas. All of it works, except that the menu of a circle is as wide as the window. That is a mistake of the library.
 - `parse_formula` is the original's only test. It has the same formulas, compared with a list of terms in place of a tree.
 - Outside of this folder, 60 random sheets with 40 changes each, among them words, mistakes and circles, were compared with what another program worked out in another way. All were equal.
 - The original wasn't run. What this page says about it was read from its source, and from that of Slint's list and slider.
