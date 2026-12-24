@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use super::super::*;
+use super::*;
 use crate::Project;
 
 /// A folder that is removed at the end.
@@ -520,11 +520,18 @@ fn a_changed_cache_is_repaired() {
     folder.package("app", "1.0.0", &folder.on("charts", "1"));
     let loaded = folder.load("app");
     let file = loaded.packages[1].source.join("charts.mos");
+    // The files are only for reading, so somebody has to take trouble.
+    fs::remove_file(&file).unwrap();
     fs::write(&file, "changed").unwrap();
     let offline = folder.load_offline("app");
     assert_eq!(offline.diagnostics[0].code, "package.changed");
-    assert_eq!(codes(&folder.load("app")), []);
-    assert!(fs::read_to_string(&file).unwrap().contains("1.0.0"));
+    let loaded = folder.load("app");
+    assert_eq!(codes(&loaded), []);
+    // Others may be reading the wrong files at this moment, so the right ones are somewhere else.
+    let repaired = loaded.packages[1].source.join("charts.mos");
+    assert!(fs::read_to_string(&repaired).unwrap().contains("1.0.0"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "changed");
+    assert_eq!(codes(&folder.load_offline("app")), []);
 }
 
 #[test]
@@ -728,7 +735,7 @@ fn the_examples_load() {
 #[test]
 fn the_whole_library_is_in_the_compiler() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std");
-    let files = super::super::files::find(&root).unwrap();
+    let files = super::files::find(&root).unwrap();
     assert!(!files.is_empty());
     let project = Project::new();
     let inside: Vec<_> = project.files().collect();

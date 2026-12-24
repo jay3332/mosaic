@@ -1,0 +1,578 @@
+//! The folder where the files of versions are kept, shared by all projects of a user.
+//!
+//! ```text
+//! packages/charts-1f0c2b9a4d11/2.1.0-9b1d6c3a5e7f/…       the files of a commit
+//! packages/charts-1f0c2b9a4d11/2.1.0-9b1d6c3a5e7f.commit  its name, the hash of the files, and where they are
+//! packages/charts-1f0c2b9a4d11/2.1.0                      the commit that the tag named
+//! packages/charts-1f0c2b9a4d11/lock                       held by who writes there
+//! work/                                                   what isn't finished
+//! ```
+//!
+//! **Stopped at any moment.** Files are written in `work`, and their folder is moved to its place as a whole. Only then the
+//! note about the commit is written, which is moved to its place, too. Without the note, the folder doesn't count.
+//!
+//! **Several at once.** Readers need no lock, because a folder with a note is never changed or removed as long as the note
+//! names it. If somebody has changed files, the right ones get another folder, and then the note names that one. Those who
+//! write into the folder of a repository wait for each other, so nothing is fetched twice.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, SystemTime};
+use std::{env, fs, io, thread};
+
+use super::Problem;
+use super::git::{Clone, HashList, Tags, is_object_name};
+use super::lock::LockedVersion;
+use super::sha256;
+use super::version::Version;
+
+type Get<T> = Result<T, Problem>;
+
+/// How long a folder stays after another one has taken its place. Somebody may still read from it.
+const REST: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The files of a version.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Files {
+    /// Where they are.
+    pub folder: PathBuf,
+    /// The name of their commit.
+    pub commit: String,
+    /// `sha256:` and the hash of a list with the hash and path of each file.
+    pub hash: String,
+}
+
+/// A folder with versions.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Store {
+    /// The folder.
+    pub cache: PathBuf,
+    /// Never use the network. What isn't in the folder is a [`Problem::Offline`].
+    pub offline: bool,
+}
+
+/// A version that is needed, and what `mosaic.lock` says about it.
+pub type Needed<'a> = (Version, Option<&'a LockedVersion>);
+
+/// What the store knows about a version.
+enum Known {
+    Here(Files),
+    /// Nothing, or files that somebody has changed, with their hash.
+    Missing(Option<String>),
+}
+
+/// The note about a commit.
+struct Note {
+    commit: String,
+    hash: String,
+    /// The name of the folder with the files.
+    folder: String,
+    /// What [`stamp`] gave for the folder when the hash was made.
+    stamp: u64,
+}
+
+impl Note {
+    fn read(place: &Path) -> Option<Self> {
+        let text = fs::read_to_string(place).ok()?;
+        let mut lines = text.lines();
+        let mut next = |name: &str| {
+            let line = lines.next()?.strip_prefix(name)?;
+            Some(line.strip_prefix(' ')?.to_owned())
+        };
+        let note = Self {
+            commit: next("commit")?,
+            hash: next("hash")?,
+            folder: next("folder")?,
+            stamp: u64::from_str_radix(&next("stamp")?, 16).ok()?,
+        };
+        // It is the name of a folder, not a way out.
+        (!note.folder.contains(['/', '\\']) && !note.folder.starts_with('.')).then_some(note)
+    }
+
+    fn write(&self, place: &Path) -> io::Result<()> {
+        let Self {
+            commit,
+            hash,
+            folder,
+            stamp,
+        } = self;
+        let text = format!("commit {commit}\nhash {hash}\nfolder {folder}\nstamp {stamp:016x}\n");
+        replace(place, text.as_bytes())
+    }
+}
+
+impl Store {
+    /// The files of versions of one repository. What isn't in the folder is fetched.
+    pub fn get(&self, url: &str, needed: &[Needed]) -> Vec<Get<Files>> {
+        let mut results = self.known(url, needed);
+        if results.iter().any(Option::is_none)
+            && let Err(problem) = self.fetch(url, &self.place(url), needed, &mut results)
+        {
+            for result in results.iter_mut().filter(|result| result.is_none()) {
+                *result = Some(Err(problem.clone()));
+            }
+        }
+        results
+            .into_iter()
+            .map(|result| result.unwrap_or(Err(Problem::Offline)))
+            .collect()
+    }
+
+    /// The same without fetching: nothing for those that would have to be fetched.
+    pub fn known(&self, url: &str, needed: &[Needed]) -> Vec<Option<Get<Files>>> {
+        let place = self.place(url);
+        let needed = needed.iter();
+        needed
+            .map(|(version, locked)| self.look(&place, *version, *locked).transpose())
+            .collect()
+    }
+
+    /// All versions that a repository has, from the oldest to the newest. This always asks the repository.
+    pub fn versions(&self, url: &str) -> Get<Vec<Version>> {
+        if self.offline {
+            return Err(Problem::Offline);
+        }
+        Ok(Tags::of(url)?.versions())
+    }
+
+    fn place(&self, url: &str) -> PathBuf {
+        self.cache.join("packages").join(folder_name(url))
+    }
+
+    /// The files if they are there, an error if there is no way to get them, and nothing if they have to be fetched.
+    fn look(
+        &self,
+        place: &Path,
+        version: Version,
+        locked: Option<&LockedVersion>,
+    ) -> Get<Option<Files>> {
+        let commit = match locked {
+            Some(locked) => Some(locked.commit.clone()),
+            None => fs::read_to_string(place.join(version.to_string()))
+                .ok()
+                .map(|text| text.trim().to_owned()),
+        };
+        let known = match commit.filter(|commit| is_object_name(commit)) {
+            Some(commit) => find(place, version, &commit)?,
+            None => Known::Missing(None),
+        };
+        match (known, locked) {
+            (Known::Here(files), Some(locked)) if files.hash != locked.hash => {
+                Err(Problem::Changed(files.hash))
+            }
+            (Known::Here(files), _) => Ok(Some(files)),
+            (Known::Missing(Some(found)), Some(_)) if self.offline => Err(Problem::Changed(found)),
+            (Known::Missing(_), _) if self.offline => Err(Problem::Offline),
+            (Known::Missing(_), _) => Ok(None),
+        }
+    }
+
+    /// Fills in the results that are missing.
+    fn fetch(
+        &self,
+        url: &str,
+        place: &Path,
+        needed: &[Needed],
+        results: &mut [Option<Get<Files>>],
+    ) -> Get<()> {
+        fs::create_dir_all(place).map_err(|error| Problem::cache(place, &error))?;
+        let _alone = hold(&place.join("lock"))?;
+        // Somebody else may have fetched them while this waited.
+        for (result, (version, locked)) in results.iter_mut().zip(needed) {
+            if result.is_none() {
+                *result = self.look(place, *version, *locked).transpose();
+            }
+        }
+        let mut open: Vec<usize> = (0..needed.len())
+            .filter(|at| results[*at].is_none())
+            .collect();
+        if open.is_empty() {
+            return Ok(());
+        }
+
+        // Versions in the lock have a commit. The others have a tag, which may be missing.
+        let mut tags: Vec<(usize, String)> = Vec::new();
+        let mut like = String::new();
+        if open.iter().any(|at| needed[*at].1.is_none()) {
+            let all = Tags::of(url)?;
+            open.retain(|&at| {
+                let (version, None) = needed[at] else {
+                    return true;
+                };
+                match all.find(version) {
+                    Ok((tag, object)) => {
+                        tags.push((at, tag.to_owned()));
+                        object.clone_into(&mut like);
+                        true
+                    }
+                    Err(problem) => {
+                        results[at] = Some(Err(problem));
+                        false
+                    }
+                }
+            });
+        }
+        let locked: Vec<(usize, &str)> = open
+            .iter()
+            .filter_map(|&at| Some((at, &*needed[at].1?.commit)))
+            .collect();
+        if let Some((_, commit)) = locked.first() {
+            (*commit).clone_into(&mut like);
+        }
+        if open.is_empty() {
+            return Ok(());
+        }
+
+        let work = Work::new(&self.cache)?;
+        let clone = Clone::new(work.folder.join("git"), url, &like)?;
+        let mut commits: Vec<(usize, String)> = Vec::new();
+        if !tags.is_empty() {
+            let names: Vec<&str> = tags.iter().map(|(_, tag)| &**tag).collect();
+            let found = clone.fetch_tags(&names)?;
+            commits.extend(tags.iter().map(|(at, _)| *at).zip(found));
+        }
+        if !locked.is_empty() {
+            let names: Vec<&str> = locked.iter().map(|(_, commit)| *commit).collect();
+            clone.fetch_commits(&names)?;
+            for (at, commit) in locked {
+                if clone.has(commit) {
+                    commits.push((at, commit.to_owned()));
+                } else {
+                    results[at] = Some(Err(Problem::CommitGone(commit.to_owned())));
+                }
+            }
+        }
+        for (at, commit) in commits {
+            let (version, locked) = needed[at];
+            let new = work.folder.join(at.to_string());
+            let files = keep(&clone, place, version, commit, &new);
+            if locked.is_none()
+                && let Ok(files) = &files
+            {
+                // Without it, the tag is looked up again next time.
+                let _ = replace(&place.join(version.to_string()), files.commit.as_bytes());
+            }
+            results[at] = Some(match (files, locked) {
+                (Ok(files), Some(locked)) if files.hash != locked.hash => {
+                    Err(Problem::Changed(files.hash))
+                }
+                (files, _) => files,
+            });
+        }
+        sweep(place);
+        Ok(())
+    }
+}
+
+/// Looks for the files of a commit. They are only read if they don't look as they did.
+fn find(place: &Path, version: Version, commit: &str) -> Get<Known> {
+    let note_place = place.join(note_name(version, commit));
+    let Some(mut note) = Note::read(&note_place).filter(|note| note.commit == commit) else {
+        return Ok(Known::Missing(None));
+    };
+    let folder = place.join(&note.folder);
+    let Ok(stamp) = stamp(&folder) else {
+        return Ok(Known::Missing(None));
+    };
+    if stamp != note.stamp {
+        let found = hash_files(&folder).map_err(|error| Problem::cache(&folder, &error))?;
+        if found != note.hash {
+            return Ok(Known::Missing(Some(found)));
+        }
+        // They are the same after all: a cache that was copied has other times. Two of these at once write the same.
+        note.stamp = stamp;
+        let _ = note.write(&note_place);
+    }
+    Ok(Known::Here(Files {
+        folder,
+        commit: note.commit,
+        hash: note.hash,
+    }))
+}
+
+/// Writes the files of a commit to `new`, moves them to their place, and makes a note.
+fn keep(clone: &Clone, place: &Path, version: Version, commit: String, new: &Path) -> Get<Files> {
+    let hash = clone.write(clone.list(&commit)?, new)?;
+    let stamp = stamp(new).map_err(|error| Problem::cache(new, &error))?;
+    // There can be folders from before, without a note or with files that somebody has changed.
+    let base = checkout_name(version, &commit);
+    let mut name = base.clone();
+    let mut count = 1;
+    while fs::symlink_metadata(place.join(&name)).is_ok() {
+        count += 1;
+        name = format!("{base}-{count}");
+    }
+    let folder = place.join(&name);
+    patiently(|| fs::rename(new, &folder)).map_err(|error| Problem::cache(&folder, &error))?;
+    let note = Note {
+        commit,
+        hash,
+        folder: name,
+        stamp,
+    };
+    let note_place = place.join(note_name(version, &note.commit));
+    note.write(&note_place)
+        .map_err(|error| Problem::cache(&note_place, &error))?;
+    Ok(Files {
+        folder,
+        commit: note.commit,
+        hash: note.hash,
+    })
+}
+
+/// Removes folders that no note names, once nobody can be reading from them any more.
+fn sweep(place: &Path) {
+    let entries: Vec<fs::DirEntry> = fs::read_dir(place)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    let used: Vec<String> = entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|ending| ending == NOTE)
+        })
+        .filter_map(|entry| Some(Note::read(&entry.path())?.folder))
+        .collect();
+    for entry in &entries {
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        let is_used = entry
+            .file_name()
+            .to_str()
+            .is_none_or(|name| used.iter().any(|u| u == name));
+        if is_folder && !is_used && is_older(entry, REST) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+fn is_older(entry: &fs::DirEntry, than: Duration) -> bool {
+    let changed = entry.metadata().and_then(|about| about.modified());
+    changed.is_ok_and(|time| {
+        SystemTime::now()
+            .duration_since(time)
+            .is_ok_and(|age| age > than)
+    })
+}
+
+/// A folder for what isn't finished, which is removed at the end.
+struct Work {
+    folder: PathBuf,
+    /// Held together with all others that work, so that nobody sweeps meanwhile.
+    _lock: Option<fs::File>,
+}
+
+impl Work {
+    fn new(cache: &Path) -> Get<Self> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let all = cache.join("work");
+        fs::create_dir_all(&all).map_err(|error| Problem::cache(&all, &error))?;
+        let lock_place = all.join("lock");
+        let lock = open_lock(&lock_place).map_err(|error| Problem::cache(&lock_place, &error))?;
+        // If nobody works there, whatever is there was left by somebody who was stopped.
+        if lock.try_lock().is_ok() {
+            let entries = fs::read_dir(&all).into_iter().flatten().flatten();
+            for entry in entries.filter(|entry| entry.file_name() != "lock") {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+            let _ = lock.unlock();
+        }
+        let is_held = lock.lock_shared().is_ok();
+
+        // Without a lock, as in some folders on a network, the number of a process can come from another computer.
+        let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let time = time.map_or(0, |time| time.as_nanos());
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let folder = all.join(format!("{}-{next}-{time:x}", std::process::id()));
+        fs::create_dir(&folder).map_err(|error| Problem::cache(&folder, &error))?;
+        Ok(Self {
+            folder,
+            _lock: is_held.then_some(lock),
+        })
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn open_lock(place: &Path) -> io::Result<fs::File> {
+    fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(place)
+}
+
+/// Waits until nobody else holds a file. Whoever is stopped lets go of it. Where files can't be held, this goes on
+/// without: then something may be fetched twice, and nothing worse.
+fn hold(place: &Path) -> Get<fs::File> {
+    let file = open_lock(place).map_err(|error| Problem::cache(place, &error))?;
+    let _ = file.lock();
+    Ok(file)
+}
+
+/// Writes a file so that others see either all of it or what was there before.
+pub(crate) fn replace(place: &Path, content: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut name = place.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".{}-{next}.new", std::process::id()));
+    let new = place.with_file_name(name);
+    let written = fs::write(&new, content).and_then(|()| patiently(|| fs::rename(&new, place)));
+    if written.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    written
+}
+
+/// On Windows, programs that look for viruses open new files for a moment, and then they can't be moved.
+fn patiently(mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let mut wait = Duration::from_millis(5);
+    loop {
+        match action() {
+            Err(error)
+                if cfg!(windows)
+                    && error.kind() == io::ErrorKind::PermissionDenied
+                    && wait < Duration::from_secs(1) =>
+            {
+                thread::sleep(wait);
+                wait *= 2;
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Where the cache is unless something else is wanted: `$MOSAIC_CACHE`, or the place that the system has for this.
+pub fn default_cache() -> PathBuf {
+    let folder = |name: &str| {
+        env::var_os(name)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(cache) = folder("MOSAIC_CACHE") {
+        return cache;
+    }
+    let base = if cfg!(windows) {
+        folder("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        folder("HOME").map(|home| home.join("Library/Caches"))
+    } else {
+        folder("XDG_CACHE_HOME").or_else(|| folder("HOME").map(|home| home.join(".cache")))
+    };
+    base.unwrap_or_else(env::temp_dir).join("mosaic")
+}
+
+/// The same for two ways to write the same address.
+pub fn same_repository(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    // Hosts don't care about upper and lower case, paths can.
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            format!("{scheme}://{}{path}", host.to_lowercase())
+        }
+        None => url.to_owned(),
+    }
+}
+
+/// The last part of an address, for people, and a hash of all of it.
+fn folder_name(url: &str) -> String {
+    let url = same_repository(url);
+    let name = url.rsplit(['/', ':']).next().unwrap_or_default();
+    let is_plain = |c: &char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let name: String = name.chars().filter(is_plain).take(40).collect();
+    format!("{name}-{}", &sha256::hex(url.as_bytes())[..12])
+}
+
+fn checkout_name(version: Version, commit: &str) -> String {
+    format!("{version}-{}", commit.get(..12).unwrap_or(commit))
+}
+
+/// The ending of notes about commits.
+const NOTE: &str = "commit";
+
+fn note_name(version: Version, commit: &str) -> String {
+    format!("{}.{NOTE}", checkout_name(version, commit))
+}
+
+// Looking at files.
+
+/// A number that changes with the name, size or time of any file in a folder. Nothing is read, so this is fast.
+fn stamp(folder: &Path) -> io::Result<u64> {
+    fn collect(folder: &Path, prefix: u64, sum: &mut u64) -> io::Result<()> {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let about = entry.metadata()?;
+            let name = mix(prefix, entry.file_name().as_encoded_bytes());
+            if about.is_dir() {
+                collect(&entry.path(), name, sum)?;
+                continue;
+            }
+            // A link that took the place of a file has another kind.
+            let time = about.modified()?.duration_since(SystemTime::UNIX_EPOCH);
+            let time = time.map_or(0, |time| time.as_nanos() as u64);
+            let mut own = mix(name, &about.len().to_le_bytes());
+            own = mix(own, &time.to_le_bytes());
+            own = mix(own, &[u8::from(about.is_file())]);
+            // Folders come in any order.
+            *sum = sum.wrapping_add(own);
+        }
+        Ok(())
+    }
+    let mut sum = 1;
+    collect(folder, 0xcbf2_9ce4_8422_2325, &mut sum)?;
+    Ok(sum)
+}
+
+/// Adds bytes to a hash that is fast and good enough to notice changes that nobody hides.
+fn mix(mut hash: u64, bytes: &[u8]) -> u64 {
+    for chunk in bytes.chunks(8) {
+        let mut word = [0; 8];
+        word[..chunk.len()].copy_from_slice(chunk);
+        hash ^= u64::from_le_bytes(word) ^ (chunk.len() as u64) << 56;
+        hash = hash.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        hash ^= hash >> 32;
+    }
+    hash
+}
+
+/// The hash of all files in a folder, as [`Files::hash`] has it.
+pub(crate) fn hash_files(folder: &Path) -> io::Result<String> {
+    fn collect(folder: &Path, prefix: &str, found: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let path = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                collect(&entry.path(), &format!("{path}/"), found)?;
+            } else if entry.file_type()?.is_file() {
+                found.push((path, entry.path()));
+            } else {
+                // A link or something stranger. Versions have none, so the hash has to be another one.
+                found.push((format!("{path}\n"), PathBuf::new()));
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    collect(folder, "", &mut files)?;
+    files.sort();
+    let mut list = HashList::default();
+    for (path, place) in files {
+        let is_file = !place.as_os_str().is_empty();
+        let content = if is_file {
+            fs::read(place)?
+        } else {
+            Vec::new()
+        };
+        list.add(&path, &content);
+    }
+    Ok(list.hash())
+}
