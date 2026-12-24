@@ -168,7 +168,7 @@ func count(names: Map<string, int>) -> int = names.count
     error(
         "type.conversion",
         "The type can't be made from this value",
-        "Calling a type only converts what fits without loss: `float(3)`, `int64(3)`. Where something can be lost, say how: `round`, `floor`, `ceil` and `truncate` make an `int` of a `float`, `int.from` gives `none` for what doesn't fit, and `int.parse` reads a text.",
+        "Calling a type only converts what fits without loss: `float(3)`, `int64(3)`. Where something can be lost, say how: `round`, `floor`, `ceil` and `truncate` make an `int` of a `float`, `int.from` gives `none` for what doesn't fit, `to_float32` takes the nearest `float32`, and `int.parse` reads a text.",
         r#"
 func stars(rating: float) -> int = int(rating)
 "#,

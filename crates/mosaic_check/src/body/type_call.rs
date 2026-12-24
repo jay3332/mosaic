@@ -257,13 +257,11 @@ impl<'a> Body<'_, 'a> {
                         format!("{object}.round()"),
                     );
             }
-            (Ty::Int(_), Ty::Float) => {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    "take the nearest `float`",
-                    whole,
-                    format!("{object}.to_float()"),
-                );
+            (Ty::Int(_) | Ty::Float, Ty::Float | Ty::Float32) => {
+                if let Some(new) = self.as_float(value.ty, ty, arg.span) {
+                    let title = format!("take the nearest `{to}`");
+                    diagnostic = diagnostic.fix(FixStatus::Likely, title, whole, new);
+                }
             }
             (Ty::Float | Ty::Float32 | Ty::Int(_), Ty::Int(_)) => {
                 if let Some(new) = self.fallible(value.ty, ty, arg.span) {
@@ -273,7 +271,7 @@ impl<'a> Body<'_, 'a> {
                     diagnostic = or_zero(diagnostic, new, whole, needs_value);
                 }
             }
-            (Ty::Dim(_), Ty::Float | Ty::Int(_)) => {
+            (Ty::Dim(_), Ty::Float | Ty::Float32 | Ty::Int(_)) => {
                 let unit = unit_word(value.ty);
                 diagnostic = Diagnostic::error(
                     "type.conversion",
@@ -287,7 +285,10 @@ impl<'a> Body<'_, 'a> {
                         unit.trim_start_matches('1')
                     ),
                     whole,
-                    format!("{object} / {unit}"),
+                    match ty {
+                        TypeTable::FLOAT32 => format!("({object} / {unit}).to_float32()"),
+                        _ => format!("{object} / {unit}"),
+                    },
                 );
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => {

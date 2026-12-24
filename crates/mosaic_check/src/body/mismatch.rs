@@ -47,7 +47,10 @@ impl<'a> Body<'_, 'a> {
                 self.no_fraction(division)
                     .fix(FixStatus::Likely, DIVIDE, span, new)
             }
-            _ => self.with_conversion(diagnostic, value.ty, to, span),
+            _ => match self.lost_fraction(value, self.c.below_optionals(to)) {
+                Some(lost) => lost,
+                None => self.with_conversion(diagnostic, value.ty, to, span),
+            },
         };
         self.report(diagnostic);
     }
@@ -288,6 +291,21 @@ impl<'a> Body<'_, 'a> {
                 "take the nearest `float`".into(),
                 format!("{object}.to_float()"),
             ),
+            (Ty::Int(_) | Ty::Float, Ty::Float32) => {
+                let diagnostic = match self.c.kind(base) {
+                    Ty::Int(_) => {
+                        diagnostic.note("a `float32` holds whole numbers up to 2^24 exactly")
+                    }
+                    _ => diagnostic,
+                };
+                match self.as_float(base, target, span) {
+                    Some(new) => {
+                        let title = "take the nearest `float32`".into();
+                        replace(diagnostic, FixStatus::Likely, title, new)
+                    }
+                    None => diagnostic,
+                }
+            }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Int(_)) => {
                 match self.fallible(base, target, span) {
                     Some(new) => {
