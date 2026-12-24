@@ -1,6 +1,5 @@
 //! `mosaic.toml` and `mosaic.lock` on the disk.
 
-use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -145,20 +144,21 @@ fn remove_unfinished(place: &Path) {
         return;
     };
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        if unfinished(&entry.file_name()).is_some_and(|of| name == of) && is_older(&entry, REST) {
+        let is_of_this = |other: &str| unfinished(other).is_some_and(|of| name == of);
+        if entry.file_name().to_str().is_some_and(is_of_this) && is_older(&entry.path(), REST) {
             let _ = fs::remove_file(entry.path());
         }
     }
 }
 
 /// The name of the file whose place an unfinished one should have taken.
-pub(crate) fn unfinished(name: &OsStr) -> Option<&str> {
-    let (of, own) = name.to_str()?.strip_suffix(NEW)?.rsplit_once('.')?;
+pub(crate) fn unfinished(name: &str) -> Option<&str> {
+    let (of, own) = name.strip_suffix(NEW)?.rsplit_once('.')?;
     is_own_name(own).then_some(of)
 }
 
-pub(crate) fn is_older(entry: &fs::DirEntry, than: Duration) -> bool {
-    let changed = entry.metadata().and_then(|about| about.modified());
+pub(crate) fn is_older(place: &Path, than: Duration) -> bool {
+    let changed = fs::symlink_metadata(place).and_then(|about| about.modified());
     changed.is_ok_and(|time| time.elapsed().is_ok_and(|age| age > than))
 }
 

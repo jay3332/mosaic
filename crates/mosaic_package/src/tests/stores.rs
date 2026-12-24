@@ -105,7 +105,7 @@ impl Folder {
         }
     }
 
-    fn get(&self, repository: &str, version: &str) -> Result<Files, Problem> {
+    pub fn get(&self, repository: &str, version: &str) -> Result<Files, Problem> {
         let version = Version::parse_short(version).unwrap();
         let mut files = self.store().get(&self.url(repository), &[(version, None)]);
         files.remove(0)
@@ -393,7 +393,7 @@ fn a_repository_that_never_ends() {
 /// All limits hold for each version, and a repository can have any number of them.
 #[test]
 fn many_versions_of_the_same() {
-    let folder = Folder::new("same");
+    let folder = Folder::new("zeros");
     folder.write("zeros/a", &"0".repeat(1 << 20));
     let versions: Vec<String> = (0..6).map(|n| format!("1.{n}.0")).collect();
     let names: Vec<&str> = versions.iter().map(|name| &**name).collect();

@@ -3,6 +3,7 @@
 //! ```text
 //! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f/…       the files of a commit
 //! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.commit  its name, the hash of the files, and where they are
+//! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.old     beside a folder that goes a day after this file was written
 //! packages/charts-1f0c…/2.1.0                      the commit that the tag named
 //! packages/charts-1f0c…/lock                       held by who writes there
 //! lock                                             held by who writes a `mosaic.toml` or `mosaic.lock`
@@ -391,16 +392,8 @@ fn keep(
     room.take(size)?;
     let hash = clone.write(tree.files, new)?;
     let stamp = stamp(new).map_err(|error| Problem::cache(new, &error))?;
-    // There can be folders from before, without a note or with files that somebody has changed.
-    let base = checkout_name(version, &commit);
-    let mut name = base.clone();
-    let mut count = 1;
-    while fs::symlink_metadata(place.join(&name)).is_ok() {
-        count += 1;
-        name = format!("{base}-{count}");
-    }
+    let name = move_to(new, place, &checkout_name(version, &commit))?;
     let folder = place.join(&name);
-    patiently(|| fs::rename(new, &folder)).map_err(|error| Problem::cache(&folder, &error))?;
     let note = Note {
         commit,
         hash,
@@ -417,6 +410,20 @@ fn keep(
         hash: note.hash,
         size,
     })
+}
+
+/// Moves a folder to its place and gives its name there, which isn't always the one that is wanted: there can be folders
+/// from before, without a note or with files that somebody has changed.
+fn move_to(new: &Path, place: &Path, wanted: &str) -> Get<String> {
+    let mut name = wanted.to_owned();
+    let mut count = 1;
+    while fs::symlink_metadata(place.join(&name)).is_ok() {
+        count += 1;
+        name = format!("{wanted}-{count}");
+    }
+    let folder = place.join(&name);
+    patiently(|| fs::rename(new, &folder)).map_err(|error| Problem::cache(&folder, &error))?;
+    Ok(name)
 }
 
 /// Removes folders that no note names, once nobody can be reading from them any more, and notes that weren't finished.
@@ -437,16 +444,24 @@ fn sweep(place: &Path) {
         .filter_map(|entry| Some(Note::read(&entry.path())?.folder))
         .collect();
     for entry in &entries {
-        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
-        let is_used = entry
-            .file_name()
-            .to_str()
-            .is_none_or(|name| used.iter().any(|u| u == name));
-        if is_folder && !is_used && is_older(entry, REST) {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-        if unfinished(&entry.file_name()).is_some() && is_older(entry, REST) {
+        // What isn't Unicode isn't ours.
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if unfinished(name).is_some() && is_older(&entry.path(), REST) {
             let _ = fs::remove_file(entry.path());
+        }
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if !is_folder || used.iter().any(|used| used == name) {
+            continue;
+        }
+        // How old the folder is doesn't say how long nobody has needed it, so the time begins with a file beside it.
+        let mark = place.join(format!("{name}.{OLD}"));
+        if is_older(&mark, REST) {
+            if fs::remove_dir_all(entry.path()).is_ok() {
+                let _ = fs::remove_file(mark);
+            }
+        } else {
+            let _ = fs::File::create_new(mark);
         }
     }
 }
@@ -560,6 +575,8 @@ fn checkout_name(version: Version, commit: &str) -> String {
 
 /// The ending of notes about commits.
 const NOTE: &str = "commit";
+/// The ending of files that say since when a folder isn't needed any more.
+const OLD: &str = "old";
 
 fn note_name(version: Version, commit: &str) -> String {
     format!("{}.{NOTE}", checkout_name(version, commit))

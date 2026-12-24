@@ -1,5 +1,6 @@
 //! The parts by themselves: the reader for TOML, manifests, versions, choosing, the lock, and hashes.
 
+mod cache;
 mod changes;
 mod edits;
 mod graphs;
