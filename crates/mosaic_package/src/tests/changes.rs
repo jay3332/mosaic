@@ -183,6 +183,7 @@ fn places() {
         "https://[::1]:8080/x",
         "https://ana%40b.c:d%21e@a.b/x",
         "https://münchen.example/x",
+        "ssh://ana%40b.c@git.b.c:29418/x",
         "git@a.b:~ana/x$y",
         "file:///home/ana/x",
         "file://server/x",

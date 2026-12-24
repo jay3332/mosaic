@@ -604,8 +604,8 @@ pub(crate) fn is_address(url: &str) -> bool {
             let host = rest.split('/').next().unwrap_or_default();
             match scheme {
                 "https" | "http" => is_host(host),
-                // `git` would turn `%24` into `$` before `ssh` gets it.
-                "ssh" | "git" => is_host(host) && !host.contains('%'),
+                // `git` would turn `%24` into `$` before `ssh` gets it. `%40` is an `@` in the name of a user.
+                "ssh" | "git" => is_host(host) && !host.replace("%40", "").contains('%'),
                 "file" => host.is_empty() && rest.len() > 1 || is_host(host),
                 _ => false,
             }
