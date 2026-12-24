@@ -121,7 +121,7 @@ impl BoxPlan {
     pub(crate) fn new(sigma: f32) -> Self {
         let sum = ((3.0 * 1.95 * sigma - 1.0) * 0.5 + 0.5) as usize * 2 + 1;
         let sum = sum.clamp(3, 3 * Self::MAX - 1);
-        let sizes = [sum / 3, (sum + 1) / 3, (sum + 2) / 3];
+        let sizes = [sum / 3, (sum + 1) / 3, sum.div_ceil(3)];
         Self {
             sizes,
             scale: 1.0 / (sizes[0] * sizes[1] * sizes[2]) as f32,

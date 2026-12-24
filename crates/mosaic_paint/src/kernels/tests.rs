@@ -48,6 +48,9 @@ fn tables_are_distinct() {
     if cfg!(target_arch = "x86_64") {
         assert_eq!(names[1], "sse2");
     }
+    if cfg!(all(target_arch = "wasm32", target_feature = "simd128")) {
+        assert_eq!(names, ["scalar", "simd128"]);
+    }
 }
 
 #[test]
@@ -346,6 +349,8 @@ fn floats(k: &Kernels, n: usize, run: impl Fn(&Kernels, &mut [f32])) -> Vec<u32>
     out.iter().map(|v| v.to_bits()).collect()
 }
 
+type Positions<'a> = &'a dyn Fn(&Kernels, &mut [f32]);
+
 #[test]
 fn positions_match_the_reference() {
     let mut random = Random::new(40);
@@ -354,7 +359,7 @@ fn positions_match_the_reference() {
             let x0 = random.below(20_000) as i32 - 10_000;
             let scale = [0.001, 0.1, 1.0, 50.0][random.below(4) as usize];
             let m: [f32; 4] = std::array::from_fn(|_| random.range(-1.0, 1.0) * scale);
-            let runs: [&dyn Fn(&Kernels, &mut [f32]); 4] = [
+            let runs: [Positions; 4] = [
                 &|k, out| k.linear(out, x0, m[0], m[1]),
                 &|k, out| k.radial(out, x0, &m),
                 &|k, out| k.conic(out, x0, &m),

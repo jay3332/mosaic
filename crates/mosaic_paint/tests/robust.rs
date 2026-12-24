@@ -253,11 +253,7 @@ fn all_kernels_agree_and_nothing_panics() {
         let mut expected: Option<Pixmap> = None;
         for renderer in &mut renderers {
             let draw = |p: &mut dyn Painter| draw(p, seed, seed % 2 == 0, true, &things);
-            let start = std::time::Instant::now();
             let pixmap = paint(renderer, AREA, &draw);
-            if start.elapsed().as_millis() > 20 {
-                eprintln!("SLOW {seed} {:?}", start.elapsed());
-            }
             for p in pixmap.pixels() {
                 let [r, g, b, a] = p.to_le_bytes();
                 assert!(

@@ -218,6 +218,11 @@ impl<'a> Shader<'a> {
                 (RampKind::Conic(add as f32), map.then(center, 1.0, 1.0))
             }
         };
+        // With numbers that are too large, positions along the gradient would overflow.
+        let all = [map.a, map.b, map.c, map.d, map.e, map.f];
+        if !all.iter().all(|v| v.abs() < 1e12) {
+            return Some(end());
+        }
         Some(Self {
             kind: Kind::Ramp { ramp, kind, map },
             opaque,

@@ -338,14 +338,15 @@ impl<'a> Stroker<'a> {
 impl Outline for Stroker<'_> {
     fn start(&mut self, p: Point) {
         self.buf.line.clear();
-        self.buf.line.push(Vertex {
-            at: p,
-            smooth: false,
-        });
+        self.line(p, false);
     }
 
     fn line(&mut self, p: Point, smooth: bool) {
-        self.buf.line.push(Vertex { at: p, smooth });
+        // Keeps lengths finite. `max` also replaces what is not a number.
+        #[allow(clippy::manual_clamp)]
+        let limit = |v: f32| v.max(-1.0e7).min(1.0e7);
+        let at = Point::new(limit(p.x), limit(p.y));
+        self.buf.line.push(Vertex { at, smooth });
     }
 
     fn end(&mut self, closed: bool) {

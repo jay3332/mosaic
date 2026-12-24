@@ -1,7 +1,7 @@
 //! Compares scenes with stored pictures, byte by byte, for every set of kernels and every way to paint.
 //!
-//! To accept new pictures after looking at them, run this with `MOSAIC_BLESS=1`. `tests/compare.sh` shows how they differ
-//! from what Chromium paints.
+//! To accept new pictures after looking at them, run this with `MOSAIC_BLESS=1`. A new scene needs an empty file and a
+//! place in `GOLDEN` first. `tests/compare.sh` shows how scenes differ from what Chromium paints.
 
 #![cfg(feature = "png")]
 
@@ -13,9 +13,29 @@ use mosaic_paint::kernels::Kernels;
 use mosaic_paint::{IRect, Painter, ParallelRenderer, Pixmap, Renderer, png};
 use scenes::{HEIGHT, Scene, WIDTH};
 
-fn golden(name: &str) -> PathBuf {
+macro_rules! golden {
+    ($($name:ident)*) => {
+        [$((stringify!($name), include_bytes!(concat!("golden/", stringify!($name), ".png")))),*]
+    };
+}
+
+/// The stored pictures. They are part of the program because it also runs where there are no files.
+static GOLDEN: [(&str, &[u8]); 38] = golden! {
+    rects fractions rounded four_radii borders border_sides dashed dotted shadow_card shadow_large shadow_shapes
+    shadow_inset linear_gradients gradient_stops radial_gradients conic_gradients button fills line_caps line_joins
+    curved_lines dashed_lines gradient_line image_same_size image_larger image_smaller glyphs gradient_glyphs
+    clip_rounded clips_in_clips layer_opacity layer_blur backdrop_blur blend_modes rotated scaled rotated_details
+    list
+};
+
+/// Writes new pictures.
+fn bless() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden");
-    PathBuf::from(dir).join(name).with_extension("png")
+    for scene in scenes::all() {
+        let file = png::encode(&paint(&scene, &mut Renderer::new()));
+        let path = PathBuf::from(dir).join(scene.name).with_extension("png");
+        std::fs::write(path, file).unwrap();
+    }
 }
 
 fn paint(scene: &Scene, renderer: &mut Renderer) -> Pixmap {
@@ -40,18 +60,15 @@ fn difference(a: &Pixmap, b: &Pixmap) -> Option<String> {
 
 #[test]
 fn scenes_match_the_stored_pictures() {
-    let bless = std::env::var_os("MOSAIC_BLESS").is_some();
+    if std::env::var_os("MOSAIC_BLESS").is_some() {
+        return bless();
+    }
     let mut problems = Vec::new();
-    for scene in scenes::all() {
-        let path = golden(scene.name);
-        if bless {
-            let pixmap = paint(&scene, &mut Renderer::new());
-            std::fs::write(&path, png::encode(&pixmap)).unwrap();
-        }
-        let expected = match std::fs::read(&path) {
-            Ok(file) => png::decode(&file).unwrap(),
-            Err(error) => panic!("{}: {error}", path.display()),
-        };
+    let scenes = scenes::all();
+    assert_eq!(scenes.len(), GOLDEN.len());
+    for (scene, (name, file)) in scenes.into_iter().zip(GOLDEN) {
+        assert_eq!(scene.name, name);
+        let expected = png::decode(file).unwrap();
         for k in Kernels::available() {
             // The second time, everything that is kept from one frame to the next is in use.
             let mut renderer = Renderer::with_kernels(k);
