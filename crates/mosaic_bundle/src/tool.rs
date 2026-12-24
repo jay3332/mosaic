@@ -78,10 +78,15 @@ pub(crate) struct Folder(PathBuf);
 impl Folder {
     pub fn new() -> Result<Folder, Error> {
         let path = std::env::temp_dir().join(format!("mosaic-bundle-{}", random()?));
-        let mut folder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
-        folder.create(&path).map_err(|e| Error::file(&path, e))?;
+        let made = {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(&path)
+        };
+        // Windows keeps the user's folder for these from others.
+        #[cfg(not(unix))]
+        let made = std::fs::create_dir(&path);
+        made.map_err(|e| Error::file(&path, e))?;
         Ok(Folder(path))
     }
 
