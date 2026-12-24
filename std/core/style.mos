@@ -181,6 +181,8 @@ export struct Transition {
   /// Waits before it starts.
   delay: Duration = 0ms
   repeats: Repeat = .once
+  /// Also runs when the view arrives or leaves together with its surroundings.
+  with_parent: bool = false
 
   const fade: Transition = Transition(opacity: 0%)
   const slide_up: Transition = Transition(opacity: 0%, offset_y: 12px)

@@ -356,12 +356,15 @@ Every view accepts these, including your own components, where they apply to the
 | Look | `background: Paint`, `border: Border` (and `border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
-| Motion | `animate: Motion` (animates changes to this view's own look and size), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
+| Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology) |
 | Focus | `focusable`, `autofocus`, `tab_index`, `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
 | Tooling | `id: string` for tests and tools |
 
 Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`. Containers add `gap: px`, `align` and `justify`.
+
+**Transitions.** `enter` runs when a view is added to something that was already there, and `exit` when it is taken out of something that stays. What arrives or leaves together with its surroundings doesn't move on its own, so a new screen isn't a flurry of small motions;
+`Transition(…, with_parent: true)` asks for it anyway, as for the first screen of a site. A view that is leaving no longer reacts to anything, and one that is added again under the same key turns around from where it is. With reduced motion, only opacity changes gradually and nothing repeats.
 A component that declares a property or event with one of these names gets it instead of its root view.
 
 ## 9 Style
