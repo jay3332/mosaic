@@ -98,6 +98,7 @@ These are the signs:
 )
 
 Fonts put the dots where the language of the text wants them: in the middle for traditional Chinese, on the left for simplified Chinese, and for Japanese on the left except U+FF1A and U+FF1B.
+Ink is in the middle if it is in neither half and at least a quarter of the width is empty on each side. A dot elsewhere is no sign.
 A sign that has a combining mark or a variation selector counts as any other character.
 
 + An opening sign is half as wide if the character before it on its line is an opening sign, a middle sign, a closing sign that isn't in a smaller `size`, or any other opening bracket (general category Ps).
@@ -106,7 +107,7 @@ A sign that has a combining mark or a variation selector counts as any other cha
 
 Which `Span`s and fonts the two characters are in doesn't matter otherwise. Middle signs always keep their width, and so does an opening sign at the start of a line.
 
-*How wide half is* says the font, with the feature `halt` of OpenType. In a font without that feature, a sign whose ink is in one half of its width loses the other half, and any other sign keeps its width. `tracking` is added afterwards, and `.justify` divides what is left after that.
+*How wide half is* says the font, with the feature `halt` of OpenType. In a font without that feature, the sign loses what is empty on its empty side, but at most half of its width. It loses nothing if less than 40% of its width is empty there or if its ink is in the middle, as that of brackets is in some Korean fonts. Nor does a sign that is narrower than 0.8 times the font size, because it is no full-width sign. `tracking` is added afterwards, and `.justify` divides what is left after that.
 
 The third rule never makes a box narrower: the natural width and the widest part that can't be broken (#sec("text-measuring")) count the last sign of a line in full. It applies wherever a line has to fit, so also to the one line of `.ellipsis`, but not with `.clip`. If an ellipsis is shown, the sign before it isn't the last character.
 In a terminal, these signs keep their two cells.

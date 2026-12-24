@@ -30,6 +30,10 @@ pub(crate) struct Half {
 /// The least width of a full-width glyph, in em. Those of some Korean fonts are narrower than 1.
 const FULL: f32 = 0.8;
 
+/// How much of a glyph has to be empty on one side, of its width, to leave that out. The ink of 《 and 》 crosses the
+/// middle a little in many fonts, and in others only when they are bold.
+const EMPTY: f32 = 0.4;
+
 /// What the feature `halt` of a font changes: glyph, placement and advance, in font units. Sorted.
 pub(super) type Halt = Box<[(u32, i16, i16)]>;
 
@@ -71,7 +75,8 @@ impl OutlineSink for Reach {
 impl Font {
     /// Where the ink of a glyph is, and how it gets half as wide, if it can.
     ///
-    /// A font with the feature `halt` knows best. The signs of any other lose the half that is empty.
+    /// A font with the feature `halt` knows best. The signs of any other lose the side that is empty, up to
+    /// half of their width.
     pub(crate) fn half(&self, glyph: u32) -> (Ink, Option<Half>) {
         /// Curves are finer than whole px at this size, and a fraction of the em is easy to see in a debugger.
         const SIZE: f32 = 1000.0;
@@ -85,26 +90,23 @@ impl Font {
             left: f32::MAX,
             right: f32::MIN,
         };
-        let ink = if advance < FULL || !self.outline(glyph, SIZE, &mut reach) {
-            Ink::Other
-        } else {
-            let (left, right) = (reach.left / SIZE, reach.right / SIZE);
-            let half = advance / 2.0;
-            match () {
-                () if right <= half => Ink::Left,
-                () if left >= half => Ink::Right,
-                () if right - left <= half && left >= half / 2.0 => Ink::Middle,
-                () => Ink::Other,
-            }
+        let half_width = advance / 2.0;
+        // What is empty on the left and on the right.
+        let (mut before, mut after) = (0.0, 0.0);
+        if advance >= FULL && self.outline(glyph, SIZE, &mut reach) {
+            (before, after) = (reach.left / SIZE, advance - reach.right / SIZE);
+        }
+        let ink = match () {
+            () if after >= half_width => Ink::Left,
+            () if before >= half_width => Ink::Right,
+            () if before.min(after) >= half_width / 2.0 => Ink::Middle,
+            () => Ink::Other,
         };
         let halt = self.halt.get_or_init(|| self.find_halt());
         let half = if halt.is_empty() {
-            let less = advance / 2.0;
-            match ink {
-                Ink::Left => Some(Half { less, left: 0.0 }),
-                Ink::Right => Some(Half { less, left: less }),
-                Ink::Middle | Ink::Other => None,
-            }
+            let less = before.max(after).min(half_width);
+            let left = if before > after { less } else { 0.0 };
+            (ink != Ink::Middle && less >= EMPTY * advance).then_some(Half { less, left })
         } else {
             let found = halt.binary_search_by_key(&glyph, |h| h.0).ok();
             found.map(|n| Half {
