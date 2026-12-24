@@ -52,6 +52,8 @@ const ATTRIBUTES: &[(&str, u32)] = &[
     ("value", 0x0101_0024),
     ("mimeType", 0x0101_0026),
     ("scheme", 0x0101_0027),
+    ("host", 0x0101_0028),
+    ("pathPattern", 0x0101_002c),
     ("drawable", 0x0101_0199),
     ("minSdkVersion", 0x0101_020c),
     ("versionCode", 0x0101_021b),
@@ -62,6 +64,7 @@ const ATTRIBUTES: &[(&str, u32)] = &[
     ("supportsRtl", 0x0101_03af),
     ("extractNativeLibs", 0x0101_04ea),
     ("appCategory", 0x0101_0545),
+    ("pathSuffix", 0x0101_061e),
     ("usesPermissionFlags", 0x0101_0644),
     ("localeConfig", 0x0101_065b),
 ];

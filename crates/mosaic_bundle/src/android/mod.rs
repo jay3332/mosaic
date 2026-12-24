@@ -190,9 +190,29 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
     if !app.file_types.is_empty() {
         let mut open = filter("VIEW", &["DEFAULT"]);
         for kind in &app.file_types {
-            open.push(Element::new("data").with("mimeType", kind.mime.as_str()));
+            // Android tells upper and lower case apart here.
+            let mime = kind.mime.to_ascii_lowercase();
+            open.push(Element::new("data").with("mimeType", mime));
         }
         activity.push(open);
+        // Android doesn't learn about new kinds of files. Those have this type there, and only the name in the address says more.
+        let own = app.file_types.iter().filter(|t| t.is_own);
+        for extension in own.flat_map(|t| &t.extensions) {
+            let extension = extension.to_ascii_lowercase();
+            let mut open = filter("VIEW", &["DEFAULT"]).child(
+                Element::new("data")
+                    .with("scheme", "content")
+                    .with("host", "*")
+                    .with("mimeType", "application/octet-stream"),
+            );
+            // A pattern ends at the first dot that fits, so there is one for each number of dots before the last. Android 12 has a better way.
+            for dots in 0..4 {
+                let pattern = format!(r".*{}\.{extension}", r"\..*".repeat(dots));
+                open.push(Element::new("data").with("pathPattern", pattern));
+            }
+            open.push(Element::new("data").with("pathSuffix", format!(".{extension}")));
+            activity.push(open);
+        }
     }
     all.push(activity);
     root.push(all);
@@ -424,6 +444,47 @@ pub(crate) fn aab(
 mod tests {
     use super::*;
     use crate::program::{u16_at, u32_at};
+    use xml::tests::has_text;
+
+    fn in_manifest(change: impl FnOnce(&mut App)) -> impl Fn(&str) -> bool {
+        let mut app = App::new("To-do", "com.example.todo", "1.2");
+        change(&mut app);
+        let resources = Resources::new(&app).unwrap();
+        let data = manifest(&app, "com.example.todo", "todo", &resources).binary();
+        move |text| has_text(&data, text)
+    }
+
+    #[test]
+    fn invented_kinds_of_files_are_found_by_their_names() {
+        let kind = |extension: &str, mime: &str, is_own| crate::FileType {
+            name: "Kind".into(),
+            extensions: vec![extension.into()],
+            mime: mime.into(),
+            is_own,
+            ..crate::FileType::default()
+        };
+        let has = in_manifest(|app| {
+            app.file_types = vec![
+                kind("Todo", "application/X-Todo", true),
+                kind("txt", "text/plain", false),
+            ];
+        });
+        let texts = [
+            "application/x-todo",
+            "text/plain",
+            "application/octet-stream",
+            r".*\.todo",
+            r".*\..*\.todo",
+            r".*\..*\..*\..*\.todo",
+            ".todo",
+        ];
+        for text in texts {
+            assert!(has(text), "{text}");
+        }
+        assert!(!has(r".*\.txt") && !has(".txt"));
+        let has = in_manifest(|app| app.file_types = vec![kind("txt", "text/plain", false)]);
+        assert!(!has("application/octet-stream"));
+    }
 
     #[test]
     fn a_manifest_consists_of_whole_pieces() {
