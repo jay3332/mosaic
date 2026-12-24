@@ -55,9 +55,9 @@ pub(crate) struct Programs {
     all: Vec<(u64, Enum, Vec<u8>)>,
     /// Whether what is compiled is added.
     pub collects: bool,
-    /// How often one was taken instead of compiling it.
+    /// How many contexts had to compile.
     #[cfg(test)]
-    pub taken: std::cell::Cell<usize>,
+    pub compiled: std::cell::Cell<usize>,
 }
 
 #[cfg(all(test, not(any(target_arch = "wasm32", target_vendor = "apple"))))]
@@ -358,8 +358,6 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         }
         gl!(self.glGetProgramiv(program, c::LINK_STATUS, &raw mut ok));
         if ok != 0 {
-            #[cfg(test)]
-            programs.taken.set(programs.taken.get() + 1);
             return Some(program);
         }
         gl!(self.glDeleteProgram(program));
@@ -399,6 +397,11 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(program) = self.known(&texts) {
             return Ok(program);
+        }
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        {
+            let programs = self.programs.borrow();
+            programs.compiled.set(programs.compiled.get() + 1);
         }
         let vertex = self.compile(c::VERTEX_SHADER, texts[0])?;
         let fragment = self.compile(c::FRAGMENT_SHADER, texts[1]);

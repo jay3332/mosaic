@@ -615,10 +615,13 @@ mod tests {
             Ok(prepared) => prepared,
             Err(reason) => return eprintln!("skipped: {reason}"),
         };
-        let count = prepared.programs.len();
-        if count == 0 {
+        // Pipelines share some.
+        let count = prepared.programs.compiled.take();
+        assert!(count > 0);
+        if prepared.programs.len() == 0 {
             return eprintln!("skipped: this driver doesn't give compiled programs away");
         }
+        assert_eq!(prepared.programs.len(), count);
         let programs = Rc::new(RefCell::new(prepared.programs));
         programs.borrow_mut().collects = false;
         let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
@@ -628,6 +631,6 @@ mod tests {
         gpu.with_renderer(|renderer| renderer.prepare(&stop))
             .unwrap()
             .unwrap();
-        assert_eq!(programs.borrow().taken.get(), count);
+        assert_eq!(programs.borrow().compiled.get(), 0);
     }
 }
