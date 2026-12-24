@@ -13,7 +13,7 @@ const dist = join(dirname(fileURLToPath(import.meta.url)), '../dist');
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
 /** One of each kind, and those that have the widest content. */
-const PAGES = ['', 'guide/', 'guide/state', 'guide/finished-app', 'tutorials/timer', 'reference/', 'reference/Button', 'reference/List', 'reference/words', 'reference/language/layout-model', 'reference/command', 'reference/messages/', 'reference/messages/type.mismatch', 'examples/', 'examples/invite_row', 'examples/apps/sheet', 'agents/', 'agents/mosaic/', 'spec/', 'spec/types', 'spec/layout', 'spec/appendix-diagnostics', 'status', 'not/there'];
+const PAGES = ['', 'guide/', 'guide/state', 'guide/finished-app', 'tutorials/timer', 'reference/', 'reference/Button', 'reference/List', 'reference/words', 'reference/language/layout-model', 'reference/command', 'reference/messages/', 'reference/messages/type.mismatch', 'examples/', 'examples/apps/board', 'examples/invite_row', 'examples/apps/sheet', 'agents/', 'agents/mosaic/', 'spec/', 'spec/types', 'spec/layout', 'spec/appendix-diagnostics', 'status', 'not/there'];
 const WIDTHS = [320, 390, 768, 1280, 1920];
 
 const browsers = (process.env.BROWSERS ?? 'chromium').split(',');

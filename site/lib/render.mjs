@@ -41,11 +41,17 @@ export function html(blocks, context) {
       }
       case 'table': {
         const head = b.head.some(c => c.length) ? `<thead><tr>${b.head.map(cell('th', b.align)).join('')}</tr></thead>\n` : '';
-        return `<div class=table><table>\n${head}<tbody>\n${b.rows.map(r => `<tr>${r.map(cell('td', b.align)).join('')}</tr>`).join('\n')}\n</tbody></table></div>`;
+        // Tables with much text have a class, and stand below each other on phones. They say what they are, because not all browsers
+        // take something for a table that isn't laid out as one.
+        const long = b.head.length > 2 && b.rows.some(r => r.some(c => plain(c).length > 100));
+        const table = `<table>\n${head}<tbody>\n${b.rows.map(r => `<tr>${r.map(cell('td', b.align)).join('')}</tr>`).join('\n')}\n</tbody></table>`;
+        const role = { table: 'table', thead: 'rowgroup', tbody: 'rowgroup', tr: 'row', th: 'columnheader', td: 'cell' };
+        return long ? `<div class="table long">${table.replace(/<(table|thead|tbody|tr|th|td)(?=[ >])/g, (tag, name) => `${tag} role=${role[name]}`)}</div>` : `<div class=table>${table}</div>`;
       }
       case 'members':
         return `<dl class=members>\n${b.items.map(m => `<div${m.id ? ` id="${attribute(m.id)}"` : ''}><dt><code>${context.code(m.code, 'mosaic')}</code></dt>${m.docs?.length ? `<dd>${line(m.docs)}</dd>` : ''}</div>`).join('\n')}\n</dl>`;
       case 'shots': return context.shots(b.name);
+      case 'files': return `<nav class=files aria-label=Files><ul>${b.files.map(f => `<li><a href="#${f.id}"><code>${escape(f.name)}</code></a> ${f.lines}</li>`).join('')}</ul></nav>`;
       case 'html': return b.html;
     }
     throw new Error(`no HTML for ${b.type}`);
@@ -80,7 +86,7 @@ export function tiles(pieces) {
 }
 
 /** What doesn't stand among the text. */
-const OWN_TILE = new Set(['code', 'table', 'members', 'quote']);
+const OWN_TILE = new Set(['code', 'table', 'members', 'quote', 'files']);
 
 /** The same blocks as Markdown, for programs that read. `link(href)` gives the address of a link. */
 export function markdown(blocks, context) {
@@ -121,6 +127,7 @@ export function markdown(blocks, context) {
       case 'table': return [row(b.head), `| ${b.align.map(a => ({ center: ':-:', end: '--:' })[a] ?? '---').join(' | ')} |`, ...b.rows.map(row)].join('\n');
       case 'members': return b.items.map(m => `- ${fence(m.code).join(m.code.replace(/\s*\n\s*/g, ' '))}${m.docs?.length ? `: ${line(m.docs)}` : ''}`).join('\n');
       case 'shots': return '';
+      case 'files': return b.files.map(f => `- \`${f.name}\`, ${f.lines} lines`).join('\n');
       case 'html': return b.markdown ?? '';
     }
     throw new Error(`no Markdown for ${b.type}`);

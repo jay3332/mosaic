@@ -102,6 +102,8 @@ th{color:var(--mute);font-weight:400}
 td+td,th+th{border-inline-start:var(--g) solid var(--j)}
 tr:last-child td{border-bottom:0}
 td:first-child code{white-space:nowrap}
+.long table{table-layout:fixed}.long td code{white-space:normal!important;overflow-wrap:anywhere}
+.text .files{padding:18px var(--pad)}.text .files ul{columns:9.6em;column-gap:calc(var(--pad)*2);padding:0;margin:0;list-style:none;max-width:none;display:block}.text .files li{color:var(--mute);line-height:1.9;margin:0;padding:0;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}.text .files li:before{content:none}.text .files a{text-decoration:none}.text .files a:hover{text-decoration:underline}.text .files code{color:var(--ink)}
 .end{text-align:end}.center{text-align:center}
 .members{display:grid;gap:var(--g);background:var(--j)}
 .members>div{background:var(--t);padding:14px var(--pad)}
@@ -140,7 +142,7 @@ td:first-child code{white-space:nowrap}
 .foot>*{padding:16px var(--pad)}
 
 @media(max-width:1023px){.brand .hub{display:none}}
-@media(max-width:599px){.table td:nth-child(n+3){min-width:11em}.brand{min-height:52px}.links a{font-size:15px}}
+@media(max-width:599px){.table:not(.long) td:nth-child(n+3){min-width:11em}.long :is(table,thead,tbody){display:block}.long tr{display:grid;border-bottom:var(--g) solid var(--j)}.long :is(th,td){border:0;padding-block:0 6px}.long :is(th,td):first-child{padding-top:14px}.long :is(th,td):last-child{padding-bottom:14px}.long td:not(:last-child){color:var(--ink)}.long tr:last-child{border-bottom:0}.long thead tr{border-bottom:var(--g) solid var(--j);display:flex}.long thead :is(th:first-child,th:last-child){padding-block:0}.long thead tr{padding-block:11px}.long thead th{padding-block:0;padding-inline-end:0}.brand{min-height:52px}.links a{font-size:15px}}
 @media(max-width:359px){.links a{font-size:13px;padding:0 2px}}
 @media(min-width:600px){
 .brand{grid-column:span 5}.links{grid-column:span 7}.links a{min-height:56px}
@@ -162,7 +164,7 @@ td:first-child code{white-space:nowrap}
 .book>.side~.page{grid-column:span 10}
 .text{grid-column:span 7}.toc{display:block;grid-column:span 3}
 .program .text,.wide .text{grid-column:span 10}.program .toc{display:none}
-.program .text>.c,.program .text>.note,.program .text>.table{padding-inline-end:30%}
+.program .text>.c,.program .text>.note,.program .text>.table:not(.long){padding-inline-end:30%}
 }
 
 /* Search */

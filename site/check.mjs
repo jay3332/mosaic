@@ -15,6 +15,8 @@ const report = (file, text) => problems.push(`${file}: ${text}`);
 const LANDING = 40_000;
 const FONTS = 60_000;
 const PAGE = 60_000;
+/** Whole programs with all their files are read, not looked at. */
+const PROGRAM = 90_000;
 
 const files = new Set(globSync('**/*', { cwd: out }).filter(f => statSync(join(out, f)).isFile()));
 const read = file => readFileSync(join(out, file), 'utf8');
@@ -90,7 +92,7 @@ const css = packed('style.css');
 const js = packed('script.js');
 const fonts = [...files].filter(f => f.endsWith('.woff2')).reduce((sum, f) => sum + statSync(join(out, f)).size, 0);
 const sizes = pages.map(file => ({ file, size: packed(file) + (file === 'index.html' ? 0 : css) + js })).sort((a, b) => b.size - a.size);
-for (const { file, size } of sizes) if (size > (file === 'index.html' ? LANDING : PAGE)) report(file, `weighs ${size} bytes`);
+for (const { file, size } of sizes) if (size > (file === 'index.html' ? LANDING : file.startsWith('examples/') ? PROGRAM : PAGE)) report(file, `weighs ${size} bytes`);
 if (fonts > FONTS) report('fonts', `weigh ${fonts} bytes together`);
 
 const kilo = bytes => `${(bytes / 1000).toFixed(1)} kB`;

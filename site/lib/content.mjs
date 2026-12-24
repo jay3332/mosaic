@@ -297,20 +297,21 @@ export async function content({ root, command, cache }) {
     // What the program looks like comes before the first heading, and before the program.
     const shot = path.replace(/^examples\//, '').replace(/\/$/, '').replaceAll('/', '-');
     const shown = existsSync(join(root, `site/files/shots/${shot}.webp`)) ? shot : undefined;
-    if (shown) {
-      const end = blocks.findIndex(b => b.type !== 'paragraph');
-      blocks.splice(end < 0 ? blocks.length : end, 0, { type: 'shots', name: shown });
-    }
+    const parts = sources.map(({ file }, i) => {
+      const name = folder ? relative(folder, file).replace(/^src\//, '') : basename(file);
+      return { name, id: slug(name), lines: lines[i] };
+    });
+    const end = blocks.findIndex(b => b.type !== 'paragraph');
+    blocks.splice(end < 0 ? blocks.length : end, 0, ...(shown ? [{ type: 'shots', name: shown }] : []), ...(parts.length > 1 ? [{ type: 'files', files: parts }] : []));
     for (const [i, { file, text }] of sources.entries()) {
-      const inside = folder ? relative(folder, file) : basename(file);
       if (sources.length > 1) {
-        blocks.push(heading(2, inside.replace(/^src\//, '')));
+        blocks.push(heading(2, parts[i].name));
         const words = i || readme ? about[i] : '';
         if (words) blocks.push(...parse(words).blocks);
       }
       blocks.push({ ...program(text.replace(/^(\/\/!.*\n)+\n*/, '')), numbered: true, file, info: '' });
     }
-    return { path, source: folder ?? files[0], title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: shown, files: sources.map((s, i) => ({ file: s.file, lines: lines[i] })), lines: lines.reduce((a, b) => a + b, 0), description: describe(blocks) };
+    return { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: shown, files: sources.map((s, i) => ({ file: s.file, lines: lines[i] })), lines: lines.reduce((a, b) => a + b, 0), description: describe(blocks) };
   }
 
   // --- For programs that write programs
@@ -357,6 +358,9 @@ export function resolver(site, root) {
   bySource.set('spec', [site.pages.get('spec/')]).set('spec/README.md', [site.pages.get('spec/')]);
   bySource.set('examples', [site.pages.get('examples/')]).set('skills', [site.pages.get('agents/')]);
 
+  /** The heading of a file on the page of its program. */
+  const place = (page, file) => (page.files.length > 1 ? slug(file.slice(page.source.length + 1).replace(/^src\//, '')) : '');
+
   /** Gives `{ page, hash }`, or `{ href }` for what is elsewhere. */
   return (page, href) => {
     if (/^[a-z]+:/.test(href)) return { href };
@@ -364,7 +368,7 @@ export function resolver(site, root) {
     if (href.startsWith('/')) {
       const inside = path.slice(1);
       const target = site.pages.get(inside) ?? bySource.get(inside)?.[0];
-      if (target) return { page: target, hash: target.files?.length > 1 ? slug(inside.slice(target.source.length + 1).replace(/^src\//, '')) : target.files ? '' : hash };
+      if (target) return { page: target, hash: target.files ? place(target, inside) : hash };
       if (inside === 'llms.txt') return { page: { path: inside }, hash };
       if (existsSync(join(root, inside))) return { href: `${REPOSITORY}/blob/main/${inside}${hash && `#${hash}`}` };
       throw new Error(`${page.source ?? page.path}: there is no page ${href}`);
@@ -372,7 +376,7 @@ export function resolver(site, root) {
     const file = path ? posix.normalize(posix.join(posix.dirname(page.base ?? page.source ?? ''), path)).replace(/\/$/, '') : page.source;
     const pages = bySource.get(file)?.filter(Boolean);
     if (pages?.length) {
-      if (!hash) return { page: pages[0], hash };
+      if (!hash) return { page: pages[0], hash: pages[0].files ? place(pages[0], file) : hash };
       for (const p of pages) {
         if (p.ids?.includes(hash)) return { page: p, hash: '' };
         let found = false;
