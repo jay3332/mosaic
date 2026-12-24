@@ -402,6 +402,8 @@ impl<'a> Body<'_, 'a> {
             ast::ExprKind::Paren(inner) => self.run(inner),
             _ => {
                 let outer = std::mem::replace(&mut self.task_ok, true);
+                let waits = matches!(e.kind, ast::ExprKind::Await(_) | ast::ExprKind::Spawn(_));
+                self.statement = waits.then_some(e.span.start);
                 let value = self.expr(e, None);
                 self.task_ok = outer;
                 value

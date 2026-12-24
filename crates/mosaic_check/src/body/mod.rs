@@ -271,6 +271,8 @@ pub(crate) struct Body<'c, 'a> {
     unknown: Set<Symbol>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
+    /// Where an `await` or `spawn` starts that is a statement.
+    statement: Option<u32>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
@@ -323,6 +325,7 @@ impl<'c, 'a> Body<'c, 'a> {
             needs_wrong: false,
             unknown: Set::default(),
             task_ok: false,
+            statement: None,
             passing: None,
             implied: None,
             quiet_implied: false,
