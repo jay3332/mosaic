@@ -111,3 +111,6 @@ export enum DropItem {
   case text(string)
   case file(name: string, data: Bytes)
 }
+
+/// Only in gestures: takes over everything that is pressed on the view. Others get `pointer_cancel`, nothing scrolls, and no click follows.
+export intrinsic func claim()

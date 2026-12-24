@@ -2,7 +2,7 @@
 
 mod support;
 
-use mosaic_solver::{Best, Outcome, Rational, Solver, verify};
+use mosaic_solver::{Best, Outcome, Rational, Reason, Solver, verify};
 use support::{Problem, Prop, Random, STYLES, Values};
 
 /// Every way to give values to the variables of a problem whose variables are integers with bounds.
@@ -118,6 +118,57 @@ fn agrees_with_trying_everything() {
         sat > 1000 && unsat > 1000 && minimized > 500,
         "{sat} {unsat} {minimized}"
     );
+}
+
+/// Wherever the search has to stop, it says so, and otherwise gives the answer it gives without a limit.
+#[test]
+fn any_step_limit_is_safe() {
+    let mut random = Random::new(3);
+    let mut stopped = 0;
+    for style in STYLES {
+        for _ in 0..12 {
+            let problem = style.problem(&mut random);
+            let objective = style.num(&mut random, &problem, 1);
+            let ask = |limit: u64| {
+                let mut solver = Solver::new();
+                solver.set_step_limit(limit);
+                let names = problem.declare(&mut solver);
+                for fact in &problem.facts {
+                    let fact = names.prop(&mut solver, fact);
+                    solver.assert(fact);
+                }
+                let objective = names.num(&mut solver, &objective);
+                (solver.check(), solver.minimize(&[objective]))
+            };
+            let (answer, minimum) = ask(Solver::DEFAULT_STEP_LIMIT);
+            for i in 0..60 {
+                let limit = if i < 20 {
+                    i
+                } else {
+                    random.between(0, 4000) as u64
+                };
+                let (limited, limited_minimum) = ask(limit);
+                match limited {
+                    Outcome::Sat(_) => assert!(answer.is_sat()),
+                    Outcome::Unsat(_) => assert!(answer.is_unsat()),
+                    Outcome::Unknown(reason) => {
+                        assert_eq!(reason, Reason::StepLimit);
+                        stopped += 1;
+                    }
+                }
+                if let (Outcome::Sat(limited), Outcome::Sat(minimum)) = (&limited_minimum, &minimum)
+                {
+                    match (&limited.best[0], &minimum.best[0]) {
+                        (_, Best::AtMost(_)) | (Best::AtMost(_), Best::Unbounded) => {}
+                        (Best::AtMost(value), Best::Reached(best)) => assert!(value >= best),
+                        (Best::AtMost(value), Best::Approached(best)) => assert!(value > best),
+                        (limited, unlimited) => assert_eq!(limited, unlimited),
+                    }
+                }
+            }
+        }
+    }
+    assert!(stopped > 500, "{stopped}");
 }
 
 /// Answers don't depend on what was asked before, nor on how facts are spread over scopes.

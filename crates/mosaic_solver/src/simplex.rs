@@ -279,6 +279,28 @@ impl Simplex {
         })
     }
 
+    /// The nonbasic quantities in the row of a basic one, or the variables that a dormant one adds up, with factors.
+    pub(crate) fn dependencies(
+        &self,
+        quantity: Quantity,
+    ) -> impl Iterator<Item = (Quantity, &Rational)> {
+        let (cells, parts) = match self.states[quantity.index()].place {
+            Place::Row(row) => (
+                &self.cells[row as usize * self.stride..][..self.columns.len()],
+                &[][..],
+            ),
+            Place::Column(_) => (&[][..], &[][..]),
+            Place::Dormant => (&[][..], self.sum(quantity)),
+        };
+        let cells = self
+            .columns
+            .iter()
+            .copied()
+            .zip(cells)
+            .filter(|(_, factor)| !factor.is_zero());
+        cells.chain(parts.iter().map(|(part, factor)| (*part, factor)))
+    }
+
     /// Where [`undo_to`](Self::undo_to) comes back to.
     pub(crate) fn mark(&self) -> usize {
         self.trail.len()

@@ -34,6 +34,7 @@ gesture Trace {
   when idle {
     on pointer_down(p) {
       id = p.id
+      claim()
       start(p.position, p.pressure)
       go tracing
     }
@@ -41,7 +42,6 @@ gesture Trace {
   when tracing {
     on pointer_move(p) => if p.id == id { add(p.position) }
     on pointer_up(p) => if p.id == id { go idle }
-    on pointer_cancel => go idle
   }
 }
 

@@ -190,6 +190,23 @@ fn equations_without_bounds_have_solutions() {
     assert_sat(&mut solver);
 }
 
+/// Here the whole solution closest to one with fractions is out of bounds, but there is plenty of room further away.
+#[test]
+fn unbounded_regions_have_solutions_inside() {
+    let mut solver = Solver::new();
+    let (x, y, z) = (solver.int("x"), solver.int("y"), solver.int("z"));
+    solver.assert((x * 7 + y * 2 + 4).ne(0));
+    solver.assert(z.le(6));
+    solver.assert((x * 8 + y * 4 + 2).ne(0));
+    solver.assert((y * 4 - z * 5 - x * 4).eq(6));
+    assert_sat(&mut solver);
+    // A wedge that is narrow at its tip.
+    let (a, b) = (solver.int("a"), solver.int("b"));
+    solver.assert((a * 101 - b * 100).gt(0));
+    solver.assert((a * 102 - b * 101).lt(-1));
+    assert_sat(&mut solver);
+}
+
 #[test]
 fn whole_numbers_with_solutions_far_away() {
     let mut solver = Solver::new();

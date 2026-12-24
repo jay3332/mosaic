@@ -44,11 +44,18 @@ impl Engine {
         if self.branches.is_power_of_two()
             && let Some(mut system) = self.system()
         {
-            match system.find_contradiction() {
-                Some(combination) if self.add_cut(vars, &combination) => return false,
-                Some(_) => {}
-                None if self.move_to(vars, &system.nearby_solution()) => return true,
-                None => {}
+            if let Some(combination) = system.find_contradiction() {
+                if self.add_cut(vars, &combination) {
+                    return false;
+                }
+            } else if self.move_to(vars, &system.nearby_solution())
+                || self.move_inside(vars, &system)
+            {
+                return true;
+            }
+            if self.is_whole(vars) {
+                // Out of steps on the way back from a failed attempt.
+                return false;
             }
         }
         if self.cuts < CUT_ROUNDS * (self.branches + 1).min(32) {
@@ -243,6 +250,7 @@ impl Engine {
                 system.equations.push(equation);
             }
         }
+        system.is_determined = vec![false; count];
         for i in 0..count {
             let mut row = vec![Rational::ZERO; count];
             row[i] = Rational::ONE;
@@ -264,6 +272,77 @@ impl Engine {
         }
         self.simplex.shift(old.into_iter());
         false
+    }
+
+    /// Looks for values so far from all bounds that a nearby whole solution can't be beyond them. That exists whenever
+    /// the bounds leave more and more room in some direction, which is where branching may go on forever.
+    fn move_inside(&mut self, vars: &Vars, system: &System) -> bool {
+        // By quantity: how much it changes with each multiple. Empty if it doesn't.
+        let mut effects = vec![Vec::new(); self.sums.len()];
+        for (quantity, row) in system.unknowns.iter().zip(&system.basis) {
+            effects[quantity.index()] = row.clone();
+        }
+        let mut reach = Vec::new();
+        for quantity in self
+            .simplex
+            .quantities()
+            .filter(|quantity| !self.simplex.is_fixed(*quantity))
+        {
+            if effects[quantity.index()].is_empty() {
+                let mut effect = vec![Rational::ZERO; system.unknowns.len()];
+                for (part, factor) in self.simplex.dependencies(quantity) {
+                    for (total, part) in effect.iter_mut().zip(&effects[part.index()]) {
+                        total.add_product(factor, part);
+                    }
+                }
+                effects[quantity.index()] = effect;
+            }
+            // Rounding changes each multiple by at most a half, except those that the equations determine.
+            let free = effects[quantity.index()].iter().zip(&system.is_determined);
+            let total = free
+                .filter(|(_, is_determined)| !**is_determined)
+                .map(|(factor, _)| factor.abs());
+            reach.push((
+                quantity,
+                total.fold(Rational::ZERO, |sum, factor| sum + factor) / Rational::from(2),
+            ));
+        }
+        self.work += (reach.len() * system.unknowns.len()) as u64;
+
+        let mark = self.simplex.mark();
+        let mut is_possible = true;
+        // Never used, because nothing asks why this is impossible.
+        let reason = Lit::new(0, true);
+        for (quantity, reach) in reach {
+            for side in [Side::Lower, Side::Upper] {
+                let Some(bound) = self.simplex.bound(quantity, side) else {
+                    continue;
+                };
+                let mut value = bound.value.clone();
+                match side {
+                    Side::Lower => value.real += &reach,
+                    Side::Upper => value.real -= &reach,
+                }
+                is_possible = is_possible
+                    && self
+                        .simplex
+                        .set_bound(quantity, side, value, reason)
+                        .is_ok();
+            }
+        }
+        is_possible = is_possible && self.simplex.check().is_ok();
+        self.simplex.undo_to(mark);
+        if is_possible {
+            // The same equations, but with the new values.
+            if let Some(mut system) = self.system()
+                && system.find_contradiction().is_none()
+                && self.move_to(vars, &system.nearby_solution())
+            {
+                return true;
+            }
+        }
+        // The search relies on values within the bounds. If this runs out of steps, so does the search.
+        self.simplex.check().is_ok() && self.is_whole(vars)
     }
 
     /// Gomory cuts: rows in which every quantity is at a bound, but the sum isn't whole.
@@ -330,6 +409,8 @@ struct System {
     basis: Vec<Vec<Rational>>,
     /// Values that satisfy all equations but don't have to be whole.
     point: Vec<Rational>,
+    /// Multiples that can have only one value.
+    is_determined: Vec<bool>,
 }
 
 /// `left · multiples = right`, where `right` is the combination of quantities with a single possible value.
@@ -382,6 +463,7 @@ impl System {
                 let moved = self.point[other].clone();
                 self.point[pivot].add_product(&-times, &moved);
             };
+            self.is_determined[pivot] = true;
             for other in rest {
                 // The pivot is 1 or -1, because the factors were coprime.
                 let times = -(&other.left[pivot] * &equation.left[pivot]);

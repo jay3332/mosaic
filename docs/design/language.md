@@ -346,8 +346,7 @@ component Rows {
 }
 ```
 
-- `for` needs `key` when anything in its body holds state, focus, or an enter or exit transition; otherwise position is the key. Duplicate keys stop the program in development and are
-  resolved by occurrence number in release.
+- `for` needs `key` when anything in its body has something to lose: state, a transition, a text field. Otherwise, and for ranges of integers, position is the key. Two items with the same key are told apart by their order, and the tools report them (`view.duplicate_key`).
 - `provide locale = "fr" { … }` sets a context for everything inside. The `{` after its value, also after a lambda, opens this block.
 - Views are data describing the screen. Building one twice makes two instances.
 
@@ -378,6 +377,7 @@ Every view accepts these, including your own components, where they apply to the
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology) |
 | Focus | `focusable`, `autofocus`, `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
+| Theme | `theme: Theme`: everything inside uses another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
 | Tooling | `id: string` for tests and tools |
 
 Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`. Containers add `gap: px`, `align` and `justify`.
@@ -431,8 +431,7 @@ component SaveBar {
 - **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
   it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
 - **Dark.** `look.dark` is `true` in dark themes. When an app sets `theme` but not `dark_theme`, its dark theme is the same theme with `look.dark = true`.
-- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` on surfaces and tokens
-  the theme marks `large`). A theme that doesn't is an error, with the nearest passing color as the fix.
+- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` on surfaces). A theme that doesn't is an error, with the nearest passing color as the fix.
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
@@ -530,18 +529,20 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology |
 | `hover` | `(inside: bool)` |
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
-| `drag` | `(d: Drag)` with `phase`, `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
+| `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise it goes on to the parent |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise, also when it gives nothing, it goes on to the parent |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
 | `drop` | `(items: List<DropItem>)`. While something is dragged over it, a view that listens to `drop` is hovered |
 
-- Pointer events go to the topmost view under the pointer and then outward. A `click` is handled by the innermost view with an `on click`.
+- Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
 - Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside.
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
+- A handler given at a component's call site and one that its root view has both run, the inner one first.
+- A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.
 - `focus.to("id")` of the `focus` service moves the keyboard to a view of the calling component.
 
 **Gestures** are state machines the compiler can analyze, attached with `use`:
@@ -552,14 +553,17 @@ gesture Swipe(threshold: px = 48px) {
   state origin: Point = .zero
 
   when idle {
-    on pointer_down(p) { origin = p.position; go tracking }
+    on pointer_down(p) { origin = p.position; go pressed }
   }
-  when tracking {
+  when pressed {
+    on pointer_move(p) => if (p.position.x - origin.x).abs() > 10px { claim(); go swiping }
+    on pointer_up => go idle
+  }
+  when swiping {
     on pointer_up(p) {
       if (p.position.x - origin.x).abs() >= threshold { end(Direction.between(origin, p.position)) }
       go idle
     }
-    on pointer_cancel => go idle
   }
 }
 
@@ -569,7 +573,9 @@ component Page {
 }
 ```
 
-The first `when` is the starting state. Entering a state that a recognizer claims (`go x` after movement) captures the pointer.
+The first `when` is the starting phase, and `go` ends the handler. Gestures see everything that is pressed on their view, at the same time as others: a click, a drag, a scroll around it. `claim()` ends that: from then on the press belongs to this gesture alone, wherever the pointer goes.
+Everyone else gets `pointer_cancel`, nothing scrolls, and no click follows. A gesture whose press is claimed by someone else goes back to its first phase, after `on pointer_cancel` if it has one. A drawing surface claims at once, a swipe when it sees that it is one.
+A `drag` claims after 3px with a mouse and 10px with a finger, and so does a `Scroll` that can move that way with a finger; the innermost wins.
 
 ## 12 Effects, services and async
 
@@ -739,7 +745,7 @@ A file with no `app` runs its only exported component, or the one called `App`.
 
 | | `.native` | `.balanced` (default) | `.exact` |
 |---|---|---|---|
-| Layout | same rules | same rules; boxes match within 1px | identical |
+| Layout | same rules | same rules; boxes match within 1px, as long as lines break at the same words | identical |
 | Fonts | each platform's own | the theme's, rendered by the platform | the theme's, rendered by Mosaic |
 | Controls | platform look, scrolling and controls | the theme's look | the theme's look |
 | Web output | HTML and CSS, with native form controls | HTML and CSS | WebAssembly and canvas, with a parallel accessibility tree |

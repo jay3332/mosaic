@@ -311,6 +311,19 @@ export extend Color {
   static intrinsic func parse(text: string) -> Color?
 }
 
+/// A look: the values of all tokens, declared with `theme`. The name of a theme is a value of this type.
+export intrinsic type Theme
+
+extend Theme {
+  /// The one in use around the view.
+  static intrinsic func current_theme() -> Theme
+  static computed current: Theme = current_theme()
+  /// The theme with `look.dark = true`.
+  intrinsic computed dark: Theme
+  /// The theme with `look.dark = false`.
+  intrinsic computed light: Theme
+}
+
 /// A picture.
 export intrinsic type image
 export extend image {

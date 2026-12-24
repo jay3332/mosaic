@@ -136,6 +136,15 @@ pub trait Host {
 Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when
 used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, arrows move in a focus group.
 
+Chapters 12 (text) and 13 (input) of the specification (`spec/src/chapters/`) have the exact rules for hit testing, focus, gestures, dragging, layers and text fields, and chapter 10 for motion. They win over this summary.
+
+**Who owns a press.** `pointer_down` goes to everyone. A press can be claimed once: by a gesture with `claim()` at any time (`scene.claim(node)`, for all presses that began on the node), by the innermost view with `drag`, or a `Scroll` that can move that way with a finger, after 3px with a mouse and 10px with a finger or pen. Everyone else that
+got `pointer_down` then gets `pointer_cancel`, `drag` handlers get `.cancelled`, `pressed` ends, and there is no `click`. Moves go to the claiming node wherever the pointer is.
+
+**Gestures** are instances that belong to the node they are attached to, made and removed with it. A node listens to what its gestures listen to in any phase. An event runs the gesture's handler in its current phase first, then the node's own handler, in one turn. `go` sets the phase and ends the handler. A `pointer_cancel` puts it back into its first phase afterwards.
+
+**Themes.** `set_theme` gives the tokens of the theme in use, light or dark. A node with the property `theme` uses another table for itself and everything inside.
+
 ## 7 Services of the platform
 
 What intrinsic service functions do is behind one trait, `Platform`, implemented by the shell for real programs and by tests. Operations that take time get an id, and the shell reports the result with `Host::finished(id, result)`, which is a turn.

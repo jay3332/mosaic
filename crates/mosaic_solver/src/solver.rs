@@ -388,16 +388,18 @@ impl Solver {
             let mut lowest = engine.lower(goal, end);
             let below = engine.quantity_value(goal).real + objective.constant();
             let mut held = None;
-            if lowest == Some(Lowest::Reached) && !engine.is_whole(vars) {
+            let mut is_whole = engine.is_whole(vars);
+            if lowest == Some(Lowest::Reached) && !is_whole {
                 held = engine.hold_whole(vars, model, end);
                 lowest = if held.is_some() {
                     engine.lower(goal, end)
                 } else {
                     None
                 };
+                // Out of steps, values may be anywhere.
+                is_whole = held.is_some();
             }
             let limit = engine.quantity_value(goal);
-            let is_whole = engine.is_whole(vars);
             *budget = end.saturating_sub(engine.work());
             if is_whole && let Outcome::Sat(better) = self.current_model(budget) {
                 *model = better;

@@ -64,6 +64,8 @@ export intrinsic component View {
   property exit: Transition = Transition()
   /// A view that disappears in one place and appears in another with the same name moves between them.
   property shared: string = ""
+  /// Everything inside, and the view itself, takes its tokens from this theme.
+  property theme: Theme = .current
   // Meaning
   property role: Role = .generic
   property label: Label = .text("")
