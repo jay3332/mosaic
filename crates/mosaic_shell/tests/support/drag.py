@@ -16,9 +16,13 @@ def say(text):
     print(text, flush=True)
 
 
+# Tests look for this color.
+style = Gtk.CssProvider()
+style.load_from_data(b"#source { background: rgb(200, 30, 160); }")
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 window = Gtk.Window(title="Source")
-window.set_default_size(200, 200)
-box = Gtk.EventBox()
+window.set_default_size(200, 400)
+box = Gtk.EventBox(name="source")
 box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
 addresses = ":/" in sys.argv[1]
 (box.drag_source_add_uri_targets if addresses else box.drag_source_add_text_targets)()

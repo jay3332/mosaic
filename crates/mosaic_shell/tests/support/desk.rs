@@ -416,6 +416,29 @@ impl Desk {
         }
     }
 
+    /// Waits until a window of another program shows this color, and returns a place in its upper left corner, on the desktop.
+    #[track_caller]
+    pub fn find_color(&mut self, color: [u8; 3]) -> (f64, f64) {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let last = Instant::now() >= end;
+            for display in 0..self.displays.len() {
+                let image = self.picture(display);
+                if last {
+                    image.keep(&format!("wrong-{display}"));
+                }
+                if let Some(first) = image.rgb.iter().position(|c| *c == color) {
+                    let on = self.displays[display];
+                    let inside = |pixel: usize| pixel as f64 / on.scale + 10.0;
+                    let (x, y) = (first % image.width, first / image.width);
+                    return (on.left + inside(x), on.top + inside(y));
+                }
+            }
+            assert!(!last, "nothing shows {color:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Moves the pointer to a place in the content of a window, in its own logical pixels.
     pub fn point_in(&mut self, window: Found, x: f64, y: f64) {
         let (x, y) = self.global(window, x, y);

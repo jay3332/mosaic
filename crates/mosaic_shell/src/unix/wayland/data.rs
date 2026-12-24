@@ -32,7 +32,7 @@ const PATIENCE: f64 = 5000.0;
 const MAX_BYTES: usize = 256 << 20;
 /// How long the program lives on when it ends, so that a clipboard manager gets what was copied just now, in milliseconds: after copying, after
 /// somebody has asked for it (they ask several times), and for those that are still reading.
-const LINGER: [f64; 3] = [150.0, 80.0, 2000.0];
+const LINGER: [f64; 3] = [500.0, 200.0, 2000.0];
 
 struct Offer {
     proxy: Proxy,
