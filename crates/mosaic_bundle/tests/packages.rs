@@ -320,9 +320,15 @@ fn where_files_come_from_does_not_matter() {
 fn nothing_unknown_begins_an_appimage() {
     let folder = Folder::new("unknown");
     let (app, options, programs) = (app(&folder), options(&folder), programs(&folder));
-    let there = folder.file("runtime-aarch64", &elf(false));
-    let made = bundle(&app, &programs, Kind::AppImage, &options, &folder.0);
-    assert!(matches!(made, Err(Error::Program { path, .. }) if path == there));
+    let mut like_one = elf(false);
+    put(&mut like_one, 8, b"AI\x02");
+    for start in [elf(false), like_one] {
+        let there = folder.file("runtime-aarch64", &start);
+        let made = bundle(&app, &programs, Kind::AppImage, &options, &folder.0);
+        assert!(matches!(made, Err(Error::Program { path, .. }) if path == there));
+        let is_image = |p: &PathBuf| p.extension().is_some_and(|e| e == "AppImage");
+        assert!(!paths(&folder.0).iter().any(is_image));
+    }
 }
 
 #[test]

@@ -195,8 +195,6 @@ pub(crate) struct Elf<'a> {
     pub arch: Option<Arch>,
     entry: u64,
     segments: Vec<Segment>,
-    /// The size up to the end of the table of sections, which is the last thing in the file.
-    pub size: u64,
 }
 
 struct Segment {
@@ -257,14 +255,12 @@ impl<'a> Elf<'a> {
                 align: word(48, 28)?,
             });
         }
-        let sections = u64::from(half(58, 46)?) * u64::from(half(60, 48)?);
         Some(Elf {
             data,
             is_64,
             arch,
             entry: word(24, 24)?,
             segments,
-            size: word(40, 32)?.checked_add(sections)?,
         })
     }
 

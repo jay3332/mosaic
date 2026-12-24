@@ -2,7 +2,6 @@
 
 use crate::Error;
 use crate::hash::sha256;
-use crate::program::Elf;
 use crate::tool::{random, run};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -41,19 +40,16 @@ pub(super) fn read(folder: &Path, arch: &str) -> Result<Vec<u8>, Error> {
     }
     let name = format!("runtime-{arch}");
     let path = folder.join(&name);
-    let mut data = match std::fs::read(&path) {
-        Ok(data) if is_known(&data, arch) => data,
+    match std::fs::read(&path) {
+        // It ends where its own header says, which is where it looks for the files.
+        Ok(data) if is_known(&data, arch) => Ok(data),
         Ok(_) => {
             let why = "isn't the start of an AppImage that Mosaic knows. Without that file, Mosaic gets the right one";
-            return Err(Error::program(&path, why));
+            Err(Error::program(&path, why))
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => get(folder, &name, arch)?,
-        Err(e) => return Err(Error::file(&path, e)),
-    };
-    // It looks for the files where its own header says that it ends.
-    let end = Elf::new(&data).map_or(0, |e| e.size as usize);
-    data.resize(end.max(data.len()), 0);
-    Ok(data)
+        Err(e) if e.kind() == ErrorKind::NotFound => get(folder, &name, arch),
+        Err(e) => Err(Error::file(&path, e)),
+    }
 }
 
 fn is_known(data: &[u8], arch: &str) -> bool {
