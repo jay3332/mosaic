@@ -1,0 +1,176 @@
+// `draw`: a <canvas> that is painted again when something that `paint` reads has changed, or its size has. `c` is the 2D context.
+import { sizeOf } from './scroll.js';
+
+/** The std's `LineCap`, `TextAlign` */
+export const caps = ['butt', 'round', 'square'];
+export const aligns = ['start', 'center', 'end', 'start'];
+
+/** `paint(c, size)` runs once before the next frame, however often the function is called that this gives. */
+export const drawing = (el, paint) => {
+  let asked = 0;
+  const run = () => {
+    asked = 0;
+    const [width, height] = sizeOf(el), scale = devicePixelRatio, c = el.getContext('2d'), w = Math.round(width * scale), h = Math.round(height * scale);
+    if (el.width !== w || el.height !== h) el.width = w, el.height = h;
+    else c.reset();
+    if (!w || !h) return;
+    c.scale(w / width, h / height);
+    if (getComputedStyle(el).direction === 'rtl') c.direction = 'rtl';
+    paint(c, { $width: width, $height: height });
+  }, again = () => { asked ||= requestAnimationFrame(run) };
+  // Runs after layout and before the frame, so a new size never shows the old picture.
+  new ResizeObserver(() => {
+    cancelAnimationFrame(asked);
+    run();
+  }).observe(el);
+  document.fonts.addEventListener('loadingdone', again);
+  return again;
+};
+
+export const colorOf = c => '#' + (c + 0x100000000).toString(16).slice(1);
+/** Fills the current path with a `Paint`, which gradients spread over `r`. */
+export const fillWith = (c, p, r, rule) => {
+  if (p._tag === 4) return p._0.slice().reverse().forEach(p => fillWith(c, p, r, rule));
+  c.fillStyle = brush(c, p, r);
+  if (p._tag !== 5) return c.fill();
+  c.save();
+  c.clip();
+  coverWith(c, p._0, r);
+  c.restore();
+};
+/** The std's `Paint` other than `layers` and `picture`, as a style. */
+export const brush = (c, p, { $x: x, $y: y, $width: w, $height: h }) => {
+  if (p._tag === 0) return colorOf(p._0);
+  if (p._tag === 5) return '#0000';
+  let g;
+  if (p._tag === 1) {
+    // As in CSS: the line goes through the middle, and is so long that the corners have the first and last color.
+    const a = p._0 * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a), half = (Math.abs(w * sin) + Math.abs(h * cos)) / 2, mx = x + w / 2, my = y + h / 2;
+    g = c.createLinearGradient(mx - sin * half, my + cos * half, mx + sin * half, my - cos * half);
+  } else {
+    const mx = x + w * p._0, my = y + h * p._1;
+    g = p._tag === 2 ? c.createRadialGradient(mx, my, 0, mx, my, Math.max(p._2 * Math.max(w, h), 0)) : c.createConicGradient((p._2 - 90) * Math.PI / 180, mx, my);
+  }
+  let last = 0;
+  // Positions never go back, and are cut to the range that a canvas takes.
+  (p._tag === 1 ? p._1 : p._3).forEach(s => g.addColorStop(last = Math.min(Math.max(s.$at, last), 1), colorOf(s.$color)));
+  return g;
+};
+export const pictures = new Map;
+/** An image that can be drawn, and `again` when it is loaded. */
+export const picture = (address, again) => {
+  let image = pictures.get(address);
+  if (!image) {
+    image = new Image;
+    image.src = address;
+    pictures.set(address, image);
+  }
+  if (!image.complete) image.addEventListener('load', again, { once: true });
+  return image.complete && image.naturalWidth ? image : undefined;
+};
+/** Draws an image so that it covers a box. */
+export const coverWith = (c, address, { $x: x, $y: y, $width: w, $height: h }) => {
+  const image = picture(address, () => c.canvas._again());
+  if (!image) return;
+  const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight), sw = w / scale, sh = h / scale;
+  c.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+};
+export const pen = (c, s) => {
+  c.lineWidth = s.$width;
+  c.strokeStyle = colorOf(s.$color);
+  c.lineCap = caps[s.$cap];
+  c.lineJoin = 'round';
+  c.setLineDash(s.$dash);
+};
+export const boxPath = (c, r, radius) => {
+  c.beginPath();
+  c.roundRect(r.$x, r.$y, r.$width, r.$height, Math.max(Math.min(radius, r.$width / 2, r.$height / 2), 0));
+};
+export const circlePath = (c, at, radius) => {
+  c.beginPath();
+  c.arc(at.$x, at.$y, Math.max(radius, 0), 0, Math.PI * 2);
+};
+/** The std's `Path`. Gives the box around its points. */
+export const tracePath = (c, path) => {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  c.beginPath();
+  path.$commands.forEach(step => {
+    const points = [step._0, step._1, step._2].filter(p => p), numbers = points.flatMap(p => [p.$x, p.$y]);
+    points.forEach(({ $x: x, $y: y }) => { left = Math.min(left, x), right = Math.max(right, x), top = Math.min(top, y), bottom = Math.max(bottom, y) });
+    step._tag === 0 ? c.moveTo(...numbers) : step._tag === 1 ? c.lineTo(...numbers) : step._tag === 2 ? c.quadraticCurveTo(...numbers) : step._tag === 3 ? c.bezierCurveTo(...numbers) : c.closePath();
+  });
+  return { $x: left, $y: top, $width: right - left, $height: bottom - top };
+};
+
+export const fillRect = (c, r, paint, radius) => {
+  boxPath(c, r, radius);
+  fillWith(c, paint, r);
+};
+/** The line is centered on the edge. */
+export const strokeRect = (c, r, stroke, radius) => {
+  pen(c, stroke);
+  boxPath(c, r, radius);
+  c.stroke();
+};
+export const fillCircle = (c, at, radius, paint) => {
+  circlePath(c, at, radius);
+  fillWith(c, paint, { $x: at.$x - radius, $y: at.$y - radius, $width: radius * 2, $height: radius * 2 });
+};
+export const strokeCircle = (c, at, radius, stroke) => {
+  pen(c, stroke);
+  circlePath(c, at, radius);
+  c.stroke();
+};
+export const strokeLine = (c, from, to, stroke) => {
+  pen(c, stroke);
+  c.beginPath();
+  c.moveTo(from.$x, from.$y);
+  c.lineTo(to.$x, to.$y);
+  c.stroke();
+};
+export const strokeArc = (c, at, radius, start, sweep, stroke) => {
+  pen(c, stroke);
+  c.beginPath();
+  c.arc(at.$x, at.$y, Math.max(radius, 0), start * Math.PI / 180, (start + Math.max(Math.min(sweep, 360), -360)) * Math.PI / 180, sweep < 0);
+  c.stroke();
+};
+export const fillPath = (c, path, paint) => fillWith(c, paint, tracePath(c, path));
+export const strokePath = (c, path, stroke) => {
+  pen(c, stroke);
+  tracePath(c, path);
+  c.stroke();
+};
+/** The std's `Font` as CSS. The families that the system chooses have the names of the reset. */
+export const fontOf = f => `${f.$italic ? 'italic ' : ''}${f.$weight} ${f.$size}px ${familyOf(f.$family)}`;
+export const familyOf = name => ({
+  system: 'system-ui,sans-serif',
+  system_mono: 'ui-monospace,Menlo,Consolas,monospace',
+  system_serif: 'ui-serif,Georgia,serif',
+  system_rounded: 'ui-rounded,system-ui,sans-serif',
+})[name] || JSON.stringify(name);
+export const useFont = (c, f) => {
+  c.font = fontOf(f);
+  c.letterSpacing = f.$tracking + 'px';
+  c.fontVariantCaps = 'normal';
+};
+export const drawText = (c, text, at, font, color, align) => {
+  useFont(c, font);
+  c.fillStyle = colorOf(color);
+  c.textAlign = aligns[align];
+  c.fillText(text, at.$x, at.$y);
+};
+export const measureText = (c, text, font) => {
+  useFont(c, font);
+  return c.measureText(text).width;
+};
+export const drawImage = (c, address, r) => {
+  const image = picture(address, () => c.canvas._again());
+  if (image) c.drawImage(image, r.$x, r.$y, r.$width, r.$height);
+};
+export const moveBy = (c, by) => c.translate(by.$x, by.$y);
+export const turnBy = (c, degrees) => c.rotate(degrees * Math.PI / 180);
+export const scaleBy = (c, by) => c.scale(by, by);
+export const clipTo = (c, r, radius) => {
+  boxPath(c, r, radius);
+  c.clip();
+};

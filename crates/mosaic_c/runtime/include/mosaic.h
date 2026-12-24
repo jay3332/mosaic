@@ -1,0 +1,376 @@
+// The interface between a program and the runtime library: the scene, the platform, and what describes the program.
+//
+// Generated code calls the library with these functions, and the library calls the program through function pointers and through the
+// few functions at the end. Everything runs on one thread. Unless a comment says otherwise, pointers and counted values that are passed are
+// borrowed for the call, and what is returned belongs to the caller.
+#ifndef MOSAIC_H
+#define MOSAIC_H
+
+#include "mosaic/abi.h"
+#include "mosaic/map.h"
+#include "mosaic/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define MOS_INTERFACE 1 // changes whenever something here changes
+
+// Types of the standard library that the scene and the platform understand ---------------------------------------------
+// They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
+// `tag` with the number of the case, and a union `as`. Px, angles, ratios and times in ms are `double`.
+
+typedef uint32_t mos_color; // 0xRRGGBBAA
+
+typedef struct mos_point { double x, y; } mos_point;
+typedef struct mos_size { double width, height; } mos_size;
+typedef struct mos_rect { double x, y, width, height; } mos_rect;
+typedef struct mos_limits { double width, height; } mos_limits;
+
+typedef struct mos_extent {
+  uint8_t tag; // MOS_EXTENT_…
+  double value;
+} mos_extent;
+enum { MOS_EXTENT_AUTO, MOS_EXTENT_HUG, MOS_EXTENT_WEIGHT, MOS_EXTENT_LENGTH, MOS_EXTENT_PART };
+
+typedef struct mos_font {
+  mos_str family;
+  double size, line;
+  int32_t weight;
+  double tracking;
+  bool italic, tabular;
+} mos_font;
+
+typedef struct mos_image_data *mos_image; // counted, made by the library
+
+typedef struct mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
+typedef struct mos_stops_data *mos_stops;       // MOS_LIST(mos_stops, mos_stop_at, …)
+typedef struct mos_paints_data *mos_paints;     // MOS_LIST(mos_paints, mos_paint, …)
+typedef struct mos_paint {
+  uint8_t tag; // MOS_PAINT_…
+  union {
+    mos_color solid;
+    struct { double angle; mos_stops stops; } linear;
+    struct { double x, y, radius; mos_stops stops; } radial;
+    struct { double x, y, angle; mos_stops stops; } conic;
+    mos_paints layers;
+    mos_image picture;
+  } as;
+} mos_paint;
+enum { MOS_PAINT_SOLID, MOS_PAINT_LINEAR, MOS_PAINT_RADIAL, MOS_PAINT_CONIC, MOS_PAINT_LAYERS, MOS_PAINT_PICTURE };
+
+typedef struct mos_shadow_layer { double x, y, blur, spread; mos_color color; bool inset; } mos_shadow_layer;
+typedef struct mos_shadow_layers_data *mos_shadow_layers; // MOS_LIST(mos_shadow_layers, mos_shadow_layer, …)
+typedef struct mos_shadow { mos_shadow_layers layers; } mos_shadow;
+
+typedef struct mos_motion {
+  uint8_t tag; // MOS_MOTION_…; MOS_NO_CASE is `none`
+  union {
+    struct { double duration, x1, y1, x2, y2, delay; } curve;
+    struct { double stiffness, damping, mass, delay; } spring;
+  } as;
+} mos_motion;
+enum { MOS_MOTION_INSTANT, MOS_MOTION_CURVE, MOS_MOTION_SPRING };
+
+typedef struct mos_transition {
+  double opacity, offset_x, offset_y, scale, rotate;
+  bool collapse;
+  mos_motion motion;
+  double delay;
+  uint8_t repeats; // MOS_REPEAT_…
+  bool with_parent;
+} mos_transition;
+
+typedef struct mos_extents_data *mos_extents; // MOS_LIST(mos_extents, mos_extent, …)
+typedef struct mos_tracks {
+  uint8_t tag; // MOS_TRACKS_…
+  union { int32_t count; double fit; mos_extents list; } as;
+} mos_tracks;
+enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST };
+
+typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; } mos_icon; // `IconData`
+
+typedef struct mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
+typedef struct mos_pointer {
+  mos_point position, window_position;
+  mos_size view_size;
+  uint8_t kind, button;
+  double pressure;
+  mos_modifiers modifiers;
+  int32_t id, clicks;
+} mos_pointer;
+typedef struct mos_drag {
+  uint8_t phase;
+  mos_point start, position, offset, delta, velocity;
+  mos_size size;
+} mos_drag;
+typedef struct mos_wheel { mos_point delta; mos_modifiers modifiers; } mos_wheel;
+typedef struct mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; } mos_key;
+enum {
+  MOS_KEY_CHARACTER, MOS_KEY_ENTER, MOS_KEY_TAB, MOS_KEY_SPACE, MOS_KEY_ESCAPE, MOS_KEY_BACKSPACE, MOS_KEY_DELETE, MOS_KEY_UP, MOS_KEY_DOWN,
+  MOS_KEY_LEFT, MOS_KEY_RIGHT, MOS_KEY_HOME, MOS_KEY_END, MOS_KEY_PAGE_UP, MOS_KEY_PAGE_DOWN, MOS_KEY_INSERT, MOS_KEY_MENU, MOS_KEY_F1,
+  MOS_KEY_OTHER = MOS_KEY_F1 + 12,
+};
+typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; } mos_scroll_position;
+typedef struct mos_drop_item {
+  uint8_t tag; // MOS_DROP_…
+  union { mos_str text; struct { mos_str name; mos_bytes data; } file; } as;
+} mos_drop_item;
+enum { MOS_DROP_TEXT, MOS_DROP_FILE };
+
+// Styles --------------------------------------------------------------------------------------------------------------
+// Data that needs no work at the start. `mosaic_ir::style` says how attributes are divided into these.
+
+// A property and where its value comes from. Also an entry of a theme, where `prop` has no meaning.
+typedef struct mos_prop {
+  uint8_t prop; // MOS_P_…
+  uint8_t from; // MOS_CONST, …
+  uint8_t tag;  // for extents: MOS_EXTENT_…
+  uint8_t unused;
+  union { float f32; int32_t i32; uint32_t u32; } as; // `bool`, enums and colors are u32, extents f32
+} mos_prop;
+enum {
+  MOS_CONST,  // the value is in `as`. A paint is a color
+  MOS_LARGE,  // `as.u32` is a place in mos_app.constants: a mos_str, or a pointer to a mos_font, mos_paint, …
+  MOS_TOKEN,  // `as.u32` is a token of the current theme
+  MOS_SLOT,   // `as.u32` is a slot of this layer, set with mos_set_…
+};
+
+// Conditions, each followed by its parts: MOS_WHEN_ALL with count 2 is followed by two conditions.
+typedef struct mos_cond {
+  uint8_t what;  // MOS_WHEN_…
+  uint8_t which; // interaction, slot, or how many parts
+  float from, below;
+} mos_cond;
+enum {
+  MOS_WHEN_INTERACTION, // MOS_IS_…
+  MOS_WHEN_DARK, MOS_WHEN_REDUCED_MOTION,
+  MOS_WHEN_SELF_WIDTH, MOS_WHEN_WINDOW_WIDTH, // from … up to, but not including, below
+  MOS_WHEN_SLOT, MOS_WHEN_NOT, MOS_WHEN_ALL, MOS_WHEN_ANY,
+};
+typedef struct mos_rule {
+  const mos_cond *cond;
+  const mos_prop *props;
+  uint16_t count;
+} mos_rule;
+
+typedef struct mos_style {
+  const mos_prop *props; // in order of `prop`
+  const mos_rule *rules; // later ones win
+  uint16_t prop_count;
+  uint8_t rule_count, slot_count;
+  uint32_t id; // the library's own number for it, 0 until first used
+} mos_style;
+
+// The scene -----------------------------------------------------------------------------------------------------------
+
+typedef uint32_t mos_node; // 0 is none. Numbers of removed nodes may be used again.
+
+// A new node inside `parent`, before the node `before` or at the end.
+mos_node mos_node_new(mos_node parent, mos_node before, uint32_t kind, mos_style *style);
+// Another style over those the node has. Layers are counted from 1; 0 is the style it was made with.
+void mos_node_layer(mos_node node, mos_style *style);
+// Moves a node before another child of its parent, or to the end.
+void mos_node_move(mos_node node, mos_node before);
+// Takes a node and all inside away.
+void mos_node_remove(mos_node node);
+
+// Values of slots. `slot` is MOS_AT_SLOT(layer, slot) of the node's style. Setting what is already there does nothing.
+#define MOS_AT_SLOT(layer, slot) ((uint32_t)(layer) << 8 | (slot))
+void mos_set_f32(mos_node node, uint32_t slot, double value);
+void mos_set_i32(mos_node node, uint32_t slot, int32_t value);
+void mos_set_bool(mos_node node, uint32_t slot, bool value);
+void mos_set_enum(mos_node node, uint32_t slot, uint32_t value);
+void mos_set_color(mos_node node, uint32_t slot, mos_color value);
+void mos_set_extent(mos_node node, uint32_t slot, mos_extent value);
+void mos_set_token(mos_node node, uint32_t slot, uint32_t token); // the token's value, also after the theme changed
+void mos_set_unset(mos_node node, uint32_t slot);                 // as if the property weren't there
+void mos_set_str(mos_node node, uint32_t slot, mos_str given);    // takes the string over
+void mos_set_font(mos_node node, uint32_t slot, const mos_font *value);
+void mos_set_paint(mos_node node, uint32_t slot, const mos_paint *value);
+void mos_set_shadow(mos_node node, uint32_t slot, const mos_shadow *value);
+void mos_set_motion(mos_node node, uint32_t slot, const mos_motion *value);
+void mos_set_transition(mos_node node, uint32_t slot, const mos_transition *value);
+void mos_set_tracks(mos_node node, uint32_t slot, const mos_tracks *value);
+void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none
+void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
+
+// Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
+// `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
+// resize, mos_scroll_position, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
+typedef struct mos_handler {
+  uint32_t event; // MOS_ON_…
+  bool (*call)(void *cx, const void *data);
+} mos_handler;
+typedef struct mos_drop_items_data *mos_drop_items; // MOS_LIST(mos_drop_items, mos_drop_item, …)
+void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, void *cx); // can be called several times
+
+// The node is the root of a component that asks for its size: after a layout that changed it, mos_resized is called.
+void mos_node_watch_size(mos_node node, void *cx);
+
+// `draw`. Called while painting, and only looks at the program.
+typedef struct mos_canvas mos_canvas;
+void mos_node_draw(mos_node node, void (*paint)(void *cx, mos_canvas *canvas, mos_size size), void *cx);
+void mos_node_redraw(mos_node node);
+// `layout`. Called during layout, and only looks at the program.
+typedef uint32_t mos_child;
+MOS_LIST(mos_children, mos_child, mos_plain4)
+void mos_node_arrange(mos_node node, mos_size (*arrange)(void *cx, mos_children children, mos_limits limits), void *cx);
+void mos_node_rearrange(mos_node node);
+
+typedef struct mos_paths_data *mos_path_commands; // MOS_LIST(…, mos_path_command, …)
+typedef struct mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
+typedef struct mos_doubles_data *mos_doubles; // List<px>
+typedef struct mos_stroke { double width; mos_color color; uint8_t cap; mos_doubles dash; } mos_stroke;
+void mos_canvas_fill_rect(mos_canvas *c, const mos_rect *rect, const mos_paint *paint, double radius);
+void mos_canvas_stroke_rect(mos_canvas *c, const mos_rect *rect, const mos_stroke *stroke, double radius);
+void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, const mos_paint *paint);
+void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *stroke);
+void mos_canvas_line(mos_canvas *c, mos_point from, mos_point to, const mos_stroke *stroke);
+void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *stroke);
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *paint);
+void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *stroke);
+void mos_canvas_text(mos_canvas *c, mos_str text, mos_point at, const mos_font *font, mos_color color, uint32_t align);
+double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font);
+void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *rect);
+void mos_canvas_save(mos_canvas *c);
+void mos_canvas_restore(mos_canvas *c);
+void mos_canvas_translate(mos_canvas *c, mos_point by);
+void mos_canvas_rotate(mos_canvas *c, double degrees);
+void mos_canvas_scale(mos_canvas *c, double by);
+void mos_canvas_clip(mos_canvas *c, const mos_rect *rect, double radius);
+void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height);
+mos_size mos_child_measure(mos_child child, mos_opt_f64 width);
+mos_size mos_child_size(mos_child child);
+double mos_child_natural_width(mos_child child);
+
+// The platform --------------------------------------------------------------------------------------------------------
+// Functions with a `mos_op` take time: the library calls mos_finished with the result later, never before it returns.
+// After mos_op_dropped it must not.
+
+typedef struct mos_task mos_op;
+void mos_op_dropped(mos_op *op);
+
+double mos_time(void);                         // ms since some moment; never goes back. For timers
+double mos_clock_now(void);                    // ms since 1970
+double mos_clock_utc_offset(double at);        // ms
+void mos_clock_frame(mos_op *op);              // result: double, ms since the frame before
+double mos_random_float(void);                 // 0 up to 1
+mos_str mos_storage_get(mos_str key);          // null is none
+void mos_storage_set(mos_str key, mos_str value);
+void mos_storage_remove(mos_str key);
+void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
+void mos_clipboard_write_text(mos_str text);
+void mos_window_set_title(mos_str title);
+void mos_window_close(void);
+void mos_window_open_url(mos_str url);
+void mos_focus_to(mos_node inside, mos_str id); // looks inside this node, the root of the calling component; 0 is the whole window
+void mos_focus_clear(void);
+mos_str mos_system_platform(void);
+mos_str mos_system_language(void);
+void mos_print(mos_str line);
+mos_image mos_image_url(mos_str address);
+mos_image mos_image_bytes(mos_bytes data);
+
+MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
+typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;
+typedef struct mos_response { int32_t status; mos_dict headers; mos_str body; } mos_response;
+typedef struct mos_http_error {
+  uint8_t tag; // offline, timeout, status, failed
+  union { struct { int32_t code; mos_str body; } status; mos_str failed; } as;
+} mos_http_error;
+typedef struct mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
+void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_result
+
+typedef struct mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed
+typedef struct mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
+typedef struct mos_file_bytes { uint8_t tag; union { mos_bytes ok; mos_file_error error; } as; } mos_file_bytes;
+typedef struct mos_file_names { uint8_t tag; union { mos_strs ok; mos_file_error error; } as; } mos_file_names;
+typedef struct mos_file_done { uint8_t tag; union { mos_file_error error; } as; } mos_file_done;
+void mos_files_read(mos_op *op, mos_str path);        // mos_file_text
+void mos_files_read_bytes(mos_op *op, mos_str path);  // mos_file_bytes
+void mos_files_write(mos_op *op, mos_str path, mos_str text);
+void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data);
+void mos_files_remove(mos_op *op, mos_str path);
+void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
+
+// Unicode, for text that isn't ASCII ------------------------------------------------------------------------------------
+
+mos_str mos_unicode_upper(mos_str s);
+mos_str mos_unicode_lower(mos_str s);
+mos_strs mos_unicode_graphemes(mos_str s);
+bool mos_unicode_is_letter(mos_char c);
+
+// Colors as people see them --------------------------------------------------------------------------------------------
+
+mos_color mos_oklch(double lightness, double chroma, double hue, double alpha);
+double mos_color_lightness(mos_color c);
+double mos_color_chroma(mos_color c);
+double mos_color_hue(mos_color c);
+mos_color mos_color_covered(mos_color c, mos_color top);
+mos_color mos_color_mix(mos_color c, mos_color other, double amount);
+double mos_color_contrast(mos_color c, mos_color other);
+
+// The program ---------------------------------------------------------------------------------------------------------
+
+typedef struct mos_theme {
+  const char *name;
+  bool dark;
+  const mos_prop *tokens; // mos_app.token_count of them
+} mos_theme;
+
+struct mos_frame;
+typedef struct mos_window {
+  const char *name;
+  struct mos_frame *(*open)(mos_node root); // makes the main component inside the root node of a new window
+  mos_str title;                            // null is the title of the app
+  double width, height, min_width, min_height, max_width, max_height; // 0 is up to the platform
+} mos_window;
+
+typedef struct mos_app {
+  uint32_t interface; // MOS_INTERFACE
+  const char *id, *name, *title, *version;
+  const char *const *files;     // names of source files, by the number in a mos_at
+  const void *const *constants; // what MOS_LARGE refers to
+  const mos_theme *themes;
+  const mos_window *windows;    // the first one opens at the start
+  uint16_t constant_count, theme_count, token_count, window_count;
+  uint8_t light_theme, dark_theme, terminal_theme;
+  uint8_t fidelity; // native, balanced, exact
+} mos_app;
+
+// `main` of a program is `return mos_main(&app, argc, argv);`.
+int mos_main(const mos_app *app, int argc, char **argv);
+
+// Says why the program stops and ends it; tests may leave with longjmp. `file` is null when the place isn't known.
+MOS_NORETURN void mos_stopped(const char *message, size_t bytes, const char *file, uint32_t line, uint32_t turn);
+
+// What the library calls in the program ---------------------------------------------------------------------------------
+
+typedef struct mos_surroundings {
+  double window_width, window_height;
+  bool dark, reduced_motion;
+  bool right_to_left;
+  uint8_t theme; // place in mos_app.themes
+} mos_surroundings;
+
+void mos_start(const mos_app *app);                    // before anything else
+struct mos_frame *mos_window_open(uint32_t window, mos_node root, const mos_surroundings *around);
+void mos_window_closed(struct mos_frame *window);      // removes everything in it
+void mos_surroundings_set(struct mos_frame *window, const mos_surroundings *around); // then mos_settle
+void mos_settle(void);   // ends a turn: resumes tasks, starts watches, updates views
+void mos_resized(void *cx, mos_size size);             // after a layout, for each root that asked; then mos_settle
+bool mos_mounted(void);  // after a layout: runs `mount` and `appear` of what is new. True when something ran and may need another layout
+void mos_finished(mos_op *op, void *result);           // moves the result out of `result`; a whole turn
+double mos_wake_at(void);                              // when the next timer is due, by mos_time, or infinity
+void mos_wake(double now); // a turn for each timer that is due by then
+void mos_end(void);        // removes services and everything that is left, for tests that look for leaks
+
+extern const mos_app *mos_program;
+extern uint32_t mos_turn; // counts from 1
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

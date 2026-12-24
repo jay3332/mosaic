@@ -1,0 +1,143 @@
+// Services of the platform. What takes time is a generator, used as `yield* send(request)`; cancelling its task stops the operation.
+import { wait } from './task.js';
+import { fromBytes } from './text.js';
+
+/** Waits for a promise. */
+export function* settled(promise) {
+  const [ok, value] = yield wait(done => { promise.then(value => done([true, value]), error => done([false, error])) });
+  return ok ? { _tag: 0, _0: value } : { _tag: 1, _0: value };
+}
+
+/** `random.float` */
+export const randomFloat = () => Math.random();
+
+/** `http.send`, with cases of the std's `HttpError`: 0 offline, 1 timeout, 2 status, 3 failed */
+export function* send(request) {
+  const abort = new AbortController, read = async () => {
+    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'][request.$method];
+    const answer = await fetch(request.$url, {
+      method,
+      headers: [...request.$headers],
+      body: request.$body && method !== 'GET' && method !== 'HEAD' ? request.$body : undefined,
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]),
+    });
+    return [answer, await answer.text()];
+  };
+  const { _tag: failed, _0: value } = yield wait(done => {
+    read().then(value => done({ _tag: 0, _0: value }), error => done({ _tag: 1, _0: error }));
+    return () => abort.abort();
+  });
+  if (failed) return { _tag: 1, _0: value.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: value.message } : { _tag: 0 } };
+  const [answer, body] = value;
+  return answer.ok ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
+}
+
+// `storage`. A browser may forbid it, or be full: then values last as long as the page.
+export const kept = new Map;
+export const getKept = key => {
+  try {
+    return kept.get(key) ?? localStorage.getItem(key) ?? undefined;
+  } catch {}
+};
+export const setKept = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+    kept.delete(key);
+  } catch {
+    kept.set(key, value);
+  }
+};
+export const removeKept = key => {
+  kept.delete(key);
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+};
+
+// `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed
+export const fileError = e => e.name === 'NotFoundError' || e.name === 'TypeMismatchError' ? { _tag: 0 } : e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? { _tag: 1 } : { _tag: 2, _0: e.message };
+/** Runs `f(folder, name)` with the folder that holds something, and gives a `Result`. */
+export function* withFile(path, create, f) {
+  const steps = path.split('/').filter(s => s && s !== '.'), name = steps.pop();
+  const result = yield* settled((async () => {
+    let folder = await navigator.storage.getDirectory();
+    for (const step of steps) folder = await folder.getDirectoryHandle(step, { create });
+    return f(folder, name);
+  })());
+  if (result._tag) result._0 = fileError(result._0);
+  return result;
+}
+export const readBytes = path => withFile(path, false, async (folder, name) => [...new Uint8Array(await (await (await folder.getFileHandle(name)).getFile()).arrayBuffer())]);
+export function* readText(path) {
+  const result = yield* readBytes(path);
+  if (result._tag) return result;
+  const text = fromBytes(result._0);
+  return text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : { _tag: 0, _0: text };
+}
+/** `data` is text or bytes. */
+export const writeFile = (path, data) => withFile(path, true, async (folder, name) => {
+  const file = await (await folder.getFileHandle(name, { create: true })).createWritable();
+  await file.write(typeof data === 'string' ? data : new Uint8Array(data));
+  await file.close();
+});
+export const removeFile = path => withFile(path, false, (folder, name) => folder.removeEntry(name, { recursive: true }));
+/** Names in a folder, in order. */
+export const listFiles = path => withFile(path, false, async (folder, name) => {
+  const names = [];
+  for await (const entry of (name ? await folder.getDirectoryHandle(name) : folder).keys()) names.push(entry);
+  return names.sort();
+});
+/** Lets the user choose files: `[name, bytes]` each, or nothing. */
+export function* openFiles(types, many) {
+  const input = document.createElement('input');
+  Object.assign(input, { type: 'file', accept: types, multiple: many });
+  const files = yield wait(done => {
+    input.onchange = () => done([...input.files]);
+    input.oncancel = () => done([]);
+    input.click();
+  });
+  const read = yield* settled(Promise.all(files.map(async file => [file.name, [...new Uint8Array(await file.arrayBuffer())]])));
+  return read._tag ? [] : read._0;
+}
+/** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. */
+export const saveFile = (name, data, type = 'application/octet-stream') => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([typeof data === 'string' ? data : new Uint8Array(data)], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+};
+
+// `clipboard`
+export function* readClipboard() {
+  const result = yield* settled((async () => navigator.clipboard.readText())());
+  return result._tag ? undefined : result._0;
+}
+export const writeClipboard = text => { navigator.clipboard?.writeText(text).catch(() => {}) };
+
+/** Shows a notification of the system, after asking for permission. Gives whether it was shown. */
+export function* notify(title, body) {
+  const allowed = yield* settled((async () => Notification.requestPermission())());
+  if (allowed._0 !== 'granted') return false;
+  new Notification(title, { body });
+  return true;
+}
+/** Opens the system's sheet for sharing. Gives whether something was shared. */
+export function* shareWith(title, text, url) {
+  const done = yield* settled((async () => navigator.share({ title, text, url: url || undefined }))());
+  return !done._tag;
+}
+
+/** `log.info` and `print` */
+export const print = message => console.log(message);
+/** `system.language`, `system.platform` */
+export const language = () => navigator.language;
+export const platform = () => 'web';
+/** `clock.utc_offset`, in ms, for a moment in ms since 1970. */
+export const utcOffset = ms => new Date(ms).getTimezoneOffset() * -60000;
+/** `window` */
+export const setTitle = title => { document.title = title };
+export const openUrl = url => { open(url, '_blank', 'noopener') };
+export const closeWindow = () => close();
+/** `image.bytes`: an address for a picture. The first bytes tell what it is; only SVG needs its name. */
+export const imageFrom = bytes => URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: bytes[0] === 60 ? 'image/svg+xml' : '' }));

@@ -1,0 +1,215 @@
+// Numbers: checked integers, conversions, and rounding. Operators on `float` are C's, except `%`, which is `fmod`.
+#ifndef MOSAIC_NUM_H
+#define MOSAIC_NUM_H
+
+#include "base.h"
+
+#if defined(MOS_BUILTINS)
+#define mos_fmod __builtin_fmod
+#define mos_floor __builtin_floor
+#define mos_sqrt __builtin_sqrt
+#else
+#include <math.h>
+#define mos_fmod fmod
+#define mos_floor floor
+#define mos_sqrt sqrt
+#endif
+
+// `a + b`, `a - b`, `a * b` for one type: the result, or the program stops at `at`.
+#if defined(MOS_BUILTINS)
+#define MOS_CHECKED(S, T, Wide) \
+  MOS_INLINE T mos_add_##S(T a, T b, mos_at at) { \
+    T r; \
+    if (MOS_UNLIKELY(__builtin_add_overflow(a, b, &r))) mos_stop_overflow(at); \
+    return r; \
+  } \
+  MOS_INLINE T mos_sub_##S(T a, T b, mos_at at) { \
+    T r; \
+    if (MOS_UNLIKELY(__builtin_sub_overflow(a, b, &r))) mos_stop_overflow(at); \
+    return r; \
+  } \
+  MOS_INLINE T mos_mul_##S(T a, T b, mos_at at) { \
+    T r; \
+    if (MOS_UNLIKELY(__builtin_mul_overflow(a, b, &r))) mos_stop_overflow(at); \
+    return r; \
+  }
+MOS_CHECKED(i64, int64_t, )
+MOS_CHECKED(u64, uint64_t, )
+#else
+#define MOS_CHECKED(S, T, Wide) \
+  MOS_INLINE T mos_add_##S(T a, T b, mos_at at) { \
+    Wide r = (Wide)a + (Wide)b; \
+    if ((Wide)(T)r != r) mos_stop_overflow(at); \
+    return (T)r; \
+  } \
+  MOS_INLINE T mos_sub_##S(T a, T b, mos_at at) { \
+    Wide r = (Wide)a - (Wide)b; \
+    if ((Wide)(T)r != r) mos_stop_overflow(at); \
+    return (T)r; \
+  } \
+  MOS_INLINE T mos_mul_##S(T a, T b, mos_at at) { \
+    Wide r = (Wide)a * (Wide)b; \
+    if ((Wide)(T)r != r) mos_stop_overflow(at); \
+    return (T)r; \
+  }
+MOS_INLINE int64_t mos_add_i64(int64_t a, int64_t b, mos_at at) {
+  uint64_t r = (uint64_t)a + (uint64_t)b;
+  if ((int64_t)(((uint64_t)a ^ r) & ((uint64_t)b ^ r)) < 0) mos_stop_overflow(at);
+  return (int64_t)r;
+}
+MOS_INLINE int64_t mos_sub_i64(int64_t a, int64_t b, mos_at at) {
+  uint64_t r = (uint64_t)a - (uint64_t)b;
+  if ((int64_t)(((uint64_t)a ^ (uint64_t)b) & ((uint64_t)a ^ r)) < 0) mos_stop_overflow(at);
+  return (int64_t)r;
+}
+MOS_INLINE uint64_t mos_add_u64(uint64_t a, uint64_t b, mos_at at) {
+  if (a + b < a) mos_stop_overflow(at);
+  return a + b;
+}
+MOS_INLINE uint64_t mos_sub_u64(uint64_t a, uint64_t b, mos_at at) {
+  if (b > a) mos_stop_overflow(at);
+  return a - b;
+}
+MOS_INLINE uint64_t mos_mul_u64(uint64_t a, uint64_t b, mos_at at) {
+  if (b != 0 && a > UINT64_MAX / b) mos_stop_overflow(at);
+  return a * b;
+}
+MOS_INLINE int64_t mos_mul_i64(int64_t a, int64_t b, mos_at at) {
+  uint64_t x = a < 0 ? 0 - (uint64_t)a : (uint64_t)a, y = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
+  uint64_t r = mos_mul_u64(x, y, at);
+  bool negative = (a < 0) != (b < 0);
+  if (r > (uint64_t)INT64_MAX + negative) mos_stop_overflow(at);
+  return (int64_t)(negative ? 0 - r : r);
+}
+#endif
+MOS_CHECKED(i8, int8_t, int32_t)
+MOS_CHECKED(i16, int16_t, int32_t)
+MOS_CHECKED(i32, int32_t, int64_t)
+MOS_CHECKED(u8, uint8_t, int32_t)
+MOS_CHECKED(u16, uint16_t, int64_t)
+MOS_CHECKED(u32, uint32_t, int64_t)
+
+// `-a`, `/`, `%`, `<<`, `>>`. Division truncates; the least value `/ -1` stops, and `% -1` gives 0.
+#define MOS_SIGNED(S, T, U, Least, Bits) \
+  MOS_INLINE T mos_neg_##S(T a, mos_at at) { \
+    if (MOS_UNLIKELY(a == Least)) mos_stop_overflow(at); \
+    return (T)-a; \
+  } \
+  MOS_INLINE T mos_div_##S(T a, T b, mos_at at) { \
+    if (MOS_UNLIKELY(b == 0)) mos_stop_zero(at); \
+    if (MOS_UNLIKELY(b == -1 && a == Least)) mos_stop_overflow(at); \
+    return (T)(a / b); \
+  } \
+  MOS_INLINE T mos_rem_##S(T a, T b, mos_at at) { \
+    if (MOS_UNLIKELY(b == 0)) mos_stop_zero(at); \
+    return b == -1 ? 0 : (T)(a % b); \
+  } \
+  MOS_SHIFTS(S, T, U, Bits)
+#define MOS_UNSIGNED(S, T, Bits) \
+  MOS_INLINE T mos_neg_##S(T a, mos_at at) { \
+    if (MOS_UNLIKELY(a != 0)) mos_stop_overflow(at); \
+    return 0; \
+  } \
+  MOS_INLINE T mos_div_##S(T a, T b, mos_at at) { \
+    if (MOS_UNLIKELY(b == 0)) mos_stop_zero(at); \
+    return (T)(a / b); \
+  } \
+  MOS_INLINE T mos_rem_##S(T a, T b, mos_at at) { \
+    if (MOS_UNLIKELY(b == 0)) mos_stop_zero(at); \
+    return (T)(a % b); \
+  } \
+  MOS_SHIFTS(S, T, T, Bits)
+#define MOS_SHIFTS(S, T, U, Bits) \
+  MOS_INLINE T mos_shl_##S(T a, int32_t by, mos_at at) { \
+    if (MOS_UNLIKELY((uint32_t)by >= Bits)) mos_stop_shift(at); \
+    return (T)(U)((U)a << by); \
+  } \
+  MOS_INLINE T mos_shr_##S(T a, int32_t by, mos_at at) { \
+    if (MOS_UNLIKELY((uint32_t)by >= Bits)) mos_stop_shift(at); \
+    return (T)(a >> by); \
+  }
+MOS_SIGNED(i8, int8_t, uint8_t, INT8_MIN, 8)
+MOS_SIGNED(i16, int16_t, uint16_t, INT16_MIN, 16)
+MOS_SIGNED(i32, int32_t, uint32_t, INT32_MIN, 32)
+MOS_SIGNED(i64, int64_t, uint64_t, INT64_MIN, 64)
+MOS_UNSIGNED(u8, uint8_t, 8)
+MOS_UNSIGNED(u16, uint16_t, 16)
+MOS_UNSIGNED(u32, uint32_t, 32)
+MOS_UNSIGNED(u64, uint64_t, 64)
+
+MOS_INLINE int32_t mos_wrapping_add(int32_t a, int32_t b) { return (int32_t)((uint32_t)a + (uint32_t)b); }
+MOS_INLINE int32_t mos_wrapping_sub(int32_t a, int32_t b) { return (int32_t)((uint32_t)a - (uint32_t)b); }
+MOS_INLINE int32_t mos_wrapping_mul(int32_t a, int32_t b) { return (int32_t)((uint32_t)a * (uint32_t)b); }
+MOS_INLINE int32_t mos_fit_i32(int64_t x) { return x > INT32_MAX ? INT32_MAX : x < INT32_MIN ? INT32_MIN : (int32_t)x; }
+MOS_INLINE int32_t mos_saturating_add(int32_t a, int32_t b) { return mos_fit_i32((int64_t)a + b); }
+MOS_INLINE int32_t mos_saturating_sub(int32_t a, int32_t b) { return mos_fit_i32((int64_t)a - b); }
+MOS_INLINE uint8_t mos_clamped_u8(int32_t x) { return x < 0 ? 0 : x > 255 ? 255 : (uint8_t)x; }
+
+// `float` to `int`: the result, or the program stops. Halves go away from zero.
+MOS_INLINE int32_t mos_truncate(double x, mos_at at) {
+  if (MOS_UNLIKELY(!(x > -2147483649.0 && x < 2147483648.0))) mos_stop_range(at);
+  return (int32_t)x;
+}
+MOS_INLINE int32_t mos_round(double x, mos_at at) {
+  if (MOS_UNLIKELY(!(x > -2147483648.5 && x < 2147483647.5))) mos_stop_range(at);
+  // The number just below ½, because x + ½ can round up to the next whole number by itself.
+  return (int32_t)(x < 0 ? x - 0.49999999999999994 : x + 0.49999999999999994);
+}
+MOS_INLINE int32_t mos_floor_i32(double x, mos_at at) {
+  if (MOS_UNLIKELY(!(x >= -2147483648.0 && x < 2147483648.0))) mos_stop_range(at);
+  int32_t i = (int32_t)x;
+  return i - (x < i);
+}
+MOS_INLINE int32_t mos_ceil(double x, mos_at at) {
+  if (MOS_UNLIKELY(!(x > -2147483649.0 && x <= 2147483647.0))) mos_stop_range(at);
+  int32_t i = (int32_t)x;
+  return i + (x > i);
+}
+// `int.from`
+MOS_INLINE mos_opt_i32 mos_i32_from(double x) {
+  mos_opt_i32 r = {0, false};
+  if (x >= -2147483648.0 && x <= 2147483647.0) {
+    r.value = (int32_t)x;
+    r.has = r.value == x;
+    if (!r.has) r.value = 0;
+  }
+  return r;
+}
+MOS_INLINE mos_opt_i32 mos_i64_to_i32(int64_t x) {
+  mos_opt_i32 r = {0, false};
+  if (x >= INT32_MIN && x <= INT32_MAX) {
+    r.value = (int32_t)x;
+    r.has = true;
+  }
+  return r;
+}
+
+// `ByteSize` times or divided by a number: nearest whole byte, halves away from zero.
+int64_t mos_bytes_scale(int64_t bytes, double by, bool divide, mos_at at);
+
+// `compare` of `float`: -1, 0 or 1, with NaN after everything else.
+MOS_INLINE int mos_compare_f64(double a, double b) {
+  return a < b ? -1 : a > b ? 1 : a == b ? 0 : (a != a) - (b != b);
+}
+
+// `Color` is 0xRRGGBBAA. Perceptual functions are in mosaic.h.
+MOS_INLINE int32_t mos_color_red(uint32_t c) { return (int32_t)(c >> 24); }
+MOS_INLINE int32_t mos_color_green(uint32_t c) { return (int32_t)(c >> 16 & 255); }
+MOS_INLINE int32_t mos_color_blue(uint32_t c) { return (int32_t)(c >> 8 & 255); }
+MOS_INLINE int32_t mos_color_alpha(uint32_t c) { return (int32_t)(c & 255); }
+MOS_INLINE uint32_t mos_color_from_channels(int32_t r, int32_t g, int32_t b, int32_t a) {
+  return (uint32_t)mos_clamped_u8(r) << 24 | (uint32_t)mos_clamped_u8(g) << 16 | (uint32_t)mos_clamped_u8(b) << 8 | mos_clamped_u8(a);
+}
+
+// Text of numbers: how many characters were written. `out` must have room for MOS_NUMBER_ROOM.
+#define MOS_NUMBER_ROOM 32
+uint32_t mos_write_i64(char *out, int64_t x);
+uint32_t mos_write_u64(char *out, uint64_t x);
+uint32_t mos_write_f64(char *out, double x);     // as JavaScript's `Number.prototype.toString`
+uint32_t mos_write_percent(char *out, double x); // a `Ratio`: `7%` for 0.07
+
+// Numbers in text.
+bool mos_read_i64(const char *text, uint32_t bytes, int64_t least, int64_t greatest, int64_t *out);
+bool mos_read_f64(const char *text, uint32_t bytes, double *out);
+
+#endif

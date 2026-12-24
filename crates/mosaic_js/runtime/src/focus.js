@@ -1,0 +1,88 @@
+// The keyboard: which view has it, and what keys do that no handler used.
+import { now, turn } from './tree.js';
+import { chain, reached, tell, isHere, keyNumber, isMirrored } from './event.js';
+import { layers, dismissTop } from './layer.js';
+import { elementsOf } from './motion.js';
+
+/** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down. */
+export const focusing = { _nodes: [], _asked: undefined };
+/** Sends `blur` to views that the focus has left, then `focus` to those that it has entered, from the inside out. */
+export const setFocused = target => {
+  const old = focusing._nodes, nodes = focusing._nodes = chain(target);
+  tell(old.filter(n => !nodes.includes(n)), n => n._blur);
+  tell(nodes.filter(n => !old.includes(n)), n => n._focus);
+};
+export const onFocusIn = e => setFocused(e.target);
+/** When the window loses the keyboard, the view keeps it. */
+export const onFocusOut = e => { if (!e.relatedTarget && document.activeElement !== e.target) setFocused() };
+/** At the end of a turn: a view that is gone has no focus, though not every browser tells. */
+export const checkFocus = () => {
+  const [el] = focusing._nodes;
+  if (el && !isHere(el)) setFocused();
+};
+
+export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
+/** What can have the focus in some elements, in order. */
+export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]') && el.checkVisibility());
+export const giveFocus = el => {
+  if (!el) return;
+  focusing._asked = el;
+  el.focus();
+};
+/** `focus.to(id)` in the component `o`, once the turn has updated the views. */
+export const focusTo = (o, id) => {
+  now._focus = () => {
+    const el = elementsOf(o).map(el => el.id === id ? el : el.querySelector('#' + CSS.escape(id))).find(el => el);
+    if (el) giveFocus(focusables([el])[0]);
+  };
+};
+/** `focus.clear()` */
+export const clearFocus = () => { now._focus = () => document.activeElement.blur() };
+/** For a new view with `autofocus`. The first one wins, and `focus.to` wins over it. */
+export const autofocus = el => { now._focus ||= () => { if (el.isConnected) giveFocus(focusables([el])[0]) } };
+
+/** `keydown`. Views get the key from the inside out until one uses it, then it does what it usually does. */
+export const onKeyDown = e => {
+  // An input method is still at work.
+  if (e.isComposing || e.keyCode === 229) return;
+  const { activeElement: at, body } = document;
+  const nodes = reached(at && at !== body ? at : layers.at(-1) || body.querySelector('*'));
+  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e, nodes)) e.preventDefault();
+};
+/** True when the key did something. */
+export const defaultKey = (e, nodes) => {
+  const [el] = nodes, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (!el || !plain) return false;
+  if (key === 1 && el._submit && !e.shiftKey) return turn(el._submit, e, el), true;                                 //?FIELD
+  if ((key === 1 || key === 3) && el._click && !/^(a|button|input|textarea)$/.test(el.localName)) return e.repeat || el.click(), true;
+  if (key === 4) return dismissTop();                                                                               //?LAYER
+  if (key === 2) prepareTab();                                                                                      //?GROUP
+  if (moveInGroup(el, key)) return true;                                                                            //?GROUP
+  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 ? el._more : el._less), true;   //?STEPS
+  return false;
+};
+
+// Focus groups: `_group` is 0 for up and down, 1 for left and right, 2 for all four.
+export const groupOf = el => chain(el).slice(1).find(n => n._group !== undefined);
+export const itemsOf = group => focusables([...group.children]).filter(el => (el._tab ??= el.tabIndex) >= 0 && groupOf(el) === group);
+export const moveInGroup = (el, key) => {
+  const group = groupOf(el), typing = /^(input|textarea)$/.test(el.localName) && el.type !== 'checkbox' && el.type !== 'radio';
+  if (!group) return false;
+  const items = itemsOf(group), i = items.indexOf(el), axis = group._group, back = isMirrored() ? 10 : 9,
+    to = axis !== 1 && key === 7 || axis && !typing && key === back ? i - 1
+      : axis !== 1 && key === 8 || axis && !typing && key === 19 - back ? i + 1
+      : key === 11 && !typing ? 0
+      : key === 12 && !typing ? -1
+      : undefined;
+  if (to === undefined || !items.length) return false;
+  giveFocus(items.at(to % items.length));
+  return true;
+};
+/** Before Tab moves the focus: only one view of each group can get it, the one that had it, is chosen, or is the first. */
+export const prepareTab = () => new Set(Array.from(document.querySelectorAll(FOCUSABLE), groupOf)).forEach(group => {
+  if (!group) return;
+  const items = itemsOf(group), has = el => items.includes(el),
+    stop = [document.activeElement, items.find(el => el.matches(':checked,[aria-checked=true],[aria-selected=true]')), group._stop].find(has) || items[0];
+  if (has(document.activeElement)) group._stop = stop;
+  items.forEach(el => el.tabIndex = el === stop ? el._tab : -1);
+});

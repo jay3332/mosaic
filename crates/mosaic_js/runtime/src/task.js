@@ -1,0 +1,150 @@
+// Async functions are generators. Waiting is `yield`ing a function that gets the task, starts an operation, and gives back a function that drops it.
+import { turn, now } from './tree.js';
+
+/** Tasks to go on with, as `[task, value]`. */
+export const ready = [];
+
+/** Runs an async function up to its first wait, for the task of an owner. */
+export const start = (o, steps) => {
+  const t = begin(o, steps);
+  if (!t._over) (o._tasks ||= []).push(t);
+  return t;
+};
+/** The same without adding it to the owner's tasks: for the parts of a tuple, which belong to the task that waits for them. */
+export const begin = (o, steps) => {
+  const t = {
+    _owner: o,
+    _steps: steps,
+    _drop: undefined,     // stops what it waits for
+    _then: [],            // tasks that wait for it
+    _over: 0,             // 1 when finished, 2 when cancelled
+    _value: undefined,
+  };
+  resume(t);
+  return t;
+};
+export const resume = (t, value) => {
+  t._drop = undefined;
+  const r = t._steps.next(value);
+  if (r.done) {
+    t._over = 1;
+    t._value = r.value;
+    leaveOwner(t);
+    t._then.forEach(f => f());
+  } else {
+    t._drop = r.value(t);
+    if (t._owner._path < 0) cancel(t);
+  }
+};
+export const leaveOwner = t => {
+  const tasks = t._owner._tasks, i = tasks ? tasks.indexOf(t) : -1;
+  if (i >= 0) tasks.splice(i, 1);
+};
+/** From the inside out: drops the operation it waits for, then runs `defer`s, which are `finally` blocks. */
+export const cancel = t => {
+  if (t._over) return;
+  t._over = 2;
+  leaveOwner(t);
+  t._drop?.();
+  t._steps.return();
+};
+/** An operation has finished, which is a turn. */
+export const wake = (t, value) => { t._over || turn(resume, t, value) };
+/** Waits for an operation: `begin` gets a function to call with the result, and gives one that drops the operation. Its result is ignored after that. */
+export const wait = begin => t => {
+  let over;
+  const drop = begin(value => over || (over = true, wake(t, value)));
+  return () => (over = true, drop?.());
+};
+
+/** `await task` */
+export function* join(t) {
+  if (t._over !== 1) yield me => {
+    const f = () => ready.push([me]);
+    t._then.push(f);
+    return () => t._then.splice(t._then.indexOf(f), 1);
+  };
+  return t._value;
+}
+/** `await (f(), g())`, which is `yield* all([begin(o, f()), begin(o, g())])`. */
+export function* all(tasks) {
+  const left = tasks.filter(t => !t._over);
+  if (left.length) yield me => {
+    let n = left.length;
+    left.forEach(t => t._then.push(() => --n || ready.push([me])));
+    return () => left.reverse().forEach(cancel);
+  };
+  return tasks.map(t => t._value);
+}
+/**
+ * `await f()` in a program that waits for stored tasks, where several may go on at once: whoever waits for a call that has waited goes to the end of
+ * the queue. In other programs `yield* f()` is the same.
+ */
+export function* call(steps) {
+  let waited = false, r = steps.next(), value;
+  try {
+    while (!r.done) {
+      waited = true;
+      value = yield r.value;
+      r = steps.next(value);
+    }
+  } finally {
+    r.done || steps.return();
+  }
+  if (waited && ready.length) yield me => { ready.push([me]) };
+  return r.value;
+}
+/** What a `mount` ends with when it has `defer`s: they run when the instance is removed, after its tasks are cancelled. */
+export const parked = t => {
+  leaveOwner(t);
+  (t._owner._parked ||= []).push(t);
+};
+
+/** The time as timers see it. Tests put other functions in. */
+export const clock = {
+  _now: () => performance.now(),
+  _date: () => Date.now(),
+  _set: (f, ms) => setTimeout(f, ms),
+  _clear: id => clearTimeout(id),
+};
+/** Timers in the order in which they fire: when they are due, then when they were made. */
+export const timers = { _list: [], _id: undefined };
+/** Runs `f` as a turn after a time. Gives a function that stops it. */
+export const after = (ms, f) => {
+  const list = timers._list, timer = [clock._now() + Math.max(ms, 0), f];
+  let i = list.length;
+  while (i && list[i - 1][0] > timer[0]) i--;
+  list.splice(i, 0, timer);
+  if (!i) arm();
+  return () => {
+    i = list.indexOf(timer);
+    if (i >= 0) list.splice(i, 1);
+  };
+};
+export const arm = () => {
+  const list = timers._list;
+  clock._clear(timers._id);
+  // A longer wait than setTimeout can do ends early, and goes on.
+  if (list.length) timers._id = clock._set(fire, Math.min(Math.max(list[0][0] - clock._now(), 0), 2147483647));
+};
+export const fire = () => {
+  const time = clock._now(), list = timers._list;
+  try {
+    // One that a turn adds waits for the next time, so that a loop of short sleeps leaves room for the page.
+    for (let n = list.length; n-- && list.length && list[0][0] <= time;) turn(list.shift()[1]);
+  } finally {
+    arm();
+  }
+};
+/** `clock.sleep` */
+export function* sleep(ms) {
+  yield t => after(ms, () => t._over || resume(t));
+}
+/** `clock.frame`: the time since the frame that is on the screen. */
+export function* frame() {
+  const before = document.timeline.currentTime;
+  return yield wait(done => {
+    const id = requestAnimationFrame(time => done(time - before));
+    return () => cancelAnimationFrame(id);
+  });
+}

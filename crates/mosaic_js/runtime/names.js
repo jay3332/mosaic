@@ -1,0 +1,45 @@
+// What the generator, `build.mjs` and the tests need to know about the runtime's sources.
+
+/** Every module. The names that they export are different from each other, so that all can be put into one scope. */
+export const modules = [
+  'stop', 'number', 'text', 'value', 'color', 'json', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'router', 'canvas', 'arrange', 'service',
+];
+
+/**
+ * Property names that begin with these may be shortened, in the runtime and in generated code, the same way in both: `_` for the runtime's own, `$` for fields of
+ * Mosaic structs, and for what generated code adds. All others belong to the browser. Some of the runtime's own are put on elements, so a short name must
+ * not be one that elements have: no property of an element has one letter, except `x` and `y`, `r`, `d` and `z` of SVG shapes.
+ */
+export const shortened = /^[_$]/;
+export const reserved = ['x', 'y', 'z', 'r', 'd'];
+
+/** Parts of the program that a line ending in `//?NAME` belongs to. The line is left out when none of these is used. */
+export const parts = {
+  SCOPE: 'contexts, services, or cells about the surroundings (`provide`, `service`, `follow`)',
+  TASKS: 'async functions (`start`)',
+  WATCH: '`watch`, or `followHistory`',
+  ASYNC: '`async computed`',
+  SETTLE: 'WATCH or ASYNC',
+  GONE: '`disappear`, layers, views with `shared`, or anything else that calls `gone`',
+  PARK: 'a `mount` with `defer`',
+  MOUNT: '`mount` or `appear`',
+  FIRST: 'layers, `self.width`, `self.height`, lazy lists, `layout`',
+  SIZE: '`self.width` or `self.height`',
+  AFTER: 'MOUNT, FIRST, SHARED, PLACES, LAYER or FOCUS',
+  SLOT: '`View` values (`view`)',
+  KEYS: '`for` with keys',
+  ENTER: '`enter` or `exit`',
+  EXIT: '`exit`',
+  PLACES: '`animate` on children of something that blocks come and go in',
+  SHARED: '`shared`',
+  LAYER: '`Layer`',
+  FOCUS: '`focus`, `blur`, `autofocus`, `focus.to`',
+  GROUP: '`focus_group`',
+  FIELD: '`submit`',
+  STEPS: '`increment`, `decrement`',
+  DRAG: '`drag`',
+  HOLD: '`long_press`',
+  ROUTER: 'links to places in the app',
+  ADOPT: 'a first screen that is in the HTML',
+  DEV: 'development builds',
+};
