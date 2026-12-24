@@ -5,6 +5,7 @@
 //! belongs to the function that gets it.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int};
 
 use mosaic_scene::{
     Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
@@ -220,6 +221,8 @@ fn around() -> (Input, Appearance) {
 
 /// Starts the program. The page goes on with it afterwards.
 pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
+    let title = super::title_of(app);
+    page!(set_title(title.as_ptr(), title.len()));
     super::begin(app, read_text(page!(language())));
     turns::pass_time(page!(now()));
     let (size, appearance) = around();
@@ -269,7 +272,17 @@ fn answer(ask: Ask) {
         Ask::TextInput(state) => {
             let nothing = std::ptr::null();
             let Some(state) = state else {
-                return page!(set_field(false, std::ptr::null(), nothing, 0, false, nothing, 0, 0, 0));
+                return page!(set_field(
+                    false,
+                    std::ptr::null(),
+                    nothing,
+                    0,
+                    false,
+                    nothing,
+                    0,
+                    0,
+                    0
+                ));
             };
             let (at, size) = state.caret;
             let area = [at.x, at.y, size.width, size.height];
@@ -368,6 +381,19 @@ fn input(input: Input) -> bool {
         page!(ask_frame());
         used
     })
+}
+
+unsafe extern "C" {
+    /// `int main(int, char **)`, with the name that it has in WebAssembly.
+    #[link_name = "__main_argc_argv"]
+    fn main(count: c_int, arguments: *mut *mut c_char) -> c_int;
+}
+
+/// Runs `main`, which opens the window. False if the program can't run.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_start() -> bool {
+    // SAFETY: the program has it, and nothing of the program has run yet.
+    unsafe { main(0, std::ptr::null_mut()) == 0 }
 }
 
 /// Memory for the page to write to.

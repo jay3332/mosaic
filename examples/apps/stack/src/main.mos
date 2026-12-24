@@ -1,0 +1,290 @@
+//! Stack, a game of falling pieces: with keys, with swipes on a phone, and in a terminal.
+
+import game.{Game, Shape, new_game, shuffled}
+import well.{Preview, Well, heights, name}
+
+theme Arcade {
+  look {
+    hue = 280.0
+    accent_hue = 330.0
+    vividness = 1.4
+    tint = 1.4
+    roundness = 0.6
+    depth = 0.8
+    dark = true
+    title_font = "system_rounded"
+  }
+}
+
+app Stack {
+  id = "com.example.stack"
+  title = "Stack"
+  theme = Arcade
+  window Main(width: 560px, height: 780px, min_width: 320px, min_height: 520px) { Main() }
+}
+
+enum Phase {
+  case ready
+  case playing
+  case paused
+  case over
+
+  computed title: string = match self {
+    case ready => "Stack"
+    case playing => ""
+    case paused => "Paused"
+    case over => "The well is full"
+  }
+
+  computed action: string = match self {
+    case ready => "Play"
+    case playing => ""
+    case paused => "Go on"
+    case over => "Play again"
+  }
+}
+
+/// What a key or a finger asks for.
+enum Move {
+  case left
+  case right
+  case down
+  case turn
+  case drop
+  case hold
+}
+
+/// Swipes sideways and down, a tap to turn, and a quick swipe down to drop.
+gesture Swipe {
+  event move(way: Move)
+  consume clock
+  state last: Point = .zero
+  state start: Point = .zero
+  state since: Instant = Instant(0.0)
+
+  func steps(p: Point) -> int = ((p.x - last.x) / 28px).truncate()
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position
+      last = p.position
+      since = clock.now()
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_move(p) {
+      if p.position.distance(start) > 10px {
+        claim()
+        go swiping
+      }
+    }
+    on pointer_up {
+      move(.turn)
+      go idle
+    }
+  }
+  when swiping {
+    on pointer_move(p) {
+      let count = steps(p.position)
+      for _ in 0..<count.abs() {
+        move(if count > 0 { .right } else { .left })
+      }
+      last.x += 28px * count
+      if p.position.y - last.y > 28px {
+        last.y = p.position.y
+        move(.down)
+      }
+    }
+    on pointer_up(p) {
+      let fast = clock.now().since(since) < 250ms
+      if fast && p.position.y - start.y > 80px { move(.drop) }
+      go idle
+    }
+  }
+}
+
+export component Main {
+  consume clock
+  consume random
+  consume storage
+
+  state game: Game = new_game()
+  state phase: Phase = .ready
+  state best: int = int.parse(storage.get("best") ?? "") ?? 0
+
+  /// Falls for as long as it is played. The pace is another one after each level.
+  watch (phase, game.pace) {
+    while phase is .playing {
+      await clock.sleep(game.pace)
+      game.fall(shuffled())
+      settle()
+    }
+  }
+
+  func start() {
+    if !(phase is .paused) { game = new_game() }
+    phase = .playing
+  }
+
+  func pause() {
+    if phase is .playing { phase = .paused }
+  }
+
+  func play(way: Move) {
+    if !(phase is .playing) { return }
+    match way {
+      case left => game.shift(-1)
+      case right => game.shift(1)
+      case down => game.fall(shuffled())
+      case turn => game.turn()
+      case drop => game.drop(shuffled())
+      case hold => game.hold(shuffled())
+    }
+    settle()
+  }
+
+  /// Ends the game when the well is full, and keeps the best score.
+  func settle() {
+    if !game.over { return }
+    phase = .over
+    if game.score > best {
+      best = game.score
+      storage.set("best", "$best")
+    }
+  }
+
+  func pressed(k: Key) -> bool {
+    if phase is .playing {
+      match k.named {
+        case left => play(.left)
+        case right => play(.right)
+        case down => play(.down)
+        case up => play(.turn)
+        case space if !k.repeated => play(.drop)
+        case character if k.text == "c" => play(.hold)
+        case character if k.text == "p" => pause()
+        case escape => pause()
+        case _ => return false
+      }
+      return true
+    }
+    if k.is(.enter) || k.text == "p" {
+      start()
+      return true
+    }
+    return false
+  }
+
+  Box(width: .fill, height: .fill, align: .center, background: color.surface, on key(k) => pressed(k)) {
+    Row(gap: space.lg, align: .start, pad: space.lg) {
+      Box(
+        use Swipe(on move(way) => play(way)),
+        width: min((self.height - 120px) * 0.5, self.width - 160px),
+        aspect: 0.5,
+        id: "well",
+        focusable: true,
+        autofocus: true,
+        role: .image,
+        label: "The well. Heights from the left: ${heights(game)}",
+        border: color.line_strong,
+        radius: radius.sm,
+        background: color.surface_sunken,
+        clip: true,
+      ) {
+        Well(game: game, dim: !(phase is .playing))
+        if !(phase is .playing) {
+          Column(align: .center, justify: .center, gap: space.md, enter: .fade) {
+            Heading(phase.title, level: 1, color: .white)
+            if phase is .over {
+              Text("${game.score.grouped()} points", color: .white, live: .polite)
+            }
+            Button(use Primary, use Large, icon: .play, align_self: .center, on click => start()) {
+              phase.action
+            }
+          }
+        }
+      }
+      Column(gap: space.xl, width: 112px) {
+        Figures(score: game.score, best: max(best, game.score), level: game.level, rows: game.cleared)
+        Preview(title: "Next", shape: game.next)
+        Preview(title: "Put aside", shape: game.held)
+        if phase is .playing {
+          Button(icon: .pause, on click => pause()) { "Pause" }
+        }
+        Help()
+      }
+    }
+    Text(
+      if phase is .playing { "${name(game.piece.shape)}, next ${name(game.next)}" } else { "" },
+      live: .polite,
+      height: 0px,
+      clip: true,
+      align_self: .bottom,
+    )
+  }
+
+  // Nobody gets stuck: from every phase, one can play.
+  spec {
+    assert forall s in self.states { s is playing || s.reaches(.playing) }
+  }
+}
+
+component Figures {
+  property score: int
+  property best: int
+  property level: int
+  property rows: int
+
+  Column(gap: space.sm) {
+    Column {
+      Text("Score", font: font.small, color: color.text_muted)
+      Text(score.grouped(), font: font.title.numeric)
+    }
+    for (name, value) in [("Best", best), ("Level", level), ("Rows", rows)] key name {
+      Row(font: font.small) {
+        Text(name, color: color.text_muted, fill: true)
+        Text(value.grouped(), font: font.small.numeric)
+      }
+    }
+  }
+}
+
+component Help {
+  Column(gap: space.xs, font: font.caption, color: color.text_muted) {
+    for (key, what) in [
+      ("← →", "move"),
+      ("↑", "turn"),
+      ("Space", "drop"),
+      ("C", "put aside"),
+      ("P", "pause"),
+    ] key key {
+      Row(gap: space.xs) {
+        Keys(key)
+        Text(what)
+      }
+    }
+  }
+}
+
+test "falls with time, and rests while paused" {
+  let clock = TestClock()
+  let view = render Main() at (560px, 780px) with { clock, random: TestRandom(seed: 3) }
+  view.find(.button, "Play").click()
+  clock.advance(20s)
+  expect !view.text.contains("The well is full")
+  view.press(.escape)
+  expect view.has(.heading, "Paused")
+  let before = view.by_id("well").label
+  clock.advance(1min)
+  expect view.by_id("well").label == before
+}
+
+test "ends, and begins again" {
+  let view = render Main() at (560px, 780px) with { clock: TestClock(), random: TestRandom() }
+  view.press(.enter)
+  for _ in 1..40 { view.press(.space) }
+  expect view.has(.heading, "The well is full")
+  view.find(.button, "Play again").click()
+  expect !view.has(.heading, "The well is full")
+}

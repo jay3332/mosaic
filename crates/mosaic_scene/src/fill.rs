@@ -174,11 +174,9 @@ fn line_style(style: mosaic_abi::LineStyle) -> LineStyle {
     }
 }
 
-/// Whether a look shows a picture.
-pub(crate) fn shows(look: &Look, image: ImageRef) -> bool {
-    [&look.background, &look.scrim]
-        .into_iter()
-        .any(|fill| matches!(fill, Fill::Paint(paint) if paint_shows(paint, image)))
+/// Whether a picture is a part of it.
+pub(crate) fn shows(fill: &Fill, image: ImageRef) -> bool {
+    matches!(fill, Fill::Paint(paint) if paint_shows(paint, image))
 }
 
 pub(crate) fn paint_shows(paint: &Paint, image: ImageRef) -> bool {

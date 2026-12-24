@@ -7,6 +7,7 @@ mod count;
 mod expr;
 mod inline;
 mod join;
+mod settle;
 
 use crate::js::Script;
 use crate::js::tree::{Expr, Func, Stmt, StmtKind};
@@ -17,13 +18,17 @@ use count::Counts;
 pub fn make_small(script: &mut Script) {
     let mut counts = Counts::new(script.vars.len());
     for item in &script.items {
+        counts.shared(item.var);
         counts.expr(&item.value);
     }
     counts.stmts(&script.start);
     for (var, _) in &script.exports {
         counts.read(*var);
     }
-    let mut pass = Pass { counts };
+    let mut pass = Pass {
+        counts,
+        finally: 0,
+    };
     for item in &mut script.items {
         pass.expr(&mut item.value);
     }
@@ -32,6 +37,8 @@ pub fn make_small(script: &mut Script) {
 
 struct Pass {
     counts: Counts,
+    /// How many `finally` run after a `return`.
+    finally: u32,
 }
 
 impl VisitMut for Pass {
@@ -39,11 +46,23 @@ impl VisitMut for Pass {
         flatten(stmts);
         inline::copies(stmts, &mut self.counts);
         write::stmts(self, stmts);
+        stmts.iter_mut().for_each(join::branches);
+        if settle::settle(stmts, &mut self.counts, self.finally == 0) {
+            inline::copies(stmts, &mut self.counts);
+        }
         inline::values(stmts, &mut self.counts);
         join::join(stmts);
     }
 
     fn stmt(&mut self, s: &mut Stmt) {
+        if let StmtKind::Try(t) = &mut s.kind
+            && t.finally.is_some()
+        {
+            self.finally += 1;
+            write::stmt(self, s);
+            self.finally -= 1;
+            return;
+        }
         write::stmt(self, s);
         match &mut s.kind {
             StmtKind::Expr(e) => expr::without_value(e),
@@ -62,7 +81,9 @@ impl VisitMut for Pass {
     }
 
     fn func(&mut self, f: &mut Func) {
+        let outer = std::mem::take(&mut self.finally);
         write::func(self, f);
+        self.finally = outer;
         // Nothing comes after the last `return;`.
         while let Some(StmtKind::Return(None)) = f.body.last().map(|s| &s.kind) {
             f.body.pop();

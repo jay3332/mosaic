@@ -1,0 +1,492 @@
+//! The packages that are open, with the documents in them.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use mosaic_base::{Diagnostic, FileId};
+use mosaic_check::{Project, package::Loader};
+use mosaic_tools::Workspace;
+
+use crate::analysis::Analysis;
+use crate::documents::{Document, Place};
+use crate::library::Library;
+use crate::protocol::Problem;
+use crate::uri;
+
+/// A package or single file that is open.
+pub struct Package {
+    /// A number that no other one gets.
+    pub number: u64,
+    content: Content,
+    /// Counts everything that changes in it.
+    pub changes: u64,
+    /// The files at the moment, shared by those who check them.
+    project: Option<Arc<Project>>,
+    /// The last check of everything, with the number of changes before it.
+    full: Option<(u64, Arc<Analysis>)>,
+    /// The last checks of one file with what it needs, the same way.
+    near: Vec<(u64, FileId, Arc<Analysis>)>,
+    /// When it should be checked.
+    pub due: Option<Instant>,
+    /// The check that is running, and what ends it.
+    pub running: Option<(u64, Arc<AtomicBool>)>,
+    /// When the last check was finished, or the first one was asked for.
+    pub fresh: Instant,
+    /// A folder of the editor is in it, so it stays open without documents.
+    pub is_kept: bool,
+    /// Files have changed on the disk since the last check, which editors don't know.
+    pub is_other: bool,
+}
+
+enum Content {
+    /// On the disk, with what editors have changed.
+    Disk(Box<Workspace>),
+    /// A document that isn't on the disk.
+    Memory { project: Project, uri: String },
+}
+
+impl Package {
+    fn new(number: u64, content: Content) -> Self {
+        Self {
+            number,
+            content,
+            changes: 0,
+            project: None,
+            full: None,
+            near: Vec::new(),
+            due: None,
+            running: None,
+            fresh: Instant::now(),
+            is_kept: false,
+            is_other: false,
+        }
+    }
+
+    /// The files of the package, those that it depends on, and the library.
+    pub fn project(&self) -> &Project {
+        match &self.content {
+            Content::Disk(workspace) => workspace.project(),
+            Content::Memory { project, .. } => project,
+        }
+    }
+
+    /// The workspace, if the package is on the disk.
+    pub fn workspace(&self) -> Option<&Workspace> {
+        match &self.content {
+            Content::Disk(workspace) => Some(workspace),
+            Content::Memory { .. } => None,
+        }
+    }
+
+    fn changed(&mut self) {
+        self.changes += 1;
+        self.project = None;
+        self.near.clear();
+        self.due = Some(Instant::now());
+    }
+
+    /// The files as they are, for somebody who keeps them.
+    pub fn snapshot(&mut self) -> Arc<Project> {
+        if let Some(project) = &self.project {
+            return project.clone();
+        }
+        // What is parsed here is there for all copies.
+        self.project().parse_all();
+        let project = Arc::new(self.project().clone());
+        self.project = Some(project.clone());
+        project
+    }
+
+    /// The check of everything, if nothing has changed since then.
+    pub fn full(&self) -> Option<&Arc<Analysis>> {
+        let (changes, full) = self.full.as_ref()?;
+        (*changes == self.changes).then_some(full)
+    }
+
+    /// The last check of everything, however old.
+    pub fn last_full(&self) -> Option<&Arc<Analysis>> {
+        self.full.as_ref().map(|(_, full)| full)
+    }
+
+    /// Keeps the result of a check.
+    pub fn set_full(&mut self, changes: u64, analysis: Analysis) {
+        self.full = Some((changes, Arc::new(analysis)));
+        self.fresh = Instant::now();
+    }
+
+    /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to.
+    pub fn near(&mut self, file: FileId, stop: &AtomicBool) -> Result<Arc<Analysis>, Problem> {
+        if let Some(full) = self.full() {
+            return Ok(full.clone());
+        }
+        if let Some((_, _, near)) = self.near.iter().find(|(_, of, _)| *of == file) {
+            return Ok(near.clone());
+        }
+        let analysis = Analysis::among(self.snapshot(), &[file], stop).ok_or(Problem::Canceled)?;
+        let analysis = Arc::new(analysis);
+        self.near.push((self.changes, file, analysis.clone()));
+        Ok(analysis)
+    }
+
+    /// Whether the user can change a file.
+    pub fn can_edit(&self, file: FileId) -> bool {
+        match &self.content {
+            Content::Disk(workspace) => workspace.can_edit(file),
+            Content::Memory { project, .. } => !project.is_std(file),
+        }
+    }
+
+    /// What is wrong with the package itself, such as mistakes in `mosaic.toml`.
+    pub fn problems(&self) -> &[Diagnostic] {
+        match &self.content {
+            Content::Disk(workspace) => &workspace.loaded().diagnostics,
+            Content::Memory { .. } => &[],
+        }
+    }
+
+    /// Whether something that comes from a repository isn't there yet.
+    pub fn misses_packages(&self) -> bool {
+        let problems = self.problems().iter();
+        problems.into_iter().any(|d| d.message.contains("while offline"))
+    }
+
+    /// The folder or file that was opened.
+    pub fn folder(&self) -> Option<&Path> {
+        self.workspace().map(|w| w.package().folder.as_path())
+    }
+
+    /// Reads everything from the disk again.
+    pub fn refresh(&mut self) {
+        if let Content::Disk(workspace) = &mut self.content
+            && matches!(workspace.refresh(), Ok(true))
+        {
+            self.is_other = true;
+            self.changed();
+        }
+    }
+}
+
+/// All packages that are open.
+pub struct Packages {
+    list: Vec<Package>,
+    next: u64,
+    loader: Loader,
+    /// The addresses of open documents, as the client writes them.
+    names: HashMap<PathBuf, String>,
+    /// The library by itself, for its documents when no package is open.
+    library: Package,
+    /// Where files of the library are, for clients that can only open files.
+    pub library_files: Library,
+    /// The number of the package that was used last, which answers for documents of the library.
+    last: u64,
+}
+
+/// A file of a package that is open.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Target {
+    /// The place of the package in the list, or nothing for the library by itself.
+    package: Option<usize>,
+    /// The file.
+    pub file: FileId,
+}
+
+impl Packages {
+    /// Nothing is open.
+    pub fn new(library_files: Library) -> Self {
+        let project = Project::new();
+        let uri = String::new();
+        Self {
+            list: Vec::new(),
+            next: 1,
+            loader: Loader {
+                offline: true,
+                save_lock: false,
+                ..Loader::default()
+            },
+            names: HashMap::new(),
+            library: Package::new(0, Content::Memory { project, uri }),
+            library_files,
+            last: 0,
+        }
+    }
+
+    /// The packages to read from.
+    pub fn iter(&self) -> impl Iterator<Item = &Package> {
+        self.list.iter()
+    }
+
+    /// The packages.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Package> {
+        self.list.iter_mut()
+    }
+
+    /// The package with a number.
+    pub fn numbered(&mut self, number: u64) -> Option<&mut Package> {
+        self.list.iter_mut().find(|p| p.number == number)
+    }
+
+    /// The same to read from.
+    pub fn with_number(&self, number: u64) -> Option<&Package> {
+        self.list.iter().find(|p| p.number == number)
+    }
+
+    /// The package of a target.
+    pub fn at(&mut self, target: Target) -> &mut Package {
+        match target.package {
+            Some(package) => &mut self.list[package],
+            None => &mut self.library,
+        }
+    }
+
+    /// The same to read from.
+    pub fn of(&self, target: Target) -> &Package {
+        match target.package {
+            Some(package) => &self.list[package],
+            None => &self.library,
+        }
+    }
+
+    /// Opens the package that a folder of the editor belongs to, if there is one.
+    pub fn open_folder(&mut self, folder: &Path) {
+        let is_package = folder.ancestors().any(|f| f.join("mosaic.toml").is_file());
+        if !is_package {
+            return;
+        }
+        let known = self
+            .list
+            .iter_mut()
+            .find(|p| p.folder().is_some_and(|f| folder.starts_with(f)));
+        if let Some(known) = known {
+            known.is_kept = true;
+        } else if let Ok(workspace) = Workspace::open_with(folder, self.loader.clone()) {
+            let package = self.push(Content::Disk(Box::new(workspace)));
+            package.is_kept = true;
+        }
+    }
+
+    fn push(&mut self, content: Content) -> &mut Package {
+        let number = self.next;
+        self.next += 1;
+        let mut package = Package::new(number, content);
+        package.due = Some(Instant::now());
+        self.list.push(package);
+        self.list.last_mut().expect("it was added")
+    }
+
+    /// Takes in a document that was opened. The same document can be open only once.
+    pub fn open(&mut self, document: &Document) {
+        match &document.place {
+            Place::Library(_) => {}
+            Place::Memory => {
+                let mut project = Project::new();
+                let package = project.add_package("untitled", "");
+                let name = uri::name(&document.uri);
+                let name = name.strip_suffix(".mos").unwrap_or(&name);
+                // The name of a module, which says nothing here, has to be a good one.
+                let good = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
+                let name: String = name.chars().map(good).collect();
+                let path = format!("{}.mos", name.to_ascii_lowercase());
+                project.add_file(package, &path, document.text.clone());
+                let uri = document.uri.clone();
+                self.push(Content::Memory { project, uri });
+            }
+            Place::Disk(path) => {
+                self.names.insert(path.clone(), document.uri.clone());
+                if self.put(path, &document.text) {
+                    return;
+                }
+                match Workspace::open_with(path, self.loader.clone()) {
+                    Ok(workspace) => {
+                        self.push(Content::Disk(Box::new(workspace)));
+                        self.put(path, &document.text);
+                    }
+                    // It isn't on the disk, and not in a package.
+                    Err(_) => {
+                        let mut document = document.clone();
+                        document.place = Place::Memory;
+                        self.open(&document);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Gives a file its text in the package that has it. False if there is none.
+    fn put(&mut self, path: &Path, text: &Arc<str>) -> bool {
+        // A package can be inside of the folder of another.
+        let depth = |p: &Package| p.folder().map_or(0, |f| f.components().count());
+        let mut around: Vec<&mut Package> = self
+            .list
+            .iter_mut()
+            .filter(|p| p.workspace().is_some_and(|w| belongs(w, path)))
+            .collect();
+        around.sort_by_key(|p| std::cmp::Reverse(depth(p)));
+        for package in around {
+            let Content::Disk(workspace) = &mut package.content else {
+                continue;
+            };
+            let old = workspace.file_at(path).map(|file| {
+                let file = workspace.sources().file(file);
+                file.text.clone()
+            });
+            if workspace.set_text(path, text.clone()) {
+                if old.as_deref() != Some(&**text) {
+                    package.changed();
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Takes in a new text of a document that is open.
+    pub fn change(&mut self, document: &Document) {
+        if let Place::Disk(path) = &document.place
+            && self.put(path, &document.text)
+        {
+            return;
+        }
+        for package in &mut self.list {
+            if let Content::Memory { project, uri } = &mut package.content
+                && *uri == document.uri
+            {
+                let file = own_file(project);
+                project.set_file(file, document.text.clone());
+                package.changed();
+                return;
+            }
+        }
+    }
+
+    /// Forgets a document that was closed. Gives the packages that nobody needs any more.
+    pub fn close(&mut self, document: &Document, others: &[&Document]) -> Vec<Package> {
+        if let Place::Disk(path) = &document.place {
+            self.names.remove(path);
+            for package in &mut self.list {
+                if let Content::Disk(workspace) = &mut package.content
+                    && workspace.is_open_in_editor(path)
+                {
+                    match workspace.forget_text(path) {
+                        Ok(false) => {}
+                        Ok(true) => package.changed(),
+                        // Its files are gone. It ends with its last document.
+                        Err(_) => package.is_kept = false,
+                    }
+                }
+            }
+        }
+        let mut gone = Vec::new();
+        let mut i = 0;
+        while i < self.list.len() {
+            let package = &self.list[i];
+            let is_used = package.is_kept
+                || others.iter().any(|other| match (&package.content, &other.place) {
+                    (Content::Disk(workspace), Place::Disk(path)) => {
+                        workspace.is_open_in_editor(path)
+                    }
+                    (Content::Memory { uri, .. }, _) => *uri == other.uri,
+                    _ => false,
+                });
+            if is_used {
+                i += 1;
+            } else {
+                gone.push(self.list.remove(i));
+            }
+        }
+        gone
+    }
+
+    /// The file that a document is, for a request about it.
+    pub fn find(&mut self, document: &Document) -> Option<Target> {
+        let found = self.look_for(document)?;
+        if let Some(package) = found.package {
+            self.last = self.list[package].number;
+        }
+        Some(found)
+    }
+
+    /// The number of the package that a document is in.
+    pub fn number_of(&self, document: &Document) -> Option<u64> {
+        let found = self.look_for(document)?;
+        found.package.map(|package| self.list[package].number)
+    }
+
+    fn look_for(&self, document: &Document) -> Option<Target> {
+        let list = self.list.iter().enumerate();
+        if let Place::Library(file) = document.place {
+            let package = list.into_iter().find(|(_, p)| p.number == self.last);
+            return Some(Target {
+                package: package.map(|(i, _)| i),
+                file,
+            });
+        }
+        let mut in_memory = None;
+        for (i, package) in list {
+            let target = |file| Target {
+                package: Some(i),
+                file,
+            };
+            match (&package.content, &document.place) {
+                (Content::Disk(workspace), Place::Disk(path))
+                    if workspace.is_open_in_editor(path) =>
+                {
+                    if let Some(file) = workspace.file_at(path) {
+                        return Some(target(file));
+                    }
+                }
+                (Content::Memory { project, uri }, _) if *uri == document.uri => {
+                    in_memory = Some(target(own_file(project)));
+                }
+                _ => {}
+            }
+        }
+        in_memory
+    }
+
+    /// The address of a file of a package. `None` for files that nobody can open.
+    pub fn uri(&self, package: &Package, file: FileId) -> Option<String> {
+        let project = package.project();
+        if project.is_std(file) {
+            let shown = &project.sources().file(file).path;
+            return self.library_files.uri(shown, &project.sources().file(file).text);
+        }
+        match &package.content {
+            Content::Disk(workspace) => {
+                let place = workspace.place(file)?;
+                let name = self.names.iter().find(|(path, _)| same(path, place));
+                Some(name.map_or_else(|| uri::of_path(place), |(_, uri)| uri.clone()))
+            }
+            Content::Memory { uri, .. } => Some(uri.clone()),
+        }
+    }
+}
+
+/// The file of a document that isn't on the disk: the last one of its project.
+fn own_file(project: &Project) -> FileId {
+    project.files().last().expect("a project has files")
+}
+
+/// Whether a file is in one of the packages of a workspace, or could be.
+fn belongs(workspace: &Workspace, path: &Path) -> bool {
+    workspace.file_at(path).is_some()
+        || workspace
+            .loaded()
+            .packages
+            .iter()
+            .any(|p| p.git.is_none() && p.version.is_some() && same_start(path, &p.source))
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    a == b || a.file_name() == b.file_name() && std::fs::canonicalize(a).is_ok_and(|a| a == b)
+}
+
+fn same_start(path: &Path, folder: &Path) -> bool {
+    path.starts_with(folder)
+        || path
+            .parent()
+            .and_then(|parent| std::fs::canonicalize(parent).ok())
+            .is_some_and(|parent| parent.starts_with(folder))
+}

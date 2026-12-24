@@ -1,0 +1,331 @@
+//! One conversation. Older messages are loaded when somebody scrolls up to them.
+
+import api.{ChatError, DemoChats, Message, Room, chats, me}
+
+/// How many messages come at once.
+const page_size = 40
+
+/// A message of mine that the server doesn't have yet.
+struct Outgoing {
+  id: int
+  text: string
+  problem: string = ""
+}
+
+/// What is shown between two messages, or before the first one.
+struct Entry {
+  message: Message
+  /// The day, when it is another one than that of the message before.
+  day: string?
+  /// Whether the name is shown: once for messages in a row.
+  named: bool
+}
+
+func entries(messages: List<Message>, offset: Duration, today: Date) -> List<Entry> =
+  messages.enumerated().map(e => {
+    let (i, message) = e
+    let day = Date.at(message.at, offset: offset)
+    let before = messages.get(i - 1)
+    let same_day = if let b = before { Date.at(b.at, offset: offset) == day } else { false }
+    let close =
+      if let b = before { b.from == message.from && message.sent - b.sent < 600_000.0 } else { false }
+    return Entry(
+      message: message,
+      day: if same_day { none } else { day_name(day, today) },
+      named: !(same_day && close),
+    )
+  })
+
+func day_name(day: Date, today: Date) -> string = match today.days_since(day) {
+  case 0 => "Today"
+  case 1 => "Yesterday"
+  case 2..6 => day.weekday.title
+  case _ => day.long
+}
+
+export component RoomView {
+  property room: Room
+  event back?()
+  consume chats
+  consume clock
+  consume toasts
+
+  state messages: List<Message> = []
+  state more = true
+  state loading = false
+  state problem: ChatError? = none
+  state outgoing: List<Outgoing> = []
+  state next = 1
+  state offset: Duration = clock.utc_offset(clock.now())
+  state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+
+  mount { await load_older() }
+
+  async func load_older() {
+    if loading || !more { return }
+    loading = true
+    defer loading = false
+    problem = none
+    match await chats.messages(room.id, messages.first?.id, page_size) {
+      case ok(page) {
+        messages = page.messages.concat(messages)
+        more = page.more
+      }
+      case error(e) => problem = e
+    }
+  }
+
+  async func send(text: string) {
+    let item = Outgoing(id: next, text: text)
+    next += 1
+    outgoing.push(item)
+    await deliver(item)
+  }
+
+  async func deliver(item: Outgoing) {
+    mark(item.id, "")
+    match await chats.send(room.id, item.text) {
+      case ok(message) {
+        outgoing.remove_where(o => o.id == item.id)
+        messages.push(message)
+      }
+      case error(e) => mark(item.id, e.message)
+    }
+  }
+
+  func mark(id: int, problem: string) {
+    outgoing = outgoing.map(o => if o.id == id { o.with(problem: problem) } else { o })
+  }
+
+  /// Shows the heart at once, and takes it back when the server didn't get it.
+  async func heart(message: Message) {
+    let on = !message.hearts.contains(me)
+    set_heart(message.id, on)
+    if let .error(e) = await chats.heart(room.id, message.id, on) {
+      set_heart(message.id, !on)
+      toasts.show(e.message, tone: .danger)
+    }
+  }
+
+  func set_heart(id: string, on: bool) {
+    messages = messages.map(m => if m.id == id {
+      m.with(hearts: if on { m.hearts.concat([me]) } else { m.hearts.filter(h => h != me) })
+    } else {
+      m
+    })
+  }
+
+  func name(id: string) -> string = room.people.find(p => p.id == id)?.name ?? "Somebody"
+
+  Column(width: .fill, height: .fill, role: .main) {
+    Row(height: control.bar, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
+      IconButton(icon: .arrow_left, label: "All conversations", on click => back())
+      Column(fill: true) {
+        Heading(room.title, level: 1, font: font.heading)
+        Text(
+          room.people.map(p => p.name.words()[0]).join(", "),
+          font: font.caption,
+          color: color.text_muted,
+          overflow: .ellipsis,
+        )
+      }
+    }
+    Scroll(
+      fill: true,
+      stick_to_end: true,
+      role: .region,
+      label: "Messages",
+      on scroll(position) {
+        if position.offset.y < 400px { await load_older() }
+      },
+    ) {
+      Column(pad: space.lg, gap: space.xs, max_width: 760px, width: .fill, align_self: .center) {
+        if loading { Skeleton(rows: 3, row_height: 36px) }
+        if let e = problem { ErrorNote(message: e.message, on retry => load_older()) }
+        if !more {
+          Text(
+            "This is where it began.",
+            font: font.small,
+            color: color.text_muted,
+            align_self: .center,
+            pad: space.lg,
+          )
+        }
+        Column(lazy: true, gap: space.xs, role: .list) {
+          for entry in entries(messages, offset, today) key entry.message.id {
+            MessageRow(
+              entry: entry,
+              name: name(entry.message.from),
+              offset: offset,
+              on heart => heart(entry.message),
+            )
+          }
+        }
+        for item in outgoing key item.id {
+          Waiting(
+            item: item,
+            on retry => deliver(item),
+            on drop => outgoing.remove_where(o => o.id == item.id),
+          )
+        }
+      }
+    }
+    Composer(name: room.title, on send(text) => send(text))
+  }
+}
+
+component MessageRow {
+  property entry: Entry
+  property name: string
+  property offset: Duration
+  event heart()
+
+  computed message = entry.message
+  computed mine = message.from == me
+  computed liked = message.hearts.contains(me)
+  computed time = Time.at(message.at, offset: offset).text
+
+  Column(role: .list_item, gap: space.xs, pad_top: if entry.named { space.md } else { 0px }) {
+    if let day = entry.day {
+      Row(gap: space.md, pad_y: space.md, role: .separator, label: day) {
+        Divider(fill: true)
+        Text(day, font: font.caption, color: color.text_muted)
+        Divider(fill: true)
+      }
+    }
+    if entry.named {
+      Row(gap: space.sm, justify: if mine { .end } else { .start }) {
+        if !mine {
+          Avatar(name: name, diameter: 24px)
+          Text(name, font: font.small.semibold)
+        }
+        Text(time, font: font.caption.numeric, color: color.text_muted)
+      }
+    }
+    Row(gap: space.sm, justify: if mine { .end } else { .start }) {
+      Text(
+        message.text,
+        max_width: 480px,
+        pad_x: space.md,
+        pad_y: space.sm,
+        selectable: true,
+        radius: if mine {
+          Corners(radius.lg, radius.lg, radius.xs, radius.lg)
+        } else {
+          Corners(radius.lg, radius.lg, radius.lg, radius.xs)
+        },
+        background: if mine { color.accent } else { color.surface_raised },
+        color: if mine { color.on_accent } else { color.text },
+        border: if mine { .off } else { color.line },
+      )
+      Button(
+        use Quiet,
+        use Small,
+        icon: .heart,
+        label: if liked {
+          "Take back the heart, ${message.hearts.count}"
+        } else {
+          "Heart, ${message.hearts.count}"
+        },
+        color: if liked { color.text_danger } else { color.text_muted },
+        on click => heart(),
+      ) {
+        if message.hearts.is_empty { "" } else { "${message.hearts.count}" }
+      }
+    }
+  }
+}
+
+component Waiting {
+  property item: Outgoing
+  event retry()
+  event drop()
+
+  Column(align: .end, gap: space.xs, enter: .slide_up) {
+    Text(
+      item.text,
+      max_width: 480px,
+      pad_x: space.md,
+      pad_y: space.sm,
+      radius: radius.lg,
+      background: color.accent_soft,
+      color: color.on_accent_soft,
+    )
+    if item.problem == "" {
+      Text("Sending", font: font.caption, color: color.text_muted)
+    } else {
+      Text(item.problem, font: font.caption, color: color.text_danger, live: .polite)
+      Row(gap: space.sm) {
+        Button(use Small, icon: .rotate_cw, on click => retry()) { "Send again" }
+        Button(use Quiet, use Small, on click => drop()) { "Discard" }
+      }
+    }
+  }
+}
+
+component Composer {
+  property name: string
+  event send(text: string)
+  state draft = ""
+  computed ready = !draft.trim().is_empty
+
+  func finish() {
+    if !ready { return }
+    send(draft.trim())
+    draft = ""
+  }
+
+  Row(gap: space.sm, pad: space.md, border_top: color.line, align: .end) {
+    TextArea(
+      label: "Message to $name",
+      hide_label: true,
+      placeholder: "Message to $name",
+      rows: 1,
+      value: bind draft,
+      fill: true,
+      on key(k) {
+        if k.is(.enter) && !k.modifiers.shift {
+          finish()
+          return true
+        }
+        return false
+      },
+    )
+    Button(use Primary, icon: .send, disabled: !ready, on click => finish()) { "Send" }
+  }
+}
+
+const people_of_test = Room("ben", title: "Ben Okafor", people: [])
+
+test "shows the newest messages, and older ones when scrolled up" {
+  let clock = TestClock(at: Date(2026, 5, 1).start())
+  let view = render RoomView(room: people_of_test) with { chats: DemoChats(), clock }
+  clock.advance(1s)
+  expect view.find_all(.list_item).count > 0
+  expect !view.text.contains("This is where it began.")
+  for _ in 1..5 {
+    view.find(.region, "Messages").scroll(Point(0px, -9000px))
+    clock.advance(1s)
+  }
+  expect view.text.contains("This is where it began.")
+}
+
+test "keeps what couldn't be sent" {
+  let clock = TestClock()
+  let view = render RoomView(room: people_of_test) with { chats: DemoChats(offline: true), clock }
+  view.find(.text_field, "Message to Ben Okafor").type("On my way")
+  view.press(.enter)
+  expect view.text.contains("Sending")
+  clock.advance(1s)
+  expect view.text.contains("You are offline")
+  view.find(.button, "Discard").click()
+  expect !view.text.contains("On my way")
+}
+
+test "names days as people do" {
+  let today = Date(2026, 5, 20)
+  expect day_name(today, today) == "Today"
+  expect day_name(today.plus_days(-1), today) == "Yesterday"
+  expect day_name(today.plus_days(-3), today) == "Sunday"
+  expect day_name(today.plus_days(-40), today) == "10 April 2026"
+}

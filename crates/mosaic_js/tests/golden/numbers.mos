@@ -1,8 +1,13 @@
 //! Integers stop the program when they get too large, and only what can get too large is tested.
 
 func main_gcd(a: int, b: int) -> int {
-  var (x, y) = (a, b)
-  while y != 0 { (x, y) = (y, x % y) }
+  var x = a
+  var y = b
+  while y != 0 {
+    let rest = x % y
+    x = y
+    y = rest
+  }
   return x
 }
 
@@ -23,5 +28,6 @@ func main_big(a: int64, b: int64) -> int64 = a * b + 1
 func main_price(cents: int) -> string = "${cents / 100}.${"${cents % 100}".pad_start(2, '0')} €"
 
 func main_mean(values: List<float>) -> float? {
-  if values.is_empty { none } else { values.sum() / values.count.to_float() }
+  if values.is_empty { return none }
+  return values.sum() / float(values.count)
 }

@@ -90,8 +90,8 @@ impl Compiler {
     }
 
     /// What the names in the cache depend on.
-    pub(super) fn identity(&self) -> &[u8] {
-        self.version.as_bytes()
+    pub fn identity(&self) -> String {
+        format!("{}\n{}", self.path.join(" "), self.version)
     }
 
     /// Whether arguments look like `/O2`.

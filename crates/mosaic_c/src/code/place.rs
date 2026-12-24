@@ -96,9 +96,13 @@ impl<'p> Fun<'_, 'p> {
     /// Gives the place in C and what following it does.
     pub(crate) fn follow(&mut self, target: &Target<'p>, changes: bool) -> (String, Fx) {
         let (mut place, mut ty, mut fx) = self.root(target.root);
-        for step in &target.steps {
+        for (i, step) in target.steps.iter().enumerate() {
             let next = self.part_ty(ty, step);
             match step {
+                Step::Index(index, e) if i == 0 && let Some((item, item_fx)) = self.open_target(target.root, index, e) => {
+                    place = item;
+                    fx = fx.and(item_fx);
+                }
                 Step::Field(i) => place = member(&place, &self.member_name(ty, *i)),
                 Step::Index(index, e) => {
                     let name = self.cx.ty(&mut self.needs, ty).to_owned();
@@ -110,9 +114,7 @@ impl<'p> Fun<'_, 'p> {
                         (false, true) => format!("{}->at[{}]", arrow_base(&place), index.text),
                         (false, false) => pointee(&format!("{name}_at({place}, {}, {at})", index.text)),
                     };
-                    if !is_safe {
-                        fx = fx.and(Fx { stops: Stops::Any, ..Fx::NONE });
-                    }
+                    fx = fx.and(if is_safe { Fx::RELIES } else { Fx { stops: Stops::Any, ..Fx::NONE } });
                 }
                 // The last step of an assignment, which is done with `put`.
                 Step::Key(..) => {}
@@ -120,6 +122,12 @@ impl<'p> Fun<'_, 'p> {
             ty = next;
         }
         (place, fx)
+    }
+
+    /// An item of a list that a loop opened.
+    fn open_target(&self, root: PlaceRoot, index: &Val, e: &Expr) -> Option<(String, Fx)> {
+        let PlaceRoot::Local(id) = root else { return None };
+        self.open_item(id, &index.text, (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span)))
     }
 
     /// Notes that a local has a value that this body owns, after it was changed.
@@ -145,6 +153,6 @@ impl<'p> Fun<'_, 'p> {
 }
 
 /// `(*x)` for `*x`, so that `->` can follow.
-fn arrow_base(place: &str) -> String {
+pub(super) fn arrow_base(place: &str) -> String {
     if place.starts_with('*') { format!("({place})") } else { place.to_owned() }
 }

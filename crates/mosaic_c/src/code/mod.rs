@@ -30,11 +30,13 @@ mod intrinsic;
 pub mod kernel;
 mod lanes;
 mod looping;
+mod opened;
 mod pattern;
 mod place;
 mod platform;
 pub mod task;
 mod text;
+mod tidy;
 pub mod value;
 
 use std::collections::HashSet;
@@ -173,6 +175,9 @@ pub struct Fun<'c, 'p> {
     task: Option<task::Task>,
     /// A function value that is the argument of a call, and can be on the stack until that is done.
     on_stack: Option<*const Expr>,
+    /// Lists that a loop around this opened.
+    opened: Vec<opened::Opened>,
+    has_defer: bool,
     /// Inside of a `defer`, where a `return` isn't allowed and the scopes around it are being ended.
     ending: bool,
 }
@@ -180,6 +185,7 @@ pub struct Fun<'c, 'p> {
 impl<'c, 'p> Fun<'c, 'p> {
     fn new(cx: &'c Cx<'p>, host: &'c dyn Host, uses: &'c Uses<'c>, locals: &'p IndexVec<LocalId, Local>, body: &Expr, ret: TyId) -> Self {
         let flow = Flow::of(body);
+        let has_defer = flow.get(body) & flow::DEFERS != 0;
         Self {
             cx,
             host,
@@ -206,6 +212,8 @@ impl<'c, 'p> Fun<'c, 'p> {
             learned: Choices::default(),
             task: None,
             on_stack: None,
+            opened: Vec::new(),
+            has_defer,
             ending: false,
         }
     }
@@ -234,6 +242,7 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.vars = self.locals.iter().map(|_| None).collect();
         self.slots.clear();
         self.scopes.clear();
+        self.opened.clear();
         self.temps = 0;
         self.names = Names::default();
         self.waits = 0;
@@ -284,7 +293,10 @@ impl<'c, 'p> Fun<'c, 'p> {
             return;
         }
         self.fx = self.fx.and(fx);
-        self.line(&format!("{text};"));
+        // `x = x` does nothing.
+        if text.split_once(" = ").is_none_or(|(to, from)| to != from) {
+            self.line(&format!("{text};"));
+        }
     }
 
     /// Runs `write`, and gives what it wrote instead of keeping it, with what that does and whether it ends.
@@ -322,7 +334,8 @@ impl<'c, 'p> Fun<'c, 'p> {
         match body.single() {
             Some(line) if head.len() + line.len() + 2 * self.indent < 140 => self.line(&format!("{head} {line}")),
             _ => {
-                self.line(&format!("{head} {{"));
+                let space = if head.is_empty() { "" } else { " " };
+                self.line(&format!("{head}{space}{{"));
                 self.out.push_str(&body.text);
                 self.raw("}");
             }
@@ -575,6 +588,13 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.settle(val, ty)
     }
 
+    /// Whether a value is the same after the scopes from `depth` on have ended.
+    pub(crate) fn survives(&self, val: &Val, depth: usize) -> bool {
+        // Numbers in variables stay when what others own is released, but a `defer` can change them.
+        let is_kept = || val.own == Own::Plain && !val.fx.is_active() && !val.fx.sees && !self.scopes[depth..].iter().any(|s| s.ends.iter().any(|e| matches!(e, End::Defer(_))));
+        !val.reads_memory() && (val.is_fixed() || is_kept())
+    }
+
     /// Ends the innermost scope, but not `val`.
     pub(crate) fn settle(&mut self, val: Val, ty: TyId) -> Val {
         if self.is_dead {
@@ -595,7 +615,7 @@ impl<'c, 'p> Fun<'c, 'p> {
                 let val = self.owned(val, ty);
                 self.spill(val, ty)
             }
-            _ if val.is_fixed() && !val.is_place => val,
+            _ if self.survives(&val, self.scopes.len().saturating_sub(1)) => val,
             _ => self.spill(val, ty),
         };
         self.leave();

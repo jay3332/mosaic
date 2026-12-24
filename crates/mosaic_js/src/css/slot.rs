@@ -52,6 +52,16 @@ pub enum Format {
     Motion,
 }
 
+impl Format {
+    /// The text of a custom property for a value that is missing. No distance is one of 0, which can also be a part of something longer.
+    pub(crate) const fn unset(&self) -> &'static str {
+        match self {
+            Self::Px | Self::SignedPx => "0px",
+            _ => "initial",
+        }
+    }
+}
+
 /// Which part of a value is meant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
@@ -197,6 +207,10 @@ pub enum Test {
     Positive,
     /// It is a number that isn't above 0, or not a number.
     Zero,
+    /// It is a number above 1.
+    Many,
+    /// It is a number that isn't.
+    One,
     /// It is this case of an enum whose cases hold something.
     Tag(u8),
     /// It is this case of an enum whose cases hold nothing.
@@ -225,6 +239,7 @@ impl Test {
             _ => {
                 is_pair(Self::True, Self::False)
                     || is_pair(Self::Positive, Self::Zero)
+                    || is_pair(Self::Many, Self::One)
                     || is_pair(Self::Stroked, Self::Filled)
                     || is_pair(Self::Fixed, Self::Shared)
                     || is_pair(Self::Fixed, Self::Tag(1))
@@ -250,6 +265,8 @@ impl Test {
             Self::False => !value::boolean(e),
             Self::Positive => float(e) > 0.0,
             Self::Zero => !(float(e) > 0.0),
+            Self::Many => value::int(e) > 1,
+            Self::One => value::int(e) <= 1,
             Self::Tag(tag) | Self::Case(tag) => case(e)?.0 == u32::from(tag),
             Self::Fixed => !value::columns_fill(e),
             Self::Shared => value::columns_fill(e) && !matches!(case(e), Some((1, _))),
@@ -267,6 +284,8 @@ impl Test {
             Self::Some => format!("{value}!==void 0"),
             Self::Positive => format!("{value}>0"),
             Self::Zero => format!("!({value}>0)"),
+            Self::Many => format!("{value}>1"),
+            Self::One => format!("{value}<=1"),
             Self::Tag(tag) => format!("{value}?._tag==={tag}"),
             Self::Case(case) => format!("{value}==={case}"),
             Self::Fixed => format!("{value}?._tag===2&&{value}._0[0]&&{value}._0.every(c=>c._tag-2)"),
@@ -289,6 +308,8 @@ pub(crate) enum Kinds {
     Bool,
     /// Numbers for which 0 means that there is none.
     Positive,
+    /// How many columns something is across.
+    Many,
     /// Limits, which can be missing.
     Optional,
     Stroke,
@@ -310,6 +331,7 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
         | P::Multiline
         | P::Lazy => Kinds::Bool,
         P::Fill | P::Aspect | P::MaxLines => Kinds::Positive,
+        P::ColumnSpan => Kinds::Many,
         P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight | P::LineGap => Kinds::Optional,
         P::Data => Kinds::Stroke,
         _ => return None,
@@ -388,6 +410,8 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
             }
         }
         Kinds::Positive => positive(float(inner) > 0.0),
+        Kinds::Many if value::int(inner) > 1 => Test::Many,
+        Kinds::Many => Test::One,
         Kinds::Optional if float(inner).is_nan() => Test::None,
         Kinds::Optional => Test::Some,
         Kinds::Stroke => {
@@ -423,6 +447,7 @@ fn any(program: &Program, prop: PropId, kinds: Kinds, ty: TyId, out: &mut BTreeS
         Kinds::Cases => out.extend((0..cases(prop)).map(Test::Case)),
         Kinds::Bool => out.extend([Test::True, Test::False]),
         Kinds::Positive => out.extend([Test::Positive, Test::Zero]),
+        Kinds::Many => out.extend([Test::Many, Test::One]),
         Kinds::Optional => {
             out.insert(Test::Some);
         }

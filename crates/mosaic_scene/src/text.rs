@@ -75,7 +75,11 @@ impl Block {
         let margin = |style: &TextStyle| {
             let size = style.size.clamp(0.0, 10_000.0);
             // Without end, it counts as nothing.
-            let line = if style.line.is_finite() { style.line } else { 0.0 };
+            let line = if style.line.is_finite() {
+                style.line
+            } else {
+                0.0
+            };
             size * 0.5 + (size * 1.3 - line).max(0.0) * 0.5
         };
         self.margin = spans
@@ -136,6 +140,7 @@ impl Scene {
     pub fn fonts_changed(&mut self) {
         // In other fonts than before, their numbers mean something else.
         self.glyphs = Glyphs::default();
+        self.sheets.fonts_changed();
         let mut what = dirty::INHERITED;
         let grid = cells::grid(self.fonts.get_mut());
         if std::mem::replace(&mut self.grid, grid) != grid {

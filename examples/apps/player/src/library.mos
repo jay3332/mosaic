@@ -1,0 +1,234 @@
+//! The collection: covers, one album, and the songs somebody liked.
+
+import cover.{Cover}
+import deck.{deck}
+import music.{Album, Song, albums, find_album, find_songs}
+
+export component Collection {
+  consume router
+  state query = ""
+  computed found = find_songs(query)
+
+  Page(title: "Collection", subtitle: "${albums.count} records") {
+    SearchField(label: "Search songs", value: bind query)
+    if query.trim().is_empty {
+      Grid(columns: .fit(min: 220px), gap: space.xl, role: .list) {
+        for album in albums key album.id {
+          AlbumTile(album: album, on open => router.push("/album/${album.id}"))
+        }
+      }
+    } else if found.is_empty {
+      EmptyState(title: "No songs", text: "Nothing has all of “$query” in it.", icon: .search_x)
+    } else {
+      SongList(songs: found, show_album: true)
+    }
+  }
+}
+
+component AlbumTile {
+  property album: Album
+  event open()
+
+  Column(
+    role: .button,
+    label: "${album.title} by ${album.artist}",
+    gap: space.sm,
+    cursor: .pointer,
+    on click => open(),
+  ) {
+    Cover(album: album, aspect: 1.0, when hovered { set scale = 1.02 }, animate: motion.quick)
+    Column {
+      Text(album.title, font: font.body.semibold, overflow: .ellipsis)
+      Text("${album.artist}, ${album.year}", font: font.small, color: color.text_muted, overflow: .ellipsis)
+    }
+  }
+}
+
+export component AlbumPage {
+  property id: string
+  computed album = find_album(id)
+
+  if let found = album {
+    AlbumContent(album: found)
+  } else {
+    EmptyState(title: "This record isn't here", text: "Somebody must have borrowed it.", icon: .disc_3) {
+      Link("Back to the collection", to: "/")
+    }
+  }
+}
+
+component AlbumContent {
+  property album: Album
+  computed songs = album.tracks.map(t => Song(track: t, album: album))
+
+  Scroll(width: .fill, height: .fill) {
+    Column(gap: space.xl, pad: space.xl, max_width: 900px, width: .fill, align_self: .center) {
+      Breadcrumbs(items: [("Collection", "/"), (album.title, "/album/${album.id}")])
+      if self.width >= 640px {
+        Row(gap: space.xl, align: .end) {
+          Cover(album: album, size: 260px)
+          Title(album: album, songs: songs, fill: true)
+        }
+      } else {
+        Cover(album: album, width: .fill, aspect: 1.0)
+        Title(album: album, songs: songs)
+      }
+      SongList(songs: songs, show_album: false)
+    }
+  }
+}
+
+component Title {
+  property album: Album
+  property songs: List<Song>
+  consume deck
+
+  Column(gap: space.md) {
+    Heading(album.title, level: 1, font: font.display)
+    Text(
+      "${album.artist} · ${album.year} · ${album.tracks.count} tracks, ${album.length.clock_text()}",
+      color: color.text_muted,
+    )
+    Row(gap: space.sm) {
+      if deck.is_playing(album) {
+        Button(use Primary, use Large, icon: .pause, on click => deck.toggle()) { "Pause" }
+      } else {
+        Button(use Primary, use Large, icon: .play, on click => deck.play(songs)) { "Play" }
+      }
+      Button(use Large, icon: .shuffle, on click => deck.play_shuffled(songs)) { "Shuffle" }
+    }
+  }
+}
+
+export component Liked {
+  consume deck
+  computed songs = find_songs("").filter(s => deck.liked.contains(s.track.id))
+
+  Page(title: "Liked songs") {
+    if songs.is_empty {
+      EmptyState(
+        title: "Nothing liked yet",
+        text: "Press the heart beside a song to keep it here.",
+        icon: .heart,
+      ) { Link("Look through the collection", to: "/") }
+    } else {
+      SongList(songs: songs, show_album: true)
+    }
+  }
+}
+
+component SongList {
+  property songs: List<Song>
+  property show_album: bool
+  consume deck
+
+  Column(role: .list, border_top: color.line) {
+    for (i, song) in songs.enumerated() key song.track.id {
+      SongRow(
+        song: song,
+        number: i + 1,
+        show_album: show_album,
+        on play {
+          if deck.song?.track.id == song.track.id {
+            deck.toggle()
+          } else {
+            deck.play(songs, from: i)
+          }
+        },
+      )
+    }
+  }
+}
+
+component SongRow {
+  property song: Song
+  property number: int
+  property show_album: bool
+  event play()
+  consume deck
+
+  computed current = deck.song?.track.id == song.track.id
+  computed liked = deck.liked.contains(song.track.id)
+
+  Row(
+    role: .list_item,
+    height: 52px,
+    gap: space.md,
+    pad_x: space.sm,
+    border_bottom: color.line,
+    background: if current { color.accent_soft } else { .clear },
+    when hovered { set background = color.hover },
+    on double_click => play(),
+  ) {
+    IconButton(
+      icon: if current && deck.playing { .pause } else { .play },
+      label: if current && deck.playing { "Pause ${song.track.title}" } else { "Play ${song.track.title}" },
+      active: current,
+      on click => play(),
+    )
+    Text("$number", width: 24px, text_align: .end, font: font.small.numeric, color: color.text_muted)
+    Column(fill: true) {
+      Text(song.track.title, font: if current { font.body.semibold } else { font.body }, overflow: .ellipsis)
+      if show_album {
+        Text(
+          "${song.album.artist}, ${song.album.title}",
+          font: font.small,
+          color: color.text_muted,
+          overflow: .ellipsis,
+        )
+      }
+    }
+    IconButton(
+      icon: .heart,
+      label: if liked { "Unlike ${song.track.title}" } else { "Like ${song.track.title}" },
+      active: liked,
+      on click => deck.like(song.track.id),
+    )
+    Text(song.track.length.clock_text(), font: font.small.numeric, color: color.text_muted)
+  }
+
+  // Long titles are cut, and never push the heart or the length out.
+  spec {
+    given self.width in 300px..1600px
+    assert forall v in self.children { v.right <= self.right }
+    assert forall c in self.controls { c.width >= 24px && c.height >= 24px }
+  }
+}
+
+test "search looks at titles, artists and albums" {
+  let view = render Collection()
+  expect view.find_all(.button).count >= 3
+  view.find(.search_field, "Search songs").type("tomás")
+  expect view.text.contains("Rooftop")
+  expect !view.text.contains("Twelve Bells")
+  view.find(.search_field, "Search songs").type("nothing like this")
+  expect view.text.contains("No songs")
+}
+
+test "goes on with the next track when one ends" {
+  let clock = TestClock()
+  let view = render AlbumPage(id: "noon") with { clock }
+  view.find(.button, "Play Twelve Bells").click()
+  expect view.has(.button, "Pause Twelve Bells")
+  clock.advance(2min + 13s)
+  expect view.has(.button, "Pause Noon in the Square")
+}
+
+test "stops after the last track" {
+  let clock = TestClock()
+  let view = render AlbumPage(id: "noon") with { clock }
+  view.find(.button, "Play Shade").click()
+  clock.advance(4min)
+  expect view.has(.button, "Play Twelve Bells")
+}
+
+test "a liked song is kept in its list" {
+  let page = render AlbumPage(id: "low-tide")
+  page.find(.button, "Like Low Tide").click()
+  expect page.has(.button, "Unlike Low Tide")
+}
+
+test "an unknown address leads back" {
+  let view = render AlbumPage(id: "lost")
+  expect view.has(.link, "Back to the collection")
+}

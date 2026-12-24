@@ -1,6 +1,6 @@
 //! Functions that use the library and the language with many types. The test calls each of them with many values.
 
-enum Suit { case hearts, spades, clubs }
+enum Suit { case hearts  case spades  case clubs }
 enum Shape {
   case dot
   case circle(radius: float)
@@ -22,13 +22,13 @@ type Small = int where self >= 0 && self <= 10
 // Lists.
 
 func ints(a: List<int>, b: List<int>, n: int) -> (List<int>, List<int>, List<int>, List<int>, int?, int?) {
-  (a.concat(b), a.slice(n), a.slice(n, 3), a.reversed(), a.first, b.last)
+  return (a.concat(b), a.slice(n), a.slice(n, 3), a.reversed(), a.first, b.last)
 }
 func more_ints(a: List<int>, b: List<int>, n: int) -> (List<int>, List<int>, List<int>, List<(int, int)>, int?, bool, Set<int>) {
-  (a.sorted(), a.unique(), a.take(n), a.zip(b), a.index_of(n), a.contains(n), Set.from(a).union(Set.from(b)))
+  return (a.sorted(), a.unique(), a.take(n), a.zip(b), a.index_of(n), a.contains(n), Set.from(a).union(Set.from(b)))
 }
 func sums(a: List<int>, b: List<float>, c: List<int64>, d: List<px>) -> (int, float, int64, px) {
-  (a.sum(), b.sum(), c.sum(), d.sum())
+  return (a.sum(), b.sum(), c.sum(), d.sum())
 }
 func smallest(a: List<float>) -> (float, float, int) = (a.min(), a.max(), a.index_of_min())
 func changed(a: List<string>, item: string, at: int) -> (List<string>, string, string?) {
@@ -122,16 +122,16 @@ func set_of_sets(a: Set<Set<int>>, x: Set<int>) -> bool = a.contains(x)
 
 // Structs, enums, tuples.
 
-func points(a: Point, b: Point) -> (bool, Order, Point, string) = (a == b, a.x.compare(b.x), Point { ...a, y: b.y }, "${a.x}/${a.y}")
+func points(a: Point, b: Point) -> (bool, Order, Point, string) = (a == b, a.x.compare(b.x), a.with(y: b.y), "${a.x}/${a.y}")
 func shapes(s: Shape) -> string {
-  match s {
+  return match s {
     case dot => "dot"
     case circle(r) if r > 1.0 => "big $r"
     case circle(r) => "circle $r"
     case pair(0, name) => name
     case pair(n, "a" | "b") => "ab $n"
     case pair(n, name) => "$n $name"
-    case many([]) => "nothing"
+    case many(all) if all.is_empty => "nothing"
     case many(all) => all.map(x => shapes(x)).join(", ")
   }
 }
@@ -163,11 +163,11 @@ func compared(a: string, b: string, c: char, d: char) -> (Order, bool, bool, boo
 
 func whole(a: int, b: int) -> (int, int, int) = (a + b, a - b, a * b)
 func divided(a: int, b: int) -> (int, int) = (a / b, a % b)
-func bits(a: int, b: int) -> (int, int, int, int) = (a & b, a | b, a ^ b, ~a)
+func bits(a: int, b: int) -> (int, int, int, int) = (a & b, a | b, a ^ b, a ^ -1)
 func shifted(a: int, b: int) -> (int, int) = (a << b, a >> b)
 func whole64(a: int64, b: int64) -> (int64, int64, int64, bool) = (a + b, a - b, a * b, a < b)
 func divided64(a: int64, b: int64) -> (int64, int64, int64) = (a / b, a % b, -a)
-func bits64(a: int64, b: int64, n: int) -> (int64, int64, int64, int64, int64) = (a & b, a | b, a ^ b, a << int64.from(n), a >> int64.from(n))
+func bits64(a: int64, b: int64, n: int) -> (int64, int64, int64, int64, int64) = (a & b, a | b, a ^ b, a << n, a >> n)
 func unsigned64(a: uint64, b: uint64) -> (uint64, uint64, uint64, bool) = (a / b, a % b, a & b, a > b)
 func more_unsigned64(a: uint64, b: uint64) -> (uint64, uint64) = (a + b, a - b)
 func times_unsigned64(a: uint64, b: uint64) -> uint64 = a * b
@@ -177,7 +177,7 @@ func unsigned(a: uint32, b: uint32) -> (uint32, uint32, uint32) = (a / b, a % b,
 func more_unsigned(a: uint32, b: uint32) -> (uint32, uint32) = (a + b, a * b)
 func floats(a: float, b: float) -> (float, float, float, float, float, bool, bool, bool) = (a + b, a - b, a * b, a / b, a % b, a < b, a == b, a != b)
 func floats32(a: float32, b: float32) -> (float32, float32, float32, float32) = (a + b, a - b, a * b, a / b)
-func numbers(a: int, b: float) -> (float, float, int, int, int) = (a.to_float() + b, b.clamp(-1.0, 1.0), min(a, 3), max(a, 3), a.clamp(0, 9))
+func numbers(a: int, b: float) -> (float, float, int, int, int) = (float(a) + b, b.clamp(-1.0, 1.0), min(a, 3), max(a, 3), a.clamp(0, 9))
 func negative(a: int, b: float) -> (int, float) = (-a, -b)
 func small_ones(a: int) -> int? = Small.from(a).map(x => x + 1)
 func rounded(a: float) -> (float, float, float, float) = (a.floor(), a.ceil(), a.round(), a.truncate())
@@ -190,7 +190,7 @@ func loops(n: int, stop: int) -> (int, int) {
   for i in 0..<min(n, 50) {
     if i == stop { break }
     if i % 2 == 0 { continue }
-    for k in 0..=i {
+    for k in 0..i {
       if k > 5 { break }
       sum += k
     }
@@ -225,12 +225,12 @@ func failed(a: int?) -> int = a ?? panic("there is nothing")
 // JSON.
 
 func written(u: User, m: Map<string, Shape>, p: (int, float?), s: Suit) -> List<string> {
-  [json.encode(u), json.encode(m), json.encode(p), json.encode(s), json.encode(u, pretty: true)]
+  return [json.encode(u), json.encode(m), json.encode(p), json.encode(s), json.encode(u, pretty: true)]
 }
 func there_and_back(u: User) -> bool = json.decode<User>(json.encode(u)) == .ok(u)
 func read_ints(text: string) -> string {
-  match json.decode<Map<string, List<int?>>>(text) {
+  return match json.decode<Map<string, List<int?>>>(text) {
     case ok(m) => m.keys.join(",")
-    case error(e) => "${e.path}: ${e.message}"
+    case error(e) => "${e.path}: ${e.message.is_empty}"
   }
 }

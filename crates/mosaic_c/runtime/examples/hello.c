@@ -31,7 +31,7 @@ static const mos_theme themes[] = {
 
 // examples/hello.mos:4 Box
 static const mos_prop style_4_props[] = {
-  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_PART, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_PART, 1), MOS_PROP_U32(MOS_P_ALIGN, MOS_ALIGN_CENTER),
+  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_WEIGHT, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_WEIGHT, 1), MOS_PROP_U32(MOS_P_ALIGN, MOS_ALIGN_CENTER),
 };
 static mos_style style_4 = {style_4_props, NULL, 3, 0, 0, 0};
 // examples/hello.mos:4 Text

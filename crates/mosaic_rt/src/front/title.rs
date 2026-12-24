@@ -3,8 +3,8 @@
 use mosaic_abi::{Align, EventId, Extent, Justify, NodeKind, Overflow, PropId};
 use mosaic_paint::IRect;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Font, Frame, Host, Input, NodeId, Scene, Size, Str,
-    StyleDef, StyleValue, Value,
+    ArrangeCx, Canvas, EventData, Font, Frame, Host, Input, NodeId, Scene, Size, Str, StyleDef,
+    StyleValue, Value,
 };
 use mosaic_shell::Target;
 

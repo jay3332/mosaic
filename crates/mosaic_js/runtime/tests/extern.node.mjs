@@ -1,7 +1,9 @@
 // Calls of foreign JavaScript, and what tests need.
 import * as x from '../src/extern.js';
 import { stopped } from '../src/stop.js';
-import { resume, start } from '../src/task.js';
+import { start } from '../src/task.js';
+import { now } from '../src/tree.js';
+import * as i from '../src/outside.js';
 import * as t from '../src/test.js';
 import { same, stops, test } from './check.js';
 
@@ -62,9 +64,15 @@ test('tests', async () => {
   let going;
   await t.runTest(function* (o) {
     going = start(o, t.testSleep({}, 0, 5));
-    yield task => { queueMicrotask(() => { log.push('later'), resume(task) }) };
+    start(o, function* () { log.push(yield* i.testRefuse(), 'other') }());
+    // Everything that is ready goes on before the test does, which is outside of turns.
+    log.push(yield* i.testList('')), log.push(now._busy);
+    log.push(yield* i.counted(x.foreignLater('f', 'int', async () => 5, x.takeNumber)));
   });
-  same([log, going._over], [['plain', 'later'], 2]);
+  same([log, going._over], [['plain', false, 'other', { _tag: 0, _0: [] }, 0, 5], 2]);
+  let failed;
+  await t.runTest(function* () { yield* t.testSleep({}, 0, 5) }).catch(e => { failed = e.message }), stopped._by = undefined;
+  same(failed, 'test.waits: the test waits for something that never happens');
 });
 test('a clock that only moves by hand', () => {
   const clock = {}, o = {}, log = [], sleep = (ms, name) => start(o, function* () { log.push(yield* t.testSleep(clock, 1000, ms, name)), log.push(t.testTime(clock, 1000)) }());
@@ -73,4 +81,20 @@ test('a clock that only moves by hand', () => {
   const gone = sleep(1, 'never');
   gone._drop(), t.advance(clock, 1000, 100), same(log.slice(4), ['b', 1050, 'c', 1050]), same(t.testTime(clock, 1000), 1120);
   start(o, function* () { for (;;) yield* t.testSleep(clock, 1000, 0) }()), stopsWith(() => t.advance(clock, 1000, 1), 'turn.endless');
+});
+test('services in tests', async () => {
+  const seen = [], folder = path => ({ _tag: 1, _0: { _tag: 2, _0: `"${path}" is a folder` } }), none = { _tag: 1, _0: { _tag: 0 } };
+  await t.runTest(function* () {
+    seen.push(yield* i.testRead('a'), yield* i.testWrite('/a/./b/../c.txt', 'é'), yield* i.testWrite('a/d', [255]), yield* i.testWrite('a', []), yield* i.testWrite('a/d/e', []));
+    seen.push(yield* i.testRead('a/c.txt'), yield* i.testReadBytes('a/c.txt'), yield* i.testRead('a/d'), yield* i.testRead('a'), yield* i.testList('a'), yield* i.testList(''), yield* i.testList('a/d'), yield* i.testList('b'));
+    seen.push(yield* i.testRemoveFile('a'), yield* i.testRemoveFile('a/d'), yield* i.testRemoveFile('a/d'), yield* i.testPaste());
+    i.testCopy('text'), i.testSet('k', 'v'), i.testSet('l', 'v'), i.testRemove('l');
+    seen.push(yield* i.testPaste(), i.testGet('k'), i.testGet('l'), yield* i.testChoose(), yield* i.testRefuse());
+  });
+  const done = { _tag: 0, _0: undefined }, failed = text => ({ _tag: 1, _0: { _tag: 2, _0: text } });
+  same(seen, [none, done, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: [195, 169] }, failed('the file is not text'), folder('a'),
+    { _tag: 0, _0: ['c.txt', 'd'] }, { _tag: 0, _0: ['a'] }, failed('"a/d" is a file'), none, folder('a'), done, none, undefined, 'text', 'v', undefined, [], false]);
+  // The next test finds nothing of that.
+  await t.runTest(() => same([i.testGet('k'), i.isFolder('a')], [undefined, false]));
+  stopsWith(() => i.testSend({ $method: 1, $url: 'https://a.example' }), 'test.outside: POST https://a.example needs the network');
 });

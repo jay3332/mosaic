@@ -273,7 +273,7 @@ export async function start(canvas, source) {
     wasm.mos_page_drop(x, y, ...give(dropped));
   });
 
-  if (wasm.main(0, 0) !== 0) throw new Error("the program can't run here");
+  if (!wasm.mos_page_start()) throw new Error("the program can't run here");
   const sizes = new ResizeObserver(() => wasm.mos_page_changed());
   sizes.observe(canvas);
   cleanups.push(() => sizes.disconnect());

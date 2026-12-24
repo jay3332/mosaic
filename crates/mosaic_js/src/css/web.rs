@@ -193,13 +193,13 @@ impl<'a, 'p> Web<'a, 'p> {
         state
     }
 
-    /// Every combination of conditions that matter for these properties, and whether something is true with it. `None` for one that can't be.
-    fn table(
+    /// Every combination of conditions that matter for these properties, and what is true with it. `None` for one that can't be.
+    fn table<T>(
         &self,
         view: ViewId,
         props: &[PropId],
-        is_true: &dyn Fn(&State<'_, 'p>) -> bool,
-    ) -> (Vec<When>, Vec<Option<bool>>) {
+        what: &dyn Fn(&State<'_, 'p>) -> T,
+    ) -> (Vec<When>, Vec<Option<T>>) {
         let blocks = self.blocks_of(view);
         let matters = |block: &Block| {
             block.change.is_some() || block.values.iter().any(|(prop, _)| props.contains(prop))
@@ -211,18 +211,22 @@ impl<'a, 'p> Web<'a, 'p> {
                 whens.push(when);
             }
         }
-        let all = 0..1u32 << whens.len();
-        let rows = all.map(|row| {
+        // Each row has one condition more than an earlier one.
+        let mut together = vec![When::always()];
+        for when in &whens {
+            let more: Vec<When> = together.iter().map(|other| other.clone().and(when)).collect();
+            together.extend(more);
+        }
+        let rows = together.iter().enumerate().map(|(row, together)| {
             let on = |i: usize| row >> i & 1 == 1;
-            let both = (0..whens.len()).filter(|i| on(*i));
-            if both.fold(When::always(), |a, i| a.and(&whens[i])).is_never() {
+            if together.is_never() {
                 return None;
             }
             let applies = |block: &&Block| match &block.when {
                 None => true,
                 Some(when) => whens.iter().position(|w| w == when).is_some_and(on),
             };
-            Some(is_true(&self.state(view, blocks.iter().filter(applies))))
+            Some(what(&self.state(view, blocks.iter().filter(applies))))
         });
         let rows = rows.collect();
         (whens, rows)
@@ -248,12 +252,6 @@ impl<'a, 'p> Web<'a, 'p> {
         self.group[&node].iter().any(|view| self.can(*view, props, is_true))
     }
 
-    /// When something is true of a view.
-    fn decide(&self, view: ViewId, is_true: &dyn Fn(&State<'_, 'p>) -> bool) -> When {
-        let (whens, rows) = self.table(view, SIZE, is_true);
-        shortest(&whens, &rows)
-    }
-
     fn main(&self, node: ViewId) -> Main {
         let blocks = self.blocks_of(node);
         let state = self.state(node, blocks.iter().filter(|block| block.is_always()));
@@ -264,11 +262,14 @@ impl<'a, 'p> Web<'a, 'p> {
     pub fn find_content(&mut self) -> Result<(), AsksItself> {
         let nodes: Vec<ViewId> = self.views.indices().filter(|id| self.children.contains_key(id)).collect();
         let main: HashMap<ViewId, Main> = nodes.iter().map(|node| (*node, self.main(*node))).collect();
+        let mut known: HashMap<(ViewId, Main), Content> = HashMap::new();
+        let mut changed: HashSet<ViewId> = nodes.iter().copied().collect();
         // Those inside usually come later.
         for _ in 0..nodes.len().min(24) + 2 {
-            let mut has_changed = false;
-            let mut known: HashMap<(ViewId, Main), Content> = HashMap::new();
             for &node in nodes.iter().rev() {
+                if !changed.remove(&node) {
+                    continue;
+                }
                 let kind = self.kind(node);
                 if matches!(kind, NodeKind::Custom | NodeKind::Text | NodeKind::Platform) {
                     continue;
@@ -303,11 +304,16 @@ impl<'a, 'p> Web<'a, 'p> {
                 }
                 if self.content.get(&node) != Some(&content) {
                     self.content.insert(node, content);
-                    known.retain(|(view, _), _| self.node(*view) != node);
-                    has_changed = true;
+                    for view in &self.group[&node] {
+                        for main in [Main::X, Main::Y, Main::Both] {
+                            known.remove(&(*view, main));
+                        }
+                        let around = self.parents.get(view).into_iter().flatten();
+                        changed.extend(around.map(|parent| self.node(*parent)));
+                    }
                 }
             }
-            if !has_changed {
+            if changed.is_empty() {
                 break;
             }
         }
@@ -317,7 +323,11 @@ impl<'a, 'p> Web<'a, 'p> {
     /// What a view does for a container with this main axis.
     fn does(&self, view: ViewId, main: Main) -> Content {
         let kind = self.kind(view);
-        let decide = |get: fn(Inside) -> bool| self.decide(view, &|state| get(as_child(kind, state, main)));
+        let (whens, rows) = self.table(view, SIZE, &|state| as_child(kind, state, main));
+        let decide = |get: fn(Inside) -> bool| {
+            let rows: Vec<Option<bool>> = rows.iter().map(|row| row.map(get)).collect();
+            shortest(&whens, &rows)
+        };
         Content {
             fills_x: decide(|does| does.fills_x),
             fills_y: decide(|does| does.fills_y),
@@ -655,6 +665,23 @@ fn shortest(whens: &[When], rows: &[Option<bool>]) -> When {
     }
     if !rows.contains(&Some(false)) {
         return When::always();
+    }
+    // Most conditions change nothing. Without them there is much less to look at.
+    let without = |i: usize| -> Option<Vec<Option<bool>>> {
+        let bit = 1 << i;
+        let both = (0..rows.len() / 2).map(|row| {
+            let low = row & (bit - 1) | (row & !(bit - 1)) << 1;
+            match (rows[low], rows[low | bit]) {
+                (Some(a), Some(b)) if a != b => None,
+                (a, b) => Some(a.or(b)),
+            }
+        });
+        both.collect()
+    };
+    if let Some((i, fewer)) = (0..whens.len()).rev().find_map(|i| Some((i, without(i)?))) {
+        let mut rest = whens.to_vec();
+        rest.remove(i);
+        return shortest(&rest, &fewer);
     }
     // Terms as bits: which conditions count, and which of these hold.
     let every = rows.len() - 1;

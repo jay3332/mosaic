@@ -91,8 +91,8 @@ pub(super) struct PlannedCall {
 /// What came out of a run.
 #[derive(Clone, Debug)]
 pub(super) struct Done {
-    /// What a person does and what services answer, in words.
-    pub steps: Vec<String>,
+    /// What a person does and what services answer in each step, in words.
+    pub steps: Vec<Vec<String>>,
     /// The state after each step.
     pub states: Vec<Real>,
 }
@@ -264,17 +264,15 @@ impl Stage {
                 Failed::Else(_) => Failed::Else(index),
                 other => other,
             })?;
-            done.steps.extend(words);
+            let mut words: Vec<String> = words.into_iter().collect();
             for call in &step.calls {
                 if let Some(answer) = &call.answer
                     && call.is_early
                 {
-                    done.steps.push(format!(
-                        "{} at once",
-                        self.answers(call.method, answer)
-                    ));
+                    words.push(format!("{} at once", self.answers(call.method, answer)));
                 }
             }
+            done.steps.push(words);
             if !run.is_as_planned(step) {
                 return Err(Failed::Else(index));
             }
@@ -416,6 +414,9 @@ impl<'a> Run<'a> {
                     && args.zip(&planned.args).all(|(arg, plan)| arg.is_near(plan))
             });
         let cells = self.cells();
+        if std::env::var_os("MOSAIC_TRACE").is_some() {
+            eprintln!("TRACE step {step:?}\n  calls {:?}\n  cells {cells:?}", world.calls);
+        }
         same_calls
             && cells.len() == step.cells.len()
             && cells.iter().zip(&step.cells).all(|(a, b)| a.is_near(b))

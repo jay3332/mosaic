@@ -137,7 +137,11 @@ fn children_come_and_go_anywhere() {
         };
         // More and more of them, and then fewer.
         if count == 0 || r.below(5) < if step % 1000 < 500 { 3 } else { 1 } {
-            let at = if count == 0 { 0 } else { near(&mut r, count + 1) } as usize;
+            let at = if count == 0 {
+                0
+            } else {
+                near(&mut r, count + 1)
+            } as usize;
             let new = block(5.0, 2.0, RED).build(&mut world.scene);
             world.scene.insert(node, new, all.get(at).copied());
             all.insert(at, new);
@@ -292,7 +296,12 @@ fn use_everything(world: &mut World, nodes: &[NodeId], name: &str) {
     let last = nodes[nodes.len() - 1];
     world.check();
     done("first frame");
-    for named in [NamedKey::Tab, NamedKey::Tab, NamedKey::Down, NamedKey::Enter] {
+    for named in [
+        NamedKey::Tab,
+        NamedKey::Tab,
+        NamedKey::Down,
+        NamedKey::Enter,
+    ] {
         let key = Key {
             named,
             ..Key::default()
@@ -399,7 +408,7 @@ fn busy(n: usize) -> Spec {
         offset_y: 4.0,
         scale: 1.0,
         rotate: 0.0,
-        collapse: n % 2 == 0,
+        collapse: n.is_multiple_of(2),
         motion: Motion::Curve {
             duration: 100.0,
             points: [0.0, 0.0, 1.0, 1.0],
@@ -413,11 +422,14 @@ fn busy(n: usize) -> Spec {
         .token(PropId::Color, 0)
         .p(PropId::Enter, way.clone())
         .p(PropId::Exit, way)
-        .p(PropId::Animate, Value::Motion(Rc::new(Motion::Curve {
-            duration: 100.0,
-            points: [0.0, 0.0, 1.0, 1.0],
-            delay: 0.0,
-        })))
+        .p(
+            PropId::Animate,
+            Value::Motion(Rc::new(Motion::Curve {
+                duration: 100.0,
+                points: [0.0, 0.0, 1.0, 1.0],
+                delay: 0.0,
+            })),
+        )
         .on(EventId::Click)
         .on(EventId::Hover)
         .on(EventId::Focus)
@@ -446,7 +458,10 @@ fn everything_in_a_wide_tree() {
             0 => world.add_to(list, busy(n).size(20.0, 10.0)),
             1 => world.add_to(list, block(20.0, 10.0, RED).on(EventId::Click)),
             2 => world.add_to(list, text("word").p(PropId::Selectable, Value::Bool(true))),
-            _ => world.add_to(list, block(20.0, 10.0, RED).p(PropId::Focusable, Value::Bool(true))),
+            _ => world.add_to(
+                list,
+                block(20.0, 10.0, RED).p(PropId::Focusable, Value::Bool(true)),
+            ),
         })
         .collect();
     use_everything(&mut world, &nodes, "wide");

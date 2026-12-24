@@ -2,14 +2,15 @@
 
 use mosaic_base::Idx;
 use mosaic_ir::{
-    BinaryOp, Expr, ExprKind, FuncBody, Iter, Pattern, PatternVar, StmtKind, Ty, TyId, TypeTable,
+    BinaryOp, Expr, ExprKind, FuncBody, Iter, Pattern, PatternVar, Quantifier, StmtKind, Ty, TyId, TypeTable,
 };
 
 use super::expr::Dest;
 use super::pattern::Subject;
 use super::{Gen, Helper, Leave, Slot, Want};
 use crate::js::tree::{Binary, Binding, For, ForOf, Let, StmtKind as Js, Try};
-use crate::js::{self, Stmt};
+use crate::js::walk::{Visit, read};
+use crate::js::{self, Stmt, Var};
 
 impl<'p> Gen<'p> {
     /// The statements of a block, and where its value goes.
@@ -29,7 +30,7 @@ impl<'p> Gen<'p> {
                     return;
                 }
                 let (mut finally, ()) = self.apart(|g| g.into(code, Dest::Discard));
-                if !self.is_unseen(code) {
+                if calls_something(&finally) {
                     // It doesn't run in a program that has stopped.
                     let stopped = self.of_runtime("stopped").member("_by");
                     finally = vec![Stmt::new(Js::If(stopped.not(), finally, Vec::new()))];
@@ -42,33 +43,14 @@ impl<'p> Gen<'p> {
                 return;
             }
             self.stmt(stmt);
+            if leaves(&self.out) {
+                return;
+            }
         }
         match value {
             Some(value) => self.into(value, dest),
             None => self.put(js::Expr::Undefined, dest, None),
         }
-    }
-
-    /// Whether nobody outside can tell that code ran after the program had stopped.
-    fn is_unseen(&self, e: &Expr) -> bool {
-        let mut is_unseen = true;
-        mosaic_ir::visit::each_expr(e, &mut |e| {
-            is_unseen &= match &e.kind {
-                ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) => {
-                    match &self.program.funcs[*id].body {
-                        FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
-                        _ => self.program.funcs[*id].is_pure,
-                    }
-                }
-                ExprKind::CallValue(..)
-                | ExprKind::CallService(..)
-                | ExprKind::Emit(..)
-                | ExprKind::Spawn(_)
-                | ExprKind::Await(_) => false,
-                _ => true,
-            };
-        });
-        is_unseen
     }
 
     pub(super) fn stmt(&mut self, stmt: &'p mosaic_ir::Stmt) {
@@ -316,6 +298,61 @@ impl<'p> Gen<'p> {
         }))));
     }
 
+    /// `forall`, `exists`: goes through every combination, the last name fastest, until the answer is known.
+    pub(super) fn quantifier(&mut self, q: &'p Quantifier) -> js::Expr {
+        let mut items = self.value(&q.domain, Want::Read);
+        if q.names.len() > 1 {
+            items = self.stable("items", items);
+        }
+        if let Ty::Set(item) = self.types.get(q.domain.ty)
+            && !self.types.is_simple_key(*item)
+        {
+            self.through(&mut items, "values");
+        }
+        let (found, out) = (self.changing_var("t"), self.var("out"));
+        self.out
+            .push(Stmt::variable(found, Some(js::Expr::Bool(!q.exists))));
+        let vars: Vec<Var> = (q.names.iter())
+            .map(|name| self.var(self.local_name(*name)))
+            .collect();
+        let (mut body, ()) = self.apart(|g| {
+            for (name, var) in q.names.iter().zip(&vars) {
+                g.body.locals[name.index()] = Slot {
+                    value: (*var).into(),
+                    owns: false,
+                };
+            }
+            let answer = |g: &mut Self| {
+                let body = g.value(&q.body, Want::Read);
+                let test = if q.exists { body } else { body.not() };
+                let known = js::Expr::assign(found.into(), js::Expr::Bool(q.exists));
+                let then = vec![Stmt::expr(known), Stmt::new(Js::Break(Some(out)))];
+                g.out.push(Stmt::new(Js::If(test, then, Vec::new())));
+            };
+            match &q.filter {
+                Some(filter) => {
+                    let test = g.value(filter, Want::Read);
+                    let (then, ()) = g.apart(answer);
+                    g.out.push(Stmt::new(Js::If(test, then, Vec::new())));
+                }
+                None => answer(g),
+            }
+        });
+        for var in vars.into_iter().rev() {
+            body = vec![Stmt::new(Js::ForOf(Box::new(ForOf {
+                kind: Let::Const,
+                item: Binding::Var(var),
+                items: items.clone(),
+                keys: false,
+                waits: false,
+                body,
+            })))];
+        }
+        let all = body.pop().unwrap_or_else(|| Stmt::new(Js::Block(Vec::new())));
+        self.out.push(Stmt::new(Js::Label(out, Box::new(all))));
+        found.into()
+    }
+
     /// `items.values()`
     #[allow(clippy::unused_self)]
     fn through(&self, items: &mut js::Expr, what: &str) {
@@ -411,4 +448,37 @@ impl<'p> Gen<'p> {
             both.index(js::Expr::int(1)),
         )
     }
+}
+
+/// Whether nothing after these statements runs.
+pub(super) fn leaves(stmts: &[Stmt]) -> bool {
+    match stmts.last().map(|s| &s.kind) {
+        Some(Js::Return(_) | Js::Throw(_) | Js::Break(_) | Js::Continue(_)) => true,
+        Some(Js::If(_, then, or_else)) => leaves(then) && leaves(or_else),
+        Some(Js::Block(body)) => leaves(body),
+        _ => false,
+    }
+}
+
+/// Whether statements call anything. If not, nobody can tell whether they ran after the program had stopped, and they can't stop it themselves.
+fn calls_something(stmts: &Vec<Stmt>) -> bool {
+    struct Calls(bool);
+    impl Visit for Calls {
+        fn expr(&mut self, e: &js::Expr) {
+            self.0 |= matches!(
+                e,
+                js::Expr::Call(_)
+                    | js::Expr::New(_)
+                    | js::Expr::Yield(_)
+                    | js::Expr::YieldAll(_)
+                    | js::Expr::Await(_)
+            );
+            read::expr(self, e);
+        }
+        // What only is declared doesn't run.
+        fn func(&mut self, _: &js::Func) {}
+    }
+    let mut calls = Calls(false);
+    calls.stmts(stmts);
+    calls.0
 }

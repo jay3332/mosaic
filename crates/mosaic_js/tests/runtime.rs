@@ -9,10 +9,7 @@ use mosaic_js::runtime::{MODULES, Parts, Runtime};
 /// Every function of the runtime, exported with its name.
 fn whole() -> Script {
     let mut script = Script::default();
-    let mut runtime = Runtime {
-        parts: Parts::all(),
-        ..Runtime::default()
-    };
+    let mut runtime = Runtime::with(Parts::all());
     for (_, text) in MODULES {
         for item in read::module(text, &mut mosaic_js::js::Vars::default()).expect("it can be read") {
             let name: &'static str = item.name.as_str().to_owned().leak();

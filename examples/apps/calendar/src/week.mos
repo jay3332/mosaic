@@ -1,0 +1,235 @@
+//! Seven days side by side, with the hours from top to bottom.
+
+import agenda.{Event, Kind, Placed, agenda, arranged, time_text}
+
+const hour = 48px
+/// Nothing is drawn lower than this many minutes would be, so that a title fits.
+const least = 25
+
+export extend Kind {
+  computed fill: Color = match self {
+    case work => color.accent_soft
+    case home => color.warning_soft
+    case friends => color.success_soft
+    case sport => color.danger_soft
+  }
+  computed ink: Color = match self {
+    case work => color.on_accent_soft
+    case home => color.on_warning_soft
+    case friends => color.on_success_soft
+    case sport => color.on_danger_soft
+  }
+}
+
+/// Hours from the top of a day to a moment in it.
+func height_of(minutes: int) -> px = hour * minutes / 60
+
+/// The quarter of an hour at a place in a day that begins at `first` o'clock.
+func minutes_at(y: px, first: int) -> int = first * 60 + ((y / hour) * 4.0).round() * 15
+
+export component WeekView {
+  property start: Date
+  property today: Date
+  event open(event: Event)
+  event create(event: Event)
+  event choose(day: Date)
+  consume agenda
+  consume clock
+
+  state time = Time.at(clock.now(), offset: clock.utc_offset(clock.now()))
+  state early = false
+
+  computed days = (0..<7).map(i => start.plus_days(i))
+  /// Hours before 7 are folded away, unless something happens then.
+  computed first: int = if early {
+    0
+  } else {
+    days.flat_map(d => agenda.on_day(d)).fold(7, (hour, e) => min(hour, e.start / 60))
+  }
+
+  mount {
+    while true {
+      await clock.sleep(30s)
+      time = Time.at(clock.now(), offset: clock.utc_offset(clock.now()))
+    }
+  }
+
+  Column(width: .fill, height: .fill) {
+    Row(pad_start: raw 56px, border_bottom: color.line) {
+      for day in days key day {
+        Column(
+          role: .button,
+          label: day.long,
+          fill: true,
+          align: .center,
+          pad_y: space.sm,
+          cursor: .pointer,
+          when hovered { set background = color.hover },
+          on click => choose(day),
+        ) {
+          Text(day.weekday.title.slice(0, 3), font: font.caption, color: color.text_muted)
+          Text(
+            "${day.day}",
+            font: font.heading.numeric,
+            color: if day == today { color.on_accent } else { color.text },
+            background: if day == today { color.accent } else { .clear },
+            radius: radius.full,
+            width: 36px,
+            height: 36px,
+            pad_y: space.xs,
+            text_align: .center,
+          )
+        }
+      }
+    }
+    Scroll(fill: true) {
+      Column {
+        if first > 0 {
+          Button(use Quiet, use Small, icon: .chevron_up, align_self: .start, on click => early = true) {
+            "Show the hours before $first:00"
+          }
+        }
+        Row(align: .start) {
+          Column(width: 56px, hidden: true) {
+            for h in first..<24 {
+              Text(
+                "$h:00",
+                height: hour,
+                font: font.caption.numeric,
+                color: color.text_muted,
+                text_align: .end,
+                pad_end: space.sm,
+              )
+            }
+          }
+          for day in days key day {
+            DayColumn(
+              day: day,
+              first: first,
+              events: agenda.on_day(day),
+              line: if day == today { time.hour * 60 + time.minute } else { none },
+              fill: true,
+              on open(e) => open(e),
+              on create(e) => create(e),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+/// One day. Dragging over free time makes an event of that length.
+component DayColumn {
+  property day: Date
+  property first: int
+  property events: List<Event>
+  /// Where the line for the current time is, in minutes.
+  property line: int?
+  event open(event: Event)
+  event create(event: Event)
+
+  /// What is being drawn with the pointer: from where to where.
+  state sketch: (int, int)? = none
+
+  func draw_out(d: Drag) {
+    let from = minutes_at(d.start.y, first)
+    let to = minutes_at(d.position.y, first)
+    match d.phase {
+      case started {}
+      case moved => sketch = (max(min(from, to), 0), min(max(from, to), 1440))
+      case cancelled => sketch = none
+      case ended {
+        if let (start, end) = sketch, end - start >= 15 {
+          create(Event(id: "", title: "", day: day, start: start, end: end))
+        }
+        sketch = none
+      }
+    }
+  }
+
+  Box(
+    width: .fill,
+    height: hour * (24 - first),
+    align: .top_start,
+    border_start: color.line,
+    role: .list,
+    label: day.long,
+    on drag(d) => draw_out(d),
+  ) {
+    for h in first..<24 {
+      Box(height: 1px, width: 100%, background: color.line, offset_y: hour * (h - first))
+    }
+    for placed in arranged(events) key placed.event.id {
+      EventBox(
+        placed: placed,
+        offset_x: self.width * placed.lane / placed.lanes,
+        offset_y: height_of(placed.event.start) - hour * first,
+        width: self.width / placed.lanes - 2px,
+        height: height_of(max(placed.event.length, least)) - 2px,
+        on open => open(placed.event),
+      )
+    }
+    if let (start, end) = sketch {
+      Text(
+        "${time_text(start)} to ${time_text(end)}",
+        width: 100%,
+        height: height_of(end - start),
+        offset_y: height_of(start) - hour * first,
+        font: font.caption,
+        pad: space.xs,
+        color: color.on_accent,
+        background: color.accent,
+        radius: radius.sm,
+        opacity: 80%,
+      )
+    }
+    if let now = line, now >= first * 60 {
+      Box(height: 2px, width: 100%, background: color.danger, offset_y: height_of(now) - hour * first, z: 1)
+    }
+  }
+}
+
+component EventBox {
+  property placed: Placed
+  event open()
+  computed event = placed.event
+
+  Column(
+    role: .button,
+    label: "${event.title}, ${event.hours}",
+    pad_x: space.xs,
+    radius: radius.sm,
+    clip: true,
+    cursor: .pointer,
+    background: event.kind.fill,
+    color: event.kind.ink,
+    font: font.caption,
+    when hovered { set shadow = shadow.md },
+    on click => open(),
+  ) {
+    Text(event.title, font: font.caption.semibold, overflow: .ellipsis)
+    if event.length >= 45 { Text(event.hours, overflow: .ellipsis) }
+    if event.length >= 60 && event.place != "" { Text(event.place, overflow: .ellipsis) }
+  }
+
+  // A title is cut, and never leaves its place in the day.
+  spec {
+    given self.width in 24px..400px
+    assert forall v in self.children { v.right <= self.right }
+  }
+}
+
+test "a place becomes a quarter of an hour" {
+  expect minutes_at(0px, first: 7) == 420
+  expect minutes_at(hour * 1.5, first: 7) == 510
+  expect minutes_at(hour + 5px, first: 0) == 60
+}
+
+test "early hours are folded away until something happens then" {
+  let clock = TestClock(at: Date(2026, 3, 4).start())
+  let view = render WeekView(start: Date(2026, 3, 2), today: Date(2026, 3, 4)) with { clock }
+  expect view.has(.button, "Show the hours before 7:00")
+  view.find(.button, "Show the hours before 7:00").click()
+  expect !view.has(.button, "Show the hours before 7:00")
+}
