@@ -19,6 +19,10 @@ from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, 
 DEEPEST = 2
 
 
+class TooLong(Exception):
+    """The model needs minutes for some programs that go on and on without time passing."""
+
+
 class Model(Machine):
     """The model finds out by looking at Python code whether something needs a size. Here it is known."""
 
@@ -30,6 +34,12 @@ class Model(Machine):
 
     def uses_size(self, comp):
         return getattr(comp, "is_sized", False)
+
+    def turn(self, cause):
+        self.turns = getattr(self, "turns", 0) + 1
+        if self.turns > 3000:
+            raise TooLong
+        super().turn(cause)
 
 
 # Expressions: ("n", 3), ("cell", "a"), ("sum", "a", "b", 1). Conditions: ("more", "a", 1).
@@ -489,7 +499,6 @@ class Maker:
 
     def log(self):
         m = Model({"shared": self.shared})
-        m.appeared = set()
         m.open(Comp("App", view=[Use(self.top.model(), {"p": 0})]), provide={"clock": m.clock.impl()})
         m.run()
 
@@ -550,7 +559,11 @@ def main():
     most = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9
     for seed in range(first, first + count):
         made = Maker(seed)
-        log = "\n".join(made.log())
+        try:
+            log = "\n".join(made.log())
+        except TooLong:
+            print(f"{seed} takes too long", file=sys.stderr)
+            continue
         text = f"=== {seed}\n{made.source()}\n/* log\n{log}\n*/"
         if len(text) < most:
             print(text)
