@@ -86,11 +86,14 @@ impl<'p> Eval<'p> {
         } = self.screen.impls[provider];
         let inst = self.new_instance(is, scope);
         self.screen.impls[provider].inst = Some(inst);
-        match spot {
-            Some(spot) => self.screen.spots[spot].contents.insert(0, inst),
-            None => self.screen.services.push(inst),
+        if let Some(spot) = spot {
+            self.screen.spots[spot].contents.insert(0, inst);
         }
         self.create(inst, props, at)?;
+        if spot.is_none() {
+            // Behind the services that it uses.
+            self.screen.services.push(inst);
+        }
         Ok((part, Link::Service(inst)))
     }
 

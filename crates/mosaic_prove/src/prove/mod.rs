@@ -347,7 +347,10 @@ impl<'p> Prover<'p> {
 
     /// Whether a statement always holds. `Err(None)` if there is a case where it doesn't.
     pub(crate) fn prove(
-        &self, case: &mut Case<'p>, asked: &Asked) -> Result<Stats, Option<Vec<Reason>>> {
+        &self,
+        case: &mut Case<'p>,
+        asked: &Asked,
+    ) -> Result<Stats, Option<Vec<Reason>>> {
         let too_hard = || {
             Some(vec![Reason {
                 span: case_span(asked),

@@ -53,7 +53,11 @@ impl Length {
         if fixed != 0.0 || rest.is_empty() {
             rest.push(Px(fixed));
         }
-        if rest.len() == 1 { rest.remove(0) } else { Sum(rest) }
+        if rest.len() == 1 {
+            rest.remove(0)
+        } else {
+            Sum(rest)
+        }
     }
 
     pub fn max(parts: impl IntoIterator<Item = Self>) -> Self {
@@ -78,7 +82,11 @@ impl Length {
             }
         }
         rest.extend(fixed.map(Px));
-        if rest.len() == 1 { rest.remove(0) } else { make(rest) }
+        if rest.len() == 1 {
+            rest.remove(0)
+        } else {
+            make(rest)
+        }
     }
 
     /// This length times a number without a unit.
@@ -160,16 +168,28 @@ mod tests {
     fn calculates_what_is_known() {
         let a = || Text("var(--a)".into());
         assert_eq!(Length::sum([Px(8.0), Px(4.0)]), Px(12.0));
-        assert_eq!(Length::sum([Px(8.0), a(), Px(-10.0)]).text(), "calc(var(--a) - 2px)");
+        assert_eq!(
+            Length::sum([Px(8.0), a(), Px(-10.0)]).text(),
+            "calc(var(--a) - 2px)"
+        );
         assert_eq!(Length::sum([a(), Px(0.0)]).text(), "var(--a)");
         assert_eq!(Length::sum([]).text(), "0");
-        assert_eq!(Length::max([Px(8.0), a(), Px(0.0)]).text(), "max(var(--a),8px)");
+        assert_eq!(
+            Length::max([Px(8.0), a(), Px(0.0)]).text(),
+            "max(var(--a),8px)"
+        );
         assert_eq!(Length::max([a(), Px(0.0)]).text(), "max(var(--a),0px)");
         assert_eq!(Length::min([Px(3.0)]).text(), "3px");
         let sum = Length::sum([a(), Px(2.0)]);
-        assert_eq!(sum.clone().times(Px(0.5)).text(), "calc((var(--a) + 2px)*.5)");
+        assert_eq!(
+            sum.clone().times(Px(0.5)).text(),
+            "calc((var(--a) + 2px)*.5)"
+        );
         assert_eq!(sum.over(Px(1.0)).text(), "calc(var(--a) + 2px)");
         assert_eq!(Part(0.5).times(Px(0.5)).text(), "25%");
-        assert_eq!(a().over(Text("var(--r)".into())).text(), "calc(var(--a)/var(--r))");
+        assert_eq!(
+            a().over(Text("var(--r)".into())).text(),
+            "calc(var(--a)/var(--r))"
+        );
     }
 }

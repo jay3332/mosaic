@@ -517,7 +517,7 @@ fn explorations_can_change_tokens() {
         comp,
         vary: vec![],
         across: vec![],
-        judge: None,
+        judge: vec![],
         span: Span::default(),
     });
     let after = run(b.finish(), &release());

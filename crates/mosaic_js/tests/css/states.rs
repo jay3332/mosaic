@@ -17,7 +17,8 @@ use super::trees::Rng;
 
 /// What a page needs besides its style sheet.
 const HEAD: &str = "<!doctype html><meta charset=utf-8>";
-const MORE: &str = "body{color:#123}[data-k=Layer]{position:fixed;inset-inline-start:0;inset-block-start:0}";
+const MORE: &str =
+    "body{color:#123}[data-k=Layer]{position:fixed;inset-inline-start:0;inset-block-start:0}";
 /// States of each page.
 const STATES: usize = 4;
 
@@ -32,10 +33,18 @@ fn scene(page: &Page<'_>, sets_dark: bool, can_claim: bool, rng: &mut Rng) -> Sc
     let made = page.made;
     let width = rng.pick(&WIDTHS) - rng.pick(&[0.0, 1.0, 120.0]);
     let (device, less) = (rng.chance(40), rng.chance(20));
-    let chosen = if sets_dark { rng.pick(&["null", "'0'", "'1'"]) } else { "null" };
+    let chosen = if sets_dark {
+        rng.pick(&["null", "'0'", "'1'"])
+    } else {
+        "null"
+    };
     let cells = page.instances.iter().map(|instance| {
-        let own = made.cells.iter().filter(|(comp, ..)| *comp == instance.comp);
-        own.map(|(_, id, holds)| (*id, made.content(*holds, rng))).collect::<HashMap<_, _>>()
+        let own = made
+            .cells
+            .iter()
+            .filter(|(comp, ..)| *comp == instance.comp);
+        own.map(|(_, id, holds)| (*id, made.content(*holds, rng)))
+            .collect::<HashMap<_, _>>()
     });
     let mut state = State {
         window: width,
@@ -56,10 +65,25 @@ fn scene(page: &Page<'_>, sets_dark: bool, can_claim: bool, rng: &mut Rng) -> Sc
         all.map(|id| format!("{id},")).collect()
     };
     // Something is dragged over a view, or a gesture has claimed the press.
-    let dragged = if rng.chance(30) { rng.below(page.shown.len()) } else { usize::MAX };
-    let is_target = page.shown.get(dragged).is_some_and(|shown| takes_drops(shown.node));
-    let over = if is_target { dragged.to_string() } else { "null".into() };
-    let held = if can_claim && rng.chance(60) { rng.below(page.shown.len()).to_string() } else { "null".into() };
+    let dragged = if rng.chance(30) {
+        rng.below(page.shown.len())
+    } else {
+        usize::MAX
+    };
+    let is_target = page
+        .shown
+        .get(dragged)
+        .is_some_and(|shown| takes_drops(shown.node));
+    let over = if is_target {
+        dragged.to_string()
+    } else {
+        "null".into()
+    };
+    let held = if can_claim && rng.chance(60) {
+        rng.below(page.shown.len()).to_string()
+    } else {
+        "null".into()
+    };
     let tabs = if rng.chance(40) { 1 + rng.below(4) } else { 0 };
     let orders = format!(
         "{{width:{width},device:{device},less:{less},dark:{chosen},mouse:{mouse},over:{over},held:{held},tabs:{tabs},ends:{},disabled:[{}],selected:[{}],checked:[{}],slots:{}}}",
@@ -98,7 +122,9 @@ fn states_look_as_if_written_down() {
     let put = |name: &str, text: &str| std::fs::write(folder.join(name), text).expect("a page");
     put("runtime.js", &runtime());
 
-    let makes: Vec<Made> = (first..first + count).map(|seed| Made::new(&mut Rng(seed))).collect();
+    let makes: Vec<Made> = (first..first + count)
+        .map(|seed| Made::new(&mut Rng(seed)))
+        .collect();
     let mut pages: Vec<(Page<'_>, Vec<Scene>, bool)> = Vec::new();
     for (seed, made) in (first..).zip(&makes) {
         let mut rng = Rng(!seed);
@@ -108,7 +134,11 @@ fn states_look_as_if_written_down() {
             can_mirror,
             sets_dark,
             can_claim,
-            themes: if made.nights.is_empty() { Vec::new() } else { vec![ThemeId(2)] },
+            themes: if made.nights.is_empty() {
+                Vec::new()
+            } else {
+                vec![ThemeId(2)]
+            },
             ..Options::default()
         };
         let mut css = Css::new(&made.program, options);
@@ -117,7 +147,9 @@ fn states_look_as_if_written_down() {
         css.put_in_window(root);
         let sheet = css.finish();
         let page = views.page();
-        let scenes: Vec<Scene> = (0..STATES).map(|_| scene(&page, sets_dark, can_claim, &mut rng)).collect();
+        let scenes: Vec<Scene> = (0..STATES)
+            .map(|_| scene(&page, sets_dark, can_claim, &mut rng))
+            .collect();
         if std::env::var("MOSAIC_STYLES").is_ok() {
             for (i, shown) in page.shown.iter().enumerate() {
                 for worn in &shown.worn {
@@ -138,7 +170,11 @@ fn states_look_as_if_written_down() {
             "<script src=runtime.js></script><script>\nviews={}\nelements={}\nscenes=[{}]\n</script>",
             script(&sheet.views),
             page.elements(),
-            scenes.iter().map(|scene| scene.orders.as_str()).collect::<Vec<_>>().join(",\n"),
+            scenes
+                .iter()
+                .map(|scene| scene.orders.as_str())
+                .collect::<Vec<_>>()
+                .join(",\n"),
         );
         put(&format!("page-{seed}.html"), &html);
         pages.push((page, scenes, is_mirrored));
@@ -149,10 +185,14 @@ fn states_look_as_if_written_down() {
     let facts = Json::parse(&facts).expect("JSON");
     for (seed, (shown, scenes, is_mirrored)) in (first..).zip(&mut pages) {
         for (i, scene) in scenes.iter_mut().enumerate() {
-            let found = facts.at(&format!("{seed}.{i}")).expect("facts for each state");
+            let found = facts
+                .at(&format!("{seed}.{i}"))
+                .expect("facts for each state");
             let numbers = |name: &str| -> Vec<f64> {
                 let list = found.get(name).and_then(Json::as_arr).expect("a list");
-                list.iter().map(|n| if let Json::Num(n) = n { *n } else { 0.0 }).collect()
+                list.iter()
+                    .map(|n| if let Json::Num(n) = n { *n } else { 0.0 })
+                    .collect()
             };
             scene.state.widths = numbers("widths").iter().map(|w| *w as f32).collect();
             for (name, what) in [

@@ -6,7 +6,7 @@ use mosaic_scene::{CellsBox, Paint, Stop};
 use super::border::{BLOCKS, is_flat};
 use super::lines::{Arms, THICK, THIN};
 use super::{Drawer, common, contains};
-use crate::color::{Depth, OWN, alpha, is_near, is_same, mix, stands_out};
+use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, mix, shifted, stands_out};
 use crate::grid::{Cell, attr, text};
 
 /// Eighths of a cell from the left, and from the bottom.
@@ -84,8 +84,9 @@ impl Drawer<'_> {
         is_on_other
     }
 
-    /// Fills a box that is one line high, which has no room for all of its border. Where only that would tell it from what
-    /// is behind it, it is filled with the color of the border.
+    /// Fills a box that is one line high, which has no room for all of its border. Where mostly that would tell it from what
+    /// is behind it, as for a button, it is filled with the color of the border. A strong border, as that of a field, stays
+    /// one.
     fn fill_chip(&mut self, area: &CellsBox, color: u32) {
         let part = common(&area.edges, &area.clip, self.grid.bounds());
         let line = area.lines.map_or(0, |lines| lines.color);
@@ -93,8 +94,8 @@ impl Drawer<'_> {
         self.each_cell(part, area.blurs, |cell| {
             let behind = if cell.bg == OWN { own } else { cell.bg };
             let filled = mix(behind, color, alpha(color, area.opacity));
-            let color = if is_same(filled, behind) && is_near(filled, line) {
-                line
+            let color = if is_quiet(filled, behind) && is_faint(line, filled) {
+                shifted(line, behind, filled)
             } else {
                 color
             };
@@ -184,8 +185,9 @@ impl Drawer<'_> {
             for y in part.top..part.bottom {
                 for x in part.left..part.right {
                     // Without colors, what is done of something is a thicker line on that for all of it.
-                    let is_first = self.grid.get(x, y).is_some_and(|c| c.text == text::BLANK);
-                    let is_plain = self.look.depth == Depth::None && is_first;
+                    let has_line = |c: &Cell| matches!(c.text, 0x2500..0x2580);
+                    let is_plain = self.look.depth == Depth::None
+                        && !self.grid.get(x, y).is_some_and(has_line);
                     let mut arms = Arms::sideways(if is_plain { THIN } else { weight });
                     if from > x * 2 {
                         arms = arms.with(super::lines::LEFT, 0);
@@ -309,6 +311,16 @@ impl Drawer<'_> {
             .iter()
             .chain(&FROM_BOTTOM)
             .any(|c| *c as u32 == cell.text);
+        if !is_end && matches!(letter, '▌' | '▄') {
+            // The other half is there as a character too, which looks like the first half of the same thing.
+            let other = if letter == '▌' { '▐' } else { '▀' };
+            *cell = Cell {
+                fg: mix(behind, color, a),
+                text: other as u32,
+                ..Cell::blank(cell.bg)
+            };
+            return;
+        }
         let fg = if is_end { cell.fg } else { behind };
         *cell = Cell {
             fg,

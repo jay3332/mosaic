@@ -112,7 +112,10 @@ pub fn signature(analysis: &Analysis, id: DefinitionId) -> String {
             };
             whole(&found)
         }
-        DefinitionKind::Refinement | DefinitionKind::Const | DefinitionKind::Alias => {
+        DefinitionKind::Func
+        | DefinitionKind::Refinement
+        | DefinitionKind::Const
+        | DefinitionKind::Alias => {
             match declaration(project, definition.span) {
                 Some(found) if found.span == definition.span => typed(&found.head, &plain),
                 Some(found) => part_or(&found, definition, plain),
@@ -141,7 +144,6 @@ pub fn signature(analysis: &Analysis, id: DefinitionId) -> String {
         }
         DefinitionKind::Param
         | DefinitionKind::TypeParam
-        | DefinitionKind::Func
         | DefinitionKind::Context
         | DefinitionKind::Let
         | DefinitionKind::Var

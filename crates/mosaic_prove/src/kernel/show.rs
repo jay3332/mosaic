@@ -102,8 +102,11 @@ fn scalar(value: Scalar, ty: &Ty) -> String {
         (Scalar::Int(value), Ty::Dim(Dim::Bytes)) => format!("{value}b"),
         (Scalar::Int(value), _) => value.to_string(),
         (Scalar::Real(value), Ty::Dim(dim)) => c::dimension_to_string(*dim, value),
-        (Scalar::Real(value), _) => {
-            let text = c::float_to_string(value);
+        (Scalar::Real(value), ty) => {
+            let text = match ty {
+                Ty::Float32 => single_to_string(value),
+                _ => c::float_to_string(value),
+            };
             // A whole number would be an `int`, and the sign of zero isn't written.
             match value {
                 0.0 if value.is_sign_negative() => "-0.0".into(),
@@ -114,4 +117,15 @@ fn scalar(value: Scalar, ty: &Ty) -> String {
             }
         }
     }
+}
+
+/// Whether a float is one of `float32`.
+pub(super) fn is_single(value: f64) -> bool {
+    value.is_nan() || f64::from(value as f32) == value
+}
+
+/// A `float32` with as few digits as tell it from the others.
+pub(super) fn single_to_string(value: f64) -> String {
+    let shortest = (value as f32).to_string().parse();
+    c::float_to_string(shortest.unwrap_or(value))
 }
