@@ -10,5 +10,8 @@ repository.workspace = true
 [dependencies]
 mosaic_paint.workspace = true
 
+[dev-dependencies]
+mosaic_image.workspace = true
+
 [lints]
 workspace = true

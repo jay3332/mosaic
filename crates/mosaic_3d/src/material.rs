@@ -47,7 +47,7 @@ pub struct Material {
     pub both_sides: bool,
     /// Without light: it has its color, whatever is around, as in the rest of an interface.
     pub plain: bool,
-    /// Whether light reaches what is behind it, seen from the light.
+    /// Whether it keeps light from what is behind it. What covers partly does so partly, and what is added never does.
     pub casts_shadow: bool,
     /// How it differs from place to place. Numbers above are multiplied with what textures say.
     pub textures: Textures,

@@ -92,6 +92,17 @@ impl Camera {
         place.matrix().inverse().unwrap_or_default()
     }
 
+    /// The same camera at the origin.
+    pub(crate) fn centered(&self) -> Self {
+        Self {
+            place: Place {
+                at: Vec3::ZERO,
+                ..self.place
+            },
+            ..*self
+        }
+    }
+
     /// How much of the picture's width and height something takes that is one unit wide and one unit away.
     fn zoom(&self, width: f32, height: f32) -> (f32, f32) {
         let short = width.min(height);
@@ -185,7 +196,8 @@ impl Quality {
             shadows: if self.shadows < 64 {
                 0
             } else {
-                self.shadows.min(8192)
+                // A power of two, because it is divided into halves.
+                1 << self.shadows.min(8192).ilog2()
             },
             shadow_samples: self.shadow_samples.clamp(1, 64),
         }

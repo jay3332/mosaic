@@ -269,6 +269,7 @@ dependencies = [
 name = "mosaic_3d"
 version = "0.1.0"
 dependencies = [
+ "mosaic_image",
  "mosaic_paint",
 ]
 

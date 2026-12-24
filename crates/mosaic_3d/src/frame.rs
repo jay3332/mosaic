@@ -1,0 +1,731 @@
+//! What one picture of a scene needs: what can be seen in it, in which order, in which lights, and with which shadows.
+//! Everything here is the same for all ways to paint it.
+//!
+//! All positions are relative to the viewer, so that numbers stay exact far away from the origin.
+
+use crate::environment::Environment;
+use crate::material::{Cover, Material};
+use crate::math::{Bounds, Matrix, Projection, Vec3, exp2, log2, sin_cos, vec3};
+use crate::mesh::Mesh;
+use crate::scene::{Item, Pose, Scene, facing};
+use crate::shade::{Lamp, RECTANGLE, SUN};
+use crate::view::{Lens, View};
+
+/// The most lights that one picture has.
+pub(crate) const LAMPS: usize = 32;
+/// The largest part of a tile that a soft shadow is blurred with.
+const WIDEST: f32 = 0.15;
+
+/// A mesh in one place.
+#[derive(Clone, Copy)]
+pub(crate) struct Draw<'a> {
+    pub mesh: &'a Mesh,
+    pub pose: Option<&'a Pose>,
+    pub material: &'a Material,
+    pub world: Matrix,
+    /// What the color of the material is multiplied with.
+    pub color: [f32; 4],
+    pub bounds: Bounds,
+    /// Which lights reach it, one bit for each.
+    pub lamps: u32,
+    /// How far away its middle is.
+    far: f32,
+}
+
+/// What a light sees, on one square of the texture that all shadows share.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Shadow {
+    /// Directions as seen from the light, each with minus the light's own position along it.
+    pub right: [f32; 4],
+    pub up: [f32; 4],
+    pub ahead: [f32; 4],
+    /// How much of the tile's half something takes that is one unit wide (and one unit away, unless rays are parallel); then
+    /// `a` and `b`, so that the depth in the texture is `a + b * m`, where `m` is the distance if rays are parallel, and one
+    /// divided by it if not; and 1 if not.
+    pub scale: [f32; 4],
+    /// Its first column and row, its size, all in texels, and the part of it that blurring may need beyond its edge.
+    pub tile: [f32; 4],
+}
+
+impl Shadow {
+    pub fn projection(&self) -> Projection {
+        let [k, a, b, wide] = self.scale;
+        let depth = if wide != 0.0 {
+            let mut row = self.ahead.map(|v| v * a);
+            row[3] += b;
+            row
+        } else {
+            let mut row = self.ahead.map(|v| v * b);
+            row[3] += a;
+            row
+        };
+        let w = if wide != 0.0 {
+            self.ahead
+        } else {
+            [0.0, 0.0, 0.0, 1.0]
+        };
+        Projection([self.right.map(|v| v * k), self.up.map(|v| v * k), depth, w])
+    }
+
+    /// Whether nothing is on it, so that there is light everywhere.
+    pub fn is_empty(&self) -> bool {
+        self.tile[2] == 0.0
+    }
+}
+
+/// Everything that is needed for a picture.
+pub(crate) struct Frame<'a> {
+    pub view: View,
+    pub to_screen: Projection,
+    /// Where the origin of all positions is.
+    pub origin: Vec3,
+    /// 0 if rays are parallel, and 1 otherwise, together with the direction in which the viewer looks.
+    pub ahead: [f32; 4],
+    /// What covers everything behind it.
+    pub solid: Vec<Draw<'a>>,
+    /// What doesn't, from the back to the front.
+    pub clear: Vec<Draw<'a>>,
+    pub lamps: Vec<Lamp>,
+    pub shadows: Vec<Shadow>,
+    /// What casts shadows on each of them.
+    pub casters: Vec<Vec<Draw<'a>>>,
+    /// Texels to a side of the texture with all shadows.
+    pub shadow_size: u32,
+    /// The light from all around, its strength, and the sine and cosine of its turn.
+    pub around: Option<(&'a Environment, f32, (f32, f32))>,
+}
+
+/// The planes around what can be seen: everything is on the side where they are positive.
+fn planes(p: &Projection) -> [[f32; 4]; 6] {
+    let [x, y, z, w] = p.0;
+    let add = |a: [f32; 4], b: [f32; 4], k: f32| std::array::from_fn(|i| a[i] + b[i] * k);
+    [
+        add(w, x, 1.0),
+        add(w, x, -1.0),
+        add(w, y, 1.0),
+        add(w, y, -1.0),
+        z,
+        add(w, z, -1.0),
+    ]
+}
+
+/// Whether a part of a box may be on the right side of all planes.
+fn meets(planes: &[[f32; 4]], b: &Bounds) -> bool {
+    !b.is_empty()
+        && planes.iter().all(|p| {
+            let far = |k: f32, min: f32, max: f32| if k > 0.0 { k * max } else { k * min };
+            far(p[0], b.min.x, b.max.x) + far(p[1], b.min.y, b.max.y) + far(p[2], b.min.z, b.max.z)
+                >= -p[3]
+        })
+}
+
+/// The smallest and the largest distance along a direction.
+fn along(b: &Bounds, d: Vec3) -> (f32, f32) {
+    let (c, h) = (b.center().dot(d), (b.size() * 0.5).dot(d.abs()));
+    (c - h, c + h)
+}
+
+/// The distance from a point to the nearest one of a box, and to the farthest one.
+fn distances(b: &Bounds, p: Vec3) -> (f32, f32) {
+    let near = (b.min - p).max(p - b.max).max(Vec3::ZERO).length();
+    let far = (b.min - p).abs().max((b.max - p).abs()).length();
+    (near, far)
+}
+
+impl Item {
+    /// Its copies in the space around the viewer, facing them if they do.
+    fn draws<'a>(&'a self, origin: Vec3, toward: &Matrix, mut add: impl FnMut(Draw<'a>)) {
+        let shifted = |m: Matrix| Matrix {
+            at: m.at - origin,
+            ..m
+        };
+        let mut draw = |world: Matrix, color: [f32; 4], bounds: Bounds| {
+            add(Draw {
+                mesh: &self.mesh,
+                pose: self.pose.as_deref(),
+                material: &self.material,
+                world,
+                color,
+                bounds,
+                lamps: 0,
+                far: 0.0,
+            });
+        };
+        let Some(stamps) = &self.stamps else {
+            let bounds = Bounds {
+                min: self.bounds.min - origin,
+                max: self.bounds.max - origin,
+            };
+            return draw(shifted(self.world), [1.0; 4], bounds);
+        };
+        for (matrix, color) in stamps.iter() {
+            let mut world = shifted(self.world * *matrix);
+            if self.facing {
+                world = facing(&world, matrix, toward.x, toward.y);
+            }
+            let bounds = self
+                .pose
+                .as_ref()
+                .map_or(self.mesh.bounds(), |p| p.bounds)
+                .transformed(&world);
+            draw(world, *color, bounds);
+        }
+    }
+}
+
+impl<'a> Frame<'a> {
+    /// For a scene that is up to date.
+    pub fn new(scene: &'a Scene, view: &View) -> Self {
+        let view = View {
+            width: view.width.max(1),
+            height: view.height.max(1),
+            quality: view.quality.checked(),
+            ..*view
+        };
+        let (width, height) = (view.width as f32, view.height as f32);
+        let camera = view.camera;
+        let origin = camera.place.at;
+        let axis = |v: Vec3| camera.place.turn.normalized().apply(v);
+        let toward = Matrix {
+            x: axis(Vec3::X),
+            y: axis(Vec3::Y),
+            z: axis(Vec3::Z),
+            at: Vec3::ZERO,
+        };
+        let ahead = -toward.z;
+        let wide = matches!(camera.lens, Lens::Angle(_));
+
+        // What is behind the viewer, or beside the picture, can only be known without distances.
+        let sides = camera.centered().projection(width, height, 1.0, 2.0);
+        let sides: Vec<[f32; 4]> = planes(&sides)[..4].to_vec();
+        let (mut all, mut near, mut far) = (Vec::new(), f32::INFINITY, 0.0_f32);
+        let mut visible = Vec::new();
+        for item in scene.items() {
+            item.draws(origin, &toward, |mut draw| {
+                if !draw.bounds.min.is_finite() || !draw.bounds.max.is_finite() {
+                    return;
+                }
+                let (from, to) = along(&draw.bounds, ahead);
+                if to > 0.0 && meets(&sides, &draw.bounds) {
+                    (near, far) = (near.min(from), far.max(to));
+                    draw.far = if wide {
+                        draw.bounds.center().length()
+                    } else {
+                        (from + to) * 0.5
+                    };
+                    visible.push(draw);
+                }
+                all.push(draw);
+            });
+        }
+        if visible.is_empty() {
+            (near, far) = (0.1, 1.0);
+        }
+        // A bit more, because of rounding.
+        let far = far * 1.0001 + 1e-6;
+        let near = if wide {
+            (near * 0.9999).max(far * 2e-4)
+        } else {
+            near.max(0.0) * 0.9999
+        };
+        let to_screen = camera.centered().projection(width, height, near, far);
+
+        let mut lamps = lamps(scene, origin, &visible);
+        for draw in &mut visible {
+            draw.lamps = lamps.iter().enumerate().fold(0, |mask, (i, (lamp, _))| {
+                mask | u32::from(reaches(lamp, &draw.bounds)) << i
+            });
+        }
+        let seen = Seen {
+            to_screen: &to_screen,
+            ahead,
+            near,
+            far,
+            wide,
+            origin,
+        };
+        let (shadows, casters) = if view.quality.shadows > 0 {
+            seen.shadows(&mut lamps, &visible, &all, view.quality.shadows)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        let (mut clear, mut solid): (Vec<_>, Vec<_>) = visible
+            .into_iter()
+            .partition(|d| d.material.is_transparent());
+        clear.sort_by(|a, b| b.far.total_cmp(&a.far));
+        solid.sort_by(|a, b| a.far.total_cmp(&b.far));
+        Self {
+            view,
+            to_screen,
+            origin,
+            ahead: ahead.with(if wide { 1.0 } else { 0.0 }),
+            solid,
+            clear,
+            lamps: lamps.into_iter().map(|(lamp, _)| lamp).collect(),
+            shadows,
+            casters,
+            shadow_size: view.quality.shadows,
+            around: scene.environment().map(|(e, strength, turn)| {
+                let (sin, cos) = sin_cos(f64::from(turn));
+                (e, strength, (sin as f32, cos as f32))
+            }),
+        }
+    }
+}
+
+/// The lights that matter most, and whether they cast shadows.
+fn lamps(scene: &Scene, origin: Vec3, visible: &[Draw]) -> Vec<(Lamp, bool)> {
+    let bounds = visible.iter().fold(Bounds::EMPTY, |b, d| b.union(d.bounds));
+    if bounds.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<(f32, Lamp, bool)> = Vec::new();
+    for (light, matrix) in scene.lights() {
+        let matrix = Matrix {
+            at: matrix.at - origin,
+            ..*matrix
+        };
+        let Some(lamp) = light.lamp(&matrix) else {
+            continue;
+        };
+        if !reaches(&lamp, &bounds) {
+            continue;
+        }
+        // How bright it is at the nearest place.
+        let [x, y, z, _] = lamp.light;
+        let (near, _) = distances(&bounds, matrix.at);
+        let area = lamp.kind[3] * lamp.kind[3];
+        let falls = match lamp.kind[0] {
+            SUN => 1.0,
+            RECTANGLE => 4.0 * area / (near * near + area),
+            _ => 1.0 / (near * near).max(area).max(1e-3),
+        };
+        out.push((vec3(x, y, z).largest() * falls, lamp, light.shadows));
+    }
+    if out.len() > LAMPS {
+        out.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.truncate(LAMPS);
+    }
+    out.into_iter().map(|(_, l, s)| (l, s)).collect()
+}
+
+/// Whether a light can make a difference for something in a box.
+fn reaches(lamp: &Lamp, b: &Bounds) -> bool {
+    let at = vec3(lamp.at[0], lamp.at[1], lamp.at[2]);
+    if lamp.kind[0] == SUN {
+        return true;
+    }
+    let (near, _) = distances(b, at);
+    if near * near * lamp.at[3] >= 1.0 {
+        return false;
+    }
+    let to = vec3(lamp.to[0], lamp.to[1], lamp.to[2]);
+    // Behind a rectangle, or a spot, there is nothing.
+    let one_side = lamp.kind[0] == RECTANGLE || lamp.light[3] != 0.0;
+    !one_side || along(b, to).1 > at.dot(to)
+}
+
+/// What can be seen, for shadows.
+struct Seen<'f> {
+    to_screen: &'f Projection,
+    ahead: Vec3,
+    near: f32,
+    far: f32,
+    wide: bool,
+    origin: Vec3,
+}
+
+/// How far a lamp's shadows have to be blurred, as a part of the tile, if things are as far away from each other as they
+/// can be.
+fn margin(k: f32, softness: f32, b: f32) -> f32 {
+    (k * softness / b.abs()).min(WIDEST)
+}
+
+impl Seen<'_> {
+    /// Where the pictures of the shadows are, and what is on them.
+    fn shadows<'a>(
+        &self,
+        lamps: &mut [(Lamp, bool)],
+        visible: &[Draw<'a>],
+        all: &[Draw<'a>],
+        size: u32,
+    ) -> (Vec<Shadow>, Vec<Vec<Draw<'a>>>) {
+        let receivers: Vec<Bounds> = visible
+            .iter()
+            .filter(|d| !d.material.plain)
+            .map(|d| d.bounds)
+            .collect();
+        let casters: Vec<Draw> = all
+            .iter()
+            .filter(|d| d.material.casts_shadow && d.material.cover != Cover::Add)
+            .copied()
+            .collect();
+        let (mut shadows, mut on) = (Vec::new(), Vec::new());
+        // How large each of them should be, as how often the whole size is halved.
+        let mut halved: Vec<u32> = Vec::new();
+        for (lamp, _) in lamps.iter_mut().filter(|(_, casts)| *casts) {
+            let first = shadows.len();
+            let of_lamp = if lamp.kind[0] == SUN {
+                self.sun(lamp, &receivers, &casters, size)
+            } else {
+                around(lamp, &receivers, &casters)
+            };
+            if of_lamp.iter().all(|(_, on)| on.is_empty()) {
+                continue;
+            }
+            lamp.kind[1] = first as f32;
+            lamp.kind[2] = of_lamp.len() as f32;
+            let large = match of_lamp.iter().filter(|(_, on)| !on.is_empty()).count() {
+                1 => 0,
+                2..=4 => 1,
+                _ => 2,
+            };
+            for (shadow, casters) in of_lamp {
+                shadows.push(shadow);
+                on.push(casters);
+                halved.push(large);
+            }
+        }
+        // Halves the largest until all of them fit.
+        let used = |halved: &[u32], on: &[Vec<Draw>]| -> f64 {
+            let sizes = halved.iter().zip(on).filter(|(_, on)| !on.is_empty());
+            sizes.map(|(&h, _)| 1.0 / f64::from(1 << (2 * h))).sum()
+        };
+        while used(&halved, &on) > 1.0 {
+            let largest = halved.iter().copied().min().unwrap_or(0);
+            for h in &mut halved {
+                *h = (*h).max(largest + 1);
+            }
+        }
+        // Squares whose sizes are powers of two leave no gaps on a curve that goes through all quarters in turn, if the
+        // large ones come first.
+        let mut order: Vec<usize> = (0..shadows.len()).filter(|&i| !on[i].is_empty()).collect();
+        order.sort_by_key(|&i| halved[i]);
+        let mut next = 0_u32;
+        const FINEST: u32 = 12;
+        for i in order {
+            let h = halved[i].min(FINEST);
+            let even = |v: u32| (0..16).fold(0, |out, bit| out | (v >> (2 * bit) & 1) << bit);
+            let place = |v: u32| (even(v) * size) >> FINEST;
+            let own = size >> h;
+            shadows[i].tile = [
+                place(next) as f32,
+                place(next >> 1) as f32,
+                own as f32,
+                shadows[i].tile[3],
+            ];
+            next += 1 << (2 * (FINEST - h));
+        }
+        (shadows, on)
+    }
+
+    /// The corners of what can be seen between two distances.
+    fn slice(&self, from: f32, to: f32) -> [Vec3; 8] {
+        // Solves for the point that is at a place of the picture and a distance.
+        let [x, y, _, _] = self.to_screen.0;
+        let axis = |r: [f32; 4]| {
+            let v = vec3(r[0], r[1], r[2]);
+            v * (1.0 / v.dot(v))
+        };
+        let (right, up) = (axis(x), axis(y));
+        std::array::from_fn(|i| {
+            let d = if i & 4 == 0 { from } else { to };
+            let k = if self.wide { d } else { 1.0 };
+            let side = |bit: usize| if i & bit == 0 { -k } else { k };
+            self.ahead * d + right * side(1) + up * side(2)
+        })
+    }
+
+    fn sun<'a>(
+        &self,
+        lamp: &Lamp,
+        receivers: &[Bounds],
+        casters: &[Draw<'a>],
+        size: u32,
+    ) -> Vec<(Shadow, Vec<Draw<'a>>)> {
+        let ahead = -vec3(lamp.at[0], lamp.at[1], lamp.at[2]);
+        // Seen from the light, up is on the left of right as always.
+        let (right, up) = (-ahead).across();
+        // What is far away gets less, because it looks smaller.
+        let count = if self.wide {
+            (log2(self.far / self.near) * 0.6).ceil().clamp(1.0, 4.0)
+        } else {
+            1.0
+        };
+        let border = |i: f32| {
+            let even = self.near * exp2(log2(self.far / self.near) * (i / count));
+            let linear = self.near + (self.far - self.near) * (i / count);
+            even * 0.8 + linear * 0.2
+        };
+        let count = count as usize;
+        let mut out = Vec::new();
+        for i in 0..count {
+            let (from, to) = if count == 1 {
+                (self.near, self.far)
+            } else {
+                (border(i as f32), border((i + 1) as f32))
+            };
+            let slice = self.slice(from, to);
+            let seen = |p: Vec3| vec3(p.dot(right), p.dot(up), p.dot(ahead));
+            let slice_box = Bounds::of(slice.map(seen));
+            let to_light = Matrix {
+                x: vec3(right.x, up.x, ahead.x),
+                y: vec3(right.y, up.y, ahead.y),
+                z: vec3(right.z, up.z, ahead.z),
+                at: Vec3::ZERO,
+            };
+            let there = receivers.iter().filter(|b| {
+                let (a, b) = along(b, self.ahead);
+                b >= from && a <= to
+            });
+            let there = there.fold(Bounds::EMPTY, |all, b| all.union(b.transformed(&to_light)));
+            let b = Bounds {
+                min: there.min.max(slice_box.min),
+                max: there.max.min(slice_box.max),
+            };
+            if b.is_empty() {
+                continue;
+            }
+            // What can be between them and the sun.
+            let mut near = b.min.z;
+            let mut between = Vec::new();
+            let half = b.size() * 0.5;
+            let half = half.x.max(half.y).max(1e-6);
+            // Sizes and places in steps, so that edges of shadows don't flicker when the viewer moves.
+            let half = exp2((log2(half) * 4.0).ceil() * 0.25);
+            let limit = {
+                // The largest distance isn't known yet, so this is for all of it.
+                let casters = casters
+                    .iter()
+                    .fold(b.min.z, |m, c| m.min(along(&c.bounds, ahead).0));
+                let depth = (b.max.z - casters).max(1e-6);
+                margin(1.0 / half, lamp.kind[3], 1.0 / depth)
+            };
+            let limit = limit + 4.0 / (size >> 2).max(64) as f32;
+            let half = half / (1.0 - limit);
+            // Tiles have at least a quarter of the size. Larger ones have texels that are half as large, and so on.
+            let step = f64::from(half) * 2.0 / f64::from((size >> 4).max(1));
+            let snap = |c: f32, axis: Vec3| {
+                let own = f64::from(self.origin.x) * f64::from(axis.x)
+                    + f64::from(self.origin.y) * f64::from(axis.y)
+                    + f64::from(self.origin.z) * f64::from(axis.z);
+                (((f64::from(c) + own) / step).round() * step - own) as f32
+            };
+            let half = half * (1.0 + 1.0 / (size >> 4).max(1) as f32);
+            let center = b.center();
+            let (x, y) = (snap(center.x, right), snap(center.y, up));
+            for c in casters {
+                let (l, r) = along(&c.bounds, right);
+                let (d, u) = along(&c.bounds, up);
+                let (front, _) = along(&c.bounds, ahead);
+                if r >= x - half
+                    && l <= x + half
+                    && u >= y - half
+                    && d <= y + half
+                    && front < b.max.z
+                {
+                    near = near.min(front);
+                    between.push(*c);
+                }
+            }
+            let depth = (b.max.z - near).max(half * 1e-3);
+            let (near, depth) = (near - depth * 0.001, depth * 1.002);
+            out.push((
+                Shadow {
+                    right: right.with(-x),
+                    up: up.with(-y),
+                    ahead: ahead.with(0.0),
+                    scale: [1.0 / half, -near / depth, 1.0 / depth, 0.0],
+                    tile: [0.0, 0.0, 0.0, limit],
+                },
+                between,
+            ));
+        }
+        out
+    }
+}
+
+/// The shadows of a light that is in one place: one for a narrow spot, and six in the order X, -X, Y, -Y, Z, -Z for others.
+fn around<'a>(
+    lamp: &Lamp,
+    receivers: &[Bounds],
+    casters: &[Draw<'a>],
+) -> Vec<(Shadow, Vec<Draw<'a>>)> {
+    let at = vec3(lamp.at[0], lamp.at[1], lamp.at[2]);
+    let to = vec3(lamp.to[0], lamp.to[1], lamp.to[2]);
+    let receivers: Vec<&Bounds> = receivers.iter().filter(|b| reaches(lamp, b)).collect();
+    // The cosine of the angle at which a spot ends.
+    let outer = if lamp.light[3] != 0.0 {
+        -lamp.to[3] / lamp.light[3]
+    } else {
+        -1.0
+    };
+    let faces: Vec<(Vec3, f32)> = if outer > 0.5 {
+        vec![(to, (1.0 / (outer * outer) - 1.0).max(1e-6).sqrt())]
+    } else {
+        [Vec3::X, Vec3::Y, Vec3::Z]
+            .into_iter()
+            .flat_map(|d| [(d, 1.0), (-d, 1.0)])
+            .collect()
+    };
+    let mut out = Vec::new();
+    for (ahead, wide) in faces {
+        // Seen from the light, up is on the left of right as always.
+        let (right, up) = (-ahead).across();
+        let place = |v: Vec3| v.with(-v.dot(at));
+        let shadow = |limit: f32, near: f32, far: f32| Shadow {
+            right: place(right),
+            up: place(up),
+            ahead: place(ahead),
+            scale: [
+                (1.0 - limit) / wide,
+                far / (far - near),
+                -near * far / (far - near),
+                1.0,
+            ],
+            tile: [0.0, 0.0, 0.0, limit],
+        };
+        let there = |s: &Shadow, b: &Bounds| {
+            let p = planes(&s.projection());
+            meets(&p[..4], b) && along(b, ahead).1 > at.dot(ahead)
+        };
+        let widest = shadow(0.0, 1.0, 2.0);
+        let far = receivers
+            .iter()
+            .filter(|b| there(&widest, b))
+            .fold(0.0_f32, |far, b| far.max(along(b, ahead).1 - at.dot(ahead)));
+        let mut own: Vec<Draw> = Vec::new();
+        let mut near = far;
+        if far > 0.0 {
+            let widest = shadow(WIDEST, 1.0, 2.0);
+            for c in casters.iter().filter(|c| there(&widest, &c.bounds)) {
+                let front = along(&c.bounds, ahead).0 - at.dot(ahead);
+                if front < far {
+                    near = near.min(front);
+                    own.push(*c);
+                }
+            }
+        }
+        // Not nearer than the light itself is large, because a light doesn't shadow itself.
+        let near = (near * 0.999).max(far * 5e-4).max(lamp.kind[3] * 0.1);
+        let far = (far * 1.001).max(near * 1.01).max(1e-6);
+        if own.is_empty() || near >= far {
+            own.clear();
+        }
+        let b = near * far / (far - near);
+        // For a light of this size, everything between `near` and `far` can throw a shadow.
+        let limit = margin((1.0 - WIDEST) / wide, lamp.kind[3], b) + 4.0 / 256.0;
+        out.push((shadow(limit, near, far), own));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::light::Light;
+    use crate::math::Place;
+    use crate::scene::Thing;
+    use crate::view::{Camera, Quality};
+    use std::sync::Arc;
+
+    fn thing(mesh: Mesh) -> Thing {
+        Thing::Mesh(Arc::new(mesh), Arc::new(Material::new(0xff_ffff)))
+    }
+
+    fn scene() -> Scene {
+        let mut scene = Scene::new();
+        scene.add(thing(Mesh::plane(20.0, 20.0)), Place::ORIGIN);
+        for i in 0..5 {
+            scene.add(
+                thing(Mesh::sphere(0.5)),
+                vec3(i as f32 * 2.0 - 4.0, 0.5, 0.0),
+            );
+        }
+        scene
+    }
+
+    #[test]
+    fn only_what_can_be_seen() {
+        let mut scene = scene();
+        scene.update();
+        let camera = Camera::looking(vec3(0.0, 0.5, 3.0), vec3(0.0, 0.5, 0.0));
+        let frame = Frame::new(&scene, &View::new(100, 100, camera));
+        assert_eq!(frame.solid.len(), 2);
+        // The nearest first.
+        assert!(frame.solid[0].bounds.size().x < 2.0);
+        let away = Camera::looking(vec3(0.0, 0.5, 3.0), vec3(0.0, 0.5, 6.0));
+        let frame = Frame::new(&scene, &View::new(100, 100, away));
+        assert_eq!(frame.solid.len(), 1);
+    }
+
+    #[test]
+    fn shadows_see_what_is_seen() {
+        let mut scene = scene();
+        scene.add(Light::sun(vec3(-1.0, -2.0, -0.5), 3.0), Place::ORIGIN);
+        scene.add(Light::point(10.0), vec3(0.5, 3.0, 1.0));
+        scene.add(Light::spot(-Vec3::Y, 30.0, 10.0), vec3(-2.0, 4.0, 0.0));
+        scene.add(
+            Light::rectangle(-Vec3::Y, 1.0, 1.0, 3.0),
+            vec3(2.0, 2.0, 0.0),
+        );
+        scene.update();
+        let camera = Camera::looking(vec3(3.0, 4.0, 9.0), vec3(0.0, 0.5, 0.0));
+        let mut view = View::new(160, 100, camera);
+        view.quality = Quality::HIGH;
+        let frame = Frame::new(&scene, &view);
+        assert_eq!(frame.lamps.len(), 4);
+        // Tiles don't overlap, and are within the texture.
+        let tiles: Vec<[u32; 3]> = frame
+            .shadows
+            .iter()
+            .filter(|s| !s.is_empty())
+            .map(|s| [0, 1, 2].map(|i| s.tile[i] as u32))
+            .collect();
+        for (i, a) in tiles.iter().enumerate() {
+            assert!(
+                a[0] + a[2] <= 4096 && a[1] + a[2] <= 4096 && a[2] >= 256,
+                "{a:?}"
+            );
+            for b in &tiles[i + 1..] {
+                let apart = |k: usize| a[k] + a[2] <= b[k] || b[k] + b[2] <= a[k];
+                assert!(apart(0) || apart(1), "{a:?} {b:?}");
+            }
+        }
+        // Every visible point is on a tile of every light.
+        for x in 0..16 {
+            for y in 0..10 {
+                let ray = view.ray(x as f32 * 10.0 + 5.0, y as f32 * 10.0 + 5.0);
+                let Some(hit) = scene_hit(&scene, &ray) else {
+                    continue;
+                };
+                let p = hit - frame.origin;
+                for lamp in &frame.lamps {
+                    let first = lamp.kind[1] as usize;
+                    let own = &frame.shadows[first..first + lamp.kind[2] as usize];
+                    let on = own.iter().any(|s| {
+                        let [x, y, z, w] = s.projection().apply(p);
+                        let within = 1.0 + 1e-4 - s.tile[3];
+                        w > 0.0
+                            && x.abs() <= within * w
+                            && y.abs() <= within * w
+                            && z >= 0.0
+                            && z <= w
+                    });
+                    let spot = lamp.light[3] != 0.0;
+                    let behind = lamp.kind[0] == RECTANGLE;
+                    assert!(on || spot || behind, "{lamp:?} {p:?}");
+                }
+            }
+        }
+    }
+
+    fn scene_hit(scene: &Scene, ray: &crate::hit::Ray) -> Option<Vec3> {
+        // On the floor.
+        let t = -ray.from.y / ray.to.y;
+        let p = ray.at(t);
+        let _ = scene;
+        (t > 0.0 && p.x.abs() < 10.0 && p.z.abs() < 10.0).then_some(p)
+    }
+}

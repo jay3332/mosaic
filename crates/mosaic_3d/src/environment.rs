@@ -23,7 +23,7 @@ pub(crate) const TABLE_SIZE: usize = 16;
 /// are averages by the cosine.
 const LEVELS: usize = 6;
 
-/// Where a square is, and how many texels it has to a side, without the one around it that continues it.
+/// Where a square is, and how many steps of one texel there are from its one side to the other.
 pub(crate) const fn square(level: usize) -> (usize, usize, usize) {
     let i = if level < 3 { level } else { 3 };
     let size = 256 >> i;
@@ -66,8 +66,10 @@ fn fold([u, v]: [f32; 2]) -> Vec3 {
     }
 }
 
-/// Light from all directions, with one more texel on each side.
+/// Light from all directions. The outermost texels lie on the edges, where the square is folded, and those in the middle on
+/// the axes, so that what is between them is right there too.
 struct Square {
+    /// Steps from one side to the other: there is one more texel than that.
     size: usize,
     texels: Vec<Vec3>,
 }
@@ -76,67 +78,61 @@ impl Square {
     fn new(size: usize, mut light: impl FnMut(Vec3) -> Vec3) -> Self {
         let mut out = Self {
             size,
-            texels: vec![Vec3::ZERO; (size + 2) * (size + 2)],
+            texels: Vec::with_capacity((size + 1) * (size + 1)),
         };
-        for y in 0..size {
-            for x in 0..size {
-                let v = light(out.direction(x, y).normalized());
-                *out.at(x + 1, y + 1) = v;
+        for y in 0..=size {
+            for x in 0..=size {
+                out.texels.push(light(out.direction(x, y).normalized()));
             }
         }
-        out.close();
         out
     }
 
-    fn at(&mut self, x: usize, y: usize) -> &mut Vec3 {
-        &mut self.texels[y * (self.size + 2) + x]
-    }
-
-    /// The middle of a texel, not with length 1.
+    /// The direction of a texel, not with length 1.
     fn direction(&self, x: usize, y: usize) -> Vec3 {
-        fold([x, y].map(|i| (i as f32 + 0.5) / self.size as f32))
+        fold([x, y].map(|i| i as f32 / self.size as f32))
     }
 
-    /// Continues the square around its edges, each of which is folded in the middle.
-    fn close(&mut self) {
-        let n = self.size;
-        for i in 1..=n {
-            let back = n + 1 - i;
-            *self.at(i, 0) = *self.at(back, 1);
-            *self.at(i, n + 1) = *self.at(back, n);
-            *self.at(0, i) = *self.at(1, back);
-            *self.at(n + 1, i) = *self.at(n, back);
-        }
-        *self.at(0, 0) = *self.at(n, n);
-        *self.at(n + 1, 0) = *self.at(1, n);
-        *self.at(0, n + 1) = *self.at(n, 1);
-        *self.at(n + 1, n + 1) = *self.at(1, 1);
+    /// The texel at a place, which may be one step beyond the edges: each of them is folded in the middle.
+    fn index(&self, x: isize, y: isize) -> usize {
+        let n = self.size as isize;
+        let around = |a: isize, b: isize| {
+            if a < 0 {
+                (-a, n - b)
+            } else if a > n {
+                (2 * n - a, n - b)
+            } else {
+                (a, b)
+            }
+        };
+        let (x, y) = around(x, y);
+        let (y, x) = around(y, x);
+        (y * (n + 1) + x) as usize
     }
 
     /// Half the size.
     fn half(&self) -> Self {
         let n = self.size / 2;
-        let mut out = Self {
-            size: n,
-            texels: vec![Vec3::ZERO; (n + 2) * (n + 2)],
-        };
-        for y in 0..n {
-            for x in 0..n {
+        let mut texels = Vec::with_capacity((n + 1) * (n + 1));
+        for y in 0..=n {
+            for x in 0..=n {
                 let (mut sum, mut total) = (Vec3::ZERO, 0.0);
-                for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let (x, y) = (x * 2 + i, y * 2 + j);
-                    let w = self.angle(x, y);
-                    sum += self.texels[(y + 1) * (self.size + 2) + x + 1] * w;
-                    total += w;
+                for j in -1..=1_isize {
+                    for i in -1..=1_isize {
+                        let at = self.index(x as isize * 2 + i, y as isize * 2 + j);
+                        let w = ((2 - i.abs()) * (2 - j.abs())) as f32
+                            * self.angle(at % (self.size + 1), at / (self.size + 1));
+                        sum += self.texels[at] * w;
+                        total += w;
+                    }
                 }
-                *out.at(x + 1, y + 1) = sum * (1.0 / total);
+                texels.push(sum * (1.0 / total));
             }
         }
-        out.close();
-        out
+        Self { size: n, texels }
     }
 
-    /// How much of all directions a texel stands for, up to a factor that all have.
+    /// How much of all directions a step in both ways stands for, up to a factor that all have.
     fn angle(&self, x: usize, y: usize) -> f32 {
         let d = self.direction(x, y);
         let l = 1.0 / d.length();
@@ -145,12 +141,8 @@ impl Square {
 
     fn sample(&self, d: Vec3) -> Vec3 {
         let [u, v] = unfold(d);
-        between(
-            &self.texels,
-            self.size + 2,
-            u * self.size as f32 + 0.5,
-            v * self.size as f32 + 0.5,
-        )
+        let size = self.size as f32;
+        between(&self.texels, self.size + 1, u * size, v * size)
     }
 }
 
@@ -158,7 +150,7 @@ impl Square {
 fn between(texels: &[Vec3], row: usize, x: f32, y: f32) -> Vec3 {
     let (x0, y0) = (x as usize, y as usize);
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-    let i = y0 * row + x0;
+    let i = (y0 * row + x0).min(texels.len() - row - 2);
     let top = texels[i].mix(texels[i + 1], fx);
     let bottom = texels[i + row].mix(texels[i + row + 1], fx);
     top.mix(bottom, fy)
@@ -278,10 +270,11 @@ impl Panorama {
 
     /// Moves its light to a square: every pixel gives its share to the four nearest texels.
     fn square(&self, size: usize) -> Square {
-        // Enough points that every texel gets some.
-        let step = |n: u32, wanted: usize| (wanted as u32 * 2).div_ceil(n).max(1);
+        // Enough points that every texel gets some, also those on the edges.
+        let step = |n: u32, wanted: usize| (wanted as u32 * 4).div_ceil(n).max(1);
         let (sx, sy) = (step(self.width, size * 2), step(self.height, size));
-        let mut sums = vec![(Vec3::ZERO, 0.0_f32); size * size];
+        let row_length = size + 1;
+        let mut sums = vec![(Vec3::ZERO, 0.0_f32); row_length * row_length];
         let columns: Vec<(f32, f32)> = (0..self.width * sx)
             .map(|x| {
                 let turn = (f64::from(x) + 0.5) / f64::from(self.width * sx) * 360.0 - 180.0;
@@ -298,13 +291,29 @@ impl Panorama {
             for (x, &(dx, dz)) in columns.iter().enumerate() {
                 let light = row[x / sx as usize];
                 let [u, v] = unfold(vec3(dx * sin, cos, dz * sin));
-                let i = |t: f32| ((t * size as f32) as usize).min(size - 1);
-                let sum = &mut sums[i(v) * size + i(u)];
+                let i = |t: f32| ((t * size as f32 + 0.5) as usize).min(size);
+                let sum = &mut sums[i(v) * row_length + i(u)];
                 // Rows are shorter towards the poles.
                 sum.0 += light.max(Vec3::ZERO).min(Vec3::splat(60_000.0)) * sin;
                 sum.1 += sin;
             }
         }
+        // Texels on the edges are there twice, and those in the corners four times.
+        let add = |a: (Vec3, f32), b: (Vec3, f32)| (a.0 + b.0, a.1 + b.1);
+        let mut join = |places: &[(usize, usize)]| {
+            let all = places.iter().map(|(x, y)| sums[y * row_length + x]);
+            let all = all.fold((Vec3::ZERO, 0.0), add);
+            for (x, y) in places {
+                sums[y * row_length + x] = all;
+            }
+        };
+        for i in 1..size / 2 {
+            for edge in [0, size] {
+                join(&[(i, edge), (size - i, edge)]);
+                join(&[(edge, i), (edge, size - i)]);
+            }
+        }
+        join(&[(0, 0), (size, 0), (0, size), (size, size)]);
         let mut sums = sums.into_iter();
         Square::new(size, |_| {
             let (light, weight) = sums.next().unwrap_or_default();
@@ -440,8 +449,8 @@ impl Environment {
         let mut sheet = vec![Vec3::ZERO; SHEET_WIDTH * SHEET_ROWS];
         let mut put = |level: usize, from: &Square| {
             let (x, y, size) = square(level);
-            for (i, row) in from.texels.chunks_exact(size + 2).enumerate() {
-                sheet[(y + i) * SHEET_WIDTH + x..][..size + 2].copy_from_slice(row);
+            for (i, row) in from.texels.chunks_exact(size + 1).enumerate() {
+                sheet[(y + i) * SHEET_WIDTH + x..][..=size].copy_from_slice(row);
             }
         };
         put(0, &smaller[0]);
@@ -451,7 +460,7 @@ impl Environment {
             put(level, &Square::new(size, |d| lobe.average(d, &smaller)));
         }
         // Wide lobes see everything, so nothing is left to chance.
-        let all = &smaller[4];
+        let all = &smaller[3];
         for level in 4..LEVELS {
             let size = square(level).2;
             let a = roughness_for(level).powi(2);
@@ -470,14 +479,16 @@ impl Environment {
 /// The average of the light from half of all directions, by the cosine to the middle one.
 fn average(d: Vec3, all: &Square, weight: impl Fn(f32) -> f32) -> Vec3 {
     let (mut sum, mut total) = (Vec3::ZERO, 0.0);
-    for y in 0..all.size {
-        for x in 0..all.size {
+    // Texels on the edges are there twice, and those in the corners four times.
+    let share = |i: usize| if i == 0 || i == all.size { 0.5 } else { 1.0 };
+    for y in 0..=all.size {
+        for x in 0..=all.size {
             let l = all.direction(x, y);
             let length = l.length();
             let cos = l.dot(d) / length;
             if cos > 0.0 {
-                let w = weight(cos) / (length * length * length);
-                sum += all.texels[(y + 1) * (all.size + 2) + x + 1] * w;
+                let w = weight(cos) * share(x) * share(y) / (length * length * length);
+                sum += all.texels[y * (all.size + 1) + x] * w;
                 total += w;
             }
         }
@@ -507,7 +518,7 @@ impl Lobe {
             let d = cos2 * (a * a - 1.0) + 1.0;
             let density = a * a / (PI * d * d) * 0.25;
             // Half as large as the part of all directions that this one stands for: larger ones blur more than the lobe.
-            let level = 0.5 * log2(texels / (4.0 * PI * density * count as f32)) - 0.5;
+            let level = 0.5 * log2(texels / (4.0 * PI * density * count as f32)) - 0.8;
             (light.z > 0.0).then_some((light, light.z, level.max(0.0)))
         });
         Self {
@@ -539,8 +550,8 @@ fn look(sheet: &[Vec3], level: usize, uv: [f32; 2]) -> Vec3 {
     between(
         sheet,
         SHEET_WIDTH,
-        x as f32 + uv[0] * size as f32 + 0.5,
-        y as f32 + uv[1] * size as f32 + 0.5,
+        x as f32 + uv[0] * size as f32,
+        y as f32 + uv[1] * size as f32,
     )
 }
 
@@ -581,7 +592,7 @@ mod tests {
         let mut used = vec![false; SHEET_WIDTH * SHEET_ROWS];
         let squares = (0..LEVELS).map(|i| {
             let (x, y, s) = square(i);
-            (x, y, s + 2)
+            (x, y, s + 1)
         });
         for (x, y, size) in squares.chain(TABLES.map(|(x, y)| (x, y, TABLE_SIZE))) {
             for j in y..y + size {
@@ -603,7 +614,7 @@ mod tests {
         let s = Square::new(64, |d| d * 0.5 + Vec3::splat(0.5));
         for d in directions(5000) {
             let off = (s.sample(d) - (d * 0.5 + Vec3::splat(0.5))).length();
-            assert!(off < 0.02, "{d:?} {off}");
+            assert!(off < 0.004, "{d:?} {off}");
         }
     }
 
@@ -634,7 +645,7 @@ mod tests {
             }
         }
         println!("{worst:?}");
-        assert!(worst.iter().all(|&w| w < 0.06), "{worst:?}");
+        assert!(worst.iter().all(|&w| w < 0.05), "{worst:?}");
     }
 
     #[test]

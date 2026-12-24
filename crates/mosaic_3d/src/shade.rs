@@ -229,6 +229,16 @@ pub(crate) struct Shine {
     pub mirrored: Vec3,
 }
 
+impl Shine {
+    /// This and a part of another.
+    pub fn plus(self, o: Self, k: f32) -> Self {
+        Self {
+            diffuse: self.diffuse + o.diffuse * k,
+            mirrored: self.mirrored + o.mirrored * k,
+        }
+    }
+}
+
 impl Shader {
     pub fn new(s: Surface) -> Self {
         let f0 = Vec3::splat(s.reflection).mix(s.color, s.metal);
@@ -306,16 +316,16 @@ impl Shader {
         }
         let mut out = Shine::default();
         let nl = s.normal.dot(l);
-        if nl > 0.0 {
-            let light = light * (nl * self.through);
+        let smooth = s.smooth_normal.dot(l);
+        if nl > 0.0 && smooth > 0.0 {
+            // A relief doesn't get light from below the surface that it is on, and has it from there without an edge.
+            let edge = (8.0 * smooth / nl).min(1.0);
+            let light = light * (nl * edge * self.through);
             out.diffuse = self.diffuse * light * FRAC_1_PI;
             out.mirrored = self.point(&self.base, l, nl, size) * light;
         }
-        if s.coat > 0.0 {
-            let nl = s.smooth_normal.dot(l);
-            if nl > 0.0 {
-                out.mirrored += self.point(&self.coat, l, nl, size) * light * (nl * s.coat);
-            }
+        if s.coat > 0.0 && smooth > 0.0 {
+            out.mirrored += self.point(&self.coat, l, smooth, size) * light * (smooth * s.coat);
         }
         out
     }

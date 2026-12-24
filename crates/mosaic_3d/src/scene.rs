@@ -6,7 +6,7 @@ use crate::environment::Environment;
 use crate::hit::{Prepared, Ray};
 use crate::light::Light;
 use crate::material::Material;
-use crate::math::{Bounds, Matrix, Place, Vec3};
+use crate::math::{Bounds, Matrix, Place, Turn, Vec3};
 use crate::mesh::{Mesh, Vertex, new_id};
 use crate::view::View;
 
@@ -24,8 +24,23 @@ pub enum Thing {
     Group,
     /// A mesh, and what it is made of.
     Mesh(Arc<Mesh>, Arc<Material>),
+    /// The same mesh in many places.
+    Many(Arc<Many>),
     /// A light.
     Light(Light),
+}
+
+/// The same mesh in many places. This is much faster than an object for each of them.
+#[derive(Clone, Debug)]
+pub struct Many {
+    /// What is there.
+    pub mesh: Arc<Mesh>,
+    /// What it is made of.
+    pub material: Arc<Material>,
+    /// Where, and what the color of the material is multiplied with there.
+    pub places: Vec<(Place, [f32; 4])>,
+    /// Whether they always show their front to the viewer. They can only be turned around Z then.
+    pub facing: bool,
 }
 
 impl From<Light> for Thing {
@@ -58,8 +73,12 @@ pub(crate) struct Item {
     pub pose: Option<Arc<Pose>>,
     pub material: Arc<Material>,
     pub world: Matrix,
-    /// In the world.
+    /// In the world, around all copies.
     pub bounds: Bounds,
+    /// If there are many of it: where, and what the color is multiplied with.
+    pub stamps: Option<Arc<[(Matrix, [f32; 4])]>>,
+    /// Whether these always show their front to the viewer.
+    pub facing: bool,
 }
 
 impl Item {
@@ -98,7 +117,7 @@ struct Slot {
 pub struct Hit {
     /// What it meets.
     pub object: Id,
-    /// Which part, if it is a model.
+    /// Which part, if it is a model, or which one of many.
     pub part: u32,
     /// How far away it is.
     pub distance: f32,
@@ -420,9 +439,37 @@ impl Scene {
 }
 
 impl Item {
+    /// The first of its copies that a ray meets. Those that face the viewer face the ray.
     fn hit(&self, ray: &Ray, farthest: f32) -> Option<Hit> {
+        let Some(stamps) = &self.stamps else {
+            return self.hit_at(&self.world, ray, farthest);
+        };
+        let mut best: Option<Hit> = None;
+        let own = self.mesh.bounds();
+        let prepared = Prepared::new(ray, false);
+        for (index, (matrix, color)) in stamps.iter().enumerate() {
+            let mut world = self.world * *matrix;
+            if self.facing {
+                let toward = Turn::looking(ray.to, Vec3::Y);
+                world = facing(&world, matrix, toward.apply(Vec3::X), toward.apply(Vec3::Y));
+            }
+            let farthest = best.map_or(farthest, |h| h.distance);
+            if color[3] > 0.0 && prepared.meets(&own.transformed(&world), farthest) {
+                let hit = self.hit_at(&world, ray, farthest);
+                best = hit
+                    .map(|h| Hit {
+                        part: index as u32,
+                        ..h
+                    })
+                    .or(best);
+            }
+        }
+        best
+    }
+
+    fn hit_at(&self, world: &Matrix, ray: &Ray, farthest: f32) -> Option<Hit> {
         // In the space of the mesh, where the direction may have another length, so that distances stay the same.
-        let back = self.world.inverse()?;
+        let back = world.inverse()?;
         let own = Ray {
             from: back.point(ray.from),
             to: back.vector(ray.to),
@@ -451,8 +498,8 @@ impl Item {
             std::array::from_fn(|k| &vertices[self.mesh.indices()[i + k] as usize]);
         let shares = [1.0 - b - c, b, c];
         let normal = v[0].normal * shares[0] + v[1].normal * b + v[2].normal * c;
-        let sign = self.world.determinant().signum();
-        let normal = (self.world.normals().vector(normal) * sign).normalized_or(-ray.to);
+        let sign = world.determinant().signum();
+        let normal = (world.normals().vector(normal) * sign).normalized_or(-ray.to);
         Some(Hit {
             object: self.object,
             part: self.part,
@@ -470,6 +517,20 @@ impl Item {
     }
 }
 
+/// A matrix that keeps its size and its turn around Z, but whose X and Y are those of a viewer. `own` is the part of it
+/// that says how it is turned.
+pub(crate) fn facing(world: &Matrix, own: &Matrix, right: Vec3, up: Vec3) -> Matrix {
+    let turned = own.x.normalized();
+    let (cos, sin) = (turned.x, turned.y);
+    let (width, height) = (world.x.length(), world.y.length());
+    Matrix {
+        x: (right * cos + up * sin) * width,
+        y: (up * cos - right * sin) * height,
+        z: right.cross(up) * world.z.length(),
+        at: world.at,
+    }
+}
+
 impl Object {
     /// Makes the items anew.
     fn refresh(&mut self, id: Id) {
@@ -477,16 +538,40 @@ impl Object {
         if !self.world.is_finite() {
             return;
         }
-        if let Thing::Mesh(mesh, material) = &self.thing {
-            self.items.push(Item {
-                object: id,
-                part: 0,
-                mesh: mesh.clone(),
-                pose: None,
-                material: material.clone(),
-                world: self.world,
-                bounds: mesh.bounds().transformed(&self.world),
-            });
+        let item = |mesh: &Arc<Mesh>, material: &Arc<Material>| Item {
+            object: id,
+            part: 0,
+            mesh: mesh.clone(),
+            pose: None,
+            material: material.clone(),
+            world: self.world,
+            bounds: mesh.bounds().transformed(&self.world),
+            stamps: None,
+            facing: false,
+        };
+        match &self.thing {
+            Thing::Group | Thing::Light(_) => {}
+            Thing::Mesh(mesh, material) => self.items.push(item(mesh, material)),
+            Thing::Many(many) => {
+                let stamps: Arc<[_]> = many.places.iter().map(|(p, c)| (p.matrix(), *c)).collect();
+                let own = many.mesh.bounds();
+                // Those that face the viewer can be turned in any way.
+                let own = if many.facing {
+                    let r = Vec3::splat(own.min.length().max(own.max.length()));
+                    Bounds { min: -r, max: r }
+                } else {
+                    own
+                };
+                let bounds = stamps.iter().fold(Bounds::EMPTY, |b, (m, _)| {
+                    b.union(own.transformed(&(self.world * *m)))
+                });
+                self.items.push(Item {
+                    bounds,
+                    stamps: Some(stamps),
+                    facing: many.facing,
+                    ..item(&many.mesh, &many.material)
+                });
+            }
         }
     }
 }
@@ -494,7 +579,7 @@ impl Object {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::math::{Turn, vec3};
+    use crate::math::vec3;
     use crate::view::Camera;
 
     fn ball() -> Thing {

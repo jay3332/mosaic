@@ -1,5 +1,6 @@
 //! Surfaces made of triangles.
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -81,6 +82,7 @@ pub struct Mesh {
     pub(crate) forms: Vec<Form>,
     bounds: Bounds,
     tree: OnceLock<Tree>,
+    closed: OnceLock<bool>,
 }
 
 impl std::fmt::Debug for Mesh {
@@ -345,6 +347,7 @@ impl Mesh {
             bones: parts.bones,
             forms: parts.forms,
             tree: OnceLock::new(),
+            closed: OnceLock::new(),
         }
     }
 
@@ -376,6 +379,38 @@ impl Mesh {
     /// The number of forms between which it can change.
     pub fn forms(&self) -> usize {
         self.forms.len()
+    }
+
+    /// Whether it has an inside, so that its inner sides can never be seen.
+    pub fn is_closed(&self) -> bool {
+        *self.closed.get_or_init(|| {
+            // Vertices at the same place are the same here, whatever else differs.
+            let mut numbers = HashMap::new();
+            let places: Vec<u32> = self
+                .vertices
+                .iter()
+                .map(|v| {
+                    let next = numbers.len() as u32;
+                    // Adding 0 makes 0 out of -0.
+                    let bits = v.at.array().map(|v| (v + 0.0).to_bits());
+                    *numbers.entry(bits).or_insert(next)
+                })
+                .collect();
+            // Then every edge of a triangle has to be that of another one too, in the other direction.
+            let mut edges: Vec<(u32, u32, i32)> = Vec::with_capacity(self.indices.len());
+            for t in self.indices.as_chunks::<3>().0 {
+                let t = t.map(|i| places[i as usize]);
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    if a != b {
+                        edges.push((a.min(b), a.max(b), if a < b { 1 } else { -1 }));
+                    }
+                }
+            }
+            edges.sort_unstable();
+            edges
+                .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
+                .all(|same| same.iter().map(|e| e.2).sum::<i32>() == 0)
+        })
     }
 
     /// For finding triangles, made when it is needed for the first time.
