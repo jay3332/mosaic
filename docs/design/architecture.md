@@ -31,6 +31,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_text` | Fonts, shaping, line breaking, paragraphs, editing geometry | small font crates |
 | `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
 | `mosaic_gpu` | The same painter on graphics cards | paint |
+| `mosaic_shader` | Functions as GLSL, WGSL, Metal, HLSL and CUDA, and which can't be | base, ir |
 | `mosaic_image` | Image decoding | small decoders |
 | `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
 | `mosaic_interp` | Runs IR on a scene | ir, scene |

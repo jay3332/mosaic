@@ -148,6 +148,13 @@ export extend Duration {
     let (h, m, sec) = (total / 3600, total / 60 % 60, total % 60)
     return if h > 0 { "$h:${m.padded(2)}:${sec.padded(2)}" } else { "$m:${sec.padded(2)}" }
   }
+  /// Moved to the nearest end when outside `low` to `high`.
+  func clamp(low: Duration, high: Duration) -> Duration = max(low, min(self, high))
+}
+
+export extend Ratio {
+  /// Moved to the nearest end when outside `low` to `high`.
+  func clamp(low: Ratio, high: Ratio) -> Ratio = max(low, min(self, high))
 }
 
 /// Adds, and keeps only the bits that fit.
