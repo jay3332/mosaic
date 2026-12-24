@@ -275,6 +275,9 @@ impl App {
             let why = "has to begin with a letter or digit and have only ASCII letters, digits, `-` and `_`";
             return Err(wrong("command", why));
         }
+        if self.command.len() > 100 {
+            return Err(wrong("command", "has to have at most 100 letters"));
+        }
         // These go into files where a line is a field.
         for (field, text) in [
             ("summary", &self.summary),
@@ -363,12 +366,19 @@ impl App {
                     && !p.starts_with('.')
                     && !p.ends_with(['.', ' '])
                     && !p.contains(|c: char| c.is_control() || "\\:*?\"<>|".contains(c))
+                    // Linux takes 255 bytes, of which Debian's `dpkg` needs 9 while it installs.
+                    && p.len() <= 246
             };
             if !file.name.split('/').all(is_good) {
                 let why = format!(
                     "has `{}`, which isn't a path that every system allows",
                     file.name
                 );
+                return Err(wrong("files", &why));
+            }
+            // An AppImage that unpacks itself has 1024 bytes for the path and the folder in front of it.
+            if "usr/lib//".len() + self.id.len() + file.name.len() > 900 {
+                let why = format!("has a path that is too long: `{}`", file.name);
                 return Err(wrong("files", &why));
             }
             let first = file.name.split('/').next().unwrap_or_default();
@@ -444,6 +454,12 @@ mod tests {
             "data/Info.plist",
             "PrivacyInfo.xcprivacy"
         ]));
+        // Bytes count, not letters.
+        let long = |parts: usize, rest: usize| "x/".repeat(parts) + &"x".repeat(rest);
+        let path = 900 - "usr/lib/com.example.todo/".len();
+        assert!(check(&[&"x".repeat(246)]) && !check(&[&"x".repeat(247)]));
+        assert!(check(&[&"予".repeat(82)]) && !check(&[&"予".repeat(83)]));
+        assert!(check(&[&long(400, path - 800)]) && !check(&[&long(400, path - 799)]));
         for names in [
             ["a", "a"],
             ["ä.txt", "Ä.txt"],
