@@ -1,0 +1,122 @@
+//! Kilo, a small text editor for the terminal.
+
+import buffer.{Buffer}
+import syntax.{syntax_for}
+import view.{EditorView, FakeFiles, Welcome, cell_height, lines_in, reason}
+
+/// Always dark: an app has a single theme for terminals, and can't ask which colors this one has.
+theme Phosphor: TerminalTheme {
+  color {
+    text_comment: Color = ink(200.0)
+    text_keyword: Color = ink(95.0)
+    text_type: Color = ink(145.0)
+    text_quoted: Color = ink(330.0)
+    text_number: Color = ink(40.0)
+    text_found: Color = ink(260.0)
+    /// The line below the text has the colors of the text, exchanged.
+    bar: Color = color.text
+    on_bar: Color = color.surface
+  }
+  font { code = Font(look.code_font, size: 13px, line: 16px) }
+
+  func ink(hue: float) -> Color = oklch(0.80, 0.12, hue)
+}
+
+app Kilo {
+  id = "com.example.kilo"
+  title = "Kilo"
+  theme = Phosphor
+  terminal_theme = Phosphor
+  targets { terminal }
+  window Main() { Main() }
+}
+
+struct Opened {
+  file: string
+  buffer: Buffer
+}
+
+export component Main {
+  consume files
+
+  state problem = ""
+  state opened: Opened? = none
+
+  async func open(file: string) {
+    let syntax = syntax_for(file)
+    match await files.read(file) {
+      case ok(text) => opened = Opened(file, Buffer.from(text, syntax))
+      // A new file. It is made when it is saved.
+      case error(.not_found) => opened = Opened(file, Buffer(syntax: syntax))
+      case error(e) => problem = "Opening file: ${reason(e)}"
+    }
+  }
+
+  if let now = opened {
+    EditorView(file: now.file, start: now.buffer)
+  } else {
+    Question(problem: problem, on answer(file) => await open(file))
+  }
+}
+
+/// Asks which file to edit.
+component Question {
+  property problem: string
+  event answer(file: string)
+  consume window
+
+  state file = ""
+
+  Column(
+    width: .fill,
+    height: .fill,
+    font: font.code,
+    color: color.text,
+    background: color.surface,
+    on key(k) {
+      if !k.shortcut("q") { return false }
+      window.close()
+      return true
+    },
+  ) {
+    Welcome(lines: lines_in(self.height), fill: true)
+    Text(
+      if problem == "" { "Enter = open or begin a file | Ctrl-Q = quit" } else { problem },
+      height: cell_height,
+      overflow: .clip,
+      background: color.bar,
+      color: color.on_bar,
+      live: .polite,
+    )
+    Row(height: cell_height) {
+      Text("File: ")
+      TextInput(
+        label: "File",
+        value: bind file,
+        autofocus: true,
+        focus_ring: .clear,
+        fill: true,
+        on submit {
+          if file != "" { answer(file) }
+        },
+      )
+    }
+  }
+}
+
+test "asks for a file and shows it" {
+  let files = FakeFiles(texts: ["a.c": "int x;\nint y;\n"])
+  let view = render Main() with { clock: TestClock(), files }
+  expect view.text.contains("Kilo editor -- version 0.0.1")
+  view.type("a.c")
+  view.press(.enter)
+  expect view.text.contains("int y;") && view.text.contains("a.c - 2 lines")
+}
+
+test "a name that is new begins an empty file" {
+  let view = render Main() with { clock: TestClock(), files: FakeFiles() }
+  view.type("new.c")
+  view.press(.enter)
+  expect view.text.contains("new.c - 0 lines") && view.text.contains("1/0")
+  expect view.text.contains("Kilo editor -- version 0.0.1")
+}
