@@ -1,7 +1,7 @@
 # Messages of the checker
 
-Status: working
-Updated: 2026-12-24 22:57 UTC
+Status: ready
+Updated: 2026-12-24 23:16 UTC
 Paths: in `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes`, `src/kept.rs`, `src/lost.rs` and `src/primitives.rs` (new), `tests/cases`; `crates/mosaic_syntax/src/parser`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns, lambdas, `key`, `layout` and `draw` in `docs/design/language.md`, and the rules of the codes below in chapters 4, 5, 6, 8, 11 and 13 of the specification
 
 **All numbers are done.** The first part had 28, 2, 20, 29, 30, 31, 33, 32, 9, 5 and 7. Now there are also 6, 21 to 24, 27, 34 to 36, 38 to 41, and 9 in the words of section 8 of `additions.md`. 4 and 37 are rules in `src/comps`. The cloud makes 4 itself, and the change for 37 is at the end of this file, after the one for 4.
@@ -36,12 +36,26 @@ The numbers are those of [`apps`](apps.md). Each has cases in `crates/mosaic_che
 | 39 | `border: 1px`, `shadow: true`, `radius: 50%`, `weight: .bold`, `Icon("trash")` and `Image("https://…")` say how this is written here, most of them with a fix. No warning about a color comes with them | `type.mismatch`, `component.unknown_argument` |
 | 40 | `(x, y) = (y, x)` says that places are assigned one after the other, and shows how two values are exchanged with their own names | `assign.target` |
 | 41 | `"$HOME"` says that the character is written `\$`, with a fix, unless there is a name that is nearly the same | `name.unknown` |
+| | Besides: "the items of `[]` have" and "the entries of `[:]` have", which said "has" | `type.unknown` |
 
 None of the programs in `std/`, `examples/`, `skills/` and `spec/` has a new problem because of this, so there was nothing to correct in them.
 
 ## How it was tested
 
-Not finished with the newest shared branch yet. The golden tests of `mosaic_check` and `mosaic_syntax` pass with it.
+On a container with 4 cores and Linux, while two others were building there. The commands are those of `docs/work/README.md`. The shared branch is taken in up to `2f2b684`, and after the tests one more commit with a comment in a script for iOS.
+
+- **All tests** of `mosaic_syntax`, `mosaic_check`, `mosaic_tools`, `mosaic_cli`, `mosaic_lsp`, `mosaic_prove`, `mosaic_interp` and `mosaic_fuzz` at `b6fa8f7`: 10 fail. The same 10 fail in the shared branch at `2f2b684`, where I ran them too, and with the same reasons:
+  - `mosaic_check`: `one_file_is_like_all_files` of `look`
+  - `mosaic_tools`: `every_template_is_right`, and `mosaic_cli`: `new_packages_have_no_problems`. Both because there is no `Router` yet
+  - `mosaic_lsp`: `views_know_their_arguments`
+  - `mosaic_prove`: `certain_steps_can_be_made`, `everything_that_programs_do_is_in_the_graph` and `problems_are_told_in_these_words`
+  - `mosaic_fuzz`: `both_forms_of_a_program_do_the_same`, `programs_do_what_is_known_about_them` and `the_parser_agrees_with_the_grammar`
+- After that came one commit that corrects a word in a message, `91b14a3`. With it I ran the tests of `mosaic_check`, `mosaic_tools`, `mosaic_cli` and `mosaic_lsp` again, with the same result.
+- `mosaic_c`, `mosaic_js` and `mosaic_shader` also depend on the checker. I haven't run their tests.
+- Clippy with `-D warnings` for `mosaic_check`, `mosaic_syntax`, `mosaic_fuzz` and `mosaic_tools`: clean. `cargo fmt --check`: clean in the files of this task, see *For others* for the rest.
+- `mosaic-fuzz rules` finds what it found before the second part.
+- In `spec/`: `python3 diagnostics.py --check` and `python3 build.py --check` are fine.
+- The programs in the report `apps`, checked again: those with a number of this task get the new message, except that of 4. Of the programs in `examples/`, only `mail` and `player` have an error, the missing `Router`.
 
 ## For others
 
@@ -63,7 +77,7 @@ with a component that calls `queue.add(() => { n += 1; return n })` and has a `c
 
 **Skills.** Nothing there is wrong under the new rules. Two things would help: `.ok()` or `let _ =` for a result that nobody needs, and in `references/input.md` that a block of a handler for keys needs a `return`.
 
-**In the shared branch, not from this task:** some files aren't formatted. The list comes with `ready`.
+**In the shared branch, not from this task:** `crates/mosaic_check/src/body/here.rs`, `src/collect.rs` and `tests/look.rs`, and in `crates/mosaic_fuzz/src` `compare/theme.rs`, `eval/json.rs`, `make/parts.rs` and `print/mod.rs` aren't formatted. In `crates/mosaic_lsp`, clippy with `-D warnings` complains about `src/completion/values.rs` line 376 and about `Event` in `src/server.rs`.
 
 ## The change for number 4
 
@@ -75,7 +89,7 @@ It follows the table in section 8 of `additions.md`:
 - If the block has a `TextInput`, also one inside of its components, the item itself isn't proposed.
 - A whole struct is never proposed.
 
-I tried it on `9874eac`, apart from this branch and together with the one for 37. The golden tests of `mosaic_check` pass with it after `UPDATE=1`: that changes the words in the existing cases with `view.key` in `events.txt`, `state.txt` and `views.txt`, and the fixes in them as the table says. In `mosaic_base`, `mosaic_tools`, `mosaic_lsp` and `mosaic_cli` the same three tests fail as without it. `mosaic fix --all` adds `key song.id` and leaves the two choices alone.
+I tried it on `9874eac`, apart from this branch and together with the one for 37. The golden tests of `mosaic_check` pass with it after `UPDATE=1`: that changes the words in the existing cases with `view.key` in `events.txt`, `state.txt` and `views.txt`, and the fixes in them as the table says. In `mosaic_base`, `mosaic_tools`, `mosaic_lsp` and `mosaic_cli` the same three tests fail as without it. With the first version, on `db362da`, I have seen that `mosaic fix --all` adds `key song.id` and leaves the two choices alone.
 
 To take over this change and the one for 37, from the root of the repository:
 
