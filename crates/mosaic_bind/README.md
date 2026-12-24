@@ -28,18 +28,30 @@ same ones.
 | `docs.rs` | Comments of a library, made shorter |
 | `write.rs` | A library as text. The formatter leaves it as it is, and the same library always gives the same bytes |
 | `options.rs`, `args.rs`, `problem.rs` | What somebody asks for, the same as words, and what is said when it doesn't work |
-| `c/` | `compiler`: the preprocessor. `lexer`, `parse`, `value`, `tree`: declarations. `comments`: documentation. `decide`: the library |
+| `c/` | `compiler`: the preprocessor. `lexer`, `words`, `parse`, `value`, `tree`, `spell`: declarations. `family`: which files belong to the library. `comments`, `said`, `known`: what the documentation says about each function. `decide/`: the library |
 | `js/` | `package`: finds the file with the types. `lexer`, `parse`, `tree`: declarations. `decide`: the library |
 
 A side reads first and decides then. `tree.rs` has what the library says, in its own words, with nothing left out. All rules below are in
-`decide.rs`. If a declaration is missing, look at which of the two it is.
+`decide`. If a declaration is missing, look at which of the two it is.
 
 The crate depends on `mosaic_base` and `mosaic_syntax`, and on nothing outside of the workspace.
 
-**C** is preprocessed by the C compiler of the system (`-E -dD`): macros, folders and platforms are right by definition. A second run puts
-in what the constants among the macros stand for. A parser of our own reads the rest, so nobody needs libclang. It gives up on one
-declaration at a time. The compiler is found in the order of `mosaic_c`: `MOSAIC_CC`, `CC`, `clang`, `gcc`, `cc`, and `cl` on Windows. The
-form for `cl` has never been run.
+**C** is preprocessed by the C compiler of the system (`-E -dD`): macros, folders and platforms are right by definition. A second run puts in
+what the constants among the macros stand for. A parser of our own reads the rest, so nobody needs libclang. It gives up on one declaration at a
+time, and never overflows the stack, however deep a header nests. The compiler is found in the order of `mosaic_c`: `MOSAIC_CC`, `CC`, `clang`,
+`gcc`, `cc`, and `cl` on Windows. The form for `cl` has never been run.
+
+Only files of the library itself count, not everything that they include. Those are the header, what it includes from its own folder if that is the
+folder of one library (`SDL2/`), and what it includes with quotes from one that everybody uses (`/usr/include`). A header that only includes
+others stands for them. So **a library with several headers** needs one of your own next to the module, and so does a header that wants a
+macro before it:
+
+```c
+#define PCRE2_CODE_UNIT_WIDTH 8
+#include <pcre2.h>
+```
+
+`--define` does the same for the reading only: the program includes the header as it is, and there is no key for macros in `link.x`.
 
 **TypeScript** is read by a parser of our own, without npm or Node. A package has to be in `node_modules` already. Nothing is downloaded, and
 nothing in a package is run.
@@ -68,56 +80,81 @@ right and that somebody can decide in a minute.
 - **A handle is a pointer to something that the program can't look into**: a struct whose content the header hides (`sqlite3*`), a name for a
   pointer (`gzFile`), or a struct with known content that the library itself makes, which means that a function gives it or fills it in.
 - **`close:` for C, if one function has only this handle as its parameter and says in its name that it ends it** (`close`, `free`, `destroy`,
-  `finalize`, …). Without it, memory is never given back. With a wrong one, it is given back twice, which is worse. `--close sqlite3=sqlite3_close_v2`
-  decides if there are several: that one is made for languages that close things late. `--close sqlite3=` says that there is none.
+  `finalize`, …). Without it, memory is never given back. With a wrong one, it is given back twice, which is worse. `--close
+  sqlite3=sqlite3_close_v2` decides if there are several: that one is made for languages that close things late. `--close sqlite3=` says that
+  there is none.
 - **A function that gives a handle with `close:` is only declared if it surely makes a new one**: its name has `open`, `create`, `new`,
   `copy`, … and it doesn't take another one of the kind, unless it copies. `sqlite3_db_handle(stmt)` gives the database that is open already.
   Mosaic would close it a second time.
 - **No `close:` for JavaScript.** It collects its own garbage, and a map or a chart that no variable has any more should stay on the page.
+- **What the comment says is worth more than the name**: "must be freed with", "do not free", "same pointer". A function whose comment tells
+  how to end what it gives makes a new one.
+- **A function that ends a handle in another way is left out**, and so is one that takes it over, if the handle has a `close:`:
+  `sqlite3_close` next to `sqlite3_close_v2`. One that ends it only if a flag says so gets a doubt (`SDL_LoadBMP_RW(src, freesrc)`).
+- **What ends one handle can end others too**, if its comment says so: `SDL_DestroyRenderer` frees the textures. That is a doubt at the type.
+- **A function that puts a handle into another one** (`curl_mime_subparts`) may end it later. That is a doubt too, unless the comment says that
+  nothing is kept.
+- **A type of which only `none` can be given** is a handle too, without `close:`. It makes `sqlite3_exec(db, sql)` possible: `callback:
+  Sqlite3Callback? = none`. The same goes for the data next to it and for places for something optional. Constants can be of such a type:
+  `SQLITE_TRANSIENT`.
+- A function that needs a handle which nothing gives is left out, since nobody could call it.
 - **A handle that C gives is always `T?`**, as each pointer can be `NULL`, and headers say it in words at best.
 
 ### Texts and memory
 
 - `const char *` is `string` as a parameter and `string?` as a result.
-- **`char *` as a result** isn't `const`, so perhaps the caller has to free it. It is left out if the comment says something about freeing, and
-  gets a doubt otherwise. Mosaic copies it and never frees it.
+- **`char *` as a result** isn't `const`, so perhaps the caller has to free it. Mosaic copies it and never frees it. If the comment says who
+  frees it, it is a handle: `type Sqlite3Text = "char*" close: sqlite3_free`. Reading it takes a function that libraries don't have, so there
+  is a second block with `strstr` of the C library, which with an empty text gives the first one again. If the comment says that it belongs to
+  the library, it is a `string?`. If it says nothing, it is one with a doubt.
 - `const unsigned char *` as a result is a text if the name says so (`sqlite3_column_text`), otherwise with a doubt.
 - **A pointer and a count are one parameter**: `const void *data, size_t size` is `Bytes`, `const float *values, int count` is
   `List<float32>`. The next parameter has to be a whole number with a name like `n`, `len`, `size` or `count`.
 - `const char *text, int length` stays as it is: a `string` and an `int`. Many libraries take `-1` for all of it, and `Bytes` would make
-  texts awkward.
+  texts awkward. If the length is a `size_t`, or the name says that it is data, it is `Bytes`: a wrong length would be read beyond the end.
+- **What takes two counts is left out**: `gzfwrite(buf, size, nitems, file)`, where only the product is right.
+- The length has to be a number. In `g_base64_decode(text, &out_len)` it is that of the result.
+- `const char *` for a type of its own is left out if it isn't any text: SQLite reads in front of a `sqlite3_filename`.
 - Memory that the library fills (`char *buffer, size_t size`) is left out. Nothing in the specification can say it.
 
 ### `out`
 
 - A pointer to a pointer to a handle is `out it: T?`.
 - **A pointer to a number is `out`, but a header can't say it.** It could be the first of many, or a value that is read first. Then memory is
-  destroyed, or the function gets 0. If the comment says that it is set, filled or stored, it is certain. Otherwise there is a doubt.
-  With a count behind it, it is memory that the library fills.
+  destroyed, or the function gets 0. If the comment, the declaration (`_Out_`, `access`) or a word next to it says that it is set, filled or
+  stored, it is certain. So is one that a macro of the library gives as `NULL`, the length of a text that is the result, and one among
+  others that are certain. Otherwise there is a doubt. With a count behind it, it is memory that the library fills.
+- **A place for a `const` pointer is another type**, unlike a `const` pointer. It is left out.
 - **`long long *` isn't `out int64` where `int64_t` is `long`** (Linux), and nothing is where a pointer to an enum is. The C compiler refuses it.
 
 ### Numbers and constants
 
 - `long`, and everything made of it except for `size_t` and its like, has 32 bits on Windows and 64 elsewhere. The file is for the system
   that it was made on. One doubt at the top of the file names the functions.
-- **An enum is `uint32`, or `int` if one of its values is negative**, and so are its constants. That is what gcc and clang take without a
-  warning. Visual Studio's compiler has `int` for all. An `enum` of Mosaic would forbid values that a newer version adds, and flags.
-- **Macros are constants if they stand for a number or a text**, after the preprocessor has put in everything else. One with a cast or a call
-  isn't. Neither is one that begins with `_`.
+- **An enum is `uint32`, or `int` if one of its values is negative**, and so are its constants. If no type is this enum, they are just `int`.
+  That is what gcc and clang take without a warning. Visual Studio's compiler has `int` for all. An `enum` of Mosaic would forbid values that a
+  newer version adds, and flags.
+- **Macros are constants if they stand for a number or a text.** The value is computed as C does it, with its types, casts, `sizeof` and
+  `?:`, and the tests ask the compiler whether it is right. One that calls something isn't a constant, and neither is a `long double`, one
+  that begins with `_`, or one that says how the library was built (`HAVE_…`).
+- **A macro that takes arguments is never declared**, although C could call it: the header has no signature that `extern.mismatch` could
+  compare. The function behind it is there. What the macro gives as `NULL` can be `none`.
 - `number` is always `float`. JavaScript has no other, and `int` would stop the program at the first fraction. `bigint` is `int64` with a doubt.
 
 ### Functions that are given to others
 
-- **C has none.** A function that takes one is left out. If the header says that `NULL` is allowed, there is a way that isn't built yet: a
-  handle for the type of the pointer, and `callback: Callback? = none`. Nothing but `none` can be given then. `sqlite3_exec` in `by_hand` shows
-  it.
+- **C has none.** A function that takes one is left out, unless the header says that `NULL` is allowed. Then it is a handle of which only
+  `none` can be given.
+- **Functions with any number of arguments** are left out, except for one kind: if the last known parameter is an option of an enum, as for
+  `curl_easy_setopt`, there is one declaration for each type that the next argument can have. Strictly read, `extern.mismatch` forbids them.
 - In JavaScript they are just parameters. If a later argument of the callback can't be said, it is left out, which JavaScript doesn't mind. A
   function as a result can't be said.
 
 ### Structs
 
-- For C, a struct crosses if all its fields do. **This isn't built yet**; functions with one are left out. A pointer to a struct as an
-  argument can't be said at all.
+- For C, a struct crosses by value if all its fields do. It can also be `out`, if the comment says that it is filled in. A pointer to a
+  struct as an argument can't be said at all, except for `none`.
+- One that the library makes and takes back is a handle, also if its fields are known.
 - **For JavaScript, an interface that has only data is a struct.** One with methods is a handle, because the program can't make one.
 - `field?: T` is `field: T? = none`. A field that can be left out and can't be said is left out, and one that is needed takes the whole
   struct with it, and all functions that need it.
@@ -129,7 +166,8 @@ right and that somebody can decide in a minute.
   case, so there is no way to rename one.
 - **Of a union, a parameter takes the member that says most**, since each one is right: a type of the library before `string`, and `string` before a
   class of the browser and a number. A result is left out, since any can come.
-- `Promise<T>` is `async … -> Result<T, string>`, because each promise can fail. A function that isn't async gets no `Result`, although it could throw.
+- `Promise<T>` is `async … -> Result<T, string>`, because each promise can fail. A function that isn't async gets no `Result`, although it could
+  throw.
 - Generics are their limits: `T extends Point` is `Point`, and `T` alone is any type, which can't be said.
 - Of several forms of a function, the first one that can be said is taken.
 - A class is a handle and functions. A method that gives `this` gives nothing, as the program has it already. `Date` and other classes of the
@@ -141,8 +179,8 @@ right and that somebody can decide in a minute.
 - **`needs { files }`** if a function of C has a text called `path`, `filename` or the like. Everything else comes from the person, with
   `--needs 'gzopen=files'`, because no header says it. A wrong service would keep a function from being used where it is harmless.
 - **`pure` is a promise, and this tool makes none of its own.** With it, calls are moved, repeated and dropped. The one exception is
-  `__attribute__((const))`, which is the same promise by the library itself. `--pure crc32` is the person's. Without it, everything works, only slower
-  and not in `derived`.
+  `__attribute__((const))`, which is the same promise by the library itself. `--pure crc32` is the person's. Without it, everything works, only
+  slower and not in `derived`.
 
 ### Doubts
 
@@ -154,8 +192,8 @@ right and that somebody can decide in a minute.
 
 - One form, right above the declaration: `// Check:`, a question that can be answered with a look into the documentation, and why it
   matters. What is about the whole library stands at the top of the file.
-- They have to be rare, or nobody reads them. For sqlite3.h there are 5 among 654 declarations. If a rule makes many, leave out instead, or find a
-  better rule.
+- They have to be rare, or nobody reads them. For sqlite3.h there is none among 636 declarations, for SDL.h there are 11 among 1976. If a rule
+  makes many, leave out instead, or find a better rule.
 - Several of the same kind in one function are one doubt.
 
 ### What is left out
@@ -163,6 +201,7 @@ right and that somebody can decide in a minute.
 - At the end of the file, by reason, with the first six names and how many more there are. The full list is in `Bound::library`.
 - A reason goes on from the name: "`sqlite3_exec` takes a function, which can't be given to C". It is one of few fixed texts, so that they can be
   grouped.
+- A header can declare what the installed library was built without. Only what a program uses has to be there.
 - A type that nothing needs is dropped, without a word.
 - What nobody would look for isn't listed: names that begin with `_`, macros that aren't constants, what other headers declare.
 
@@ -171,21 +210,33 @@ right and that somebody can decide in a minute.
 - The first paragraph becomes `///`, up to 300 characters. `--docs full` takes all of it, `--docs none` nothing. What is decided doesn't depend
   on it.
 - A comment belongs to what follows it, to what stands before it on the same line, or, if an empty line follows, to what is right above it.
-  zlib.h has it this way.
+  zlib.h has it this way. One comment can be for several functions: the first one shows it.
+- **A comment above three or more declarations is the title of a group**: "basic stack manipulation". Constants without one are grouped by
+  what their names begin with.
 
 ## Tests
 
 - `tests/c/*.h` and `tests/js/*/` are the cases. The options stand on the first line: `// bind: --link shapes`. What comes out is next to
   them, as `.mos`. `UPDATE=1 cargo test -p mosaic_bind` writes these files.
-- `common::sound` is for each output: chapter 18 allows it, the formatter leaves it as it is, and `mosaic_check` says nothing, no warnings either. The
-  checker doesn't look into `extern` blocks much yet, so most of the work is done by `rules.rs`.
+- `common::sound` is for each output: chapter 18 allows it, the formatter leaves it as it is, and `mosaic_check` says nothing, no warnings
+  either. The checker doesn't look into `extern` blocks much yet, so most of the work is done by `rules.rs`.
 - `common::cc` writes a call of each function as `mosaic_c` does it, and gives it to gcc and clang, whichever are there.
+- `tests/c/run/*.c` are programs that use these calls as a program in Mosaic would. They run with the real SQLite, zlib, curl, Lua and SDL, with
+  the sanitizers for addresses and undefined behavior. `people.mos` uses the declarations of SQLite in Mosaic, and goes through the checker
+  twice: with the real block, and with ordinary functions of the same types in its place, because the checker doesn't know the types in a block
+  yet.
 - `common::node` lets Node look at each expression, if it is there. It runs the package, so it is only for those in `tests/js`.
-- `whole_headers` takes the headers that the system has. `MOSAIC_BIND_PROJECT=some/folder` does the same with all packages in a project.
+- `whole_headers` lets the compilers judge everything in the headers that the system has. `real_headers` in `src/c/tests.rs` compares what was
+  read with what they know: sizes, offsets, values. Both take only a few of the lines in `tests/c/headers.txt`, and `other_systems` a few
+  headers with the compilers for ARM and Windows. `MOSAIC_BIND_HEADER=all` takes all of them, which needs minutes, and `=openssl` those
+  with this in their line.
+- `broken_headers` changes headers at random places and wants no panic, no endless loop, and the rest of the declarations.
+  `MOSAIC_BIND_ROUNDS=3000` tries more of them.
+- `MOSAIC_BIND_PROJECT=some/folder` takes all packages in a project.
 - `tests/names.rs` tries every word that could be one of Mosaic's, in each place, through the checker.
 
 ## Not built yet
 
-C: structs, constants of a handle's type, callbacks that can be `none`, functions with any number of arguments, names of parameters that only the
-comment has. JavaScript: other files (`export * from`, `import`), `export =`, `declare module`, namespaces, properties and static methods, interfaces that extend
-others, types that TypeScript computes, objects as JSON.
+C: `async`, for functions that take long. Memory that the library fills, macros as functions, pointers to structs: chapter 18 has no words for
+them. JavaScript: other files (`export * from`, `import`), `export =`, `declare module`, namespaces, properties and static methods, interfaces
+that extend others, types that TypeScript computes, objects as JSON.

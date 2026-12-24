@@ -14,6 +14,8 @@ use super::tree::{Access, Func, Header};
 /// A function with all that is known about it.
 pub(super) struct Known<'h> {
     pub func: &'h Func<'h>,
+    /// The parts of its name: `sqlite3`, `column`, `text`.
+    pub words: Vec<String>,
     pub said: Rc<Said>,
     /// Whether the comment is that of a function before, which already shows it.
     pub is_shared: bool,
@@ -105,6 +107,7 @@ pub(super) fn all<'h>(
                 .any(|word| word.contains("DEPRECATED"));
         out.push(Known {
             func,
+            words: super::decide::parts(func.name),
             letters: letters(&said.text, func.name, names.len()),
             said,
             is_shared,
@@ -984,6 +987,7 @@ mod tests {
         };
         let known = Known {
             func,
+            words: crate::c::decide::parts(func.name),
             is_shared: false,
             is_deprecated: false,
             names: func

@@ -87,6 +87,8 @@ pub(super) struct Decide<'h> {
     /// Pointers to structs whose fields are known, and names for `void *`, that are handles: the library gives them and
     /// takes them.
     made: HashSet<Key<'h>>,
+    /// The functions that take or give a handle.
+    touching: HashMap<Key<'h>, Vec<&'h Known<'h>>>,
     handles: BTreeMap<Key<'h>, Used<'h>>,
     /// Handles in the order of their first use.
     order: Vec<Key<'h>>,
@@ -112,12 +114,14 @@ impl<'h> Decide<'h> {
             naming: Naming::default(),
             funcs: HashMap::new(),
             made: HashSet::new(),
+            touching: HashMap::new(),
             handles: BTreeMap::new(),
             order: Vec::new(),
             structs: BTreeMap::new(),
             with_long: Vec::new(),
         };
         decide.find_made();
+        decide.touching = decide.find_touching();
         decide.naming = decide.usual_names();
         decide
     }
@@ -479,7 +483,7 @@ fn prefix(known: &[Known<'_>]) -> String {
 }
 
 /// Parts of a name in lower case: `sdl`, `create`, `window` for `SDL_CreateWindow`.
-fn parts(name: &str) -> Vec<String> {
+pub(super) fn parts(name: &str) -> Vec<String> {
     let name = names::snake(name);
     name.split('_')
         .filter(|part| !part.is_empty())

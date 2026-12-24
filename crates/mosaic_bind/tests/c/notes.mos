@@ -11,6 +11,9 @@ export extern c "./notes.h" link "notes" {
   // one, and can give the same again. With `close:`, it would be freed twice.
   type NotesList = "notes_list*"
 
+  /// One type with two names, each with a function that ends it.
+  type NotesMark = "notes_mark*" close: notes_mark_free
+
   /// A text that the library has made. `notes_text` reads it.
   type NotesText = "char*" close: notes_free
 
@@ -154,6 +157,8 @@ export extern c "./notes.h" link "notes" {
   func notes_visit_all(book: NotesBook, visitor: NotesVisitor?, user: NotesPointer?, flags: int) -> int
 
   func notes_find(book: NotesBook, word: string, language: string? = none) -> int
+  func notes_mark_new() -> NotesMark?
+  func notes_mark_free(it: NotesMark)
 
   // The place of a length isn't the length.
 
@@ -168,12 +173,13 @@ export extern c "string.h" {
 }
 
 // Left out:
+// - ends a handle that Mosaic closes by itself: `notes_book_destroy_v2`, `notes_tag_free`,
+//   `notes_mark_clear_free`
 // - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`, `notes_fill`
 // - tells how the library was built: `HAVE_NOTES_H`, `SIZEOF_NOTES`
 // - is a macro that takes arguments: `notes_each`, `notes_find_any`
 // - takes a pointer to a value that it reads and changes: `notes_count`, `notes_lock`
 // - is a part of a text for `printf`: `NOTES_PRIu64`
-// - ends a handle that Mosaic closes by itself: `notes_book_destroy_v2`
 // - gives a handle that may belong to somebody else, and would be closed twice: `notes_page_from_number`
 // - takes a text that has to come from the library itself: `notes_title_print`
 // - takes a pointer with a size and a number, as `fwrite` does: `notes_fwrite`

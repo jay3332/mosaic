@@ -154,6 +154,13 @@ void notes_print(notes_book *book);
 /** Only on Windows. */
 void notes_registry(notes_book *book);
 
+/* One type with two names, each with a function that ends it. */
+typedef struct notes_mark notes_mark, notes_tag;
+notes_mark *notes_mark_new(void);
+void notes_tag_free(notes_tag *it);
+void notes_mark_free(notes_mark *it);
+void notes_mark_clear_free(notes_mark *it);
+
 /* The place of a length isn't the length. */
 unsigned char *notes_decode(const char *text, size_t *out_len);
 int notes_first(const unsigned char *text, int *len);
