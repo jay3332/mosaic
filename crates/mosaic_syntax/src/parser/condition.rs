@@ -38,6 +38,14 @@ impl Parser<'_> {
 
     fn condition_part(&mut self, after: &str) -> ConditionPart {
         if self.at(T::Let) || self.at(T::Var) {
+            if self.at(T::Var) {
+                let span = self.tok.span;
+                let error =
+                    Diagnostic::error("syntax.keyword", span, "a condition gives names with `let`")
+                        .note("To change the value, put it into a `var` in the body.")
+                        .fix(FixStatus::Likely, "write `let`", span, "let");
+                self.report(error);
+            }
             self.bump();
             let pattern = if self.starts_pattern() {
                 self.pattern()

@@ -1713,6 +1713,24 @@ func f() { match x { case .circle(let r) => g(r) } }
 ---
 func f() { match x { case .circle(r) => g(r) } }
 
+=== var in a condition
+func f() { if var .ok(r) = answer { g(r) } }
+---
+1:15 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { if let .ok(r) = answer { g(r) } }
+
+=== var in the condition of a loop
+func f() { while a, var next = queue.pop() { g(next) } }
+---
+1:21 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { while a, let next = queue.pop() { g(next) } }
+
 === unit type
 func f() -> () {}
 ---
