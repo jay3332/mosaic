@@ -1,6 +1,7 @@
 //! A view in one state: the values that its properties have there, and their text.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_abi::PropId;
@@ -52,6 +53,7 @@ pub(crate) struct Reader<'p> {
     pub themes: Themes<'p>,
     pub address: Rc<dyn Fn(&str) -> String + 'p>,
     holes: RefCell<Vec<Hole>>,
+    numbers: RefCell<HashMap<Hole, usize>>,
 }
 
 impl<'p> Reader<'p> {
@@ -60,6 +62,7 @@ impl<'p> Reader<'p> {
             themes,
             address,
             holes: RefCell::default(),
+            numbers: RefCell::default(),
         }
     }
 
@@ -68,9 +71,10 @@ impl<'p> Reader<'p> {
     }
 
     pub fn mark(&self, hole: Hole) -> String {
-        let mut holes = self.holes.borrow_mut();
-        let number = holes.iter().position(|h| *h == hole).unwrap_or_else(|| {
-            holes.push(hole);
+        let mut numbers = self.numbers.borrow_mut();
+        let number = *numbers.entry(hole).or_insert_with_key(|hole| {
+            let mut holes = self.holes.borrow_mut();
+            holes.push(hole.clone());
             holes.len() - 1
         });
         format!("{OPEN}{number}{CLOSE}")
@@ -212,6 +216,11 @@ impl<'a, 'p> State<'a, 'p> {
     /// Whether a number is above 0.
     pub fn is_positive(&self, prop: PropId) -> bool {
         self.test(prop) == Some(Test::Positive)
+    }
+
+    /// Whether a view is across more than one column.
+    pub fn is_wide(&self) -> bool {
+        self.test(PropId::ColumnSpan) == Some(Test::Many)
     }
 
     fn measure(&self, val: &Val, part: Part, format: Format) -> Length {

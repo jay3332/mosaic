@@ -10,7 +10,7 @@ use mosaic_ir::{CompId, Expr, ExprKind};
 use super::cascade::Cascade;
 use super::layout::frame;
 use super::look::{Setting, moved, would_move};
-use super::motion::Transition;
+use super::motion::{Normal, Opacity, Transition};
 use super::names::Names;
 use super::print::{self, Writer};
 use super::rules::{self, Classes, Used};
@@ -20,7 +20,7 @@ use super::slot::{Format, Part, Reading};
 use super::state::{Hole, Reader, State, Val};
 use super::symbol::{Owner, Symbol, Symbols};
 use super::theme::{Place, named_token};
-use super::value::{bare, parts, tabular, tracking};
+use super::value::{bare, float, parts, tabular, tracking};
 use super::view::{Block, Blocks, ViewId};
 use super::web::{AsksItself, Web};
 use super::when::{Fact, What};
@@ -34,6 +34,8 @@ const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
+/// It also reaches under the border.
+const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
 /// Everything about the views, before names are known.
 pub(super) fn finish(css: &Css<'_>) -> Sheet {
@@ -95,10 +97,9 @@ fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'
     Web::new(&css.read, &css.views, &css.children, &css.window, &css.roots, blocks.collect())
 }
 
-/// The motion of the theme for `enter` or `exit`, if it is the same in all themes.
+/// The motion of the theme for `enter` or `exit`. If themes have different ones, it is that of the first.
 fn usual_motion<'c>(css: &'c Css<'_>, name: &str) -> Option<&'c Expr> {
     let token = named_token(css.program, name)?;
-    css.read.themes.constant(token)?;
     css.read.themes.value(css.read.themes.modes.first()?, token)
 }
 
@@ -157,6 +158,52 @@ fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> {
     out
 }
 
+/// What the views of one element look like in every state, as far as `enter` and `exit` add to it.
+fn normal(web: &Web<'_, '_>, group: &[ViewId]) -> Normal {
+    let always = |prop: PropId, usual: f64| {
+        let mut own = None;
+        for block in group.iter().flat_map(|view| &web.blocks[view.index()]) {
+            for (_, value) in block.values.iter().filter(|(p, _)| *p == prop) {
+                let Some(Val::Const(constant)) = value else {
+                    return None;
+                };
+                let value = float(constant.expr());
+                let is_first = own.is_none() && block.is_always();
+                if !value.is_finite() || !is_first && own != Some(value) {
+                    return None;
+                }
+                own = Some(value);
+            }
+        }
+        Some(own.unwrap_or(usual))
+    };
+    let opacity = always(PropId::Opacity, 1.0).map(|v| v.clamp(0.0, 1.0));
+    Normal {
+        opacity: opacity.map_or(Opacity::Varies, Opacity::Always),
+        scale: always(PropId::Scale, 1.0).unwrap_or(1.0),
+        rotate: always(PropId::Rotate, 0.0).unwrap_or(0.0),
+    }
+}
+
+/// Whether `enter` or `exit` of these views need the opacity that they have by themselves as a custom property.
+fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
+    let entries = group.iter().flat_map(|view| {
+        let style = &css.views[*view].own.style;
+        style.rules.iter().flat_map(|rule| &rule.values).chain(&style.base)
+    });
+    let mut played = entries.filter(|(prop, _)| matches!(prop, PropId::Enter | PropId::Exit));
+    played.any(|(_, value)| {
+        let constant = match value {
+            // The runtime makes the look for this one.
+            StyleValue::Slot(_) => return true,
+            StyleValue::Const(constant) => Some(constant.clone()),
+            StyleValue::Token(id) => css.read.themes.constant(*id),
+        };
+        let transition = constant.and_then(|constant| Transition::new(constant.expr(), None));
+        own == Opacity::Varies && transition.is_some_and(|transition| transition.asks_opacity())
+    })
+}
+
 /// What views look like because of others, or of the whole program.
 fn settings(
     css: &Css<'_>,
@@ -187,19 +234,29 @@ fn settings(
             let names = names.iter().map(|comp| css.read.mark(Hole::Container(comp.0)));
             names.collect::<Vec<_>>().join(" ")
         });
+        let normal = normal(web, group);
+        let says_opacity = asks_opacity(css, group, normal.opacity);
         let is_left = group.iter().any(|view| css.views[*view].meaning.has_leaving);
         let setting = Setting {
             can_mirror: css.options.can_mirror,
             has_tracking,
             has_figures,
             has_helper,
+            has_edges: has_helper
+                && super::look::EDGES.iter().any(|edge| group.iter().any(|view| has(*view, *edge))),
             isolates,
             container,
             moves: moves(css, web, node),
             is_pressed: group.iter().any(|view| css.views[*view].meaning.is_pressed),
             is_left,
+            normal,
+            says_opacity,
         };
         out.insert(node, setting);
+    }
+    // These are inherited, so all have to say them or none.
+    if out.values().any(|setting| setting.has_edges) {
+        out.values_mut().for_each(|setting| setting.has_edges = setting.has_helper);
     }
     out
 }
@@ -316,14 +373,11 @@ impl Page<'_, '_, '_> {
         let used = self.used();
         let needed = used.classes().with(Classes::L);
         let needed = self.symbols.asked().into_iter().fold(needed, Classes::with);
-        let text = self.text(&used, &defaults, &names);
-        let views = early.raw.into_iter().enumerate().map(|(i, early)| {
-            self.view(ViewId(i as u32), early, needed, &names)
-        });
-        Sheet {
-            text,
-            views: views.collect(),
-        }
+        let views = early.raw.into_iter().enumerate();
+        let views: IndexVec<ViewId, ViewCss> =
+            views.map(|(i, early)| self.view(ViewId(i as u32), early, needed, &names)).collect();
+        let text = self.text(&used, &defaults, &names, views.iter().any(asks_direction));
+        Sheet { text, views }
     }
 
     fn marked(&self, text: &str) -> String {
@@ -505,20 +559,24 @@ impl Page<'_, '_, '_> {
         let is_enter = prop == PropId::Enter;
         let usual = usual_motion(self.css, if is_enter { "motion.enter" } else { "motion.exit" });
         let transition = Transition::new(constant.expr(), usual)?;
+        let normal = &self.settings[&self.web.node(view)].normal;
         (!is_enter || !transition.is_animation()).then(|| Played::Script {
-            text: transition.script(self.css.options.can_mirror),
+            text: transition.script(normal, self.css.options.can_mirror),
             with_parent: transition.with_parent,
         })
     }
 
-    fn text(&self, used: &Used, defaults: &Defaults, names: &Names) -> String {
+    /// `asks_direction` says that something the program sets depends on the direction of text.
+    fn text(&self, used: &Used, defaults: &Defaults, names: &Names, asks_direction: bool) -> String {
         let is_readable = self.css.options.is_readable;
         let mut views = Writer::new(is_readable);
         self.write_views(&mut views, names);
         let views = views.finish();
         let frames = self.keyframes(names);
         // What the rules turned out to use.
-        let has = |name: &str| views.contains(name) || frames.contains(name);
+        let has = |name: &str| {
+            views.contains(name) || frames.contains(name) || name == DIRECTION && asks_direction
+        };
 
         let mut out = Writer::new(is_readable);
         out.inside(&["@layer".into()]);
@@ -582,6 +640,7 @@ impl Page<'_, '_, '_> {
         more(SVG, has_kind(NodeKind::Icon));
         more(EMPTY, has("e"));
         more(GRADIENT, self.settings.values().any(|setting| setting.has_helper));
+        more(EDGES, self.settings.values().any(|setting| setting.has_edges));
         out
     }
 
@@ -590,6 +649,9 @@ impl Page<'_, '_, '_> {
             let above = self.css.views.iter_enumerated().filter(|(_, view)| view.base.is_some());
             above.map(|(id, _)| self.entries.of[&id]).collect()
         };
+        // Queries, selectors and declarations.
+        let mut rules: Vec<(Vec<String>, Vec<String>, Vec<(String, String)>)> = Vec::new();
+        let mut first_of: HashMap<Vec<(String, String)>, usize> = HashMap::new();
         for &id in &self.entries.order {
             let entry = &self.entries.all[id];
             for (i, part) in entry.parts.iter().enumerate() {
@@ -621,10 +683,21 @@ impl Page<'_, '_, '_> {
                     }
                 }
                 for (queries, selectors) in groups {
-                    out.inside(&queries);
-                    out.rule(&selectors.join(","), &decls);
+                    // Nothing before the first rule of a node is about it, so it can stand together with others that say the same.
+                    if style.is_first && !decls.is_empty() {
+                        if let Some(first) = first_of.get(&decls) {
+                            rules[*first].1.extend(selectors);
+                            continue;
+                        }
+                        first_of.insert(decls.clone(), rules.len());
+                    }
+                    rules.push((queries, selectors, decls.clone()));
                 }
             }
+        }
+        for (queries, selectors, decls) in rules {
+            out.inside(&queries);
+            out.rule(&selectors.join(","), &decls);
         }
     }
 
@@ -658,8 +731,7 @@ impl Page<'_, '_, '_> {
             let others = names.others();
             let all = others.iter().filter_map(|(name, number)| match self.symbols.get(*number) {
                 Symbol::Token(texts, _) => {
-                    let text = texts[mode].clone().unwrap_or_else(|| "initial".into());
-                    Some((format!("--{name}"), text))
+                    Some((format!("--{name}"), texts[mode].clone()))
                 }
                 _ => None,
             });
@@ -711,7 +783,7 @@ impl Page<'_, '_, '_> {
             }
         }
         out.rule("body", &named(&defaults.body));
-        if self.css.options.can_mirror && has("var(--dir,1)") {
+        if self.css.options.can_mirror && has(DIRECTION) {
             out.rule("[dir=rtl]", &[("--dir".into(), "-1".into())]);
             out.rule("[dir=rtl] [dir=ltr]", &[("--dir".into(), "1".into())]);
         }
@@ -756,6 +828,27 @@ impl Page<'_, '_, '_> {
                 || group.iter().any(|view| collapses(*view))
         })
     }
+}
+
+/// What a value has in it that is another one where text goes from right to left.
+const DIRECTION: &str = "var(--dir,1)";
+
+/// Whether something that the program sets or plays for a view has [`DIRECTION`] in it.
+fn asks_direction(view: &ViewCss) -> bool {
+    let is_played = [&view.enter, &view.exit].into_iter().flatten().any(|played| match played {
+        Played::Script { text, .. } => text.contains(DIRECTION),
+        // The runtime writes it.
+        Played::Slot(_) => true,
+    });
+    is_played
+        || view.values.iter().any(|value| {
+            let is_written = |leaf: &Leaf| matches!(leaf, Leaf::Text(text) if text.contains(DIRECTION));
+            let words = match &value.reading.format {
+                Format::Word(words) => *words,
+                _ => &[],
+            };
+            value.leaves.iter().any(is_written) || words.iter().any(|word| word.contains(DIRECTION))
+        })
 }
 
 /// A space in front of a query that begins with a word.

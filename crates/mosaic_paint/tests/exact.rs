@@ -128,7 +128,11 @@ impl Random {
     }
 
     fn color(&mut self) -> Color {
-        let a = if self.below(2) == 0 { 255 } else { self.next() as u8 };
+        let a = if self.below(2) == 0 {
+            255
+        } else {
+            self.next() as u8
+        };
         Color::rgba(self.next() as u8, self.next() as u8, self.next() as u8, a)
     }
 }
@@ -173,7 +177,9 @@ impl Differences {
         for y in y.saturating_sub(3)..y + 4 {
             for x in x.saturating_sub(3)..(x + 4).min(W) {
                 let i = y * W + x;
-                if let (Some(is), Some(low), Some(high)) = (is.get(i), ranges[0].get(i), ranges[1].get(i)) {
+                if let (Some(is), Some(low), Some(high)) =
+                    (is.get(i), ranges[0].get(i), ranges[1].get(i))
+                {
                     out += &format!("{is:5} /{:6.1} -{:6.1}", low * 255.0, high * 255.0);
                 }
             }
@@ -524,7 +530,11 @@ fn shadows_as_pictures() {
     for _ in 0..count(150) {
         let shape = random.rrect();
         let turned = Affine::rotate(random.range(-180.0, 180.0)).around(CENTER);
-        let m = if shape.fits() { turned } else { random.one_of(&[turned, Affine::IDENTITY]) };
+        let m = if shape.fits() {
+            turned
+        } else {
+            random.one_of(&[turned, Affine::IDENTITY])
+        };
         let sigma = random.range(0.6, 5.9);
         let shadow = Shadow {
             offset: Point::new(random.number(-9.0, 9.0), random.number(-9.0, 9.0)),
@@ -609,7 +619,12 @@ fn clips_in_clips() {
 /// All four channels of a picture, one after the other.
 fn channels(pixmap: &Pixmap) -> Vec<f64> {
     (0..4)
-        .flat_map(|c| pixmap.pixels().iter().map(move |p| f64::from(p.to_le_bytes()[c])))
+        .flat_map(|c| {
+            pixmap
+                .pixels()
+                .iter()
+                .map(move |p| f64::from(p.to_le_bytes()[c]))
+        })
         .collect()
 }
 
@@ -678,7 +693,8 @@ fn gradients() {
         };
         let color = |stop: &Stop, c: usize| {
             let alpha = f64::from(stop.color.a) / 255.0;
-            let [r, g, b] = [stop.color.r, stop.color.g, stop.color.b].map(|v| f64::from(v) / 255.0);
+            let [r, g, b] =
+                [stop.color.r, stop.color.g, stop.color.b].map(|v| f64::from(v) / 255.0);
             [r, g, b, 1.0][c] * alpha
         };
         let positions: Vec<f64> = centers(&m).into_iter().map(position).collect();
@@ -690,14 +706,16 @@ fn gradients() {
                 near_jump[i] |= matches!(shape, GradientShape::Conic { .. })
                     && !(1e-5..1.0 - 1e-5).contains(&t);
                 let after = stops.partition_point(|s| f64::from(s.at) <= t);
-                right.push(match (after.checked_sub(1).map(|i| &stops[i]), stops.get(after)) {
-                    (Some(a), Some(b)) => {
-                        let part = (t - f64::from(a.at)) / (f64::from(b.at) - f64::from(a.at));
-                        color(a, c) + (color(b, c) - color(a, c)) * part
-                    }
-                    (Some(a), None) => color(a, c),
-                    (None, b) => b.map_or(0.0, |b| color(b, c)),
-                });
+                right.push(
+                    match (after.checked_sub(1).map(|i| &stops[i]), stops.get(after)) {
+                        (Some(a), Some(b)) => {
+                            let part = (t - f64::from(a.at)) / (f64::from(b.at) - f64::from(a.at));
+                            color(a, c) + (color(b, c) - color(a, c)) * part
+                        }
+                        (Some(a), None) => color(a, c),
+                        (None, b) => b.map_or(0.0, |b| color(b, c)),
+                    },
+                );
             }
         }
         let gradient = Gradient { shape, stops };
@@ -890,7 +908,9 @@ fn far_outlines() {
             p.transform(&m);
             p.border(&shape, &Border::solid(width), &Color::WHITE.into());
         });
-        all.add(&is, &ring, || format!("border {width} {} {shape:?}", what()));
+        all.add(&is, &ring, || {
+            format!("border {width} {} {shape:?}", what())
+        });
 
         // Without a transform that turns it: a line through one point, with ends very far from it.
         let (sin, cos) = degrees.to_radians().sin_cos();
@@ -956,7 +976,10 @@ fn far_circles() {
             let mut out: Outline = (-200..=200)
                 .map(|x| {
                     let x = f64::from(x) * 0.5;
-                    [x, x * x / (radius + (radius * radius - x * x).sqrt()) + down]
+                    [
+                        x,
+                        x * x / (radius + (radius * radius - x * x).sqrt()) + down,
+                    ]
                 })
                 .collect();
             out.extend([[100.0, 1000.0], [-100.0, 1000.0]]);

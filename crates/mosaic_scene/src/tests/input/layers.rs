@@ -4,7 +4,7 @@ use mosaic_abi::{Anchor, EventId, Interaction, PropId};
 
 use super::super::{Spec, block, column, row, view};
 use super::{POINTER, Stage, hears, yes};
-use crate::{NamedKey, NodeId, Value};
+use crate::{AssistAction, Input, NamedKey, NodeId, Value};
 use mosaic_abi::NodeKind;
 
 const RED: u32 = 0xff00_00ff;
@@ -179,6 +179,26 @@ fn nothing_gets_out_of_a_layer() {
             "d click",
         ]
     );
+}
+
+/// Assistive technology may answer when a dialog has opened meanwhile.
+#[test]
+fn nothing_behind_a_dialog_is_pressed() {
+    let mut stage = stage();
+    let press = Input::Assist {
+        node: stage.node("c").to_u64(),
+        action: AssistAction::Press,
+    };
+    stage.input(press.clone());
+    assert_eq!(stage.log(), ["c click"]);
+    let dialog = stage.put(dialog().with([stop()]));
+    stage.check();
+    stage.input(press.clone());
+    assert_eq!(stage.log(), NOTHING);
+    stage.scene.remove(dialog);
+    stage.check();
+    stage.input(press);
+    assert_eq!(stage.log(), ["c click"]);
 }
 
 /// The names of the layers that a press closes, and what else happens.

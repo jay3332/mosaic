@@ -67,6 +67,8 @@ pub struct Fx {
     pub sees: bool,
     /// Changes such things.
     pub changes: bool,
+    /// Leaves out a check, because one that comes before has shown that it can't fail. What can stop before it has to do so first.
+    pub relies: bool,
     /// Locals that it reads: one bit for each, and the same bit for every 64th.
     pub reads: u64,
     /// Locals that it changes.
@@ -75,7 +77,10 @@ pub struct Fx {
 
 impl Fx {
     /// Nothing to think about.
-    pub const NONE: Self = Self { stops: Stops::No, acts: false, sees: false, changes: false, reads: 0, writes: 0 };
+    pub const NONE: Self = Self { stops: Stops::No, acts: false, sees: false, changes: false, relies: false, reads: 0, writes: 0 };
+
+    /// Is only right after the checks before it.
+    pub const RELIES: Self = Self { relies: true, ..Self::NONE };
 
     /// Can stop with this code.
     pub const fn stop(code: &'static str, line: u32) -> Self {
@@ -94,6 +99,7 @@ impl Fx {
             acts: self.acts || other.acts,
             sees: self.sees || other.sees,
             changes: self.changes || other.changes,
+            relies: self.relies || other.relies,
             reads: self.reads | other.reads,
             writes: self.writes | other.writes,
         }
@@ -111,7 +117,7 @@ impl Fx {
         let differently = stops(self) && stops(later) && self.stops.and(later.stops) == Stops::Any;
         differently
             || (happens(self) && (stops(later) || happens(later)))
-            || (stops(self) && happens(later))
+            || (stops(self) && (happens(later) || later.relies))
             || self.moves(later)
             || later.moves(self)
             || self.writes & later.writes != 0
@@ -185,12 +191,51 @@ impl Val {
     }
     /// `x.name` or `x->name`: a part of this one.
     pub fn member(&self, name: &str) -> String {
-        member(&self.text, name)
+        if self.prec < prec::ONE && !self.text.starts_with('*') { format!("({}).{name}", self.text) } else { member(&self.text, name) }
     }
     /// Whether nothing that happens can change what it gives.
     pub fn is_fixed(&self) -> bool {
-        self.fx == Fx::NONE
+        self.fx.and(Fx::RELIES) == Fx::RELIES
     }
+    /// Whether it is fixed and also needs no memory that others own, so that it can be evaluated after these are gone. It costs nothing to
+    /// evaluate it several times: there are no calls in it.
+    pub fn is_apart(&self) -> bool {
+        self.is_fixed() && !self.reads_memory()
+    }
+    /// Whether evaluating it calls something or follows a pointer.
+    pub fn reads_memory(&self) -> bool {
+        reads_memory(&self.text)
+    }
+}
+
+/// Whether a text calls something, or follows a pointer. Casts and multiplications don't.
+fn reads_memory(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let is_name = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    (0..bytes.len()).any(|i| match bytes[i] {
+        b'[' => true,
+        b'-' => bytes.get(i + 1) == Some(&b'>'),
+        b'*' => bytes.get(i + 1).is_some_and(|b| is_name(*b) || *b == b'('),
+        b'(' if i > 0 && is_name(bytes[i - 1]) => {
+            let start = text[..i].rfind(|c: char| !c.is_ascii_alphanumeric() && c != '_').map_or(0, |at| at + 1);
+            !matches!(&text[start..i], "MOS_STR" | "MOS_AT" | "INT64_C" | "UINT64_C" | "return")
+        }
+        _ => false,
+    })
+}
+
+/// A text as an argument of a macro, where only parentheses keep a comma from starting the next argument.
+pub fn in_macro(text: &str) -> std::borrow::Cow<'_, str> {
+    let mut depth = 0u32;
+    let is_split = text.bytes().any(|b| {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        b == b',' && depth == 0
+    });
+    if is_split { format!("({text})").into() } else { text.into() }
 }
 
 /// `x.name`, and `x->name` when the place is `*x`.
@@ -204,4 +249,25 @@ pub fn member(place: &str, name: &str) -> String {
 /// A number with one bit for a local.
 pub fn bit(local: mosaic_ir::LocalId) -> u64 {
     1 << (local.0 % 64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{in_macro, reads_memory};
+
+    #[test]
+    fn commas_stay_in_arguments() {
+        assert_eq!(in_macro("(T){1, 2}.a"), "((T){1, 2}.a)");
+        assert_eq!(in_macro("f(x, y) + 1"), "f(x, y) + 1");
+    }
+
+    #[test]
+    fn what_reads_memory_is_known() {
+        for text in ["x", "-1", "(int32_t)x", "a * b", "(Row){.name = MOS_STR(s_a), .n = t1.value}", "x == INT32_MIN"] {
+            assert!(!reads_memory(text), "{text}");
+        }
+        for text in ["x->n", "*x", "f(x)", "MOS_FORMAT(MOS_S(t1))", "x[1]", "a + (*x)", "-*(x)"] {
+            assert!(reads_memory(text), "{text}");
+        }
+    }
 }

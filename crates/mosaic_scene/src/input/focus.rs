@@ -212,7 +212,7 @@ impl Scene {
     }
 
     /// Whether keys can get to a view, by where it is.
-    fn is_reachable(&self, ix: u32, modal: Option<usize>) -> bool {
+    pub(super) fn is_reachable(&self, ix: u32, modal: Option<usize>) -> bool {
         if self.is_off(ix) || !self.around(ix).all(|at| self.lets_focus_in(at)) {
             return false;
         }

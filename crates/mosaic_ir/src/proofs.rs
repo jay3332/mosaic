@@ -30,6 +30,10 @@
 //!
 //! A proof may use a check that comes before it: after `xs[i]`, a second `xs[i]` needs no check, because the program would have stopped at
 //! the first. So a backend that leaves out checks has to keep all others, and in their order. That is what the language wants anyway.
+//!
+//! It may also use that only this program writes to its fields and cells. When state is kept while the program is exchanged for another
+//! one, as in hot reload, or comes from outside in some other way, the proofs about the new program don't hold for it. Then ask nothing.
+//! Properties of exported components, results of foreign functions and decoded values are known to come from outside.
 
 mod arith;
 mod calls;
@@ -37,6 +41,7 @@ mod cond;
 mod eval;
 mod facts;
 mod join;
+mod known;
 mod record;
 mod scan;
 mod steps;
@@ -100,6 +105,8 @@ impl<'p> Proofs<'p> {
     /// a function of the library that checks something, such as `list.at` (`xs[i]`), `list.remove`, `float.fixed`.
     /// What its operands do is another question, and so is what the code of a cell does when it is read here. False for calls of
     /// everything else that can stop. True for operations that never stop, and for code that [never runs](Self::runs).
+    /// For `/` and `%`, this includes that the divisor isn't 0, which its [range](Self::range) can't always say. The least number of a type
+    /// `% -1` is 0 in the language and doesn't stop.
     pub fn is_safe(&self, e: &Expr) -> bool {
         let is_integer = |e: &Expr| self.of_type(e.ty).is_some();
         let is_checked = match &e.kind {
@@ -145,6 +152,7 @@ impl<'p> Proofs<'p> {
     pub fn is_update_safe(&self, s: &Stmt) -> bool {
         let found = self.record.of_step(s);
         found.is_some_and(|f| f.check == Check::Safe)
+            || matches!(&s.kind, StmtKind::AssignOp(_, _, value) if !self.runs(value))
     }
 
     /// Bounds of the value of an expression whose type is an integer, a refinement of one, or [`Dim::Bytes`]. `None` for other types.

@@ -52,6 +52,16 @@ pub fn number(x: f64, pretty: bool) -> Cow<'static, str> {
     format!("{minus}{}", best.unwrap_or(digits)).into()
 }
 
+/// A text in quotes that is the name of a property, which can't be a template.
+pub fn key(text: &str, pretty: bool) -> String {
+    let [quote, other] = if pretty { ['\'', '"'] } else { ['"', '\''] };
+    let quote = if text.contains(quote) { other } else { quote };
+    let mut out = String::from(quote);
+    escape(text, quote, &mut out);
+    out.push(quote);
+    out
+}
+
 /// A text in quotes.
 pub fn string(text: &str, pretty: bool) -> String {
     let count = |quote: char| text.matches(quote).count();

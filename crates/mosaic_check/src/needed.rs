@@ -1,0 +1,283 @@
+//! Which files matter when an editor looks at a few of them: see [`crate::Look::files`].
+
+use std::collections::HashMap;
+
+use mosaic_base::{FileId, Span, Symbol};
+use mosaic_syntax::ast::{
+    Const, Func, FuncBody, Import, Item, ItemKind, Member, MemberKind, Module, Param, ThemeEntry,
+    TypeKind, TypeMember,
+};
+
+use crate::hash::{Map, Set};
+use crate::project::{FileIx, PackageId, Project};
+
+/// The files that a few files need: the library, what they import, and what the declarations in there mention. Also themes,
+/// whose tokens are known everywhere, and what extends a type that is among all that.
+pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
+    let mut finder = Finder {
+        project,
+        paths: HashMap::new(),
+        found: Set::default(),
+        open: Vec::new(),
+    };
+    // Themes and what extends the library. Others wait until the type is known to be needed.
+    let mut extending = Vec::new();
+    for file in project.files() {
+        let entry = &project.files[FileIx(file.0)];
+        let path = entry.path.strip_suffix(".mos").unwrap_or(&entry.path);
+        finder.paths.insert((entry.package, path), file);
+        if project.is_std(file) {
+            finder.found.insert(file);
+            continue;
+        }
+        for item in &project.parsed(file).module.items {
+            match &item.kind {
+                ItemKind::Theme(_) => finder.add(file),
+                ItemKind::Extend(_) => extending.push((file, item)),
+                _ => {}
+            }
+        }
+    }
+    for file in of {
+        finder.add(*file);
+        // All of its code is checked, so all that it imports matters.
+        let module = &project.parsed(*file).module;
+        for import in imports(module) {
+            finder.import(*file, import);
+        }
+    }
+    let mut waiting: Vec<(FileId, Option<FileId>)> = Vec::new();
+    for (file, item) in extending {
+        match finder.extended(file, item) {
+            Extended::Here => {}
+            Extended::Of(other) => waiting.push((file, Some(other))),
+            Extended::Library => waiting.push((file, None)),
+        }
+    }
+    loop {
+        while let Some(file) = finder.open.pop() {
+            finder.follow(file);
+        }
+        waiting.retain(|(file, of)| {
+            let is_needed = of.is_none_or(|of| finder.found.contains(&of));
+            if is_needed {
+                finder.add(*file);
+            }
+            !is_needed
+        });
+        if finder.open.is_empty() {
+            return finder.found;
+        }
+    }
+}
+
+/// Where the type of an `extend` is declared.
+enum Extended {
+    /// In the same module, so the block matters only if the module does.
+    Here,
+    Of(FileId),
+    Library,
+}
+
+struct Finder<'a> {
+    project: &'a Project,
+    paths: HashMap<(PackageId, &'a str), FileId>,
+    found: Set<FileId>,
+    /// Those whose declarations haven't been followed.
+    open: Vec<FileId>,
+}
+
+impl Finder<'_> {
+    fn add(&mut self, file: FileId) {
+        if self.found.insert(file) {
+            self.open.push(file);
+        }
+    }
+
+    fn import(&mut self, from: FileId, import: &Import) {
+        if let Some(file) = self.target(from, import) {
+            self.add(file);
+        }
+    }
+
+    /// The file that an import is about, as in [`crate::collect`].
+    fn target(&self, from: FileId, import: &Import) -> Option<FileId> {
+        let package = self.project.files[FileIx(from.0)].package;
+        let path: Vec<&str> = import.path.iter().map(|p| p.name.as_str()).collect();
+        let find = |package, path: &[&str]| self.paths.get(&(package, &*path.join("/"))).copied();
+        find(package, &path).or_else(|| {
+            let dependencies = &self.project.packages[package].dependencies;
+            let first = path.first()?;
+            let (_, on) = dependencies.iter().find(|(name, _)| name == first)?;
+            find(*on, if path.len() == 1 { &path } else { &path[1..] })
+        })
+    }
+
+    fn extended(&self, file: FileId, item: &Item) -> Extended {
+        let ItemKind::Extend(extend) = &item.kind else {
+            return Extended::Here;
+        };
+        let TypeKind::Named(path, _) = &extend.ty.kind else {
+            return Extended::Library;
+        };
+        let Some(first) = path.parts.first() else {
+            return Extended::Here;
+        };
+        let module = &self.project.parsed(file).module;
+        for import in imports(module) {
+            if binds(import, |name| name == first.name)
+                && let Some(target) = self.target(file, import)
+            {
+                return Extended::Of(target);
+            }
+        }
+        let mut items = module.items.iter();
+        match items.any(|item| declares(item) == Some(first.name)) {
+            true => Extended::Here,
+            false => Extended::Library,
+        }
+    }
+
+    /// Adds what the declarations of a file mention, without the code in them.
+    fn follow(&mut self, file: FileId) {
+        let parsed = self.project.parsed(file);
+        if imports(&parsed.module).next().is_none() {
+            return;
+        }
+        let mut code = Vec::new();
+        for item in &parsed.module.items {
+            code_of(item, &mut code);
+        }
+        let text = &self.project.sources.file(file).text;
+        let mut names: Map<&str, ()> = Map::default();
+        let mut code = code.into_iter().peekable();
+        for token in &parsed.tokens {
+            while code.next_if(|c| c.end <= token.span.start).is_some() {}
+            let is_code = code.peek().is_some_and(|c| c.start <= token.span.start);
+            if !is_code && token.kind.is_word() {
+                let word = &text[token.span.start as usize..token.span.end as usize];
+                names.insert(word, ());
+            }
+        }
+        for import in imports(&parsed.module) {
+            if binds(import, |name| names.contains_key(name.as_str())) {
+                self.import(file, import);
+            }
+        }
+    }
+}
+
+fn imports(module: &Module) -> impl Iterator<Item = &Import> {
+    module.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Import(import) => Some(import),
+        _ => None,
+    })
+}
+
+/// Whether an import gives a module one of these names.
+fn binds(import: &Import, is_wanted: impl Fn(Symbol) -> bool) -> bool {
+    match &import.names {
+        Some(names) => names
+            .iter()
+            .any(|one| is_wanted(one.alias.unwrap_or(one.name).name)),
+        None => import.path.last().is_some_and(|last| is_wanted(last.name)),
+    }
+}
+
+/// The name of a type that an item declares.
+fn declares(item: &Item) -> Option<Symbol> {
+    Some(match &item.kind {
+        ItemKind::Struct(of) => of.name.name,
+        ItemKind::Enum(of) => of.name.name,
+        ItemKind::Alias(of) => of.name.name,
+        ItemKind::Trait(of) => of.name.name,
+        ItemKind::IntrinsicType(name, _) => name.name,
+        _ => return None,
+    })
+}
+
+/// Collects the parts of an item that say nothing about how others see it, in order.
+fn code_of(item: &Item, out: &mut Vec<Span>) {
+    match &item.kind {
+        // Its names would seem to be used.
+        ItemKind::Import(_) | ItemKind::Test(_) | ItemKind::Explore(_) | ItemKind::App(_) => {
+            out.push(item.span);
+        }
+        ItemKind::Const(of) => constant(of, out),
+        ItemKind::Func(of) => func(of, out),
+        ItemKind::Struct(of) => type_members(&of.members, out),
+        ItemKind::Enum(of) => type_members(&of.members, out),
+        ItemKind::Extend(of) => type_members(&of.members, out),
+        ItemKind::Trait(of) => of.funcs.iter().for_each(|f| func(f, out)),
+        ItemKind::Component(of) => members(&of.members, false, out),
+        ItemKind::Platform(of) => members(&of.members, false, out),
+        ItemKind::Service(of) => members(&of.members, true, out),
+        ItemKind::Gesture(of) => members(&of.members, false, out),
+        ItemKind::Layout(of) | ItemKind::Draw(of) => {
+            out.extend(of.funcs.iter().map(|f| f.span));
+        }
+        ItemKind::Theme(of) => theme(&of.entries, out),
+        ItemKind::Context(of) => out.push(of.default.span),
+        ItemKind::Alias(_)
+        | ItemKind::IntrinsicType(..)
+        | ItemKind::Template(_)
+        | ItemKind::Extern(_)
+        | ItemKind::Kernel(_) => {}
+    }
+}
+
+/// A value says what type it has, unless that is written.
+fn constant(of: &Const, out: &mut Vec<Span>) {
+    if of.ty.is_some() {
+        out.push(of.value.span);
+    }
+}
+
+fn func(of: &Func, out: &mut Vec<Span>) {
+    out.extend(of.params.iter().filter_map(default));
+    match &of.body {
+        Some(FuncBody::Block(block)) => out.push(block.span),
+        Some(FuncBody::Expr(e)) => out.push(e.span),
+        None => {}
+    }
+}
+
+fn default(param: &Param) -> Option<Span> {
+    let default = param.default.as_ref()?;
+    param.ty.is_some().then_some(default.span)
+}
+
+fn type_members(members: &[TypeMember], out: &mut Vec<Span>) {
+    for member in members {
+        match member {
+            TypeMember::Const(_, of) => constant(of, out),
+            TypeMember::Computed { value, .. } => out.extend(value.iter().map(|v| v.span)),
+            TypeMember::Func(of) => func(of, out),
+        }
+    }
+}
+
+/// Of a component others see only the properties and events, of a service everything.
+fn members(members: &[Member], is_service: bool, out: &mut Vec<Span>) {
+    for member in members {
+        match &member.kind {
+            MemberKind::Property(param) => out.extend(default(param)),
+            MemberKind::Event { .. } => {}
+            MemberKind::State(of) | MemberKind::Computed { decl: of, .. } if is_service => {
+                constant(of, out);
+            }
+            MemberKind::Func(of) if is_service => func(of, out),
+            _ => out.push(member.span),
+        }
+    }
+}
+
+fn theme(entries: &[ThemeEntry], out: &mut Vec<Span>) {
+    for entry in entries {
+        match entry {
+            ThemeEntry::Group(_, entries) => theme(entries, out),
+            ThemeEntry::Token(token) if token.ty.is_some() => out.push(token.value.span),
+            _ => {}
+        }
+    }
+}

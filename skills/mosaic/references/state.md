@@ -2,7 +2,7 @@
 
 ## One owner
 
-A value lives in one place. The component that owns it has a `state`; others get it as a `property` and ask for changes with an `event`.
+The component that owns a value has a `state`. Others get it as a `property` and ask for changes with an `event`.
 
 ```mosaic
 component Stepper {
@@ -25,17 +25,17 @@ component Order {
 }
 ```
 
-- **Anything that can be calculated is `computed`.** Two states that must agree will disagree one day.
+- **Anything that can be calculated is `computed`**, so that nothing can disagree.
 - `bind` works for `property x` with `event change(x: T)` or `event x_change(…)`, and into paths: `bind form.email`, `bind items[i].done`.
-- Handlers see the newest state, and every assignment is visible in the next line. There are no stale closures.
-- Lists and structs are changed directly: `items.push(x)`, `items[i].done = true`, `form.name = ""`.
-- Give a `for` a `key` when its items hold state, focus or transitions. The compiler asks for it.
-- A component's state is made when it appears and lost when it goes away. To keep it, own it further out or in a service.
+- Handlers always see the newest state.
+- Change lists and structs in place: `items.push(x)`, `items[i].done = true`. An `item` from `for`, `find` or a parameter is a copy, and changing it does nothing to the list.
+- Give a `for` a `key` when its items hold state, focus or transitions: an `id`, or whatever stays the same while the item changes.
+- State is lost when its component goes away. To keep it, own it further out or in a service.
 
 ## Shared state: services
 
 ```mosaic
-struct Product { id: int, name: string, price: float }
+export struct Product { id: int, name: string, price: float }
 
 export service cart {
   state items: List<Product> = []
@@ -50,8 +50,8 @@ component CartButton {
 }
 ```
 
-Only the service's own functions change its state. Use a service for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
-A `context` is for a value that a part of the tree shares, such as a density or a "close this menu" function: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
+Only its own functions change the state of a service. Use one for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
+A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
 
 ## Loading
 
@@ -76,17 +76,45 @@ component Profile {
 }
 ```
 
-- `user.value` keeps the last result while reloading: use it to avoid a flash of skeletons.
-- Always show all three cases, and something useful when a list is empty.
+- Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
+- `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
+- Functions outside of components say which services they use: `needs { http, clock }`.
 
 ## Doing things
 
-- Handlers may wait: `on click { saving = true  defer saving = false  await store.save(note) }`. Show it with `busy: saving` on the button.
-- `watch query { await clock.sleep(300ms)  run_search(query) }` runs after a change and drops its previous run, which is all that debouncing needs.
-- `mount { … }` runs once on the screen. `defer` inside it runs when the component goes away.
+```mosaic
+component Editor {
+  property name: string
+  consume clock, files, toasts
+  state text = ""
+  state saving = false
+
+  async func save() {
+    saving = true
+    defer saving = false          // at the end, whatever happens
+    if let .error(_) = await files.write(name, text) { toasts.show("$name isn't saved", tone: .danger) }
+  }
+  mount {                         // once on the screen; a `defer` in it runs when the component goes away
+    if let .ok(old) = await files.read(name) { text = old }
+  }
+  watch text {                    // after a change. The next one stops a run that still waits,
+    await clock.sleep(300ms)      // which is all that debouncing needs
+    await save()
+  }
+  Column(gap: space.md, on key(k) {
+    if !k.shortcut("s") { return false }
+    save()                        // goes on by itself: a `key` handler answers at once, so it can't `await`
+    return true
+  }) {
+    TextArea(label: name, value: bind text)
+    Button(busy: saving, on click => save()) { "Save" }
+  }
+}
+```
+
+- A `watch` that changes what it watches starts again too, and so stops itself at the next `await`. Let it watch something else, such as a counter.
 - `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list. `spawn f()` doesn't wait.
-- Everything a component started stops when it goes away. There is nothing to clean up by hand except with `defer`.
-- Functions outside components that use a service say so: `needs { http, clock }`.
+- Everything a component started stops when it goes away.
 
 ## Screens
 
@@ -95,6 +123,7 @@ app Shop {
   title = "Shop"
   route "/" => Home()
   route "/product/:id" => ProductScreen(id: route.id)
+  route "/*rest" => EmptyState(title: "Nothing here")     // every other address
   window Main(width: 1000px) { Router() }
 }
 
@@ -109,8 +138,8 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", to: "/help")` and `NavItem` go to places too. `router.back()` returns. `route "/*rest" => NotFound()`, written last, shows something for every other address.
+`Link("Help", to: "/help")` and `NavItem` go to places too. `router.back()` returns.
 
 ## The system
 
-`files.choose(types: ["png"])` and `files.save_as(name, data)` open the system's dialogs, `clipboard.write_text(…)` copies, `notifications.show(…)` and `share.send(…)` do what their names say. All are services: `consume files`.
+These are services too: `files.choose(types: ["png"])` and `files.save_as(name, data)` open the system's dialogs, `storage` keeps small texts, and `clipboard`, `notifications` and `share` do what they say.

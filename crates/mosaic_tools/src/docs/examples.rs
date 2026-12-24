@@ -40,7 +40,10 @@ enum Pattern {
 impl Library<'_> {
     /// The best use of a topic that there is.
     pub fn example(&self, topic: Topic) -> Option<Example> {
-        let page = self.page(topic);
+        let Some(page) = self.page(topic) else {
+            let text = self.entry(topic)?.example?.to_owned();
+            return Some(Example { place: None, text });
+        };
         let first = &page.declarations[0];
         let is_of_library = self.project.is_std(first.file);
         if first.kind == Kind::Component && is_of_library && self.part(topic).is_none() {

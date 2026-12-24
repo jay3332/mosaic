@@ -382,6 +382,19 @@ component Page {
     Text("$n")
   }
 }
+>> warning statement.unused 7:24 `hit`: this names a function, and doesn't call it
+>>   fix (likely): call it: 7:27 `` -> `()`
+>> warning statement.unused 8:51 `set`: this names a function, and doesn't call it
+>>   fix (likely): call it: 8:47 `` -> `(value)`, 8:54 `` -> `(value)`
+>> warning name.unused 9:48 `text`: nothing uses the parameter `text`
+>>   fix (certain): use `_` where a value isn't needed: 9:48 `text` -> `_`
+>> warning statement.unused 9:57 `set`: this names a function, and doesn't call it
+>>   fix (likely): call it: 9:60 `` -> `(text)`
+>> warning statement.unused 10:51 `add`: this names a function, and doesn't call it
+>> warning statement.unused 11:23 `() => hit()`: this makes a function, and nothing calls it
+>>   fix (likely): do it here, without a function: 11:23 `() => ` -> ``
+>> warning statement.unused 12:23 `hit`: this names a function, and doesn't call it
+>>   fix (likely): call it: 12:26 `` -> `()`
 
 ## a handler that is written as a function
 component Page {
@@ -392,3 +405,7 @@ component Page {
     Text("$n")
   }
 }
+>> syntax.handler 4:24 `() => `: what follows `=>` runs when the event happens; it is not a function
+>>   fix (certain): remove `() =>`: 4:24 `() => ` -> ``
+>> syntax.handler 5:24 `() => `: what follows `=>` runs when the event happens; it is not a function
+>>   fix (certain): remove `() =>`: 5:24 `() => ` -> ``

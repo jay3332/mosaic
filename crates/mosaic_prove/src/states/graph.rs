@@ -7,10 +7,10 @@ use mosaic_ir::Code;
 use mosaic_solver::{Formula, Model, Outcome};
 
 use super::aspects::{Aspect, Detail, aspects_of};
-use super::follow::{Act, PointId, RootCode, RootId};
 use super::turns::{Cause, Turn, Turns};
+use super::waits::{Change, changes_of};
 use crate::answer::{Reason, Why};
-use crate::exec::{IssueKind, Machine, Waits};
+use crate::exec::{IssueKind, Machine};
 use crate::math::is_false;
 use crate::prove::Case;
 use crate::value::same_formula;
@@ -43,8 +43,8 @@ pub(super) struct Class {
 pub(super) struct Outcome_ {
     /// The options afterwards.
     pub options: Vec<u8>,
-    /// Which of the acts that matter for waiting were done.
-    pub acts: Vec<bool>,
+    /// Which of the [changes](Explored::changes) of the turn happened.
+    pub changes: Vec<bool>,
 }
 
 /// A turn that leads from one class to another.
@@ -62,6 +62,8 @@ pub(crate) struct Explored<'p> {
     pub(super) aspects: Vec<Aspect>,
     /// For each turn, the condition of every option of every aspect afterwards.
     pub(super) after: Vec<Vec<Vec<Formula>>>,
+    /// For each turn, what it does to waiting tasks.
+    pub(super) changes: Vec<Vec<Change>>,
     pub(super) classes: Vec<Class>,
     /// The classes after the first turn.
     pub(super) starts: Vec<usize>,
@@ -156,10 +158,12 @@ impl<'p> Explored<'p> {
                 done.when = m.short_name(&done.when);
             }
         }
+        let changes = (0..turns.all.len()).map(|turn| changes_of(&mut turns, turn)).collect();
         Self {
             turns,
             aspects,
             after,
+            changes,
             classes: Vec::new(),
             starts: Vec::new(),
             first: Vec::new(),
@@ -188,29 +192,11 @@ impl<'p> Explored<'p> {
     pub(super) fn has_outcome(&self, turn: usize, outcome: &Outcome_) -> Formula {
         let options = self.after[turn].iter().zip(&outcome.options);
         let options = options.map(|(after, option)| after[usize::from(*option)].clone());
-        let acts = self.waiting_acts(turn).into_iter().zip(&outcome.acts);
-        let acts = acts.map(|(index, done)| {
-            let when = &self.turns.all[turn].acts[index].when;
-            if *done { when.clone() } else { !when }
+        let changes = self.changes[turn].iter().zip(&outcome.changes);
+        let changes = changes.map(|(change, done)| {
+            if *done { change.when.clone() } else { !&change.when }
         });
-        Formula::and(options.chain(acts))
-    }
-
-    /// The acts of a turn that say who waits, by position.
-    fn waiting_acts(&self, turn: usize) -> Vec<usize> {
-        let acts = self.turns.all[turn].acts.iter().enumerate();
-        let matter = acts.filter(|(_, done)| match done.act {
-            Act::Wait(point) | Act::Join(point) => self.is_counted(point),
-            Act::Cancel(_) => true,
-            _ => false,
-        });
-        matter.map(|(index, _)| index).collect()
-    }
-
-    /// Whether it is known how many tasks wait at a point.
-    pub(super) fn is_counted(&self, point: PointId) -> bool {
-        let log = self.turns.follow.0.borrow();
-        !log.roots[log.points[point].root].is_inside
+        Formula::and(options.chain(changes))
     }
 
     fn explore(&mut self) -> Result<(), TooMany> {
@@ -331,7 +317,6 @@ impl<'p> Explored<'p> {
             known.push(self.is_in(options));
         }
         let mut found: Vec<Outcome_> = Vec::new();
-        let acts = self.waiting_acts(turn);
         let solver = &mut self.m().g.cx.solver;
         solver.push();
         for fact in known {
@@ -351,7 +336,7 @@ impl<'p> Explored<'p> {
                 self.is_too_hard = true;
                 break;
             }
-            let Some(outcome) = self.outcome_in(&model, turn, &acts, options) else {
+            let Some(outcome) = self.outcome_in(&model, turn, options) else {
                 self.is_too_hard = true;
                 break;
             };
@@ -384,13 +369,7 @@ impl<'p> Explored<'p> {
     }
 
     /// The outcome that a model describes. `None` if it has a value that is none of the options.
-    fn outcome_in(
-        &self,
-        model: &Model,
-        turn: usize,
-        acts: &[usize],
-        before: &[u8],
-    ) -> Option<Outcome_> {
+    fn outcome_in(&self, model: &Model, turn: usize, before: &[u8]) -> Option<Outcome_> {
         let mut options = Vec::new();
         for (index, after) in self.after[turn].iter().enumerate() {
             let same = before.get(index).map(|b| usize::from(*b)).filter(|b| {
@@ -400,134 +379,14 @@ impl<'p> Explored<'p> {
             let found = same.or_else(|| after.iter().position(|when| model.holds(when)));
             options.push(found? as u8);
         }
-        let done = |index: &usize| model.holds(&self.turns.all[turn].acts[*index].when);
+        let changes = self.changes[turn].iter();
         Some(Outcome_ {
             options,
-            acts: acts.iter().map(done).collect(),
+            changes: changes.map(|change| model.holds(&change.when)).collect(),
         })
     }
 
-    /// Who may wait after a turn.
-    fn waits_after(&mut self, before: &[u8], turn: usize, outcome: &Outcome_) -> Vec<Vec<u8>> {
-        let mut all = vec![before.to_vec()];
-        if let Cause::GoOn(point) = self.turns.all[turn].cause
-            && self.is_counted(point)
-        {
-            all = one_less(all, point);
-        }
-        let acts = self.waiting_acts(turn);
-        for (index, done) in acts.into_iter().zip(&outcome.acts) {
-            if !done {
-                continue;
-            }
-            let Done_ { act, span } = self.done(turn, index);
-            match act {
-                Act::Wait(point) => {
-                    for waits in &mut all {
-                        waits[point] = (waits[point] + 1).min(2);
-                    }
-                }
-                Act::Join(point) => {
-                    all.retain(|waits| waits[point] > 0);
-                    if all.iter().any(|waits| waits[point] > 1) {
-                        // All of them may go on in this turn.
-                        let what = "several tasks that wait for others at the same place";
-                        self.leave_open(span, Why::Outside(what.into()));
-                    }
-                    all = one_less(all, point);
-                }
-                Act::Cancel(root) => all = self.cancelled(all, root),
-                _ => {}
-            }
-        }
-        all.sort();
-        all.dedup();
-        all
-    }
-
-    /// How many tasks wait at each point after a turn, given how many did before. `None` if that depends on something else.
-    pub(super) fn really_waiting(&self, before: &[u32], turn: usize, outcome: usize) -> Option<Vec<u32>> {
-        let mut waits = before.to_vec();
-        if let Cause::GoOn(point) = self.turns.all[turn].cause
-            && self.is_counted(point)
-        {
-            waits[point] = waits[point].checked_sub(1)?;
-        }
-        let acts = self.waiting_acts(turn);
-        for (index, done) in acts.into_iter().zip(&self.outcomes[outcome].acts) {
-            if !done {
-                continue;
-            }
-            match self.turns.all[turn].acts[index].act {
-                Act::Wait(point) => waits[point] += 1,
-                Act::Join(point) if waits[point] == 1 => waits[point] = 0,
-                Act::Join(_) => return None,
-                Act::Cancel(root) => {
-                    let log = self.turns.follow.0.borrow();
-                    for (point, count) in waits.iter_mut().enumerate() {
-                        if log.points[point].root != root {
-                            continue;
-                        }
-                        if *count > 0 && log.points[point].waits == Waits::Tasks {
-                            // Whose tasks these are isn't known.
-                            return None;
-                        }
-                        *count = 0;
-                    }
-                }
-                _ => {}
-            }
-        }
-        Some(waits)
-    }
-
-    fn done(&self, turn: usize, index: usize) -> Done_ {
-        let done = &self.turns.all[turn].acts[index];
-        Done_ {
-            act: done.act.clone(),
-            span: done.span,
-        }
-    }
-
-    /// Who may wait after the tasks of some code are cancelled, with the tasks that they wait for.
-    fn cancelled(&self, all: Vec<Vec<u8>>, root: RootId) -> Vec<Vec<u8>> {
-        let log = self.turns.follow.0.borrow();
-        let mut out = Vec::new();
-        for waits in all {
-            let mut left = waits.clone();
-            let mut waited_for_tasks = false;
-            for (point, count) in left.iter_mut().enumerate() {
-                if log.points[point].root == root {
-                    waited_for_tasks |= *count > 0 && log.points[point].waits == Waits::Tasks;
-                    *count = 0;
-                }
-            }
-            let mut each = vec![left];
-            if waited_for_tasks {
-                for point in 0..waits.len() {
-                    let code = log.roots[log.points[point].root].code;
-                    if matches!(code, RootCode::Func(_)) {
-                        // Whose tasks these are isn't known.
-                        let fewer = each.iter().filter(|w| w[point] > 0);
-                        let fewer: Vec<Vec<u8>> = fewer
-                            .flat_map(|w| {
-                                (0..w[point]).map(|count| {
-                                    let mut w = w.clone();
-                                    w[point] = count;
-                                    w
-                                })
-                            })
-                            .collect();
-                        each.extend(fewer);
-                    }
-                }
-            }
-            out.extend(each);
-        }
-        out
-    }
-
-    fn leave_open(&mut self, span: Span, why: Why) {
+    pub(super) fn leave_open(&mut self, span: Span, why: Why) {
         let is_known = self
             .open
             .iter()
@@ -610,30 +469,4 @@ impl<'p> Explored<'p> {
         options.dedup();
         Formula::or(options.into_iter().map(|options| self.is_in(options)))
     }
-}
-
-struct Done_ {
-    act: Act,
-    span: Span,
-}
-
-/// One task goes on that waited at a point.
-fn one_less(all: Vec<Vec<u8>>, point: PointId) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    for mut waits in all {
-        match waits[point] {
-            0 => {}
-            1 => {
-                waits[point] = 0;
-                out.push(waits);
-            }
-            _ => {
-                // There were two, or more.
-                out.push(waits.clone());
-                waits[point] = 1;
-                out.push(waits);
-            }
-        }
-    }
-    out
 }

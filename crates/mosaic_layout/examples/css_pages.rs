@@ -166,14 +166,17 @@ fn words(html: &mut String, words: &Words) {
     }
 }
 
-/// A GIF of this size with one pixel in it. Browsers don't agree about the natural size of an SVG file.
+/// A GIF of this size with one pixel in it. That is the last one, because on systems of Apple the size is how far the pixels reach. Browsers don't
+/// agree about the natural size of an SVG file.
 fn picture(size: Size) -> String {
+    let (width, height) = (size.width as u16, size.height as u16);
     let mut bytes = b"GIF89a".to_vec();
-    bytes.extend((size.width as u16).to_le_bytes());
-    bytes.extend((size.height as u16).to_le_bytes());
-    bytes.extend([
-        0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0,
-    ]);
+    bytes.extend(width.to_le_bytes());
+    bytes.extend(height.to_le_bytes());
+    bytes.extend([0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c]);
+    bytes.extend(width.saturating_sub(1).to_le_bytes());
+    bytes.extend(height.saturating_sub(1).to_le_bytes());
+    bytes.extend([1, 0, 1, 0, 0]);
     bytes.extend([2, 2, 0x44, 1, 0, 0x3b]);
     bytes
         .iter()
@@ -219,9 +222,9 @@ fn height(node: &Node, inside: Facts, look: &mut Look) {
     match style.height {
         Extent::Auto | Extent::Hug if has_ratio(node) => {
             look.add("hy");
-            if given || node.kind == Some(NodeKind::Icon) {
+            if given && node.kind != Some(NodeKind::Icon) {
                 look.add("ratio");
-                look.set("--ratio", if given { style.aspect } else { 1.0 });
+                look.set("--ratio", style.aspect);
             }
         }
         Extent::Auto if inside.fills_y => look.add("fy"),
@@ -349,6 +352,13 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
         }
     }
 
+    if let (true, Extent::Px(h)) = (image && style.aspect <= 0.0, style.height) {
+        let frame = style.pad.top + style.pad.bottom + style.border.top + style.border.bottom;
+        if h.max(style.min_height) <= frame {
+            look.set("min-height", format_args!("{frame}px"));
+        }
+    }
+
     // Place in parent
     if let Some(align) = style.align_self {
         look.add("as");
@@ -367,6 +377,10 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
                     y = "start";
                     if own(style.width) && matches!(style.height, Extent::Px(_)) {
                         x = "start";
+                    }
+                    let ratio = image && style.aspect > 0.0;
+                    if ratio && style.width == Extent::Auto && own(style.height) {
+                        look.set("width", "auto");
                     }
                 }
                 _ => {}
@@ -570,6 +584,24 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
     }
 }
 
+/// Whether a picture or canvas has a height that comes from its cell in a grid, but isn't just that of the cell. Then it is two elements.
+fn asks_cell(arena: &Arena, node: &Node) -> bool {
+    let style = &node.style;
+    let in_grid = node
+        .parent
+        .is_some_and(|p| arena.nodes[p as usize].kind == Some(NodeKind::Grid));
+    let filled = style.fill > 0.0 || matches!(style.height, Extent::Fill(_));
+    in_grid
+        && ((filled && !style.max_height.is_nan())
+            || (style.fill <= 0.0 && matches!(style.height, Extent::Ratio(_))))
+}
+
+/// Whether the height of an icon is a length. Otherwise it is two elements.
+fn has_plain_height(style: &LayoutStyle) -> bool {
+    let known = own(style.width) || matches!(style.width, Extent::Px(_));
+    style.fill <= 0.0 && (matches!(style.height, Extent::Px(_)) || (own(style.height) && known))
+}
+
 /// Browsers derive the number of columns that fit from such limits while they measure, whatever the width becomes.
 fn has_width_limits(style: &LayoutStyle) -> bool {
     let set = |limit: f32| !limit.is_nan();
@@ -728,7 +760,15 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
     } else {
         *html += &container.open("div", " data-in");
         for &child in children {
+            let own_box =
+                one && style.axis == Axis::Both && follows_wide(&arena.nodes[child as usize]);
+            if own_box {
+                *html += "<div class=\"C Z\">";
+            }
             element(arena, child, gaps, html);
+            if own_box {
+                *html += "</div>";
+            }
         }
         *html += "</div>";
     }
@@ -737,6 +777,20 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
     } else {
         "</div></div>"
     };
+}
+
+/// Whether the height of a view follows from a width that may be larger than the visible part of a scroll.
+fn follows_wide(node: &Node) -> bool {
+    let style = &node.style;
+    let icon = node.kind == Some(NodeKind::Icon);
+    has_ratio(node)
+        && !icon
+        && own(style.height)
+        && style.fill <= 0.0
+        && matches!(style.width, Extent::Auto | Extent::Hug | Extent::Fill(_))
+        && style.align_self.is_none()
+        && style.min_width.is_nan()
+        && style.sticky == Sticky::Off
 }
 
 /// Whether there is only one view, a `Column` that is as wide as what it is in and as high as its content or that.
@@ -765,6 +819,10 @@ fn is_plain_column(arena: &Arena, children: &[u32]) -> bool {
         && style.align_self.is_none()
         && style.sticky == Sticky::Off
         && limits.iter().all(|limit| limit.is_nan())
+        && !node
+            .children
+            .iter()
+            .any(|&c| asks_height(arena, c, 'y', true))
 }
 
 /// `gaps` is what a layer leaves free at the edges of the window.
@@ -782,14 +840,65 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
     // Some views are two elements: the outer one has the size, the inner one the children.
     let mut inner = None;
     match kind {
+        NodeKind::Image | NodeKind::Canvas if asks_cell(arena, node) => {
+            look.add("rel");
+            *html += &look.open("div", "");
+            *html += &if kind == NodeKind::Image {
+                format!(
+                    "<img class=\"over\" src=\"{}\"></div>",
+                    picture(node.picture)
+                )
+            } else {
+                "<canvas class=\"over\"></canvas></div>".to_string()
+            };
+            return;
+        }
         NodeKind::Image => {
             let source = format!(" src=\"{}\"", picture(node.picture));
             *html += &look.open("img", &source);
             return;
         }
-        NodeKind::Icon => {
+        NodeKind::Icon if has_plain_height(style) => {
             *html += &look.open("svg", " viewBox=\"0 0 24 24\"");
             *html += "</svg>";
+            return;
+        }
+        NodeKind::Icon => {
+            look.add("rel");
+            let main = node
+                .parent
+                .map_or('y', |p| main_axis(&arena.nodes[p as usize]));
+            let filled_y = style.fill > 0.0 && main != 'x';
+            if own(style.height) && !filled_y {
+                look.add("by");
+                let aspect = if style.aspect > 0.0 {
+                    style.aspect
+                } else {
+                    1.0
+                };
+                let (pad, border) = (style.pad, style.border);
+                let x = pad.start + pad.end + border.start + border.end;
+                let y = pad.top + pad.bottom + border.top + border.bottom;
+                look.set(
+                    "--by",
+                    format_args!("calc((100% + {x}px) / {aspect} - {y}px)"),
+                );
+                // Limits of the height count for the natural width too.
+                let natural = (node.picture.width + x) / aspect;
+                let natural = natural.min(style.max_height).max(style.min_height).max(y);
+                look.set(
+                    "--icon",
+                    format_args!("{}px", (natural * aspect - x).max(0.0)),
+                );
+            }
+            // An icon that fills a row gives way, unless a limit in px takes the place of the one in percent.
+            let fills_row =
+                main == 'x' && (style.fill > 0.0 || matches!(style.width, Extent::Fill(_)));
+            if fills_row && !style.max_width.is_nan() {
+                look.set("--least", "var(--icon)");
+            }
+            *html += &look.open("div", "");
+            *html += "<svg class=\"over\" viewBox=\"0 0 24 24\"></svg></div>";
             return;
         }
         NodeKind::Scroll => {

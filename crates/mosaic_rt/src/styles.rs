@@ -68,7 +68,9 @@ impl Sheet {
     fn constant_at(&self, number: u32) -> *const std::ffi::c_void {
         // SAFETY: the program has as many as it says, and they never change.
         let all = unsafe { abi::slice(self.app.constants, usize::from(self.app.constant_count)) };
-        all.get(number as usize).copied().unwrap_or(std::ptr::null())
+        all.get(number as usize)
+            .copied()
+            .unwrap_or(std::ptr::null())
     }
 
     /// The constant with a number. It is made once, so that all who use it share it.
@@ -289,7 +291,9 @@ unsafe fn cond(at: &mut *const abi::Cond) -> Cond {
     };
     let parts = |at: &mut *const abi::Cond| {
         // SAFETY: as above.
-        (0..c.which).map(|_| unsafe { cond(at) }).collect::<Vec<_>>()
+        (0..c.which)
+            .map(|_| unsafe { cond(at) })
+            .collect::<Vec<_>>()
     };
     match c.what {
         // A number that nobody knows never holds.

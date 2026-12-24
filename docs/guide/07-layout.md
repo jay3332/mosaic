@@ -1,0 +1,195 @@
+# 7 Layout
+
+Layout decides how large everything is and where it goes. In Mosaic it follows a few rules that are the same on every system. This chapter has all that you need for most screens.
+
+## Who decides
+
+1. A view tells how large it would like to be: a text as wide as its words, a container as large as its children.
+2. The container shares out the space that it has.
+3. Each child gets its place, along the main axis one after the other, and across it by `align`.
+
+The main axis of a `Row` goes sideways, that of a `Column` down.
+
+| Container | Its children are | Across, they are |
+|---|---|---|
+| `Row` | side by side | in the middle, `.center` |
+| `Column` | below each other | as wide as the column, `.stretch` |
+| `Box` | on top of each other | as large as the box, `.stretch` |
+
+`align:` changes the last column for all children, and `align_self:` on a child only for this one.
+
+## Sizes
+
+| `width` or `height` | Means |
+|---|---|
+| Nothing | As large as what is inside; stretched if the container stretches |
+| `320px` | Exactly that |
+| `50%` | Half of the container |
+| `.fill` | All the space that is left |
+| `.hug` | As large as what is inside, never stretched |
+
+`min_width`, `max_width` and the same for heights are limits. The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is.
+
+A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.
+
+```mosaic
+export component App {
+  Column(width: .fill, height: .fill) {
+    Row(height: 56px, pad_x: space.lg, gap: space.sm, border_bottom: color.line) {
+      Text("Books", font: font.heading, fill: true)
+      IconButton(icon: .search, label: "Search", on click {})
+      IconButton(icon: .plus, label: "Add a book", on click {})
+    }
+    Scroll(fill: true) {
+      Column(pad: space.lg, gap: space.md) {
+        for number in 1..40 { Text("Book $number") }
+      }
+    }
+  }
+}
+```
+
+![A bar with the title on the left and two icons on the right, below it a list that goes on beyond the edge](screen.png)
+
+- The title fills, so the icons are pushed to the right end. `Spacer()` between two views does the same.
+- The `Scroll` fills what the bar leaves. If nothing limited its height, it would be as high as its content, and there would be nothing to scroll.
+
+## When space is short
+
+In a `Row` that is too narrow, texts become narrower first and wrap. Sizes in `px` never shrink. So give the text that may be cut `fill: true` and `overflow: .ellipsis`, and leave the rest alone:
+
+```mosaic
+export component App {
+  Column(pad: space.lg, gap: space.md, width: 300px) {
+    Row(gap: space.md) {
+      Icon(.book_open)
+      Text("The Strange Case of Dr Jekyll and Mr Hyde and Other Tales", fill: true, overflow: .ellipsis)
+      Badge("Lent")
+    }
+    Row(gap: space.md, align: .start) {
+      Icon(.book_open)
+      Text("The Strange Case of Dr Jekyll and Mr Hyde and Other Tales", fill: true)
+      Badge("Lent")
+    }
+  }
+}
+```
+
+![The same row twice in a narrow place: first the title ends in dots, then it wraps onto three lines](short-of-space.png)
+
+If something doesn't fit at all, it sticks out at the end. It is never cut silently, and `mosaic tree` tells you about it.
+
+## In cells
+
+`Grid` puts its children into columns. `columns: 3` makes three equal ones. `.fit(min: 160px)` makes as many as there is room for, each at least that wide, which is right for a phone and a large display alike:
+
+```mosaic
+const titles = ["Kindred", "Dune", "Emma", "Beloved", "Middlemarch", "The Dispossessed"]
+
+export component App {
+  Grid(columns: .fit(min: 160px), gap: space.lg, pad: space.lg) {
+    for title in titles {
+      Column(gap: space.sm) {
+        Box(aspect: 0.7, radius: radius.md, background: color.accent_soft, align: .center) {
+          Text(title.initials(), font: font.title, color: color.on_accent_soft)
+        }
+        Text(title, font: font.label, overflow: .ellipsis)
+      }
+    }
+  }
+}
+```
+
+![Six book covers with initials in three columns, each with its title below](cover-grid.png)
+
+`aspect: 0.7` makes the height follow from the width: the width is 0.7 times the height, as with a book.
+
+A list of columns, `columns: [120px, 1fr, 2fr]`, gives each its own width. `fr` is a share of what is left, so the third is twice as wide as the second. For things of different widths that should simply flow onto the next line, such as labels, there is `Flow`.
+
+## Another screen, another layout
+
+First let layout do it: `.fit`, `Flow` and `max_width` need no conditions. When a narrow place needs a different arrangement, ask how much space the component *itself* has:
+
+```mosaic
+component BookPage {
+  property title: string
+  property children: View
+
+  if self.width >= 640px {
+    Row(width: .fill, pad: space.xl, gap: space.xl, align: .start) {
+      cover(title, 240px)
+      Column(fill: true, gap: space.md) { children }
+    }
+  } else {
+    Column(width: .fill, pad: space.lg, gap: space.lg) {
+      cover(title, 160px)
+      children
+    }
+  }
+}
+
+func cover(title: string, width: px) -> View =
+  Box(
+    width: width,
+    aspect: 0.7,
+    align_self: .start,
+    align: .center,
+    radius: radius.md,
+    background: color.accent_soft,
+  ) {
+    Text(title.initials(), font: font.display, color: color.on_accent_soft)
+  }
+
+export component App {
+  BookPage(title: "The Dispossessed") {
+    Heading("The Dispossessed", level: 1)
+    Text("Ursula K. Le Guin, 1974", color: color.text_muted)
+    Text("Two worlds, one physicist, and a wall that keeps both of them in.")
+  }
+}
+```
+
+![A large cover on the left, and title, author and text beside it](book-page.png)
+
+`self.width` is the width of the component, and not that of the window. So the page also does the right thing in a narrow part of a large window. It can only be asked if it doesn't depend on what is inside: here the width is `.fill` in both cases.
+
+For a small difference a rule is enough: `Column(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+
+## In front of others
+
+Since a `Box` puts its children on top of each other, a mark on a picture is easy: the picture first, then the mark with its own place.
+
+```mosaic
+export component App {
+  Box(pad: space.xl) {
+    Box(size: 160px) {
+      Box(radius: radius.md, background: color.accent_soft)
+      Badge("New", tone: .success, align_self: .top_end, offset_x: -8px, offset_y: 8px)
+    }
+  }
+}
+```
+
+![A blue square with a green label "New" in its upper right corner](mark.png)
+
+`offset_x` and `offset_y` move a view without moving anything else. Menus and dialogs don't need this: they come to the front by themselves, as [chapter 12](12-screens.md) shows.
+
+## Why is it like that?
+
+When something isn't where you expected it, don't guess:
+
+- `mosaic tree` prints every view with its place and size, and lists what sticks out, overlaps, or can't be read.
+- `mosaic why src/main.mos:12:5 width` explains how one width came about, step by step.
+
+| What you see | Usual reason |
+|---|---|
+| Something is narrower than you want | It stands in a `Row`, or in something that hugs. Add `fill: true` |
+| Text pushes a button out | The text needs `fill: true` and `overflow: .ellipsis` |
+| A `Scroll` doesn't scroll | Nothing limits its height. Add `fill: true`, in a column that has a height |
+| Something is wider than you want | `Column` and `Box` stretch. Add `align: .start` to them, or `align_self: .start` to the child |
+
+> **If you know CSS:** a `Row` is a flexbox, and sizes always include padding and border. There are no margins, no `position` and no `display`. **If you know SwiftUI:** a `Column` is a `VStack` that stretches its children, and `fill: true` is `.frame(maxWidth: .infinity)` along the axis.
+
+---
+
+[Lists and choices](06-lists.md) · [Contents](README.md) · Next: [Look](08-look.md)

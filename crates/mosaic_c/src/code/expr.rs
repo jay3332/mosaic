@@ -80,9 +80,9 @@ impl<'p> Fun<'_, 'p> {
             | ExprKind::ViewBlock(_)
             | ExprKind::MakeView(_)
             | ExprKind::MakeService(..) => self.host_expr(e),
+            ExprKind::Quantifier(q) => self.quantifier(q),
             ExprKind::CallTrait { .. }
             | ExprKind::Render(_)
-            | ExprKind::Quantifier(_)
             | ExprKind::SpecAttr(..)
             | ExprKind::SpecCall(..)
             | ExprKind::SpecSelf

@@ -223,7 +223,8 @@ impl Scene {
         let node = &self.nodes[ix];
         let b = &node.layout.border;
         node.look.border_color & 0xff != 0
-            && [b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0)
+            && ([b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0)
+                || self.cells.has_lines(ix))
     }
 
     /// Finds out again how far nodes paint beyond their boxes.

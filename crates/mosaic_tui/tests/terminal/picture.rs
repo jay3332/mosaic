@@ -250,6 +250,10 @@ fn draw_block(painter: &mut impl Painter, c: char, x: f32, y: f32, color: Paint)
 /// Writes a picture to look at, if `MOSAIC_PICTURES` names a folder.
 pub fn save(name: &str, screen: &Emulator, palette: &Palette) {
     if let Some(folder) = std::env::var_os("MOSAIC_PICTURES") {
+        assert!(
+            cfg!(feature = "pictures"),
+            "pictures have no letters without `--features pictures`"
+        );
         let file = File::new(&folder).join(format!("{name}.png"));
         let picture = mosaic_paint::png::encode(&draw(screen, palette));
         std::fs::write(file, picture).expect("can't write");

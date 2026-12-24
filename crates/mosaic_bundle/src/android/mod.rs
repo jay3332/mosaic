@@ -1,0 +1,451 @@
+//! Packages for Android.
+
+mod der;
+mod dex;
+mod resources;
+mod rsa;
+mod sign;
+mod xml;
+
+pub use dex::classes_dex;
+pub(crate) use dex::java;
+pub use sign::Signing;
+
+use crate::program::Elf;
+use crate::tool::{Folder, run};
+use crate::zip::{Pack, Zip};
+use crate::{App, Arch, Error, Options, Package, Part, Permission, Program};
+use resources::Resources;
+use sign::Signer;
+use std::path::Path;
+use std::process::Command;
+use xml::{Element, Proto, Value};
+
+/// The oldest version of Android on which the shell runs, and the newest for which it is made. Google Play wants a new one every year.
+const OLDEST: u32 = 23;
+const NEWEST: u32 = 35;
+/// Newer phones have pages of this size, and older ones don't mind.
+const PAGE: u16 = 16384;
+
+fn abi(arch: Arch) -> &'static str {
+    match arch {
+        Arch::X86 => "x86",
+        Arch::X86_64 => "x86_64",
+        Arch::Arm => "armeabi-v7a",
+        Arch::Arm64 => "arm64-v8a",
+    }
+}
+
+/// Everything that both kinds of packages have.
+struct Contents {
+    dex: Vec<u8>,
+    resources: Resources,
+    manifest: Element,
+    /// By the names of processors.
+    libraries: Vec<(&'static str, Vec<u8>)>,
+    library: String,
+    assets: Vec<(String, Vec<u8>)>,
+    package: String,
+}
+
+impl Contents {
+    fn new(app: &App, programs: &[&Program], options: &Options) -> Result<Contents, Error> {
+        for program in programs {
+            let page = Elf::new(&program.data).map_or(0, |e| e.page());
+            if matches!(program.arch, Arch::Arm64 | Arch::X86_64) && page < PAGE.into() {
+                let why = "is made for pages of 4 kB, and newer phones have 16 kB. Link it with `-z max-page-size=16384`, or with a \
+                           newer NDK";
+                return Err(Error::program(&program.path, why));
+            }
+        }
+        let dex = match &options.android_dex {
+            Some(path) => std::fs::read(path).map_err(|e| Error::file(path, e))?,
+            None => dex::classes_dex()?,
+        };
+        let resources = Resources::new(app)?;
+        let library = app.command.replace('-', "_");
+        let package = app.id.replace('-', "_");
+        let mut assets: Vec<(String, Vec<u8>)> = app
+            .read_files()?
+            .into_iter()
+            .map(|(name, data)| (format!("assets/{name}"), data))
+            .collect();
+        let licenses = app.licenses();
+        if !licenses.is_empty() {
+            assets.push(("assets/Licenses.txt".into(), licenses.into_bytes()));
+        }
+        Ok(Contents {
+            dex,
+            manifest: manifest(app, &package, &library, &resources),
+            resources,
+            libraries: programs
+                .iter()
+                .map(|p| (abi(p.arch), p.data.clone()))
+                .collect(),
+            library: format!("lib{library}.so"),
+            assets,
+            package,
+        })
+    }
+}
+
+fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> Element {
+    let mut root = Element::new("manifest")
+        .with("versionCode", app.build)
+        .with("versionName", app.version.as_str())
+        .with_plain("package", package);
+    root.push(
+        Element::new("uses-sdk")
+            .with("minSdkVersion", OLDEST)
+            .with("targetSdkVersion", NEWEST),
+    );
+    for (permission, _) in &app.permissions {
+        let names: &[&str] = match permission {
+            Permission::Internet => &["INTERNET"],
+            Permission::Camera => &["CAMERA"],
+            Permission::Microphone => &["RECORD_AUDIO"],
+            Permission::Location => &["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"],
+            Permission::Photos => &["READ_MEDIA_IMAGES"],
+            Permission::Contacts => &["READ_CONTACTS"],
+            Permission::Calendars => &["READ_CALENDAR", "WRITE_CALENDAR"],
+            Permission::Bluetooth => &["BLUETOOTH_CONNECT", "BLUETOOTH_SCAN"],
+            Permission::Notifications => &["POST_NOTIFICATIONS"],
+        };
+        for name in names {
+            let mut one =
+                Element::new("uses-permission").with("name", format!("android.permission.{name}"));
+            if *name == "BLUETOOTH_SCAN" {
+                // Not to find out where the phone is, for which another consent would be needed.
+                one = one.with("usesPermissionFlags", Value::Flags(0x10000));
+            }
+            root.push(one);
+        }
+        // What was asked for in older versions of Android.
+        let older: &[(&str, u32)] = match permission {
+            Permission::Photos => &[("READ_EXTERNAL_STORAGE", 32)],
+            Permission::Bluetooth => &[("BLUETOOTH", 30), ("BLUETOOTH_ADMIN", 30)],
+            _ => &[],
+        };
+        for (name, last) in older {
+            let one =
+                Element::new("uses-permission").with("name", format!("android.permission.{name}"));
+            root.push(one.with("maxSdkVersion", *last));
+        }
+        // Without this, stores would hide the app from devices that don't have these.
+        let parts: &[&str] = match permission {
+            Permission::Camera => &["camera"],
+            Permission::Microphone => &["microphone"],
+            Permission::Location => &["location"],
+            Permission::Bluetooth => &["bluetooth"],
+            _ => &[],
+        };
+        for part in parts {
+            let one = Element::new("uses-feature").with("name", format!("android.hardware.{part}"));
+            root.push(one.with("required", false));
+        }
+    }
+
+    let mut all = Element::new("application")
+        .with("label", app.name.as_str())
+        .with("hasCode", true)
+        .with("supportsRtl", true)
+        // The library is used where it is in the package, instead of being copied when the app is installed.
+        .with("extractNativeLibs", false);
+    if let Some(icon) = &resources.icon {
+        all = all.with("icon", icon.clone());
+    }
+    if let Some(languages) = &resources.languages {
+        all = all.with("localeConfig", languages.clone());
+    }
+    if let Some(category) = app.category.android() {
+        all = all.with("appCategory", category);
+    }
+    let filter = |action: &str, categories: &[&str]| {
+        let mut out = Element::new("intent-filter")
+            .child(Element::new("action").with("name", format!("android.intent.action.{action}")));
+        for category in categories {
+            let name = format!("android.intent.category.{category}");
+            out.push(Element::new("category").with("name", name));
+        }
+        out
+    };
+    let mut activity = Element::new("activity")
+        .with("name", "dev.mosaic.MosaicActivity")
+        .with("exported", true)
+        // `Theme.DeviceDefault.NoActionBar`, and `singleTask`.
+        .with("theme", Value::Resource(0x0103_0129))
+        .with("launchMode", 2)
+        // Everything that the shell takes care of: all but colors and the weight of fonts.
+        .with("configChanges", Value::Flags(0x4000_3fff))
+        .child(
+            Element::new("meta-data")
+                .with("name", "dev.mosaic.library")
+                .with("value", library),
+        )
+        .child(filter("MAIN", &["LAUNCHER"]));
+    for scheme in &app.url_schemes {
+        let data = Element::new("data").with("scheme", scheme.as_str());
+        activity.push(filter("VIEW", &["DEFAULT", "BROWSABLE"]).child(data));
+    }
+    if !app.file_types.is_empty() {
+        let mut open = filter("VIEW", &["DEFAULT"]);
+        for kind in &app.file_types {
+            open.push(Element::new("data").with("mimeType", kind.mime.as_str()));
+        }
+        activity.push(open);
+    }
+    all.push(activity);
+    root.push(all);
+    root
+}
+
+/// The tools for a store of keys read passwords from the environment by themselves, so none is in a command or in this process.
+fn store<'a>(path: &'a Path, alias: &str) -> Result<&'a Path, Error> {
+    if alias.is_empty() {
+        return Err(Error::Key(
+            "needs the name of the key in its store, in MOSAIC_ANDROID_KEY_ALIAS".into(),
+        ));
+    }
+    if std::env::var_os(sign::STORE_PASSWORD).is_none() {
+        return Err(Error::Key(format!(
+            "needs the password of its store, in {}",
+            sign::STORE_PASSWORD
+        )));
+    }
+    if !path.exists() {
+        let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+        return Err(Error::file(path, missing));
+    }
+    Ok(path)
+}
+
+fn signer(signing: &Signing) -> Result<Option<Signer>, Error> {
+    match signing {
+        Signing::Test(path) => Signer::test(path).map(Some),
+        Signing::Pem(path) => Signer::read(path).map(Some),
+        Signing::Keystore { path, alias } => store(path, alias).map(|_| None),
+    }
+}
+
+fn too_large() -> Error {
+    Error::invalid("files", "are too large for a package of Android")
+}
+
+fn parts(files: &[(String, Vec<u8>)]) -> Vec<Part> {
+    let part = |(name, data): &(String, Vec<u8>)| Part {
+        name: name.clone(),
+        size: data.len() as u64,
+    };
+    files.iter().map(part).collect()
+}
+
+pub(crate) fn apk(
+    app: &App,
+    programs: &[&Program],
+    options: &Options,
+    out: &Path,
+) -> Result<Vec<Package>, Error> {
+    // Before anything that takes long.
+    let signer = signer(&options.signing)?;
+    let contents = Contents::new(app, programs, options)?;
+    let mut files = vec![
+        ("AndroidManifest.xml".to_owned(), contents.manifest.binary()),
+        ("classes.dex".to_owned(), contents.dex),
+    ];
+    files.extend(
+        contents
+            .resources
+            .table(&contents.package)
+            .map(|t| ("resources.arsc".to_owned(), t)),
+    );
+    let documents = &contents.resources.documents;
+    files.extend(documents.iter().map(|(path, e)| (path.clone(), e.binary())));
+    files.extend(contents.resources.pictures);
+    files.extend(contents.assets);
+    for (abi, data) in contents.libraries {
+        files.push((format!("lib/{abi}/{}", contents.library), data));
+    }
+
+    let mut zip = Zip::new();
+    for (name, data) in &files {
+        let pack = if name.ends_with(".so") {
+            Pack::Aligned(PAGE)
+        } else if name == "resources.arsc" || name.ends_with(".png") {
+            // Android refuses to unpack the first, and the others are compressed already.
+            Pack::Aligned(4)
+        } else {
+            Pack::Small
+        };
+        zip.add(name, data, pack);
+    }
+    let path = out.join(format!("{}-{}.apk", app.command, app.version));
+    if let Some(signer) = signer {
+        sign::sign_jar(&mut zip, &files, &signer, true)?;
+        let data = sign::sign_package(zip, &signer)?.ok_or_else(too_large)?;
+        return Ok(vec![crate::write(path, &data, parts(&files))?]);
+    }
+    let folder = Folder::new()?;
+    let unsigned = folder.path().join("unsigned.apk");
+    crate::write(
+        unsigned.clone(),
+        &zip.finish().ok_or_else(too_large)?,
+        Vec::new(),
+    )?;
+    if let Signing::Keystore { path: store, alias } = &options.signing {
+        let mut command = Command::new(dex::build_tool("apksigner")?);
+        command
+            .arg("sign")
+            .arg("--ks")
+            .arg(store)
+            .args(["--ks-key-alias", alias]);
+        command.args(["--ks-pass", &format!("env:{}", sign::STORE_PASSWORD)]);
+        if std::env::var_os(sign::KEY_PASSWORD).is_some() {
+            command.args(["--key-pass", &format!("env:{}", sign::KEY_PASSWORD)]);
+        }
+        command
+            .args(["--v4-signing-enabled", "false", "--out"])
+            .arg(&path)
+            .arg(&unsigned);
+        run(&mut command, "`apksigner` of Android's SDK", &java())?;
+    }
+    finished(path, parts(&files))
+}
+
+/// A package that another program has written.
+fn finished(path: std::path::PathBuf, mut parts: Vec<Part>) -> Result<Vec<Package>, Error> {
+    let size = std::fs::metadata(&path)
+        .map_err(|e| Error::file(&path, e))?
+        .len();
+    parts.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+    Ok(vec![Package { path, size, parts }])
+}
+
+pub(crate) fn aab(
+    app: &App,
+    programs: &[&Program],
+    options: &Options,
+    out: &Path,
+) -> Result<Vec<Package>, Error> {
+    let signer = signer(&options.signing)?;
+    let contents = Contents::new(app, programs, options)?;
+    // The version of bundletool whose rules this follows. Libraries are aligned to 16 kB in what the store makes of it.
+    let config = Proto::default()
+        .message(1, Proto::default().text(2, "1.18.3"))
+        .message(
+            2,
+            Proto::default().message(2, Proto::default().bool(1, true).int(2, 2)),
+        );
+    let mut native = Proto::default();
+    for program in programs {
+        let number = match program.arch {
+            Arch::Arm => 2,
+            Arch::Arm64 => 3,
+            Arch::X86 => 4,
+            Arch::X86_64 => 5,
+        };
+        let targeting = Proto::default().message(1, Proto::default().int(1, number));
+        let folder = Proto::default().text(1, &format!("lib/{}", abi(program.arch)));
+        native = native.message(1, folder.message(2, targeting));
+    }
+    let base = |name: &str| format!("base/{name}");
+    let mut files = vec![
+        ("BundleConfig.pb".to_owned(), config.0),
+        (
+            base("manifest/AndroidManifest.xml"),
+            contents.manifest.proto(),
+        ),
+        (base("dex/classes.dex"), contents.dex),
+        (base("native.pb"), native.0),
+    ];
+    files.extend(
+        contents
+            .resources
+            .proto(&contents.package)
+            .map(|t| (base("resources.pb"), t)),
+    );
+    let documents = &contents.resources.documents;
+    files.extend(documents.iter().map(|(path, e)| (base(path), e.proto())));
+    files.extend(
+        contents
+            .resources
+            .pictures
+            .into_iter()
+            .map(|(path, data)| (base(&path), data)),
+    );
+    files.extend(
+        contents
+            .assets
+            .into_iter()
+            .map(|(path, data)| (base(&path), data)),
+    );
+    for (abi, data) in contents.libraries {
+        files.push((base(&format!("lib/{abi}/{}", contents.library)), data));
+    }
+    let mut zip = Zip::new();
+    files
+        .iter()
+        .for_each(|(name, data)| zip.add(name, data, Pack::Small));
+    let path = out.join(format!("{}-{}.aab", app.command, app.version));
+    if let Some(signer) = signer {
+        sign::sign_jar(&mut zip, &files, &signer, false)?;
+        let data = zip.finish().ok_or_else(too_large)?;
+        return Ok(vec![crate::write(path, &data, parts(&files))?]);
+    }
+    let folder = Folder::new()?;
+    let unsigned = folder.path().join("unsigned.aab");
+    crate::write(
+        unsigned.clone(),
+        &zip.finish().ok_or_else(too_large)?,
+        Vec::new(),
+    )?;
+    if let Signing::Keystore { path: store, alias } = &options.signing {
+        let mut command = Command::new("jarsigner");
+        command
+            .arg("-keystore")
+            .arg(store)
+            .args(["-storepass:env", sign::STORE_PASSWORD]);
+        if std::env::var_os(sign::KEY_PASSWORD).is_some() {
+            command.args(["-keypass:env", sign::KEY_PASSWORD]);
+        }
+        command.args([
+            "-sigalg",
+            "SHA256withRSA",
+            "-digestalg",
+            "SHA-256",
+            "-signedjar",
+        ]);
+        command.arg(&path).arg(&unsigned).arg(alias);
+        run(&mut command, "`jarsigner` of a JDK", &java())?;
+    }
+    finished(path, parts(&files))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::{u16_at, u32_at};
+
+    #[test]
+    fn a_manifest_consists_of_whole_pieces() {
+        let mut app = App::new("To-do", "com.example.to-do", "1.2");
+        app.permissions = vec![(Permission::Camera, "To scan".into())];
+        let resources = Resources::new(&app).unwrap();
+        assert!(resources.table("a.b").is_none());
+        let data = manifest(&app, "com.example.to_do", "to_do", &resources).binary();
+        assert_eq!(u32_at(&data, 4), Some(data.len() as u32));
+        let (mut at, mut open, mut kinds) = (8, 0, Vec::new());
+        while at < data.len() {
+            let kind = u16_at(&data, at).unwrap();
+            open += match kind {
+                0x102 => 1,
+                0x103 => -1,
+                _ => 0,
+            };
+            kinds.push(kind);
+            at += u32_at(&data, at + 4).unwrap() as usize;
+        }
+        assert_eq!((at, open), (data.len(), 0));
+        assert_eq!(kinds[..3], [1, 0x180, 0x100]);
+        assert_eq!(kinds.last(), Some(&0x101));
+    }
+}

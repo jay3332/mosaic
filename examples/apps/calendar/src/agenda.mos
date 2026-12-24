@@ -1,0 +1,194 @@
+//! Events, when they happen, and how they share the width of a day.
+
+/// Which part of life an event belongs to.
+export enum Kind {
+  case work
+  case home
+  case friends
+  case sport
+
+  computed title: string = match self {
+    case work => "Work"
+    case home => "Home"
+    case friends => "Friends"
+    case sport => "Sport"
+  }
+}
+
+export enum Rhythm {
+  case once
+  case daily
+  case weekly
+  case monthly
+
+  computed title: string = match self {
+    case once => "Doesn't repeat"
+    case daily => "Every day"
+    case weekly => "Every week"
+    case monthly => "Every month"
+  }
+}
+
+export struct Event {
+  id: string
+  title: string
+  day: Date
+  start: int
+  end: int
+  kind: Kind = .work
+  place: string = ""
+  rhythm: Rhythm = .once
+
+  computed length: int = end - start
+  computed hours: string = "${time_text(start)} to ${time_text(end)}"
+
+  /// Whether it happens on `other`. What repeats begins on its first day.
+  func happens(other: Date) -> bool {
+    if other < day { return false }
+    return match rhythm {
+      case once => other == day
+      case daily => true
+      case weekly => other.weekday == day.weekday
+      case monthly => other.day == min(day.day, Date.days_in(other.year, other.month))
+    }
+  }
+
+  func overlaps(other: Event) -> bool = start < other.end && other.start < end
+}
+
+/// `9:05`, and `24:00` for the end of a day.
+export func time_text(minutes: int) -> string = "${minutes / 60}:${(minutes % 60).padded(2)}"
+
+/// An event and its place beside others at the same time: lane `lane` of `lanes`.
+export struct Placed {
+  event: Event
+  lane: int
+  lanes: int
+}
+
+/// Gives each event the first lane that is free. Events that touch each other, also through
+/// others, get lanes of the same width.
+export func arranged(events: List<Event>) -> List<Placed> {
+  let sorted = events.sorted_with((a, b) => a.start.compare(b.start).then(b.end.compare(a.end)))
+  var out: List<Placed> = []
+  var group: List<Placed> = []
+  var ends: List<int> = []
+  var latest = 0
+  for event in sorted {
+    if event.start >= latest {
+      let lanes = ends.count
+      out.append(group.map(p => p.with(lanes: lanes)))
+      group = []
+      ends = []
+    }
+    let lane = ends.find_index(end => end <= event.start) ?? ends.count
+    if lane == ends.count { ends.push(event.end) } else { ends[lane] = event.end }
+    group.push(Placed(event: event, lane: lane, lanes: 1))
+    latest = max(latest, event.end)
+  }
+  out.append(group.map(p => p.with(lanes: ends.count)))
+  return out
+}
+
+export service agenda {
+  consume storage
+  consume random
+  consume clock
+
+  state today: Date = current_day()
+  state events: List<Event> = kept() ?? examples(today)
+
+  /// The day changes while the calendar is open.
+  mount {
+    while true {
+      await clock.sleep(1min)
+      today = current_day()
+    }
+  }
+
+  func current_day() -> Date {
+    let now = clock.now()
+    return Date.at(now, offset: clock.utc_offset(now))
+  }
+
+  func kept() -> List<Event>? = json.decode<List<Event>>(storage.get("events") ?? "").value
+
+  func keep(next: List<Event>) {
+    events = next
+    storage.set("events", json.encode(next))
+  }
+
+  func on_day(day: Date) -> List<Event> = events.filter(e => e.happens(day)).sorted(e => e.start)
+
+  /// Adds the event, or changes the one with the same `id`.
+  func save(event: Event) {
+    if event.id == "" {
+      keep(events.concat([event.with(id: random.id())]))
+    } else {
+      keep(events.map(e => if e.id == event.id { event } else { e }))
+    }
+  }
+
+  func remove(id: string) { keep(events.filter(e => e.id != id)) }
+}
+
+/// Something to look at in the week of `day`, for the first start.
+func examples(day: Date) -> List<Event> {
+  let monday = day.plus_days(-day.weekday.number)
+  let on = (n: int) => monday.plus_days(n)
+  return [
+    Event(id: "e1", title: "Plan the week", day: on(0), start: 540, end: 585, rhythm: .weekly),
+    Event(
+      id: "e2",
+      title: "Lunch with Ines",
+      day: on(1),
+      start: 750,
+      end: 825,
+      kind: .friends,
+      place: "Café Nora",
+    ),
+    Event(id: "e3", title: "Dentist", day: on(1), start: 780, end: 810, kind: .home, place: "Lindenweg 4"),
+    Event(id: "e4", title: "Design review", day: on(2), start: 600, end: 690, place: "Room 2"),
+    Event(id: "e5", title: "Call the printer", day: on(2), start: 630, end: 660),
+    Event(id: "e6", title: "Swimming", day: on(3), start: 1080, end: 1140, kind: .sport, rhythm: .weekly),
+    Event(id: "e7", title: "Jonas is moving house", day: on(5), start: 600, end: 900, kind: .friends),
+    Event(
+      id: "e8",
+      title: "Water the plants",
+      day: on(6),
+      start: 1020,
+      end: 1035,
+      kind: .home,
+      rhythm: .weekly,
+    ),
+  ]
+}
+
+const first = Date(2026, 3, 2)
+
+func at(start: int, end: int) -> Event =
+  Event(id: "$start-$end", title: "x", day: first, start: start, end: end)
+
+/// `3.of("card", "cards")` is `3 cards`.
+export extend int {
+  func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
+}
+
+test "events at the same time share the width" {
+  let placed = arranged([at(600, 700), at(600, 660), at(660, 720), at(800, 900)])
+  expect placed.map(p => p.lane) == [0, 1, 1, 0]
+  expect placed.map(p => p.lanes) == [2, 2, 2, 1]
+}
+
+test "nothing to arrange" { expect arranged([]).is_empty }
+
+test "repeats on the right days" {
+  let weekly = at(0, 60).with(rhythm: .weekly)
+  expect weekly.happens(Date(2026, 3, 9))
+  expect !weekly.happens(Date(2026, 3, 10))
+  expect !weekly.happens(Date(2026, 2, 23))
+  let last = at(0, 60).with(day: Date(2026, 1, 31), rhythm: .monthly)
+  expect last.happens(Date(2026, 2, 28))
+  expect !last.happens(Date(2026, 3, 30))
+  expect last.happens(Date(2026, 3, 31))
+}

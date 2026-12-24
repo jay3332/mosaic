@@ -6,7 +6,7 @@ use mosaic_scene::{CellsBox, Paint, Stop};
 use super::border::{BLOCKS, is_flat};
 use super::lines::{Arms, THICK, THIN};
 use super::{Drawer, common, contains};
-use crate::color::{OWN, alpha, is_near, is_same, mix};
+use crate::color::{Depth, OWN, alpha, is_near, is_same, mix, stands_out};
 use crate::grid::{Cell, attr, text};
 
 /// Eighths of a cell from the left, and from the bottom.
@@ -45,6 +45,9 @@ impl Drawer<'_> {
         if a == 255 && common(&area.edges, &bounds, bounds) == bounds && self.groups.is_empty() {
             *self.page = color;
         }
+        if area.leaf && self.look.depth == Depth::None && self.fill_shaded(part, color, a) {
+            return;
+        }
         if a == 255 {
             // Most of a screen is painted like this.
             for y in part.top..part.bottom {
@@ -56,6 +59,29 @@ impl Drawer<'_> {
         } else {
             self.each_cell(part, area.blurs, |_| (color, a));
         }
+    }
+
+    /// Without colors, a box on another one that stands out as well, such as the thumb of a switch, would be lost. False if
+    /// it isn't like that.
+    fn fill_shaded(&mut self, part: IRect, color: u32, a: u32) -> bool {
+        let page = if *self.page == OWN {
+            self.look.bg
+        } else {
+            *self.page
+        };
+        let differs = |cell: &Cell| {
+            cell.bg != OWN && stands_out(cell.bg, page) && stands_out(mix(cell.bg, color, a), page)
+        };
+        let is_on_other = (part.top..part.bottom)
+            .all(|y| self.grid.row(y, part.left, part.right).iter().all(differs));
+        if is_on_other {
+            for y in part.top..part.bottom {
+                for x in part.left..part.right {
+                    self.put(x, y, '▒' as u32, color, 1.0);
+                }
+            }
+        }
+        is_on_other
     }
 
     /// Fills a box that is one line high, which has no room for all of its border. Where only that would tell it from what
@@ -157,7 +183,10 @@ impl Drawer<'_> {
             let to = ((area.exact[2] * 2.0).round() as i32).max(from + 1);
             for y in part.top..part.bottom {
                 for x in part.left..part.right {
-                    let mut arms = Arms::sideways(weight);
+                    // Without colors, what is done of something is a thicker line on that for all of it.
+                    let is_first = self.grid.get(x, y).is_some_and(|c| c.text == text::BLANK);
+                    let is_plain = self.look.depth == Depth::None && is_first;
+                    let mut arms = Arms::sideways(if is_plain { THIN } else { weight });
                     if from > x * 2 {
                         arms = arms.with(super::lines::LEFT, 0);
                     }

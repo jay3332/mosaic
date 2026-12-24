@@ -349,7 +349,7 @@ impl Path {
                     let (c, p) = (next(), next());
                     let (a, b) = (from - c * 2.0 + p, (c - from) * 2.0);
                     let at = |t: f64| (a * t + b) * t + from;
-                    curve(from, p, m.turn(a).length() * 0.25, &at, out);
+                    curve(from, p, m.turn(a).length() * 0.25, at, out);
                     from = p;
                 }
                 Verb::Cubic => {
@@ -362,7 +362,7 @@ impl Path {
                     let b = (c2 - c1) * 3.0 - c;
                     let a = p - from - c - b;
                     let at = |t: f64| ((a * t + b) * t + c) * t + from;
-                    curve(from, p, bend * 0.75, &at, out);
+                    curve(from, p, bend * 0.75, at, out);
                     from = p;
                 }
                 Verb::Close => {
@@ -392,7 +392,7 @@ impl Verb {
 /// Passes on the lines of a curve from `from` to `to`. It is at most `bend` pixels away from being straight, and a part of
 /// it a square of that part closer (Wang's formula).
 #[inline]
-fn curve(from: Pos, to: Pos, bend: f64, at: &dyn Fn(f64) -> Pos, out: &mut dyn Outline) {
+fn curve(from: Pos, to: Pos, bend: f64, at: impl Fn(f64) -> Pos, out: &mut dyn Outline) {
     let n = (bend / TOLERANCE)
         .sqrt()
         .ceil()
@@ -635,8 +635,16 @@ fn rests(shape: &RRect) -> [Option<(f64, f64)>; 4] {
             }
             inside
         };
-        let from = if first == 0 { 0.0 } else { end(angle(first), angle(first - 1)) };
-        let to = if last == PARTS { 90.0 } else { end(angle(last), angle(last + 1)) };
+        let from = if first == 0 {
+            0.0
+        } else {
+            end(angle(first), angle(first - 1))
+        };
+        let to = if last == PARTS {
+            90.0
+        } else {
+            end(angle(last), angle(last + 1))
+        };
         Some((from, to))
     })
 }
@@ -814,7 +822,7 @@ mod tests {
         let draw_shape = |out: &mut Collect| {
             outline_rrect(&shape, 1.0, false, &mut Arc::default(), out);
         };
-        let draw = |path: &Path, out: &mut Collect| path.flatten(&Map::default(), out);
+        let draw = |path: &Path, out: &mut Collect| path.flatten(&Map::new(&Affine::IDENTITY), out);
         let shapes: [&dyn Fn(&mut Collect); 3] = [
             &|out| draw(&wave, out),
             &|out| draw(&circle, out),
@@ -830,12 +838,21 @@ mod tests {
                 };
                 shape(&mut some);
                 let visible = |c: &Collect| -> Vec<Pos> {
-                    c.outlines.concat().into_iter().filter(|p| p.x >= from).collect()
+                    c.outlines
+                        .concat()
+                        .into_iter()
+                        .filter(|p| p.x >= from)
+                        .collect()
                 };
                 let (a, b) = (visible(&all), visible(&some));
                 assert!(a.len() > 100, "{i} {from}: {}", a.len());
                 // Points next to hidden parts may be left out.
-                assert!(b.len() + 8 >= a.len(), "{i} {from}: {} {}", a.len(), b.len());
+                assert!(
+                    b.len() + 8 >= a.len(),
+                    "{i} {from}: {} {}",
+                    a.len(),
+                    b.len()
+                );
                 let mut rest = a.iter();
                 assert!(b.iter().all(|p| rest.any(|q| p == q)), "{i} {from}");
                 let hidden = some.outlines.concat().len() - b.len();

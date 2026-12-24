@@ -262,7 +262,7 @@ pub struct Value {
     pub target: Target,
     /// The text for each end of the expression in the slot, as [`each_result`] finds them.
     pub leaves: Vec<Leaf>,
-    /// It can be `none`. Then [`Target::unset`] is set.
+    /// It can be `none`. Then [`Value::unset`] is set.
     pub can_be_none: bool,
 }
 
@@ -275,12 +275,12 @@ pub enum Target {
     Variable(String),
 }
 
-impl Target {
+impl Value {
     /// What is set for `none`. A custom property can't be left out, because the element would get that of one around it.
-    pub const fn unset(&self) -> &'static str {
-        match self {
-            Self::Style(_) => "",
-            Self::Variable(_) => "initial",
+    pub fn unset(&self) -> &'static str {
+        match self.target {
+            Target::Style(_) => "",
+            Target::Variable(_) => self.reading.format.unset(),
         }
     }
 }

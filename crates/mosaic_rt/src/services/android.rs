@@ -48,8 +48,8 @@ extern "system" fn Java_dev_mosaic_MosaicActivity_main(env: *mut c_void, class: 
 /// Calls something in Java. What it throws ends in the log.
 fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Option<R> {
     let class = CLASS.get()?;
-    let result = JavaVM::singleton()
-        .and_then(|vm| vm.attach_current_thread(|env| call(env, class)));
+    let result =
+        JavaVM::singleton().and_then(|vm| vm.attach_current_thread(|env| call(env, class)));
     result
         .inspect_err(|error| log(&format!("a service failed: {error}")))
         .ok()
@@ -173,7 +173,10 @@ fn read(env: &mut Env, answer: JObject) -> Result<Reply> {
     let words = env.cast_local::<JObjectArray<JString>>(words)?;
     let mut headers = Vec::new();
     for at in 0..words.len(env)? / 2 {
-        let (name, value) = (words.get_element(env, at * 2)?, words.get_element(env, at * 2 + 1)?);
+        let (name, value) = (
+            words.get_element(env, at * 2)?,
+            words.get_element(env, at * 2 + 1)?,
+        );
         headers.push((name.try_to_string(env)?, value.try_to_string(env)?));
         env.delete_local_ref(name);
         env.delete_local_ref(value);
