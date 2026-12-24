@@ -579,6 +579,41 @@ fn far_away_and_huge() {
 }
 
 #[test]
+fn dots_and_hairlines() {
+    let Some((gpu, _)) = checked(16384) else {
+        return;
+    };
+    // Shapes that are hardly larger than a pixel, at all kinds of places.
+    let dots = |m: Affine, long: f32, p: &mut dyn Painter| {
+        for i in 0..400 {
+            let (column, row) = ((i % 20) as f32, (i / 20) as f32);
+            p.save();
+            p.transform(&Affine::translate(
+                column * 10.0 + column * 0.05 + 2.0,
+                row * 10.0 + row * 0.05 + 2.0,
+            ));
+            p.transform(&m);
+            let size = 0.6 + (i % 7) as f32 * 0.25;
+            let dot = Rect::new(0.0, 0.0, size * long, size);
+            p.fill_rrect(&RRect::uniform(dot, size * 0.5), &Color::BLACK.into());
+            p.restore();
+        }
+    };
+    for m in [
+        Affine::IDENTITY,
+        Affine::scale(1.0, 1.3),
+        Affine::rotate(20.0),
+    ] {
+        for long in [1.0, 4.0] {
+            let right = software(210, 210, &|p| dots(m, long, p));
+            let is = gpu.picture(210, 210, |p| dots(m, long, p)).unwrap();
+            let d = compare(&right, &is);
+            assert!(d.worst <= 25 && d.mean < 0.1, "{m:?} {long}: {d:?}");
+        }
+    }
+}
+
+#[test]
 fn frames_that_are_not_finished() {
     let Some((gpu, _)) = checked(16384) else {
         return;

@@ -26,11 +26,23 @@ float arc(float s, vec2 n, float r) {
   return cover(s - 1. / (24. * max(r, .5) * a * a), n);
 }
 
+// How much of what a corner of radius k lacks is farther from the edge than d. Within 7% of the integral.
+vec2 beyond(vec2 d, float k) {
+  d = 1. - clamp(d / k, 0., 1.);
+  return d * d * d;
+}
+
 // An upright rectangle with corners of radius k.
 float rounded(vec2 p, vec4 r, float k) {
-  vec2 c = clamp(min(p + .5, r.zw) - max(p - .5, r.xy), 0., 1.);
+  vec2 a = p - .5, b = p + .5, c = clamp(min(b, r.zw) - max(a, r.xy), 0., 1.);
+  if (k < 1.) {
+    // A pixel may have several corners, or most of one. Each lacks 1 - pi / 4 of its square.
+    k = max(k, .001);
+    vec2 n = beyond(a - r.xy, k) - beyond(b - r.xy, k) + beyond(r.zw - b, k) - beyond(r.zw - a, k);
+    return max(c.x * c.y - .2146 * k * k * n.x * n.y, 0.);
+  }
   vec2 q = max(r.xy - p, p - r.zw) + k;
-  if (k > 0. && min(q.x, q.y) > 0.) {
+  if (min(q.x, q.y) > 0.) {
     float l = length(q);
     return min(c.x * c.y, arc(k - l, q / l, k));
   }

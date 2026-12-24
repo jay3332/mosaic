@@ -191,8 +191,8 @@ fn faded(color: u32, opacity: u8) -> u32 {
 }
 
 /// Whether the shader computes something other than the area of the pixels that a shape covers after a transform. It
-/// measures distances from edges, which is only right if those of both directions are nearly perpendicular, and if corners
-/// aren't much flatter than a pixel. The other shapes are rare, and become masks.
+/// measures distances from edges, which is only right if those of both directions are nearly perpendicular, if corners
+/// aren't much flatter than a pixel, and if a pixel has only one of them. The other shapes are rare, and become masks.
 fn is_awkward(m: &Affine, shape: &RRect) -> bool {
     let (x, y) = (m.a.hypot(m.b), m.c.hypot(m.d));
     let det = (m.a * m.d - m.b * m.c).abs();
@@ -201,7 +201,11 @@ fn is_awkward(m: &Affine, shape: &RRect) -> bool {
         let (long, short) = ((r.x * x).max(r.y * y), (r.x * x).min(r.y * y));
         short > 0.0 && long > 1.5 && short * short < long
     };
-    det < 0.95 * x * y || shape.radii.iter().any(is_flat)
+    // Upright ones with even corners have a formula of their own.
+    let first = shape.radii[0];
+    let is_even = m.is_upright() && x * first.x == y * first.y && shape.radii == [first; 4];
+    let is_tiny = (shape.rect.width() * x).min(shape.rect.height() * y) < 2.5;
+    det < 0.95 * x * y || shape.radii.iter().any(is_flat) || is_tiny && !is_even && !shape.is_rect()
 }
 
 /// Everything around a shape within some pixels, for the rule that tells it apart from the shape.
