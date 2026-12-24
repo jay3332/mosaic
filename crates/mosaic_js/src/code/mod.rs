@@ -27,14 +27,15 @@ use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::proofs::Proofs;
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId, Program, Service, ServiceId, Ty, TyId,
+    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId,
+    Program, Service, ServiceId, Ty, TyId,
 };
 
-use crate::{Entry, Options};
 use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
 use crate::runtime::Runtime;
+use crate::{Entry, Options};
 use expr::Dest;
 pub use expr::Want;
 pub use members::{Cells, Outer};
@@ -320,7 +321,9 @@ impl<'p> Gen<'p> {
         }
         self.items.sort_by_key(|(order, _)| *order);
         let items = std::mem::take(&mut self.items);
-        self.script.items.extend(items.into_iter().map(|(_, item)| item));
+        self.script
+            .items
+            .extend(items.into_iter().map(|(_, item)| item));
     }
 
     // Variables
@@ -663,7 +666,10 @@ impl<'p> Gen<'p> {
     /// Whether reading a cell of the current instance runs code of the program.
     fn is_computed(&self, cell: CellId) -> bool {
         self.body.cells.comp().is_some_and(|comp| {
-            matches!(self.program.comps[comp].cells[cell].kind, CellKind::Computed(_))
+            matches!(
+                self.program.comps[comp].cells[cell].kind,
+                CellKind::Computed(_)
+            )
         })
     }
 

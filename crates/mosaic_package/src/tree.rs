@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use mosaic_base::decompose;
+
 /// The most files that a version can have.
 pub(crate) const MOST_FILES: usize = 20_000;
 /// The most bytes that the files of a version can have together.
@@ -28,7 +30,7 @@ pub(crate) struct Entry {
 pub(crate) struct Tree {
     pub files: Vec<Entry>,
     bytes: u64,
-    /// How each path and each folder on the way is written, by its form in lower case.
+    /// How each path and each folder on the way is written, by the [`form`] in which some systems compare them.
     spellings: HashMap<String, String>,
 }
 
@@ -75,18 +77,25 @@ impl Tree {
         Ok(())
     }
 
-    /// Two names that differ only in upper and lower case are one file on some systems.
+    /// Two names can be one file on Windows and macOS.
     fn check_spelling(&mut self, path: &str) -> Result<(), String> {
         let ends = path.match_indices('/').map(|(at, _)| at);
         for end in ends.chain([path.len()]) {
             let part = &path[..end];
             let known = self
                 .spellings
-                .entry(part.to_lowercase())
+                .entry(form(part))
                 .or_insert_with(|| part.to_owned());
             if known != part {
+                let why = if known.to_lowercase() == part.to_lowercase() {
+                    "differ only in upper and lower case"
+                } else if fold(known) == fold(part) {
+                    "are the same in upper case"
+                } else {
+                    "differ only in how Unicode writes an accent"
+                };
                 return Err(format!(
-                    "{} and {} differ only in upper and lower case, so they are the same on some systems",
+                    "{} and {} {why}, so they are the same on some systems",
                     show(known),
                     show(part)
                 ));
@@ -94,6 +103,32 @@ impl Tree {
         }
         Ok(())
     }
+}
+
+/// Upper and lower case as one. `ß` is `ss`, because both are `SS`, as on macOS. Only the Turkish `ı` stays another letter than
+/// `i`.
+fn fold(path: &str) -> String {
+    let upper = path.chars().flat_map(|c| {
+        let kept = (c == 'ı').then_some(c);
+        kept.into_iter()
+            .chain(c.to_uppercase().filter(move |_| kept.is_none()))
+    });
+    upper.flat_map(char::to_lowercase).collect()
+}
+
+/// What two paths have in common that are the same on some systems: upper and lower case are one on Windows and macOS, and
+/// `é` is the same as `e` with an accent behind it on macOS.
+fn form(path: &str) -> String {
+    if path.is_ascii() {
+        return path.to_ascii_lowercase();
+    }
+    let mut letters: Vec<char> = decompose(&fold(path)).chars().collect();
+    // One accent above and one below can come in any order.
+    let is_accent = |c: &char| ('\u{300}'..='\u{36f}').contains(c);
+    for accents in letters.chunk_by_mut(|a, b| is_accent(a) && is_accent(b)) {
+        accents.sort_unstable();
+    }
+    letters.into_iter().collect()
 }
 
 /// Whether a path means the same file on every system.

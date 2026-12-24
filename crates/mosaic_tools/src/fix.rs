@@ -4,7 +4,8 @@
 //! or necessary comes in the next round, until there is nothing left to fix. Three things are never done:
 //!
 //! - A file without mistakes in how it is written doesn't get any.
-//! - A fix that didn't help isn't tried again.
+//! - A fix that didn't help isn't tried again. It didn't if the same fix is proposed for the same problem right there,
+//!   also when the fix has moved it.
 //! - Warnings aren't fixed in a file that still has errors: an import that nothing uses may be needed when a misspelled name
 //!   is corrected.
 
@@ -18,6 +19,7 @@ use std::sync::Arc;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::json::Json;
+use mosaic_base::source::is_code;
 use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, Span, obj};
 use mosaic_check::package::read_manifest;
 
@@ -80,7 +82,7 @@ pub fn fix(workspace: &mut Workspace, likely: bool) -> Result<Fixes, Failure> {
             save(changed)?;
         }
         all.applied.extend(fixes.applied);
-        let is_manifest = |changed: &Changed| !changed.path.ends_with(".mos");
+        let is_manifest = |changed: &Changed| !is_code(&changed.path);
         let again = fixes.changed.iter().any(is_manifest);
         for new in fixes.changed {
             match all.changed.iter_mut().find(|old| old.place == new.place) {
@@ -168,6 +170,21 @@ struct Useless {
     at: u32,
 }
 
+/// A problem, and what is proposed for it.
+struct Problem {
+    code: &'static str,
+    file: FileId,
+    at: u32,
+    titles: Vec<String>,
+}
+
+/// The new text of a file.
+struct New {
+    text: String,
+    /// What it was before it was formatted, if that changed something.
+    unformatted: Option<String>,
+}
+
 /// A problem with the fix that was chosen for it.
 struct Chosen {
     code: &'static str,
@@ -231,15 +248,24 @@ impl State {
             }
         });
         let applied: Vec<Applied> = applied.collect();
-        for (file, text) in texts {
+        let problems = problems(workspace);
+        let mut formatted = Vec::new();
+        for (file, New { text, unformatted }) in texts {
+            if let Some(unformatted) = unformatted {
+                formatted.push((file, unformatted, text.clone()));
+            }
             let before = workspace.sources().file(file).text.clone();
             self.changed.entry(file).or_insert(before);
-            if !workspace.sources().file(file).path.ends_with(".mos") {
+            if !is_code(&workspace.sources().file(file).path) {
                 self.manifests.insert(file);
             }
             workspace.change(file, text);
         }
-        self.look_back(workspace, &taken, &edits);
+        let moves = Moves {
+            edits: &edits,
+            formatted: &formatted,
+        };
+        self.look_back(&taken, &problems, &self::problems(workspace), &moves);
         applied
     }
 
@@ -291,7 +317,7 @@ impl State {
     }
 
     /// The files with these edits made, or nothing if a file would no longer be one that can be parsed.
-    fn texts(&self, workspace: &Workspace, edits: &[Edit]) -> Option<Vec<(FileId, String)>> {
+    fn texts(&self, workspace: &Workspace, edits: &[Edit]) -> Option<Vec<(FileId, New)>> {
         let mut by_file: BTreeMap<FileId, Vec<&Edit>> = BTreeMap::new();
         for edit in edits {
             by_file.entry(edit.span.file).or_default().push(edit);
@@ -311,7 +337,8 @@ impl State {
                 at = end;
             }
             after.push_str(before.get(at..)?);
-            if source.path.ends_with(".mos") {
+            let mut unformatted = None;
+            if is_code(&source.path) {
                 let parsed = workspace.project().parsed(file);
                 if parsed.is_ok() {
                     let new = mosaic_syntax::parse(file, &after);
@@ -325,8 +352,9 @@ impl State {
                     };
                     if format(before, parsed).as_deref() == Some(before)
                         && let Some(formatted) = format(&after, &new)
+                        && formatted != after
                     {
-                        after = formatted;
+                        unformatted = Some(std::mem::replace(&mut after, formatted));
                     }
                 }
             } else {
@@ -335,38 +363,117 @@ impl State {
                     return None;
                 }
             }
-            texts.push((file, after));
+            let text = after;
+            texts.push((file, New { text, unformatted }));
         }
         Some(texts)
     }
 
     /// Finds the fixes after which their problem is still there.
-    fn look_back(&mut self, workspace: &Workspace, taken: &[Chosen], edits: &[Edit]) {
+    fn look_back(
+        &mut self,
+        taken: &[Chosen],
+        before: &[Problem],
+        after: &[Problem],
+        moves: &Moves,
+    ) {
         for useless in &mut self.useless {
-            useless.at = moved(edits, useless.file, useless.at);
+            useless.at = moves.point(useless.file, useless.at);
         }
-        let now: Vec<(&'static str, FileId, u32, Vec<&str>)> = workspace
-            .diagnostics()
-            .map(|d| {
-                let titles = d.fixes.iter().map(|fix| fix.title.as_str());
-                (d.code, d.span.file, d.span.start, titles.collect())
-            })
-            .collect();
         for chosen in taken {
             let mut useless = Useless::of(chosen);
-            let before = useless.at;
-            useless.at = moved(edits, useless.file, before);
-            let is_still_there = now.iter().any(|(code, file, at, titles)| {
-                (*code, *file) == (useless.code, useless.file)
-                    && titles.contains(&useless.title.as_str())
-                    && (*at == useless.at || *at == before)
-            });
-            let is_manifest = self.manifests.contains(&useless.file);
-            if is_still_there && !is_manifest {
-                self.useless.push(useless);
+            if self.manifests.contains(&useless.file) {
+                continue;
             }
+            let file = useless.file;
+            let was = useless.at;
+            let now = moves.point(file, was);
+            // Where the problem was, and what the fix has changed.
+            let mut old = vec![(was, was)];
+            let own = chosen.fix.edits.iter().filter(|e| e.span.file == file);
+            old.extend(own.map(|e| (e.span.start, e.span.end)));
+            let new = old.iter().map(|(from, to)| moves.range(file, *from, *to));
+            let new: Vec<(u32, u32)> = new.chain([(now, now), (was, was)]).collect();
+            let find = |problems: &[Problem], places: &[(u32, u32)]| -> Vec<u32> {
+                let alike = problems.iter().filter(|p| useless.is_like(p)).map(|p| p.at);
+                let is_there = |at: &u32| places.iter().any(|(a, b)| (*a..=*b).contains(at));
+                alike.filter(is_there).collect()
+            };
+            // A fix in the middle of others of the same kind has helped if there are fewer of them.
+            let left = find(after, &new);
+            if left.is_empty() || left.len() < find(before, &old).len() {
+                continue;
+            }
+            let same = left.iter().find(|at| **at == now || **at == was);
+            useless.at = *same.unwrap_or(&left[0]);
+            self.useless.push(useless);
         }
     }
+}
+
+/// All problems there are, with the titles of their fixes.
+fn problems(workspace: &Workspace) -> Vec<Problem> {
+    let all = workspace.diagnostics().map(|d| Problem {
+        code: d.code,
+        file: d.span.file,
+        at: d.span.start,
+        titles: d.fixes.iter().map(|fix| fix.title.clone()).collect(),
+    });
+    all.collect()
+}
+
+/// Where places are after a round.
+struct Moves<'a> {
+    edits: &'a [Edit],
+    /// Files that were formatted afterwards, with their text before and after that.
+    formatted: &'a [(FileId, String, String)],
+}
+
+impl Moves<'_> {
+    /// Where a place is now. What was added right there is behind it.
+    fn point(&self, file: FileId, at: u32) -> u32 {
+        self.formatted(file, moved(self.edits, file, at), false)
+    }
+
+    /// The text that stands where a range was, with what was added at its ends.
+    fn range(&self, file: FileId, from: u32, to: u32) -> (u32, u32) {
+        let start = moved(self.edits, file, from);
+        let added = self.edits.iter().filter(|e| e.span.file == file);
+        let added = added.filter(|e| e.span.is_empty() && e.span.start == to);
+        let added: usize = added.map(|e| e.text.len()).sum();
+        let end = moved(self.edits, file, to) + added as u32;
+        let (start, end) = (start.min(end), start.max(end));
+        (
+            self.formatted(file, start, false),
+            self.formatted(file, end, true),
+        )
+    }
+
+    /// The same place after formatting, which changes little else than spaces and lines.
+    fn formatted(&self, file: FileId, at: u32, from_end: bool) -> u32 {
+        match self.formatted.iter().find(|(f, ..)| *f == file) {
+            Some((_, before, after)) => aligned(before, after, at as usize, from_end) as u32,
+            None => at,
+        }
+    }
+}
+
+/// The place in a text that has as many characters other than spaces before it, or behind it, as a place in another one.
+fn aligned(before: &str, after: &str, at: usize, from_end: bool) -> usize {
+    let is_text = |b: &u8| !b.is_ascii_whitespace();
+    let (before, after) = (before.as_bytes(), after.as_bytes());
+    let at = at.min(before.len());
+    if from_end {
+        let count = before[at..].iter().filter(|b| is_text(b)).count();
+        let mut places = (0..after.len()).rev().filter(|i| is_text(&after[*i]));
+        return match count {
+            0 => after.len(),
+            _ => places.nth(count - 1).unwrap_or(0),
+        };
+    }
+    let count = before[..at].iter().filter(|b| is_text(b)).count();
+    let mut places = (0..after.len()).filter(|i| is_text(&after[*i]));
+    places.nth(count).unwrap_or(after.len())
 }
 
 impl Useless {
@@ -377,6 +484,11 @@ impl Useless {
             file: chosen.span.file,
             at: chosen.span.start,
         }
+    }
+
+    /// Whether a problem is of the same kind, with the same fix.
+    fn is_like(&self, p: &Problem) -> bool {
+        (self.code, self.file) == (p.code, p.file) && p.titles.contains(&self.title)
     }
 
     fn is(&self, d: &Diagnostic) -> bool {

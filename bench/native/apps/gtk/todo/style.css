@@ -1,0 +1,16 @@
+.title {
+  font-size: 32px;
+}
+
+.items {
+  background: none;
+}
+
+.items > row {
+  padding: 4px 0;
+}
+
+.done label {
+  text-decoration: line-through;
+  opacity: 0.6;
+}

@@ -155,7 +155,10 @@ impl Entry {
             }
         }
         if let Some((at, text, path)) = self.import {
-            add("additionalTextEdits", vec![text_edit(file, at, &text)].into());
+            add(
+                "additionalTextEdits",
+                vec![text_edit(file, at, &text)].into(),
+            );
             add("detail", format!("import from {path}").into());
         }
         // Editors make a square of this color if it is the whole documentation.

@@ -34,7 +34,11 @@ impl Cx<'_> {
     pub fn param_ty(&self, needs: &mut Needs, ty: TyId) -> String {
         let by_pointer = self.layouts.get(ty).by_pointer();
         let name = self.ty(needs, ty);
-        if by_pointer { format!("const {name} *") } else { format!("{name} ") }
+        if by_pointer {
+            format!("const {name} *")
+        } else {
+            format!("{name} ")
+        }
     }
 
     /// The type that a function gives, with a space behind it.
@@ -133,7 +137,9 @@ impl Cx<'_> {
         match &layout.repr {
             Repr::Str => "mos_strings".into(),
             Repr::Unit | Repr::Nothing | Repr::Bool | Repr::OptBool => "mos_plain1".into(),
-            Repr::Case { wide } | Repr::OptCase { wide } => (if *wide { "mos_plain2" } else { "mos_plain1" }).into(),
+            Repr::Case { wide } | Repr::OptCase { wide } => {
+                (if *wide { "mos_plain2" } else { "mos_plain1" }).into()
+            }
             Repr::Int(int) => format!("mos_plain{}", int.bits() / 8),
             Repr::F32 | Repr::Char | Repr::Color => "mos_plain4".into(),
             Repr::F64 => "mos_plain8".into(),
@@ -165,7 +171,9 @@ impl Cx<'_> {
             (Repr::OptPointer(_) | Repr::OptBox(_), Op::Keep) => "MOS_KEEP_SOME".into(),
             (Repr::Str, Op::Drop) => "MOS_STR_DROP".into(),
             _ if layout.is_pointer() && op == Op::Keep => "MOS_KEEP".into(),
-            _ if layout.is_aggregate() && !matches!(layout.repr, Repr::View | Repr::OptView) => format!("{name}_{}", op.name()),
+            _ if layout.is_aggregate() && !matches!(layout.repr, Repr::View | Repr::OptView) => {
+                format!("{name}_{}", op.name())
+            }
             _ => {
                 needs.add(Item::At(self.layouts.first(ty), op));
                 self.op_at_name(ty, op)
@@ -180,18 +188,44 @@ impl Cx<'_> {
 
     /// `Point_eq`, `List_int_some_eq`, …
     pub(crate) fn op_name(&self, ty: TyId, op: Op) -> String {
-        if matches!(op, Op::Read | Op::ReadKey) && let Ty::Refined(id) = self.program.types.get(ty) {
-            return format!("{}_{}", names::plain(self.program.refined[*id].name.as_str()), op.name());
+        if matches!(op, Op::Read | Op::ReadKey | Op::Unpack)
+            && let Ty::Refined(id) = self.program.types.get(ty)
+        {
+            return format!(
+                "{}_{}",
+                names::plain(self.program.refined[*id].name.as_str()),
+                op.name()
+            );
         }
         let layout = self.layouts.get(ty);
         let name = match &layout.repr {
             Repr::Case { .. } | Repr::OptCase { .. } => self.case_type_name(ty),
             Repr::OptBool => "bool",
             Repr::Unit | Repr::Nothing => "void",
-            _ if matches!(op, Op::Read | Op::ReadKey | Op::Write | Op::WriteKey | Op::Show | Op::Decode) => self.layouts.own_name(ty),
+            _ if matches!(
+                op,
+                Op::Read
+                    | Op::ReadKey
+                    | Op::Write
+                    | Op::WriteKey
+                    | Op::Pack
+                    | Op::Unpack
+                    | Op::Show
+                    | Op::Decode
+            ) =>
+            {
+                self.layouts.own_name(ty)
+            }
             _ => &layout.name,
         };
-        let some = matches!(layout.repr, Repr::OptPointer(_) | Repr::OptBox(_) | Repr::OptCase { .. } | Repr::OptBool | Repr::OptView);
+        let some = matches!(
+            layout.repr,
+            Repr::OptPointer(_)
+                | Repr::OptBox(_)
+                | Repr::OptCase { .. }
+                | Repr::OptBool
+                | Repr::OptView
+        );
         format!("{name}_{}{}", if some { "some_" } else { "" }, op.name())
     }
 

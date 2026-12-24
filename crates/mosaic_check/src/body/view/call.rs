@@ -559,32 +559,56 @@ impl<'a> Body<'_, 'a> {
             {
                 continue;
             }
+            let mut diagnostic = Diagnostic::error(
+                "event.unhandled",
+                call.given.name,
+                format!(
+                    "nothing here handles the event `{name}` of `{}`",
+                    call.sig.sig.name
+                ),
+            )
+            .label(self.c.index.definitions[event.def].span, "declared here");
             let params: Vec<&str> = event.sig.params.iter().map(|p| p.name.as_str()).collect();
+            let changes = self.value_of_event(call, i).copied();
+            if let Some(value) = &changes
+                && self.is_bindable(call, value)
+            {
+                let place = self.shorten(value.value.span);
+                self.report(
+                    diagnostic
+                        .note(format!(
+                            "`{name}` brings the new value, and nothing stores it"
+                        ))
+                        .fix(
+                            FixStatus::Likely,
+                            format!("let it change `{place}`"),
+                            value.value.span.at_start(),
+                            "bind ",
+                        ),
+                );
+                continue;
+            }
+            // An empty handler would keep the value as it is, whatever people do.
+            let (title, body) = if changes.is_some() {
+                diagnostic = diagnostic.note(format!(
+                    "`{name}` brings the new value, and `{}` stays the same until something stores it",
+                    params[0]
+                ));
+                ("store the new value", "=> …")
+            } else {
+                ("handle it", "{ }")
+            };
             let handler = match &params[..] {
-                [] => format!("on {name} {{ }}"),
+                [] => format!("on {name} {body}"),
+                [new] if changes.is_some() => format!("on {name}({new}) {body}"),
                 params => {
                     let blank = vec!["_"; params.len()].join(", ");
-                    format!("on {name}({blank}) {{ }}")
+                    format!("on {name}({blank}) {body}")
                 }
             };
             let (at, before, after) = call.place_for_argument();
-            self.report(
-                Diagnostic::error(
-                    "event.unhandled",
-                    call.given.name,
-                    format!(
-                        "nothing here handles the event `{name}` of `{}`",
-                        call.sig.sig.name
-                    ),
-                )
-                .label(self.c.index.definitions[event.def].span, "declared here")
-                .fix(
-                    FixStatus::Likely,
-                    "handle it",
-                    at,
-                    format!("{before}{handler}{after}"),
-                ),
-            );
+            let text = format!("{before}{handler}{after}");
+            self.report(diagnostic.fix(FixStatus::Likely, title, at, text));
         }
     }
 

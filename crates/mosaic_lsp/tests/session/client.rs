@@ -258,7 +258,8 @@ impl Client {
             _ => {
                 // A client answers what it is asked.
                 if let (Some(_), Some(id)) = (method, message.get("id")) {
-                    let reply = obj! { "jsonrpc" => "2.0", "id" => id.clone(), "result" => Json::Null };
+                    let reply =
+                        obj! { "jsonrpc" => "2.0", "id" => id.clone(), "result" => Json::Null };
                     self.send(&reply);
                 }
                 self.said.push(message);
@@ -271,7 +272,11 @@ impl Client {
     pub fn until(&mut self, what: &str, is_so: impl Fn(&Self) -> bool) {
         let end = Instant::now() + LIMIT;
         while !is_so(self) {
-            assert!(self.hear(end), "waited too long: {what}\n{:?}", self.diagnostics);
+            assert!(
+                self.hear(end),
+                "waited too long: {what}\n{:?}",
+                self.diagnostics
+            );
         }
     }
 
@@ -337,7 +342,12 @@ impl Client {
         let found = self.diagnostics[uri].get("diagnostics");
         let found = found.and_then(Json::as_arr).unwrap_or_default().iter();
         found
-            .map(|d| d.get("code").and_then(Json::as_str).expect("a code").to_owned())
+            .map(|d| {
+                d.get("code")
+                    .and_then(Json::as_str)
+                    .expect("a code")
+                    .to_owned()
+            })
             .collect()
     }
 
@@ -511,7 +521,8 @@ impl Session {
             obj! { "uri" => self.uri.as_str() },
         )];
         fields.extend(more.into_iter().map(|(key, value)| (key.to_owned(), value)));
-        self.client.request(&format!("textDocument/{method}"), Json::Obj(fields))
+        self.client
+            .request(&format!("textDocument/{method}"), Json::Obj(fields))
     }
 
     /// Gives the document a new text.
@@ -528,11 +539,19 @@ impl Session {
 
 /// The text at a path in JSON.
 pub fn text<'a>(json: &'a Json, path: &str) -> &'a str {
-    json.at(path).and_then(Json::as_str).unwrap_or_else(|| panic!("no text at {path} in {json}"))
+    json.at(path)
+        .and_then(Json::as_str)
+        .unwrap_or_else(|| panic!("no text at {path} in {json}"))
 }
 
 /// The list at a path in JSON, or the JSON itself for an empty path.
 pub fn list<'a>(json: &'a Json, path: &str) -> &'a [Json] {
-    let found = if path.is_empty() { Some(json) } else { json.at(path) };
-    found.and_then(Json::as_arr).unwrap_or_else(|| panic!("no list at {path} in {json}"))
+    let found = if path.is_empty() {
+        Some(json)
+    } else {
+        json.at(path)
+    };
+    found
+        .and_then(Json::as_arr)
+        .unwrap_or_else(|| panic!("no list at {path} in {json}"))
 }

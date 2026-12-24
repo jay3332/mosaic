@@ -383,7 +383,11 @@ pub fn play(seed: u64, real: Option<Abilities>) -> World {
     let (columns, rows) = (10 + random.below(40) as i32, 4 + random.below(16) as i32);
     let mut capabilities = capabilities(can);
     capabilities.colors = depth;
-    capabilities.graphics = if real.is_some() { Graphics::None } else { graphics };
+    capabilities.graphics = if real.is_some() {
+        Graphics::None
+    } else {
+        graphics
+    };
     let in_lines = random.one_in(6) && real.is_none();
     let mut world = World::make(columns, rows, can, capabilities, in_lines);
     world.is_fixed |= real.is_some();

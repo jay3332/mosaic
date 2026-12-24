@@ -6,6 +6,8 @@ mod support;
 use support::*;
 
 const EMULATED: [(&str, &str); 2] = [("PROBE_GPU", "1"), ("MOSAIC_RENDERER", "gpu")];
+/// Windows begin with pixels.
+const LATER: [(&str, &str); 2] = [("PROBE_GPU", "1"), ("MOSAIC_RENDERER", "later")];
 
 /// Whether there is a driver. Without one, windows have pixels, and the other tests check that.
 fn works(probe: &mut Probe) -> bool {
@@ -77,6 +79,25 @@ mod x11 {
         let mut probe = x.probe(&[("PROBE_GPU", "2"), ("MOSAIC_RENDERER", "")]);
         assert!(!works(&mut probe));
         x.shows_probe(Place(LEFT, TOP, 480, 320), None);
+        x.hands(&["key", "ctrl+q"]);
+        probe.finish();
+    }
+
+    #[test]
+    fn windows_change_when_it_is_ready() {
+        let _alone = alone();
+        let Some(x) = Desktop::start("x-gpu-later", false) else {
+            return;
+        };
+        let mut probe = x.probe(&LATER);
+        if !works(&mut probe) {
+            return;
+        }
+        x.shows_probe(Place(LEFT, TOP, 480, 320), None);
+        let window = x.window();
+        x.hands(&["windowsize", &window, "640", "400"]);
+        probe.wait_for(&["Resized", "width: 640, height: 400"]);
+        x.shows_probe(Place(LEFT, TOP, 640, 400), None);
         x.hands(&["key", "ctrl+q"]);
         probe.finish();
     }
@@ -184,6 +205,25 @@ mod wayland {
         let before = probe.sleeps();
         std::thread::sleep(std::time::Duration::from_secs(3));
         assert_eq!(probe.sleeps() - before, 0, "it woke up without a reason");
+        sway.tell(&["kill"]);
+        probe.wait_for(&["CloseRequested"]);
+        probe.finish();
+    }
+
+    #[test]
+    fn windows_change_when_it_is_ready() {
+        let _alone = alone();
+        let Some(sway) = Desktop::sway("gpu-later", "") else {
+            return;
+        };
+        let mut probe = sway.probe(&LATER);
+        if !works(&mut probe) {
+            return;
+        }
+        sway.shows_probe(Place(LEFT, TOP, 480, 320), None);
+        sway.tell(&["resize", "set", "640", "400"]);
+        probe.wait_for(&["Resized", "width: 640, height: 400"]);
+        sway.shows_probe(Place(LEFT - 80, TOP - 40, 640, 400), None);
         sway.tell(&["kill"]);
         probe.wait_for(&["CloseRequested"]);
         probe.finish();

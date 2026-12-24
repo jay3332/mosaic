@@ -70,7 +70,8 @@ mod tests {
 
     #[test]
     fn other_headers_and_mistakes() {
-        let mut input = "Content-Type: x; charset=utf-8\r\ncontent-length:  2 \r\n\r\n[]".as_bytes();
+        let mut input =
+            "Content-Type: x; charset=utf-8\r\ncontent-length:  2 \r\n\r\n[]".as_bytes();
         assert_eq!(read(&mut input).unwrap(), Some(Json::Arr(Vec::new())));
         let mut input = "Content-Length: 3\r\n\r\n{,}Content-Length: 4\r\n\r\ntrue".as_bytes();
         let error = read(&mut input).unwrap_err();

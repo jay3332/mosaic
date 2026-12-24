@@ -83,12 +83,27 @@ struct Variable {
     ty: TyId,
     kind: VarKind,
     used: bool,
-    /// Where lambdas mention it, until it is assigned to.
-    mentions: Vec<Span>,
+    /// Where lambdas mention it, until it is assigned to, with the functions between.
+    mentions: Vec<(Span, Vec<Option<Span>>)>,
     /// What can be written if nothing uses it, where `_` would mean something else.
     instead: Option<(Span, String)>,
+    /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
+    like_case: bool,
+    /// The list that it is a copy of an item of, in a loop.
+    item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.
     start: Option<Span>,
+}
+
+/// A list that a loop goes through, for messages about changing its items.
+#[derive(Clone, Debug)]
+struct ItemOf {
+    /// How the list is written.
+    list: String,
+    /// The name for the position.
+    index: Option<Symbol>,
+    /// It is a `var`, a `state` or a part of one.
+    can_change: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -418,6 +433,8 @@ impl<'c, 'a> Body<'c, 'a> {
             used: false,
             mentions: Vec::new(),
             instead: None,
+            like_case: false,
+            item_of: None,
             start: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
@@ -468,6 +485,8 @@ impl<'c, 'a> Body<'c, 'a> {
             used: false,
             mentions: Vec::new(),
             instead: None,
+            like_case: false,
+            item_of: None,
             start: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
@@ -515,6 +534,22 @@ impl<'c, 'a> Body<'c, 'a> {
                 var.kind,
                 VarKind::Let | VarKind::Var | VarKind::Pattern | VarKind::LambdaParam
             );
+            if var.like_case {
+                let of = self.c.below_optionals(self.c.underlying(var.ty));
+                let of = self.c.show(self.c.underlying(of));
+                let diagnostic = Diagnostic::warning(
+                    "match.new_name",
+                    var.span,
+                    format!("`{name}` is a new name here, and not the case `.{name}` of `{of}`"),
+                );
+                self.c.report(if var.used {
+                    diagnostic.note("with another name, nobody takes it for the case")
+                } else {
+                    let title = "match the case";
+                    diagnostic.fix(FixStatus::Likely, title, var.span.at_start(), ".")
+                });
+                continue;
+            }
             // A value with a mistake is used once that is corrected.
             if !var.used && counts && name != Symbol::EMPTY && !self.c.has_error(var.ty) {
                 let what = if var.kind == VarKind::LambdaParam {
@@ -608,7 +643,9 @@ impl<'c, 'a> Body<'c, 'a> {
         let frame = self.frames.len() - 1;
         let variable = &mut self.vars[var];
         if variable.frame < frame && variable.kind.is_mutable() {
-            variable.mentions.push(span);
+            let between = self.frames[variable.frame + 1..].iter();
+            let lambdas = between.map(|f| f.lambda).collect();
+            variable.mentions.push((span, lambdas));
         }
         let ty = variable.ty;
         let local = self.local_in(var, frame);

@@ -31,20 +31,36 @@ impl Cache {
     /// A name that nobody else uses, also no other program at the same time.
     pub(super) fn temporary(&self, suffix: &str) -> PathBuf {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        self.folder.join(format!("new_{}_{}.{suffix}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
+        self.folder.join(format!(
+            "new_{}_{}.{suffix}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
     }
 
     /// Removes files that weren't used for a long time, when there are many.
     pub(super) fn clean(&self) {
-        let Ok(files) = std::fs::read_dir(&self.folder) else { return };
+        let Ok(files) = std::fs::read_dir(&self.folder) else {
+            return;
+        };
         let files: Vec<_> = files.flatten().collect();
         if files.len() < MANY {
             return;
         }
         for file in files {
-            let age = file.metadata().and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
-            if age.is_some_and(|age| age > OLD) && file.path().is_file() {
-                _ = std::fs::remove_file(file.path());
+            let age = file
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| SystemTime::now().duration_since(t).ok());
+            if age.is_none_or(|age| age <= OLD) {
+                continue;
+            }
+            let path = file.path();
+            if path.is_file() {
+                _ = std::fs::remove_file(path);
+            } else if path.extension().is_some_and(|suffix| suffix == "rust") {
+                _ = std::fs::remove_dir_all(path);
             }
         }
     }
@@ -62,10 +78,24 @@ pub(super) fn touch(file: &Path) {
     }
 }
 
+/// Says that a folder is still used.
+pub(super) fn use_folder(folder: &Path) {
+    // Its time is that of the last change of what is directly in it.
+    let mark = folder.join("used");
+    _ = std::fs::remove_file(&mark);
+    _ = std::fs::write(mark, "");
+}
+
 /// Changes when a file does.
 pub(super) fn stamp(file: &Path) -> String {
     match std::fs::metadata(file) {
-        Ok(data) => format!("{} {:?}", data.len(), data.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())),
+        Ok(data) => format!(
+            "{} {:?}",
+            data.len(),
+            data.modified()
+                .ok()
+                .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        ),
         Err(_) => String::new(),
     }
 }
@@ -73,11 +103,21 @@ pub(super) fn stamp(file: &Path) -> String {
 /// Whether no file that an object was made from is newer. `needed` is what `-MF` writes: `x.o: a.h b.h \`, and so on.
 pub(super) fn is_current(object: &Path, needed: &Path) -> bool {
     let time = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let (Some(made), Ok(text)) = (time(object), std::fs::read_to_string(needed)) else { return false };
-    let text = text.replace("\\\r\n", " ").replace("\\\n", " ").replace("\\ ", "\u{1}");
-    let Some((_, files)) = text.split_once(": ") else { return false };
+    let (Some(made), Ok(text)) = (time(object), std::fs::read_to_string(needed)) else {
+        return false;
+    };
+    let text = text
+        .replace("\\\r\n", " ")
+        .replace("\\\n", " ")
+        .replace("\\ ", "\u{1}");
+    let Some((_, files)) = text.split_once(": ") else {
+        return false;
+    };
     // The source itself is gone: it is written for each run, and its text is a part of the name.
-    files.split_whitespace().skip(1).all(|file| time(Path::new(&file.replace('\u{1}', " "))).is_some_and(|t| t <= made))
+    files
+        .split_whitespace()
+        .skip(1)
+        .all(|file| time(Path::new(&file.replace('\u{1}', " "))).is_some_and(|t| t <= made))
 }
 
 #[cfg(test)]
@@ -88,14 +128,27 @@ mod tests {
     fn a_changed_header_is_noticed() {
         let folder = std::env::temp_dir().join(format!("mosaic_c_cache_{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let (object, needed, header) = (folder.join("x.o"), folder.join("x.d"), folder.join("a b.h"));
+        let (object, needed, header) =
+            (folder.join("x.o"), folder.join("x.d"), folder.join("a b.h"));
         std::fs::write(&header, "").unwrap();
-        std::fs::write(&needed, format!("x.o: x.c \\\n {}\n", header.display().to_string().replace(' ', "\\ "))).unwrap();
+        std::fs::write(
+            &needed,
+            format!(
+                "x.o: x.c \\\n {}\n",
+                header.display().to_string().replace(' ', "\\ ")
+            ),
+        )
+        .unwrap();
         std::fs::write(&object, "").unwrap();
         touch(&object);
         assert!(is_current(&object, &needed));
         let later = SystemTime::now() + Duration::from_secs(5);
-        std::fs::File::options().append(true).open(&header).unwrap().set_modified(later).unwrap();
+        std::fs::File::options()
+            .append(true)
+            .open(&header)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
         assert!(!is_current(&object, &needed));
         std::fs::remove_file(&header).unwrap();
         assert!(!is_current(&object, &needed));

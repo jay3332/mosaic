@@ -4,6 +4,7 @@
 
 mod common;
 #[path = "../../mosaic_ir/tests/common"]
+#[allow(dead_code)]
 mod ir {
     pub mod generate;
     pub mod reference;
@@ -23,7 +24,11 @@ mod ir {
         inside(node(NodeKind::Column, vec![], children))
     }
     pub fn text_node(value: Code) -> Node {
-        let mut text = inside(node(NodeKind::Text, vec![(PropId::Text, string(""))], vec![]));
+        let mut text = inside(node(
+            NodeKind::Text,
+            vec![(PropId::Text, string(""))],
+            vec![],
+        ));
         text.attrs[0].value = value;
         text
     }
@@ -63,7 +68,12 @@ fn show(program: &Program, ty: TyId, value: &V) -> String {
         }
         (Ty::Enum(id, _), V::Variant(case, all)) => {
             let types = program.enums[*id].cases[*case as usize].payload.iter();
-            parts(&format!(".{case}("), types.map(|(_, ty)| *ty).collect(), all, ")")
+            parts(
+                &format!(".{case}("),
+                types.map(|(_, ty)| *ty).collect(),
+                all,
+                ")",
+            )
         }
         (_, V::None) => "-".to_owned(),
         (Ty::Optional(inner), V::Some(some)) => format!("+{}", show(program, *inner, some)),
@@ -96,7 +106,12 @@ fn prepare(seed: u64, options: &Options, passes: Option<&OptOptions>) -> Case {
     let mut what = Vec::new();
     for (i, id) in funcs.iter().enumerate() {
         let f = &program.funcs[*id];
-        let params: Vec<TyId> = f.locals.iter().take(f.params as usize).map(|l| l.ty).collect();
+        let params: Vec<TyId> = f
+            .locals
+            .iter()
+            .take(f.params as usize)
+            .map(|l| l.ty)
+            .collect();
         for n in 0..3 {
             let args = arguments(seed * 1000 + n, &program, &params);
             let name = format!("call{}", calls.len());
@@ -191,7 +206,8 @@ fn prepare(seed: u64, options: &Options, passes: Option<&OptOptions>) -> Case {
         let mut texts = Texts::new(&mut writer);
         let made = E::call(make.into(), vec![top.clone()], Span::default());
         texts.stmts.push(S::constant(o, made));
-        let get = |name: &str| E::call(E::from(o).named(Name::field(name)), vec![], Span::default());
+        let get =
+            |name: &str| E::call(E::from(o).named(Name::field(name)), vec![], Span::default());
         for id in done {
             let func = &program.funcs[*id];
             texts.add(&mut writer, func.ret, get(func.name.as_str()));
@@ -257,7 +273,12 @@ fn check(name: &str, options: &Options, passes: Option<&OptOptions>) {
             }
         }
         let some = wrong.iter().take(6).cloned().collect::<Vec<_>>();
-        assert!(wrong.is_empty(), "{} programs, such as\n{}", wrong.len(), some.join("\n"));
+        assert!(
+            wrong.is_empty(),
+            "{} programs, such as\n{}",
+            wrong.len(),
+            some.join("\n")
+        );
         for case in &cases {
             let _ = std::fs::remove_file(folder.join(format!("p{}.mjs", case.seed)));
         }
@@ -284,7 +305,11 @@ fn as_it_is() {
 #[test]
 fn release() {
     let passes = OptOptions::release(Optimize::Balanced);
-    check("release", &Options::release(Entry::default()), Some(&passes));
+    check(
+        "release",
+        &Options::release(Entry::default()),
+        Some(&passes),
+    );
 }
 
 #[test]
@@ -293,5 +318,9 @@ fn fast() {
         optimize: Optimize::Speed,
         ..Options::release(Entry::default())
     };
-    check("fast", &options, Some(&OptOptions::release(Optimize::Speed)));
+    check(
+        "fast",
+        &options,
+        Some(&OptOptions::release(Optimize::Speed)),
+    );
 }

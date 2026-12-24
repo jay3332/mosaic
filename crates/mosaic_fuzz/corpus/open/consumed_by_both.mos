@@ -1,0 +1,25 @@
+// Chapter 15, "Services": an implementation can have each member of the service itself, so also a `consume` that the service has too.
+
+service base {
+  func one() -> int = 1
+}
+
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+
+component App {
+  consume sum
+  "${sum.total()}"
+}
+
+func main() { print("ok") }
+
+// prints "ok"
+// ends

@@ -42,8 +42,8 @@ struct Widen<'a> {
 }
 
 impl State {
-    /// Compares what holds after a round (`joined`, with the state before the loop) with what was assumed, and gives what to assume next.
-    /// True when the assumption was right.
+    /// Compares what holds after a round (`joined`, with the state before the loop) with what was assumed, and gives what to
+    /// assume next. True when the assumption was right.
     pub fn widen(&self, old: Option<&Head>, joined: &Joined, round: u32) -> (Head, bool) {
         let mut widen = Widen {
             state: self,

@@ -12,9 +12,9 @@
 //!
 //! # Asking
 //!
-//! Everything is looked up by the address of a part of the program that the proofs were made from, so ask before the program is changed,
-//! which the borrow makes sure of. About a copy of an expression nothing is known.
-//! The answers are for every time that this part of the program runs, in every run.
+//! Everything is looked up by the address of a part of the program that the proofs were made from, so ask before the program is
+//! changed, which the borrow makes sure of. About a copy of an expression nothing is known. The answers are for every time that
+//! this part of the program runs, in every run.
 //!
 //! | Question | Answer |
 //! |---|---|
@@ -28,15 +28,18 @@
 //!
 //! # What a proof stands on
 //!
-//! A proof may use a check that comes before it: after `xs[i]`, a second `xs[i]` needs no check, because the program would have stopped at
-//! the first. So a backend that leaves out checks has to keep all others, and in their order. That is what the language wants anyway.
+//! A proof may use a check that comes before it: after `xs[i]`, a second `xs[i]` needs no check, because the program would have
+//! stopped at the first. So a backend that leaves out checks has to keep all others, and in their order. That is what the
+//! language wants anyway.
 //!
-//! It may also use that only this program writes to its fields and cells. When state is kept while the program is exchanged for another
-//! one, as in hot reload, or comes from outside in some other way, the proofs about the new program don't hold for it. Then ask nothing.
-//! Properties of exported components, results of foreign functions and decoded values are known to come from outside.
+//! It may also use that only this program writes to its fields and cells. When state is kept while the program is exchanged for
+//! another one, as in hot reload, or comes from outside in some other way, the proofs about the new program don't hold for it.
+//! Then ask nothing. Properties of exported components, results of foreign functions and decoded values are known to come from
+//! outside.
 
 mod arith;
 mod calls;
+mod changed;
 mod cond;
 mod eval;
 mod facts;
@@ -53,8 +56,8 @@ mod widen;
 use record::{Check, Finding, Record};
 
 use crate::{
-    BinaryOp, Const, Dim, Expr, ExprKind, FuncBody, IntTy, Program, Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
-    types_util::underlying,
+    BinaryOp, Const, Dim, Expr, ExprKind, FuncBody, IntTy, Program, Stmt, StmtKind, Ty, TyId,
+    UnaryOp, intrinsics, types_util::underlying,
 };
 
 /// Least and greatest value of an integer.
@@ -105,22 +108,23 @@ impl<'p> Proofs<'p> {
     /// a function of the library that checks something, such as `list.at` (`xs[i]`), `list.remove`, `float.fixed`.
     /// What its operands do is another question, and so is what the code of a cell does when it is read here. False for calls of
     /// everything else that can stop. True for operations that never stop, and for code that [never runs](Self::runs).
-    /// For `/` and `%`, this includes that the divisor isn't 0, which its [range](Self::range) can't always say. The least number of a type
-    /// `% -1` is 0 in the language and doesn't stop.
+    /// For `/` and `%`, this includes that the divisor isn't 0, which its [range](Self::range) can't always say. The least
+    /// number of a type `% -1` is 0 in the language and doesn't stop.
     pub fn is_safe(&self, e: &Expr) -> bool {
         let is_integer = |e: &Expr| self.of_type(e.ty).is_some();
         let is_checked = match &e.kind {
             ExprKind::Unary(UnaryOp::Neg, _) => is_integer(e),
-            ExprKind::Binary(op, a, b) => match op {
+            ExprKind::Binary(
                 BinaryOp::Add
                 | BinaryOp::Sub
                 | BinaryOp::Mul
                 | BinaryOp::Div
                 | BinaryOp::Rem
                 | BinaryOp::Shl
-                | BinaryOp::Shr => is_integer(e) || (is_integer(a) && is_integer(b)),
-                _ => false,
-            },
+                | BinaryOp::Shr,
+                a,
+                b,
+            ) => is_integer(e) || (is_integer(a) && is_integer(b)),
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
                 match &self.program.funcs[*func].body {
                     FuncBody::Intrinsic(name) => intrinsics::info(name.as_str()).stops,
@@ -155,7 +159,8 @@ impl<'p> Proofs<'p> {
             || matches!(&s.kind, StmtKind::AssignOp(_, _, value) if !self.runs(value))
     }
 
-    /// Bounds of the value of an expression whose type is an integer, a refinement of one, or [`Dim::Bytes`]. `None` for other types.
+    /// Bounds of the value of an expression whose type is an integer, a refinement of one, or [`Dim::Bytes`]. `None` for other
+    /// types.
     pub fn range(&self, e: &Expr) -> Option<Range> {
         let all = self.of_type(e.ty)?;
         if let ExprKind::Const(Const::Int(value)) = e.kind {

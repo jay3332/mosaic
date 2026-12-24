@@ -20,7 +20,11 @@ impl<'p> Walker<'p> {
         }
         let f = &self.program().funcs[func];
         let has_instance = args.len() > f.params as usize;
-        let given = if has_instance { &values[1..] } else { &values[..] };
+        let given = if has_instance {
+            &values[1..]
+        } else {
+            &values[..]
+        };
         self.give(func, given);
         if f.is_async || has_instance {
             if !f.is_pure {
@@ -100,7 +104,8 @@ impl<'p> Walker<'p> {
         Some(body)
     }
 
-    /// Goes through a function with these arguments. When it changes the first one in place, what that is in the end comes with the result.
+    /// Goes through a function with these arguments. When it changes the first one in place, what that is in the end comes with
+    /// the result.
     pub fn look_into(
         &mut self,
         func: FuncId,
@@ -432,7 +437,9 @@ impl<'p> Walker<'p> {
             Lib::NotMore => {
                 let (count, item) = self.count_of(&values[0]);
                 let (lo, hi) = (self.state.lo(count), self.state.hi(count));
-                let new = self.state.fresh(if lo > 0 && item_stays(e, args) { 1 } else { 0 }, hi);
+                let new = self
+                    .state
+                    .fresh(if lo > 0 && item_stays(e, args) { 1 } else { 0 }, hi);
                 self.state.assume_le(new, count, 0);
                 Val::Items { count: new, item }
             }
@@ -487,7 +494,8 @@ impl<'p> Walker<'p> {
                 } else if matches!(lib, Lib::Wrapping(_)) {
                     self.state.fresh(lo, hi)
                 } else {
-                    self.state.fresh(range.0.clamp(lo, hi), range.1.clamp(lo, hi))
+                    self.state
+                        .fresh(range.0.clamp(lo, hi), range.1.clamp(lo, hi))
                 })
             }
             Lib::Fixed => {

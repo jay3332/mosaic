@@ -72,7 +72,10 @@ fn a_thousand_files() {
     client.open(&uri, &now);
     let codes = client.codes(&uri);
     assert!(codes.is_empty(), "{codes:?}");
-    println!("{FILES} files: everything is known after {:?}", start.elapsed());
+    println!(
+        "{FILES} files: everything is known after {:?}",
+        start.elapsed()
+    );
     let mut times: Vec<(&str, Vec<Duration>)> = Vec::new();
     let whole = |now: &str| obj! { "start" => position("", 0), "end" => position(now, now.len()) };
     for round in 0..12 {
@@ -93,7 +96,10 @@ fn a_thousand_files() {
             ("semanticTokens/full", Vec::new()),
             ("inlayHint", vec![("range", whole(&now))]),
             ("documentSymbol", Vec::new()),
-            ("references", vec![("position", at.clone()), ("context", obj! {})]),
+            (
+                "references",
+                vec![("position", at.clone()), ("context", obj! {})],
+            ),
         ];
         // Each of them comes first after an edit, so that nothing is known yet.
         for (i, (method, more)) in requests.into_iter().enumerate() {
