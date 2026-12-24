@@ -1,7 +1,8 @@
 //! What to say when a value has the wrong type.
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{Dim, Expr, IntTy, Ty, TyId, TypeTable};
+use mosaic_ir::{BinaryOp, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
+use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
 use super::call::unit_word;
@@ -32,8 +33,106 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("this is a `{from}`, and a `{wanted}` is expected"),
         );
-        let diagnostic = self.with_conversion(diagnostic, value.ty, to, span);
+        let is_share = self.c.below_optionals(to) == TypeTable::RATIO;
+        let diagnostic = match self.whole_division(value) {
+            Some((a, b)) if is_share => self.share(diagnostic, a, b, span),
+            _ => self.with_conversion(diagnostic, value.ty, to, span),
+        };
         self.report(diagnostic);
+    }
+
+    /// The sides of a division of whole numbers, also if its result was converted.
+    fn whole_division<'e>(&self, mut value: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
+        while let ExprKind::Convert(_, inner) = &value.kind {
+            value = inner;
+        }
+        match &value.kind {
+            ExprKind::Binary(BinaryOp::Div, a, b)
+                if matches!(self.c.kind(self.c.underlying(a.ty)), Ty::Int(_)) =>
+            {
+                Some((a, b))
+            }
+            _ => None,
+        }
+    }
+
+    /// How a share is made of two whole numbers.
+    fn share(&self, diagnostic: Diagnostic, a: &Expr, b: &Expr, span: Span) -> Diagnostic {
+        // `done * 100 / count`
+        let hundred = matches!(&a.kind, ExprKind::Binary(BinaryOp::Mul, x, y)
+            if [x, y].iter().any(|side| self.c.text(side.span) == "100"));
+        if hundred {
+            let new = format!("{} * 1%", self.c.text(span));
+            return diagnostic.fix(FixStatus::Likely, "say that it counts percent", span, new);
+        }
+        let new = format!("{} * 1x", self.with_fraction(a, b));
+        diagnostic
+            .note("whole numbers divide without a fraction, so 1 of 3 would be 0%")
+            .fix(FixStatus::Likely, "divide with a fraction", span, new)
+    }
+
+    /// `float(a) / float(b)`, for `a / b` with whole numbers.
+    fn with_fraction(&self, a: &Expr, b: &Expr) -> String {
+        let is_literal = |e: &Expr| {
+            let text = self.c.text(e.span);
+            text.chars().all(|c| c.is_ascii_digit() || c == '_')
+        };
+        let side = |e: &Expr, beside: &Expr| {
+            let text = self.c.text(e.span);
+            if is_literal(e) && !is_literal(beside) {
+                return text.to_owned();
+            }
+            match self.c.kind(self.c.underlying(e.ty)) {
+                Ty::Int(IntTy::I64 | IntTy::U64) => {
+                    format!("{}.to_float()", self.as_object(e.span))
+                }
+                _ => match text
+                    .strip_prefix('(')
+                    .and_then(|text| text.strip_suffix(')'))
+                {
+                    Some(inner) if !inner.contains([')', '"']) => format!("float({inner})"),
+                    _ => format!("float({text})"),
+                },
+            }
+        };
+        format!("{} / {}", side(a, b), side(b, a))
+    }
+
+    /// Warns about `done / count * 1x`, which is a multiple of 100%.
+    pub(super) fn check_share(&mut self, value: &Expr, times: &ast::Expr) {
+        let mut times = times;
+        while let ast::ExprKind::Paren(inner) = &times.kind {
+            times = inner;
+        }
+        let ast::ExprKind::Number(number) = &times.kind else {
+            return;
+        };
+        let count = match number.value {
+            NumberValue::Int(n) => n as f64,
+            NumberValue::Float(n) => n,
+        };
+        if !matches!(
+            (number.unit, count),
+            (Some(Unit::Times), 1.0) | (Some(Unit::Percent), 100.0)
+        ) {
+            return;
+        }
+        let Some((a, b)) = self.whole_division(value) else {
+            return;
+        };
+        let new = self.with_fraction(a, b);
+        let division = a.span.to(b.span);
+        let shown = self.c.text(division);
+        let diagnostic = Diagnostic::warning(
+            "number.whole_share",
+            division,
+            format!("`{shown}` has no fraction, so this is 0% until it is 100%"),
+        );
+        self.report(
+            diagnostic
+                .note("both are whole numbers, and so is what their division gives")
+                .fix(FixStatus::Likely, "divide with a fraction", value.span, new),
+        );
     }
 
     fn optional_mismatch(&self, span: Span, from: &str, wanted: &str) -> Diagnostic {
@@ -159,13 +258,14 @@ impl<'a> Body<'_, 'a> {
                 }
             }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Dim(dim)) => {
-                self.number_to_dimension(diagnostic, dim, target, &text, &object, span)
+                let is_whole = matches!(self.c.kind(base), Ty::Int(_));
+                self.number_to_dimension(diagnostic, dim, target, is_whole, &text, &object, span)
             }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Enum(..) | Ty::Struct(..))
                 if self.fits(TypeTable::PX, target) =>
             {
                 let px = TypeTable::PX;
-                self.number_to_dimension(diagnostic, Dim::Px, px, &text, &object, span)
+                self.number_to_dimension(diagnostic, Dim::Px, px, false, &text, &object, span)
             }
             (Ty::Str, _) if let Some(bare) = self.without_quotes(&text, target) => replace(
                 diagnostic,
@@ -298,6 +398,7 @@ impl<'a> Body<'_, 'a> {
         diagnostic: Diagnostic,
         dim: Dim,
         target: TyId,
+        is_whole: bool,
         text: &str,
         object: &str,
         span: Span,
@@ -330,6 +431,10 @@ impl<'a> Body<'_, 'a> {
                     format!("{name}({text})"),
                 )
             }
+            // A whole number is rarely a share itself.
+            Dim::Ratio if is_whole => diagnostic.note(format!(
+                "if it counts percent, write `{object} * 1%`, and a share is `float(part) / float(all) * 1x`"
+            )),
             _ => diagnostic.note(format!(
                 "a unit says what the number means: `{object} * 1{unit}`"
             )),
