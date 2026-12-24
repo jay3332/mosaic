@@ -748,9 +748,12 @@ export default grammar({
     render_expression: $ => prec.right(PREC.unary, seq(
       'render',
       field('view', $._operand),
-      optional($.with_clause),
-      optional(seq('at', field('size', $._operand))),
+      optional(choice(
+        seq($.with_clause, optional($._render_size)),
+        seq($._render_size, optional($.with_clause)),
+      )),
     )),
+    _render_size: $ => seq('at', field('size', $._operand)),
     with_clause: $ => seq('with', '{', commaSep($.with_entry), '}'),
     with_entry: $ => seq(field('name', $._lower_name), optional(seq(':', field('value', $.expression)))),
 

@@ -1,0 +1,112 @@
+# 17 Files and packages
+
+A program of a hundred lines fits in one file. A larger one gets several, and sometimes you want to use what others have made.
+
+## Several files
+
+This program has two files. `src/books.mos` knows what a book is and how it looks in a list:
+
+```mosaic src/books.mos
+//! Books, and how they look in a list.
+
+/// A book on the shelf.
+export struct Book {
+  title: string
+  author: string
+  pages: int
+}
+
+/// A line for a book.
+export component BookLine {
+  property book: Book
+
+  Row(pad: space.md, gap: space.md, border_bottom: color.line) {
+    Column(fill: true) {
+      Text(book.title, font: font.label, overflow: .ellipsis)
+      Text(book.author, font: font.small, color: color.text_muted, overflow: .ellipsis)
+    }
+    Text(size(book), color: color.text_muted)
+  }
+}
+
+func size(book: Book) -> string = if book.pages > 500 { "long" } else { "short" }
+```
+
+`src/main.mos` uses it:
+
+```mosaic src/main.mos
+import books.{Book, BookLine}
+
+const shelf = [
+  Book(title: "Emma", author: "Jane Austen", pages: 474),
+  Book(title: "Dune", author: "Frank Herbert", pages: 612),
+]
+
+app Shelf {
+  title = "Shelf"
+  window Main(title: "Shelf", width: 480px, height: 400px) { ShelfList() }
+}
+
+component ShelfList {
+  Page(title: "Shelf") {
+    Column {
+      for book in shelf { BookLine(book: book) }
+    }
+  }
+}
+```
+
+And `mosaic.toml` beside the folder `src` gives the whole its name:
+
+```toml mosaic.toml
+name = "shelf"
+version = "1.0.0"
+```
+
+![A page "Shelf" with two books, each with its author and the word "short" or "long"](shelf-files.png)
+
+- A file only shows others what it `export`s. `size` stays in its file, so you can change it without looking anywhere else.
+- `import books.{Book, BookLine}` takes two things out of `src/books.mos`. For a file in a folder, `import lists.books.{Book}` reads `src/lists/books.mos`.
+- `import books` takes the file as a whole, and then you write `books.Book`. With `import books.{Book as Volume}` something gets another name.
+- The library of Mosaic needs no `import`.
+- `///` before something describes it for people who use it: `mosaic docs BookLine` shows that. `//!` at the top describes the file, and `//` is a note to yourself.
+
+`mosaic outline` prints what is in all files of a package in a few lines. That is a good start in a program that you don't know.
+
+**How to split?** By what it is about, not by kind. A file with everything about books is easier to live with than one for all structs and one for all components.
+
+## Use what others have made
+
+A folder with a `mosaic.toml` is a **package**. A package can use others, from the network or from a folder beside it. They stand in `mosaic.toml`:
+
+```toml
+name = "shelf"
+version = "1.0.0"
+
+[dependencies]
+covers = { git = "https://github.com/ana/covers", version = "2.1" }
+shared = { path = "../shared" }
+```
+
+Then `import covers.{Cover}` works like a file of your own. There is no central place where packages have to be registered: any repository in Git is good, and its versions are tags such as `v2.1.0`.
+
+`version = "2.1"` means: 2.1, or a later one that still fits, so 2.4 but not 3.0. If two packages ask for the same one, the newer of the two versions is taken, and never one that nobody has asked for. So your program doesn't change overnight because somebody published something.
+
+Which versions these are, down to the last byte, is written in `mosaic.lock`. Put this file into Git too. Then everybody builds exactly the same.
+
+## Give something away
+
+To let others use your package, put it into a repository, and give the commit a tag:
+
+```sh
+git tag v1.0.0
+git push --tags
+```
+
+What you `export` is what you promise. If you take something away later, or change it so that programs have to change, the first number goes up: 2.0.0. If something is added, the second one does: 1.1.0. If something is only repaired, the third: 1.0.1.
+
+Before that, `mosaic diff v1.0.0` shows what behaves differently since that version, with properties and events that are gone at the top.
+
+---
+
+[Drawing](16-drawing.md) · [Contents](README.md) · Next: [Other languages](18-other-languages.md)
