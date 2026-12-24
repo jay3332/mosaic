@@ -56,6 +56,11 @@ pub(super) enum Message {
         lane: u64,
         is_running: bool,
     },
+    /// A player is over. If it was told to run or to pause since then, `runs` times in all, this no longer counts.
+    Rest {
+        lane: u64,
+        runs: u64,
+    },
     /// A player ends.
     End {
         lane: u64,
@@ -70,6 +75,8 @@ struct Lane {
     orders: Sender<Order>,
     shared: Arc<Shared>,
     is_running: bool,
+    /// How many times it was told to run or to pause.
+    runs: u64,
 }
 
 struct Open {
@@ -156,6 +163,7 @@ impl Engine {
                     orders,
                     shared,
                     is_running: false,
+                    runs: 0,
                 });
             }
             // A feeder that waited for the network may still speak after its player went on to something else.
@@ -167,12 +175,16 @@ impl Engine {
                 let Some(at) = self.lanes.iter().position(|known| known.id == lane) else {
                     return;
                 };
-                if self.lanes[at].is_running != is_running {
-                    self.lanes[at].is_running = is_running;
-                    if is_running {
-                        self.open();
-                    }
-                    self.mix(Command::Run { lane, is_running });
+                self.lanes[at].runs += 1;
+                self.set_running(at, is_running);
+            }
+            Message::Rest { lane, runs } => {
+                let at = self
+                    .lanes
+                    .iter()
+                    .position(|known| known.id == lane && known.runs == runs);
+                if let Some(at) = at {
+                    self.set_running(at, false);
                 }
             }
             Message::End { lane } => {
@@ -184,6 +196,19 @@ impl Engine {
                     let _ = lane.orders.send(Order::Look(done.clone()));
                 }
             }
+        }
+    }
+
+    /// A player begins to sound, or pauses.
+    fn set_running(&mut self, at: usize, is_running: bool) {
+        let lane = &mut self.lanes[at];
+        if lane.is_running != is_running {
+            lane.is_running = is_running;
+            let lane = lane.id;
+            if is_running {
+                self.open();
+            }
+            self.mix(Command::Run { lane, is_running });
         }
     }
 

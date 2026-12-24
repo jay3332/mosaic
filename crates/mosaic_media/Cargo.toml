@@ -18,5 +18,8 @@ mp3 = []
 # Ogg Vorbis.
 vorbis = []
 
+[target.'cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))'.dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true

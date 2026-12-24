@@ -1,5 +1,7 @@
 //! Where the sound goes.
 
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+mod linux;
 mod memory;
 mod nothing;
 
@@ -49,8 +51,14 @@ impl Output {
         match self {
             Self::Memory(memory) => (memory.open(fill()), IsReal::Yes),
             Self::System => {
-                let _ = name;
-                (nothing::open(fill()), IsReal::No)
+                #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+                let device = linux::open(name, &fill);
+                #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
+                let device: Option<Box<dyn Device>> = None;
+                match device {
+                    Some(device) => (device, IsReal::Yes),
+                    None => (nothing::open(fill()), IsReal::No),
+                }
             }
         }
     }

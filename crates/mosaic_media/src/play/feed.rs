@@ -275,6 +275,8 @@ pub(super) struct Feeder {
     rate: Option<u32>,
     speed: f64,
     is_running: bool,
+    /// How many times it was told to run or to pause.
+    runs: u64,
     /// Whether the ring is being filled without a stop, until there is no more room.
     is_filling: bool,
     serials: u64,
@@ -305,6 +307,7 @@ impl Feeder {
             rate: None,
             speed,
             is_running: true,
+            runs: 0,
             is_filling: true,
             serials: 0,
         }
@@ -312,23 +315,39 @@ impl Feeder {
 
     pub fn run(mut self) {
         loop {
-            loop {
-                let order = match self.wait() {
-                    Some(Duration::ZERO) => self.orders.try_recv(),
-                    Some(time) => self.orders.recv_timeout(time).map_err(|error| match error {
-                        RecvTimeoutError::Timeout => TryRecvError::Empty,
-                        RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
-                    }),
-                    None => self.orders.recv().map_err(|_| TryRecvError::Disconnected),
-                };
-                match order {
-                    Ok(order) => self.obey(order),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return,
-                }
+            let mut order = match self.wait() {
+                Some(Duration::ZERO) => self.orders.try_recv(),
+                Some(time) => self.orders.recv_timeout(time).map_err(|error| match error {
+                    RecvTimeoutError::Timeout => TryRecvError::Empty,
+                    RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
+                }),
+                None => self.orders.recv().map_err(|_| TryRecvError::Disconnected),
+            };
+            while let Ok(next) = order {
+                self.obey(next);
+                order = self.orders.try_recv();
+            }
+            if order.is_err_and(|error| error == TryRecvError::Disconnected) {
+                return;
             }
             self.work();
             self.shared.tell();
+            self.rest();
+        }
+    }
+
+    /// After the end the device can be closed.
+    fn rest(&mut self) {
+        let is_over = self.line.as_ref().is_some_and(|line| line.ring.is_over());
+        if self.is_running && is_over {
+            let state = self.shared.state();
+            if state.is_ended || state.problem.is_some() {
+                self.is_running = false;
+                let _ = self.engine.send(Message::Rest {
+                    lane: self.lane,
+                    runs: self.runs,
+                });
+            }
         }
     }
 
@@ -370,6 +389,7 @@ impl Feeder {
             }
             Order::Run(is_running) => {
                 self.is_running = is_running;
+                self.runs += 1;
                 let state = self.shared.state();
                 if is_running && self.line.is_some() {
                     if state.is_ended {

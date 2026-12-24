@@ -351,6 +351,9 @@ impl Mixer {
                 ring.set_ready(true);
             }
         }
+        if ring.is_over() && lane.is_running {
+            ring.add_silence(block.len());
+        }
         let goal = if lane.is_running && ring.is_ready() {
             1.0
         } else {

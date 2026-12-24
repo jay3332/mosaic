@@ -114,7 +114,10 @@ impl Player {
     }
 
     /// Goes to a place in the track that is heard now. If it isn't that long, to its end.
+    ///
+    /// After the end, it doesn't begin to play again by itself.
     pub fn seek(&mut self, to: Duration) {
+        self.is_running = self.is_running();
         if let Some(current) = &self.current {
             current.shared.jump(to);
         }

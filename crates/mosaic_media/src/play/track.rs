@@ -118,8 +118,8 @@ struct Inner {
 impl Inner {
     /// The mark of what is heard now, and the frame.
     fn now(&self, latency: u64) -> Option<(&Mark, u64)> {
-        let read = self.ring.as_ref()?.read();
-        let heard = read.saturating_sub(latency);
+        let sent = self.ring.as_ref()?.sent();
+        let heard = sent.saturating_sub(latency);
         let mark = self.marks.iter().rev().find(|mark| mark.frame <= heard);
         Some((mark.or(self.marks.front())?, heard))
     }

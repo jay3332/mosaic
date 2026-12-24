@@ -155,6 +155,22 @@ fn a_long_one_plays_to_its_end() {
     // Once more from the beginning.
     player.resume();
     assert_eq!(error(&memory.hear(10_000), 0), 0.0);
+
+    // At the end nothing keeps the device open. A place that is chosen then is there, but silent.
+    player.seek(Duration::from_secs(4));
+    memory.hear(RATE as usize * 6);
+    wait(|| !memory.is_open());
+    assert!(player.state().is_ended);
+    player.seek(Duration::from_secs(1));
+    assert!(!player.is_running());
+    assert_eq!(memory.hear(1000), vec![[0.0; 2]; 1000]);
+    let state = player.state();
+    assert_eq!(
+        (state.position, state.is_ended),
+        (Duration::from_secs(1), false)
+    );
+    player.resume();
+    assert_eq!(error(&memory.hear(5000)[1000..], 49_000), 0.0);
 }
 
 #[test]
