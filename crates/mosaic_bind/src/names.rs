@@ -261,15 +261,18 @@ pub fn upper_camel(name: &str) -> String {
     }
 }
 
-/// `week_starts_on` for `weekStartsOn`, `html_element` for `HTMLElement`.
+/// `week_starts_on` for `weekStartsOn`, `html_element` for `HTMLElement`, `object3d` for `Object3D`, `ids` for `IDs`.
 pub fn snake(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
+    let is_small = |i: usize| chars.get(i).is_some_and(|c| c.is_lowercase());
+    // The `s` in `IDs` is no word of its own.
+    let is_plural = |i: usize| chars.get(i) == Some(&'s') && !is_small(i + 1);
     let mut out = String::new();
     for (i, &c) in chars.iter().enumerate() {
         if c.is_uppercase() && i > 0 && chars[i - 1] != '_' {
-            let after_small = !chars[i - 1].is_uppercase();
-            let before_small = chars.get(i + 1).is_some_and(|next| next.is_lowercase());
-            if after_small || before_small {
+            let after_small = chars[i - 1].is_lowercase();
+            let is_plural = is_plural(i + 1) && chars[i - 1].is_uppercase();
+            if after_small || is_small(i + 1) && !is_plural {
                 out.push('_');
             }
         }
@@ -382,9 +385,26 @@ mod tests {
             "in2",
             "w",
             "w2",
-            "x2_y",
+            "x2y",
         ];
         assert_eq!(given.map(|name| names.name(name)), wanted);
+    }
+
+    #[test]
+    fn small_words() {
+        for (name, small) in [
+            ("weekStartsOn", "week_starts_on"),
+            ("HTMLElement", "html_element"),
+            ("Object3D", "object3d"),
+            ("Box3Helper", "box3_helper"),
+            ("IDs", "ids"),
+            ("getIDsOf", "get_ids_of"),
+            ("toBBoxString", "to_b_box_string"),
+            ("EPSG3857", "epsg3857"),
+            ("already_small", "already_small"),
+        ] {
+            assert_eq!(snake(name), small, "{name}");
+        }
     }
 
     #[test]

@@ -85,6 +85,9 @@ export extern js "shapes" version "1" {
   /// `key` is `color`, `width`, `side`, `points`, `parent`, `for` or `onClick`.
   func computed(key: string)
 
+  /// `tree` is the package's `Tree`, as JSON.
+  func walk(tree: JsValue)
+
   func match_(match_: string) -> float = "module.match"
 
   /// Makes a shape.
@@ -107,6 +110,5 @@ export extern js "shapes" version "1" {
 
 // Left out:
 // - has a type from a package that isn't installed: `load(options)`, `other`
-// - gives one of several types: `several`
-// - needs something that nothing here gives: `walk`
+// - takes or gives one of several types: `several`
 // - has a name that Mosaic has something else for: `Look.for`
