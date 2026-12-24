@@ -17,6 +17,7 @@
   ("files.failed", false, []),
   ("files.not_saved", false, []),
   ("files.save_as", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
+  ("float.parse", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("gpu.too_long", false, [Only in the design, in #raw("gpu.md"), for something that this text doesn't cover.]),
   ("gpu.unsupported", false, []),
   ("image.broken", false, []),
@@ -66,6 +67,5 @@
   ("syntax.watch", false, [Several values are watched together as #raw("watch (a, b) { … }").]),
   ("test.picture", false, []),
   ("test.slow", false, []),
-  ("type.whole_division", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("view.announced", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
 )
