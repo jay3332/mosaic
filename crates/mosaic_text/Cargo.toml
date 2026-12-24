@@ -7,7 +7,18 @@ rust-version.workspace = true
 license-file.workspace = true
 repository.workspace = true
 
+[features]
+default = ["shaping"]
+# Complex scripts, ligatures and right-to-left text. Without it: character map, kerning and mark placement,
+# which is right for Latin, Greek, Cyrillic and CJK, and about 600 kB smaller.
+shaping = ["dep:harfrust", "dep:unicode-bidi"]
+
 [dependencies]
+# Both share one font type, so their versions move together.
+read-fonts = { version = "0.47", default-features = false, features = ["std"] }
+harfrust = { version = "0.16.2", default-features = false, features = ["std"], optional = true }
+# Character classes come from our own tables.
+unicode-bidi = { version = "0.3.18", default-features = false, features = ["std"], optional = true }
 
 [lints]
 workspace = true

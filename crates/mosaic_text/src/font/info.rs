@@ -1,0 +1,361 @@
+//! What a font file says about itself, read without loading the rest of it.
+
+use read_fonts::{
+    FontData, FontRead,
+    tables::{
+        cmap::Cmap,
+        fvar::Fvar,
+        head::{Head, MacStyle},
+        name::Name,
+        os2::{Os2, SelectionFlags},
+    },
+    types::Tag,
+};
+use std::io::{self, Read, Seek, SeekFrom};
+
+/// One font in a file.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FaceInfo {
+    /// Position in a collection, otherwise 0.
+    pub index: u32,
+    /// Every family name it goes by, in all languages. The first is the typographic English one if there is one.
+    pub families: Vec<Box<str>>,
+    /// Lightest and heaviest weight it can take.
+    pub weight: (u16, u16),
+    /// Its design is slanted.
+    pub italic: bool,
+    /// Has an axis that slants it.
+    pub can_slant: bool,
+    /// 100 is normal, 75 condensed.
+    pub width: u16,
+    /// Smallest and largest optical size in half px. Both 0 when it has only one.
+    pub optical: (u16, u16),
+    /// Has glyphs with their own colors.
+    pub color: bool,
+}
+
+/// Bytes that tables can be taken from: a buffer, or a file of which only the needed parts are read.
+pub(crate) trait Bytes {
+    /// Returns exactly the given part.
+    fn part(&mut self, offset: u64, len: usize) -> io::Result<Vec<u8>>;
+}
+
+impl Bytes for &[u8] {
+    fn part(&mut self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+        usize::try_from(offset)
+            .ok()
+            .and_then(|start| self.get(start..start.checked_add(len)?))
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+    }
+}
+
+impl Bytes for std::fs::File {
+    fn part(&mut self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+        // Sizes come from the file, so don't trust them with memory before the data has shown up.
+        let mut out = Vec::with_capacity(len.min(1 << 16));
+        self.seek(SeekFrom::Start(offset))?;
+        self.by_ref().take(len as u64).read_to_end(&mut out)?;
+        if out.len() == len {
+            Ok(out)
+        } else {
+            Err(io::ErrorKind::UnexpectedEof.into())
+        }
+    }
+}
+
+fn u32_at(data: &[u8], at: usize) -> u32 {
+    data.get(at..at + 4)
+        .map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Where the fonts of a file start. Empty when it isn't a font file we can use.
+fn offsets(file: &mut impl Bytes) -> io::Result<Vec<u32>> {
+    let head = file.part(0, 12)?;
+    match &head[..4] {
+        b"\0\x01\0\0" | b"OTTO" | b"true" => Ok(vec![0]),
+        b"ttcf" => {
+            let count = u32_at(&head, 8).min(256) as usize;
+            let list = file.part(12, count * 4)?;
+            Ok((0..count).map(|i| u32_at(&list, i * 4)).collect())
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// The table directory of one font.
+struct Directory(Vec<u8>);
+
+impl Directory {
+    fn read(file: &mut impl Bytes, offset: u32) -> io::Result<Self> {
+        let head = file.part(u64::from(offset), 12)?;
+        let count = usize::from(u16::from_be_bytes([head[4], head[5]]));
+        file.part(u64::from(offset) + 12, count * 16).map(Self)
+    }
+
+    fn has(&self, tag: &[u8; 4]) -> bool {
+        self.0.chunks_exact(16).any(|r| &r[..4] == tag)
+    }
+
+    /// Reads a table, unless it is missing or larger than makes sense.
+    fn table(&self, file: &mut impl Bytes, tag: &[u8; 4], limit: u32) -> Option<Vec<u8>> {
+        let record = self.0.chunks_exact(16).find(|r| &r[..4] == tag)?;
+        let (offset, len) = (u32_at(record, 8), u32_at(record, 12));
+        if len > limit {
+            return None;
+        }
+        file.part(u64::from(offset), len as usize).ok()
+    }
+}
+
+/// Reads the description of every font in a file.
+pub(crate) fn faces(file: &mut impl Bytes) -> io::Result<Vec<FaceInfo>> {
+    let mut out = Vec::new();
+    for (index, offset) in offsets(file)?.into_iter().enumerate() {
+        let Ok(directory) = Directory::read(file, offset) else {
+            continue;
+        };
+        if let Some(info) = face(file, &directory, index as u32) {
+            out.push(info);
+        }
+    }
+    Ok(out)
+}
+
+fn face(file: &mut impl Bytes, directory: &Directory, index: u32) -> Option<FaceInfo> {
+    let name = directory.table(file, b"name", 1 << 22)?;
+    let mut info = FaceInfo {
+        index,
+        families: families(&name),
+        weight: (400, 400),
+        italic: false,
+        can_slant: false,
+        width: 100,
+        optical: (0, 0),
+        color: [b"COLR", b"CBDT", b"sbix"]
+            .into_iter()
+            .any(|t| directory.has(t)),
+    };
+    if info.families.is_empty() {
+        return None;
+    }
+    if let Some(os2) = directory.table(file, b"OS/2", 4096)
+        && let Ok(os2) = Os2::read(FontData::new(&os2))
+    {
+        // A few old fonts count weights from 1 to 9.
+        let weight = match os2.us_weight_class() {
+            0 => 400,
+            w @ 1..=9 => w * 100,
+            w => w.min(1000),
+        };
+        info.weight = (weight, weight);
+        info.italic = os2
+            .fs_selection()
+            .intersects(SelectionFlags::ITALIC | SelectionFlags::OBLIQUE);
+        info.width = match os2.us_width_class() {
+            1 => 50,
+            2 => 62,
+            3 => 75,
+            4 => 87,
+            6 => 112,
+            7 => 125,
+            8 => 150,
+            9 => 200,
+            _ => 100,
+        };
+    } else if let Some(head) = directory.table(file, b"head", 4096)
+        && let Ok(head) = Head::read(FontData::new(&head))
+    {
+        if head.mac_style().contains(MacStyle::BOLD) {
+            info.weight = (700, 700);
+        }
+        info.italic = head.mac_style().contains(MacStyle::ITALIC);
+    }
+    if let Some(fvar) = directory.table(file, b"fvar", 1 << 16)
+        && let Ok(fvar) = Fvar::read(FontData::new(&fvar))
+        && let Ok(axes) = fvar.axes()
+    {
+        for axis in axes {
+            let (low, high) = (axis.min_value().to_f64(), axis.max_value().to_f64());
+            let tag = axis.axis_tag();
+            if tag == Tag::new(b"wght") && low <= high {
+                info.weight = (
+                    low.clamp(1.0, 1000.0) as u16,
+                    high.clamp(1.0, 1000.0) as u16,
+                );
+            } else if tag == Tag::new(b"slnt") && low < 0.0
+                || tag == Tag::new(b"ital") && high > 0.0
+            {
+                info.can_slant = true;
+            } else if tag == Tag::new(b"wdth") && low <= 100.0 && high >= 100.0 {
+                info.width = 100;
+            } else if tag == Tag::new(b"opsz") && low < high {
+                let half = |v: f64| (v * 2.0).round().clamp(1.0, 2000.0) as u16;
+                info.optical = (half(low), half(high));
+            }
+        }
+    }
+    Some(info)
+}
+
+fn families(table: &[u8]) -> Vec<Box<str>> {
+    let Ok(name) = Name::read(FontData::new(table)) else {
+        return Vec::new();
+    };
+    // Typographic family, then the family of the four classic styles. English first, because it is what people write.
+    let mut found: Vec<(u8, Box<str>)> = Vec::new();
+    for record in name.name_record() {
+        let rank = match record.name_id().to_u16() {
+            16 => 0,
+            1 => 2,
+            _ => continue,
+        };
+        let english = match record.platform_id() {
+            3 => record.language_id() == 0x409,
+            1 => record.language_id() == 0,
+            _ => false,
+        };
+        let Ok(text) = record.string(name.string_data()) else {
+            continue;
+        };
+        let text: String = text.chars().collect();
+        let text = text.trim();
+        if !text.is_empty() {
+            found.push((rank + u8::from(!english), text.into()));
+        }
+    }
+    found.sort_by_key(|f| f.0);
+    let mut out: Vec<Box<str>> = Vec::new();
+    for (_, text) in found {
+        if !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    out
+}
+
+/// The characters a font has, as one bit per 256. Tells quickly that a font can't show a character.
+#[derive(Clone, Debug)]
+pub(crate) struct Pages(Box<[u64]>);
+
+impl Pages {
+    fn new() -> Self {
+        Self(vec![0; 0x1100 / 64].into())
+    }
+    fn add(&mut self, first: u32, last: u32) {
+        for page in first >> 8..=(last >> 8).min(0x10FF) {
+            self.0[(page / 64) as usize] |= 1 << (page % 64);
+        }
+    }
+    /// False when no character near this one is in the font.
+    pub fn may_have(&self, c: char) -> bool {
+        let page = c as u32 >> 8;
+        self.0[(page / 64) as usize] & 1 << (page % 64) != 0
+    }
+}
+
+/// Reads which characters the font at `index` has.
+pub(crate) fn pages(file: &mut impl Bytes, index: u32) -> Option<Pages> {
+    let table = cmap(file, index)?;
+    let cmap = Cmap::read(FontData::new(&table)).ok()?;
+    let mut pages = Pages::new();
+    for record in cmap.encoding_records() {
+        let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+            continue;
+        };
+        use read_fonts::tables::cmap::CmapSubtable;
+        match subtable {
+            CmapSubtable::Format4(t) => {
+                for (start, end) in t.start_code().iter().zip(t.end_code()) {
+                    if start.get() <= end.get() && start.get() != 0xFFFF {
+                        pages.add(u32::from(start.get()), u32::from(end.get()));
+                    }
+                }
+            }
+            CmapSubtable::Format12(t) => {
+                for group in t.groups() {
+                    let (start, end) = (group.start_char_code(), group.end_char_code());
+                    if start <= end && start <= 0x10FFFF {
+                        pages.add(start, end);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(pages)
+}
+
+/// True when the font at `index` has a glyph for the character.
+pub(crate) fn covers(file: &mut impl Bytes, index: u32, c: char) -> bool {
+    let Some(table) = cmap(file, index) else {
+        return false;
+    };
+    Cmap::read(FontData::new(&table))
+        .ok()
+        .and_then(|cmap| cmap.map_codepoint(c))
+        .is_some_and(|g| g.to_u32() != 0)
+}
+
+fn cmap(file: &mut impl Bytes, index: u32) -> Option<Vec<u8>> {
+    let offset = *offsets(file).ok()?.get(index as usize)?;
+    Directory::read(file, offset)
+        .ok()?
+        .table(file, b"cmap", 1 << 24)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets;
+
+    #[test]
+    fn reads_bundled_fonts() {
+        let inter = faces(&mut { assets::INTER }).unwrap();
+        assert_eq!(inter.len(), 1);
+        assert_eq!(&*inter[0].families[0], "Inter");
+        assert_eq!(inter[0].weight, (100, 900));
+        assert!(!inter[0].italic && !inter[0].can_slant && !inter[0].color);
+        assert_eq!(inter[0].optical, (28, 64));
+        let mono = faces(&mut { assets::JETBRAINS_MONO_ITALIC }).unwrap();
+        assert_eq!(&*mono[0].families[0], "JetBrains Mono");
+        assert_eq!(mono[0].weight, (100, 800));
+        assert!(mono[0].italic);
+    }
+
+    #[test]
+    fn coverage() {
+        let pages = pages(&mut { assets::INTER }, 0).unwrap();
+        assert!(pages.may_have('a') && pages.may_have('Ж') && !pages.may_have('漢'));
+        assert!(covers(&mut { assets::INTER }, 0, 'Ω'));
+        assert!(!covers(&mut { assets::INTER }, 0, '漢'));
+        assert!(!covers(&mut { assets::INTER }, 1, 'a'));
+    }
+
+    #[test]
+    fn damaged_files_are_refused_without_panicking() {
+        assert!(faces(&mut &b"not a font"[..]).is_err());
+        assert!(
+            faces(&mut &b"wOF2 is not supported"[..])
+                .unwrap()
+                .is_empty()
+        );
+        let mut random = crate::testing::Random::new(7);
+        for _ in 0..300 {
+            let mut data = assets::JETBRAINS_MONO[..40_000].to_vec();
+            for _ in 0..20 {
+                // Most of what matters is near the start.
+                let reach = random.pick(&[400, data.len()]);
+                let at = random.below(reach);
+                data[at] = random.below(256) as u8;
+            }
+            data.truncate(random.below(data.len()));
+            if let Ok(found) = faces(&mut &data[..]) {
+                for face in found {
+                    pages(&mut &data[..], face.index);
+                    covers(&mut &data[..], face.index, 'a');
+                }
+            }
+        }
+    }
+}
