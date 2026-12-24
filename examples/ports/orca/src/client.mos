@@ -1,0 +1,406 @@
+//! All that the window shows, and what happens to it in a frame.
+
+import clock.{Clock}
+import cursor.{Cursor}
+import history.{History}
+import io.{Io}
+import orca.{Orca}
+import palette.{Palette}
+import source.{patches}
+
+const last_frame = 9999999
+
+/// What only the window can do. It does it after the frame.
+export enum Wish {
+  case copy(string)
+  case paste
+  /// A patch instead of this one.
+  case open
+  case add_modules
+  /// Into a new file.
+  case save(string)
+  /// The colors, for the next time.
+  case keep_palette
+  /// Another device for notes, by its number.
+  case device(int)
+  case next_device
+}
+
+/// What another device or program has told this one.
+export enum Heard {
+  /// As if it was typed into the prompt.
+  case command(string)
+  /// A sixth of a frame has passed on the device that gives the beat.
+  case pulse
+  /// It plays from its beginning, goes on, or stops.
+  case start
+  case resume
+  case stop
+}
+
+export struct Client {
+  orca: Orca = Orca()
+  /// The cells that the window has room for, sideways and down.
+  room: (int, int) = (1, 1)
+  io: Io = Io()
+  cursor: Cursor = Cursor()
+  clock: Clock = Clock()
+  history: History = History([['.']])
+  palette: Palette = Palette()
+  /// What is typed into the prompt, while it is open.
+  prompt: string? = none
+  /// Files to put into the grid with `inject:`, by name.
+  modules: Map<string, string> = [:]
+  /// Cells between two marks.
+  grid: (int, int) = (8, 8)
+  zoom: float = 1.0
+  guide: bool = true
+  wishes: List<Wish> = []
+  /// A command asked for one more frame.
+  again: bool = false
+
+  /// One frame, and one more if a command in it asked for that.
+  mutating func run() {
+    again = false
+    run_once()
+    if again { run_once() }
+    again = false
+  }
+
+  mutating func run_once() {
+    io.clear()
+    clock.advance()
+    orca.begin()
+    for i in 0..<orca.runtime.count {
+      if let call = orca.step(i) {
+        if let .command(text, x, y) = call { obey(text, (x, y)) } else { io.take(call) }
+      }
+    }
+    orca.frame += 1
+    io.run()
+  }
+
+  mutating func set_frame(frame: int) { orca.frame = frame.clamp(0, last_frame) }
+
+  /// Runs the operator under the cursor, also without a bang.
+  mutating func trigger() {
+    let call = orca.trigger(cursor.x, cursor.y) else { return }
+    if let .command(text, x, y) = call { obey(text, (x, y)) } else { io.send(call) }
+    if again { run() }
+  }
+
+  /// Runs the prompt, or the operator under the cursor.
+  mutating func enter() {
+    let text = prompt else {
+      trigger()
+      return
+    }
+    prompt = none
+    obey(text)
+  }
+
+  mutating func escape() {
+    guide = false
+    prompt = none
+    reset_cursor()
+  }
+
+  /// `pulses` tells other devices to start with it.
+  mutating func play(pulses: bool = false) {
+    if !clock.paused { return }
+    clock.paused = false
+    if clock.follows {
+      if clock.missed == 0 { restart() }
+      return
+    }
+    clock.value = clock.target
+    if pulses {
+      clock.pulses = true
+      io.out.push(.midi([0xfa]))
+    }
+  }
+
+  /// `pulses` tells other devices to stop with it, also when they got no pulses before.
+  mutating func stop(pulses: bool = false) {
+    if clock.paused { return }
+    clock.paused = true
+    if !clock.follows && (pulses || clock.pulses) {
+      clock.pulses = false
+      io.out.push(.midi([0xfc]))
+    }
+    io.silence()
+  }
+
+  /// Begins at frame 0 with the next pulse.
+  mutating func restart() {
+    set_frame(0)
+    clock.align()
+  }
+
+  mutating func hear(what: Heard) {
+    match what {
+      case command(text) => obey(text)
+      case pulse => if clock.hear() {
+        // The other device went on while this one was paused.
+        set_frame(orca.frame + clock.missed)
+        clock.missed = 0
+        run()
+      }
+      case start {
+        play()
+        if clock.follows { restart() }
+      }
+      case resume => play()
+      case stop => stop()
+    }
+  }
+
+  mutating func toggle_play(pulses: bool = false) {
+    if clock.paused { play(pulses) } else { stop(pulses) }
+  }
+
+  /// Stops, and goes on by one frame.
+  mutating func touch() {
+    stop()
+    run()
+  }
+
+  /// An empty grid that fills the window.
+  mutating func reset() {
+    load("")
+    modules = [:]
+    reset_cursor()
+    play()
+  }
+
+  /// Opens a patch. Short lines are filled up.
+  mutating func load(text: string) {
+    let patch = text.trim()
+    orca = Orca(seed: orca.seed)
+    recut(patch.lines().map(line => line.count).max(), patch.lines().count)
+    orca.write_block(0, 0, patch)
+    fit()
+    history = History([orca.cells])
+  }
+
+  /// Files that were dropped: patches wait in the prompt to be put somewhere, and others can be a theme.
+  mutating func take_files(items: List<DropItem>) {
+    for (name, text) in patches(items) {
+      guide = false
+      modules[name] = text
+      open_prompt("inject:$name")
+    }
+    for item in items {
+      let .file(name, data) = item else { continue }
+      if name.contains(".orca") { continue }
+      if let theme = Palette.read(string.from_bytes(data) ?? "") { set_palette(theme) }
+    }
+  }
+
+  mutating func set_palette(colors: Palette) {
+    palette = colors
+    wishes.push(.keep_palette)
+  }
+
+  mutating func resize(columns: int, rows: int) {
+    room = (columns, rows)
+    fit()
+  }
+
+  /// Makes the grid as large as the window. Letters are never cut off.
+  mutating func fit() {
+    var (right, bottom) = (0, 0)
+    for (i, glyph) in orca.cells.enumerated() {
+      if glyph != '.' {
+        right = max(right, i % orca.width)
+        bottom = i / orca.width
+      }
+    }
+    let (columns, rows) = (max(room.0, right + 1), max(room.1, bottom + 1))
+    if (columns, rows) != (orca.width, orca.height) {
+      recut(columns, rows)
+      history = History([orca.cells])
+    }
+    // The last patch may have been larger.
+    select(cursor.x, cursor.y)
+  }
+
+  mutating func recut(width: int, height: int) {
+    let old = orca
+    orca.cells = []
+    orca.locks = []
+    for y in 0..<height {
+      for x in 0..<width {
+        orca.cells.push(old.glyph_at(x, y) ?? '.')
+        orca.locks.push(old.is_locked(x, y))
+      }
+    }
+    orca.width = width
+    orca.height = height
+  }
+
+  mutating func change_zoom(by: float) { zoom = (zoom * (1.0 + by)).clamp(0.5, 4.0) }
+
+  mutating func change_grid(x: int, y: int) {
+    grid = ((grid.0 + x).clamp(4, 16), (grid.1 + y).clamp(4, 16))
+  }
+}
+
+/// A client with a patch that hasn't run yet.
+export func opened(patch: string) -> Client {
+  let lines = patch.trim().lines()
+  var client = Client(room: (lines.map(line => line.count).max(), lines.count))
+  client.load(patch)
+  return client
+}
+
+/// The grid after some frames, as text.
+export func after(patch: string, frames: int = 1, seed: int64 = 1) -> string {
+  var client = opened(patch)
+  client.orca.seed = seed
+  for _ in 0..<frames { client.run() }
+  return client.orca.text
+}
+
+test "an opened patch is as wide as its longest line" {
+  let client = opened("""
+    1A2
+    ..x..#
+    é
+    """)
+  expect client.orca.text == "1A2...\n..x..#\n......"
+  expect (client.orca.width, client.orca.height, client.orca.frame) == (6, 3, 0)
+}
+
+test "resizing keeps the letters, the frame and what is claimed" {
+  var client = opened("""
+    1A2
+    ...
+    """)
+  client.run()
+  client.resize(5, 4)
+  expect client.orca.text == "1A2..\n.3...\n.....\n....."
+  expect client.orca.is_locked(0, 0) && client.orca.is_locked(1, 1) && !client.orca.is_locked(3, 0)
+  expect client.orca.frame == 1
+  client.move(4, 3)
+  // It is never smaller than what is there, and the cursor comes along.
+  client.resize(1, 1)
+  expect client.orca.text == "1A2\n.3."
+  expect (client.cursor.x, client.cursor.y) == (2, 1)
+}
+
+test "a patch is never without a cell, and the cursor is always on one" {
+  var client = opened("abcdefgh\nabcdefgh")
+  client.select(7, 1)
+  client.scale(-3, -1)
+  client.load("xy")
+  expect client.orca.text == "xy......\n........" && client.cursor.x == 7
+  client.resize(1, 1)
+  expect client.orca.text == "xy" && (client.cursor.x, client.cursor.y) == (1, 0)
+  // The selection still reaches as far as it did, also to where nothing is any more.
+  expect client.cursor.width == -3 && client.selection == "\nxy\n"
+  client.load(" \n ")
+  expect client.orca.text == "." && client.cursor.x == 0 && client.fields().0[1].text == "0,0"
+}
+
+test "a patch that was larger than the window makes room for the next one" {
+  var client = Client()
+  client.resize(3, 1)
+  client.load("abcdefgh")
+  client.select(7, 0)
+  client.load("xy")
+  expect client.orca.text == "xy." && client.cursor.x == 2 && client.inspect() == "empty"
+  client.load("abcdefgh")
+  client.reset()
+  expect client.orca.text == "..."
+}
+
+test "a frame moves the clock, the operators and the notes" {
+  var client = opened("D1\n.:03C.")
+  client.clock.glide(121)
+  client.run()
+  // The bang comes before the note is read, in the same frame.
+  expect client.orca.text == "D1....\n*:03C."
+  expect client.io.out.map(m => m.text) == ["90 3C 77", "80 3C 77"]
+  expect client.orca.frame == 1 && client.clock.value == 121
+}
+
+test "playing and stopping" {
+  var client = Client()
+  client.toggle_play()
+  expect !client.clock.paused && client.io.out == []
+  client.toggle_play()
+  expect client.clock.paused && client.io.out.count == 16
+  client.io.out = []
+  client.toggle_play(pulses: true)
+  client.stop()
+  expect client.io.out.count == 18
+  expect client.io.out[0].text == "FA" && client.io.out[1].text == "FC"
+  // Command and Space also stop the others when it played without pulses.
+  client.play()
+  client.io.out = []
+  client.toggle_play(pulses: true)
+  expect client.io.out[0].text == "FC" && !client.clock.pulses
+}
+
+test "nothing is said about the beat of another device" {
+  var client = Client()
+  client.hear(.pulse)
+  client.toggle_play(pulses: true)
+  client.toggle_play(pulses: true)
+  expect client.io.out.count == 16 && client.clock.follows
+}
+
+test "touching stops, and goes on by one frame" {
+  var client = opened("*")
+  client.play()
+  client.touch()
+  expect client.clock.paused && client.orca.frame == 1 && client.orca.text == "."
+}
+
+test "a new grid fills the window and forgets the rest" {
+  var client = opened("1A2\n...")
+  client.modules["a"] = "1"
+  client.run()
+  client.select(1, 1, 1, 0)
+  client.reset()
+  expect client.orca.text == "...\n..." && client.orca.frame == 0 && client.modules.is_empty
+  expect client.cursor.is_single && !client.clock.paused
+  expect client.history.undo() == none
+}
+
+test "another device gives the beat" {
+  var client = opened("1C9\n...")
+  client.set_frame(7)
+  client.hear(.pulse)
+  client.hear(.start)
+  expect client.orca.frame == 0 && client.clock.follows
+  // The first pulse begins the first frame, and the seventh one the second.
+  for _ in 0..<7 { client.hear(.pulse) }
+  expect client.orca.frame == 2
+  client.hear(.stop)
+  for _ in 0..<12 { client.hear(.pulse) }
+  expect client.orca.frame == 2
+  client.hear(.resume)
+  for _ in 0..<6 { client.hear(.pulse) }
+  expect client.orca.frame == 5
+}
+
+test "another program gives commands" {
+  var client = opened("...\n...")
+  client.hear(.command("write:ab;1;1"))
+  expect client.orca.text == "...\n.ab"
+}
+
+test "dropped files" {
+  var client = Client()
+  let theme = json.encode(Palette(background: #112233))
+  client.take_files([
+    .file(name: "drums.orca", data: "D1".to_bytes()),
+    .file(name: "blue.json", data: theme.to_bytes()),
+    .file(name: "notes.txt", data: "D1".to_bytes()),
+    .text("D1"),
+  ])
+  expect client.modules == ["drums": "D1"] && client.prompt == "inject:drums" && !client.guide
+  expect client.palette.background == #112233 && client.wishes == [.keep_palette]
+}
