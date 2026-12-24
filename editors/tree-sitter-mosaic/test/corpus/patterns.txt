@@ -7,6 +7,7 @@ match a {
   case -1 => b
   case 1..9 => b
   case 0..<1.5 => b
+  case 'a'..'f' | '\u{300}'..<'\u{36F}' => b
   case "text" => b
   case 'c' => b
   case true | false => b
@@ -46,6 +47,19 @@ match a {
         (range_pattern
           (integer)
           (float))
+        (identifier))
+      (match_arm
+        (or_pattern
+          (range_pattern
+            (character
+              (character_content))
+            (character
+              (character_content)))
+          (range_pattern
+            (character
+              (escape_sequence))
+            (character
+              (escape_sequence))))
         (identifier))
       (match_arm
         (string

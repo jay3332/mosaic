@@ -842,10 +842,9 @@ export default grammar({
     )),
     pattern_arguments: $ => seq('(', commaSep($.pattern), ')'),
     tuple_pattern: $ => seq('(', commaSep1($.pattern), ')'),
-    range_pattern: $ => prec.right(PREC.pattern, seq(
-      field('start', $._number_pattern),
-      field('operator', choice('..', '..<')),
-      field('end', $._number_pattern),
+    range_pattern: $ => prec.right(PREC.pattern, choice(
+      seq(field('start', $._number_pattern), field('operator', choice('..', '..<')), field('end', $._number_pattern)),
+      seq(field('start', $.character), field('operator', choice('..', '..<')), field('end', $.character)),
     )),
     _number_pattern: $ => choice($._number, $.negative_number),
     negative_number: $ => seq('-', $._number),
