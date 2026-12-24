@@ -77,6 +77,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(made) => {
                 for package in made {
                     println!("{:>10}  {}", package.size, package.path.display());
+                    if let Some((major, minor)) = package.glibc {
+                        let libraries = package.libraries.join(" ");
+                        println!("            needs glibc {major}.{minor} {libraries}");
+                    }
+                    for warning in &package.warnings {
+                        println!("            {warning}");
+                    }
                     for part in package.parts.iter().take(4) {
                         println!("{:>22}  {}", part.size, part.name);
                     }

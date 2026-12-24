@@ -38,6 +38,10 @@ To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg p
 
 When something is missing, `Error::Missing` has its name and the command that installs it.
 
+`App::check` names all mistakes in the description at once, so call it before a long build. A package replaces an older one only when it is complete:
+until then it has a name like `.mosaic-….part`. An `.app` with another identifier isn't replaced. `Package::warnings` has what may look wrong, such
+as an icon with few pixels.
+
 - **Files** that go with the program are next to it on Windows and Linux, in `Resources` on macOS, in the app on iOS, and in the assets on Android,
   which aren't files there: they have to be read through Android's `AssetManager`. On macOS and Linux, scripts and programs among them can be run,
   whatever rights they have on the disk. The names have to fit on every system: two that only differ in upper and lower case are an error, and so are
@@ -132,9 +136,10 @@ are instead of copying them. What a store sends to a phone has one processor and
 
 ## Tests
 
-`cargo test -p mosaic_bundle` stays offline and signs with nothing of yours. `codesign`, `notarytool`, `stapler`, `signtool` and `curl` are small scripts
-there that write down how they are called. On a Mac the real `codesign` also signs without an identity, and on Windows in CI the real `signtool` with
-a certificate that is made for the test.
+`cargo test -p mosaic_bundle` stays offline and signs with nothing of yours. `codesign`, `notarytool`, `stapler`, `signtool` and `curl` are small
+scripts there that write down how they are called. On a Mac the real `codesign` also signs without an identity, and on Windows in CI the real
+`signtool` with a certificate that is made for the test. There, packages are also really installed, updated and removed: the `.msi` on Windows, the
+`.deb` on Linux, where the AppImage is started too, for which its beginning is downloaded.
 
 `cargo test -p mosaic_bundle -- --ignored` downloads the beginning of an AppImage.
 
