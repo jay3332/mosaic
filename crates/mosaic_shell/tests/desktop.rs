@@ -173,7 +173,7 @@ fn files_are_dropped_on_x11() {
     command.arg(script("drag.py")).args(FILES);
     let mut source = Probe::run(command);
     source.wait_for(&["ready"]);
-    let window = x.hands(&["search", "--sync", "--onlyvisible", "--name", "^Files$"]);
+    let window = x.hands(&["search", "--sync", "--onlyvisible", "--name", "^Source$"]);
     x.hands(&["windowmove", "--sync", window.trim(), "700", "400"]);
     // The window manager has put a title bar above it.
     let moved = probe.lines();
@@ -222,7 +222,7 @@ fn files_are_dropped_on_wayland() {
     let mut source = Probe::run(command);
     source.wait_for(&["ready"]);
     std::thread::sleep(Duration::from_millis(300));
-    sway.tell(&["[title=\"^Files$\"]", "move", "position", "700", "400"]);
+    sway.tell(&["[title=\"^Source$\"]", "move", "position", "700", "400"]);
     let mut user = User::new(&sway.socket(), false);
     let drag = |user: &mut User| {
         user.move_to(800, 500, wayland::SCREEN);

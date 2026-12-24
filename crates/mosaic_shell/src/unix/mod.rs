@@ -8,6 +8,7 @@ mod dl;
 mod locale;
 mod memory;
 mod portal;
+mod settings;
 mod uri;
 mod wake;
 #[cfg(feature = "wayland")]
@@ -225,7 +226,7 @@ pub(crate) trait Desktop: Backend {
     /// Draws parts of a window that the program doesn't, with its help for the title.
     fn decorate(&mut self, _app: &mut dyn App) {}
 
-    /// The user changed between light and dark.
+    /// The user changed between light and dark, or something else that windows show without the program: buttons of title bars, the pointer.
     fn theme_changed(&mut self);
 
     /// The last thing before the program ends.
@@ -270,6 +271,9 @@ fn turn_until_done(shell: &mut Shell, app: &mut dyn App) -> Result<(), Error> {
     loop {
         shell.backend.pump()?;
         shell.backend.common().pump();
+        if std::mem::take(&mut shell.backend.common().portal.restyled) {
+            shell.backend.theme_changed();
+        }
         while let Some(item) = shell.backend.common().queue.pop_front() {
             deliver(shell, app, item);
         }

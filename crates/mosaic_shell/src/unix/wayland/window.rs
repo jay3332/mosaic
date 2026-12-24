@@ -5,19 +5,34 @@ use std::ffi::CString;
 use super::Globals;
 use super::buffer::Buffers;
 use super::ffi::{Arg, Connection, Proxy};
-use super::frame::{BAR, Frame};
+use super::frame::{BAR, Frame, LEAST_WIDTH, Sides};
 use super::protocol::*;
+use crate::event::WindowState;
 use crate::geometry::{Damage, Metrics, Size};
 use crate::options::{Cursor, Options, Presentation, TextInput, WindowId, WindowOptions};
+use crate::platform::settings::{TitleButton, TitleButtons};
 
 /// States of a window as the server names them in `xdg_toplevel.configure`.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct States {
     pub(super) maximized: bool,
     pub(super) fullscreen: bool,
     pub(super) active: bool,
-    pub(super) tiled: bool,
+    /// The edges that touch another window or the end of the screen.
+    pub(super) tiled: Sides,
     pub(super) suspended: bool,
+}
+
+impl Default for States {
+    fn default() -> Self {
+        Self {
+            maximized: false,
+            fullscreen: false,
+            active: false,
+            tiled: Sides::all(false),
+            suspended: false,
+        }
+    }
 }
 
 impl States {
@@ -28,7 +43,10 @@ impl States {
                 1 => states.maximized = true,
                 2 => states.fullscreen = true,
                 4 => states.active = true,
-                5..=8 => states.tiled = true,
+                5 => states.tiled.left = true,
+                6 => states.tiled.right = true,
+                7 => states.tiled.top = true,
+                8 => states.tiled.bottom = true,
                 9 => states.suspended = true,
                 _ => {}
             }
@@ -36,9 +54,45 @@ impl States {
         states
     }
 
-    /// Whether the user can't drag the edges, so that there is nothing around the window.
+    /// Whether the server decides about the size, because the window fills a part of the screen.
     pub(super) fn fills(self) -> bool {
-        self.maximized || self.fullscreen || self.tiled
+        self.maximized || self.fullscreen || self.tiled != Sides::all(false)
+    }
+
+    /// What the program hears of it.
+    pub(super) fn state(self) -> WindowState {
+        WindowState {
+            maximized: self.fills() && !self.fullscreen,
+            fullscreen: self.fullscreen,
+            hidden: self.suspended,
+        }
+    }
+
+    /// The edges with a shadow, which the user can drag.
+    pub(super) fn free(self) -> Sides {
+        let free = !self.maximized && !self.fullscreen;
+        Sides {
+            left: free && !self.tiled.left,
+            right: free && !self.tiled.right,
+            top: free && !self.tiled.top,
+            bottom: free && !self.tiled.bottom,
+        }
+    }
+}
+
+/// What the server can do with a window, as in `xdg_toplevel.wm_capabilities`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Abilities {
+    maximize: bool,
+    minimize: bool,
+}
+
+impl Abilities {
+    pub(super) fn from_list(list: &[u32]) -> Self {
+        Self {
+            maximize: list.contains(&2),
+            minimize: list.contains(&4),
+        }
     }
 }
 
@@ -53,6 +107,10 @@ pub(super) struct WWindow {
     pub(super) options: WindowOptions,
     pub(super) metrics: Metrics,
     pub(super) states: States,
+    /// Older servers don't say it.
+    pub(super) abilities: Abilities,
+    /// The largest size that makes sense, with the title bar. Zero when it isn't known.
+    pub(super) bounds: Size,
     /// What the server asked for since the last `xdg_surface.configure`.
     pub(super) pending: Option<(Size, States)>,
     /// To be acknowledged with the next picture.
@@ -178,6 +236,11 @@ impl WWindow {
             fractional,
             metrics: metrics(floating, scale),
             states: States::default(),
+            abilities: Abilities {
+                maximize: true,
+                minimize: true,
+            },
+            bounds: Size::default(),
             pending: None,
             ack: None,
             configured: false,
@@ -226,7 +289,9 @@ impl WWindow {
         match (self.needs_frame(), self.frame.is_some()) {
             (true, false) => {
                 if let Some(subcompositor) = g.subcompositor {
-                    self.frame = Some(Frame::new(c, g, subcompositor, self.surface));
+                    let resizable = self.options.resizable;
+                    let frame = Frame::new(c, g, subcompositor, self.surface, resizable);
+                    self.frame = Some(frame);
                 }
             }
             (false, true) => {
@@ -235,6 +300,20 @@ impl WWindow {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The buttons that this window can have, of those that the user wants.
+    pub(super) fn title_buttons(&self, wanted: &TitleButtons) -> TitleButtons {
+        let works = |button: &TitleButton| match button {
+            TitleButton::Minimize => self.abilities.minimize,
+            TitleButton::Maximize => self.abilities.maximize && self.options.resizable,
+            TitleButton::Close => true,
+        };
+        let side = |buttons: &[TitleButton]| buttons.iter().copied().filter(works).collect();
+        TitleButtons {
+            left: side(&wanted.left),
+            right: side(&wanted.right),
         }
     }
 
@@ -259,7 +338,9 @@ impl WWindow {
         let mut size = Size::new(asked.width, asked.height - bar);
         // Zero leaves the choice to us.
         if asked.width <= 0.0 || asked.height <= 0.0 {
-            size = if old.fills() || first {
+            size = if first && self.options.resizable {
+                self.within_bounds(self.floating)
+            } else if old.fills() {
                 self.floating
             } else {
                 self.metrics.size
@@ -281,8 +362,27 @@ impl WWindow {
             self.wants_frame = true;
             self.urgent = true;
         }
-        let shown = |s: States| (s.fills(), s.fullscreen, s.suspended);
-        (resized || first, shown(old) != shown(states))
+        (resized || first, old.state() != states.state())
+    }
+
+    /// As much of a size as fits on the screen.
+    fn within_bounds(&self, size: Size) -> Size {
+        let within = |v: f32, bound: f32| {
+            if bound > 0.0 {
+                v.min(bound.max(1.0))
+            } else {
+                v
+            }
+        };
+        let bar = if self.bounds.height > 0.0 {
+            self.bar()
+        } else {
+            0.0
+        };
+        Size::new(
+            within(size.width, self.bounds.width),
+            within(size.height, self.bounds.height - bar),
+        )
     }
 
     fn limited(&self, size: Size) -> Size {
@@ -291,10 +391,20 @@ impl WWindow {
             .options
             .max_size
             .unwrap_or(Size::new(f32::MAX, f32::MAX));
+        let least = self.least_width();
         Size::new(
-            size.width.min(max.width).max(min.width).max(1.0),
+            size.width.min(max.width).max(min.width).max(least),
             size.height.min(max.height).max(min.height).max(1.0),
         )
+    }
+
+    /// What the title bar needs.
+    fn least_width(&self) -> f32 {
+        if self.frame.is_some() {
+            LEAST_WIDTH
+        } else {
+            1.0
+        }
     }
 
     /// Changes the size or the scale. True if something is different.
@@ -323,15 +433,19 @@ impl WWindow {
 
     pub(super) fn send_limits(&self, c: &Connection) {
         let bar = self.bar();
+        let least = self.least_width();
         let send = |opcode, size: Option<Size>| {
             // Zero means that there is none.
             let (w, h) = size.map_or((0, 0), |s| {
-                (s.width.ceil() as i32, (s.height + bar).ceil() as i32)
+                let width = s.width.max(least).ceil() as i32;
+                (width, (s.height + bar).ceil() as i32)
             });
             c.call(self.toplevel, opcode, &[Arg::Int(w), Arg::Int(h)]);
         };
         let fixed = (!self.options.resizable).then_some(self.options.size);
-        send(xdg_toplevel::SET_MIN_SIZE, fixed.or(self.options.min_size));
+        let min = self.options.min_size;
+        let min = min.or(self.frame.is_some().then_some(Size::new(least, 1.0)));
+        send(xdg_toplevel::SET_MIN_SIZE, fixed.or(min));
         send(xdg_toplevel::SET_MAX_SIZE, fixed.or(self.options.max_size));
     }
 
@@ -545,8 +659,20 @@ mod tests {
     #[test]
     fn states() {
         let s = States::from_list(&[4, 5, 99]);
-        assert!(s.active && s.tiled && s.fills() && !s.maximized);
+        assert!(s.active && s.tiled.left && s.fills() && !s.maximized);
+        let free = s.free();
+        assert!(!free.left && free.right && free.top && free.bottom);
         assert!(!States::from_list(&[4]).fills());
+        assert!(!States::from_list(&[4, 1]).free().right);
+        assert!(s.state().maximized && !States::from_list(&[2, 5]).state().maximized);
+    }
+
+    #[test]
+    fn abilities() {
+        let all = Abilities::from_list(&[1, 2, 3, 4]);
+        assert!(all.maximize && all.minimize);
+        let few = Abilities::from_list(&[3]);
+        assert!(!few.maximize && !few.minimize);
     }
 
     #[test]

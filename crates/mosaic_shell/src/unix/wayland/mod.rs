@@ -32,7 +32,7 @@ use crate::options::{
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use ffi::{Arg, Connection, Incoming, Interface, Proxy};
 use protocol::*;
-use window::{States, WWindow};
+use window::{Abilities, States, WWindow};
 
 /// What the server offers. Only the first three are certain.
 struct Globals {
@@ -194,10 +194,10 @@ impl Wayland {
                 self.c.destroy(output.proxy);
             }
         }
+        if self.seat.as_ref().is_some_and(|s| s.name == name) {
+            self.devices_lost(true, true, true);
+        }
         if let Some(seat) = self.seat.take_if(|s| s.name == name) {
-            if let Some(id) = seat.focus {
-                self.common.event(id, Event::Focus(false));
-            }
             self.data.destroy(&self.c);
             self.text.destroy(&self.c);
             seat.destroy(&self.c);
@@ -303,6 +303,15 @@ impl Wayland {
                 xdg_toplevel::ON_CONFIGURE => {
                     let size = Size::new(e.int(0) as f32, e.int(1) as f32);
                     w.pending = Some((size, States::from_list(&e.array(2))));
+                }
+                xdg_toplevel::ON_CONFIGURE_BOUNDS => {
+                    w.bounds = Size::new(e.int(0) as f32, e.int(1) as f32);
+                }
+                xdg_toplevel::ON_WM_CAPABILITIES => {
+                    w.abilities = Abilities::from_list(&e.array(0));
+                    if let Some(frame) = &mut w.frame {
+                        frame.changed();
+                    }
                 }
                 xdg_toplevel::ON_CLOSE => self.common.event(w.id, Event::CloseRequested),
                 _ => {}
@@ -458,6 +467,10 @@ impl Desktop for Wayland {
         for frame in self.windows.iter_mut().filter_map(|w| w.frame.as_mut()) {
             frame.changed();
         }
+        let style = &self.common.portal.settings.style;
+        if self.cursors.follow(&self.c, style) {
+            self.update_cursor();
+        }
     }
 
     fn descriptor(&self) -> i32 {
@@ -568,18 +581,20 @@ impl Desktop for Wayland {
 
     fn decorate(&mut self, app: &mut dyn App) {
         let (c, g) = (&self.c, &self.globals);
+        let style = &self.common.portal.settings.style;
         for w in &mut self.windows {
             if !w.configured || !w.frame.as_ref().is_some_and(frame::Frame::is_dirty) {
                 continue;
             }
             let look = frame::Look {
                 title: &w.options.title,
+                buttons: &w.title_buttons(&style.buttons),
                 metrics: w.metrics,
                 dark: self.common.appearance.dark,
+                high_contrast: self.common.appearance.high_contrast,
                 active: w.states.active,
                 maximized: w.states.maximized,
-                fills: w.states.fills(),
-                resizable: w.options.resizable,
+                free: w.states.free(),
             };
             if let Some(frame) = &mut w.frame {
                 frame.draw(c, g.shm, app, look);
@@ -650,11 +665,7 @@ impl Backend for Wayland {
 
     fn state(&self, id: WindowId) -> WindowState {
         self.window(id)
-            .map_or_else(WindowState::default, |w| WindowState {
-                maximized: w.states.maximized,
-                fullscreen: w.states.fullscreen,
-                hidden: w.states.suspended,
-            })
+            .map_or_else(WindowState::default, |w| w.states.state())
     }
 
     fn set_title(&mut self, id: WindowId, title: &str) {

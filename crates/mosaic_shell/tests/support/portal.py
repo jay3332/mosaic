@@ -4,6 +4,7 @@
 - `answer <code> <uri>...` answers the dialog that is open.
 """
 
+import os
 import sys
 
 import gi
@@ -37,6 +38,7 @@ settings = {
 }
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 dialogs = []
+waiting = [b""]
 
 
 def say(text):
@@ -64,11 +66,19 @@ def called(_bus, sender, _path, _interface, method, parameters, invocation):
         invocation.return_value(GLib.Variant("(o)", (path,)))
 
 
-def line(source, _condition):
-    words = source.readline().split()
-    if not words:
+def lines(source, _condition):
+    # Several can have come at once, and a file that reads ahead would leave the others until the next one comes.
+    text = os.read(source, 65536)
+    if not text:
         loop.quit()
         return False
+    *whole, waiting[0] = (waiting[0] + text).split(b"\n")
+    for one in whole:
+        line(one.decode().split())
+    return True
+
+
+def line(words):
     if words[0] == "set":
         value = GLib.Variant.parse(None, " ".join(words[3:]), None, None)
         settings.setdefault(words[1], {})[words[2]] = value
@@ -79,12 +89,11 @@ def line(source, _condition):
         results = {"uris": GLib.Variant("as", words[2:]), "other": GLib.Variant("(sat)", ("x", [1, 2]))}
         response = GLib.Variant("(ua{sv})", (int(words[1]), results))
         bus.emit_signal(sender, path, "org.freedesktop.portal.Request", "Response", response)
-    return True
 
 
 for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
     bus.register_object(PATH, interface, called)
 loop = GLib.MainLoop()
 Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.NONE, lambda *_: say("ready"), lambda *_: loop.quit())
-GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, line)
+GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, lines)
 loop.run()

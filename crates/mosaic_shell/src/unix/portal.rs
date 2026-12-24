@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use super::bus::{Bus, DAEMON, Kind, Message, Reader, Writer};
+use super::settings::{self, Changed, Settings};
 use super::{Item, Wake, uri};
 use crate::event::{Appearance, Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
@@ -14,6 +15,10 @@ use crate::options::{Dialog, DialogKind, WindowId};
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
+/// KDE's news about its files.
+const KDE_NEWS: &str = "org.kde.kconfig.notify";
+/// GNOME's news about its settings.
+const GNOME_NEWS: &str = "ca.desrt.dconf.Writer";
 const FILE_CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 /// The type under which other programs offer files to those that may not open them otherwise. The content is a key.
 pub(super) const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
@@ -59,6 +64,13 @@ pub(super) struct Portal {
     dialogs: Vec<(String, RequestId)>,
     wake: Arc<Wake>,
     finished: Finished,
+    pub(super) settings: Settings,
+    /// Something in the style of the settings has changed.
+    pub(super) restyled: bool,
+    /// What GNOME's program for settings has said, when there is no portal.
+    gnome: Arc<Mutex<Option<String>>>,
+    /// It has been asked, and whether it has to be asked again because something changed meanwhile.
+    asking_gnome: Option<bool>,
     /// News about accessibility: the address of its bus, or none when it was switched off.
     #[cfg(feature = "accessibility")]
     pub(super) accessibility: Option<Option<String>>,
@@ -73,10 +85,15 @@ impl Portal {
             dialogs: Vec::new(),
             wake,
             finished: Finished::default(),
+            settings: Settings::default(),
+            restyled: false,
+            gnome: Arc::default(),
+            asking_gnome: None,
             #[cfg(feature = "accessibility")]
             accessibility: None,
         };
         let Some(bus) = &mut portal.bus else {
+            portal.look_elsewhere(appearance);
             return portal;
         };
         bus.listen(
@@ -96,10 +113,7 @@ impl Portal {
             .and_then(|m| m.body().bool())
             .unwrap_or(false);
         let call = bus.call(PORTAL, PORTAL_PATH, SETTINGS, "ReadAll", "as", |w| {
-            w.array(4, |w| {
-                w.string("org.freedesktop.appearance");
-                w.string("org.gnome.desktop.interface");
-            });
+            w.array(4, |w| settings::GROUPS.iter().for_each(|g| w.string(g)));
         });
         let answer = if running {
             bus.answer(call, PATIENCE)
@@ -107,10 +121,89 @@ impl Portal {
             None
         };
         match answer {
-            Some(answer) => drop(read_settings(&answer, appearance)),
-            None => portal.pending.push((call, Pending::Settings)),
+            Some(answer) => drop(portal.settings_answered(&answer, appearance)),
+            None => {
+                portal.pending.push((call, Pending::Settings));
+                // The first picture doesn't wait for a service that isn't there yet, and KDE's files are read in no time.
+                if let Some(files) = settings::kde_files() {
+                    portal.settings.read_kde(&files, appearance);
+                }
+            }
         }
         portal
+    }
+
+    /// The service has said what is set, or that it can't. True when the program has to hear of it.
+    fn settings_answered(&mut self, answer: &Message, appearance: &mut Appearance) -> bool {
+        let mut known = false;
+        let mut changed = Changed::default();
+        if answer.kind == Some(Kind::Return) {
+            (changed, known) = self.settings.read(answer, appearance);
+        }
+        if !known {
+            let more = self.look_elsewhere(appearance);
+            changed.appearance |= more.appearance;
+            changed.style |= more.style;
+        }
+        self.restyled |= changed.style;
+        changed.appearance
+    }
+
+    /// There is no portal that knows what the desktop looks like.
+    fn look_elsewhere(&mut self, appearance: &mut Appearance) -> Changed {
+        let mut listen = |news: &str, more: &str| {
+            if let Some(bus) = &mut self.bus {
+                bus.listen(&format!("type='signal',interface='{news}',{more}"));
+            }
+        };
+        if let Some(files) = settings::kde_files() {
+            listen(KDE_NEWS, "path='/kdeglobals'");
+            return self.settings.read_kde(&files, appearance);
+        }
+        if settings::is_gnome() {
+            listen(GNOME_NEWS, "arg0path='/org/gnome/desktop/'");
+            self.ask_gnome();
+        }
+        Changed::default()
+    }
+
+    /// Asks GNOME's program for settings, on a thread because it takes some time.
+    fn ask_gnome(&mut self) {
+        if let Some(again) = &mut self.asking_gnome {
+            *again = true;
+            return;
+        }
+        self.asking_gnome = Some(false);
+        let (answer, wake) = (self.gnome.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            let found = settings::gnome();
+            if let Ok(mut answer) = answer.lock() {
+                *answer = Some(found);
+            }
+            wake.nudge();
+        });
+    }
+
+    /// The settings from outside of the portal may be others now. True when the program has to hear of it.
+    fn settings_elsewhere(&mut self, news: Option<&Message>, appearance: &mut Appearance) -> bool {
+        let found = self.gnome.lock().ok().and_then(|mut found| found.take());
+        let changed = if let Some(found) = found {
+            if self.asking_gnome.take() == Some(true) {
+                self.ask_gnome();
+            }
+            self.settings.read_gnome(&found, appearance)
+        } else if news.is_some_and(|n| n.is_signal(GNOME_NEWS, "Notify")) {
+            self.ask_gnome();
+            Changed::default()
+        } else if news.is_some_and(|n| n.is_signal(KDE_NEWS, "ConfigChanged"))
+            && let Some(files) = settings::kde_files()
+        {
+            self.settings.read_kde(&files, appearance)
+        } else {
+            Changed::default()
+        };
+        self.restyled |= changed.style;
+        changed.appearance
     }
 
     pub(super) fn descriptor(&self) -> i32 {
@@ -131,6 +224,9 @@ impl Portal {
             for (request, files) in finished.drain(..) {
                 queue.push_back(Item::Notice(Notice::Dialog(request, files)));
             }
+        }
+        if self.settings_elsewhere(None, appearance) {
+            queue.push_back(Item::Notice(Notice::Appearance));
         }
         let Some(bus) = &mut self.bus else { return };
         let alive = bus.exchange();
@@ -166,8 +262,13 @@ impl Portal {
             }
             Some(Kind::Signal) => {
                 if message.is_signal(SETTINGS, "SettingChanged") {
-                    let mut body = message.body();
-                    if setting_changed(&mut body, appearance).unwrap_or(false) {
+                    let changed = self.settings.follow(message, appearance);
+                    self.restyled |= changed.style;
+                    if changed.appearance {
+                        queue.push_back(Item::Notice(Notice::Appearance));
+                    }
+                } else if [KDE_NEWS, GNOME_NEWS].contains(&&*message.interface) {
+                    if self.settings_elsewhere(Some(message), appearance) {
                         queue.push_back(Item::Notice(Notice::Appearance));
                     }
                 } else if message.is_signal("org.freedesktop.portal.Request", "Response") {
@@ -195,7 +296,7 @@ impl Portal {
         let ok = answer.kind == Some(Kind::Return);
         match pending {
             Pending::Settings => {
-                if ok && read_settings(answer, appearance) {
+                if self.settings_answered(answer, appearance) {
                     queue.push_back(Item::Notice(Notice::Appearance));
                 }
             }
@@ -404,61 +505,6 @@ fn any_enabled(body: &mut Reader<'_>) -> Option<bool> {
         }
     }
     Some(any)
-}
-
-/// Reads an `a{sa{sv}}` of preferences. True when one that matters changed.
-fn read_settings(answer: &Message, appearance: &mut Appearance) -> bool {
-    let mut read = || {
-        let mut changed = false;
-        let mut body = answer.body();
-        let mut groups = body.array(8)?;
-        while groups.more() {
-            let group = groups.string()?;
-            let mut entries = groups.array(8)?;
-            while entries.more() {
-                let name = entries.string()?;
-                changed |= setting(group, name, &mut entries, appearance)?;
-            }
-        }
-        Some(changed)
-    };
-    read().unwrap_or(false)
-}
-
-fn setting_changed(body: &mut Reader<'_>, appearance: &mut Appearance) -> Option<bool> {
-    let (group, name) = (body.string()?, body.string()?);
-    setting(group, name, body, appearance)
-}
-
-/// Reads one preference, a variant. True when it matters and changed.
-fn setting(
-    group: &str,
-    name: &str,
-    value: &mut Reader<'_>,
-    appearance: &mut Appearance,
-) -> Option<bool> {
-    let signature = value.signature()?;
-    // An older method wraps the value twice.
-    let signature = if signature == "v" {
-        value.signature()?
-    } else {
-        signature
-    };
-    let before = appearance.clone();
-    match (group, name, signature) {
-        ("org.freedesktop.appearance", "color-scheme", "u") => appearance.dark = value.u32()? == 1,
-        ("org.freedesktop.appearance", "contrast", "u") => {
-            appearance.high_contrast = value.u32()? == 1;
-        }
-        ("org.freedesktop.appearance", "reduced-motion", "u") => {
-            appearance.reduced_motion = value.u32()? == 1;
-        }
-        ("org.gnome.desktop.interface", "enable-animations", "b") => {
-            appearance.reduced_motion = !value.bool()?;
-        }
-        _ => value.skip(signature)?,
-    }
-    Some(*appearance != before)
 }
 
 fn write_dialog(w: &mut Writer, dialog: &Dialog, token: &str) {

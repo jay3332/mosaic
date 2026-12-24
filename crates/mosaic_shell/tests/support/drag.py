@@ -1,4 +1,4 @@
-"""A window full of files to drag, for the tests. Needs PyGObject and GTK 3. The arguments are addresses of files."""
+"""A window to drag something from, for the tests. Needs PyGObject and GTK 3. The arguments are addresses, or one text."""
 
 import sys
 
@@ -16,13 +16,14 @@ def say(text):
     print(text, flush=True)
 
 
-window = Gtk.Window(title="Files")
+window = Gtk.Window(title="Source")
 window.set_default_size(200, 200)
 box = Gtk.EventBox()
 box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
-box.drag_source_add_uri_targets()
+addresses = ":/" in sys.argv[1]
+(box.drag_source_add_uri_targets if addresses else box.drag_source_add_text_targets)()
 box.connect("drag-begin", lambda *_: say("begin"))
-box.connect("drag-data-get", lambda _w, _c, data, _i, _t: data.set_uris(sys.argv[1:]))
+box.connect("drag-data-get", lambda _w, _c, data, _i, _t: data.set_uris(sys.argv[1:]) if addresses else data.set_text(sys.argv[1], -1))
 box.connect("drag-data-delete", lambda *_: say("delete"))
 box.connect("drag-failed", lambda *_: say("failed"))
 box.connect("drag-end", lambda _w, context: say(f"end {context.get_selected_action().first_value_nick}"))

@@ -3,8 +3,9 @@
 The argument is `gnome` or `kde`. When KWin runs in sway, `DESK_SWAY` is the name of sway's socket and `DESK_WIDTH` the width of displays in pixels. It reads lines and answers each of them with a line that begins with `done` or `error`. Places are in logical
 pixels, from the corner of the first display. Numbers of buttons and keys are those of Linux.
 
-- `displays <scale>...` puts the displays next to each other with these scales, and answers with left, top, width, height and scale of each.
-- `picture <display> <file>` writes a PPM with every pixel of a display, without the pointer.
+- `displays <scale>...` puts the displays next to each other with these scales, and answers with left, top, width, height and scale of each. Those with a
+  scale of 0 are off.
+- `picture <display> <file>` writes a PPM with every pixel of a display, without the pointer. `pointer <file>` is the first one with it.
 - `point <x> <y>`, `button <number> <0 or 1>`, `key <number> <0 or 1>`
 - `wheel <notches>`, `swipe <pixels>`, `lift`: turn the wheel, move two fingers on a trackpad, take them away.
 - `finger <number> <x> <y>`, `finger <number>`: touch the screen or move there, and let go.
@@ -24,6 +25,8 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib
 
 DOWN, MOVE, UP = range(3)
+# The place of a display without a picture.
+OFF = (0, 0, 0, 0, 0)
 bus = None
 
 
@@ -119,10 +122,14 @@ class Gnome:
         _, monitors, places, _ = self.state()
         self.screens = []
         for name, modes, _ in monitors:
+            place = next((p[:3] for p in places if name in p[5]), None)
+            if not place:
+                self.screens.append({"name": name, "place": OFF})
+                continue
             # Nobody looks at this recording. It only says where the pointer and fingers go.
             stream = call(self.CAST, cast, self.CAST + ".Session.RecordMonitor", "(sa{sv})", name[0], {})[0]
             width, height = next(mode for mode in modes if mode[6].get("is-current"))[1:3]
-            left, top, scale = next(p[:3] for p in places if name in p[5])
+            left, top, scale = place
             place = left, top, round(width / scale), round(height / scale), scale
             self.screens.append({"name": name, "place": place, "stream": stream})
         call(self.HANDS, self.session, self.HANDS + ".Session.Start")
@@ -139,7 +146,7 @@ class Gnome:
         self.key(shift, True)
         self.key(shift, False)
         self.notify("PointerMotionRelative", "(dd)", 1.0, 1.0)
-        left, top, width, height, _ = self.screens[-1]["place"]
+        left, top, width, height, _ = max(s["place"] for s in self.screens)
         corner = left + width - 1, top + height - 1
         self.finger(0, DOWN, *corner)
         self.finger(0, UP)
@@ -152,15 +159,18 @@ class Gnome:
         serial, monitors, _, _ = self.state()
         places, left = [], 0
         for i, (scale, screen) in enumerate(zip(scales, self.screens, strict=True)):
+            if not scale:
+                continue
             modes = next(m[1] for m in monitors if m[0] == screen["name"])
-            mode = next(m for m in modes if m[6].get("is-current"))
+            # One that was off has no current one.
+            mode = next((m for m in modes if m[6].get("is-current")), modes[0])
             # Its scales are chosen so that sizes are whole, and are a little off.
             scale = min(mode[5], key=lambda s: abs(s - scale)) if mode[5] else scale
             if abs(scale - scales[i]) > 0.01:
                 raise ValueError(f"no scale of {scales[i]}: {mode[5]}")
-            places.append((left, 0, scale, 0, i == 0, [(screen["name"][0], mode[0], {})]))
+            places.append((left, 0, scale, 0, not places, [(screen["name"][0], mode[0], {})]))
             left += round(mode[1] / scale)
-        if [p[:3] for p in places] == [(*s["place"][:2], s["place"][4]) for s in self.screens]:
+        if [p[:3] for p in places] == [(*s["place"][:2], s["place"][4]) for s in self.screens if s["place"][4]]:
             return [s["place"] for s in self.screens]
         apply = self.DISPLAYS + ".ApplyMonitorsConfig"
         until_restart = 1
@@ -170,12 +180,21 @@ class Gnome:
     def picture(self, i, file):
         shot = file + ".png"
         said = call(self.EYES, "/org/gnome/Shell/Screenshot", self.EYES + ".ScreenshotArea", "(iiiibs)", *self.screens[i]["place"][:4], False, shot)
+        self.convert(said, file)
+
+    def convert(self, said, file):
         if not said[0]:
             raise RuntimeError("no screenshot")
         image = self.pixbuf.new_from_file(said[1])
         if not image.get_has_alpha():
             image = image.add_alpha(False, 0, 0, 0)
         write(file, image.get_width(), image.get_height(), image.get_rowstride(), image.get_pixels(), False)
+
+    def pointer(self, file):
+        # This one is of all displays.
+        with_pointer, flash = True, False
+        said = call(self.EYES, "/org/gnome/Shell/Screenshot", self.EYES + ".Screenshot", "(bbs)", with_pointer, flash, file + ".png")
+        self.convert(said, file)
 
     def notify(self, what, signature, *values, session=None):
         call(self.HANDS, session or self.devices, f"{self.HANDS}.Session.Notify{what}", signature, *values)
@@ -346,6 +365,10 @@ class Kde:
         self.server.send(self.management, 0, configuration)
         left = 0
         for scale, device in zip(scales, self.screens, strict=True):
+            self.server.send(configuration, 0, device["object"], int(scale > 0))
+            if not scale:
+                device["place"] = OFF
+                continue
             width, height = self.modes[device["mode"]][-1]
             self.server.send(configuration, 3, device["object"], left, 0)
             self.server.send(configuration, 4, device["object"], scale)
@@ -361,11 +384,14 @@ class Kde:
     def places(self):
         places = [s["place"] for s in self.screens]
         # Out of the way: the pointer begins in the middle, where windows open.
-        left, top, width, height, _ = places[-1]
+        left, top, width, height, _ = max(places)
         self.point(left + width - 1.0, top + height - 1.0)
         return places
 
-    def picture(self, i, file):
+    def pointer(self, file):
+        self.picture(0, file, True)
+
+    def picture(self, i, file, pointer=False):
         ours, theirs = os.pipe()
         pixels = []
 
@@ -376,7 +402,7 @@ class Kde:
         reader = threading.Thread(target=read)
         reader.start()
         with os.fdopen(theirs, "wb") as pipe:
-            options = {"native-resolution": GLib.Variant("b", True)}
+            options = {"native-resolution": GLib.Variant("b", True), "include-cursor": GLib.Variant("b", pointer)}
             name = self.screens[i]["name"]
             said = call(self.EYES, "/org/kde/KWin/ScreenShot2", self.EYES + ".CaptureScreen", "(sa{sv}h)", name, options, pipe)[0]
         reader.join()
@@ -464,18 +490,20 @@ class KdeInSway(Kde):
             device["place"] = output["left"], output["top"], output["width"], output["height"], scale
         return self.places()
 
-    def picture(self, i, file):
+    def picture(self, i, file, pointer=False):
         environment = {**os.environ, "WAYLAND_DISPLAY": os.environ["DESK_SWAY"]}
-        subprocess.run(["grim", "-t", "ppm", "-o", f"HEADLESS-{i + 1}", file], check=True, env=environment)
+        subprocess.run(["grim", *["-c"] * pointer, "-t", "ppm", "-o", f"HEADLESS-{i + 1}", file], check=True, env=environment)
 
 
 def do(words):
-    numbers = [float(w) for w in words[1:]] if words[0] != "picture" else []
+    numbers = [float(w) for w in words[1:]] if words[0] not in ("picture", "pointer") else []
     match words[0]:
         case "displays":
             return " ".join(" ".join(f"{n:g}" for n in place) for place in desk.displays(numbers))
         case "picture":
             desk.picture(int(words[1]), words[2])
+        case "pointer":
+            desk.pointer(words[1])
         case "point" | "swipe" | "lift":
             getattr(desk, words[0])(*numbers)
         case "button" | "key":

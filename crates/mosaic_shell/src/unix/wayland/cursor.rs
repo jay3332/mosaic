@@ -6,6 +6,7 @@ use super::Globals;
 use super::ffi::{Arg, Connection, Cursors as Library, Proxy, foreign};
 use super::protocol::*;
 use crate::options::Cursor;
+use crate::platform::settings::Style;
 
 struct Picture {
     buffer: Proxy,
@@ -19,6 +20,8 @@ struct Theme {
     library: Library,
     theme: *mut c_void,
     surface: Proxy,
+    /// In logical pixels.
+    size: i32,
     scale: i32,
 }
 
@@ -27,11 +30,27 @@ pub(super) struct Cursors {
     theme: Option<Theme>,
     /// The library is missing or has no theme.
     failed: bool,
-    /// What is shown, and since which arrival of the pointer.
-    shown: Option<(u32, Cursor)>,
+    /// What the desktop's settings say, for programs that don't get it from their environment.
+    name: Option<String>,
+    size: Option<u32>,
+    /// What is shown at which scale, and since which arrival of the pointer.
+    shown: Option<(u32, Cursor, i32)>,
 }
 
 impl Cursors {
+    /// Uses the theme that the user has chosen. True if it is another one than before.
+    pub(super) fn follow(&mut self, c: &Connection, style: &Style) -> bool {
+        if (&self.name, self.size) == (&style.cursor_theme, style.cursor_size) {
+            return false;
+        }
+        (self.name, self.size) = (style.cursor_theme.clone(), style.cursor_size);
+        if let Some(old) = self.theme.take() {
+            old.destroy(c);
+        }
+        (self.failed, self.shown) = (false, None);
+        true
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn show(
         &mut self,
@@ -43,7 +62,8 @@ impl Cursors {
         cursor: Cursor,
         scale: f32,
     ) {
-        if self.shown.replace((serial, cursor)) == Some((serial, cursor)) {
+        let show = Some((serial, cursor, scale.ceil() as i32));
+        if std::mem::replace(&mut self.shown, show) == show {
             return;
         }
         if cursor == Cursor::Hidden {
@@ -73,13 +93,14 @@ impl Cursors {
             old.destroy(c);
         }
         if self.theme.is_none() && !self.failed {
-            self.theme = Theme::load(c, g, scale);
+            self.theme = Theme::load(c, g, self.name.as_deref(), self.size, scale);
             self.failed = self.theme.is_none();
         }
         let Some(theme) = &self.theme else { return };
         let Some(Picture { buffer, size, hot }) = theme.picture(cursor) else {
             return;
         };
+        let scale = fitting_scale(size, theme.size, scale);
         let surface = theme.surface;
         c.call(
             surface,
@@ -103,16 +124,20 @@ impl Cursors {
 }
 
 impl Theme {
-    fn load(c: &Connection, g: &Globals, scale: i32) -> Option<Self> {
+    fn load(
+        c: &Connection,
+        g: &Globals,
+        name: Option<&str>,
+        size: Option<u32>,
+        scale: i32,
+    ) -> Option<Self> {
         let library = Library::load()?;
-        let size = std::env::var("XCURSOR_SIZE")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(24)
-            .clamp(8, 256);
-        let name = std::env::var("XCURSOR_THEME")
-            .ok()
-            .and_then(|n| std::ffi::CString::new(n).ok());
+        // KDE sets the variables for every program, GNOME for none.
+        let get = |variable| std::env::var(variable).ok().filter(|v| !v.is_empty());
+        let size = get("XCURSOR_SIZE").and_then(|s| s.parse().ok()).or(size);
+        let size = size.unwrap_or(24).clamp(8, 256) as i32;
+        let name = get("XCURSOR_THEME").or(name.map(str::to_owned));
+        let name = name.and_then(|n| std::ffi::CString::new(n).ok());
         let name = name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
         // SAFETY: the name is null or a C string, and the shared memory object belongs to the open connection.
         let theme = unsafe { (library.wl_cursor_theme_load)(name, size * scale, g.shm.as_ptr()) };
@@ -125,6 +150,7 @@ impl Theme {
                 &WL_SURFACE,
                 &[Arg::New],
             ),
+            size,
             scale,
         })
     }
@@ -156,6 +182,13 @@ impl Theme {
         // SAFETY: nothing uses the theme any more.
         unsafe { (self.library.wl_cursor_theme_destroy)(self.theme) };
     }
+}
+
+/// The scale at which a picture is shown. A theme may not have one that is large enough, and the server ends programs whose picture can't be
+/// divided by its scale.
+fn fitting_scale((width, height): (i32, i32), size: i32, scale: i32) -> i32 {
+    let fits = |s: &i32| width % s == 0 && height % s == 0 && width.max(height) / s * 3 >= size * 2;
+    (1..=scale).rev().find(fits).unwrap_or(1)
 }
 
 /// The number of a shape in `wp_cursor_shape_device_v1`.
@@ -193,5 +226,23 @@ pub(super) fn names(cursor: Cursor) -> &'static [&'static CStr] {
         Cursor::ResizeRising => &[c"nesw-resize", c"bottom_left_corner"],
         Cursor::NotAllowed => &[c"not-allowed", c"crossed_circle"],
         Cursor::Wait => &[c"wait", c"watch"],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_that_are_too_small_are_not_made_smaller() {
+        assert_eq!(fitting_scale((48, 48), 24, 2), 2);
+        // Breeze has more space around it.
+        assert_eq!(fitting_scale((64, 64), 24, 2), 2);
+        // The theme has only one size.
+        assert_eq!(fitting_scale((24, 24), 24, 2), 1);
+        assert_eq!(fitting_scale((64, 64), 24, 3), 2);
+        assert_eq!(fitting_scale((25, 25), 24, 2), 1);
+        // A caret is narrow.
+        assert_eq!(fitting_scale((10, 48), 24, 2), 2);
     }
 }
