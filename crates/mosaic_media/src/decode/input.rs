@@ -23,13 +23,42 @@ pub trait Input: Send {
     }
 }
 
+impl Input for Box<dyn Input> {
+    fn read_at(&mut self, at: u64, into: &mut [u8]) -> io::Result<usize> {
+        (**self).read_at(at, into)
+    }
+
+    fn length(&mut self) -> Option<u64> {
+        (**self).length()
+    }
+
+    fn is_near(&self) -> bool {
+        (**self).is_near()
+    }
+}
+
+impl Input for &'static [u8] {
+    fn read_at(&mut self, at: u64, into: &mut [u8]) -> io::Result<usize> {
+        Ok(copy(self, at, into))
+    }
+
+    fn length(&mut self) -> Option<u64> {
+        Some(self.len() as u64)
+    }
+}
+
+/// Copies what `bytes` has from this place on, and gives how much that is.
+fn copy(bytes: &[u8], at: u64, into: &mut [u8]) -> usize {
+    let rest = usize::try_from(at).ok().and_then(|at| bytes.get(at..));
+    let rest = rest.unwrap_or_default();
+    let count = rest.len().min(into.len());
+    into[..count].copy_from_slice(&rest[..count]);
+    count
+}
+
 impl Input for Arc<[u8]> {
     fn read_at(&mut self, at: u64, into: &mut [u8]) -> io::Result<usize> {
-        let rest = usize::try_from(at).ok().and_then(|at| self.get(at..));
-        let rest = rest.unwrap_or_default();
-        let count = rest.len().min(into.len());
-        into[..count].copy_from_slice(&rest[..count]);
-        Ok(count)
+        Ok(copy(self, at, into))
     }
 
     fn length(&mut self) -> Option<u64> {

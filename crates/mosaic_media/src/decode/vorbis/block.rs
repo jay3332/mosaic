@@ -405,7 +405,10 @@ impl Residue {
         let width = parts + class_book.dimensions;
         classes.resize(rows * width, 0);
 
-        #[expect(clippy::needless_range_loop, reason = "a row can stand for all channels")]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "a row can stand for all channels"
+        )]
         for round in 0..8 {
             let mut part = 0;
             while part < parts {
