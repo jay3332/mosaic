@@ -195,7 +195,8 @@ impl Slot {
 
     /// Uses the same memory for another size. False when it is too small, or much too large.
     fn resize(&mut self, c: &Connection, width: u32, height: u32, transparent: bool) -> bool {
-        let stride = width.next_multiple_of(64);
+        // No space at the end of a row: KWin before Plasma 6.2 doesn't look at the length of rows when it reads the first picture of a window.
+        let stride = width;
         let (needed, available) = (stride as usize * height as usize * 4, self.memory.len());
         if needed > available || available > needed * 3 + (1 << 20) {
             return false;
