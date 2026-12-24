@@ -11,8 +11,8 @@ test "units and sizes" {
   expect (80.0).unit(.kilometer_per_hour) == "80 km/h" && (1).unit(.meter, length: .long) == "1 meter"
   expect (3.14159).unit(.liter) == "3.142 L" && (3.14159).unit(.liter, digits: 1) == "3.1 L"
   expect (0.5kb).text() == "500 byte" && (1.2kb).text() == "1.2 kB" && (12mb).text() == "12 MB"
-  expect Unit.cases.map(u => u.key).unique().count == Unit.cases.count
-  expect Unit.cases.all(u => (2.5).unit(u) != "2.5")
+  expect Measure.cases.map(u => u.key).unique().count == Measure.cases.count
+  expect Measure.cases.all(u => (2.5).unit(u) != "2.5")
 }
 
 test "durations and lists" {

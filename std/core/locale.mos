@@ -63,7 +63,7 @@ export enum Listing {
 }
 
 /// What a number with a unit counts. It is written as it is: `5.0.unit(.mile)` is never changed to kilometers.
-export enum Unit {
+export enum Measure {
   case millimeter  case centimeter  case meter  case kilometer  case inch  case foot  case yard  case mile  case nautical_mile
   case milligram  case gram  case kilogram  case tonne  case ounce  case pound
   case milliliter  case centiliter  case liter  case fluid_ounce  case cup  case pint  case gallon
@@ -135,7 +135,7 @@ export extend int {
   /// As a price in a currency, by its code: `(12).money("EUR")` is `€12.00`.
   func money(currency: string, digits: int? = none) -> string = float(self).money(currency, digits: digits)
   /// With a unit: `(3).unit(.kilometer)` is `3 km`.
-  func unit(unit: Unit, length: TextLength = .short) -> string =
+  func unit(unit: Measure, length: TextLength = .short) -> string =
     unit_text("$self", unit.key, length.number, Locale.current().tag)
 }
 
@@ -155,7 +155,7 @@ export extend float {
   func money(currency: string, digits: int? = none) -> string =
     money_text(self.fixed(digits ?? money_digits(currency)), currency, Locale.current().tag)
   /// With a unit: `80.0.unit(.kilometer_per_hour)` is `80 km/h`.
-  func unit(unit: Unit, digits: int? = none, length: TextLength = .short) -> string =
+  func unit(unit: Measure, digits: int? = none, length: TextLength = .short) -> string =
     unit_text(plain(self, digits, 3), unit.key, length.number, Locale.current().tag)
 }
 
@@ -196,7 +196,7 @@ export extend List<string> {
 }
 
 /// Three digits are enough for a size: `1.2 MB`, `12 MB`, `120 MB`.
-func in_unit(value: float, unit: Unit, length: TextLength) -> string =
+func in_unit(value: float, unit: Measure, length: TextLength) -> string =
   unit_text(plain(value, none, if value.abs() < 9.95 { 1 } else { 0 }), unit.key, length.number, Locale.current().tag)
 
 /// With exactly `digits` after the point, or without zeros at the end and with up to `most`.
