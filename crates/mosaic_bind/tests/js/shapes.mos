@@ -39,7 +39,6 @@ export extern js "shapes" version "1" {
 
   /// The version.
   const version: string
-
   const origin: ShapesPoint
   const count: int
 
@@ -70,7 +69,9 @@ export extern js "shapes" version "1" {
   async func wait(ms: float) -> Result<void, string>
   func when(date: JsDate, side: Side) -> JsDate
   func each(points: List<ShapesPoint>, callback: (ShapesPoint, int) -> bool)
+
   func groups(points: Map<string, List<ShapesPoint>>, names: Set<string>, pair: (float, string)) -> Bytes
+
   func same(a: ShapesPoint, b: ShapesPoint) -> bool
 
   // Check: Do 64 bits hold every number? The package has `bigint`, which has no limit. A larger one from it

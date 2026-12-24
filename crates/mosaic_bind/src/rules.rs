@@ -168,6 +168,7 @@ impl Rules<'_> {
                 self.ensure(holds, || "an enum can't cross the border to C".into());
             }
             Origin::Js { package, version } => {
+                self.ensure(library.helpers.is_empty(), || "only C has helpers".into());
                 let holds = version.is_some() || package.starts_with("./");
                 self.ensure(holds, || format!("{package:?} has no version"));
             }
@@ -275,9 +276,13 @@ impl Rules<'_> {
                 Place::Param
             };
             self.ty(&format!("{}({})", it.name, param.name), &param.ty, place);
-            let holds = param.pass != Pass::Optional || matches!(param.ty, Type::Optional(_));
+            let holds = match param.pass {
+                Pass::Optional => matches!(param.ty, Type::Optional(_)),
+                Pass::Empty => param.ty == Type::String,
+                Pass::In | Pass::Out => true,
+            };
             self.ensure(holds, || {
-                format!("{}({}) can't be `none`", it.name, param.name)
+                format!("{}({}) can't be left out", it.name, param.name)
             });
         }
         self.ty(&it.name, &it.result, Place::Result);
@@ -423,7 +428,7 @@ mod tests {
             "S.in can't be `none`",
             "`S` is a part of itself",
             "f: Named(\"Unknown\") can't cross the border",
-            "f(a) can't be `none`",
+            "f(a) can't be left out",
             "f: `a` is there twice",
             "f(a): Float can't cross the border",
         ] {

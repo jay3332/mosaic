@@ -10,23 +10,27 @@ export extern c "./shapes.h" link "shapes" {
   /// A picture is a name for a pointer.
   type Picture = "picture" close: picture_close
 
+  struct point {
+    x: float
+    y: float
+  }
+
   /// The version, as a text.
   const SHAPES_VERSION: string
-
   const SHAPES_NUMBER: uint32
   const SHAPES_BIG: int64
   const SHAPES_SCALE: float
-
   /// Both.
   const SHAPES_ALL: int
-
   const SHAPES_FILL: int
   const SHAPES_LINE: int
-  const SHAPES_OK: uint32
 
+  // `shapes_result`: What went wrong.
+  const SHAPES_OK: uint32
   /// Something else.
   const SHAPES_FAILED: uint32
 
+  // `shape_kind`
   const SHAPE_NONE: int
   const SHAPE_CIRCLE: int
   const SHAPE_RECT: int
@@ -68,6 +72,8 @@ export extern c "./shapes.h" link "shapes" {
   /// Names that Mosaic has something else for.
   func match_(type: int, in_: int, for_: int, arg4: int) = "match"
 
+  func shape_move(it: Shape, by: point)
+  func shape_center(it: Shape) -> point
   func shape_inline(a: int) -> int
 }
 
@@ -76,7 +82,5 @@ export extern c "./shapes.h" link "shapes" {
 // - gives a text that the caller has to free: `shape_text`
 // - takes any number of arguments: `shape_printf`
 // - takes a function, which can't be given to C: `shape_each`
-// - takes a struct or something else that C has and Mosaic doesn't: `shape_move`
-// - gives a struct or something else that C has and Mosaic doesn't: `shape_center`
 // - takes a pointer to memory that the caller owns: `shape_read`
-// - gives a pointer to something other than a text: `shape_user`
+// - gives a pointer to memory: `shape_user`

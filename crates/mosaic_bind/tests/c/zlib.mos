@@ -19,5 +19,5 @@ export extern c "zlib.h" link "z" {
   func gzerror(file: GzFile, out errnum: int) -> string?
   pure func adler32(adler: uint64, buf: Bytes) -> uint64
   pure func crc32(crc: uint64, buf: Bytes) -> uint64
-  func gzopen(arg1: string, arg2: string) -> GzFile? needs { files }
+  func gzopen(path: string, mode: string) -> GzFile? needs { files }
 }

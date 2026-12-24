@@ -14,6 +14,12 @@ use crate::rules;
 /// The longest line of a comment. The formatter leaves comments alone, and breaks code at the same width.
 const WIDTH: usize = 110;
 
+/// The longest line of code. The formatter breaks a longer one.
+const CODE: usize = 100;
+
+/// The longest documentation that a constant has as a part of a list: one line.
+const LINE: usize = WIDTH - 6;
+
 /// How the comment for each doubt begins, behind `// `.
 pub const CHECK: &str = "Check:";
 
@@ -119,6 +125,24 @@ impl Writer {
         }
         self.indent = 0;
         self.line("}");
+        for (i, helper) in library.helpers.iter().enumerate() {
+            let before = i.checked_sub(1).map(|i| &library.helpers[i].header);
+            if before != Some(&helper.header) {
+                self.line("");
+                self.line(&format!(
+                    "export extern {} {} {{",
+                    library.lang().word(),
+                    quoted(&helper.header)
+                ));
+            }
+            self.indent = 2;
+            self.item(&helper.item);
+            self.indent = 0;
+            let after = library.helpers.get(i + 1).map(|it| &it.header);
+            if after != Some(&helper.header) {
+                self.line("}");
+            }
+        }
         self.left_out(&library.left_out);
     }
 
@@ -137,7 +161,11 @@ impl Writer {
         if let Some(title) = &group.title {
             self.comment("//", title);
             // The title is for all of them, so it doesn't touch a comment for the first.
-            if group.items.first().is_some_and(is_large) {
+            if group
+                .items
+                .first()
+                .is_some_and(|item| is_large(item) || !item.docs.is_empty())
+            {
                 self.line("");
             }
         }
@@ -221,9 +249,18 @@ impl Writer {
     }
 }
 
-/// Whether a declaration has more than one line, and empty lines around it.
+/// Whether a declaration has more than one line, and empty lines around it. Constants with a few words each are a list.
 fn is_large(item: &Item) -> bool {
-    !item.docs.is_empty() || !item.doubts.is_empty() || matches!(item.kind, ItemKind::Struct(_))
+    match item.kind {
+        ItemKind::Struct(_) => true,
+        ItemKind::Const(_) if item.doubts.is_empty() => {
+            item.docs.chars().count() > LINE || item.docs.contains('\n')
+        }
+        ItemKind::Func(ref it) if it.foreign.is_none() && func(it).chars().count() + 2 > CODE => {
+            true
+        }
+        _ => !item.docs.is_empty() || !item.doubts.is_empty(),
+    }
 }
 
 fn func(it: &Func) -> String {
@@ -260,6 +297,7 @@ fn param(it: &Param) -> String {
     let (before, after) = match it.pass {
         Pass::In => ("", ""),
         Pass::Optional => ("", " = none"),
+        Pass::Empty => ("", " = \"\""),
         Pass::Out => ("out ", ""),
     };
     format!("{before}{}: {}{after}", it.name, ty(&it.ty))

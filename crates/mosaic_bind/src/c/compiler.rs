@@ -63,9 +63,34 @@ impl Compiler {
             .collect()
     }
 
+    /// The program and its arguments.
+    #[cfg(test)]
+    pub(super) fn words(&self) -> &[String] {
+        &self.words
+    }
+
     /// Gives what the preprocessor makes of a C file: lines of code, `# 12 "file.h"` for places, and all definitions of
     /// macros.
     pub(super) fn preprocess(&self, code: &str, options: &COptions) -> Result<String, Failure> {
+        let output = self.run(code, options)?;
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        Err(Failure::Refused(
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ))
+    }
+
+    /// The same for a file that has macros in it which can't stand alone, such as one for `__has_attribute`. The compiler
+    /// complains about them and goes on with the next line.
+    pub(super) fn preprocess_macros(&self, code: &str, options: &COptions) -> String {
+        let output = self.run(code, options);
+        output.map_or(String::new(), |output| {
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        })
+    }
+
+    fn run(&self, code: &str, options: &COptions) -> Result<Output, Failure> {
         let mut command = Command::new(&self.words[0]);
         command.args(&self.words[1..]).env("LC_ALL", "C");
         // `./tiny.h` is next to the module.
@@ -101,16 +126,10 @@ impl Compiler {
             command.arg("-");
             with_input(&mut command, code)
         };
-        let output = output.map_err(|error| match error.kind() {
+        output.map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => Failure::Missing,
             _ => Failure::Run(error.to_string()),
-        })?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
-        }
-        Err(Failure::Refused(
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        ))
+        })
     }
 }
 

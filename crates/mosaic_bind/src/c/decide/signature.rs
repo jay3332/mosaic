@@ -1,0 +1,721 @@
+//! What a function takes and gives.
+
+use super::{Decide, Reason, has_word, parts};
+use crate::c::known::{Fate, Known};
+use crate::c::said::Way;
+use crate::c::tree::{Kind, Ty};
+use crate::docs::{Docs, tidy};
+use crate::model::{Doubt, Effect, Func, Int, Item, ItemKind, Param, Pass, Type};
+use crate::names::Params;
+
+/// Names of parameters that say how much another one has.
+const COUNTS: &[&str] = &[
+    "n", "len", "length", "size", "count", "num", "nbyte", "nbytes", "bytes", "nitems", "sz", "cb",
+    "nmemb", "number", "amount", "nb", "cnt",
+];
+
+/// Names of parameters for memory that isn't a text.
+const DATA: &[&str] = &[
+    "data", "buf", "buffer", "blob", "bytes", "mem", "memory", "src", "source", "input", "in",
+    "payload",
+];
+
+/// Names of parameters that say where a file is.
+const PATHS: &[&str] = &[
+    "path",
+    "file",
+    "filename",
+    "file_name",
+    "pathname",
+    "dir",
+    "directory",
+];
+
+/// Names of parameters for more than one value.
+const MANY: &[&str] = &[
+    "v", "array", "arr", "list", "vec", "vector", "matrix", "mat", "data", "buf", "buffer", "mem",
+    "dst", "dest", "src", "out_data",
+];
+
+const FUNCTION: &str = "takes a function, which can't be given to C";
+const STRUCT: &str = "takes a pointer to a struct";
+const MEMORY: &str = "takes a pointer to memory that the caller owns";
+const HOW_MANY: &str = "takes a pointer, and it isn't clear to how many values";
+const POINTER: &str = "takes a pointer to a pointer";
+const BOTH: &str = "takes a pointer to a value that it reads and changes";
+/// `long long *` where `int64_t` is `long`: as values they are the same, but no compiler takes one pointer for the other.
+const OTHER_TYPE: &str = "takes a pointer to numbers of another type with the same size";
+/// `sqlite3_filename`: the library looks at what lies around the text, and Mosaic would give it a copy.
+const MORE_THAN_TEXT: &str = "takes a text that has to come from the library itself";
+const TO_FREE: &str = "gives a text that the caller has to free";
+const TWO_COUNTS: &str = "takes a pointer with a size and a number, as `fwrite` does";
+const UNKNOWN: &str = "takes something that C has and Mosaic doesn't";
+const ANY_NUMBER: &str = "takes any number of arguments";
+
+/// What becomes of a parameter: its type, its way, and whether the next one is the count of its items.
+struct Taken {
+    ty: Type,
+    pass: Pass,
+    has_count: bool,
+}
+
+/// What isn't certain about a function.
+#[derive(Default)]
+struct Unsure {
+    /// Parameters that are `out`, but the header doesn't say so.
+    outs: Vec<String>,
+    doubts: Vec<Doubt>,
+}
+
+impl<'h> Decide<'h> {
+    /// Declares a function. One with any number of arguments can need several declarations.
+    pub(super) fn func(&mut self, known: &'h Known<'h>) -> Result<Vec<Item>, Reason> {
+        let sig = &known.func.sig;
+        if known.is_deprecated && self.options.wanted.only.is_empty() {
+            return Err("is deprecated".to_owned());
+        }
+        if known.is_for_windows() && !self.tree.macros.iter().any(|it| it.name == "_WIN32") {
+            return Err("is only there on Windows".to_owned());
+        }
+        let mut unsure = Unsure::default();
+        let mut params = Vec::new();
+        let mut i = 0;
+        while i < sig.params.len() {
+            let taken = self.param(known, i, &mut unsure)?;
+            let name = self.param_name(known, i, &taken.ty, taken.pass);
+            params.push((name, taken.ty, taken.pass));
+            i += 1 + usize::from(taken.has_count);
+        }
+        if sig.is_variadic {
+            return self.variadic(known, params);
+        }
+        let result = self.result(known, &mut unsure)?;
+        if sig.is_unsaid {
+            unsure.doubts.push(Doubt::new(
+                "Does it take nothing?",
+                "The header has `()`, which says in C that nobody knows. An argument that is missing is any value.",
+            ));
+        }
+        self.look_for_long(known);
+        let item = self.item(known, String::new(), params, result);
+        let outs = about_outs(&unsure.outs, &item);
+        Ok(vec![item.doubts(outs).doubts(unsure.doubts)])
+    }
+
+    /// The function that frees texts, with the handle that these have.
+    pub(super) fn frees(&mut self, known: &'h Known<'h>, text: String) -> Item {
+        let params = vec![("text".to_owned(), Type::Named(text), Pass::In)];
+        let result = if self.tree.bare(&known.func.sig.result).kind == &Kind::Void {
+            None
+        } else {
+            self.number(&known.func.sig.result)
+        };
+        self.item(known, String::new(), params, result.unwrap_or(Type::Void))
+    }
+
+    fn look_for_long(&mut self, known: &Known<'h>) {
+        let sig = &known.func.sig;
+        if sig
+            .params
+            .iter()
+            .map(|param| &param.ty)
+            .chain([&sig.result])
+            .any(|ty| self.has_long(ty))
+        {
+            self.with_long.push(known.func.name);
+        }
+    }
+
+    /// Puts a declaration together. `suffix` makes a name of its own for one of several.
+    fn item(
+        &mut self,
+        known: &Known<'h>,
+        suffix: String,
+        params: Vec<(String, Type, Pass)>,
+        result: Type,
+    ) -> Item {
+        let foreign = known.func.name;
+        let mut needs = self.options.wanted.needs(foreign);
+        let mut names = Params::default();
+        let mut out: Vec<Param> = Vec::with_capacity(params.len());
+        for (name, ty, pass) in params {
+            // `sqlite3_blob_open(sqlite3 *db, const char *zDb, …)`
+            let is_text = matches!(&ty, Type::String) || ty == Type::String.optional();
+            let is_taken = |name: &str| out.iter().any(|it| it.name == name);
+            let name = if is_text && name != "text" && is_taken(&crate::names::snake(&name)) {
+                names.name(&format!("{name}_name"))
+            } else {
+                names.name(&name)
+            };
+            let is_path = matches!(&ty, Type::String) && PATHS.contains(&name.as_str());
+            if is_path && !needs.iter().any(|service| service == "files") {
+                needs.push("files".to_owned());
+            }
+            out.push(Param { name, ty, pass });
+        }
+        // What can be `none` can be left out if everything behind it can.
+        for param in out.iter_mut().rev() {
+            match (param.pass, &param.ty) {
+                (Pass::Out, _) => {}
+                (_, Type::Optional(_)) => param.pass = Pass::Optional,
+                _ => break,
+            }
+        }
+        let name = if suffix.is_empty() {
+            self.funcs[foreign].clone()
+        } else {
+            self.names.function(&format!("{foreign}_{suffix}"))
+        };
+        let effect = if known.func.said.is_const || self.options.wanted.is_pure(foreign) {
+            Effect::Pure
+        } else {
+            Effect::Acts {
+                needs,
+                is_async: false,
+            }
+        };
+        let foreign = (name != foreign).then(|| foreign.to_owned());
+        let kind = ItemKind::Func(Func {
+            name,
+            foreign,
+            params: out,
+            result,
+            effect,
+        });
+        let docs = if known.is_shared {
+            String::new()
+        } else {
+            self.func_docs(known)
+        };
+        kind.item().docs(docs)
+    }
+
+    fn func_docs(&self, known: &Known<'h>) -> String {
+        let said = &known.said;
+        let text = if said.text.is_empty() {
+            &said.title
+        } else {
+            &said.text
+        };
+        if self.options.wanted.docs != Docs::Full {
+            let docs = self.docs(text);
+            return if docs.is_empty() && !said.returns.is_empty() {
+                self.docs(&format!("Gives {}", said.returns))
+            } else {
+                docs
+            };
+        }
+        let mut all = text.clone();
+        let params = said.params.iter().filter(|param| !param.text.is_empty());
+        let list: Vec<String> = params
+            .map(|param| format!("- `{}`: {}", param.name, param.text))
+            .collect();
+        if !list.is_empty() {
+            all = format!("{all}\n\n{}", list.join("\n"));
+        }
+        if !said.returns.is_empty() {
+            all = format!("{all}\n\nGives {}", said.returns);
+        }
+        tidy(&all, Docs::Full)
+    }
+
+    fn param(
+        &mut self,
+        known: &'h Known<'h>,
+        i: usize,
+        unsure: &mut Unsure,
+    ) -> Result<Taken, Reason> {
+        let ty = &known.func.sig.params[i].ty;
+        let one = |ty| {
+            Ok(Taken {
+                ty,
+                pass: Pass::In,
+                has_count: false,
+            })
+        };
+        if let Some(ty) = self.number(ty) {
+            return one(ty);
+        }
+        let can_be_none = known.can_be_none(i);
+        if let Some(name) = self.handle(ty) {
+            self.ends(known, ty, &mut unsure.doubts)?;
+            let is_optional = can_be_none == Some(true) && known.func.sig.params.len() > 1
+                || self.begins_with_none(known, ty);
+            let ty = Type::Named(name);
+            return one(if is_optional { ty.optional() } else { ty });
+        }
+        match self.pointer(known, i, unsure) {
+            // What has no place in Mosaic, but doesn't have to be there. Without memory to fill, most functions do nothing.
+            Err(_)
+                if can_be_none == Some(true)
+                    && !self.is_only_memory(known)
+                    && self.tree.inner(ty).is_some()
+                    && !self.fills(known, i) =>
+            {
+                let what = self.param_name(known, i, &Type::Named(String::new()), Pass::In);
+                one(self.only_none(ty, &what))
+            }
+            other => other,
+        }
+    }
+
+    /// Whether a function writes many values to the place of a parameter, which has its size next to it.
+    fn fills(&self, known: &Known<'h>, i: usize) -> bool {
+        let of = self
+            .tree
+            .inner(&known.func.sig.params[i].ty)
+            .map(|of| self.tree.bare(of));
+        of.is_some_and(|of| {
+            !of.is_const && !matches!(of.kind, Kind::Func(_) | Kind::Pointer(_) | Kind::Record(_))
+        }) && (self.is_count(known, i + 1) || self.is_count_before(known, i))
+    }
+
+    /// A parameter that is neither a number nor a handle.
+    fn pointer(
+        &mut self,
+        known: &'h Known<'h>,
+        i: usize,
+        unsure: &mut Unsure,
+    ) -> Result<Taken, Reason> {
+        let tree = self.tree;
+        let ty = &known.func.sig.params[i].ty;
+        let one = |ty| {
+            Ok(Taken {
+                ty,
+                pass: Pass::In,
+                has_count: false,
+            })
+        };
+        let refused = |reason: &str| Err(reason.to_owned());
+        let can_be_none = known.can_be_none(i);
+        let text = || {
+            one(if can_be_none == Some(true) {
+                Type::String.optional()
+            } else {
+                Type::String
+            })
+        };
+        let Some(of) = tree.inner(ty) else {
+            return match tree.bare(ty).kind {
+                Kind::Func(_) => Err(FUNCTION.to_owned()),
+                Kind::Record(_) => self.structure(ty).map_or_else(
+                    || Err("takes a struct that has more than numbers and texts".to_owned()),
+                    one,
+                ),
+                _ => Err(UNKNOWN.to_owned()),
+            };
+        };
+        let bare = tree.bare(of);
+        let is_array = matches!(tree.bare(ty).kind, Kind::Array(_, Some(_)));
+        let has_count = !is_array && self.is_count(known, i + 1);
+        // `gzfwrite(buf, size, nitems, file)`: the bytes are as many as both together.
+        let next = known.func.sig.params.get(i + 2);
+        if has_count
+            && self.is_count(known, i + 2)
+            && next.is_some_and(|next| tree.inner(&next.ty).is_none())
+        {
+            return refused(TWO_COUNTS);
+        }
+        let words = parts(&known.names[i]);
+        match (bare.kind, bare.is_const) {
+            (Kind::Func(_), _) => match self.constant_handle(ty) {
+                // Without the constant, the library would keep a text that Mosaic takes back.
+                Some(name) => one(Type::Named(name)),
+                None => refused(FUNCTION),
+            },
+            (Kind::Char | Kind::Void, true)
+                if known.func.sig.params.len() == 1 && self.only_frees(known) =>
+            {
+                refused("frees memory that Mosaic has no name for")
+            }
+            (Kind::Char, true) if self.is_own_text(ty) => refused(MORE_THAN_TEXT),
+            (Kind::Char, true) => {
+                if has_count
+                    && has_word(&words, DATA)
+                    && !has_word(&words, &["text", "string", "str"])
+                {
+                    return Ok(Taken {
+                        ty: Type::Bytes,
+                        pass: Pass::In,
+                        has_count,
+                    });
+                }
+                text()
+            }
+            (Kind::Void, true) if has_count => Ok(Taken {
+                ty: Type::Bytes,
+                pass: Pass::In,
+                has_count,
+            }),
+            // `void *data` for a function that isn't there.
+            (Kind::Void, false) if can_be_none != Some(false) && self.has_callback(known) => {
+                let what = self.param_name(known, i, &Type::Named(String::new()), Pass::In);
+                one(self.only_none(ty, &what))
+            }
+            (Kind::Void | Kind::Char, _) => refused(MEMORY),
+            (
+                Kind::Int {
+                    bits: 8,
+                    is_signed: false,
+                },
+                true,
+            ) if !has_count && is_text(of, &words) => text(),
+            (Kind::Record(_), true) => refused(STRUCT),
+            (Kind::Record(_), false) => {
+                if known.way(i) == Some(Way::Out)
+                    && !known.is_many(i)
+                    && let Some(ty) = self.structure(of)
+                {
+                    return Ok(Taken {
+                        ty,
+                        pass: Pass::Out,
+                        has_count: false,
+                    });
+                }
+                refused(STRUCT)
+            }
+            (Kind::Pointer(_), _) => self.place(known, i, of),
+            (_, true) => {
+                let Some(number) = self.number(of) else {
+                    return Err(UNKNOWN.to_owned());
+                };
+                if !has_count {
+                    refused(HOW_MANY)
+                } else if self.is_exactly(of) {
+                    Ok(Taken {
+                        ty: number.list(),
+                        pass: Pass::In,
+                        has_count,
+                    })
+                } else {
+                    refused(OTHER_TYPE)
+                }
+            }
+            (_, false) => {
+                let Some(number) = self.number(of) else {
+                    return Err(UNKNOWN.to_owned());
+                };
+                let name = known.names[i].as_str();
+                let is_plural = name.len() > 3
+                    && name.ends_with('s')
+                    && !name.ends_with("ss")
+                    && !name.ends_with("us");
+                let is_many = is_array
+                    || has_count
+                    || self.is_count_before(known, i)
+                    || is_plural && !has_word(&words, &["flags", "pos", "bytes", "args"])
+                    || has_word(&words, MANY)
+                    || known.is_many(i);
+                match known.way(i) {
+                    _ if is_many => refused(MEMORY),
+                    Some(Way::Both) => refused(BOTH),
+                    Some(Way::In) => refused(HOW_MANY),
+                    _ if !self.is_exactly(of) => refused(OTHER_TYPE),
+                    way => {
+                        if way.is_none() {
+                            unsure
+                                .outs
+                                .push(self.param_name(known, i, &number, Pass::Out));
+                        }
+                        Ok(Taken {
+                            ty: number,
+                            pass: Pass::Out,
+                            has_count: false,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    /// A pointer to a pointer: a place for a handle or a text that the function gives.
+    fn place(&mut self, known: &'h Known<'h>, i: usize, of: &'h Ty<'h>) -> Result<Taken, Reason> {
+        let out = |ty: Type| {
+            Ok(Taken {
+                ty: ty.optional(),
+                pass: Pass::Out,
+                has_count: false,
+            })
+        };
+        if let Some(name) = self.handle(of) {
+            let words = parts(known.func.name);
+            if known.is_many(i) || self.is_count(known, i + 1) || self.is_count_before(known, i) {
+                return Err("takes several handles at once".to_owned());
+            }
+            if has_word(&words, &["free", "destroy", "delete", "close", "unref"])
+                || known.way(i) == Some(Way::Both)
+            {
+                return Err("takes a place with a handle, and changes it".to_owned());
+            }
+            if of.is_const {
+                return Err(POINTER.to_owned());
+            }
+            self.belongs(known, of, Some(i))?;
+            return out(Type::Named(name));
+        }
+        let inner = self.tree.inner(of).map(|of| self.tree.bare(of));
+        if inner.is_some_and(|inner| *inner.kind == Kind::Char && !inner.is_const)
+            && known.way(i) != Some(Way::Both)
+        {
+            let Fate::Free(by) = known.fate(Some(i)) else {
+                return Err(POINTER.to_owned());
+            };
+            if let Some(free) = self.frees_text(&by) {
+                return out(self.text_handle(free));
+            }
+        }
+        Err(POINTER.to_owned())
+    }
+
+    fn result(&mut self, known: &'h Known<'h>, unsure: &mut Unsure) -> Result<Type, Reason> {
+        let tree = self.tree;
+        let ty = &known.func.sig.result;
+        if *tree.bare(ty).kind == Kind::Void {
+            return Ok(Type::Void);
+        }
+        if let Some(ty) = self.number(ty) {
+            return Ok(ty);
+        }
+        if let Some(name) = self.handle(ty) {
+            self.belongs(known, ty, None)?;
+            return Ok(Type::Named(name).optional());
+        }
+        let Some(of) = tree.inner(ty) else {
+            return match tree.bare(ty).kind {
+                Kind::Record(_) => self.structure(ty).ok_or_else(|| {
+                    "gives a struct that has more than numbers and texts".to_owned()
+                }),
+                _ => Err("gives something that C has and Mosaic doesn't".to_owned()),
+            };
+        };
+        let bare = tree.bare(of);
+        match (bare.kind, bare.is_const) {
+            (Kind::Func(_), _) => Err("gives a function of C".to_owned()),
+            (Kind::Char, true) => match known.fate(None) {
+                Fate::Free(by) if !by.is_empty() => Err(TO_FREE.to_owned()),
+                _ => Ok(Type::String.optional()),
+            },
+            (Kind::Char, false)
+            | (
+                Kind::Int {
+                    bits: 8,
+                    is_signed: false,
+                },
+                false,
+            ) if *bare.kind == Kind::Char || is_text(of, &[]) => {
+                match known.fate(None) {
+                    Fate::Stay => {}
+                    Fate::Free(by) => {
+                        // The type has to be the one that the handle has.
+                        let free = (*bare.kind == Kind::Char).then(|| self.frees_text(&by)).flatten();
+                        return match free {
+                            Some(free) => Ok(self.text_handle(free).optional()),
+                            None => Err(TO_FREE.to_owned()),
+                        };
+                    }
+                    Fate::Unsaid => unsure.doubts.push(Doubt::new(
+                        "Does the caller have to free the text?",
+                        "It is a `char *` without `const`, and Mosaic copies it and never frees it.",
+                    )),
+                }
+                Ok(Type::String.optional())
+            }
+            // `const unsigned char *sqlite3_column_text(…)`
+            (
+                Kind::Int {
+                    bits: 8,
+                    is_signed: false,
+                },
+                true,
+            ) => {
+                let words = parts(known.func.name);
+                if !is_text(of, &words) {
+                    unsure.doubts.push(Doubt::new(
+                        "Is this a text that ends with a 0?",
+                        "It is a `const unsigned char *`, which can be bytes too. Those would be read beyond their end.",
+                    ));
+                }
+                Ok(Type::String.optional())
+            }
+            (Kind::Record(_), _) => {
+                Err("gives a pointer to a struct that nothing takes".to_owned())
+            }
+            (Kind::Void, _) => Err("gives a pointer to memory".to_owned()),
+            _ => Err("gives a pointer to something other than a text".to_owned()),
+        }
+    }
+
+    /// `curl_easy_setopt(handle, option, …)`: a declaration for each type that the last argument can have. That it takes
+    /// one, and which, depends on the option before it, which is of an enum. `printf` has a text there.
+    fn variadic(
+        &mut self,
+        known: &'h Known<'h>,
+        params: Vec<(String, Type, Pass)>,
+    ) -> Result<Vec<Item>, Reason> {
+        let sig = &known.func.sig;
+        let is_option = sig
+            .params
+            .last()
+            .is_some_and(|param| matches!(self.tree.bare(&param.ty).kind, Kind::Enum(_)));
+        if !is_option || known.func.said.format.is_some() {
+            return Err(ANY_NUMBER.to_owned());
+        }
+        let result = self.result(known, &mut Unsure::default())?;
+        let words = parts(known.func.name);
+        let is_getter = has_word(&words, &["get", "getinfo"]);
+        let mut kinds: Vec<(String, Type)> = Vec::new();
+        if is_getter {
+            kinds.push(("int64".into(), Type::Int(Int::Int64)));
+            kinds.push(("float".into(), Type::Float));
+        } else {
+            kinds.push(("string".into(), Type::String));
+            kinds.push(("int64".into(), Type::Int(Int::Int64)));
+            // Handles that the library has given so far, and those that come later in the header.
+            let own = params.first().map(|(_, ty, _)| ty.clone());
+            for other in self.known {
+                let result = &other.func.sig.result;
+                if let Some(name) = self.handle(result) {
+                    let ty = Type::Named(name.clone());
+                    if own.as_ref() != Some(&ty) && !kinds.iter().any(|(_, it)| *it == ty) {
+                        kinds.push((crate::names::snake(&self.short(&name)), ty));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (kind, ty) in kinds {
+            let mut params = params.clone();
+            params.push((
+                "value".into(),
+                ty,
+                if is_getter { Pass::Out } else { Pass::In },
+            ));
+            out.push(self.item(known, kind, params, result.clone()));
+        }
+        let option = params.last().map_or("option", |(name, ..)| name);
+        let text = if is_getter {
+            ""
+        } else {
+            " A text is only there during the call, so the library has to copy it."
+        };
+        for item in out.iter_mut().skip(1) {
+            item.docs.clear();
+        }
+        if let Some(first) = out.first_mut() {
+            first.doubts.push(Doubt::new(
+                format!("Which of the declarations for `{}` does each `{option}` need?", known.func.name),
+                format!("C can't check the type of `value`, and with a wrong one it reads or writes any memory.{text}"),
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Whether a text has a type of its own that the library also gives.
+    fn is_own_text(&self, ty: &Ty<'h>) -> bool {
+        let Kind::Named(name) = ty.kind else {
+            return false;
+        };
+        let gives =
+            |known: &Known<'h>| matches!(known.func.sig.result.kind, Kind::Named(it) if it == name);
+        self.known.iter().any(gives)
+    }
+
+    /// Whether memory is all that a function takes, as `sqlite3_msize` does. It has nothing to do without it.
+    fn is_only_memory(&self, known: &Known<'h>) -> bool {
+        let [param] = known.func.sig.params.as_slice() else {
+            return false;
+        };
+        let of = self.tree.inner(&param.ty).map(|of| self.tree.bare(of).kind);
+        matches!(of, Some(Kind::Void | Kind::Char))
+    }
+
+    /// Whether a function only frees what it is given.
+    fn only_frees(&self, known: &Known<'h>) -> bool {
+        let words = parts(known.func.name);
+        *self.tree.bare(&known.func.sig.result).kind == Kind::Void
+            && has_word(&words, &["free", "destroy", "delete", "release"])
+    }
+
+    /// Whether a function takes a function that can be `none`.
+    fn has_callback(&self, known: &Known<'h>) -> bool {
+        known.func.sig.params.iter().any(|param| {
+            self.tree
+                .inner(&param.ty)
+                .is_some_and(|of| matches!(self.tree.bare(of).kind, Kind::Func(_)))
+        })
+    }
+
+    /// Whether the parameter before says how many items one has: `n, array`, but not `text, n, out`.
+    fn is_count_before(&self, known: &Known<'h>, i: usize) -> bool {
+        // A handle isn't what is counted.
+        let is_pointer = |ty: &Ty<'_>| self.tree.inner(ty).is_some() && self.key(ty).is_none();
+        i > 0
+            && self.is_count(known, i - 1)
+            && !(i > 1 && is_pointer(&known.func.sig.params[i - 2].ty))
+    }
+
+    /// Whether a parameter says how many items another one has.
+    fn is_count(&self, known: &Known<'h>, i: usize) -> bool {
+        let Some(param) = known.func.sig.params.get(i) else {
+            return false;
+        };
+        // `uLongf *destLen` says how much room there is, and gets how much is used.
+        let ty = self
+            .number(&param.ty)
+            .or_else(|| self.number(self.tree.inner(&param.ty)?));
+        matches!(ty, Some(Type::Int(_))) && {
+            // "The fourth argument is the number of bytes"
+            let noun = known.names[i].is_empty().then(|| known.noun(i)).flatten();
+            let parts = parts(noun.as_ref().unwrap_or(&known.names[i]));
+            COUNTS.iter().any(|word| has_word(&parts, &[word]))
+                || known.names[i].is_empty()
+                    && self.tree.inner(&param.ty).is_none()
+                    && matches!(param.ty.kind, Kind::Named("size_t"))
+        }
+    }
+}
+
+/// Whether bytes are a text: their type or the name of what they are for says so.
+fn is_text(of: &Ty<'_>, words: &[String]) -> bool {
+    let is_char = match &of.kind {
+        // `xmlChar`, `FcChar8`, but not `Uint8`.
+        Kind::Named(name) => name.to_lowercase().contains("char") && *name != "uchar",
+        _ => false,
+    };
+    is_char
+        || has_word(
+            words,
+            &[
+                "text", "string", "str", "name", "utf8", "msg", "message", "title",
+            ],
+        )
+}
+
+/// The doubt about pointers to numbers, with their names in the declaration.
+fn about_outs(names: &[String], item: &Item) -> Option<Doubt> {
+    let ItemKind::Func(func) = &item.kind else {
+        return None;
+    };
+    let is_it = |param: &&Param| {
+        param.pass == Pass::Out
+            && names
+                .iter()
+                .any(|name| crate::names::Params::default().name(name) == param.name)
+    };
+    let names: Vec<String> = func
+        .params
+        .iter()
+        .filter(is_it)
+        .map(|param| format!("`{}`", param.name))
+        .collect();
+    let question = match names.as_slice() {
+        [] => return None,
+        [one] => format!("Does {one} get exactly one value, and is it never read?"),
+        [first @ .., last] => {
+            let first = first.join(", ");
+            format!("Do {first} and {last} get exactly one value each, and are they never read?")
+        }
+    };
+    let reason = "The header only says that it is a pointer. More than one value would destroy memory, and one that is read is always 0.";
+    Some(Doubt::new(question, reason))
+}

@@ -1,5 +1,5 @@
 //! Lets the C compiler judge declarations: it gets a call of each function with the types that chapter 18 gives them, in
-//! the same way as in the code that `mosaic_c` writes.
+//! the same way as in the code that `mosaic_c` writes. A program in C can use these calls as one in Mosaic would.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -68,6 +68,63 @@ pub fn problems(library: &Library, compiler: &str, folder: &Path) -> Option<Stri
     (!output.status.success()).then_some(said)
 }
 
+/// Compiles a program that uses the library, and runs it with one argument: a file that it can write. Gives what it prints, or
+/// `None` if the library can't be linked. The program has a function for each declaration: `m_name` calls a function,
+/// `c_NAME` gives a constant, and `close_Name` closes a handle, each with the types that the compiler of Mosaic uses. Only
+/// what the program uses has to be in the library: headers declare more than some are built with.
+pub fn run(library: &Library, program: &str, compiler: &str, name: &str) -> Option<String> {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{compiler}"));
+    _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let source = folder.join("main.c");
+    std::fs::write(
+        &source,
+        format!("{}\n#line 1 \"{name}.c\"\n{program}", code(library)),
+    )
+    .unwrap();
+    let Origin::C { link, .. } = &library.origin else {
+        panic!("not for C")
+    };
+    let binary = folder.join("main");
+    let build = |sanitize: &[&str]| {
+        Command::new(compiler)
+            .args(["-std=gnu11", "-g", "-Wno-deprecated-declarations"])
+            .args(sanitize)
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .args(link.iter().map(|it| format!("-l{it}")))
+            .output()
+            .unwrap()
+    };
+    // What the sanitizers need isn't there with each compiler.
+    let sanitize = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
+    if !build(&sanitize).status.success() {
+        let output = build(&[]);
+        let said = String::from_utf8_lossy(&output.stderr);
+        if said.contains("cannot find -l") || said.contains("unable to find library") {
+            eprintln!("{name}: not run, the library isn't there");
+            return None;
+        }
+        assert!(output.status.success(), "{name}: {compiler} says\n{said}");
+        eprintln!("{name}: run without sanitizers by {compiler}");
+    }
+    let output = Command::new(&binary)
+        .arg(folder.join("file"))
+        .env("SDL_VIDEODRIVER", "dummy")
+        .env("SDL_AUDIODRIVER", "dummy")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        output.status.success(),
+        "{name} with {compiler}: {}\n{printed}{said}",
+        output.status
+    );
+    Some(printed)
+}
+
 fn code(library: &Library) -> String {
     let Origin::C { header, .. } = &library.origin else {
         panic!("not for C")
@@ -78,43 +135,63 @@ fn code(library: &Library) -> String {
         format!("<{header}>")
     };
     let mut out = format!("#include {include}\n{HEAD}");
-    for (i, item) in library.items().enumerate() {
+    for item in library.items() {
         match &item.kind {
             ItemKind::Handle(it) => {
+                let name = &it.name;
+                // This finds mistakes in a type that nobody uses.
                 _ = writeln!(
                     out,
-                    "void *h{i}({} given) {{ return (void *)given; }}",
+                    "static inline void *h_{name}(void) {{ return (void *)({})0; }}",
                     it.foreign
-                )
+                );
+                let is_close = |func: &&Func| Some(&func.name) == it.close.as_ref();
+                if let Some(close) = library
+                    .items()
+                    .filter_map(|item| match &item.kind {
+                        ItemKind::Func(func) => Some(func),
+                        _ => None,
+                    })
+                    .find(is_close)
+                {
+                    let close = close.foreign.as_ref().unwrap_or(&close.name);
+                    _ = writeln!(
+                        out,
+                        "static inline void close_{name}(void *it) {{ (void){close}(({})it); }}",
+                        it.foreign
+                    );
+                }
             }
-            ItemKind::Struct(it) => fields(library, it, i, &mut out),
+            ItemKind::Struct(it) => fields(library, it, &mut out),
             ItemKind::Const(Const { name, ty }) => {
+                let (ty, result) = match handle(library, ty) {
+                    Some(_) => ("void *".to_owned(), format!("(void *){name}")),
+                    None => (ours(library, ty), name.clone()),
+                };
                 _ = writeln!(
                     out,
-                    "{} c{i}(void) {{ {} given = {name}; return given; }}",
-                    ours(library, ty),
-                    ours(library, ty)
+                    "static inline {ty} c_{name}(void) {{ {ty} given = {result}; return given; }}"
                 );
             }
-            ItemKind::Func(it) => func(library, it, i, &mut out),
+            ItemKind::Func(it) => func(library, it, &mut out),
         }
     }
     out
 }
 
 /// Each field goes both ways.
-fn fields(library: &Library, it: &Struct, i: usize, out: &mut String) {
+fn fields(library: &Library, it: &Struct, out: &mut String) {
     for field in &it.fields {
         let (ty, field) = (ours(library, &field.ty), &field.name);
         _ = writeln!(
             out,
-            "void s{i}_{field}({} *it, {ty} *value) {{ it->{field} = *value; *value = it->{field}; }}",
+            "static inline void s_{0}_{field}({0} *it, {ty} *value) {{ it->{field} = *value; *value = it->{field}; }}",
             it.name
         );
     }
 }
 
-fn func(library: &Library, it: &Func, i: usize, out: &mut String) {
+fn func(library: &Library, it: &Func, out: &mut String) {
     let c_name = it.foreign.as_ref().unwrap_or(&it.name);
     let (mut params, mut args) = (Vec::new(), Vec::new());
     let (mut before, mut after) = (String::new(), String::new());
@@ -166,7 +243,8 @@ fn func(library: &Library, it: &Func, i: usize, out: &mut String) {
     };
     _ = writeln!(
         out,
-        "{ty} f{i}({params}) {{{before} {call};{after}{result} }}"
+        "static inline {ty} m_{}({params}) {{{before} {call};{after}{result} }}",
+        it.name
     );
 }
 

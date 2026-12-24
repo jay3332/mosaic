@@ -1,0 +1,759 @@
+//! Which types are handles, what they are called, and what closes them.
+
+use std::collections::{BTreeSet, HashSet};
+
+use super::{Decide, Declared, has_word, parts, reader};
+use crate::c::known::{Fate, Known};
+use crate::c::spell::spell;
+use crate::c::tree::{Kind, Ty};
+use crate::c::value::Value;
+use crate::model::{Doubt, Group, Handle, Helper, Item, ItemKind, LeftOut, Pass, Type};
+
+/// Words in the names of functions that end something. The first ones end it for good: `archive_free`, not
+/// `archive_read_close`.
+const ENDING: &[&str] = &[
+    "free", "destroy", "delete", "finalize", "dispose", "release", "unref", "close", "done",
+    "cleanup", "finish", "end", "fini", "quit",
+];
+
+/// How many of them give memory back.
+const FREEING: usize = 7;
+
+/// Words that look like them, or that ask instead of doing it.
+const NOT_ENDING: &[&str] = &[
+    "freeze", "closed", "freed", "is", "can", "get", "has", "on", "ended", "finished", "deleted",
+    "released", "later", "closest",
+];
+
+/// Words in the names of functions that make something, which belongs to the caller then.
+const MAKING: &[&str] = &[
+    "open",
+    "create",
+    "new",
+    "init",
+    "alloc",
+    "make",
+    "dup",
+    "copy",
+    "clone",
+    "load",
+    "prepare",
+    "connect",
+    "duplicate",
+    "allocate",
+    "ref",
+    "reference",
+    "retain",
+    "parse",
+    "read",
+    "from",
+    "convert",
+    "popen",
+];
+
+/// Words in the names of functions that give something which is there already.
+const FINDING: &[&str] = &[
+    "get", "get0", "peek", "default", "current", "find", "parent", "root", "first", "next", "last",
+    "prev", "child", "lookup", "handle", "owner", "main", "top", "active", "focus", "search",
+];
+
+/// Which handle a type is.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub(super) enum Key<'h> {
+    /// A pointer to a struct or a union.
+    Record(usize),
+    /// A name for `void *`, or for `void` behind a pointer, as `CURL` is.
+    Name(&'h str),
+    /// Any other type, as C spells it: only constants have it, or nothing but `none` can be given.
+    Spelled(String),
+    /// A text that this function frees.
+    Text(&'h str),
+}
+
+/// A handle that is used.
+#[derive(Clone, Debug)]
+pub(super) struct Used<'h> {
+    pub name: String,
+    pub foreign: String,
+    pub docs: String,
+    /// The function in C that closes it.
+    pub close: Option<&'h str>,
+    pub doubts: Vec<Doubt>,
+    /// Whether nothing but `none` can be given for it.
+    pub is_only_none: bool,
+    /// Whether much of the library needs it, and nothing gives it.
+    pub is_from_elsewhere: bool,
+    /// The name of the function that reads it, for a text.
+    pub reader: Option<String>,
+}
+
+impl<'h> Decide<'h> {
+    /// Finds the handles among pointers that could be something else.
+    pub(super) fn find_made(&mut self) {
+        let (mut given, mut taken) = (HashSet::new(), HashSet::new());
+        for known in self.known {
+            let sig = &known.func.sig;
+            given.extend(self.points_to(&sig.result));
+            for param in &sig.params {
+                match self.points_to(&param.ty) {
+                    Some(key) => _ = taken.insert(key),
+                    // `sqlite3 **ppDb`
+                    None => {
+                        given.extend(self.tree.inner(&param.ty).and_then(|of| self.points_to(of)))
+                    }
+                }
+            }
+        }
+        self.made = given.intersection(&taken).cloned().collect();
+    }
+
+    /// Which handle a type is.
+    pub(super) fn key(&self, ty: &Ty<'_>) -> Option<Key<'h>> {
+        let key = self.points_to(ty)?;
+        let is_hidden = match &key {
+            Key::Record(id) => self.tree.records[*id].fields.is_none(),
+            _ => false,
+        };
+        (is_hidden || self.made.contains(&key)).then_some(key)
+    }
+
+    /// Which handle a type would be.
+    fn points_to(&self, ty: &Ty<'_>) -> Option<Key<'h>> {
+        let tree = self.tree;
+        let bare = tree.bare(ty);
+        let Kind::Pointer(of) = bare.kind else {
+            return None;
+        };
+        let of_bare = tree.bare(of);
+        let name = |name: &str| {
+            // `voidp`, `gpointer`: any memory, not something of the library.
+            let small = name.to_lowercase();
+            let is_any = ["void", "pointer", "ptr", "caddr"]
+                .iter()
+                .any(|word| small.contains(word));
+            let (name, (_, at)) = tree.typedefs.get_key_value(name)?;
+            (!is_any && self.own.contains(&at.file)).then_some(Key::Name(name))
+        };
+        match of_bare.kind {
+            Kind::Record(id) => Some(Key::Record(*id)),
+            Kind::Void if !of_bare.is_const => match (&ty.kind, &of.kind) {
+                (_, Kind::Named(it)) => name(it),
+                (Kind::Named(it), _) => name(it),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The name of the handle for a type, if it is one.
+    pub(super) fn handle(&mut self, ty: &Ty<'_>) -> Option<String> {
+        let key = self.key(ty)?;
+        Some(self.handle_of(key, ty))
+    }
+
+    fn handle_of(&mut self, key: Key<'h>, ty: &Ty<'_>) -> String {
+        if let Some(used) = self.handles.get(&key) {
+            return used.name.clone();
+        }
+        let (foreign, of) = self.spelled(&key, ty);
+        let name = self.names.ty(&of);
+        let (close, doubts) = self.closing(&key, &of, &name);
+        let docs = match self.tree.typedefs.get(of.as_str()) {
+            Some((_, at)) if self.own.contains(&at.file) => self.type_docs(*at),
+            _ => String::new(),
+        };
+        let used = Used {
+            close,
+            doubts,
+            docs,
+            ..Used::new(name.clone(), foreign)
+        };
+        self.order.push(key.clone());
+        self.handles.insert(key, used);
+        name
+    }
+
+    fn type_docs(&mut self, at: crate::c::lexer::At) -> String {
+        let said = crate::c::said::read(self.sources.of(self.tree, at, at));
+        self.docs(&said.text)
+    }
+
+    /// How C spells a handle, and the name that its own is made of.
+    fn spelled(&self, key: &Key<'h>, ty: &Ty<'_>) -> (String, String) {
+        let tree = self.tree;
+        let is_const = tree.inner(ty).is_some_and(|of| tree.bare(of).is_const);
+        match (&ty.kind, key) {
+            // `gzFile`, but not `png_const_timep`, which others can't take.
+            (Kind::Named(name), _) if !is_const => ((*name).to_owned(), (*name).to_owned()),
+            (_, Key::Name(name)) => {
+                let is_pointer = matches!(
+                    tree.typedefs.get(name).map(|(ty, _)| tree.bare(ty).kind),
+                    Some(Kind::Pointer(_))
+                );
+                (
+                    format!("{name}{}", if is_pointer { "" } else { "*" }),
+                    (*name).to_owned(),
+                )
+            }
+            (_, Key::Record(id)) => {
+                let direct = match &ty.kind {
+                    Kind::Pointer(of) => match &of.kind {
+                        Kind::Named(name) if !is_const => Some(*name),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let named = || {
+                    let is_it = |ty: &Ty<'_>| ty.kind == Kind::Record(*id) && !ty.is_const;
+                    let all = tree.typedefs.iter().filter(|(_, (ty, _))| is_it(ty));
+                    all.min_by_key(|(_, (_, at))| *at).map(|(name, _)| *name)
+                };
+                match direct.or_else(named) {
+                    Some(name) => (format!("{name}*"), name.to_owned()),
+                    None => {
+                        let record = &tree.records[*id];
+                        let word = if record.is_union { "union" } else { "struct" };
+                        (format!("{word} {}*", record.tag), record.tag.to_owned())
+                    }
+                }
+            }
+            (_, Key::Spelled(foreign)) => (foreign.clone(), "Pointer".to_owned()),
+            (_, Key::Text(_)) => ("char*".to_owned(), "Text".to_owned()),
+        }
+    }
+
+    /// The handle for a type of which nothing but `none` can be given. `what` is the name of the parameter.
+    pub(super) fn only_none(&mut self, ty: &Ty<'h>, what: &str) -> Type {
+        let tree = self.tree;
+        // `const` and names in between make no other type.
+        let foreign = match self.named_like(ty) {
+            Some(name) => name.to_owned(),
+            None => spell(tree, &self.as_pointer(ty), ""),
+        };
+        let key = Key::Spelled(foreign.clone());
+        if let Some(used) = self.handles.get(&key) {
+            return Type::Named(used.name.clone()).optional();
+        }
+        let name = match (
+            self.named_like(ty),
+            tree.inner(ty).map(|of| tree.bare(of).kind),
+        ) {
+            (Some(name), _) => self.names.ty(name),
+            (None, Some(Kind::Func(_))) => {
+                self.names
+                    .ty(if what.is_empty() { "Callback" } else { what })
+            }
+            (None, Some(Kind::Void)) => self.names.ty("Pointer"),
+            (None, Some(Kind::Pointer(of) | Kind::Array(of, _)))
+                if *tree.bare(of).kind == Kind::Char =>
+            {
+                self.names.ty("TextPlace")
+            }
+            (None, Some(Kind::Char)) => self.names.ty("Memory"),
+            _ => {
+                let mut of = tree.inner(ty);
+                while let Some(inner) = of
+                    .filter(|of| !matches!(of.kind, Kind::Named(_)))
+                    .and_then(|of| tree.inner(of))
+                {
+                    of = Some(inner);
+                }
+                let name = of.map_or("Pointer".to_owned(), |of| {
+                    let words = spell(tree, of, "");
+                    let word = words.split_whitespace().last().unwrap_or("Pointer");
+                    if word == "Pointer" {
+                        word.to_owned()
+                    } else {
+                        format!("{word}_pointer")
+                    }
+                });
+                self.names.ty(&name)
+            }
+        };
+        self.order.push(key.clone());
+        self.handles.insert(
+            key,
+            Used {
+                is_only_none: true,
+                ..Used::new(name.clone(), foreign)
+            },
+        );
+        Type::Named(name).optional()
+    }
+
+    /// An array as the pointer that it is for a function. `const` is left away where no compiler minds.
+    fn as_pointer(&self, ty: &Ty<'h>) -> Ty<'h> {
+        match self.tree.bare(ty).kind {
+            Kind::Array(of, _) | Kind::Pointer(of)
+                if !matches!(self.tree.bare(of).kind, Kind::Func(_)) =>
+            {
+                Kind::Pointer(Box::new(Ty {
+                    is_const: false,
+                    ..(**of).clone()
+                }))
+                .plain()
+            }
+            _ => Ty {
+                is_const: false,
+                ..ty.clone()
+            },
+        }
+    }
+
+    /// The name that the library itself has for the type of a function: `sqlite3_callback`.
+    fn named_like(&self, ty: &Ty<'h>) -> Option<&'h str> {
+        let tree = self.tree;
+        let is_func = matches!(
+            tree.inner(ty).map(|of| tree.bare(of).kind),
+            Some(Kind::Func(_))
+        );
+        if !is_func {
+            return None;
+        }
+        if let Kind::Named(name) = &ty.kind {
+            return tree.typedefs.get_key_value(name).map(|(name, _)| *name);
+        }
+        let own = tree
+            .typedefs
+            .iter()
+            .filter(|(_, (_, at))| self.own.contains(&at.file));
+        own.filter(|(_, (of, _))| tree.is_same(of, ty))
+            .map(|(name, _)| *name)
+            .next()
+    }
+
+    /// The handle for a type of which the library has constants: `SQLITE_TRANSIENT`.
+    pub(super) fn constant_handle(&mut self, ty: &Ty<'h>) -> Option<String> {
+        let tree = self.tree;
+        let same = self.values.iter().find_map(|(_, _, value)| match value {
+            Value::Pointer { ty: of, value } if *value != 0 && tree.is_same(of, ty) => {
+                Some(of.clone())
+            }
+            _ => None,
+        })?;
+        if let Some(name) = self.handle(&same) {
+            return Some(name);
+        }
+        let Kind::Named(name) = same.kind else {
+            return None;
+        };
+        let key = Key::Spelled(name.to_owned());
+        if let Some(used) = self.handles.get(&key) {
+            return Some(used.name.clone());
+        }
+        let given = self.names.ty(name);
+        let docs = tree
+            .typedefs
+            .get(name)
+            .map_or(String::new(), |(_, at)| self.type_docs(*at));
+        self.order.push(key.clone());
+        self.handles.insert(
+            key,
+            Used {
+                docs,
+                ..Used::new(given.clone(), name.to_owned())
+            },
+        );
+        Some(given)
+    }
+
+    /// The handle for a text that `free` ends.
+    pub(super) fn text_handle(&mut self, free: &'h str) -> Type {
+        let key = Key::Text(free);
+        if let Some(used) = self.handles.get(&key) {
+            return Type::Named(used.name.clone());
+        }
+        let module = crate::names::module(self.header);
+        let name = self.names.ty(&format!("{module}_text"));
+        let reader = self.names.function(&format!("{module}_text"));
+        let docs = format!("A text that the library has made. `{reader}` reads it.");
+        let used = Used {
+            close: Some(free),
+            docs: self.docs(&docs),
+            reader: Some(reader),
+            ..Used::new(name.clone(), "char*".to_owned())
+        };
+        self.order.push(key.clone());
+        self.handles.insert(key, used);
+        Type::Named(name)
+    }
+
+    /// The function of the library that frees texts, if there is just one: `void sqlite3_free(void *)`.
+    pub(super) fn frees_text(&self, named: &[String]) -> Option<&'h str> {
+        let tree = self.tree;
+        let frees = |known: &&Known<'h>| match known.func.sig.params.as_slice() {
+            [only] => {
+                let of = tree.inner(&only.ty).map(|of| tree.bare(of));
+                of.is_some_and(|of| matches!(of.kind, Kind::Void | Kind::Char))
+                    && self.key(&only.ty).is_none()
+                    && ending(&parts(known.func.name)).is_some_and(|word| word < FREEING)
+            }
+            _ => false,
+        };
+        let mut all = self.known.iter().filter(frees).map(|known| known.func.name);
+        if let Some(name) = self
+            .known
+            .iter()
+            .filter(frees)
+            .map(|it| it.func.name)
+            .find(|name| named.iter().any(|by| by == name))
+        {
+            return Some(name);
+        }
+        // With a name that isn't one of these, it is something else that has to be called.
+        let only = all.next().filter(|_| named.is_empty())?;
+        all.next().is_none().then_some(only)
+    }
+
+    /// The function that closes a handle, by its name in C, and what isn't certain about it.
+    fn closing(&self, key: &Key<'h>, name: &str, ours: &str) -> (Option<&'h str>, Vec<Doubt>) {
+        if let Some((_, close)) = self.options.close.iter().find(|(of, _)| of == name) {
+            let found = self.tree.funcs.iter().find(|func| func.name == *close);
+            return (found.map(|func| func.name), Vec::new());
+        }
+        // Each function that ends something and takes this handle, with how good its name is.
+        let mut fits: Vec<(usize, usize, &Known<'h>)> = Vec::new();
+        let mut others: Vec<&Known<'h>> = Vec::new();
+        for known in self.known {
+            let func = known.func;
+            let Some(word) = ending(&parts(func.name)) else {
+                continue;
+            };
+            let is_it = |ty: &Ty<'_>| self.key(ty).as_ref() == Some(key);
+            let direct = func.sig.params.iter().any(|param| is_it(&param.ty));
+            let place = || {
+                func.sig
+                    .params
+                    .iter()
+                    .any(|param| self.tree.inner(&param.ty).is_some_and(is_it))
+            };
+            if func.sig.params.len() == 1 && direct && !func.sig.is_variadic {
+                // `SDL_RWclose` closes the file and frees the memory, `SDL_FreeRW` does only the second.
+                let is_both = known.says(&["lose", "free"]);
+                let is_made_for_us = known.says(&[&format!("{}(", func.name), "garbage collected"]);
+                let word = if is_made_for_us {
+                    0
+                } else if is_both {
+                    1
+                } else {
+                    2 + word
+                };
+                fits.push((word, func.name.len(), known));
+            } else if direct && func.sig.params.len() < 4 && word < FREEING || !direct && place() {
+                others.push(known);
+            }
+        }
+        let given_by = self.known.iter().filter(|it| self.gives(it, key));
+        let ended_by = given_by.clone().find_map(|it| it.func.said.ended_by);
+        if let Some(name) =
+            ended_by.and_then(|name| fits.iter().find(|(.., it)| it.func.name == name))
+        {
+            return (Some(name.2.func.name), Vec::new());
+        }
+        let best = fits
+            .iter()
+            .min_by_key(|(word, len, _)| (*word, *len))
+            .map(|(.., it)| it.func.name);
+        let makes = |it: &&Known<'h>| {
+            has_word(&parts(it.func.name), MAKING) && !has_word(&parts(it.func.name), FINDING)
+        };
+        if let Some(best) = best {
+            // `list = curl_slist_append(list, text)` gives the same one again.
+            let is_list = given_by.clone().count() > 0
+                && given_by
+                    .clone()
+                    .all(|it| self.takes(it, key) && !copies(it));
+            if !is_list {
+                return (Some(best), Vec::new());
+            }
+            let doubt = Doubt::new(
+                format!("When does the program call `{best}`?"),
+                format!(
+                    "Each function that gives a `{ours}` also takes one, and can give the same again. With `close:`, it would be freed twice."
+                ),
+            );
+            return (None, vec![doubt]);
+        }
+        let maker = given_by.clone().find(makes);
+        let doubt = match (maker, others.first()) {
+            (Some(_), Some(other)) => Doubt::new(
+                format!("What closes a `{ours}`?"),
+                format!(
+                    "`{}` seems to, but it takes more than the handle. Without `close:`, nothing gives the memory back.",
+                    other.func.name
+                ),
+            ),
+            (Some(maker), None) => Doubt::new(
+                format!("What closes a `{ours}`?"),
+                format!(
+                    "`{}` seems to make one, and no function has a name that says that it ends one.",
+                    maker.func.name
+                ),
+            ),
+            (None, _) => return (None, Vec::new()),
+        };
+        (None, vec![doubt])
+    }
+
+    /// Whether a function gives a handle, as its result or in a place.
+    fn gives(&self, known: &Known<'h>, key: &Key<'h>) -> bool {
+        let sig = &known.func.sig;
+        let mut places = sig
+            .params
+            .iter()
+            .filter_map(|param| self.tree.inner(&param.ty));
+        self.key(&sig.result).as_ref() == Some(key)
+            || places.any(|of| self.key(of).as_ref() == Some(key))
+    }
+
+    fn takes(&self, known: &Known<'h>, key: &Key<'h>) -> bool {
+        known
+            .func
+            .sig
+            .params
+            .iter()
+            .any(|param| self.key(&param.ty).as_ref() == Some(key))
+    }
+
+    /// Whether all functions that give this handle take one: the first of them needs `none`.
+    pub(super) fn begins_with_none(&self, known: &Known<'h>, ty: &Ty<'_>) -> bool {
+        let Some(key) = self.key(ty) else {
+            return false;
+        };
+        self.key(&known.func.sig.result).as_ref() == Some(&key)
+            && self
+                .known
+                .iter()
+                .filter(|it| self.gives(it, &key))
+                .all(|it| self.takes(it, &key) && !copies(it))
+    }
+
+    /// Refuses a function that gives a handle which somebody else owns: it would be closed twice. `place` is the parameter
+    /// that gets it, if it isn't the result.
+    pub(super) fn belongs(
+        &self,
+        known: &Known<'h>,
+        ty: &Ty<'_>,
+        place: Option<usize>,
+    ) -> Result<(), String> {
+        let Some(key) = self.key(ty) else {
+            return Ok(());
+        };
+        let Some(close) = self.handles.get(&key).and_then(|used| used.close) else {
+            return Ok(());
+        };
+        let refused = Err(
+            "gives a handle that may belong to somebody else, and would be closed twice".to_owned(),
+        );
+        let is_const = self
+            .tree
+            .inner(ty)
+            .is_some_and(|of| self.tree.bare(of).is_const);
+        if is_const {
+            return refused;
+        }
+        match known.fate(place) {
+            Fate::Stay => return refused,
+            Fate::Free(by) if by.iter().any(|name| name == close) => return Ok(()),
+            _ => {}
+        }
+        if known.func.said.ended_by.is_some() || place.is_none() && known.is_new() {
+            return Ok(());
+        }
+        let parts = parts(known.func.name);
+        // `SSL_get1_session` counts one more owner.
+        let counts = has_word(&parts, &["get1", "up"]);
+        // `lua_newthread(L)` gives a part of `L`.
+        let is_part = self.takes(known, &key) && !copies(known);
+        if counts || has_word(&parts, MAKING) && !has_word(&parts, FINDING) && !is_part {
+            return Ok(());
+        }
+        refused
+    }
+
+    /// Refuses a function that ends a handle or takes it over, although Mosaic ends it too.
+    pub(super) fn ends(
+        &self,
+        known: &Known<'h>,
+        ty: &Ty<'_>,
+        doubts: &mut Vec<Doubt>,
+    ) -> Result<(), String> {
+        let Some(used) = self.key(ty).and_then(|key| self.handles.get(&key)) else {
+            return Ok(());
+        };
+        let Some(close) = used.close.filter(|close| *close != known.func.name) else {
+            return Ok(());
+        };
+        let words = parts(known.func.name);
+        if known.takes_over() || has_word(&words, &["set0", "add0", "push0", "steal", "adopt"]) {
+            return Err("takes over a handle, which would be closed twice".to_owned());
+        }
+        let (Some(word), Some(best)) = (ending(&words), ending(&parts(close))) else {
+            return Ok(());
+        };
+        if known.func.sig.params.len() != 1 || word >= FREEING && word != best {
+            return Ok(());
+        }
+        // `sqlite3_close` and `sqlite3_close_v2`, but not `SDL_DestroyWindow` and `SDL_DestroyWindowSurface`.
+        let rest = |name: &str, word: usize| {
+            // `gzclose_r` and `gzclose_w`
+            let name = match name.rsplit_once('_') {
+                Some((before, last)) if last.len() == 1 => before,
+                _ => name,
+            };
+            let name = name
+                .to_lowercase()
+                .replacen(ENDING[word], "", 1)
+                .replace('_', "");
+            let version = name
+                .trim_end_matches(|c: char| c.is_ascii_digit())
+                .strip_suffix('v');
+            version
+                .or(name.strip_suffix("ex"))
+                .unwrap_or(&name)
+                .to_owned()
+        };
+        if rest(known.func.name, word) == rest(close, best) {
+            return Err("ends a handle that Mosaic closes by itself".to_owned());
+        }
+        // `sqlite3_db_release_memory` and `SDL_DestroyWindowSurface` end something else.
+        let what = words
+            .iter()
+            .rposition(|word| has_word(std::slice::from_ref(word), ENDING));
+        let what = what.and_then(|at| words[at + 1..].last());
+        let is_it = what.is_none_or(|what| parts(&used.name).contains(what));
+        if is_it {
+            doubts.push(Doubt::new(
+                format!("Does this end the `{}` itself?", used.name),
+                format!("Mosaic ends it with `{close}`, and nothing can be ended twice."),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The handles of the given names, the functions that read texts, and the functions in C that close the handles.
+    pub(super) fn handle_items(
+        &mut self,
+        types: &BTreeSet<String>,
+        given: &BTreeSet<String>,
+        funcs: &[Declared<'h>],
+        left_out: &[LeftOut],
+    ) -> (Vec<Group>, Vec<Helper>, BTreeSet<&'h str>) {
+        let (mut items, mut only_none): (Vec<Item>, Vec<Item>) = (Vec::new(), Vec::new());
+        let (mut helpers, mut needed) = (Vec::new(), BTreeSet::new());
+        for key in std::mem::take(&mut self.order) {
+            let Some(mut used) = self
+                .handles
+                .remove(&key)
+                .filter(|used| types.contains(&used.name))
+            else {
+                continue;
+            };
+            let handle = Type::Named(used.name.clone());
+            let can_close = |item: &Item| match &item.kind {
+                ItemKind::Func(it) => {
+                    matches!(it.params.as_slice(), [only] if only.ty == handle && only.pass == Pass::In)
+                }
+                _ => false,
+            };
+            let mut close = None;
+            if let Some(wanted) = used.close {
+                match funcs
+                    .iter()
+                    .find(|it| it.foreign == wanted && can_close(&it.item))
+                {
+                    Some(found) => {
+                        close = Some(found.item.kind.name().to_owned());
+                        needed.insert(wanted);
+                    }
+                    None => {
+                        let reason = left_out.iter().find(|it| it.name == wanted);
+                        let reason = reason
+                            .map_or("doesn't take one handle and nothing else", |it| &it.reason);
+                        used.doubts.push(Doubt::new(
+                            format!("What closes a `{}`?", used.name),
+                            format!("`{wanted}` would, but it {reason}. Without `close:`, nothing gives the memory back."),
+                        ));
+                    }
+                }
+            }
+            // Nothing gives one, and each function that takes one can do without.
+            if !given.contains(&used.name)
+                && !used.is_from_elsewhere
+                && self.options.wanted.only.is_empty()
+            {
+                used.is_only_none = true;
+                used.doubts.clear();
+                used.docs.clear();
+                close = None;
+            }
+            if used.is_from_elsewhere {
+                used.doubts.push(Doubt::new(
+                    format!("What gives a `{}`?", used.name),
+                    "Nothing in this header does that can be declared. Another header can have it.",
+                ));
+            }
+            if let Some(name) = used.reader {
+                helpers.push(reader(name, &used.name));
+            }
+            let kind = ItemKind::Handle(Handle {
+                name: used.name,
+                foreign: used.foreign,
+                close,
+            });
+            let item = kind.item().docs(used.docs).doubts(used.doubts);
+            if used.is_only_none {
+                only_none.push(item)
+            } else {
+                items.push(item)
+            }
+        }
+        let title = "Nothing but `none` can be given for these.".to_owned();
+        let groups = vec![
+            Group { title: None, items },
+            Group {
+                title: Some(title),
+                items: only_none,
+            },
+        ];
+        (groups, helpers, needed)
+    }
+}
+
+impl Used<'_> {
+    fn new(name: String, foreign: String) -> Self {
+        Self {
+            name,
+            foreign,
+            docs: String::new(),
+            close: None,
+            doubts: Vec::new(),
+            is_only_none: false,
+            is_from_elsewhere: false,
+            reader: None,
+        }
+    }
+}
+
+/// Which of [`ENDING`] a function has in its name.
+fn ending(parts: &[String]) -> Option<usize> {
+    if parts.iter().any(|part| NOT_ENDING.contains(&part.as_str())) {
+        return None;
+    }
+    ENDING.iter().position(|word| has_word(parts, &[word]))
+}
+
+fn copies(known: &Known<'_>) -> bool {
+    has_word(
+        &parts(known.func.name),
+        &[
+            "dup",
+            "copy",
+            "clone",
+            "duplicate",
+            "ref",
+            "reference",
+            "retain",
+        ],
+    )
+}
