@@ -1,10 +1,10 @@
 # Messages of the checker
 
-Status: ready
-Updated: 2026-12-24 22:35 UTC
+Status: working
+Updated: 2026-12-24 22:57 UTC
 Paths: in `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes`, `src/kept.rs`, `src/lost.rs` and `src/primitives.rs` (new), `tests/cases`; `crates/mosaic_syntax/src/parser`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns, lambdas, `key`, `layout` and `draw` in `docs/design/language.md`, and the rules of the codes below in chapters 4, 5, 6, 8, 11 and 13 of the specification
 
-**This is the first part: 28, 2, 20, 29, 30, 31, 33, 32, 9, 5 and 7.** Still to come: 6, 21 to 24, 27, 34 to 41, and 9 in the words of section 8 of `additions.md`. The change for 4 is at the end of this file, for whoever works in `src/comps`.
+**All numbers are done.** The first part had 28, 2, 20, 29, 30, 31, 33, 32, 9, 5 and 7. Now there are also 6, 21 to 24, 27, 34 to 36, 38 to 41, and 9 in the words of section 8 of `additions.md`. 4 and 37 are rules in `src/comps`. The cloud makes 4 itself, and the change for 37 is at the end of this file, after the one for 4.
 
 ## Done
 
@@ -20,39 +20,42 @@ The numbers are those of [`apps`](apps.md). Each has cases in `crates/mosaic_che
 | 31 | `TextField(value: name)` proposes `bind name`, if there is something to bind, and else a handler that takes the value | |
 | 33 | A `watch` that changes what it watches and has an `await` after that gets a warning at the change, with a label at the `await`. A `while running` that asks for the watched state itself is fine, since it ends then | `watch.stops_itself` (warning) |
 | 32 | After `=>` in a handler for keys, `if` and `match` are the answer if one of their blocks ends with a `bool`. A block without a `return` that has an answer is an error with a fix, and so is an answer of another type. Statements after `=>` still give no answer, and need none | `function.missing_return`, `type.mismatch` |
-| 9 | The warning about the old value of a `var` comes only for lambdas that are kept: `xs.filter(x => x > n)` is quiet, `let f = () => n` isn't. What a function does with its lambda is read from its body | `lambda.stale` (warning) |
+| 9 | The warning about the old value of a `var` comes only for lambdas that can be kept, as section 8 says: `xs.filter(x => x > n)` is quiet, `let f = () => n` and `queue.add(() => n)` aren't. What counts is the head of the function that is called, and whether it is pure. Chapter 5 says what *used at once* means | `lambda.stale` (warning) |
 | 5 | A `draw` without `paint` and a `layout` without `arrange` say so, and propose it with its parameters and result. If there is one with a similar name, it is proposed to rename that. Other functions in them get the usual warning if nothing uses them | `layout.function` (new), `name.unused` |
 | 7 | A size or color that is written out gets the token that has the same value, and a size without one gets the nearest below and above. `raw` comes after that | |
+| 6 | `property levels: …` in a `draw` or `layout` says that this stands in its parentheses, and moves all of them there. Another word that doesn't belong in a `draw`, `layout` or type is pointed at itself, not at what comes after it | `syntax.misplaced`, `syntax.expected` |
+| 21 | `await save()` and `spawn save()` in a handler for keys say that it answers at once and waits for nothing, and become `save()` where that is right | `async.no_wait` |
+| 22 | A keyword as the name of a parameter is one error, with a fix that changes all of its places. The words stay keywords | `syntax.reserved` |
+| 23 | `.ok(())` becomes `.ok()`, and `return ()` becomes `return` | `syntax.unexpected` |
+| 24 | `let name = a ?? return b` becomes `let name = a else { return b }`, also with `break` and `continue` | `syntax.expected` |
+| 27 | Only the end that a value misses is named: "this can be below 0", "this can be up to 101". Both are named if both are missed | `refine.unproved` |
+| 34 | Wherever a `Load` is used as if the value were there, the message shows the three cases of its `match` and `.value`. In a `for`, a text or before a member there is a fix with `?? []` or `?? ""` | |
+| 35 | `count > 3 && Text("many")` becomes `if count > 3 { Text("many") }`. `if user { … }` of an optional becomes `if let user = user { … }` if the block uses it, and else `if user != none`. The same for `!user` | `view.type`, `type.mismatch`, `type.operator` |
+| 36 | `Dialog(open: is_open, on close => …)` shows `if is_open { Dialog(…, on close => …) }`. The same for `isOpen` and `isPresented` | `component.unknown_argument` |
+| 38 | A block where a value belongs gets a fix: `run(() => { … })`, or no braces if one expression is in it. Also without the `=`, as in `computed short: string { … }` | `syntax.block_value` |
+| 39 | `border: 1px`, `shadow: true`, `radius: 50%`, `weight: .bold`, `Icon("trash")` and `Image("https://…")` say how this is written here, most of them with a fix. No warning about a color comes with them | `type.mismatch`, `component.unknown_argument` |
+| 40 | `(x, y) = (y, x)` says that places are assigned one after the other, and shows how two values are exchanged with their own names | `assign.target` |
+| 41 | `"$HOME"` says that the character is written `\$`, with a fix, unless there is a name that is nearly the same | `name.unknown` |
 
 None of the programs in `std/`, `examples/`, `skills/` and `spec/` has a new problem because of this, so there was nothing to correct in them.
 
 ## How it was tested
 
-On a container with 4 cores and Linux, while two others were building there. The commands are those of `docs/work/README.md`.
-
-- **All tests** of `mosaic_check`, `mosaic_tools`, `mosaic_cli`, `mosaic_fuzz`, `mosaic_lsp`, `mosaic_prove` and `mosaic_interp`, with the shared branch up to `452ac95`: 12 fail. The same 12 fail in the shared branch at `452ac95` without this task, where I ran them too, and none that passes there:
-  - `mosaic_check`: `golden`, only for `style, tokens`; `calls`, `values` and `one_file_is_like_all_files` of `look`
-  - `mosaic_tools`: `every_template_is_right`
-  - `mosaic_cli`: `new_packages_have_no_problems`
-  - `mosaic_fuzz`: `both_forms_of_a_program_do_the_same`, `programs_do_what_is_known_about_them` and `the_parser_agrees_with_the_grammar`
-  - `mosaic_lsp`: `views_know_their_arguments`
-  - `mosaic_prove`: `certain_steps_can_be_made` and `problems_are_told_in_these_words`
-- **After that I took in the shared branch up to `f09562b`** and ran those of `mosaic_check`, `mosaic_tools`, `mosaic_cli` and `mosaic_fuzz` again: the same 9 of these four fail.
-- `mosaic_c`, `mosaic_js` and `mosaic_shader` also depend on the checker. I haven't run their tests.
-- Clippy with `-D warnings` for `mosaic_check`, `mosaic_fuzz` and `mosaic_tools`: clean. `cargo fmt --check`: clean in the files of this task, see *For others* for the rest.
-- In `spec/`: `python3 diagnostics.py --check` is fine, and `python3 build.py --check` was at `db362da`.
+Not finished with the newest shared branch yet. The golden tests of `mosaic_check` and `mosaic_syntax` pass with it.
 
 ## For others
 
-**Whoever works in `src/comps`: number 4.** The change is at the end of this file. It isn't on the branch.
+**Whoever works in `src/comps`: number 37.** The change is at the end of this file and not on the branch, because it is a rule in `src/comps/rules/labels.rs`. The change for number 4 before it is the one of the first part, without two imports that nothing used, which clippy didn't want.
 
-**`additions.md`, section 8.** Its half about `lambda.stale` is mine and comes with the next part. Nobody has the other half yet, point 3 for `effect.hidden`. This has no problems today, and `total` changes a state whenever it is read:
+**`additions.md`, section 8.** Its half about `lambda.stale` is done. For the other half, point 3 for `effect.hidden`, this has no problems today, and `total` changes a state whenever it is read:
 
 ```mosaic
 struct Queue { jobs: List<() -> int> = []; mutating func add(job: () -> int) { jobs.push(job) } }
 ```
 
-with a component that calls `queue.add(() => { n += 1; return n })` and has a `computed total = queue.jobs.map(job => job()).sum()`.
+with a component that calls `queue.add(() => { n += 1; return n })` and has a `computed total = queue.jobs.map(job => job()).sum()`. `src/kept.rs` finds the lambdas that are used at once, for all calls, in the finished program. The exception in *Functions as values* in chapter 6 could then refer to *used at once* in chapter 5.
+
+**Whoever does `asset` (26).** `Image("cat.png")` names `asset("cover.jpg")` in a note. With `asset` in the checker, it can become a fix, in `picture` in `src/body/looks.rs`.
 
 **`crates/mosaic_fuzz`.** In a commit of its own: the tables of mistakes know the new codes, and two comparisons accept the new warnings.
 
@@ -60,7 +63,7 @@ with a component that calls `queue.add(() => { n += 1; return n })` and has a `c
 
 **Skills.** Nothing there is wrong under the new rules. Two things would help: `.ok()` or `let _ =` for a result that nobody needs, and in `references/input.md` that a block of a handler for keys needs a `return`.
 
-**In the shared branch, not from this task:** the expected output of `style, tokens` in `tests/cases/style.txt` lacks the token `row` of `space`, which came with `75d809c`. I correct that with the next part. `crates/mosaic_check/src/body/here.rs`, `crates/mosaic_check/tests/look.rs`, and in `crates/mosaic_fuzz/src` `compare/theme.rs`, `eval/json.rs`, `make/parts.rs` and `print/mod.rs` aren't formatted.
+**In the shared branch, not from this task:** some files aren't formatted. The list comes with `ready`.
 
 ## The change for number 4
 
@@ -72,9 +75,9 @@ It follows the table in section 8 of `additions.md`:
 - If the block has a `TextInput`, also one inside of its components, the item itself isn't proposed.
 - A whole struct is never proposed.
 
-I tried it on `db362da`, apart from this branch. The golden tests of `mosaic_check` pass with it after `UPDATE=1`: that changes the words in the existing cases with `view.key` in `events.txt`, `state.txt` and `views.txt`, and the fixes in them as the table says. I haven't run the tests of the other crates with it, only built `mosaic_cli` and `mosaic_lsp`, and seen that `mosaic fix --all` adds `key song.id` and leaves the two choices alone.
+I tried it on `9874eac`, apart from this branch and together with the one for 37. The golden tests of `mosaic_check` pass with it after `UPDATE=1`: that changes the words in the existing cases with `view.key` in `events.txt`, `state.txt` and `views.txt`, and the fixes in them as the table says. In `mosaic_base`, `mosaic_tools`, `mosaic_lsp` and `mosaic_cli` the same three tests fail as without it. `mosaic fix --all` adds `key song.id` and leaves the two choices alone.
 
-To take it over, from the root of the repository:
+To take over this change and the one for 37, from the root of the repository:
 
 ```sh
 awk '/^```diff$/{p=1;next} /^```$/{p=0} p' docs/work/local/messages.md | git apply
@@ -201,10 +204,10 @@ index 7952194..6e5728e 100644
      }
  }
 diff --git a/crates/mosaic_check/src/body/view/block.rs b/crates/mosaic_check/src/body/view/block.rs
-index 15f6d47..609967b 100644
+index ab2d081..c4f839e 100644
 --- a/crates/mosaic_check/src/body/view/block.rs
 +++ b/crates/mosaic_check/src/body/view/block.rs
-@@ -528,6 +528,7 @@ impl<'a> Body<'_, 'a> {
+@@ -617,6 +617,7 @@ impl<'a> Body<'_, 'a> {
              };
              let is_right = value.is_some();
              let value = value.unwrap_or_else(|| b.error(iter.span));
@@ -212,7 +215,7 @@ index 15f6d47..609967b 100644
              let value = b.end_code(value);
              let (comp, outer) = b.here();
              b.inside = Some((comp, body));
-@@ -547,6 +548,10 @@ impl<'a> Body<'_, 'a> {
+@@ -636,6 +637,10 @@ impl<'a> Body<'_, 'a> {
                  b.c.comps[comp].loops.push(Loop {
                      body,
                      head: Span::new(span.file, span.start, iter.span.end),
@@ -617,10 +620,19 @@ index b0be6f3..336f66f 100644
              let edits: Vec<String> = fix
                  .edits
 diff --git a/crates/mosaic_lsp/src/actions.rs b/crates/mosaic_lsp/src/actions.rs
-index b6f588b..bc51179 100644
+index 1694fac..e183b0e 100644
 --- a/crates/mosaic_lsp/src/actions.rs
 +++ b/crates/mosaic_lsp/src/actions.rs
-@@ -108,7 +108,7 @@ impl Actions<'_> {
+@@ -3,7 +3,7 @@
+ use std::sync::Arc;
+ 
+ use mosaic_base::json::Json;
+-use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, obj};
++use mosaic_base::{Diagnostic, Edit, Fix, Span, obj};
+ use mosaic_ir::TypeTable;
+ use mosaic_syntax::ast::{Call, Expr, ExprKind, ItemKind, MemberKind, StmtKind};
+ use mosaic_syntax::format::format_range;
+@@ -111,7 +111,7 @@ impl Actions<'_> {
                      continue;
                  };
                  let mut more = vec![("diagnostics", about.clone().into())];
@@ -629,7 +641,7 @@ index b6f588b..bc51179 100644
                      more.push(("isPreferred", true.into()));
                  }
                  self.add(&capital(&fix.title), "quickfix", edit, more);
-@@ -143,7 +143,7 @@ impl Actions<'_> {
+@@ -146,7 +146,7 @@ impl Actions<'_> {
          let safe = self.own_diagnostics().filter_map(|diagnostic| {
              let fix = diagnostic.fixes.first()?;
              let is_here = fix.edits.iter().all(|edit| edit.span.file == file);
@@ -652,9 +664,18 @@ index e648d03..82e3fbc 100644
                      && !fix.edits.is_empty()
                      && fix.edits.iter().all(can_edit)
 diff --git a/crates/mosaic_tools/src/report/mod.rs b/crates/mosaic_tools/src/report/mod.rs
-index 7ac9fe3..1bec327 100644
+index 7ac9fe3..611e43d 100644
 --- a/crates/mosaic_tools/src/report/mod.rs
 +++ b/crates/mosaic_tools/src/report/mod.rs
+@@ -10,7 +10,7 @@ use std::collections::HashSet;
+ use std::fmt::Write;
+ 
+ use mosaic_base::json::Json;
+-use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, Severity, SourceMap, Span, obj};
++use mosaic_base::{Diagnostic, FileId, Fix, Severity, SourceMap, Span, obj};
+ 
+ use crate::answer::{Answer, Exit};
+ use crate::position::line_col;
 @@ -115,9 +115,8 @@ pub(crate) fn certain_fix<'a>(
      diagnostic: &'a Diagnostic,
      can_edit: &dyn Fn(FileId) -> bool,
@@ -689,4 +710,215 @@ index 673516d..39a10a7 100644
          (false, _) => style.good("fix"),
      };
      format!("{word}: {}", printable(&fix.title))
+```
+
+## The change for number 37
+
+`Button(icon: .trash, on click => …)` had a name because of the `Spinner` that it can show: its label is "Loading". The label of something with the role `.status` or `.progress` doesn't name the control around it any more. That also finds `Button(on click => …) { Icon(.x) }`, which one of the old cases had without a message.
+
+The fix for a `Button` that gets only an icon is `IconButton(icon: .trash, label: "…", …)`. If it also has a template or another property, which an `IconButton` doesn't have, the fix is only the label.
+
+The golden tests pass with it. None of the programs in `std/`, `examples/` and `skills/` has a new problem with it.
+
+```diff
+diff --git a/crates/mosaic_check/src/comps/rules/labels.rs b/crates/mosaic_check/src/comps/rules/labels.rs
+index 6b03da5..446b6cb 100644
+--- a/crates/mosaic_check/src/comps/rules/labels.rs
++++ b/crates/mosaic_check/src/comps/rules/labels.rs
+@@ -1,7 +1,8 @@
+ //! Controls that nobody can name: a button with only a picture, without a `label`.
+ 
+-use mosaic_abi::{EventId, NodeKind, PropId};
+-use mosaic_base::{Diagnostic, Span};
++use mosaic_abi::{EventId, NodeKind, PropId, Role};
++use mosaic_base::diagnostic::Edit;
++use mosaic_base::{Diagnostic, FixStatus, Span};
+ use mosaic_ir::{
+     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
+     Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
+@@ -87,6 +88,17 @@ fn is_hidden(attrs: &[Attr]) -> bool {
+     hidden.is_some_and(|a| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(true))))
+ }
+ 
++/// Whether something only tells how far a thing is, as a `Spinner` in a button does while it is busy. Its label says nothing
++/// about what is around it.
++fn is_status(attrs: &[Attr], rules: &[Rule]) -> bool {
++    let mut role = attr(attrs, rules, PropId::Role).map(|code| &code.expr);
++    while let Some(ExprKind::Some(of) | ExprKind::Convert(_, of)) = role.map(|r| &r.kind) {
++        role = Some(of);
++    }
++    matches!(role.map(|r| &r.kind), Some(ExprKind::Variant(of, _))
++        if [Role::Status as u32, Role::Progress as u32].contains(of))
++}
++
+ /// The views that can be the root of a component.
+ pub(super) fn roots(comp: &Component) -> Vec<&View> {
+     let mut found = Vec::new();
+@@ -247,7 +259,9 @@ impl Names<'_> {
+ 
+     fn view(&mut self, comp: &Component, view: &View) -> Name {
+         match view {
+-            View::Node(node) if is_hidden(&node.attrs) => Name::default(),
++            View::Node(node) if is_hidden(&node.attrs) || is_status(&node.attrs, &node.rules) => {
++                Name::default()
++            }
+             View::Node(node) => self.node(comp, node),
+             View::Comp(usage) => self.usage(comp, usage),
+             View::Slot { value, .. } => self.shown(comp, &value.expr),
+@@ -280,7 +294,7 @@ impl Names<'_> {
+     }
+ 
+     fn usage(&mut self, comp: &Component, usage: &CompUse) -> Name {
+-        if is_hidden(&usage.outer) {
++        if is_hidden(&usage.outer) || is_status(&usage.outer, &usage.outer_rules) {
+             return Name::default();
+         }
+         if let Some(label) = attr(&usage.outer, &usage.outer_rules, PropId::Label) {
+@@ -297,6 +311,8 @@ struct Bare {
+     /// The component with the call, if the call is its root.
+     root_of: Option<CompId>,
+     span: Span,
++    /// The value of its property `icon`, and whether it gets no other property.
++    icon: Option<(Span, bool)>,
+ }
+ 
+ impl Checker<'_> {
+@@ -306,7 +322,8 @@ impl Checker<'_> {
+             program,
+             seen: Map::default(),
+         };
+-        let mut wrong: Vec<Span> = Vec::new();
++        // With the icon, if it is a property, as in `Bare`.
++        let mut wrong: Vec<(Span, Option<(Span, bool)>)> = Vec::new();
+         // Controls at the root of a component can also get their label where it is used.
+         let mut bare_roots: Vec<(CompId, Span)> = Vec::new();
+         let mut bare: Vec<Bare> = Vec::new();
+@@ -327,7 +344,7 @@ impl Checker<'_> {
+                 }
+                 match node.is_root {
+                     true => bare_roots.push((id, node.span)),
+-                    false => wrong.push(node.span),
++                    false => wrong.push((node.span, None)),
+                 }
+             }
+             let at_root = roots(comp);
+@@ -345,6 +362,11 @@ impl Checker<'_> {
+                         of: usage.comp,
+                         root_of: is_root.then_some(id),
+                         span: usage.span,
++                        icon: usage.props.iter().find_map(|(cell, code)| {
++                            let prop = program.comps[usage.comp].cells[*cell].name;
++                            let is_only = usage.props.len() == 1;
++                            (prop.as_str() == "icon").then_some((code.expr.span, is_only))
++                        }),
+                     });
+                 }
+             }
+@@ -365,7 +387,7 @@ impl Checker<'_> {
+         for (comp, span) in bare_roots {
+             if !labeled.contains(&comp) {
+                 blamed.insert(comp);
+-                wrong.push(span);
++                wrong.push((span, None));
+             }
+         }
+         loop {
+@@ -382,20 +404,43 @@ impl Checker<'_> {
+         for of in bare {
+             let others_say_it = of.root_of.is_some_and(|comp| labeled.contains(&comp));
+             if !blamed.contains(&of.of) && !others_say_it {
+-                wrong.push(of.span);
++                wrong.push((of.span, of.icon));
+             }
+         }
+-        for span in wrong {
+-            let name = self.text(span).split(|c: char| !c.is_alphanumeric()).next();
++        for (span, icon) in wrong {
++            let text = self.text(span);
++            let name = text.split(|c: char| !c.is_alphanumeric()).next();
+             let name = name.unwrap_or("").to_string();
+-            self.report(
+-                Diagnostic::error(
+-                    "access.no_label",
+-                    Span::new(span.file, span.start, span.start + name.len() as u32),
+-                    "this can be used, and has no name for people who only hear the program",
+-                )
+-                .note("put a text inside, or say what it is with `label: \"…\"`"),
++            let word = Span::new(span.file, span.start, span.start + name.len() as u32);
++            // Templates for a `Button` don't fit an `IconButton`.
++            let has_twin = name == "Button" && !text.contains("use ");
++            let diagnostic = Diagnostic::error(
++                "access.no_label",
++                word,
++                "this can be used, and has no name for people who only hear the program",
+             );
++            self.report(match icon {
++                Some((icon, is_only)) => {
++                    let label = Edit {
++                        span: icon.at_end(),
++                        text: ", label: \"…\"".to_string(),
++                    };
++                    let (title, edits) = if is_only && has_twin {
++                        let name = Edit {
++                            span: word,
++                            text: "IconButton".to_string(),
++                        };
++                        (
++                            "use a button that is only an icon, and say what it does",
++                            vec![name, label],
++                        )
++                    } else {
++                        ("say what it does", vec![label])
++                    };
++                    diagnostic.fix_edits(FixStatus::Likely, title, edits)
++                }
++                None => diagnostic.note("put a text inside, or say what it is with `label: \"…\"`"),
++            });
+         }
+     }
+ }
+diff --git a/crates/mosaic_check/tests/cases/style.txt b/crates/mosaic_check/tests/cases/style.txt
+index 978d4e9..399e88f 100644
+--- a/crates/mosaic_check/tests/cases/style.txt
++++ b/crates/mosaic_check/tests/cases/style.txt
+@@ -311,6 +311,8 @@ component A {
+ >> access.no_label 13:5 `Image`: nobody who only hears the program knows what this picture shows
+ >>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
+ >>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
++>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
++>>   note: put a text inside, or say what it is with `label: "…"`
+ 
+ ## labels through components
+ component Closer { event close(); Box(on click => close()) { Icon(.x) } }
+@@ -334,6 +336,30 @@ component Lonely { event close(); Row(on click => close()) { Icon(.x) } }
+ >> access.no_label 14:35 `Row`: this can be used, and has no name for people who only hear the program
+ >>   note: put a text inside, or say what it is with `label: "…"`
+ 
++## buttons with only an icon
++component Page {
++  state count = 0
++  Column {
++    Button(icon: .trash, on click => count = 0)
++    Button(icon: .trash, use Quiet, on click => count = 0)
++    Button(icon: .trash, busy: count > 0, on click => count = 0)
++    Button(icon: .trash, label: "Delete", on click => count = 0)
++    Button(icon: .trash, on click => count = 0) { "Delete" }
++    IconButton(.trash, label: "Delete", on click => count = 0)
++    Row(on click => count = 0) { Spinner() }
++    Row(on click => count = 0) { Progress(label: "Songs", value: 50%); Text("Songs") }
++    Spinner()
++  }
++}
++>> access.no_label 4:5 `Button`: this can be used, and has no name for people who only hear the program
++>>   fix (likely): use a button that is only an icon, and say what it does: 4:5 `Button` -> `IconButton`, 4:24 `` -> `, label: "…"`
++>> access.no_label 5:5 `Button`: this can be used, and has no name for people who only hear the program
++>>   fix (likely): say what it does: 5:24 `` -> `, label: "…"`
++>> access.no_label 6:5 `Button`: this can be used, and has no name for people who only hear the program
++>>   fix (likely): say what it does: 6:24 `` -> `, label: "…"`
++>> access.no_label 10:5 `Row`: this can be used, and has no name for people who only hear the program
++>>   note: put a text inside, or say what it is with `label: "…"`
++
+ ## sizes that depend on themselves
+ component Fixed { Row(width: 300px) { if self.width > 200px { "a" } else { "b" } } }
+ component Filled { Row(width: .fill) { if self.width > 200px { "a" } else { "b" } } }
 ```
