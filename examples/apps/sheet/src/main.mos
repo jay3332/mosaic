@@ -1,0 +1,171 @@
+//! Tally, a spreadsheet with formulas.
+
+import formula.{Place}
+import grid.{CellGrid}
+import sheet.{Area, Format, columns, rows, sheet}
+
+theme Ledger {
+  look {
+    hue = 230.0
+    accent_hue = 160.0
+    vividness = 0.7
+    tint = 0.8
+    roundness = 0.5
+    density = 0.9
+    depth = 0.5
+  }
+}
+
+app Tally {
+  id = "com.example.tally"
+  title = "Tally"
+  theme = Ledger
+  window Main(width: 1280px, height: 800px, min_width: 360px) { Main() }
+}
+
+export component Main {
+  consume sheet
+  consume clipboard
+  consume files
+  consume toasts
+  consume focus
+
+  state area = Area(from: Place(0, 0), to: Place(0, 0))
+  state typing: string? = none
+
+  computed cell = sheet.cells[area.from]
+  computed numbers: List<float> = area.places.compact_map(p => match sheet.values[p] ?? .empty {
+    case number(n) => n
+    case _ => none
+  })
+  computed problem: string = match sheet.values[area.from] ?? .empty {
+    case problem(p) => p.long
+    case _ => ""
+  }
+
+  /// Keeps what was typed, and goes on to the next cell.
+  func finish(text: string, x: int, y: int) {
+    sheet.write(area.from, text)
+    typing = none
+    let next = Place((area.from.column + x).clamp(0, columns - 1), (area.from.row + y).clamp(0, rows - 1))
+    area = Area(from: next, to: next)
+    focus.to(next.name)
+  }
+
+  async func paste() {
+    if let text = await clipboard.read_text() { sheet.paste(text, area.from) }
+  }
+
+  async func save() {
+    let all = Area(from: Place(0, 0), to: Place(columns - 1, rows - 1))
+    let saved = await files.save_as("tally.csv", sheet.text(all, separator: ",").to_bytes())
+    if saved { toasts.show("Saved as tally.csv", tone: .success) }
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    on key(k) {
+      if k.shortcut("z") {
+        if k.modifiers.shift { sheet.redo() } else { sheet.undo() }
+      } else if k.shortcut("c") {
+        clipboard.write_text(sheet.text(area))
+      } else if k.shortcut("x") {
+        clipboard.write_text(sheet.text(area))
+        sheet.clear(area)
+      } else if k.shortcut("v") {
+        paste()
+      } else if k.shortcut("b") {
+        sheet.restyle(area, c => c.with(bold: !c.bold))
+      } else if k.shortcut("s") {
+        save()
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Flow(role: .toolbar, label: "Tools", pad: space.sm, gap: space.sm, border_bottom: color.line) {
+      IconButton(icon: .undo_2, label: "Undo", disabled: !sheet.can_undo, on click => sheet.undo())
+      IconButton(icon: .redo_2, label: "Redo", disabled: !sheet.can_redo, on click => sheet.redo())
+      IconButton(
+        icon: .letter_b,
+        label: "Bold",
+        active: cell?.bold ?? false,
+        on click => sheet.restyle(area, c => c.with(bold: !c.bold)),
+      )
+      Segments(
+        label: "Show as",
+        options: Format.cases,
+        name: f => f.title,
+        value: cell?.format ?? .plain,
+        on change(f) => sheet.restyle(area, c => c.with(format: f)),
+      )
+      Button(icon: .download, on click => await save()) { "Save as CSV" }
+    }
+    Row(gap: space.sm, pad: space.sm, border_bottom: color.line) {
+      Text(area.name, width: 88px, font: font.small.semibold, text_align: .center)
+      TextField(
+        label: "Contents of ${area.from.name}",
+        hide_label: true,
+        placeholder: "A number, words, or a formula such as =SUM(B2:B5)",
+        value: typing ?? cell?.text ?? "",
+        icon: .square_function,
+        fill: true,
+        on change(v) => typing = v,
+        on submit => finish(typing ?? "", 0, 1),
+      )
+    }
+    CellGrid(area: bind area, typing: bind typing, fill: true, on finish(text, x, y) => finish(text, x, y))
+    Row(
+      role: .status,
+      live: .polite,
+      height: 32px,
+      pad_x: space.md,
+      gap: space.lg,
+      font: font.caption.numeric,
+      color: color.text_muted,
+      background: color.surface_sunken,
+      border_top: color.line,
+    ) {
+      if problem != "" {
+        Text(problem, color: color.text_danger, overflow: .ellipsis, fill: true)
+      } else if numbers.count > 1 {
+        Text("Sum ${Format.plain.write(numbers.sum())}")
+        Text("Average ${Format.plain.write(numbers.sum() / float(numbers.count))}")
+        Text("${numbers.count} numbers")
+      } else {
+        Text("Enter to change a cell, Shift with arrows to choose more", overflow: .ellipsis, fill: true)
+      }
+    }
+    Toasts()
+  }
+}
+
+test "typing changes what depends on it, and undo takes it back" {
+  let view = render Main() at (1280px, 800px)
+  expect view.text.contains("€495.60")
+  view.by_id("C2").click()
+  view.type("100")
+  view.press(.enter)
+  expect view.text.contains("€420.00")
+  view.shortcut("z")
+  expect view.text.contains("€495.60")
+}
+
+test "explains a problem" {
+  let view = render Main() at (1280px, 800px)
+  view.by_id("B7").click()
+  view.type("=1/0")
+  view.press(.enter)
+  view.press(.up)
+  expect view.text.contains("#DIV/0")
+  expect view.find(.status).text.contains("divided by 0")
+}
+
+test "adds up what is chosen" {
+  let view = render Main() at (1280px, 800px)
+  view.by_id("B2").click()
+  view.press(.down, modifiers: Modifiers(shift: true))
+  expect view.find(.status).text.contains("Sum 6.1")
+}

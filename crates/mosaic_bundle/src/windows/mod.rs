@@ -4,15 +4,21 @@ mod cab;
 mod cfb;
 mod msi;
 mod pe;
+mod sign;
 
 pub(crate) use msi::msi;
 
 use crate::icon::Icon;
 use crate::program::Program;
-use crate::{App, Arch, Error, Package, Part};
+use crate::{App, Arch, Error, Options, Package, Part};
 use std::path::Path;
 
-pub(crate) fn exe(app: &App, programs: &[&Program], out: &Path) -> Result<Vec<Package>, Error> {
+pub(crate) fn exe(
+    app: &App,
+    programs: &[&Program],
+    options: &Options,
+    out: &Path,
+) -> Result<Vec<Package>, Error> {
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for program in programs {
@@ -27,7 +33,13 @@ pub(crate) fn exe(app: &App, programs: &[&Program], out: &Path) -> Result<Vec<Pa
             size,
         };
         let resources = (data.len() as u64).saturating_sub(own);
-        let parts = vec![part("program", own), part("resources", resources)];
+        let mut parts = vec![part("program", own), part("resources", resources)];
+        let unsigned = data.len() as u64;
+        let data = sign::sign(data, &name, &app.name, options)?;
+        if options.windows_certificate.is_some() {
+            let size = (data.len() as u64).saturating_sub(unsigned);
+            parts.push(part("signature", size));
+        }
         all.push(crate::write(out.join(name), &data, parts)?);
     }
     Ok(all)

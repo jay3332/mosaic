@@ -1,0 +1,173 @@
+# 12 Screens
+
+Larger programs have places to go to, and things that come to the front.
+
+## Places
+
+An `app` can have **routes**. Each has an address, as on a website, and says what is shown there:
+
+```mosaic
+struct Book {
+  id: string
+  title: string
+  author: string
+}
+
+const books = [
+  Book(id: "emma", title: "Emma", author: "Jane Austen"),
+  Book(id: "dune", title: "Dune", author: "Frank Herbert"),
+]
+
+app Library {
+  title = "Library"
+  route "/" => BookList()
+  route "/books/:id" => BookPage(id: route.id)
+  route "/*rest" => NotFound()
+  window Main(title: "Library", width: 720px, height: 560px, min_width: 320px) { Router() }
+}
+
+component BookList {
+  Page(title: "Books") {
+    for book in books { Link(book.title, to: "/books/${book.id}") }
+  }
+}
+
+component BookPage {
+  property id: string
+  computed book = books.find(b => b.id == id)
+
+  if let found = book {
+    Page(title: found.title, subtitle: found.author) { Link("All books", to: "/") }
+  } else {
+    NotFound()
+  }
+}
+
+component NotFound {
+  Page(title: "Nothing here") { Link("All books", to: "/") }
+}
+```
+
+![A page with the title "Books" and two links](routes.png)
+
+- `Router()` is where the place of the moment is shown. Around it goes what is always there, such as a bar.
+- `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
+- In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
+- `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`.
+
+For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
+
+## Ask first
+
+A `Dialog` stands in front of everything until it is answered. Show it with `if`:
+
+```mosaic
+export component App {
+  state books = ["Emma", "Dune"]
+  state removing: string? = none
+
+  Page(title: "Books") {
+    for book in books key book {
+      Row(gap: space.sm) {
+        Text(book, fill: true)
+        IconButton(icon: .trash, label: "Remove $book", on click => removing = book)
+      }
+    }
+    if let book = removing {
+      Dialog(
+        title: "Remove “$book”?",
+        on close => removing = none,
+        actions: Button(
+          use Danger,
+          on click {
+            books.remove_where(b => b == book)
+            removing = none
+          },
+        ) { "Remove" },
+      ) { "Your notes about it are removed too." }
+    }
+  }
+}
+```
+
+![A question in front of a darkened page, with the buttons "Cancel" and "Remove"](dialog.png)
+
+`removing` is the book in question, or nothing. So there is no dialog without a book, and no second state that says whether it is open.
+
+The dialog takes the keyboard, and Escape closes it, which is the event `close`. A "Cancel" is added by itself.
+
+Buttons say what they do: "Remove", not "OK". And ask rarely. People who are asked all the time click without reading. Better do it, and offer a way back:
+
+```mosaic
+export component App {
+  state books = ["Emma", "Dune", "Kindred"]
+  consume toasts
+
+  func remove(book: string) {
+    let before = books
+    books.remove_where(b => b == book)
+    toasts.show("Removed “$book”", action: "Undo", run: () => books = before)
+  }
+
+  Page(title: "Books") {
+    for book in books key book {
+      Row(gap: space.sm) {
+        Text(book, fill: true)
+        IconButton(icon: .trash, label: "Remove $book", on click => remove(book))
+      }
+    }
+    Toasts()
+  }
+}
+```
+
+![Two books, and at the lower edge a dark bar with 'Removed "Dune"' and the button "Undo"](undo.png)
+
+Undoing is easy because lists are values: `before` still is what it was.
+
+## Attached to something
+
+Menus, tooltips and popovers belong to the view that they are written in, and appear beside it:
+
+```mosaic
+enum Order { case title  case author }
+
+export component App {
+  state order: Order = .title
+  state shows_help = false
+
+  Row(pad: space.xl, gap: space.sm) {
+    MenuButton(label: "Order") {
+      MenuItem(text: "By title", checked: order is .title, on click => order = .title)
+      MenuItem(text: "By author", checked: order is .author, on click => order = .author)
+      MenuLine()
+      MenuItem(text: "Help", icon: .circle_question_mark, on click => shows_help = true)
+    }
+    Button(on click => shows_help = !shows_help) {
+      "Help"
+      if shows_help {
+        Popover(on close => shows_help = false) { "Books can be ordered by title or author." }
+      }
+    }
+  }
+}
+```
+
+![An open menu with two choices, the first one checked, and "Help" below a line](menu.png)
+
+| Use | For |
+|---|---|
+| `Tooltip("…")` | The name of a button with only an icon. `IconButton` has one by itself |
+| `Menu`, `MenuButton` | A few things to do with something |
+| `Popover` | A small form or an explanation |
+| `Sheet` | Details, or a longer task beside the page |
+| `Dialog` | A question that must be answered now |
+| `CommandPalette` | Everything the program can do, found by typing |
+
+## Several windows
+
+On a computer a program can have more than one `window`, each with a name and a size. All are opened at the start, and closing the first one ends the program. In a browser and on a phone there is only the first.
+
+---
+
+[Time and network](11-async.md) · [Contents](README.md) · Next: [Motion](13-motion.md)

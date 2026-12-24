@@ -88,10 +88,7 @@ impl Gen {
             n(!around.services.is_empty(), 6),
             n(is_async && around.has_clock, 8),
             n(is_async && !around.asyncs.is_empty(), 6),
-            n(
-                !around.asyncs.is_empty() && (may_spawn || may_start),
-                5,
-            ),
+            n(!around.asyncs.is_empty() && (may_spawn || may_start), 5),
             n(!around.loads.is_empty(), 4),
         ]);
         match way {
@@ -776,7 +773,11 @@ impl Gen {
 fn one_root(views: &mut Vec<View>) {
     let is_let = |view: &View| matches!(view, View::Let(..));
     let shown = views.iter().filter(|view| !is_let(view)).count();
-    if shown != 1 || views.iter().any(|view| matches!(view, View::For(..) | View::Slot(_))) {
+    if shown != 1
+        || views
+            .iter()
+            .any(|view| matches!(view, View::For(..) | View::Slot(_)))
+    {
         let all = std::mem::take(views);
         let (lets, children): (Vec<View>, Vec<View>) = all.into_iter().partition(is_let);
         *views = lets;

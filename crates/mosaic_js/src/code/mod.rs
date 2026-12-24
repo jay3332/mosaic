@@ -23,14 +23,14 @@ mod views;
 
 use std::collections::{HashMap, VecDeque};
 
-use mosaic_base::{BitSet, Idx, Span, Symbol};
+use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::proofs::Proofs;
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId, Program, Ty, TyId,
+    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId, Program, Service, ServiceId, Ty, TyId,
 };
 
-use crate::Options;
+use crate::{Entry, Options};
 use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
@@ -45,15 +45,30 @@ pub struct Facts<'p> {
     program: &'p Program,
     proofs: Proofs<'p>,
     calls: Calls<'p>,
+    /// Readable names of all contexts and then all services.
+    scope_names: Vec<Symbol>,
 }
 
 impl<'p> Facts<'p> {
     /// Looks at a program, which must be the result of `mono`.
     pub fn of(program: &'p Program) -> Self {
+        let contexts = program.contexts.iter().map(|context| context.name);
+        let services = program.services.iter().map(|service| service.name);
+        let mut scope_names: Vec<Symbol> = Vec::new();
+        for name in contexts.chain(services) {
+            let mut unique = Symbol::new(&format!("${name}"));
+            let mut n = 2;
+            while scope_names.contains(&unique) {
+                unique = Symbol::new(&format!("${name}_{n}"));
+                n += 1;
+            }
+            scope_names.push(unique);
+        }
         Self {
             program,
             proofs: Proofs::of(program),
             calls: Calls::of(program),
+            scope_names,
         }
     }
 }
@@ -89,6 +104,8 @@ pub struct Gen<'p> {
     packages: HashMap<Symbol, Var>,
     tasks: tasks::Facts,
     members: members::Facts,
+    /// The implementation of each service where nothing else is provided.
+    defaults: Defaults,
     /// Functions that make services.
     makers: HashMap<CompId, Var>,
     /// What the program needs and nobody generates yet.
@@ -220,6 +237,7 @@ impl<'p> Gen<'p> {
     /// Nothing is generated yet.
     pub fn new(facts: &'p Facts<'p>, options: &'p Options) -> Self {
         let program = facts.program;
+        let defaults = defaults(program, options.entry == Entry::Tests);
         Self {
             program,
             facts,
@@ -233,9 +251,10 @@ impl<'p> Gen<'p> {
             todo: VecDeque::new(),
             items: Vec::new(),
             packages: HashMap::new(),
-            tasks: tasks::Facts::of(program),
+            tasks: tasks::Facts::of(program, &defaults),
             members: members::Facts::of(program),
             makers: HashMap::new(),
+            defaults,
             missing: Vec::new(),
             count: 0,
             changing: BitSet::new(),
@@ -356,11 +375,7 @@ impl<'p> Gen<'p> {
             | js::Expr::Func(_) => true,
             js::Expr::Var(var) => !self.changing.contains(var.0 as usize),
             // Parts of enums and optionals never change.
-            js::Expr::Member(of, name, false) => {
-                matches!(name.text.as_str().as_bytes(), [b'_', b't' | b'v' | b'0'..=b'9', ..])
-                    && name.text.as_str() != "_value"
-                    && self.is_stable(of)
-            }
+            js::Expr::Member(of, name, false) => name.is_fixed() && self.is_stable(of),
             _ => false,
         }
     }
@@ -657,6 +672,30 @@ impl<'p> Gen<'p> {
     }
 }
 
+type Defaults = IndexVec<ServiceId, Option<CompId>>;
+
+/// What a service is where nobody provides one. Tests have others for some of the library.
+fn defaults(program: &Program, is_test: bool) -> Defaults {
+    let stand_in = |id: ServiceId, service: &Service| {
+        let name = match service.name.as_str() {
+            "clock" => "TestClock",
+            "random" => "TestRandom",
+            _ => return None,
+        };
+        let mut comps = program.comps.iter_enumerated();
+        let found = comps.find(|(_, comp)| {
+            comp.name == name && comp.implements.as_ref().is_some_and(|of| of.service == id)
+        });
+        found.map(|(id, _)| id)
+    };
+    let services = program.services.iter_enumerated();
+    let defaults = services.map(|(id, service)| {
+        let other = if is_test { stand_in(id, service) } else { None };
+        other.or(service.default)
+    });
+    defaults.collect()
+}
+
 /// Puts the declaration of variables in front of statements.
 fn declare(stmts: &mut Vec<Stmt>, vars: &[Var]) {
     if !vars.is_empty() {
@@ -665,13 +704,26 @@ fn declare(stmts: &mut Vec<Stmt>, vars: &[Var]) {
     }
 }
 
-/// The last part of a name such as `List<int>.filter`.
+/// The last part of a name such as `List<int>.fold<Pair<int, string>>`, without its type arguments.
 fn short_name(name: &str) -> &str {
-    let end = name.rfind(['.', ' ']).map_or(0, |i| i + 1);
-    if name[end..].is_empty() {
-        name
+    let end = if name.ends_with('>') {
+        let mut open = 0;
+        let start = name.rfind(|c| {
+            open += match c {
+                '>' => 1,
+                '<' => -1,
+                _ => 0,
+            };
+            open == 0
+        });
+        start.unwrap_or(name.len())
     } else {
-        &name[end..]
+        name.len()
+    };
+    let start = name[..end].rfind(['.', ' ']).map_or(0, |i| i + 1);
+    match &name[start..end] {
+        "" => name,
+        last => last,
     }
 }
 

@@ -7,7 +7,8 @@
 //!
 //! `MOSAIC_THOROUGH` multiplies the number of cases, `MOSAIC_FROM` is the seed of the first one, and `MOSAIC_FAILURES`
 //! says how many may fail before it stops. `MOSAIC_SEED` runs one case, and with `MOSAIC_DUMP` its log has the tree
-//! after every step. The window of every eighth case is that of a terminal, unless `MOSAIC_TERMINAL` is 0 or 1.
+//! after every step; `MOSAIC_MARKS` prints everything that is painted in a terminal. The window of every eighth case is
+//! that of a terminal, unless `MOSAIC_TERMINAL` is 0 or 1.
 
 mod facts;
 mod made;

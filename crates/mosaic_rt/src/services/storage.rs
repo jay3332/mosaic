@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use crate::abi::TextRef;
 use crate::core::{borrow, give_new};
+#[cfg(not(target_family = "wasm"))]
 use crate::runtime::with;
 
 /// What a file of these begins with.
@@ -228,15 +229,16 @@ fn with_storage<R>(f: impl FnOnce(&mut Storage) -> R) -> R {
     with(|rt| f(rt.storage.get_or_insert_default()))
 }
 
-/// The one of the browser.
+/// The one of the browser, with the text that was read last.
 #[cfg(target_family = "wasm")]
 #[derive(Default)]
-pub(crate) struct Storage;
+struct Storage(String);
 
 #[cfg(target_family = "wasm")]
 impl Storage {
-    fn get(&self, key: &str) -> Option<String> {
-        crate::front::web::storage_get(key)
+    fn get(&mut self, key: &str) -> Option<&str> {
+        self.0 = crate::front::web::storage_get(key)?;
+        Some(&self.0)
     }
     fn set(&mut self, key: &str, text: &str) {
         crate::front::web::storage_set(key, text);
@@ -248,7 +250,7 @@ impl Storage {
 
 #[cfg(target_family = "wasm")]
 fn with_storage<R>(f: impl FnOnce(&mut Storage) -> R) -> R {
-    f(&mut Storage)
+    f(&mut Storage::default())
 }
 
 /// `storage.get`; null is `none`.
@@ -259,7 +261,7 @@ fn with_storage<R>(f: impl FnOnce(&mut Storage) -> R) -> R {
 pub unsafe extern "C" fn mos_storage_get(key: TextRef) -> TextRef {
     // SAFETY: the caller promises it.
     let key = unsafe { borrow(key) };
-    with_storage(|storage| storage.get(key).map_or(std::ptr::null_mut(), |text| give_new(&text)))
+    with_storage(|storage| storage.get(key).map_or(std::ptr::null_mut(), give_new))
 }
 
 /// `storage.set`
@@ -342,7 +344,10 @@ mod tests {
         for end in good.len()..all.len() {
             fs::write(&path, &all[..end]).unwrap();
             let mut storage = folder.load();
-            assert_eq!((storage.get("kept"), storage.get("cut")), (Some("yes"), None));
+            assert_eq!(
+                (storage.get("kept"), storage.get("cut")),
+                (Some("yes"), None)
+            );
             storage.set("later", "1");
             assert_eq!(folder.load().get("later"), Some("1"), "{end}");
         }

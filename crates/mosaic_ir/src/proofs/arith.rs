@@ -19,7 +19,7 @@ impl State {
             BinaryOp::Sub => (self.difference(a, b), true),
             BinaryOp::Mul => (self.product(a, b), true),
             BinaryOp::Div | BinaryOp::Rem => {
-                let is_safe = self.lo(b) > 0 || self.hi(b) < 0;
+                let is_safe = self.lo(b) > 0 || self.hi(b) < 0 || self.is_not(b) == Some(0);
                 self.assume_ne(b, Lin::constant(0));
                 let value = if op == BinaryOp::Div {
                     self.quotient(a, b)

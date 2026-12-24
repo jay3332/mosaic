@@ -34,7 +34,7 @@ export const lazy = f => {
 /** An index that exists. */
 export const at = (list, i) => i >= 0 && i < list.length ? i : stop('list.index', `${i} is outside of a list with ${list.length} items`);
 export const item = (list, i) => list[at(list, i)];
-export const filled = (n, value) => n < 0 ? stop('list.index', 'a list with a negative number of items') : Array(n).fill(value);
+export const filled = (n, value) => Array(Math.max(n, 0)).fill(value);
 export const sliceList = (list, start, end) => list.slice(Math.max(start, 0), Math.max(end, 0));
 
 // These three change a list that is already owned.

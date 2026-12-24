@@ -1,0 +1,162 @@
+//! What the server knows, and two ways to ask it: over the network, and a made-up one.
+
+export struct Person {
+  id: string
+  name: string
+}
+
+export struct Room {
+  id: string
+  title: string
+  people: List<Person>
+  last: string = ""
+  unread: int = 0
+}
+
+export struct Message {
+  id: string
+  from: string
+  text: string
+  /// Milliseconds since 1970, as the server sends them.
+  sent: float
+  hearts: List<string> = []
+
+  computed at: Instant = Instant(sent)
+}
+
+/// Some messages, the oldest first.
+export struct MessagePage {
+  messages: List<Message>
+  /// Whether there are older ones.
+  more: bool
+}
+
+export enum ChatError {
+  case offline
+  case refused(string)
+
+  computed message: string = match self {
+    case offline => "You are offline. What you write is sent when you try again."
+    case refused(why) => why
+  }
+}
+
+/// Everything that needs the server. An implementation is chosen in the `app`.
+export service chats {
+  async func rooms() -> Result<List<Room>, ChatError>
+  /// Up to `count` messages that are older than the message `before`, or the newest ones.
+  async func messages(room: string, before: string?, count: int) -> Result<MessagePage, ChatError>
+  async func send(room: string, text: string) -> Result<Message, ChatError>
+  async func heart(room: string, message: string, on: bool) -> Result<void, ChatError>
+}
+
+export const me = "ana"
+
+export service HttpChats for chats {
+  consume http
+  property address: string
+
+  func problem(e: HttpError) -> ChatError = match e {
+    case offline | timeout => .offline
+    case _ => .refused(e.message)
+  }
+
+  async func rooms() -> Result<List<Room>, ChatError> {
+    let answer = (await http.get("$address/rooms")).map_error(problem)?
+    return json.decode<List<Room>>(answer.body).map_error(e => .refused(e.message))
+  }
+
+  async func messages(room: string, before: string?, count: int) -> Result<MessagePage, ChatError> {
+    let since = if let id = before { "&before=$id" } else { "" }
+    let answer = (await http.get("$address/rooms/$room/messages?count=$count$since")).map_error(problem)?
+    return json.decode<MessagePage>(answer.body).map_error(e => .refused(e.message))
+  }
+
+  async func send(room: string, text: string) -> Result<Message, ChatError> {
+    let body = json.encode(["text": text])
+    let answer = (await http.post("$address/rooms/$room/messages", body: body)).map_error(problem)?
+    return json.decode<Message>(answer.body).map_error(e => .refused(e.message))
+  }
+
+  async func heart(room: string, message: string, on: bool) -> Result<void, ChatError> {
+    let body = json.encode(["on": on])
+    (await http.post("$address/rooms/$room/messages/$message/heart", body: body)).map_error(problem)?
+    return .ok()
+  }
+}
+
+/// Makes up rooms with a long history, and takes a moment to answer, as a server does.
+export service DemoChats for chats {
+  consume clock
+  /// Fails to send, to see what happens then.
+  property offline: bool = false
+  state sent = 0
+
+  async func rooms() -> Result<List<Room>, ChatError> {
+    await clock.sleep(300ms)
+    return .ok(demo_rooms)
+  }
+
+  async func messages(room: string, before: string?, count: int) -> Result<MessagePage, ChatError> {
+    await clock.sleep(400ms)
+    let end = if let id = before { int.parse(id.trim_prefix("m")) ?? 0 } else { history }
+    let start = max(end - count, 0)
+    let now = clock.now().ms
+    let messages = (start..<end).map(i => demo_message(room, i, now))
+    return .ok(MessagePage(messages: messages, more: start > 0))
+  }
+
+  async func send(room: string, text: string) -> Result<Message, ChatError> {
+    await clock.sleep(250ms)
+    if offline { return .error(.offline) }
+    sent += 1
+    return .ok(Message(id: "s$sent", from: me, text: text, sent: clock.now().ms))
+  }
+
+  async func heart(room: string, message: string, on: bool) -> Result<void, ChatError> {
+    await clock.sleep(150ms)
+    return if offline { .error(.offline) } else { .ok() }
+  }
+}
+
+/// How many messages each room of the demo has.
+const history = 180
+
+const ana = Person("ana", "Ana de Vries")
+const ben = Person("ben", "Ben Okafor")
+const ines = Person("ines", "Inês Duarte")
+const kofi = Person("kofi", "Kofi Mensah")
+
+const demo_rooms = [
+  Room(
+    "garden",
+    title: "Roof garden",
+    people: [ana, ben, ines, kofi],
+    last: "The tomatoes are in!",
+    unread: 2,
+  ),
+  Room("ben", title: "Ben Okafor", people: [ana, ben], last: "See you at seven then"),
+  Room("trip", title: "Porto in May", people: [ana, ines, kofi], last: "I booked the train"),
+]
+
+const lines = [
+  "Who can water on Thursday?",
+  "Me! I'm there after five anyway.",
+  "The hose is leaking again, just so you know. I put a bucket under it, but somebody should look at the tap before the weekend.",
+  "On it",
+  "Do we still have string for the beans?",
+  "There is a roll in the blue box, behind the pots.",
+  "The tomatoes are in!",
+  "They look great",
+]
+
+func demo_message(room: string, i: int, now: float) -> Message {
+  let people = demo_rooms.find(r => r.id == room)?.people ?? [ana]
+  return Message(
+    id: "m$i",
+    from: people[(i * 7 / 3) % people.count].id,
+    text: lines[(i + room.count) % lines.count],
+    sent: now - float(history - i) * 2_700_000.0,
+    hearts: if i % 11 == 0 { ["kofi"] } else { [] },
+  )
+}

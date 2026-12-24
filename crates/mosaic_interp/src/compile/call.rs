@@ -69,7 +69,7 @@ impl<'p> Compiler<'p> {
     }
 
     /// Emits a call, and notes how many values it gets: all above the window.
-    fn emit_call(&mut self, op: Op) {
+    pub(super) fn emit_call(&mut self, op: Op) {
         self.arguments.push((self.here(), self.top.values));
         self.emit(op);
     }

@@ -1,0 +1,18 @@
+[package]
+name = "mosaic_lsp"
+description = "The language server of Mosaic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_base.workspace = true
+mosaic_check.workspace = true
+mosaic_ir.workspace = true
+mosaic_syntax.workspace = true
+mosaic_tools.workspace = true
+
+[lints]
+workspace = true

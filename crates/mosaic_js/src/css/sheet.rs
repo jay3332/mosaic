@@ -371,9 +371,14 @@ impl Entries {
 }
 
 /// Adds a part. What moves on its own gets one for people who want that, and one for those who don't.
-fn add_part(out: &mut Vec<Part>, selectors: Vec<Selector>, values: Vec<(String, String)>) {
+fn add_part(out: &mut Vec<Part>, selectors: Vec<Selector>, mut values: Vec<(String, String)>) {
+    let of = |wanted: &str| values.iter().find(|(name, _)| name == wanted).map(|(_, value)| value);
+    let is_for_all = of(LESS_MOTION).is_some() && of(LESS_MOTION) == of("animation");
+    if is_for_all {
+        values.retain(|(name, _)| name != LESS_MOTION);
+    }
     let (moving, quiet): (Vec<_>, Vec<_>) =
-        values.into_iter().partition(|(name, _)| name == "animation" || name == LESS_MOTION);
+        values.into_iter().partition(|(name, _)| name == "animation" && !is_for_all || name == LESS_MOTION);
     if !quiet.is_empty() {
         match out.last_mut() {
             // Several conditions of one kind of element in a row often say the same.
@@ -442,8 +447,9 @@ pub(crate) fn symbol_of(
     match hole {
         Hole::Token(id, reading) => {
             let texts = read.themes.modes.iter().map(|mode| {
-                let text = read.constant(read.themes.value(mode, id)?, &reading)?;
-                Some(with_unit(text, &reading.format))
+                let value = read.themes.value(mode, id);
+                let text = value.and_then(|value| read.constant(value, &reading));
+                text.map_or_else(|| reading.format.unset().into(), |text| with_unit(text, &reading.format))
             });
             Symbol::Token(texts.collect(), program.tokens[id].name.to_string())
         }

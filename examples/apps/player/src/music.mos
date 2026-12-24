@@ -1,0 +1,121 @@
+//! The records in the collection.
+
+export struct Track {
+  id: string
+  title: string
+  length: Duration
+  /// How loud each part is, from 0 to 1. The waveform is drawn from it.
+  levels: List<float>
+}
+
+/// How the cover of an album is drawn.
+export enum Pattern {
+  case rings
+  case stairs
+  case sun
+}
+
+export struct Album {
+  id: string
+  title: string
+  artist: string
+  year: int
+  hue: float
+  pattern: Pattern
+  tracks: List<Track>
+
+  computed length: Duration = tracks.map(t => t.length).fold(0s, (a, b) => a + b)
+}
+
+/// A track of an album, with what is needed to show it anywhere.
+export struct Song {
+  track: Track
+  album: Album
+}
+
+/// Levels that look like music: a slow swell with quick changes on top. The same `seed` always
+/// gives the same ones.
+func levels(seed: int) -> List<float> {
+  let start = float(seed)
+  return (0..<96).map(i => {
+    let x = float(i)
+    let swell = 0.55 + 0.35 * (x * 0.09 + start).sin()
+    let beat = 0.5 + 0.5 * (x * (1.3 + start * 0.01) + start * 2.0).sin()
+    let ends = min(1.0, min(x + 1.0, 96.0 - x) / 6.0)
+    return (swell * (0.45 + 0.55 * beat) * ends).clamp(0.04, 1.0)
+  })
+}
+
+func track(id: string, title: string, length: Duration, seed: int) -> Track =
+  Track(id: id, title: title, length: length, levels: levels(seed))
+
+export const albums = [
+  Album(
+    id: "low-tide",
+    title: "Low Tide",
+    artist: "Marit Solheim",
+    year: 2023,
+    hue: 210.0,
+    pattern: .rings,
+    tracks: [
+      track("lt1", "Harbor at Five", 3min + 42s, seed: 3),
+      track("lt2", "Salt on the Window", 4min + 8s, seed: 8),
+      track("lt3", "The Ferry Doesn't Wait", 2min + 57s, seed: 15),
+      track("lt4", "Low Tide", 6min + 21s, seed: 21),
+    ],
+  ),
+  Album(
+    id: "stairwell",
+    title: "Stairwell Recordings",
+    artist: "Tomás Rey Trio",
+    year: 2019,
+    hue: 60.0,
+    pattern: .stairs,
+    tracks: [
+      track("sr1", "Second Floor, Left", 5min + 2s, seed: 5),
+      track("sr2", "Neighbors", 3min + 33s, seed: 12),
+      track("sr3", "Somebody Practices Scales", 1min + 48s, seed: 18),
+      track("sr4", "Lights Out After Three Minutes", 3min, seed: 27),
+      track("sr5", "Rooftop", 7min + 14s, seed: 33),
+    ],
+  ),
+  Album(
+    id: "noon",
+    title: "Noon in the Square",
+    artist: "Orquesta del Reloj",
+    year: 1974,
+    hue: 25.0,
+    pattern: .sun,
+    tracks: [
+      track("no1", "Twelve Bells", 2min + 12s, seed: 2),
+      track("no2", "Noon in the Square", 4min + 44s, seed: 9),
+      track("no3", "Shade", 3min + 19s, seed: 24),
+    ],
+  ),
+]
+
+export func find_album(id: string) -> Album? = albums.find(a => a.id == id)
+
+/// Every track, or those whose title, artist or album has all the words.
+export func find_songs(query: string) -> List<Song> {
+  let all = albums.flat_map(a => a.tracks.map(t => Song(track: t, album: a)))
+  let words = query.lower().words()
+  return all.filter(s => {
+    let text = "${s.track.title} ${s.album.artist} ${s.album.title}".lower()
+    return words.all(w => text.contains(w))
+  })
+}
+
+test "an album is as long as its tracks" { expect find_album("noon")?.length.clock_text() == "10:15" }
+
+test "levels stay between silence and full" {
+  for album in albums {
+    for t in album.tracks { expect t.levels.all(l => l > 0.0 && l <= 1.0) }
+  }
+}
+
+test "finds songs by any words" {
+  expect find_songs("").count == 12
+  expect find_songs("rey rooftop").map(s => s.track.id) == ["sr5"]
+  expect find_songs("harbor rooftop").is_empty
+}

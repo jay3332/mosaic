@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "color" "json" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
-    "canvas" "arrange" "service" "test" "extern"
+    "canvas" "arrange" "service" "outside" "test" "extern"
 }
 
 macro_rules! parts {
@@ -142,6 +142,14 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// Nothing but these parts.
+    pub fn with(parts: Parts) -> Self {
+        Self {
+            parts,
+            ..Self::default()
+        }
+    }
+
     /// The variable of something in the runtime.
     pub fn var(&mut self, vars: &mut Vars, name: &'static str) -> Var {
         *self

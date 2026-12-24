@@ -35,8 +35,15 @@ pub(super) enum Change {
 
 /// The name for a string among views, which has none in paths.
 pub(super) fn name_of_string(at: Span) -> String {
-    format!("a string at {at:?}")
+    format!("{STRING}{at:?}")
 }
+
+/// Whether this name is from [`name_of_string`].
+pub(super) fn is_string(view: &str) -> bool {
+    view.starts_with(STRING)
+}
+
+const STRING: &str = "a string at ";
 
 /// Changes a view of a component, which is named as in paths of examples: `Text#2`. False if there is nothing like that.
 pub(super) fn apply(program: &mut Program, comp: CompId, view: &str, change: &Change) -> bool {
@@ -76,7 +83,7 @@ impl VisitorMut for Changer<'_> {
     fn view(&mut self, block: BlockId, view: &mut View) {
         if let View::Slot { value, span } = view
             && let ExprKind::Convert(Conversion::TextView, text) = &value.expr.kind
-            && self.view == name_of_string(text.span)
+            && self.view == name_of_string(*span)
         {
             let text = Code {
                 expr: (**text).clone(),
@@ -110,10 +117,11 @@ impl VisitorMut for Changer<'_> {
     }
 
     fn node(&mut self, block: BlockId, node: &mut Node) {
+        let mut wraps = false;
         if self.is_it(node.kind.name()) {
             self.is_done = match self.change {
                 Change::Scroll(_) => {
-                    self.wraps = true;
+                    wraps = true;
                     true
                 }
                 Change::Flow => {
@@ -127,14 +135,17 @@ impl VisitorMut for Changer<'_> {
             };
         }
         write::walk_node(self, block, node);
+        // Not before, or a view inside of it would be taken for it.
+        self.wraps = wraps;
     }
 
     fn comp_use(&mut self, usage: &mut CompUse) {
+        let mut wraps = false;
         let name = self.names[usage.comp.index()];
         if self.is_it(name.as_str()) {
             self.is_done = match self.change {
                 Change::Scroll(_) => {
-                    self.wraps = true;
+                    wraps = true;
                     true
                 }
                 Change::Flow => false,
@@ -142,6 +153,7 @@ impl VisitorMut for Changer<'_> {
             };
         }
         write::walk_comp_use(self, usage);
+        self.wraps = wraps;
     }
 }
 

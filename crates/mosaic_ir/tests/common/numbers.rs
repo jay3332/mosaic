@@ -3,7 +3,10 @@
 
 use mosaic_ir::{builder::*, *};
 
+use self::acting::{Acting, acting};
 use super::generate::Rng;
+
+mod acting;
 
 type T = TypeTable;
 
@@ -66,6 +69,8 @@ struct Gen<'r, 'b> {
     /// Functions made so far, all from `(int, int, List<int>)` to `int`.
     funcs: &'r [FuncId],
     cells: &'r [(CellId, TyId, bool)],
+    /// What functions with cells can use besides.
+    acting: Option<&'r Acting>,
     vars: Vec<Var>,
     loops: u32,
     /// What may still be made.
@@ -114,6 +119,7 @@ pub fn numbers(seed: u64) -> Numbers {
     let items = cells[2].0;
     let size = b.code(|f| f.call(lib.count, vec![cell(items, ints)]));
     cells.push((b.cell(comp, "size", T::INT, CellKind::Computed(size)), T::INT, false));
+    let acting = acting(&mut b, &lib, &t, comp, &cells);
 
     let mut funcs: Vec<FuncId> = Vec::new();
     let mut starts = Vec::new();
@@ -140,6 +146,7 @@ pub fn numbers(seed: u64) -> Numbers {
                 t: &t,
                 funcs: &known,
                 cells: if uses_cells { &cells } else { &[] },
+                acting: uses_cells.then_some(&acting),
                 loops: 0,
                 budget: 60,
                 ret,
@@ -421,7 +428,8 @@ impl Gen<'_, '_> {
                     BinaryOp::Div,
                     BinaryOp::Rem,
                 ]);
-                binary(op, self.int(d), self.int(d))
+                let by = if self.rng.chance(50) { 0 } else { d };
+                binary(op, self.int(d), self.int(by))
             }
             8 => {
                 let op = *self.rng.pick(&[BinaryOp::Shl, BinaryOp::Shr]);
@@ -479,7 +487,7 @@ impl Gen<'_, '_> {
 
     fn cond(&mut self, depth: u32) -> Expr {
         let d = depth.saturating_sub(1);
-        match self.rng.below(12) {
+        match self.rng.below(13) {
             0..=3 => {
                 let ops = [
                     BinaryOp::Lt,
@@ -492,6 +500,12 @@ impl Gen<'_, '_> {
                 ];
                 let op = *self.rng.pick(&ops);
                 binary(op, self.int(d), self.int(0))
+            }
+            // Not this one number.
+            12 => {
+                let v = self.var_of(T::INT, false).expect("numbers are parameters");
+                let other = if self.rng.chance(70) { int(0) } else { self.small_int() };
+                binary(BinaryOp::Ne, self.f.get(v.id), other)
             }
             // Inside of a list.
             4..=6 => {
@@ -539,7 +553,7 @@ impl Gen<'_, '_> {
             out.push(self.make_var(value, false).1);
             return;
         }
-        match self.rng.below(24) {
+        match self.rng.below(27) {
             0 | 1 => {
                 let value = self.int(2);
                 let is_mutable = self.rng.chance(60);
@@ -627,6 +641,7 @@ impl Gen<'_, '_> {
                 out.push(stmt(StmtKind::Defer(steps(inner))));
             }
             22 => self.refined(depth, out),
+            23..=25 => self.act(out),
             _ => self.moves(depth, out),
         }
     }

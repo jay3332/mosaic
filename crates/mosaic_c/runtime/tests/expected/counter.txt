@@ -40,7 +40,7 @@ Column
       Icon data=icon(plus 24)
       Text text="More"
 > styles 
-Column width=100% height=100% gap=token 1 align=center justify=center
+Column width=1fr height=1fr gap=token 1 align=center justify=center
   Text font=token 13 text="1" live=polite
   Row gap=token 2
     Row height=token 0 pad_end=token 1 pad_start=token 1 gap=token 2 justify=center background=token 3 border_top_width=1 border_end_width=1 border_bottom_width=1 border_start_width=1 border_color=token 4 radius_top_start=token 5 radius_top_end=token 5 radius_bottom_end=token 5 radius_bottom_start=token 5 shadow=token 6 cursor=pointer color=token 7 font=token 8 animate=token 9 role=button [hovered: background=token 10] [pressed: background=token 11 shadow=shadow()] [disabled: shadow=shadow() opacity=0.5 cursor=not_allowed] | disabled=false on click

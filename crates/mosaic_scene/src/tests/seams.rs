@@ -304,12 +304,8 @@ fn drawings_have_a_size_like_others() {
     world.set(node, 0, super::px(100.0));
     world.check();
     let told = |calls: Vec<Call>| {
-        let told = |call: &Call| {
-            matches!(
-                call,
-                Call::Resized(..) | Call::Event(_, EventId::Resize, _)
-            )
-        };
+        let told =
+            |call: &Call| matches!(call, Call::Resized(..) | Call::Event(_, EventId::Resize, _));
         calls.iter().filter(|call| told(call)).count()
     };
     assert_eq!(told(world.host.take()), 2);
@@ -376,10 +372,7 @@ fn a_view_becomes_a_component() {
     let node = world.add(node);
     world.check();
     let ix = world.scene.nodes.find(node).expect("there");
-    assert_eq!(
-        world.scene.value(ix, PropId::Background),
-        Value::Color(RED)
-    );
+    assert_eq!(world.scene.value(ix, PropId::Background), Value::Color(RED));
     world.scene.watch_size(node);
     world.check();
     let other = world.add(block(10.0, 10.0, BLUE));
@@ -496,10 +489,7 @@ fn letters_move_in_a_box_that_stays() {
 fn values_that_are_no_numbers_are_none() {
     let mut world = World::new(200.0, 100.0);
     let slider = block(50.0, 10.0, RED)
-        .p(
-            PropId::Role,
-            Value::Enum(mosaic_abi::Role::Slider as u8),
-        )
+        .p(PropId::Role, Value::Enum(mosaic_abi::Role::Slider as u8))
         .f(PropId::ValueMax, f32::NAN)
         .f(PropId::ValueNow, 5.0);
     world.add(slider);
@@ -667,7 +657,10 @@ fn the_view_goes_in_the_middle_of_input() {
             world.check();
             let gone = [inner, outer][how.min(1)];
             let went = !world.scene.is_alive(gone);
-            assert!(how > 1 || went || world.scene.is_at_rest(), "{when:?} {how}");
+            assert!(
+                how > 1 || went || world.scene.is_at_rest(),
+                "{when:?} {how}"
+            );
         }
     }
 }
@@ -758,7 +751,9 @@ fn letters_that_are_higher_than_their_lines() {
 #[test]
 fn what_is_selected_has_the_color_of_a_new_theme() {
     let mut world = World::new(200.0, 100.0);
-    world.scene.set_theme(vec![Value::Color(0x0000_ffff)], false);
+    world
+        .scene
+        .set_theme(vec![Value::Color(0x0000_ffff)], false);
     let words = text("some words").p(PropId::Selectable, Value::Bool(true));
     let node = world.add(column().token(PropId::FocusRing, 0).with([words]));
     world.check();

@@ -1,0 +1,98 @@
+//! A note as it is read: blocks one below the other, with what was searched for marked.
+
+import markup.{blocks, pieces, toggled}
+
+/// What was typed into the search. Words that fit are marked wherever text is shown.
+export context searched: string = ""
+
+export component Reader {
+  property text: string
+  event change(text: string)
+
+  Column(gap: space.md, max_width: 640px, width: .fill) {
+    for (i, block) in blocks(text).enumerated() key i {
+      match block {
+        case heading(level, words) => Words(
+          words,
+          role: .heading,
+          level: level,
+          font: if level == 1 { font.title } else if level == 2 { font.heading } else { font.body.semibold },
+          pad_top: if level == 1 { 0px } else { space.md },
+        )
+        case paragraph(words) => Words(words)
+        case bullet(words) => Row(gap: space.sm, align: .start) {
+          Text("•", color: color.text_muted, hidden: true)
+          Words(words, fill: true)
+        }
+        case task(words, done, line) =>
+          Checkbox(label: words, value: done, on change(_) => change(toggled(text, line)))
+        case quote(words) => Words(
+          words,
+          pad_start: space.lg,
+          border_start: Border(color.accent, 3px),
+          color: color.text_muted,
+          font: font.body.slanted,
+        )
+        case code(lines) => Code(lines, block: true)
+        case rule => Divider()
+      }
+    }
+  }
+}
+
+/// A line of text with its looks, and marks on what was searched for.
+export component Words {
+  property text: string
+  property whole: Font = font.body
+  consume searched
+
+  Text {
+    for piece in pieces(text) {
+      for (part, hit) in split(piece.text, searched) {
+        Span(
+          part,
+          font: match piece.look {
+            case plain | link(_) => if hit { whole.bold } else { whole }
+            case strong => whole.bold
+            case slanted => whole.slanted
+            case code => font.code
+          },
+          color: if hit || piece.look is .link { color.text_accent } else { color.text },
+          underline: hit || piece.look is .link,
+          href: if let .link(to) = piece.look { to } else { "" },
+        )
+      }
+    }
+  }
+}
+
+/// Parts of a text, and whether each is one of the words that were searched for.
+export func split(text: string, query: string) -> List<(string, bool)> {
+  let words = query.lower().words()
+  if words.is_empty { return [(text, false)] }
+  let low = text.lower()
+  var out: List<(string, bool)> = []
+  var at = 0
+  while at < text.count {
+    let from = at
+    let next = words.compact_map(w => low.index_of(w, from: from).map(i => (i, w.count))).min_by(m => m.0)
+    let (start, length) = next else { break }
+    if start > at { out.push((text.slice(at, start), false)) }
+    out.push((text.slice(start, start + length), true))
+    at = start + length
+  }
+  if at < text.count { out.push((text.slice(at), false)) }
+  return out
+}
+
+test "marks what was searched for" {
+  expect split("Rye bread", "") == [("Rye bread", false)]
+  expect split("Rye bread, more bread", "BREAD")
+    == [("Rye ", false), ("bread", true), (", more ", false), ("bread", true)]
+}
+
+test "a task in the reader changes the note" {
+  let view = render Reader(text: "- [ ] Salt")
+  view.find(.checkbox, "Salt").click()
+  expect view.events == [.change("- [x] Salt")]
+}

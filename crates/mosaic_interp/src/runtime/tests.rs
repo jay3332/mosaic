@@ -10,7 +10,6 @@ use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
 use crate::instance::{ContextCell, Entry, How, Level, Provided, Scope, service_in};
-use crate::task::Task;
 use crate::value::Handle;
 use crate::{Code, Trap, Value};
 
@@ -32,7 +31,6 @@ impl Runtime {
     /// With the reason why the test failed.
     pub fn run_test(&mut self, test: usize) -> Result<(), Trap> {
         self.enter();
-        self.is_test = true;
         let program = self.program.clone();
         for (service, stand_in) in STAND_INS {
             let service = program
@@ -59,6 +57,7 @@ impl Runtime {
     }
 
     fn run_body(&mut self, func: FuncId) -> Result<(), Trap> {
+        self.is_body = self.program.funcs[func].is_async;
         let Some(task) = self.call_func(func, None, &mut [])? else {
             return Ok(());
         };
@@ -81,11 +80,6 @@ impl Runtime {
             }
         }
         self.stopped.clone().map_or(Ok(()), Err)
-    }
-
-    /// Whether a task belongs to the code of a test itself, which is outside of all turns.
-    pub(super) fn is_outside(&self, task: &Task) -> bool {
-        self.is_test && task.owner.is_none()
     }
 
     /// The code of a test is about to do something with the program, which first follows what that code has changed.

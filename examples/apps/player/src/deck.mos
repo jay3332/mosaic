@@ -1,0 +1,118 @@
+//! What is playing. Everything that shows or changes it goes through this service.
+
+import music.{Album, Song}
+
+/// What happens after the last track.
+export enum Loop {
+  case off
+  case all
+  case one
+
+  computed next: Loop = match self {
+    case off => .all
+    case all => .one
+    case one => .off
+  }
+
+  computed title: string = match self {
+    case off => "Don't repeat"
+    case all => "Repeat all"
+    case one => "Repeat this track"
+  }
+}
+
+export service deck {
+  consume clock
+  consume random
+  consume storage
+
+  state queue: List<Song> = []
+  state at = 0
+  state position: Duration = 0s
+  state playing = false
+  state loop: Loop = .off
+  state volume: float = float.parse(storage.get("volume") ?? "") ?? 70.0
+  state liked: Set<string> = Set.from((storage.get("liked") ?? "").words())
+
+  computed song: Song? = queue.get(at)
+  computed length: Duration = song?.track.length ?? 0s
+  computed progress: Ratio = if length > 0s { position / length * 1x } else { 0% }
+  computed has_next: bool = at + 1 < queue.count || loop != .off
+
+  /// Moves on with time for as long as something plays.
+  watch playing {
+    while playing {
+      let passed = await clock.frame()
+      advance(passed)
+    }
+  }
+
+  func advance(time: Duration) {
+    position += time
+    if position < length { return }
+    if loop == .one { position = 0s } else { next() }
+  }
+
+  func play(songs: List<Song>, from: int = 0) {
+    queue = songs
+    at = from
+    position = 0s
+    playing = !songs.is_empty
+  }
+
+  func play_shuffled(songs: List<Song>) {
+    var rest = songs
+    var mixed: List<Song> = []
+    while !rest.is_empty { mixed.push(rest.remove(at: random.int(0, rest.count - 1))) }
+    play(mixed)
+  }
+
+  func toggle() {
+    if song != none { playing = !playing }
+  }
+
+  func next() {
+    position = 0s
+    if at + 1 < queue.count {
+      at += 1
+    } else {
+      at = 0
+      playing = playing && loop == .all
+    }
+  }
+
+  /// Back to the start of the track, or to the one before when it has just begun.
+  func previous() {
+    if position < 3s && at > 0 { at -= 1 }
+    position = 0s
+  }
+
+  func seek(to: Ratio) { position = length * to }
+
+  func jump(index: int) {
+    at = index
+    position = 0s
+    playing = true
+  }
+
+  func drop(index: int) {
+    queue.remove(at: index)
+    if index < at { at -= 1 }
+    if index == at { position = 0s }
+    if queue.is_empty { playing = false }
+  }
+
+  func set_volume(to: float) {
+    volume = to.clamp(0.0, 100.0)
+    storage.set("volume", "$volume")
+  }
+
+  func set_loop(to: Loop) { loop = to }
+
+  func like(id: string) {
+    liked.toggle(id)
+    storage.set("liked", liked.to_list().join(" "))
+  }
+
+  func is_playing(album: Album) -> bool = playing && song?.album.id == album.id
+}

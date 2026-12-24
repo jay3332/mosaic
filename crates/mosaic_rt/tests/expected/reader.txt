@@ -1,0 +1,11 @@
+application counter
+  frame counter
+    label 0
+    button Less (disabled)
+    button More
+---
+application counter
+  frame counter
+    label 1
+    button Less
+    button More

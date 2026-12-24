@@ -1,0 +1,12 @@
+// Chapter 10, "Themes": for a theme `T`, `T.dark` is a theme that sets only `look.dark`.
+
+theme Ocean { look { hue = 200.0 } }
+
+component App {
+  Column(theme: Ocean.dark) { "a" }
+}
+
+func main() { print("ok") }
+
+// prints "ok"
+// ends

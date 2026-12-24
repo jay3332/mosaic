@@ -32,7 +32,7 @@ impl Random {
 }
 
 /// Floats at which something changes.
-const SPECIAL: [f64; 15] = [
+const SPECIAL: [f64; 16] = [
     0.0,
     1.0,
     -0.0,
@@ -48,6 +48,27 @@ const SPECIAL: [f64; 15] = [
     -2_147_483_649.0,
     f64::MAX,
     f64::MIN_POSITIVE,
+    f64::from_bits(1),
+];
+
+/// The same for `float32`.
+const SINGLES: [f32; 16] = [
+    0.0,
+    1.0,
+    -0.0,
+    -1.0,
+    f32::INFINITY,
+    f32::NEG_INFINITY,
+    f32::NAN,
+    0.5,
+    -0.5,
+    255.0,
+    16_777_216.0,
+    2_147_483_648.0,
+    -2_147_483_648.0,
+    f32::MAX,
+    f32::MIN_POSITIVE,
+    f32::from_bits(1),
 ];
 
 /// Every combination of the least, the greatest, zero and one of each integer, and then others, up to `most`. All of them, if there aren't more.
@@ -100,10 +121,7 @@ fn corners(leaf: &Leaf) -> Vec<Scalar> {
             corners.dedup();
             corners
         }
-        None => {
-            let singles = SPECIAL.iter().map(|value| f64::from(*value as f32));
-            singles.map(Scalar::Real).collect()
-        }
+        None => SINGLES.map(|v| Scalar::Real(f64::from(v))).to_vec(),
     }
 }
 
@@ -115,6 +133,10 @@ impl Leaf {
         };
         let Some((least, most)) = values.bounds() else {
             return match random.below(4) {
+                0 if random.below(4) == 0 => {
+                    let at = random.below(SINGLES.len() as u64);
+                    Scalar::Real(f64::from(SINGLES[at as usize]))
+                }
                 0 => Scalar::Real(f64::from(any_float(random) as f32)),
                 1 => Scalar::Real(random.below(512) as f64 - 256.0),
                 _ => values.get(random.below(values.count())),

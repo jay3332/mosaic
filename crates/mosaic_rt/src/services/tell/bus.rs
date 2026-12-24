@@ -11,12 +11,8 @@ type Iter = [u64; 16];
 
 struct Bus {
     connection: Connection,
-    new_call: unsafe extern "C" fn(
-        *const c_char,
-        *const c_char,
-        *const c_char,
-        *const c_char,
-    ) -> Message,
+    new_call:
+        unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, *const c_char) -> Message,
     start: unsafe extern "C" fn(Message, *mut Iter),
     add: unsafe extern "C" fn(*mut Iter, c_int, *const c_void) -> u32,
     open: unsafe extern "C" fn(*mut Iter, c_int, *const c_char, *mut Iter) -> u32,

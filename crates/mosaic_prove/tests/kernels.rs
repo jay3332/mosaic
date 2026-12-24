@@ -199,11 +199,18 @@ fn lanes_get_the_expected_answers() {
     get_the_expected_answers(LANES);
     let project = project("");
     let is_lanes = |file: &FileId| project.sources().file(*file).path == "std/core/simd.mos";
-    let lanes = project.files().find(is_lanes).expect("the library has lanes");
+    let lanes = project
+        .files()
+        .find(is_lanes)
+        .expect("the library has lanes");
     let functions = project.sources().file(lanes).text.lines();
-    let functions = functions.filter_map(|line| line.split_once("func ")?.1.split(['(', '<']).next());
+    let functions =
+        functions.filter_map(|line| line.split_once("func ")?.1.split(['(', '<']).next());
     for function in functions {
-        assert!(LANES.contains(&format!(".{function}(")), "no kernel uses `{function}`");
+        assert!(
+            LANES.contains(&format!(".{function}(")),
+            "no kernel uses `{function}`"
+        );
     }
 }
 

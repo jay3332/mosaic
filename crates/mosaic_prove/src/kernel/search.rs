@@ -62,6 +62,10 @@ pub(crate) struct Search {
     learned_steps: u32,
     /// Contradictions so far.
     pub conflicts: u64,
+    /// Clauses looked at so far.
+    pub work: u64,
+    /// Every question is given up once this many clauses were looked at.
+    pub most_work: u64,
     most_learned: usize,
 }
 
@@ -78,6 +82,7 @@ impl Search {
         Self {
             bump: 1.0,
             most_learned: 4000,
+            most_work: u64::MAX,
             ..Self::default()
         }
     }
@@ -187,6 +192,7 @@ impl Search {
             let lit = self.trail[self.done];
             self.done += 1;
             let mut watches = std::mem::take(&mut self.watches[lit.index()]);
+            self.work += watches.len() as u64;
             let mut kept = 0;
             let mut at = 0;
             let mut broken = NONE;
@@ -447,7 +453,7 @@ impl Search {
                 until_restart = until_restart.saturating_sub(1);
                 continue;
             }
-            if self.conflicts >= end {
+            if self.conflicts >= end || self.work >= self.most_work {
                 return Outcome::Open;
             }
             if until_restart == 0 {

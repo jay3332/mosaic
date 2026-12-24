@@ -6,6 +6,7 @@ use std::fmt::Write;
 use crate::abi::c_text;
 
 /// The exit code of a program that had to stop: "internal software error" in `sysexits.h`.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) const STOPPED: i32 = 70;
 
 fn say(line: &str) {
@@ -45,11 +46,7 @@ pub unsafe extern "C" fn mos_stopped(
     // SAFETY: the caller promises it.
     let (code, message, file) = unsafe {
         let message = std::slice::from_raw_parts(message.cast::<u8>(), bytes);
-        (
-            c_text(code),
-            String::from_utf8_lossy(message),
-            c_text(file),
-        )
+        (c_text(code), String::from_utf8_lossy(message), c_text(file))
     };
     let mut text = format!("stopped: {code}: {message}{}", place(file, line));
     if turn > 0 {
@@ -143,7 +140,6 @@ pub(crate) fn stack_end() -> *const c_char {
         unsafe extern "C" {
             static __stack_low: c_char;
         }
-        // SAFETY: the linker defines it, and only its address is used.
-        unsafe { (&raw const __stack_low).wrapping_add(ROOM) }
+        (&raw const __stack_low).wrapping_add(ROOM)
     }
 }

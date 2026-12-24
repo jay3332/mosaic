@@ -155,6 +155,8 @@ pub enum Shown {
     Case(String, Vec<Shown>),
     /// A struct or tuple.
     Parts(Vec<Shown>),
+    /// A struct with its name and fields, in what services answer and what cells are.
+    Struct(String, Vec<Input>),
     /// A list.
     List(Vec<Shown>),
     /// A state of a component: the values of its cells.
@@ -364,7 +366,7 @@ impl Shown {
             Self::Case(name, parts) if parts.is_empty() => format!(".{name}").into(),
             Self::Case(name, parts) => obj! { name => all(parts) },
             Self::Parts(parts) | Self::List(parts) => all(parts),
-            Self::State(cells) => cells_json(cells),
+            Self::Struct(_, cells) | Self::State(cells) => cells_json(cells),
             Self::Turn(from, by, to) => {
                 obj! { "from" => cells_json(from), "by" => by.as_str(), "to" => cells_json(to) }
             }
@@ -407,6 +409,14 @@ impl fmt::Display for Shown {
             Self::Parts(parts) => {
                 f.write_char('(')?;
                 all(f, parts)?;
+                f.write_char(')')
+            }
+            Self::Struct(name, fields) => {
+                write!(f, "{name}(")?;
+                for (i, field) in fields.iter().enumerate() {
+                    let comma = if i > 0 { ", " } else { "" };
+                    write!(f, "{comma}{}: {}", field.path, field.value)?;
+                }
                 f.write_char(')')
             }
             Self::List(items) => {

@@ -45,17 +45,18 @@ impl Compiler {
         } else {
             flags = texts(&["-std=c11", "-ffp-contract=off", "-fno-math-errno", "-fno-trapping-math", "-Wall", "-Wextra"]);
             flags.push(format!("-I{include}"));
-            let level = match (options.develop, options.optimize) {
-                _ if options.sanitize => "-O1",
-                (true, _) => "-O0",
-                (_, Optimize::Balanced) => "-O2",
-                (_, Optimize::Speed) => "-O3",
-                (_, Optimize::Size) if self.kind == Kind::Gcc && self.gcc_version() < 12 => "-Os",
-                (_, Optimize::Size) => "-Oz",
-                (_, Optimize::Memory) => "-Os",
+            let level = match options.optimize {
+                _ if options.sanitize || options.develop => "-O0",
+                Optimize::Balanced => "-O2",
+                Optimize::Speed => "-O3",
+                Optimize::Size if self.kind == Kind::Gcc && self.gcc_version() < 12 => "-Os",
+                Optimize::Size => "-Oz",
+                Optimize::Memory => "-Os",
             };
             flags.push(level.into());
-            if options.develop || options.sanitize {
+            if options.sanitize {
+                flags.push("-g1".into());
+            } else if options.develop {
                 flags.push("-g".into());
             }
             if !options.develop {
@@ -86,8 +87,11 @@ impl Compiler {
 
     /// For the files of the core alone.
     pub(super) fn core_flags(&self, options: &Options) -> Vec<String> {
+        if options.sanitize {
+            return texts(&["-O1"]);
+        }
         // Nobody looks into it while writing a program, so it is always fast.
-        if options.develop && !options.sanitize { texts(if self.is_msvc() { &["/O2"] } else { &["-O2", "-g0"] }) } else { Vec::new() }
+        if options.develop { texts(if self.is_msvc() { &["/O2"] } else { &["-O2", "-g0"] }) } else { Vec::new() }
     }
 
     fn gcc_version(&self) -> u32 {

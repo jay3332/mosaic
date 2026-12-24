@@ -35,7 +35,9 @@ use super::run_loop::{Timer, Wake};
 use crate::app::App;
 use crate::event::{Appearance, Event, Key, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
-use crate::options::{Cursor, Dialog, Edge, Options, TextInput, WindowId, WindowOptions};
+use crate::options::{
+    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+};
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
 use window::Window;
@@ -554,6 +556,12 @@ impl Backend for Native {
     fn request_frame(&mut self, window: WindowId) {
         if let Some(w) = self.0.window(window) {
             w.request_frame();
+        }
+    }
+
+    fn set_presentation(&mut self, window: WindowId, presentation: Presentation) {
+        if let Some(w) = self.0.window(window) {
+            w.set_presentation(presentation);
         }
     }
 

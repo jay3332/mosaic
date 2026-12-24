@@ -20,7 +20,7 @@ const TEXTS: [PropId; 4] = [
 ];
 
 const HELP: &str = "\
-tree                    writes the views with their texts and places
+tree                    writes the views with their texts and places; tree seen only those in the window
 click WHERE             WHERE is #id, or a text, label or value, 2.TEXT for the second one that has it, or 40,260 in px
 press WHERE             only the first half of a click; release WHERE is the second
 hover WHERE
@@ -62,7 +62,10 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
     let rest = rest.trim();
     match what {
         "help" => print!("{HELP}"),
-        "tree" => at_work(0, |scene| print!("{}", tree(scene))),
+        "tree" => match rest {
+            "" | "seen" => at_work(0, |scene| print!("{}", tree(scene, rest == "seen"))),
+            _ => return Err("tree, or tree seen".to_owned()),
+        },
         "click" => {
             pointer(window, rest, PointerAction::Down)?;
             pointer(window, rest, PointerAction::Up)?;
@@ -88,7 +91,10 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
             }
         }
         "choose" => {
-            window.files = rest.split_whitespace().map(file).collect::<Result<_, _>>()?;
+            window.files = rest
+                .split_whitespace()
+                .map(file)
+                .collect::<Result<_, _>>()?;
         }
         "key" => key(window, rest)?,
         "wait" => window.wait(rest.parse().map_err(|_| "how long?")?),
@@ -122,7 +128,8 @@ fn unquoted(text: &str) -> &str {
 fn key(window: &mut Headless, name: &str) -> Result<(), String> {
     let mut modifiers = Modifiers::default();
     let mut rest = name;
-    while let Some((modifier, after)) = rest.split_once('+').filter(|(_, after)| !after.is_empty()) {
+    while let Some((modifier, after)) = rest.split_once('+').filter(|(_, after)| !after.is_empty())
+    {
         match modifier {
             "shift" => modifiers.shift = true,
             "control" => modifiers.control = true,
@@ -225,31 +232,36 @@ fn middle_of(place: &str) -> Result<Point, String> {
     };
     at_work(0, |scene| {
         let mut views = all(scene).into_iter().map(|(node, _)| node).filter(|node| {
-            let is_it = |prop| matches!(scene.prop(*node, prop), Value::Str(s) if s.as_str() == name);
+            let is_it =
+                |prop| matches!(scene.prop(*node, prop), Value::Str(s) if s.as_str() == name);
             props.iter().any(|prop| is_it(*prop))
         });
         let node = views.nth(usize::max(number, 1) - 1);
-        let rect = node.and_then(|node| scene.rect(node));
-        let (at, size) = rect.ok_or_else(|| format!("nothing has \"{name}\""))?;
-        // The middle of what the window shows of it.
-        let window = scene.window_size();
-        let middle = |from: f32, length: f32, window: f32| {
-            let (start, end) = (from.max(0.0), (from + length).min(window));
-            (start <= end).then_some((start + end) / 2.0)
-        };
-        let x = middle(at.x, size.width, window.width);
-        let y = middle(at.y, size.height, window.height);
-        match (x, y) {
-            (Some(x), Some(y)) => Ok(Point::new(x, y)),
-            _ => Err(format!("\"{name}\" isn't in the window: scroll first")),
-        }
+        let node = node.ok_or_else(|| format!("nothing has \"{name}\""))?;
+        middle_in_window(scene, node)
+            .ok_or_else(|| format!("\"{name}\" isn't in the window: scroll first"))
     })
 }
 
-fn tree(scene: &Scene) -> String {
+/// The middle of the part of a view that is inside the window.
+fn middle_in_window(scene: &Scene, node: NodeId) -> Option<Point> {
+    let (at, size) = scene.rect(node)?;
+    let window = scene.window_size();
+    let middle = |from: f32, length: f32, window: f32| {
+        let (start, end) = (from.max(0.0), (from + length).min(window));
+        (start <= end).then_some((start + end) / 2.0)
+    };
+    let x = middle(at.x, size.width, window.width)?;
+    Some(Point::new(x, middle(at.y, size.height, window.height)?))
+}
+
+fn tree(scene: &Scene, only_seen: bool) -> String {
     use std::fmt::Write;
     let mut out = String::new();
     for (node, depth) in all(scene) {
+        if only_seen && middle_in_window(scene, node).is_none() {
+            continue;
+        }
         let kind = scene.kind(node).unwrap_or(NodeKind::Box);
         let _ = write!(out, "{:1$}{2:?}", "", depth * 2, kind);
         for prop in [PropId::Id].into_iter().chain(TEXTS) {
@@ -260,7 +272,8 @@ fn tree(scene: &Scene) -> String {
             }
         }
         if let Some((at, size)) = scene.rect(node) {
-            let [x, y, w, h] = [at.x, at.y, size.width, size.height].map(|x| (x * 10.0).round() / 10.0);
+            let [x, y, w, h] =
+                [at.x, at.y, size.width, size.height].map(|x| (x * 10.0).round() / 10.0);
             let _ = write!(out, " at {x} {y} size {w} {h}");
         }
         if scene.focused() == Some(node) {

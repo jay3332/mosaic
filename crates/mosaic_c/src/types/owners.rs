@@ -69,7 +69,7 @@ impl Cx<'_> {
         let name = self.ty(needs, ty);
         Some(match &layout.repr {
             Repr::OptPointer(of) => {
-                needs.add(Item::Some(self.layouts.base(*of)));
+                needs.add(Item::Some(self.layouts.first(*of)));
                 format!("{name}_drop_some({place})")
             }
             Repr::OptBox(of) => {
@@ -91,7 +91,7 @@ impl Cx<'_> {
         let name = self.ty(needs, ty);
         match &layout.repr {
             Repr::OptPointer(of) => {
-                needs.add(Item::Some(self.layouts.base(*of)));
+                needs.add(Item::Some(self.layouts.first(*of)));
                 format!("{name}_keep_some({place})")
             }
             Repr::OptBox(of) => {
@@ -114,7 +114,7 @@ impl Cx<'_> {
         let to = address(place);
         match &layout.repr {
             Repr::OptPointer(of) => {
-                needs.add(Item::Some(self.layouts.base(*of)));
+                needs.add(Item::Some(self.layouts.first(*of)));
                 format!("{name}_set_some({to}, {value})")
             }
             Repr::OptBox(of) => {
@@ -129,7 +129,7 @@ impl Cx<'_> {
     /// The `mos_type` of a type, as `&…` needs it.
     pub fn kind(&self, needs: &mut Needs, ty: TyId) -> String {
         let layout = self.layouts.get(ty);
-        let base = self.layouts.base(ty);
+        let base = self.layouts.first(ty);
         match &layout.repr {
             Repr::Str => "mos_strings".into(),
             Repr::Unit | Repr::Nothing | Repr::Bool | Repr::OptBool => "mos_plain1".into(),
@@ -150,6 +150,8 @@ impl Cx<'_> {
         let name = &layout.name;
         match layout.repr {
             Repr::OptPointer(_) | Repr::OptBox(_) | Repr::OptView => format!("{name}_some_type"),
+            // `_type` is that of the entries.
+            Repr::Map(..) | Repr::Set(_) => format!("{name}_item_type"),
             _ => format!("{name}_type"),
         }
     }
@@ -165,7 +167,7 @@ impl Cx<'_> {
             _ if layout.is_pointer() && op == Op::Keep => "MOS_KEEP".into(),
             _ if layout.is_aggregate() && !matches!(layout.repr, Repr::View | Repr::OptView) => format!("{name}_{}", op.name()),
             _ => {
-                needs.add(Item::At(self.layouts.base(ty), op));
+                needs.add(Item::At(self.layouts.first(ty), op));
                 self.op_at_name(ty, op)
             }
         }
@@ -186,6 +188,7 @@ impl Cx<'_> {
             Repr::Case { .. } | Repr::OptCase { .. } => self.case_type_name(ty),
             Repr::OptBool => "bool",
             Repr::Unit | Repr::Nothing => "void",
+            _ if matches!(op, Op::Read | Op::ReadKey | Op::Write | Op::WriteKey | Op::Show | Op::Decode) => self.layouts.own_name(ty),
             _ => &layout.name,
         };
         let some = matches!(layout.repr, Repr::OptPointer(_) | Repr::OptBox(_) | Repr::OptCase { .. } | Repr::OptBool | Repr::OptView);

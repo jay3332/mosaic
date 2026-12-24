@@ -83,7 +83,7 @@ static const mos_prop Button_24_props[] = {
 static mos_style Button_24 = {Button_24_props, NULL, 3, 0, 1, 0};
 // examples/counter.mos:13 Column
 static const mos_prop Counter_13_props[] = {
-  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_PART, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_PART, 1), MOS_PROP_TOKEN(MOS_P_GAP, T_space_lg),
+  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_WEIGHT, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_WEIGHT, 1), MOS_PROP_TOKEN(MOS_P_GAP, T_space_lg),
   MOS_PROP_U32(MOS_P_ALIGN, MOS_ALIGN_CENTER), MOS_PROP_U32(MOS_P_JUSTIFY, MOS_JUSTIFY_CENTER),
 };
 static mos_style Counter_13 = {Counter_13_props, NULL, 5, 0, 0, 0};

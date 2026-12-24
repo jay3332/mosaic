@@ -16,7 +16,7 @@ func sieve(n: int) -> int {
     if is_prime[i] {
       count += 1
       var j = i * 2
-      while j <= n { is_prime[j] = false  j += i }
+      while j <= n { is_prime[j] = false; j += i }
     }
   }
   return count

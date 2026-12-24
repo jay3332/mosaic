@@ -45,7 +45,7 @@ export component Tabs<T: Equatable> {
   }
 }
 
-/// An entry of a `Sidebar`. Highlighted while the app is at `to` or below it.
+/// An entry of a `SidebarLayout`. Highlighted while the app is at `to` or below it.
 export component NavItem {
   property text: string
   property to: string

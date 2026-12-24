@@ -25,7 +25,9 @@ fn script(program: &Program, mains: &[FuncId], options: &Options) -> Text {
     let mut g = Gen::new(&facts, options);
     let runs = mains.iter().map(|id| {
         let main = g.func_var(*id);
-        let call = E::call(main.into(), vec![], Span::default());
+        // Those that use services want an owner, and others don't mind.
+        let top = g.of_runtime("top");
+        let call = E::call(main.into(), vec![top], Span::default());
         F::arrow(vec![], vec![S::expr(call)]).into()
     });
     let runs = runs.collect();

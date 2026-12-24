@@ -1,13 +1,12 @@
 use mosaic_base::{Span, Symbol};
 
 use super::make_small;
-use crate::js::Script;
-use crate::js::read;
-use crate::js::scope;
+use crate::js::names::Names;
+use crate::js::print::Printer;
 use crate::js::tree::Item;
-use crate::js::write::{Style, write};
+use crate::js::{Script, read, scope};
 
-/// The short form of `f`, whose text is given.
+/// The short form of a function whose text is given, with the names that it had.
 fn small(text: &str) -> String {
     let mut script = Script::default();
     let text = format!("export const f = {text};\n");
@@ -22,14 +21,10 @@ fn small(text: &str) -> String {
         pure: true,
     });
     make_small(&mut script);
-    let style = Style {
-        is_readable: false,
-        shortens_properties: false,
-        maps: false,
-    };
-    let code = write(&script, style).code;
-    let code = code.trim_end().strip_suffix(';').expect("one constant");
-    code.split_once('=').expect("a value").1.to_owned()
+    let names = Names::readable(&script);
+    let mut out = Printer::new(&names, false, false);
+    out.expr(&script.items[0].value, 0);
+    out.finish().0
 }
 
 #[track_caller]
@@ -61,6 +56,10 @@ fn values_move() {
             "(a,b)=>b.y&&a.x",
         ),
         (
+            "(a, b) => { const c = a._0; return g(b) + c }",
+            "(a,b)=>g(b)+a._0",
+        ),
+        (
             "(a, b) => { const c = a.x; return g(b) + c }",
             "(a,b)=>{let c=a.x;return g(b)+c}",
         ),
@@ -82,7 +81,7 @@ fn values_move() {
         ("a => { const b = a; return b + b }", "a=>a+a"),
         (
             "a => { let b = a; b = g(b); return b }",
-            "a=>{let b=a;return b=g(b),b}",
+            "a=>g(a)",
         ),
         ("a => { const b = g(a); const c = a.x; return 1 }", "a=>(g(a),1)"),
     ]);
@@ -99,10 +98,23 @@ fn statements_join() {
         ),
         (
             "a => { let b; if (a) b = 1; else b = 2; g(b, b) }",
-            "a=>{let b;b=a?1:2,g(b,b)}",
+            "a=>{let b=a?1:2;g(b,b)}",
         ),
         ("a => { if (a) { g(); return } h() }", "a=>{if(a){g();return}h()}"),
-        ("a => { a = a + 1; a -= 2; return a }", "a=>(++a,a-=2,a)"),
+        ("a => { a = a + 1; a -= 2; return a }", "a=>(++a,a-2)"),
+        (
+            "a => { let b; const c = g(a); if (c) b = c.x; else b = 2; b = b * b; return b }",
+            "a=>{let c=g(a),b=c?c.x:2;return b*b}",
+        ),
+        // Somebody looks at it later.
+        (
+            "a => { try { a = g(); return a } finally { h(a) } }",
+            "a=>{try{return a=g(),a}finally{h(a)}}",
+        ),
+        (
+            "a => { let b; h(() => b); b = g(a); return b }",
+            "a=>{let b;return h(()=>b),b=g(a),b}",
+        ),
         ("a => { { g() } return a; h() }", "a=>(g(),a)"),
         ("a => a > 1 ? true : false", "a=>a>1"),
         ("a => { let b = 0; for (const c of a) b += c; return b }", "a=>{let b=0;for(let c of a)b+=c;return b}"),

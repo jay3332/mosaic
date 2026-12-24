@@ -109,22 +109,49 @@ pub enum Outcome {
     TooLong,
 }
 
+/// What runs with locals of its own.
+#[derive(Clone, Copy, Debug)]
+pub enum Running<'p> {
+    Func(FuncId),
+    Code(Option<CompId>, &'p Code),
+}
+
 /// Is told what happens.
-pub trait Watcher {
+#[allow(unused_variables)]
+pub trait Watcher<'p> {
     /// An expression gave this.
-    fn value(&self, e: &Expr, value: &V);
+    fn value(&self, e: &Expr, value: &V) {}
     /// The operation of an expression stopped the program.
-    fn stop(&self, e: &Expr);
+    fn stop(&self, e: &Expr) {}
     /// An index in a place was used, and is in the list or not.
-    fn index(&self, e: &Expr, is_inside: bool);
+    fn index(&self, e: &Expr, is_inside: bool) {}
     /// A `place += e` stores this, or stopped the program.
-    fn update(&self, s: &Stmt, value: Option<&V>);
+    fn update(&self, s: &Stmt, value: Option<&V>) {}
+
+    /// A body begins, inside of the one that ran until now.
+    fn enter(&self, body: Running<'p>) {}
+    /// It ended, or the program was stopped in it.
+    fn leave(&self, is_stopped: bool) {}
+    /// An expression begins.
+    fn begin(&self, e: &Expr) {}
+    /// It ended, with this value unless it was left early.
+    fn end(&self, e: &Expr, value: Option<&V>, locals: &[Option<V>], cells: &[Option<V>]) {}
+    /// A statement begins.
+    fn begin_stmt(&self, s: &Stmt) {}
+    /// It ended.
+    fn end_stmt(&self, s: &Stmt) {}
+    /// Locals were set, to values from this expression.
+    fn set(&self, names: &[LocalId], from: Option<&Expr>) {}
+    /// A place is read as a part of `+=` or of a call that changes it.
+    fn read_place(&self, place: &Place) {}
+    /// A place got another value.
+    fn changed(&self, place: &Place) {}
 }
 
 /// Runs functions, with one instance of one component.
 pub struct Machine<'p> {
     program: &'p Program,
-    watcher: Option<&'p dyn Watcher>,
+    watcher: Option<&'p dyn Watcher<'p>>,
     /// Whether the watcher knows already what stopped the program.
     is_blamed: bool,
     comp: Option<CompId>,
@@ -154,7 +181,7 @@ impl<'p> Machine<'p> {
     }
 
     /// The same, with someone watching from the start.
-    pub fn watched(program: &'p Program, comp: CompId, watcher: &'p dyn Watcher) -> Self {
+    pub fn watched(program: &'p Program, comp: CompId, watcher: &'p dyn Watcher<'p>) -> Self {
         let new = Self::instance(program, Some(watcher), comp, vec![], 200_000);
         new.expect("states that don't stop")
     }
@@ -162,7 +189,7 @@ impl<'p> Machine<'p> {
     /// An instance of a component with these properties.
     fn instance(
         program: &'p Program,
-        watcher: Option<&'p dyn Watcher>,
+        watcher: Option<&'p dyn Watcher<'p>>,
         comp: CompId,
         props: Vec<(CellId, V)>,
         fuel: u32,
@@ -194,8 +221,30 @@ impl<'p> Machine<'p> {
         Ok(machine)
     }
 
-    fn code(&mut self, code: &Code) -> Result {
-        self.expr(&code.expr, &mut vec![None; code.locals.len()])
+    fn code(&mut self, code: &'p Code) -> Result {
+        self.code_of(self.comp, code)
+    }
+
+    fn code_of(&mut self, comp: Option<CompId>, code: &'p Code) -> Result {
+        if let Some(watcher) = self.watcher {
+            watcher.enter(Running::Code(comp, code));
+        }
+        let value = self.expr(&code.expr, &mut vec![None; code.locals.len()]);
+        if let Some(watcher) = self.watcher {
+            watcher.leave(value.is_err());
+        }
+        value
+    }
+
+    /// Tries a pattern on a value of `from`, and sets its names.
+    fn bind(&mut self, p: &Pattern, v: &V, locals: &mut Vec<Option<V>>, from: Option<&Expr>) -> bool {
+        let is_match = matches(p, v, locals, &mut self.cells);
+        if let Some(watcher) = self.watcher.filter(|_| is_match) {
+            let mut names = Vec::new();
+            each_name(p, &mut names);
+            watcher.set(&names, from);
+        }
+        is_match
     }
 
     /// Shows the views as text. `hovered` is the answer to every condition about interaction.
@@ -216,7 +265,7 @@ impl<'p> Machine<'p> {
         self.views(&decl.views, hovered, out)
     }
 
-    fn views(&mut self, views: &[View], hovered: bool, out: &mut String) -> Result<()> {
+    fn views(&mut self, views: &'p [View], hovered: bool, out: &mut String) -> Result<()> {
         for view in views {
             match view {
                 View::Node(node) => {
@@ -284,8 +333,8 @@ impl<'p> Machine<'p> {
 
     fn style(
         &mut self,
-        attrs: &[Attr],
-        rules: &[Rule],
+        attrs: &'p [Attr],
+        rules: &'p [Rule],
         hovered: bool,
         out: &mut std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
@@ -308,7 +357,7 @@ impl<'p> Machine<'p> {
         Ok(())
     }
 
-    fn holds(&mut self, cond: &StyleCond, hovered: bool) -> Result<bool> {
+    fn holds(&mut self, cond: &'p StyleCond, hovered: bool) -> Result<bool> {
         Ok(match cond {
             StyleCond::Interaction(_) => hovered,
             StyleCond::Code(code) => self.code(code)?.truth(),
@@ -363,7 +412,14 @@ impl<'p> Machine<'p> {
                     func.name
                 );
                 locals.resize(func.locals.len(), None);
-                let value = match self.expr(body, &mut locals) {
+                if let Some(watcher) = self.watcher {
+                    watcher.enter(Running::Func(id));
+                }
+                let result = self.expr(body, &mut locals);
+                if let Some(watcher) = self.watcher {
+                    watcher.leave(matches!(result, Err(Exit::Trap(_) | Exit::TooLong)));
+                }
+                let value = match result {
                     Err(Exit::Return(value)) => value,
                     other => other?,
                 };
@@ -553,8 +609,12 @@ impl<'p> Machine<'p> {
 
     pub fn expr(&mut self, e: &Expr, locals: &mut Vec<Option<V>>) -> Result {
         self.spend()?;
+        if let Some(watcher) = self.watcher {
+            watcher.begin(e);
+        }
         let result = self.evaluate(e, locals);
         if let Some(watcher) = self.watcher {
+            watcher.end(e, result.as_ref().ok(), locals, &self.cells);
             match &result {
                 Ok(value) => watcher.value(e, value),
                 Err(Exit::Trap(_)) if !std::mem::replace(&mut self.is_blamed, true) => {
@@ -578,13 +638,10 @@ impl<'p> Machine<'p> {
                     else {
                         panic!("cell {} has no value", comp.cells[*id].name)
                     };
-                    self.expr(&code.expr, &mut vec![None; code.locals.len()])?
+                    self.code(code)?
                 }
             },
-            ExprKind::Global(id) => {
-                let code = &self.program.globals[*id].value;
-                self.expr(&code.expr, &mut vec![None; code.locals.len()])?
-            }
+            ExprKind::Global(id) => self.code_of(None, &self.program.globals[*id].value)?,
             ExprKind::Unary(op, a) => match (op, self.expr(a, locals)?) {
                 (UnaryOp::Not, V::Bool(b)) => V::Bool(!b),
                 (UnaryOp::Neg, V::Float(f)) => V::Float(-f),
@@ -641,10 +698,16 @@ impl<'p> Machine<'p> {
             ExprKind::CallMut(f, _, place, args) => {
                 let path = self.path(place, locals)?;
                 let args = self.all(args, locals)?;
+                if let Some(watcher) = self.watcher {
+                    watcher.read_place(place);
+                }
                 let this = self.target(place, &path, locals, e.span)?.clone();
                 let all = std::iter::once(this).chain(args).collect();
                 let (value, this) = self.call_with_self(*f, Vec::new(), all, e.span)?;
                 *self.target(place, &path, locals, e.span)? = this.expect("a changed value");
+                if let Some(watcher) = self.watcher {
+                    watcher.changed(place);
+                }
                 value
             }
             ExprKind::CallValue(callee, args) => {
@@ -676,9 +739,10 @@ impl<'p> Machine<'p> {
                 }
             }
             ExprKind::Match(value, arms) => {
+                let from = &**value;
                 let value = self.expr(value, locals)?;
                 for arm in arms {
-                    if matches(&arm.pattern, &value, locals, &mut self.cells)
+                    if self.bind(&arm.pattern, &value, locals, Some(from))
                         && match &arm.guard {
                             Some(guard) => self.expr(guard, locals)?.truth(),
                             None => true,
@@ -700,8 +764,9 @@ impl<'p> Machine<'p> {
                 }
             }
             ExprKind::Is(value, pattern) => {
+                let from = &**value;
                 let value = self.expr(value, locals)?;
-                V::Bool(matches(pattern, &value, locals, &mut self.cells))
+                V::Bool(self.bind(pattern, &value, locals, Some(from)))
             }
             ExprKind::Try { value, wrap: None } => match self.expr(value, locals)? {
                 V::Some(value) => *value,
@@ -737,11 +802,27 @@ impl<'p> Machine<'p> {
 
     fn stmt(&mut self, s: &Stmt, locals: &mut Vec<Option<V>>) -> Result<()> {
         self.spend()?;
+        if let Some(watcher) = self.watcher {
+            watcher.begin_stmt(s);
+        }
+        let result = self.run_stmt(s, locals);
+        if let Some(watcher) = self.watcher {
+            watcher.end_stmt(s);
+        }
+        result
+    }
+
+    fn run_stmt(&mut self, s: &Stmt, locals: &mut Vec<Option<V>>) -> Result<()> {
         match &s.kind {
-            StmtKind::Let(id, e) => locals[id.index()] = Some(self.expr(e, locals)?),
+            StmtKind::Let(id, e) => {
+                locals[id.index()] = Some(self.expr(e, locals)?);
+                if let Some(watcher) = self.watcher {
+                    watcher.set(&[*id], Some(e));
+                }
+            }
             StmtKind::LetPattern(p, e, or_else) => {
                 let value = self.expr(e, locals)?;
-                if !matches(p, &value, locals, &mut self.cells) {
+                if !self.bind(p, &value, locals, Some(e)) {
                     self.expr(or_else.as_ref().expect("an else"), locals)?;
                     panic!("`else` must leave");
                 }
@@ -750,9 +831,15 @@ impl<'p> Machine<'p> {
                 let path = self.path(place, locals)?;
                 let value = self.expr(e, locals)?;
                 *self.target(place, &path, locals, s.span)? = value;
+                if let Some(watcher) = self.watcher {
+                    watcher.changed(place);
+                }
             }
             StmtKind::AssignOp(op, place, e) => {
                 let path = self.path(place, locals)?;
+                if let Some(watcher) = self.watcher {
+                    watcher.read_place(place);
+                }
                 let old = self.target(place, &path, locals, s.span)?.clone();
                 let right = self.expr(e, locals)?;
                 let new = self.binary(*op, place.ty, &old, &right, s.span);
@@ -762,6 +849,9 @@ impl<'p> Machine<'p> {
                 }
                 let new = new?;
                 *self.target(place, &path, locals, s.span)? = new;
+                if let Some(watcher) = self.watcher {
+                    watcher.changed(place);
+                }
             }
             StmtKind::Expr(e) => {
                 self.expr(e, locals)?;
@@ -787,6 +877,10 @@ impl<'p> Machine<'p> {
                 iter,
                 body,
             } => {
+                let from = match iter {
+                    Iter::Value(e) => Some(e),
+                    Iter::Range { .. } => None,
+                };
                 let items: Vec<V> = match iter {
                     Iter::Value(e) => match self.expr(e, locals)? {
                         V::List(items) => items,
@@ -806,7 +900,7 @@ impl<'p> Machine<'p> {
                     }
                 };
                 for item in items {
-                    assert!(matches(pattern, &item, locals, &mut self.cells));
+                    assert!(self.bind(pattern, &item, locals, from));
                     if self.round(body, locals)? {
                         break;
                     }
@@ -874,6 +968,17 @@ fn constant(c: &Const) -> V {
         Const::Str(s) => V::Str(s.to_string()),
         Const::Void => V::Void,
         other => panic!("{other:?} isn't tested"),
+    }
+}
+
+fn each_name(p: &Pattern, out: &mut Vec<LocalId>) {
+    match p {
+        Pattern::Bind(PatternVar::Local(id)) => out.push(*id),
+        Pattern::Some(p) => each_name(p, out),
+        Pattern::Variant(_, ps) | Pattern::Tuple(ps) => ps.iter().for_each(|p| each_name(p, out)),
+        // All of them have the same names.
+        Pattern::Or(ps) => ps.iter().take(1).for_each(|p| each_name(p, out)),
+        _ => {}
     }
 }
 
