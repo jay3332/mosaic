@@ -49,7 +49,6 @@ export async function spec({ root, typst = 'typst', base = '../', codeLink }) {
   const nodes = parse(html).find(n => is(n, 'html')).children.find(n => is(n, 'body')).children;
 
   walk(nodes, node => {
-    if (node.attrs.class === 'missing') warnings.push(`leads nowhere: ${text(node)}`);
     if (node.attrs.style !== undefined) removeStyle(node, warnings);
   });
   tidyBlocks(nodes);
@@ -63,6 +62,7 @@ export async function spec({ root, typst = 'typst', base = '../', codeLink }) {
   for (const chapter of chapters) {
     walk(chapter.nodes, node => {
       if (is(node, 'a')) node.attrs.href = link(node.attrs.href, chapter);
+      if (is(node, 'span', 'missing')) warnings.push(`A reference in ${chapter.slug} leads nowhere: ${text(node)}`);
     });
   }
   return { chapters: chapters.map(finish), warnings };

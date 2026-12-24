@@ -66,6 +66,10 @@ for (const file of pages) {
   }
 }
 
+for (const file of [...files].filter(f => f.endsWith('.css'))) {
+  for (const [, address] of read(file).matchAll(/url\(["']?([^)"']+)/g)) if (!files.has(join(dirname(file), address))) report(file, `${address} isn't there`);
+}
+
 for (const { file, href, loads } of links) {
   if (/^(https?:|data:|mailto:)/.test(href)) {
     if (loads) report(file, `${href} is loaded from another server`);

@@ -11,7 +11,7 @@ mosaic new snake
 cd snake
 ```
 
-It has a `mosaic.toml` with the name, and the program in `src/main.mos`. Beside that we put a second file, `src/game.mos`, for the rules. It knows where the snake lies and when a game is over. It never learns what a snake looks like, which key was pressed or how late it is. All of that belongs into `src/main.mos`.
+There is a `mosaic.toml` with the name, and a small program in `src/main.mos`. Beside that we put a second file, `src/game.mos`, for the rules. It knows where the snake lies and when a game is over. It never learns what a snake looks like, which key was pressed or how late it is. All of that belongs into `src/main.mos`.
 
 Why so strict? Rules that know nothing about a screen are short, and they can be tested without one. This is what a game is:
 
@@ -53,7 +53,7 @@ export struct Game {
 Now somebody should see it. Replace what is in `src/main.mos` with this:
 
 ```mosaic src/main.mos
-//! Snake, with the arrow keys or with swipes.
+//! What one sees of Snake, and how it is steered.
 
 import game.{Cell, Game, cells}
 
@@ -100,6 +100,7 @@ func describe(game: Game) -> string {
 Start it with `mosaic run`, and leave the window open while you go on. You see a field with a fine pattern, and in its lower part a short snake that looks at a red apple.
 
 - A `draw` paints itself ([Drawing](../../docs/guide/16-drawing.md)). `unit` is the side of one cell, so the field fits into any window.
+- The cells are numbered line by line. For the number `i`, `i % cells` is the column and `i / cells` the row.
 - The snake is a thick line with round ends from each cell to the next. `zip` makes the pairs: the list, side by side with the same list without its first cell. The light spot shows which end is the head.
 - All colors come from the theme. In the dark, the field is dark too.
 - Nobody can hear a drawing. So it has the role of a picture, and `describe` says in words what is important in it.
@@ -153,6 +154,7 @@ We could have taken a few `bool`s instead. But then a game could be lost and won
 ```
 
 - No cell has to move. A snake that crawls gets a new head in front and loses its last cell.
+- `is` asks for a case of an enum, and `|` means "or".
 - `mutating` stands before a function that changes its own struct. All others only read it.
 - We look for the snake in `rest`, without its last cell. That one is free at the end of the step, so the head may follow its own tail.
 
@@ -257,7 +259,7 @@ func free_cell(snake: List<Cell>, luck: float) -> Cell? {
 }
 ```
 
-Many games throw an apple anywhere, and throw again if it hits the snake. The longer the snake, the longer that takes. We list the free cells and take one of them. If there is none, `get` gives `none`, and the game is won.
+We could throw the apple anywhere, and again if it hits the snake. But the longer the snake, the longer that takes. So we list the free cells and take one of them. If there is none, `get` gives `none`, and the game is won.
 
 The rules don't roll the dice. They are told what was rolled. Chance is a [service](../../docs/guide/10-shared-state.md) in Mosaic, like everything that is different each time, and only `App` asks it: write `consume random` as its first line, and in the handler
 
@@ -265,7 +267,7 @@ The rules don't roll the dice. They are told what was rolled. Chance is a [servi
       game.step(luck: random.float())
 ```
 
-`random.float()` is a number from 0 up to 1, but never 1 itself. The next step shows what we gain by this.
+`random.float()` is a number from 0 up to 1, but never 1 itself. Push the snake to the apple: it grows, and the next apple lies somewhere else.
 
 While you are in `src/main.mos`, let the snake turn gray when it has lost. In `paint`:
 
@@ -278,7 +280,7 @@ While you are in `src/main.mos`, let the snake turn gray when it has lost. In `p
 
 ## Test the rules
 
-The rules are complete, except for two numbers that we need soon: the points and the pace. Then come tests, at the end of `src/game.mos`. They need no screen: they make a game, take steps and look at it. Here is the whole program so far:
+The rules lack only two numbers, which we need soon: the points and the pace. Below them come the first tests. They need no screen: they make a game, take steps and look at it. Here is the whole program so far:
 
 ```toml mosaic.toml
 name = "snake"
@@ -405,7 +407,7 @@ test "a patient player fills the field" {
 ```
 
 ```mosaic src/main.mos
-//! Snake, with the arrow keys or with swipes.
+//! What one sees of Snake, and how it is steered.
 
 import game.{Cell, Game, cells}
 
@@ -539,8 +541,8 @@ export component App {
 
 - **`watch is_running`** begins when `is_running` changes, and stops its last run when it changes again. So there are never two clocks at the same time ([Time and network](../../docs/guide/11-async.md)).
 - The loop asks for `game.pace` anew each time. When the snake has eaten, the next pause is shorter. There is nothing else to do for that.
-- A key only asks for a turn now, and `tick` takes the step.
-- `focus.to("field")` gives the keyboard to the view with this `id`. Otherwise it would stay with the button that has been pressed, and that is gone.
+- A key now only asks for a turn, and `tick` takes the step.
+- `focus.to("field")` gives the keyboard to the view with this `id`. The button that had it is gone by then, and without this line nobody would hear the keys.
 
 In front of the field stands a `Notice` as long as the snake rests. Put it below `way`, and add `Stage` to the names in the `import`:
 
@@ -574,7 +576,7 @@ component Notice {
 }
 ```
 
-`match` wants an answer for each stage. If you add a fifth one, `mosaic check` leads you to every place that has to know about it. The button gets the keyboard as soon as it appears, so Enter starts the game, and the arrow keys steer it. `live: .polite` has the note read aloud.
+`match` wants an answer for each stage. If you add a fifth one, `mosaic check` leads you to every place that has to know about it. The button gets the keyboard as soon as it appears, so Enter starts the game, and the arrow keys steer it. `live: .polite` has the note read aloud. It promises swipes already, and they come in the step after the next.
 
 You have a game now. Play it for a while, and notice what is missing.
 
@@ -613,7 +615,7 @@ Both numbers stand above the field. The outer `Box` becomes a `Column` with a ro
   }
 ```
 
-`side` leaves 56 pixels for the row, and 16 below the field. The numbers need the same look twice, so they get a function below `App`:
+`fill: true` takes what the row leaves ([Layout](../../docs/guide/07-layout.md#sizes)), and `side` keeps 16 pixels free below the field. The numbers need the same look twice, so they get a function below `App`:
 
 ```mos
 func figure(name: string, value: int) -> View = Row(gap: space.xs, align: .baseline, live: .polite) {
@@ -622,12 +624,14 @@ func figure(name: string, value: int) -> View = Row(gap: space.xs, align: .basel
 }
 ```
 
+Eat an apple, close the window and start again: the best score is still there.
+
 ## Follow a finger, and wait for the player
 
 A phone has no arrow keys, and a phone rings. Both are a matter of a few arguments of the box with the `id`:
 
 ```mos
-        focus_ring: .clear,
+        focus_ring: .clear, // A snake that moves says it better.
         on blur => is_running = false,
         on drag(d) {
           if d.start.distance(d.position) > 24px { game.turn(Direction.between(d.start, d.position)) }
@@ -636,9 +640,9 @@ A phone has no arrow keys, and a phone rings. Both are a matter of a few argumen
 
 `drag` comes again and again while a finger moves. After 24 pixels we know what it means, and `Direction.between` says which of the four ways is nearest. The rules ignore a turn that they have already, so one swipe is one turn. The box reaches down to the lower edge of the window. So a thumb can steer below the field, where it hides nothing.
 
-`blur` happens when the keyboard goes elsewhere, with Tab or a click. The snake moves only while the box has the keyboard. That says it better than the ring around the box, and so this one time the ring may go.
+`blur` happens when the keyboard goes elsewhere, with Tab or a click. So the snake moves only while the box has the keyboard. This says more than the ring that is usually around it, and this one time the ring may go.
 
-People leave in another way too: they go to another tab, or close their laptop. A browser lets a hidden page wake up only about once a second, and a sleeping computer doesn't wake it at all. Then a pause takes much longer than we have asked for, and the clock knows it:
+People leave in another way too: they go to another tab, or close their laptop. A browser lets a hidden page wake up only about once a second, and a sleeping computer doesn't wake it at all. Then a pause takes much longer than we have asked for, and the clock knows it. (A window that stands beside another one plays on, because its player still sees it.)
 
 ```mos
   watch is_running {
@@ -669,7 +673,7 @@ At the end come two tests that use the program like a person does. Here is all o
 
 ```toml mosaic.toml
 name = "snake"
-version = "1.0.0"
+version = "0.1.0"
 ```
 
 ```mosaic src/game.mos
@@ -792,7 +796,7 @@ test "a patient player fills the field" {
 ```
 
 ```mosaic src/main.mos
-//! Snake, with the arrow keys or with swipes.
+//! What one sees of Snake, and how it is steered.
 
 import game.{Cell, Game, Stage, cells}
 
@@ -859,7 +863,7 @@ export component App {
         height: .fill,
         align: .top,
         focusable: true,
-        focus_ring: .clear,
+        focus_ring: .clear, // A snake that moves says it better.
         on blur => is_running = false,
         on key(k) {
           let to = way(k) else { return false }

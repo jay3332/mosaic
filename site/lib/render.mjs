@@ -53,24 +53,33 @@ export function html(blocks, context) {
     const name = b.info ? `<figcaption>${escape(b.info)}</figcaption>` : '';
     return `<figure class=code>${name}<pre><code>${context.code(b.text, b.language)}</code></pre></figure>`;
   };
-  const tiles = [];
+  return tiles(blocks.map(b => ({ html: block(b), whole: b.type === 'html', alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
+}
+
+/** Puts pieces of HTML into tiles: those that are `alone` get one each, and the text between them shares one, up to the next heading. */
+export function tiles(pieces) {
+  const all = [];
   let open;
-  for (const b of blocks) {
-    const inside = block(b);
-    if (!inside) continue;
-    if (OWN_TILE.has(b.type)) {
+  for (const { html, alone, first, whole } of pieces) {
+    if (!html) continue;
+    if (whole) {
       open = undefined;
-      tiles.push([inside.replace(/^<(\w+) class=(\w+)/, '<$1 class="t $2"')]);
+      all.push([html]);
       continue;
     }
-    if (!open || (b.type === 'heading' && b.level === 2)) tiles.push((open = ['<div class="t c">']));
-    open.push(inside);
+    if (alone) {
+      open = undefined;
+      all.push([html.replace(/^<(\w+)(?: class=(?:"([^"]*)"|(\w+)))?/, (_, tag, many, one) => `<${tag} class="t${many || one ? ` ${many ?? one}` : ''}"`)]);
+      continue;
+    }
+    if (!open || first) all.push((open = ['<div class="t c">']));
+    open.push(html);
   }
-  return tiles.map(tile => tile.join('\n') + (tile.length > 1 ? '\n</div>' : '')).join('\n');
+  return all.map(tile => tile.join('\n') + (tile.length > 1 ? '\n</div>' : '')).join('\n');
 }
 
 /** What doesn't stand among the text. */
-const OWN_TILE = new Set(['code', 'table', 'members', 'quote', 'html']);
+const OWN_TILE = new Set(['code', 'table', 'members', 'quote']);
 
 /** The same blocks as Markdown, for programs that read. `link(href)` gives the address of a link. */
 export function markdown(blocks, context) {

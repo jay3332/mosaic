@@ -7,7 +7,7 @@ export component InviteRow {
   Row(pad: space.lg, gap: space.md) {
     Avatar(name: person.name, diameter: 40px)
     Text(person.name, fill: true, min_width: 48px, overflow: .ellipsis)
-    Button(on click => invite()) { "Invite" }
+    Button(use Primary, on click => invite()) { "Invite" }
   }
 
   spec {

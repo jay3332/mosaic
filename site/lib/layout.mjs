@@ -9,7 +9,7 @@ import { mark, piece } from './pieces.mjs';
 /** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. */
 const BAR = [['guide/', 'Guide'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['agents/', 'Agents']];
 
-export function layout({ site, root, address, repository, assets }) {
+export function layout({ site, root, command, address, repository, assets, highlight }) {
   const logo = mark();
   const words = source => inlines(source).map(i => (i.type === 'code' ? `<code>${escape(i.text)}</code>` : escape(plain([i])))).join('');
   const name = page => (page.code ? `<code>${escape(page.title)}</code>` : escape(page.title));
@@ -30,7 +30,7 @@ ${page.path === undefined ? `<base href="${address}">\n<meta name=robots content
 <link rel=icon href="${href('icon.svg')}" type=image/svg+xml>
 ${landing || page.path === undefined ? '' : `<link rel=alternate type=text/markdown href="${href(`${page.path.replace(/\/$/, '')}.md`)}">\n`}${fonts.map(f => `<link rel=preload href="${href(f)}" as=font type=font/woff2 crossorigin>`).join('\n')}
 <script>try{document.documentElement.dataset.theme=localStorage.theme||''}catch{}</script>
-${landing ? `<style>${assets['style.css'].data}${assets['landing.css'].data}</style>` : `<link rel=stylesheet href="${href(assets['style.css'].address)}">`}
+${landing ? `<style>${assets['style.css'].data}${assets['landing.css'].data}</style>` : `<link rel=stylesheet href="${href(assets['style.css'].address)}">`}${page.path?.startsWith('spec/') ? `\n<link rel=stylesheet href="${href(assets['spec.css'].address)}">` : ''}
 <script src="${href(assets['script.js'].address)}" data-root="${href('') || './'}" defer></script>
 <script type=speculationrules>{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
@@ -101,15 +101,15 @@ ${foot(page, href)}
   const anchor = title => title.toLowerCase().replace(/[^a-z]+/g, '-');
 
   const page = (page, content, { href }) => {
-    if (page.kind === 'landing') return frame(page, page.body({ href }), { href, title: page.title, landing: true });
+    if (page.kind === 'landing') return frame(page, page.body({ root, command, repository, highlight, href }), { href, title: page.title, landing: true });
     const first = page.section?.groups[0].pages[0] === page;
-    const kicker = page.kindName ?? (page.number && page.path.startsWith('guide/') ? `Chapter ${page.number}` : page.kind === 'program' ? count(page) : (page.kind ?? page.severity ?? (first ? '' : (page.section?.groups.find(g => g.pages.includes(page))?.title ?? ''))));
+    const word = page.kindName ?? (page.number && page.path.startsWith('guide/') ? `Chapter ${page.number}` : page.kind === 'program' ? count(page) : (page.kind ?? page.severity ?? (first ? '' : (page.section?.groups.find(g => g.pages.includes(page))?.title ?? ''))));
     const long = page.title.length > 22;
     const main = `<div class="f book">
 ${side(page, href)}
 ${page.section ? `<button class="t menu" type=button popovertarget=the-pages>${escape(page.section.title)} <span>All pages</span></button>` : ''}
 <main class="page${page.kind === 'program' ? ' program' : page.section ? '' : ' wide'}" id=the-text>
-<div class="t title">${kicker ? `<p class=kicker>${escape(kicker)}</p>` : ''}<h1${page.anchor ? ` id="${page.anchor}"` : ''}${long ? ' class=long' : ''}>${name(page)}</h1></div>
+<div class="t title">${word ? `<p class=kicker>${escape(word[0].toUpperCase() + word.slice(1))}</p>` : ''}<h1${page.anchor ? ` id="${page.anchor}"` : ''}${long ? ' class=long' : ''}>${name(page)}</h1></div>
 ${piece(numberOf(page))}
 <article class=text>
 ${page.lead ? `<div class="t c"><p class=lead>${words(page.lead)}</p></div>` : ''}${content}

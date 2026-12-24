@@ -92,7 +92,7 @@ Object.assign(languages, {
 /** The few classes that the style sheet knows. What isn't here has the color of the text. */
 const classes = {
   comment: 'r', 'doc-comment': 'r', 'triple-quoted-string': 's', interpolation: '', keyword: 'k', self: 'k', boolean: 'k', constant: 'k', string: 's', char: 's', escape: 's', number: 'n', color: 'n',
-  'enum-case': 'e', argument: 'a', declaration: 'd', 'function-declaration': 'd', 'class-name': 'h', function: 'f',
+  'enum-case': 'e', argument: 'a', declaration: 'd', 'function-declaration': 'd', 'class-name': 'h', function: 'u',
 };
 
 /**

@@ -44,12 +44,6 @@ const note = make('p', { className: 'note', role: 'status' });
 const dialog = make('dialog', { className: 'search', ariaLabel: 'Search' }, input, found, note);
 document.body.append(dialog);
 tools.append(find, look);
-const menu = document.getElementById('the-pages');
-if (menu) {
-  const open = make('button', { type: 'button', className: 'menu', ariaLabel: 'Pages', title: 'Pages' }, icon('<path d="M4 7h16M4 12h16M4 17h10"/>'));
-  open.popoverTargetElement = menu;
-  tools.append(open);
-}
 
 async function openSearch() {
   if (dialog.open) return;
@@ -184,7 +178,7 @@ for (const figure of document.querySelectorAll('figure.code')) {
 
 // --- Which part of the page is being read
 
-const list = document.querySelector('.contents');
+const list = document.querySelector('.toc ul');
 if (list) {
   const links = new Map([...list.querySelectorAll('a')].map(a => [decodeURIComponent(a.hash.slice(1)), a]));
   const heads = [...links.keys()].map(id => document.getElementById(id));
