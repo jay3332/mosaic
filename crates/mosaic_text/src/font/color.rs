@@ -1,15 +1,20 @@
 //! Glyphs with their own colors: layered shapes (`COLR`) and pictures (`sbix`, `CBDT`).
 
-use super::{Font, OutlineSink, outline::Placed};
+use super::{Font, OutlineSink, emjc, outline::Placed};
 use read_fonts::{
-    model::glyph::{
-        GlyphSourceOrder,
-        bitmap::{Origin, Pixels},
-        color::{Brush, Color, CompositeMode, PaintSink},
-        outline::{DrawMemory, DrawOptions, OutlineGlyphs},
+    TableProvider,
+    model::{
+        self,
+        glyph::{
+            GlyphSourceOrder,
+            bitmap::{Origin, Pixels},
+            color::{Brush, Color, CompositeMode, PaintSink},
+            outline::{DrawMemory, DrawOptions, OutlineGlyphs},
+        },
     },
-    types::{BoundingBox, GlyphId, Matrix},
+    types::{BoundingBox, GlyphId, Matrix, Tag},
 };
+use std::borrow::Cow;
 
 /// Tables with color pictures. Black and white ones (`EBDT`) look worse than outlines at any size we draw.
 pub(super) const BITMAPS: GlyphSourceOrder = GlyphSourceOrder::COLOR_BITMAPS;
@@ -370,6 +375,27 @@ pub enum BitmapPixels<'a> {
         /// `width * height * 4` bytes.
         data: &'a [u8],
     },
+    /// The format that an iPhone has for emoji.
+    Emjc(&'a [u8]),
+}
+
+impl<'a> BitmapPixels<'a> {
+    /// Width, height, and rows of blue, green, red and alpha bytes, premultiplied. Nothing for a PNG file, and for a
+    /// damaged picture.
+    pub fn bgra(self) -> Option<(u32, u32, Cow<'a, [u8]>)> {
+        match self {
+            Self::Png(_) => None,
+            Self::Bgra {
+                width,
+                height,
+                data,
+            } => Some((width, height, data.into())),
+            Self::Emjc(data) => {
+                let (width, height) = emjc::size(data)?;
+                Some((width, height, emjc::decode(data)?.into()))
+            }
+        }
+    }
 }
 
 /// A glyph that is a picture, and the rectangle to scale it to, in px from the glyph's origin with y going down.
@@ -385,6 +411,74 @@ pub struct GlyphBitmap<'a> {
     pub width: f32,
     /// Height to draw at.
     pub height: f32,
+    /// Left and right have to be exchanged, as for a person who walks the other way.
+    pub mirrored: bool,
+}
+
+/// A picture that only Apple's fonts have.
+pub(super) struct ApplePicture<'a> {
+    pixels: BitmapPixels<'a>,
+    /// Width and height in pixels, and how many pixels an em has.
+    size: [f32; 2],
+    per_em: f32,
+    /// Lower left corner, in pixels.
+    at: [f32; 2],
+    mirrored: bool,
+}
+
+/// Looks for a picture of Apple's: another one in a mirror, or in the format of an iPhone. Of all sizes it is the
+/// smallest one that is large enough for `size`, and the largest one for 0 or if none is.
+pub(super) fn apple_picture(
+    font: &model::Font,
+    glyph: GlyphId,
+    size: f32,
+) -> Option<ApplePicture<'_>> {
+    let size = if size > 0.0 { size } else { f32::INFINITY };
+    let table = font.tables().sbix().ok()?;
+    let mut best: Option<ApplePicture> = None;
+    for strike in table.strikes().iter().flatten() {
+        let per_em = f32::from(strike.ppem());
+        if per_em == 0.0
+            || best.as_ref().is_some_and(|best| {
+                let (new, old) = (per_em, best.per_em);
+                !(size <= new && new < old || size > old && new > old)
+            })
+        {
+            continue;
+        }
+        let mut entry = strike.glyph_data(glyph).ok()?;
+        let mut mirrored = false;
+        // One that refers to another one, which has the pixels.
+        if let Some(e) = &entry
+            && [b"flip", b"dupe"].contains(&&e.graphic_type().to_be_bytes())
+        {
+            mirrored = e.graphic_type() == Tag::new(b"flip");
+            let other = u16::from_be_bytes(*e.data().first_chunk()?);
+            entry = strike.glyph_data(other.into()).ok()?;
+        }
+        let Some(entry) = entry else { continue };
+        let data = entry.data();
+        let (pixels, (width, height)) = match &entry.graphic_type().to_be_bytes() {
+            b"emjc" => (BitmapPixels::Emjc(data), emjc::size(data)?),
+            b"png " => {
+                // The first part of the file has the size.
+                let side = |at: usize| Some(u32::from_be_bytes(*data.get(at..)?.first_chunk()?));
+                (BitmapPixels::Png(data), (side(16)?, side(20)?))
+            }
+            _ => continue,
+        };
+        best = Some(ApplePicture {
+            pixels,
+            size: [width as f32, height as f32],
+            per_em,
+            at: [
+                f32::from(entry.origin_offset_x()),
+                f32::from(entry.origin_offset_y()),
+            ],
+            mirrored,
+        });
+    }
+    best
 }
 
 impl Font {
@@ -422,9 +516,27 @@ impl Font {
     /// The picture for a glyph, from the strike closest to `size` device pixels, placed for text of that size.
     pub fn bitmap(&self, glyph: u32, size: f32) -> Option<GlyphBitmap<'_>> {
         let model = self.model().filter(|_| self.has_bitmaps)?;
+        let (size, right, down) = match self.picture(size) {
+            Some(p) => (p.size, p.right, p.down),
+            None => (size, 0.0, 0.0),
+        };
+        let glyph = GlyphId::new(glyph);
         let bitmap = model
             .bitmap_strikes_with(BITMAPS)
-            .select_bitmap(GlyphId::new(glyph), Some(size))?;
+            .select_bitmap(glyph, Some(size));
+        let Some(bitmap) = bitmap else {
+            let picture = apple_picture(model, glyph, size).filter(|_| self.has_pictures)?;
+            let scale = size / picture.per_em;
+            let [width, height] = picture.size.map(|v| v * scale);
+            return Some(GlyphBitmap {
+                pixels: picture.pixels,
+                x: picture.at[0] * scale + right,
+                y: down - picture.at[1] * scale - height,
+                width,
+                height,
+                mirrored: picture.mirrored,
+            });
+        };
         let pixels = match bitmap.pixels() {
             Pixels::Png(data) => BitmapPixels::Png(data),
             Pixels::Bgra(b) => BitmapPixels::Bgra {
@@ -450,10 +562,11 @@ impl Font {
             };
         Some(GlyphBitmap {
             pixels,
-            x: bitmap.x_bearing() as f32 * unit + bitmap.inner_x_bearing() as f32 * sx,
-            y: -top,
+            x: bitmap.x_bearing() as f32 * unit + bitmap.inner_x_bearing() as f32 * sx + right,
+            y: down - top,
             width,
             height,
+            mirrored: false,
         })
     }
 }
