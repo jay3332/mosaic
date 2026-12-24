@@ -13,6 +13,8 @@
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //!
+//! Android has no environment for programs. There they come from a property of the system: `adb shell setprop debug.mosaic.probe PROBE_TEXT=1;PROBE_FULL=1`.
+//!
 //! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
 //! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held.
 
@@ -28,6 +30,7 @@ struct Probe {
     end: Option<f64>,
     text: String,
     input: bool,
+    save: bool,
     #[cfg(feature = "accessibility")]
     checked: bool,
 }
@@ -43,12 +46,35 @@ struct Window {
     cursor: Cursor,
 }
 
+#[cfg(not(target_os = "android"))]
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+#[cfg(target_os = "android")]
+fn variable(name: &str) -> Option<String> {
+    use std::ffi::{CStr, c_char, c_int};
+    unsafe extern "C" {
+        fn __system_property_get(name: *const c_char, value: *mut c_char) -> c_int;
+    }
+    const MOST: usize = 92;
+    let mut value = [0; MOST];
+    // SAFETY: the name ends with zero, and there is room for the longest value, which does, too.
+    let value = unsafe {
+        __system_property_get(c"debug.mosaic.probe".as_ptr(), value.as_mut_ptr());
+        CStr::from_ptr(value.as_ptr())
+    };
+    let value = value.to_str().ok()?;
+    let mut pairs = value.split(';').filter_map(|pair| pair.split_once('='));
+    pairs.find(|p| p.0 == name).map(|p| p.1.to_owned())
+}
+
 fn flag(name: &str) -> bool {
-    std::env::var_os(name).is_some_and(|v| v != "0")
+    variable(name).is_some_and(|v| v != "0")
 }
 
 fn number(name: &str) -> Option<f64> {
-    std::env::var(name).ok()?.parse().ok()
+    variable(name)?.parse().ok()
 }
 
 macro_rules! log {
@@ -102,13 +128,13 @@ fn pack([r, g, b]: [u8; 3], alpha: u8, format: PixelFormat) -> u32 {
 
 impl Probe {
     fn open(&mut self, cx: &mut Shell) {
-        let size = std::env::var("PROBE_SIZE").ok();
+        let size = variable("PROBE_SIZE");
         let size = size.as_deref().and_then(|s| s.split_once('x'));
         let size = size.and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
         let result = cx.open_window(WindowOptions {
             title: format!("Probe {}", self.windows.len() + 1),
             size: size.unwrap_or(Size::new(480.0, 320.0)),
-            position: std::env::var("PROBE_AT").ok().and_then(|at| {
+            position: variable("PROBE_AT").and_then(|at| {
                 let (x, y) = at.split_once(',')?;
                 Some(Point::new(x.parse().ok()?, y.parse().ok()?))
             }),
@@ -243,7 +269,7 @@ impl Probe {
     fn quit(&mut self, cx: &mut Shell) {
         let seconds = (cx.now() - self.start) / 1000.0;
         log!("end frames={} seconds={seconds:.3}", self.frames);
-        if let (Ok(path), Some(w)) = (std::env::var("PROBE_SAVE"), self.windows.first()) {
+        if let (Some(path), Some(w)) = (variable("PROBE_SAVE"), self.windows.first()) {
             let result = save(&path, w);
             log!("saved {path} {}x{} {result:?}", w.size.0, w.size.1);
         }
@@ -255,6 +281,7 @@ impl App for Probe {
     fn start(&mut self, cx: &mut Shell) {
         self.start = cx.now();
         self.input = flag("PROBE_TEXT");
+        self.save = variable("PROBE_SAVE").is_some();
         log!("start {:?}", cx.appearance());
         for _ in 0..number("PROBE_WINDOWS").unwrap_or(1.0) as u32 {
             self.open(cx);
@@ -263,7 +290,7 @@ impl App for Probe {
             self.end = Some(self.start + seconds * 1000.0);
             cx.wake_at(self.end);
         }
-        if let Ok(text) = std::env::var("PROBE_COPY") {
+        if let Some(text) = variable("PROBE_COPY") {
             let file = text.strip_prefix('@').map(std::fs::read_to_string);
             cx.write_clipboard(&file.and_then(Result::ok).unwrap_or(text));
         }
@@ -407,7 +434,7 @@ impl App for Probe {
         w.drawn = dot;
         w.size = (width, height);
         w.format = format;
-        if std::env::var_os("PROBE_SAVE").is_some() {
+        if self.save {
             w.shown.clear();
             for y in 0..height {
                 w.shown.extend_from_slice(target.row(y));
@@ -535,6 +562,7 @@ fn write_png(
     height: u32,
     rgb: &[u8],
 ) -> std::io::Result<()> {
+    out.write_all(b"\x89PNG\r\n\x1a\n")?;
     let mut chunk = |name: &[u8; 4], data: &[u8]| -> std::io::Result<()> {
         out.write_all(&(data.len() as u32).to_be_bytes())?;
         let mut crc = !0u32;

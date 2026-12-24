@@ -11,14 +11,16 @@ use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::Ole::{
     CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_MOVE, OleGetClipboard,
 };
 use windows_sys::Win32::UI::Input::Ime::{
-    CPS_COMPLETE, ImmGetContext, ImmNotifyIME, ImmReleaseContext, ImmSetCompositionStringW,
-    NI_COMPOSITIONSTR, SCS_SETSTR,
+    CPS_COMPLETE, ImmGetContext, ImmIsIME, ImmNotifyIME, ImmReleaseContext,
+    ImmSetCompositionStringW, NI_COMPOSITIONSTR, SCS_SETSTR,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
 use windows_sys::Win32::UI::Shell::DROPFILES;
 
 use super::com::{Com, IDataObject};
@@ -81,6 +83,17 @@ fn events(step: impl FnMut(&mut Shell, WindowId, HWND) + 'static) -> Vec<Event> 
     events.take()
 }
 
+fn in_wine() -> bool {
+    // SAFETY: strings that end with zero. The function is only looked for.
+    unsafe {
+        GetProcAddress(
+            GetModuleHandleA(c"ntdll.dll".as_ptr().cast()),
+            c"wine_get_version".as_ptr().cast(),
+        )
+        .is_some()
+    }
+}
+
 #[test]
 fn compositions() {
     let possible = Rc::new(RefCell::new(true));
@@ -112,7 +125,9 @@ fn compositions() {
                 null_mut(),
                 0,
             );
-            *ok.borrow_mut() = set != 0;
+            // Windows says yes and does nothing when the layout has none.
+            let layout = ImmIsIME(GetKeyboardLayout(0));
+            *ok.borrow_mut() = set != 0 && (layout != 0 || in_wine());
             ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
             ImmReleaseContext(window, context);
         }

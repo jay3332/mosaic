@@ -674,19 +674,25 @@ fn files_are_chosen_in_dialogs() {
             .collect()
     };
     let there = files.each_ref().map(|f| std::fs::canonicalize(f).unwrap());
-    // The second time it starts in the same folder.
-    let both = "\"zwei.png\" \"übung.png\"".to_owned();
-    for (typed, count) in [(files[0].display().to_string(), 1), (both, 2)] {
+    // Several names only go together in the folder that is shown.
+    let one = vec![files[0].display().to_string()];
+    let two = vec![
+        files[0].parent().unwrap().display().to_string(),
+        "\"zwei.png\" \"übung.png\"".to_owned(),
+    ];
+    for (typed, count) in [(one, 1), (two, 2)] {
         d.probe.forget();
         with(VK_CONTROL, VK_O);
         dialog(&d);
-        with(VK_CONTROL, VK_A);
-        type_text(&typed);
-        screen("typed");
-        press(VK_RETURN);
+        for text in &typed {
+            with(VK_CONTROL, VK_A);
+            type_text(text);
+            press(VK_RETURN);
+            std::thread::sleep(Duration::from_millis(500));
+        }
         let Some(line) = d.probe.wait(&["notice Dialog"], Duration::from_secs(10)) else {
             screen("waits");
-            panic!("{typed} wasn't chosen");
+            panic!("{typed:?} wasn't chosen");
         };
         let mut chosen = chosen(&line);
         chosen.sort_by_key(|file| there.iter().position(|t| t == file));

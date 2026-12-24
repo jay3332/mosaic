@@ -330,8 +330,6 @@ pub(crate) fn cursor(cursor: crate::options::Cursor) -> i32 {
 mod tests {
     use super::*;
 
-    const CONTROL_LEFT: i32 = 0x3000;
-
     fn press<'a>(code: i32, scan: i32, typed: &'a str, meta: i32) -> RawKey<'a> {
         RawKey {
             down: true,
@@ -354,6 +352,7 @@ mod tests {
             (NamedKey::Character, "Q", "Q", Physical::KeyQ)
         );
         assert!(q.modifiers.shift && !q.shortcut);
+        const CONTROL_LEFT: i32 = 0x3000;
         // Android gives no character with Control, and the letter without.
         let raw = RawKey {
             typed: "",
