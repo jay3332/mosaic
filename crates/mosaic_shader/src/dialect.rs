@@ -281,7 +281,22 @@ impl Language {
     }
 }
 
-/// Indents by braces.
+/// Takes away parentheses around all of an expression.
+fn bare(mut text: &str) -> &str {
+    while let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+        let mut open = 0i32;
+        for c in inner.chars() {
+            open += i32::from(c == '(') - i32::from(c == ')');
+            if open < 0 {
+                return text;
+            }
+        }
+        text = inner;
+    }
+    text
+}
+
+/// Indents by braces, and leaves conditions with one pair of parentheses.
 pub(crate) fn indented(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 5 / 4);
     let mut depth = 0usize;
@@ -289,7 +304,16 @@ pub(crate) fn indented(text: &str) -> String {
         let inner = depth - usize::from(line.starts_with('}'));
         if !line.is_empty() {
             out.extend(std::iter::repeat_n("  ", inner));
-            out.push_str(line);
+            let condition = line
+                .split_once("if ")
+                .filter(|(before, _)| matches!(*before, "" | "} else "))
+                .and_then(|(before, rest)| Some((before, rest.strip_suffix(" {")?)));
+            match condition {
+                Some((before, condition)) => {
+                    out.extend([before, "if (", bare(condition), ") {"]);
+                }
+                None => out.push_str(line),
+            }
         }
         out.push('\n');
         depth += line.matches('{').count();
@@ -301,6 +325,15 @@ pub(crate) fn indented(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conditions() {
+        let text = "if (((a == b))) {\n} else if ((a) == (b)) {\n}";
+        assert_eq!(
+            indented(text),
+            "if (a == b) {\n} else if ((a) == (b)) {\n}\n"
+        );
+    }
 
     const TEXT: &str = "struct A { float x; int at[3]; };
 int f(RUN, float a, A b) {
