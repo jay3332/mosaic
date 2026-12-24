@@ -78,7 +78,7 @@ export component App {
     Row(
       role: .toolbar,
       label: "Tools",
-      height: 56px,
+      height: 64px,
       pad_x: space.md,
       gap: space.sm,
       border_bottom: color.line,
@@ -98,16 +98,18 @@ export component App {
           on click => ink = i,
         )
       }
-      Slider(
-        label: "Width",
-        low: 1.0,
-        high: 24.0,
-        value: width / 1px,
-        width: 160px,
-        name: v => "${v.round()} px",
-        on change(v) => width = 1px * v,
-      )
-      Spacer()
+      Box(fill: true) {
+        Slider(
+          label: "Width",
+          low: 1.0,
+          high: 24.0,
+          value: width / 1px,
+          width: 100%,
+          max_width: 160px,
+          name: v => "${v.round()} px",
+          on change(v) => width = 1px * v,
+        )
+      }
       IconButton(icon: .undo_2, label: "Undo", disabled: lines.is_empty, on click => undo())
       IconButton(icon: .redo_2, label: "Redo", disabled: undone.is_empty, on click => redo())
     }
