@@ -197,7 +197,7 @@ export component Main {
           Column(align: .center, justify: .center, gap: space.md, enter: .fade) {
             Heading(phase.title, level: 1, color: .white)
             if phase is .over {
-              Text("${game.score.grouped()} points", color: .white, live: .polite)
+              Text("${game.score.text()} points", color: .white, live: .polite)
             }
             Button(use Primary, use Large, icon: .play, align_self: .center, on click => start()) {
               phase.action
@@ -239,12 +239,12 @@ component Figures {
   Column(gap: space.sm) {
     Column {
       Text("Score", font: font.small, color: color.text_muted)
-      Text(score.grouped(), font: font.title.numeric)
+      Text(score.text(), font: font.title.numeric)
     }
     for (name, value) in [("Best", best), ("Level", level), ("Rows", rows)] key name {
       Row(font: font.small) {
         Text(name, color: color.text_muted, fill: true)
-        Text(value.grouped(), font: font.small.numeric)
+        Text(value.text(), font: font.small.numeric)
       }
     }
   }

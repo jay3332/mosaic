@@ -211,7 +211,7 @@ service languages {
 | `day.text(.weekday_and_day)` | Thursday, December 24 | Donnerstag, 24. Dezember | 12月24日木曜日 |
 | `time.text()` | 6:05 PM | 18:05 | 18:05 |
 | `moment.text(.long)` | December 24, 2026 at 6:05 PM | 24. Dezember 2026 um 18:05 | 2026年12月24日 18:05 |
-| `first.text(to: last)` | Dec 24 – 26, 2026 | 24.–26.12.2026 | 2026/12/24～2026/12/26 |
+| `first.text_to(last)` | Dec 24 – 26, 2026 | 24.–26.12.2026 | 2026/12/24～2026/12/26 |
 | `(2h + 5min).text()` | 2 hr, 5 min | 2 Std., 5 Min. | 2 時間 5 分 |
 | `ago(moment, now)` | 3 days ago, yesterday, in 5 minutes | vor 3 Tagen, gestern, in 5 Minuten | 3 日前、昨日、5 分後 |
 | `Weekday.monday.text(.short)` | Mon | Mo | 月 |

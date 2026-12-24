@@ -200,7 +200,7 @@ fn keys_and_buttons_move_through_the_calendar() {
     view.shows("January 2026");
     view.act("click button \"Next month\"");
     view.shows("February 2026");
-    view.act("click button \"28 February 2026\"");
+    view.act("click button \"Saturday, February 28, 2026\"");
     view.shows("picked 2026-02-28");
 }
 
@@ -229,4 +229,23 @@ fn the_arrow_keys_and_enter_run_a_command() {
     let mut view = start("palette.mos", source, "App", &[]);
     view.act("press down\npress enter");
     view.shows("ran close save");
+}
+
+const LOCALE: &str = include_str!("../library/locale_views.mos");
+
+#[test]
+fn a_component_writes_in_the_language_of_the_program() {
+    let day = r#"{"year": 2026, "month": 12, "day": 24}"#;
+    let mut view = start("locale_views.mos", LOCALE, "Day", &[("day", day)]);
+    for text in ["December 24, 2026", "Thursday", "2,000"] {
+        view.shows(text);
+    }
+}
+
+#[test]
+fn a_part_of_the_window_can_have_another_locale() {
+    let mut view = start("locale_views.mos", LOCALE, "Both", &[("tag", "\"en-DE\"")]);
+    for text in ["€1,234.50", "€1.234,50", "18:05", "6:05 PM"] {
+        view.shows(text);
+    }
 }

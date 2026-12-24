@@ -16,10 +16,7 @@ export enum Format {
 
   func write(value: float) -> string = match self {
     case plain => short(value)
-    case money {
-      let cents = (value.abs() * 100.0).round()
-      return "${if value < 0.0 { "-" } else { "" }}€${(cents / 100).grouped()}.${(cents % 100).padded(2)}"
-    }
+    case money => value.money("EUR")
     case percent => "${short(value * 100.0)}%"
   }
 }

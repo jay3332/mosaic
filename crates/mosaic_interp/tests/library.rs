@@ -173,6 +173,21 @@ fn numbers() {
 }
 
 #[test]
+fn locale() {
+    check_functions("locale.mos", include_str!("library/locale.mos"), "");
+}
+
+#[test]
+#[ignore = "the checker can't compile tests and components yet"]
+fn locale_in_views() {
+    check(
+        "locale_views.mos",
+        include_str!("library/locale_views.mos"),
+        "",
+    );
+}
+
+#[test]
 fn collections() {
     check_functions(
         "collections.mos",

@@ -33,7 +33,6 @@ test "numbers are rounded" {
   expect (2.345).fixed(1) == "2.3"
   expect (0.0).fixed(2) == "0.00"
   expect (2.0).sqrt() * (2.0).sqrt() > 1.99
-  expect (1234567).grouped() == "1,234,567"
   expect (-7).modulo(3) == 2
   expect (-7).modulo(-3) == 2
   expect (1073741823).modulo(1073741825) == 1073741823

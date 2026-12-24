@@ -462,6 +462,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_image",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
