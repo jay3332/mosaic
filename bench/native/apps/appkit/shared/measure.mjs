@@ -128,6 +128,6 @@ table('after scrolling', ['late frames', 'of', 'every ms', 'MB', 'most MB'], fra
   const { late, frames, interval, memory, highest } = results[name].scroll;
   return [name, String(late), String(frames), interval.toFixed(1), MB(memory), MB(highest)];
 }));
-console.log(`\n${system}, ${chip}, ${results[names[0]].screen.hz} Hz, scale ${results[names[0]].screen.scale}; ${((performance.now() - begun) / 1000).toFixed(0)} s; everything is in ${file.replace(native, 'bench/native/')}`);
+console.log(`\n${system}, ${chip}, ${results[names[0]].screen.hz} Hz, scale ${results[names[0]].screen.scale}; ${((performance.now() - begun) / 1000).toFixed(0)} s; everything is in ${file.replace(native, 'bench/native/apps/')}`);
 for (const problem of problems) console.log(`Not valid: ${problem}`);
 process.exit(problems.size ? 1 : 0);

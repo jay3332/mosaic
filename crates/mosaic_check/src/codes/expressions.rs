@@ -136,7 +136,7 @@ func sum(numbers: List<int>) -> int {
     warning(
         "lambda.stale",
         "The lambda doesn't see the later value",
-        "A lambda keeps the value that a variable has when the lambda is made. This variable is assigned afterwards, and the lambda won't know. Make the lambda after the assignment, or give it the value as a parameter.",
+        "A lambda keeps the value that a variable has when the lambda is made. This variable is assigned afterwards while the lambda is still there, and the lambda won't know. Make the lambda after the assignment, or give it the value as a parameter. A lambda that is used at once, as in `numbers.map(n => n + step)`, is fine.",
         r#"
 func f(numbers: List<int>) -> List<int> {
   var step = 1
@@ -250,6 +250,44 @@ func title(phase: Phase) -> string = match phase {
   case work => "Work"
   case rest => "Rest"
   case done => "Done"
+}
+"#,
+    ),
+    error(
+        "match.missing_dot",
+        "The case needs its dot",
+        "At the top of a `case` and after `is`, a word can be the case itself. In all other patterns, a word is a new name for the value, so a case has its dot: after `let`, `for` and inside of parentheses.",
+        r#"
+func failed(result: Result<int, string>) -> string {
+  if let error(reason) = result { return reason }
+  return ""
+}
+"#,
+        r#"
+func failed(result: Result<int, string>) -> string {
+  if let .error(reason) = result { return reason }
+  return ""
+}
+"#,
+    ),
+    warning(
+        "match.new_name",
+        "A new name is called like a case",
+        "After `if let` and inside of parentheses, a word without a dot is a new name, which fits every value that is there. The type has a case with the same name. If that is meant, it needs a dot. If not, another name keeps readers from taking it for the case.",
+        r#"
+enum Size { case small  case large }
+
+func is_small(size: Size?) -> bool {
+  if let small = size { return true }
+  return false
+}
+"#,
+        r#"
+enum Size { case small  case large }
+
+func is_small(size: Size?) -> bool {
+  if let .small = size { return true }
+  return false
 }
 "#,
     ),

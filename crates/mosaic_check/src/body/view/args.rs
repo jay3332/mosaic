@@ -74,6 +74,13 @@ impl Use<'_> {
         self.given.parens.map_or(self.given.name.end, |p| p.end)
     }
 
+    /// The names of its own events, with those of what they bring.
+    pub fn events(&self) -> Vec<(Symbol, Vec<Symbol>)> {
+        let events = self.sig.events.iter();
+        let params = |e: &EventSig| e.sig.params.iter().map(|p| p.name).collect();
+        events.map(|e| (e.sig.name, params(e))).collect()
+    }
+
     /// The word before which another argument can be inserted, and what comes before it.
     pub fn place_for_argument(&self) -> (Span, &'static str, &'static str) {
         match self.given.parens {

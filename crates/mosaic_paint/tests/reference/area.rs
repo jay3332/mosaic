@@ -67,9 +67,10 @@ impl Row {
         // All pixels before the first are to the left of the line, and those after the last to its right.
         let first = low.floor().clamp(0.0, width);
         let after = (high.floor() + 1.0).clamp(first, width);
-        for i in first as usize..after as usize {
+        let pixels = self.pixel.iter_mut().enumerate();
+        for (i, pixel) in pixels.take(after as usize).skip(first as usize) {
             let (low, high) = (low - i as f64, high - i as f64);
-            self.pixel[i] += height
+            *pixel += height
                 * if high - low < 1e-9 {
                     (1.0 - low).clamp(0.0, 1.0)
                 } else {

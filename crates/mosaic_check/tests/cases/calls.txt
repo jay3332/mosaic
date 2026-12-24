@@ -252,6 +252,59 @@ func d() -> int {
 >> warning lambda.stale 15:17 `n`: this lambda keeps the value that `n` has now
 >>   16:3 `n`: `n` gets another value here, which the lambda doesn't see
 
+## lambdas that are used at once
+struct Queue { jobs: List<(int) -> int> }
+extend Queue { mutating func add(job: (int) -> int) { jobs.push(job) } }
+func twice(n: int, change: (int) -> int) -> int = change(change(n))
+func through(xs: List<int>, change: (int) -> int) -> List<int> = xs.map(x => twice(x, y => change(y)))
+func kept(change: (int) -> int) -> List<(int) -> int> = [change]
+func each(xs: List<int>, act: (int) -> void) needs { } { for x in xs { act(x) } }
+async func slowly(xs: List<int>, act: async (int) -> int) -> List<int> needs { } { return await xs.map_async(act) }
+func groups(sizes: List<int>) -> List<List<int>> needs { } {
+  var out: List<List<int>> = []
+  var group: List<int> = []
+  for size in sizes {
+    if size == 0 {
+      out.push(sizes.map(n => n * group.count))
+      out.push(through(sizes, n => n * group.count).filter(n => n > group.count))
+      each(sizes, n => print("$n ${group.count}"))
+      let once = ((n: int) => n + group.count)(3)
+      if once > 3 { print("$once") }
+      group = []
+    }
+    group.push(size)
+  }
+  return out
+}
+func stored(sizes: List<int>) -> int {
+  var n = 1
+  var queue = Queue([])
+  queue.add(x => x + n)
+  let all = kept(x => x * n)
+  let more = [1, 2].map(m => (x: int) => x * n * m)
+  let one = if n > 0 { (x: int) => x + n } else { (x: int) => x }
+  n = 2
+  return queue.jobs.count + all.count + more.count + one(n)
+}
+async func waits(xs: List<int>) -> int needs { } {
+  var n = 1
+  let slow = await slowly(xs, x => load(x + n))
+  let task = spawn slowly(xs, x => load(x * n))
+  n = 2
+  return slow.count + (await task).count + n
+}
+async func load(n: int) -> int { return n }
+>> warning lambda.stale 27:22 `n`: this lambda keeps the value that `n` has now
+>>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 28:27 `n`: this lambda keeps the value that `n` has now
+>>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 29:46 `n`: this lambda keeps the value that `n` has now
+>>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 30:40 `n`: this lambda keeps the value that `n` has now
+>>   31:3 `n`: `n` gets another value here, which the lambda doesn't see
+>> warning lambda.stale 37:45 `n`: this lambda keeps the value that `n` has now
+>>   38:3 `n`: `n` gets another value here, which the lambda doesn't see
+
 ## the block and the parameters of a lambda
 func f() -> int {
   let add = (a: int, b: int) => a + b

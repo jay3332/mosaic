@@ -108,6 +108,89 @@ async func g() needs { } { spawn 3 }
 >> async.operand 19:34 `3`: `spawn` starts a task by calling an `async` function, and this isn't such a call
 >>   fix (certain): remove `spawn`: 19:28 `spawn ` -> ``
 
+## what is done with the result of a task
+struct Tray { cups: List<int> }
+extend Tray { async func drink() -> Result<int, string> needs { } { return .ok(cups.count) } }
+async func brew(n: int) -> Result<int, string> { return .ok(n) }
+async func tray() -> Tray { return Tray([1]) }
+async func a(id: int) -> Result<string, string> needs { http } {
+  let answer = await http.get("https://example.com/$id").map_error(e => e.message)?
+  return .ok(answer.body)
+}
+async func b() -> int needs { } { return tray().cups.count }
+async func c() -> int needs { } { return await tray().cups[0] }
+async func d() -> Result<int, string> needs { } { return await tray().drink() }
+async func e() -> Result<int, string> needs { } {
+  let cup = brew(1)?
+  return .ok(cup)
+}
+async func f() -> int? needs { } {
+  let cup = await tray()
+    .cups
+  return cup.first
+}
+>> async.task_value 6:22 `http.get("https://example.com/$id")`: `await` waits for all of this, so `.map_error` gets the task and not its result
+>>   fix (likely): wait for its result, a `Result<Response, HttpError>`: 6:16 `await ` -> `(await `, 6:57 `` -> `)`
+>> async.task_value 9:42 `tray()`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, a `Tray`: 9:42 `` -> `(await `, 9:48 `` -> `)`
+>> async.task_value 10:48 `tray()`: `await` waits for all of this, so `.cups` gets the task and not its result
+>>   fix (likely): wait for its result, a `Tray`: 10:42 `await ` -> `(await `, 10:54 `` -> `)`
+>> async.task_value 11:64 `tray()`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, a `Tray`: 11:64 `` -> `(await `, 11:70 `` -> `)`
+>> async.task_value 13:13 `brew(1)`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, a `Result<int, string>`: 13:13 `` -> `await `
+>> async.task_value 17:19 `tray()`: `await` waits for all of this, so `.cups` gets the task and not its result
+>>   fix (likely): wait for its result, a `Tray`: 17:13 `await ` -> `(await `, 17:25 `` -> `)`
+
+## errors that nobody looks at
+service store {
+  func check(id: int) -> Result<int, string>
+  async func save(text: string) -> Result<void, string>
+  async func load() -> int
+}
+func parse(text: string) -> Result<int, string> { return .error(text) }
+component Editor {
+  consume store
+  state text = ""
+  state problem = ""
+  Column {
+    TextField(label: "Text", value: bind text)
+    Button(on click => await store.save(text)) { "Save" }
+    Button(on click => store.save(text)) { "Save and forget" }
+    Button(on click { spawn store.save(text); text = ""; let _ = await store.save(text) }) { "Clear" }
+    Button(on click { if let .error(e) = await store.save(text) { problem = e } }) { problem }
+    Button(on click { store.load(); parse(text); store.check(1) }) { "Load" }
+    Column(on key(k) { store.save(k.text); return true }) { "Keys" }
+  }
+  mount { if text == "" { await store.save("") } }
+}
+async func all(texts: List<string>) needs { store } {
+  for text in texts { await store.save(text) }
+  match texts.first {
+    case let_ if let_ == "" => await store.save("")
+    case _ => { }
+  }
+}
+>> warning statement.lost_error 13:24 `await store.save(text)`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 13:24 `` -> `if let .error(e) = `, 13:46 `` -> ` { … }`
+>> warning statement.lost_error 14:24 `store.save(text)`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 14:24 `` -> `if let .error(e) = await `, 14:40 `` -> ` { … }`
+>> warning statement.unused 17:37 `parse(text)`: nothing uses this value, and making it does nothing else
+>> warning statement.lost_error 17:50 `store.check(1)`: this gives a `Result<int, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 17:50 `` -> `if let .error(e) = `, 17:64 `` -> ` { … }`
+>> warning statement.lost_error 20:27 `await store.save("")`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 20:27 `` -> `if let .error(e) = `, 20:47 `` -> ` { … }`
+>> warning statement.lost_error 23:23 `await store.save(text)`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 23:23 `` -> `if let .error(e) = `, 23:45 `` -> ` { … }`
+>> warning statement.lost_error 25:32 `await store.save("")`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 25:32 `` -> `if let .error(e) = `, 25:52 `` -> ` { … }`
+
 ## async lambdas
 async func load(n: int) -> int needs { } = n
 async func a(xs: List<int>) -> List<int> needs { } = await xs.map_async(async x => await load(x))
