@@ -218,6 +218,20 @@ pub fn covers() -> (Scene, View) {
         ),
         Place::at(1.9, 0.6, 0.2).turned(Turn::y(30.0)),
     );
+    // Two panes, one behind the other, so that their colors mix.
+    for (color, x, z) in [(0xe0_3048, -0.75, 1.9), (0x30_90f0, -0.35, 1.5)] {
+        let pane = Material {
+            cover: Cover::Glass,
+            both_sides: true,
+            roughness: 0.05,
+            color: Material::srgb(color, 0.1),
+            ..Material::default()
+        };
+        scene.add(
+            mesh(Mesh::cuboid(0.9, 1.1, 0.04), pane),
+            Place::at(x, 0.56, z).turned(Turn::y(12.0)),
+        );
+    }
     let mut sun = Light::sun(vec3(-0.5, -0.7, -0.4), 3.0);
     sun.shape = Shape::Sun { size: 1.5 };
     scene.add(sun, Place::ORIGIN);

@@ -52,6 +52,7 @@ const SCENE: Text = shader!("scene");
 const CASTER: Text = shader!("caster");
 const BEHIND: Text = shader!("behind");
 const HOLES: &str = "#define HOLES\n";
+const TINT: &str = "#define TINT\n";
 
 /// Bytes of a vertex: positions, then normals, tangents and colors as short numbers around the places in textures.
 const VERTEX: u32 = 52;
@@ -90,8 +91,14 @@ const CASTER_COPIES: &[(Attribute, u32)] = &[
 /// Which pipeline a call needs.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Kind {
-    /// Surfaces: whether they have holes, and whether things can be seen through them.
-    Surface { holes: bool, clear: bool },
+    /// Surfaces, and whether they have holes.
+    Solid { holes: bool },
+    /// Surfaces that things can be seen through.
+    Clear,
+    /// Those with [`Cover::Glass`]: first a `Tint`, and then what is `Clear`.
+    Glass,
+    /// How much is left of what is behind glass.
+    Tint,
     /// What casts shadows, and whether it has holes.
     Caster { holes: bool },
     /// The environment.
@@ -261,6 +268,7 @@ impl Draw<'_> {
             matches!(m.cover, Cover::Cut(_)),
             m.cover == Cover::Add,
             m.both_sides,
+            m.cover == Cover::Glass,
         ];
         let bits = bits
             .iter()
@@ -293,6 +301,24 @@ impl Draw<'_> {
 }
 
 impl<'a> Group<'a> {
+    /// What has to be painted for it, in this order.
+    fn passes(&self, samples: u32) -> impl Iterator<Item = How> + use<> {
+        let (kind, sides) = self.how;
+        let kinds = match kind {
+            Kind::Glass => [Some(Kind::Tint), Some(Kind::Clear)],
+            kind => [Some(kind), None],
+        };
+        let of = move |&cull: &Sides| {
+            let how = move |kind| How {
+                kind,
+                cull,
+                samples,
+            };
+            kinds.into_iter().flatten().map(how)
+        };
+        sides.passes().iter().flat_map(of)
+    }
+
     fn new(first: Draw<'a>, how: (Kind, Sides)) -> Self {
         Self {
             first,
@@ -304,7 +330,9 @@ impl<'a> Group<'a> {
 
     /// Whether something can be painted together with it.
     fn takes(&self, draw: &Draw, how: (Kind, Sides), with_textures: bool) -> bool {
+        // Glass is painted twice, and both have to be done before something is in front of it.
         self.how == how
+            && how.0 != Kind::Glass
             && self.first.mesh.id() == draw.mesh.id()
             && self.first.pose.map(|p| p.id) == draw.pose.map(|p| p.id)
             && (!with_textures || same_textures(self.first.material, draw.material))
@@ -452,7 +480,13 @@ impl GpuPainter {
         let samples = frame.view.quality.samples;
         let surface = |clear: bool| {
             move |d: &Draw| {
-                let holes = matches!(d.material.cover, Cover::Cut(_));
+                let kind = match d.material.cover {
+                    Cover::Glass => Kind::Glass,
+                    _ if clear => Kind::Clear,
+                    cover => Kind::Solid {
+                        holes: matches!(cover, Cover::Cut(_)),
+                    },
+                };
                 let sides = match (d.material.both_sides, clear, d.is_mirrored()) {
                     (false, _, false) => Sides::Front,
                     (false, _, true) => Sides::Back,
@@ -460,7 +494,7 @@ impl GpuPainter {
                     (true, true, false) => Sides::BackThenFront,
                     (true, true, true) => Sides::FrontThenBack,
                 };
-                (Kind::Surface { holes, clear }, sides)
+                (kind, sides)
             }
         };
         let solid = grouped(&frame.solid, false, surface(false), Draw::copy);
@@ -470,15 +504,8 @@ impl GpuPainter {
         let copies = self.stream(device, groups.iter().map(|g| &g.bytes[..]));
         for g in &groups {
             self.prepare(device, &g.first);
-            for &cull in g.how.1.passes() {
-                self.pipeline(
-                    device,
-                    How {
-                        kind: g.how.0,
-                        cull,
-                        samples,
-                    },
-                )?;
+            for how in g.passes(samples) {
+                self.pipeline(device, how)?;
             }
         }
         let behind = How {
@@ -537,12 +564,7 @@ impl GpuPainter {
                     lay(&mut uniforms[7 + 2 * i..], laid);
                 }
             }
-            for &cull in g.how.1.passes() {
-                let how = How {
-                    kind: g.how.0,
-                    cull,
-                    samples,
-                };
+            for how in g.passes(samples) {
                 self.call(device, g, how, &uniforms, &own, (copies.0, offset), area);
                 self.stats.calls += 1;
             }
@@ -937,10 +959,9 @@ impl GpuPainter {
         if self.pipelines.contains_key(&how) {
             return Ok(());
         }
-        let (text, holes, layouts): (Text, bool, &[Layout]) = match how.kind {
-            Kind::Surface { holes, .. } => (
+        let (text, layouts): (Text, &[Layout]) = match how.kind {
+            Kind::Solid { .. } | Kind::Clear | Kind::Glass | Kind::Tint => (
                 SCENE,
-                holes,
                 &[
                     Layout {
                         stride: VERTEX,
@@ -954,9 +975,8 @@ impl GpuPainter {
                     },
                 ],
             ),
-            Kind::Caster { holes } => (
+            Kind::Caster { .. } => (
                 CASTER,
-                holes,
                 &[
                     Layout {
                         stride: VERTEX,
@@ -970,12 +990,20 @@ impl GpuPainter {
                     },
                 ],
             ),
-            Kind::Behind => (BEHIND, false, &[]),
+            Kind::Behind => (BEHIND, &[]),
         };
         let ([vertex, fragment], metal) = text;
-        let before = if holes { HOLES } else { "" };
+        let before = match how.kind {
+            Kind::Solid { holes: true } | Kind::Caster { holes: true } => HOLES,
+            Kind::Tint => TINT,
+            _ => "",
+        };
         let fragment = [before, fragment].concat();
-        let clear = matches!(how.kind, Kind::Surface { clear: true, .. });
+        let mix = match how.kind {
+            Kind::Clear => Mix::Over,
+            Kind::Tint => Mix::Times,
+            _ => Mix::Replace,
+        };
         let pipeline = device
             .pipeline(&PipelineInfo {
                 shader: Shader {
@@ -988,10 +1016,10 @@ impl GpuPainter {
                 } else {
                     Primitive::Triangles
                 },
-                mix: if clear { Mix::Over } else { Mix::Replace },
+                mix,
                 depth: match how.kind {
                     Kind::Behind => Depth::Ignore,
-                    _ if clear => Depth::Test,
+                    Kind::Clear | Kind::Tint => Depth::Test,
                     _ => Depth::Nearer,
                 },
                 cull: match how.cull {

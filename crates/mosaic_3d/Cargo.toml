@@ -27,3 +27,7 @@ mosaic_image = { path = "../mosaic_image" }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "model"
+required-features = ["gltf"]

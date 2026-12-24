@@ -10,7 +10,7 @@ use super::data::{
 };
 use crate::Error;
 use crate::material::{Cover, Material};
-use crate::math::sin_cos;
+use crate::math::{sin_cos, to_linear, to_srgb};
 use crate::texture::{self, Edge, Laid, Look, Picture, Texture, Textures};
 
 /// A material, and which places in textures its meshes need as their first and second ones.
@@ -40,8 +40,8 @@ struct Glass {
     /// Where, in red.
     through: Option<Use>,
     factor: f32,
-    /// Whether the opacity of the color doesn't count.
-    opaque: bool,
+    /// What the opacity of the color means.
+    cover: Cover,
 }
 
 /// Whether both are there and lie in the same way.
@@ -160,16 +160,16 @@ impl Surfaces {
         &mut self,
         glass: &Glass,
         color: Option<Use>,
-        opacity: &mut f32,
+        number: &mut [f32; 4],
         data: &mut Data,
     ) -> Result<Option<Laid>> {
-        if glass.opaque {
-            *opacity = 1.0;
+        if glass.cover == Cover::Whole {
+            number[3] = 1.0;
         }
         let Glass {
             mut through,
             mut factor,
-            opaque,
+            cover,
         } = *glass;
         if let (Some(_), Some(other)) = (color, through)
             && !same(color, through)
@@ -177,17 +177,25 @@ impl Surfaces {
             factor *= self.picture(other.picture, data)?.mean()[0];
             through = None;
         }
+        let [r, g, b, a] = *number;
+        let screen = [to_srgb(r), to_srgb(g), to_srgb(b), a];
         let Some(lie) = color.or(through).map(|u| u.lie) else {
-            *opacity *= 1.0 - factor;
+            let [r, g, b, a] = texture::as_glass(screen, factor);
+            *number = [to_linear(r), to_linear(g), to_linear(b), a];
             return Ok(None);
         };
+        if through.is_none() {
+            // The texture gets the rest of the opacity.
+            let [r, g, b, _] = texture::as_glass(screen, factor);
+            *number = [to_linear(r), to_linear(g), to_linear(b), a];
+        }
         let mut get = |u: Option<Use>| u.map(|u| self.picture(u.picture, data)).transpose();
         let (color, through) = (get(color)?, get(through)?);
         let texture = texture::glass(
             color.as_deref(),
             through.as_deref(),
             factor,
-            opaque,
+            cover,
             lie.look,
         )?;
         let mut laid = Laid::new(texture.expect("there is a picture"));
@@ -244,10 +252,10 @@ impl Surfaces {
         let glass = (glass > 0.0).then(|| Glass {
             through,
             factor: glass.min(1.0),
-            opaque: m.cover == Cover::Whole,
+            cover: m.cover,
         });
         if glass.is_some() {
-            m.cover = Cover::Partly;
+            m.cover = Cover::Glass;
         }
         // These have no texture of their own here.
         for (number, other, channel) in [
@@ -279,7 +287,7 @@ impl Surfaces {
 
         m.textures = Textures {
             color: match glass {
-                Some(glass) => self.glass(&glass, color, &mut m.color[3], data)?,
+                Some(glass) => self.glass(&glass, color, &mut m.color, data)?,
                 None => self.laid(COLOR, color, with_color, data)?,
             },
             relief: self.laid(RELIEF, normal, rough_metal, data)?,

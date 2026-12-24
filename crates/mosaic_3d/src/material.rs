@@ -13,6 +13,8 @@ pub enum Cover {
     Cut(f32),
     /// As much as the opacity says. Reflections stay, as on glass.
     Partly,
+    /// The same, but what is behind it is seen in its color: colored glass, or a drink. With an opacity of 0 it is clear.
+    Glass,
     /// Not at all: its light is added.
     Add,
 }
@@ -108,6 +110,6 @@ impl Material {
 
     /// Whether what is behind it can be seen, so that it has to be painted later.
     pub(crate) fn is_transparent(&self) -> bool {
-        matches!(self.cover, Cover::Partly | Cover::Add)
+        matches!(self.cover, Cover::Partly | Cover::Glass | Cover::Add)
     }
 }

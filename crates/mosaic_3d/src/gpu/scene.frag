@@ -25,6 +25,7 @@ out vec4 result;
 #define CUT 128u
 #define ADD 256u
 #define BOTH 512u
+#define GLASS 1024u
 
 bool has(uint bit) {
     return (v_bits.y & bit) != 0u;
@@ -139,5 +140,13 @@ void main() {
     }
     if (has(ADD)) {
         result = vec4(result.rgb * opacity, 0.0);
+    }
+    if (has(GLASS)) {
+#ifdef TINT
+        vec3 rest = screen(min(color.rgb, 1.0), true) * ((1.0 - result.a) * (has(PLAIN) ? 1.0 : 1.0 - s_metal));
+        result = vec4(rest, 1.0 - largest(rest));
+#else
+        result.a = 0.0;
+#endif
     }
 }

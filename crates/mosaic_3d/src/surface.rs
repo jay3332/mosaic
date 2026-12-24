@@ -3,7 +3,7 @@
 use crate::environment::reflected;
 use crate::frame::{Draw, Frame};
 use crate::material::{Cover, Material};
-use crate::math::{Vec3, log2, vec3};
+use crate::math::{Vec3, log2, to_srgb, vec3};
 use crate::mesh::Vertex;
 use crate::shade::{Shader, Shine, Surface, pixel};
 use crate::shadow::Shadows;
@@ -107,7 +107,7 @@ impl Spot {
         }
     }
 
-    /// The pixel, from 0 to 1 and multiplied with its opacity.
+    /// The pixel, from 0 to 1 and multiplied with its opacity, and how much is left of each part of what is behind it.
     pub fn shade(
         &self,
         m: &Material,
@@ -115,12 +115,12 @@ impl Spot {
         frame: &Frame,
         sheet: &[Vec3],
         shadows: &Shadows,
-    ) -> [f32; 4] {
+    ) -> [[f32; 4]; 2] {
         let (color, color_texture) = self.color(m);
         let base = vec3(color[0], color[1], color[2]);
         let opacity = match m.cover {
             Cover::Whole | Cover::Cut(_) => 1.0,
-            Cover::Partly | Cover::Add => color[3].clamp(0.0, 1.0),
+            Cover::Partly | Cover::Glass | Cover::Add => color[3].clamp(0.0, 1.0),
         };
         let glow_texture = m
             .textures
@@ -129,6 +129,7 @@ impl Spot {
             .map_or([1.0; 4], |t| self.sample(t));
         let [r, g, b, _] = glow_texture.map(linear);
         let glow = m.glow * vec3(r, g, b);
+        let mut clear = 1.0;
         let out = if m.plain {
             pixel(
                 Shine {
@@ -147,13 +148,27 @@ impl Spot {
                 _ => 1.0,
             };
             let surface = self.surface(m, frame, base, relief, 1.0 + (open - 1.0) * m.occlusion);
+            // Metal lets nothing through.
+            clear = 1.0 - surface.metal;
             let light = self.light(surface, lamps, frame, sheet, shadows);
             pixel(light, glow * frame.view.exposure, opacity, false)
         };
-        if m.cover == Cover::Add {
-            return [out[0] * opacity, out[1] * opacity, out[2] * opacity, 0.0];
+        let rest = 1.0 - out[3];
+        match m.cover {
+            Cover::Add => {
+                let [r, g, b] = [out[0], out[1], out[2]].map(|v| v * opacity);
+                [[r, g, b, 0.0], [1.0; 4]]
+            }
+            Cover::Glass => {
+                // Colors on the screen are roughly powers of light, so what is true for products of light is for these.
+                let [r, g, b] = base
+                    .array()
+                    .map(|v| to_srgb(v.clamp(0.0, 1.0)) * rest * clear);
+                let rest = r.max(g).max(b);
+                [[out[0], out[1], out[2], 1.0 - rest], [r, g, b, rest]]
+            }
+            _ => [out, [rest; 4]],
         }
-        out
     }
 
     fn surface(

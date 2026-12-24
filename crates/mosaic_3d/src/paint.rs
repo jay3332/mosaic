@@ -528,7 +528,7 @@ impl<'a> Tile<'a> {
         }
     }
 
-    fn color(&self, bins: &Bins, t: u32, spot: &Spot) -> [f32; 4] {
+    fn color(&self, bins: &Bins, t: u32, spot: &Spot) -> [[f32; 4]; 2] {
         let draw = self.draw(bins.origins[t as usize].draw);
         spot.shade(
             draw.material,
@@ -559,7 +559,7 @@ impl<'a> Tile<'a> {
                         self.background(x, y)
                     } else {
                         let spot = self.spot(bins, t - 1, x, y, mask, &mut last);
-                        self.color(bins, t - 1, &spot)
+                        self.color(bins, t - 1, &spot)[0]
                     };
                     let color = color.map(byte);
                     for i in s..n {
@@ -588,13 +588,13 @@ impl<'a> Tile<'a> {
         let mut last = None;
         self.pixels_of(&bins.triangles[t as usize], |tile, x, y, mask| {
             let spot = tile.spot(bins, t, x, y, mask, &mut last);
-            let color = tile.color(bins, t, &spot);
+            let [color, rest] = tile.color(bins, t, &spot);
             let first = tile.index(x, y);
             for s in 0..tile.samples.len() {
                 if mask >> s & 1 != 0 {
                     let below = &mut tile.colors[first + s];
-                    let rest = (1.0 - color[3]) / 255.0;
-                    *below = std::array::from_fn(|i| byte(color[i] + f32::from(below[i]) * rest));
+                    let part = |i: usize| f32::from(below[i]) / 255.0 * rest[i];
+                    *below = std::array::from_fn(|i| byte(color[i] + part(i)));
                 }
             }
         });

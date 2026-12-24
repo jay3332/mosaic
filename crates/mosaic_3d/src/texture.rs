@@ -562,14 +562,23 @@ pub(crate) fn color(
     Ok(Some(Texture::new(size, pixels, look, Meaning::Glow)))
 }
 
-/// Color of something that light goes through where `through` is red, as much as `factor` says at most. Opacity gets
-/// smaller there. If the material is `opaque`, that of the color doesn't count.
+/// Color, in sRGB, and opacity of something if a share of the light that isn't reflected goes through it. Where it isn't
+/// there at all, light goes past it and keeps its own color.
+#[cfg(feature = "gltf")]
+pub(crate) fn as_glass([r, g, b, a]: [f32; 4], share: f32) -> [f32; 4] {
+    let past = share * (1.0 - a);
+    let lighter = |v: f32| v + (1.0 - v) * past;
+    [lighter(r), lighter(g), lighter(b), a * (1.0 - share)]
+}
+
+/// Color of something that light goes through where `through` is red, as much as `factor` says at most: see [`as_glass`].
+/// `cover` says what the opacity of the color means.
 #[cfg(feature = "gltf")]
 pub(crate) fn glass(
     color: Option<&Picture>,
     through: Option<&Picture>,
     factor: f32,
-    opaque: bool,
+    cover: crate::material::Cover,
     look: Look,
 ) -> Result<Option<Arc<Texture>>, Error> {
     let Some(size) = common_size(&[color, through])? else {
@@ -578,8 +587,14 @@ pub(crate) fn glass(
     let pixels = pixels(size, |x, y| {
         let [r, g, b, a] = color.map_or([1.0; 4], |p| p.same_place(x, y, size));
         let through = through.map_or(1.0, |p| p.same_place(x, y, size)[0]);
-        let a = if opaque { 1.0 } else { a };
-        [r, g, b, a * (1.0 - factor * through)].map(byte)
+        use crate::material::Cover;
+        let a = match cover {
+            Cover::Whole => 1.0,
+            // Where there is a hole, reflections stay.
+            Cover::Cut(least) => f32::from(a >= least),
+            _ => a,
+        };
+        as_glass([r, g, b, a], factor * through).map(byte)
     });
     Ok(Some(Texture::new(size, pixels, look, Meaning::Color)))
 }
