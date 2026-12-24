@@ -4,8 +4,10 @@ use super::der;
 use super::rsa::{Key, pem};
 use crate::Error;
 use crate::hash::{base64, from_base64, sha256};
+use crate::tool::random;
 use crate::zip::{Pack, Zip};
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// With what packages for Android are signed.
@@ -118,20 +120,32 @@ impl Signer {
         eprintln!(
             "Signs with a test key, so don't give this package to others. MOSAIC_ANDROID_KEY or MOSAIC_ANDROID_KEYSTORE names your own key"
         );
-        if path.exists() {
-            return Signer::read(path);
+        match Signer::read(path) {
+            Err(Error::File(_, e)) if e.kind() == ErrorKind::NotFound => {}
+            read => return read,
         }
         let (key, data) = Key::generate()?;
-        let certificate = certificate(&key)?;
+        let text = pem("PRIVATE KEY", &data) + &pem("CERTIFICATE", &certificate(&key)?);
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|e| Error::file(folder, e))?;
         }
-        let text = pem("PRIVATE KEY", &data) + &pem("CERTIFICATE", &certificate);
-        write_secret(path, text.as_bytes()).map_err(|e| Error::file(path, e))?;
-        Ok(Signer {
-            key,
-            certificates: vec![certificate],
-        })
+        // Another build can do this right now. The first one's key stays, and it gets its name when it is complete.
+        let part = path.with_extension(format!("{}.part", random()?));
+        let written = write_secret(&part, text.as_bytes()).and_then(|()| {
+            let linked = std::fs::hard_link(&part, path);
+            match linked {
+                Err(e) if e.kind() != ErrorKind::AlreadyExists => {
+                    // Not every disk has a second name for a file.
+                    write_secret(path, text.as_bytes())
+                }
+                other => other,
+            }
+        });
+        let _ = std::fs::remove_file(&part);
+        match written {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(Error::file(path, e)),
+            _ => Signer::read(path),
+        }
     }
 }
 
@@ -362,6 +376,24 @@ mod tests {
         assert_eq!(
             out.replace("\r\n ", ""),
             format!("Name: {}\r\n", "ä".repeat(100))
+        );
+    }
+
+    #[test]
+    fn builds_at_the_same_time_share_one_test_key() {
+        let folder = crate::tool::Folder::new().unwrap();
+        let path = folder.path().join("new/key.pem");
+        let make = || Signer::test(&path).unwrap().certificates;
+        let all: Vec<_> = std::thread::scope(|scope| {
+            let threads = [(); 4].map(|()| scope.spawn(make));
+            threads.map(|t| t.join().unwrap()).into()
+        });
+        assert!(all.windows(2).all(|two| two[0] == two[1]));
+        assert_eq!(
+            std::fs::read_dir(folder.path().join("new"))
+                .unwrap()
+                .count(),
+            1
         );
     }
 
