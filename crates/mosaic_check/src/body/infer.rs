@@ -92,7 +92,7 @@ pub(super) struct Arg<'a> {
     pub span: Span,
     /// The parameter that it is for.
     pub param: Option<usize>,
-    class: Class,
+    pub(super) class: Class,
     found: Option<Expr>,
     /// Its type fits the parameter already.
     done: bool,

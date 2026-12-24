@@ -123,18 +123,22 @@ component Page {
 component Greeting {
   property name: string
   property times: int = 1
-  Text("Hello, $name $times")
+  property end: string = "."
+  Text("Hello, $name $times$end")
 }
 component Page {
   Column {
     Greeting("Ana", 2)
     Greeting(times: 2, "Ana")
+    Greeting("Ana", 2, "!")
   }
 }
->> component.unknown_argument 8:21 `2`: only the first property of `Greeting` can be given without its name
->>   fix (likely): name it `times`: 8:21 `` -> `times: `
->> call.order 9:24 `"Ana"`: an argument without a name can only be the first one
->>   fix (likely): name it `name`: 9:24 `` -> `name: `
+>> component.unknown_argument 9:21 `2`: only the first property of `Greeting` can be given without its name
+>>   fix (likely): name it `times`: 9:21 `` -> `times: `
+>> call.order 10:24 `"Ana"`: an argument without a name can only be the first one
+>>   fix (likely): name it `name`: 10:24 `` -> `name: `
+>> component.unknown_argument 11:21 `2`: only the first property of `Greeting` can be given without its name
+>>   fix (likely): name them `times` and `end`: 11:21 `` -> `times: `, 11:24 `` -> `end: `
 
 ## arguments of the wrong type
 component Greeting {

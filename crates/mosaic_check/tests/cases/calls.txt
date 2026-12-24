@@ -32,6 +32,30 @@ const g = add(b: 2)
 >> call.arguments 8:19 `)`: `add` also needs `a: int`
 >>   1:10 `a`: declared here
 
+## several arguments without a name after one with a name
+struct Note { channel: int, octave: int = 4, letter: char = 'A', velocity: int = 64 }
+struct Text { text: string = "", more: string = "" }
+enum Side { case left; case right }
+
+func note(velocity: int) -> Note = Note(1, octave: 3, 'C', velocity)
+func quick(velocity: int) -> Note = Note(octave: 3, velocity, 1)
+func show(text: string, id: string = "", side: Side = .left, change: (Text) -> Text = t => t) -> Text = change(Text(text))
+func a() -> Text = show("a", id: "b", t => t.with(more: "c"))
+func b() -> Text = show("a", id: "b", .right, t => t.with(more: "c"))
+func c() -> Note = Note(channel: 1, 3, 'C', 80, 5)
+>> call.order 5:55 `'C'`: arguments without a name can't follow one with a name
+>>   fix (likely): name them `letter` and `velocity`: 5:55 `` -> `letter: `, 5:60 `` -> `velocity: `
+>> call.order 6:53 `velocity`: arguments without a name can't follow one with a name
+>>   fix (likely): name them `velocity` and `channel`: 6:53 `` -> `velocity: `, 6:63 `` -> `channel: `
+>> call.order 8:39 `t => t.with(more: "c")`: an argument without a name can't follow one with a name
+>>   fix (likely): name it `change`: 8:39 `` -> `change: `
+>> call.order 9:39 `.right`: arguments without a name can't follow one with a name
+>>   fix (likely): name them `side` and `change`: 9:39 `` -> `side: `, 9:47 `` -> `change: `
+>> call.order 10:37 `3`: arguments without a name can't follow one with a name
+>>   fix (likely): name them `octave`, `letter` and `velocity`: 10:37 `` -> `octave: `, 10:40 `` -> `letter: `, 10:45 `` -> `velocity: `
+>> call.arguments 10:49 `5`: `Note` takes 4 arguments, and is given 5
+>>   note: its parameters: `channel: int`, `octave: int`, `letter: char`, `velocity: int`
+
 ## calling what isn't a function
 const n = 3
 const a = n(1)

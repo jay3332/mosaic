@@ -8,6 +8,7 @@ use mosaic_ir::{TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
+use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
@@ -235,6 +236,14 @@ impl<'a> Body<'_, 'a> {
                 span: value.span,
             });
         }
+        // One message is enough for all of them, with all names.
+        let is_wrong = |(i, arg): &(usize, &ast::Arg)| {
+            matches!(arg.kind, ArgKind::Value { name: None, .. }) && (*i > 0 || params.is_empty())
+        };
+        let mut all = call.given.args.iter().enumerate().filter(is_wrong);
+        if all.clone().next().is_some_and(|(first, _)| first < place) {
+            return None;
+        }
         let of = call.sig.sig.name;
         let has_named = call.given.args[..place]
             .iter()
@@ -264,17 +273,16 @@ impl<'a> Body<'_, 'a> {
                     if n.map_or(i == 0 && params[0].name == name, |n| n.name == name))
             })
         };
-        let mut free = params.iter().filter(|p| !given(p.name));
-        let missing = free.clone().find(|p| !p.has_default);
-        if let Some(name) = missing.or_else(|| free.next()).map(|p| p.name)
-            && !matches!(value.kind, ast::ExprKind::Error)
-        {
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                format!("name it `{name}`"),
-                span.at_start(),
-                format!("{name}: "),
-            );
+        let free = params.iter().filter(|p| !given(p.name));
+        let needed = free.clone().filter(|p| !p.has_default);
+        let free = needed.chain(free.filter(|p| p.has_default));
+        let is_missing = all.any(|(_, arg)| {
+            matches!(&arg.kind, ArgKind::Value { value, .. } if matches!(value.kind, ast::ExprKind::Error))
+        });
+        if !is_missing {
+            let all = call.given.args.iter().enumerate().filter(is_wrong);
+            let named = all.zip(free).map(|((_, arg), p)| (arg.span, p.name));
+            diagnostic = name_them(diagnostic, &named.collect::<Vec<_>>());
         }
         self.report(diagnostic);
         None
