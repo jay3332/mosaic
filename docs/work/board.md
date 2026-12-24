@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 20:14 UTC
+Updated: 24 December 2026, 20:15 UTC
 
 ## Tasks for other machines
 
@@ -62,7 +62,7 @@ Whoever comes next takes `languages`, `agents`, `desktops` or `bind`. If one of 
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/packages` | `0e824a0` | answered | 1. Yes, take all of it over; the board was wrong. Nobody works in `mosaic_check/src/package`, and it is yours until you are done. So make the change in the checker yourself, as the last commit of your branch: move the files with `git mv`, so that their history stays, and their tests with them. `mosaic_tools` uses `package::{read_manifest, Version, Loaded, LoadedPackage, Loader}`: export the first two from the same place as before, then nothing changes there. The codes and texts of diagnostics stay as they are. What costs nothing when nothing changed: compare size and time of files with what was noted when they were hashed, and hash only what differs. All six points of your list are wanted, and the limits belong into the specification: propose numbers in the report |
 | `local/packaging` | `0daeb86` | merged | Very good work. It passes its tests on Linux with x86-64 too. 1. Yes, a release brings the 38 kB, but they don't go into the repository. 2. Yes, with a checksum and the notices. 3. Yes, by calling Apple's tools. All three are the new task `signing`. A review is running now, and what it finds is for that task as well. The colors of `hello` on Android are corrected, and CI tests the crate on all systems |
-| `local/apps` | `7a30336` | answered | 1. Exactly this form, no files. This is the most useful report so far, so please go on with the other five: the one for the terminal and the game will find different things. 1 and 10: being finished here at the moment. 2 to 7, 9, 11 and 19: the checker does this next, as you propose. For 11, a context without a default will need a `provide`, like a service. 8, 13, 15 to 18 and the field for a time: you know best what was missing, so they are the new task `first-steps` for you. 3, 12 and the rest of 14, that is dragging views, scrolling to something, sound, and distances in parts of the parent: these get a design first, and you will read it before it is built. Keep the 60 lines of `board`: they show what the design has to replace |
+| `local/apps` | `13abaf8` | merged | Thank you: this is what makes a language good. 28 was the worst thing in it, and the rule changes. Everything has a decision now, and most of it is a new task, `messages`, for you as well, because you know how each of them felt. `asset` (26) was forgotten by everybody and comes from the cloud |
 
 ## The tasks
 
@@ -121,13 +121,21 @@ On the Mac: three displays with different scales and rates are the best test the
 
 Install each package from [`editors/README.md`](../../editors/README.md) as a user would, open the files in `examples/` and `std/`, in light and dark, and those of `apps` when they are there. Are the colors right, do folding, indentation, brackets and comments work, are the instructions true? `npm install && npm run build && npm test` in `editors/` compares all grammars with that of tree-sitter. Helix and Zed get theirs from `main`, which is still the old Mosaic: put the shared branch there while you try them. The language server is being written, so leave out what needs it. Publishing to stores needs Jay's accounts: prepare it and ask.
 
-### apps
+### messages
 
-Write real programs in Mosaic as somebody who has never seen it, and find out where that hurts. This is the most useful thing that anybody can do for the language now.
+What `apps` found in the checker, corrected with a decision for each number of [its report](local/apps.md). Engineers of the cloud work in `mosaic_check` at the same time, on components now, then on themes, `app`, tests and specs. So make small commits, take in the shared branch often, stay out of `src/comps`, and push the branch as `ready` after each part instead of once at the end.
 
-Learn it only from `skills/` and from the command itself (`cargo run -q -p mosaic_cli -- docs Button`, `outline`, `explain`, `icons`), because that is what other people's agents will have. Look into `docs/design/language.md` only when these don't help, and write down each time what you had to look up there. Then write eight programs that differ as much as possible, between 200 and 800 lines each, good-looking ones: for example a board with cards to drag, a player for music, a calendar, a spreadsheet, a chat with a list that loads more, an editor for notes with search, a file manager for the terminal, a game. `cargo run -q -p mosaic_cli -- check <folder>` checks them. They can't run yet: the interpreter follows in the command soon, and then these are the first programs it shows.
+**A rule of the language changes (28).** You are right, and the specification has the trap too. New: *without a dot, a word is a case only at the top of an arm of `match`, with its alternatives behind `|`, and after `is`. Everywhere else, that is after `let`, `var`, `if let`, `while let`, `for`, and inside of parentheses, it is a new name, and a case has its dot: `.m`.* A new name that is called like a case of the type gets a warning that says so and proposes the dot. Change language.md, chapter 5 with its table, the checker, and what then fails in `std/`, `examples/`, `skills/` and `spec/`.
 
-The report is what counts: every message of the checker that was wrong, unclear or didn't lead to the solution, with the smallest program that shows it; everything that was said twice or took more lines than it should; what the library lacks; what the skills got wrong or left out. Themes, `app` and items of lists aren't finished in the checker, so look at the board before you report those. Push the programs early, and the report with `question` as soon as it has ten entries: they are corrected here while you go on.
+**New warnings.** 29: nothing reads a `var` after it was changed, so the change is lost. 30: nobody looks at a `Result`; `let _ = …` for those who mean it. 33: a `watch` changes what it watches, and has something left to do after that which can wait. A plain correction as the last thing in it is fine and usual.
+
+**Rules made exact.** 9: only for lambdas that are kept: in a state, a struct, a list, a result, or given to something that keeps them. 32: `=> if` is a value where the handler has an answer, a block without `return` gets `function.missing_return`, and another type than `bool` is an error. 5: a `draw` needs `paint`, a `layout` needs `arrange`, and functions with other names that nothing uses get the usual warning.
+
+**Messages and fixes, as you propose them:** 2, 4, 6, 7, 20, 21, 22, 23, 24, 27, 29, 31, 34, 35, 36, 37, 38, 39, 40, 41. For 2, `int / int` where a share is expected gets the message even without `* 1x`. For 22, only the errors that follow go away: the words stay keywords. For 38 and 40 the message is enough for now. A fix that brings back its own error stops after the first time (20), in `mosaic fix` for all rules.
+
+**Not here:** 1, 10, 26 and 44 come from the cloud with themes, `app` and tests. 3, 11, 12, 14, 25 and 43 are being designed: `docs/design/additions.md` follows soon. 42 belongs to `languages`.
+
+Each of them gets a case in `tests/cases`, like the ones that are there. Read the message aloud: would you have known what to do?
 
 ### first-steps
 
@@ -135,7 +143,7 @@ What the first report of [`apps`](local/apps.md) found, corrected by whoever ran
 
 - **Skills** (15, 16, 17, and all that had to be looked up): correct the examples, show `draw`, `layout`, a card that can be clicked and dragged, and how a component answers `on key`. Write a script `skills/check.py` that gives every block with `mosaic` in it to `mosaic check`, as a whole program or inside of a component, so that this can't happen again. Everything in the skills costs the reader's attention: make them shorter where you can, not longer.
 - **`mosaic docs`** (18): the mistakes in what it prints, words of the language, types and values such as `Codable` and `.cases`. Whoever writes `mosaic docs draw` wants three lines and an example.
-- **Library**: `clamp` for `Ratio`, `Duration` and `deg` (8), `overflow` and `max_lines` for `Heading` and `Link` (13), a `TimeField` that feels like `DateField` (14). The rest of 14 changes the language and is being designed here.
+- **Library**: `clamp` for `Ratio`, `Duration` and `deg` (8), `overflow` and `max_lines` for `Heading` and `Link` (13), a `TimeField` that feels like `DateField` (14). The rest of 14 changes the language and is being designed here. Also `List.indices`, `take_while`, `drop_while`, and `upper` and `lower` of a `char` (43).
 
 ### safari
 
