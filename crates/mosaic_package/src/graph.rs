@@ -68,6 +68,8 @@ pub struct Package {
 pub struct Origin {
     /// The address of the repository, as it was written first.
     pub url: String,
+    /// The version that its tag names. Its `mosaic.toml` can say something else.
+    pub version: Version,
     /// All files of the repository.
     pub checkout: PathBuf,
     /// The dependency of the user that led here. Mistakes in packages of others are reported there.
@@ -531,6 +533,7 @@ impl Finding<'_> {
                 let checkout = canonical(&asked.files.as_ref()?.folder).ok()?;
                 let origin = Origin {
                     url: asked.url.clone(),
+                    version: chosen,
                     checkout: checkout.clone(),
                     span: origin.map_or(dependency.span, |origin| origin.span),
                 };
