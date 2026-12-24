@@ -9,6 +9,8 @@ export extend<T> List<T> {
   computed first: T? = get(0)
   /// The last item.
   computed last: T? = get(count - 1)
+  /// The position of every item, for changing them: `for i in tasks.indices { tasks[i].done = true }`.
+  computed indices: List<int> = 0..<count
 
   /// A list with `value` repeated `count` times.
   static intrinsic func filled(count: int, value: T) -> List<T>
@@ -111,6 +113,10 @@ export extend<T> List<T> {
   func take(n: int) -> List<T> = slice(0, max(n, 0))
   /// Everything after the first `n` items.
   func drop(n: int) -> List<T> = slice(max(n, 0))
+  /// The items before the first one that `test` rejects.
+  func take_while(test: (T) -> bool) -> List<T> = take(find_index(x => !test(x)) ?? count)
+  /// The first item that `test` rejects, and everything after it.
+  func drop_while(test: (T) -> bool) -> List<T> = drop(find_index(x => !test(x)) ?? count)
   /// In the opposite order.
   func reversed() -> List<T> {
     var out: List<T> = []
