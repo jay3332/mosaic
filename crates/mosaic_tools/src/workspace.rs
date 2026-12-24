@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs};
 
+use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap};
 use mosaic_check::package::{Loaded, LoadedPackage, Loader};
 use mosaic_check::{Checked, Project};
@@ -222,7 +223,7 @@ impl Workspace {
     fn put(&mut self, place: &Path, text: &Arc<str>) -> bool {
         let known = self.loaded.file_at(place);
         if let Some(file) = known.or_else(|| self.unsaved.get(place).copied()) {
-            if place.extension().is_none_or(|extension| extension != "mos") {
+            if !is_code_at(place) {
                 // `mosaic.toml` says which files there are, which is read from the disk.
                 return true;
             }
@@ -236,10 +237,7 @@ impl Workspace {
         let Some(package) = self.package_around(place) else {
             return false;
         };
-        let is_module = place
-            .extension()
-            .is_some_and(|extension| extension == "mos");
-        if package.version.is_none() || package.git.is_some() || !is_module {
+        if package.version.is_none() || package.git.is_some() || !is_code_at(place) {
             return false;
         }
         let Ok(inside) = place.strip_prefix(&package.source) else {
@@ -331,7 +329,7 @@ fn has_same_files(a: &Loaded, b: &Loaded) -> bool {
         && old.iter().count() == new.iter().count()
         && old.iter().zip(new.iter()).all(|((_, a), (_, b))| {
             // `mosaic.toml` and `mosaic.lock` say which packages depend on which.
-            a.path == b.path && (a.path.ends_with(".mos") || a.text == b.text)
+            a.path == b.path && (is_code(&a.path) || a.text == b.text)
         })
 }
 

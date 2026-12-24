@@ -547,3 +547,90 @@ component A {
 }
 >> context.not_consumed 4:70 `storage`: the service `storage` is used, but nothing here says that it is needed
 >>   fix (certain): let `A` use `storage`: 2:3 `` -> `consume storage\n  `
+
+## a watch that changes what it watches
+struct Draft { text: string, tags: List<string> }
+component A {
+  consume http, clock
+  property id: int
+  state unsent: List<string> = []
+  state query = ""
+  state shown = ""
+  state count = 0
+  state draft = Draft("", [])
+  func clear() { query = "" }
+  async func flush() { unsent = []; await clock.sleep(1s) }
+  async func finish() { await clock.sleep(1s); shown = "a" }
+  Button(on click { unsent.push("a"); query = "b"; count += 1; draft.text = "c" }) { "$shown $count $id ${draft.text}" }
+  watch unsent {
+    for text in unsent {
+      if await http.post("https://example.com", body: text) is .ok { unsent.remove(at: 0) }
+    }
+  }
+  watch query { query = query.trim(); await clock.sleep(1s); shown = query }
+  watch query { await clock.sleep(1s); clear(); await clock.sleep(1s) }
+  watch draft.text { draft.text = draft.text.trim(); await clock.sleep(1s); print(draft.text) }
+  watch unsent { await flush() }
+  watch unsent.count { unsent.push("end"); await clock.sleep(1s) }
+  watch (count, id) { count = 0; await finish() }
+  watch unsent {
+    while let text = unsent.first {
+      await clock.sleep(1s)
+      print(text)
+      unsent.remove(at: 0)
+    }
+  }
+}
+>> warning watch.stops_itself 16:70 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
+>>   16:10 `await http.post("https://example.com", body: text)`: the run that has made the change stops here
+>>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
+>> warning watch.stops_itself 19:17 `query = query.trim()`: this changes `query`, which starts this `watch` again and stops what it still does
+>>   19:39 `await clock.sleep(1s)`: the run that has made the change stops here
+>>   note: change `query` as the last thing, or watch another state, such as a number that goes up when there is something to do
+>> warning watch.stops_itself 20:40 `clear()`: this changes `query`, which starts this `watch` again and stops what it still does
+>>   20:49 `await clock.sleep(1s)`: the run that has made the change stops here
+>>   note: change `query` as the last thing, or watch another state, such as a number that goes up when there is something to do
+>> warning watch.stops_itself 21:22 `draft.text = draft.text.trim()`: this changes `draft`, which starts this `watch` again and stops what it still does
+>>   21:54 `await clock.sleep(1s)`: the run that has made the change stops here
+>>   note: change `draft` as the last thing, or watch another state, such as a number that goes up when there is something to do
+>> warning watch.stops_itself 22:24 `flush()`: this changes `unsent`, which starts this `watch` again and stops what it still does
+>>   11:37 `await clock.sleep(1s)`: the run that has made the change stops here
+>>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
+>> warning watch.stops_itself 23:24 `unsent.push("end")`: this changes `unsent`, which starts this `watch` again and stops what it still does
+>>   23:44 `await clock.sleep(1s)`: the run that has made the change stops here
+>>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
+>> warning watch.stops_itself 24:23 `count = 0`: this changes `count`, which starts this `watch` again and stops what it still does
+>>   24:34 `await finish()`: the run that has made the change stops here
+>>   note: change `count` as the last thing, or watch another state, such as a number that goes up when there is something to do
+>> warning watch.stops_itself 29:7 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
+>>   27:7 `await clock.sleep(1s)`: the run that has made the change stops here
+>>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
+
+## a watch that corrects what it watches in the end
+struct Timer { left: int, pace: Duration }
+component A {
+  consume clock
+  state query = ""
+  state shown = ""
+  state count = 0
+  async func finish() { await clock.sleep(1s); shown = "a" }
+  Button(on click { query = "b"; count += 1; running = true }) { "$shown $count ${timer.left}" }
+  watch query { query = query.trim(); shown = query }
+  watch query { await clock.sleep(1s); if query != "" { query = ""; return }; await clock.sleep(1s) }
+  watch count > 5 { count = 0; await clock.sleep(1s) }
+  watch shown { await finish() }
+  watch count { while true { await clock.sleep(1s); if count > 3 { count = 0; break } } }
+  state names = ["a"]
+  watch names.count { names[0] = "b"; await clock.sleep(1s) }
+  state running = false
+  state timer = Timer(3, 10ms)
+  func stop() { running = false }
+  watch running {
+    while running {
+      await clock.sleep(1s)
+      timer.left -= 1
+      if timer.left == 0 { stop() }
+    }
+  }
+  watch timer.pace { while running { await clock.sleep(timer.pace); timer.left -= 1; timer = Timer(3, 5ms) } }
+}

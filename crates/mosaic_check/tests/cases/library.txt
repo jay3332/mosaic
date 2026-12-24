@@ -36,7 +36,7 @@ func b(xs: List<int>) -> List<int> {
 >> type.unknown_member 4:6 `sort`: `List<int>` has no member `sort`
 >>   note: `sorted(by: x => x.title)` gives a sorted copy, and `sorted()` one of values that have an order themselves.
 >> assign.mutating 8:3 `xs`: `xs` is a parameter, so it can't be changed by `push`
->>   note: a `var` can start with its value: `var new = xs`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = xs`
 
 ## maps
 func count(words: List<string>) -> Map<string, int> {
@@ -150,7 +150,7 @@ func d(m: Map<string, int>) { m["a"] = 2 }
 >> type.mismatch 9:41 `1`: this is an `int`, and a `string` is expected
 >>   fix (certain): write it as a text: 9:41 `1` -> `"1"`
 >> assign.target 10:31 `m["a"]`: `m` is a parameter, so it can't be assigned to
->>   note: a `var` can start with its value: `var new = m`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = m`
 
 ## sets
 func a(xs: List<int>) -> int { let s = Set.from(xs); return s.count }

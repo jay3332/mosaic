@@ -3,6 +3,20 @@
 === statement.unused warning stmt
 let alpha = [1]
 ‹let bravo = ¦›alpha.count
+=== statement.lost_error warning
+func alpha(a: int) -> Result<int, string> { print("a"); return .ok(a) }
+func bravo() needs { } { ‹let _ = ¦›«alpha(1)» }
+=== statement.lost_error warning
+async func alpha(a: int) -> Result<int, string> { print("a"); return .ok(a) }
+async func bravo() needs { } { ‹let _ = ¦›«await alpha(1)» }
+=== statement.lost_change warning stmt
+var alpha = [1, 2]
+«alpha.push(3)»
+‹print("${alpha.count}")¦print("a")›
+=== statement.lost_change warning stmt
+var alpha = 1
+print("$alpha")
+‹print("a")¦«alpha += 1»›
 === function.missing_return
 func alpha(a: bool) -> int «{ if a { return 1 }‹ return 2¦› }»
 === function.missing_return

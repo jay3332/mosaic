@@ -168,7 +168,7 @@ impl Parts {
         self.pick(&order);
         self.indices = (0..order.len() as u32).collect();
         self.normals = Vec::with_capacity(order.len());
-        for t in self.positions.chunks_exact(3) {
+        for t in self.positions.as_chunks::<3>().0 {
             let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalized_or(Vec3::Y);
             self.normals.extend([normal; 3]);
         }
@@ -178,11 +178,10 @@ impl Parts {
             if form.positions.is_empty() {
                 continue;
             }
-            for (at, (moved, old)) in self.positions.chunks_exact(3).zip(
-                form.positions
-                    .chunks_exact(3)
-                    .zip(self.normals.chunks_exact(3)),
-            ) {
+            let base = self.positions.as_chunks::<3>().0.iter();
+            let moved = form.positions.as_chunks::<3>().0;
+            let old = self.normals.as_chunks::<3>().0;
+            for (at, (moved, old)) in base.zip(moved.iter().zip(old)) {
                 let p: [Vec3; 3] = std::array::from_fn(|i| at[i] + moved[i]);
                 let normal = (p[1] - p[0]).cross(p[2] - p[0]).normalized_or(old[0]);
                 form.normals.extend([normal - old[0]; 3]);
@@ -203,7 +202,7 @@ impl Parts {
         } else {
             &self.indices
         };
-        for t in indices.chunks_exact(3) {
+        for t in indices.as_chunks::<3>().0 {
             if t.iter().any(|&i| i >= count) {
                 continue;
             }
@@ -228,7 +227,7 @@ impl Parts {
         // For each vertex, one sum for triangles whose texture isn't mirrored and one for others.
         let mut sums = vec![[Vec3::ZERO; 2]; n];
         let mut mirrored = Vec::with_capacity(self.indices.len() / 3);
-        for t in self.indices.chunks_exact(3) {
+        for t in self.indices.as_chunks::<3>().0 {
             let p = self.corners(t);
             let uv: [[f32; 2]; 3] = std::array::from_fn(|i| self.uvs[t[i] as usize]);
             let (e1, e2) = (p[1] - p[0], p[2] - p[0]);
@@ -248,7 +247,7 @@ impl Parts {
         }
         let mut order: Vec<u32> = (0..n as u32).collect();
         let mut other = vec![0_u32; n];
-        for (t, side) in self.indices.chunks_exact_mut(3).zip(mirrored) {
+        for (t, side) in self.indices.as_chunks_mut::<3>().0.iter_mut().zip(mirrored) {
             for i in t {
                 let old = *i as usize;
                 if side == 1 && sums[old][0] != Vec3::ZERO {

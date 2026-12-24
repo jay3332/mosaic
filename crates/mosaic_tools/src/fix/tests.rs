@@ -169,3 +169,74 @@ fn a_package_file_is_fixed_too() {
     assert!(workspace.report(View::default()).is_ok());
     assert_eq!(fixes.changed.len(), 2);
 }
+
+#[test]
+fn places_after_formatting() {
+    let (before, after) = ("a = 1\n  b(c , d)\ne", "a = 1\nb(c, d)\n\ne");
+    let to = |at, from_end| aligned(before, after, at, from_end);
+    // `a`, the space after it, `b`, `d` and `e`
+    assert_eq!([0, 1, 8, 14, 17].map(|at| to(at, false)), [0, 2, 6, 11, 15]);
+    assert_eq!(
+        [0, 1, 8, 14, 17, 18].map(|at| to(at, true)),
+        [0, 2, 6, 11, 15, 16]
+    );
+}
+
+#[test]
+fn a_fix_that_brings_back_its_problem_is_made_once() {
+    let problem = |at| Problem {
+        code: "name.unknown",
+        file: FileId(0),
+        at,
+        titles: vec!["add it".into()],
+    };
+    // Whether the fix at 10 is given up, with the problems of its kind before and after it.
+    let is_useless = |edits: &[Edit], before: &[u32], after: &[u32]| {
+        let mut state = State {
+            likely: true,
+            useless: Vec::new(),
+            changed: BTreeMap::new(),
+            manifests: HashSet::new(),
+        };
+        let chosen = Chosen {
+            code: "name.unknown",
+            span: Span::new(FileId(0), 10, 15),
+            fix: Fix {
+                title: "add it".into(),
+                status: FixStatus::Likely,
+                edits: edits.to_vec(),
+            },
+        };
+        let [before, after] = [before, after].map(|all| all.iter().map(|at| problem(*at)));
+        let moves = Moves {
+            edits,
+            formatted: &[],
+        };
+        let (before, after): (Vec<_>, Vec<_>) = (before.collect(), after.collect());
+        state.look_back(&[chosen], &before, &after, &moves);
+        state.useless.first().map(|useless| useless.at)
+    };
+    let word = [edit(10, 10, "await ")];
+    // The problem is where it was, or behind the new word.
+    assert_eq!(is_useless(&word, &[10], &[10]), Some(10));
+    assert_eq!(is_useless(&word, &[10], &[16]), Some(16));
+    // It is gone, and others are elsewhere.
+    assert_eq!(is_useless(&word, &[10, 40], &[46]), None);
+    assert_eq!(is_useless(&word, &[10], &[5, 17]), None);
+    // It is inside of what was written in its place.
+    let call = [edit(10, 15, "float(\"x\")")];
+    assert_eq!(is_useless(&call, &[10], &[16]), Some(16));
+    // One of two is left, which had to wait.
+    assert_eq!(is_useless(&call, &[10, 12], &[16]), None);
+    assert_eq!(is_useless(&call, &[10, 12], &[10, 16]), Some(10));
+}
+
+#[test]
+fn waiting_is_put_in_parentheses() {
+    let text = "async func load(id: int) -> Result<string, string> needs { http } {\n  let answer = await http.get(\"https://example.com/$id\").map_error(e => e.message)?\n  return .ok(answer.body)\n}\n";
+    let (fixes, text) = fix_text(text, true);
+    assert_eq!(fixes.applied.len(), 1);
+    assert!(
+        text.contains("(await http.get(\"https://example.com/$id\")).map_error(e => e.message)?")
+    );
+}
