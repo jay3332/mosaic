@@ -58,6 +58,8 @@ pub(super) enum Entity<'a> {
     Module(Scope),
     /// Something in a package that isn't there.
     Elsewhere(&'a str),
+    /// A field of a value, which `export =` makes something that others can import.
+    Member(Symbol<'a>, &'a str),
 }
 
 /// Something that a module has for others.
@@ -183,7 +185,13 @@ impl<'a> World<'a> {
             self.declared.borrow_mut().insert(name, new);
             new
         });
-        self.fill(target, body);
+        // With `export = _`, `_` is what gets more.
+        let space = match self.export(target, "=") {
+            Some(Entity::Symbol(symbol)) if adds => self.space(symbol),
+            _ => None,
+        };
+        self.fill(space.unwrap_or(target), body);
+        self.meanings.borrow_mut().clear();
     }
 
     fn place(&self, index: usize) -> &'a Place {
@@ -340,6 +348,7 @@ impl<'a> World<'a> {
             Entity::Module(scope) => self.export(scope, name),
             Entity::Symbol(symbol) => self.export(self.space(symbol)?, name),
             Entity::Elsewhere(_) => Some(of),
+            Entity::Member(..) => None,
         }
     }
 
@@ -412,7 +421,12 @@ impl<'a> World<'a> {
                         return if name == "=" {
                             Some(whole)
                         } else {
-                            self.member(whole, name)
+                            // `import { add } from "lodash"`, where `export = _` and `const _: Lodash`.
+                            let field = match whole {
+                                Entity::Symbol(symbol) => Some(Entity::Member(symbol, name)),
+                                _ => None,
+                            };
+                            self.member(whole, name).or(field)
                         };
                     }
                     _ => {}

@@ -35,6 +35,9 @@ pub(super) const KIND: Why = "is a class that functions of the package make";
 pub(super) const EVENT: Why = "is an event, which only the package makes";
 pub(super) const DEPRECATED: Why = "is deprecated";
 pub(super) const DEEP: Why = "has a type with too many levels";
+/// How many functions of an object become parameters of their own.
+pub(super) const LIFTED: usize = 8;
+
 pub(super) const LONG: Why = "needs so many changes to its values that nobody would read them";
 
 /// How long an adapter can be. What needs more is no declaration that somebody would write.
@@ -84,7 +87,7 @@ pub(super) struct Data<'a> {
     pub fields: Vec<Field>,
     pub left_out: Vec<LeftOut>,
     /// Fields that need an adapter, or have only one value.
-    fixes: Vec<(Cow<'a, str>, String)>,
+    pub fixes: Vec<(Cow<'a, str>, String)>,
     /// Functions, which can't be in a struct. A function that takes the struct takes them too.
     pub functions: Vec<Lifted>,
     /// The interface, if it is one.
@@ -225,6 +228,8 @@ pub(super) struct Crossing<'a, 'w, 'o> {
     depth: usize,
     /// What `this` is.
     pub this: Option<Symbol<'a>>,
+    /// What is made right now, which is mostly not made of another one of the same kind.
+    pub result: Option<Symbol<'a>>,
     /// New facts.
     pub opaque: BTreeSet<Symbol<'a>>,
     pub json: BTreeSet<Symbol<'a>>,
@@ -252,6 +257,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             aliases: Vec::new(),
             depth: 0,
             this: None,
+            result: None,
             opaque: BTreeSet::new(),
             json: BTreeSet::new(),
             exported: HashMap::new(),
@@ -273,7 +279,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         Type::Named(format!("#{}", self.things.len() - 1))
     }
 
-    fn is_class(&self, symbol: Symbol<'a>) -> bool {
+    pub fn is_class(&self, symbol: Symbol<'a>) -> bool {
         self.types
             .world
             .decls(symbol)
@@ -287,7 +293,18 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             Some(known) if *known != symbol && self.is_class(symbol) && self.is_class(*known) => {
                 *known
             }
-            _ => symbol,
+            // `class Point implements IPoint`
+            _ => {
+                let name = symbol.name.strip_prefix('I').unwrap_or("");
+                let is_made = |known: Symbol<'a>| {
+                    let bases = self.types.bases(known);
+                    let mut bases = bases.iter();
+                    self.is_class(known)
+                        && bases.any(|it| matches!(it.head, Head::Named(base, _) if base == symbol))
+                };
+                let known = self.exported.get(name).copied();
+                known.filter(|known| is_made(*known)).unwrap_or(symbol)
+            }
         }
     }
 
@@ -460,6 +477,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if is_known && !has_text() {
             return self.json(name.name, at);
         }
+        // `type Carousel = { next: () => void }` is something to hold, if the package gives it.
+        if self.has_methods(seen)
+            && let Ok(handle) = self.handle(Holds::Symbol(name), at.way)
+        {
+            return Ok(handle.into());
+        }
         self.aliases.push(name);
         let out = self.cross_now(seen, at);
         self.aliases.pop();
@@ -472,6 +495,23 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             }
             out => out,
         }
+    }
+
+    /// Whether an object without a name of its own has functions that are always there.
+    fn has_methods(&self, seen: &Seen<'a>) -> bool {
+        let is_method = |prop: &Prop<'a>| {
+            !prop.is_optional && !prop.name.starts_with('_') && self.is_function(prop)
+        };
+        // `Required<Options>` has some too, but is data.
+        let is_mostly = |it: &Object<'a>| {
+            let count = it.props.iter().filter(|prop| is_method(prop)).count();
+            count > 0 && 3 * count >= it.props.len()
+        };
+        matches!(seen.head, Head::Object(_))
+            && self
+                .types
+                .object(seen)
+                .is_some_and(|it| it.calls.is_empty() && it.news.is_empty() && is_mostly(&it))
     }
 
     fn is_only_function(&self, seen: &Seen<'a>) -> bool {
@@ -676,6 +716,10 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         if has_none {
             let is_only = out.only.take().is_some();
+            // `{ type: "all" } | undefined` has no fields that a struct could have.
+            if out.ty == Type::Void {
+                return Err(MIXED);
+            }
             // `"a" | undefined` can be given or not.
             if is_only && at.way == Way::In {
                 out.says = None;
@@ -802,6 +846,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let has = |ty: &Type| found.iter().any(|it| it.ty == *ty);
         let is_text = has(&Type::String) && texts.is_empty();
         let this = self.this.map(Holds::Symbol);
+        let result = self.result.map(Holds::Symbol);
         // Something of the package that can be made of a text is mostly made of one.
         let has_own = found.iter().any(|it| {
             matches!(&it.ty, Type::Named(name)
@@ -809,13 +854,22 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         });
         let date = self.handles.get(&Holds::Own("Date"));
         let date = date.map(|index| Type::Named(format!("#{index}")));
+        let any = self.handles.get(&Holds::Own("any"));
+        let any = any.map(|index| Type::Named(format!("#{index}")));
         let is_comparable = has(&Type::Bool) && date.is_some_and(|date| has(&date));
+        let is_worker = {
+            let name = at.name.to_lowercase();
+            ["iteratee", "predicate", "comparator", "callback"]
+                .iter()
+                .any(|end| name.ends_with(end))
+        };
         let points = |it: &Crossed| match &it.ty {
             Type::Named(name) => match Self::number(name).map(|n| &self.things[n]) {
                 Some(Thing::Struct(_)) if is_text => 39,
                 Some(Thing::Struct(data)) if data.origin.is_some() => 63,
                 Some(Thing::Struct(_)) => 60,
                 Some(Thing::Enum { .. }) => 55,
+                Some(Thing::Handle(holds)) if Some(*holds) == result => 20,
                 Some(Thing::Handle(holds)) if Some(*holds) == this => 52,
                 Some(Thing::Handle(Holds::Symbol(_))) if is_text => 39,
                 // What the package gives can be given back then: `LatLng | { lat, lng } | [number, number]`.
@@ -833,6 +887,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             Type::List(of) if has(of) => 0,
             Type::List(_) if is_text => 39,
             Type::List(_) => 48,
+            // `[property, value: unknown]`
+            Type::Tuple(all) if all.iter().any(|it| Some(it) == any.as_ref()) => 30,
             // `[lng, lat]` is shorter than an object that has no name.
             Type::Tuple(_) => 62,
             Type::Map(..) | Type::Set(_) if is_text => 39,
@@ -842,6 +898,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             // `number | string | boolean | Date` is whatever can be compared.
             Type::Float | Type::Int(_) if is_comparable => 41,
             Type::Float | Type::Int(_) => 35,
+            // `(value: T) => boolean | string | [string, unknown]`
+            Type::Func(..) if is_worker => 70,
             Type::Func(..) => 25,
             Type::Bool => 10,
             _ => 5,
@@ -1108,6 +1166,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                             | "URL"
                             | "Map"
                             | "Set"
+                            | "ArrayLike"
                     );
                     return is_known.then_some((name, args));
                 }
@@ -1119,6 +1178,21 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
 
     /// Whether a type is an object with nothing but data.
     fn is_data(&self, seen: &Seen<'a>) -> bool {
+        let Head::Named(symbol, args) = &seen.head else {
+            return self.has_only_fields(seen);
+        };
+        if !args.is_empty() {
+            return self.has_only_fields(seen);
+        }
+        let known = self.types.data.borrow().get(symbol).copied();
+        known.unwrap_or_else(|| {
+            let is_data = self.has_only_fields(seen);
+            self.types.data.borrow_mut().insert(*symbol, is_data);
+            is_data
+        })
+    }
+
+    fn has_only_fields(&self, seen: &Seen<'a>) -> bool {
         match seen.head {
             Head::Object(_) => {}
             Head::Named(symbol, _) => {
@@ -1263,6 +1337,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 }),
                 _ => Err(MIXED),
             };
+        }
+        // Handlers for each of a hundred nodes are too many parameters, and there is nothing else in it.
+        let is_many =
+            data.functions.len() > LIFTED && data.functions.iter().all(|it| it.is_optional);
+        if data.fields.is_empty() && is_many {
+            return Err(FUNCTION);
         }
         // A function in it can only be a parameter next to it.
         if !at.is_top && (data.fields.is_empty() || data.functions.iter().any(|it| !it.is_optional))
@@ -1419,7 +1499,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         // A value that can only be one is put in, if it has to be there.
         if let Some(only) = crossed.only.take() {
             if prop.is_optional {
-                if crossed.ty == Type::Void {
+                if matches!(&crossed.ty, Type::Optional(of) if **of == Type::Void)
+                    || crossed.ty == Type::Void
+                {
                     return Err(MIXED);
                 }
             } else {
@@ -1634,7 +1716,11 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let is_later = |it: &Seen<'a>| matches!(it.head, Head::Own("Promise" | "PromiseLike", _));
         if matches!(seen.head, Head::Any | Head::Unknown) {
             // Whatever is something is `true` there.
-            let is_end = |ends: &[&str]| ends.iter().any(|end| name.to_lowercase().ends_with(end));
+            let name = name.to_lowercase();
+            let is_end = |ends: &[&str]| {
+                ends.iter()
+                    .any(|end| name.trim_end_matches('s').ends_with(end))
+            };
             if is_end(&["test", "predicate", "filter"]) {
                 return Ok((Type::Bool, None));
             }
@@ -1855,7 +1941,7 @@ fn worth(object: &Object<'_>) -> Option<Type> {
 
 /// Whether something is only too much for a struct, so that JSON still can say it.
 fn is_sayable(why: Why) -> bool {
-    [COMPUTED, SEVERAL, MIXED, ANY, DEEP, NAME].contains(&why)
+    [COMPUTED, SEVERAL, MIXED, ANY, DEEP, NAME, LONG].contains(&why)
 }
 
 /// What makes an object the same as another one: where it is declared, and the types that it was given.

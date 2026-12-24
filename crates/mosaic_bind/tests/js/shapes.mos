@@ -34,6 +34,7 @@ export extern js "shapes" version "1" {
   type JsDate = "Date"
 
   func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
   func js_date(ms: float) -> JsDate = "(ms) => new Date(ms)"
   func js_date_ms(date: JsDate) -> float = "(date) => date.getTime()"
 
@@ -81,6 +82,7 @@ export extern js "shapes" version "1" {
   /// What can't be said.
   func anything(value: JsValue)
 
+  func several() -> JsValue?
   func maker() -> () -> void
 
   /// `key` is `color`, `width`, `side`, `points`, `parent`, `for` or `onClick`.
@@ -111,5 +113,4 @@ export extern js "shapes" version "1" {
 
 // Left out:
 // - has a type from a package that isn't installed: `load(options)`, `other`
-// - takes or gives one of several types: `several`
 // - has a name that can't be written in Mosaic: `Look.for`

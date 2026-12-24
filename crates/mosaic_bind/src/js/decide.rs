@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::comment::Comment;
 use super::cross::{
-    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, Facts, Holds, KIND, MIXED, NAME,
-    Thing, UNMADE, USELESS, Way, Why, access, body, field_name, is_event, is_js_word,
-    number_called, put, quoted,
+    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, Facts, Holds, KIND, LIFTED, MIXED,
+    NAME, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body, field_name, is_event,
+    is_js_word, number_called, put, quoted,
 };
 use super::tree::{DeclKind, Sig, Ty};
 use super::types::{Env, Form, Head, Object, Prop, Seen, T, Types, What};
@@ -31,9 +31,6 @@ const LISTENER: Why =
 
 /// How many rounds there can be. Real packages need up to 7.
 const ROUNDS: usize = 16;
-
-/// How many functions of an object become parameters of their own.
-const LIFTED: usize = 8;
 
 /// How many classes of the same kind a program could make itself.
 const FEW: usize = 3;
@@ -208,6 +205,10 @@ struct Decide<'a, 'w, 'o> {
     /// The names that others know classes by.
     called: HashMap<Symbol<'a>, String>,
     lifted: HashSet<usize>,
+    /// Types of values whose fields have been looked at.
+    looked_into: HashSet<Symbol<'a>>,
+    /// What the package itself is: `HLJSApi` for `const hljs: HLJSApi`.
+    main: Option<Symbol<'a>>,
     /// How many values there are of each type that can be called with `new`.
     makers: BTreeMap<Symbol<'a>, usize>,
     /// Every foreign name, to find mistakes in what was asked for.
@@ -250,6 +251,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             queued: HashSet::new(),
             called: HashMap::new(),
             lifted: HashSet::new(),
+            looked_into: HashSet::new(),
+            main: None,
             makers: BTreeMap::new(),
             all: Vec::new(),
         }
@@ -389,7 +392,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     self.types.world.space(symbol)
                 }
                 Entity::Module(scope) => Some(scope),
-                Entity::Elsewhere(_) => None,
+                Entity::Elsewhere(_) | Entity::Member(..) => None,
             };
             if let Some(space) = space.filter(|space| !spaces.contains(space)) {
                 spaces.push(space);
@@ -460,6 +463,22 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 return;
             }
             Entity::Elsewhere(_) => return self.leave_out(name, ELSEWHERE),
+            Entity::Member(symbol, field) => {
+                let whole = self
+                    .types
+                    .value(Entity::Symbol(symbol), &[], &Env::new(symbol.scope));
+                if let Head::Named(symbol, _) = whole.head {
+                    self.looked_into.insert(symbol);
+                }
+                match self.types.field_of(symbol, field) {
+                    Some(prop) if !Comment::new(prop.docs).is_hidden() => {
+                        self.value(it, &self.types.prop_type(&prop), prop.docs);
+                    }
+                    Some(_) => {}
+                    None => self.leave_out(name, ELSEWHERE),
+                }
+                return;
+            }
         };
         if !self.types.is_value(symbol) {
             return;
@@ -644,6 +663,20 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 .iter()
                 .any(|prop| !prop.is_optional && self.cross.is_function(prop));
             if is_called || has_methods && !is_taken {
+                // `_.bind.placeholder` is all of `_` again.
+                let symbol = match seen.head {
+                    Head::Named(symbol, _) => Some(symbol),
+                    _ => seen.name,
+                };
+                if let Some(symbol) = symbol
+                    && !self.looked_into.insert(symbol)
+                    && depth > 0
+                {
+                    return;
+                }
+                if is_main {
+                    self.main = symbol;
+                }
                 self.called_on(if is_main { "" } else { name }, callee, object, depth);
                 return;
             }
@@ -846,6 +879,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
 
     /// What the instances of a class or an interface can do.
     fn members(&mut self, symbol: Symbol<'a>) {
+        // The package itself is one, so its functions are there already.
+        if self.main == Some(symbol) {
+            return;
+        }
         let Some(object) = self.types.object(&self.types.typical(symbol)) else {
             return;
         };
@@ -1308,19 +1345,41 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         usable: &[usize],
         shown: &str,
     ) {
-        let mut best: Option<Candidate> = None;
+        let mut all: Vec<Candidate> = Vec::new();
         let mut why = None;
         for (nth, i) in usable.iter().enumerate().take(24) {
             match self.candidate(target, &forms[*i], &comments[*i], shown) {
                 Ok(mut it) => {
                     it.score -= i32::try_from(nth).unwrap_or(0);
-                    if best.as_ref().is_none_or(|best| it.score > best.score) {
-                        best = Some(it);
+                    // `identity(): undefined`
+                    if it.params.is_empty() && it.result == Some(Type::Void) {
+                        it.score -= 8;
                     }
+                    all.push(it);
                 }
                 Err(it) => _ = why.get_or_insert(it),
             }
         }
+        // `filter(collection: string)` next to `filter<T>(collection: T[])` is a detail.
+        let first = |it: &Candidate, is: fn(&Type) -> bool| {
+            it.params.first().is_some_and(|param| match &param.ty {
+                Type::Optional(ty) => is(ty),
+                ty => is(ty),
+            })
+        };
+        if all
+            .iter()
+            .any(|it| first(it, |ty| matches!(ty, Type::List(_))))
+        {
+            for it in &mut all {
+                it.score -= if first(it, |ty| *ty == Type::String) {
+                    5
+                } else {
+                    0
+                };
+            }
+        }
+        let best = all.into_iter().rev().max_by_key(|it| it.score);
         match best {
             Some(mut it) => {
                 if it.docs.is_empty() {
@@ -1355,6 +1414,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
         let hint = hint_of(target);
         let params = self.params(form);
+        self.cross.result = match (&form.sig.result, target.kind) {
+            _ if target.me.is_some() => None,
+            (_, Kind::New) => self.cross.this,
+            (Some(ty), _) => match self.types.see(&form.ty(ty)).head {
+                Head::Named(symbol, _) => Some(symbol),
+                _ => None,
+            },
+            _ => None,
+        };
         let mut optional = Vec::new();
         for (i, param) in params.iter().enumerate() {
             if let (0, Some(first)) = (i, &target.first) {
@@ -1446,6 +1514,12 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 continue;
             }
             out.score += if is_optional { 1 } else { 2 };
+            // `{ leading: true }` is what one of the forms is for.
+            let has_fixes = self.struct_of(&crossed.ty).is_some_and(|index| {
+                matches!(&self.cross.things[index], Thing::Struct(data)
+                    if data.fixes.iter().any(|(_, how)| !how.contains('$')))
+            });
+            out.score -= if has_fixes { 3 } else { 0 };
             out.score -= if self.is_any(&crossed.ty) {
                 6
             } else if self.has_any(&crossed.ty) {
@@ -1543,6 +1617,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             param.pass = Pass::Optional;
         }
         self.result(target, form, comment, &mut out)?;
+        // `new Fraction(other: Fraction)` doesn't help who has none.
+        let is_same = |it: &Param| Some(&it.ty) == out.result.as_ref();
+        if target.me.is_none()
+            && matches!(out.result, Some(Type::Named(_)))
+            && out.params.iter().any(is_same)
+        {
+            out.score -= 5;
+        }
         if out.is_plain && out.args.len() != out.params.len() {
             out.is_plain = false;
         }
@@ -1779,6 +1861,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                             out.drops = true;
                             out.score -= 4;
                             Type::Void
+                        }
+                        // `boolean | 0` can still be looked at.
+                        Err(SEVERAL) => {
+                            out.score -= 4;
+                            self.cross.handle(Holds::Own("any"), Way::Out)?.optional()
                         }
                         Err(why) => return Err(why),
                     },

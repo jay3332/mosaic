@@ -255,6 +255,8 @@ pub(super) struct Types<'a, 'w> {
     depth: Cell<u32>,
     fuel: Cell<u32>,
     objects: RefCell<HashMap<Symbol<'a>, Rc<Object<'a>>>>,
+    /// Whether an interface has fields only. A union of all nodes of a tree asks that for each of them.
+    pub data: RefCell<HashMap<Symbol<'a>, bool>>,
     /// What types are that have no generics around them, by where they are written.
     known: RefCell<HashMap<(usize, Scope), Seen<'a>>>,
     bases: RefCell<HashMap<Symbol<'a>, Rc<[Seen<'a>]>>>,
@@ -274,6 +276,7 @@ impl<'a, 'w> Types<'a, 'w> {
             depth: Cell::new(0),
             fuel: Cell::new(FUEL),
             objects: RefCell::default(),
+            data: RefCell::default(),
             known: RefCell::default(),
             bases: RefCell::default(),
             files: Cell::new(0),
@@ -286,8 +289,19 @@ impl<'a, 'w> Types<'a, 'w> {
     /// has numbers.
     pub fn typical(&self, symbol: Symbol<'a>) -> Seen<'a> {
         let known = self.instances.borrow();
-        let args = known.get(&symbol).map(|it| it.0.clone());
-        Head::Named(symbol, args.unwrap_or_default()).into()
+        let args = known
+            .get(&symbol)
+            .map(|it| it.0.clone())
+            .unwrap_or_default();
+        drop(known);
+        let decls = self.world.decls(symbol);
+        if decls
+            .iter()
+            .any(|decl| matches!(decl.kind, DeclKind::Alias(..)))
+        {
+            return self.entity(Entity::Symbol(symbol), args);
+        }
+        Head::Named(symbol, args).into()
     }
 
     /// How many classes have generics that are known, and how many have several.
@@ -588,7 +602,7 @@ impl<'a, 'w> Types<'a, 'w> {
     pub fn entity(&self, entity: Entity<'a>, args: Vec<T<'a>>) -> Seen<'a> {
         let symbol = match entity {
             Entity::Symbol(symbol) => symbol,
-            Entity::Module(_) => return Head::Computed.into(),
+            Entity::Module(_) | Entity::Member(..) => return Head::Computed.into(),
             Entity::Elsewhere(_) => return Head::Elsewhere.into(),
         };
         for decl in self.world.decls(symbol) {
@@ -1073,6 +1087,10 @@ impl<'a, 'w> Types<'a, 'w> {
             Entity::Symbol(symbol) => symbol,
             Entity::Module(scope) => return self.module(scope).into(),
             Entity::Elsewhere(_) => return Head::Elsewhere.into(),
+            Entity::Member(symbol, name) => {
+                let found = self.field_of(symbol, name);
+                return found.map_or(Head::Computed.into(), |prop| self.prop_type(&prop));
+            }
         };
         let mut calls = Vec::new();
         for decl in self.world.decls(symbol) {
@@ -1104,6 +1122,12 @@ impl<'a, 'w> Types<'a, 'w> {
         object.calls = calls;
         object.symbol = Some(symbol);
         Head::Object(Fields::Made(Rc::new(object))).into()
+    }
+
+    /// A field of a value.
+    pub fn field_of(&self, symbol: Symbol<'a>, name: &str) -> Option<Prop<'a>> {
+        let of = self.value(Entity::Symbol(symbol), &[], &Env::new(symbol.scope));
+        self.object(&of)?.prop(name).cloned()
     }
 
     /// `typeof a.b`, where `b` is no declaration of a namespace but a field of `a`.
