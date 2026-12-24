@@ -228,7 +228,7 @@ pub enum Ime {
         /// The text.
         text: String,
         /// Replace this part of [`TextInput::text`](crate::TextInput::text) instead of the selection, in bytes: autocorrection, or an accent
-        /// chosen for the letter before.
+        /// chosen for the letter before. The caret goes behind the new text, as always.
         replace: Option<Range<usize>>,
     },
     /// The keyboard moved the selection in [`TextInput::text`](crate::TextInput::text), in bytes.

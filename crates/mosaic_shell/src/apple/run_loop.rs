@@ -1,0 +1,148 @@
+//! Waking the main thread, at a time or from another thread.
+
+use std::ffi::c_void;
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::now;
+use crate::reactor::{self, Item};
+
+type Ref = *mut c_void;
+
+#[repr(C)]
+struct SourceContext {
+    version: isize,
+    info: Ref,
+    retain: Ref,
+    release: Ref,
+    describe: Ref,
+    equal: Ref,
+    hash: Ref,
+    schedule: Ref,
+    cancel: Ref,
+    perform: extern "C-unwind" fn(Ref),
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C-unwind" {
+    static kCFRunLoopCommonModes: Ref;
+    fn CFRunLoopGetMain() -> Ref;
+    fn CFRunLoopWakeUp(run_loop: Ref);
+    fn CFRunLoopAddSource(run_loop: Ref, source: Ref, mode: Ref);
+    fn CFRunLoopAddTimer(run_loop: Ref, timer: Ref, mode: Ref);
+    fn CFRunLoopSourceCreate(allocator: Ref, order: isize, context: *mut SourceContext) -> Ref;
+    fn CFRunLoopSourceSignal(source: Ref);
+    fn CFRunLoopTimerCreate(
+        allocator: Ref,
+        fire: f64,
+        interval: f64,
+        flags: usize,
+        order: isize,
+        callout: extern "C-unwind" fn(Ref, Ref),
+        context: Ref,
+    ) -> Ref;
+    fn CFRunLoopTimerSetNextFireDate(timer: Ref, fire: f64);
+    fn CFAbsoluteTimeGetCurrent() -> f64;
+}
+
+/// Reaches the main thread from others. There is one for the program.
+pub(crate) struct Wake {
+    source: Ref,
+    /// Whether the program asked for this call, not only the shell.
+    program: AtomicBool,
+}
+
+// SAFETY: run loops and their sources may be used from all threads.
+unsafe impl Send for Wake {}
+// SAFETY: as above.
+unsafe impl Sync for Wake {}
+
+impl Wake {
+    /// `turn` is called on the main thread after each use. The source is never freed, because threads may outlive the program.
+    pub(super) fn new(turn: extern "C-unwind" fn(Ref)) -> Self {
+        let mut context = SourceContext {
+            version: 0,
+            info: null_mut(),
+            retain: null_mut(),
+            release: null_mut(),
+            describe: null_mut(),
+            equal: null_mut(),
+            hash: null_mut(),
+            schedule: null_mut(),
+            cancel: null_mut(),
+            perform: turn,
+        };
+        // SAFETY: the context is copied, and the function has the right type.
+        let source = unsafe {
+            let source = CFRunLoopSourceCreate(null_mut(), 0, &raw mut context);
+            // Also while a menu is open or a window is being resized.
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+            source
+        };
+        Self {
+            source,
+            program: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn wake(&self) {
+        self.program.store(true, Ordering::Release);
+        self.post();
+    }
+
+    /// Asks for a turn.
+    pub(super) fn post(&self) {
+        // SAFETY: the source lives as long as the process.
+        unsafe {
+            CFRunLoopSourceSignal(self.source);
+            CFRunLoopWakeUp(CFRunLoopGetMain());
+        }
+    }
+
+    /// The turn has come.
+    pub(super) fn collect(&self) {
+        if self.program.swap(false, Ordering::AcqRel) {
+            reactor::queue(Item::Wake);
+        }
+    }
+}
+
+/// Wakes the program at a time.
+pub(super) struct Timer(Ref);
+
+/// In seconds: never, for a timer.
+const NEVER: f64 = 1e10;
+
+impl Timer {
+    /// One that wakes the program.
+    pub(super) fn new() -> Self {
+        extern "C-unwind" fn fire(_: Ref, _: Ref) {
+            reactor::post(Item::Wake);
+        }
+        Self::with(fire)
+    }
+
+    /// One that calls this function.
+    pub(super) fn with(fire: extern "C-unwind" fn(Ref, Ref)) -> Self {
+        // SAFETY: the function has the right type, and no context is allowed. It repeats, because one that doesn't can't be used again.
+        unsafe {
+            let timer = CFRunLoopTimerCreate(
+                null_mut(),
+                CFAbsoluteTimeGetCurrent() + NEVER,
+                NEVER,
+                0,
+                0,
+                fire,
+                null_mut(),
+            );
+            CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+            Self(timer)
+        }
+    }
+
+    pub(super) fn set(&self, time: Option<f64>) {
+        let left = time.map_or(NEVER, |t| ((t - now()) / 1000.0).max(0.0));
+        // SAFETY: the timer is valid.
+        unsafe { CFRunLoopTimerSetNextFireDate(self.0, CFAbsoluteTimeGetCurrent() + left) };
+    }
+}

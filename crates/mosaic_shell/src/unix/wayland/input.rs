@@ -1,15 +1,17 @@
-//! Mouse, touch, pen and keyboard on Wayland.
+//! Mouse and keyboard on Wayland.
 
 use super::Wayland;
 use super::ffi::{Arg, Connection, Incoming, Proxy};
 use super::frame::Part;
 use super::protocol::*;
+use super::touch::{Tool, Touch};
 use crate::event::{
-    Button, Buttons, Event, Ime, Key, Pointer, PointerKind, PointerPhase, Wheel, WheelPhase, WheelUnit,
+    Button, Buttons, Event, Ime, Key, Pointer, PointerPhase, Wheel, WheelPhase, WheelUnit,
 };
 use crate::geometry::Point;
 use crate::key::{
-    Modifiers, NamedKey, dead_character, from_evdev, named_from_keysym, named_from_physical, shortcut_character,
+    Modifiers, NamedKey, dead_character, from_evdev, named_from_keysym, named_from_physical,
+    shortcut_character,
 };
 use crate::options::{Cursor, Edge, WindowId};
 use crate::platform::xkb::{Composed, Keyboard};
@@ -32,22 +34,6 @@ struct Scrolled {
     time: f64,
 }
 
-struct Touch {
-    id: u32,
-    surface: Proxy,
-    position: Point,
-}
-
-/// A pen.
-struct Tool {
-    proxy: Proxy,
-    eraser: bool,
-    surface: Option<Proxy>,
-    pointer: Pointer,
-    /// What happened since the last frame, in order.
-    changes: Vec<(PointerPhase, Option<Button>)>,
-}
-
 /// The key that is held down.
 struct Held {
     code: u32,
@@ -63,7 +49,7 @@ pub(super) struct Seat {
     pointer: Option<Proxy>,
     shape: Option<Proxy>,
     keyboard: Option<Proxy>,
-    touch: Option<Proxy>,
+    pub(super) touch: Option<Proxy>,
     tablets: Option<Proxy>,
     /// Of the last key or button, which the server wants to see with requests.
     pub(super) serial: u32,
@@ -76,12 +62,12 @@ pub(super) struct Seat {
     scrolling: bool,
     /// The last click on a title bar.
     click: Option<(f64, Point)>,
-    touches: Vec<Touch>,
-    tools: Vec<Tool>,
+    pub(super) touches: Vec<Touch>,
+    pub(super) tools: Vec<Tool>,
     /// The window with the keyboard.
     pub(super) focus: Option<WindowId>,
     layout: Option<Keyboard>,
-    modifiers: Modifiers,
+    pub(super) modifiers: Modifiers,
     held: Option<Held>,
     /// Time between repetitions and before the first, in milliseconds.
     repeat: Option<(f64, f64)>,
@@ -212,7 +198,8 @@ impl Wayland {
             });
         }
         if keyboard && seat.keyboard.is_none() {
-            seat.keyboard = Some(c.create(seat.proxy, wl_seat::GET_KEYBOARD, &WL_KEYBOARD, &[Arg::New]));
+            seat.keyboard =
+                Some(c.create(seat.proxy, wl_seat::GET_KEYBOARD, &WL_KEYBOARD, &[Arg::New]));
         }
         if touch && seat.touch.is_none() {
             seat.touch = Some(c.create(seat.proxy, wl_seat::GET_TOUCH, &WL_TOUCH, &[Arg::New]));
@@ -246,7 +233,11 @@ impl Wayland {
             wl_pointer::ON_LEAVE => {
                 let held = std::mem::take(&mut seat.buttons).any();
                 if let Some(surface) = seat.over.take() {
-                    let phase = if held { PointerPhase::Cancel } else { PointerPhase::Leave };
+                    let phase = if held {
+                        PointerPhase::Cancel
+                    } else {
+                        PointerPhase::Leave
+                    };
                     self.pointer_left(surface, phase);
                 }
             }
@@ -321,6 +312,7 @@ impl Wayland {
             if before != frame.hover {
                 self.update_cursor();
             }
+            self.frame_dragged(i, position);
         }
     }
 
@@ -352,7 +344,11 @@ impl Wayland {
         if let Some(w) = self.windows.iter().find(|w| w.surface == surface) {
             seat.buttons.set(button, down);
             let pointer = Pointer {
-                phase: if down { PointerPhase::Down } else { PointerPhase::Up },
+                phase: if down {
+                    PointerPhase::Down
+                } else {
+                    PointerPhase::Up
+                },
                 position,
                 button: Some(button),
                 buttons: seat.buttons,
@@ -374,7 +370,8 @@ impl Wayland {
                         Arg::Int(position.x as i32),
                         Arg::Int(position.y as i32),
                     ];
-                    self.c.call(w.toplevel, xdg_toplevel::SHOW_WINDOW_MENU, &args);
+                    self.c
+                        .call(w.toplevel, xdg_toplevel::SHOW_WINDOW_MENU, &args);
                 }
                 _ => {}
             }
@@ -382,7 +379,7 @@ impl Wayland {
     }
 
     /// Which part of which window's frame is at a place.
-    fn frame_part(&self, surface: Proxy, position: Point) -> Option<(usize, Part)> {
+    pub(super) fn frame_part(&self, surface: Proxy, position: Point) -> Option<(usize, Part)> {
         self.windows.iter().enumerate().find_map(|(i, w)| {
             let frame = w.frame.as_ref()?;
             let piece = frame.piece(surface)?;
@@ -391,7 +388,14 @@ impl Wayland {
     }
 
     /// The main button, a finger or a pen on the frame of a window.
-    fn frame_button(&mut self, i: usize, part: Part, down: bool, position: Point, time: f64) {
+    pub(super) fn frame_button(
+        &mut self,
+        i: usize,
+        part: Part,
+        down: bool,
+        position: Point,
+        time: f64,
+    ) {
         let w = &mut self.windows[i];
         let id = w.id;
         let Some(frame) = &mut w.frame else { return };
@@ -424,11 +428,27 @@ impl Wayland {
                     w.request_maximized(&self.c, on);
                 } else {
                     seat.click = Some((time, position));
-                    self.drag_window(i, None);
+                    frame.pressed = Some(Part::Title);
                 }
             }
             Part::Edge(edge) => self.drag_window(i, Some(edge)),
             button => frame.pressed = Some(button),
+        }
+    }
+
+    /// Something that has pressed on a title bar has moved. Only then the window moves, too: a maximized one would leave its place with the
+    /// first click otherwise, before it is clear whether this is a double click.
+    pub(super) fn frame_dragged(&mut self, i: usize, position: Point) {
+        let start = self.seat.as_ref().and_then(|s| s.click);
+        let Some(frame) = &mut self.windows[i].frame else {
+            return;
+        };
+        let far = start.is_some_and(|(_, p)| {
+            (p.x - position.x).abs().max((p.y - position.y).abs()) > DOUBLE_CLICK.1
+        });
+        if frame.pressed == Some(Part::Title) && far {
+            frame.pressed = None;
+            self.drag_window(i, None);
         }
     }
 
@@ -450,8 +470,11 @@ impl Wayland {
                     Edge::TopRight => 9,
                     Edge::BottomRight => 10,
                 };
-                self.c
-                    .call(toplevel, xdg_toplevel::RESIZE, &[proxy, serial, Arg::Uint(number)]);
+                self.c.call(
+                    toplevel,
+                    xdg_toplevel::RESIZE,
+                    &[proxy, serial, Arg::Uint(number)],
+                );
             }
         }
     }
@@ -464,7 +487,8 @@ impl Wayland {
             return;
         };
         const WHEEL: [u32; 2] = [0, 3];
-        let is_wheel = s.notches != Point::default() || s.source.is_some_and(|s| WHEEL.contains(&s));
+        let is_wheel =
+            s.notches != Point::default() || s.source.is_some_and(|s| WHEEL.contains(&s));
         let mut send = |delta, unit, phase| {
             let wheel = Wheel {
                 delta,
@@ -519,178 +543,20 @@ impl Wayland {
                 None => return,
             },
         };
-        let scale = self.windows.iter().map(|w| w.metrics.scale).fold(1.0, f32::max);
-        self.cursors
-            .show(&self.c, &self.globals, pointer, seat.shape, seat.entered, cursor, scale);
-    }
-
-    pub(super) fn on_touch(&mut self, e: &Incoming) {
-        let Some(seat) = self.seat.as_mut().filter(|s| s.touch == Some(e.object)) else {
-            return;
-        };
-        match e.opcode {
-            wl_touch::ON_DOWN => {
-                let Some(surface) = e.object(2) else { return };
-                seat.serial = e.uint(0);
-                let touch = Touch {
-                    id: e.uint(3),
-                    surface,
-                    position: Point::new(e.fixed(4), e.fixed(5)),
-                };
-                let (id, position) = (touch.id, touch.position);
-                seat.touches.retain(|t| t.id != id);
-                seat.touches.push(touch);
-                let time = event_time(e.uint(1));
-                if let Some((i, part)) = self.frame_part(surface, position) {
-                    self.frame_button(i, part, true, position, time);
-                } else {
-                    self.touched(surface, id, PointerPhase::Down, position, time);
-                }
-                self.offer_waiting_copy();
-            }
-            wl_touch::ON_UP => {
-                let Some(i) = seat.touches.iter().position(|t| t.id == e.uint(2)) else {
-                    return;
-                };
-                let touch = seat.touches.remove(i);
-                let time = event_time(e.uint(1));
-                if let Some((i, part)) = self.frame_part(touch.surface, touch.position) {
-                    self.frame_button(i, part, false, touch.position, time);
-                } else {
-                    self.touched(touch.surface, touch.id, PointerPhase::Up, touch.position, time);
-                }
-            }
-            wl_touch::ON_MOTION => {
-                let Some(touch) = seat.touches.iter_mut().find(|t| t.id == e.uint(1)) else {
-                    return;
-                };
-                touch.position = Point::new(e.fixed(2), e.fixed(3));
-                let (surface, id, position) = (touch.surface, touch.id, touch.position);
-                self.touched(surface, id, PointerPhase::Move, position, event_time(e.uint(0)));
-            }
-            wl_touch::ON_CANCEL => {
-                for t in std::mem::take(&mut seat.touches) {
-                    self.touched(t.surface, t.id, PointerPhase::Cancel, t.position, now());
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn touched(&mut self, surface: Proxy, id: u32, phase: PointerPhase, position: Point, time: f64) {
-        let (Some(seat), Some(w)) = (&self.seat, self.windows.iter().find(|w| w.surface == surface)) else {
-            return;
-        };
-        let down = matches!(phase, PointerPhase::Down | PointerPhase::Move);
-        let pointer = Pointer {
-            kind: PointerKind::Touch,
-            id,
-            phase,
-            position,
-            button: matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(Button::Primary),
-            buttons: Buttons(u8::from(down)),
-            pressure: if down { 0.5 } else { 0.0 },
-            modifiers: seat.modifiers,
-            time,
-            ..Pointer::default()
-        };
-        self.common.event(w.id, Event::Pointer(pointer));
-    }
-
-    /// A pen appeared.
-    pub(super) fn on_tablet_seat(&mut self, e: &Incoming) {
-        let (Some(seat), Some(proxy)) = (&mut self.seat, e.object(0)) else {
-            return;
-        };
-        if e.opcode == zwp_tablet_seat_v2::ON_TOOL_ADDED {
-            let id = seat.tools.len() as u32;
-            seat.tools.push(Tool {
-                proxy,
-                eraser: false,
-                surface: None,
-                pointer: Pointer {
-                    kind: PointerKind::Pen,
-                    id,
-                    ..Pointer::default()
-                },
-                changes: Vec::new(),
-            });
-        }
-    }
-
-    pub(super) fn on_tool(&mut self, e: &Incoming) {
-        let Some(seat) = &mut self.seat else { return };
-        let Some(i) = seat.tools.iter().position(|t| t.proxy == e.object) else {
-            return;
-        };
-        let tool = &mut seat.tools[i];
-        let mut button = |phase, button: Button| {
-            tool.pointer.buttons.set(button, phase == PointerPhase::Down);
-            tool.changes.push((phase, Some(button)));
-        };
-        match e.opcode {
-            zwp_tablet_tool_v2::ON_TYPE => tool.eraser = e.uint(0) == 0x141,
-            zwp_tablet_tool_v2::ON_REMOVED => {
-                self.c.end(tool.proxy, zwp_tablet_tool_v2::DESTROY);
-                seat.tools.remove(i);
-            }
-            zwp_tablet_tool_v2::ON_PROXIMITY_IN => {
-                seat.serial = e.uint(0);
-                tool.surface = e.object(2);
-                tool.changes.push((PointerPhase::Move, None));
-            }
-            zwp_tablet_tool_v2::ON_PROXIMITY_OUT => {
-                tool.pointer.buttons = Buttons::default();
-                tool.changes.push((PointerPhase::Leave, None));
-            }
-            zwp_tablet_tool_v2::ON_DOWN => {
-                seat.serial = e.uint(0);
-                button(PointerPhase::Down, Button::Primary);
-            }
-            zwp_tablet_tool_v2::ON_UP => button(PointerPhase::Up, Button::Primary),
-            zwp_tablet_tool_v2::ON_MOTION => tool.pointer.position = Point::new(e.fixed(0), e.fixed(1)),
-            zwp_tablet_tool_v2::ON_PRESSURE => tool.pointer.pressure = e.uint(0) as f32 / 65535.0,
-            zwp_tablet_tool_v2::ON_TILT => tool.pointer.tilt = (e.fixed(0), e.fixed(1)),
-            zwp_tablet_tool_v2::ON_BUTTON => {
-                let which = match e.uint(1) {
-                    0x14b => Button::Secondary,
-                    0x14c => Button::Middle,
-                    _ => return,
-                };
-                let down = e.uint(2) == 1;
-                button(if down { PointerPhase::Down } else { PointerPhase::Up }, which);
-            }
-            zwp_tablet_tool_v2::ON_FRAME => {
-                tool.pointer.time = event_time(e.uint(0));
-                tool.pointer.eraser = tool.eraser;
-                tool.pointer.modifiers = seat.modifiers;
-                let mut changes = std::mem::take(&mut tool.changes);
-                if changes.is_empty() {
-                    changes.push((PointerPhase::Move, None));
-                }
-                let (pointer, Some(surface)) = (tool.pointer, tool.surface) else {
-                    return;
-                };
-                if changes.iter().any(|c| c.0 == PointerPhase::Leave) {
-                    tool.surface = None;
-                }
-                for (phase, button) in changes {
-                    self.pen(surface, Pointer { phase, button, ..pointer });
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn pen(&mut self, surface: Proxy, pointer: Pointer) {
-        if let Some(w) = self.windows.iter().find(|w| w.surface == surface) {
-            self.common.event(w.id, Event::Pointer(pointer));
-        } else if let Some((i, part)) = self.frame_part(surface, pointer.position)
-            && pointer.button == Some(Button::Primary)
-        {
-            let down = pointer.phase == PointerPhase::Down;
-            self.frame_button(i, part, down, pointer.position, pointer.time);
-        }
+        let scale = self
+            .windows
+            .iter()
+            .map(|w| w.metrics.scale)
+            .fold(1.0, f32::max);
+        self.cursors.show(
+            &self.c,
+            &self.globals,
+            pointer,
+            seat.shape,
+            seat.entered,
+            cursor,
+            scale,
+        );
     }
 
     pub(super) fn on_keyboard(&mut self, e: &Incoming) {
@@ -701,7 +567,9 @@ impl Wayland {
             wl_keyboard::ON_KEYMAP => {
                 const XKB: u32 = 1;
                 let (fd, len) = (e.int(1), e.uint(2) as usize);
-                let text = (e.uint(0) == XKB).then(|| memory::read_file(fd, len)).flatten();
+                let text = (e.uint(0) == XKB)
+                    .then(|| memory::read_file(fd, len))
+                    .flatten();
                 // SAFETY: the descriptor came with the event and is ours.
                 unsafe { libc::close(fd) };
                 if seat.layout.is_none() {
@@ -758,7 +626,8 @@ impl Wayland {
             }
             wl_keyboard::ON_REPEAT_INFO => {
                 let (rate, delay) = (e.int(0), e.int(1));
-                seat.repeat = (rate > 0).then(|| (1000.0 / f64::from(rate), f64::from(delay.max(0))));
+                seat.repeat =
+                    (rate > 0).then(|| (1000.0 / f64::from(rate), f64::from(delay.max(0))));
                 if seat.repeat.is_none() {
                     seat.held = None;
                 }
@@ -835,15 +704,27 @@ impl Wayland {
                 None => named = NamedKey::Other,
             },
             NamedKey::Dead => character.extend(dead_character(symbol)),
-            NamedKey::Other => named = named_from_physical(physical).filter(|_| symbol == 0).unwrap_or(named),
+            NamedKey::Other => {
+                named = named_from_physical(physical)
+                    .filter(|_| symbol == 0)
+                    .unwrap_or(named)
+            }
             _ => {}
         }
         let shortcut = now.shortcut();
         let types = pressed && !(now.control || now.alt || now.meta);
-        let field = self.windows.iter().any(|w| w.id == id && w.text_input.is_some());
+        let field = self
+            .windows
+            .iter()
+            .any(|w| w.id == id && w.text_input.is_some());
         let is_modifier = matches!(
             named,
-            NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::AltGraph | NamedKey::Meta | NamedKey::CapsLock
+            NamedKey::Shift
+                | NamedKey::Control
+                | NamedKey::Alt
+                | NamedKey::AltGraph
+                | NamedKey::Meta
+                | NamedKey::CapsLock
         );
         let mut text = String::new();
         let mut composed = None;
@@ -858,7 +739,12 @@ impl Wayland {
                         cursor: Some(end..end),
                     });
                 }
-                Composed::Text(text) => composed = Some(Ime::Commit { text, replace: None }),
+                Composed::Text(text) => {
+                    composed = Some(Ime::Commit {
+                        text,
+                        replace: None,
+                    })
+                }
                 Composed::Cancelled => {
                     composed = Some(Ime::Preedit {
                         text: String::new(),
@@ -924,7 +810,11 @@ impl Wayland {
 
 /// The part of a distance for a `wl_pointer.axis`.
 fn axis(point: &mut Point, axis: u32) -> &mut f32 {
-    if axis == 0 { &mut point.y } else { &mut point.x }
+    if axis == 0 {
+        &mut point.y
+    } else {
+        &mut point.x
+    }
 }
 
 pub(super) fn no_preedit() -> Event {

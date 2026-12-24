@@ -1,0 +1,79 @@
+//! What a key event says.
+
+use objc2_app_kit::{NSEvent, NSEventModifierFlags};
+
+use super::super::keys::{plain, with_text};
+use crate::event::Key;
+use crate::key::{Modifiers, Physical, from_mac};
+
+/// The modifier keys held during an event.
+pub(super) fn modifiers(event: &NSEvent) -> Modifiers {
+    // SAFETY: a plain query.
+    let flags = unsafe { event.modifierFlags() };
+    let has = |flag| flags.contains(flag);
+    Modifiers {
+        shift: has(NSEventModifierFlags::NSEventModifierFlagShift),
+        control: has(NSEventModifierFlags::NSEventModifierFlagControl),
+        alt: has(NSEventModifierFlags::NSEventModifierFlagOption),
+        meta: has(NSEventModifierFlags::NSEventModifierFlagCommand),
+    }
+}
+
+/// Control with Tab or Escape, for which the system has uses of its own if the program lets it.
+pub(super) fn is_focus_shortcut(event: &NSEvent) -> bool {
+    // SAFETY: only events of keys have a code.
+    let code = || from_mac(unsafe { event.keyCode() });
+    super::is_key_down(event)
+        && modifiers(event).control
+        && matches!(code(), Physical::Tab | Physical::Escape)
+}
+
+fn without_text(event: &NSEvent, pressed: bool) -> Key {
+    // SAFETY: plain queries.
+    let (code, time) = unsafe { (event.keyCode(), event.timestamp() * 1000.0) };
+    plain(from_mac(code), modifiers(event), pressed, time)
+}
+
+/// Reads a press or release.
+pub(super) fn key(event: &NSEvent, pressed: bool) -> Key {
+    // SAFETY: only used for events that have these.
+    let (all, own, repeat) = unsafe {
+        (
+            event.characters(),
+            event.charactersIgnoringModifiers(),
+            event.isARepeat(),
+        )
+    };
+    let mut key = without_text(event, pressed);
+    key.repeat = pressed && repeat;
+    let text = |t: Option<objc2::rc::Retained<objc2_foundation::NSString>>| {
+        t.map(|t| t.to_string()).unwrap_or_default()
+    };
+    with_text(key, &text(all), &text(own))
+}
+
+/// Which modifier key an event is about, and whether it is held now. None for other keys, such as Fn.
+pub(super) fn modifier_key(event: &NSEvent) -> Option<Key> {
+    // The bits for the keys on both sides, which the headers call `NX_DEVICELSHIFTKEYMASK` and so on.
+    const SIDES: [(Physical, usize); 8] = [
+        (Physical::ControlLeft, 0x1),
+        (Physical::ShiftLeft, 0x2),
+        (Physical::ShiftRight, 0x4),
+        (Physical::MetaLeft, 0x8),
+        (Physical::MetaRight, 0x10),
+        (Physical::AltLeft, 0x20),
+        (Physical::AltRight, 0x40),
+        (Physical::ControlRight, 0x2000),
+    ];
+    let mut key = without_text(event, true);
+    // SAFETY: a plain query.
+    let flags = unsafe { event.modifierFlags() };
+    if key.physical == Physical::CapsLock {
+        // It says only whether it is on.
+        key.pressed = flags.contains(NSEventModifierFlags::NSEventModifierFlagCapsLock);
+        return Some(key);
+    }
+    let side = SIDES.iter().find(|s| s.0 == key.physical)?;
+    key.pressed = flags.0 & side.1 != 0;
+    Some(key)
+}

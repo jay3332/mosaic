@@ -50,6 +50,7 @@ pub(super) struct XWindow {
 }
 
 impl XWindow {
+    #[allow(clippy::too_many_arguments)] // Each comes from somewhere else.
     pub(super) fn create(
         c: &Connection,
         present: Option<Rc<Present>>,
@@ -152,11 +153,7 @@ impl XWindow {
             res_name: name.as_ptr(),
             res_class: class.as_ptr(),
         };
-        let mut protocols = [
-            a.WM_DELETE_WINDOW,
-            a.NET_WM_PING,
-            a.NET_WM_SYNC_REQUEST,
-        ];
+        let mut protocols = [a.WM_DELETE_WINDOW, a.NET_WM_PING, a.NET_WM_SYNC_REQUEST];
         if c.counters
             && let Some(ext) = &c.ext
         {
@@ -189,7 +186,7 @@ impl XWindow {
             window,
             a.NET_WM_PID,
             XA_CARDINAL,
-            &[c_long::from(std::process::id())],
+            &[std::process::id() as c_long],
         );
         let mut host = [0u8; 256];
         // SAFETY: one byte less than the array has, so that it stays terminated.
@@ -313,7 +310,9 @@ impl XWindow {
         let (width, height) = (self.metrics.width, self.metrics.height);
         let fits = |b: &Buffer| {
             // Not much larger than needed either.
-            b.stride >= width && b.rows >= height && b.memory.len() / 4 <= (width as usize + 256) * (height as usize + 256) * 2
+            b.stride >= width
+                && b.rows >= height
+                && b.memory.len() / 4 <= (width as usize + 256) * (height as usize + 256) * 2
         };
         if !self.buffer.as_ref().is_some_and(fits) {
             self.free_buffer(c);
@@ -353,7 +352,12 @@ impl XWindow {
         // SAFETY: Xlib fills in its functions for this image.
         unsafe { (c.x.XInitImage)(&raw mut image) };
         for (i, r) in damage.rects().iter().enumerate() {
-            let PxRect { x, y, width, height } = *r;
+            let PxRect {
+                x,
+                y,
+                width,
+                height,
+            } = *r;
             let (w, h) = (width as c_uint, height as c_uint);
             // SAFETY: the area lies in the buffer, which stays unchanged until the server says that it is done, or in the other case until the
             // call returns.
@@ -379,7 +383,18 @@ impl XWindow {
                         buffer.busy = true;
                     }
                     _ => {
-                        (c.x.XPutImage)(c.display, self.window, self.gc, &raw mut image, x, y, x, y, w, h);
+                        (c.x.XPutImage)(
+                            c.display,
+                            self.window,
+                            self.gc,
+                            &raw mut image,
+                            x,
+                            y,
+                            x,
+                            y,
+                            w,
+                            h,
+                        );
                     }
                 }
             }
@@ -404,7 +419,8 @@ impl XWindow {
 
     /// Tells the window manager that the window has its new size.
     pub(super) fn finish_resize(&mut self, c: &Connection) {
-        if let (Some(value), Some(counter), Some(ext)) = (self.resize.take(), self.counter, &c.ext) {
+        if let (Some(value), Some(counter), Some(ext)) = (self.resize.take(), self.counter, &c.ext)
+        {
             // SAFETY: the counter exists.
             unsafe { (ext.XSyncSetCounter)(c.display, counter, value) };
         }
@@ -444,7 +460,11 @@ fn segment_info(segment: c_ulong, memory: &Memory) -> XShmSegmentInfo {
 impl Buffer {
     fn new(c: &Connection, stride: u32, rows: u32) -> Option<Self> {
         let len = stride as usize * rows as usize * 4;
-        let shared = if c.shm.get() { Self::shared(c, len) } else { None };
+        let shared = if c.shm.get() {
+            Self::shared(c, len)
+        } else {
+            None
+        };
         let (memory, segment) = match shared {
             Some((memory, segment)) => (memory, Some(segment)),
             None => (Memory::private(len)?, None),
@@ -504,7 +524,11 @@ fn icon_property(icon: &Icon) -> Vec<c_long> {
     let (pixels, _) = icon.rgba.as_chunks::<4>();
     [icon.width, icon.height]
         .into_iter()
-        .chain(pixels.iter().map(|&[r, g, b, a]| u32::from_be_bytes([a, r, g, b])))
+        .chain(
+            pixels
+                .iter()
+                .map(|&[r, g, b, a]| u32::from_be_bytes([a, r, g, b])),
+        )
         .map(|v| v as c_long)
         .collect()
 }

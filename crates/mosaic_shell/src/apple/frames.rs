@@ -1,0 +1,187 @@
+//! When to draw a window, and into what.
+
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+
+use objc2::rc::Retained;
+use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes};
+use objc2_quartz_core::{CADisplayLink, CALayer};
+
+use super::now;
+use super::run_loop::Wake;
+use super::surface::Screen;
+use crate::app::{PixelFormat, Target};
+use crate::geometry::{Damage, Metrics};
+use crate::options::{Presentation, WindowId};
+use crate::reactor;
+
+/// The frames of a window.
+pub(super) struct Frames {
+    window: WindowId,
+    presentation: Presentation,
+    wake: Arc<Wake>,
+    wanted: Cell<bool>,
+    /// The next one can't wait for the display.
+    urgent: Cell<bool>,
+    /// Nobody can see them.
+    stopped: Cell<bool>,
+    /// Calls the window with every picture of the display. Not there before macOS 14.
+    link: RefCell<Option<Retained<CADisplayLink>>>,
+    /// When the last one was drawn, and for when.
+    last: Cell<(f64, f64)>,
+    screen: RefCell<Option<Screen>>,
+}
+
+impl Frames {
+    pub(super) fn new(window: WindowId, presentation: Presentation, wake: Arc<Wake>) -> Self {
+        Self {
+            window,
+            presentation,
+            wake,
+            wanted: Cell::new(true),
+            urgent: Cell::new(true),
+            stopped: Cell::new(false),
+            link: RefCell::new(None),
+            last: Cell::new((f64::NEG_INFINITY, f64::NEG_INFINITY)),
+            screen: RefCell::new(None),
+        }
+    }
+
+    /// Shows them in a layer inside this one.
+    pub(super) fn set_layer(&self, parent: &CALayer, opaque: bool) {
+        if self.presentation == Presentation::Pixels {
+            self.screen.replace(Some(Screen::new(parent, opaque)));
+        }
+    }
+
+    pub(super) fn set_link(&self, link: Retained<CADisplayLink>) {
+        // SAFETY: a valid link. Common modes include those in which the user drags or resizes something.
+        unsafe {
+            link.setPaused(true);
+            link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
+        }
+        self.link.replace(Some(link));
+    }
+
+    /// The program has something new to show.
+    pub(super) fn request(&self) {
+        self.wanted.set(true);
+        self.schedule();
+    }
+
+    /// The last one doesn't fit anymore.
+    pub(super) fn invalidate(&self) {
+        self.wanted.set(true);
+        self.urgent.set(true);
+    }
+
+    pub(super) fn stop(&self, on: bool) {
+        self.stopped.set(on);
+        if on {
+            self.pause(true);
+        } else {
+            self.schedule();
+        }
+    }
+
+    /// Ends it for good, and lets go of the window.
+    pub(super) fn end(&self) {
+        self.stop(true);
+        if let Some(link) = self.link.take() {
+            // SAFETY: a valid link.
+            unsafe { link.invalidate() };
+        }
+    }
+
+    fn pause(&self, on: bool) {
+        if let Some(link) = &*self.link.borrow() {
+            // SAFETY: a valid link.
+            unsafe { link.setPaused(on) };
+        }
+    }
+
+    /// Sees to it that the frame is drawn that is wanted.
+    fn schedule(&self) {
+        if !self.wanted.get() || self.stopped.get() {
+            return;
+        }
+        if self.urgent.get() || self.link.borrow().is_none() {
+            self.wake.post();
+        } else {
+            self.pause(false);
+        }
+    }
+
+    /// When a frame has to be drawn that the display doesn't ask for.
+    pub(super) fn due(&self, period: f64) -> Option<f64> {
+        if !self.wanted.get() || self.stopped.get() {
+            None
+        } else if self.urgent.get() {
+            Some(f64::NEG_INFINITY)
+        } else {
+            self.link
+                .borrow()
+                .is_none()
+                .then(|| self.last.get().0 + period)
+        }
+    }
+
+    /// The display is ready for another picture. Whether one is wanted; if not, it stops asking.
+    pub(super) fn tick(&self) -> bool {
+        let wanted = self.wanted.get() && !self.stopped.get();
+        if !wanted {
+            self.pause(true);
+        }
+        wanted
+    }
+
+    /// Draws a frame that will be seen at this time. False while the program is running already; the frame is still wanted then.
+    pub(super) fn draw(&self, metrics: &Metrics, time: Option<f64>, period: f64) -> bool {
+        let time = time.unwrap_or_else(|| now() + period);
+        let done = reactor::with(|app, shell| {
+            self.wanted.set(false);
+            self.urgent.set(false);
+            let Metrics {
+                width,
+                height,
+                scale,
+                ..
+            } = *metrics;
+            if width == 0 || height == 0 {
+                return;
+            }
+            // Animations never go back, nor stand still.
+            let time = time.max(self.last.get().1 + 0.5);
+            self.last.set((now(), time));
+            if self.presentation == Presentation::External {
+                let target = Target {
+                    pixels: &mut [],
+                    width,
+                    height,
+                    stride: 0,
+                    format: PixelFormat::Bgra,
+                    scale,
+                    age: 0,
+                    stale: Damage::ALL,
+                    time,
+                    previous: None,
+                };
+                app.frame(shell, self.window, target);
+                return;
+            }
+            let drawing = self
+                .screen
+                .borrow_mut()
+                .as_mut()
+                .and_then(|s| s.begin(width, height));
+            if let Some(mut drawing) = drawing {
+                let damage = app.frame(shell, self.window, drawing.target(scale, time));
+                if let Some(screen) = self.screen.borrow_mut().as_mut() {
+                    screen.end(drawing, metrics, damage.clipped(width, height));
+                }
+            }
+        });
+        self.schedule();
+        done.is_some()
+    }
+}

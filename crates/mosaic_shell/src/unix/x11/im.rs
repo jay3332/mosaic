@@ -86,7 +86,10 @@ impl InputMethod {
     pub(super) fn update(&mut self, c: &Connection) {
         let (lost, found) = {
             let mut state = self.shared.preedit.borrow_mut();
-            (std::mem::take(&mut state.lost), std::mem::take(&mut state.found))
+            (
+                std::mem::take(&mut state.lost),
+                std::mem::take(&mut state.found),
+            )
         };
         if lost {
             // Xlib has freed them.
@@ -120,11 +123,19 @@ impl InputMethod {
             if self.im.is_null() {
                 (c.x.XSetLocaleModifiers)(c"@im=none".as_ptr());
                 self.im = (c.x.XOpenIM)(c.display, null, null.cast(), null.cast());
-                self.fallback = std::env::var("XMODIFIERS").is_ok_and(|m| m.contains("@im=") && !m.contains("@im=none"));
+                self.fallback = std::env::var("XMODIFIERS")
+                    .is_ok_and(|m| m.contains("@im=") && !m.contains("@im=none"));
                 if self.fallback {
                     // The server may start later than we did.
                     (c.x.XSetLocaleModifiers)(c"".as_ptr());
-                    (c.x.XRegisterIMInstantiateCallback)(c.display, null, null.cast(), null.cast(), on_found, client);
+                    (c.x.XRegisterIMInstantiateCallback)(
+                        c.display,
+                        null,
+                        null.cast(),
+                        null.cast(),
+                        on_found,
+                        client,
+                    );
                 }
             }
             if !self.im.is_null() {
@@ -156,7 +167,8 @@ impl InputMethod {
             if styles.is_null() {
                 return None;
             }
-            let known = std::slice::from_raw_parts((*styles).styles, usize::from((*styles).count)).to_vec();
+            let known =
+                std::slice::from_raw_parts((*styles).styles, usize::from((*styles).count)).to_vec();
             (c.x.XFree)(styles.cast());
             let style = [
                 XIMPreeditCallbacks | XIMStatusNothing,
@@ -265,7 +277,8 @@ impl InputMethod {
             }
             if context.in_place {
                 let null = std::ptr::null_mut::<c_void>();
-                let list = (c.x.XVaCreateNestedList)(0, c"spotLocation".as_ptr(), &raw mut spot, null);
+                let list =
+                    (c.x.XVaCreateNestedList)(0, c"spotLocation".as_ptr(), &raw mut spot, null);
                 (c.x.XSetICValues)(context.context, c"preeditAttributes".as_ptr(), list, null);
                 (c.x.XFree)(list);
             }
@@ -308,9 +321,17 @@ impl InputMethod {
             }
             if self.fallback {
                 self.fallback = false;
-                let client: *mut c_char = std::ptr::from_ref::<Shared>(&self.shared).cast_mut().cast();
+                let client: *mut c_char =
+                    std::ptr::from_ref::<Shared>(&self.shared).cast_mut().cast();
                 let null = std::ptr::null_mut();
-                (c.x.XUnregisterIMInstantiateCallback)(c.display, null, null.cast(), null.cast(), on_found, client);
+                (c.x.XUnregisterIMInstantiateCallback)(
+                    c.display,
+                    null,
+                    null.cast(),
+                    null.cast(),
+                    on_found,
+                    client,
+                );
             }
         }
         self.tried = false;
@@ -364,11 +385,20 @@ impl InputMethod {
 impl Preedit {
     fn event(&self) -> Ime {
         let text: String = self.chars.iter().collect();
-        let byte = |i: usize| self.chars.iter().take(i).map(|c| c.len_utf8()).sum::<usize>();
+        let byte = |i: usize| {
+            self.chars
+                .iter()
+                .take(i)
+                .map(|c| c.len_utf8())
+                .sum::<usize>()
+        };
         let selected = |f: &c_ulong| f & (XIMReverse | XIMHighlight) != 0;
         let cursor: Range<usize> = match self.feedback.iter().position(selected) {
             Some(start) => {
-                let n = self.feedback[start..].iter().take_while(|f| selected(f)).count();
+                let n = self.feedback[start..]
+                    .iter()
+                    .take_while(|f| selected(f))
+                    .count();
                 byte(start)..byte(start + n)
             }
             None => byte(self.caret)..byte(self.caret),
@@ -460,9 +490,17 @@ unsafe extern "C" fn on_draw(_: Xic, client: *mut c_char, call: *mut XIMPreeditD
             if !text.string.is_null() {
                 if text.encoding_is_wchar != 0 {
                     let wide = std::slice::from_raw_parts(text.string.cast::<u32>(), len);
-                    chars.extend(wide.iter().map(|&w| char::from_u32(w).unwrap_or('\u{fffd}')));
+                    chars.extend(
+                        wide.iter()
+                            .map(|&w| char::from_u32(w).unwrap_or('\u{fffd}')),
+                    );
                 } else {
-                    chars.extend(CStr::from_ptr(text.string).to_string_lossy().chars().take(len));
+                    chars.extend(
+                        CStr::from_ptr(text.string)
+                            .to_string_lossy()
+                            .chars()
+                            .take(len),
+                    );
                 }
             }
             if !text.feedback.is_null() {
@@ -479,12 +517,21 @@ unsafe extern "C" fn on_draw(_: Xic, client: *mut c_char, call: *mut XIMPreeditD
             }
             feedback.resize(chars.len(), 0);
         }
-        state.replace(call.chg_first.max(0) as usize, call.chg_length.max(0) as usize, &chars, &feedback);
+        state.replace(
+            call.chg_first.max(0) as usize,
+            call.chg_length.max(0) as usize,
+            &chars,
+            &feedback,
+        );
         state.caret = (call.caret.max(0) as usize).min(state.chars.len());
     }
 }
 
-unsafe extern "C" fn on_caret(_: Xic, client: *mut c_char, call: *mut XIMPreeditCaretCallbackStruct) {
+unsafe extern "C" fn on_caret(
+    _: Xic,
+    client: *mut c_char,
+    call: *mut XIMPreeditCaretCallbackStruct,
+) {
     const FORWARD: c_int = 0;
     const BACKWARD: c_int = 1;
     const ABSOLUTE: c_int = 10;

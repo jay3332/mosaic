@@ -1,0 +1,213 @@
+//! What Rust asks of the activity, which is written in Java.
+
+use jni::errors::Result;
+use jni::objects::{JObject, JObjectArray, JString};
+use jni::refs::Global;
+use jni::strings::JNIStr;
+use jni::{Env, JavaVM, jni_sig, jni_str};
+
+use super::log;
+
+pub(super) struct Activity(Global<JObject<'static>>);
+
+impl Activity {
+    pub(super) fn new(env: &Env, object: &JObject) -> Result<Self> {
+        Ok(Self(env.new_global_ref(object)?))
+    }
+
+    pub(super) fn is(&self, env: &Env, object: &JObject) -> bool {
+        env.is_same_object(&self.0, object).unwrap_or(false)
+    }
+
+    /// Runs something that uses Java. Nothing here may be borrowed that the activity needs when it calls back.
+    fn with<R>(&self, call: impl FnOnce(&mut Env, &JObject) -> Result<R>) -> Option<R> {
+        let result = JavaVM::singleton()
+            .and_then(|vm| vm.attach_current_thread(|env| call(env, self.0.as_obj())));
+        result
+            .inspect_err(|e| log(&format!("the activity failed: {e}")))
+            .ok()
+    }
+
+    fn simple(&self, name: &JNIStr) {
+        self.with(|env, this| {
+            env.call_method(this, name, jni_sig!(() -> void), &[])
+                .map(drop)
+        });
+    }
+
+    fn flag(&self, name: &JNIStr, on: bool) {
+        self.with(|env, this| {
+            env.call_method(this, name, jni_sig!((on: jboolean) -> void), &[on.into()])
+                .map(drop)
+        });
+    }
+
+    pub(super) fn request_frame(&self) {
+        self.simple(jni_str!("requestFrame"));
+    }
+
+    pub(super) fn finish(&self) {
+        self.simple(jni_str!("finish"));
+    }
+
+    pub(super) fn set_transparent(&self) {
+        self.simple(jni_str!("setTransparent"));
+    }
+
+    pub(super) fn set_fullscreen(&self, on: bool) {
+        self.flag(jni_str!("setFullscreen"), on);
+    }
+
+    /// Shows what was there before.
+    pub(super) fn to_back(&self) {
+        self.with(|env, this| {
+            let name = jni_str!("moveTaskToBack");
+            env.call_method(
+                this,
+                name,
+                jni_sig!((always: jboolean) -> jboolean),
+                &[true.into()],
+            )
+            .map(drop)
+        });
+    }
+
+    pub(super) fn set_title(&self, title: &str) {
+        self.with(|env, this| {
+            let title = env.new_string(title)?;
+            let name = jni_str!("setTitle");
+            env.call_method(
+                this,
+                name,
+                jni_sig!((title: java.lang.CharSequence) -> void),
+                &[(&title).into()],
+            )
+            .map(drop)
+        });
+    }
+
+    pub(super) fn set_pointer(&self, kind: i32) {
+        self.with(|env, this| {
+            env.call_method(
+                this,
+                jni_str!("setPointer"),
+                jni_sig!((kind: jint) -> void),
+                &[kind.into()],
+            )
+            .map(drop)
+        });
+    }
+
+    pub(super) fn start_field(&self, kind: i32, enter: i32) {
+        self.with(|env, this| {
+            let arguments = [kind.into(), enter.into()];
+            env.call_method(
+                this,
+                jni_str!("startField"),
+                jni_sig!((kind: jint, enter: jint) -> void),
+                &arguments,
+            )
+            .map(drop)
+        });
+    }
+
+    pub(super) fn stop_field(&self) {
+        self.simple(jni_str!("stopField"));
+    }
+
+    pub(super) fn show_keyboard(&self) {
+        self.simple(jni_str!("showKeyboard"));
+    }
+
+    /// The caret is at x and y, with this height, in pixels of the screen. With `restart` the input method forgets what it knows of the text.
+    pub(super) fn update_field(&self, restart: bool, caret: [f32; 3]) {
+        self.with(|env, this| {
+            let signature =
+                jni_sig!((restart: jboolean, x: jfloat, y: jfloat, height: jfloat) -> void);
+            let arguments = [
+                restart.into(),
+                caret[0].into(),
+                caret[1].into(),
+                caret[2].into(),
+            ];
+            env.call_method(this, jni_str!("updateField"), signature, &arguments)
+                .map(drop)
+        });
+    }
+
+    pub(super) fn copy(&self, text: &str) {
+        self.with(|env, this| {
+            let text = env.new_string(text)?;
+            env.call_method(
+                this,
+                jni_str!("copy"),
+                jni_sig!((text: JString) -> void),
+                &[(&text).into()],
+            )
+            .map(drop)
+        });
+    }
+
+    /// The answer comes as a call. False if there will be none.
+    pub(super) fn paste(&self, request: i32) -> bool {
+        self.with(|env, this| {
+            env.call_method(
+                this,
+                jni_str!("paste"),
+                jni_sig!((request: jint) -> void),
+                &[request.into()],
+            )
+            .map(drop)
+        })
+        .is_some()
+    }
+
+    pub(super) fn open(&self, address: &str) -> bool {
+        let opened = self.with(|env, this| {
+            let address = env.new_string(address)?;
+            let signature = jni_sig!((address: JString) -> jboolean);
+            env.call_method(this, jni_str!("open"), signature, &[(&address).into()])?
+                .z()
+        });
+        opened.unwrap_or(false)
+    }
+
+    /// Shows a dialog for files. The answer comes as a call. False if there will be none.
+    pub(super) fn choose(
+        &self,
+        request: i32,
+        save: bool,
+        many: bool,
+        extensions: &[String],
+        name: &str,
+    ) -> bool {
+        let chosen = self.with(|env, this| {
+            let none = JString::null();
+            let list = JObjectArray::<JString>::new(env, extensions.len(), &none)?;
+            for (i, extension) in extensions.iter().enumerate() {
+                let extension = env.new_string(extension)?;
+                list.set_element(env, i, &extension)?;
+                env.delete_local_ref(extension);
+            }
+            let name = env.new_string(name)?;
+            let signature = jni_sig!(
+                (request: jint, save: jboolean, many: jboolean, extensions: [JString], name: JString) -> jboolean
+            );
+            let arguments = [request.into(), save.into(), many.into(), (&list).into(), (&name).into()];
+            env.call_method(this, jni_str!("choose"), signature, &arguments)?.z()
+        });
+        chosen.unwrap_or(false)
+    }
+
+    /// Tells assistive programs what has changed.
+    #[cfg(feature = "accessibility")]
+    pub(super) fn raise(&self, events: accesskit_android::QueuedEvents) {
+        self.with(|env, this| {
+            let signature = jni_sig!(() -> android.view.View);
+            let host = env
+                .call_method(this, jni_str!("host"), signature, &[])?
+                .l()?;
+            events.raise(env, &host)
+        });
+    }
+}

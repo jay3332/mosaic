@@ -33,15 +33,145 @@ libc = "0.2"
 accesskit_consumer = { version = "0.39", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_Ime",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 accesskit_windows = { version = "0.35", optional = true }
 
+# The versions that the accessibility adapters use, so that they aren't there twice.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+block2 = "0.5"
+objc2 = { version = "0.5", features = ["relax-sign-encoding"] }
+objc2-foundation = { version = "0.2", features = [
+    "block2",
+    "NSArray",
+    "NSAttributedString",
+    "NSBundle",
+    "NSDictionary",
+    "NSEnumerator",
+    "NSError",
+    "NSGeometry",
+    "NSItemProvider",
+    "NSLocale",
+    "NSNotification",
+    "NSObjCRuntime",
+    "NSObject",
+    "NSProcessInfo",
+    "NSProgress",
+    "NSRange",
+    "NSRunLoop",
+    "NSSet",
+    "NSString",
+    "NSThread",
+    "NSURL",
+    "NSValue",
+] }
+objc2-quartz-core = { version = "0.2", features = [
+    "CADisplayLink",
+    "CALayer",
+    "CATransaction",
+] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.2", features = [
+    "block2",
+    "NSAppearance",
+    "NSApplication",
+    "NSColor",
+    "NSCursor",
+    "NSDragging",
+    "NSEvent",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
+    "NSPanel",
+    "NSPasteboard",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSSavePanel",
+    "NSScreen",
+    "NSText",
+    "NSTextInputClient",
+    "NSTextInputContext",
+    "NSTrackingArea",
+    "NSView",
+    "NSWindow",
+    "NSWorkspace",
+    "objc2-quartz-core",
+] }
 accesskit_macos = { version = "0.27", optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 accesskit_ios = { version = "0.3", optional = true }
+objc2-ui-kit = { version = "0.2", features = [
+    "block2",
+    "NSText",
+    "UIApplication",
+    "UIDocumentPickerViewController",
+    "UIDragItem",
+    "UIDragSession",
+    "UIDropInteraction",
+    "UIEvent",
+    "UIGeometry",
+    "UIGestureRecognizer",
+    "UIHoverGestureRecognizer",
+    "UIInteraction",
+    "UIInterface",
+    "UIKey",
+    "UICommand",
+    "UIKeyConstants",
+    "UIOpenURLContext",
+    "UIPanGestureRecognizer",
+    "UIPasteboard",
+    "UIPress",
+    "UIPressesEvent",
+    "UIResponder",
+    "UIScene",
+    "UISceneDefinitions",
+    "UISceneOptions",
+    "UISceneSession",
+    "UIScreen",
+    "UITextInput",
+    "UITextInputTraits",
+    "UITouch",
+    "UITraitCollection",
+    "UIView",
+    "UIViewController",
+    "UIWindow",
+    "UIWindowScene",
+    "objc2-quartz-core",
+] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+# The one that the accessibility adapter uses, so that it isn't there twice.
+jni = { version = "0.22", default-features = false }
+libc = "0.2"
 accesskit_android = { version = "0.10", optional = true }
 
 [lints]

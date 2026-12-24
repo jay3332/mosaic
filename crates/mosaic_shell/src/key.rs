@@ -85,7 +85,8 @@ pub enum NamedKey {
     ScrollLock,
     PrintScreen,
     Pause,
-    /// Back, on a keyboard with browser keys or as the Android gesture.
+    /// Back, on a keyboard with browser keys, or as Android's button or gesture. There it is up to the program what it means, also when there is
+    /// nowhere to go back to: then it closes its window or minimizes it.
     Back,
     Forward,
     MediaPlayPause,
@@ -203,7 +204,7 @@ physical! {
 
 /// Linux key codes (`linux/input-event-codes.h`), which X11 (plus 8), Wayland and Android use. The first 89 are also the scan codes of
 /// Windows.
-#[cfg_attr(not(any(unix, windows, test)), allow(dead_code))]
+#[cfg(any(all(unix, not(target_vendor = "apple")), windows, test))]
 #[rustfmt::skip]
 const EVDEV: [u8; 128] = [
     0x00, 0x29, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e, 0x2a, 0x2b, // Escape 1 … 0 - = Backspace Tab
@@ -373,7 +374,10 @@ pub(crate) fn shortcut_character(character: &str, physical: Physical) -> String 
 }
 
 /// The meaning of an X11 key symbol, which xkbcommon uses too, except for characters.
-#[cfg(any(all(unix, not(target_vendor = "apple"), not(target_os = "android")), test))]
+#[cfg(any(
+    all(unix, not(target_vendor = "apple"), not(target_os = "android")),
+    test
+))]
 pub(crate) fn named_from_keysym(sym: u32) -> NamedKey {
     use NamedKey as N;
     match sym {
@@ -415,17 +419,25 @@ pub(crate) fn named_from_keysym(sym: u32) -> NamedKey {
         0x1008_ff12 => N::VolumeMute,
         0xfe50..=0xfe93 => N::Dead,
         // Characters: Latin-1, the keypad's, legacy character sets and Unicode.
-        0x21..=0x7e | 0xa0..=0xff | 0xffaa..=0xffb9 | 0xffbd | 0x100..=0x20ff | 0x0100_0100..=0x0110_ffff => {
-            N::Character
-        }
+        0x21..=0x7e
+        | 0xa0..=0xff
+        | 0xffaa..=0xffb9
+        | 0xffbd
+        | 0x100..=0x20ff
+        | 0x0100_0100..=0x0110_ffff => N::Character,
         _ => N::Other,
     }
 }
 
 /// The accent that the symbol of a dead key shows.
-#[cfg(any(all(unix, not(target_vendor = "apple"), not(target_os = "android")), test))]
+#[cfg(any(
+    all(unix, not(target_vendor = "apple"), not(target_os = "android")),
+    test
+))]
 pub(crate) fn dead_character(sym: u32) -> Option<char> {
-    const ACCENTS: [char; 13] = ['`', '´', '^', '~', '¯', '˘', '˙', '¨', '˚', '˝', 'ˇ', '¸', '˛'];
+    const ACCENTS: [char; 13] = [
+        '`', '´', '^', '~', '¯', '˘', '˙', '¨', '˚', '˝', 'ˇ', '¸', '˛',
+    ];
     ACCENTS.get(sym.checked_sub(0xfe50)? as usize).copied()
 }
 

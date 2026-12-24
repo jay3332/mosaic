@@ -67,7 +67,9 @@ impl Portal {
         let Some(bus) = &mut portal.bus else {
             return portal;
         };
-        bus.listen("type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'");
+        bus.listen(
+            "type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'",
+        );
         #[cfg(feature = "accessibility")]
         {
             bus.listen("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.a11y.Bus'");
@@ -105,6 +107,10 @@ impl Portal {
 
     pub(super) fn wants_to_write(&self) -> bool {
         self.bus.as_ref().is_some_and(Bus::wants_to_write)
+    }
+
+    pub(super) fn has_waiting(&self) -> bool {
+        self.bus.as_ref().is_some_and(Bus::has_waiting)
     }
 
     /// Handles what arrived.
@@ -276,7 +282,9 @@ impl Portal {
             finished: self.finished.clone(),
             wake: self.wake.clone(),
         };
-        if !start(zenity(&dialog), Some(done.clone())) && !start(kdialog(&dialog), Some(done.clone())) {
+        if !start(zenity(&dialog), Some(done.clone()))
+            && !start(kdialog(&dialog), Some(done.clone()))
+        {
             done.finish(Vec::new());
         }
     }
@@ -321,7 +329,9 @@ impl Portal {
 
 fn has_owner(bus: &mut Bus, name: &str) -> u32 {
     let path = "/org/freedesktop/DBus";
-    bus.call(DAEMON, path, DAEMON, "NameHasOwner", "s", |w| w.string(name))
+    bus.call(DAEMON, path, DAEMON, "NameHasOwner", "s", |w| {
+        w.string(name)
+    })
 }
 
 /// Whether `IsEnabled` or `ScreenReaderEnabled` is true in an `a{sv}`.
@@ -499,7 +509,10 @@ fn start(mut command: Command, done: Option<Done>) -> bool {
     } else {
         Stdio::null()
     };
-    command.stdin(Stdio::null()).stdout(output).stderr(Stdio::null());
+    command
+        .stdin(Stdio::null())
+        .stdout(output)
+        .stderr(Stdio::null());
     let Ok(child) = command.spawn() else {
         return false;
     };

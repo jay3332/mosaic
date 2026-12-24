@@ -15,7 +15,13 @@ use crate::options::WindowId;
 use crate::platform::{Item, now, uri};
 
 /// Names for text, the best first.
-const TEXT: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"];
+const TEXT: [&str; 5] = [
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+    "TEXT",
+    "STRING",
+];
 const FILES: &str = "text/uri-list";
 /// How long another program may be silent, in milliseconds.
 const PATIENCE: f64 = 5000.0;
@@ -131,10 +137,18 @@ impl Data {
         true
     }
 
-    pub(super) fn read_clipboard(&mut self, c: &Connection, request: RequestId, queue: &mut VecDeque<Item>) {
+    pub(super) fn read_clipboard(
+        &mut self,
+        c: &Connection,
+        request: RequestId,
+        queue: &mut VecDeque<Item>,
+    ) {
         let own = self.waiting.as_ref().or(self.source.as_ref().map(|s| &s.1));
         if let Some(text) = own {
-            queue.push_back(Item::Notice(Notice::Clipboard(request, Some(text.to_string()))));
+            queue.push_back(Item::Notice(Notice::Clipboard(
+                request,
+                Some(text.to_string()),
+            )));
             return;
         }
         let asked = match (self.selection, self.text_type(self.selection)) {
@@ -147,8 +161,14 @@ impl Data {
     }
 
     pub(super) fn transfers(&self) -> Vec<libc::pollfd> {
-        let reads = self.reads.iter().map(|r| (r.pipe.as_raw_fd(), libc::POLLIN));
-        let writes = self.writes.iter().map(|w| (w.pipe.as_raw_fd(), libc::POLLOUT));
+        let reads = self
+            .reads
+            .iter()
+            .map(|r| (r.pipe.as_raw_fd(), libc::POLLIN));
+        let writes = self
+            .writes
+            .iter()
+            .map(|w| (w.pipe.as_raw_fd(), libc::POLLOUT));
         reads
             .chain(writes)
             .map(|(fd, events)| libc::pollfd {
@@ -189,7 +209,11 @@ impl Data {
                         c.call(offer, wl_data_offer::FINISH, &[]);
                     }
                     self.forget_offer(c, Some(offer));
-                    let paths = if files { uri::files(&bytes) } else { Vec::new() };
+                    let paths = if files {
+                        uri::files(&bytes)
+                    } else {
+                        Vec::new()
+                    };
                     let text = (!files && complete).then(|| decode(bytes));
                     let drop = if paths.is_empty() && text.is_none() {
                         Drop::Left
@@ -292,7 +316,11 @@ impl Wayland {
         let opcode = wl_data_device_manager::CREATE_DATA_SOURCE;
         let source = c.create(manager, opcode, &WL_DATA_SOURCE, &[Arg::New]);
         for kind in TEXT {
-            c.call(source, wl_data_source::OFFER, &[Arg::Text(&super::window::text(kind))]);
+            c.call(
+                source,
+                wl_data_source::OFFER,
+                &[Arg::Text(&super::window::text(kind))],
+            );
         }
         let args = [Arg::Object(source), Arg::Uint(serial)];
         c.call(device, wl_data_device::SET_SELECTION, &args);
@@ -324,12 +352,12 @@ impl Wayland {
                     });
                 }
             }
-            wl_data_source::ON_CANCELLED => {
-                // Something else was copied.
-                if self.data.source.as_ref().is_some_and(|s| s.0 == e.object) {
-                    self.data.source = None;
-                    self.c.end(e.object, wl_data_source::DESTROY);
-                }
+            // Something else was copied.
+            wl_data_source::ON_CANCELLED
+                if self.data.source.as_ref().is_some_and(|s| s.0 == e.object) =>
+            {
+                self.data.source = None;
+                self.c.end(e.object, wl_data_source::DESTROY);
             }
             _ => {}
         }
@@ -372,7 +400,11 @@ impl Wayland {
                 let position = Point::new(e.fixed(2), e.fixed(3));
                 if let Some(offer) = offer {
                     let files = data.types(Some(offer)).iter().any(|t| t == FILES);
-                    let kind = if files { Some(FILES) } else { data.text_type(Some(offer)) };
+                    let kind = if files {
+                        Some(FILES)
+                    } else {
+                        data.text_type(Some(offer))
+                    };
                     let kind = kind.map(super::window::text);
                     let kind = kind.as_ref().map_or(Arg::Null, |k| Arg::Text(k));
                     c.call(offer, wl_data_offer::ACCEPT, &[Arg::Uint(e.uint(0)), kind]);
@@ -404,7 +436,11 @@ impl Wayland {
             wl_data_device::ON_DROP => {
                 let Some(drag) = data.drag.take() else { return };
                 let files = data.types(drag.offer).iter().any(|t| t == FILES);
-                let kind = if files { Some(FILES) } else { data.text_type(drag.offer) };
+                let kind = if files {
+                    Some(FILES)
+                } else {
+                    data.text_type(drag.offer)
+                };
                 let asked = match (drag.offer, kind) {
                     (Some(offer), Some(kind)) => {
                         let purpose = Purpose::Drop {

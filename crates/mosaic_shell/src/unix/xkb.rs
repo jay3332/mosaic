@@ -9,6 +9,7 @@ library! {
     /// libxkbcommon.
     Library [c"libxkbcommon.so.0", c"libxkbcommon.so"] {
         fn xkb_context_new(c_int) -> *mut c_void;
+        fn xkb_context_set_log_level(*mut c_void, c_int);
         fn xkb_keymap_new_from_buffer(*mut c_void, *const c_char, usize, c_int, c_int) -> *mut c_void;
         fn xkb_keymap_unref(*mut c_void);
         fn xkb_keymap_key_repeats(*mut c_void, u32) -> c_int;
@@ -57,7 +58,14 @@ impl Keyboard {
         let x = Library::load()?;
         // SAFETY: 0 means no flags.
         let context = unsafe { (x.xkb_context_new)(0) };
-        (!context.is_null()).then_some(Self {
+        if context.is_null() {
+            return None;
+        }
+        // It writes to standard error, even that a language has no rules for accents.
+        const CRITICAL: c_int = 10;
+        // SAFETY: a new context.
+        unsafe { (x.xkb_context_set_log_level)(context, CRITICAL) };
+        Some(Self {
             x,
             context,
             keymap: std::ptr::null_mut(),
@@ -74,7 +82,13 @@ impl Keyboard {
         let len = text.iter().position(|&b| b == 0).unwrap_or(text.len());
         // SAFETY: the length is that of the text, and results are checked. The old objects aren't used again.
         unsafe {
-            let keymap = (self.x.xkb_keymap_new_from_buffer)(self.context, text.as_ptr().cast(), len, TEXT_V1, 0);
+            let keymap = (self.x.xkb_keymap_new_from_buffer)(
+                self.context,
+                text.as_ptr().cast(),
+                len,
+                TEXT_V1,
+                0,
+            );
             if keymap.is_null() {
                 return;
             }
@@ -97,14 +111,19 @@ impl Keyboard {
     pub(super) fn set_modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
         if !self.state.is_null() {
             // SAFETY: the state is valid.
-            unsafe { (self.x.xkb_state_update_mask)(self.state, depressed, latched, locked, 0, 0, group) };
+            unsafe {
+                (self.x.xkb_state_update_mask)(self.state, depressed, latched, locked, 0, 0, group)
+            };
         }
     }
 
     pub(super) fn is_active(&self, modifier: &CStr) -> bool {
         const EFFECTIVE: c_int = 1 << 3;
         // SAFETY: the state is valid.
-        !self.state.is_null() && unsafe { (self.x.xkb_state_mod_name_is_active)(self.state, modifier.as_ptr(), EFFECTIVE) } > 0
+        !self.state.is_null()
+            && unsafe {
+                (self.x.xkb_state_mod_name_is_active)(self.state, modifier.as_ptr(), EFFECTIVE)
+            } > 0
     }
 
     /// The symbol on a key with the current Shift and AltGr. Codes are those of Linux.
@@ -118,7 +137,8 @@ impl Keyboard {
 
     pub(super) fn repeats(&self, code: u32) -> bool {
         // SAFETY: the keymap is valid.
-        !self.keymap.is_null() && unsafe { (self.x.xkb_keymap_key_repeats)(self.keymap, code + 8) } != 0
+        !self.keymap.is_null()
+            && unsafe { (self.x.xkb_keymap_key_repeats)(self.keymap, code + 8) } != 0
     }
 
     /// The character a symbol stands for.
@@ -151,12 +171,17 @@ impl Keyboard {
             }
             match (self.x.xkb_compose_state_get_status)(state) {
                 COMPOSING => {
-                    self.pending.extend(dead_character(symbol).or_else(|| self.character(symbol)));
+                    self.pending
+                        .extend(dead_character(symbol).or_else(|| self.character(symbol)));
                     Composed::Pending
                 }
                 COMPOSED => {
                     let mut text = [0u8; 256];
-                    let n = (self.x.xkb_compose_state_get_utf8)(state, text.as_mut_ptr().cast(), text.len());
+                    let n = (self.x.xkb_compose_state_get_utf8)(
+                        state,
+                        text.as_mut_ptr().cast(),
+                        text.len(),
+                    );
                     let n = (n.max(0) as usize).min(text.len() - 1);
                     self.reset();
                     Composed::Text(String::from_utf8_lossy(&text[..n]).into_owned())
@@ -191,7 +216,8 @@ impl Keyboard {
             };
             // SAFETY: the context is valid and the locale a C string. The table stays alive: the state needs it as long as the program runs.
             unsafe {
-                let table = (self.x.xkb_compose_table_new_from_locale)(self.context, locale.as_ptr(), 0);
+                let table =
+                    (self.x.xkb_compose_table_new_from_locale)(self.context, locale.as_ptr(), 0);
                 if !table.is_null() {
                     return (self.x.xkb_compose_state_new)(table, 0);
                 }

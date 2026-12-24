@@ -102,6 +102,7 @@ impl Default for Metrics {
 
 impl Metrics {
     /// The metrics of a window with this many device pixels.
+    #[cfg(not(target_vendor = "apple"))]
     pub(crate) fn from_pixels(width: u32, height: u32, scale: f32) -> Self {
         Self {
             size: Size::new(width as f32 / scale, height as f32 / scale),
@@ -372,9 +373,6 @@ mod tests {
         damage.add_all(&Damage::ALL);
         damage.add(PxRect::new(0, 0, 1, 1));
         assert!(damage.is_all() && !damage.is_none());
-        assert_eq!(
-            damage.clipped(7, 9),
-            Damage::rect(PxRect::new(0, 0, 7, 9))
-        );
+        assert_eq!(damage.clipped(7, 9), Damage::rect(PxRect::new(0, 0, 7, 9)));
     }
 }

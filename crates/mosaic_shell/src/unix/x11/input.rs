@@ -6,10 +6,14 @@ use super::connection::{Connection, string};
 use super::ffi::*;
 use super::im::InputMethod;
 use crate::event::{
-    Button, Buttons, Event, Ime, Key, Pointer, PointerKind, PointerPhase, Wheel, WheelPhase, WheelUnit,
+    Button, Buttons, Event, Ime, Key, Pointer, PointerKind, PointerPhase, Wheel, WheelPhase,
+    WheelUnit,
 };
 use crate::geometry::Point;
-use crate::key::{Modifiers, NamedKey, dead_character, from_evdev, named_from_keysym, named_from_physical, shortcut_character};
+use crate::key::{
+    Modifiers, NamedKey, dead_character, from_evdev, named_from_keysym, named_from_physical,
+    shortcut_character,
+};
 use crate::platform::event_time;
 
 /// Lines that a notch of a mouse wheel scrolls.
@@ -90,7 +94,11 @@ impl Input {
                     tilt: [None; 2],
                 };
                 let mut values = Vec::new();
-                let classes = if info.classes.is_null() { 0 } else { info.num_classes.max(0) as usize };
+                let classes = if info.classes.is_null() {
+                    0
+                } else {
+                    info.num_classes.max(0) as usize
+                };
                 for i in 0..classes {
                     let class = *info.classes.add(i);
                     match (*class).type_ {
@@ -256,7 +264,13 @@ impl Input {
         })
     }
 
-    fn on_button(&mut self, number: u32, down: bool, mut pointer: Pointer, out: &mut impl FnMut(Event)) {
+    fn on_button(
+        &mut self,
+        number: u32,
+        down: bool,
+        mut pointer: Pointer,
+        out: &mut impl FnMut(Event),
+    ) {
         let button = match number {
             1 => Button::Primary,
             2 => Button::Middle,
@@ -278,7 +292,11 @@ impl Input {
             _ => return,
         };
         self.buttons.set(button, down);
-        pointer.phase = if down { PointerPhase::Down } else { PointerPhase::Up };
+        pointer.phase = if down {
+            PointerPhase::Down
+        } else {
+            PointerPhase::Up
+        };
         pointer.button = Some(button);
         pointer.buttons = self.buttons;
         if pointer.kind == PointerKind::Mouse {
@@ -288,12 +306,22 @@ impl Input {
     }
 
     /// The pointer entered or left the window.
-    pub(super) fn on_crossing(&mut self, e: &XIEnterEvent, scale: f32, out: &mut impl FnMut(Event)) {
+    pub(super) fn on_crossing(
+        &mut self,
+        e: &XIEnterEvent,
+        scale: f32,
+        out: &mut impl FnMut(Event),
+    ) {
         self.set_modifiers(modifiers(e.mods.effective as c_uint), out);
         // Wheels have turned elsewhere.
         self.stale = true;
         let position = Point::new(e.event_x as f32 / scale, e.event_y as f32 / scale);
-        self.crossed(e.evtype == XI_Enter, position, event_time(e.time as u32), out);
+        self.crossed(
+            e.evtype == XI_Enter,
+            position,
+            event_time(e.time as u32),
+            out,
+        );
     }
 
     fn crossed(&mut self, entered: bool, position: Point, time: f64, out: &mut impl FnMut(Event)) {
@@ -302,7 +330,11 @@ impl Input {
             return;
         }
         out(Event::Pointer(Pointer {
-            phase: if entered { PointerPhase::Move } else { PointerPhase::Leave },
+            phase: if entered {
+                PointerPhase::Move
+            } else {
+                PointerPhase::Leave
+            },
             position,
             modifiers: self.modifiers,
             time,
@@ -394,7 +426,15 @@ impl Input {
             e.any.type_ = KeyPress;
             let mut sym: c_ulong = 0;
             // SAFETY: there is no buffer for text, as its length says, and the symbol is written to a valid place.
-            unsafe { (c.x.XLookupString)(&raw mut e, std::ptr::null_mut(), 0, &raw mut sym, std::ptr::null_mut()) };
+            unsafe {
+                (c.x.XLookupString)(
+                    &raw mut e,
+                    std::ptr::null_mut(),
+                    0,
+                    &raw mut sym,
+                    std::ptr::null_mut(),
+                )
+            };
             sym
         };
         let sym = plain(e);

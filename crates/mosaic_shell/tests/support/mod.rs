@@ -2,9 +2,15 @@
 #![allow(dead_code)] // Each test uses a part of it.
 
 #[cfg(target_os = "linux")]
+pub mod bus;
+#[cfg(target_os = "linux")]
 pub mod wayland;
+#[cfg(target_os = "linux")]
+pub mod wayland_user;
+#[cfg(target_os = "linux")]
+pub mod x11;
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -15,7 +21,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// One at a time: several display servers at once would only make the timing of each worse.
 pub fn alone() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Whether these programs are installed. Says so when a test is skipped.
@@ -53,6 +60,9 @@ impl Folder {
 
 impl Drop for Folder {
     fn drop(&mut self) {
+        if std::env::var_os("KEEP").is_some() {
+            return;
+        }
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
@@ -64,12 +74,21 @@ impl Running {
     pub fn start(command: &mut Command) -> Self {
         Self(command.stdin(Stdio::null()).spawn().unwrap())
     }
+
+    /// Waits for the first line that it prints, when its output is a pipe.
+    pub fn first_line(&mut self) -> String {
+        let mut line = String::new();
+        BufReader::new(self.0.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        line.trim().to_owned()
+    }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
         // A chance to clean up first.
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         // SAFETY: a signal to a child that hasn't been waited for.
         unsafe {
             libc::kill(self.0.id() as i32, libc::SIGTERM);
@@ -90,51 +109,87 @@ pub struct Probe {
     pub child: Child,
     log: Log,
     /// Lines before this were asked for already.
-    read: usize,
+    pub read: usize,
 }
 
-/// The probe that was built with this test.
+/// The probe. `cargo test` builds it with the tests, but not when it is told to run a single file.
 pub fn probe_path(suffix: &str) -> PathBuf {
     let test = std::env::current_exe().unwrap();
     let folder = test.parent().and_then(Path::parent).unwrap();
-    folder.join("examples").join(format!("probe{suffix}"))
+    let path = folder.join("examples").join(format!("probe{suffix}"));
+    assert!(
+        path.exists(),
+        "build it first: cargo build -p mosaic_shell --example probe"
+    );
+    path
+}
+
+/// A test that has failed has the lock, too, when it prints the log.
+fn lock(log: &Log) -> MutexGuard<'_, Vec<String>> {
+    log.0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Probe {
     /// Starts it with these variables besides those of `command`.
     pub fn start(mut command: Command, variables: &[(&str, &str)]) -> Self {
         // Nothing of the session the tests run in.
-        for name in ["WAYLAND_DISPLAY", "DISPLAY", "MOSAIC_SCALE", "MOSAIC_DISPLAY", "MOSAIC_TITLE_BAR"] {
+        for name in [
+            "WAYLAND_DISPLAY",
+            "DISPLAY",
+            "MOSAIC_SCALE",
+            "MOSAIC_DISPLAY",
+            "MOSAIC_TITLE_BAR",
+        ] {
             if !command.get_envs().any(|(k, _)| k == name) {
                 command.env_remove(name);
             }
         }
         command.envs(variables.iter().copied());
-        let mut child = command.stdout(Stdio::piped()).stdin(Stdio::null()).spawn().unwrap();
+        Self::run(command)
+    }
+
+    /// Starts another program that says what it does.
+    pub fn run(mut command: Command) -> Self {
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
         let log = Log::default();
         let (writer, out) = (log.clone(), child.stdout.take().unwrap());
         std::thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
-                writer.0.lock().unwrap().push(line);
+                lock(&writer).push(line);
                 writer.1.notify_all();
             }
         });
-        Self { child, log, read: 0 }
+        Self {
+            child,
+            log,
+            read: 0,
+        }
+    }
+
+    /// Writes a line to its standard input.
+    pub fn tell(&mut self, line: &str) {
+        let input = self.child.stdin.as_mut().unwrap();
+        writeln!(input, "{line}").unwrap();
     }
 
     /// Waits for the next line with all of these parts, and returns it.
     #[track_caller]
     pub fn wait_for(&mut self, parts: &[&str]) -> String {
         self.wait(parts, PATIENCE).unwrap_or_else(|| {
-            let log = self.log.0.lock().unwrap();
-            panic!("no line with {parts:?} after line {} of:\n{}", self.read, log.join("\n"));
+            panic!("no line with {parts:?} after line {}", self.read);
         })
     }
 
     /// The same, but gives up after a while.
     pub fn wait(&mut self, parts: &[&str], patience: Duration) -> Option<String> {
         let end = Instant::now() + patience;
-        let mut log = self.log.0.lock().unwrap();
+        let mut log = lock(&self.log);
         let mut at = self.read;
         loop {
             while let Some(line) = log.get(at) {
@@ -151,12 +206,12 @@ impl Probe {
 
     /// Everything so far.
     pub fn lines(&self) -> Vec<String> {
-        self.log.0.lock().unwrap().clone()
+        lock(&self.log).clone()
     }
 
     /// Forgets what was printed.
     pub fn forget(&mut self) {
-        self.read = self.log.0.lock().unwrap().len();
+        self.read = lock(&self.log).len();
     }
 
     /// Waits until it ends by itself, successfully.
@@ -194,8 +249,25 @@ impl Probe {
 
 impl Drop for Probe {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("the program has said:\n{}", self.lines().join("\n"));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Where the content of a window is: left, top, width, height.
+#[derive(Clone, Copy, Debug)]
+pub struct Place(pub usize, pub usize, pub usize, pub usize);
+
+/// Takes screenshots until the probe is there, because a frame may still be on its way.
+#[track_caller]
+pub fn shows_probe(screenshot: impl Fn() -> Image, place: Place, pointer: Option<(usize, usize)>) {
+    let end = Instant::now() + PATIENCE;
+    while let Some(difference) = screenshot().difference(place, pointer) {
+        assert!(Instant::now() < end, "{difference}");
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -230,24 +302,54 @@ impl Image {
         Self { width, height, rgb }
     }
 
+    /// Reads a BMP without compression and with 24 or 32 bits for each pixel.
+    pub fn read_bmp(path: &Path) -> Self {
+        let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let word = |i: usize| i32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+        assert_eq!(&bytes[..2], b"BM");
+        let (start, width, height) = (word(10) as usize, word(18) as usize, word(22));
+        let step = usize::from(u16::from_le_bytes([bytes[28], bytes[29]])) / 8;
+        assert!(step == 3 || step == 4, "{step} bytes for each pixel");
+        let line = (width * step).next_multiple_of(4);
+        let upward = height > 0;
+        let height = height.unsigned_abs() as usize;
+        let mut rgb = Vec::with_capacity(width * height);
+        for y in 0..height {
+            let row = if upward { height - 1 - y } else { y };
+            let row = &bytes[start + row * line..][..width * step];
+            rgb.extend(row.chunks_exact(step).map(|p| [p[2], p[1], p[0]]));
+        }
+        Self { width, height, rgb }
+    }
+
     pub fn at(&self, x: usize, y: usize) -> [u8; 3] {
-        assert!(x < self.width && y < self.height, "{x}, {y} is outside {}x{}", self.width, self.height);
+        assert!(
+            x < self.width && y < self.height,
+            "{x}, {y} is outside {}x{}",
+            self.width,
+            self.height
+        );
         self.rgb[y * self.width + x]
     }
 
-    /// Whether the picture of a probe with this size is at this place, except near a pointer. Allows the rounding of converters.
-    #[track_caller]
-    pub fn assert_probe(&self, left: usize, top: usize, width: usize, height: usize, pointer: Option<(usize, usize)>) {
+    /// The first difference between the picture of a probe with this size and what is at this place, except near a pointer. Allows the
+    /// rounding of converters.
+    pub fn difference(&self, place: Place, pointer: Option<(usize, usize)>) -> Option<String> {
+        let Place(left, top, width, height) = place;
         for y in 0..height {
             for x in 0..width {
                 if pointer.is_some_and(|p| p.0.abs_diff(x) <= 32 && p.1.abs_diff(y) <= 32) {
                     continue;
                 }
                 let (is, wanted) = (self.at(left + x, top + y), color(x, y, width, height));
-                let same = is.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 1);
-                assert!(same, "{is:?} instead of {wanted:?} at {x}, {y} of {width}x{height}");
+                if is.iter().zip(wanted).any(|(a, b)| a.abs_diff(b) > 1) {
+                    return Some(format!(
+                        "{is:?} instead of {wanted:?} at {x}, {y} of {place:?}"
+                    ));
+                }
             }
         }
+        None
     }
 }
 
@@ -255,14 +357,22 @@ impl Image {
 pub fn color(x: usize, y: usize, width: usize, height: usize) -> [u8; 3] {
     let level = |v: usize, n: usize| (v * 255 / n.max(1)) as u8;
     let checked = (x / 16 + y / 16).is_multiple_of(2);
-    [level(x, width), level(y, height), if checked { 200 } else { 120 }]
+    [
+        level(x, width),
+        level(y, height),
+        if checked { 200 } else { 120 },
+    ]
 }
 
 /// Runs a program and returns what it prints.
 #[track_caller]
 pub fn output(command: &mut Command) -> String {
     let result = command.stdin(Stdio::null()).output().unwrap();
-    assert!(result.status.success(), "{command:?}: {}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     String::from_utf8_lossy(&result.stdout).into_owned()
 }
 

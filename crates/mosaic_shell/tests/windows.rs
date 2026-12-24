@@ -1,0 +1,741 @@
+//! The probe on Windows, or in Wine. It opens windows on the desktop and moves the real pointer.
+//!
+//! In Wine: `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --target x86_64-pc-windows-gnu`.
+#![cfg(windows)]
+
+mod support;
+
+use std::path::Path;
+use std::process::Command;
+use std::ptr::null_mut;
+use std::time::Duration;
+
+use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::DataExchange::*;
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Threading::GetProcessTimes;
+use windows_sys::Win32::UI::HiDpi::*;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+use support::*;
+
+/// Where the tests put the content.
+const LEFT: i32 = 200;
+const TOP: i32 = 150;
+const CF_UNICODETEXT: u32 = 13;
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+fn in_wine() -> bool {
+    // SAFETY: strings that end with zero. The function is only looked for.
+    unsafe {
+        GetProcAddress(
+            LoadLibraryA(c"ntdll.dll".as_ptr().cast()),
+            c"wine_get_version".as_ptr().cast(),
+        )
+        .is_some()
+    }
+}
+
+/// The visible windows of a process, those in front first.
+fn windows(process: u32) -> Vec<HWND> {
+    unsafe extern "system" fn found(window: HWND, list: LPARAM) -> i32 {
+        // SAFETY: `list` is the vector below.
+        let (process, list) = unsafe { &mut *(list as *mut (u32, Vec<HWND>)) };
+        let mut owner = 0;
+        // SAFETY: the window comes from the system.
+        unsafe {
+            GetWindowThreadProcessId(window, &raw mut owner);
+            if owner == *process && IsWindowVisible(window) != 0 {
+                list.push(window);
+            }
+        }
+        1
+    }
+    let mut data = (process, Vec::new());
+    // SAFETY: the function has the right type, and the data lives long enough.
+    unsafe { EnumWindows(Some(found), &raw mut data as LPARAM) };
+    data.1
+}
+
+/// A window of the probe.
+struct Desktop {
+    probe: Probe,
+    window: HWND,
+    scale: f32,
+}
+
+impl Desktop {
+    fn start(variables: &[(&str, &str)]) -> Self {
+        // SAFETY: no pointers. All places are in real pixels.
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        // Away from the window.
+        move_to(5, 5);
+        let mut probe = Probe::start(Command::new(probe_path(".exe")), variables);
+        probe.wait_for(&["frame 1 "]);
+        let process = probe.child.id();
+        until("the window is there", || !windows(process).is_empty());
+        let window = windows(process)[0];
+        // SAFETY: the window exists.
+        let scale = unsafe { GetDpiForWindow(window) } as f32 / 96.0;
+        let this = Self {
+            probe,
+            window,
+            scale,
+        };
+        this.place(None);
+        this.front();
+        this
+    }
+
+    fn px(&self, v: f32) -> i32 {
+        (v * self.scale).round() as i32
+    }
+
+    /// Moves the content to where it is expected, and changes its size.
+    fn place(&self, size: Option<(i32, i32)>) {
+        // SAFETY: the window exists, and the structures are valid.
+        unsafe {
+            let (mut outer, mut inner, mut origin): (RECT, RECT, POINT) = std::mem::zeroed();
+            GetWindowRect(self.window, &raw mut outer);
+            GetClientRect(self.window, &raw mut inner);
+            ClientToScreen(self.window, &raw mut origin);
+            let (width, height) = size.unwrap_or((inner.right, inner.bottom));
+            let extra = (
+                outer.right - outer.left - inner.right,
+                outer.bottom - outer.top - inner.bottom,
+            );
+            SetWindowPos(
+                self.window,
+                HWND_TOPMOST,
+                LEFT - (origin.x - outer.left),
+                TOP - (origin.y - outer.top),
+                width + extra.0,
+                height + extra.1,
+                SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// Gives it the keyboard.
+    fn front(&self) {
+        until("the window is in front", || {
+            // SAFETY: the window exists.
+            unsafe {
+                SetForegroundWindow(self.window);
+                if GetForegroundWindow() == self.window {
+                    return true;
+                }
+            }
+            // Only programs that the user has just used may do it.
+            press(VK_MENU);
+            false
+        });
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    /// The size of the content.
+    fn size(&self) -> (i32, i32) {
+        // SAFETY: the window exists, and the rectangle is valid.
+        unsafe {
+            let mut r: RECT = std::mem::zeroed();
+            GetClientRect(self.window, &raw mut r);
+            (r.right, r.bottom)
+        }
+    }
+
+    #[track_caller]
+    fn shows_probe(&self, pointer: Option<(usize, usize)>) {
+        let (width, height) = self.size();
+        // Windows 11 rounds the corners of windows.
+        let corner = |x: usize, y: usize| {
+            let near = |v: usize, n: i32| v < 12 || v + 12 >= n as usize;
+            near(x, width) && near(y, height)
+        };
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let image = screenshot(LEFT, TOP, width, height);
+            let wrong = (0..image.width * image.height)
+                .map(|i| (i % image.width, i / image.width))
+                .find(|&(x, y)| {
+                    let hidden = pointer
+                        .is_some_and(|p| p.0.abs_diff(x) <= 48 && p.1.abs_diff(y) <= 48)
+                        || corner(x, y);
+                    !hidden && image.at(x, y) != color(x, y, image.width, image.height)
+                });
+            let Some((x, y)) = wrong else { return };
+            assert!(
+                std::time::Instant::now() < end,
+                "{:?} at {x}, {y}",
+                image.at(x, y)
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The processor time it has used, in milliseconds.
+    fn used(&self) -> f64 {
+        use std::os::windows::io::AsRawHandle as _;
+        // SAFETY: the process exists, and the times are valid for writing.
+        unsafe {
+            let mut t: [FILETIME; 4] = std::mem::zeroed();
+            let [a, b, kernel, user] = &mut t;
+            GetProcessTimes(self.probe.child.as_raw_handle(), a, b, kernel, user);
+            let ms = |t: &FILETIME| {
+                (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) as f64 / 10_000.0
+            };
+            ms(kernel) + ms(user)
+        }
+    }
+}
+
+/// What the desktop shows.
+fn screenshot(x: i32, y: i32, width: i32, height: i32) -> Image {
+    // SAFETY: everything is freed again, and there is room for all pixels.
+    unsafe {
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, width, height);
+        let before = SelectObject(dc, bitmap);
+        BitBlt(dc, 0, 0, width, height, screen, x, y, SRCCOPY | CAPTUREBLT);
+        SelectObject(dc, before);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        let mut pixels = vec![[0u8; 4]; (width * height) as usize];
+        GetDIBits(
+            dc,
+            bitmap,
+            0,
+            height as u32,
+            pixels.as_mut_ptr().cast(),
+            &raw mut info,
+            DIB_RGB_COLORS,
+        );
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+        Image {
+            width: width as usize,
+            height: height as usize,
+            rgb: pixels.iter().map(|&[b, g, r, _]| [r, g, b]).collect(),
+        }
+    }
+}
+
+fn move_to(x: i32, y: i32) {
+    // SAFETY: no pointers.
+    unsafe { SetCursorPos(x, y) };
+}
+
+fn mouse(flags: u32, data: i32) {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: data as u32,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    // SAFETY: one input.
+    assert_eq!(
+        unsafe { SendInput(1, &raw const input, size_of::<INPUT>() as i32) },
+        1
+    );
+    std::thread::sleep(Duration::from_millis(5));
+}
+
+fn key(key: VIRTUAL_KEY, unicode: u16, flags: u32) {
+    // SAFETY: no pointers.
+    let scan = if flags & KEYEVENTF_UNICODE == 0 {
+        // SAFETY: no pointers.
+        unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC) as u16 }
+    } else {
+        unicode
+    };
+    let extended = matches!(
+        key,
+        VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_DELETE | VK_INSERT
+    );
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                wScan: scan,
+                dwFlags: flags | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    // SAFETY: one input.
+    assert_eq!(
+        unsafe { SendInput(1, &raw const input, size_of::<INPUT>() as i32) },
+        1
+    );
+    std::thread::sleep(Duration::from_millis(5));
+}
+
+fn press(k: VIRTUAL_KEY) {
+    key(k, 0, 0);
+    key(k, 0, KEYEVENTF_KEYUP);
+}
+
+fn with(held: VIRTUAL_KEY, k: VIRTUAL_KEY) {
+    key(held, 0, 0);
+    press(k);
+    key(held, 0, KEYEVENTF_KEYUP);
+}
+
+/// Types characters that no key has.
+fn type_text(text: &str) {
+    for unit in text.encode_utf16() {
+        key(0, unit, KEYEVENTF_UNICODE);
+        key(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+    }
+}
+
+/// A line of the probe that says that the content has this size in pixels.
+fn sized(width: i32, height: i32) -> String {
+    format!("width: {width}, height: {height}")
+}
+
+#[test]
+fn pictures_are_exact_and_waiting_costs_nothing() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    assert_eq!(d.size(), (d.px(480.0), d.px(320.0)));
+    d.shows_probe(None);
+    std::thread::sleep(Duration::from_secs(1));
+    let before = d.used();
+    std::thread::sleep(Duration::from_secs(5));
+    let used = d.used() - before;
+    assert!(
+        used < 20.0,
+        "it worked for {used} ms while nothing happened"
+    );
+    for (width, height) in [(640, 400), (300, 200), (301, 201)] {
+        d.place(Some((width, height)));
+        d.probe.wait_for(&["Resized", &sized(width, height)]);
+        d.shows_probe(None);
+    }
+    let frames = d
+        .probe
+        .lines()
+        .iter()
+        .filter(|l| l.starts_with("frame"))
+        .count();
+    assert!(frames <= 5, "{frames} frames for four sizes");
+    // Something that covered it goes away.
+    let mut second = Probe::start(
+        Command::new(probe_path(".exe")),
+        &[("PROBE_SIZE", "200x100")],
+    );
+    second.wait_for(&["frame 1"]);
+    until("it is there", || !windows(second.child.id()).is_empty());
+    let other = windows(second.child.id())[0];
+    // SAFETY: the window exists.
+    unsafe { SetWindowPos(other, HWND_TOPMOST, LEFT + 20, TOP + 20, 0, 0, SWP_NOSIZE) };
+    std::thread::sleep(Duration::from_millis(200));
+    assert_ne!(
+        screenshot(LEFT + 100, TOP + 100, 1, 1).at(0, 0),
+        color(100, 100, 301, 201)
+    );
+    drop(second);
+    d.shows_probe(None);
+}
+
+#[test]
+fn windows_change_their_state() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    let normal = d.size();
+    d.probe.forget();
+    with(VK_CONTROL, VK_M);
+    d.probe.wait_for(&["State", "maximized: true"]);
+    // SAFETY: the window exists.
+    assert_ne!(unsafe { IsZoomed(d.window) }, 0);
+    with(VK_CONTROL, VK_M);
+    d.probe.wait_for(&["State", "maximized: false"]);
+    until("the old size", || d.size() == normal);
+    with(VK_CONTROL, VK_F);
+    d.probe.wait_for(&["State", "fullscreen: true"]);
+    // SAFETY: no pointers.
+    let screen = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    until("the whole screen", || d.size() == screen);
+    // As below: the pointer is over the window now.
+    std::thread::sleep(Duration::from_millis(300));
+    with(VK_CONTROL, VK_F);
+    d.probe.wait_for(&["State", "fullscreen: false"]);
+    until("the old size", || d.size() == normal);
+    d.shows_probe(None);
+    with(VK_CONTROL, VK_R);
+    until("the size asked for", || {
+        d.size() == (d.px(300.0), d.px(200.0))
+    });
+    // Not smaller than it wants.
+    d.place(Some((10, 10)));
+    until("the smallest size", || {
+        d.size().1 == d.px(80.0) && d.size().0 >= d.px(120.0)
+    });
+    with(VK_CONTROL, VK_T);
+    until("the new title", || {
+        let mut title = [0u16; 64];
+        // SAFETY: as much room as is said.
+        let len = unsafe { GetWindowTextW(d.window, title.as_mut_ptr(), 64) };
+        String::from_utf16_lossy(&title[..len as usize]) == "Probe with another title"
+    });
+    with(VK_CONTROL, VK_H);
+    d.probe.wait_for(&["State", "hidden: true"]);
+    // SAFETY: the window exists.
+    unsafe { ShowWindow(d.window, SW_RESTORE) };
+    d.probe.wait_for(&["State", "hidden: false"]);
+    // SAFETY: the window exists.
+    unsafe { PostMessageW(d.window, WM_CLOSE, 0, 0) };
+    d.probe.wait_for(&["CloseRequested"]);
+    d.probe.finish();
+}
+
+#[test]
+fn mouse_buttons_and_wheels() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    let (x, y) = (d.px(50.0), d.px(60.0));
+    move_to(LEFT + x, TOP + y);
+    let at = format!(
+        "position: Point {{ x: {:?}, y: {:?} }}",
+        x as f32 / d.scale,
+        y as f32 / d.scale
+    );
+    d.probe
+        .wait_for(&["Pointer", "phase: Move", &at, "buttons: Buttons(0)"]);
+    mouse(MOUSEEVENTF_LEFTDOWN, 0);
+    d.probe.wait_for(&[
+        "phase: Down",
+        &at,
+        "button: Some(Primary), buttons: Buttons(1)",
+    ]);
+    until("a red dot at the pointer", || {
+        let image = screenshot(LEFT + x - 16, TOP + y - 16, 32, 32);
+        image.rgb.iter().filter(|&&p| p == [255, 0, 0]).count() > 50
+    });
+    d.shows_probe(Some((x as usize, y as usize)));
+    move_to(LEFT - 80, TOP - 70);
+    d.probe
+        .wait_for(&["phase: Move", "Point { x: -", "y: -", "buttons: Buttons(1)"]);
+    mouse(MOUSEEVENTF_LEFTUP, 0);
+    d.probe
+        .wait_for(&["phase: Up", "button: Some(Primary), buttons: Buttons(0)"]);
+    d.probe.wait_for(&["phase: Leave"]);
+    move_to(LEFT + x, TOP + y);
+    d.probe
+        .wait_for(&["phase: Move", &at, "buttons: Buttons(0)"]);
+    // When the pointer moves, Wine asks the X server which keys are held, and that knows nothing of these.
+    std::thread::sleep(Duration::from_millis(200));
+    key(VK_SHIFT, 0, 0);
+    mouse(MOUSEEVENTF_RIGHTDOWN, 0);
+    mouse(MOUSEEVENTF_RIGHTUP, 0);
+    key(VK_SHIFT, 0, KEYEVENTF_KEYUP);
+    d.probe
+        .wait_for(&["phase: Down", "Some(Secondary)", "shift: true"]);
+    mouse(MOUSEEVENTF_WHEEL, -120);
+    d.probe.wait_for(&[
+        "Wheel",
+        "delta: Point { x: 0.0, y: 3.0 }, unit: Lines, phase: Single",
+        &at,
+    ]);
+    mouse(MOUSEEVENTF_WHEEL, 60);
+    d.probe
+        .wait_for(&["Wheel", "delta: Point { x: 0.0, y: -1.5 }"]);
+    mouse(MOUSEEVENTF_HWHEEL, 120);
+    d.probe
+        .wait_for(&["Wheel", "delta: Point { x: 3.0, y: 0.0 }"]);
+    mouse(MOUSEEVENTF_XDOWN, XBUTTON1.into());
+    mouse(MOUSEEVENTF_XUP, XBUTTON1.into());
+    d.probe.wait_for(&["phase: Down", "Some(Back)"]);
+    d.probe.wait_for(&["phase: Up", "Some(Back)"]);
+}
+
+#[test]
+fn keys_and_text() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[("PROBE_TEXT", "1")]);
+    d.probe.forget();
+    press(VK_A);
+    d.probe
+        .wait_for(&[r#"pressed: true, named: Character, character: "a", text: "a", physical: KeyA, repeat: false"#]);
+    d.probe.wait_for(&["pressed: false", "physical: KeyA"]);
+    with(VK_SHIFT, VK_A);
+    d.probe.wait_for(&["Modifiers", "shift: true"]);
+    d.probe.wait_for(&["named: Shift"]);
+    d.probe.wait_for(&[
+        r#"character: "A", text: "A", physical: KeyA"#,
+        "shift: true",
+    ]);
+    // What no key types comes as text, also in two halves.
+    type_text("é😀");
+    d.probe.wait_for(&["Commit", "\"é\""]);
+    d.probe.wait_for(&["Commit", "\"😀\""]);
+    d.probe.wait_for(&["text \"aAé😀\""]);
+    with(VK_CONTROL, VK_C);
+    let line = d.probe.wait_for(&["pressed: true", "physical: KeyC"]);
+    assert!(
+        line.contains(r#"character: "c", text: "", "#) && line.contains("shortcut: true"),
+        "{line}"
+    );
+    for k in [VK_RETURN, VK_LEFT, VK_F5, VK_F10, VK_BACK] {
+        press(k);
+    }
+    for name in ["Enter", "Left", "F5", "F10", "Backspace"] {
+        d.probe
+            .wait_for(&["pressed: true", &format!("named: {name},")]);
+    }
+    // As the driver does it while a key is held.
+    (0..5).for_each(|_| key(VK_B, 0, 0));
+    key(VK_B, 0, KEYEVENTF_KEYUP);
+    d.probe
+        .wait_for(&["pressed: true", "physical: KeyB, repeat: false"]);
+    for _ in 0..4 {
+        d.probe.wait_for(&[
+            "pressed: true",
+            r#"text: "b""#,
+            "physical: KeyB, repeat: true",
+        ]);
+    }
+    d.probe
+        .wait_for(&["pressed: false", "physical: KeyB, repeat: false"]);
+    // Alt alone must not start waiting for a menu.
+    press(VK_MENU);
+    press(VK_D);
+    d.probe.wait_for(&["pressed: true", r#"text: "d""#]);
+    // The old text fields get no text when there is no field.
+    with(VK_CONTROL, VK_I);
+    d.probe.wait_for(&["pressed: true", "physical: KeyI"]);
+    d.probe.forget();
+    type_text("ü");
+    d.probe.wait_for(&["Key", r#"character: "ü", text: "ü""#]);
+}
+
+fn paste() -> Option<String> {
+    // SAFETY: the clipboard is open while its memory is read, and the text ends with zero.
+    unsafe {
+        until("the clipboard is free", || OpenClipboard(null_mut()) != 0);
+        let memory = GetClipboardData(CF_UNICODETEXT);
+        let text = (!memory.is_null()).then(|| {
+            let p = GlobalLock(memory).cast::<u16>();
+            let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+            GlobalUnlock(memory);
+            text
+        });
+        CloseClipboard();
+        text
+    }
+}
+
+fn copy(text: &str) {
+    let text = wide(text);
+    // SAFETY: the memory is as large as the text, and the clipboard takes it.
+    unsafe {
+        until("the clipboard is free", || OpenClipboard(null_mut()) != 0);
+        EmptyClipboard();
+        let memory = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
+        GlobalLock(memory)
+            .cast::<u16>()
+            .copy_from_nonoverlapping(text.as_ptr(), text.len());
+        GlobalUnlock(memory);
+        assert!(!SetClipboardData(CF_UNICODETEXT, memory).is_null());
+        CloseClipboard();
+    }
+}
+
+#[test]
+fn the_clipboard_goes_both_ways() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[("PROBE_TEXT", "1"), ("PROBE_COPY", "two\nlines")]);
+    until("the copy", || paste().as_deref() == Some("two\r\nlines"));
+    let long = "Größe 1234\r\n".repeat(60_000);
+    copy(&long);
+    with(VK_CONTROL, VK_V);
+    let line = d.probe.wait_for(&["Clipboard"]);
+    let wanted = format!("{:?}", long.replace("\r\n", "\n"));
+    assert!(
+        line.contains(&wanted),
+        "{} bytes of {}",
+        line.len(),
+        wanted.len()
+    );
+    press(VK_X);
+    with(VK_CONTROL, VK_C);
+    until("another copy", || paste().as_deref() == Some("copied x"));
+}
+
+#[test]
+fn two_windows_and_animation() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[
+        ("PROBE_WINDOWS", "2"),
+        ("PROBE_ANIMATE", "1"),
+        ("PROBE_LOG_FRAMES", "1"),
+    ]);
+    d.probe.wait_for(&["frame 2 "]);
+    std::thread::sleep(Duration::from_millis(1500));
+    let lines = d.probe.lines();
+    for window in ["frame 1 ", "frame 2 "] {
+        let mine = || lines.iter().filter(|l| l.starts_with(window));
+        let times: Vec<f64> = mine()
+            .map(|l| l.split("time=").nth(1).unwrap().parse().unwrap())
+            .collect();
+        let mut steps: Vec<f64> = times.windows(2).map(|t| t[1] - t[0]).collect();
+        steps.sort_by(f64::total_cmp);
+        // Displays have 60 to 500 pictures per second.
+        let step = steps[steps.len() / 2];
+        assert!((1.9..40.0).contains(&step), "a frame every {step} ms");
+        assert!(times.windows(2).all(|t| t[1] > t[0]), "{times:?}");
+        assert!(!mine().next_back().unwrap().contains("age=0"));
+    }
+    assert_eq!(windows(d.probe.child.id()).len(), 2);
+    with(VK_CONTROL, VK_W);
+    d.probe.wait_for(&["closed"]);
+    until("one is left", || windows(d.probe.child.id()).len() == 1);
+}
+
+#[test]
+fn the_user_moves_the_window_while_it_draws() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[("PROBE_ANIMATE", "1"), ("PROBE_LOG_FRAMES", "1")]);
+    // Hold the title bar.
+    move_to(LEFT + d.px(100.0), TOP - d.px(12.0));
+    mouse(MOUSEEVENTF_LEFTDOWN, 0);
+    for step in 1..10 {
+        move_to(LEFT + d.px(100.0) + step * 5, TOP - d.px(12.0) + step * 3);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    d.probe.forget();
+    for _ in 0..10 {
+        d.probe.wait_for(&["frame 1"]);
+    }
+    mouse(MOUSEEVENTF_LEFTUP, 0);
+    let wanted = format!("Moved(Point {{ x: {:?}", (LEFT + 45) as f32 / d.scale);
+    d.probe.read = 0;
+    // Wine leaves this to the window manager, which may ignore a pointer that isn't moved by hand.
+    if d.probe.wait(&[&wanted], Duration::from_secs(5)).is_none() {
+        assert!(in_wine(), "it didn't move");
+        eprintln!("skipped: windows can't be dragged here");
+    }
+}
+
+#[test]
+fn files_are_chosen_in_dialogs() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    let folder = Folder::new("dialog");
+    let file = folder.join("übung.png");
+    std::fs::write(&file, "").unwrap();
+    let dialog = |d: &Desktop| {
+        let find = || {
+            windows(d.probe.child.id())
+                .into_iter()
+                .find(|&w| w != d.window)
+        };
+        until("the dialog", || find().is_some());
+        // SAFETY: the window exists.
+        unsafe { SetForegroundWindow(find().unwrap()) };
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    d.probe.forget();
+    with(VK_CONTROL, VK_O);
+    dialog(&d);
+    with(VK_CONTROL, VK_A);
+    type_text(file.to_str().unwrap());
+    press(VK_RETURN);
+    let line = d.probe.wait_for(&["notice Dialog"]);
+    let same = |line: &str| line.contains(&format!("[{:?}]", Path::new(&file)));
+    assert!(same(&line), "{line}");
+    d.front();
+    with(VK_CONTROL, VK_S);
+    dialog(&d);
+    press(VK_ESCAPE);
+    let line = d.probe.wait_for(&["notice Dialog"]);
+    assert!(line.contains("[]"), "{line}");
+    // The window works again.
+    d.front();
+    press(VK_A);
+    d.probe.wait_for(&["Key", r#"character: "a""#]);
+}
+
+#[test]
+fn unusual_windows() {
+    let _alone = alone();
+    // Without a frame: the content is all of it.
+    let d = Desktop::start(&[("PROBE_BARE", "1")]);
+    // SAFETY: the window exists, and the rectangle is valid.
+    let outer = unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        GetWindowRect(d.window, &raw mut r);
+        (r.right - r.left, r.bottom - r.top)
+    };
+    assert_eq!(
+        (outer, d.size()),
+        ((d.px(480.0), d.px(320.0)), (d.px(480.0), d.px(320.0)))
+    );
+    d.shows_probe(None);
+    drop(d);
+    // Half transparent, over another one.
+    let behind = Desktop::start(&[("PROBE_SIZE", "400x300")]);
+    behind.shows_probe(None);
+    let clear = Desktop::start(&[
+        ("PROBE_BARE", "1"),
+        ("PROBE_CLEAR", "1"),
+        ("PROBE_SIZE", "200x100"),
+    ]);
+    let (width, height) = clear.size();
+    let (x, y) = (width / 2, height / 2);
+    let mix = {
+        let (front, back) = (
+            color(x as usize, y as usize, width as usize, height as usize),
+            behind.size(),
+        );
+        let back = color(x as usize, y as usize, back.0 as usize, back.1 as usize);
+        [0, 1, 2].map(|i| ((u32::from(front[i]) * 128 + u32::from(back[i]) * 127) / 255) as u8)
+    };
+    let mut last = [0; 3];
+    let mut tries = 0;
+    until("both windows are seen", || {
+        last = screenshot(LEFT + x, TOP + y, 1, 1).at(0, 0);
+        tries += 1;
+        (in_wine() && tries > 100) || last.iter().zip(mix).all(|(a, b)| a.abs_diff(b) <= 3)
+    });
+    if tries > 100 {
+        eprintln!("skipped: this X server shows no transparency, {last:?} instead of {mix:?}");
+    }
+}
+
+#[test]
+fn screen_readers_find_the_window() {
+    let _alone = alone();
+    if !cfg!(feature = "accessibility") {
+        return;
+    }
+    let mut d = Desktop::start(&[]);
+    const UIA_ROOT: isize = -25;
+    // SAFETY: the window exists.
+    let answer = unsafe { SendMessageW(d.window, WM_GETOBJECT, 0, UIA_ROOT) };
+    d.probe.wait_for(&["accessibility 1"]);
+    // Wine has only a part of this.
+    assert!(answer != 0 || in_wine());
+}

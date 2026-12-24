@@ -12,7 +12,7 @@ mod input;
 mod vsync;
 mod window;
 
-use std::ffi::{c_int, c_long};
+use std::ffi::{c_int, c_long, c_ulong};
 use std::rc::Rc;
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
@@ -152,9 +152,10 @@ impl X11 {
                 }
                 ButtonPress | ButtonRelease | MotionNotify | EnterNotify | LeaveNotify => {
                     let queue = &mut self.common.queue;
-                    self.input.on_core_event(&event.key, w.metrics.scale, &mut |event| {
-                        queue.push_back(super::Item::Event(id, event));
-                    });
+                    self.input
+                        .on_core_event(&event.key, w.metrics.scale, &mut |event| {
+                            queue.push_back(super::Item::Event(id, event));
+                        });
                     if kind == ButtonPress {
                         self.time = event.key.time;
                     }
@@ -247,9 +248,10 @@ impl X11 {
                     }
                     if let Some(w) = self.windows.iter().find(|w| w.window == e.event) {
                         let queue = &mut self.common.queue;
-                        self.input.on_device_event(&self.c, e, w.metrics.scale, &mut |event| {
-                            queue.push_back(super::Item::Event(w.id, event));
-                        });
+                        self.input
+                            .on_device_event(&self.c, e, w.metrics.scale, &mut |event| {
+                                queue.push_back(super::Item::Event(w.id, event));
+                            });
                     }
                 }
             }
@@ -306,9 +308,9 @@ impl X11 {
             w.urgent = true;
             // Many may arrive at once; the last one counts.
             let id = w.id;
-            self.common
-                .queue
-                .retain(|item| !matches!(item, super::Item::Event(w, Event::Resized(_)) if *w == id));
+            self.common.queue.retain(
+                |item| !matches!(item, super::Item::Event(w, Event::Resized(_)) if *w == id),
+            );
             self.common.event(id, Event::Resized(w.metrics));
         }
     }
@@ -319,10 +321,11 @@ impl X11 {
         let states = c.property_longs(w.window, c.atoms.NET_WM_STATE);
         let has = |atom| states.contains(&atom);
         // Before it is mapped the property is what we asked for.
-        w.maximized = has(c.atoms.NET_WM_STATE_MAXIMIZED_HORZ) && has(c.atoms.NET_WM_STATE_MAXIMIZED_VERT);
+        w.maximized =
+            has(c.atoms.NET_WM_STATE_MAXIMIZED_HORZ) && has(c.atoms.NET_WM_STATE_MAXIMIZED_VERT);
         w.fullscreen = has(c.atoms.NET_WM_STATE_FULLSCREEN);
-        const ICONIC: u64 = 3;
-        let iconic = c.property_longs(w.window, c.atoms.WM_STATE).first().map(|&s| s as u64) == Some(ICONIC);
+        const ICONIC: c_ulong = 3;
+        let iconic = c.property_longs(w.window, c.atoms.WM_STATE).first() == Some(&ICONIC);
         w.minimized = iconic || has(c.atoms.NET_WM_STATE_HIDDEN);
         let after = state(w);
         if before != after {
@@ -358,8 +361,15 @@ impl X11 {
 
     fn change_state(&self, id: WindowId, on: bool, states: [Atom; 2]) {
         if let Some(w) = self.window(id) {
-            let data = [c_long::from(on), states[0] as c_long, states[1] as c_long, 1, 0];
-            self.c.ask_manager(w.window, self.c.atoms.NET_WM_STATE, data);
+            let data = [
+                c_long::from(on),
+                states[0] as c_long,
+                states[1] as c_long,
+                1,
+                0,
+            ];
+            self.c
+                .ask_manager(w.window, self.c.atoms.NET_WM_STATE, data);
         }
     }
 
@@ -459,8 +469,17 @@ fn create_cursor(c: &Connection, cursor: Cursor, scale: f32) -> XID {
             // SAFETY: a picture of 8 by 8 bits is 8 bytes. The cursor keeps what it needs of it.
             unsafe {
                 let mut color = [0u8; 16];
-                let bits = (c.x.XCreateBitmapFromData)(c.display, c.root, [0i8; 8].as_ptr().cast(), 8, 8);
-                let id = (c.x.XCreatePixmapCursor)(c.display, bits, bits, &raw mut color, &raw mut color, 0, 0);
+                let bits =
+                    (c.x.XCreateBitmapFromData)(c.display, c.root, [0i8; 8].as_ptr().cast(), 8, 8);
+                let id = (c.x.XCreatePixmapCursor)(
+                    c.display,
+                    bits,
+                    bits,
+                    &raw mut color,
+                    &raw mut color,
+                    0,
+                    0,
+                );
                 (c.x.XFreePixmap)(c.display, bits);
                 return id;
             }
@@ -487,6 +506,12 @@ fn create_cursor(c: &Connection, cursor: Cursor, scale: f32) -> XID {
 impl Desktop for X11 {
     fn common(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn theme_changed(&mut self) {
+        for w in &self.windows {
+            w.set_theme(&self.c, self.common.appearance.dark);
+        }
     }
 
     fn descriptor(&self) -> i32 {
@@ -561,7 +586,9 @@ impl Desktop for X11 {
                 w.finish_resize(c);
             }
         }
-        self.windows.iter_mut().find_map(|w| ready(w).then_some(w.id))
+        self.windows
+            .iter_mut()
+            .find_map(|w| ready(w).then_some(w.id))
     }
 
     fn begin_frame(&mut self, id: WindowId) -> Option<Canvas> {

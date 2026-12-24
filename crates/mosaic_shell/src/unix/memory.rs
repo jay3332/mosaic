@@ -27,14 +27,22 @@ impl Memory {
     pub(super) fn file(len: usize) -> Option<Self> {
         // SAFETY: plain system calls with valid arguments; the results are checked.
         unsafe {
-            let fd = libc::memfd_create(c"mosaic".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING);
+            let fd = libc::memfd_create(
+                c"mosaic".as_ptr(),
+                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+            );
             if fd < 0 {
                 return None;
             }
             let start = if libc::ftruncate(fd, len as libc::off_t) == 0 {
                 // A server that maps the file can rely on it not shrinking.
                 libc::fcntl(fd, libc::F_ADD_SEALS, libc::F_SEAL_SHRINK);
-                map(fd, len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED)
+                map(
+                    fd,
+                    len,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_SHARED,
+                )
             } else {
                 None
             };

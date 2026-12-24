@@ -96,7 +96,12 @@ impl Data {
         unsafe { (c.x.XSetSelectionOwner)(c.display, c.atoms.CLIPBOARD, self.helper, time) };
     }
 
-    pub(super) fn read_clipboard(&mut self, c: &Connection, request: RequestId, queue: &mut VecDeque<Item>) {
+    pub(super) fn read_clipboard(
+        &mut self,
+        c: &Connection,
+        request: RequestId,
+        queue: &mut VecDeque<Item>,
+    ) {
         if let Some(text) = &self.clipboard {
             let text = String::from_utf8_lossy(text).into_owned();
             queue.push_back(Item::Notice(Notice::Clipboard(request, Some(text))));
@@ -112,7 +117,14 @@ impl Data {
         self.read = Some(self.convert(c, c.atoms.CLIPBOARD, target, c.atoms.MOSAIC_CLIPBOARD, 0));
     }
 
-    fn convert(&self, c: &Connection, selection: Atom, target: Atom, property: Atom, time: Time) -> Transfer {
+    fn convert(
+        &self,
+        c: &Connection,
+        selection: Atom,
+        target: Atom,
+        property: Atom,
+        time: Time,
+    ) -> Transfer {
         // SAFETY: the window exists.
         unsafe {
             (c.x.XDeleteProperty)(c.display, self.helper, property);
@@ -158,12 +170,21 @@ impl Data {
     }
 
     /// An answer to `XConvertSelection`.
-    pub(super) fn on_selection(&mut self, c: &Connection, event: &XSelectionEvent, queue: &mut VecDeque<Item>) {
+    pub(super) fn on_selection(
+        &mut self,
+        c: &Connection,
+        event: &XSelectionEvent,
+        queue: &mut VecDeque<Item>,
+    ) {
         if event.any.window != self.helper {
             return;
         }
         let is_drop = event.selection == c.atoms.XdndSelection;
-        let slot = if is_drop { &mut self.drop } else { &mut self.read };
+        let slot = if is_drop {
+            &mut self.drop
+        } else {
+            &mut self.read
+        };
         let Some(transfer) = slot else { return };
         if transfer.target != event.target {
             return;
@@ -205,11 +226,20 @@ impl Data {
     }
 
     /// A property changed, here or in a window that receives something large from us.
-    pub(super) fn on_property(&mut self, c: &Connection, event: &XPropertyEvent, queue: &mut VecDeque<Item>) {
+    pub(super) fn on_property(
+        &mut self,
+        c: &Connection,
+        event: &XPropertyEvent,
+        queue: &mut VecDeque<Item>,
+    ) {
         let deleted = event.state == PropertyDelete;
         if event.any.window == self.helper && !deleted {
             for is_drop in [false, true] {
-                let slot = if is_drop { &mut self.drop } else { &mut self.read };
+                let slot = if is_drop {
+                    &mut self.drop
+                } else {
+                    &mut self.read
+                };
                 if let Some(transfer) = slot
                     && transfer.in_pieces
                     && transfer.property == event.atom
@@ -291,7 +321,13 @@ impl Data {
         };
         let texts = [a.UTF8_STRING, a.TEXT_PLAIN_UTF8, a.TEXT_PLAIN, a.TEXT];
         if target == a.TARGETS {
-            let all = texts.into_iter().chain([XA_STRING, a.TARGETS, a.MULTIPLE, a.TIMESTAMP, a.SAVE_TARGETS]);
+            let all = texts.into_iter().chain([
+                XA_STRING,
+                a.TARGETS,
+                a.MULTIPLE,
+                a.TIMESTAMP,
+                a.SAVE_TARGETS,
+            ]);
             let list: Vec<c_long> = all.map(|t| t as c_long).collect();
             c.set_property(to, property, XA_ATOM, &list);
         } else if target == a.TIMESTAMP {
@@ -307,7 +343,11 @@ impl Data {
             c.set_property(to, property, a.ATOM_PAIR, &list);
         } else if texts.contains(&target) {
             // TEXT lets the owner choose.
-            let kind = if target == a.TEXT { a.UTF8_STRING } else { target };
+            let kind = if target == a.TEXT {
+                a.UTF8_STRING
+            } else {
+                target
+            };
             let text = text.clone();
             self.give(c, to, property, kind, text);
         } else if target == XA_STRING {
@@ -387,7 +427,13 @@ impl Data {
             } else {
                 event.data[2..5].iter().map(|&t| t as Atom).collect()
             };
-            let known = [a.TEXT_URI_LIST, a.TEXT_PLAIN_UTF8, a.UTF8_STRING, a.TEXT_PLAIN, XA_STRING];
+            let known = [
+                a.TEXT_URI_LIST,
+                a.TEXT_PLAIN_UTF8,
+                a.UTF8_STRING,
+                a.TEXT_PLAIN,
+                XA_STRING,
+            ];
             self.drag = Some(Drag {
                 source,
                 version,
@@ -403,9 +449,16 @@ impl Data {
             return [a.XdndPosition, a.XdndLeave, a.XdndDrop].contains(&kind);
         };
         if kind == a.XdndPosition {
-            drag.position = translate((event.data[2] >> 16) as i16 as i32, event.data[2] as i16 as i32);
+            drag.position = translate(
+                (event.data[2] >> 16) as i16 as i32,
+                event.data[2] as i16 as i32,
+            );
             let accept = c_long::from(drag.target.is_some());
-            let action = if drag.target.is_some() { a.XdndActionCopy } else { 0 };
+            let action = if drag.target.is_some() {
+                a.XdndActionCopy
+            } else {
+                0
+            };
             // Bit 1: keep telling about every movement.
             let data = [drag.window as c_long, accept | 2, 0, 0, action as c_long];
             c.send(source, source, a.XdndStatus, data, 0);
@@ -418,7 +471,11 @@ impl Data {
             }
             self.drag = None;
         } else if kind == a.XdndDrop {
-            let time = if drag.version >= 1 { event.data[2] as Time } else { 0 };
+            let time = if drag.version >= 1 {
+                event.data[2] as Time
+            } else {
+                0
+            };
             drag.dropped = Some(time);
             match drag.target {
                 Some(target) => {
@@ -432,13 +489,24 @@ impl Data {
         true
     }
 
-    fn finish_drop(&mut self, c: &Connection, transfer: Option<Transfer>, queue: &mut VecDeque<Item>) {
+    fn finish_drop(
+        &mut self,
+        c: &Connection,
+        transfer: Option<Transfer>,
+        queue: &mut VecDeque<Item>,
+    ) {
         self.drop = None;
         let Some(drag) = self.drag.take() else { return };
         let a = &c.atoms;
         let ok = transfer.is_some();
         let action = if ok { a.XdndActionCopy } else { 0 };
-        let data = [drag.window as c_long, c_long::from(ok), action as c_long, 0, 0];
+        let data = [
+            drag.window as c_long,
+            c_long::from(ok),
+            action as c_long,
+            0,
+            0,
+        ];
         c.send(drag.source, drag.source, a.XdndFinished, data, 0);
         let event = match transfer {
             None => Drop::Left,

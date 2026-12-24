@@ -206,7 +206,7 @@ impl Shell {
         self.backend.waker()
     }
 
-    /// Closes all windows and ends the program after this call. Phones don't allow it.
+    /// Closes all windows and ends the program after this call. On iOS the process ends at once, which users take for a crash.
     pub fn quit(&mut self) {
         self.backend.quit();
     }
@@ -216,8 +216,8 @@ impl Shell {
         self.backend.set_cursor(window, cursor);
     }
 
-    /// Says which text field has the focus. Repeat it when the caret, the text or the selection changed. None when there is no
-    /// field: then keys never go to an input method, and phones hide the keyboard.
+    /// Says which text field has the focus. Repeat it when the caret, the text or the selection changed, and when the user touches the field, which
+    /// brings back a keyboard that was put away. None when there is no field: then keys never go to an input method, and phones hide the keyboard.
     pub fn set_text_input(&mut self, window: WindowId, input: Option<TextInput>) {
         self.backend.set_text_input(window, input);
     }

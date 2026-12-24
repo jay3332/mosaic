@@ -68,7 +68,11 @@ impl Text {
             c.call(input, zwp_text_input_v3::ENABLE, &[]);
         } else if !self.answered {
             const OTHER: u32 = 1;
-            c.call(input, zwp_text_input_v3::SET_TEXT_CHANGE_CAUSE, &[Arg::Uint(OTHER)]);
+            c.call(
+                input,
+                zwp_text_input_v3::SET_TEXT_CHANGE_CAUSE,
+                &[Arg::Uint(OTHER)],
+            );
         }
         self.answered = false;
         if field.purpose != Purpose::Password {
@@ -77,7 +81,11 @@ impl Text {
             if !field.text[part.clone()].contains('\0')
                 && let Ok(text) = std::ffi::CString::new(&field.text[part])
             {
-                let args = [Arg::Text(&text), Arg::Int(cursor as i32), Arg::Int(anchor as i32)];
+                let args = [
+                    Arg::Text(&text),
+                    Arg::Int(cursor as i32),
+                    Arg::Int(anchor as i32),
+                ];
                 c.call(input, zwp_text_input_v3::SET_SURROUNDING_TEXT, &args);
             }
         }
@@ -85,7 +93,13 @@ impl Text {
         let args = [Arg::Uint(hint), Arg::Uint(purpose)];
         c.call(input, zwp_text_input_v3::SET_CONTENT_TYPE, &args);
         let caret = field.caret;
-        let args = [caret.x, caret.y, caret.width.max(1.0), caret.height.max(1.0)].map(|v| Arg::Int(v as i32));
+        let args = [
+            caret.x,
+            caret.y,
+            caret.width.max(1.0),
+            caret.height.max(1.0),
+        ]
+        .map(|v| Arg::Int(v as i32));
         c.call(input, zwp_text_input_v3::SET_CURSOR_RECTANGLE, &args);
         c.call(input, zwp_text_input_v3::COMMIT, &[]);
         self.sent = Some(field.clone());
@@ -97,7 +111,11 @@ impl Text {
         let mut events = Vec::new();
         let delete = pending.delete != (0, 0);
         if pending.commit.is_some() || delete {
-            let replace = self.sent.as_ref().filter(|_| delete).map(|field| deleted(field, pending.delete));
+            let replace = self
+                .sent
+                .as_ref()
+                .filter(|_| delete)
+                .map(|field| deleted(field, pending.delete));
             events.push(Ime::Commit {
                 text: pending.commit.unwrap_or_default(),
                 replace,
@@ -106,7 +124,11 @@ impl Text {
         }
         match pending.preedit {
             Some((text, begin, end)) if !text.is_empty() => {
-                let at = |i: i32| usize::try_from(i).ok().filter(|&i| text.is_char_boundary(i));
+                let at = |i: i32| {
+                    usize::try_from(i)
+                        .ok()
+                        .filter(|&i| text.is_char_boundary(i))
+                };
                 let cursor = at(begin).zip(at(end)).map(|(a, b)| a.min(b)..a.max(b));
                 events.push(Ime::Preedit { text, cursor });
                 self.composing = true;
@@ -134,7 +156,11 @@ fn surrounding(field: &TextInput) -> (Range<usize>, usize, usize) {
     } else {
         (selected.end, selected.start)
     };
-    let mut start = if text.len() <= MAX_TEXT { 0 } else { caret.saturating_sub(MAX_TEXT / 2) };
+    let mut start = if text.len() <= MAX_TEXT {
+        0
+    } else {
+        caret.saturating_sub(MAX_TEXT / 2)
+    };
     while !text.is_char_boundary(start) {
         start += 1;
     }
@@ -148,9 +174,16 @@ fn surrounding(field: &TextInput) -> (Range<usize>, usize, usize) {
 /// What to replace when an input method deletes this many bytes around the caret.
 fn deleted(field: &TextInput, (before, after): (usize, usize)) -> Range<usize> {
     let selected = field.selected();
-    let caret = if field.selection.0 <= field.selection.1 { selected.end } else { selected.start };
+    let caret = if field.selection.0 <= field.selection.1 {
+        selected.end
+    } else {
+        selected.start
+    };
     let mut start = caret.saturating_sub(before).min(selected.start);
-    let mut end = caret.saturating_add(after).min(field.text.len()).max(selected.end);
+    let mut end = caret
+        .saturating_add(after)
+        .min(field.text.len())
+        .max(selected.end);
     while !field.text.is_char_boundary(start) {
         start -= 1;
     }
@@ -186,7 +219,8 @@ impl Wayland {
     pub(super) fn update_text_input(&mut self) {
         let entered = self.text.entered;
         let field = self.windows.iter().find(|w| Some(w.surface) == entered);
-        self.text.update(&self.c, field.and_then(|w| w.text_input.as_ref()));
+        self.text
+            .update(&self.c, field.and_then(|w| w.text_input.as_ref()));
     }
 
     pub(super) fn on_text_input(&mut self, e: &Incoming) {
@@ -223,7 +257,11 @@ impl Wayland {
             }
             zwp_text_input_v3::ON_DONE => {
                 let events = text.finish();
-                if let Some(w) = self.windows.iter().find(|w| Some(w.surface) == self.text.entered) {
+                if let Some(w) = self
+                    .windows
+                    .iter()
+                    .find(|w| Some(w.surface) == self.text.entered)
+                {
                     let events = events.into_iter().map(|e| Item::Event(w.id, Event::Ime(e)));
                     self.common.queue.extend(events);
                 }

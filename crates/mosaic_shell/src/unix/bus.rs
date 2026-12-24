@@ -74,7 +74,8 @@ impl Bus {
             .filter(|a| !a.is_empty())
             .or_else(|| {
                 let path = std::path::Path::new(&std::env::var_os("XDG_RUNTIME_DIR")?).join("bus");
-                path.exists().then(|| format!("unix:path={}", path.display()))
+                path.exists()
+                    .then(|| format!("unix:path={}", path.display()))
             })?;
         Self::connect(&address)
     }
@@ -95,7 +96,8 @@ impl Bus {
         let user = unsafe { libc::getuid() }.to_string();
         bus.output.extend_from_slice(b"\0AUTH EXTERNAL ");
         for digit in user.bytes() {
-            bus.output.extend_from_slice(format!("{digit:02x}").as_bytes());
+            bus.output
+                .extend_from_slice(format!("{digit:02x}").as_bytes());
         }
         // The answer can only be yes or no, so everything goes out at once.
         bus.output.extend_from_slice(b"\r\nBEGIN\r\n");
@@ -105,7 +107,7 @@ impl Bus {
             if let Some(end) = bus.input.windows(2).position(|w| w == b"\r\n") {
                 break bus.input.drain(..end + 2).collect::<Vec<u8>>();
             }
-            if !bus.exchange() || !bus.wait(deadline) {
+            if !bus.wait(deadline) || !bus.exchange() {
                 return None;
             }
         };
@@ -204,9 +206,16 @@ impl Bus {
 
     /// Asks for signals that match a rule.
     pub(super) fn listen(&mut self, rule: &str) {
-        self.call(DAEMON, "/org/freedesktop/DBus", DAEMON, "AddMatch", "s", |w| {
-            w.string(rule);
-        });
+        self.call(
+            DAEMON,
+            "/org/freedesktop/DBus",
+            DAEMON,
+            "AddMatch",
+            "s",
+            |w| {
+                w.string(rule);
+            },
+        );
     }
 
     fn send(&mut self, head: &Head<'_>, body: impl FnOnce(&mut Writer)) -> u32 {
@@ -214,7 +223,8 @@ impl Bus {
         let mut arguments = Writer::default();
         body(&mut arguments);
         head.write(&mut self.output, self.serial, &arguments.bytes);
-        self.exchange();
+        // Not reading: nobody would look at what arrives now until the next message comes.
+        self.flush();
         self.serial
     }
 
@@ -226,8 +236,13 @@ impl Bus {
         self.parse()
     }
 
-    /// Sends and reads as much as possible without waiting. False when the connection is broken.
-    pub(super) fn exchange(&mut self) -> bool {
+    /// Whether there are messages that arrived while waiting for something else, so that nobody may sleep now.
+    pub(super) fn has_waiting(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
+    /// Sends as much as possible without waiting. False when the connection is broken.
+    fn flush(&mut self) -> bool {
         while !self.output.is_empty() {
             match self.stream.write(&self.output) {
                 Ok(0) => return false,
@@ -236,6 +251,14 @@ impl Bus {
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(_) => return false,
             }
+        }
+        true
+    }
+
+    /// Sends and reads as much as possible without waiting. False when the connection is broken.
+    pub(super) fn exchange(&mut self) -> bool {
+        if !self.flush() {
+            return false;
         }
         let mut chunk = [0; 4096];
         loop {
@@ -254,11 +277,16 @@ impl Bus {
     pub(super) fn answer(&mut self, call: u32, timeout: f64) -> Option<Message> {
         let deadline = now() + timeout;
         loop {
+            let mut answer = None;
             while let Some(message) = self.parse() {
                 if message.reply_to == call {
-                    return (message.kind == Some(Kind::Return)).then_some(message);
+                    answer = Some(message);
+                } else {
+                    self.waiting.push_back(message);
                 }
-                self.waiting.push_back(message);
+            }
+            if let Some(message) = answer {
+                return (message.kind == Some(Kind::Return)).then_some(message);
             }
             if !self.wait(deadline) || !self.exchange() {
                 return None;
@@ -347,7 +375,11 @@ impl Default for Head<'_> {
 impl Head<'_> {
     fn write(&self, out: &mut Vec<u8>, serial: u32, body: &[u8]) {
         let mut w = Writer::default();
-        w.byte(if cfg!(target_endian = "big") { b'B' } else { b'l' });
+        w.byte(if cfg!(target_endian = "big") {
+            b'B'
+        } else {
+            b'l'
+        });
         w.byte(self.kind as u8);
         // Signals and answers want no reply.
         w.byte(u8::from(self.kind != Kind::Call));
@@ -388,10 +420,8 @@ impl Head<'_> {
 
 /// Reads the first complete message and says how long it was. Messages that make no sense come out empty, and nobody answers those.
 fn parse(input: &[u8]) -> Option<(Message, usize)> {
-    let swapped = match input.first()? {
-        b'l' => cfg!(target_endian = "big"),
-        _ => cfg!(target_endian = "little"),
-    };
+    let little = *input.first()? == b'l';
+    let swapped = little != cfg!(target_endian = "little");
     let mut r = Reader {
         bytes: input,
         at: 4,
@@ -576,7 +606,9 @@ impl<'a> Reader<'a> {
                 }
                 self.skip_one(inner, depth + 1)?;
             }
-            b'a' => drop(self.array(alignment(*one.get(1)?))?),
+            b'a' => {
+                self.array(alignment(*one.get(1)?))?;
+            }
             b'(' | b'{' => {
                 self.align(8)?;
                 let mut inner = &one[1..one.len() - 1];
@@ -706,6 +738,49 @@ mod tests {
         };
         head.write(&mut out, 7, &arguments.bytes);
         out
+    }
+
+    /// All of the start in one piece, with a signal behind it, and then silence: nobody may wait for more, nor forget the signal.
+    #[test]
+    fn answers_that_come_together_are_all_seen() {
+        let path = std::env::temp_dir().join(format!("mosaic-shell-bus-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0; 1024];
+            assert!(stream.read(&mut buffer).unwrap() > 20);
+            let mut out = b"OK 1234\r\n".to_vec();
+            let mut name = Writer::default();
+            name.string(":1.7");
+            let answer = Head {
+                kind: Kind::Return,
+                reply_to: 1,
+                signature: "s",
+                ..Head::default()
+            };
+            answer.write(&mut out, 1, &name.bytes);
+            let signal = Head {
+                path: "/a",
+                interface: "org.example.I",
+                member: "Changed",
+                ..Head::default()
+            };
+            signal.write(&mut out, 2, &[]);
+            stream.write_all(&out).unwrap();
+            // Keeps it open until the other side ends.
+            while stream.read(&mut buffer).is_ok_and(|n| n > 0) {}
+        });
+        let start = now();
+        let mut bus = Bus::connect(&format!("unix:path={}", path.display())).unwrap();
+        assert!(now() - start < 400.0);
+        assert_eq!(bus.name, ":1.7");
+        assert!(bus.has_waiting());
+        assert!(bus.next().unwrap().is_signal("org.example.I", "Changed"));
+        assert!(!bus.has_waiting() && bus.next().is_none());
+        drop(bus);
+        server.join().unwrap();
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

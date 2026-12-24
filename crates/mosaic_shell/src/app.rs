@@ -126,11 +126,7 @@ pub(crate) fn copy_rect(to: &mut [u32], from: &[u32], stride: usize, rect: PxRec
 mod tests {
     use super::*;
 
-    fn target<'a>(
-        pixels: &'a mut [u32],
-        previous: Option<&'a [u32]>,
-        stale: Damage,
-    ) -> Target<'a> {
+    fn target<'a>(pixels: &'a mut [u32], previous: Option<&'a [u32]>, stale: Damage) -> Target<'a> {
         Target {
             pixels,
             width: 3,

@@ -64,11 +64,21 @@ pub(super) struct Look<'a> {
 impl Frame {
     pub(super) fn new(c: &Connection, g: &Globals, subcompositor: Proxy, parent: Proxy) -> Self {
         let piece = || {
-            let surface = c.create(g.compositor, wl_compositor::CREATE_SURFACE, &WL_SURFACE, &[Arg::New]);
+            let surface = c.create(
+                g.compositor,
+                wl_compositor::CREATE_SURFACE,
+                &WL_SURFACE,
+                &[Arg::New],
+            );
             let args = [Arg::New, Arg::Object(surface), Arg::Object(parent)];
             Piece {
                 surface,
-                subsurface: c.create(subcompositor, wl_subcompositor::GET_SUBSURFACE, &WL_SUBSURFACE, &args),
+                subsurface: c.create(
+                    subcompositor,
+                    wl_subcompositor::GET_SUBSURFACE,
+                    &WL_SUBSURFACE,
+                    &args,
+                ),
                 viewport: g.viewporter.map(|v| {
                     let args = [Arg::New, Arg::Object(surface)];
                     c.create(v, wp_viewporter::GET_VIEWPORT, &WP_VIEWPORT, &args)
@@ -147,7 +157,11 @@ impl Frame {
             let moved = piece.area != areas[i];
             piece.area = areas[i];
             if hidden {
-                c.call(piece.surface, wl_surface::ATTACH, &[Arg::Null, Arg::Int(0), Arg::Int(0)]);
+                c.call(
+                    piece.surface,
+                    wl_surface::ATTACH,
+                    &[Arg::Null, Arg::Int(0), Arg::Int(0)],
+                );
                 c.call(piece.surface, wl_surface::COMMIT, &[]);
                 continue;
             }
@@ -180,10 +194,17 @@ impl Frame {
             let place = [Arg::Int(areas[i].x as i32), Arg::Int(areas[i].y as i32)];
             c.call(piece.subsurface, wl_subsurface::SET_POSITION, &place);
             if let Some(viewport) = piece.viewport {
-                let size = [Arg::Int(areas[i].width as i32), Arg::Int(areas[i].height as i32)];
+                let size = [
+                    Arg::Int(areas[i].width as i32),
+                    Arg::Int(areas[i].height as i32),
+                ];
                 c.call(viewport, wp_viewport::SET_DESTINATION, &size);
             } else if c.version(piece.surface) >= 3 {
-                c.call(piece.surface, wl_surface::SET_BUFFER_SCALE, &[Arg::Int(scale as i32)]);
+                c.call(
+                    piece.surface,
+                    wl_surface::SET_BUFFER_SCALE,
+                    &[Arg::Int(scale as i32)],
+                );
             }
             let all = Damage::ALL.clipped(w, h);
             if let Some(buffer) = piece.buffers.present(c, drawing.slot, all) {
@@ -207,11 +228,15 @@ impl Frame {
 
 /// Buttons from the right, with the position of their center.
 fn buttons(width: f32, resizable: bool) -> impl Iterator<Item = (Part, f32)> {
-    [Some(Part::Close), resizable.then_some(Part::Maximize), Some(Part::Minimize)]
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(move |(i, part)| (part, width - BUTTON_SPACE * (i as f32 + 0.5) - 2.0))
+    [
+        Some(Part::Close),
+        resizable.then_some(Part::Maximize),
+        Some(Part::Minimize),
+    ]
+    .into_iter()
+    .flatten()
+    .enumerate()
+    .map(move |(i, part)| (part, width - BUTTON_SPACE * (i as f32 + 0.5) - 2.0))
 }
 
 fn bar_part(at: Point, width: f32, resizable: bool) -> Part {
@@ -254,11 +279,18 @@ impl Picture<'_> {
     /// Calls `f` with every pixel of an area and its center, both in logical pixels.
     fn each(&mut self, area: Rect, mut f: impl FnMut(&mut u32, Point)) {
         let clip = |v: f32, max: u32| (v * self.scale).clamp(0.0, max as f32) as u32;
-        let (x0, x1) = (clip(area.x, self.width), clip(area.x + area.width, self.width));
-        let (y0, y1) = (clip(area.y, self.height), clip(area.y + area.height, self.height));
+        let (x0, x1) = (
+            clip(area.x, self.width),
+            clip(area.x + area.width, self.width),
+        );
+        let (y0, y1) = (
+            clip(area.y, self.height),
+            clip(area.y + area.height, self.height),
+        );
         for y in y0..y1 {
             for x in x0..x1 {
-                let center = Point::new((x as f32 + 0.5) / self.scale, (y as f32 + 0.5) / self.scale);
+                let center =
+                    Point::new((x as f32 + 0.5) / self.scale, (y as f32 + 0.5) / self.scale);
                 f(&mut self.pixels[(y * self.stride + x) as usize], center);
             }
         }
@@ -268,13 +300,20 @@ impl Picture<'_> {
 /// Puts a gray with this much coverage over a premultiplied pixel.
 fn blend(pixel: &mut u32, gray: u8, coverage: f32) {
     let coverage = coverage.clamp(0.0, 1.0);
-    let mix = |old: u8, new: f32| (f32::from(old) * (1.0 - coverage) + new * coverage).round() as u8;
+    let mix =
+        |old: u8, new: f32| (f32::from(old) * (1.0 - coverage) + new * coverage).round() as u8;
     let [b, g, r, a] = pixel.to_le_bytes();
     let gray = f32::from(gray);
     *pixel = u32::from_le_bytes([mix(b, gray), mix(g, gray), mix(r, gray), mix(a, 255.0)]);
 }
 
-fn draw_bar(p: &mut Picture<'_>, app: &mut dyn App, look: Look<'_>, hover: Option<Part>, pressed: Option<Part>) {
+fn draw_bar(
+    p: &mut Picture<'_>,
+    app: &mut dyn App,
+    look: Look<'_>,
+    hover: Option<Part>,
+    pressed: Option<Part>,
+) {
     let width = look.metrics.size.width;
     let (back, line, ink) = match (look.dark, look.active) {
         (false, true) => (0xeb, 0xcf, 0x2e),
@@ -370,7 +409,8 @@ fn draw_title(p: &mut Picture<'_>, app: &mut dyn App, look: Look<'_>, width: f32
         for (under, over) in p.pixels[start..end].iter_mut().zip(row) {
             let over = over.to_le_bytes().map(|v| u32::from(v) * strength / 256);
             let below = under.to_le_bytes();
-            let mix = |i: usize| (over[i] + u32::from(below[i]) * (255 - over[3]) / 255).min(255) as u8;
+            let mix =
+                |i: usize| (over[i] + u32::from(below[i]) * (255 - over[3]) / 255).min(255) as u8;
             *under = u32::from_le_bytes(std::array::from_fn(mix));
         }
     }

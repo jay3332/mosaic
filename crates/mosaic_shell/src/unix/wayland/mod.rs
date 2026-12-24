@@ -13,11 +13,14 @@ mod input;
 #[rustfmt::skip]
 mod protocol;
 mod text;
+mod touch;
 mod window;
 
 use std::ptr::NonNull;
 
-use raw_window_handle::{RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
+use raw_window_handle::{
+    RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
+};
 
 use super::{Canvas, Common, Desktop, event_time, now};
 use crate::app::App;
@@ -82,7 +85,11 @@ impl Wayland {
         let mut found = Vec::new();
         while let Some(e) = c.next() {
             if e.object == registry && e.opcode == wl_registry::ON_GLOBAL {
-                found.push((e.uint(0), e.text(1).unwrap_or_default().to_owned(), e.uint(2)));
+                found.push((
+                    e.uint(0),
+                    e.text(1).unwrap_or_default().to_owned(),
+                    e.uint(2),
+                ));
             }
         }
         let bind = |interface: &'static Interface| {
@@ -91,7 +98,12 @@ impl Wayland {
             known.map(|&(name, _, version)| c.bind(registry, name, interface, version))
         };
         let need = |interface: &'static Interface| {
-            let error = || Error::new(format!("the Wayland server has no {}", interface.name().to_string_lossy()));
+            let error = || {
+                Error::new(format!(
+                    "the Wayland server has no {}",
+                    interface.name().to_string_lossy()
+                ))
+            };
             bind(interface).ok_or_else(error)
         };
         let globals = Globals {
@@ -99,7 +111,11 @@ impl Wayland {
             shm: need(&WL_SHM)?,
             wm_base: need(&XDG_WM_BASE)?,
             subcompositor: bind(&WL_SUBCOMPOSITOR),
-            decorations: Some(&ZXDG_DECORATION_MANAGER_V1).filter(|_| !own_title_bars()).and_then(bind),
+            decorations: if own_title_bars() {
+                None
+            } else {
+                bind(&ZXDG_DECORATION_MANAGER_V1)
+            },
             viewporter: bind(&WP_VIEWPORTER),
             fractional_scale: bind(&WP_FRACTIONAL_SCALE_MANAGER_V1),
             cursor_shapes: bind(&WP_CURSOR_SHAPE_MANAGER_V1),
@@ -120,7 +136,9 @@ impl Wayland {
             text: text::Text::default(),
             data: data::Data::default(),
             cursors: cursor::Cursors::default(),
-            activation_token: std::env::var("XDG_ACTIVATION_TOKEN").ok().filter(|t| !t.is_empty()),
+            activation_token: std::env::var("XDG_ACTIVATION_TOKEN")
+                .ok()
+                .filter(|t| !t.is_empty()),
             blocked: false,
             c,
         };
@@ -202,14 +220,20 @@ impl Wayland {
         if e.is(&WL_POINTER) {
             self.on_pointer(e);
         } else if e.is(&WL_CALLBACK) {
-            if let Some(w) = self.windows.iter_mut().find(|w| w.callback == Some(e.object)) {
+            if let Some(w) = self
+                .windows
+                .iter_mut()
+                .find(|w| w.callback == Some(e.object))
+            {
                 w.callback = None;
                 w.refreshed = event_time(e.uint(0));
                 self.c.destroy(e.object);
             }
         } else if e.is(&WL_BUFFER) {
             for w in &mut self.windows {
-                if w.buffers.released(e.object) || w.frame.as_mut().is_some_and(|f| f.released(e.object)) {
+                if w.buffers.released(e.object)
+                    || w.frame.as_mut().is_some_and(|f| f.released(e.object))
+                {
                     break;
                 }
             }
@@ -235,7 +259,8 @@ impl Wayland {
             self.on_output(e);
         } else if e.is(&XDG_WM_BASE) {
             // Proves that the program is alive.
-            self.c.call(e.object, xdg_wm_base::PONG, &[Arg::Uint(e.uint(0))]);
+            self.c
+                .call(e.object, xdg_wm_base::PONG, &[Arg::Uint(e.uint(0))]);
         } else if e.is(&WL_REGISTRY) {
             if e.opcode == wl_registry::ON_GLOBAL {
                 self.global_added(e.uint(0), e.text(1).unwrap_or_default(), e.uint(2));
@@ -292,7 +317,8 @@ impl Wayland {
                 self.common.event(id, Event::State(state));
             }
             if first
-                && let (Some(token), Some(activation)) = (self.activation_token.take(), self.globals.activation)
+                && let (Some(token), Some(activation)) =
+                    (self.activation_token.take(), self.globals.activation)
             {
                 let args = [Arg::Text(&window::text(&token)), Arg::Object(surface)];
                 self.c.call(activation, xdg_activation_v1::ACTIVATE, &args);
@@ -352,7 +378,11 @@ impl Wayland {
         c.call(token, xdg_activation_token_v1::SET_SERIAL, &args);
         let focus = seat.focus.or(self.windows.first().map(|w| w.id));
         if let Some(w) = focus.and_then(|id| self.window(id)) {
-            c.call(token, xdg_activation_token_v1::SET_SURFACE, &[Arg::Object(w.surface)]);
+            c.call(
+                token,
+                xdg_activation_token_v1::SET_SURFACE,
+                &[Arg::Object(w.surface)],
+            );
         }
         c.call(token, xdg_activation_token_v1::COMMIT, &[]);
         let text = self.answer(token);
@@ -395,9 +425,10 @@ impl Wayland {
     /// Time between two pictures of a window.
     fn period(&self, w: &WWindow) -> f64 {
         let on = self.outputs.iter().filter(|o| w.outputs.contains(&o.proxy));
-        on.map(|o| o.period).reduce(f64::min).unwrap_or(1000.0 / 60.0)
+        on.map(|o| o.period)
+            .reduce(f64::min)
+            .unwrap_or(1000.0 / 60.0)
     }
-
 }
 
 /// Whether to draw title bars even where the server would: to see on any desktop how they look on GNOME.
@@ -419,6 +450,12 @@ fn ignore_broken_pipes() {
 impl Desktop for Wayland {
     fn common(&mut self) -> &mut Common {
         &mut self.common
+    }
+
+    fn theme_changed(&mut self) {
+        for frame in self.windows.iter_mut().filter_map(|w| w.frame.as_mut()) {
+            frame.changed();
+        }
     }
 
     fn descriptor(&self) -> i32 {
@@ -449,7 +486,10 @@ impl Desktop for Wayland {
         let key = self.seat.as_ref().and_then(input::Seat::deadline);
         // The server is slow to read: sending goes on in a moment.
         let send = self.blocked.then_some(now + 4.0);
-        [key, send, self.data.deadline()].into_iter().flatten().reduce(f64::min)
+        [key, send, self.data.deadline()]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
     }
 
     fn ready(&mut self, _now: f64) -> Option<WindowId> {
@@ -510,7 +550,11 @@ impl Desktop for Wayland {
         };
         if canvas.memory.is_some() {
             // The first picture is all new, whatever the program says.
-            let damage = if w.buffers.has_picture() && canvas.age != 0 { damage } else { Damage::ALL };
+            let damage = if w.buffers.has_picture() && canvas.age != 0 {
+                damage
+            } else {
+                Damage::ALL
+            };
             w.present(c, g, w.drawing, &damage);
         }
         c.flush();
@@ -552,12 +596,23 @@ impl Desktop for Wayland {
 impl Backend for Wayland {
     fn open_window(&mut self, options: WindowOptions) -> Result<WindowId, Error> {
         let id = self.common.window_id();
-        let parent = options.parent.and_then(|p| self.window(p)).map(|w| w.toplevel);
+        let parent = options
+            .parent
+            .and_then(|p| self.window(p))
+            .map(|w| w.toplevel);
         // A guess until the server says more: that of a window that is open, or of the largest display.
         let displays = self.outputs.iter().map(|o| o.scale).max().unwrap_or(1) as f32;
         let scale = self.windows.last().map_or(displays, |w| w.metrics.scale);
         let options_of_app = &self.common.options;
-        let window = WWindow::create(&self.c, &self.globals, id, options_of_app, options, parent, scale);
+        let window = WWindow::create(
+            &self.c,
+            &self.globals,
+            id,
+            options_of_app,
+            options,
+            parent,
+            scale,
+        );
         self.windows.push(window);
         Ok(id)
     }
@@ -587,11 +642,12 @@ impl Backend for Wayland {
     }
 
     fn state(&self, id: WindowId) -> WindowState {
-        self.window(id).map_or_else(WindowState::default, |w| WindowState {
-            maximized: w.states.maximized,
-            fullscreen: w.states.fullscreen,
-            hidden: w.states.suspended,
-        })
+        self.window(id)
+            .map_or_else(WindowState::default, |w| WindowState {
+                maximized: w.states.maximized,
+                fullscreen: w.states.fullscreen,
+                hidden: w.states.suspended,
+            })
     }
 
     fn set_title(&mut self, id: WindowId, title: &str) {
@@ -629,7 +685,8 @@ impl Backend for Wayland {
     fn set_fullscreen(&mut self, id: WindowId, on: bool) {
         if let Some(w) = self.window(id) {
             if on {
-                self.c.call(w.toplevel, xdg_toplevel::SET_FULLSCREEN, &[Arg::Null]);
+                self.c
+                    .call(w.toplevel, xdg_toplevel::SET_FULLSCREEN, &[Arg::Null]);
             } else {
                 self.c.call(w.toplevel, xdg_toplevel::UNSET_FULLSCREEN, &[]);
             }
@@ -643,7 +700,9 @@ impl Backend for Wayland {
     }
 
     fn focus(&mut self, id: WindowId) {
-        let (Some(activation), Some(surface)) = (self.globals.activation, self.window(id).map(|w| w.surface)) else {
+        let (Some(activation), Some(surface)) =
+            (self.globals.activation, self.window(id).map(|w| w.surface))
+        else {
             return;
         };
         if let Some(token) = self.activation_token() {
@@ -713,7 +772,8 @@ impl Backend for Wayland {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
-        self.data.read_clipboard(&self.c, request, &mut self.common.queue);
+        self.data
+            .read_clipboard(&self.c, request, &mut self.common.queue);
     }
 
     fn write_clipboard(&mut self, text: &str) {

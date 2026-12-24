@@ -7,6 +7,13 @@ use super::ffi::{Arg, Connection, Cursors as Library, Proxy, foreign};
 use super::protocol::*;
 use crate::options::Cursor;
 
+struct Picture {
+    buffer: Proxy,
+    size: (i32, i32),
+    /// Where it points.
+    hot: (i32, i32),
+}
+
 /// A theme from libwayland-cursor.
 struct Theme {
     library: Library,
@@ -50,7 +57,15 @@ impl Cursors {
         }
     }
 
-    fn show_from_theme(&mut self, c: &Connection, g: &Globals, pointer: Proxy, serial: u32, cursor: Cursor, scale: f32) {
+    fn show_from_theme(
+        &mut self,
+        c: &Connection,
+        g: &Globals,
+        pointer: Proxy,
+        serial: u32,
+        cursor: Cursor,
+        scale: f32,
+    ) {
         let scale = scale.ceil() as i32;
         if self.theme.as_ref().is_some_and(|t| t.scale != scale)
             && let Some(old) = self.theme.take()
@@ -62,11 +77,15 @@ impl Cursors {
             self.failed = self.theme.is_none();
         }
         let Some(theme) = &self.theme else { return };
-        let Some((buffer, size, hot)) = theme.picture(cursor) else {
+        let Some(Picture { buffer, size, hot }) = theme.picture(cursor) else {
             return;
         };
         let surface = theme.surface;
-        c.call(surface, wl_surface::ATTACH, &[Arg::Object(buffer), Arg::Int(0), Arg::Int(0)]);
+        c.call(
+            surface,
+            wl_surface::ATTACH,
+            &[Arg::Object(buffer), Arg::Int(0), Arg::Int(0)],
+        );
         if c.version(surface) >= 3 {
             c.call(surface, wl_surface::SET_BUFFER_SCALE, &[Arg::Int(scale)]);
         }
@@ -91,20 +110,27 @@ impl Theme {
             .and_then(|s| s.parse().ok())
             .unwrap_or(24)
             .clamp(8, 256);
-        let name = std::env::var("XCURSOR_THEME").ok().and_then(|n| std::ffi::CString::new(n).ok());
+        let name = std::env::var("XCURSOR_THEME")
+            .ok()
+            .and_then(|n| std::ffi::CString::new(n).ok());
         let name = name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
         // SAFETY: the name is null or a C string, and the shared memory object belongs to the open connection.
         let theme = unsafe { (library.wl_cursor_theme_load)(name, size * scale, g.shm.as_ptr()) };
         (!theme.is_null()).then(|| Self {
             library,
             theme,
-            surface: c.create(g.compositor, wl_compositor::CREATE_SURFACE, &WL_SURFACE, &[Arg::New]),
+            surface: c.create(
+                g.compositor,
+                wl_compositor::CREATE_SURFACE,
+                &WL_SURFACE,
+                &[Arg::New],
+            ),
             scale,
         })
     }
 
-    /// The first picture of a cursor, its size and where it points.
-    fn picture(&self, cursor: Cursor) -> Option<(Proxy, (i32, i32), (i32, i32))> {
+    /// The first picture of a cursor.
+    fn picture(&self, cursor: Cursor) -> Option<Picture> {
         // SAFETY: the names are C strings, and the results are checked. A theme and its pictures live until it is destroyed.
         unsafe {
             let shape = names(cursor)
@@ -117,12 +143,10 @@ impl Theme {
             let image = *(*shape).images;
             let buffer = (self.library.wl_cursor_image_get_buffer)(image);
             let image = &*image;
-            (!buffer.is_null()).then(|| {
-                (
-                    foreign(buffer),
-                    (image.width as i32, image.height as i32),
-                    (image.hotspot_x as i32, image.hotspot_y as i32),
-                )
+            (!buffer.is_null()).then(|| Picture {
+                buffer: foreign(buffer),
+                size: (image.width as i32, image.height as i32),
+                hot: (image.hotspot_x as i32, image.hotspot_y as i32),
             })
         }
     }

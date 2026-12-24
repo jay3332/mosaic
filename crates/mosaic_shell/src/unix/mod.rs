@@ -14,6 +14,8 @@ mod wake;
 mod wayland;
 #[cfg(feature = "x11")]
 #[allow(non_upper_case_globals, non_snake_case)] // The names of C and of the server.
+#[cfg_attr(target_pointer_width = "32", allow(clippy::unnecessary_cast))]
+// Its numbers are as wide as a pointer.
 mod x11;
 #[cfg(feature = "wayland")]
 mod xkb;
@@ -216,6 +218,9 @@ pub(crate) trait Desktop: Backend {
     /// Draws parts of a window that the program doesn't, with its help for the title.
     fn decorate(&mut self, _app: &mut dyn App) {}
 
+    /// The user changed between light and dark.
+    fn theme_changed(&mut self);
+
     /// The last thing before the program ends.
     fn finish(&mut self) {}
 }
@@ -296,7 +301,12 @@ fn deliver(shell: &mut Shell, app: &mut dyn App, item: Item) {
             }
             app.event(shell, window, event);
         }
-        Item::Notice(notice) => app.notice(shell, notice),
+        Item::Notice(notice) => {
+            if notice == Notice::Appearance {
+                shell.backend.theme_changed();
+            }
+            app.notice(shell, notice);
+        }
         #[cfg(feature = "accessibility")]
         Item::Tree(window) => {
             if shell.backend.metrics(window).is_some()
@@ -327,11 +337,14 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
         common.portal.descriptor(),
         -1,
     ];
-    fds.splice(0..0, ours.map(|fd| libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    }));
+    fds.splice(
+        0..0,
+        ours.map(|fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        }),
+    );
     if common.portal.wants_to_write() {
         fds[2].events |= libc::POLLOUT;
     }
@@ -342,7 +355,9 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
             fds[3].events |= libc::POLLOUT;
         }
     }
-    let busy = !common.queue.is_empty();
+    let busy = !common.queue.is_empty() || common.portal.has_waiting();
+    #[cfg(feature = "accessibility")]
+    let busy = busy || common.access.has_waiting();
     // Last, because everything above may have sent something, and waiting for answers may have read events.
     if backend.flush() || busy {
         return Ok(());

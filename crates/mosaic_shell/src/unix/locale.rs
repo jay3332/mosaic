@@ -3,7 +3,9 @@
 /// The first of the user's languages as a BCP 47 tag.
 pub(super) fn language() -> String {
     let get = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let locale = get("LC_ALL").or_else(|| get("LC_MESSAGES")).or_else(|| get("LANG"));
+    let locale = get("LC_ALL")
+        .or_else(|| get("LC_MESSAGES"))
+        .or_else(|| get("LANG"));
     // As in gettext: LANGUAGE counts unless the locale is "C".
     match locale.as_deref().and_then(tag) {
         Some(from_locale) => get("LANGUAGE")
@@ -32,7 +34,9 @@ fn tag(locale: &str) -> Option<String> {
         tag.push('-');
         tag.push_str(part);
     }
-    tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-').then_some(tag)
+    tag.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        .then_some(tag)
 }
 
 #[cfg(test)]

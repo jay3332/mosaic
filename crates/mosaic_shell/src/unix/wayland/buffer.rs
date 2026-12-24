@@ -65,7 +65,13 @@ impl Buffers {
     }
 
     /// Finds or makes a buffer of this size.
-    pub(super) fn acquire(&mut self, c: &Connection, shm: Proxy, width: u32, height: u32) -> Option<Drawing> {
+    pub(super) fn acquire(
+        &mut self,
+        c: &Connection,
+        shm: Proxy,
+        width: u32,
+        height: u32,
+    ) -> Option<Drawing> {
         // The one that is the least out of date.
         let best = (0..self.slots.len())
             .filter(|&i| !self.slots[i].busy)
@@ -78,7 +84,9 @@ impl Buffers {
             }
             None => return None,
         };
-        if !self.slots[slot].has_size(width, height) && !self.slots[slot].resize(c, width, height, self.transparent) {
+        if !self.slots[slot].has_size(width, height)
+            && !self.slots[slot].resize(c, width, height, self.transparent)
+        {
             let old = self.slots.remove(slot);
             old.destroy(c);
             let mut new = Slot::new(c, shm, width, height)?;
@@ -91,7 +99,12 @@ impl Buffers {
             .slots
             .iter()
             .enumerate()
-            .find(|(i, p)| *i != slot && p.frame == self.frame && p.has_size(width, height) && p.stride == s.stride)
+            .find(|(i, p)| {
+                *i != slot
+                    && p.frame == self.frame
+                    && p.has_size(width, height)
+                    && p.stride == s.stride
+            })
             .map(|(_, p)| p.memory.clone());
         Some(Drawing {
             slot,
@@ -158,7 +171,11 @@ impl Slot {
         // Some more, so that not every step of a resize needs new memory.
         let pixels = width.next_multiple_of(64) as usize * height.next_multiple_of(64) as usize;
         let memory = Memory::file(pixels * 4)?;
-        let args = [Arg::New, Arg::Int(memory.descriptor()), Arg::Int(memory.len() as i32)];
+        let args = [
+            Arg::New,
+            Arg::Int(memory.descriptor()),
+            Arg::Int(memory.len() as i32),
+        ];
         let pool = c.create(shm, wl_shm::CREATE_POOL, &WL_SHM_POOL, &args);
         Some(Self {
             memory: Rc::new(memory),

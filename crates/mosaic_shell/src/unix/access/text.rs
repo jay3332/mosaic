@@ -10,7 +10,11 @@ pub(super) fn position<'a>(node: &'a NodeRef<'a>, offset: i32) -> Option<Positio
 /// From one offset to another, where -1 is the end.
 pub(super) fn range<'a>(node: &'a NodeRef<'a>, start: i32, end: i32) -> Option<Range<'a>> {
     let mut range = position(node, start)?.to_degenerate_range();
-    range.set_end(if end == -1 { node.document_end() } else { position(node, end)? });
+    range.set_end(if end == -1 {
+        node.document_end()
+    } else {
+        position(node, end)?
+    });
     Some(range)
 }
 
@@ -58,15 +62,27 @@ pub(super) fn around<'a>(at: Position<'a>, unit: Unit) -> Range<'a> {
         Unit::Character if at.is_document_end() => (at, at),
         Unit::Character => (at, at.forward_to_character_end()),
         Unit::Word => {
-            let start = if at.is_word_start() || at.is_document_start() { at } else { at.backward_to_word_start() };
+            let start = if at.is_word_start() || at.is_document_start() {
+                at
+            } else {
+                at.backward_to_word_start()
+            };
             (start, start.forward_to_word_end())
         }
         Unit::Line => {
-            let start = if at.is_line_start() { at } else { at.backward_to_line_start() };
+            let start = if at.is_line_start() {
+                at
+            } else {
+                at.backward_to_line_start()
+            };
             (start, start.forward_to_line_end())
         }
         Unit::Paragraph => {
-            let start = if at.is_paragraph_start() { at } else { at.backward_to_paragraph_start() };
+            let start = if at.is_paragraph_start() {
+                at
+            } else {
+                at.backward_to_paragraph_start()
+            };
             (start, start.forward_to_paragraph_end())
         }
     };

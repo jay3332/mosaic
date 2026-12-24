@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::ffi::{CStr, c_char, c_int, c_void};
 
 use super::protocol::{WL_REGISTRY, wl_registry};
-use crate::platform::dl::library;
+use crate::platform::dl::{library, missing};
 use crate::shell::Error;
 
 /// `struct wl_message`.
@@ -93,7 +93,8 @@ struct Array {
     data: *mut c_void,
 }
 
-type Dispatcher = unsafe extern "C" fn(*const c_void, *mut c_void, u32, *const Message, *mut Argument) -> c_int;
+type Dispatcher =
+    unsafe extern "C" fn(*const c_void, *mut c_void, u32, *const Message, *mut Argument) -> c_int;
 
 library! {
     /// libwayland-client.
@@ -198,7 +199,12 @@ impl Incoming {
     /// The numbers in an array.
     pub(super) fn array(&self, i: usize) -> Vec<u32> {
         match self.values.get(i) {
-            Some(Value::Bytes(bytes)) => bytes.as_chunks::<4>().0.iter().map(|b| u32::from_ne_bytes(*b)).collect(),
+            Some(Value::Bytes(bytes)) => bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u32::from_ne_bytes(*b))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -227,7 +233,10 @@ unsafe extern "C" fn dispatch(
         for (i, kind) in kinds.enumerate() {
             let argument = *arguments.add(i);
             values.push(match kind {
-                b's' => Value::Text((!argument.s.is_null()).then(|| CStr::from_ptr(argument.s).to_string_lossy().into_owned())),
+                b's' => Value::Text(
+                    (!argument.s.is_null())
+                        .then(|| CStr::from_ptr(argument.s).to_string_lossy().into_owned()),
+                ),
                 b'o' => Value::Object((!argument.o.is_null()).then_some(Proxy(argument.o))),
                 b'n' => {
                     // Listen at once: its first events may already be waiting.
@@ -238,9 +247,13 @@ unsafe extern "C" fn dispatch(
                 }
                 b'a' => {
                     let array = argument.a.as_ref();
-                    Value::Bytes(array.filter(|a| !a.data.is_null()).map_or_else(Vec::new, |a| {
-                        std::slice::from_raw_parts(a.data.cast::<u8>(), a.size).to_vec()
-                    }))
+                    Value::Bytes(
+                        array
+                            .filter(|a| !a.data.is_null())
+                            .map_or_else(Vec::new, |a| {
+                                std::slice::from_raw_parts(a.data.cast::<u8>(), a.size).to_vec()
+                            }),
+                    )
                 }
                 _ => Value::Number(argument.u),
             });
@@ -289,7 +302,14 @@ impl Shared {
         });
         let data: *const Listener = listener;
         // SAFETY: the listener lives for ever.
-        unsafe { (self.library.wl_proxy_add_dispatcher)(object.0, dispatch, data.cast(), std::ptr::null_mut()) };
+        unsafe {
+            (self.library.wl_proxy_add_dispatcher)(
+                object.0,
+                dispatch,
+                data.cast(),
+                std::ptr::null_mut(),
+            )
+        };
     }
 }
 
@@ -301,12 +321,14 @@ pub(super) struct Connection {
 
 impl Connection {
     pub(super) fn open() -> Result<Self, Error> {
-        let library = Library::load().ok_or_else(|| Error::new("libwayland-client is not installed"))?;
+        let library = Library::load().ok_or_else(|| missing("libwayland-client"))?;
         // SAFETY: no name means the one in the environment.
         let display = unsafe { (library.wl_display_connect)(std::ptr::null()) };
         if display.is_null() {
             let name = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
-            return Err(Error::new(format!("can't connect to the Wayland server {name:?}")));
+            return Err(Error::new(format!(
+                "can't connect to the Wayland server {name:?}"
+            )));
         }
         Ok(Self {
             shared: Box::leak(Box::new(Shared {
@@ -322,11 +344,19 @@ impl Connection {
     pub(super) fn call(&self, object: Proxy, opcode: u32, args: &[Arg<'_>]) {
         let mut arguments = pack(args);
         // SAFETY: requests are written with the arguments that the protocol says; the library checks the signature when it writes them.
-        unsafe { (self.shared.library.wl_proxy_marshal_array)(object.0, opcode, arguments.as_mut_ptr()) };
+        unsafe {
+            (self.shared.library.wl_proxy_marshal_array)(object.0, opcode, arguments.as_mut_ptr())
+        };
     }
 
     /// Sends a request that makes an object, with the version of the object it is sent to.
-    pub(super) fn create(&self, object: Proxy, opcode: u32, interface: &'static Interface, args: &[Arg<'_>]) -> Proxy {
+    pub(super) fn create(
+        &self,
+        object: Proxy,
+        opcode: u32,
+        interface: &'static Interface,
+        args: &[Arg<'_>],
+    ) -> Proxy {
         let version = self.version(object);
         self.create_versioned(object, opcode, interface, version, args)
     }
@@ -342,7 +372,10 @@ impl Connection {
         let mut arguments = pack(args);
         // SAFETY: as in `call`. The result is null only when there is no memory.
         unsafe {
-            let new = (self.shared.library.wl_proxy_marshal_array_constructor_versioned)(
+            let new = (self
+                .shared
+                .library
+                .wl_proxy_marshal_array_constructor_versioned)(
                 object.0,
                 opcode,
                 arguments.as_mut_ptr(),
@@ -361,9 +394,20 @@ impl Connection {
     }
 
     /// Binds a global object, with the newest version that both sides know.
-    pub(super) fn bind(&self, registry: Proxy, name: u32, interface: &'static Interface, version: u32) -> Proxy {
+    pub(super) fn bind(
+        &self,
+        registry: Proxy,
+        name: u32,
+        interface: &'static Interface,
+        version: u32,
+    ) -> Proxy {
         let version = version.min(interface.version as u32);
-        let args = [Arg::Uint(name), Arg::Text(interface.name()), Arg::Uint(version), Arg::New];
+        let args = [
+            Arg::Uint(name),
+            Arg::Text(interface.name()),
+            Arg::Uint(version),
+            Arg::New,
+        ];
         self.create_versioned(registry, wl_registry::BIND, interface, version, &args)
     }
 
@@ -420,7 +464,8 @@ impl Connection {
                     return false;
                 }
             }
-            (library.wl_display_read_events)(display) >= 0 && (library.wl_display_dispatch_pending)(display) >= 0
+            (library.wl_display_read_events)(display) >= 0
+                && (library.wl_display_dispatch_pending)(display) >= 0
         }
     }
 
@@ -442,7 +487,9 @@ impl Connection {
         // SAFETY: the connection is open.
         let code = unsafe { (self.shared.library.wl_display_get_error)(self.display.0) };
         let error = std::io::Error::from_raw_os_error(code);
-        Error::new(format!("the Wayland server has closed the connection: {error}"))
+        Error::new(format!(
+            "the Wayland server has closed the connection: {error}"
+        ))
     }
 
     pub(super) fn next(&self) -> Option<Incoming> {

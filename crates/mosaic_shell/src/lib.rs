@@ -29,26 +29,52 @@
 //!
 //! All sizes and positions are in logical pixels, except in [`Target`], [`Damage`] and [`Metrics`], which say so.
 
+// Where thread locals need the help of the system, this is said of the constant ones, too.
+#![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
+
 mod app;
+#[cfg(all(
+    feature = "accessibility",
+    any(windows, target_os = "macos", target_os = "ios", target_os = "android")
+))]
+mod assist;
 mod event;
+#[cfg(any(target_vendor = "apple", target_os = "android", test))]
+mod field;
 mod geometry;
 mod key;
 mod options;
+#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+mod reactor;
 mod shell;
 
+/// Only for its tests: what it does with numbers is the same everywhere.
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "android/input.rs"]
+mod android_input;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 #[path = "unix/mod.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "windows/mod.rs"]
+mod platform;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[path = "apple/mod.rs"]
+mod platform;
+#[cfg(target_os = "android")]
+#[path = "android/mod.rs"]
 mod platform;
 
 pub use app::{App, PixelFormat, Target};
 pub use event::{
-    Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, Pointer, PointerKind, PointerPhase, RequestId, Wheel,
-    WheelPhase, WheelUnit, WindowState,
+    Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, Pointer, PointerKind, PointerPhase,
+    RequestId, Wheel, WheelPhase, WheelUnit, WindowState,
 };
 pub use geometry::{Damage, Insets, Metrics, Point, PxRect, Rect, Size};
 pub use key::{Modifiers, NamedKey, Physical};
 pub use options::{
-    Cursor, Dialog, DialogKind, Edge, Icon, Options, Presentation, Purpose, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, DialogKind, Edge, Icon, Options, Presentation, Purpose, TextInput, WindowId,
+    WindowOptions,
 };
 pub use shell::{Error, RawWindow, Shell, Waker};
 
@@ -64,4 +90,42 @@ pub use raw_window_handle;
 /// When there is no display, or the connection to it breaks.
 pub fn run(options: Options, app: impl App + 'static) -> Result<(), Error> {
     platform::run(options, Box::new(app))
+}
+
+#[cfg(target_os = "android")]
+#[doc(hidden)]
+pub use platform::android_start;
+
+/// Names the program's main function for Android, where the program is a library (`crate-type = ["cdylib"]`) that the activity
+/// `dev.mosaic.MosaicActivity` loads. The function sets everything up and calls [`run`], as elsewhere. On other systems this does nothing.
+///
+/// ```no_run
+/// fn main() {
+///     // mosaic_shell::run(…)
+/// }
+///
+/// mosaic_shell::android_main!(main);
+/// ```
+#[macro_export]
+macro_rules! android_main {
+    ($main:path) => {
+        #[cfg(target_os = "android")]
+        const _: () = {
+            fn start() {
+                // It may return an error, too. That goes where errors always go, which here is nowhere: `run` writes its own to the log.
+                let main: fn() -> _ = $main;
+                let _ = ::std::process::Termination::report(main());
+            }
+
+            /// Called by the activity.
+            #[unsafe(no_mangle)]
+            extern "system" fn Java_dev_mosaic_MosaicActivity_main(
+                env: *mut ::std::ffi::c_void,
+                class: *mut ::std::ffi::c_void,
+            ) {
+                // SAFETY: the activity declares it as a static native method without arguments.
+                unsafe { $crate::android_start(env, class, start) }
+            }
+        };
+    };
 }

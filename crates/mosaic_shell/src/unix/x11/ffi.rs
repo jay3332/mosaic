@@ -1,6 +1,6 @@
 //! The parts of Xlib and its extensions that are used, as in their C headers.
 
-#![allow(non_snake_case, non_upper_case_globals)]
+#![allow(non_snake_case, non_upper_case_globals, clippy::upper_case_acronyms)]
 
 use std::ffi::{c_char, c_int, c_long, c_short, c_uchar, c_uint, c_ulong, c_void};
 

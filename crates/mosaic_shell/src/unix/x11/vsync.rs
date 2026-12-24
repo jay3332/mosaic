@@ -74,12 +74,10 @@ pub(super) struct Clock {
     queue: *mut c_void,
     serial: u32,
     state: State,
-    /// Pictures the display has shown, and when it showed the last known one, in milliseconds.
-    count: u64,
-    shown: f64,
-    /// Milliseconds per picture.
-    interval: f64,
+    rhythm: Rhythm,
     last_frame: f64,
+    /// What was said about the last frame, when it will be seen.
+    last_seen: f64,
 }
 
 impl Clock {
@@ -91,7 +89,12 @@ impl Clock {
             // SAFETY: the connection is open and the window exists. Special events are taken out of the queue that Xlib reads.
             unsafe {
                 let id = (p.xcb.xcb_generate_id)(p.connection);
-                (p.present.xcb_present_select_input)(p.connection, id, window, COMPLETE_NOTIFY_MASK);
+                (p.present.xcb_present_select_input)(
+                    p.connection,
+                    id,
+                    window,
+                    COMPLETE_NOTIFY_MASK,
+                );
                 queue = (p.xcb.xcb_register_for_special_xge)(
                     p.connection,
                     p.present.xcb_present_id,
@@ -106,10 +109,9 @@ impl Clock {
             queue,
             serial: 0,
             state: State::Unknown,
-            count: 0,
-            shown: 0.0,
-            interval: 1000.0 / 60.0,
+            rhythm: Rhythm::default(),
             last_frame: f64::NEG_INFINITY,
+            last_seen: f64::NEG_INFINITY,
         };
         // Where the display is now. The answer is there before the first animation needs it.
         clock.ask(0);
@@ -121,7 +123,14 @@ impl Clock {
             self.serial = self.serial.wrapping_add(1);
             // SAFETY: as in `new`.
             unsafe {
-                (p.present.xcb_present_notify_msc)(p.connection, self.window, self.serial, count, 0, 0);
+                (p.present.xcb_present_notify_msc)(
+                    p.connection,
+                    self.window,
+                    self.serial,
+                    count,
+                    0,
+                    0,
+                );
             }
         }
     }
@@ -142,14 +151,7 @@ impl Clock {
                 copy
             };
             let (count, shown, serial) = (event.msc, event.ust as f64 / 1000.0, event.serial);
-            if count > self.count && self.count > 0 {
-                let interval = (shown - self.shown) / (count - self.count) as f64;
-                // Another display after the window was moved gives nonsense.
-                if (2.0..=100.0).contains(&interval) {
-                    self.interval = interval;
-                }
-            }
-            (self.count, self.shown) = (count, shown);
+            self.rhythm.follow(count, shown);
             if serial == self.serial && matches!(self.state, State::Asked(_)) {
                 self.state = State::Ready;
             }
@@ -161,12 +163,11 @@ impl Clock {
         match self.state {
             State::Ready => true,
             State::Asked(since) => now >= since + TIMEOUT,
-            State::Unknown if now >= self.last_frame + self.interval => true,
+            State::Unknown if now >= self.last_frame + self.rhythm.interval => true,
             State::Unknown => {
                 if self.present.is_some() {
-                    let passed = ((now - self.shown) / self.interval).max(0.0) as u64;
                     self.state = State::Asked(now);
-                    self.ask(self.count + passed + 1);
+                    self.ask(self.rhythm.count + self.rhythm.passed(now) + 1);
                 }
                 false
             }
@@ -177,7 +178,7 @@ impl Clock {
     pub(super) fn deadline(&self) -> f64 {
         match self.state {
             State::Asked(since) => since + TIMEOUT,
-            _ => self.last_frame + self.interval,
+            _ => self.last_frame + self.rhythm.interval,
         }
     }
 
@@ -188,12 +189,60 @@ impl Clock {
     }
 
     /// When a frame drawn now will be seen.
-    pub(super) fn next_picture(&self, now: f64) -> f64 {
-        if self.count == 0 {
-            return now + self.interval;
+    pub(super) fn next_picture(&mut self, now: f64) -> f64 {
+        let r = &self.rhythm;
+        let next = r.shown + (r.passed(now) + 1) as f64 * r.interval;
+        // Animations never go back, nor stand still.
+        self.last_seen = next.max(self.last_seen + r.interval * 0.5);
+        self.last_seen
+    }
+}
+
+/// How the display goes on, from what it has said.
+struct Rhythm {
+    /// Pictures it has shown, and when it showed the last known one, in milliseconds.
+    count: u64,
+    shown: f64,
+    /// Milliseconds per picture.
+    interval: f64,
+}
+
+impl Default for Rhythm {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            shown: 0.0,
+            interval: 1000.0 / 60.0,
         }
-        let passed = ((now - self.shown) / self.interval).floor().max(0.0);
-        self.shown + (passed + 1.0) * self.interval
+    }
+}
+
+impl Rhythm {
+    /// A picture was shown. The times of servers without a real display tremble by milliseconds, so they are followed slowly: what an
+    /// animation shows must not tremble, too.
+    fn follow(&mut self, count: u64, shown: f64) {
+        let pictures = count.wrapping_sub(self.count) as i64 as f64;
+        let expected = self.shown + pictures * self.interval;
+        let error = shown - expected;
+        if self.count > 0 && pictures > 0.0 && pictures < 100.0 && error.abs() < self.interval * 0.8
+        {
+            // Never far from what displays do.
+            self.interval = (self.interval + error / pictures * 0.05).clamp(2.0, 100.0);
+            self.shown = expected + error * 0.1;
+        } else {
+            let interval = (shown - self.shown) / pictures;
+            // Another display after the window was moved gives nonsense.
+            if self.count > 0 && pictures > 0.0 && (2.0..=100.0).contains(&interval) {
+                self.interval = interval;
+            }
+            self.shown = shown;
+        }
+        self.count = count;
+    }
+
+    /// How many more pictures it has shown since.
+    fn passed(&self, now: f64) -> u64 {
+        ((now - self.shown) / self.interval).max(0.0) as u64
     }
 }
 
@@ -202,6 +251,41 @@ impl Drop for Clock {
         if let Some(p) = &self.present {
             // SAFETY: the queue was registered and is not used again.
             unsafe { (p.xcb.xcb_unregister_for_special_event)(p.connection, self.queue) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_rate_is_found() {
+        let mut r = Rhythm::default();
+        r.follow(1000, 50_000.0);
+        for i in 1..400 {
+            r.follow(1000 + i, 50_000.0 + i as f64 * 1000.0 / 144.0);
+        }
+        assert!((r.interval - 1000.0 / 144.0).abs() < 0.05, "{}", r.interval);
+        assert_eq!(r.passed(r.shown + 20.0), 2);
+        // After the window has moved to another display.
+        r.follow(17, 90_000.0);
+        assert_eq!((r.count, r.shown), (17, 90_000.0));
+    }
+
+    #[test]
+    fn trembling_times_are_smoothed() {
+        let mut r = Rhythm::default();
+        let time = |i: u64| i as f64 * 16.667 + if i.is_multiple_of(2) { 4.0 } else { -4.0 };
+        r.follow(1, time(1));
+        let mut last = 0.0;
+        for i in 2..200 {
+            r.follow(i, time(i));
+            if i > 50 {
+                let step = r.shown - last;
+                assert!((step - 16.667).abs() < 1.5, "{step}");
+            }
+            last = r.shown;
         }
     }
 }

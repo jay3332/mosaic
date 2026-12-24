@@ -1,0 +1,236 @@
+//! What can only be tried from inside the program: input methods, and things dropped on a window.
+
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::path::PathBuf;
+use std::ptr::null_mut;
+use std::rc::Rc;
+
+use windows_sys::Win32::Foundation::{HWND, POINT, POINTL};
+use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+};
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Ole::{
+    CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_MOVE, OleGetClipboard,
+};
+use windows_sys::Win32::UI::Input::Ime::{
+    CPS_COMPLETE, ImmGetContext, ImmNotifyIME, ImmReleaseContext, ImmSetCompositionStringW,
+    NI_COMPOSITIONSTR, SCS_SETSTR,
+};
+use windows_sys::Win32::UI::Shell::DROPFILES;
+
+use super::com::{Com, IDataObject};
+use super::{drop, state, wide};
+use crate::app::{App, Target};
+use crate::event::{Drop, Event, Ime};
+use crate::geometry::{Damage, Point, Rect};
+use crate::options::{Options, TextInput, WindowId, WindowOptions};
+use crate::shell::Shell;
+
+type Step = Box<dyn FnMut(&mut Shell, WindowId, HWND)>;
+
+/// Opens a window, does something once it is there, and remembers what happens.
+struct Test {
+    step: Option<Step>,
+    events: Rc<RefCell<Vec<Event>>>,
+    window: Option<WindowId>,
+}
+
+impl App for Test {
+    fn start(&mut self, cx: &mut Shell) {
+        self.window = cx.open_window(WindowOptions::default()).ok();
+    }
+
+    fn event(&mut self, _: &mut Shell, _: WindowId, event: Event) {
+        self.events.borrow_mut().push(event);
+    }
+
+    fn frame(&mut self, cx: &mut Shell, _: WindowId, _: Target<'_>) -> Damage {
+        cx.waker().wake();
+        Damage::ALL
+    }
+
+    fn wake(&mut self, cx: &mut Shell) {
+        match (self.window, self.step.take()) {
+            (Some(id), Some(mut step)) => {
+                let window = state().unwrap().window(id).unwrap().handle;
+                step(cx, id, window);
+                // Then the messages.
+                cx.wake_at(Some(cx.now() + 200.0));
+            }
+            _ => cx.quit(),
+        }
+    }
+}
+
+/// Runs a program that does this, and returns the events. Not on several threads at once, because there is one clipboard.
+fn events(step: impl FnMut(&mut Shell, WindowId, HWND) + 'static) -> Vec<Event> {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _alone = ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let test = Test {
+        step: Some(Box::new(step)),
+        events: events.clone(),
+        window: None,
+    };
+    crate::run(Options::default(), test).unwrap();
+    events.take()
+}
+
+#[test]
+fn compositions() {
+    let possible = Rc::new(RefCell::new(true));
+    let ok = possible.clone();
+    let events = events(move |cx, id, window| {
+        // SAFETY: the window exists.
+        assert!(
+            unsafe { ImmGetContext(window) }.is_null(),
+            "there is an input method without a field"
+        );
+        cx.set_text_input(
+            id,
+            Some(TextInput {
+                caret: Rect::new(10.0, 10.0, 1.0, 20.0),
+                ..TextInput::default()
+            }),
+        );
+        let text: Vec<u16> = "に😀".encode_utf16().collect();
+        // SAFETY: the context is valid, and the text as long as is said.
+        unsafe {
+            let context = ImmGetContext(window);
+            assert!(!context.is_null());
+            let bytes = text.len() as u32 * 2;
+            let set = ImmSetCompositionStringW(
+                context,
+                SCS_SETSTR,
+                text.as_ptr().cast(),
+                bytes,
+                null_mut(),
+                0,
+            );
+            *ok.borrow_mut() = set != 0;
+            ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
+            ImmReleaseContext(window, context);
+        }
+    });
+    if !possible.take() {
+        eprintln!("skipped: the current layout has no input method");
+        return;
+    }
+    let texts: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Ime(ime) => Some(ime.clone()),
+            _ => None,
+        })
+        .collect();
+    let preedit = texts.iter().find_map(|i| match i {
+        Ime::Preedit { text, cursor } => Some((text.as_str(), cursor.clone())),
+        _ => None,
+    });
+    let (text, cursor) = preedit.expect("no composition");
+    assert_eq!(text, "に😀");
+    assert!(cursor.is_some_and(|c| c.end <= text.len()));
+    let commit = Ime::Commit {
+        text: "に😀".into(),
+        replace: None,
+    };
+    assert_eq!(
+        texts.iter().filter(|t| **t == commit).count(),
+        1,
+        "{texts:?}"
+    );
+}
+
+/// Puts memory on the clipboard, and gets it back as the kind of object that is dropped.
+fn data(window: HWND, format: u16, bytes: &[u8]) -> Com<IDataObject> {
+    // SAFETY: the memory is as large as the data, and the clipboard takes it.
+    unsafe {
+        assert!(OpenClipboard(window) != 0);
+        EmptyClipboard();
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+        GlobalLock(memory)
+            .cast::<u8>()
+            .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+        GlobalUnlock(memory);
+        assert!(!SetClipboardData(u32::from(format), memory).is_null());
+        CloseClipboard();
+        let mut object = null_mut();
+        let result = OleGetClipboard(&raw mut object);
+        Com::from(result, object).unwrap()
+    }
+}
+
+fn dropped(format: u16, bytes: Vec<u8>, allowed: u32) -> (Vec<Drop>, u32) {
+    let effect = Rc::new(RefCell::new(0));
+    let result = effect.clone();
+    let events = events(move |_, id, window| {
+        let data = data(window, format, &bytes);
+        let mut at = POINT { x: 30, y: 40 };
+        // SAFETY: the window exists.
+        unsafe { ClientToScreen(window, &raw mut at) };
+        let at = POINTL { x: at.x, y: at.y };
+        let target = state().unwrap().window(id).unwrap().drop_target.get();
+        assert!(!target.is_null());
+        *result.borrow_mut() = drop::play(target.cast::<c_void>(), data.this(), at, allowed);
+    });
+    let events = events.into_iter().filter_map(|e| match e {
+        Event::Drop(drop) => Some(drop),
+        _ => None,
+    });
+    (events.collect(), effect.take())
+}
+
+#[test]
+fn files_and_text_are_dropped() {
+    let position = Point::new(30.0, 40.0);
+    let list = DROPFILES {
+        pFiles: size_of::<DROPFILES>() as u32,
+        pt: POINT { x: 0, y: 0 },
+        fNC: 0,
+        fWide: 1,
+    };
+    // SAFETY: a structure without gaps.
+    let mut bytes = unsafe {
+        std::slice::from_raw_parts((&raw const list).cast::<u8>(), size_of::<DROPFILES>())
+    }
+    .to_vec();
+    let names = [r"C:\one.txt", r"C:\Ordner\zwei ü.txt"];
+    bytes.extend(
+        names
+            .iter()
+            .flat_map(|n| wide(n))
+            .chain([0])
+            .flat_map(u16::to_le_bytes),
+    );
+    let (events, effect) = dropped(CF_HDROP, bytes, DROPEFFECT_COPY | DROPEFFECT_MOVE);
+    assert_eq!(effect, DROPEFFECT_COPY);
+    let files = names.iter().map(PathBuf::from).collect();
+    let end = Drop::Dropped {
+        position,
+        files,
+        text: None,
+    };
+    assert_eq!(events, [Drop::Over(position), Drop::Over(position), end]);
+
+    let text = wide("a\r\nü")
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let (events, _) = dropped(CF_UNICODETEXT, text, DROPEFFECT_COPY);
+    let end = Drop::Dropped {
+        position,
+        files: Vec::new(),
+        text: Some("a\nü".into()),
+    };
+    assert_eq!(events.last(), Some(&end));
+
+    // A picture can't be used: nothing is said, and nothing accepted.
+    const CF_DIB: u16 = 8;
+    let (events, effect) = dropped(CF_DIB, vec![0; 64], DROPEFFECT_COPY);
+    assert_eq!((events.contains(&Drop::Over(position)), effect), (false, 0));
+}

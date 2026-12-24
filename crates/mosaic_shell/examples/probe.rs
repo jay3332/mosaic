@@ -8,14 +8,13 @@
 //! - `PROBE_WINDOWS=2`: open that many windows.
 //! - `PROBE_SIZE=400x300`, `PROBE_FIXED=1`, `PROBE_BARE=1`, `PROBE_CLEAR=1`, `PROBE_FULL=1`, `PROBE_MAX=1`: size, not resizable, no title bar,
 //!   transparent, full screen, maximized.
+//! - `PROBE_AT=100,80`: where the content of the windows goes.
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
-//! - `PROBE_COPY=text`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
+//! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //!
 //! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
 //! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held.
-
-use std::io::Write as _;
 
 use mosaic_shell::*;
 
@@ -53,19 +52,43 @@ fn number(name: &str) -> Option<f64> {
 }
 
 macro_rules! log {
-    ($($t:tt)*) => {{
-        let mut out = std::io::stdout().lock();
-        // Nobody may be listening.
-        let _ = writeln!(out, $($t)*);
-        let _ = out.flush();
-    }};
+    ($($t:tt)*) => { say(&format!($($t)*)) };
+}
+
+#[cfg(not(target_os = "android"))]
+fn say(line: &str) {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    // Nobody may be listening.
+    let _ = writeln!(out, "{line}");
+    let _ = out.flush();
+}
+
+/// To the log of the system: `adb logcat -s Probe`.
+#[cfg(target_os = "android")]
+fn say(line: &str) {
+    use std::ffi::{CStr, CString, c_char, c_int};
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    const INFO: c_int = 4;
+    let tag: &CStr = c"Probe";
+    if let Ok(line) = CString::new(line) {
+        // SAFETY: two texts that end with a zero.
+        unsafe { __android_log_write(INFO, tag.as_ptr(), line.as_ptr()) };
+    }
 }
 
 /// The color at a place: a gradient with a checked pattern, exact so that tests can compare it.
 fn color(x: u32, y: u32, width: u32, height: u32) -> [u8; 3] {
     let level = |v: u32, n: u32| (v * 255 / n.max(1)) as u8;
     let checked = (x / TILE + y / TILE).is_multiple_of(2);
-    [level(x, width), level(y, height), if checked { 200 } else { 120 }]
+    [
+        level(x, width),
+        level(y, height),
+        if checked { 200 } else { 120 },
+    ]
 }
 
 fn pack([r, g, b]: [u8; 3], alpha: u8, format: PixelFormat) -> u32 {
@@ -85,6 +108,10 @@ impl Probe {
         let result = cx.open_window(WindowOptions {
             title: format!("Probe {}", self.windows.len() + 1),
             size: size.unwrap_or(Size::new(480.0, 320.0)),
+            position: std::env::var("PROBE_AT").ok().and_then(|at| {
+                let (x, y) = at.split_once(',')?;
+                Some(Point::new(x.parse().ok()?, y.parse().ok()?))
+            }),
             min_size: Some(Size::new(120.0, 80.0)),
             resizable: !flag("PROBE_FIXED"),
             decorations: !flag("PROBE_BARE"),
@@ -156,7 +183,9 @@ impl Probe {
     fn act(&mut self, cx: &mut Shell, id: WindowId, request: &accesskit::ActionRequest) {
         match (request.action, request.target_node.0, &request.data) {
             (accesskit::Action::Click, 3, _) => self.checked = !self.checked,
-            (accesskit::Action::SetValue, 4, Some(accesskit::ActionData::Value(text))) => self.text = text.to_string(),
+            (accesskit::Action::SetValue, 4, Some(accesskit::ActionData::Value(text))) => {
+                self.text = text.to_string()
+            }
             _ => {}
         }
         self.describe(cx, id);
@@ -175,8 +204,14 @@ impl Probe {
             "c" => cx.write_clipboard(&format!("copied {}", self.text)),
             "v" => log!("paste {:?}", cx.read_clipboard()),
             "n" => self.open(cx),
-            "o" => log!("dialog {:?}", cx.open_dialog(Some(id), dialog(DialogKind::OpenMany))),
-            "s" => log!("dialog {:?}", cx.open_dialog(Some(id), dialog(DialogKind::Save))),
+            "o" => log!(
+                "dialog {:?}",
+                cx.open_dialog(Some(id), dialog(DialogKind::OpenMany))
+            ),
+            "s" => log!(
+                "dialog {:?}",
+                cx.open_dialog(Some(id), dialog(DialogKind::Save))
+            ),
             "f" => cx.set_fullscreen(id, !state.fullscreen),
             "m" => cx.set_maximized(id, !state.maximized),
             "h" => cx.minimize(id),
@@ -196,10 +231,12 @@ impl Probe {
     }
 
     fn close(&mut self, cx: &mut Shell, id: WindowId) {
-        cx.close_window(id);
         log!("closed {}", id.0);
         if self.windows.len() > 1 {
+            cx.close_window(id);
             self.windows.retain(|w| w.id != id);
+        } else {
+            self.quit(cx);
         }
     }
 
@@ -227,7 +264,8 @@ impl App for Probe {
             cx.wake_at(self.end);
         }
         if let Ok(text) = std::env::var("PROBE_COPY") {
-            cx.write_clipboard(&text);
+            let file = text.strip_prefix('@').map(std::fs::read_to_string);
+            cx.write_clipboard(&file.and_then(Result::ok).unwrap_or(text));
         }
         if flag("PROBE_PASTE") {
             log!("paste {:?}", cx.read_clipboard());
@@ -253,7 +291,9 @@ impl App for Probe {
                 w.down = p.buttons.any();
                 let size = cx.metrics(id).size;
                 let cursor = match p.position {
-                    p if p.x > size.width - 12.0 && p.y > size.height - 12.0 => Cursor::ResizeFalling,
+                    p if p.x > size.width - 12.0 && p.y > size.height - 12.0 => {
+                        Cursor::ResizeFalling
+                    }
                     p if p.x < size.width / 2.0 => Cursor::Arrow,
                     _ => Cursor::Pointer,
                 };
@@ -267,6 +307,8 @@ impl App for Probe {
                 let key = k.character.clone();
                 self.shortcut(cx, id, &key);
             }
+            // Android leaves it to the program what going back means. There is nowhere to go here.
+            Event::Key(k) if k.pressed && k.named == NamedKey::Back => self.close(cx, id),
             Event::Key(k) if k.pressed && self.input => {
                 match k.named {
                     NamedKey::Backspace => drop(self.text.pop()),
@@ -332,7 +374,8 @@ impl App for Probe {
         } else {
             Damage::ALL
         };
-        if flag("PROBE_ANIMATE") {
+        let animate = flag("PROBE_ANIMATE");
+        if animate {
             // A bar at the top that changes with every frame.
             damage.add(PxRect::new(0, 0, width as i32, 4));
         }
@@ -346,11 +389,15 @@ impl App for Probe {
                         let (dx, dy) = (x - d.x - radius, y - d.y - radius);
                         dx * dx + dy * dy <= radius * radius
                     });
-                    let bar = flag("PROBE_ANIMATE") && y < 4;
+                    let bar = animate && y < 4;
                     row[x as usize] = if bar {
                         pack([self.frames as u8; 3], 255, format)
                     } else if inside {
-                        pack(if w.down { [255, 0, 0] } else { [255, 255, 255] }, 255, format)
+                        pack(
+                            if w.down { [255, 0, 0] } else { [255, 255, 255] },
+                            255,
+                            format,
+                        )
                     } else {
                         pack(color(x as u32, y as u32, width, height), alpha, format)
                     };
@@ -393,11 +440,18 @@ impl App for Probe {
 /// What assistive programs see: a button, a box to check, and a text field with what was typed.
 #[cfg(feature = "accessibility")]
 fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
-    use accesskit::{Action, Node, NodeId, Rect, Role, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate};
+    use accesskit::{
+        Action, Node, NodeId, Rect, Role, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
+    };
     let mut root = Node::new(Role::Window);
     root.set_label("Probe");
     root.set_children([NodeId(2), NodeId(3), NodeId(4)]);
-    root.set_bounds(Rect::new(0.0, 0.0, metrics.width.into(), metrics.height.into()));
+    root.set_bounds(Rect::new(
+        0.0,
+        0.0,
+        metrics.width.into(),
+        metrics.height.into(),
+    ));
     let mut button = Node::new(Role::Button);
     button.set_label("Press me");
     button.set_bounds(Rect::new(10.0, 10.0, 110.0, 40.0));
@@ -441,7 +495,13 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
     run.set_bounds(Rect::new(10.0, 90.0, 10.0 + 10.0 * count as f64, 110.0));
     run.set_text_direction(accesskit::TextDirection::LeftToRight);
     TreeUpdate {
-        nodes: vec![(NodeId(1), root), (NodeId(2), button), (NodeId(3), check), (NodeId(4), field), (NodeId(5), run)],
+        nodes: vec![
+            (NodeId(1), root),
+            (NodeId(2), button),
+            (NodeId(3), check),
+            (NodeId(4), field),
+            (NodeId(5), run),
+        ],
         tree: Some(TreeInfo::new(NodeId(1))),
         tree_id: TreeId::ROOT,
         focus: NodeId(if text.is_empty() { 2 } else { 4 }),
@@ -449,6 +509,7 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
 }
 
 fn save(path: &str, w: &Window) -> std::io::Result<()> {
+    use std::io::Write as _;
     let rgb = w.shown.iter().flat_map(|&p| {
         let [a, b, c, _] = p.to_le_bytes();
         match w.format {
@@ -461,14 +522,19 @@ fn save(path: &str, w: &Window) -> std::io::Result<()> {
     if path.ends_with(".png") {
         write_png(&mut file, width, height, &rgb.collect::<Vec<u8>>())?;
     } else {
-        write!(file, "P6 {width} {height} 255\n")?;
+        writeln!(file, "P6 {width} {height} 255")?;
         file.write_all(&rgb.collect::<Vec<u8>>())?;
     }
     file.flush()
 }
 
 /// A PNG without compression.
-fn write_png(out: &mut impl std::io::Write, width: u32, height: u32, rgb: &[u8]) -> std::io::Result<()> {
+fn write_png(
+    out: &mut impl std::io::Write,
+    width: u32,
+    height: u32,
+    rgb: &[u8],
+) -> std::io::Result<()> {
     let mut chunk = |name: &[u8; 4], data: &[u8]| -> std::io::Result<()> {
         out.write_all(&(data.len() as u32).to_be_bytes())?;
         let mut crc = !0u32;
@@ -522,3 +588,5 @@ fn main() {
         std::process::exit(1);
     }
 }
+
+android_main!(main);

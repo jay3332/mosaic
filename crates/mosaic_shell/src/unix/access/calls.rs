@@ -6,7 +6,6 @@ use accesskit::{Action, ActionData, ActionRequest, Point, Rect};
 use accesskit_consumer::NodeRef;
 
 use super::role::{Role, state, states};
-use super::text::{self, Unit};
 use super::{Access, CACHE, ROOT, filter, interfaces, name, path, write_reference};
 use crate::event::Event;
 use crate::options::WindowId;
@@ -19,18 +18,18 @@ const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 
 /// The type of an answer and its content. None when there is no such thing.
-type Answer = Option<&'static str>;
+pub(super) type Answer = Option<&'static str>;
 
 /// What the numbers for places are relative to.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Origin {
+pub(super) enum Origin {
     Screen,
     Window,
     Parent,
 }
 
 impl Origin {
-    fn read(body: &mut Reader<'_>) -> Option<Self> {
+    pub(super) fn read(body: &mut Reader<'_>) -> Option<Self> {
         Some(match body.u32()? {
             1 => Self::Window,
             2 => Self::Parent,
@@ -49,7 +48,9 @@ impl Access {
         let Some(link) = &mut self.link else { return };
         if call.path == ROOT && call.member == "Set" {
             let mut body = call.body();
-            if let (Some(_), Some("Id"), Some("i"), Some(id)) = (body.string(), body.string(), body.signature(), body.i32()) {
+            if let (Some(_), Some("Id"), Some("i"), Some(id)) =
+                (body.string(), body.string(), body.signature(), body.i32())
+            {
                 link.number = id;
             }
         }
@@ -76,14 +77,20 @@ impl Access {
         if call.path == CACHE {
             return self.cache(call, w);
         }
-        let node = if call.path == ROOT { None } else { Some(self.find(&call.path)?) };
+        let node = if call.path == ROOT {
+            None
+        } else {
+            Some(self.find(&call.path)?)
+        };
         if call.interface == PROPERTIES {
             let interface = body.string()?.strip_prefix(COMMON)?;
             return match call.member.as_str() {
                 "Get" => {
                     let property = body.string()?;
                     match &node {
-                        Some((window, node)) => self.property(*window, node, interface, property, w),
+                        Some((window, node)) => {
+                            self.property(*window, node, interface, property, w)
+                        }
                         None => self.program_property(interface, property, w),
                     }?;
                     Some("v")
@@ -149,21 +156,48 @@ impl Access {
         }
     }
 
-    fn all_properties(&self, node: Option<&(WindowId, NodeRef<'_>)>, interface: &str, w: &mut Writer) {
+    fn all_properties(
+        &self,
+        node: Option<&(WindowId, NodeRef<'_>)>,
+        interface: &str,
+        w: &mut Writer,
+    ) {
         let names: &[&str] = match interface {
-            "Accessible" => &["Name", "Description", "Parent", "ChildCount", "Locale", "AccessibleId", "HelpText"],
-            "Application" => &["ToolkitName", "Version", "ToolkitVersion", "AtspiVersion", "Id"],
+            "Accessible" => &[
+                "Name",
+                "Description",
+                "Parent",
+                "ChildCount",
+                "Locale",
+                "AccessibleId",
+                "HelpText",
+            ],
+            "Application" => &[
+                "ToolkitName",
+                "Version",
+                "ToolkitVersion",
+                "AtspiVersion",
+                "Id",
+            ],
             "Action" => &["NActions"],
             "Text" => &["CharacterCount", "CaretOffset"],
             "Selection" => &["NSelectedChildren"],
-            "Value" => &["MinimumValue", "MaximumValue", "MinimumIncrement", "CurrentValue", "Text"],
+            "Value" => &[
+                "MinimumValue",
+                "MaximumValue",
+                "MinimumIncrement",
+                "CurrentValue",
+                "Text",
+            ],
             _ => &[],
         };
         for property in names {
             // Only what exists: an entry can't be taken back.
             let mut test = Writer::default();
             let has = match node {
-                Some((window, node)) => self.property(*window, node, interface, property, &mut test),
+                Some((window, node)) => {
+                    self.property(*window, node, interface, property, &mut test)
+                }
                 None => self.program_property(interface, property, &mut test),
             };
             if has.is_some() {
@@ -226,11 +260,17 @@ impl Access {
             Some(())
         };
         match (interface, property) {
-            ("Accessible", "ChildCount") => return int(node.filtered_children(filter).count() as i32),
+            ("Accessible", "ChildCount") => {
+                return int(node.filtered_children(filter).count() as i32);
+            }
             ("Action", "NActions") => return int(1),
-            ("Text", "CharacterCount") => return int(node.document_end().to_global_usv_index() as i32),
+            ("Text", "CharacterCount") => {
+                return int(node.document_end().to_global_usv_index() as i32);
+            }
             ("Text", "CaretOffset") => {
-                return int(node.text_selection_focus().map_or(-1, |p| p.to_global_usv_index() as i32));
+                return int(node
+                    .text_selection_focus()
+                    .map_or(-1, |p| p.to_global_usv_index() as i32));
             }
             ("Selection", "NSelectedChildren") => return int(selected(node).count() as i32),
             ("Accessible", "Parent") => {
@@ -267,7 +307,13 @@ impl Access {
     }
 
     /// Methods of the program as an element.
-    fn program_call(&self, interface: &str, member: &str, body: &mut Reader<'_>, w: &mut Writer) -> Answer {
+    fn program_call(
+        &self,
+        interface: &str,
+        member: &str,
+        body: &mut Reader<'_>,
+        w: &mut Writer,
+    ) -> Answer {
         Some(match member {
             "GetChildAtIndex" => {
                 let i = usize::try_from(body.i32()?).ok()?;
@@ -276,7 +322,10 @@ impl Access {
                 "(so)"
             }
             "GetChildren" => {
-                w.array(8, |w| self.roots().for_each(|(window, root)| self.reference(w, &path(window, &root))));
+                w.array(8, |w| {
+                    self.roots()
+                        .for_each(|(window, root)| self.reference(w, &path(window, &root)))
+                });
                 "a(so)"
             }
             "GetIndexInParent" => {
@@ -296,7 +345,13 @@ impl Access {
                 "s"
             }
             "GetState" => {
-                write_states(w, 1 << state::ENABLED | 1 << state::SENSITIVE | 1 << state::SHOWING | 1 << state::VISIBLE);
+                write_states(
+                    w,
+                    1 << state::ENABLED
+                        | 1 << state::SENSITIVE
+                        | 1 << state::SHOWING
+                        | 1 << state::VISIBLE,
+                );
                 "au"
             }
             "GetAttributes" => {
@@ -375,7 +430,12 @@ fn selected<'a>(node: &NodeRef<'a>) -> impl Iterator<Item = NodeRef<'a>> {
 }
 
 /// What an assistive program wants the program to do.
-fn request(window: WindowId, node: &NodeRef<'_>, action: Action, data: Option<ActionData>) -> Item {
+pub(super) fn request(
+    window: WindowId,
+    node: &NodeRef<'_>,
+    action: Action,
+    data: Option<ActionData>,
+) -> Item {
     let (target_node, target_tree) = node.locate();
     let request = ActionRequest {
         action,
@@ -387,10 +447,10 @@ fn request(window: WindowId, node: &NodeRef<'_>, action: Action, data: Option<Ac
 }
 
 /// An element and the call for it.
-struct Element<'a> {
+pub(super) struct Element<'a> {
     access: &'a Access,
-    window: WindowId,
-    node: &'a NodeRef<'a>,
+    pub(super) window: WindowId,
+    pub(super) node: &'a NodeRef<'a>,
 }
 
 impl Element<'_> {
@@ -399,7 +459,7 @@ impl Element<'_> {
     }
 
     /// Where the numbers for places start, in pixels of the window.
-    fn origin(&self, origin: Origin) -> Point {
+    pub(super) fn origin(&self, origin: Origin) -> Point {
         match origin {
             Origin::Window => Point::ZERO,
             Origin::Screen => {
@@ -407,16 +467,24 @@ impl Element<'_> {
                 Point::new(-f64::from(x), -f64::from(y))
             }
             Origin::Parent => {
-                let parent = self.node.filtered_parent(&filter).and_then(|p| p.bounding_box());
+                let parent = self
+                    .node
+                    .filtered_parent(&filter)
+                    .and_then(|p| p.bounding_box());
                 parent.map_or(Point::ZERO, |b| b.origin())
             }
         }
     }
 
-    fn write_area(&self, w: &mut Writer, area: Option<Rect>, origin: Origin) {
+    pub(super) fn write_area(&self, w: &mut Writer, area: Option<Rect>, origin: Origin) {
         let area = area.unwrap_or_default();
         let from = self.origin(origin);
-        for v in [area.x0 - from.x, area.y0 - from.y, area.width(), area.height()] {
+        for v in [
+            area.x0 - from.x,
+            area.y0 - from.y,
+            area.width(),
+            area.height(),
+        ] {
             w.i32(v.round() as i32);
         }
     }
@@ -441,7 +509,10 @@ impl Element<'_> {
             }
             "GetIndexInParent" => {
                 let index = if node.is_root() {
-                    self.access.roots().position(|r| r.0 == self.window).unwrap_or(0)
+                    self.access
+                        .roots()
+                        .position(|r| r.0 == self.window)
+                        .unwrap_or(0)
                 } else {
                     node.preceding_filtered_siblings(&filter).count()
                 };
@@ -456,7 +527,11 @@ impl Element<'_> {
                         if !nodes.is_empty() {
                             w.align(8);
                             w.u32(kind);
-                            w.array(8, |w| nodes.iter().for_each(|n| self.access.reference(w, &self.path_of(n))));
+                            w.array(8, |w| {
+                                nodes
+                                    .iter()
+                                    .for_each(|n| self.access.reference(w, &self.path_of(n)))
+                            });
                         }
                     };
                     relation(LABELLED_BY, node.labelled_by().collect());
@@ -469,7 +544,10 @@ impl Element<'_> {
                 "u"
             }
             "GetRoleName" | "GetLocalizedRoleName" => {
-                w.string(node.role_description().unwrap_or_else(|| Role::of(node).name()));
+                w.string(
+                    node.role_description()
+                        .unwrap_or_else(|| Role::of(node).name()),
+                );
                 "s"
             }
             "GetState" => {
@@ -479,8 +557,15 @@ impl Element<'_> {
             "GetAttributes" => {
                 let attributes = [
                     ("placeholder-text", node.placeholder().map(str::to_owned)),
-                    ("posinset", node.position_in_set().map(|p| (p + 1).to_string())),
-                    ("setsize", node.size_of_set_from_container(&filter).map(|s| s.to_string())),
+                    (
+                        "posinset",
+                        node.position_in_set().map(|p| (p + 1).to_string()),
+                    ),
+                    (
+                        "setsize",
+                        node.size_of_set_from_container(&filter)
+                            .map(|s| s.to_string()),
+                    ),
                     ("level", node.level().map(|l| l.to_string())),
                     ("id", node.html_id().map(str::to_owned)),
                 ];
@@ -507,7 +592,13 @@ impl Element<'_> {
         })
     }
 
-    fn component(&self, member: &str, body: &mut Reader<'_>, w: &mut Writer, requests: &mut Vec<Item>) -> Answer {
+    fn component(
+        &self,
+        member: &str,
+        body: &mut Reader<'_>,
+        w: &mut Writer,
+        requests: &mut Vec<Item>,
+    ) -> Answer {
         let node = self.node;
         let area = node.bounding_box();
         Some(match member {
@@ -570,9 +661,17 @@ impl Element<'_> {
             }
             "ScrollToPoint" => {
                 let from = self.origin(Origin::read(body)?);
-                let to = Point::new(f64::from(body.i32()?) + from.x, f64::from(body.i32()?) + from.y);
+                let to = Point::new(
+                    f64::from(body.i32()?) + from.x,
+                    f64::from(body.i32()?) + from.y,
+                );
                 let data = ActionData::ScrollToPoint(to);
-                requests.push(request(self.window, node, Action::ScrollToPoint, Some(data)));
+                requests.push(request(
+                    self.window,
+                    node,
+                    Action::ScrollToPoint,
+                    Some(data),
+                ));
                 w.bool(true);
                 "b"
             }
@@ -580,7 +679,13 @@ impl Element<'_> {
         })
     }
 
-    fn action(&self, member: &str, body: &mut Reader<'_>, w: &mut Writer, requests: &mut Vec<Item>) -> Answer {
+    fn action(
+        &self,
+        member: &str,
+        body: &mut Reader<'_>,
+        w: &mut Writer,
+        requests: &mut Vec<Item>,
+    ) -> Answer {
         let first = |body: &mut Reader<'_>| Some(body.i32()? == 0);
         Some(match member {
             "GetName" | "GetLocalizedName" => {
@@ -616,7 +721,13 @@ impl Element<'_> {
         })
     }
 
-    fn selection(&self, member: &str, body: &mut Reader<'_>, w: &mut Writer, requests: &mut Vec<Item>) -> Answer {
+    fn selection(
+        &self,
+        member: &str,
+        body: &mut Reader<'_>,
+        w: &mut Writer,
+        requests: &mut Vec<Item>,
+    ) -> Answer {
         let node = self.node;
         let number = |body: &mut Reader<'_>| usize::try_from(body.i32()?).ok();
         let item = |i: usize| node.items(filter).nth(i);
@@ -640,7 +751,9 @@ impl Element<'_> {
                 }
                 return Some("(so)");
             }
-            "IsChildSelected" => w.bool(item(number(body)?).is_some_and(|i| i.is_selected() == Some(true))),
+            "IsChildSelected" => {
+                w.bool(item(number(body)?).is_some_and(|i| i.is_selected() == Some(true)))
+            }
             "SelectChild" => w.bool(click(item(number(body)?), true)),
             "DeselectChild" => w.bool(click(item(number(body)?), false)),
             "DeselectSelectedChild" => w.bool(click(selected(node).nth(number(body)?), false)),
@@ -658,168 +771,6 @@ impl Element<'_> {
                     click(Some(i), false);
                 }
                 w.bool(true);
-            }
-            _ => return None,
-        }
-        Some("b")
-    }
-
-    fn text(&self, member: &str, body: &mut Reader<'_>, w: &mut Writer, requests: &mut Vec<Item>) -> Answer {
-        let node = self.node;
-        if !node.supports_text_ranges() {
-            return None;
-        }
-        let mut select = |range: accesskit_consumer::TextRange<'_>| {
-            let data = ActionData::SetTextSelection(range.to_text_selection());
-            requests.push(request(self.window, node, Action::SetTextSelection, Some(data)));
-        };
-        let selection = || node.text_selection().filter(|s| !s.is_degenerate());
-        Some(match member {
-            "GetText" => {
-                let range = text::range(node, body.i32()?, body.i32()?);
-                w.string(&range.map(|r| r.text()).unwrap_or_default());
-                "s"
-            }
-            "SetCaretOffset" => {
-                let at = text::position(node, body.i32()?);
-                w.bool(at.is_some());
-                if let Some(at) = at {
-                    select(at.to_degenerate_range());
-                }
-                "b"
-            }
-            "GetStringAtOffset" | "GetTextAtOffset" | "GetTextBeforeOffset" | "GetTextAfterOffset" => {
-                let at = text::position(node, body.i32()?);
-                let number = body.u32()?;
-                let range = if member == "GetStringAtOffset" {
-                    at.map(|at| text::around(at, Unit::from_granularity(number)))
-                } else {
-                    let unit = Unit::from_boundary(number);
-                    match member {
-                        "GetTextAtOffset" => at.map(|at| text::around(at, unit)),
-                        _ => at.and_then(|at| text::neighbor(at, unit, member == "GetTextAfterOffset")),
-                    }
-                };
-                let (start, end) = range.as_ref().map_or((-1, -1), text::offsets);
-                w.string(&range.map(|r| r.text()).unwrap_or_default());
-                w.i32(start);
-                w.i32(end);
-                "sii"
-            }
-            "GetCharacterAtOffset" => {
-                let at = body.i32()?;
-                let range = text::range(node, at, at.checked_add(1)?);
-                let character = range.and_then(|r| r.text().chars().next());
-                w.i32(character.map_or(0, |c| c as i32));
-                "i"
-            }
-            "GetAttributeValue" => {
-                w.string("");
-                "s"
-            }
-            "GetAttributes" | "GetAttributeRun" => {
-                w.array(8, |_| {});
-                w.i32(0);
-                w.i32(node.document_end().to_global_usv_index() as i32);
-                "a{ss}ii"
-            }
-            "GetDefaultAttributes" | "GetDefaultAttributeSet" => {
-                w.array(8, |_| {});
-                "a{ss}"
-            }
-            "GetCharacterExtents" => {
-                let at = body.i32()?;
-                let range = text::range(node, at, at.checked_add(1)?);
-                self.write_area(w, range.and_then(|r| text::bounds(&r)), Origin::read(body)?);
-                "iiii"
-            }
-            "GetRangeExtents" => {
-                let range = text::range(node, body.i32()?, body.i32()?);
-                self.write_area(w, range.and_then(|r| text::bounds(&r)), Origin::read(body)?);
-                "iiii"
-            }
-            "GetOffsetAtPoint" => {
-                let (x, y) = (body.i32()?, body.i32()?);
-                let from = self.origin(Origin::read(body)?);
-                let at = Point::new(f64::from(x) + from.x, f64::from(y) + from.y);
-                let at = node.transform().inverse() * at;
-                w.i32(node.text_position_at_point(at).to_global_usv_index() as i32);
-                "i"
-            }
-            "GetNSelections" => {
-                w.i32(i32::from(selection().is_some()));
-                "i"
-            }
-            "GetSelection" => {
-                let first = body.i32()? == 0;
-                let (start, end) = selection().filter(|_| first).as_ref().map_or((0, 0), text::offsets);
-                w.i32(start);
-                w.i32(end);
-                "ii"
-            }
-            "AddSelection" | "SetSelection" => {
-                let possible = if member == "SetSelection" {
-                    body.i32()? == 0
-                } else {
-                    // There can be only one.
-                    selection().is_none()
-                };
-                let range = text::range(node, body.i32()?, body.i32()?).filter(|_| possible);
-                w.bool(range.is_some());
-                if let Some(range) = range {
-                    select(range);
-                }
-                "b"
-            }
-            "RemoveSelection" => {
-                let caret = node.text_selection_focus().filter(|_| selection().is_some());
-                w.bool(caret.is_some());
-                if let Some(caret) = caret {
-                    select(caret.to_degenerate_range());
-                }
-                "b"
-            }
-            "ScrollSubstringTo" => {
-                requests.push(request(self.window, node, Action::ScrollIntoView, None));
-                w.bool(true);
-                "b"
-            }
-            _ => return None,
-        })
-    }
-
-    fn editable_text(&self, member: &str, body: &mut Reader<'_>, w: &mut Writer, requests: &mut Vec<Item>) -> Answer {
-        let node = self.node;
-        if !node.supports_text_ranges() || !node.is_text_input() {
-            return None;
-        }
-        // Text can be replaced where the selection is, so that is moved first.
-        let mut replace = |start: i32, end: i32, new: &str| {
-            let range = text::range(node, start, end).filter(|_| !node.is_read_only_or_disabled());
-            if let Some(range) = &range {
-                let selection = ActionData::SetTextSelection(range.to_text_selection());
-                let text = ActionData::Value(new.into());
-                requests.push(request(self.window, node, Action::SetTextSelection, Some(selection)));
-                requests.push(request(self.window, node, Action::ReplaceSelectedText, Some(text)));
-            }
-            range.is_some()
-        };
-        match member {
-            "SetTextContents" => {
-                let possible = !node.is_read_only_or_disabled();
-                if possible {
-                    let text = ActionData::Value(body.string()?.into());
-                    requests.push(request(self.window, node, Action::SetValue, Some(text)));
-                }
-                w.bool(possible);
-            }
-            "InsertText" => {
-                let (at, text, _) = (body.i32()?, body.string()?, body.i32()?);
-                w.bool(replace(at, at, text));
-            }
-            "DeleteText" => {
-                let (start, end) = (body.i32()?, body.i32()?);
-                w.bool(replace(start, end, ""));
             }
             _ => return None,
         }

@@ -210,7 +210,15 @@ pub struct TextInput {
 
 impl TextInput {
     /// The selection as a range that lies inside the text, on character boundaries.
-    #[cfg_attr(not(any(target_vendor = "apple", target_os = "android", test, feature = "wayland")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(
+            target_vendor = "apple",
+            target_os = "android",
+            test,
+            all(unix, feature = "wayland")
+        )),
+        allow(dead_code)
+    )]
     pub(crate) fn selected(&self) -> Range<usize> {
         let floor = |mut i: usize| {
             i = i.min(self.text.len());

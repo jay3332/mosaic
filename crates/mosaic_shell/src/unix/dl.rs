@@ -3,6 +3,8 @@
 use std::ffi::{CStr, c_void};
 use std::mem::MaybeUninit;
 
+use crate::shell::Error;
+
 /// Opens the first of these that exists. It stays loaded until the program ends.
 pub(crate) fn open(files: &[&CStr]) -> Option<*mut c_void> {
     files.iter().find_map(|file| {
@@ -27,10 +29,34 @@ pub(crate) unsafe fn load<T, const N: usize>(files: &[&CStr], names: &[&CStr; N]
             return None;
         }
         // SAFETY: the table has room for `N` pointers, as checked above.
-        unsafe { table.as_mut_ptr().cast::<*mut c_void>().add(i).write(symbol) };
+        unsafe {
+            table
+                .as_mut_ptr()
+                .cast::<*mut c_void>()
+                .add(i)
+                .write(symbol)
+        };
     }
     // SAFETY: every pointer was written and none is null.
     Some(unsafe { table.assume_init() })
+}
+
+/// Why a library that nothing works without couldn't be loaded, right after that was tried.
+pub(crate) fn missing(library: &str) -> Error {
+    if cfg!(target_feature = "crt-static") {
+        return Error::new(format!(
+            "{library} can't be loaded, because this program is linked statically: build it with -C target-feature=-crt-static"
+        ));
+    }
+    // SAFETY: the text is valid until the next call of a function of this family, and it is copied before.
+    let reason = unsafe {
+        let text = libc::dlerror();
+        (!text.is_null()).then(|| CStr::from_ptr(text).to_string_lossy().into_owned())
+    };
+    Error::new(format!(
+        "{library} can't be loaded: {}",
+        reason.as_deref().unwrap_or("it is too old")
+    ))
 }
 
 /// Declares a library as a table of functions with a `load` function.

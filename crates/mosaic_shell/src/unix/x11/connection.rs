@@ -5,6 +5,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uchar, c_ulong, c_void};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::ffi::*;
+use crate::platform::dl::missing;
 use crate::shell::Error;
 
 /// The last error the server reported. Requests whose failure matters look at it after a round trip.
@@ -129,7 +130,7 @@ pub(super) struct Connection {
 
 impl Connection {
     pub(super) fn open() -> Result<Self, Error> {
-        let x = Xlib::load().ok_or_else(|| Error::new("libX11 is not installed"))?;
+        let x = Xlib::load().ok_or_else(|| missing("libX11"))?;
         // SAFETY: the calls follow the documentation of Xlib. `display` is checked before it is used.
         unsafe {
             // GPU libraries may use the connection from other threads.
@@ -137,7 +138,9 @@ impl Connection {
             let display = (x.XOpenDisplay)(std::ptr::null());
             if display.is_null() {
                 let name = std::env::var("DISPLAY").unwrap_or_default();
-                return Err(Error::new(format!("can't connect to the X server {name:?}")));
+                return Err(Error::new(format!(
+                    "can't connect to the X server {name:?}"
+                )));
             }
             (x.XSetErrorHandler)(Some(on_error));
             let broken = Box::new(Cell::new(false));
@@ -295,7 +298,14 @@ impl Connection {
     }
 
     /// Sends a client message with 32 bit items.
-    pub(super) fn send(&self, to: Window, window: Window, kind: Atom, data: [c_long; 5], mask: c_long) {
+    pub(super) fn send(
+        &self,
+        to: Window,
+        window: Window,
+        kind: Atom,
+        data: [c_long; 5],
+        mask: c_long,
+    ) {
         let mut event = XEvent { pad: [0; 24] };
         event.client = XClientMessageEvent {
             any: XAnyEvent {
@@ -321,7 +331,9 @@ impl Connection {
 
     /// Device pixels per logical pixel, from the font resolution that desktops set.
     pub(super) fn scale(&self) -> f32 {
-        if let Some(scale) = std::env::var("MOSAIC_SCALE").ok().and_then(|s| s.parse().ok())
+        if let Some(scale) = std::env::var("MOSAIC_SCALE")
+            .ok()
+            .and_then(|s| s.parse().ok())
             && (0.5..=8.0).contains(&scale)
         {
             return scale;
@@ -362,7 +374,13 @@ fn parse_scale(resources: &str) -> f32 {
 ///
 /// # Safety
 /// `display` must be open.
-unsafe fn format(x: &Xlib, display: *mut Display, screen: c_int, root: Window, depth: c_int) -> Option<Format> {
+unsafe fn format(
+    x: &Xlib,
+    display: *mut Display,
+    screen: c_int,
+    root: Window,
+    depth: c_int,
+) -> Option<Format> {
     const TRUE_COLOR: c_int = 4;
     // SAFETY: a plain C struct for which zero is valid. It is only read after the call filled it.
     unsafe {
@@ -387,8 +405,16 @@ unsafe fn start_input(x: &Xlib, xi: Xinput2, display: *mut Display) -> Option<(X
     // SAFETY: the results are written to valid places.
     unsafe {
         let name: *const c_char = c"XInputExtension".as_ptr();
-        let found = (x.XQueryExtension)(display, name, &raw mut opcode, &raw mut event, &raw mut error);
-        (found != 0 && (xi.XIQueryVersion)(display, &raw mut major, &raw mut minor) == 0 && (major, minor) >= (2, 2))
+        let found = (x.XQueryExtension)(
+            display,
+            name,
+            &raw mut opcode,
+            &raw mut event,
+            &raw mut error,
+        );
+        (found != 0
+            && (xi.XIQueryVersion)(display, &raw mut major, &raw mut minor) == 0
+            && (major, minor) >= (2, 2))
             .then_some((xi, opcode))
     }
 }
@@ -402,7 +428,9 @@ pub(super) unsafe fn string(text: *const c_char) -> String {
         return String::new();
     }
     // SAFETY: as promised by the caller.
-    unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[cfg(test)]

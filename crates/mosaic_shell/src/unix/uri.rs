@@ -72,7 +72,11 @@ mod tests {
         let list = b"# comment\r\nfile:///tmp/a%20b.txt\r\nhttp://example.org/x\r\nfile://localhost/%C3%A4\r\nfile:/c%zz\r\n";
         assert_eq!(
             files(list),
-            [Path::new("/tmp/a b.txt"), Path::new("/ä"), Path::new("/c%zz")]
+            [
+                Path::new("/tmp/a b.txt"),
+                Path::new("/ä"),
+                Path::new("/c%zz")
+            ]
         );
         assert!(files(b"file://nopath\nrelative").is_empty());
     }

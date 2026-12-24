@@ -8,6 +8,7 @@ mod calls;
 mod changes;
 mod role;
 mod text;
+mod text_calls;
 
 use std::collections::VecDeque;
 use std::str::FromStr;
@@ -64,7 +65,11 @@ pub(super) struct Access {
 
 impl Access {
     pub(super) fn new(options: &Options) -> Self {
-        let name = if options.name.is_empty() { &options.id } else { &options.name };
+        let name = if options.name.is_empty() {
+            &options.id
+        } else {
+            &options.name
+        };
         Self {
             name: name.clone(),
             link: None,
@@ -80,9 +85,16 @@ impl Access {
         self.link = address.and_then(|address| {
             let mut bus = Bus::connect(&address)?;
             let name = bus.name.clone();
-            let embed = bus.call(REGISTRY, ROOT, "org.a11y.atspi.Socket", "Embed", "(so)", |w| {
-                write_reference(w, &name, ROOT);
-            });
+            let embed = bus.call(
+                REGISTRY,
+                ROOT,
+                "org.a11y.atspi.Socket",
+                "Embed",
+                "(so)",
+                |w| {
+                    write_reference(w, &name, ROOT);
+                },
+            );
             Some(Link {
                 bus,
                 embed,
@@ -100,9 +112,15 @@ impl Access {
         self.link.as_ref().is_some_and(|l| l.bus.wants_to_write())
     }
 
+    pub(super) fn has_waiting(&self) -> bool {
+        self.link.as_ref().is_some_and(|l| l.bus.has_waiting())
+    }
+
     /// Whether somebody reads this window.
     pub(super) fn is_active(&self, window: WindowId) -> bool {
-        self.windows.iter().any(|w| w.id == window && w.tree.is_some())
+        self.windows
+            .iter()
+            .any(|w| w.id == window && w.tree.is_some())
     }
 
     /// Whether there is an assistive program at all.
@@ -142,7 +160,11 @@ impl Access {
                     self.focused = None;
                 }
                 if let Some(link) = &mut self.link
-                    && let Some(tree) = self.windows.iter_mut().find(|w| w.id == window).and_then(|w| w.tree.as_mut())
+                    && let Some(tree) = self
+                        .windows
+                        .iter_mut()
+                        .find(|w| w.id == window)
+                        .and_then(|w| w.tree.as_mut())
                 {
                     let mut changes = Changes::new(&mut link.bus, window);
                     tree.update_host_focus_state_and_process_changes(*on, &mut changes);
@@ -153,7 +175,10 @@ impl Access {
                 let position = ((to.x * scale) as i32, (to.y * scale) as i32);
                 match self.known.iter_mut().find(|k| k.id == window) {
                     Some(known) => known.position = position,
-                    None => self.known.push(Known { id: window, position }),
+                    None => self.known.push(Known {
+                        id: window,
+                        position,
+                    }),
                 }
             }
             _ => {}
@@ -221,14 +246,19 @@ impl Access {
 
     /// The element with this name.
     fn find(&self, path: &str) -> Option<(WindowId, NodeRef<'_>)> {
-        let (window, node) = path.strip_prefix(PREFIX)?.strip_prefix('w')?.split_once('/')?;
+        let (window, node) = path
+            .strip_prefix(PREFIX)?
+            .strip_prefix('w')?
+            .split_once('/')?;
         let id = WindowId(window.parse().ok()?);
         let tree = self.windows.iter().find(|w| w.id == id)?.tree.as_ref()?;
         let (node, tree_id) = match node.split_once('_') {
             Some((node, tree)) => (node, TreeId(Uuid::from_str(tree).ok()?)),
             None => (node, TreeId::ROOT),
         };
-        let node = tree.state().node_by_tree_local_id(NodeId(node.parse().ok()?), tree_id)?;
+        let node = tree
+            .state()
+            .node_by_tree_local_id(NodeId(node.parse().ok()?), tree_id)?;
         Some((id, node))
     }
 }
@@ -252,7 +282,11 @@ fn write_reference(w: &mut Writer, bus: &str, path: &str) {
 
 /// What an element is called.
 fn name(node: &NodeRef<'_>) -> String {
-    let name = if node.label_comes_from_value() { node.value() } else { node.label() };
+    let name = if node.label_comes_from_value() {
+        node.value()
+    } else {
+        node.label()
+    };
     name.unwrap_or_default()
 }
 

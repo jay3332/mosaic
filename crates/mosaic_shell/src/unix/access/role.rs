@@ -76,7 +76,9 @@ impl Role {
             | Is::Search => Self::Landmark,
             Is::Blockquote => Self::BlockQuote,
             Is::Button if node.toggled().is_some() => Self::ToggleButton,
-            Is::Button | Is::DefaultButton | Is::ColorWell | Is::PdfActionableHighlight => Self::Button,
+            Is::Button | Is::DefaultButton | Is::ColorWell | Is::PdfActionableHighlight => {
+                Self::Button
+            }
             Is::Canvas => Self::Canvas,
             Is::Caption | Is::FigureCaption => Self::Caption,
             Is::Cell | Is::GridCell => Self::TableCell,
@@ -98,10 +100,14 @@ impl Role {
             Is::Iframe | Is::IframePresentational => Self::InternalFrame,
             Is::Image | Is::DocCover | Is::GraphicsSymbol => Self::Image,
             Is::Label | Is::Legend => Self::Label,
-            Is::Link | Is::DocBackLink | Is::DocBiblioRef | Is::DocGlossRef | Is::DocNoteRef => Self::Link,
+            Is::Link | Is::DocBackLink | Is::DocBiblioRef | Is::DocGlossRef | Is::DocNoteRef => {
+                Self::Link
+            }
             Is::List => Self::List,
             Is::ListBox => Self::ListBox,
-            Is::ListBoxOption | Is::ListItem | Is::DocBiblioEntry | Is::DocEndnote => Self::ListItem,
+            Is::ListBoxOption | Is::ListItem | Is::DocBiblioEntry | Is::DocEndnote => {
+                Self::ListItem
+            }
             Is::Log => Self::Log,
             Is::Marquee => Self::Marquee,
             Is::Math => Self::Math,
@@ -138,7 +144,9 @@ impl Role {
             | Is::NumberInput
             | Is::PhoneNumberInput
             | Is::UrlInput => Self::Entry,
-            Is::DateInput | Is::DateTimeInput | Is::WeekInput | Is::MonthInput | Is::TimeInput => Self::DateEditor,
+            Is::DateInput | Is::DateTimeInput | Is::WeekInput | Is::MonthInput | Is::TimeInput => {
+                Self::DateEditor
+            }
             Is::TextRun
             | Is::LineBreak
             | Is::ListMarker
@@ -220,12 +228,50 @@ pub(super) mod state {
 
     /// The names that events use, by number.
     pub const NAMES: [&str; 44] = [
-        "invalid", "active", "armed", "busy", "checked", "collapsed", "defunct", "editable", "enabled", "expandable",
-        "expanded", "focusable", "focused", "has-tooltip", "horizontal", "iconified", "modal", "multi-line",
-        "multiselectable", "opaque", "pressed", "resizable", "selectable", "selected", "sensitive", "showing",
-        "single-line", "stale", "transient", "vertical", "visible", "manages-descendants", "indeterminate", "required",
-        "truncated", "animated", "invalid-entry", "supports-autocompletion", "selectable-text", "is-default", "visited",
-        "checkable", "has-popup", "read-only",
+        "invalid",
+        "active",
+        "armed",
+        "busy",
+        "checked",
+        "collapsed",
+        "defunct",
+        "editable",
+        "enabled",
+        "expandable",
+        "expanded",
+        "focusable",
+        "focused",
+        "has-tooltip",
+        "horizontal",
+        "iconified",
+        "modal",
+        "multi-line",
+        "multiselectable",
+        "opaque",
+        "pressed",
+        "resizable",
+        "selectable",
+        "selected",
+        "sensitive",
+        "showing",
+        "single-line",
+        "stale",
+        "transient",
+        "vertical",
+        "visible",
+        "manages-descendants",
+        "indeterminate",
+        "required",
+        "truncated",
+        "animated",
+        "invalid-entry",
+        "supports-autocompletion",
+        "selectable-text",
+        "is-default",
+        "visited",
+        "checkable",
+        "has-popup",
+        "read-only",
     ];
 }
 
@@ -238,7 +284,12 @@ pub(super) fn states(node: &NodeRef<'_>, window_active: bool) -> u64 {
             set |= 1 << state;
         }
     };
-    let is_window = node.is_root() || node.is_dialog() && node.tree_state.active_dialog().is_some_and(|d| d.id() == node.id());
+    let is_window = node.is_root()
+        || node.is_dialog()
+            && node
+                .tree_state
+                .active_dialog()
+                .is_some_and(|d| d.id() == node.id());
     add(window_active && is_window, ACTIVE);
     let input = node.is_text_input();
     add(input && !node.is_read_only(), EDITABLE);
@@ -252,7 +303,10 @@ pub(super) fn states(node: &NodeRef<'_>, window_active: bool) -> u64 {
     add(shown, SHOWING);
     add(node.is_required(), REQUIRED);
     add(node.is_multiselectable(), MULTISELECTABLE);
-    add(node.orientation() == Some(Orientation::Horizontal), HORIZONTAL);
+    add(
+        node.orientation() == Some(Orientation::Horizontal),
+        HORIZONTAL,
+    );
     add(node.orientation() == Some(Orientation::Vertical), VERTICAL);
     add(node.is_busy(), BUSY);
     add(node.is_modal(), MODAL);
@@ -271,7 +325,10 @@ pub(super) fn states(node: &NodeRef<'_>, window_active: bool) -> u64 {
     add(node.toggled() == Some(Toggled::True) && toggle, PRESSED);
     add(node.toggled() == Some(Toggled::True) && !toggle, CHECKED);
     let unknown = node.role() == Is::ProgressIndicator && node.numeric_value().is_none();
-    add(node.toggled() == Some(Toggled::Mixed) || unknown, INDETERMINATE);
+    add(
+        node.toggled() == Some(Toggled::Mixed) || unknown,
+        INDETERMINATE,
+    );
     if !node.is_disabled() {
         let fixed = node.is_read_only_supported() && node.is_read_only();
         add(fixed, READ_ONLY);
@@ -302,6 +359,9 @@ mod tests {
         assert_eq!(Role::Heading.name(), "heading");
         assert_eq!(state::NAMES[state::READ_ONLY as usize], "read-only");
         assert_eq!(state::NAMES[state::SHOWING as usize], "showing");
-        assert_eq!(state::NAMES[state::SELECTABLE_TEXT as usize], "selectable-text");
+        assert_eq!(
+            state::NAMES[state::SELECTABLE_TEXT as usize],
+            "selectable-text"
+        );
     }
 }
