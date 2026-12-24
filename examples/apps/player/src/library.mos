@@ -152,12 +152,14 @@ component SongRow {
 
   Row(
     role: .list_item,
-    height: 52px,
+    width: .fill,
+    height: if show_album { 60px } else { 52px },
     gap: space.md,
     pad_x: space.sm,
     border_bottom: color.line,
     background: if current { color.accent_soft } else { .clear },
     when hovered { set background = color.hover },
+    when self.width < 480px { set gap = space.sm },
     on double_click => play(),
   ) {
     IconButton(
@@ -166,7 +168,9 @@ component SongRow {
       active: current,
       on click => play(),
     )
-    Text("$number", width: 24px, text_align: .end, font: font.small.numeric, color: color.text_muted)
+    if self.width >= 480px {
+      Text("$number", width: 24px, text_align: .end, font: font.small.numeric, color: color.text_muted)
+    }
     Column(fill: true) {
       Text(song.track.title, font: if current { font.body.semibold } else { font.body }, overflow: .ellipsis)
       if show_album {

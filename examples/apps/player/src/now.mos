@@ -61,6 +61,7 @@ component Waveform {
 export component NowPlaying {
   consume deck
   state open = false
+  computed wide = self.width >= 860px
 
   Column(
     role: .region,
@@ -73,7 +74,7 @@ export component NowPlaying {
     if let song = deck.song {
       Row(gap: space.lg, pad: space.md) {
         Cover(album: song.album, size: 56px)
-        Column(width: 200px) {
+        Column(width: if wide { 200px } else { .fill }) {
           Text(song.track.title, font: font.body.semibold, overflow: .ellipsis, live: .polite)
           Text(song.album.artist, font: font.small, color: color.text_muted, overflow: .ellipsis)
         }
@@ -86,7 +87,7 @@ export component NowPlaying {
           )
           IconButton(icon: .skip_forward, label: "Next", disabled: !deck.has_next, on click => deck.next())
         }
-        if self.width >= 860px {
+        if wide {
           Position(song: song, fill: true)
           Slider(
             label: "Volume",
@@ -96,21 +97,37 @@ export component NowPlaying {
             name: v => "${v.round()}%",
             on change(v) => deck.set_volume(v),
           )
-        } else {
-          Spacer()
+          LoopButton()
+          QueueButton(open: bind open)
         }
-        IconButton(
-          icon: if deck.loop == .one { .repeat_1 } else { .repeat },
-          label: deck.loop.title,
-          active: deck.loop != .off,
-          on click => deck.set_loop(deck.loop.next),
-        )
-        IconButton(icon: .list_music, label: "What comes next", active: open, on click => open = !open)
       }
-      if self.width < 860px { Position(song: song, pad_x: space.md, pad_bottom: space.md) }
+      // A phone has no room for all of it in one line, and buttons of its own for the volume.
+      if !wide {
+        Row(gap: space.sm, pad_x: space.md, pad_bottom: space.sm) {
+          LoopButton()
+          Position(song: song, fill: true)
+          QueueButton(open: bind open)
+        }
+      }
     }
     if open { Queue(on close => open = false) }
   }
+}
+
+component LoopButton {
+  consume deck
+  IconButton(
+    icon: if deck.loop == .one { .repeat_1 } else { .repeat },
+    label: deck.loop.title,
+    active: deck.loop != .off,
+    on click => deck.set_loop(deck.loop.next),
+  )
+}
+
+component QueueButton {
+  property open: bool
+  event change(open: bool)
+  IconButton(icon: .list_music, label: "What comes next", active: open, on click => change(!open))
 }
 
 component Position {
