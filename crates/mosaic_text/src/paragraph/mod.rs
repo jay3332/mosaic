@@ -261,10 +261,7 @@ impl Paragraph {
                 block = &mut self.blocks[last];
             }
             push_part(block, style);
-            self.spans.push(SpanEnd {
-                end: at,
-                color,
-            });
+            self.spans.push(SpanEnd { end: at, color });
         }
         // A line break at the end of the text only starts a line when a caret has to go there.
         let last = self.blocks.len() - 1;
@@ -356,12 +353,8 @@ impl Paragraph {
 
     fn shape(&mut self, db: &mut FontDb, block: usize) {
         if self.blocks[block].shaped.is_none() {
-            let tabs = self.blocks[block].shape(
-                db,
-                &self.looks,
-                self.style.direction,
-                wraps(&self.style),
-            );
+            let tabs =
+                self.blocks[block].shape(db, &self.looks, self.style.direction, wraps(&self.style));
             if tabs {
                 self.need_tab(db);
             }

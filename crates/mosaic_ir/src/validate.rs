@@ -206,7 +206,7 @@ impl Visitor for Deps<'_, '_> {
         read::walk_code(self, code);
         let expected = self.expected.next().unwrap_or_default();
         let summary = self.effects.code(self.v.program, self.comp, code);
-        if !self.may_act && (summary.impure || !summary.writes.is_empty()) {
+        if !self.may_act && summary.acts {
             let text = print::expr(self.v.program, self.comp, &code.locals, &code.expr);
             self.v
                 .error(format!("`{text}` has effects where only pure code can be"));

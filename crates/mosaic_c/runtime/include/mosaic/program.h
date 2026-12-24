@@ -4,6 +4,7 @@
 
 #include "../mosaic.h"
 #include "fn.h"
+#include "foreign.h"
 #include "inst.h"
 #include "json.h"
 #include "map.h"

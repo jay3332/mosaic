@@ -185,40 +185,67 @@ impl Diagnostic {
 }
 
 /// Finds the closest name to `name`, for "did you mean" fixes.
+///
+/// Programs with thousands of wrong names look among thousands of known ones for each, so most candidates are left out
+/// without comparing them letter by letter.
 pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    let limit = (name.chars().count() / 3).max(1);
-    candidates
-        .into_iter()
-        .filter(|c| *c != name)
-        .map(|c| (distance(&name.to_lowercase(), &c.to_lowercase()), c))
-        .filter(|(d, _)| *d <= limit)
-        .min_by_key(|(d, c)| (*d, *c))
-        .map(|(_, c)| c)
-}
-
-/// Edit distance counting a swap of neighbors as one step.
-fn distance(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut rows = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in rows.iter_mut().enumerate() {
-        row[0] = i;
-    }
-    for (j, cell) in rows[0].iter_mut().enumerate() {
-        *cell = j;
-    }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            let mut best = (rows[i - 1][j] + 1)
-                .min(rows[i][j - 1] + 1)
-                .min(rows[i - 1][j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                best = best.min(rows[i - 2][j - 2] + 1);
-            }
-            rows[i][j] = best;
+    let mut limit = (name.chars().count() / 3).max(1);
+    let wanted: Vec<char> = name.to_lowercase().chars().collect();
+    let mut letters = Vec::new();
+    let mut rows = Default::default();
+    let mut best: Option<(usize, &str)> = None;
+    for candidate in candidates {
+        if candidate == name {
+            continue;
+        }
+        letters.clear();
+        if candidate.is_ascii() {
+            letters.extend(candidate.chars().map(|c| c.to_ascii_lowercase()));
+        } else {
+            letters.extend(candidate.to_lowercase().chars());
+        }
+        if let Some(distance) = distance(&wanted, &letters, limit, &mut rows)
+            && best.is_none_or(|best| (distance, candidate) < best)
+        {
+            best = Some((distance, candidate));
+            limit = distance;
         }
     }
-    rows[a.len()][b.len()]
+    best.map(|(_, name)| name)
+}
+
+/// Edit distance counting a swap of neighbors as one step, if it is at most `limit`. `rows` is room to work in.
+fn distance(a: &[char], b: &[char], limit: usize, rows: &mut [Vec<usize>; 3]) -> Option<usize> {
+    // Every step adds or removes at most one character.
+    if a.len().abs_diff(b.len()) > limit {
+        return None;
+    }
+    let [before, last, row] = rows;
+    last.clear();
+    last.extend(0..=b.len());
+    let mut least_before = 0;
+    for i in 1..=a.len() {
+        row.clear();
+        row.push(i);
+        let mut least = i;
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (last[j] + 1).min(row[j - 1] + 1).min(last[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(before[j - 2] + 1);
+            }
+            row.push(best);
+            least = least.min(best);
+        }
+        // The next row comes from this one, or by a swap from the one before.
+        if least > limit && least_before >= limit {
+            return None;
+        }
+        least_before = least;
+        std::mem::swap(before, last);
+        std::mem::swap(last, row);
+    }
+    Some(last[b.len()]).filter(|distance| *distance <= limit)
 }
 
 #[cfg(test)]
@@ -230,5 +257,55 @@ mod tests {
         assert_eq!(closest("widht", ["width", "height"]), Some("width"));
         assert_eq!(closest("Buton", ["Button", "Box"]), Some("Button"));
         assert_eq!(closest("zzz", ["width", "height"]), None);
+        assert_eq!(closest("width", ["width"]), None);
+        assert_eq!(closest("größe", ["GRÖSSE", "groß", "Grüße"]), Some("Grüße"));
+        // Of two that are as close, the first by the alphabet, in any order.
+        assert_eq!(closest("lina", ["lisa", "line"]), Some("line"));
+        assert_eq!(closest("lina", ["line", "lisa"]), Some("line"));
+    }
+
+    /// Stopping early must not change what is found.
+    #[test]
+    fn distances_with_a_limit() {
+        let mut names = vec![String::new()];
+        for _ in 0..5 {
+            let longer = names
+                .iter()
+                .flat_map(|name| ["a", "b"].map(|letter| format!("{name}{letter}")));
+            names = longer.chain([String::new()]).collect();
+        }
+        names.extend(["abcde", "badce", "xabcde", "abxde", "bcdea"].map(String::from));
+        let names: Vec<Vec<char>> = names.iter().map(|name| name.chars().collect()).collect();
+        let mut rows = Default::default();
+        for a in &names {
+            for b in &names {
+                let all = distance(a, b, usize::MAX, &mut rows).expect("there is no limit");
+                assert_eq!(all, slow_distance(a, b), "{a:?} {b:?}");
+                for limit in 0..4 {
+                    let found = distance(a, b, limit, &mut rows);
+                    assert_eq!(
+                        found,
+                        Some(all).filter(|all| *all <= limit),
+                        "{a:?} {b:?} {limit}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn slow_distance(a: &[char], b: &[char]) -> usize {
+        let ([.., x], [.., y]) = (a, b) else {
+            return a.len().max(b.len());
+        };
+        let (a_rest, b_rest) = (&a[..a.len() - 1], &b[..b.len() - 1]);
+        let mut best = (slow_distance(a_rest, b) + 1)
+            .min(slow_distance(a, b_rest) + 1)
+            .min(slow_distance(a_rest, b_rest) + usize::from(x != y));
+        if let ([a_rest @ .., v, w], [b_rest @ .., x, y]) = (a, b)
+            && (v, w) == (y, x)
+        {
+            best = best.min(slow_distance(a_rest, b_rest) + 1);
+        }
+        best
     }
 }

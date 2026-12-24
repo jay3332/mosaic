@@ -108,10 +108,20 @@ impl<'a> Library<'a> {
                 if !found.exported && !is_open || found.kind == Kind::App {
                     continue;
                 }
-                if package.is_none() && path == "std/core/json.mos" && found.kind == Kind::Func {
-                    let name = format!("json.{}", found.name);
-                    found.head = found.head.replacen(&found.name, &name, 1);
-                    found.name = name;
+                if package.is_none() {
+                    // A mark for those who work on the library.
+                    if let Some(docs) = found
+                        .docs
+                        .strip_suffix("(abi)")
+                        .or(found.docs.strip_suffix("abi"))
+                    {
+                        found.docs = docs.trim_end().to_owned();
+                    }
+                    if path == "std/core/json.mos" && found.kind == Kind::Func {
+                        let name = format!("json.{}", found.name);
+                        found.head = found.head.replacen(&found.name, &name, 1);
+                        found.name = name;
+                    }
                 }
                 library.add(found, package.as_ref().map(|(_, name)| name.as_str()));
             }
@@ -196,7 +206,13 @@ impl<'a> Library<'a> {
             // `Menu` and `menu` can be two things.
             let exact = self.pages.iter().any(|page| page.name == name);
             let pages = self.pages.iter().enumerate();
-            let pages = pages.filter(|(_, page)| if exact { page.name == name } else { is_page(page) });
+            let pages = pages.filter(|(_, page)| {
+                if exact {
+                    page.name == name
+                } else {
+                    is_page(page)
+                }
+            });
             return pages.map(|(i, _)| Topic::Page(i)).collect();
         }
         let mut found = Vec::new();
@@ -204,7 +220,8 @@ impl<'a> Library<'a> {
             for (d, declaration) in page.declarations.iter().enumerate() {
                 for (i, part) in declaration.parts.iter().enumerate() {
                     let full = part_name(page, part);
-                    let is_whole = same(&full, name) || same(&format!("{}.{}", page.name, part.name), name);
+                    let is_whole =
+                        same(&full, name) || same(&format!("{}.{}", page.name, part.name), name);
                     if is_whole || same(&part.name, name) && stands_alone(part.kind) {
                         found.push((
                             is_whole,

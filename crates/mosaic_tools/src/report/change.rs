@@ -95,7 +95,13 @@ impl Change {
                 }
                 left -= 1;
                 let is_new = sign == "+";
-                let paint = |text: &str| if is_new { style.good(text) } else { style.bad(text) };
+                let paint = |text: &str| {
+                    if is_new {
+                        style.good(text)
+                    } else {
+                        style.bad(text)
+                    }
+                };
                 let part = changed.as_ref().map(|parts| {
                     let (old, new) = parts[i].clone();
                     if is_new { new } else { old }

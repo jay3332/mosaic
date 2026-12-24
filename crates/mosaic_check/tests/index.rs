@@ -2,10 +2,8 @@
 
 mod common;
 
-use common::{check_all, project};
-use mosaic_base::FileId;
-use mosaic_check::{Checked, DefinitionId, DefinitionKind, Project};
-use mosaic_ir::print;
+use common::asked::Asked;
+use mosaic_check::{DefinitionId, DefinitionKind};
 
 const MAIN: &str = "\
 import model.{Track, longest}
@@ -42,71 +40,15 @@ export extend Track { static func new(title: string) -> Track = Track(title, sec
 export func longest(tracks: List<Track>) -> Track? = tracks.max_by(t => t.seconds)
 ";
 
-struct Asked {
-    project: Project,
-    checked: Checked,
-}
-
-impl Asked {
-    fn new() -> Self {
-        let project = project(&format!(
-            "// file: main.mos\n{MAIN}// file: model.mos\n{MODEL}"
-        ));
-        let checked = check_all(&project);
-        assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
-        Self { project, checked }
-    }
-
-    fn file(&self, name: &str) -> FileId {
-        self.project
-            .find(&format!("example/{name}"))
-            .expect("the file")
-    }
-
-    /// The place of `word` in `around`, which is in the file once.
-    fn at(&self, name: &str, around: &str, word: &str) -> (FileId, u32) {
-        let file = self.file(name);
-        let text = &self.project.sources().file(file).text;
-        assert_eq!(text.matches(around).count(), 1, "{around}");
-        let start = text.find(around).unwrap() + around.find(word).expect("the word");
-        (file, start as u32)
-    }
-
-    fn definition(&self, name: &str, around: &str, word: &str) -> DefinitionId {
-        let (file, offset) = self.at(name, around, word);
-        let found = self.checked.index.definition_at(file, offset);
-        found.unwrap_or_else(|| panic!("nothing is defined at `{word}` in `{around}`"))
-    }
-
-    /// Kind, signature and the line of the declaration.
-    fn declared(&self, name: &str, around: &str, word: &str) -> (DefinitionKind, String, String) {
-        let id = self.definition(name, around, word);
-        let index = &self.checked.index;
-        let d = &index.definitions[id];
-        let file = self.project.sources().file(d.span.file);
-        let line = file.line_col(d.span.start).line;
-        let path = file.path.rsplit('/').next().unwrap();
-        (
-            d.kind,
-            index.signature(&self.checked.program, id),
-            format!("{path}:{line}"),
-        )
-    }
-
-    fn ty(&self, around: &str, word: &str) -> String {
-        let (file, offset) = self.at("main.mos", around, word);
-        let (_, ty) = self
-            .checked
-            .index
-            .type_at(file, offset)
-            .expect("an expression");
-        print::ty(&self.checked.program, ty)
-    }
+fn asked() -> Asked {
+    Asked::of(&format!(
+        "// file: main.mos\n{MAIN}// file: model.mos\n{MODEL}"
+    ))
 }
 
 #[test]
 fn definitions() {
-    let asked = Asked::new();
+    let asked = asked();
     let is = |around: &str, word: &str, kind: DefinitionKind, signature: &str, place: &str| {
         let found = asked.declared("main.mos", around, word);
         assert_eq!(
@@ -193,7 +135,7 @@ fn definitions() {
 
 #[test]
 fn references() {
-    let asked = Asked::new();
+    let asked = asked();
     let texts = |id: DefinitionId| -> Vec<String> {
         let places = asked.checked.index.references_to(id).map(|span| {
             let file = asked.project.sources().file(span.file);
@@ -219,7 +161,7 @@ fn references() {
 
 #[test]
 fn types() {
-    let asked = Asked::new();
+    let asked = asked();
     assert_eq!(asked.ty("return text.repeated", "text"), "string");
     assert_eq!(asked.ty("Track? = best", "best"), "Track?");
     assert_eq!(asked.ty("q.size", "size"), "int");
@@ -239,7 +181,7 @@ fn types() {
 
 #[test]
 fn docs() {
-    let asked = Asked::new();
+    let asked = asked();
     let docs = |around: &str, word: &str| {
         let id = asked.definition("main.mos", around, word);
         asked.checked.index.definitions[id]
@@ -261,7 +203,7 @@ fn docs() {
 
 #[test]
 fn everything_is_in_order() {
-    let asked = Asked::new();
+    let asked = asked();
     let index = &asked.checked.index;
     let key = |s: &mosaic_base::Span| (s.file, s.start, std::cmp::Reverse(s.end));
     assert!(index.references.is_sorted_by_key(|(s, _)| key(s)));

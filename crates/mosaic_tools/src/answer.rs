@@ -46,7 +46,7 @@ impl Exit {
 /// Why there is no answer.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Failure {
-    /// [`Exit::Usage`] or [`Exit::Failure`].
+    /// Usually [`Exit::Usage`] or [`Exit::Failure`].
     pub exit: Exit,
     /// One sentence that says what is wrong, starting lower-case, without a final period.
     pub message: String,

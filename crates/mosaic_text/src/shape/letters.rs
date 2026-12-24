@@ -224,9 +224,7 @@ impl Letters {
                     break;
                 };
                 second = next & self.plain;
-                let is_apart =
-                    |(c, apart): (usize, &u128)| !has(set, c) || apart & second == second;
-                if self.apart.iter().enumerate().all(is_apart) {
+                if each(set).all(|c| self.apart[c] & second == second) {
                     return;
                 }
                 value *= self::value(second);
@@ -241,10 +239,8 @@ impl Letters {
             return;
         }
         self.paired |= first;
-        for (c, apart) in self.apart.iter_mut().enumerate() {
-            if has(first, c) {
-                *apart |= second;
-            }
+        for c in each(first) {
+            self.apart[c] |= second;
         }
     }
 }
@@ -254,8 +250,13 @@ fn value(set: u128) -> u32 {
     (set & COMMON).count_ones() * 8 + set.count_ones()
 }
 
-fn has(set: u128, c: usize) -> bool {
-    set >> c & 1 != 0
+/// The numbers of the characters in a set.
+fn each(mut set: u128) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let first = set.trailing_zeros() as usize;
+        set &= set.wrapping_sub(1);
+        (first < 128).then_some(first)
+    })
 }
 
 /// A table, unless the font has none of this kind.
@@ -296,6 +297,8 @@ impl Glyphs {
             _ => return None,
         };
         let mut out = Vec::new();
+        // Tables are in order, so the place is near the last one.
+        let mut from = 0;
         for n in 0..count {
             let (first, last, value) = if format == 2 {
                 let at = 4 + n * 6;
@@ -306,7 +309,12 @@ impl Glyphs {
                 let glyph = table.get(4 + n * 2)?;
                 (glyph, glyph, n)
             };
-            let from = self.place(first).unwrap_or_else(|n| n);
+            while from > 0 && self.0[from - 1].0 >= first {
+                from -= 1;
+            }
+            while from < self.0.len() && self.0[from].0 < first {
+                from += 1;
+            }
             for (at, (glyph, _)) in self.0.iter().enumerate().skip(from) {
                 if *glyph > last {
                     break;

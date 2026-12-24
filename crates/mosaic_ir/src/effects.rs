@@ -10,6 +10,7 @@
 //! - Making a closure counts as calling it, because whoever receives it may. In turn, calling a function value adds nothing, except when the
 //!   function comes out of a cell and returns nothing: such a function can only be there for its effects. A function value with a
 //!   result is taken to be pure where only pure code is allowed; the checker makes sure of that where the value is made.
+//! - Only for [`Summary::acts`], making a function that returns nothing or is async doesn't count, and calling one always does.
 //! - Handlers in views, and the views of a [`ExprKind::ViewBlock`], run on their own and count for nothing.
 //! - A call of a service function reads the service's cells that its implementations read ([`Summary::service_reads`]), has effects when any
 //!   implementation has, and needs the service, but not what the implementations need. A trait function stands for all its
@@ -42,6 +43,9 @@ pub struct Summary {
     pub impure: bool,
     /// Writes to the console, which is allowed anywhere but must happen.
     pub prints: bool,
+    /// Has an effect other than printing while it runs. Unlike [`Self::impure`] and [`Self::writes`], this leaves out what functions
+    /// do that it only makes: `() => close()` as a value does nothing before someone calls it. Where only pure code can be, this is false.
+    pub acts: bool,
 }
 
 impl Summary {
@@ -57,12 +61,14 @@ impl Summary {
         self.service_reads.extend(&other.service_reads);
         self.impure |= other.impure;
         self.prints |= other.prints;
+        self.acts |= other.acts;
     }
 
     /// Adds what calling into another instance does as seen from here.
     fn add_foreign(&mut self, other: &Self) {
         self.impure |= other.impure || !other.writes.is_empty();
         self.prints |= other.prints;
+        self.acts |= other.acts;
     }
 }
 
@@ -78,6 +84,11 @@ impl Effects {
     /// What calling a function does.
     pub fn func(&self, id: FuncId) -> &Summary {
         &self.nodes[id.0 as usize]
+    }
+
+    /// What evaluating a `computed` or `let` cell does. Nothing for other cells.
+    pub(crate) fn cell(&self, comp: CompId, cell: CellId) -> &Summary {
+        &self.nodes[self.cells[comp] + cell.0 as usize]
     }
 
     /// What evaluating a code of `comp` does. Its dependencies are [`Summary::reads`].
@@ -100,6 +111,11 @@ impl Effects {
     fn follow(&self, program: &Program, summary: &mut Summary, edge: Edge) {
         match edge {
             Edge::Same(node) => summary.add(&self.nodes[node]),
+            Edge::Makes(node) => {
+                let acts = summary.acts;
+                summary.add(&self.nodes[node]);
+                summary.acts = acts;
+            }
             Edge::Foreign(node) => summary.add_foreign(&self.nodes[node]),
             Edge::Service(node) => {
                 let called = &self.nodes[node];
@@ -221,11 +237,13 @@ pub fn analyze(program: &Program) -> Effects {
             FuncBody::Extern(..) => {
                 scan.direct.needs.extend(&func.needs);
                 scan.direct.impure = !func.is_pure;
+                scan.direct.acts = !func.is_pure;
             }
             FuncBody::Intrinsic(name) => {
                 scan.direct.needs.extend(&func.needs);
                 scan.direct.prints = *name == "print";
                 scan.direct.impure = !scan.direct.prints && !intrinsics::info(name.as_str()).pure;
+                scan.direct.acts = scan.direct.impure;
             }
             FuncBody::None => scan.direct.needs.extend(&func.needs),
         }
@@ -249,6 +267,7 @@ pub fn analyze(program: &Program) -> Effects {
     for service in &program.services {
         for method in &service.methods {
             nodes[method.0 as usize].impure = true;
+            nodes[method.0 as usize].acts = true;
         }
     }
     for (comp, decl) in program.comps.iter_enumerated() {
@@ -258,6 +277,7 @@ pub fn analyze(program: &Program) -> Effects {
         let interface = &program.services[implements.service].methods;
         for (method, func) in interface.iter().zip(&implements.methods) {
             nodes[method.0 as usize].impure = false;
+            nodes[method.0 as usize].acts = false;
             edges[method.0 as usize].push(Edge::Implementation(comp, func.0 as usize));
         }
     }
@@ -271,7 +291,7 @@ pub fn analyze(program: &Program) -> Effects {
     }
 
     let mut effects = Effects { nodes, cells };
-    for group in components(&edges) {
+    for group in components(&edges, |edge| edge.target()) {
         // Within a cycle, effects flow around until nothing changes.
         loop {
             let mut changed = false;
@@ -314,6 +334,8 @@ fn connect_service_cells(program: &Program, comp: Option<CompId>, summary: &mut 
 enum Edge {
     /// Runs in the same instance.
     Same(usize),
+    /// Makes a function that may have effects, for someone to call.
+    Makes(usize),
     /// Runs in another instance.
     Foreign(usize),
     /// Calls an interface function of a service.
@@ -325,7 +347,7 @@ enum Edge {
 impl Edge {
     const fn target(self) -> usize {
         match self {
-            Self::Same(n) | Self::Foreign(n) | Self::Service(n) | Self::Implementation(_, n) => n,
+            Self::Same(n) | Self::Makes(n) | Self::Foreign(n) | Self::Service(n) | Self::Implementation(_, n) => n,
         }
     }
 }
@@ -375,9 +397,15 @@ impl<'a> Scan<'a> {
         }
     }
 
+    fn act(&mut self) {
+        self.direct.impure = true;
+        self.direct.acts = true;
+    }
+
     fn write(&mut self, place: &Place, also_reads: bool) {
         if let PlaceRoot::Cell(cell) = place.root {
             self.direct.writes.insert(cell.0 as usize);
+            self.direct.acts = true;
             if also_reads || !place.path.is_empty() {
                 self.read(cell);
             }
@@ -386,12 +414,17 @@ impl<'a> Scan<'a> {
 
     /// Calling a value of this type can only be meant for its effects.
     fn acts(&self, ty: TyId) -> bool {
-        match self.program.types.get(ty) {
-            Ty::Func { is_async, ret, .. } => {
-                *is_async || matches!(self.program.types.get(*ret), Ty::Void | Ty::Never)
-            }
-            _ => false,
+        acts(self.program, ty)
+    }
+}
+
+/// Whether this is the type of an action: a function value that can have effects.
+pub(crate) fn acts(program: &Program, ty: TyId) -> bool {
+    match program.types.get(ty) {
+        Ty::Func { is_async, ret, .. } => {
+            *is_async || matches!(program.types.get(*ret), Ty::Void | Ty::Never)
         }
+        _ => false,
     }
 }
 
@@ -415,24 +448,29 @@ impl Visitor for Scan<'_> {
             ExprKind::Cell(id) => self.read(*id),
             // A cell of another instance, which may be different the next time.
             ExprKind::Field(of, _) if is_service(self.program, of.ty) => {
-                self.direct.impure = true;
+                self.act();
             }
             // On a value of a service implementation: another instance, with cells of its own.
             ExprKind::Call(func, _, args)
                 if args.len() > self.program.funcs[*func].params as usize =>
             {
-                self.direct.impure = true;
+                self.act();
             }
             ExprKind::Call(func, _, args) => {
                 self.call(*func);
                 // Not awaiting the call starts a task, and awaiting it waits.
-                self.direct.impure |= self.program.funcs[*func].is_async;
+                if self.program.funcs[*func].is_async {
+                    self.act();
+                }
                 self.direct.impure |= args.iter().any(|a| self.acts(a.ty) && from_cell(a));
             }
             ExprKind::CallMut(func, _, place, args) => {
                 self.call(*func);
                 self.write(place, true);
                 self.direct.impure |= args.iter().any(|a| self.acts(a.ty) && from_cell(a));
+            }
+            ExprKind::Closure(func, _) if self.acts(e.ty) => {
+                self.edges.push(Edge::Makes(func.0 as usize));
             }
             ExprKind::Closure(func, _) => self.call(*func),
             ExprKind::CallValue(callee, _) => {
@@ -441,6 +479,7 @@ impl Visitor for Scan<'_> {
                     Ty::Func { is_async: true, .. }
                 );
                 self.direct.impure |= is_async || (self.acts(callee.ty) && from_cell(callee));
+                self.direct.acts |= self.acts(callee.ty);
             }
             ExprKind::CallTrait { of, method, .. } => {
                 if let Some(func) = self.program.traits[*of].methods.get(*method as usize) {
@@ -452,7 +491,9 @@ impl Visitor for Scan<'_> {
                 let methods = &self.program.services[*service].methods;
                 if let Some(func) = methods.get(*method as usize) {
                     self.edges.push(Edge::Service(func.0 as usize));
-                    self.direct.impure |= self.program.funcs[*func].is_async;
+                    if self.program.funcs[*func].is_async {
+                        self.act();
+                    }
                 }
             }
             ExprKind::ServiceCell(service, index) => {
@@ -462,9 +503,10 @@ impl Visitor for Scan<'_> {
             ExprKind::CheckRefined(id, _) => self.call(self.program.refined[*id].condition),
             ExprKind::Reload(cell) => {
                 self.direct.writes.insert(cell.0 as usize);
+                self.direct.acts = true;
             }
             ExprKind::Emit(..) | ExprKind::Await(_) | ExprKind::Spawn(_) | ExprKind::Render(_) => {
-                self.direct.impure = true
+                self.act()
             }
             _ => {}
         }
@@ -476,7 +518,7 @@ impl Visitor for Scan<'_> {
             StmtKind::Assign(place, _) => self.write(place, false),
             StmtKind::AssignOp(_, place, _) => self.write(place, true),
             // A failed check is reported and the test goes on.
-            StmtKind::Expect(_) => self.direct.impure = true,
+            StmtKind::Expect(_) => self.act(),
             _ => {}
         }
         read::walk_stmt(self, s);
@@ -484,7 +526,7 @@ impl Visitor for Scan<'_> {
 }
 
 /// Strongly connected components of a graph, each after everything it leads to (Tarjan's algorithm, without recursion).
-fn components(edges: &[Vec<Edge>]) -> Vec<Vec<usize>> {
+pub(crate) fn components<E>(edges: &[Vec<E>], target: impl Fn(&E) -> usize) -> Vec<Vec<usize>> {
     const UNSEEN: usize = usize::MAX;
     let mut number = vec![UNSEEN; edges.len()];
     let mut lowest = vec![0; edges.len()];
@@ -510,7 +552,7 @@ fn components(edges: &[Vec<Edge>]) -> Vec<Vec<usize>> {
             }
             if let Some(edge) = edges[node].get(*next) {
                 *next += 1;
-                let target = edge.target();
+                let target = target(edge);
                 if number[target] == UNSEEN {
                     visiting.push((target, 0));
                 } else if on_stack[target] {

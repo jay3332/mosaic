@@ -10,8 +10,21 @@ export function* settled(promise) {
 
 /** `random.float`, from a source that nobody can predict, because identifiers are made of it. */
 export const randomFloat = () => {
-  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
-  return (high * 2097152 + (low >>> 11)) / 2 ** 53;
+  // Asking for many at once is much faster.
+  if (!random._left) random._left = crypto.getRandomValues(random._of).length;
+  return (random._of[--random._left] * 2097152 + (random._of[--random._left] >>> 11)) / 2 ** 53;
+};
+export const random = { _of: new Uint32Array(256), _left: 0 };
+/** `random.float` of `TestRandom(seed: …)`: SplitMix64, whose numbers are the same everywhere. */
+export const randomFrom = seed => {
+  const wrap = x => BigInt.asUintN(64, x);
+  let state = BigInt(seed);
+  return () => {
+    let x = state = wrap(state + 0x9e3779b97f4a7c15n);
+    x = wrap((x ^ x >> 30n) * 0xbf58476d1ce4e5b9n);
+    x = wrap((x ^ x >> 27n) * 0x94d049bb133111ebn);
+    return Number((x ^ x >> 31n) >> 11n) / 2 ** 53;
+  };
 };
 
 /** `http.send`, with cases of the std's `HttpError`: 0 offline, 1 timeout, 2 status, 3 failed */
@@ -35,20 +48,21 @@ export function* send(request) {
   return answer.ok ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
 }
 
-// `storage`. What is written goes to the browser a moment later, once for many changes in a row, and at the latest when the page is left. A browser may forbid it,
-// or be full: then values last as long as the page.
+// `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
+// tell. Where the browser forbids it, values last as long as the page.
 export const kept = new Map;
-export const keeping = { _timer: 0, _listens: false };
+export const keeping = { _timer: 0 };
 export const getKept = key => {
-  if (kept.has(key)) return kept.get(key);
+  if (keeping._timer) keepNow();
   try {
     return localStorage.getItem(key) ?? undefined;
-  } catch {}
+  } catch {
+    return kept.get(key);
+  }
 };
 export const setKept = (key, value) => {
   kept.set(key, value);
-  keeping._timer ||= setTimeout(keepNow);
-  if (!keeping._listens) keeping._listens = true, addEventListener('pagehide', keepNow);
+  if (!keeping._timer) keeping._timer = setTimeout(keepNow), addEventListener('pagehide', keepNow);
 };
 export const removeKept = key => setKept(key);
 export const keepNow = () => {
@@ -57,8 +71,11 @@ export const keepNow = () => {
   kept.forEach((value, key) => {
     try {
       value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value);
-      kept.delete(key);
-    } catch {}
+    } catch (e) {
+      if (e.name !== 'QuotaExceededError') return;
+      console.warn(`storage.set: the value for "${key}" doesn't fit and is ignored`);   //?DEV
+    }
+    kept.delete(key);
   });
 };
 

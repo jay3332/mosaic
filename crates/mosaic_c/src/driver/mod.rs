@@ -1,0 +1,222 @@
+//! Makes a program out of C files: finds a compiler, compiles what isn't in the cache, many files at the same time, and links.
+
+mod cache;
+mod compiler;
+mod core;
+mod error;
+mod flags;
+mod hash;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+pub use compiler::{Compiler, Kind};
+pub use error::Error;
+
+use crate::context::Options;
+use crate::file::File;
+use crate::{Library, Output};
+use cache::Cache;
+use hash::Hash;
+
+/// What to build.
+#[derive(Clone, Debug)]
+pub struct Build<'a> {
+    /// The same that the C files were made with.
+    pub options: &'a Options,
+    /// The C files.
+    pub output: &'a Output,
+    /// Other C files, such as one with `main`.
+    pub extra: &'a [File],
+    /// Libraries and objects that are linked, and arguments for the linker such as `-lm`.
+    pub link: &'a [String],
+    /// Where compiled files are kept, for all programs of a person.
+    pub cache: &'a Path,
+    /// The program that is made.
+    pub program: &'a Path,
+}
+
+/// What was done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Built {
+    /// How many files the compiler looked at. The others were in the cache.
+    pub compiled: usize,
+    /// How many files there are.
+    pub files: usize,
+    /// Whether the program was linked, and not in the cache.
+    pub linked: bool,
+}
+
+/// One file to compile.
+struct Unit<'a> {
+    name: &'a str,
+    text: Text<'a>,
+    flags: &'a [String],
+    library: Option<&'a Library>,
+}
+
+enum Text<'a> {
+    /// Written into the cache first.
+    Made(&'a str),
+    /// A part of the core, which is there already.
+    There(PathBuf),
+}
+
+impl Build<'_> {
+    /// Builds with the best compiler for the target.
+    pub fn run(&self) -> Result<Built, Error> {
+        self.run_with(&Compiler::find(self.options.target)?)
+    }
+
+    /// Builds with this compiler.
+    pub fn run_with(&self, compiler: &Compiler) -> Result<Built, Error> {
+        let cache = Cache::open(self.cache)?;
+        let core = core::unpack(&cache)?;
+        let flags = compiler.flags(self.options, &core);
+        let mut core_flags = flags.clone();
+        core_flags.extend(compiler.core_flags(self.options));
+        let mut units: Vec<Unit> = Vec::new();
+        for file in self.output.files.iter().chain(self.extra) {
+            units.push(Unit { name: &file.name, text: Text::Made(&file.text), flags: &flags, library: None });
+        }
+        for library in &self.output.libraries {
+            units.push(Unit { name: &library.file.name, text: Text::Made(&library.file.text), flags: &flags, library: Some(library) });
+        }
+        for name in core::sources() {
+            units.push(Unit { name, text: Text::There(core.join("src").join(name)), flags: &core_flags, library: None });
+        }
+        let base = Hash::new().and(compiler.identity()).and(core.as_os_str().as_encoded_bytes());
+        let compiled = AtomicUsize::new(0);
+        let objects = in_parallel(&units, |unit| self.compile(compiler, &cache, base, unit, &compiled))?;
+        let linked = self.link(compiler, &cache, &objects)?;
+        cache.clean();
+        Ok(Built { compiled: compiled.into_inner(), files: units.len(), linked })
+    }
+
+    /// Compiles one file, or finds it in the cache.
+    fn compile(&self, compiler: &Compiler, cache: &Cache, base: Hash, unit: &Unit, compiled: &AtomicUsize) -> Result<PathBuf, Error> {
+        let text = match &unit.text {
+            Text::Made(text) => text.as_bytes(),
+            Text::There(path) => path.as_os_str().as_encoded_bytes(),
+        };
+        let key = base.all(unit.flags.iter().map(String::as_bytes)).and(unit.name.as_bytes()).and(text);
+        let object = cache.path(key, compiler.object_suffix());
+        let needed = cache.path(key, "d");
+        if object.exists() && (unit.library.is_none() || cache::is_current(&object, &needed)) {
+            cache::touch(&object);
+            return Ok(object);
+        }
+        compiled.fetch_add(1, Ordering::Relaxed);
+        let made = cache.temporary(compiler.object_suffix());
+        let mut command = compiler.command();
+        command.args(unit.flags);
+        let mut source = None;
+        match &unit.text {
+            Text::Made(text) => {
+                // The name is a part of messages, so each file has a folder of its own.
+                let folder = cache.path(key, "c");
+                std::fs::create_dir_all(&folder).map_err(|e| Error::file(&folder, &e))?;
+                let path = folder.join(unit.name);
+                std::fs::write(&path, text).map_err(|e| Error::file(&path, &e))?;
+                command.current_dir(&folder).arg(unit.name);
+                source = Some(folder);
+            }
+            Text::There(path) => {
+                command.arg(path);
+            }
+        }
+        if unit.library.is_some() {
+            command.args(compiler.dependencies(&needed));
+        }
+        command.args(compiler.compile_to(&made));
+        let result = output(&mut command);
+        if let Some(folder) = source {
+            _ = std::fs::remove_dir_all(folder);
+        }
+        let done = result?;
+        if !done.is_fine {
+            _ = std::fs::remove_file(&made);
+            return Err(match unit.library {
+                Some(library) => Error::Library { source: library.source.clone(), span: library.span, message: done.text },
+                None => Error::Compile { file: unit.name.to_owned(), message: done.text },
+            });
+        }
+        cache::take(&made, &object)?;
+        Ok(object)
+    }
+
+    /// Links the program, unless it was linked before.
+    fn link(&self, compiler: &Compiler, cache: &Cache, objects: &[PathBuf]) -> Result<bool, Error> {
+        let mut args = compiler.link_flags(self.options);
+        for library in &self.output.libraries {
+            args.extend(library.options.iter().filter(|(name, _)| name == "link").map(|(_, name)| compiler.link_library(name)));
+        }
+        args.extend(self.link.iter().cloned());
+        let mut key = Hash::new().and(compiler.identity()).all(args.iter().map(String::as_bytes));
+        key = key.all(objects.iter().map(|o| o.as_os_str().as_encoded_bytes()));
+        for file in self.link.iter().map(Path::new).filter(|p| p.is_file()) {
+            key = key.and(cache::stamp(file).as_bytes());
+        }
+        let kept = cache.path(key, "program");
+        let is_there = kept.exists();
+        if !is_there {
+            let made = cache.temporary("program");
+            let mut command = compiler.command();
+            command.args(objects).args(&args).args(compiler.link_to(&made));
+            let done = output(&mut command)?;
+            if !done.is_fine {
+                _ = std::fs::remove_file(&made);
+                return Err(Error::Link { message: done.text });
+            }
+            cache::take(&made, &kept)?;
+        }
+        cache::touch(&kept);
+        if let Some(folder) = self.program.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| Error::file(folder, &e))?;
+        }
+        // A program that is running can't be written to, but it can be replaced.
+        _ = std::fs::remove_file(self.program);
+        std::fs::copy(&kept, self.program).map_err(|e| Error::file(self.program, &e))?;
+        Ok(!is_there)
+    }
+}
+
+/// What a command said.
+struct Done {
+    is_fine: bool,
+    text: String,
+}
+
+fn output(command: &mut Command) -> Result<Done, Error> {
+    let done = command.output().map_err(|e| Error::file(Path::new(command.get_program()), &e))?;
+    let mut text = String::from_utf8_lossy(&done.stderr).into_owned();
+    text.push_str(&String::from_utf8_lossy(&done.stdout));
+    Ok(Done { is_fine: done.status.success(), text: text.trim().to_owned() })
+}
+
+/// Does `work` for each item on all processors. The results have the order of the items; of several errors, the first one counts.
+fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> Result<R, Error> + Sync) -> Result<Vec<R>, Error> {
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(items.len());
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<(usize, Result<R, Error>)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(at) else { return };
+                    let result = work(item);
+                    if result.is_err() {
+                        next.store(items.len(), Ordering::Relaxed);
+                    }
+                    results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((at, result));
+                }
+            });
+        }
+    });
+    let mut results = results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    results.sort_by_key(|(at, _)| *at);
+    results.into_iter().map(|(_, result)| result).collect()
+}

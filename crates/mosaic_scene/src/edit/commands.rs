@@ -71,9 +71,8 @@ pub(super) fn key(scene: &mut Scene, ix: u32, key: &Key, host: &mut dyn Host) ->
             }
             return submits;
         }
-        Command::Copy => {
-            copy(scene, ix);
-        }
+        // With nothing to copy, the program can use the key. In a terminal, Ctrl+C ends it.
+        Command::Copy => return copy(scene, ix),
         Command::Cut => {
             if copy(scene, ix)
                 && let Some(input) = field(scene, ix)

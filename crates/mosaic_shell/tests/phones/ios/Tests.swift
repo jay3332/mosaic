@@ -292,8 +292,14 @@ final class Tests: XCTestCase {
     private func reach(_ element: XCUIElement) -> Bool {
         for _ in 0..<20 {
             if element.waitForExistence(timeout: 3) { return true }
-            let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
-            app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+            // A dialog that is loading replaces its parts, and it is a failure to ask one that is gone. Then the next round finds the new one.
+            let options = XCTExpectedFailure.Options()
+            options.isStrict = false
+            XCTExpectFailure("the dialog is still loading", options: options) {
+                let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
+                let all = app.descendants(matching: .any).matching(folder).allElementsBoundByIndex
+                if let last = all.last(where: { $0.isHittable }) { last.tap() }
+            }
         }
         return false
     }

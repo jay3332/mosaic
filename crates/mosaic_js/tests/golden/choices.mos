@@ -1,0 +1,39 @@
+//! Enums, patterns, optionals and results.
+
+enum Light { case red, yellow, green }
+
+enum Shape {
+  case dot
+  case circle(radius: float)
+  case box(width: float, height: float)
+}
+
+func main_next(light: Light) -> Light {
+  match light {
+    case red => .green
+    case green => .yellow
+    case yellow => .red
+  }
+}
+
+func main_area(shape: Shape) -> float {
+  match shape {
+    case dot => 0.0
+    case circle(r) => 3.14159 * r * r
+    case box(w, h) if w == h => w * w
+    case box(w, h) => w * h
+  }
+}
+
+func main_port(text: string) -> Result<int, string> {
+  let last = text.split(":").last.ok_or("empty")?
+  let port = int.parse(last).ok_or("`$last` isn't a number")?
+  if port < 0 || port > 65535 { return .error("$port is no port") }
+  return .ok(port)
+}
+
+func main_name(first: string?, last: string?) -> string {
+  let a = first ?? return "nobody"
+  if let b = last { return "$a $b" }
+  return a
+}

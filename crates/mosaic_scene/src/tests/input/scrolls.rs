@@ -258,6 +258,25 @@ fn pulled_beyond_the_end() {
     assert_eq!(pull(&stage, "a"), 0.0);
 }
 
+/// Nothing would let go of it in the new place.
+#[test]
+fn taken_out_while_it_is_pulled() {
+    let mut stage = Stage::new(scroll(Axis::Vertical, tall()));
+    swipe(&mut stage, 60.0, 40.0, 2);
+    stage.finger(1, Move, 50.0, 90.0);
+    assert!(pull(&stage, "a") < 0.0);
+    let node = stage.node("a");
+    let parent = stage.scene.parent(node).expect("it is in the window");
+    let loose = column().build(&mut stage.scene);
+    stage.scene.insert(loose, node, None);
+    stage.check();
+    stage.scene.insert(parent, node, None);
+    stage.check();
+    assert_eq!(pull(&stage, "a"), 0.0);
+    stage.finger(1, Up, 50.0, 90.0);
+    stage.check();
+}
+
 #[test]
 fn fingers_take_turns() {
     let mut stage = Stage::new(scroll(Axis::Vertical, tall()));

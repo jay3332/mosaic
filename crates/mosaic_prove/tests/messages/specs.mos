@@ -1,0 +1,83 @@
+// Statements of specs.
+
+component Header {
+  property title: string
+  Row(pad: 16px, gap: 12px) {
+    Box(size: 40px)
+    Text(title)
+    Button { "Share" }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)
+    assert self.height == 72px
+  }
+}
+
+component Badge {
+  property count: int
+  Row(width: 40px, height: 20px) {
+    Text("$count", overflow: .clip)
+  }
+  spec {
+    assert forall t in self.texts { t.width >= t.natural_width }
+  }
+}
+
+component Overlap {
+  property wide: bool
+  Box(height: 100px) {
+    Box(width: if wide { 200px } else { 80px }, height: 20px, align_self: .start)
+    Box(width: 80px, height: 20px, align_self: .end)
+  }
+  spec {
+    given self.width in 200px..400px
+    assert !self.children[0].overlaps(self.children[1])
+  }
+}
+
+component Unnamed {
+  property hint: string = ""
+  Column(gap: 8px) {
+    TextInput(value: "", label: hint, height: 40px)
+    Box(size: 40px, on click => {})
+  }
+  spec {
+    assert accessible(self)
+  }
+}
+
+component List {
+  property names: List<string>
+  Column(gap: 4px) {
+    for name in names { Text(name, height: 20px) }
+  }
+  spec {
+    given names.count <= 20
+    assert self.height <= 300px
+    assert forall v in self.children { v.bottom <= 200px }
+  }
+}
+
+component Never {
+  Box(height: 8px)
+  spec {
+    given self.width >= 800px
+    given self.height >= 0px
+    given self.width <= 400px
+    assert self.height == 8px
+  }
+}
+
+component Area {
+  property a: int
+  property b: int
+  property c: int
+  Box(height: 8px)
+  spec {
+    given a in 1..1000
+    given b in 1..1000
+    given c in 1..1000
+    assert a * b * c != 1001 * 999 * 997
+  }
+}

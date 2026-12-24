@@ -1,6 +1,8 @@
-//! Comparing the parts of Mosaic with each other, and with what this crate knows about its programs.
+//! Comparing the parts of Mosaic with each other, and with what this crate knows about its
+//! programs.
 //!
-//! A part that runs programs is a [`Backend`]: one function, that gets a [`Job`] and gives an [`Outcome`].
+//! A part that runs programs is a [`Backend`]: one function, that gets a [`Job`] and gives an
+//! [`Outcome`].
 
 #[cfg(feature = "check")]
 pub mod check;
@@ -10,7 +12,9 @@ pub mod corpus;
 pub mod interp;
 #[cfg(feature = "check")]
 pub mod mistakes;
+pub mod outside;
 pub mod parts;
+pub mod report;
 #[cfg(feature = "syntax")]
 pub mod syntax;
 
@@ -23,12 +27,14 @@ use crate::ui::Action;
 /// A program to run, and what to do with it.
 #[derive(Clone, Debug)]
 pub struct Job {
-    /// The text of the only file. Its last item is a `test` that does what `script` says and prints with `print`.
+    /// The text of the only file. Its last item is a `test` that does what `script` says and prints
+    /// with `print`.
     pub source: String,
     /// The name of the component that the test shows. It has no properties.
     pub app: String,
-    /// The function without parameters that does everything, if the program has no interface. Calling it does what the test does, so
-    /// a backend that doesn't show components yet can run these programs too.
+    /// The function without parameters that does everything, if the program has no interface.
+    /// Calling it does what the test does, so a backend that doesn't show components yet can run
+    /// these programs too.
     pub main: Option<String>,
     /// The same steps as data, for backends that can't run tests.
     pub script: Vec<Action>,
@@ -40,12 +46,22 @@ impl Job {
         let name = |id| case.program.name(id).to_string();
         let app = name(case.program.parts[case.app].name);
         let main = case.main.map(|func| name(case.program.funcs[func].name));
-        Self { source: case.source(), app, main, script: case.script.clone() }
+        Self {
+            source: case.source(),
+            app,
+            main,
+            script: case.script.clone(),
+        }
     }
 
     /// The job of running a program that somebody wrote: its only test, or its function `main`.
     pub fn of_file(source: String) -> Self {
-        Self { source, app: "App".to_string(), main: Some("main".to_string()), script: Vec::new() }
+        Self {
+            source,
+            app: "App".to_string(),
+            main: Some("main".to_string()),
+            script: Vec::new(),
+        }
     }
 }
 
@@ -78,8 +94,8 @@ impl fmt::Display for Ending {
 pub struct Outcome {
     /// Every text that was given to `print`, in order. One text can have line breaks.
     pub lines: Vec<String>,
-    /// What was on the screen after the start and after every step, as text, if the backend can give that. All backends that do
-    /// give the same: [`tree`] describes it.
+    /// What was on the screen after the start and after every step, as text, if the backend can
+    /// give that. All backends that do give the same: [`tree`] describes it.
     pub trees: Vec<String>,
     /// How it ended.
     pub end: Ending,
@@ -90,11 +106,13 @@ pub trait Backend {
     /// A short name, such as `interp` or `js`.
     fn name(&self) -> &str;
 
-    /// Runs the test of a program. Calls don't have to be independent of each other: a backend may keep what it needs again.
+    /// Runs the test of a program. Calls don't have to be independent of each other: a backend may
+    /// keep what it needs again.
     fn run(&mut self, job: &Job) -> Outcome;
 }
 
-/// The text of a tree, from its items: the depth, what a screen reader says, and the place on the screen, rounded to whole pixels.
+/// The text of a tree, from its items: the depth, what a screen reader says, and the place on the
+/// screen, rounded to whole pixels.
 pub fn tree(items: impl IntoIterator<Item = (u32, String, [f64; 4])>) -> String {
     let mut out = String::new();
     for (depth, spoken, place) in items {
@@ -118,7 +136,10 @@ pub struct Finding {
 
 impl Finding {
     pub(crate) fn new(kind: impl Into<String>, detail: impl Into<String>) -> Self {
-        Self { kind: kind.into(), detail: detail.into() }
+        Self {
+            kind: kind.into(),
+            detail: detail.into(),
+        }
     }
 }
 
@@ -130,7 +151,11 @@ pub fn expected(case: &Case) -> Option<Outcome> {
         End::Stop(code) => Ending::Stop(code.to_string()),
         End::Unknown => return None,
     };
-    Some(Outcome { lines, trees: Vec::new(), end })
+    Some(Outcome {
+        lines,
+        trees: Vec::new(),
+        end,
+    })
 }
 
 /// What is found if a backend fails.
@@ -138,11 +163,15 @@ fn broken(name: &str, why: &str) -> Finding {
     // The parts of the program that the reason mentions change when the program is made smaller.
     let first = why.lines().next().unwrap_or_default();
     let words = first.split('`').step_by(2).collect::<Vec<_>>().join("`…`");
-    let words: String = words.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+    let words: String = words
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect();
     Finding::new(format!("{name}: broken: {words}"), why)
 }
 
-/// Compares what two parts say about the same program. `a` is the one that is right if they aren't the same.
+/// Compares what two parts say about the same program. `a` is the one that is right if they aren't
+/// the same.
 pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
     if let Ending::Broken(why) = &b.end {
         return Err(broken(name, why));
@@ -150,8 +179,17 @@ pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
     if a.end == Ending::TooLong || b.end == Ending::TooLong {
         return Ok(());
     }
-    let count = a.lines.iter().zip(&b.lines).take_while(|(a, b)| a == b).count();
-    let line = |o: &Outcome| o.lines.get(count).map_or_else(|| format!("nothing: it {}", o.end), |l| format!("{l:?}"));
+    let count = a
+        .lines
+        .iter()
+        .zip(&b.lines)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let line = |o: &Outcome| {
+        o.lines
+            .get(count)
+            .map_or_else(|| format!("nothing: it {}", o.end), |l| format!("{l:?}"))
+    };
     if count < a.lines.len() || count < b.lines.len() {
         // A backend that stops too early is another mistake than one that prints something else.
         let kind = match (a.lines.get(count), b.lines.get(count), &b.end) {
@@ -159,20 +197,40 @@ pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
             (None, _, _) if a.end != Ending::Fine => format!("{name}: doesn't stop with {}", a.end),
             _ => format!("{name}: prints something else"),
         };
-        return Err(Finding::new(kind, format!("line {}: expected {}\nbut {name} gave {}", count + 1, line(a), line(b))));
+        return Err(Finding::new(
+            kind,
+            format!(
+                "line {}: expected {}\nbut {name} gave {}",
+                count + 1,
+                line(a),
+                line(b)
+            ),
+        ));
     }
     if a.end != b.end {
         let kind = format!("{name}: {} instead of {}", b.end, a.end);
-        return Err(Finding::new(kind, format!("expected that it {}, but in {name} it {}", a.end, b.end)));
+        return Err(Finding::new(
+            kind,
+            format!("expected that it {}, but in {name} it {}", a.end, b.end),
+        ));
     }
     if !a.trees.is_empty() && !b.trees.is_empty() {
         if a.trees.len() != b.trees.len() {
             let detail = format!("{} trees instead of {}", b.trees.len(), a.trees.len());
-            return Err(Finding::new(format!("{name}: other number of trees"), detail));
+            return Err(Finding::new(
+                format!("{name}: other number of trees"),
+                detail,
+            ));
         }
         if let Some(i) = (0..a.trees.len()).find(|i| a.trees[*i] != b.trees[*i]) {
-            let detail = format!("after step {i}, expected\n{}but {name} gave\n{}", a.trees[i], b.trees[i]);
-            return Err(Finding::new(format!("{name}: shows something else"), detail));
+            let detail = format!(
+                "after step {i}, expected\n{}but {name} gave\n{}",
+                a.trees[i], b.trees[i]
+            );
+            return Err(Finding::new(
+                format!("{name}: shows something else"),
+                detail,
+            ));
         }
     }
     Ok(())

@@ -3,14 +3,14 @@
 use mosaic_abi::PropId;
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
-    Attr, BlockId, Code, CompUse, Component, Const, Expr, ExprKind, FuncBody, FuncId, Node,
-    Program, Rule, View,
+    Attr, BlockId, Code, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node, Program, Rule,
+    View,
 };
 
 use crate::hash::Set;
 
 /// Calls `f` for the blocks that a view shows, and with whether that is certain.
-pub(super) fn blocks_of(view: &View, f: &mut dyn FnMut(BlockId, bool)) {
+pub(crate) fn blocks_of(view: &View, f: &mut dyn FnMut(BlockId, bool)) {
     match view {
         View::If { then, or_else, .. } => {
             f(*then, false);
@@ -48,7 +48,7 @@ pub(super) fn attr<'c>(attrs: &'c [Attr], rules: &'c [Rule], prop: PropId) -> Op
 }
 
 /// Views that a value holds or a function gives.
-pub(super) struct Look<'c> {
+pub(crate) struct Look<'c> {
     program: &'c Program,
     pub blocks: Vec<BlockId>,
     pub comps: Vec<CompUse>,
@@ -149,13 +149,5 @@ impl<'c> Parts<'c> {
             View::Slot { value, .. } => self.slots.push(value),
             _ => {}
         }
-    }
-}
-
-/// The value of a text, if it is known.
-pub(super) fn constant_text(code: &Code) -> Option<&'static str> {
-    match &code.expr.kind {
-        ExprKind::Const(Const::Str(text)) => Some(text.as_str()),
-        _ => None,
     }
 }

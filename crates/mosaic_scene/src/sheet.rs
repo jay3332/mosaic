@@ -218,7 +218,9 @@ impl Stack {
                         Source::Slot(slot)
                     }
                 };
-                entries.push(Entry { prop, rule, source });
+                // After others of its group, so that they stay in order of strength.
+                let at = entries.partition_point(|e: &Entry| Group::of(e.prop) as u8 <= group as u8);
+                entries.insert(at, Entry { prop, rule, source });
                 group_bit
             };
             for (prop, value) in &def.base {
@@ -248,8 +250,6 @@ impl Stack {
                 });
             }
         }
-        // Stable, so entries of a group stay in order of strength.
-        entries.sort_by_key(|e| Group::of(e.prop) as u8);
         for (group, start) in stack.starts.iter_mut().enumerate() {
             *start =
                 entries.partition_point(|e| usize::from(Group::of(e.prop) as u8) < group) as u16;
@@ -435,7 +435,7 @@ impl Sheets {
         {
             return alone;
         }
-        let below = &self.stacks[stack as usize];
+        let below = self.stack(stack);
         if let Some((_, next)) = below.next.iter().find(|(s, _)| *s == style.0) {
             return *next;
         }
@@ -448,14 +448,24 @@ impl Sheets {
                 *alone = new;
             }
         } else {
-            self.stacks[stack as usize].next.push((style.0, new));
+            self.stack_mut(stack).next.push((style.0, new));
         }
         new
     }
 
+    #[inline]
+    pub fn stack(&self, number: u32) -> &Stack {
+        &self.stacks[number as usize]
+    }
+
+    #[inline]
+    pub fn stack_mut(&mut self, number: u32) -> &mut Stack {
+        &mut self.stacks[number as usize]
+    }
+
     /// Number of layers of a stack.
     pub fn layers(&self, stack: u32) -> usize {
-        self.stacks[stack as usize].layers.len()
+        self.stack(stack).layers.len()
     }
 
     /// Whether a condition about the width of a component can come out differently.
@@ -542,7 +552,7 @@ mod tests {
         let both = sheets.on_top(one, b);
         assert_eq!(both, sheets.on_top(one, b));
         assert_ne!(both, one);
-        let stack = &sheets.stacks[both as usize];
+        let stack = sheets.stack(both);
         assert_eq!(stack.slots, 3);
         assert_eq!(stack.slot(0, 1), Some(1));
         assert_eq!(stack.slot(1, 0), Some(2));
@@ -559,7 +569,7 @@ mod tests {
         let (a, b) = (sheets.define(style(0)), sheets.define(style(0)));
         let one = sheets.on_top(0, a);
         let both = sheets.on_top(one, b);
-        let stack = &sheets.stacks[both as usize];
+        let stack = sheets.stack(both);
         // Only the rule of the first layer holds: the base of the second is stronger.
         let holding = stack.all_holding(0b01, |_| false);
         let last = stack.applying(Group::Look, &holding).next_back().unwrap();

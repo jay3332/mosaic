@@ -144,6 +144,68 @@ pub fn scenes() -> Vec<Scene> {
                 );
             },
         },
+        // Corners that the inside has no room for.
+        Scene {
+            name: "border_corners",
+            html: r#"
+                <b style="left:5px;top:5px;width:70px;height:50px;background:#fde68a;border:6px solid #b45309;border-radius:50px 0"></b>
+                <b style="left:85px;top:5px;width:70px;height:50px;border:solid #0f766e;border-width:20px 2px 2px;border-radius:25px 25px 0 0"></b>
+                <b style="left:5px;top:65px;width:70px;height:50px;border:solid #4338ca;border-width:1px 1px 1px 16px;border-radius:8px 40px 40px 8px / 8px 25px 25px 8px"></b>
+                <b style="left:85px;top:65px;width:70px;height:50px;border:10px solid #be123c80;border-radius:35px 0 35px 0 / 50px 0 0 0"></b>"#,
+            paint: |p| {
+                let sides = |widths| Border {
+                    widths,
+                    style: LineStyle::Solid,
+                };
+                let shape = RRect::new(rect(5.0, 5.0, 70.0, 50.0), [50.0, 0.0, 50.0, 0.0]);
+                p.fill_rrect(&shape.inset(5.0, 5.0, 5.0, 5.0), &hex(0xfde68aff).into());
+                p.border(&shape, &Border::solid(6.0), &hex(0xb45309ff).into());
+                let shape = RRect::new(rect(85.0, 5.0, 70.0, 50.0), [25.0, 25.0, 0.0, 0.0]);
+                p.border(
+                    &shape,
+                    &sides([20.0, 2.0, 2.0, 2.0]),
+                    &hex(0x0f766eff).into(),
+                );
+                let radii = [at(8.0, 8.0), at(40.0, 25.0), at(40.0, 25.0), at(8.0, 8.0)];
+                let shape = RRect::with_radii(rect(5.0, 65.0, 70.0, 50.0), radii);
+                p.border(
+                    &shape,
+                    &sides([1.0, 1.0, 1.0, 16.0]),
+                    &hex(0x4338caff).into(),
+                );
+                let radii = [at(35.0, 50.0), at(0.0, 0.0), at(35.0, 0.0), at(0.0, 0.0)];
+                let shape = RRect::with_radii(rect(85.0, 65.0, 70.0, 50.0), radii);
+                p.border(&shape, &Border::solid(10.0), &hex(0xbe123c80).into());
+            },
+        },
+        Scene {
+            name: "dashed_corners",
+            html: r#"
+                <b style="left:5px;top:5px;width:45px;height:50px;border:4px dashed #475569;border-radius:20px / 10px"></b>
+                <b style="left:57px;top:5px;width:45px;height:50px;border:6px dashed #475569;border-radius:4px"></b>
+                <b style="left:110px;top:5px;width:45px;height:50px;border:5px dashed #47556980;border-radius:40px 0"></b>
+                <b style="left:5px;top:65px;width:45px;height:50px;border:dashed #475569;border-width:2px 4px 8px 6px;border-radius:12px"></b>
+                <b style="left:57px;top:65px;width:45px;height:50px;border:dashed #47556980;border-width:2px 4px 8px 6px"></b>
+                <b style="left:110px;top:65px;width:45px;height:50px;border:dotted #47556980;border-width:2px 4px 8px 6px"></b>"#,
+            paint: |p| {
+                let (gray, light) = (hex(0x475569ff).into(), hex(0x47556980).into());
+                let boxed = |x, y| rect(x, y, 45.0, 50.0);
+                let shape = RRect::with_radii(boxed(5.0, 5.0), [at(20.0, 10.0); 4]);
+                p.border(&shape, &dashes(4.0, LineStyle::Dashed), &gray);
+                let shape = RRect::uniform(boxed(57.0, 5.0), 4.0);
+                p.border(&shape, &dashes(6.0, LineStyle::Dashed), &gray);
+                let shape = RRect::new(boxed(110.0, 5.0), [40.0, 0.0, 40.0, 0.0]);
+                p.border(&shape, &dashes(5.0, LineStyle::Dashed), &light);
+                let sides = |style| Border {
+                    widths: [2.0, 4.0, 8.0, 6.0],
+                    style,
+                };
+                let shape = RRect::uniform(boxed(5.0, 65.0), 12.0);
+                p.border(&shape, &sides(LineStyle::Dashed), &gray);
+                p.border(&boxed(57.0, 65.0).into(), &sides(LineStyle::Dashed), &light);
+                p.border(&boxed(110.0, 65.0).into(), &sides(LineStyle::Dotted), &light);
+            },
+        },
         Scene {
             name: "dashed",
             html: r#"

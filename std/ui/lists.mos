@@ -143,7 +143,7 @@ component TableLine<T> {
     when hovered && pressable { set background = color.hover  set cursor = .pointer },
     on click => if pressable { press() },
   ) {
-    for column in columns {
+    for column in columns key column.title {
       Box(role: .cell, width: column.width) {
         if let view = column.view {
           view(item)

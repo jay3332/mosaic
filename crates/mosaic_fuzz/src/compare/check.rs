@@ -4,10 +4,10 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 use mosaic_check::{Checked, Project, check};
-use mosaic_ir::{Optimize, Program};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::validate::{Stage, validate};
+use mosaic_ir::{Optimize, Program};
 
 use super::Finding;
 
@@ -24,7 +24,8 @@ pub fn checked(source: &str) -> (Project, Checked) {
 /// A program that the checker accepted.
 #[derive(Clone, Debug)]
 pub struct Accepted {
-    /// The program, together with others that were checked at the same time, without type parameters.
+    /// The program, together with others that were checked at the same time, without type
+    /// parameters.
     pub program: Rc<Program>,
     /// The same after all passes that make it faster.
     pub fast: Rc<Program>,
@@ -32,8 +33,9 @@ pub struct Accepted {
     pub file: FileId,
 }
 
-/// Checks right programs, many at once: they are modules of one package that don't import each other. Most of the time of a check
-/// goes into the standard library, and here it is spent once for all.
+/// Checks right programs, many at once: they are modules of one package that don't import each
+/// other. Most of the time of a check goes into the standard library, and here it is spent once for
+/// all.
 #[derive(Debug)]
 pub struct Checker {
     project: Project,
@@ -44,19 +46,26 @@ impl Default for Checker {
     fn default() -> Self {
         let mut project = Project::new();
         project.add_package("app", "app/");
-        Self { project, files: Vec::new() }
+        Self {
+            project,
+            files: Vec::new(),
+        }
     }
 }
 
 impl Checker {
-    /// Checks programs. A right one has no errors and no warnings, and what comes out of the checker is well made.
+    /// Checks programs. A right one has no errors and no warnings, and what comes out of the
+    /// checker is well made.
     pub fn accepts(&mut self, sources: &[&str]) -> Vec<Result<Accepted, Finding>> {
         for (i, source) in sources.iter().enumerate() {
             match self.files.get(i) {
                 Some(file) => self.project.set_file(*file, *source),
                 None => {
                     let package = self.project.root().expect("there is a package");
-                    self.files.push(self.project.add_file(package, &format!("p{i}.mos"), *source));
+                    self.files.push(
+                        self.project
+                            .add_file(package, &format!("p{i}.mos"), *source),
+                    );
                 }
             }
         }
@@ -72,7 +81,10 @@ impl Checker {
                 if result.is_none() {
                     *result = self.finding(&checked, *file);
                     if result.is_some() {
-                        has_errors |= checked.diagnostics.iter().any(|d| d.span.file == *file && d.is_error());
+                        has_errors |= checked
+                            .diagnostics
+                            .iter()
+                            .any(|d| d.span.file == *file && d.is_error());
                         self.project.remove_file(*file);
                     }
                 }
@@ -84,35 +96,55 @@ impl Checker {
             if ready.is_err() && results.iter().filter(|r| r.is_none()).count() > 1 {
                 // One of them is the reason. Each is looked at alone.
                 return (sources.iter().zip(results))
-                    .map(|(source, result)| result.map_or_else(|| Self::default().accepts(&[source]).remove(0), Err))
+                    .map(|(source, result)| {
+                        result.map_or_else(|| Self::default().accepts(&[source]).remove(0), Err)
+                    })
                     .collect();
             }
             return (self.files.iter().zip(results))
                 .map(|(file, result)| match (result, &ready) {
                     (Some(finding), _) => Err(finding),
-                    (None, Ok((program, fast))) => {
-                        Ok(Accepted { program: Rc::clone(program), fast: Rc::clone(fast), file: *file })
-                    }
+                    (None, Ok((program, fast))) => Ok(Accepted {
+                        program: Rc::clone(program),
+                        fast: Rc::clone(fast),
+                        file: *file,
+                    }),
                     (None, Err(finding)) => Err(finding.clone()),
                 })
                 .collect();
         }
-        let finding = Finding::new("check: changes its mind", "errors in other files go away one after the other");
-        results.into_iter().map(|r| Err(r.unwrap_or_else(|| finding.clone()))).collect()
+        let finding = Finding::new(
+            "check: changes its mind",
+            "errors in other files go away one after the other",
+        );
+        results
+            .into_iter()
+            .map(|r| Err(r.unwrap_or_else(|| finding.clone())))
+            .collect()
     }
 
     /// The program as backends get it, without and with the passes that make it faster.
     fn prepared(program: Program) -> Result<(Rc<Program>, Rc<Program>), Finding> {
         let valid = |program: &Program, stage, name: &str| match validate(program, stage).first() {
-            Some(first) => Err(Finding::new(format!("{name}: invalid IR"), first.to_string())),
+            Some(first) => Err(Finding::new(
+                format!("{name}: invalid IR"),
+                first.to_string(),
+            )),
             None => Ok(()),
         };
         valid(&program, Stage::Checked, "check")?;
         // Without a test, nothing leads to the function that does everything.
-        let options = MonoOptions { keep_all: program.tests.is_empty(), ..MonoOptions::default() };
-        let program = mono_with(program, &options).map_err(|d| Finding::new(format!("mono: {}", d.code), d.message.clone()))?;
+        let options = MonoOptions {
+            keep_all: program.tests.is_empty(),
+            ..MonoOptions::default()
+        };
+        let program = mono_with(program, &options)
+            .map_err(|d| Finding::new(format!("mono: {}", d.code), d.message.clone()))?;
         valid(&program, Stage::Mono, "mono")?;
-        let options = OptOptions { keep_unused: options.keep_all, ..OptOptions::release(Optimize::Balanced) };
+        let options = OptOptions {
+            keep_unused: options.keep_all,
+            ..OptOptions::release(Optimize::Balanced)
+        };
         let fast = opt(program.clone(), &options);
         valid(&fast, Stage::Mono, "opt")?;
         Ok((Rc::new(program), Rc::new(fast)))
@@ -121,28 +153,45 @@ impl Checker {
     /// What the checker says about a file, errors first, because a warning can follow from one.
     fn finding(&self, checked: &Checked, file: FileId) -> Option<Finding> {
         let source = &*self.project.sources().file(file).text;
-        // Many programs have names that nothing uses, and names are different everywhere in a program. So this one is right if it is
-        // about a name that isn't mentioned again.
+        // Many programs have names that nothing uses, and names are different everywhere in a
+        // program. So this one is right if it is about a name that isn't mentioned again.
         let is_unused = move |d: &Diagnostic| {
             let name = self.project.sources().slice(d.span);
             let is_word = |c: char| c.is_alphanumeric() || c == '_';
-            source.split(|c| !is_word(c)).filter(|word| *word == name).count() == 1
+            source
+                .split(|c| !is_word(c))
+                .filter(|word| *word == name)
+                .count()
+                == 1
         };
         let all = || {
-            // Whether children fit is a question for the prover, and the generator doesn't know the answer.
-            let is_known = |d: &Diagnostic| d.code == "layout.overflow" || d.code == "name.unused" && is_unused(d);
-            checked.diagnostics.iter().filter(move |d| d.span.file == file && !is_known(d))
+            // Whether children fit is a question for the prover, and the generator doesn't know the
+            // answer.
+            let is_known = |d: &Diagnostic| {
+                d.code == "layout.overflow" || d.code == "name.unused" && is_unused(d)
+            };
+            checked
+                .diagnostics
+                .iter()
+                .filter(move |d| d.span.file == file && !is_known(d))
         };
         let of = |severity| all().filter(move |d| d.severity == severity);
         let mut sorted = of(Severity::Error).chain(of(Severity::Warning)).peekable();
         let first = sorted.peek()?;
         let kind = format!("check: {}: {}", first.code, without_names(&first.message));
-        let text = sorted.map(|d| mosaic_base::render::text(self.project.sources(), d, false)).collect::<String>();
+        let text = sorted
+            .map(|d| mosaic_base::render::text(self.project.sources(), d, false))
+            .collect::<String>();
         Some(Finding::new(kind, text))
     }
 }
 
-/// A message without the parts of the program in it, so that messages about other programs are the same.
+/// A message without the parts of the program in it, so that messages about other programs are the
+/// same.
 fn without_names(message: &str) -> String {
-    message.split('`').step_by(2).collect::<Vec<_>>().join("`…`")
+    message
+        .split('`')
+        .step_by(2)
+        .collect::<Vec<_>>()
+        .join("`…`")
 }

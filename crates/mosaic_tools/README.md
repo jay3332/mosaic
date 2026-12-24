@@ -1,0 +1,58 @@
+# mosaic_tools
+
+What the program `mosaic` does, as a library. The [program](../mosaic_cli), the language server and the server for agents use the same
+functions, so they always agree. The contract is [`docs/design/tools.md`](../../docs/design/tools.md).
+
+```rust
+use mosaic_tools::{Answer, Style, View, Workspace};
+
+let workspace = Workspace::open("examples/mail".as_ref())?;
+let report = workspace.report(View::default());
+print!("{}", report.text(Style::default())); // for people
+println!("{}", report.json());               // for programs
+std::process::exit(report.exit().code().into());
+```
+
+## Parts
+
+| Module | Has |
+|---|---|
+| `answer` | `Answer`: data with a text, a JSON value and the number that a program ends with. `Failure`: why there is none, and what to do |
+| `workspace` | `Workspace`: a package that is open and checked in memory, with the changes of editors that aren't saved |
+| `report` | `Report`: problems with their places in the source, reasons and fixes |
+| `position` | Places as lines and columns: characters for people, UTF-16 for editors |
+| `style` | Colors and widths of terminals, wrapping, tables |
+| `files` | Finding modules, writing files in one step without losing links or permissions |
+| `watch` | Waiting for changes |
+| `fix` | Making the fixes that are certain, until none is left |
+| `format` | Formatting files and texts |
+| `declarations` | What a file declares, with signatures and doc comments |
+| `outline` | A package in as few words as possible |
+| `docs` | Searching and showing documentation |
+| `icons` | Finding icons by meaning |
+| `explain` | What codes of messages mean |
+| `doctor` | What is installed, and how to get what is missing |
+| `new` | Making packages, from `templates/` |
+
+## How it works
+
+**Checking.** A `Workspace` checks when somebody asks and something has changed since. The files of the standard library are part of the
+program and are parsed when they are needed; files that didn't change aren't parsed again.
+
+**Fixing** happens in rounds: errors first, and warnings only in files without errors, because what looks unused may be needed by a line that
+isn't right yet. Fixes that overlap wait for the next round. A fix is taken back when a file could be parsed before and can't be after it.
+Files of packages from repositories are never changed.
+
+**Watching** compares times and sizes of files a few times per second. That works on every system, in containers and on network folders. A
+change counts when nothing else has changed for a moment, so saving many files at once gives one answer.
+
+**Docs.** Examples come from the programs in `examples/`, then from the package that is open, then from the library itself. Components have
+theirs in `src/docs/gallery.mos`, which a test checks. Add one there for each new component: another test fails without it.
+
+**Texts** contain names from files and folders. `style::printable` keeps characters that would change a terminal out of them.
+
+## Tests
+
+```sh
+cargo test -p mosaic_tools
+```

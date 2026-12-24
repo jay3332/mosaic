@@ -1,0 +1,328 @@
+//! Styles and themes: the static tables of the program, and what a scene knows of them.
+//!
+//! A program numbers its tokens, but says nothing about what they are: that follows from the properties that use them. So the tokens of a scene
+//! are pairs of a token and a use, and a scene hears of one when a style needs it for the first time.
+
+use std::collections::HashMap;
+
+use mosaic_abi::{Interaction, PropId, ValueKind};
+use mosaic_scene::{Cond, Motion, Scene, StyleDef, StyleId, StyleRule, StyleValue, Value};
+
+use crate::abi::{self, App, Prop};
+use crate::convert::{large, motion, small, transition};
+
+/// What a scene looks up in a theme.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Use {
+    /// A token as a value of this kind.
+    Token(u16, ValueKind),
+    /// The constant with this number, a transition that takes its motion from the theme. It is for views that leave, or for those that come.
+    Transition(u32, bool),
+}
+
+/// What is known of a style after its first use.
+#[derive(Debug)]
+struct Style {
+    at: *const abi::Style,
+    /// What each slot is for; nothing for conditions.
+    slots: Box<[Option<PropId>]>,
+}
+
+/// The styles, themes and constants of the program, for all windows.
+pub(crate) struct Sheet {
+    app: &'static App,
+    styles: Vec<Style>,
+    uses: Vec<Use>,
+    numbers: HashMap<Use, u32>,
+    constants: Vec<Value>,
+}
+
+/// What one scene knows.
+#[derive(Default)]
+pub(crate) struct Known {
+    /// By the number of the style.
+    styles: Vec<Option<StyleId>>,
+    /// The themes of parts of the window: a place in `mos_app.themes`, and what the scene calls it.
+    pub themes: Vec<(u8, mosaic_scene::ThemeId)>,
+    /// The theme of the window.
+    pub theme: u8,
+    /// How many uses the scene has values for.
+    uses: usize,
+}
+
+fn prop_id(number: u8) -> Option<PropId> {
+    PropId::from_u8(number)
+}
+
+impl Sheet {
+    pub fn new(app: &'static App) -> Self {
+        Self {
+            app,
+            styles: Vec::new(),
+            uses: Vec::new(),
+            numbers: HashMap::new(),
+            constants: vec![Value::Unset; usize::from(app.constant_count)],
+        }
+    }
+
+    fn constant_at(&self, number: u32) -> *const std::ffi::c_void {
+        // SAFETY: the program has as many as it says, and they never change.
+        let all = unsafe { abi::slice(self.app.constants, usize::from(self.app.constant_count)) };
+        all.get(number as usize).copied().unwrap_or(std::ptr::null())
+    }
+
+    /// The constant with a number. It is made once, so that all who use it share it.
+    fn constant(&mut self, number: u32, kind: ValueKind) -> Value {
+        let at = self.constant_at(number);
+        let Some(kept) = self.constants.get_mut(number as usize) else {
+            return Value::Unset;
+        };
+        if matches!(kept, Value::Unset) || !kept.fits(kind) {
+            // SAFETY: the program uses a constant only for what it is.
+            *kept = unsafe { large(kind, at) };
+        }
+        kept.clone()
+    }
+
+    /// The number of a use in the themes of scenes.
+    pub fn number(&mut self, wanted: Use) -> u32 {
+        *self.numbers.entry(wanted).or_insert_with(|| {
+            self.uses.push(wanted);
+            self.uses.len() as u32 - 1
+        })
+    }
+
+    /// The value of a token in a theme.
+    pub fn value(&mut self, theme: u8, wanted: Use) -> Value {
+        match wanted {
+            Use::Token(token, kind) => {
+                let Some(prop) = self.token(theme, token) else {
+                    return Value::Unset;
+                };
+                match prop.from {
+                    abi::LARGE => self.constant(prop.bits, kind),
+                    // Tokens are lengths, not sizes that depend on something.
+                    _ if kind == ValueKind::Extent => small(kind, 3, prop.bits),
+                    _ => small(kind, prop.tag, prop.bits),
+                }
+            }
+            Use::Transition(constant, leaves) => {
+                let at = self.constant_at(constant).cast::<abi::Transition>();
+                // SAFETY: `prop` found out that this is a transition.
+                let Some(made) = (unsafe { at.as_ref() }) else {
+                    return Value::Unset;
+                };
+                let usual = self.usual_motion(theme, leaves);
+                Value::Transition(transition(made, || usual).into())
+            }
+        }
+    }
+
+    fn token(&self, theme: u8, token: u16) -> Option<Prop> {
+        // SAFETY: the program has as many themes and tokens as it says, and they never change.
+        let theme = unsafe { abi::slice(self.app.themes, usize::from(self.app.theme_count)) }
+            .get(usize::from(theme))?;
+        let tokens = unsafe { abi::slice(theme.tokens, usize::from(self.app.token_count)) };
+        tokens.get(usize::from(token)).copied()
+    }
+
+    /// The motion of transitions that don't say their own.
+    pub fn usual_motion(&mut self, theme: u8, leaves: bool) -> Motion {
+        let token = if leaves {
+            self.app.exit_motion
+        } else {
+            self.app.enter_motion
+        };
+        let value = token
+            .checked_sub(1)
+            .map(|token| self.value(theme, Use::Token(token, ValueKind::Motion)));
+        match value {
+            Some(Value::Motion(motion)) => *motion,
+            _ => Motion::Instant,
+        }
+    }
+
+    /// Whether a theme is a dark one.
+    pub fn is_dark(&self, theme: u8) -> bool {
+        // SAFETY: as in `token`.
+        let themes = unsafe { abi::slice(self.app.themes, usize::from(self.app.theme_count)) };
+        themes.get(usize::from(theme)).is_some_and(|t| t.dark)
+    }
+
+    fn prop(&mut self, prop: &Prop) -> Option<(PropId, StyleValue)> {
+        let id = prop_id(prop.prop)?;
+        let kind = id.kind();
+        let value = match prop.from {
+            abi::LARGE if kind == ValueKind::Transition && self.wants_motion(prop.bits) => {
+                let leaves = id == PropId::Exit;
+                StyleValue::Token(self.number(Use::Transition(prop.bits, leaves)))
+            }
+            abi::LARGE => StyleValue::Const(self.constant(prop.bits, kind)),
+            abi::TOKEN => StyleValue::Token(self.number(Use::Token(prop.bits as u16, kind))),
+            abi::SLOT => StyleValue::Slot(prop.bits as u8),
+            _ => StyleValue::Const(small(kind, prop.tag, prop.bits)),
+        };
+        Some((id, value))
+    }
+
+    fn wants_motion(&self, constant: u32) -> bool {
+        let at = self.constant_at(constant).cast::<abi::Transition>();
+        // SAFETY: the caller knows that the constant is a transition.
+        unsafe { at.as_ref() }.is_some_and(|t| motion(&t.motion).is_none())
+    }
+
+    /// The parts of a style as the scene takes them.
+    fn define(&mut self, style: &abi::Style) -> StyleDef {
+        // SAFETY: styles are static data with as many parts as they say.
+        let (base, rules) = unsafe {
+            (
+                abi::slice(style.props, usize::from(style.prop_count)),
+                abi::slice(style.rules, usize::from(style.rule_count)),
+            )
+        };
+        StyleDef {
+            base: base.iter().filter_map(|prop| self.prop(prop)).collect(),
+            rules: rules
+                .iter()
+                .map(|rule| StyleRule {
+                    // SAFETY: as above; a condition is followed by its parts.
+                    cond: unsafe { cond(&mut { rule.cond }) },
+                    values: unsafe { abi::slice(rule.props, usize::from(rule.count)) }
+                        .iter()
+                        .filter_map(|prop| self.prop(prop))
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The number of a style, which it gets here when it is new.
+    ///
+    /// # Safety
+    /// `style` is a style of the program.
+    pub unsafe fn style(&mut self, style: *mut abi::Style) -> u32 {
+        // SAFETY: the program lends its style, and only this library changes `id`.
+        let (id, style) = unsafe { (&mut (*style).id, &*style.cast_const()) };
+        if *id == 0 {
+            self.styles.push(Style {
+                at: style,
+                slots: slots(style),
+            });
+            *id = self.styles.len() as u32;
+        }
+        *id
+    }
+
+    /// What a slot is for. The root of a window has no style, which is number 0.
+    pub fn slot(&self, style: u32, slot: u8) -> Option<PropId> {
+        let style = self.styles.get((style as usize).checked_sub(1)?)?;
+        style.slots.get(usize::from(slot)).copied().flatten()
+    }
+
+    /// Makes a style known to a scene.
+    pub fn show(&mut self, style: u32, known: &mut Known, scene: &mut Scene) -> StyleId {
+        let at = style as usize - 1;
+        if let Some(Some(id)) = known.styles.get(at) {
+            return *id;
+        }
+        // SAFETY: styles live as long as the program.
+        let def = self.define(unsafe { &*self.styles[at].at });
+        let id = scene.define_style(def);
+        if known.styles.len() <= at {
+            known.styles.resize(at + 1, None);
+        }
+        known.styles[at] = Some(id);
+        id
+    }
+
+    fn values(&mut self, theme: u8) -> Vec<Value> {
+        (0..self.uses.len())
+            .map(|at| self.value(theme, self.uses[at]))
+            .collect()
+    }
+
+    /// Gives a scene the values of everything that its styles use. Call it before the scene looks at styles that are new.
+    pub fn catch_up(&mut self, known: &mut Known, scene: &mut Scene) {
+        if known.uses == self.uses.len() {
+            return;
+        }
+        known.uses = self.uses.len();
+        scene.set_theme(self.values(known.theme), self.is_dark(known.theme));
+        for &(theme, id) in &known.themes {
+            scene.change_theme(id, self.values(theme), self.is_dark(theme));
+        }
+    }
+
+    /// Changes the theme of a window.
+    pub fn use_theme(&mut self, theme: u8, known: &mut Known, scene: &mut Scene) {
+        known.theme = theme;
+        known.uses = self.uses.len();
+        scene.set_theme(self.values(theme), self.is_dark(theme));
+    }
+
+    /// What a scene calls a theme for a part of it.
+    pub fn part_theme(
+        &mut self,
+        theme: u8,
+        known: &mut Known,
+        scene: &mut Scene,
+    ) -> mosaic_scene::ThemeId {
+        if let Some((_, id)) = known.themes.iter().find(|(other, _)| *other == theme) {
+            return *id;
+        }
+        let id = scene.define_theme(self.values(theme), self.is_dark(theme));
+        known.themes.push((theme, id));
+        id
+    }
+}
+
+/// Reads a condition and moves behind it.
+///
+/// # Safety
+/// The parts of each condition follow it.
+unsafe fn cond(at: &mut *const abi::Cond) -> Cond {
+    // SAFETY: the caller promises that there is a condition here, and as many after it as it says.
+    let c = unsafe {
+        let c = **at;
+        *at = at.add(1);
+        c
+    };
+    let parts = |at: &mut *const abi::Cond| {
+        // SAFETY: as above.
+        (0..c.which).map(|_| unsafe { cond(at) }).collect::<Vec<_>>()
+    };
+    match c.what {
+        // A number that nobody knows never holds.
+        0 => Interaction::from_u8(c.which).map_or(Cond::Any(Vec::new()), Cond::Interaction),
+        1 => Cond::Dark,
+        2 => Cond::ReducedMotion,
+        3 => Cond::SelfWidth(c.from, c.below),
+        4 => Cond::WindowWidth(c.from, c.below),
+        5 => Cond::Slot(c.which),
+        // SAFETY: as above.
+        6 => Cond::Not(Box::new(unsafe { cond(at) })),
+        7 => Cond::All(parts(at)),
+        _ => Cond::Any(parts(at)),
+    }
+}
+
+/// What each slot of a style is for.
+fn slots(style: &abi::Style) -> Box<[Option<PropId>]> {
+    let mut slots = vec![None; usize::from(style.slot_count)];
+    // SAFETY: as in `Sheet::define`.
+    let (base, rules) = unsafe {
+        (
+            abi::slice(style.props, usize::from(style.prop_count)),
+            abi::slice(style.rules, usize::from(style.rule_count)),
+        )
+    };
+    let in_rules = rules
+        .iter()
+        .flat_map(|rule| unsafe { abi::slice(rule.props, usize::from(rule.count)) });
+    for prop in base.iter().chain(in_rules).filter(|p| p.from == abi::SLOT) {
+        if let Some(slot) = slots.get_mut(prop.bits as usize) {
+            *slot = prop_id(prop.prop);
+        }
+    }
+    slots.into()
+}

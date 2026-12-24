@@ -9,14 +9,68 @@ use crate::rng::Rng;
 
 /// Names. Most of them are also keywords in some places.
 const LOWER: [&str; 34] = [
-    "a", "b", "value", "x2", "_low", "é", "state", "key", "on", "raw", "bind", "use", "when", "set", "with", "at", "type",
-    "go", "expect", "provide", "watch", "event", "self", "needs", "where", "out", "impl", "verify", "forall", "render",
-    "case_", "intrinsic", "名", "component",
+    "a",
+    "b",
+    "value",
+    "x2",
+    "_low",
+    "é",
+    "state",
+    "key",
+    "on",
+    "raw",
+    "bind",
+    "use",
+    "when",
+    "set",
+    "with",
+    "at",
+    "type",
+    "go",
+    "expect",
+    "provide",
+    "watch",
+    "event",
+    "self",
+    "needs",
+    "where",
+    "out",
+    "impl",
+    "verify",
+    "forall",
+    "render",
+    "case_",
+    "intrinsic",
+    "名",
+    "component",
 ];
 const UPPER: [&str; 5] = ["A", "Row", "Text", "É", "T2"];
-const NUMBERS: [&str; 14] =
-    ["0", "1", "42", "1_000", "0xff", "0b10_1", "1.5", "2e3", "16px", "50%", "300ms", "1.5x", "18446744073709551615", "4kb"];
-const STRINGS: [&str; 8] = ["\"\"", "\"a b\"", "\"\\n\\u{1f600}\"", "\"$5 {a}\"", "\"\"\"a\n  b\"\"\"", "\"// no\"", "\"é名\"", "\"\\$a\""];
+const NUMBERS: [&str; 14] = [
+    "0",
+    "1",
+    "42",
+    "1_000",
+    "0xff",
+    "0b10_1",
+    "1.5",
+    "2e3",
+    "16px",
+    "50%",
+    "300ms",
+    "1.5x",
+    "18446744073709551615",
+    "4kb",
+];
+const STRINGS: [&str; 8] = [
+    "\"\"",
+    "\"a b\"",
+    "\"\\n\\u{1f600}\"",
+    "\"$5 {a}\"",
+    "\"\"\"a\n  b\"\"\"",
+    "\"// no\"",
+    "\"é名\"",
+    "\"\\$a\"",
+];
 const CHARS: [&str; 5] = ["'a'", "'\\''", "' '", "'名'", "'\\u{0}'"];
 const COLORS: [&str; 2] = ["#ff00aa", "#11223344"];
 const TEXT: [&str; 6] = ["a", " b ", "$5", "\\n", "é", "{x}"];
@@ -46,7 +100,8 @@ impl<'a> Writer<'a> {
             let mut is_done = true;
             for (name, node) in &grammar.nodes {
                 let height = height(node, &heights).saturating_add(1);
-                if heights.get(name.as_str()).is_none_or(|old| height < *old) && height < usize::MAX {
+                if heights.get(name.as_str()).is_none_or(|old| height < *old) && height < usize::MAX
+                {
                     heights.insert(name, height);
                     is_done = false;
                 }
@@ -59,7 +114,12 @@ impl<'a> Writer<'a> {
 
     /// A text for a production, with about this many tokens or a few more.
     pub fn text(&self, production: &str, size: usize, rng: &mut Rng) -> String {
-        let mut out = Out { text: String::new(), gap: Gap::Any, left: size as isize, rng };
+        let mut out = Out {
+            text: String::new(),
+            gap: Gap::Any,
+            left: size as isize,
+            rng,
+        };
         let node = &self.grammar.nodes[production];
         if production == "Module" {
             // One item is too often a very short one.
@@ -91,7 +151,10 @@ impl<'a> Writer<'a> {
                 _ => {}
             },
             Node::Choice(options) if is_short => {
-                let lowest = options.iter().min_by_key(|o| height(o, &self.heights)).expect("a choice has options");
+                let lowest = options
+                    .iter()
+                    .min_by_key(|o| height(o, &self.heights))
+                    .expect("a choice has options");
                 self.write(lowest, depth, out);
             }
             Node::Choice(options) => {
@@ -135,9 +198,18 @@ impl<'a> Writer<'a> {
                 _ => {
                     out.glue("${");
                     out.gap = Gap::Nothing;
-                    let mut inner = Out { text: String::new(), gap: Gap::Nothing, left: out.left / 2, rng: &mut *out.rng };
+                    let mut inner = Out {
+                        text: String::new(),
+                        gap: Gap::Nothing,
+                        left: out.left / 2,
+                        rng: &mut *out.rng,
+                    };
                     self.write(&Node::Name("Expr".to_string()), depth / 2, &mut inner);
-                    let text = if quotes.len() == 1 { inner.text.replace('\n', " ") } else { inner.text };
+                    let text = if quotes.len() == 1 {
+                        inner.text.replace('\n', " ")
+                    } else {
+                        inner.text
+                    };
                     out.left -= 3;
                     out.glue(&text);
                     out.glue("}");
@@ -152,8 +224,14 @@ impl<'a> Writer<'a> {
 /// The fewest productions in each other that a piece needs.
 fn height(node: &Node, heights: &HashMap<&str, usize>) -> usize {
     match node {
-        Node::Name(name) if name.starts_with(char::is_uppercase) => heights.get(name.as_str()).copied().unwrap_or(usize::MAX),
-        Node::Choice(options) => options.iter().map(|o| height(o, heights)).min().unwrap_or(0),
+        Node::Name(name) if name.starts_with(char::is_uppercase) => {
+            heights.get(name.as_str()).copied().unwrap_or(usize::MAX)
+        }
+        Node::Choice(options) => options
+            .iter()
+            .map(|o| height(o, heights))
+            .min()
+            .unwrap_or(0),
         Node::Sequence(parts) => parts.iter().map(|p| height(p, heights)).max().unwrap_or(0),
         Node::Repeated(part, true) => height(part, heights),
         _ => 0,
@@ -244,13 +322,20 @@ pub enum Damage {
 }
 
 const DAMAGES: [Damage; 9] = [
-    Damage::Remove, Damage::Twice, Damage::Swap, Damage::Replace, Damage::Insert, Damage::Break, Damage::Join, Damage::Glue,
+    Damage::Remove,
+    Damage::Twice,
+    Damage::Swap,
+    Damage::Replace,
+    Damage::Insert,
+    Damage::Break,
+    Damage::Join,
+    Damage::Glue,
     Damage::Letter,
 ];
 
 const LETTERS: [char; 24] = [
-    '"', '\'', '$', '{', '}', '(', ')', '\\', '/', '*', '#', '@', '_', '0', 'x', '.', '\n', '\r', '\t', '\u{a0}', '\u{feff}', 'é',
-    '`', '\0',
+    '"', '\'', '$', '{', '}', '(', ')', '\\', '/', '*', '#', '@', '_', '0', 'x', '.', '\n', '\r',
+    '\t', '\u{a0}', '\u{feff}', 'é', '`', '\0',
 ];
 
 /// The text with one to three small changes. Often it is still a program.
@@ -263,7 +348,9 @@ pub fn damaged(text: &str, rng: &mut Rng) -> String {
 }
 
 fn damage(text: &str, way: Damage, rng: &mut Rng) -> String {
-    let Ok(tokens) = tokens(text) else { return text.to_string() };
+    let Ok(tokens) = tokens(text) else {
+        return text.to_string();
+    };
     let tokens: Vec<_> = tokens.into_iter().filter(|t| !t.range.is_empty()).collect();
     if tokens.is_empty() {
         return text.to_string();
@@ -271,7 +358,9 @@ fn damage(text: &str, way: Damage, rng: &mut Rng) -> String {
     let at = rng.below(tokens.len());
     let one = tokens[at].range.clone();
     // From the end of the token before it to its start.
-    let gap = at.checked_sub(1).map_or(0, |before| tokens[before].range.end)..one.start;
+    let gap = at
+        .checked_sub(1)
+        .map_or(0, |before| tokens[before].range.end)..one.start;
     let mut out = text.to_string();
     let other = |rng: &mut Rng| match rng.below(6) {
         0 => rng.pick(&HARD).to_string(),
@@ -289,7 +378,12 @@ fn damage(text: &str, way: Damage, rng: &mut Rng) -> String {
         }
         Damage::Swap => {
             if let Some(next) = tokens.get(at + 1) {
-                let swapped = format!("{}{}{}", &text[next.range.clone()], &text[one.end..next.range.start], &text[one.clone()]);
+                let swapped = format!(
+                    "{}{}{}",
+                    &text[next.range.clone()],
+                    &text[one.end..next.range.start],
+                    &text[one.clone()]
+                );
                 out.replace_range(one.start..next.range.end, &swapped);
             }
         }

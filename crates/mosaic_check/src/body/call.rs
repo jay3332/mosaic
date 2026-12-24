@@ -7,7 +7,8 @@ use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, 
 use mosaic_syntax::ast;
 
 use super::infer::{Called, Callee, Defaults, Given};
-use super::members::{Object, Target, known_types};
+use super::members::{Object, Target};
+use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::checker::Mention;
 use crate::decl::{OtherId, ParamSig, Sig, Structural};
@@ -161,10 +162,12 @@ impl<'a> Body<'_, 'a> {
             }
             Target::Other(id) => self.call_other(id, given),
             Target::Reload(cell) => {
-                self.no_arguments(given);
+                self.no_arguments("reload", given);
                 self.reload(cell, given.span)
             }
-            Target::NotAValue(crate::decl::Def::Service(id)) if self.c.services[id].made.is_some() => {
+            Target::NotAValue(crate::decl::Def::Service(id))
+                if self.c.services[id].made.is_some() =>
+            {
                 match self.c.services[id].made.clone() {
                     Some(sig) => self.make_service(&sig, given),
                     None => self.error(given.span),
@@ -191,7 +194,7 @@ impl<'a> Body<'_, 'a> {
         let kept = new.into_iter().filter(|d| {
             matches!(
                 d.code,
-                "name.unknown" | "context.not_consumed" | "name.self"
+                "name.unknown" | "context.not_consumed" | "name.self" | "component.self"
             )
         });
         self.c.diagnostics.extend(kept);
@@ -212,6 +215,26 @@ impl<'a> Body<'_, 'a> {
         }
         self.quietly(given);
         self.later(given.span)
+    }
+
+    /// Checks the arguments of something that takes none.
+    fn no_arguments(&mut self, name: &str, given: Given<'a>) {
+        let sig = Sig {
+            name: Symbol::new(name),
+            generics: Vec::new(),
+            params: Vec::new(),
+            this: None,
+            ret: TypeTable::VOID,
+            is_async: false,
+        };
+        let callee = Callee {
+            sig: Rc::new(sig),
+            known: Vec::new(),
+            this: None,
+            defaults: Defaults::None,
+            direct: Direct::No,
+        };
+        self.call_with(&callee, given, None);
     }
 
     /// Notes that a function is called.

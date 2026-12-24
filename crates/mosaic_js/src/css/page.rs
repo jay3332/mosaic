@@ -1,0 +1,108 @@
+//! A page that never changes, without a program: for tests, and for pictures of single components.
+
+use std::fmt::Write;
+
+use mosaic_abi::NodeKind;
+use mosaic_ir::Program;
+use mosaic_ir::style::Style;
+
+use super::{Css, Meaning, Options, ViewCss, ViewId};
+
+/// A view with everything in it.
+#[derive(Clone, Debug)]
+pub struct Static {
+    /// Its kind.
+    pub kind: NodeKind,
+    /// Its values, and rules for conditions that a browser can check.
+    pub style: Style,
+    /// Attributes for the outermost element, as they are in HTML.
+    pub attributes: String,
+    /// HTML in the element that children are in, in front of them. For an image, icon, canvas or field these are attributes of that element.
+    pub content: String,
+    /// The views in it.
+    pub children: Vec<Self>,
+}
+
+impl Static {
+    /// An empty view.
+    pub const fn new(kind: NodeKind, style: Style) -> Self {
+        Self {
+            kind,
+            style,
+            attributes: String::new(),
+            content: String::new(),
+            children: Vec::new(),
+        }
+    }
+}
+
+/// The style sheet, and the HTML of each of the views, which are placed in the window independently.
+pub fn page(roots: &[Static], options: Options<'_>) -> (String, Vec<String>) {
+    let program = Program::default();
+    let mut css = Css::new(&program, options);
+    let mut ids = Vec::new();
+    for root in roots {
+        let id = add(&mut css, root, &mut ids);
+        css.put_in_window(id);
+    }
+    let sheet = css.finish();
+    let mut ids = ids.into_iter();
+    let write_one = |root: &Static| {
+        let mut html = String::new();
+        write(root, &sheet.views, &mut ids, &mut html);
+        html
+    };
+    let pages = roots.iter().map(write_one).collect();
+    (sheet.text, pages)
+}
+
+/// Adds a view and what is in it. The numbers are in the order in which the elements are written.
+fn add(css: &mut Css<'_>, node: &Static, ids: &mut Vec<ViewId>) -> ViewId {
+    let name = format!("{:?}", node.kind);
+    let id = css.view(node.kind, (&node.style, &[]), None, Meaning::default(), &name);
+    ids.push(id);
+    for child in &node.children {
+        let child = add(css, child, ids);
+        css.put(id, child, true);
+    }
+    id
+}
+
+fn write(
+    node: &Static,
+    views: &mosaic_base::IndexVec<ViewId, ViewCss>,
+    ids: &mut dyn Iterator<Item = ViewId>,
+    out: &mut String,
+) {
+    let Some(view) = ids.next().map(|id| &views[id]) else {
+        return;
+    };
+    let names = view.form.elements(node.kind);
+    let last = names.len() - 1;
+    let is_empty = matches!(names[last], "img" | "input" | "svg" | "canvas");
+    for (i, (name, classes)) in names.iter().zip(&view.classes).enumerate() {
+        let _ = write!(out, "<{name}");
+        if !classes.is_empty() {
+            let _ = write!(out, " class=\"{classes}\"");
+        }
+        if i == 0 && !node.attributes.is_empty() {
+            let _ = write!(out, " {}", node.attributes);
+        }
+        if i == last && is_empty && !node.content.is_empty() {
+            let _ = write!(out, " {}", node.content);
+        }
+        out.push('>');
+        if i == 0 && view.has_gradient {
+            out.push_str("<i class=g></i>");
+        }
+    }
+    if !is_empty {
+        out.push_str(&node.content);
+    }
+    for child in &node.children {
+        write(child, views, ids, out);
+    }
+    for name in names.iter().rev().filter(|name| !matches!(**name, "img" | "input")) {
+        let _ = write!(out, "</{name}>");
+    }
+}

@@ -1,0 +1,216 @@
+//! Running in a terminal, with `mosaic_tui`.
+
+use mosaic_scene::{Input, Scene};
+use mosaic_tui::{App, Event, Notice, Options, RequestId, Shell, Target};
+
+use super::with;
+use crate::abi::{self, c_text};
+use crate::ops::{self, Answer};
+use crate::runtime::at_work;
+use crate::services::{self, Wish};
+use crate::turns::{self, Appearance, Turns};
+
+/// Gives the terminal back before the process ends.
+pub(super) fn leave() {
+    mosaic_tui::restore();
+}
+
+/// The program in the terminal: its first window.
+struct Program {
+    app: &'static abi::App,
+    is_open: bool,
+    turns: Turns,
+    /// Operations that wait for the clipboard, and those requests that are for a text field.
+    pastes: Vec<(RequestId, Option<ops::Ticket>)>,
+    appearance: Appearance,
+}
+
+fn appearance_of(cx: &Shell) -> Appearance {
+    let now = cx.appearance();
+    Appearance {
+        dark: now.dark,
+        reduced_motion: now.reduced_motion,
+        right_to_left: turns::is_rtl(&now.language),
+    }
+}
+
+impl Program {
+    /// Does what the program and its scene want from the terminal, and plans what comes next.
+    fn after(&mut self, cx: &mut Shell) {
+        loop {
+            for wish in services::wishes() {
+                self.fulfill(cx, wish);
+            }
+            if !self.is_open {
+                return;
+            }
+            let asks = at_work(0, Scene::take_asks);
+            if let Some(request) = cx.answer(asks) {
+                self.pastes.push((request, None));
+            }
+            if !with(|rt| rt.wishes.is_empty()) {
+                continue;
+            }
+            break;
+        }
+        if self.turns.have_passed() {
+            cx.request_frame();
+        }
+        match turns::wake_at() {
+            // The frame does it.
+            Some(time) if time <= cx.now() => cx.request_frame(),
+            Some(time) => cx.wake_at(Some(time)),
+            None => {}
+        }
+    }
+
+    fn fulfill(&mut self, cx: &mut Shell, wish: Wish) {
+        match wish {
+            Wish::Title(title) => cx.set_title(&title),
+            Wish::Close => self.close(cx),
+            Wish::OpenUrl(url) => {
+                cx.open_url(&url);
+            }
+            Wish::Copy(text) => cx.write_clipboard(&text),
+            Wish::Paste(ticket) => {
+                let request = cx.read_clipboard();
+                self.pastes.push((request, Some(ticket)));
+            }
+            Wish::Notify {
+                ticket,
+                title,
+                text,
+            } => super::notify(ticket, title, text),
+            Wish::Share {
+                ticket, text, url, ..
+            } => {
+                cx.write_clipboard(&services::shared_text(&text, &url));
+                ops::finish(ticket, &Answer::Done(true));
+            }
+            // Nobody can be asked for a file here.
+            wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),
+        }
+    }
+
+    fn close(&mut self, cx: &mut Shell) {
+        if std::mem::replace(&mut self.is_open, false) {
+            turns::end();
+            // What the end of the program still wants, such as text for the clipboard.
+            for wish in services::wishes() {
+                if !matches!(wish, Wish::Close) {
+                    self.fulfill(cx, wish);
+                }
+            }
+        }
+        cx.quit();
+    }
+}
+
+impl App for Program {
+    fn start(&mut self, cx: &mut Shell) {
+        let waker = cx.waker();
+        ops::set_waker(move || waker.wake());
+        super::begin(self.app, cx.appearance().language.clone());
+    }
+
+    fn event(&mut self, cx: &mut Shell, event: Event) -> bool {
+        turns::pass_time(cx.now());
+        let used = match event {
+            Event::Input(size @ Input::Resize { .. }) if !self.is_open => {
+                self.appearance = appearance_of(cx);
+                self.is_open = true;
+                turns::open(0, Scene::new(cx.fonts()), size, self.appearance);
+                cx.request_frame();
+                true
+            }
+            Event::Input(_) if !self.is_open => false,
+            Event::Input(input) => {
+                let used = turns::input(0, input);
+                cx.request_frame();
+                used
+            }
+            Event::CloseRequested => {
+                self.close(cx);
+                true
+            }
+        };
+        self.after(cx);
+        used
+    }
+
+    fn frame(&mut self, cx: &mut Shell, mut target: Target<'_>) {
+        if !self.is_open {
+            return;
+        }
+        turns::arrivals();
+        let time = target.time;
+        let frame = turns::frame(0, time);
+        at_work(0, |scene| target.show(scene, &frame));
+        cx.follow(&frame, time);
+        self.after(cx);
+    }
+
+    fn wake(&mut self, cx: &mut Shell) {
+        if !self.is_open {
+            return;
+        }
+        turns::pass_time(cx.now());
+        turns::arrivals();
+        cx.request_frame();
+        self.after(cx);
+    }
+
+    fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        if !self.is_open {
+            return;
+        }
+        turns::pass_time(cx.now());
+        match notice {
+            Notice::Appearance => {
+                self.appearance = appearance_of(cx);
+                turns::appearance(self.appearance);
+            }
+            Notice::Clipboard(request, text) => {
+                let at = self.pastes.iter().position(|paste| paste.0 == request);
+                let waits = at.map(|at| self.pastes.swap_remove(at).1);
+                match waits {
+                    Some(Some(ticket)) => ops::finish(ticket, &Answer::Text(text)),
+                    Some(None) => {
+                        let text = mosaic_scene::Str::new(&text.unwrap_or_default());
+                        turns::input(0, Input::Paste(text));
+                    }
+                    None => {}
+                }
+            }
+            Notice::Fonts => at_work(0, |scene| {
+                *scene.fonts() = cx.fonts();
+                scene.fonts_changed();
+            }),
+            Notice::Suspended | Notice::Resumed => {}
+        }
+        cx.request_frame();
+        self.after(cx);
+    }
+}
+
+pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
+    // SAFETY: the program has C strings there.
+    let title = unsafe { c_text(app.title) };
+    let options = Options {
+        title: title.to_owned(),
+        ..Options::default()
+    };
+    let mut program = Program {
+        app,
+        is_open: false,
+        turns: Turns::new(),
+        pastes: Vec::new(),
+        appearance: Appearance::default(),
+    };
+    let result = mosaic_tui::run(options, &mut program);
+    if program.is_open {
+        // Only the first picture was written, because there is no terminal.
+        turns::end();
+    }
+    result.map_err(|error| error.to_string())
+}

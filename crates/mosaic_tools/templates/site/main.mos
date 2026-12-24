@@ -1,0 +1,68 @@
+//! A small site: a list of articles, and a page for each one with an address of its own.
+
+import articles.{articles}
+
+app __Name__ {
+  title = "__title__"
+  targets { web }
+  route "/" => Start()
+  route "/articles/:id" => Reader(id: route.id)
+  route "/*rest" => Lost()
+  window Main { Site() }
+}
+
+/// What all pages have in common. `Router` shows the one that the address asks for.
+component Site {
+  Scroll(width: .fill, height: .fill) {
+    Column {
+      Row(role: .banner, height: control.bar, pad_x: space.xl, border_bottom: color.line) {
+        Link("__title__", to: "/", font: font.heading, color: color.text)
+      }
+      Router()
+    }
+  }
+}
+
+component Start {
+  Page(title: "Good to know", subtitle: "Small things that make the world less puzzling") {
+    for article in articles key article.id {
+      Column(gap: space.xs) {
+        Link(article.title, to: "/articles/${article.id}", font: font.heading)
+        Text(article.summary, color: color.text_muted)
+      }
+    }
+  }
+}
+
+component Reader {
+  property id: string
+  computed article = articles.find(a => a.id == id)
+
+  if let found = article {
+    Page(title: found.title, subtitle: found.summary) {
+      for paragraph in found.text { Text(paragraph, max_width: 640px) }
+      Link("All articles", to: "/")
+    }
+  } else {
+    Lost()
+  }
+}
+
+/// For addresses that lead nowhere.
+component Lost {
+  EmptyState(title: "There is nothing here", text: "The address may have changed.", icon: .map) {
+    Link("Go to the start", to: "/")
+  }
+}
+
+test "every article has a page" {
+  for article in articles {
+    let page = render Reader(id: article.id)
+    expect page.has(.heading, article.title)
+  }
+}
+
+test "a wrong address says so" {
+  let page = render Reader(id: "nothing")
+  expect page.text.contains("There is nothing here")
+}

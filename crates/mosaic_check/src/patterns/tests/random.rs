@@ -311,6 +311,9 @@ fn answers_are_those_of_trying_everything() {
             let before = |value: &&Value| !arms[..at].iter().any(|arm| covers(arm, value));
             let left: Vec<&Value> = values.iter().filter(before).collect();
             let covered_by = |pattern: &Pat| {
+                if !values.iter().any(|value| matches(pattern, value)) {
+                    return None;
+                }
                 arms[..at].iter().position(|arm| {
                     let mut values = values.iter().filter(|value| matches(pattern, value));
                     !arm.guarded && values.all(|value| matches(&arm.pattern, value))

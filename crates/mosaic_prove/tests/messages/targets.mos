@@ -1,0 +1,11 @@
+// Controls that are too small.
+
+component Save {
+  event save()
+  Button(height: 16px, on click => save()) { "Save" }
+}
+
+component Fine {
+  event save()
+  Button(height: 32px, on click => save()) { "Save" }
+}

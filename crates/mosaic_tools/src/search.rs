@@ -129,9 +129,40 @@ pub(crate) fn words(text: &str) -> Vec<String> {
 /// Words that say nothing about what is looked for.
 fn is_filler(word: &str) -> bool {
     const FILLERS: &[&str] = &[
-        "a", "an", "and", "as", "at", "be", "by", "can", "do", "does", "for", "from", "how", "i",
-        "in", "into", "is", "it", "me", "my", "of", "on", "or", "some", "something", "that", "the", "this",
-        "to", "use", "what", "when", "which", "with",
+        "a",
+        "an",
+        "and",
+        "as",
+        "at",
+        "be",
+        "by",
+        "can",
+        "do",
+        "does",
+        "for",
+        "from",
+        "how",
+        "i",
+        "in",
+        "into",
+        "is",
+        "it",
+        "me",
+        "my",
+        "of",
+        "on",
+        "or",
+        "some",
+        "something",
+        "that",
+        "the",
+        "this",
+        "to",
+        "use",
+        "what",
+        "when",
+        "which",
+        "with",
     ];
     FILLERS.contains(&word)
 }
@@ -146,7 +177,10 @@ fn stem(word: &str) -> String {
         stem = format!("{start}y");
     } else if stem.ends_with('s') && !["ss", "us", "is"].iter().any(|end| stem.ends_with(end)) {
         stem.pop();
-        if ["ch", "sh", "ss", "x"].iter().any(|end| stem.strip_suffix('e').is_some_and(|s| s.ends_with(end))) {
+        if ["ch", "sh", "ss", "x"]
+            .iter()
+            .any(|end| stem.strip_suffix('e').is_some_and(|s| s.ends_with(end)))
+        {
             stem.pop();
         }
     }
@@ -181,7 +215,10 @@ mod tests {
     #[test]
     fn names_have_the_words_of_sentences() {
         assert_eq!(words("TextField"), ["text", "field"]);
-        assert_eq!(words("text_field.on_change"), ["text", "field", "on", "change"]);
+        assert_eq!(
+            words("text_field.on_change"),
+            ["text", "field", "on", "change"]
+        );
         assert_eq!(words("Reads  UTF8, or `x`!"), ["reads", "utf8", "or", "x"]);
         assert_eq!(words("trash-2"), ["trash", "2"]);
         assert_eq!(words("größer ΑΒ"), ["größer", "αβ"]);

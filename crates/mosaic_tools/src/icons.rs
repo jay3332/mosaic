@@ -12,6 +12,68 @@ use crate::style::{Style, table};
 /// How many icons are shown.
 const RESULTS: usize = 12;
 
+/// What interfaces usually show for something, where that isn't what the icon shows by itself.
+const USUAL: &[(&str, &str)] = &[
+    ("arrow_left", "back previous"),
+    ("arrow_right", "next forward continue"),
+    ("banknote", "money cash"),
+    ("bell", "notification notifications"),
+    ("bookmark", "read later"),
+    ("chart_column", "chart statistics analytics"),
+    ("check", "done ok confirm accept success"),
+    ("chevron_down", "expand dropdown"),
+    ("circle_question_mark", "help support"),
+    ("clock", "time recent"),
+    ("copy", "duplicate copy"),
+    ("credit_card", "pay payment billing"),
+    ("ellipsis", "more options actions overflow"),
+    ("external_link", "new tab window"),
+    ("eye", "show preview visible"),
+    ("eye_off", "hide hidden invisible"),
+    ("folder", "directory"),
+    ("funnel", "filter"),
+    ("globe", "language web website public"),
+    ("heart", "like love favorite"),
+    ("house", "home start"),
+    ("image", "picture photo"),
+    ("info", "about information details"),
+    ("link", "url"),
+    ("lock", "secure private password"),
+    ("log_in", "sign in login"),
+    ("log_out", "sign out logout leave"),
+    ("mail", "email inbox message"),
+    ("map_pin", "location place address"),
+    ("menu", "hamburger navigation"),
+    ("message_circle", "chat comment"),
+    ("moon", "dark mode night"),
+    ("palette", "theme colors"),
+    ("pause", "stop"),
+    ("pencil", "edit change rename write"),
+    ("play", "start run music video"),
+    ("plus", "add create new"),
+    ("refresh_cw", "refresh reload sync retry update"),
+    ("search", "find look search"),
+    ("send", "submit send"),
+    ("settings", "preferences configuration options"),
+    ("share_2", "share"),
+    ("shopping_cart", "buy cart basket shop"),
+    ("sliders_horizontal", "filters adjust controls"),
+    ("star", "favorite rating"),
+    ("sun", "light mode day"),
+    ("tag", "label price"),
+    ("trash", "delete remove bin"),
+    (
+        "triangle_exclamation_point",
+        "warning danger caution alert error",
+    ),
+    ("undo", "undo revert"),
+    ("upload", "upload import"),
+    ("user", "person account profile"),
+    ("users", "people team group members"),
+    ("volume_2", "sound volume audio"),
+    ("x", "close cancel dismiss clear"),
+];
+
 /// Icons that fit some words.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Icons {
@@ -37,9 +99,9 @@ pub struct IconEntry {
 /// Every icon of the library.
 pub fn all(project: &Project) -> Vec<IconEntry> {
     let sources = project.sources();
-    let files = project.files().filter(|file| {
-        project.is_std(*file) && sources.file(*file).path.starts_with("std/icons/")
-    });
+    let files = project
+        .files()
+        .filter(|file| project.is_std(*file) && sources.file(*file).path.starts_with("std/icons/"));
     let mut icons = Vec::new();
     for file in files {
         for item in &project.parsed(file).module.items {
@@ -64,8 +126,10 @@ pub fn all(project: &Project) -> Vec<IconEntry> {
 pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
     let question = question.trim();
     if question.is_empty() {
-        return Err(Failure::usage("`mosaic icons` needs words that say what the icon means")
-            .hint("For example: `mosaic icons delete`."));
+        return Err(
+            Failure::usage("`mosaic icons` needs words that say what the icon means")
+                .hint("For example: `mosaic icons delete`."),
+        );
     }
     let icons = all(project);
     let mut index = Index::default();
@@ -75,16 +139,24 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
         .replace([' ', '-'], "_");
     let mut exact = None;
     for (i, icon) in icons.iter().enumerate() {
-        if icon.name == name {
+        let words = icon.words.split([',', ';']).map(str::trim);
+        let mut old_names = words
+            .clone()
+            .filter_map(|word| word.strip_prefix("formerly "));
+        if icon.name == name || exact.is_none() && old_names.any(|old| old == name) {
             exact = Some(i);
         }
-        // `trash` is the plain one, `trash_2` a variant.
-        let is_plain = !icon.name.contains('_');
-        index.add(i, &icon.name, if is_plain { 8.0 } else { 6.0 });
+        // `file` is the plain one, `file_minus` a variant.
+        let parts = icon.name.split('_').count();
+        let plainness = 1.0 / (1.0 + 0.1 * parts as f32);
+        index.add(i, &icon.name, 8.0 * plainness);
         // The first words are what it shows, and the last ones what else it could stand for.
-        for (at, word) in icon.words.split([',', ';']).enumerate() {
-            let word = word.trim().trim_start_matches("formerly ");
-            index.add(i, word, if at < 4 { 4.0 } else { 3.0 });
+        for (at, word) in words.enumerate() {
+            let word = word.trim_start_matches("formerly ");
+            index.add(i, word, (5.0 - 0.2 * at as f32) * plainness);
+        }
+        if let Some((_, uses)) = USUAL.iter().find(|(usual, _)| *usual == icon.name) {
+            index.add(i, uses, 12.0 * plainness);
         }
     }
     let mut hits = index.search(question);
@@ -102,7 +174,11 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
     Ok(Icons {
         question: question.to_owned(),
         omitted: found.len().saturating_sub(RESULTS),
-        found: found.into_iter().take(RESULTS).map(|at| icons[at].clone()).collect(),
+        found: found
+            .into_iter()
+            .take(RESULTS)
+            .map(|at| icons[at].clone())
+            .collect(),
     })
 }
 
@@ -165,6 +241,12 @@ mod tests {
     fn icons_have_lines() {
         let icons = all(&Project::new());
         assert!(icons.len() > 2000);
+        for (name, _) in USUAL {
+            assert!(
+                icons.iter().any(|icon| icon.name == *name),
+                "there is no icon `{name}`"
+            );
+        }
         for icon in icons {
             assert!(icon.path.starts_with(['M', 'm']), "{icon:?}");
             assert!(!icon.words.is_empty(), "{icon:?}");
@@ -178,8 +260,10 @@ mod tests {
         let mut wrong = Vec::new();
         for (question, expected) in [
             ("delete", "trash"),
-            ("trash 2", "trash_2"),
-            (".trash-2", "trash_2"),
+            // They have had other names.
+            (".trash-2", "trash"),
+            ("sidebar", "panel_left"),
+            ("house plus", "house_plus"),
             ("settings", "settings"),
             ("search", "search"),
             ("find", "search"),
@@ -193,7 +277,7 @@ mod tests {
             ("phone call", "phone"),
             ("dark mode", "moon"),
             ("play music", "play"),
-            ("warning", "triangle_alert"),
+            ("warning", "triangle_exclamation_point"),
             ("deleting", "trash"),
             ("clendar", "calendar"),
             ("add", "plus"),
@@ -204,7 +288,9 @@ mod tests {
             let found = icons(&project, question).unwrap().found;
             let names: Vec<_> = found.iter().map(|icon| icon.name.as_str()).collect();
             if !names.iter().take(5).any(|name| *name == expected) {
-                wrong.push(format!("{question:?} should find {expected}, but finds {names:?}"));
+                wrong.push(format!(
+                    "{question:?} should find {expected}, but finds {names:?}"
+                ));
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));

@@ -1,0 +1,71 @@
+//! A checklist for the terminal. The arrow keys move, and space checks something off.
+
+app __Name__ {
+  title = "__title__"
+  targets { terminal }
+  window Main { App() }
+}
+
+struct Task {
+  text: string
+  done: bool = false
+}
+
+export component App {
+  state tasks = [Task("Water the plants"), Task("Write to Ana"), Task("Go for a walk")]
+  // The place of the task that the arrow keys have chosen.
+  state chosen = 0
+  computed left = tasks.count_where(task => !task.done)
+
+  func toggle(at: int) {
+    chosen = at
+    tasks[at].done = !tasks[at].done
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    pad_x: space.lg,
+    gap: space.lg,
+    on key(key) {
+      if key.is(.down) {
+        chosen = min(chosen + 1, tasks.count - 1)
+      } else if key.is(.up) {
+        chosen = max(chosen - 1, 0)
+      } else if key.is(.space) {
+        toggle(chosen)
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Text(if left == 0 { "All done!" } else { "$left of ${tasks.count} to do" }, font: font.heading)
+    Column(role: .list_box, label: "Tasks", fill: true) {
+      for (i, task) in tasks.enumerated() {
+        Row(
+          role: .option,
+          label: task.text,
+          selected: i == chosen,
+          gap: space.sm,
+          color: if i == chosen { color.text_accent } else { color.text },
+          on click => toggle(i),
+        ) {
+          Text(if task.done { "[x]" } else { "[ ]" }, font: font.code)
+          Text(task.text, strikethrough: task.done, overflow: .ellipsis)
+        }
+      }
+    }
+    Text("↑↓ move   space check off", color: color.text_muted)
+  }
+}
+
+test "checks off with the keyboard" {
+  let view = render App()
+  expect view.text.contains("3 of 3 to do")
+  view.press(.down)
+  view.press(.space)
+  expect view.text.contains("2 of 3 to do")
+  view.press(.space)
+  expect view.text.contains("3 of 3 to do")
+}

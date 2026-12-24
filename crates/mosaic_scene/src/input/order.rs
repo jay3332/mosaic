@@ -3,6 +3,7 @@
 use mosaic_abi::{Interaction, NodeKind};
 
 use crate::node::Flags;
+use crate::sort::sort_by;
 use crate::{NamedKey, NodeId, Scene};
 
 /// A view that Tab or an arrow key can go to.
@@ -18,13 +19,12 @@ struct Stop {
 }
 
 impl Stop {
-    /// Stops in the order of this come one after the other.
-    fn key(&self) -> (i32, usize) {
-        let index = match self.tab_index {
+    /// Stops in the order of this come one after the other, and those with the same one in the order of the tree.
+    fn key(&self) -> i32 {
+        match self.tab_index {
             0 => i32::MAX,
             above => above,
-        };
-        (index, self.rank)
+        }
     }
 }
 
@@ -153,21 +153,18 @@ impl Scene {
 
     /// The stops for Tab: of each focus group only one item, the focused one if it is in there.
     fn tab_order(&self, all: &[Stop], focused: Option<u32>) -> Vec<Stop> {
+        let mut all = all.to_vec();
+        // Keeps the order of those in one group.
+        sort_by(&mut all, |stop| stop.group.map_or(-1, u32::cast_signed));
         let mut order: Vec<Stop> = Vec::new();
-        let mut groups: Vec<u32> = Vec::new();
-        for stop in all {
-            let Some(group) = stop.group else {
-                order.push(*stop);
-                continue;
-            };
-            if groups.contains(&group) {
-                continue;
+        for items in all.chunk_by(|a, b| a.group == b.group) {
+            match items[0].group {
+                Some(group) => order.extend(self.entry_of(group, items, focused)),
+                None => order.extend_from_slice(items),
             }
-            groups.push(group);
-            let items = items_of(all, group);
-            order.extend(self.entry_of(group, &items, focused));
         }
-        order.sort_by_key(Stop::key);
+        sort_by(&mut order, |stop| stop.rank as i32);
+        sort_by(&mut order, Stop::key);
         order
     }
 
@@ -246,8 +243,9 @@ impl Scene {
             }
         }
         let around = self.layer_of(group).unwrap_or(self.root);
-        let mut items = items_of(&self.stops_in(around).all, group);
-        items.sort_by_key(Stop::key);
+        let mut items = self.stops_in(around).all;
+        items.retain(|stop| stop.group == Some(group));
+        sort_by(&mut items, Stop::key);
         let count = items.len();
         if count == 0 {
             return false;
@@ -368,9 +366,4 @@ impl Scene {
         );
         self.input.focus.place = Some(place);
     }
-}
-
-fn items_of(all: &[Stop], group: u32) -> Vec<Stop> {
-    let items = all.iter().filter(|stop| stop.group == Some(group));
-    items.copied().collect()
 }

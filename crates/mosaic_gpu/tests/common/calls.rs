@@ -171,17 +171,6 @@ pub fn shrink(calls: &[Call], fails: &mut dyn FnMut(&[Call]) -> bool) -> Vec<Cal
     }
 }
 
-/// Whether inner corners of a border had to be made smaller because they don't fit. Then they aren't inside of the outer
-/// ones any more, and the software renderer paints what is between them, too.
-fn sticks_out(shape: &RRect, [top, right, bottom, left]: [f32; 4]) -> bool {
-    let inner = shape.inset(top, right, bottom, left);
-    let less = [(left, top), (right, top), (right, bottom), (left, bottom)];
-    let corners = shape.radii.iter().zip(less).zip(inner.radii);
-    corners.into_iter().any(|((r, (x, y)), inner)| {
-        r.x > x && r.y > y && (inner.x < r.x - x - 0.01 || inner.y < r.y - y - 0.01)
-    })
-}
-
 /// Xorshift.
 pub struct Random(pub u64);
 
@@ -305,10 +294,14 @@ impl Random {
             0..=2 => rect.into(),
             3..=5 => RRect::uniform(rect, self.small(m)),
             6 => RRect::circle(rect.center(), self.small(m) * 2.0),
-            _ => RRect::with_radii(
-                rect,
-                std::array::from_fn(|_| Point::new(self.small(m), self.small(m))),
-            ),
+            _ => {
+                let radii = std::array::from_fn(|_| Point::new(self.small(m), self.small(m)));
+                match self.below(3) {
+                    // Possibly without enough room.
+                    0 => RRect { rect, radii },
+                    _ => RRect::with_radii(rect, radii),
+                }
+            }
         }
     }
 
@@ -419,9 +412,6 @@ impl Random {
                     // Boxes are never smaller than their borders. Dashes that are too wide are cut somewhere.
                     let most = shape.rect.width().min(shape.rect.height()) * 0.5;
                     widths = widths.map(|w| w.min(most.max(0.0)));
-                }
-                if !m.wild && sticks_out(&shape, widths) {
-                    widths = [widths[0].min(widths[1]).min(widths[2]).min(widths[3]); 4];
                 }
                 Call::Border(shape, Border { widths, style }, self.ink(m))
             }

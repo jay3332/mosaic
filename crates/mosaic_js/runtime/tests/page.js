@@ -7,7 +7,7 @@ export const program = make => {
   // Not one that has stopped: it may be in the middle of something.
   if (!m.now._busy) top._in.slice().reverse().forEach(m.kill);
   top._in = [], top._path = 0, top._dirty = 0, top._scope = {}, top._made = {}, top._services = 0;
-  m.now._busy = 0, m.now._inner = m.now._at = undefined, m.now._late = [], m.now._later.length = 0, m.now._mounts.length = 0, m.ready.length = 0;
+  m.now._busy = 0, m.now._inner = m.now._at = undefined, m.now._late = [], m.now._later.length = 0, m.now._mounts = m.now._mounts && [], m.ready.length = 0;
   Object.assign(m.now, { _starts: 0, _focus: undefined });
   if (m.now._first) m.now._first.length = 0;
   m.playNow();

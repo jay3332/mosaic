@@ -13,16 +13,14 @@ use super::boxes::is_covered;
 use super::problems::{Detail, Found, ProblemKind};
 use super::sight::Sight;
 use crate::node::Content;
-use crate::paint::Walk;
+use crate::paint::{Instead, Walk};
 use crate::place::{Place, to_px};
 use crate::text::Ink;
 use crate::{NodeId, Scene};
 
 /// What is painted for letters and icons.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Letters {
-    /// Themselves.
-    Real,
+enum Letters {
     Nothing,
     /// An area of the same color where most of a letter is.
     Areas,
@@ -60,48 +58,52 @@ fn has_own_colors(fonts: &FontDb, run: &GlyphRun<'_>) -> bool {
     glyphs.any(|glyph| font.format(glyph.id) != GlyphFormat::Outline)
 }
 
-/// Paints something in place of the letters of a paragraph.
-pub(crate) fn stand_in(
-    walk: &mut Walk<'_>,
-    paragraph: &Paragraph,
-    at: Place,
-    limits: IRect,
-    ink: impl Fn(usize) -> Ink,
-) {
-    let s = walk.geometry.scale;
-    for line in 0..paragraph.lines().len() {
-        for run in paragraph.runs(line) {
-            if walk.letters != Letters::Nothing && !has_own_colors(walk.fonts, &run) {
-                let r = band(&run);
-                let area = at.edges(r.x * s, r.y * s, r.right() * s, r.bottom() * s);
-                paint_area(walk, area.intersect(&limits), ink(run.span).color);
+impl Instead for Letters {
+    fn words(
+        &self,
+        walk: &mut Walk<'_>,
+        paragraph: &Paragraph,
+        at: Place,
+        limits: IRect,
+        ink: &dyn Fn(usize) -> Ink,
+    ) {
+        let s = walk.geometry.scale;
+        for line in 0..paragraph.lines().len() {
+            for run in paragraph.runs(line) {
+                if *self != Self::Nothing && !has_own_colors(walk.fonts, &run) {
+                    let r = band(&run);
+                    let area = at.edges(r.x * s, r.y * s, r.right() * s, r.bottom() * s);
+                    self.area(walk, area.intersect(&limits), ink(run.span).color);
+                }
             }
         }
     }
-}
 
-/// Paints something in place of an icon or of letters.
-pub(crate) fn paint_area(walk: &mut Walk<'_>, area: IRect, color: u32) {
-    let color = match walk.letters {
-        Letters::Marks if luminance(color) > 0.2 => color & 0xff,
-        Letters::Marks => color | 0xffff_ff00,
-        Letters::Areas => color,
-        Letters::Real | Letters::Nothing => return,
-    };
-    if !area.is_empty() {
-        let color = walk.filler.color(color);
-        walk.painter.fill_rect(to_px(area), color);
+    fn icon(&self, walk: &mut Walk<'_>, square: IRect, color: u32) {
+        // Most of it.
+        let by = square.width() as i32 / 8;
+        let area = IRect {
+            left: square.left + by,
+            top: square.top + by,
+            right: square.right - by,
+            bottom: square.bottom - by,
+        };
+        self.area(walk, area, color);
     }
 }
 
-/// Most of the square of an icon, which is what is painted in place of it.
-pub(crate) fn most_of(square: IRect) -> IRect {
-    let by = square.width() as i32 / 8;
-    IRect {
-        left: square.left + by,
-        top: square.top + by,
-        right: square.right - by,
-        bottom: square.bottom - by,
+impl Letters {
+    fn area(self, walk: &mut Walk<'_>, area: IRect, color: u32) {
+        let color = match self {
+            Self::Marks if luminance(color) > 0.2 => color & 0xff,
+            Self::Marks => color | 0xffff_ff00,
+            Self::Areas => color,
+            Self::Nothing => return,
+        };
+        if !area.is_empty() {
+            let color = walk.filler.color(color);
+            walk.painter.fill_rect(to_px(area), color);
+        }
     }
 }
 
@@ -118,10 +120,10 @@ impl Pictures {
     pub fn paint(scene: &mut Scene) -> Self {
         let window = scene.window.pixels();
         let mut renderer = Renderer::new();
-        let mut paint = |letters| {
+        let mut paint = |letters: Letters| {
             let mut picture = Pixmap::new(window.width() as u32, window.height() as u32);
             let mut painter = renderer.paint(&mut picture, window);
-            scene.paint_with(&mut painter, window, letters);
+            scene.paint_with(&mut painter, window, Some(&letters));
             drop(painter);
             picture
         };

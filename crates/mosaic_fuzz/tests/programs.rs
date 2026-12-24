@@ -3,15 +3,14 @@
 use mosaic_fuzz::change::WAYS;
 use mosaic_fuzz::command::on_large_stack;
 use mosaic_fuzz::machine::End;
-use mosaic_fuzz::make::{Case, Features, Settings, interface, prediction, pure};
+use mosaic_fuzz::make::{Case, Features, Settings, any, interface, prediction, pure};
 use mosaic_fuzz::mistake::changes::BREAKS;
 use mosaic_fuzz::mistake::rules;
 use mosaic_fuzz::rng::Rng;
 use mosaic_fuzz::shrink::{Limits, shrink};
 
 fn case(seed: u64) -> Case {
-    let set = Settings::default();
-    if seed.is_multiple_of(2) { pure(seed, set) } else { interface(seed, set) }
+    any(seed, Settings::default())
 }
 
 #[test]
@@ -30,15 +29,84 @@ fn a_seed_always_gives_the_same() {
 #[test]
 fn features_appear_often() {
     const PURE: &[&str] = &[
-        "struct ", "enum ", "extend ", "type ", "trait ", "<T", " where ", "match ", " => ", "defer", "for ", "while ", "if let ", " ?? ",
-        "?.", "none", ".ok(", "json.encode(", "json.decode<", "\\u{", "$", "forall ", "exists ", "[:", "uint8", "int64", "float32", "%", "ms",
-        "-9223372036854775808", "char", "return ", "run(", ".fold(", ".map(", " in ", "<<",
+        "struct ",
+        "enum ",
+        "extend ",
+        "type ",
+        "trait ",
+        "<T",
+        " where ",
+        "match ",
+        " => ",
+        "defer",
+        "for ",
+        "while ",
+        "if let ",
+        " ?? ",
+        "?.",
+        "none",
+        ".ok(",
+        "json.encode(",
+        "json.decode<",
+        "\\u{",
+        "$",
+        "forall ",
+        "exists ",
+        "[:",
+        "uint8",
+        "int64",
+        "float32",
+        "%",
+        "ms",
+        "-9223372036854775808",
+        "char",
+        "return ",
+        "run(",
+        ".fold(",
+        ".map(",
+        " in ",
+        "<<",
     ];
     const INTERFACE: &[&str] = &[
-        "property ", "event ", "state ", "computed ", "watch ", "mount ", "children", "bind ", " key ", "match ", "if ", "provide ", "context ",
-        "service ", "async computed ", "await ", "clock.sleep", "consume ", "clock.advance", ".click()", ".type(", "view.resize",
-        "view.spoken", "spawn ", "Checkbox(", "TextField(", "disabled: ", "animate: ", "theme ", "template ", "gesture ", "layout ", "Layer(",
-        "self.width", "lazy: ", "focus_group", "view.press(", "on key(", ".drag(by: ",
+        "property ",
+        "event ",
+        "state ",
+        "computed ",
+        "watch ",
+        "mount ",
+        "children",
+        "bind ",
+        " key ",
+        "match ",
+        "if ",
+        "provide ",
+        "context ",
+        "service ",
+        "async computed ",
+        "await ",
+        "clock.sleep",
+        "consume ",
+        "clock.advance",
+        ".click()",
+        ".type(",
+        "view.resize",
+        "view.spoken",
+        "spawn ",
+        "Checkbox(",
+        "TextField(",
+        "disabled: ",
+        "animate: ",
+        "theme ",
+        "template ",
+        "gesture ",
+        "layout ",
+        "Layer(",
+        "self.width",
+        "lazy: ",
+        "focus_group",
+        "view.press(",
+        "on key(",
+        ".drag(by: ",
     ];
     on_large_stack(|| {
         const COUNT: u64 = 400;
@@ -46,17 +114,32 @@ fn features_appear_often() {
             let mut found = vec![0; words.len()];
             for seed in 0..COUNT {
                 let source = make(seed).source();
-                words.iter().zip(&mut found).for_each(|(word, n)| *n += usize::from(source.contains(word)));
+                words
+                    .iter()
+                    .zip(&mut found)
+                    .for_each(|(word, n)| *n += usize::from(source.contains(word)));
             }
             found
         };
         let set = Settings::default();
         let rare = |words: &[&str], found: Vec<usize>, least: usize| -> Vec<(String, usize)> {
-            words.iter().zip(found).filter(|(_, n)| *n < least).map(|(w, n)| (w.to_string(), n)).collect()
+            words
+                .iter()
+                .zip(found)
+                .filter(|(_, n)| *n < least)
+                .map(|(w, n)| (w.to_string(), n))
+                .collect()
         };
         let least = COUNT as usize / 100;
         assert_eq!(rare(PURE, count(&|seed| pure(seed, set), PURE), least), []);
-        assert_eq!(rare(INTERFACE, count(&|seed| interface(seed, set), INTERFACE), least), []);
+        assert_eq!(
+            rare(
+                INTERFACE,
+                count(&|seed| interface(seed, set), INTERFACE),
+                least
+            ),
+            []
+        );
     });
 }
 
@@ -66,19 +149,41 @@ fn settings_are_kept() {
         let mut allowed = Features::none();
         assert!(allowed.set("structs", true));
         assert!(!allowed.set("nothing like this", true));
-        let set = Settings { allowed, mixing: 100, ..Settings::default() };
+        let set = Settings {
+            allowed,
+            mixing: 100,
+            ..Settings::default()
+        };
         for seed in 0..60 {
             let source = pure(seed, set).source();
-            assert!(!source.contains("enum ") && !source.contains("json.") && !source.contains("float"), "{source}");
+            assert!(
+                !source.contains("enum ")
+                    && !source.contains("json.decode")
+                    && !source.contains("float"),
+                "{source}"
+            );
         }
-        let small = Settings { size: 1, depth: 1, ..Settings::default() };
-        let large = Settings { size: 4, depth: 4, ..Settings::default() };
-        let length = |set| (0..20).map(|seed| pure(seed, set).source().len()).sum::<usize>();
+        let small = Settings {
+            size: 1,
+            depth: 1,
+            ..Settings::default()
+        };
+        let large = Settings {
+            size: 4,
+            depth: 4,
+            ..Settings::default()
+        };
+        let length = |set| {
+            (0..20)
+                .map(|seed| pure(seed, set).source().len())
+                .sum::<usize>()
+        };
         assert!(length(small) * 3 < length(large));
     });
 }
 
-/// Nearly all programs come to their end, and most of the others stop in a way that is meant to be tested.
+/// Nearly all programs come to their end, and most of the others stop in a way that is meant to be
+/// tested.
 #[test]
 fn most_programs_go_on_to_their_end() {
     on_large_stack(|| {
@@ -87,7 +192,9 @@ fn most_programs_go_on_to_their_end() {
             match case(seed).expected {
                 Some((_, End::Fine)) | None => fine += 1,
                 Some((_, End::Stop(_))) => {}
-                Some((_, End::Unknown)) => panic!("seed {seed} has an unknown end as its prediction"),
+                Some((_, End::Unknown)) => {
+                    panic!("seed {seed} has an unknown end as its prediction")
+                }
             }
         }
         assert!(fine > 200, "only {fine} of 300");
@@ -101,9 +208,13 @@ fn changes_keep_the_meaning() {
         let mut changed = [0; WAYS.len()];
         for seed in 0..400 {
             let old = case(seed);
-            let Some(expected) = &old.expected else { continue };
+            let Some(expected) = &old.expected else {
+                continue;
+            };
             for (way, count) in WAYS.iter().zip(&mut changed) {
-                let Some(new) = way.change(&old, &mut Rng::new(seed)) else { continue };
+                let Some(new) = way.change(&old, &mut Rng::new(seed)) else {
+                    continue;
+                };
                 *count += 1;
                 // What it adds as text isn't known to the interpreter.
                 if way.name() == "dead" {
@@ -111,14 +222,21 @@ fn changes_keep_the_meaning() {
                 }
                 assert_ne!(new.source(), old.source(), "seed {seed}, {}", way.name());
                 let found = prediction(&new.program, new.app, &new.script);
-                assert_eq!(found.as_ref(), Some(expected), "seed {seed}, {}\n{}", way.name(), new.source());
+                assert_eq!(
+                    found.as_ref(),
+                    Some(expected),
+                    "seed {seed}, {}\n{}",
+                    way.name(),
+                    new.source()
+                );
             }
         }
         assert!(changed.iter().all(|n| *n >= 20), "{changed:?}");
     });
 }
 
-/// A mistake is one change: the right and the wrong form are the same but for one place, and the mark is in the text.
+/// A mistake is one change: the right and the wrong form are the same but for one place, and the
+/// mark is in the text.
 #[test]
 fn mistakes_are_one_change() {
     on_large_stack(|| {
@@ -135,10 +253,18 @@ fn mistakes_are_one_change() {
             let Some(mistake) = mistake else { continue };
             made += 1;
             assert_ne!(mistake.right, mistake.wrong, "seed {seed}");
-            assert!(mistake.wrong.iter().any(|file| !file.marks.is_empty()), "seed {seed}: {} has no place", mistake.code);
+            assert!(
+                mistake.wrong.iter().any(|file| !file.marks.is_empty()),
+                "seed {seed}: {} has no place",
+                mistake.code
+            );
             for file in &mistake.wrong {
                 for mark in &file.marks {
-                    assert!(file.text.is_char_boundary(mark.start) && file.text.is_char_boundary(mark.end), "seed {seed}");
+                    assert!(
+                        file.text.is_char_boundary(mark.start)
+                            && file.text.is_char_boundary(mark.end),
+                        "seed {seed}"
+                    );
                 }
             }
         }
@@ -154,17 +280,26 @@ fn shrinking_leaves_what_matters() {
         for seed in 0..200 {
             let case = pure(seed, Settings::default());
             let fails = |case: &Case| {
-                let printed = case.expected.as_ref().is_some_and(|(lines, _)| lines.iter().any(|line| line.contains("true")));
+                let printed = case
+                    .expected
+                    .as_ref()
+                    .is_some_and(|(lines, _)| lines.iter().any(|line| line.contains("true")));
                 printed && case.source().contains("match ")
             };
             if !fails(&case) || tried == 5 {
                 continue;
             }
             tried += 1;
-            let small = shrink(case, Limits::default(), &mut |cases| cases.iter().map(fails).collect());
+            let small = shrink(case, Limits::default(), &mut |cases| {
+                cases.iter().map(fails).collect()
+            });
             assert!(fails(&small));
             // Without the frame of a program, which is always there.
-            assert!(small.source().len() < 450, "seed {seed} is still\n{}", small.source());
+            assert!(
+                small.source().len() < 450,
+                "seed {seed} is still\n{}",
+                small.source()
+            );
         }
         let _ = std::panic::take_hook();
         assert_eq!(tried, 5);

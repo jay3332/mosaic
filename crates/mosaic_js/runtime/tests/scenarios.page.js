@@ -23,7 +23,9 @@ Object.entries(globalThis.scenarios).forEach(([name, lines]) => notHere.includes
   const [make, act] = scenarios[name]();
   try {
     program(make), await act?.(), clock.advance(0);
-    while (top._in.length) turn(() => kill(top._in.pop()));
+    // The end of the program: each window in a turn, then all services in one.
+    while (top._in.length > top._services) turn(() => kill(top._in.pop()));
+    turn(() => { while (top._in.length) kill(top._in.pop()) });
   } catch (e) {
     const code = /^([a-z]+\.[a-z_]+): /.exec(e.message)?.[1];
     if (!code) throw e;

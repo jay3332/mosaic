@@ -6,9 +6,11 @@ use mosaic_ir::{
 };
 
 use crate::answer::{Fact, Part, Shown};
+use crate::boxes::NodeId;
 use crate::exec::{Frame, Machine};
 use crate::math::is_true;
 use crate::scope::Scope;
+use crate::spec::IN_LINE;
 use crate::value::{List, Value};
 
 /// How many calls inside of calls are looked into.
@@ -146,6 +148,31 @@ impl Why<'_, '_> {
                 self.m.set_side(before);
                 let (x, y) = (self.m.shown(&x, a.ty), self.m.shown(&y, b.ty));
                 self.add(e, Fact::Compared(*op, x, y, is));
+            }
+            ExprKind::SpecCall(of, name, args) => {
+                let side = self.m.side();
+                self.m.set_side(None);
+                let view = self.m.expr(of, frame);
+                let values: Vec<_> = args.iter().map(|arg| self.m.expr(arg, frame)).collect();
+                let sticks_out = match (&view, &values[..]) {
+                    (Value::Node(view), [Value::Node(around)]) if !is && (*name == "inside" || *name == IN_LINE) => {
+                        self.m
+                            .sticks_out(*view, *around)
+                            .map(|(side, by)| (*view, *around, side, by))
+                    }
+                    _ => None,
+                };
+                self.m.set_side(side);
+                let fact = if let Some((view, around, side, by)) = sticks_out {
+                    let path = |id: NodeId| self.m.scene.nodes[id.0 as usize].path.clone();
+                    Fact::SticksOut(path(view), path(around), side, by)
+                } else {
+                    let of = self.m.shown(&view, of.ty);
+                    let args = values.iter().zip(args);
+                    let args = args.map(|(v, arg)| self.m.shown(v, arg.ty)).collect();
+                    Fact::Related(of, name.to_string(), args, is)
+                };
+                self.add(e, fact);
             }
             ExprKind::Quantifier(q) if q.exists == is => {
                 if !self.find(e, q, frame) {

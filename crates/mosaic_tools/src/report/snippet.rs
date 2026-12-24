@@ -167,7 +167,10 @@ impl Frame {
             let start = file.line_start(number) as usize;
             let inside = |offset: u32| (offset as usize - start).min(line.len());
             let first = group[0].span;
-            let cut = self.cut(line, inside(first.start)..inside(first.end.max(first.start)));
+            let cut = self.cut(
+                line,
+                inside(first.start)..inside(first.end.max(first.start)),
+            );
             let gutter = self.gutter(&(number + 1).to_string(), "|");
             let _ = writeln!(out, "{}", format!("{gutter}{}", cut.text).trim_end());
             for mark in group {

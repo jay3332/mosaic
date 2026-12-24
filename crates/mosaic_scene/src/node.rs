@@ -15,6 +15,7 @@ use crate::look::{Inherited, Look};
 use crate::motion::Moving;
 use crate::picture::{IconNode, ImageNode};
 use crate::scroll::ScrollNode;
+use crate::sort::sort_by;
 use crate::text::{SpanNode, TextNode};
 use crate::{Point, Size, Value};
 
@@ -214,6 +215,9 @@ pub(crate) struct Children(Option<Box<Kids>>);
 
 struct Kids {
     list: Vec<u32>,
+    /// How many at the start of the list were removed. Moving the rest each time would take long when thousands of
+    /// views are removed one after the other.
+    gone: usize,
     /// Those that take part in layout, when some don't because they are leaving.
     staying: Option<Vec<u32>>,
     /// The axis along which they come one after the other, if there are many.
@@ -226,10 +230,17 @@ impl Default for Kids {
     fn default() -> Self {
         Self {
             list: Vec::new(),
+            gone: 0,
             staying: None,
             order: Order::Unknown,
             reach: 0.0,
         }
+    }
+}
+
+impl Kids {
+    fn all(&self) -> &[u32] {
+        self.list.get(self.gone..).unwrap_or_default()
     }
 }
 
@@ -247,21 +258,39 @@ pub(crate) enum Order {
 impl Children {
     /// All of them, in the order they are painted in, unless they have a `z`.
     pub fn as_slice(&self) -> &[u32] {
-        self.0.as_ref().map_or(&[], |kids| &kids.list)
+        self.0.as_ref().map_or(&[], |kids| kids.all())
     }
 
     /// Those that layout works with.
     pub fn for_layout(&self) -> &[u32] {
         self.0.as_ref().map_or(&[], |kids| {
-            kids.staying.as_ref().unwrap_or(&kids.list).as_slice()
+            kids.staying.as_deref().unwrap_or(kids.all())
         })
     }
 
-    /// The list, for changing it.
-    pub fn list(&mut self) -> &mut Vec<u32> {
+    pub fn insert(&mut self, at: usize, child: u32) {
         let kids = self.0.get_or_insert_default();
         kids.order = Order::Unknown;
-        &mut kids.list
+        if at == 0 && kids.gone > 0 {
+            kids.gone -= 1;
+            kids.list[kids.gone] = child;
+        } else {
+            kids.list.insert(kids.gone + at, child);
+        }
+    }
+
+    pub fn remove(&mut self, at: usize) {
+        let Some(kids) = &mut self.0 else { return };
+        kids.order = Order::Unknown;
+        if at > 0 {
+            kids.list.remove(kids.gone + at);
+            return;
+        }
+        kids.gone += 1;
+        if kids.gone * 2 >= kids.list.len() {
+            kids.list.drain(..kids.gone);
+            kids.gone = 0;
+        }
     }
 
     /// Sets what layout works with, if that isn't all.
@@ -391,14 +420,6 @@ impl Node {
 
     pub fn is_layer(&self) -> bool {
         self.kind == NodeKind::Layer
-    }
-
-    /// Whether it is a box with nothing in it but its color, like the filled part of a progress bar. In a terminal it ends
-    /// where it should, between cells too.
-    pub fn is_bar(&self) -> bool {
-        self.kind == NodeKind::Box
-            && self.children.as_slice().is_empty()
-            && !self.look.background.is_clear()
     }
 
     /// Whether a ring is painted around it because it has the keyboard focus.
@@ -606,6 +627,21 @@ impl Nodes {
         self[ix].children.as_slice()
     }
 
+    /// The children of a node that are painted inside of it: all but layers.
+    pub fn inside(&self, ix: u32) -> impl Iterator<Item = u32> + '_ {
+        let children = self.children(ix).iter().copied();
+        children.filter(|&child| !self[child].is_layer())
+    }
+
+    /// Whether a node is a box with nothing in it but its color, like the filled part of a progress bar. In a terminal
+    /// it ends where it should, between cells too.
+    pub fn is_bar(&self, ix: u32) -> bool {
+        let node = &self[ix];
+        node.kind == NodeKind::Box
+            && !node.look.background.is_clear()
+            && self.inside(ix).next().is_none()
+    }
+
     /// The id of the node at an index, if there is one.
     #[cfg(feature = "accesskit")]
     pub fn id_at(&self, ix: u32) -> Option<NodeId> {
@@ -627,6 +663,11 @@ impl Nodes {
         self.all.len()
     }
 
+    /// Puts nodes in the order in which they are painted.
+    pub fn sort_by_z(&self, list: &mut [u32]) {
+        sort_by(list, |&ix| self[ix].look.z);
+    }
+
     /// Calls `f` for a node and everything inside it, parents before children, children in order.
     pub fn walk(&mut self, from: u32, work: &mut Vec<u32>, mut f: impl FnMut(&mut Self, u32)) {
         let floor = work.len();
@@ -640,18 +681,32 @@ impl Nodes {
     }
 }
 
+// `Index` remembers for every use where it is, for the message when there is no such node: 50 bytes each, and more code.
+// These don't.
+impl Nodes {
+    #[inline]
+    fn at(&self, ix: u32) -> &Node {
+        &self.all[ix as usize]
+    }
+
+    #[inline]
+    fn at_mut(&mut self, ix: u32) -> &mut Node {
+        &mut self.all[ix as usize]
+    }
+}
+
 impl Index<u32> for Nodes {
     type Output = Node;
     #[inline]
     fn index(&self, ix: u32) -> &Node {
-        &self.all[ix as usize]
+        self.at(ix)
     }
 }
 
 impl IndexMut<u32> for Nodes {
     #[inline]
     fn index_mut(&mut self, ix: u32) -> &mut Node {
-        &mut self.all[ix as usize]
+        self.at_mut(ix)
     }
 }
 

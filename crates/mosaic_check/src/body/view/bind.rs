@@ -1,6 +1,6 @@
 //! `bind`: a property that gets its value from a place, and stores there what comes back.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{CellId, CellKind, Expr, ExprKind, Stmt, StmtKind, TyId, TypeTable};
 use mosaic_syntax::ast;
 
@@ -16,14 +16,14 @@ pub(super) struct Bound<'a> {
     /// The event that reports its changes.
     pub event: EventOf,
     pub target: &'a ast::Expr,
-    into: Into,
+    into: Goal,
     /// The word `bind` with the target.
     pub span: Span,
 }
 
 /// Where changes go.
 #[derive(Clone, Copy, Debug)]
-enum Into {
+enum Goal {
     /// A state, or a part of one.
     State,
     /// To the parent, through this event of the component around.
@@ -89,17 +89,63 @@ impl<'a> Body<'_, 'a> {
                 call.sig.sig.name
             ),
         );
+        let mut events = call.sig.events.iter();
+        let brings_more = events.find(|e| {
+            (e.sig.name == "change" || e.sig.name.as_str() == format!("{name}_change"))
+                && e.sig.params.iter().any(|p| p.name == name)
+        });
+        let whole = Span::new(word.file, word.start, of.value.span.start);
+        if let Some(event) = brings_more.filter(|_| own) {
+            let sig = &event.sig;
+            let change = sig.name;
+            diagnostic = Diagnostic::error(
+                "bind.property",
+                word,
+                format!(
+                    "`{change}` brings more than a new `{name}`, so nothing can be bound to it"
+                ),
+            )
+            .label(self.c.index.definitions[event.def].span, "declared here");
+            if call
+                .handlers
+                .iter()
+                .all(|h| call.event(h.event).sig.name != change)
+            {
+                let target = self.c.text(of.value.span);
+                let at = sig.params.iter().position(|p| p.name == name);
+                let mut params: Vec<&str> = vec!["_"; at.unwrap_or(0)];
+                params.push(name.as_str());
+                diagnostic = diagnostic.fix_edits(
+                    FixStatus::Likely,
+                    "pass the value, and store the new one in a handler",
+                    vec![
+                        Edit {
+                            span: whole,
+                            text: String::new(),
+                        },
+                        Edit {
+                            span: of.value.span.at_end(),
+                            text: format!(
+                                ", on {change}({}) => {target} = {name}",
+                                params.join(", ")
+                            ),
+                        },
+                    ],
+                );
+            }
+            self.report(diagnostic);
+            return;
+        }
         if own {
             diagnostic = diagnostic.note(format!(
                 "a property can be bound if there is an event `{name}_change({name}: …)`, or `change({name}: …)`"
             ));
         }
-        let whole = Span::new(word.file, word.start, of.value.span.start);
         self.report(diagnostic.fix(FixStatus::Likely, "only pass the value", whole, ""));
     }
 
     /// Whether changes can go to a place, which is reported if they can't.
-    fn bind_target(&mut self, e: &'a ast::Expr) -> Option<Into> {
+    fn bind_target(&mut self, e: &'a ast::Expr) -> Option<Goal> {
         let mut root = e;
         let mut is_part = false;
         let found = loop {
@@ -128,15 +174,16 @@ impl<'a> Body<'_, 'a> {
         let is_service = matches!(found, Root::Service(_));
         let diagnostic = match found {
             // It is reported when its value is looked at.
-            Root::Unknown => return Some(Into::State),
+            Root::Unknown => return Some(Goal::State),
             Root::Instance(member) => match member.kind {
-                InstanceKind::Cell(_, Change::Assigned) => return Some(Into::State),
+                InstanceKind::Cell(_, Change::Assigned) => return Some(Goal::State),
                 InstanceKind::Cell(cell, Change::Property) => {
                     return self.bind_property(e, cell, is_part);
                 }
-                InstanceKind::Cell(_, Change::Derived) => {
-                    self.not_bound(e, format!("`{name}` is a computed value, which can't be changed"))
-                }
+                InstanceKind::Cell(_, Change::Derived) => self.not_bound(
+                    e,
+                    format!("`{name}` is a computed value, which can't be changed"),
+                ),
                 _ => self.not_bound(e, "this isn't a place that can take a new value"),
             },
             Root::Var(cell) => {
@@ -152,7 +199,10 @@ impl<'a> Body<'_, 'a> {
                 }
             }
             Root::Service(service) => self
-                .not_bound(e, format!("only the service `{service}` changes its values"))
+                .not_bound(
+                    e,
+                    format!("only the service `{service}` changes its values"),
+                )
                 .note("pass the value, and call a function of the service in a handler"),
             Root::Other => self.not_bound(e, "this isn't a place that can take a new value"),
         };
@@ -170,7 +220,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `p: bind q`, where `q` is a property of the component around.
-    fn bind_property(&mut self, e: &'a ast::Expr, cell: CellId, is_part: bool) -> Option<Into> {
+    fn bind_property(&mut self, e: &'a ast::Expr, cell: CellId, is_part: bool) -> Option<Goal> {
         let (comp, _) = self.here();
         let of = &self.c.program.comps[comp];
         let name = of.cells[cell].name;
@@ -183,13 +233,15 @@ impl<'a> Body<'_, 'a> {
         match event {
             Some(event) if !is_part => {
                 let ty = of.events[event].params[0].1;
-                Some(Into::Event(event as u32, ty))
+                Some(Goal::Event(event as u32, ty))
             }
             _ => {
                 let diagnostic = if is_part {
                     self.not_bound(
                         e,
-                        format!("this is a part of the property `{name}`, which only the parent changes"),
+                        format!(
+                            "this is a part of the property `{name}`, which only the parent changes"
+                        ),
                     )
                     .note("the whole property can be bound, if there is an event for it")
                 } else {
@@ -209,7 +261,12 @@ impl<'a> Body<'_, 'a> {
 
     /// Reports that a value doesn't fit in one of the directions.
     pub(super) fn wrong_bind(&mut self, at: Span, has: TyId, name: Symbol, needs: TyId) {
-        if self.c.has_error(has) || self.c.has_error(needs) {
+        let is_same = |d: &Diagnostic| d.code == "bind.type" && d.span == at;
+        // If it is wrong in both directions, that is still one mistake.
+        if self.c.has_error(has)
+            || self.c.has_error(needs)
+            || self.c.diagnostics.iter().any(is_same)
+        {
             return;
         }
         let (has, needs) = (self.show(has), self.show(needs));
@@ -227,7 +284,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn store(&mut self, bound: &Bound<'a>, ty: TyId, out: &mut Vec<Stmt>) {
         let span = bound.target.span;
         let value = self.brought(ty, span);
-        if let Into::Event(event, wanted) = bound.into {
+        if let Goal::Event(event, wanted) = bound.into {
             let value = match self.try_convert(value, wanted) {
                 Ok(value) => value,
                 Err(value) => {

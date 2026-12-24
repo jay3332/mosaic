@@ -1,8 +1,9 @@
-//! How components, services and tasks run: the algorithms of the chapters on execution and on async, one function each.
+//! How components, services and tasks run: the algorithms of the chapters on execution and on
+//! async, one function each.
 //!
-//! This follows `spec/model/turns.py` closely. Code that waits is run again from its start with what it got so far, instead
-//! of being kept in the middle: everything that it does outside of itself is written down in a journal, and read from there
-//! the next time.
+//! This follows `spec/model/turns.py` closely. Code that waits is run again from its start with
+//! what it got so far, instead of being kept in the middle: everything that it does outside of
+//! itself is written down in a journal, and read from there the next time.
 
 mod cells;
 mod inputs;
@@ -28,7 +29,8 @@ pub(crate) type CellId = usize;
 pub(crate) type PlaceId = usize;
 pub(crate) type TaskId = usize;
 
-/// Something shown: a view, a statement that shows views, or an instance or block with cells of its own.
+/// Something shown: a view, a statement that shows views, or an instance or block with cells of its
+/// own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Content {
     Node(usize),
@@ -242,7 +244,9 @@ impl From<Exit> for End {
 /// Runs a test of a component without properties. Gives what it printed, and how it ended.
 pub fn run(program: &Program, app: usize, script: &[Action], fuel: u64) -> (Vec<String>, End) {
     let mut eval = Eval::new(program, fuel);
-    let end = eval.run_script(app, script).map_or_else(End::from, |()| End::Fine);
+    let end = eval
+        .run_script(app, script)
+        .map_or_else(End::from, |()| End::Fine);
     (eval.output, end)
 }
 
@@ -252,12 +256,19 @@ impl<'p> Eval<'p> {
     }
 
     fn instance(&mut self, place: PlaceId) -> &mut Instance<'p> {
-        self.screen.places[place].instance.as_mut().expect("the place is an instance")
+        self.screen.places[place]
+            .instance
+            .as_mut()
+            .expect("the place is an instance")
     }
 
     /// The names that code sees in a block of an instance.
     fn frame_at(&self, place: PlaceId) -> Frame {
-        Frame { this: Some(self.screen.places[place].inst), block: Some(place), ..Frame::default() }
+        Frame {
+            this: Some(self.screen.places[place].inst),
+            block: Some(place),
+            ..Frame::default()
+        }
     }
 
     fn run_script(&mut self, app: usize, script: &[Action]) -> Result<(), Exit> {

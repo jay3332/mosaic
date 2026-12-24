@@ -106,9 +106,14 @@ mod tests {
     #[test]
     fn both_ways() {
         let file = SourceFile::new("a.mos", "ab\r\nd😀é f\n");
-        for (offset, line, col, character) in
-            [(0, 1, 1, 0), (2, 1, 3, 2), (4, 2, 1, 0), (5, 2, 2, 1), (9, 2, 3, 3), (11, 2, 4, 4)]
-        {
+        for (offset, line, col, character) in [
+            (0, 1, 1, 0),
+            (2, 1, 3, 2),
+            (4, 2, 1, 0),
+            (5, 2, 2, 1),
+            (9, 2, 3, 3),
+            (11, 2, 4, 4),
+        ] {
             assert_eq!(line_col(&file, offset), LineCol { line, col });
             assert_eq!(offset_of(&file, LineCol { line, col }), Some(offset));
             assert_eq!(to_editor(&file, offset), at(line - 1, character));

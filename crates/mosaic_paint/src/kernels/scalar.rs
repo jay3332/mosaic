@@ -5,7 +5,7 @@
 //!
 //! Pixels are premultiplied `0xAABBGGRR`, so that their bytes in memory are R, G, B, A.
 
-use super::{Blend, BoxPlan, Ramp, Texture};
+use super::{Blend, Ramp, Texture, Weights};
 
 const LANES: u32 = 0x00ff_00ff;
 
@@ -327,47 +327,26 @@ pub(super) fn bilinear(dst: &mut [u32], tex: &Texture, at: [i64; 2], step: [i64;
     }
 }
 
-/// Three box averages along one line, written with a stride. `line` has `plan.reach()` extra pixels at each end.
-pub(super) fn blur_line(line: &[u32], dst: &mut [u32], stride: usize, n: usize, plan: &BoxPlan) {
-    let [d0, d1, d2] = plan.sizes;
-    let mut first = [[0_u32; 4]; BoxPlan::MAX];
-    let mut second = [[0_u32; 4]; BoxPlan::MAX];
-    let (mut a, mut b, mut c) = ([0_u32; 4], [0_u32; 4], [0_u32; 4]);
-    let (mut i1, mut i2) = (0, 0);
-    let delay = plan.delay();
-    for i in 0..n + 2 * plan.reach() {
-        let enter = line[i];
-        let leave = if i >= d0 { line[i - d0] } else { 0 };
+/// Weighs the pixels of one line, which is written with a stride. `line` has `weights.reach()` extra pixels at each end.
+pub(super) fn weigh_line(
+    line: &[u32],
+    _: &mut [u32],
+    dst: &mut [u32],
+    stride: usize,
+    n: usize,
+    weights: &Weights,
+) {
+    let reach = weights.reach();
+    for i in 0..n {
         let mut px = 0;
         for k in 0..4 {
-            a[k] += (enter >> (8 * k)) & 255;
-            a[k] -= (leave >> (8 * k)) & 255;
-            b[k] = b[k] + a[k] - first[i1][k];
-            c[k] = c[k] + b[k] - second[i2][k];
-            px |= ((c[k] as i32 as f32 * plan.scale + 0.5) as u32) << (8 * k);
-        }
-        first[i1] = a;
-        second[i2] = b;
-        i1 = if i1 + 1 == d1 { 0 } else { i1 + 1 };
-        i2 = if i2 + 1 == d2 { 0 } else { i2 + 1 };
-        if i >= delay && i - delay < n {
-            dst[(i - delay) * stride] = px;
-        }
-    }
-}
-
-/// Weighted average along one line, written with a stride. `line` has `weights.len() / 2` extra pixels at each end.
-pub(super) fn weigh_line(line: &[u32], dst: &mut [u32], stride: usize, n: usize, weights: &[f32]) {
-    for i in 0..n {
-        let mut sum = [0.0_f32; 4];
-        for (&p, &w) in line[i..].iter().zip(weights) {
-            for (k, s) in sum.iter_mut().enumerate() {
-                *s += ((p >> (8 * k)) & 255) as f32 * w;
+            let channel = |at: usize| (line[at] >> (8 * k)) & 255;
+            let mut sum = weights.add();
+            for (d, w) in weights.get().iter().enumerate() {
+                let both = channel(i + reach - d) + channel(i + reach + d);
+                sum += (both * 128 * (w & 0xffff)) >> 16;
             }
-        }
-        let mut px = 0;
-        for (k, s) in sum.iter().enumerate() {
-            px |= ((s + 0.5) as u32).min(255) << (8 * k);
+            px |= (sum >> 7) << (8 * k);
         }
         dst[i * stride] = px;
     }

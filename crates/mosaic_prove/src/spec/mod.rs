@@ -17,14 +17,14 @@ mod nodes;
 
 use std::rc::Rc;
 
-use mosaic_ir::{BinaryOp, Dim, Quantifier, Ty, TyId, TypeTable};
+use mosaic_ir::{BinaryOp, CellId, Dim, Expr, Quantifier, Ty, TyId, TypeTable};
 use mosaic_solver::{Formula, Rational, Term};
 
 use crate::exec::{Frame, Machine};
 use crate::math::{Range, is_false, is_true};
-use crate::replay::Example;
 use crate::scope::Scope;
-use crate::value::{List, Value};
+use crate::value::{List, Time, Value};
+pub(crate) use facts::{IN_LINE, IS_AT, place_name};
 pub(crate) use laws::Law;
 pub use nodes::{Group, NodeList};
 
@@ -43,17 +43,12 @@ pub struct Judging {
     needs: usize,
 }
 
-/// What the view alone doesn't say: which states a component gets into, `self.states`, `s.reaches(…)`. The state graph implements this.
+/// What the view alone doesn't say: `self.states`, `s.reaches(…)`. The state graph implements this for statements that are about time.
 #[allow(unused_variables)]
 pub trait MoreFacts {
     /// What always holds for the cells that change while a component is on the screen.
     fn always(&self, m: &mut Machine<'_>, scope: &Scope) -> Formula {
         Formula::TRUE
-    }
-    /// How to get from the start to a state where these cells have the values that they have in an example, in words, or `None` if there
-    /// is no way or none is known.
-    fn way_to(&self, example: &Example) -> Option<Vec<String>> {
-        None
     }
     /// `of.name`, or `None` if this isn't a fact either.
     fn fact(&self, m: &mut Machine<'_>, of: &Value, name: &str, ty: TyId) -> Option<Value> {
@@ -68,6 +63,34 @@ pub trait MoreFacts {
         args: &[Value],
         ty: TyId,
     ) -> Option<Value> {
+        None
+    }
+    /// The value that a cell of the component has in a state, for `s is paid`.
+    fn cell_in(&self, m: &mut Machine<'_>, state: Time, cell: CellId) -> Option<Value> {
+        None
+    }
+    /// Whether two states, or two turns, are the same.
+    fn is_same_time(&self, m: &mut Machine<'_>, a: Time, b: Time) -> Option<Formula> {
+        None
+    }
+    /// `s.reaches(…)`. What has to be reached is written as a condition about `s`, such as `s is paid`. It is meant for a later state.
+    fn reaches(
+        &self,
+        m: &mut Machine<'_>,
+        state: Time,
+        later: &Expr,
+        frame: &mut Frame,
+    ) -> Option<Formula> {
+        None
+    }
+    /// `forall` and `exists` over states or turns.
+    fn quantifier(
+        &self,
+        m: &mut Machine<'_>,
+        q: &Quantifier,
+        domain: Time,
+        frame: &mut Frame,
+    ) -> Option<Formula> {
         None
     }
 }
@@ -271,6 +294,16 @@ impl Machine<'_> {
     pub(crate) fn quantifier(&mut self, q: &Quantifier, frame: &mut Frame) -> Formula {
         let side = self.side();
         let domain = self.on_side(None, |m| m.expr(&q.domain, frame));
+        if let Value::Time(time) = domain {
+            let more = self.more_facts.clone();
+            let holds = more.and_then(|more| more.quantifier(self, q, time, frame));
+            return holds.unwrap_or_else(|| {
+                let what = "a statement about states inside of another one";
+                self.outside_if(Formula::TRUE, what);
+                let why = self.g.cx.note(what);
+                self.g.cx.loose_truth(why)
+            });
+        }
         let mut members = Members::default();
         self.members(&domain, &Formula::TRUE, &mut members);
         // Whether it is enough to look at the items that can be any item.

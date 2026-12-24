@@ -1,0 +1,297 @@
+//! Async functions, which are generators, and tasks, by section 7 of the runtime's README.
+
+use mosaic_base::{BitSet, Idx, Symbol};
+use mosaic_ir::visit::{Visitor, read as walk};
+use mosaic_ir::{Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, ServiceId, Ty};
+
+use super::expr::Held;
+use super::{Gen, Want};
+use crate::js;
+
+/// What is found out about tasks before anything is generated.
+pub(super) struct Facts {
+    /// Functions outside of instances that have to know for which instance they run, because they start tasks or use services.
+    owners: BitSet,
+    /// Several tasks can go on in one turn, whose order counts then.
+    several: bool,
+    /// Services whose methods go to the runtime directly, because the program never has another implementation.
+    direct: BitSet,
+}
+
+/// Intrinsics that get the instance.
+const FOR_AN_INSTANCE: &[&str] = &["list.map_async", "focus.to"];
+
+impl Facts {
+    pub(super) fn of(program: &Program) -> Self {
+        let mut search = Search {
+            program,
+            func: None,
+            owners: BitSet::new(),
+            calls: Vec::new(),
+            several: false,
+            direct: direct(program),
+        };
+        walk::walk_program(&mut search, program);
+        for (id, func) in program.funcs.iter_enumerated() {
+            search.func = Some(id);
+            walk::walk_func(&mut search, func);
+        }
+        let mut goes_on = true;
+        while goes_on {
+            goes_on = false;
+            for (user, used) in &search.calls {
+                if search.owners.contains(used.index()) && !search.owners.contains(user.index()) {
+                    search.owners.insert(user.index());
+                    goes_on = true;
+                }
+            }
+        }
+        // Those of a component run in the function that makes the instance.
+        for (id, func) in program.funcs.iter_enumerated() {
+            if func.owner.is_some() {
+                search.owners.remove(id.index());
+            }
+        }
+        Self {
+            owners: search.owners,
+            several: search.several,
+            direct: search.direct,
+        }
+    }
+
+    /// Whether a function gets the instance as its first argument, `o`.
+    pub(super) fn needs_owner(&self, id: FuncId) -> bool {
+        self.owners.contains(id.index())
+    }
+
+    /// Whether calls of the service's functions need no instance of it.
+    pub(super) fn is_direct(&self, id: ServiceId) -> bool {
+        self.direct.contains(id.index())
+    }
+}
+
+/// Services that nothing provides and whose own implementation has nothing to remember, like most of the platform. Their functions are like any
+/// others.
+fn direct(program: &Program) -> BitSet {
+    struct Provides(BitSet);
+    impl Visitor for Provides {
+        fn view(&mut self, block: mosaic_ir::BlockId, view: &mosaic_ir::View) {
+            if let mosaic_ir::View::ProvideService { service, .. } = view {
+                self.0.insert(service.index());
+            }
+            walk::walk_view(self, block, view);
+        }
+        fn expr(&mut self, e: &Expr) {
+            if let ExprKind::Render(render) = &e.kind {
+                for (service, _) in &render.services {
+                    self.0.insert(service.index());
+                }
+            }
+            walk::walk_expr(self, e);
+        }
+    }
+    let mut provided = Provides(BitSet::new());
+    walk::walk_program(&mut provided, program);
+    for (service, _) in program.app.iter().flat_map(|app| &app.provides) {
+        provided.0.insert(service.index());
+    }
+    let mut direct = BitSet::new();
+    for (id, service) in program.services.iter_enumerated() {
+        let is_direct = service.default.is_some_and(|comp| {
+            let of = &program.comps[comp];
+            of.cells.is_empty() && of.watches.is_empty() && of.mounts.is_empty()
+        });
+        if is_direct && !provided.0.contains(id.index()) {
+            direct.insert(id.index());
+        }
+    }
+    direct
+}
+
+struct Search<'p> {
+    program: &'p Program,
+    func: Option<FuncId>,
+    owners: BitSet,
+    /// Who calls or makes whom.
+    calls: Vec<(FuncId, FuncId)>,
+    several: bool,
+    direct: BitSet,
+}
+
+impl Search<'_> {
+    fn needs(&mut self) {
+        if let Some(func) = self.func {
+            self.owners.insert(func.index());
+        }
+    }
+
+    fn uses(&mut self, id: FuncId) {
+        if let Some(func) = self.func {
+            self.calls.push((func, id));
+        }
+        if let FuncBody::Kernel(kernel) = self.program.funcs[id].body {
+            self.uses(self.program.kernels[kernel].reference);
+        }
+        if let FuncBody::Intrinsic(name) = &self.program.funcs[id].body {
+            let name = mosaic_ir::intrinsics::normalized(name.as_str());
+            self.several |= name == "list.map_async";
+            if FOR_AN_INSTANCE.contains(&name.as_str()) {
+                self.needs();
+            }
+        }
+    }
+
+    /// The parts of a call whose task isn't stored.
+    fn call(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Call(id, _, args) => {
+                self.uses(*id);
+                args.iter().for_each(|arg| self.expr(arg));
+            }
+            _ => walk::walk_expr(self, e),
+        }
+        if let ExprKind::CallService(id, ..) = &e.kind
+            && !self.direct.contains(id.index())
+        {
+            self.needs();
+        }
+    }
+}
+
+/// Whether an expression calls an async function.
+pub(super) fn is_async_call(program: &Program, e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) => program.funcs[*id].is_async,
+        ExprKind::CallValue(callee, _) => {
+            let ty = super::types::base(program, callee.ty);
+            matches!(program.types.get(ty), Ty::Func { is_async: true, .. })
+        }
+        ExprKind::CallService(service, method, _) => {
+            let method = program.services[*service].methods[*method as usize];
+            program.funcs[method].is_async
+        }
+        _ => false,
+    }
+}
+
+impl Visitor for Search<'_> {
+    fn component(&mut self, comp: &Component) {
+        self.func = None;
+        walk::walk_component(self, comp);
+    }
+
+    fn func(&mut self, _: &Func) {
+        // They are visited with their numbers.
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Await(task) if is_async_call(self.program, task) => self.call(task),
+            ExprKind::Await(task) => {
+                self.several = true;
+                self.needs();
+                self.expr(task);
+            }
+            ExprKind::Spawn(call) => {
+                self.needs();
+                self.call(call);
+            }
+            _ if is_async_call(self.program, e) => {
+                self.needs();
+                self.call(e);
+            }
+            ExprKind::Call(..) | ExprKind::CallService(..) => self.call(e),
+            ExprKind::ServiceCell(..) | ExprKind::MakeService(..) | ExprKind::Render(_) => {
+                self.needs();
+                walk::walk_expr(self, e);
+            }
+            ExprKind::CallMut(id, ..) | ExprKind::Closure(id, _) => {
+                self.uses(*id);
+                walk::walk_expr(self, e);
+            }
+            _ => walk::walk_expr(self, e),
+        }
+    }
+}
+
+impl<'p> Gen<'p> {
+    /// The steps of a call of an async function, which haven't begun.
+    pub(super) fn steps(&mut self, call: &'p Expr) -> js::Expr {
+        self.placed(call, |g| match &call.kind {
+            ExprKind::Call(id, _, args) => g.call_func(call, *id, args, Want::Keep),
+            ExprKind::CallMut(id, _, place, args) => g.call_mut(call, *id, place, args, true).0,
+            ExprKind::CallValue(callee, args) => g.call_function_value(callee, args),
+            ExprKind::CallService(service, method, args) => {
+                g.call_service(*service, *method, args)
+            }
+            ExprKind::Block(stmts, Some(value)) => {
+                stmts.iter().for_each(|stmt| g.stmt(stmt));
+                g.steps(value)
+            }
+            other => unreachable!("only calls have steps, not {other:?}"),
+        })
+    }
+
+    /// Exports `tests`, a list of `[name, function]`, and `runTest`, which runs such a function.
+    pub fn tests(&mut self) {
+        let mut entries = Vec::with_capacity(self.program.tests.len());
+        for test in &self.program.tests {
+            let var = self.func_var(test.func);
+            entries.push(js::Expr::Array(vec![js::Expr::str(&test.name), var.into()]));
+        }
+        let var = self.var("tests");
+        let list = js::Expr::Array(entries);
+        self.script.start.push(js::Stmt::constant(var, list));
+        let run = self.runtime.var(&mut self.script.vars, "runTest");
+        for (var, name) in [(var, "tests"), (run, "runTest")] {
+            self.script.exports.push((var, Symbol::new(name)));
+        }
+    }
+
+    /// Runs steps up to their first wait, as a task of the instance.
+    pub(super) fn started(&mut self, steps: js::Expr) -> js::Expr {
+        let owner = self.owner();
+        self.call("start", vec![owner, steps], self.at)
+    }
+
+    /// `await task`, and who has the value.
+    pub(super) fn wait(&mut self, task: &'p Expr) -> (js::Expr, Held) {
+        let at = self.at;
+        let all = |e: js::Expr| js::Expr::YieldAll(Box::new(e));
+        if is_async_call(self.program, task) {
+            let steps = self.steps(task);
+            let is_operation = matches!(&task.kind, ExprKind::Call(id, ..)
+                if !matches!(self.program.funcs[*id].body, FuncBody::Expr(_)));
+            // Of several tasks, one that has waited for a call goes on after the others.
+            let steps = if self.tasks.several && !is_operation {
+                self.call("call", vec![steps], at)
+            } else {
+                steps
+            };
+            return (all(steps), Held::Moved);
+        }
+        if let ExprKind::Tuple(parts) = &task.kind {
+            let owner = self.owner();
+            let mut tasks = Vec::with_capacity(parts.len());
+            for part in parts {
+                let before = self.out.len();
+                let task = if is_async_call(self.program, part) {
+                    let steps = self.steps(part);
+                    self.call("begin", vec![owner.clone(), steps], part.span)
+                } else {
+                    self.value(part, Want::Read)
+                };
+                self.hold(&mut tasks, before);
+                tasks.push(task);
+            }
+            return (all(self.call("all", vec![js::Expr::Array(tasks)], at)), Held::New);
+        }
+        let of = if matches!(self.types.get(task.ty), Ty::Tuple(_)) {
+            "all"
+        } else {
+            "join"
+        };
+        let task = self.value(task, Want::Read);
+        (all(self.call(of, vec![task], at)), Held::Read)
+    }
+}

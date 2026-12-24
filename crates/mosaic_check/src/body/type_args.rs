@@ -1,0 +1,93 @@
+//! Type arguments of a call: written, missing, and without the traits that they need.
+
+use mosaic_base::Diagnostic;
+use mosaic_ir::TyId;
+
+use super::Body;
+use super::infer::Given;
+use crate::decl::Sig;
+use crate::text::count_of;
+
+impl<'a> Body<'_, 'a> {
+    /// `decode<List<Track>>(…)`
+    pub(super) fn written_type_args(
+        &mut self,
+        sig: &Sig,
+        known: &mut [Option<TyId>],
+        given: Given<'a>,
+        failed: &mut bool,
+    ) {
+        if given.type_args.is_empty() {
+            return;
+        }
+        let written: Vec<TyId> = given.type_args.iter().map(|t| self.written(t)).collect();
+        let free: Vec<usize> = (0..known.len()).filter(|i| known[*i].is_none()).collect();
+        if free.len() != written.len() {
+            *failed = true;
+            let first = given.type_args[0].span;
+            let last = given.type_args[given.type_args.len() - 1].span;
+            self.report(Diagnostic::error(
+                "type.arguments",
+                first.to(last),
+                format!(
+                    "`{}` has {}, and is given {}",
+                    sig.name,
+                    count_of(free.len(), "type parameter"),
+                    written.len()
+                ),
+            ));
+            return;
+        }
+        for (slot, ty) in free.into_iter().zip(written) {
+            known[slot] = Some(ty);
+        }
+    }
+
+    /// Reports that nothing says what a type parameter is.
+    pub(super) fn unknown_type_arg(&mut self, sig: &Sig, missing: usize, given: Given<'a>) {
+        let name = sig.generics[missing].name;
+        let mut diagnostic = Diagnostic::error(
+            "type.unknown",
+            given.name,
+            format!("nothing in this call says what `{name}` is"),
+        );
+        diagnostic = diagnostic.note(if given.type_args.is_empty() && given.args.is_empty() {
+            format!(
+                "write it in `< >`, or give the result a type: `let x: … = {}(…)`",
+                sig.name
+            )
+        } else {
+            format!(
+                "a value with a type for `{name}` does, or a type for the result: `let x: … = …`"
+            )
+        });
+        self.report(diagnostic);
+    }
+
+    /// Reports a type argument without a trait that its parameter asks for.
+    pub(super) fn check_bounds(&mut self, sig: &Sig, type_args: &[TyId], given: Given<'a>) {
+        for (param, arg) in sig.generics.iter().zip(type_args) {
+            for (of, args) in &param.bounds {
+                let args = self.c.subst_all(args, type_args, None);
+                if self.c.implements(*arg, *of, &args, &self.env) {
+                    continue;
+                }
+                let shown = self.show(*arg);
+                let name = self.c.show_trait(*of, &args);
+                let diagnostic = Diagnostic::error(
+                    "generic.bound",
+                    given.name,
+                    format!(
+                        "`{}` needs a type with the trait `{name}` for `{}`, and `{shown}` doesn't have it",
+                        sig.name, param.name
+                    ),
+                );
+                let how = self
+                    .c
+                    .with_trait(diagnostic, *arg, *of, given.name, &self.env);
+                self.report(how);
+                return;
+            }
+        }
+    }
+}

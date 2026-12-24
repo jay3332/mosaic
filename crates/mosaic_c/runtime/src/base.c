@@ -64,6 +64,9 @@ void mos_free(void *block, size_t size) {
 // Stopping -----------------------------------------------------------------------------------------------------------
 
 static bool stopping;
+#if !defined(__wasm__)
+jmp_buf *mos_trying;
+#endif
 const char *mos_stack_end;
 
 void mos_start(const mos_app *app) {
@@ -72,6 +75,9 @@ void mos_start(const mos_app *app) {
 }
 
 void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
+#if !defined(__wasm__)
+  if (mos_trying) longjmp(*mos_trying, 1);
+#endif
   if (stopping) abort(); // while saying why it stops
   stopping = true;
   const char *file = NULL;
@@ -102,6 +108,16 @@ void mos_stop_index(int32_t index, uint32_t count, mos_at at) {
   p += mos_write_u64(p, count);
   memcpy(p, " items", 6), p += 6;
   mos_stop("list.index", text, (size_t)(p - text), at);
+}
+
+void mos_stop_counts(uint32_t first, uint32_t other, mos_at at) {
+  char text[100];
+  char *p = text;
+  memcpy(p, "`over` was given a list with ", 29), p += 29;
+  p += mos_write_u64(p, first);
+  memcpy(p, " items and one with ", 20), p += 20;
+  p += mos_write_u64(p, other);
+  mos_stop("kernel.counts", text, (size_t)(p - text), at);
 }
 
 // Deep values ---------------------------------------------------------------------------------------------------------

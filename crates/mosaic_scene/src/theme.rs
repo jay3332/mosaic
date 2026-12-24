@@ -23,8 +23,27 @@ pub(crate) struct Theme {
 impl Scene {
     /// Sets the values of all tokens for the window, and whether they are those of a dark theme.
     pub fn set_theme(&mut self, tokens: Vec<Value>, dark: bool) {
-        let old = std::mem::replace(&mut self.themes[0], Theme { tokens, dark });
-        let new = &self.themes[0].tokens;
+        self.replace_theme(0, tokens, dark);
+    }
+
+    /// Sets the values of all tokens of a theme that [`define_theme`](Self::define_theme) has made.
+    pub fn change_theme(&mut self, theme: ThemeId, tokens: Vec<Value>, dark: bool) {
+        // One that there was no room for is that of the window.
+        if theme.0 == 0 || usize::from(theme.0) >= self.themes.len() {
+            return;
+        }
+        self.replace_theme(usize::from(theme.0), tokens, dark);
+        // What starts again there takes the styles of the window's root, but the values of this theme.
+        for ix in self.nodes.alive().collect::<Vec<_>>() {
+            if self.nodes[ix].own_theme() == Some(theme.0) {
+                self.dirty(ix, dirty::INHERITED);
+            }
+        }
+    }
+
+    fn replace_theme(&mut self, at: usize, tokens: Vec<Value>, dark: bool) {
+        let old = std::mem::replace(&mut self.themes[at], Theme { tokens, dark });
+        let new = &self.themes[at].tokens;
         let changed = |n: u32| old.tokens.get(n as usize) != new.get(n as usize);
         let groups = self.sheets.tokens_changed(changed);
         let turned = old.dark != dark;

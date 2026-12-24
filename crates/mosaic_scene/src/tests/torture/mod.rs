@@ -5,10 +5,14 @@
 //! Each step has random numbers of its own, so steps can be left out. A failure is reported with the few that are
 //! needed for it.
 //!
-//! `MOSAIC_THOROUGH` multiplies the number of cases, `MOSAIC_SEED` runs one of them.
+//! `MOSAIC_THOROUGH` multiplies the number of cases, `MOSAIC_FROM` is the seed of the first one, and `MOSAIC_FAILURES`
+//! says how many may fail before it stops. `MOSAIC_SEED` runs one case, and with `MOSAIC_DUMP` its log has the tree
+//! after every step. The window of every eighth case is that of a terminal, unless `MOSAIC_TERMINAL` is 0 or 1.
 
 mod facts;
+mod made;
 mod program;
+mod terminal;
 mod values;
 
 use std::cell::{Cell, RefCell};
@@ -16,7 +20,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use mosaic_paint::{Pixmap, Renderer};
 
-use super::{difference_beyond, fonts, save};
+use super::{difference_beyond, save};
 use crate::node::NodeId;
 use crate::test_util::Random;
 use crate::{
@@ -24,6 +28,7 @@ use crate::{
     PointerKind, Scene, Size, System,
 };
 use program::{Program, note};
+use terminal::{CELL, Terminal};
 use values::{one_in, pick};
 
 /// A window with everything around it.
@@ -32,6 +37,8 @@ struct Stage {
     program: Program,
     pixels: Pixmap,
     renderer: Renderer,
+    /// Instead of pixels, if the window is that of a terminal.
+    terminal: Option<Terminal>,
     now: f64,
     /// By how much colors may be different from painting everything: only edges of turned or scaled views that moved.
     allowed: u8,
@@ -61,9 +68,17 @@ fn clear(pixels: &mut Pixmap, area: mosaic_paint::IRect) {
     }
 }
 
+fn fonts(terminal: bool) -> mosaic_text::FontDb {
+    if terminal {
+        terminal::fonts()
+    } else {
+        super::fonts()
+    }
+}
+
 impl Stage {
-    fn new(random: &mut Random) -> Self {
-        let mut scene = Scene::new(fonts());
+    fn new(random: &mut Random, terminal: bool) -> Self {
+        let mut scene = Scene::new(fonts(terminal));
         let (any, lists) = (one_in(random, 3), one_in(random, 3));
         let program = Program::new(&mut scene, random, any, lists);
         let mut stage = Self {
@@ -71,6 +86,7 @@ impl Stage {
             program,
             pixels: Pixmap::new(1, 1),
             renderer: Renderer::new(),
+            terminal: terminal.then(Terminal::default),
             now: 0.0,
             allowed: 0,
             size: (
@@ -93,8 +109,14 @@ impl Stage {
     }
 
     fn resize(&mut self, insets: [f32; 4]) {
+        let mut size = Size::new(self.size.0, self.size.1);
+        if self.terminal.is_some() {
+            let whole = |v: f32, cell: i32| (v / cell as f32).round() * cell as f32;
+            size = Size::new(whole(size.width, CELL.0), whole(size.height, CELL.1));
+            self.scale = 1.0;
+        }
         self.input(Input::Resize {
-            size: Size::new(self.size.0, self.size.1),
+            size,
             scale: self.scale,
             insets,
         });
@@ -112,15 +134,25 @@ impl Stage {
             self.pixels = Pixmap::new(width, height);
             self.pixels.pixels_mut().fill(0xffff_00ff);
         }
+        if let Some(terminal) = &mut self.terminal {
+            terminal.fit(&self.scene);
+        }
         for step in &frame.moves {
             if !window.contains(&step.area) {
                 return Err(format!("{step:?} is outside of {window:?}"));
             }
-            step.apply(&mut self.pixels);
+            match &mut self.terminal {
+                Some(terminal) => terminal.shift(step)?,
+                None => step.apply(&mut self.pixels),
+            }
         }
         for &area in &frame.damage {
             if area.is_empty() || !window.contains(&area) {
                 return Err(format!("{area:?} isn't in {window:?}"));
+            }
+            if let Some(terminal) = &mut self.terminal {
+                terminal.paint(&self.scene, area);
+                continue;
             }
             clear(&mut self.pixels, area);
             let mut painter = self.renderer.paint(&mut self.pixels, area);
@@ -187,6 +219,12 @@ impl Stage {
         if facts::is_enormous(&self.scene) {
             return Ok(());
         }
+        if let Some(terminal) = &self.terminal {
+            return match terminal.difference(&Terminal::of(&self.scene)) {
+                Some(what) => Err(format!("damage: {what}")),
+                None => Ok(()),
+            };
+        }
         let whole = Self::whole(&mut self.scene, &mut self.renderer);
         match difference_beyond(&self.pixels, &whole, self.allowed) {
             Some(what) => {
@@ -241,7 +279,8 @@ impl Stage {
         loop {
             self.now += 700.0;
             let frame = self.frame()?;
-            if frame.next.is_none() {
+            // A finger that will be there for long enough in some billion years isn't worth waiting for.
+            if frame.next.is_none_or(|next| next >= 1e300) {
                 break;
             }
             frames += 1;
@@ -277,7 +316,8 @@ impl Stage {
             self.frame()?;
         }
         self.looks_right()?;
-        if let Some((mut new, same)) = facts::again(&mut self.scene, &self.program, fonts()) {
+        let fonts = fonts(self.terminal.is_some());
+        if let Some((mut new, same)) = facts::again(&mut self.scene, &self.program, fonts) {
             let mut quiet = Quiet(&self.program, &same);
             let mut now = 0.0;
             for _ in 0..4 {
@@ -287,8 +327,15 @@ impl Stage {
                 now += 3000.0;
             }
             new.frame(now, &mut quiet);
-            facts::compare(&self.scene, &new, &same)?;
             if facts::is_enormous(&self.scene) {
+                return self.go_on(reduced);
+            }
+            facts::compare(&self.scene, &new, &same)?;
+            if self.terminal.is_some() {
+                let (here, there) = (Terminal::of(&self.scene), Terminal::of(&new));
+                if let Some(what) = here.difference(&there) {
+                    return Err(format!("from scratch: {what}"));
+                }
                 return self.go_on(reduced);
             }
             let here = Self::whole(&mut self.scene, &mut self.renderer);
@@ -638,11 +685,11 @@ impl crate::Host for Quiet<'_> {
 
     fn arrange(&mut self, cx: &mut crate::ArrangeCx<'_>, node: NodeId, limits: Size) -> Size {
         let variant = self.variant(node);
-        program::arrange(variant, self, cx, limits)
+        made::arrange(variant, self, cx, limits)
     }
 
     fn draw(&mut self, node: NodeId, canvas: &mut crate::Canvas<'_>, size: Size) {
-        program::draw(self.variant(node), canvas, size);
+        made::draw(self.variant(node), canvas, size);
     }
 
     fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
@@ -683,7 +730,11 @@ fn catch_panics() {
 /// Plays some steps of a case. The error says what is wrong, and the log what happened, if that is wanted.
 fn play(seed: u64, steps: &[u32], log: bool) -> Result<usize, (String, Vec<String>)> {
     let mut random = Random::new(seed);
-    let mut stage = Stage::new(&mut random);
+    let terminal = match std::env::var("MOSAIC_TERMINAL").as_deref() {
+        Ok(wanted) => wanted == "1",
+        Err(_) => seed % 8 == 5,
+    };
+    let mut stage = Stage::new(&mut random, terminal);
     if log {
         let styles = stage.program.styles.iter().enumerate();
         let styles = styles.map(|(n, style)| format!("style {n}: {style:?}"));

@@ -1,0 +1,219 @@
+//! Where a program runs: in windows, in a terminal, without a display, or in a browser.
+
+#[cfg(feature = "desktop")]
+mod desktop;
+#[cfg(feature = "headless")]
+mod headless;
+#[cfg(feature = "desktop")]
+mod keys;
+#[cfg(feature = "headless")]
+mod png;
+#[cfg(feature = "headless")]
+mod script;
+#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+mod surface;
+#[cfg(feature = "terminal")]
+mod terminal;
+#[cfg(feature = "desktop")]
+mod title;
+#[cfg(target_family = "wasm")]
+pub(crate) mod web;
+
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int};
+
+use mosaic_scene::Scene;
+
+use crate::abi::{App, INTERFACE};
+use crate::core::{mos_stack_end, mos_start, share_text};
+use crate::runtime::{self, Main, with};
+
+/// The front that runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code)] // Which there are depends on the features.
+enum Front {
+    None,
+    Desktop,
+    Terminal,
+    Headless,
+    Web,
+}
+
+static FRONT: Main<Cell<Front>> = Main::new(Cell::new(Front::None));
+
+/// Lines of the program, while it has the terminal.
+static LINES: Main<RefCell<Vec<String>>> = Main::new(RefCell::new(Vec::new()));
+
+/// Whether the program is drawn in a terminal.
+pub(crate) fn is_terminal() -> bool {
+    FRONT.get() == Front::Terminal
+}
+
+/// Gives the terminal back before the program ends.
+pub(crate) fn leave() {
+    #[cfg(feature = "terminal")]
+    if is_terminal() {
+        FRONT.set(Front::None);
+        terminal::leave();
+        for line in LINES.take() {
+            print(&line);
+        }
+    }
+}
+
+/// `print`
+pub(crate) fn print(line: &str) {
+    if is_terminal() {
+        // It would be written over the picture.
+        LINES.borrow_mut().push(line.to_owned());
+        return;
+    }
+    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+    {
+        use std::io::Write;
+        // Nobody may be there to read it.
+        let _ = writeln!(std::io::stdout(), "{line}");
+    }
+    #[cfg(target_family = "wasm")]
+    web::print(line);
+    #[cfg(target_os = "android")]
+    crate::services::android::log(line);
+}
+
+/// How the program was made: `mos_app.optimize`.
+const MEMORY: u8 = 3;
+
+/// A scene for a window that is painted with pixels.
+#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+fn new_scene() -> Scene {
+    let mut fonts = if cfg!(feature = "bundled-fonts") || with(|rt| rt.fake.is_some()) {
+        bundled_fonts()
+    } else {
+        mosaic_text::FontDb::system()
+    };
+    let (is_small, language) = with(|rt| (rt.app.optimize == MEMORY, rt.language.clone()));
+    fonts.set_locale(&language);
+    if is_small {
+        fonts.set_word_cache(64 << 10);
+    }
+    Scene::new(fonts)
+}
+
+/// The fonts that come with Mosaic, in the program or from the folder `MOSAIC_FONTS`.
+#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+fn bundled_fonts() -> mosaic_text::FontDb {
+    #[cfg(feature = "bundled-fonts")]
+    return mosaic_text::FontDb::bundled();
+    #[cfg(not(feature = "bundled-fonts"))]
+    {
+        use mosaic_text::{FontDb, Generic};
+        let Some(folder) = std::env::var_os("MOSAIC_FONTS") else {
+            return FontDb::system();
+        };
+        let mut fonts = FontDb::new();
+        fonts.add_directory(folder);
+        for generic in Generic::ALL {
+            let is_mono = generic == Generic::Mono;
+            fonts.set_generic(generic, if is_mono { "JetBrains Mono" } else { "Inter" });
+        }
+        fonts
+    }
+}
+
+/// Shows a message of the system on another thread.
+#[cfg(any(feature = "desktop", feature = "terminal"))]
+fn notify(ticket: crate::ops::Ticket, title: String, text: String) {
+    // SAFETY: the program has a C string there.
+    let app = with(|rt| unsafe { crate::abi::c_text(rt.app.title) });
+    crate::ops::work("notifications", move || {
+        let done = crate::services::tell::notify(app, &title, &text);
+        let answer = crate::ops::Answer::Done(done);
+        crate::ops::arrive(crate::ops::Arrival::Answer(ticket, answer));
+    });
+}
+
+/// Starts the program, before its first window opens.
+fn begin(app: &'static App, language: String) {
+    if app.interface != INTERFACE {
+        crate::stop::stop(
+            "runtime.interface",
+            &format!(
+                "the program was made for version {} of the library, and this is {INTERFACE}",
+                app.interface
+            ),
+        );
+    }
+    share_text();
+    // SAFETY: nothing of the program runs yet.
+    unsafe { mos_stack_end = crate::stop::stack_end() };
+    runtime::start(app);
+    with(|rt| rt.language = language);
+    // SAFETY: this is the first call.
+    unsafe { mos_start(app) };
+}
+
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// Runs the program: `main` returns what this does.
+///
+/// # Safety
+/// `app` describes the program and stays as it is. Called once, by the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_main(
+    app: *const App,
+    _argc: c_int,
+    _argv: *const *const c_char,
+) -> c_int {
+    // SAFETY: the caller promises it.
+    let app: &'static App = unsafe { &*app };
+    // Nothing of the program is left when it is over.
+    let code = run(app);
+    crate::ops::finish_line();
+    code
+}
+
+/// Runs in the first place that is there. Later ones are for machines without the earlier ones.
+fn run(app: &'static App) -> c_int {
+    #[cfg(feature = "headless")]
+    if let Some(wanted) = headless::wanted() {
+        FRONT.set(Front::Headless);
+        begin(app, "en-US".to_owned());
+        return headless::run(wanted);
+    }
+    type Run = fn(&'static App) -> Result<(), String>;
+    let fronts: &[(Front, &str, Run)] = &[
+        #[cfg(feature = "desktop")]
+        (Front::Desktop, "window", desktop::run),
+        #[cfg(feature = "terminal")]
+        (Front::Terminal, "terminal", terminal::run),
+        #[cfg(target_family = "wasm")]
+        (Front::Web, "web", web::run),
+    ];
+    let place = var("MOSAIC_RUN");
+    let mut problem = "it was made without a place to run in".to_owned();
+    for (front, name, run) in fronts {
+        if place.as_deref().is_some_and(|place| place != *name) {
+            continue;
+        }
+        FRONT.set(*front);
+        let result = run(app);
+        leave();
+        let has_run = runtime::is_started();
+        // On Android and the web, `run` only begins.
+        if !cfg!(any(target_os = "android", target_family = "wasm")) {
+            runtime::end();
+        }
+        match result {
+            Ok(()) => return 0,
+            Err(why) => problem = why,
+        }
+        if has_run {
+            break;
+        }
+    }
+    FRONT.set(Front::None);
+    crate::stop::warn("platform.none", &problem);
+    1
+}

@@ -42,6 +42,11 @@ void mos_fn_free(mos_fn *fn); // it has no owner any more
   } \
   MOS_INLINE void Name##_drop(Name fn) { \
     if (mos_left(fn)) mos_fn_free(&fn->head); \
+  } \
+  MOS_INLINE void Name##_set(Name *slot, Name value) { \
+    Name old = *slot; \
+    *slot = value; \
+    Name##_drop(old); \
   }
 
 // The start of a closure. Without captures it is static: `static const struct fn_int_bool_data is_even = {MOS_FN_STATIC, is_even_call};`

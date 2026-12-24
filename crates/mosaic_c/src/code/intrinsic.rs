@@ -1,0 +1,378 @@
+//! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
+
+use mosaic_ir::{Expr, Place, PlaceRoot, TyId, intrinsics};
+
+use super::Fun;
+use super::args::Want;
+use super::value::{Fx, Own, Stops, Val, prec};
+use crate::items::{Item, MapPart};
+use crate::types::layout::Repr;
+use crate::types::owners::address;
+
+/// Functions of C that get the arguments as they are, borrowed.
+const SAME: &[(&str, &str)] = &[
+    ("char.from_code", "mos_char_from_code"),
+    ("char.is_letter", "mos_char_is_letter"),
+    ("char.is_space", "mos_char_is_space"),
+    ("color.alpha", "mos_color_alpha"),
+    ("color.blue", "mos_color_blue"),
+    ("color.chroma", "mos_color_chroma"),
+    ("color.contrast", "mos_color_contrast"),
+    ("color.covered", "mos_color_covered"),
+    ("color.from_channels", "mos_color_from_channels"),
+    ("color.green", "mos_color_green"),
+    ("color.hex", "mos_color_hex"),
+    ("color.hue", "mos_color_hue"),
+    ("color.lightness", "mos_color_lightness"),
+    ("color.mix", "mos_color_mix"),
+    ("color.parse", "mos_color_parse"),
+    ("color.red", "mos_color_red"),
+    ("float.floored", "mos_floor"),
+    ("float.parse", "mos_f64_parse"),
+    ("float.sqrt", "mos_sqrt"),
+    ("image.bytes", "mos_image_bytes"),
+    ("image.url", "mos_image_url"),
+    ("int.from", "mos_i32_from"),
+    ("int.parse", "mos_i32_parse"),
+    ("int16.from", "mos_i16_from"),
+    ("int64.from", "mos_i64_from"),
+    ("int64.parse", "mos_i64_parse"),
+    ("int64.to_int", "mos_i64_to_i32"),
+    ("int8.from", "mos_i8_from"),
+    ("list.join", "mos_strs_join"),
+    ("oklch", "mos_oklch"),
+    ("saturating_add", "mos_saturating_add"),
+    ("saturating_sub", "mos_saturating_sub"),
+    ("string.chars", "mos_str_chars"),
+    ("string.count", "mos_str_count"),
+    ("string.from_bytes", "mos_str_from_bytes"),
+    ("string.from_chars", "mos_str_from_chars"),
+    ("string.graphemes", "mos_str_graphemes"),
+    ("string.index_of", "mos_str_index_of"),
+    ("string.lower", "mos_str_lower"),
+    ("string.replace", "mos_str_replace"),
+    ("string.slice", "mos_str_slice"),
+    ("string.split", "mos_str_split"),
+    ("string.to_bytes", "mos_str_to_bytes"),
+    ("string.trim", "mos_str_trim"),
+    ("string.upper", "mos_str_upper"),
+    ("uint16.from", "mos_u16_from"),
+    ("uint32.from", "mos_u32_from"),
+    ("uint64.from", "mos_u64_from"),
+    ("uint64.to_int64", "mos_u64_to_i64"),
+    ("uint8.clamped", "mos_clamped_u8"),
+    ("uint8.from", "mos_u8_from"),
+    ("wrapping_add", "mos_wrapping_add"),
+    ("wrapping_mul", "mos_wrapping_mul"),
+    ("wrapping_sub", "mos_wrapping_sub"),
+];
+
+/// The same with the place in the source behind the arguments, because they can stop the program.
+const STOPPING: &[(&str, &str)] = &[
+    ("float.ceil", "mos_ceil"),
+    ("float.fixed", "mos_str_fixed"),
+    ("float.floor", "mos_floor_i32"),
+    ("float.round", "mos_round"),
+    ("float.truncate", "mos_truncate"),
+];
+
+fn find(table: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
+    table.binary_search_by_key(&name, |entry| entry.0).ok().map(|i| table[i].1)
+}
+
+/// Stops in a way that depends on values.
+pub(crate) const STOPS: Fx = Fx { stops: Stops::Any, ..Fx::NONE };
+
+impl<'p> Fun<'_, 'p> {
+    /// Evaluates arguments that are only looked at.
+    fn looked(&mut self, args: &'p [Expr]) -> Vec<Val> {
+        let wants: Vec<_> = args.iter().map(|a| (a, Want::Lent)).collect();
+        self.operands(&wants)
+    }
+
+    fn call_of(&mut self, function: &str, vals: &[Val], more: &str, ty: TyId, fx: Fx) -> Val {
+        let texts: Vec<&str> = vals.iter().map(|v| v.text.as_str()).collect();
+        let fx = vals.iter().fold(fx, |fx, v| v.fx.and(fx));
+        self.called(format!("{function}({}{more})", texts.join(", ")), ty, fx)
+    }
+
+    /// A call of a function of the library.
+    pub(crate) fn intrinsic(&mut self, name: &str, args: &'p [Expr], e: &'p Expr) -> Val {
+        let name = &*intrinsics::normalized(name);
+        if let Some(function) = find(SAME, name) {
+            let vals = self.looked(args);
+            return self.call_of(function, &vals, "", e.ty, Fx::NONE);
+        }
+        if let Some(function) = find(STOPPING, name) {
+            let vals = self.looked(args);
+            let at = format!(", {}", self.cx.at(e.span));
+            return self.call_of(function, &vals, &at, e.ty, STOPS);
+        }
+        match name {
+            "char.code" => self.cast("int32_t", &args[0]),
+            "int64.to_float" => self.cast("double", &args[0]),
+            "float.to_float32" => self.cast("float", &args[0]),
+            "list.count" | "map.count" | "set.count" => {
+                let val = self.wanted(&args[0], Want::Lent);
+                Val::new(format!("(int32_t){}->head.count", val.at(prec::ONE)), prec::UNARY, val.fx)
+            }
+            "list.at" => self.list_at(args, e),
+            "list.get" => self.list_get(args, e),
+            "list.filled" => self.list_filled(args, e),
+            "list.slice" | "list.concat" => {
+                let mut wants: Vec<_> = args.iter().map(|a| (a, Want::Lent)).collect();
+                wants[0].1 = Want::Own;
+                let vals = self.operands(&wants);
+                let list = self.cx.ty(&mut self.needs, e.ty).to_owned();
+                self.call_of(&format!("{list}_{}", &name[5..]), &vals, "", e.ty, Fx::NONE)
+            }
+            "map.get" => self.map_get(args, e),
+            "map.keys" | "map.values" | "set.to_list" => {
+                let part = if name == "map.values" { MapPart::Values } else { MapPart::Keys };
+                let (map, list) = (self.cx.layouts.base(args[0].ty), self.cx.layouts.base(e.ty));
+                self.need(Item::MapList(map, part, list));
+                let vals = self.looked(args);
+                let function = format!("{}_{}", self.cx.layouts.name(map), if name == "set.to_list" { "list" } else { &name[4..] });
+                self.call_of(&function, &vals, "", e.ty, Fx::NONE)
+            }
+            "set.contains" => {
+                let vals = self.looked(args);
+                let set = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
+                self.call_of(&format!("{set}_contains"), &vals, "", e.ty, Fx::NONE)
+            }
+            "set.from" => self.set_from(args, e),
+            "encode" | "json.encode" => {
+                let vals = self.operands(&[(&args[0], Want::Pass), (&args[1], Want::Lent)]);
+                let mut vals = vals.into_iter();
+                match (vals.next(), vals.next()) {
+                    (Some(value), Some(pretty)) => self.encode_val(value, args[0].ty, &pretty.text),
+                    _ => Val::constant("MOS_EMPTY", Own::Static),
+                }
+            }
+            "decode" | "json.decode" => self.decode(&args[0], e.ty),
+            "panic" => {
+                let val = self.wanted(&args[0], Want::Lent);
+                if !self.is_dead {
+                    self.panic(&val, e);
+                }
+                Val::constant("0", Own::Plain)
+            }
+            "print" => {
+                let vals = self.looked(args);
+                self.call_of("mos_print", &vals, "", e.ty, Fx { acts: true, ..Fx::NONE })
+            }
+            "kernel.over" => self.over(args, e),
+            _ if name.starts_with("lanes.") => self.lanes(&name[6..], args, e),
+            _ => {
+                let host = self.host;
+                match host.intrinsic(self, name, args, e) {
+                    Some(val) => val,
+                    None => self.platform(name, args, e),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn cast(&mut self, ty: &str, of: &'p Expr) -> Val {
+        let val = self.wanted(of, Want::Lent);
+        Val::new(format!("({ty}){}", val.at(prec::UNARY)), prec::UNARY, val.fx)
+    }
+
+    /// Who owns a part of a collection.
+    fn part_own(&self, whole: &Val, ty: TyId) -> Own {
+        match whole.own {
+            _ if !self.cx.layouts.get(ty).counted => Own::Plain,
+            Own::Static => Own::Static,
+            _ => Own::Lent,
+        }
+    }
+
+    /// `xs[i]`
+    fn list_at(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let vals = self.looked(args);
+        let [list, index] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
+        let own = self.part_own(list, e.ty);
+        let fx = list.fx.and(index.fx);
+        let name = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
+        if self.cx.proofs.is_safe(e) {
+            return Val::place(format!("{}->at[{}]", list.at(prec::ONE), index.text), own, fx);
+        }
+        let at = self.cx.at(e.span);
+        Val::place(format!("*{name}_at({}, {}, {at})", list.text, index.text), own, fx.and(STOPS))
+    }
+
+    /// A value that is behind a pointer, or `none` when the pointer is null.
+    fn behind(&mut self, pointer: String, whole: &Val, of: TyId, ty: TyId, fx: Fx) -> Val {
+        let c_type = self.cx.ty(&mut self.needs, of).to_owned();
+        let (name, key) = self.temp();
+        let (place, head) = self.declare(&name, key, &format!("const {c_type} *"));
+        self.stmt(&format!("{head}{place} = {pointer}"), fx);
+        let own = self.part_own(whole, ty);
+        // What it points to can still change.
+        let fx = Fx { reads: fx.reads, sees: fx.sees, ..Fx::NONE };
+        let none = self.cx.none(ty);
+        let some = match self.cx.layouts.get(ty).repr {
+            Repr::Opt(_) => {
+                let opt = self.cx.ty(&mut self.needs, ty).to_owned();
+                format!("({opt}){{*{place}, true}}")
+            }
+            Repr::OptBox(_) => {
+                // The box is a new one, so this value has an owner.
+                self.need(Item::Box(self.cx.layouts.base(of)));
+                let value = self.cx.copy(&mut self.needs, of, &format!("*{place}"));
+                let name = self.cx.layouts.box_name(of).to_owned();
+                let text = format!("{place} ? {name}_new(&({c_type}[]){{{value}}}[0]) : NULL");
+                return Val { pointer: Some(place), ..Val::new(text, prec::COND, fx).owned_by(Own::Given) };
+            }
+            _ => format!("*{place}"),
+        };
+        Val { pointer: Some(place.clone()), ..Val::new(format!("{place} ? {some} : {none}"), prec::COND, fx).owned_by(own) }
+    }
+
+    /// `xs.get(i)`
+    fn list_get(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let vals = self.looked(args);
+        let [list, index] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
+        let Repr::List(of) = self.cx.layouts.get(args[0].ty).repr else { return Val::constant("0", Own::Plain) };
+        let is_simple = |val: &Val| val.text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') && !val.fx.is_active();
+        let index_val = if is_simple(index) { index.clone() } else { self.spill(index.clone(), args[1].ty) };
+        let list_val = if is_simple(list) || (list.is_place && !list.fx.is_active()) { list.clone() } else { self.spill(list.clone(), args[0].ty) };
+        let xs = list_val.at(prec::ONE);
+        let pointer = format!("(uint32_t){} < {xs}->head.count ? &{xs}->at[{}] : NULL", index_val.at(prec::UNARY), index_val.text);
+        self.behind(pointer, list, of, e.ty, list_val.fx.and(index_val.fx))
+    }
+
+    /// `m[key]`
+    fn map_get(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let vals = self.looked(args);
+        let [map, key] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
+        let Repr::Map(_, of) = self.cx.layouts.get(args[0].ty).repr else { return Val::constant("0", Own::Plain) };
+        let name = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
+        self.behind(format!("{name}_get({}, {})", map.text, key.text), map, of, e.ty, map.fx.and(key.fx))
+    }
+
+    /// `List.filled(n, value)`
+    fn list_filled(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let vals = self.operands(&[(&args[0], Want::Lent), (&args[1], Want::Lent)]);
+        let [count, value] = vals.as_slice() else { return Val::constant("0", Own::Plain) };
+        let (count, value) = (count.clone(), value.clone());
+        let value = if value.is_place { value } else { self.spill(value, args[1].ty) };
+        let name = self.cx.ty(&mut self.needs, e.ty).to_owned();
+        let kind = self.cx.kind(&mut self.needs, args[1].ty);
+        let text = format!("({name})mos_list_repeat({}, {}, &{kind})", address(&value.text), count.text);
+        self.called(text, e.ty, count.fx.and(value.fx).and(STOPS))
+    }
+
+    /// `Set.from(xs)`
+    fn set_from(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let list = self.wanted(&args[0], Want::Lent);
+        if self.is_dead {
+            return list;
+        }
+        let list = if list.is_place && !list.fx.is_active() { list } else { self.spill(list, args[0].ty) };
+        let Repr::Set(of) = self.cx.layouts.get(e.ty).repr else { return list };
+        let name = self.cx.ty(&mut self.needs, e.ty).to_owned();
+        let item = self.cx.ty(&mut self.needs, of).to_owned();
+        let xs = list.at(prec::ONE);
+        let set = self.spill(Val::given(format!("{name}_new({xs}->head.count)"), list.fx), e.ty);
+        let (each, _) = self.temp();
+        self.stmt(&format!("MOS_EACH({item}, {each}, {xs}) {name}_insert(&{}, *{each})", set.text), Fx::NONE);
+        set
+    }
+
+    /// A call of a function of the library that changes something in its place.
+    pub(crate) fn intrinsic_mut(&mut self, name: &str, place: &'p Place, args: &'p [Expr], e: &'p Expr) -> Val {
+        let name = &*intrinsics::normalized(name);
+        let wants: Vec<_> = args.iter().enumerate().map(|(i, a)| (a, if crate::analysis::takes_over(name, i + 1) { Want::Own } else { Want::Lent })).collect();
+        let (to, vals) = self.target(place, &wants);
+        if self.is_dead {
+            return Val::constant("0", Own::Plain);
+        }
+        let root = Self::root_fx(place.root);
+        let (at, way) = self.follow(&to, true);
+        let mut texts = Vec::new();
+        let mut fx = to.fx.and(way).and(root);
+        for (val, (arg, want)) in vals.into_iter().zip(&wants) {
+            let val = if *want == Want::Lent { self.kept_from(val, arg.ty, root) } else { val };
+            let val = self.before_way(val, arg.ty, &to, way);
+            fx = val.fx.and(fx);
+            texts.push(val.text);
+        }
+        let ty = self.cx.ty(&mut self.needs, place.ty).to_owned();
+        let slot = address(&at);
+        let line = self.cx.at(e.span);
+        let is_safe = self.cx.proofs.is_safe(e);
+        let result = match name {
+            "list.push" => self.called(format!("{ty}_push({slot}, {})", texts[0]), e.ty, fx),
+            "list.insert" => self.called(format!("{ty}_insert({slot}, {}, {}, {line})", texts[0], texts[1]), e.ty, fx.and(STOPS)),
+            "list.remove" => {
+                let fx = if is_safe { fx } else { fx.and(STOPS) };
+                self.called(format!("{ty}_remove({slot}, {}, {line})", texts[0]), e.ty, fx)
+            }
+            "set.insert" | "set.remove" => self.called(format!("{ty}_{}({slot}, {})", &name[4..], texts[0]), e.ty, fx),
+            "map.remove" => self.map_remove(&ty, place.ty, &slot, &texts[0], e.ty, fx),
+            _ => {
+                self.problem(e.span, format!("`{name}` isn't there in a compiled program"));
+                return Val::constant("0", Own::Plain);
+            }
+        };
+        if !matches!(place.root, PlaceRoot::Cell(_)) || self.is_dead {
+            return result;
+        }
+        let result = if self.gives_nothing(e.ty) { result } else { self.spill(result, e.ty) };
+        self.changed(place.root, &to);
+        result
+    }
+
+    /// `m.remove(key)`
+    fn map_remove(&mut self, name: &str, map: TyId, slot: &str, key: &str, ty: TyId, fx: Fx) -> Val {
+        let Repr::Map(_, of) = self.cx.layouts.get(map).repr else { return Val::constant("0", Own::Plain) };
+        let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
+        let own = if self.cx.layouts.get(ty).counted { Own::Given } else { Own::Plain };
+        let (result, _) = self.temp();
+        self.declared += 1;
+        match self.cx.layouts.get(ty).repr {
+            Repr::Opt(_) => {
+                self.line(&format!("{c_type} {result} = {{0}};"));
+                self.stmt(&format!("{result}.has = {name}_remove({slot}, {key}, &{result}.value)"), fx);
+            }
+            Repr::OptPointer(_) | Repr::OptCase { .. } => {
+                let none = self.cx.none(ty);
+                self.line(&format!("{c_type} {result} = {none};"));
+                self.stmt(&format!("(void){name}_remove({slot}, {key}, &{result})"), fx);
+            }
+            _ => {
+                let inner = self.cx.ty(&mut self.needs, of).to_owned();
+                let (value, _) = self.temp();
+                self.line(&format!("{inner} {value};"));
+                let none = self.cx.none(ty);
+                let val = Val::place(value.clone(), if self.cx.layouts.get(of).counted { Own::Given } else { Own::Plain }, Fx::NONE);
+                let some = self.some_of(val, of, ty);
+                self.stmt(&format!("{c_type} {result} = {name}_remove({slot}, {key}, &{value}) ? {} : {none}", some.text), fx);
+            }
+        }
+        Val::place(result, own, Fx::NONE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tables_are_sorted() {
+        for table in [SAME, STOPPING] {
+            assert!(table.windows(2).all(|w| w[0].0 < w[1].0));
+        }
+    }
+
+    #[test]
+    fn every_function_of_std_that_stops_is_known_to() {
+        for (name, _) in SAME {
+            assert!(!intrinsics::info(name).stops, "{name}");
+        }
+        for (name, _) in STOPPING {
+            assert!(intrinsics::info(name).stops, "{name}");
+        }
+    }
+}

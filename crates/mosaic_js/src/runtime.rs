@@ -1,0 +1,311 @@
+//! The runtime: its sources, which are a part of the compiler, and the pieces of them that a program needs.
+
+use std::collections::HashMap;
+
+use mosaic_base::{Span, Symbol};
+
+use crate::js::walk::{Visit, read as walk};
+use crate::js::{Expr, Item, Script, Var, Vars, read, scope};
+
+macro_rules! modules {
+    ($($name:literal)*) => {
+        /// Each module with its text, in an order in which their constants can be made.
+        pub const MODULES: &[(&str, &str)] = &[$(($name, include_str!(concat!("../runtime/src/", $name, ".js")))),*];
+    };
+}
+modules! {
+    "stop" "number" "text" "value" "color" "json" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
+    "canvas" "arrange" "service" "test" "extern"
+}
+
+macro_rules! parts {
+    ($($name:ident)*) => {
+        /// A part of the runtime that not every program needs: lines that end in `//?NAME`. `runtime/names.js` says what each is for.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[allow(clippy::upper_case_acronyms, missing_docs)]
+        pub enum Part { $($name),* }
+        impl Part {
+            /// All of them.
+            pub const ALL: &[Part] = &[$(Part::$name),*];
+            /// As it is written in the sources.
+            pub const fn name(self) -> &'static str {
+                match self { $(Self::$name => stringify!($name)),* }
+            }
+        }
+    };
+}
+parts! {
+    SCOPE THEME TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT DEV
+}
+
+/// Parts that follow from others.
+const FOLLOW: &[(Part, &[Part])] = {
+    use Part::*;
+    &[
+        (PARK, &[MOUNT, TASKS]),
+        (EXIT, &[ENTER, AFTER, STAGE]),
+        (PLACES, &[ENTER, AFTER, STAGE]),
+        (LAYER, &[FIRST, GONE, AFTER, SHOW]),
+        (SHARED, &[GONE, AFTER, SHOW]),
+        (SIZE, &[FIRST]),
+        (ENTER, &[SHOW]),
+        (DRAG, &[PRESS]),
+        (CLAIM, &[PRESS]),
+        (HOLD, &[PRESS]),
+        (MOUNT, &[AFTER]),
+        (FIRST, &[AFTER]),
+        (FOCUS, &[AFTER]),
+        (WATCH, &[SETTLE, LOOP]),
+        (ASYNC, &[SETTLE, LOOP]),
+        (TASKS, &[LOOP]),
+    ]
+};
+
+/// Functions of the runtime that only work with a part.
+const NEEDS: &[(&str, Part)] = {
+    use Part::*;
+    &[
+        ("start", TASKS),
+        ("begin", TASKS),
+        ("runTest", TASKS),
+        ("watch", WATCH),
+        ("followHistory", WATCH),
+        ("load", ASYNC),
+        ("provide", SCOPE),
+        ("setContext", SCOPE),
+        ("follow", SCOPE),
+        ("service", SCOPE),
+        ("serve", SCOPE),
+        ("startThemes", THEME),
+        ("turnTime", TIME),
+        ("memo", MEMO),
+        ("view", SLOT),
+        ("viewWith", SLOT),
+        ("eachKeyed", KEYS),
+        ("gone", GONE),
+        ("parked", PARK),
+        ("mount", MOUNT),
+        ("readInt", LONG),
+        ("readInt64", LONG),
+    ]
+};
+
+/// A set of [`Part`]s.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Parts(u64);
+
+impl Parts {
+    /// Every one but [`Part::DEV`].
+    pub fn all() -> Self {
+        let mut parts = Self::default();
+        for part in Part::ALL {
+            if *part != Part::DEV {
+                parts.add(*part);
+            }
+        }
+        parts
+    }
+
+    /// Adds one and those that follow from it.
+    pub fn add(&mut self, part: Part) {
+        if self.has(part) {
+            return;
+        }
+        self.0 |= 1 << part as u64;
+        for (from, to) in FOLLOW {
+            if *from == part {
+                for part in *to {
+                    self.add(*part);
+                }
+            }
+        }
+    }
+
+    /// Whether it is one of them.
+    pub const fn has(self, part: Part) -> bool {
+        self.0 & 1 << part as u64 != 0
+    }
+
+    fn has_name(self, name: &str) -> bool {
+        let part = Part::ALL.iter().find(|part| part.name() == name);
+        self.has(*part.unwrap_or_else(|| panic!("the runtime has no part `{name}`")))
+    }
+}
+
+/// The functions and constants of the runtime that a program uses.
+#[derive(Debug, Default)]
+pub struct Runtime {
+    vars: HashMap<&'static str, Var>,
+    /// Besides those that follow from the functions that are used.
+    pub parts: Parts,
+}
+
+impl Runtime {
+    /// The variable of something in the runtime.
+    pub fn var(&mut self, vars: &mut Vars, name: &'static str) -> Var {
+        *self
+            .vars
+            .entry(name)
+            .or_insert_with(|| vars.add(Symbol::new(name)))
+    }
+
+    /// Puts what the program needs in front of it.
+    ///
+    /// # Panics
+    /// When the program uses a name that the runtime doesn't have.
+    pub fn link(mut self, script: &mut Script) {
+        for (name, part) in NEEDS {
+            if self.vars.contains_key(name) {
+                self.parts.add(*part);
+            }
+        }
+        let mut top: HashMap<Symbol, Var> = (self.vars.iter())
+            .map(|(name, var)| (Symbol::new(name), *var))
+            .collect();
+        let mut found: Vec<Item> = Vec::new();
+        for (name, text) in MODULES {
+            let text = with_parts(text, self.parts);
+            let items = read::module(&text, &mut script.vars).unwrap_or_else(|(at, what)| {
+                let line = text[..at].matches('\n').count() + 1;
+                panic!("{name}.js, line {line} without the parts that aren't used: {what}")
+            });
+            for item in items {
+                let var = *top
+                    .entry(item.name)
+                    .or_insert_with(|| script.vars.add(item.name));
+                found.push(Item {
+                    var,
+                    value: item.value,
+                    at: Span::default(),
+                    pure: true,
+                });
+            }
+        }
+        // What a look for changes has to look at.
+        let flags = 1
+            | u32::from(self.parts.has(Part::WATCH)) << 1
+            | u32::from(self.parts.has(Part::ASYNC)) << 2;
+        for item in &mut found {
+            if script.vars.name(item.var).as_str() == "ALL" {
+                item.value = Expr::Num(f64::from(flags));
+            } else {
+                scope::resolve(&mut item.value, &top, &script.vars);
+            }
+        }
+
+        let by_var: HashMap<Var, usize> = (found.iter().enumerate())
+            .map(|(i, item)| (item.var, i))
+            .collect();
+        if let Some((name, _)) = self.vars.iter().find(|(_, var)| !by_var.contains_key(var)) {
+            panic!("the runtime has no `{name}`");
+        }
+        let mut used = Used {
+            by_var: &by_var,
+            found: vec![false; found.len()],
+            next: Vec::new(),
+        };
+        for item in &script.items {
+            used.expr(&item.value);
+        }
+        walk::stmts(&mut used, &script.start);
+        for (var, _) in &script.exports {
+            used.var(*var);
+        }
+        while let Some(i) = used.next.pop() {
+            used.expr(&found[i].value);
+        }
+        let used = used.found;
+        let kept = found
+            .into_iter()
+            .zip(used)
+            .filter_map(|(item, used)| used.then_some(item));
+        let before = script.items.len();
+        script.items.splice(0..0, kept);
+        script.of_runtime = script.items.len() - before;
+    }
+}
+
+/// Which items are needed, starting from others.
+struct Used<'a> {
+    by_var: &'a HashMap<Var, usize>,
+    found: Vec<bool>,
+    next: Vec<usize>,
+}
+
+impl Used<'_> {
+    fn var(&mut self, var: Var) {
+        if let Some(i) = self.by_var.get(&var)
+            && !std::mem::replace(&mut self.found[*i], true)
+        {
+            self.next.push(*i);
+        }
+    }
+}
+
+impl Visit for Used<'_> {
+    fn expr(&mut self, e: &Expr) {
+        if let Expr::Var(var) = e {
+            self.var(*var);
+        }
+        walk::expr(self, e);
+    }
+}
+
+/// The text without the lines of other parts.
+fn with_parts(text: &str, parts: Parts) -> String {
+    let mut kept = String::with_capacity(text.len());
+    for line in text.lines() {
+        let part = line.rsplit_once("//?").map(|(_, part)| part.trim());
+        // Comments may talk about it.
+        let part = part.filter(|part| part.bytes().all(|b| b.is_ascii_uppercase()));
+        if part.is_none_or(|part| parts.has_name(part)) {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names of parts, and what follows from what, are the same as in the file that the runtime's own tools use.
+    #[test]
+    fn parts_are_those_of_the_runtime() {
+        let names = include_str!("../runtime/names.js");
+        let list = &names[names.find("export const parts").expect("a list of parts")..];
+        let there: Vec<&str> = list
+            .lines()
+            .skip(1)
+            .take_while(|line| *line != "};")
+            .filter_map(|line| line.trim().split_once(':').map(|(name, _)| name))
+            .collect();
+        let here: Vec<&str> = Part::ALL.iter().map(|part| part.name()).collect();
+        assert_eq!(there, here);
+        let modules = names
+            .split_once("export const modules = [")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .expect("a list of modules")
+            .0;
+        let there: Vec<&str> = (modules.split(','))
+            .map(|name| name.trim().trim_matches('\''))
+            .filter(|name| !name.is_empty())
+            .collect();
+        let here: Vec<&str> = MODULES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(there, here);
+    }
+
+    #[test]
+    fn needs_exist() {
+        let mut runtime = Runtime::default();
+        let mut script = Script::default();
+        for (name, _) in NEEDS {
+            let var = runtime.var(&mut script.vars, name);
+            script.exports.push((var, Symbol::new(name)));
+        }
+        runtime.link(&mut script);
+        assert!(script.items.len() > NEEDS.len());
+    }
+}

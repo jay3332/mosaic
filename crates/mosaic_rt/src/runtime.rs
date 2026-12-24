@@ -1,0 +1,338 @@
+//! The state of the library: one for the program, used by one thread.
+//!
+//! The program calls into the library while the library calls the program, for example to set a text while a scene waits for a turn to be
+//! over. So nothing here is borrowed while code of the program runs: every function of the interface borrows for itself, with [`with`]. A
+//! scene that waits lends itself out: [`Window::now`] is the way to it for the time being.
+
+use std::cell::{RefCell, UnsafeCell};
+use std::path::PathBuf;
+use std::ptr;
+
+use mosaic_scene::{NodeId, Scene};
+
+use crate::abi::{App, Frame, Surroundings};
+use crate::images::Images;
+use crate::nodes::{Entry, Nodes, Number, Themed};
+use crate::ops::Ops;
+use crate::services::Wish;
+use crate::services::clock::{Fake, Random};
+use crate::services::storage::Storage;
+use crate::styles::{Known, Sheet};
+
+/// Something that only the main thread uses.
+pub(crate) struct Main<T>(UnsafeCell<T>);
+
+// SAFETY: only the thread that runs `mos_main` calls anything here: everything in `mosaic.h` says so, and what the library does on other
+// threads doesn't use these.
+unsafe impl<T> Sync for Main<T> {}
+
+impl<T> Main<T> {
+    pub const fn new(value: T) -> Self {
+        Self(UnsafeCell::new(value))
+    }
+}
+
+impl<T> std::ops::Deref for Main<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: only shared references are made.
+        unsafe { &*self.0.get() }
+    }
+}
+
+static STATE: Main<RefCell<Option<Runtime>>> = Main::new(RefCell::new(None));
+
+/// A window with what it shows.
+pub(crate) struct Window {
+    /// Made by `Box::into_raw`, and freed when the window is closed.
+    scene: *mut Scene,
+    /// The scene, as long as it isn't at work; or what it lends to the program while it waits. Null while nobody may change it.
+    now: *mut Scene,
+    /// The main component. Null before it was made and after it was closed.
+    pub frame: *mut Frame,
+    pub root: Number,
+    pub known: Known,
+    pub around: Surroundings,
+}
+
+/// What `focus.to` and `focus.clear` want when the turn is over.
+pub(crate) enum Focus {
+    To(Number, mosaic_scene::Str),
+    Clear,
+}
+
+pub(crate) struct Runtime {
+    pub app: &'static App,
+    pub sheet: Sheet,
+    pub nodes: Nodes,
+    pub windows: Vec<Window>,
+    pub images: Images,
+    pub ops: Ops,
+    /// The time of the platform's clock in ms. It stands still while the program runs.
+    pub time: f64,
+    /// The same as a time since 1970, once the program has asked for it.
+    pub epoch: Option<f64>,
+    pub focus: Option<Focus>,
+    /// What the front has to do for the program.
+    pub wishes: Vec<Wish>,
+    /// Whether the program hears of new sizes in a turn that isn't over.
+    pub is_sizing: bool,
+    /// Layouts of this frame that made the program do something.
+    pub rounds: u32,
+    /// The last of them did, too.
+    pub goes_on: bool,
+    pub storage: Option<Storage>,
+    pub random: Random,
+    /// Time and random numbers of a test.
+    pub fake: Option<Fake>,
+    /// Where files and storage are, if not where the system wants them.
+    pub data: Option<PathBuf>,
+    /// What the user speaks, such as `en-US`.
+    pub language: String,
+    /// Whether a part of a window has its own theme.
+    pub has_parts: bool,
+    /// Whether a slot of a node depends on the theme.
+    pub has_themed: bool,
+}
+
+/// Uses the state.
+///
+/// # Panics
+/// Before the start, or when code of the program runs inside of `f`: nothing here does that.
+pub(crate) fn with<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
+    let mut state = STATE.borrow_mut();
+    #[cfg(feature = "test-host")]
+    crate::test_host::begin(&mut state);
+    f(state.as_mut().expect("the program has started"))
+}
+
+/// Whether the program has started, and hasn't ended.
+pub(crate) fn is_started() -> bool {
+    STATE.borrow().is_some()
+}
+
+/// Starts with an empty state, and forgets one that was there.
+pub(crate) fn start(app: &'static App) {
+    drop(STATE.replace(Some(new(app))));
+}
+
+pub(crate) fn new(app: &'static App) -> Runtime {
+    Runtime {
+        app,
+        sheet: Sheet::new(app),
+        nodes: Nodes::default(),
+        windows: Vec::new(),
+        images: Images::default(),
+        ops: Ops::default(),
+        time: 0.0,
+        epoch: None,
+        focus: None,
+        wishes: Vec::new(),
+        is_sizing: false,
+        rounds: 0,
+        goes_on: false,
+        storage: None,
+        random: Random::default(),
+        fake: None,
+        data: None,
+        language: "en".to_owned(),
+        has_parts: false,
+        has_themed: false,
+    }
+}
+
+/// Frees everything.
+pub(crate) fn end() {
+    drop(STATE.replace(None));
+}
+
+impl Window {
+    pub fn new(scene: Scene, around: Surroundings) -> Self {
+        let scene = Box::into_raw(Box::new(scene));
+        Self {
+            scene,
+            now: scene,
+            frame: ptr::null_mut(),
+            root: 0,
+            known: Known::default(),
+            around,
+        }
+    }
+
+    /// The scene, unless it is at work.
+    pub fn scene(&mut self) -> Option<&mut Scene> {
+        // SAFETY: `now` is null, the scene of this window that nobody else uses, or what a call of `Host` has lent for the time that it takes.
+        // There is only one reference at a time, because `self` is borrowed as long as it is used.
+        unsafe { self.now.as_mut() }
+    }
+
+    /// The scene and what is known of it.
+    pub fn both(&mut self) -> Option<(&mut Scene, &mut Known)> {
+        // SAFETY: as in `scene`.
+        Some((unsafe { self.now.as_mut() }?, &mut self.known))
+    }
+
+    pub fn is_open(&self) -> bool {
+        !self.frame.is_null()
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        // SAFETY: made by `Box::into_raw`, and nothing uses it any more.
+        drop(unsafe { Box::from_raw(self.scene) });
+    }
+}
+
+/// Lets a scene work, which can call the program. Until it is done, the program reaches it only through [`lent`].
+pub(crate) fn at_work<R>(window: usize, f: impl FnOnce(&mut Scene) -> R) -> R {
+    let scene = with(|rt| {
+        let window = &mut rt.windows[window];
+        window.now = ptr::null_mut();
+        window.scene
+    });
+    // SAFETY: windows are never taken out of the list while the program runs, so the scene is there; and while `now` is null or belongs to
+    // `lent`, nobody else makes a reference to it.
+    let result = f(unsafe { &mut *scene });
+    with(|rt| {
+        let window = &mut rt.windows[window];
+        window.now = window.scene;
+    });
+    result
+}
+
+/// Runs `f`, which calls the program, while the scene of a window waits. What the program does with this window goes to `scene`.
+pub(crate) fn lent<R>(window: usize, scene: &mut Scene, f: impl FnOnce() -> R) -> R {
+    let scene: *mut Scene = scene;
+    let before = with(|rt| std::mem::replace(&mut rt.windows[window].now, scene));
+    let result = f();
+    with(|rt| rt.windows[window].now = before);
+    result
+}
+
+impl Runtime {
+    /// The scene that a node belongs to, and its id there.
+    pub fn at(&mut self, number: Number) -> Option<(&mut Scene, NodeId)> {
+        let entry = self.nodes.get(number)?;
+        let (window, node) = (usize::from(entry.window), entry.node?);
+        Some((self.windows[window].scene()?, node))
+    }
+
+    /// The theme that is right for a window.
+    pub fn theme_for(&self, dark: bool) -> u8 {
+        if crate::front::is_terminal() {
+            self.app.terminal_theme
+        } else if dark {
+            self.app.dark_theme
+        } else {
+            self.app.light_theme
+        }
+    }
+
+    /// The theme that a node uses, as a place in `mos_app.themes`.
+    pub fn theme_at(&mut self, number: Number) -> u8 {
+        let Some(entry) = self.nodes.get(number) else {
+            return 0;
+        };
+        let (window, mut node) = (entry.window, entry.node);
+        let place = usize::from(window);
+        if self.has_parts {
+            while let Some(id) = node {
+                let entry = self.nodes.number(window, id).and_then(|n| self.nodes.get(n));
+                let own = |entry: &Entry| entry.more.as_ref()?.theme;
+                if let Some(theme) = entry.and_then(own) {
+                    return theme;
+                }
+                node = self.windows[place].scene().and_then(|s| s.parent(id));
+            }
+        }
+        self.windows[place].known.theme
+    }
+
+    /// Computes the values of slots that depend on the theme again.
+    pub fn themes_changed(&mut self) {
+        if !self.has_themed {
+            return;
+        }
+        let themed = |(number, entry): (Number, &Entry)| {
+            let more = entry.more.as_ref()?;
+            (!more.themed.is_empty()).then_some(number)
+        };
+        let nodes: Vec<Number> = self.nodes.iter().filter_map(themed).collect();
+        for number in nodes {
+            let count = self.nodes.more(number).map_or(0, |more| more.themed.len());
+            (0..count).for_each(|at| self.set_themed(number, at));
+        }
+    }
+
+    /// Gives a slot that depends on the theme its value.
+    pub fn set_themed(&mut self, number: Number, at: usize) {
+        let theme = self.theme_at(number);
+        let Some((slot, themed)) = self
+            .nodes
+            .get(number)
+            .and_then(|entry| entry.more.as_ref()?.themed.get(at))
+        else {
+            return;
+        };
+        let slot = *slot;
+        let value = match themed {
+            Themed::Use(wanted) => {
+                let wanted = *wanted;
+                self.sheet.value(theme, wanted)
+            }
+            Themed::Transition(transition, leaves) => {
+                let (mut transition, leaves) = (transition.clone(), *leaves);
+                transition.motion = self.sheet.usual_motion(theme, leaves);
+                mosaic_scene::Value::Transition(transition.into())
+            }
+        };
+        if let Some((scene, node)) = self.at(number) {
+            scene.set(node, (slot >> 8) as u8, slot as u8, value);
+        }
+    }
+
+    /// What has to be right before a scene goes on: called after the program has done something.
+    pub fn tidy(&mut self) {
+        self.move_focus();
+        for window in &mut self.windows {
+            if let Some((scene, known)) = window.both() {
+                self.sheet.catch_up(known, scene);
+            }
+        }
+    }
+
+    /// Gives the focus to where the turn wanted it.
+    fn move_focus(&mut self) {
+        match self.focus.take() {
+            None => {}
+            Some(Focus::Clear) => {
+                let scenes = self.windows.iter_mut().filter_map(Window::scene);
+                scenes.for_each(|scene| scene.focus(None, false));
+            }
+            Some(Focus::To(inside, id)) => {
+                let inside = if inside == 0 {
+                    let open = self.windows.iter().find(|window| window.is_open());
+                    open.map_or(0, |window| window.root)
+                } else {
+                    inside
+                };
+                let Some((scene, node)) = self.at(inside) else {
+                    return;
+                };
+                let id = mosaic_scene::Value::Str(id);
+                let mut work = vec![node];
+                while let Some(node) = work.pop() {
+                    if scene.prop(node, mosaic_abi::PropId::Id) == id {
+                        // The first one in it that can have it, if it can't itself.
+                        scene.focus(Some(node), true);
+                        return;
+                    }
+                    let start = work.len();
+                    work.extend(scene.children(node));
+                    work[start..].reverse();
+                }
+            }
+        }
+    }
+}

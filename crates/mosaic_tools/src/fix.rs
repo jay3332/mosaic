@@ -93,7 +93,8 @@ pub fn fix(workspace: &mut Workspace, likely: bool) -> Result<Fixes, Failure> {
         }
         workspace.refresh()?;
     }
-    all.changed.retain(|changed| changed.before != changed.after);
+    all.changed
+        .retain(|changed| changed.before != changed.after);
     Ok(all)
 }
 
@@ -140,11 +141,16 @@ fn save(changed: &Changed) -> Result<(), Failure> {
     match fs::read(&changed.place) {
         Ok(now) if now == changed.before.as_bytes() => {}
         Ok(_) => {
-            return Err(Failure::tool(format!("`{path}` was changed while it was being fixed"))
-                .hint("It was left alone. Run `mosaic fix` again."));
+            return Err(
+                Failure::tool(format!("`{path}` was changed while it was being fixed"))
+                    .hint("It was left alone. Run `mosaic fix` again."),
+            );
         }
         Err(error) => {
-            return Err(Failure::tool(format!("`{path}` can't be read: {}", describe(&error))));
+            return Err(Failure::tool(format!(
+                "`{path}` can't be read: {}",
+                describe(&error)
+            )));
         }
     }
     replace(&changed.place, changed.after.as_bytes()).map_err(|error| {
@@ -258,8 +264,8 @@ impl State {
                     let file = edit.span.file;
                     workspace.can_edit(file) && !self.manifests.contains(&file)
                 };
-                let is_useless = is_known
-                    && self.useless.iter().any(|u| u.is(d) && u.title == fix.title);
+                let is_useless =
+                    is_known && self.useless.iter().any(|u| u.is(d) && u.title == fix.title);
                 (self.likely || fix.status != FixStatus::Likely)
                     && !is_useless
                     && !fix.edits.is_empty()

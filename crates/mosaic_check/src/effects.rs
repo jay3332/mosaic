@@ -9,6 +9,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncId, TokenId};
 
 use crate::checker::Checker;
+use crate::comps::Sort;
 use crate::decl::{Needed, Owner, Source};
 
 /// Something that code does besides giving its value, or that constants can't do.
@@ -144,7 +145,7 @@ impl<'a> Checker<'a> {
         for (id, info) in self.funcs.iter_enumerated() {
             let index = id.0 as usize;
             does[index] = self.declared(id);
-            does[index].effects &= !may_ask;
+            does[index].effects &= !may_ask || matches!(info.owner, Owner::Trait(_));
             // What a trait says about a function holds for every implementation.
             if !matches!(info.owner, Owner::Trait(_) | Owner::Service(_)) {
                 for effect in &info.effects {
@@ -198,6 +199,18 @@ impl<'a> Checker<'a> {
                 prints: false,
                 reads: needs,
             },
+            // An `intrinsic` function of a service that has its own implementation.
+            Owner::Component(comp)
+                if matches!(info.source, Source::Func(_))
+                    && !has_code
+                    && matches!(self.comps[comp].sort, Sort::Service(_)) =>
+            {
+                Does {
+                    effects: true,
+                    prints: false,
+                    reads: true,
+                }
+            }
             _ if has_code => Does {
                 // Naming a service is enough to keep it out of constants.
                 reads: info.needs.as_ref().is_some_and(|n| !n.is_empty()),
@@ -418,36 +431,50 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for need in self.funcs[*func].needs.clone().unwrap_or_default() {
-                if need.what == Needed::Error || self.consumes(id, need.what) {
+                if need.what == Needed::Error {
                     continue;
                 }
                 let own = self.funcs[id].needs.as_mut();
                 let own = own.and_then(|n| n.iter_mut().find(|o| o.what == need.what));
-                match own {
-                    Some(own) => own.used = true,
-                    None if missing.iter().any(|m| m.0 == need.what) => {}
-                    None => missing.push((need.what, need.name.name, *span, *func)),
+                if let Some(own) = own {
+                    own.used = true;
+                } else if !self.consumes(id, need.what) && missing.iter().all(|m| m.0 != need.what)
+                {
+                    missing.push((need.what, need.name.name, *span, *func));
                 }
             }
         }
         let is_code = matches!(self.funcs[id].source, Source::Func(_));
-        let names: Vec<Symbol> = missing.iter().map(|m| m.1).collect();
-        let Some((_, name, span, func)) = missing.first().copied() else {
+        let owner = self.funcs[id].owner;
+        let first = missing.first().map(|m| (m.2, m.3));
+        if let Owner::Component(comp) = owner {
+            // Adding what was reported before cures this too.
+            missing.retain(|m| self.comps[comp].missing.insert(m.1));
+        }
+        let Some((span, func)) = first else {
             return false;
+        };
+        if missing.is_empty() {
+            return true;
+        }
+        let names: Vec<Symbol> = missing.iter().map(|m| m.1).collect();
+        let own_name = self.func_name(id);
+        let who = match own_name.as_str() {
+            "mount" | "watch" if !is_code => format!("this `{own_name}`"),
+            name if !is_code && name.starts_with("on_") => "this handler".to_string(),
+            name => format!("`{name}`"),
         };
         let what = crate::text::list_of_names(names.iter());
         let mut diagnostic = Diagnostic::error(
             "needs.missing",
             span,
             format!(
-                "`{}` needs {what}, and `{}` doesn't have {}",
+                "`{}` needs {what}, and {who} doesn't have {}",
                 self.func_name(func),
-                self.func_name(id),
                 if names.len() == 1 { "it" } else { "them" }
             ),
         );
-        let _ = name;
-        if let Owner::Component(comp) = self.funcs[id].owner {
+        if let Owner::Component(comp) = owner {
             diagnostic = self.with_consume(comp, diagnostic, &names);
         } else if is_code && let Some(edit) = self.needs_edit(id, &names) {
             diagnostic = diagnostic.fix_edits(

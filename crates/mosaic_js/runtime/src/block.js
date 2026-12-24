@@ -1,6 +1,6 @@
 // Nodes and blocks: templates, `if`, `match`, `for`, slots.
 import { owner, adopt, kill, flag, now, upTo, top, turn, VIEWS } from './tree.js';
-import { leave, looked, beforeChange, enter, freshNodes } from './motion.js';
+import { leave, stages, beforeChange, enter, freshNodes } from './motion.js';
 
 /** Gives a function that makes the node in `html`, or with `many` a fragment with all of them. */
 export const template = (html, many) => {
@@ -117,16 +117,23 @@ export const spot = (up, at, parent, make, uses, key) => {
 export const parentOf = r => r._parent || r._at.parentNode;
 export const insertBlock = (r, b, before) => {
   placeNodes(b, parentOf(r), before);
+  // The marker comes after what was found in the page.
+  if (adopting._nodes && r._at) r._at = lastOf(b).nextSibling;   //?ADOPT
   now._at &&= r;                                               //?ORDER
   enter(b);                                                    //?ENTER
 };
-/** The marker comes after what was found in the page. */
-export const settleMarker = r => { if (adopting._nodes && r._at && r._in.length) r._at = lastOf(r._in.at(-1)).nextSibling };
+/** The `i`-th block of a place. `id` is what it has in common with a later one that takes its place while it is still going away. */
+export const makeBlock = (r, i, id, v, make) => {
+  const b = r._in[i] = owner(r, v);
+  b._id = id;                                                  //?EXIT
+  make(b, v, i);
+  return b;
+};
 
 /** Removes all blocks of a place, the last one first, and empties the list. */
 export const dropAll = (r, blocks) => {
   if (r._parent
-    && !looked.has(r._parent)                                  //?EXIT
+    && !stages.get(r._parent)                                  //?EXIT
   ) {
     while (blocks.length) kill(blocks.pop());
     r._parent.textContent = '';
@@ -135,7 +142,7 @@ export const dropAll = (r, blocks) => {
 
 /** `if` and `match`. `which` is the number of the block to show; there are none for the numbers behind the last. `v` is what it binds. */
 export const choose = (r, which, d, v) => {
-  let b = r._in[0];
+  const b = r._in[0];
   if (r._v === which) {
     if (b) b._v = v, b._u?.(d, v);
     return;
@@ -145,13 +152,7 @@ export const choose = (r, which, d, v) => {
   r._v = which;
   r._in = [];
   if (b) drop(b);
-  if (r._make[which]) {
-    r._in = [b = owner(r, v)];
-    b._id = which;                                             //?EXIT
-    r._make[which](b, v);
-    insertBlock(r, b, r._at);
-    settleMarker(r);                                           //?ADOPT
-  }
+  if (r._make[which]) insertBlock(r, makeBlock(r, 0, which, v, r._make[which]), r._at);
 };
 
 /** A `for` without keys: the position is the identity. */
@@ -163,15 +164,8 @@ export const each = (r, items, d) => {
   }
   if (!kept) dropAll(r, blocks);
   while (blocks.length > kept) drop(blocks.pop());
-  for (let i = kept; i < items.length; i++) makeItem(r, items[i], i, r._at);
-  settleMarker(r);                                             //?ADOPT
+  for (let i = kept; i < items.length; i++) insertBlock(r, makeBlock(r, i, i, items[i], r._make), r._at);
   for (let i = 0; i < kept; i++) renew(r, blocks[i], items[i], i, d);
-};
-export const makeItem = (r, v, i, before) => {
-  const b = r._in[i] = owner(r, v);
-  b._id = i;                                                   //?EXIT
-  r._make(b, v, i);
-  insertBlock(r, b, before);
 };
 /** Updates a block that stays. Loops that use the position have all bits in `_uses`. */
 export const renew = (r, b, v, i, d) => {
@@ -208,24 +202,20 @@ export const rearrange = (r, items, start) => {
   for (;;) {
     found = new Map;
     // An equal start changes nothing about which blocks belong together. An equal end does when a key occurs in it and before.
-    if (end < n || start < end && start < oldEnd) {
-      for (i = start; i < end; i++) found.set(key(items[i]), undefined);
-      for (i = oldEnd; i-- > start; found.set(k, b)) {
-        b = old[i], k = key(b._v);
-        b._next = found.get(k);
-        b._was = ~i;
-      }
+    for (i = start; i < end; i++) found.set(key(items[i]), undefined);
+    for (i = oldEnd; i-- > start; found.set(k, b)) {
+      b = old[i], k = key(b._v);
+      b._next = found.get(k);
+      b._was = ~i;
     }
     for (i = end; i < n && !found.has(key(items[i]));) i++;
     if (i >= n) break;
     end = n, oldEnd = m;
   }
   const blocks = r._in = Array(n);
-  // Without holes, in case a first screen is given up in the middle.
-  if (!m) blocks.length = 0;                                   //?ADOPT
   for (i = 0; i < start; i++) blocks[i] = old[i];
   for (i = end; i < n; i++) blocks[i] = old[i - n + m];
-  if (found.size) for (i = start; i < end; i++) {
+  for (i = start; i < end; i++) {
     b = blocks[i] = found.get(k = key(items[i]));
     if (b) {
       found.set(k, b._next);
@@ -235,17 +225,17 @@ export const rearrange = (r, items, start) => {
       last = b._was;
     }
   }
+  // Without holes, in case a first screen is given up in the middle.
+  if (!m) blocks.length = 0;                                   //?ADOPT
   if (m && !matched && !start && oldEnd === m) dropAll(r, old);
-  else for (i = oldEnd; i-- > start;) if (!found.size || old[i]._was < 0) drop(old[i]);
+  else for (i = oldEnd; i-- > start;) if (old[i]._was < 0) drop(old[i]);
 
   const after = end < n ? blocks[end]._n : r._at;
   for (i = j = start; i < end; i++) if (!blocks[i]) {
     if (j < i) j = i;
     while (j < end && !blocks[j]) j++;
-    b = blocks[i] = owner(r, items[i]);
+    b = makeBlock(r, i, key(items[i]), items[i], r._make);
     b._was = -2;
-    b._id = key(items[i]);                                     //?EXIT
-    r._make(b, items[i], i);
     if (!moved) insertBlock(r, b, j < end ? blocks[j]._n : after);
   }
   if (moved) {
@@ -259,7 +249,6 @@ export const rearrange = (r, items, start) => {
     }
     active === document.activeElement || active.focus({ preventScroll: true });
   }
-  settleMarker(r);                                             //?ADOPT
   return start;
 };
 /** Finds a longest run of blocks that are in the old order: they stay, with `_was` -1, and the others move around them. */
@@ -288,7 +277,7 @@ export const viewWith = (v, args) => ({ _view: v, _args: args });
 export const EVERY = 0x7fffffff;
 /** Shows a `View` value, or nothing for `undefined`. */
 export const show = (r, v, d) => {
-  let b = r._in[0];
+  const b = r._in[0];
   if (b && v && b._of === v._view) {
     // Whoever shows it has cells of its own, so all that depends on the arguments is looked at.
     if (b._v !== v._args) b._u?.(EVERY, b._v = v._args);
@@ -299,13 +288,10 @@ export const show = (r, v, d) => {
   r._in = [];
   if (b) drop(b);
   if (v) {
-    r._in = [b = owner(r, v._args)];
-    b._of = v._view;
-    b._id = v._view;                                           //?EXIT
-    b._of._live.add(b);
-    b._of._make(b, b._v);
+    const of = v._view, b = makeBlock(r, 0, of, v._args, of._make);
+    b._of = of;
+    of._live.add(b);
     insertBlock(r, b, r._at);
-    settleMarker(r);                                           //?ADOPT
   }
 };
 /** Cells that the block of a `View` value depends on have changed. It is updated where it is shown, and only if it still is then. */

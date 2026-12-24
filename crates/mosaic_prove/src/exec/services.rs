@@ -44,6 +44,24 @@ impl Machine<'_> {
         self.services.now = self.services.last;
     }
 
+    /// The cells of services that were looked at, with what they were at any time.
+    pub(crate) fn service_values(&self) -> Vec<(ServiceId, u32, Value)> {
+        let mut all: Vec<_> = self.services.known.iter().collect();
+        all.sort_by_key(|((time, service, cell), _)| (*service, *cell, *time));
+        all.into_iter()
+            .map(|((_, service, cell), value)| (*service, *cell, value.clone()))
+            .collect()
+    }
+
+    /// Which of the times services were looked at it is now.
+    pub(super) fn time_of_services(&self) -> u32 {
+        self.services.now
+    }
+
+    pub(super) fn set_time_of_services(&mut self, time: u32) {
+        self.services.now = time;
+    }
+
     /// How often services may have changed.
     pub(super) fn times_of_services(&self) -> u32 {
         self.services.last

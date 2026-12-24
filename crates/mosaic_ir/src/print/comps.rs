@@ -150,7 +150,7 @@ impl<'a> Printer<'a> {
             CellKind::State(code) => ("state", Some(code)),
             CellKind::Computed(code) => ("computed", Some(code)),
             CellKind::Let(code) => ("let", Some(code)),
-            CellKind::Async { call, fallible } => (
+            CellKind::Async { call, fallible, .. } => (
                 if *fallible { "async fallible" } else { "async" },
                 Some(call),
             ),

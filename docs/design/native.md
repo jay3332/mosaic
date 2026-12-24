@@ -12,6 +12,17 @@ program.mos ─▶ IR ─▶ one C file ─┐
 
 Every platform has a C compiler that produces excellent code, C libraries are called without glue, and people who embed Mosaic in an existing app get a header and a library. The C file is readable, has `#line` marks so that debuggers and profilers show Mosaic source, and compiles without warnings.
 
+### Later: without C
+
+C is the first way to machine code, and stays the way for targets that have nothing else, for libraries (`--lib`), and for people who want to read or keep the C file. When everything else is done, two generators follow that write machine code themselves:
+
+- **Cranelift**, for programs in development. It needs no C compiler on the computer and takes milliseconds. For x86-64 and arm64 on Linux, macOS and Windows.
+- **LLVM**, for programs to ship. The core comes as LLVM's own code instead of C, so that it can still be inlined. LLVM is large, so it is fetched when it is first needed and isn't a part of `mosaic`.
+
+Much of what `mosaic_c` does has nothing to do with C: the order of evaluation, who owns what, async functions as state machines, frames and their layout. This comes first, in a crate of its own that all generators read, so that they can't differ in it. What the core has only in headers also gets functions that can be called.
+
+Each has to prove itself against the C version: the same results as the interpreter in all tests that compare, and numbers for the speed of programs, their size, and the time of a build. LLVM replaces C as the default for a target only where it is better there.
+
 ## Values
 
 - Numbers, `bool`, `char`, `Color`, dimensions, structs, tuples and enums are plain C values. An enum without payloads is the smallest integer that fits. Optionals of pointers use null, optionals of enums use a spare number, and others carry a flag.

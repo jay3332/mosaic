@@ -7,7 +7,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::expr::can_be_none;
-use super::infer::{is_flexible, is_int_arithmetic};
+use super::flexible::{is_flexible, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, VarKind, Want};
 use crate::patterns;
@@ -577,7 +577,9 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::warning(
             "match.unreachable",
             what.span,
-            if what.whole {
+            if what.impossible {
+                "no value can match this, because a part of it has a type without values"
+            } else if what.whole {
                 "no value gets here, because the arms before match all of them"
             } else {
                 "no value is matched by this alternative, because something before matches all of them"

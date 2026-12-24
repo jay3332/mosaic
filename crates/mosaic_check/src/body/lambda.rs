@@ -2,11 +2,14 @@
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::visit::VisitorMut;
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    BlockId, Cell, CellKind, Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable,
+};
 use mosaic_syntax::ast;
 
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
 use crate::checker::Mention;
+use crate::comps::CellInfo;
 use crate::decl::{FuncInfo, Owner};
 use crate::effects::{EffectKind, Passed};
 use crate::hash::Set;
@@ -43,6 +46,9 @@ struct Mark {
     proofs: usize,
     unknown: Set<Symbol>,
     needs_wrong: bool,
+    comps: usize,
+    /// In the component around the lambda: blocks, codes, loops and uses of its size.
+    around: [usize; 4],
 }
 
 impl<'a> Body<'_, 'a> {
@@ -499,7 +505,14 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn mark(&self) -> Mark {
+        let around = self.comp().map(|comp| {
+            let info = &self.c.comps[comp];
+            let blocks = self.c.program.comps[comp].blocks.len();
+            [blocks, info.codes.len(), info.loops.len(), info.sizes.len()]
+        });
         Mark {
+            comps: self.c.comps.len(),
+            around: around.unwrap_or_default(),
             diagnostics: self.c.diagnostics.len(),
             references: self.c.index.references.len(),
             types: self.c.index.types.len(),
@@ -539,6 +552,21 @@ impl<'a> Body<'_, 'a> {
             .all(|d| inside(d.span))
         {
             definitions.truncate(mark.definitions);
+        }
+        if let Some((comp, _)) = self.inside {
+            let [blocks, codes, loops, sizes] = mark.around;
+            for block in &mut c.program.comps[comp].blocks.raw[blocks..] {
+                block.views.clear();
+            }
+            let info = &mut c.comps[comp];
+            keep(&mut info.codes, codes, |n| !inside(n.span));
+            keep(&mut info.loops, loops, |l| !inside(l.head));
+            keep(&mut info.sizes, sizes, |(_, s)| !inside(*s));
+        }
+        for i in mark.comps..c.comps.len() {
+            let info = &mut c.comps[mosaic_ir::CompId(i as u32)];
+            info.codes.clear();
+            info.loops.clear();
         }
         self.unknown = mark.unknown;
         self.needs_wrong = mark.needs_wrong;
@@ -581,6 +609,18 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let params = frame.params as usize;
         let captures = frame.captures.len();
+        if captures == 0
+            && ret == TypeTable::VIEW
+            && !shape.is_async
+            && let Some(block) = self.only_views(&frame, &code)
+        {
+            let ty = self.c.ty(Ty::Func {
+                is_async: false,
+                params: shape.params.clone(),
+                ret,
+            });
+            return Expr::new(ExprKind::ViewBlock(block), ty, span);
+        }
         let count = frame.locals.len();
         let mut locals = frame.locals;
         if captures > 0 {
@@ -625,6 +665,43 @@ impl<'a> Body<'_, 'a> {
             ret,
         });
         Expr::new(ExprKind::Closure(id, values), ty, span)
+    }
+
+    /// For a lambda that only gives views: their block, which gets the parameters of the lambda.
+    fn only_views(&mut self, frame: &Frame, code: &Expr) -> Option<BlockId> {
+        let (comp, _) = self.inside?;
+        let none = Vec::new();
+        let (block, args) = match &code.kind {
+            ExprKind::ViewBlock(block) => (*block, &none),
+            ExprKind::CallValue(callee, args) => match callee.kind {
+                ExprKind::ViewBlock(block) => (block, args),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let args = args.iter().map(|arg| match arg.kind {
+            ExprKind::Local(local) if local.0 < frame.params => Some(local),
+            _ => None,
+        });
+        let args: Vec<LocalId> = args.collect::<Option<_>>()?;
+        let known = std::mem::take(&mut self.c.program.comps[comp].blocks[block].params);
+        let params = (0..frame.params).map(LocalId).map(|param| {
+            if let Some(at) = args.iter().position(|arg| *arg == param) {
+                return known[at];
+            }
+            let local = &frame.locals[param];
+            let cell = Cell {
+                name: local.name,
+                ty: local.ty,
+                kind: CellKind::SlotParam,
+                block: Some(block),
+                span: local.span,
+            };
+            self.c.new_cell(comp, cell, CellInfo::done(self.env.module))
+        });
+        let params = params.collect();
+        self.c.program.comps[comp].blocks[block].params = params;
+        Some(block)
     }
 
     /// Makes room for a function that is made in the code around it.

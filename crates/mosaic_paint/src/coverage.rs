@@ -2,7 +2,7 @@
 //!
 //! What this passes on is exactly what [`Canvas`](crate::Canvas) uses.
 
-use crate::border;
+use crate::border::{self, Limits};
 use crate::geom::{Affine, IRect, RRect, Rect};
 use crate::kernels::Kernels;
 use crate::mask::{Clip, Clipped, RowBuf};
@@ -101,10 +101,13 @@ impl Coverage {
 
     /// How many parts a border has that are painted one over the other.
     pub fn border_parts(shape: &RRect, border: &Border) -> usize {
-        match border::widths(border) {
+        match border::widths(shape, border) {
             None => 0,
-            Some(widths) if border.style != LineStyle::Solid && border::varies(shape, widths) => 4,
-            Some(_) => 1,
+            Some(_) if border.style == LineStyle::Solid => 1,
+            Some(widths) => match border::limits(shape, widths) {
+                Limits::Sides => 4,
+                _ => 1,
+            },
         }
     }
 
@@ -118,7 +121,7 @@ impl Coverage {
         area: IRect,
         out: &mut dyn FnMut(Span),
     ) {
-        let Some(widths) = border::widths(border) else {
+        let Some(widths) = border::widths(shape, border) else {
             return;
         };
         let Self {
@@ -138,7 +141,8 @@ impl Coverage {
             border::outline_dashes(shape, widths, width, border.style, m, &area, stroke, raster);
             raster.finish(FillRule::NonZero, sink);
         };
-        if !border::varies(shape, widths) {
+        let limits = border::limits(shape, widths);
+        if limits == Limits::None {
             dashes(raster, widths[0], area, &mut Spans(out));
             return;
         }
@@ -146,19 +150,20 @@ impl Coverage {
         if width <= 0.0 {
             return;
         }
-        // Each side has dashes of its own width, inside its part of the ring.
         let k = Kernels::best();
         let mut clip = Clip::rect(area);
-        clip.intersect_shape(k, |area, sink| {
-            raster.begin(area, m);
-            let [first, rest @ ..] = border::side_area(shape, widths, part);
-            raster.start(Pos::from(first));
-            for p in rest {
-                raster.line(Pos::from(p), false);
-            }
-            raster.end(true);
-            raster.finish(FillRule::NonZero, sink);
-        });
+        if limits == Limits::Sides {
+            clip.intersect_shape(k, |area, sink| {
+                raster.begin(area, m);
+                let [first, rest @ ..] = border::side_area(shape, widths, part);
+                raster.start(Pos::from(first));
+                for p in rest {
+                    raster.line(Pos::from(p), false);
+                }
+                raster.end(true);
+                raster.finish(FillRule::NonZero, sink);
+            });
+        }
         clip.intersect_shape(k, |area, sink| {
             raster.begin(area, m);
             border::outline_ring(shape, widths, Map::new(m).scale(), arc, raster);

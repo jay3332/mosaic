@@ -37,7 +37,8 @@ impl<'a> Checker<'a> {
     pub fn declare_tokens(&mut self) {
         let themes = (0..self.others.len()).map(|i| OtherId(i as u32));
         let themes = themes.filter(|id| matches!(self.others[*id].item.kind, ItemKind::Theme(_)));
-        let mut themes: Vec<(usize, OtherId)> = themes.map(|id| (self.theme_depth(id), id)).collect();
+        let mut themes: Vec<(usize, OtherId)> =
+            themes.map(|id| (self.theme_depth(id), id)).collect();
         themes.sort_unstable();
         for (_, id) in themes {
             let ItemKind::Theme(theme) = &self.others[id].item.kind else {
@@ -130,11 +131,15 @@ impl<'a> Checker<'a> {
                     module = next;
                 }
                 let names = &self.modules[module].names;
-                names.get(&last.name).or_else(|| self.prelude.get(&last.name))
+                names
+                    .get(&last.name)
+                    .or_else(|| self.prelude.get(&last.name))
             }
         };
         match entry?.def {
-            Def::Other(base) if base != id && matches!(self.others[base].item.kind, ItemKind::Theme(_)) => {
+            Def::Other(base)
+                if base != id && matches!(self.others[base].item.kind, ItemKind::Theme(_)) =>
+            {
                 Some(base)
             }
             _ => None,

@@ -121,6 +121,44 @@ fn very_wide() {
     assert_eq!(world.scene.node_count(), 3);
 }
 
+/// Compared with a plain list, most of the time at its start.
+#[test]
+fn children_come_and_go_anywhere() {
+    let mut r = crate::test_util::Random::new(5);
+    let mut world = World::new(100.0, 100.0);
+    let node = world.add(column());
+    let mut all: Vec<NodeId> = Vec::new();
+    for step in 0..3000 {
+        let count = all.len() as u32;
+        let near = |r: &mut crate::test_util::Random, count: u32| match r.below(4) {
+            0 => r.below(count),
+            1 => count - 1,
+            _ => 0,
+        };
+        // More and more of them, and then fewer.
+        if count == 0 || r.below(5) < if step % 1000 < 500 { 3 } else { 1 } {
+            let at = if count == 0 { 0 } else { near(&mut r, count + 1) } as usize;
+            let new = block(5.0, 2.0, RED).build(&mut world.scene);
+            world.scene.insert(node, new, all.get(at).copied());
+            all.insert(at, new);
+        } else if r.below(3) == 0 {
+            let (from, to) = (near(&mut r, count) as usize, near(&mut r, count) as usize);
+            let moved = all.remove(from);
+            world.scene.insert(node, moved, all.get(to).copied());
+            all.insert(to, moved);
+        } else {
+            world.scene.remove(all.remove(near(&mut r, count) as usize));
+        }
+        assert!(world.scene.children(node).eq(all.iter().copied()));
+        if step % 50 == 0 {
+            world.check();
+            for (n, &child) in all.iter().enumerate() {
+                assert_eq!(world.at(child)[1], n as f32 * 2.0);
+            }
+        }
+    }
+}
+
 #[test]
 fn ids_are_not_used_again() {
     let mut world = World::new(200.0, 100.0);

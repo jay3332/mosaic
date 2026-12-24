@@ -42,11 +42,9 @@ test('characters', () => {
   same([t.isLetter(0xe9), t.isLetter(49), t.isSpace(0x3000), t.isSpace(0xfeff)], [true, false, true, false]);
   same(t.fromBytes([0xff]), undefined), same(t.graphemes('e\u0301👩‍👩‍👧a'), ['e\u0301', '👩‍👩‍👧', 'a']);
 });
-const degrees = x => [Math.sin(x * Math.PI / 180), Math.cos(x * Math.PI / 180)], near = (a, b, note) => { if (Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(b))) throw Error(`${note}: ${a}, not ${b}`) };
 test('colors', () => wanted.color.forEach(([a, b, l, ch, h, al, m, oklch, mix, covered, light, chroma, hue, contrast, hex]) => {
-  same([c.oklch(float(l), float(ch), float(h), float(al), degrees), c.mix(a, b, float(m)), c.covered(a, b), c.hex(a)], [oklch, mix, covered, hex], `${a} ${b}`);
-  same([c.lightness(a), c.chroma(a), c.contrast(a, b)], [light, chroma, contrast].map(float), a);
-  near(c.hue(a, Math.atan2), float(hue), 'hue of ' + a);
+  same([c.oklch(float(l), float(ch), float(h), float(al)), c.mix(a, b, float(m)), c.covered(a, b), c.hex(a)], [oklch, mix, covered, hex], `${a} ${b}`);
+  same([c.lightness(a), c.chroma(a), c.hue(a), c.contrast(a, b)], [light, chroma, hue, contrast].map(float), a);
   same(c.parseColor(hex), a);
 }));
 test('color texts', () => wanted.hex.forEach(([text, value]) => same(c.parseColor(text) ?? null, value, text)));
@@ -61,6 +59,26 @@ test('lists', () => {
 test('equality', () => {
   same([v.sameNumber(NaN, NaN), v.sameNumber(0, -0), v.sameList([1, NaN], [1, NaN], v.sameNumber), v.sameList([1], [1, 2], Object.is)], [true, true, true, false]);
   same([v.sameMap(new Map([[1, 2], [3, 4]]), new Map([[1, 2], [3, 4]]), Object.is, Object.is), v.sameMap(new Map([[1, 2], [3, 4]]), new Map([[3, 4], [1, 2]]), Object.is, Object.is)], [true, false]);
+});
+test('order and equality of collections', () => {
+  same([v.equalMap(new Map([[1, 2], [3, 4]]), new Map([[3, 4], [1, 2]]), v.isSame), v.equalMap(new Map([[1, NaN]]), new Map([[1, NaN]]), v.isSame), v.equalMap(new Map([[1, 2]]), new Map([[2, 2]]), v.isSame)], [true, false, false]);
+  same([v.equalSet(new Set([1, 2]), new Set([2, 1])), v.sameSet(new Set([1, 2]), new Set([2, 1])), v.sameSet(new Set(['ab']), new Set(['ac']))], [true, false, false]);
+  same([n.compare(Infinity, Infinity), n.compare(1n, 2n), n.compare(2, 1), n.compare(NaN, 1)], [0, -1, 1, NaN]), same([n.keyOfNumber(-0), n.keyOfNumber(0), n.keyOfNumber(NaN)], ['-0', '0', 'NaN']);
+  same(v.keyOfEntries(new Map([['b', 1], ['a', 2]]), (x, k) => k + x), v.keyOfEntries(new Map([['a', 2], ['b', 1]]), (x, k) => k + x));
+  stops(() => v.sameCounts([1], [1], []), 'kernel.counts'), v.sameCounts([1], [2]);
+});
+test('64 bits and float32', () => {
+  same([n.divUnsigned64(2n ** 64n - 1n, 1n), n.shlUnsigned64(3n, 63), n.int64From(2 ** 62), n.int64From(.5), n.int64From(2 ** 63), n.int64From(NaN)], [2n ** 64n - 1n, 2n ** 63n, 2n ** 62n, undefined, undefined, undefined]);
+  // Rounding to a float first gives the number in the middle of two float32s, and then the wrong one.
+  same([n.bigToFloat32(2n ** 60n + 2n ** 36n + 1n), n.bigToFloat32(-(2n ** 60n) - 2n ** 36n - 1n), n.bigToFloat32(2n ** 60n + 2n ** 36n), n.bigToFloat32(7n), n.bigToFloat32(0n)], [2 ** 60 + 2 ** 37, -(2 ** 60) - 2 ** 37, 2 ** 60, 7, 0]);
+});
+test('owners across calls, constants', () => {
+  const list = v.ownList([], 1), outer = v.ownList([list], 1);
+  same([v.lend(list, outer)._own, v.ownList(list, outer)._own === outer], [0, true]);
+  list._own = outer, same(v.lend(list, outer)._own, 1), same(v.keep(list, outer)._own === outer, true), same(v.keep(list, 1)._own, 0);
+  let runs = 0;
+  const constant = v.lazy(() => { runs++ });
+  same([constant(), constant(), runs], [undefined, undefined, 1]);
 });
 test('maps with structured keys', () => {
   const map = new Map, id = k => `${k.$x},${k.$y}`;
@@ -125,7 +143,7 @@ test('JSON: both ways', () => {
   same(j.writeNumber(-Infinity), 'null'), same(read('float32', '0.1')._0, Math.fround(.1));
 });
 test('JSON: with line breaks', () => {
-  const value = { a: [1, 2, { x: 'he:"llo, {', e: {}, f: [] }], b: { c: null }, 2: true };
+  const value = { a: [1, 2, { x: 'he:"llo, {\\', e: {}, f: [] }, []], b: { c: null }, 2: true };
   same(j.pretty(JSON.stringify(value)), JSON.stringify(value, null, 2));
 });
 test('JSON: other ways to write the same', () => {
@@ -134,6 +152,8 @@ test('JSON: other ways to write the same', () => {
     ['uint64', '1.234567891e19', 12345678910000000000n], ['int64', '-12.00', -12n], ['int64', '1E+3', 1000n], ['int64', '-0.0e5', 0n], ['float', '1E+2', 100], ['float', '-0', -0], ['float', '12345678901234567890123', 12345678901234567890123], ['float', '1e400', Infinity],
     ['string', '"\\u0041\\/\\b\\f\\ud83d\\ude00"', 'A/\b\f😀'], ['Color', '"#F80"', 0xff8800ff], ['List<int>', '[ 1 , 2 ]', [1, 2]],
     ['Track', '{"x":[{}],"price":"wrong","title":"A","pri\\u0063e":1,"rating":null}', song('A', 1)], ['Map<string, int>', '{"a":"wrong","b":2,"a":1}', new Map([['a', 1], ['b', 2]])], ['Map<int, string>', '{"1":"a","01":"b"}', new Map([[1, 'b']])],
+    ['Map<int, string>', '{"1":2,"2":"x","01":[],"1":"c","-0":3,"0":"d"}', new Map([[1, 'c'], [2, 'x'], [0, 'd']])], ['Shape', '{"circle":"x","none":2,"circle":1}', { _tag: 1, _0: 1 }], ['Shape', '{"rect":{"0":"x","0":1}}', { _tag: 2, _0: 1, _1: undefined }],
+    ['Map<string, int>', '{":":1,"a:0":2,"":3,":":4}', new Map([[':', 4], ['a:0', 2], ['', 3]])],
     ['Shape', '{"rect":{"0":1}}', { _tag: 2, _0: 1, _1: undefined }], ['Set<int>', '[1,2,1]', new Set([1, 2])], ['(int, string)', '[1,"a",{}]', [1, 'a']], ['Shape', '{"circle":1,"none":2}', { _tag: 1, _0: 1 }], ['Track', '{"title":"","price":123456789012345678}', song('', 123456789012345680)],
   ]) same(read(type, text), { _tag: 0, _0: value }, text);
   const done = v => j.decode(v, (v, p) => j.readFields(v, p, [['done', types.bool[0], () => false]]));
@@ -147,6 +167,7 @@ test('JSON: errors say where', () => {
     ['Album', '{"name":"","items":[{"title":"","price":1},{"title":"","price":"x"}]}', 'items.1.price'], ['Album', '{"items":[{"title":""}]}', 'items.0.price'], ['Album', '{"items":[]}', 'name'], ['Album', '[]', ''], ['Album', '{"items":12345678901234567890}', 'items'], ['Album', '{"name":"","items":[12345678901234567890]}', 'items.0'],
     ['Track', '{"rating":true,"price":true,"title":true}', 'rating'], ['Track', '{"price":true}', 'price'], ['Suit', '"clubs"', ''], ['Suit', '{}', ''], ['Shape', '{}', ''], ['Shape', '"circle"', ''], ['Shape', '{"none":1}', ''], ['Shape', '{"square":1}', ''], ['Shape', '1', ''], ['Shape', '12345678901234567890', ''], ['Shape', '{"circle":"x"}', 'circle'],
     ['Shape', '{"rect":{"1":2}}', 'rect.0'], ['Shape', '{"named":{"size":1,"name":2}}', 'named.name'], ['Map<string, int>', '{"a.b":1,"c":"x"}', 'c'], ['Map<string, int>', '12345678901234567890', ''], ['Map<int, string>', '{"1":"a","x":"b"}', 'x'], ['Map<int, string>', '{"1":2,"x":"b"}', '1'], ['Map<Suit, int>', '{"clubs":1}', 'clubs'],
+    ['Map<string, int>', '{"a":"x","b":"y","a":"z"}', 'b'], ['Map<int, string>', '{"1":1,"2":2,"01":3}', '2'], ['Map<int, string>', '{"1":1,"x":2,"01":"a"}', '1'], ['Track', '{"title":1,"price":true,"title":2}', 'price'],
   ]) { const r = read(type, text); same([r._tag, r._0.$path, !!r._0.$message], [1, path, true], text) }
   for (const text of ['[1,]', '[,1]', '[1 2]', '[1', ']', '[1]]', '[1] 2', '{', 'nul', 'nulll', 'True', "'a'", '+1', '01', '1.', '.5', '1e', '-', '--1', '0x1', 'NaN', 'Infinity', '"a', '"\n"', '"\\x"', '"\\u12g4"', '"\\u12"', '{1:2}', '{"a"}', '{"a":}', '{"a":1,}', '{,}', '/**/1',
     '\ufeff1', '\u{a0}1', '[1}', '{"a":1]', '[1234567890123456-7]', '[012345678901234567]', '[1234567890123456.]', '[1e5e5]', '["a":1]', '["a"\u{a0}:1]']) { const r = read('List<int>', text); same([r._tag, r._0.$path, !!r._0.$message], [1, '', true], text) }
@@ -158,5 +179,7 @@ test('JSON: deep and long', () => {
   same([read('Tree', text(500))._0.$path, read('List<int>', '['.repeat(1001) + ']'.repeat(1001))._tag, read('List<int>', '['.repeat(1e6))._tag], ['', 1, 1]);
   stops(() => j.limited(types.Tree[1]({ $kids: [deep._0] })), 'program.too_deep'), same(j.limited('"' + '['.repeat(2000) + '"').length, 2002);
   const long = 'a'.repeat(2e7);
+  const escaped = '"' + '\\n'.repeat(5e6) + '"';
+  same(j.pretty(`[${escaped}]`) === `[\n  ${escaped}\n]`, true);
   same([read('string', '"' + long + '"')._0 === long, j.pretty('"' + long + '"').length], [true, 2e7 + 2]), same(read('string', '"' + '\\n'.repeat(5e6) + '"')._0.length, 5e6);
 });

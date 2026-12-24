@@ -109,9 +109,24 @@ pub enum Outcome {
     TooLong,
 }
 
+/// Is told what happens.
+pub trait Watcher {
+    /// An expression gave this.
+    fn value(&self, e: &Expr, value: &V);
+    /// The operation of an expression stopped the program.
+    fn stop(&self, e: &Expr);
+    /// An index in a place was used, and is in the list or not.
+    fn index(&self, e: &Expr, is_inside: bool);
+    /// A `place += e` stores this, or stopped the program.
+    fn update(&self, s: &Stmt, value: Option<&V>);
+}
+
 /// Runs functions, with one instance of one component.
 pub struct Machine<'p> {
     program: &'p Program,
+    watcher: Option<&'p dyn Watcher>,
+    /// Whether the watcher knows already what stopped the program.
+    is_blamed: bool,
     comp: Option<CompId>,
     pub cells: Vec<Option<V>>,
     /// What was printed.
@@ -123,10 +138,13 @@ impl<'p> Machine<'p> {
     pub fn new(program: &'p Program, comp: Option<CompId>) -> Self {
         match comp {
             Some(comp) => {
-                Self::instance(program, comp, vec![], 200_000).expect("states that are constants")
+                let new = Self::instance(program, None, comp, vec![], 200_000);
+                new.expect("states that are constants")
             }
             None => Self {
                 program,
+                watcher: None,
+                is_blamed: false,
                 comp,
                 cells: Vec::new(),
                 trace: Vec::new(),
@@ -135,9 +153,16 @@ impl<'p> Machine<'p> {
         }
     }
 
+    /// The same, with someone watching from the start.
+    pub fn watched(program: &'p Program, comp: CompId, watcher: &'p dyn Watcher) -> Self {
+        let new = Self::instance(program, Some(watcher), comp, vec![], 200_000);
+        new.expect("states that don't stop")
+    }
+
     /// An instance of a component with these properties.
     fn instance(
         program: &'p Program,
+        watcher: Option<&'p dyn Watcher>,
         comp: CompId,
         props: Vec<(CellId, V)>,
         fuel: u32,
@@ -145,6 +170,8 @@ impl<'p> Machine<'p> {
         let decl = &program.comps[comp];
         let mut machine = Self {
             program,
+            watcher,
+            is_blamed: false,
             comp: Some(comp),
             cells: vec![None; decl.cells.len()],
             trace: Vec::new(),
@@ -241,7 +268,7 @@ impl<'p> Machine<'p> {
                     for (cell, code) in &usage.props {
                         props.push((*cell, self.code(code)?));
                     }
-                    let mut inner = Self::instance(self.program, usage.comp, props, self.fuel)?;
+                    let mut inner = Self::instance(self.program, self.watcher, usage.comp, props, self.fuel)?;
                     let mut attrs = std::collections::BTreeMap::new();
                     self.style(&usage.outer, &usage.outer_rules, hovered, &mut attrs)?;
                     out.push_str(&format!("({attrs:?}"));
@@ -302,6 +329,7 @@ impl<'p> Machine<'p> {
     /// Calls a function with a fresh allowance of time.
     pub fn run(&mut self, func: FuncId, args: Vec<V>) -> Outcome {
         self.fuel = 200_000;
+        self.is_blamed = false;
         match self.call(func, Vec::new(), args, Span::default()) {
             Ok(value) => Outcome::Value(value),
             Err(Exit::Trap(span)) => Outcome::Trap(span),
@@ -396,6 +424,42 @@ impl<'p> Machine<'p> {
                 let (from, to) = (clamp(&args[1]), clamp(&args[2]));
                 V::Str(chars.get(from..to).unwrap_or(&[]).iter().collect())
             }
+            "list.slice" => {
+                let items = args[0].items();
+                let clamp = |v: &V| v.int().clamp(0, items.len() as i64) as usize;
+                let (from, to) = (clamp(&args[1]), clamp(&args[2]));
+                V::List(items.get(from..to).unwrap_or(&[]).to_vec())
+            }
+            "list.concat" => {
+                let (a, b) = (args[0].items(), args[1].items());
+                V::List(a.iter().chain(b).cloned().collect())
+            }
+            "list.insert" => {
+                let (item, at_index) = (args[1].clone(), args[2].int());
+                let mut list = args.remove(0);
+                if let V::List(items) = &mut list {
+                    if !(0..=items.len() as i64).contains(&at_index) {
+                        return Err(Exit::Trap(at));
+                    }
+                    items.insert(at_index as usize, item);
+                }
+                return Ok((V::Void, Some(list)));
+            }
+            "string.index_of" => {
+                let chars: Vec<char> = args[0].text().chars().collect();
+                let part: Vec<char> = args[1].text().chars().collect();
+                let mut at = args[2].int().max(0) as usize..=chars.len();
+                let found = at.find(|at| chars.get(*at..at + part.len()) == Some(&part));
+                found.map_or(V::None, |i| V::Some(Box::new(V::Int(i as i64))))
+            }
+            "uint8.from" => match args[0].int() {
+                i @ 0..=255 => V::Some(Box::new(V::Int(i))),
+                _ => V::None,
+            },
+            "uint8.clamped" => V::Int(args[0].int().clamp(0, 255)),
+            "wrapping_mul" => {
+                V::Int(i64::from((args[0].int() as i32).wrapping_mul(args[1].int() as i32)))
+            }
             "saturating_add" => {
                 V::Int((args[0].int() + args[1].int()).clamp(i32::MIN.into(), i32::MAX.into()))
             }
@@ -422,9 +486,12 @@ impl<'p> Machine<'p> {
 
     fn range(&self, ty: TyId) -> Option<(i64, i64)> {
         match self.program.types.get(ty) {
-            Ty::Int(IntTy::I32) => Some((i32::MIN.into(), i32::MAX.into())),
-            Ty::Int(IntTy::U8) => Some((0, 255)),
-            Ty::Int(other) => panic!("{other:?} isn't tested"),
+            Ty::Int(IntTy::U64) => panic!("uint64 isn't tested"),
+            Ty::Int(ty) => {
+                let (least, greatest) = ty.range();
+                Some((least as i64, greatest as i64))
+            }
+            Ty::Refined(id) => self.range(self.program.refined[*id].base),
             _ => None,
         }
     }
@@ -456,8 +523,10 @@ impl<'p> Machine<'p> {
                 _ => panic!("{op:?} on floats"),
             }));
         }
-        let (a, b) = (a.int(), b.int());
+        let (a, b) = (i128::from(a.int()), i128::from(b.int()));
         let (least, greatest) = self.range(ty).expect("an integer type");
+        let (least, greatest) = (i128::from(least), i128::from(greatest));
+        let bits = 128 - (greatest - least).leading_zeros();
         let value = match op {
             Add => a + b,
             Sub => a - b,
@@ -467,10 +536,16 @@ impl<'p> Machine<'p> {
             BitAnd => a & b,
             BitOr => a | b,
             BitXor => a ^ b,
+            Shr if (0..bits.into()).contains(&b) => a >> b,
+            Shl if (0..bits.into()).contains(&b) => {
+                // Bits that leave the type are gone.
+                let value = (a << b) & ((1 << bits) - 1);
+                if value > greatest { value - (1 << bits) } else { value }
+            }
             _ => return Err(Exit::Trap(at)),
         };
         if (least..=greatest).contains(&value) {
-            Ok(V::Int(value))
+            Ok(V::Int(value as i64))
         } else {
             Err(Exit::Trap(at))
         }
@@ -478,6 +553,20 @@ impl<'p> Machine<'p> {
 
     pub fn expr(&mut self, e: &Expr, locals: &mut Vec<Option<V>>) -> Result {
         self.spend()?;
+        let result = self.evaluate(e, locals);
+        if let Some(watcher) = self.watcher {
+            match &result {
+                Ok(value) => watcher.value(e, value),
+                Err(Exit::Trap(_)) if !std::mem::replace(&mut self.is_blamed, true) => {
+                    watcher.stop(e);
+                }
+                Err(_) => {}
+            }
+        }
+        result
+    }
+
+    fn evaluate(&mut self, e: &Expr, locals: &mut Vec<Option<V>>) -> Result {
         Ok(match &e.kind {
             ExprKind::Const(c) => constant(c),
             ExprKind::Local(id) => locals[id.index()].clone().expect("a local that is set"),
@@ -600,6 +689,16 @@ impl<'p> Machine<'p> {
                 }
                 panic!("no arm matches {value:?}")
             }
+            ExprKind::CheckRefined(id, value) => {
+                let value = self.expr(value, locals)?;
+                let condition = self.program.refined[*id].condition;
+                let holds = self.call(condition, Vec::new(), vec![value.clone()], e.span)?;
+                if holds.truth() {
+                    V::Some(Box::new(value))
+                } else {
+                    V::None
+                }
+            }
             ExprKind::Is(value, pattern) => {
                 let value = self.expr(value, locals)?;
                 V::Bool(matches(pattern, &value, locals, &mut self.cells))
@@ -607,6 +706,9 @@ impl<'p> Machine<'p> {
             ExprKind::Try { value, wrap: None } => match self.expr(value, locals)? {
                 V::Some(value) => *value,
                 V::None => return Err(Exit::Return(V::None)),
+                // `.ok` is the first case of a `Result`.
+                V::Variant(0, mut parts) => parts.remove(0),
+                error @ V::Variant(..) => return Err(Exit::Return(error)),
                 other => panic!("{other:?}?"),
             },
             ExprKind::Panic(message) => {
@@ -653,7 +755,12 @@ impl<'p> Machine<'p> {
                 let path = self.path(place, locals)?;
                 let old = self.target(place, &path, locals, s.span)?.clone();
                 let right = self.expr(e, locals)?;
-                let new = self.binary(*op, place.ty, &old, &right, s.span)?;
+                let new = self.binary(*op, place.ty, &old, &right, s.span);
+                if let Some(watcher) = self.watcher {
+                    watcher.update(s, new.as_ref().ok());
+                    self.is_blamed |= new.is_err();
+                }
+                let new = new?;
                 *self.target(place, &path, locals, s.span)? = new;
             }
             StmtKind::Expr(e) => {
@@ -742,8 +849,14 @@ impl<'p> Machine<'p> {
             PlaceRoot::Local(id) => locals[id.index()].as_mut().expect("a local that is set"),
             PlaceRoot::Cell(id) => self.cells[id.index()].as_mut().expect("a state cell"),
         };
-        for step in path {
+        for (step, kind) in path.iter().zip(&place.path) {
             let i = usize::try_from(step.int()).unwrap_or(usize::MAX);
+            if let (PlaceStep::Index(e), V::List(items), Some(watcher)) =
+                (kind, &*value, self.watcher)
+            {
+                watcher.index(e, i < items.len());
+                self.is_blamed |= i >= items.len();
+            }
             value = match value {
                 V::Parts(items) | V::List(items) => items.get_mut(i).ok_or(Exit::Trap(at))?,
                 other => panic!("no path into {other:?}"),

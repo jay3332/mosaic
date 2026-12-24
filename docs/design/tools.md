@@ -9,7 +9,7 @@ What agents need that people don't is in the design from the start: answers that
 | Command | Does |
 |---|---|
 | `mosaic new <name> [--template app\|site\|terminal\|library]` | Makes a package that runs |
-| `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes |
+| `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely |
 | `mosaic fmt [path]` | Formats. `--check` only reports |
 | `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
@@ -30,12 +30,17 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic skills [--install <folder>]` | Guides for coding agents, for this version of the language |
 | `mosaic approve` | Accepts a weakened spec or a changed picture. Asks a person at the terminal, and refuses without one |
 | `mosaic lsp`, `mosaic mcp` | Servers for editors and agents |
+| `mosaic doctor` | What this computer can build for, and what is missing for the rest |
+| `mosaic completions <shell>` | Completion for bash, zsh and fish |
+| `mosaic help [command]` | The same as `--help` |
 
 `<what>` is `file.mos`, `file.mos:Component`, or `Component` when the name is unique. Where nothing is named, it is the app.
 
 **Common options.** `--json` gives one JSON value on standard output. `--props '{"count": 3}'` sets properties, `--size 390x844`, `--dark`, `--theme Name`, `--scale 2`, `--locale de`, `--rtl`, `--text-scale 1.5`, `--with service=Fake` change the surroundings. `--color never` and non-terminal output have no color codes.
 
-**Exit codes.** 0 is fine, 1 is a problem in the program, 2 is a wrong use of the tool, 3 is a failure of the tool itself.
+**Exit codes.** 0 is fine, 1 is a problem in the program, 2 is a wrong use of the tool, 3 is a failure of the tool itself. A search that finds nothing ends with 2.
+
+**Where it goes.** Answers go to standard output, failures to standard error. With `--json` there is always exactly one JSON value on standard output, also for a failure: `{"ok": false, "error": "…", "hints": ["…"]}`. With `--watch` it is one line for each check.
 
 ## Diagnostics as data
 
@@ -45,7 +50,7 @@ What agents need that people don't is in the design from the start: answers that
  "fixes": [{"title": "Write 320px", "certain": true, "edits": [{"file": "src/app.mos", "start": 211, "end": 214, "text": "320px"}]}]}
 ```
 
-`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest.
+`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
 
 ## Seeing: `render` and `tree`
 

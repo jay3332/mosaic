@@ -1,0 +1,314 @@
+//! Motions as easings of CSS, transitions, and animations that repeat.
+
+use mosaic_ir::Expr;
+
+use super::text::{number, px, seconds};
+use super::value::{boolean, case, float, parts};
+
+/// A `Motion` in the terms of CSS and of the runtime, which has the same calculation for those that a program computes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Motion {
+    pub easing: String,
+    /// In ms.
+    pub time: f64,
+    pub delay: f64,
+    /// Stiffness, damping and mass.
+    pub spring: Option<[f64; 3]>,
+}
+
+impl Motion {
+    pub fn new(e: &Expr) -> Self {
+        let (case, parts) = case(e).unwrap_or((0, &[]));
+        let part = |i: usize| parts.get(i).map_or(0.0, float);
+        let delay = part(if case == 2 { 3 } else { 5 });
+        let delay = if delay > 0.0 { delay } else { 0.0 };
+        let usable = |x: f64| x > 0.0 && x < f64::INFINITY;
+        let spring = [0, 1, 2].map(part);
+        let points = [1, 2, 3, 4].map(part);
+        if case == 2 && spring.into_iter().all(usable) {
+            let (easing, time) = easing_of_spring(spring);
+            return Self {
+                easing,
+                time,
+                delay,
+                spring: Some(spring),
+            };
+        }
+        let is_curve = case == 1 && usable(part(0)) && points.into_iter().all(f64::is_finite);
+        Self {
+            easing: if is_curve { curve(points) } else { "linear".into() },
+            time: if is_curve { part(0) } else { 0.0 },
+            delay,
+            spring: None,
+        }
+    }
+
+    /// Time, easing and delay, as in `transition: all …`.
+    pub fn text(&self) -> String {
+        let mut text = seconds(self.time);
+        if self.easing != "ease" && self.time > 0.0 {
+            text += &format!(" {}", self.easing);
+        }
+        if self.delay > 0.0 {
+            text += &format!(" {}", seconds(self.delay));
+        }
+        text
+    }
+
+    /// As the runtime has it.
+    pub fn script(&self) -> String {
+        let spring = match self.spring {
+            Some(parts) => format!("[{}]", parts.map(number).join(",")),
+            None => "void 0".into(),
+        };
+        format!(
+            "{{_ease:'{}',_ms:{},_wait:{},_spring:{spring}}}",
+            self.easing,
+            number(self.time),
+            number(self.delay),
+        )
+    }
+}
+
+fn curve([x1, y1, x2, y2]: [f64; 4]) -> String {
+    let points = [x1.clamp(0.0, 1.0), y1, x2.clamp(0.0, 1.0), y2];
+    let texts = points.map(number);
+    match texts.each_ref().map(String::as_str) {
+        ["0", "0", "1", "1"] => "linear".into(),
+        [".25", ".1", ".25", "1"] => "ease".into(),
+        [".42", "0", "1", "1"] => "ease-in".into(),
+        ["0", "0", ".58", "1"] => "ease-out".into(),
+        [".42", "0", ".58", "1"] => "ease-in-out".into(),
+        _ => format!("cubic-bezier({})", texts.join(",")),
+    }
+}
+
+/// Where a spring that starts at rest is after so many seconds, on its way from 0 to 1.
+fn spring_at([stiffness, damping, mass]: [f64; 3], t: f64) -> f64 {
+    let w = (stiffness / mass).sqrt();
+    let decay = damping / (2.0 * mass);
+    let swing = (w * w - decay * decay).abs().sqrt();
+    let part = if swing < 0.001 {
+        1.0 + w * t
+    } else if decay < w {
+        (swing * t).cos() + decay / swing * (swing * t).sin()
+    } else {
+        (swing * t).cosh() + decay / swing * (swing * t).sinh()
+    };
+    1.0 - (-decay * t).exp() * part
+}
+
+/// The same points as `easingOf` in `runtime/src/motion.js`, so that a spring that is interrupted goes on along the same curve. And its time in ms.
+fn easing_of_spring(spring: [f64; 3]) -> (String, f64) {
+    let at = |t| spring_at(spring, t);
+    let mut end = 10.0;
+    while end > 0.02 && (at(end) - 1.0).abs() < 0.001 {
+        end -= 0.01;
+    }
+    let count = f64::min((end * 60.0_f64).ceil(), 100.0);
+    let points: Vec<String> = (0..count as u32)
+        .map(|i| number((at(end * f64::from(i) / count) * 1e4).round() / 1e4))
+        .collect();
+    let time = (end * 1000.0_f64).round();
+    (format!("linear({},1)", points.join(",")), time)
+}
+
+/// A `Transition`: what a view looks like before it comes or after it is gone, and how it gets there.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Transition {
+    pub opacity: f64,
+    pub offset: [f64; 2],
+    pub scale: f64,
+    pub rotate: f64,
+    pub collapse: bool,
+    pub motion: Motion,
+    /// 0 for once, 1 forever, 2 back and forth.
+    pub repeats: u32,
+    pub with_parent: bool,
+}
+
+impl Transition {
+    /// `usual` is the motion of the theme, for one that doesn't say its own.
+    pub fn new(e: &Expr, usual: Option<&Expr>) -> Option<Self> {
+        let [opacity, x, y, scale, rotate, collapse, motion, delay, repeats, with_parent] = parts(e)
+        else {
+            return None;
+        };
+        let own = !matches!(motion.kind, mosaic_ir::ExprKind::None);
+        let mut motion = match (own, usual) {
+            (true, _) => Motion::new(motion),
+            (false, Some(usual)) => Motion::new(usual),
+            (false, None) => Motion {
+                easing: "linear".into(),
+                time: 0.0,
+                delay: 0.0,
+                spring: None,
+            },
+        };
+        let delay = float(delay);
+        motion.delay += if delay > 0.0 { delay } else { 0.0 };
+        let number = |e: &Expr, usual: f64| {
+            let v = float(e);
+            if v.is_finite() { v } else { usual }
+        };
+        Some(Self {
+            opacity: number(opacity, 1.0).clamp(0.0, 1.0),
+            offset: [number(x, 0.0), number(y, 0.0)],
+            scale: number(scale, 1.0),
+            rotate: number(rotate, 0.0),
+            collapse: boolean(collapse),
+            motion,
+            repeats: case(repeats).map_or(0, |(case, _)| case),
+            with_parent: boolean(with_parent),
+        })
+    }
+
+    /// Whether the style sheet plays it: as `enter` it does, if it repeats or runs together with what is around it.
+    pub fn is_animation(&self) -> bool {
+        self.repeats != 0 || self.with_parent
+    }
+
+    /// `transform`, if there is anything to it.
+    pub fn transform(&self, mirrored: bool) -> Option<String> {
+        let mut text = Vec::new();
+        let [x, y] = self.offset.map(px);
+        match (x.as_str(), y.as_str()) {
+            ("0", "0") => {}
+            ("0", y) => text.push(format!("translateY({y})")),
+            (x, y) => {
+                let x = if mirrored { format!("calc({x}*var(--dir,1))") } else { x.into() };
+                text.push(format!("translate({x},{y})"));
+            }
+        }
+        if self.scale != 1.0 {
+            text.push(format!("scale({})", number(self.scale)));
+        }
+        if self.rotate != 0.0 {
+            text.push(format!("rotate({}deg)", number(self.rotate)));
+        }
+        (!text.is_empty()).then(|| text.join(" "))
+    }
+
+    /// As the runtime has it.
+    pub fn script(&self, mirrored: bool) -> String {
+        let mut look = Vec::new();
+        if self.opacity != 1.0 {
+            look.push(format!("opacity:{}", number(self.opacity)));
+        }
+        if let Some(transform) = self.transform(mirrored) {
+            look.push(format!("transform:'{transform}'"));
+        }
+        format!(
+            "{{_look:{{{}}},_motion:{},_collapse:{}}}",
+            look.join(","),
+            self.motion.script(),
+            self.collapse
+        )
+    }
+
+    /// The inside of `@keyframes`. `None` where nothing changes. `sideways` says that the views next to it are beside it, which make room when it
+    /// grows.
+    pub fn keyframes(&self, mirrored: bool, sideways: bool) -> Option<String> {
+        let mut out = Vec::new();
+        if self.collapse {
+            let sides = if sideways { ["width", "inline"] } else { ["height", "block"] };
+            let [size, axis] = sides;
+            out.push(format!(
+                "{size}:0;min-{size}:0;padding-{axis}:0;border-{axis}-width:0;overflow:clip"
+            ));
+        }
+        if self.opacity != 1.0 {
+            out.push(format!("opacity:{}", number(self.opacity)));
+        }
+        if let Some(transform) = self.transform(mirrored) {
+            out.push(format!("transform:{transform}"));
+        }
+        (!out.is_empty()).then(|| format!("0%{{{}}}", out.join(";")))
+    }
+
+    /// The value of `animation` without the name of the keyframes.
+    pub fn animation(&self) -> String {
+        let mut text = self.motion.text();
+        match self.repeats {
+            0 => {}
+            1 => text += " infinite",
+            _ => text += " infinite alternate",
+        }
+        // What waits looks as at the start.
+        if self.motion.delay > 0.0 {
+            text += " backwards";
+        }
+        text
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use mosaic_ir::builder::{boolean, float, make};
+    use mosaic_ir::{ExprKind, TypeTable};
+
+    use super::super::value::tests::{structure, variant};
+    use super::*;
+
+    fn numbers(values: &[f64]) -> Vec<Expr> {
+        values.iter().copied().map(float).collect()
+    }
+
+    fn ease_out(ms: f64, delay: f64) -> Expr {
+        variant(1, numbers(&[ms, 0.16, 1.0, 0.3, 1.0, delay]))
+    }
+
+    #[test]
+    fn curves() {
+        let text = |e: &Expr| Motion::new(e).text();
+        assert_eq!(text(&ease_out(120.0, 0.0)), ".12s cubic-bezier(.16,1,.3,1)");
+        assert_eq!(text(&ease_out(120.0, 50.0)), ".12s cubic-bezier(.16,1,.3,1) .05s");
+        assert_eq!(text(&variant(1, numbers(&[1000.0, 0.0, 0.0, 1.0, 1.0, 0.0]))), "1s linear");
+        assert_eq!(text(&variant(0, vec![])), "0s");
+        assert_eq!(text(&ease_out(f64::NAN, 0.0)), "0s");
+        assert_eq!(text(&variant(2, numbers(&[-1.0, 2.0, 1.0, 0.0]))), "0s");
+    }
+
+    /// The text that the runtime made for the same spring, from `examples/todo/app.js`.
+    #[test]
+    fn springs_are_those_of_the_runtime() {
+        let settle = Motion::new(&variant(2, numbers(&[420.0, 38.0, 1.0, 0.0])));
+        assert_eq!(settle.time, 330.0);
+        assert_eq!(
+            settle.easing,
+            "linear(0,.0465,.1515,.279,.4078,.5264,.6297,.716,.786,.8414,.8843,.917,.9414,.9594,.9724,.9817,.9882,.9927,.9957,.9976,1)"
+        );
+        assert_eq!(settle.spring, Some([420.0, 38.0, 1.0]));
+        assert!(settle.script().ends_with("_ms:330,_wait:0,_spring:[420,38,1]}"));
+    }
+
+    #[test]
+    fn transitions() {
+        let of = |x: f64, scale: f64, repeats, motion: Expr| {
+            let mut parts = numbers(&[0.0, x, 12.0, scale, 0.0]);
+            parts.extend([boolean(false), motion, float(30.0), variant(repeats, vec![]), boolean(false)]);
+            structure(parts)
+        };
+        let none = || make(ExprKind::None, TypeTable::VOID);
+        let usual = ease_out(220.0, 0.0);
+        let up = Transition::new(&of(0.0, 1.0, 0, none()), Some(&usual)).expect("a transition");
+        assert_eq!((up.motion.time, up.motion.delay), (220.0, 30.0));
+        assert!(!up.is_animation());
+        assert_eq!(
+            up.script(true),
+            "{_look:{opacity:0,transform:'translateY(12px)'},_motion:{_ease:'cubic-bezier(.16,1,.3,1)',_ms:220,_wait:30,_spring:void 0},_collapse:false}"
+        );
+        let own = of(4.0, 0.5, 2, ease_out(500.0, 0.0));
+        let pulse = Transition::new(&own, Some(&usual)).expect("a transition");
+        assert!(pulse.is_animation());
+        assert_eq!(
+            pulse.keyframes(true, false).as_deref(),
+            Some("0%{opacity:0;transform:translate(calc(4px*var(--dir,1)),12px) scale(.5)}")
+        );
+        assert_eq!(
+            pulse.animation(),
+            ".5s cubic-bezier(.16,1,.3,1) .03s infinite alternate backwards"
+        );
+    }
+}

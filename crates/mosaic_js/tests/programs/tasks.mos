@@ -1,0 +1,68 @@
+//! Tasks without a window: what runs when, what a cancelled one still does, and time that only moves by hand.
+
+async func slow(name: string, time: Duration) -> string {
+  needs { clock }
+  print("$name begins")
+  defer { print("$name is over") }
+  await clock.sleep(time)
+  print("$name ends")
+  return name
+}
+
+async func quick(n: int) -> int {
+  print("quick $n")
+  return n * 2
+}
+
+async func both() -> (string, string) {
+  needs { clock }
+  return await (slow("a", 20ms), slow("b", 10ms))
+}
+
+async func nested(n: int) -> int {
+  needs { clock }
+  if n == 0 { return 0 }
+  await clock.sleep(1ms)
+  let below = await nested(n - 1)
+  return below + n
+}
+
+async func failing(time: Duration) -> Result<int, string> {
+  needs { clock }
+  let text = await slow("maybe", time)
+  let n = int.parse(text).ok_or("`$text` is no number")?
+  return .ok(n)
+}
+
+func countdown(n: int) {
+  defer { print("done with $n") }
+  if n > 2 {
+    defer { print("large") }
+    print("counts")
+    return
+  }
+  for i in 0..<n {
+    defer { print("after $i") }
+    if i == 1 { continue }
+    print("at $i")
+  }
+}
+
+test "defer runs in the opposite order" {
+  countdown(2)
+  countdown(3)
+}
+
+test "calls that don't wait" {
+  let n = await quick(1)
+  let (a, b) = await (quick(2), quick(n))
+  expect a + b == 8
+  let task = spawn quick(5)
+  print("$n")
+  expect await task == 10
+}
+
+test "map_async" {
+  let all = await [1, 2, 3, 4, 5].map_async(n => quick(n), at_once: 2)
+  expect all == [2, 4, 6, 8, 10]
+}

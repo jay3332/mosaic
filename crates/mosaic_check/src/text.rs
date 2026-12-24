@@ -30,7 +30,19 @@ pub(crate) fn count_of(count: usize, word: &str) -> String {
 
 /// The known name that is most likely meant.
 pub(crate) fn similar<'n>(name: &str, known: impl IntoIterator<Item = &'n str>) -> Option<&'n str> {
+    // Types and components start with an upper-case letter, and nothing else does.
+    let is_upper = |name: &str| name.starts_with(|c: char| c.is_ascii_uppercase());
+    let known = known.into_iter();
+    let known = known.filter(|n| is_upper(n) == is_upper(name) || n.eq_ignore_ascii_case(name));
     let found = crate::suggest::similar(name, known)?;
     // Almost any two names of one or two letters are close.
     (name.len() > 2 || found.eq_ignore_ascii_case(name)).then_some(found)
+}
+
+/// Whether a name occurs in a text.
+pub(crate) fn has_word(text: &str, word: &str) -> bool {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.match_indices(word).any(|(at, _)| {
+        !text[..at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part)
+    })
 }

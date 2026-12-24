@@ -305,3 +305,17 @@ fn reduced_motion() {
     assert_eq!(world.step(), None);
     assert_eq!(place(&world, ix), (20.0, 0.0));
 }
+
+/// What moves when motion stops taking time is where it was going at once.
+#[test]
+fn nothing_moves_from_now_on() {
+    let (mut world, _, ix) = world(System::Other);
+    motion::fling(&mut world.scene, ix, down(1000.0));
+    world.check();
+    let goal = motion::aim(&world.scene, ix).y;
+    assert!(place(&world, ix).0 < goal);
+    world.scene.set_still(true);
+    world.check();
+    near(place(&world, ix).0, goal, 0.01);
+    assert!(world.scene.kept_motions().is_empty());
+}

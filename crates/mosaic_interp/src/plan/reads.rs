@@ -7,8 +7,8 @@ use std::collections::HashSet;
 
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::{
-    CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, Program,
-    ServiceId, Stmt, StmtKind,
+    CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, ServiceId, Stmt,
+    StmtKind, text,
     visit::{Visitor, read},
 };
 
@@ -35,6 +35,8 @@ pub(crate) struct Reads {
 pub(crate) fn of(source: Source<'_>, comp: Option<CompId>, expr: &Expr) -> Reads {
     let mut scan = Scan::new(source, comp);
     scan.expr(expr);
+    scan.found.size =
+        comp.is_some_and(|comp| text::needs_size(source.program, comp, expr).is_some());
     scan.finish()
 }
 
@@ -49,13 +51,11 @@ struct Scan<'p> {
     source: Source<'p>,
     comp: Option<CompId>,
     found: Reads,
-    /// Functions that were looked at, and whether from inside a lambda.
-    funcs: HashSet<(FuncId, bool, bool)>,
+    /// Functions that were looked at, and whether from inside a computed value.
+    funcs: HashSet<(FuncId, bool)>,
     cells: BitSet,
     /// How many computed values it is inside of.
     depth: u32,
-    /// How many lambdas it is inside of.
-    quiet: u32,
 }
 
 impl<'p> Scan<'p> {
@@ -67,7 +67,6 @@ impl<'p> Scan<'p> {
             funcs: HashSet::new(),
             cells: BitSet::new(),
             depth: 0,
-            quiet: 0,
         }
     }
 
@@ -84,11 +83,7 @@ impl<'p> Scan<'p> {
             self.found.direct.push(id);
         }
         self.found.all.insert(id.index());
-        self.found.size |=
-            self.quiet == 0 && matches!(kind, CellKind::SelfWidth | CellKind::SelfHeight);
-        // Again if it was only seen in a lambda before.
-        let mark = id.index() * 2 + usize::from(self.quiet > 0);
-        if !self.cells.insert(mark) {
+        if !self.cells.insert(id.index()) {
             return;
         }
         let code = match kind {
@@ -104,7 +99,7 @@ impl<'p> Scan<'p> {
     }
 
     fn called(&mut self, id: FuncId) {
-        if !self.funcs.insert((id, self.quiet > 0, self.depth > 0)) {
+        if !self.funcs.insert((id, self.depth > 0)) {
             return;
         }
         let program = self.source.program;
@@ -128,11 +123,7 @@ impl Visitor for Scan<'_> {
             ExprKind::Cell(cell) => self.cell(*cell),
             ExprKind::Token(_) => self.found.theme = true,
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.called(*func),
-            ExprKind::Closure(func, _) => {
-                self.quiet += 1;
-                self.called(*func);
-                self.quiet -= 1;
-            }
+            ExprKind::Closure(func, _) => self.called(*func),
             ExprKind::CallService(service, ..) | ExprKind::ServiceCell(service, _) => {
                 self.service(*service)
             }
@@ -156,60 +147,6 @@ impl Visitor for Scan<'_> {
         }) = place
         {
             self.cell(*cell);
-        }
-        read::walk_stmt(self, s);
-    }
-
-    fn func(&mut self, _: &mosaic_ir::Func) {}
-}
-
-/// The cells of the component that code can write, directly or in functions that it calls. Unlike for [`mosaic_ir::Func::writes`], asking an
-/// `async computed` to reload doesn't write it, since this changes nothing at once.
-pub(super) fn writes(program: &Program, expr: &Expr) -> BitSet {
-    let mut writes = Writes {
-        program,
-        funcs: HashSet::new(),
-        found: BitSet::new(),
-    };
-    writes.expr(expr);
-    writes.found
-}
-
-struct Writes<'p> {
-    program: &'p Program,
-    funcs: HashSet<FuncId>,
-    found: BitSet,
-}
-
-impl Writes<'_> {
-    fn place(&mut self, place: &Place) {
-        if let PlaceRoot::Cell(cell) = place.root {
-            self.found.insert(cell.index());
-        }
-    }
-}
-
-impl Visitor for Writes<'_> {
-    fn expr(&mut self, e: &Expr) {
-        match &e.kind {
-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) => {
-                if self.funcs.insert(*func)
-                    && let FuncBody::Expr(body) = &self.program.funcs[*func].body
-                {
-                    self.expr(body);
-                }
-            }
-            _ => {}
-        }
-        if let ExprKind::CallMut(_, _, place, _) = &e.kind {
-            self.place(place);
-        }
-        read::walk_expr(self, e);
-    }
-
-    fn stmt(&mut self, s: &Stmt) {
-        if let StmtKind::Assign(place, _) | StmtKind::AssignOp(_, place, _) = &s.kind {
-            self.place(place);
         }
         read::walk_stmt(self, s);
     }

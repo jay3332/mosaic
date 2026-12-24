@@ -98,12 +98,7 @@ impl<'a> Body<'_, 'a> {
                 let Some(style) = self.c.style_enum("LineStyle") else {
                     return;
                 };
-                for prop in [
-                    P::BorderTopWidth,
-                    P::BorderEndWidth,
-                    P::BorderBottomWidth,
-                    P::BorderStartWidth,
-                ] {
+                for prop in [P::BorderTop, P::BorderEnd, P::BorderBottom, P::BorderStart] {
                     set(0, prop, px(1));
                 }
                 set(0, P::BorderColor, part(whole, 0, TypeTable::COLOR));
@@ -114,10 +109,10 @@ impl<'a> Body<'_, 'a> {
                     return;
                 };
                 let prop = match name.as_str() {
-                    "border_top" => P::BorderTopWidth,
-                    "border_end" => P::BorderEndWidth,
-                    "border_bottom" => P::BorderBottomWidth,
-                    _ => P::BorderStartWidth,
+                    "border_top" => P::BorderTop,
+                    "border_end" => P::BorderEnd,
+                    "border_bottom" => P::BorderBottom,
+                    _ => P::BorderStart,
                 };
                 let width = px(1);
                 set(1, prop, width.clone());
@@ -310,14 +305,17 @@ impl<'a> Body<'_, 'a> {
         }
         let Some(prop) = of.every.prop(name.name) else {
             self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
-            self.unknown_property(&of.sig, name);
+            self.unknown_property(&of.sig, name, &[]);
             return;
         };
         self.c.index.refer(name.span, of.every.prop_defs[prop]);
         let ty = of.every.sig.params[prop].ty;
         let value = self.styled(name.name, raw, value, ty);
         if name.name == "theme" {
-            self.not_in_rule(name, "is one for the whole view, so it can't depend on a condition");
+            self.not_in_rule(
+                name,
+                "is one for the whole view, so it can't depend on a condition",
+            );
             return;
         }
         self.attrs(name.name, value, ranked);
@@ -333,7 +331,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Code {
         let code = self.code(|b| b.check(value, ty));
         if !raw {
-            self.literal(name, value);
+            self.written_out(name, value);
         }
         code
     }
@@ -371,18 +369,18 @@ impl<'a> Body<'_, 'a> {
     /// The condition of a rule.
     pub(super) fn style_cond(&mut self, e: &'a ast::Expr) -> StyleCond {
         if !self.has_interaction(e) {
+            let outer = std::mem::replace(&mut self.in_rule, true);
             let code = self.code(|b| {
                 let value = b.condition(e);
                 b.assume(&value, true);
                 value
             });
+            self.in_rule = outer;
             return self.c.native(self.here().0, code);
         }
         match &e.kind {
             ast::ExprKind::Paren(inner) => self.style_cond(inner),
-            ast::ExprKind::Unary(_, inner) => {
-                StyleCond::Not(Box::new(self.style_cond(inner)))
-            }
+            ast::ExprKind::Unary(_, inner) => StyleCond::Not(Box::new(self.style_cond(inner))),
             ast::ExprKind::Name(name) => {
                 self.c.index.types.push((e.span, TypeTable::BOOL));
                 match self.interaction(*name) {
@@ -406,7 +404,9 @@ impl<'a> Body<'_, 'a> {
                 let is_and = *op == ast::BinaryOp::And;
                 if !others.is_empty() {
                     let before = self.flow.fork();
+                    let outer = std::mem::replace(&mut self.in_rule, true);
                     let code = self.code(|b| b.joined_conditions(&others, is_and));
+                    self.in_rule = outer;
                     if !is_and {
                         self.flow.back(before);
                     }

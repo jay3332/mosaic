@@ -3,6 +3,9 @@
 use mosaic_base::{FileId, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{FuncId, GenericParam, Program, Ty, TyId, print};
 
+use crate::decl::ParamSig;
+use crate::hash::{Map, Set};
+
 define_index! {
     /// Something with a name that can be referred to.
     DefinitionId;
@@ -92,6 +95,22 @@ pub struct SemanticIndex {
     pub references: Vec<(Span, DefinitionId)>,
     /// Expressions with their types, sorted by position, outer ones first.
     pub types: Vec<(Span, TyId)>,
+    /// Arguments without a name, sorted by position, with the parameter, property or field that each is for. The name of
+    /// one that has one is a reference.
+    pub arguments: Vec<(Span, DefinitionId)>,
+    given: Vec<Given>,
+}
+
+/// An argument of a call.
+#[derive(Clone, Copy, Debug)]
+struct Given {
+    /// The name, or the value of an argument without one.
+    at: Span,
+    is_named: bool,
+    param: Symbol,
+    ty: TyId,
+    /// The name of the parameter where it is declared.
+    declared: Span,
 }
 
 impl SemanticIndex {
@@ -119,8 +138,50 @@ impl SemanticIndex {
         self.references.push((span, to));
     }
 
+    /// Notes what an argument of a call is for. What was said about the same argument before doesn't count any more.
+    pub(crate) fn argument(&mut self, at: Span, is_named: bool, param: &ParamSig) {
+        if !param.span.is_empty() {
+            self.given.push(Given {
+                at,
+                is_named,
+                param: param.name,
+                ty: param.ty,
+                declared: param.span,
+            });
+        }
+    }
+
+    /// Turns the arguments of calls into references.
+    fn arguments(&mut self) {
+        let mut by_place: Map<Span, DefinitionId> = Map::default();
+        for (id, d) in self.definitions.iter_enumerated() {
+            by_place.entry(d.span).or_insert(id);
+        }
+        let mut seen: Set<Span> = Set::default();
+        for given in std::mem::take(&mut self.given).into_iter().rev() {
+            if !seen.insert(given.at) {
+                continue;
+            }
+            // Parameters of functions without a body have no definition yet.
+            let known = by_place.get(&given.declared).copied();
+            let id = known.unwrap_or_else(|| {
+                let kind = DefinitionKind::Param;
+                let id = self.define(given.param, kind, given.declared, None, None);
+                self.definitions[id].meaning = Meaning::Type(given.ty);
+                by_place.insert(given.declared, id);
+                id
+            });
+            match given.is_named {
+                true => self.refer(given.at, id),
+                false => self.arguments.push((given.at, id)),
+            }
+        }
+        sort_by_place(&mut self.arguments);
+    }
+
     /// Brings everything into order.
     pub(crate) fn finish(&mut self) {
+        self.arguments();
         sort_by_place(&mut self.references);
         // Only names that mean several things are still out of order.
         self.references.sort_by_key(|(s, id)| (order(*s), *id));

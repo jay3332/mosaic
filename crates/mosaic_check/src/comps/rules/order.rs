@@ -83,7 +83,7 @@ fn steps(program: &Program, comp: &Component, cell: CellId) -> Vec<Step> {
             found.extend(of.reads.iter().map(|to| Step {
                 from: cell,
                 to: source(comp, CellId(to as u32)),
-                through: Some(Symbol::new(name)).filter(|_| of.captures == 0 && !name.is_empty()),
+                through: (of.captures == 0 && !name.is_empty()).then_some(Symbol::new(name)),
                 span: e.span,
             }));
         }
@@ -103,7 +103,7 @@ impl Checker<'_> {
                 match self.program.comps[comp].cells[cell].kind {
                     CellKind::State(_) => self.state_order(comp, cell),
                     CellKind::Computed(_) | CellKind::Async { .. } | CellKind::Prop => {
-                        self.circle(comp, cell);
+                        self.cell_circle(comp, cell);
                     }
                     _ => {}
                 }
@@ -112,7 +112,7 @@ impl Checker<'_> {
     }
 
     /// Reports a value that needs itself.
-    fn circle(&mut self, comp: CompId, cell: CellId) {
+    fn cell_circle(&mut self, comp: CompId, cell: CellId) {
         if self.comps[comp].circles.contains(&cell) {
             return;
         }
@@ -143,10 +143,10 @@ impl Checker<'_> {
         }
         self.comps[comp].circles.extend(way.iter().map(|s| s.from));
         self.comps[comp].circles.insert(cell);
-        self.report_circle(comp, cell, &way);
+        self.report_cell_circle(comp, cell, &way);
     }
 
-    fn report_circle(&mut self, comp: CompId, cell: CellId, way: &[Step]) {
+    fn report_cell_circle(&mut self, comp: CompId, cell: CellId, way: &[Step]) {
         let of = &self.program.comps[comp];
         let name = of.cells[cell].name;
         let span = way.first().map_or(of.cells[cell].span, |s| s.span);
@@ -162,7 +162,10 @@ impl Checker<'_> {
                 Some(func) => format!(" through `{func}`"),
                 None => String::new(),
             };
-            shown.push_str(&format!("{which} uses `{}`{through}", of.cells[step.to].name));
+            shown.push_str(&format!(
+                "{which} uses `{}`{through}",
+                of.cells[step.to].name
+            ));
         }
         if way.len() > 1 || way.iter().any(|s| s.through.is_some()) {
             diagnostic = diagnostic.note(shown);
@@ -203,7 +206,7 @@ impl Checker<'_> {
         });
         match wrong {
             Some((step, later)) => self.report_order(comp, step, later, false),
-            None => self.report_circle(comp, way[0].from, &way),
+            None => self.report_cell_circle(comp, way[0].from, &way),
         }
     }
 
@@ -256,6 +259,14 @@ impl Checker<'_> {
                 diagnostic = diagnostic.note(format!("`{through}` is made from `{other}`"));
             }
         }
+        if matches!(
+            self.program.comps[comp].cells[later].kind,
+            CellKind::Async { .. }
+        ) {
+            diagnostic = diagnostic.note(format!(
+                "a `computed` value follows `{other}`, and a `watch` can store what it brings"
+            ));
+        }
         if can_move && let Some(edits) = self.move_below(comp, cell, later) {
             diagnostic = diagnostic.fix_edits(
                 FixStatus::Likely,
@@ -274,7 +285,10 @@ impl Checker<'_> {
             return None;
         }
         // Everything that it uses must be there by then, and nothing between may use it.
-        let all_there = needed(of, cell).iter().filter(|c| is_state(c)).all(|c| *c <= later);
+        let all_there = needed(of, cell)
+            .iter()
+            .filter(|c| is_state(c))
+            .all(|c| *c <= later);
         let mut between = (cell.0 + 1..=later.0).map(CellId).filter(is_state);
         if !all_there || between.any(|c| needed(of, c).contains(&cell)) {
             return None;

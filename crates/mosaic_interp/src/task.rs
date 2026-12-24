@@ -67,8 +67,13 @@ pub(crate) enum Pending {
     Timer(u64),
     /// Nothing, but it goes on in a later turn.
     Known(u64),
-    /// The next frame of the display, and when it began to wait.
-    Frame(f64),
+    /// The next frame of the display.
+    Frame {
+        /// The time of the call.
+        since: f64,
+        /// The time of the last frame before it.
+        last: f64,
+    },
     /// What makes the result of its answer, and for which function.
     Operation(OperationId, Finish, FuncId),
 }

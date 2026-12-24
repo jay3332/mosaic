@@ -46,7 +46,7 @@ struct Found {
 
 impl<'a> Body<'_, 'a> {
     /// Warns about a value that is written out where there should be a token.
-    pub(super) fn literal(&mut self, name: Symbol, value: &'a ast::Expr) {
+    pub(super) fn written_out(&mut self, name: Symbol, value: &'a ast::Expr) {
         if !WITH_TOKENS.contains(&name.as_str()) {
             return;
         }
@@ -76,7 +76,11 @@ impl<'a> Body<'_, 'a> {
                 .take(5)
                 .map(|(name, _)| format!("`{group}.{name}`"))
                 .collect();
-            let more = if tokens.len() > shown.len() { ", …" } else { "" };
+            let more = if tokens.len() > shown.len() {
+                ", …"
+            } else {
+                ""
+            };
             if !shown.is_empty() {
                 diagnostic = diagnostic.note(format!("there are {}{more}", shown.join(", ")));
             }
@@ -132,7 +136,9 @@ impl<'a> Body<'_, 'a> {
         let types = self.c.index.types.iter().rev();
         let found = types.take_while(|(s, _)| s.file == span.file);
         let mut found = found.filter(|(s, _)| *s == span);
-        found.next().is_some_and(|(_, ty)| self.is_one_of(*ty, names))
+        found
+            .next()
+            .is_some_and(|(_, ty)| self.is_one_of(*ty, names))
     }
 
     fn is_one_of(&self, ty: TyId, names: &[&str]) -> bool {

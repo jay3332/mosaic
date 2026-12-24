@@ -11,11 +11,17 @@ export const isMirrored = () => document.dir === 'rtl';
 /** The nodes that an event is for, from the inside out. A layer is the end: what happens inside doesn't reach what it is attached to. */
 export const chain = node => {
   const list = [];
-  for (; node?.nodeType === 1; node = node.parentNode) {
-    list.push(node);
-    if (node._layer) break;                                     //?LAYER
-  }
+  for (; node?.nodeType === 1; node = outOf(node)) list.push(node);
   return list;
+};
+export const outOf = node => {
+  if (node._layer) return null;                                 //?LAYER
+  return node.parentNode;
+};
+/** The first of these that `is` fits, or null. */
+export const nearest = (node, is) => {
+  while (node && !is(node)) node = outOf(node);
+  return node;
 };
 export const isDisabled = node => node?.closest?.(':disabled,[aria-disabled=true]');
 /** The nodes that get an event of the user. */
@@ -28,7 +34,7 @@ export const isHere = n => n.isConnected && !n.closest('[inert]');
 export const press = { _over: false, _of: new Map };
 
 export const onClick = e => {
-  const n = reached(e.target).find(n => n._click
+  const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
     || n.localName === 'a'                                      //?LINK
   );
   // A click by a key or by assistive technology has no `detail`.
@@ -71,7 +77,11 @@ export const receivers = n => [
   n,
 ];
 /** Offers an event of a press to all of its nodes, or only to whoever has claimed it. Each node is a turn. */
-export const offer = (p, handler, e, may = r => !p._owner || p._owner === r) => p._nodes.forEach(n => {
+export const offer = (p, handler, e, may) => {
+  return offerTo(p, handler, e, may);                           //?PRESS
+  tell(p._nodes, handler, e);
+};
+export const offerTo = (p, handler, e, may = r => !p._owner || p._owner === r) => p._nodes.forEach(n => {
   const list = receivers(n).filter(r => handler(r) && may(r));
   if (list.length) turn(() => { if (isHere(n)) list.forEach(r => { if (may(r)) handler(r)(e, n) }) });
 });
@@ -80,12 +90,13 @@ export const onPointerDown = e => {
   if (e.button > 2) return;
   const p = {
     _nodes: reached(e.target),
-    _owner: undefined,    // the node or gesture that has claimed it
-    _from: e,             // how it began
-    _event: e,            // the last event
-    _new: true,           // `pointer_down` hasn't reached all yet
-    _drag: undefined,
-    _hold: undefined,     // stops the timer for a long press
+    // The node or gesture that has claimed it, how it began, and the last event.
+    _owner: undefined, _from: e, _event: e,                     //?PRESS
+    // `pointer_down` hasn't reached all yet.
+    _new: true,                                                 //?CLAIM
+    _drag: undefined,                                           //?DRAG
+    // Stops the timer for a long press.
+    _hold: undefined,                                           //?HOLD
   };
   press._over = false;                                          //?PRESS
   press._of.set(e.pointerId, p);

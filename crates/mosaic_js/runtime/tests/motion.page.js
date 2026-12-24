@@ -210,10 +210,10 @@ test('random changes at two levels while transitions run: the right views are th
       (shown ? turn : m.turn)(() => { if (chance(.7)) outer = random(['a', 'b', 'c', 'd']); change(), open = chance(.5), mark(o, 1) });
       same(there(section), [...outer, 'u'], `seed ${seed}, step ${step}`);
       for (const n of section.children) if (!n._leaves && n.id) same([there(n.firstChild), there(n).slice(1)], [inner[n.id].map(w => n.id + w), open ? [n.id + 'if'] : []], `seed ${seed}, step ${step}, ${n.id}`);
-      if (shown) same([m.looked.size, m.seen.size, m.entering.size, m.leaving.length], [0, 0, 0, 0]);
+      if (shown) same([[...m.stages.values()].some(x => x), m.seen.size, m.entering.size, m.leaving.length], [false, 0, 0, 0]);
     }
     for (let i = 0; i < 3; i++) finish(), await frames(1);
-    same([section.querySelectorAll('[inert]').length, places.filter(r => r._path >= 0 && r._leaving?.size).length, section.children.length], [0, 0, outer.length + 1], `seed ${seed}`);
+    same([section.querySelectorAll('[inert]').length, places.filter(r => r._path >= 0 && [...r._leaving?.values() ?? []].flat().some(n => n?.isConnected)).length, section.children.length], [0, 0, outer.length + 1], `seed ${seed}`);
   }
 });
 test('one that comes back while only something in it was leaving', async () => {
@@ -282,7 +282,7 @@ test('exit: a layer inside does not stay behind', async () => {
     const r = m.spot(o, o._n.firstChild, undefined, [b => {
       const n = b._n = m.template('<section><div popover=manual style="display:flex">a</div><div popover=manual data-leave style="display:flex">b</div></section>')();
       n._exit = fade, n.lastChild._exit = fade;
-      for (const l of n.children) m.openLayer(b, l, { _anchor: 7, _gap: 0, _modal: false });
+      for (const l of n.children) m.openLayer(b, l, { _anchor: 7, _gap: 0 });
     }]);
     m.choose(r, 0, 0), o._u = d => m.choose(r, shown ? 0 : 1, d);
   });
@@ -374,9 +374,9 @@ test('springs: interrupted CSS transitions', async () => {
   m.on('transitionrun', m.onTransition);
   const f = m.easingOf(m.spring([100, 12, 1], 0)), stage = page(`<div id=t style="width:100px;transition:width ${f._ms}ms ${f._ease}"></div>`, o => { o._n._motion = { ...f, _wait: 0, _spring: [100, 12, 1] } }), [el] = stage.children;
   await frames(), el.style.width = '300px', await frames(), await until(() => el.offsetWidth > 140);
-  el.style.width = '100px', await until(() => el._runs.width._to[0] === 100);
+  el.style.width = '100px', await until(() => el._runs.width._way[0] < 0);
   const old = el._runs.width;
-  same([old._to, old._f(.02) < 0], [[100], true]);
+  same([old._way[0] < -40, old._f(.02) < 0], [true, true]);
 });
 
 test('shared: a view moves between places with the same name', () => {

@@ -7,7 +7,12 @@
 //! | [`component`](prove::Prover::component), [`spec`](prove::Prover::spec) | The statements of `spec` blocks |
 //! | [`statement`](prove::Prover::statement) | A statement that a tool makes up, such as `fits(self)` for `mosaic check --strict` |
 //! | [`question`](prove::Prover::question) | Whether something holds at a place in a function: conditions of refined types |
-//! | [`always`](prove::Prover::always), [`same`](prove::Prover::same) | Whether a function always gives `true`, and whether two functions give the same: kernels |
+//! | [`states`](prove::Prover::states) | What a component can do over time: a graph, as data and as text for Graphviz and Mermaid |
+//! | [`always`](prove::Prover::always), [`same`](prove::Prover::same) | Whether a function always gives `true`, and whether two functions give the same |
+//! | [`kernel`](prove::Prover::kernel), [`matches`](prove::Prover::matches) | Whether the versions of a kernel match its `reference`: see [`kernel`] |
+//! | [`fits`](prove::Prover::fits) | Whether a value always meets the condition of a refinement type, where the checker couldn't show it |
+//! | [`Checker::program`](check::Checker::program) | All of `mosaic check`, as diagnostics with fixes |
+//! | [`weaken::weakened`] | Whether specs say less than in an older version |
 //! | [`key`](prove::Prover::key) | Under which key an answer can be stored |
 //!
 //! Each gives an [`answer::Verdict`]: *proved*, *refuted* with an example that was run, or *unknown* with reasons. Answers are data. Whoever
@@ -24,30 +29,41 @@
 //! 4. [`spec`] turns a statement into a formula, and [`mosaic_solver`] decides whether it always holds.
 //! 5. If it doesn't, [`prove`] looks for a simple case, makes a [`replay::Example`] of it, and [`replay::Replay`] runs that. If the statement holds
 //!    in the run after all, the answer isn't *refuted*.
+//! 6. If the case is a state in which the component doesn't start, or the statement is about `self.states` or `self.transitions`, [`states`]
+//!    finds out what can happen. An example is then a run in the interpreter, with everything that a person and the services do.
 //!
-//! The model may allow more than the program does, never less: that is what makes *proved* right. The tests `exec`, `layout` and `agree` run
-//! random programs and ask whether the model allows what they do. Whatever is added to the model belongs there too.
+//! The model may allow more than the program does, never less: that is what makes *proved* right. The tests `exec`, `layout`, `agree` and
+//! `states::tests` run random programs and ask whether the model allows what they do. Whatever is added to the model belongs there too.
 //!
 //! # Building on it
 //!
-//! **States and transitions.** Implement [`exec::Effects`] to see what a handler does besides computing: writes, events, services, `await`.
-//! [`prove::Prover::case`] gives a component in any state; calling a handler on its [`exec::Machine`] leaves the cells that it changed in
-//! [`written`](exec::Machine::written), the way there in [`path`](exec::Machine::path), and what stopped it in [`issues`](exec::Machine::issues).
-//! What the graph then knows goes back through [`spec::MoreFacts`] in [`prove::Options::more`]: which states are possible, how to get to one (a
-//! statement that is only wrong in a later state is *refuted* only if this says how), and facts such as `self.states`.
+//! **States and transitions.** [`states::Graph`] has the states that a person would tell apart, the steps between them with their causes and
+//! places in the source, and whether a step is certain. The graph inside of the crate is finer than that. It comes from [`exec::Effects`],
+//! which sees what code does besides computing: writes, events, services, `await`. An implementation of its own can look for other things: run a
+//! handler on the [`exec::Machine`] of a [`case`](prove::Prover::case), and the cells that it changed are in
+//! [`written`](exec::Machine::written), the way there in [`path`](exec::Machine::path), and what stopped it in
+//! [`issues`](exec::Machine::issues). Facts of another kind go into statements through [`spec::MoreFacts`] in [`prove::Options::more`].
 //!
-//! **Conditions and kernels.** [`prove::Question`] for obligations inside of functions, [`prove::Prover::same`] for `verify solver`. Integers are
-//! whole numbers with the limits of their type here, not bits: shifts and masks by constants are exact, `^` of two unknown values isn't known.
+//! **Conditions.** [`prove::Question`] for something that should hold inside of a function. Integers are whole numbers with the limits of their
+//! type here, not bits: shifts and masks by constants are exact, `^` of two unknown values isn't known.
 //!
-//! **Fixes and wording.** [`answer::Refutation`] has everything that an example consists of: inputs, all boxes with their places in the source,
-//! and the parts of the statement with their values, outermost first. A fix is checked by changing the program and asking
-//! [`statement`](prove::Prover::statement) again.
+//! **Kernels.** [`kernel`] works on bits and tries inputs, and shares nothing with the rest but the answers of [`same`](prove::Prover::same) about
+//! texts and lists. [`kernel::KernelAnswer::diagnostic`] is the error that belongs to an answer, and
+//! [`kernel_key`](prove::Prover::kernel_key) says how long an answer counts.
+//!
+//! **Wording and fixes.** [`check::Checker`] turns answers into diagnostics, finds changes that help and proves them, and asks what nobody
+//! wrote a `spec` for: `mosaic check --strict` and the warnings about lines that overflow. A tool with its own way of showing things has
+//! everything in [`answer::Refutation`]: inputs, all boxes with their places in the source, and which parts of the statement were false.
+//!
+//! **Weaker specs.** [`weaken::weakened`] compares two versions of a program, [`weaken::Approvals`] is what `mosaic approve` writes.
 
 #![forbid(unsafe_code)]
 
 pub mod answer;
 pub mod boxes;
+pub mod check;
 pub mod exec;
+mod fix;
 pub mod kernel;
 pub mod key;
 pub mod math;
@@ -56,5 +72,7 @@ pub mod replay;
 pub mod scene;
 pub mod scope;
 pub mod spec;
+pub mod states;
 pub mod text;
 pub mod value;
+pub mod weaken;

@@ -29,6 +29,10 @@ impl Machine<'_> {
             return;
         }
         self.services_change();
+        if self.follows && matches!(func.body, mosaic_ir::FuncBody::Expr(_)) {
+            // It may wait, or call services and other functions.
+            self.outside_if(Formula::TRUE, what);
+        }
         let effects = self.effects.clone();
         effects.other(self, func.name.as_str());
         if let Some(scope) = scope {
@@ -39,7 +43,7 @@ impl Machine<'_> {
     }
 
     /// Something that isn't followed gets this value, and may call every function in it.
-    pub(super) fn may_call(&mut self, value: &Value, depth: u32) {
+    pub(crate) fn may_call(&mut self, value: &Value, depth: u32) {
         if depth > DEEPEST_CALLABLE {
             self.outside_if(Formula::TRUE, "a call of a function that isn't known");
             return;
@@ -66,6 +70,10 @@ impl Machine<'_> {
                         for cell in self.program.funcs[*id].writes.iter() {
                             self.forget_cell(scope, CellId(cell as u32));
                         }
+                    }
+                    if self.follows {
+                        let effects = self.effects.clone();
+                        effects.escapes(self, *id, scope.as_ref());
                     }
                 }
                 Function::Unknown { is_ours: true, .. } => {

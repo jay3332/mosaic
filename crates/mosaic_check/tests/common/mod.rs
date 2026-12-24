@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+pub mod asked;
+
 use mosaic_base::Fix;
 use mosaic_check::{Checked, Project, check, codes};
 use mosaic_ir::mono::{MonoOptions, mono_with};

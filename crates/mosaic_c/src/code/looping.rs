@@ -1,0 +1,490 @@
+//! Statements, and loops.
+
+use mosaic_ir::visit::{Visitor, read};
+use mosaic_ir::{Const, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Stmt, StmtKind, TyId, TypeTable};
+
+use super::args::Want;
+use super::branch::{Test, tests_of};
+use super::flow::AWAITS;
+use super::value::{Fx, Own, Val, bit};
+use super::{Dest, End, Fun, Key, Scope, Var};
+use crate::types::layout::{Repr, int_name};
+
+impl<'p> Fun<'_, 'p> {
+    pub(crate) fn stmts(&mut self, stmts: &'p [Stmt]) {
+        for stmt in stmts {
+            if self.is_dead {
+                return;
+            }
+            let span = std::mem::replace(&mut self.span, stmt.span);
+            self.statement(stmt);
+            self.span = span;
+        }
+    }
+
+    fn statement(&mut self, stmt: &'p Stmt) {
+        match &stmt.kind {
+            StmtKind::Let(id, e) => self.let_(*id, e),
+            StmtKind::LetPattern(pattern, e, or_else) => {
+                // What the names point to stays until the block ends.
+                let val = self.scrutinee(e);
+                if self.is_dead {
+                    return;
+                }
+                let mut names = Vec::new();
+                let cond = self.matches(&val, e.ty, pattern, &mut names);
+                if let Some(or_else) = or_else
+                    && cond.text != "true"
+                {
+                    let alive = self.alive();
+                    let ((), aside) = self.inside(|f| f.eval_to(or_else, &Dest::None));
+                    self.set_alive(&alive);
+                    let not = self.not(&cond);
+                    self.braces(&format!("if ({})", not.text), &aside);
+                }
+                self.bind_all(names, Some((&val, e.ty, pattern)));
+            }
+            StmtKind::Assign(place, e) => self.assign(place, e),
+            StmtKind::AssignOp(op, place, e) => self.assign_op(*op, place, e, stmt),
+            StmtKind::Expr(e) => self.eval_to(e, &Dest::None),
+            StmtKind::Return(value) => match value {
+                Some(value) => self.eval_to(value, &Dest::Return),
+                None => self.return_value(Val::constant("0", Own::Plain)),
+            },
+            StmtKind::Break => self.jump("break"),
+            StmtKind::Continue => self.jump("continue"),
+            StmtKind::While(cond, body) => self.while_(cond, body),
+            StmtKind::For { pattern, iter, body } => match iter {
+                Iter::Value(of) => self.each(pattern, of, body),
+                Iter::Range { start, end, exclusive } => self.range(pattern, start, end, *exclusive, body),
+            },
+            StmtKind::Defer(body) => {
+                if let Some(scope) = self.scopes.last_mut() {
+                    scope.ends.push(End::Defer(body));
+                }
+            }
+            StmtKind::Expect(e) => self.problem(e.span, "tests don't run in a compiled program"),
+        }
+    }
+
+    fn let_(&mut self, id: LocalId, e: &'p Expr) {
+        if self.flow.reads(id) == 0 && !self.flow.is_changed(id) {
+            self.eval_to(e, &Dest::None);
+            return;
+        }
+        let ty = self.locals[id].ty;
+        self.enter();
+        let val = self.expr(e);
+        if self.is_dead {
+            self.leave();
+            return;
+        }
+        // The value of a block is in a variable already: that one gets the name.
+        let val = match val.own {
+            // What the local points to must stay as long as the local.
+            Own::Slot(slot) if self.is_mine(slot) => self.owned(val, ty),
+            _ => val,
+        };
+        let count = self.scopes.last().map_or(0, |s| s.ends.len());
+        let borrows = val.own == Own::Lent && self.uses.local(id).borrows && !self.choices.no_borrow.contains(&id);
+        if count > 0 && borrows {
+            // It borrows from a temporary: that ends with the block.
+            let scope = self.scopes.pop().unwrap_or_default();
+            if let Some(around) = self.scopes.last_mut() {
+                around.ends.extend(scope.ends);
+            }
+            self.bind(id, val, ty);
+            return;
+        }
+        self.bind(id, val, ty);
+        // The local belongs to the block, and not to this statement.
+        let own = self.vars[id].as_ref().and_then(|v| v.slot);
+        let scope = self.scopes.last_mut();
+        let moved = own.is_some_and(|slot| {
+            scope.is_some_and(|s| match s.ends.last() {
+                Some(End::Slot(last)) if *last == slot => s.ends.pop().is_some(),
+                _ => false,
+            })
+        });
+        self.leave();
+        if let (true, Some(slot)) = (moved, own)
+            && let Some(scope) = self.scopes.last_mut()
+        {
+            scope.ends.push(End::Slot(slot));
+        }
+    }
+
+    /// Whether a slot ends with the innermost scope.
+    fn is_mine(&self, slot: usize) -> bool {
+        self.scopes.last().is_some_and(|s| s.ends.iter().any(|e| matches!(e, End::Slot(s) if *s == slot)))
+    }
+
+    // Loops --------------------------------------------------------------------------------------------------------------
+
+    fn jump(&mut self, word: &str) {
+        self.same_as_before_loop();
+        if let Some(depth) = self.scopes.iter().rposition(|s| s.loops.is_some()) {
+            self.end_until(depth);
+        }
+        self.line(&format!("{word};"));
+        self.is_dead = true;
+    }
+
+    /// Translates the body of a loop, one level in. `start` writes what stands in front of it.
+    fn loop_body(&mut self, waits: bool, start: impl FnOnce(&mut Self), body: &'p Expr) -> super::Aside {
+        if waits {
+            // What was there before the loop can be used after a wait of the round before.
+            self.waits += 1;
+        }
+        let alive = self.alive();
+        let ((), aside) = self.inside(|f| {
+            f.scopes.push(Scope { loops: Some(alive.clone()), ..Scope::default() });
+            start(f);
+            f.eval_to(body, &Dest::None);
+            f.leave();
+            // The scope of the loop is gone, but the check needs its state.
+            if !f.is_dead {
+                f.scopes.push(Scope { loops: Some(alive.clone()), ..Scope::default() });
+                f.same_as_before_loop();
+                f.scopes.pop();
+            }
+        });
+        self.set_alive(&alive);
+        if waits {
+            self.waits += 1;
+        }
+        super::Aside { is_dead: false, ..aside }
+    }
+
+    fn while_(&mut self, cond: &'p Expr, body: &'p Expr) {
+        let waits = (self.flow.get(cond) | self.flow.get(body)) & AWAITS != 0;
+        let mut tests = Vec::new();
+        tests_of(cond, &mut tests);
+        let is_plain = tests.iter().all(|t| matches!(t, Test::Plain(_)));
+        let endless = matches!(cond.kind, ExprKind::Const(Const::Bool(true))) && !super::flow::breaks(body);
+        if waits {
+            self.waits += 1;
+        }
+        if is_plain && !waits {
+            let alive = self.alive();
+            let (test, aside) = self.inside(|f| f.complete(TypeTable::BOOL, |f| f.wanted(cond, Want::Lent)));
+            if aside.is_empty() && !aside.is_dead {
+                self.set_alive(&alive);
+                let body = self.loop_body(false, |_| {}, body);
+                self.fx = self.fx.and(test.fx).and(body.fx);
+                self.braces_of_loop(&format!("while ({})", test.text), &body);
+                self.is_dead = endless;
+                return;
+            }
+            self.set_alive(&alive);
+            let body = self.loop_body(
+                false,
+                |f| {
+                    f.put(&aside);
+                    let not = f.not(&test);
+                    f.line(&format!("if ({}) break;", not.text));
+                },
+                body,
+            );
+            self.braces_of_loop("while (true)", &body);
+            return;
+        }
+        let alive = self.alive();
+        let ((), aside) = self.inside(|f| {
+            f.scopes.push(Scope { loops: Some(alive.clone()), ..Scope::default() });
+            f.choose(tests, Box::new(|f| f.eval_to(body, &Dest::None)), Some(Box::new(|f| f.jump("break"))));
+            f.same_as_before_loop();
+            f.leave();
+        });
+        self.set_alive(&alive);
+        if waits {
+            self.waits += 1;
+        }
+        self.braces_of_loop("while (true)", &super::Aside { is_dead: false, ..aside });
+        self.is_dead = endless;
+    }
+
+    fn braces_of_loop(&mut self, head: &str, body: &super::Aside) {
+        if body.is_empty() {
+            self.line(&format!("{head} {{}}"));
+            return;
+        }
+        self.braces(head, body);
+    }
+
+    /// `for i in a..b`
+    fn range(&mut self, pattern: &'p Pattern, start: &'p Expr, end: &'p Expr, exclusive: bool, body: &'p Expr) {
+        self.enter();
+        let waits = self.flow.awaits(body);
+        let vals = self.operands(&[(start, Want::Lent), (end, Want::Lent)]);
+        if self.is_dead {
+            self.leave();
+            return;
+        }
+        let Repr::Int(int) = self.cx.layouts.get(start.ty).repr else {
+            self.problem(start.span, "a range of something else than integers");
+            self.leave();
+            return;
+        };
+        let local = match pattern {
+            Pattern::Bind(PatternVar::Local(id)) if self.flow.reads(*id) > 0 => Some(*id),
+            _ => None,
+        };
+        let (from, to) = (&vals[0], &vals[1]);
+        let fx = from.fx.and(to.fx);
+        let greatest = self.cx.proofs.range(end).map_or(int.range().1, |r| r.greatest);
+        let (name, key) = match local {
+            Some(id) => (self.local_name(id), Key::Local(id)),
+            None => self.temp(),
+        };
+        let limit = self.temp();
+        let c_type = int_name(int);
+        // The end stays as it was, whatever the body does.
+        let is_fixed = to.is_fixed() || (to.is_place && !to.fx.sees && to.fx.reads & self.changing == 0 && !to.text.contains(['(', '>', '.']));
+        if waits {
+            self.learned.framed.extend([key, limit.1]);
+        }
+        if exclusive || greatest < int.range().1 {
+            let (place, head) = self.declare(&name, key, c_type);
+            let (end, start) = self.limit(&limit, c_type, to, is_fixed);
+            self.set_loop_var(local, &place);
+            let aside = self.loop_body(waits, |_| {}, body);
+            self.fx = self.fx.and(fx);
+            let less = if exclusive { "<" } else { "<=" };
+            self.braces_of_loop(&format!("for ({head}{place} = {}{start}; {place} {less} {end}; {place}++)", from.text), &aside);
+        } else if int.bits() < 64 {
+            // The counter goes one beyond the greatest number.
+            let counter = self.temp();
+            if waits {
+                self.learned.framed.insert(counter.1);
+            }
+            let (count, head) = self.declare(&counter.0, counter.1, "int64_t");
+            let (end, start) = self.limit(&limit, "int64_t", to, is_fixed);
+            let (place, own_head) = self.declare(&name, key, c_type);
+            self.set_loop_var(local, &place);
+            let set = |f: &mut Self| {
+                if local.is_some() {
+                    f.declared += 1;
+                    f.line(&format!("{own_head}{place} = ({c_type}){count};"));
+                }
+            };
+            let aside = self.loop_body(waits, set, body);
+            self.fx = self.fx.and(fx);
+            self.braces_of_loop(&format!("for ({head}{count} = {}{start}; {count} <= {end}; {count}++)", from.text), &aside);
+        } else {
+            let goes_on = self.temp();
+            if waits {
+                self.learned.framed.insert(goes_on.1);
+            }
+            let (place, head) = self.declare(&name, key, c_type);
+            let (end, start) = self.limit(&limit, c_type, to, is_fixed);
+            let (more, _) = self.declare(&goes_on.0, goes_on.1, "bool");
+            self.set_loop_var(local, &place);
+            self.stmt(&format!("{head}{place} = {}{start}", from.text), fx);
+            let aside = self.loop_body(waits, |_| {}, body);
+            let head = if more.starts_with("f->") { "" } else { "bool " };
+            self.braces_of_loop(&format!("for ({head}{more} = {place} <= {end}; {more}; {more} = {place} < {end}, {place} += {more})"), &aside);
+        }
+        self.leave();
+    }
+
+    /// The end of a range: its text, and what declares it behind the counter.
+    fn limit(&mut self, limit: &(String, Key), c_type: &str, to: &Val, is_fixed: bool) -> (String, String) {
+        if is_fixed {
+            return (to.text.clone(), String::new());
+        }
+        let (place, _) = self.declare(&limit.0, limit.1, c_type);
+        let start = format!(", {place} = {}", to.text);
+        (place, start)
+    }
+
+    fn set_loop_var(&mut self, local: Option<LocalId>, place: &str) {
+        if let Some(id) = local {
+            // Rounds after a wait count from the start of the loop.
+            let born = self.waits + 1;
+            self.vars[id] = Some(Var { place: place.to_owned(), slot: None, born, is_pointer: false, is_static: false });
+        }
+    }
+
+    /// `for x in xs`
+    fn each(&mut self, pattern: &'p Pattern, of: &'p Expr, body: &'p Expr) {
+        self.enter();
+        let waits = self.flow.awaits(body);
+        let val = self.expr(of);
+        if self.is_dead {
+            self.leave();
+            return;
+        }
+        let keeps = waits || self.can_change(&val, of, body);
+        let source = match val.own {
+            Own::Given | Own::Slot(_) => self.hold(val, of.ty, waits),
+            Own::Lent if keeps => self.hold(val, of.ty, waits),
+            _ if val.is_fixed() || (val.is_place && !val.fx.is_active() && !val.text.contains('(')) => val,
+            _ => self.spill_as(val, of.ty, waits),
+        };
+        let layout = self.cx.layouts.get(of.ty);
+        let name = self.cx.ty(&mut self.needs, of.ty).to_owned();
+        match layout.repr {
+            Repr::List(item) => self.each_item(pattern, &source, item, body, waits),
+            Repr::Str => self.each_char(pattern, &source, body, waits),
+            Repr::Set(item) => self.each_entry(pattern, &source, &name, (item, None), body, waits),
+            Repr::Map(key, value) => self.each_entry(pattern, &source, &name, (key, Some(value)), body, waits),
+            _ => self.problem(of.span, "a loop over something else than a collection"),
+        }
+        self.leave();
+    }
+
+    /// Whether the body of a loop can change the place that is gone through.
+    fn can_change(&self, val: &Val, of: &Expr, body: &Expr) -> bool {
+        if val.own != Own::Lent && val.own != Own::Plain {
+            return false;
+        }
+        let changes = self.uses.changes(body);
+        if changes.is_nothing() {
+            return false;
+        }
+        if val.fx.sees {
+            return true;
+        }
+        let mut locals = Locals(Vec::new());
+        locals.expr(of);
+        locals.0.iter().any(|id| self.flow.is_changed(*id) && changes.local(*id))
+    }
+
+    fn each_item(&mut self, pattern: &'p Pattern, source: &Val, item: TyId, body: &'p Expr, waits: bool) {
+        let c_type = self.cx.ty(&mut self.needs, item).to_owned();
+        let own = if self.cx.layouts.get(item).counted { if source.own == Own::Static { Own::Static } else { Own::Lent } } else { Own::Plain };
+        let direct = match pattern {
+            Pattern::Bind(PatternVar::Local(id)) => Some(*id),
+            _ => None,
+        };
+        if waits {
+            let (index, key) = self.temp();
+            self.learned.framed.insert(key);
+            let (place, _) = self.declare(&index, key, "uint32_t");
+            let list = source.at(super::value::prec::ONE);
+            let val = Val::place(format!("{list}->at[{place}]"), own, Fx { sees: false, ..source.fx });
+            // The list can move from the stack to the frame, but its items stay.
+            let aside = self.loop_body(true, |f| f.bind_pattern(pattern, val, item), body);
+            self.braces_of_loop(&format!("for ({place} = 0; {place} < {list}->head.count; {place}++)"), &aside);
+            return;
+        }
+        let name = match direct {
+            Some(id) => self.local_name(id),
+            None => self.temp().0,
+        };
+        let val = Val::place(format!("*{name}"), own, source.fx);
+        if let Some(id) = direct {
+            self.vars[id] = Some(Var { place: val.text.clone(), slot: None, born: self.waits, is_pointer: true, is_static: own == Own::Static });
+        }
+        let aside = self.loop_body(false, |f| if direct.is_none() { f.bind_pattern(pattern, val, item) }, body);
+        self.fx = self.fx.and(source.fx);
+        self.braces_of_loop(&format!("MOS_EACH({c_type}, {name}, {})", source.text), &aside);
+    }
+
+    /// Gives the names of a pattern that always matches.
+    fn bind_pattern(&mut self, pattern: &'p Pattern, val: Val, ty: TyId) {
+        let mut names = Vec::new();
+        self.matches(&val, ty, pattern, &mut names);
+        self.bind_all(names, None);
+    }
+
+    fn each_char(&mut self, pattern: &'p Pattern, source: &Val, body: &'p Expr, waits: bool) {
+        let ((at, at_key), (end, end_key)) = (self.temp(), self.temp());
+        let text = source.at(super::value::prec::ONE);
+        if waits {
+            self.learned.framed.extend([at_key, end_key]);
+        }
+        let (at, at_head) = self.declare(&at, at_key, "const char *");
+        let (end, _) = self.declare(&end, end_key, "const char *");
+        let aside = self.loop_body(
+            waits,
+            |f| match pattern {
+                Pattern::Bind(PatternVar::Local(id)) if f.flow.reads(*id) > 0 => {
+                    let val = Val::one(format!("mos_char_next(&{at})"), Fx { acts: true, ..Fx::NONE });
+                    f.bind(*id, val, TypeTable::CHAR);
+                }
+                _ => f.line(&format!("mos_char_next(&{at});")),
+            },
+            body,
+        );
+        let head = if at_head.is_empty() {
+            format!("for ({at} = {text}->text, {end} = {at} + {text}->bytes; {at} < {end};)")
+        } else {
+            format!("for ({at_head}{at} = {text}->text, *{end} = {at} + {text}->bytes; {at} < {end};)")
+        };
+        self.fx = self.fx.and(source.fx);
+        self.braces_of_loop(&head, &aside);
+    }
+
+    fn each_entry(&mut self, pattern: &'p Pattern, source: &Val, name: &str, of: (TyId, Option<TyId>), body: &'p Expr, waits: bool) {
+        let (entry, key) = self.temp();
+        let map = source.at(super::value::prec::ONE);
+        let place = if waits {
+            self.learned.framed.insert(key);
+            let (index, _) = self.declare(&entry, key, "uint32_t");
+            format!("{map}->at[{index}].")
+        } else {
+            format!("{entry}->")
+        };
+        let part = |f: &Self, ty: TyId, field: &str| {
+            let own = if f.cx.layouts.get(ty).counted { if source.own == Own::Static { Own::Static } else { Own::Lent } } else { Own::Plain };
+            Val::place(format!("{place}{field}"), own, source.fx)
+        };
+        let key_val = part(self, of.0, "key");
+        let value_val = of.1.map(|value| (part(self, value, "value"), value));
+        let aside = self.loop_body(
+            waits,
+            |f| {
+                if waits {
+                    f.line(&format!("if (!{place}hash) continue;"));
+                }
+                match (pattern, value_val) {
+                    (_, None) => f.bind_pattern(pattern, key_val, of.0),
+                    (Pattern::Tuple(parts), Some((value_val, value))) if parts.len() == 2 => {
+                        f.bind_pattern(&parts[0], key_val, of.0);
+                        f.bind_pattern(&parts[1], value_val, value);
+                    }
+                    (Pattern::Any, _) => {}
+                    (_, Some((value_val, value))) => {
+                        // The pair as one value.
+                        let Pattern::Bind(PatternVar::Local(id)) = pattern else { return f.problem(body.span, "a pattern for a pair") };
+                        let pair = f.locals[*id].ty;
+                        let (k, v) = (f.owned(key_val, of.0), f.owned(value_val, value));
+                        let c_type = f.cx.ty(&mut f.needs, pair).to_owned();
+                        let own = if f.cx.layouts.get(pair).counted { Own::Given } else { Own::Plain };
+                        let val = Val { is_place: true, ..Val::one(format!("({c_type}){{{}, {}}}", k.text, v.text), k.fx.and(v.fx)).owned_by(own) };
+                        let val = f.looked_at(val, pair, false);
+                        f.bind_pattern(pattern, val, pair);
+                    }
+                }
+            },
+            body,
+        );
+        self.fx = self.fx.and(source.fx);
+        if waits {
+            let index = &place[map.len() + 5..place.len() - 2];
+            self.braces_of_loop(&format!("for ({index} = 0; {index} < {map}->head.used; {index}++)"), &aside);
+        } else {
+            let aside = super::Aside { declares: true, ..aside };
+            self.braces_of_loop(&format!("MOS_ENTRIES({name}, {entry}, {})", source.text), &aside);
+        }
+    }
+}
+
+/// The locals that an expression reads.
+struct Locals(Vec<LocalId>);
+
+impl Visitor for Locals {
+    fn expr(&mut self, e: &Expr) {
+        read::walk_expr(self, e);
+    }
+    fn local(&mut self, id: &LocalId) {
+        self.0.push(*id);
+    }
+}
+
+/// The bits of all locals that change.
+pub(crate) fn changing(flow: &super::Flow, count: usize) -> u64 {
+    (0..count).map(|i| LocalId(i as u32)).filter(|id| flow.is_changed(*id)).fold(0, |bits, id| bits | bit(id))
+}

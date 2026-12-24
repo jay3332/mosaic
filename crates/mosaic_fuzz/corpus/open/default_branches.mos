@@ -1,0 +1,12 @@
+// Chapter 5, "Working with optionals": T-Or-Maybe, for a right side that is an optional itself, also when it is an `if` or `match`.
+
+func same<T>(value: T) -> T = value
+
+func main() {
+  if let a = same<int?>(none) ?? (match 1 { case 1 => same<int?>(3); case _ => 4 }) { print("$a") }
+  if let a = same<int?>(none) ?? (if same<bool>(false) { same<int?>(3) } else { none }) { print("$a") } else { print("none") }
+}
+
+// prints "3"
+// prints "none"
+// ends

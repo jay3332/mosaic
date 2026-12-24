@@ -211,12 +211,18 @@ impl Scene {
         }
     }
 
-    /// The nodes in `top` and itself whose styles have something to say about coming and going.
+    /// The nodes in `top` and itself whose styles have something to say about coming and going, or had when they
+    /// started. What was removed from it goes for a reason of its own.
     fn that_go(&self, top: u32) -> Vec<u32> {
+        let goes = |ix| super::moving(self, ix).is_some_and(|moving| moving.going.is_some());
+        let all = self.nodes[top].has(Flags::LEAVING);
         let mut found = Vec::new();
         let mut work = vec![top];
         while let Some(ix) = work.pop() {
-            if self.nodes[ix].has(Flags::GOES) {
+            if !all && self.nodes[ix].has(Flags::LEAVING) {
+                continue;
+            }
+            if self.nodes[ix].has(Flags::GOES) || goes(ix) {
                 found.push(ix);
             }
             work.extend(self.nodes.children(ix).iter().rev());
@@ -490,14 +496,16 @@ pub(crate) fn layer_stays_open(scene: &mut Scene, ix: u32, wanted: bool) -> bool
         return wanted;
     };
     let was = layer.open;
-    if !layer.hover_only {
+    let leaves = scene.nodes[ix].has(Flags::LEAVING);
+    let exit = super::moving(scene, ix).and_then(|moving| moving.exit.as_ref());
+    let closes = exit.map(|exit| exit.until).filter(|_| !leaves);
+    // One that was about to close may just have become one that is always there.
+    if !layer.hover_only && closes.is_none() {
         return wanted;
     }
-    if scene.nodes[ix].has(Flags::LEAVING) {
+    if leaves {
         return was && scene.anchor_is_shown(ix);
     }
-    let exit = super::moving(scene, ix).and_then(|moving| moving.exit.as_ref());
-    let closes = exit.map(|exit| exit.until);
     match (wanted, was, closes) {
         (true, false, _) | (true, true, Some(_)) => {
             for at in scene.that_go(ix) {
@@ -573,6 +581,6 @@ fn come_back(scene: &mut Scene, ix: u32, is_layer: bool, was: bool) {
         }
         (None, None) => return,
     };
-    super::start(scene, ix).going = Some(new);
+    super::start(scene, ix).going = Some(new).filter(|new| !new.is_done(now));
     super::apply(scene, ix);
 }

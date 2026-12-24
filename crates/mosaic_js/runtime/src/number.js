@@ -26,10 +26,22 @@ export const satSub = (a, b) => Math.max(-2147483648, Math.min(a - b, 2147483647
 export const int64 = a => BigInt.asIntN(64, a) === a ? a : overflow();
 export const uint64 = a => BigInt.asUintN(64, a) === a ? a : overflow();
 export const div64 = (a, b) => b ? int64(a / b) : divByZero();
+/** `uint64` has nothing to check but the divisor. */
+export const divUnsigned64 = (a, b) => b ? a / b : divByZero();
 export const rem64 = (a, b) => b ? a % b : divByZero();
 export const shl64 = (a, b) => BigInt.asIntN(64, a << BigInt(bits(b, 64)));
+export const shlUnsigned64 = (a, b) => BigInt.asUintN(64, a << BigInt(bits(b, 64)));
 export const shr64 = (a, b) => a >> BigInt(bits(b, 64));
 export const toInt = a => a >= -2147483648n && a <= 2147483647n ? Number(a) : undefined;
+/** `int64.from(float)` */
+export const int64From = a => a >= -(2 ** 63) && a < 2 ** 63 && a % 1 === 0 ? BigInt(a) : undefined;
+/** `uint8.from(int64)` and the like. */
+export const fromInt64 = (a, least, greatest) => a >= least && a <= greatest ? Number(a) : undefined;
+/** To `float32`, rounded once: a bit that is lost on the way stays visible as the last one. */
+export const bigToFloat32 = a => {
+  const size = a < 0n ? -a : a, cut = BigInt(Math.max(size.toString(2).length - 50, 0)), high = size >> cut;
+  return Math.fround(Number(high << cut === size ? high : high | 1n)) * 2 ** Number(cut) * (a < 0n ? -1 : 1);
+};
 /** `ByteSize * float`, `ByteSize / float`. */
 export const scaleBytes = a => (a = roundAway(a)) >= -(2 ** 63) && a < 2 ** 63 ? BigInt(a) : overflow();
 
@@ -42,6 +54,11 @@ export const ceil = a => toInt32(Math.ceil(a));
 export const truncate = a => toInt32(Math.trunc(a));
 /** `int.from`: `none` when it has a fraction or doesn't fit. */
 export const intFrom = a => (a | 0) === a ? a | 0 : undefined;
+
+/** Below 0, 0 or above 0, also for infinities. NaN if there is no order, which isn't above or below 0 either. */
+export const compare = (a, b) => a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+/** A number in the text for a key: -0 and 0 are different ones, NaN is one. */
+export const keyOfNumber = a => Object.is(a, -0) ? '-0' : '' + a;
 
 // Text. `float` and integers print as `'' + a`, dimensions with their unit behind it; a ratio needs `percent`.
 export const percent = a => a * 0 === 0 && a ? movePoint(String(a)) + '%' : a + 0 + '%';

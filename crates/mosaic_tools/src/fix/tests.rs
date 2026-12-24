@@ -40,15 +40,24 @@ fn which_edits_fit_together() {
 
     let taken = [edit(3, 3, "import a\n")];
     assert_eq!(fits(&taken, &[edit(3, 3, "import a\n")]), Some(vec![]));
-    assert_eq!(fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")]), None);
-    assert_eq!(fits(&taken, &[edit(9, 9, "x")]), Some(vec![edit(9, 9, "x")]));
+    assert_eq!(
+        fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")]),
+        None
+    );
+    assert_eq!(
+        fits(&taken, &[edit(9, 9, "x")]),
+        Some(vec![edit(9, 9, "x")])
+    );
 }
 
 #[test]
 fn places_move_with_the_text() {
     let edits = [edit(2, 4, "abc"), edit(10, 10, "xy"), edit(20, 25, "")];
     let to = |at| moved(&edits, FileId(0), at);
-    assert_eq!([to(0), to(2), to(5), to(10), to(11), to(30)], [0, 2, 6, 11, 14, 28]);
+    assert_eq!(
+        [to(0), to(2), to(5), to(10), to(11), to(30)],
+        [0, 2, 6, 11, 14, 28]
+    );
     assert_eq!(moved(&edits, FileId(1), 11), 11);
 }
 
@@ -81,15 +90,24 @@ fn likely_fixes_only_when_asked_for() {
     let text = "const answer = 1\nconst b = answr\n";
     let folder = TestFolder::package(text);
     let mut workspace = Workspace::open(folder.path()).unwrap();
-    let is_likely = workspace
-        .diagnostics()
-        .any(|d| d.fixes.first().is_some_and(|f| f.status == FixStatus::Likely));
-    assert!(is_likely, "{:?}", workspace.diagnostics().collect::<Vec<_>>());
+    let is_likely = workspace.diagnostics().any(|d| {
+        d.fixes
+            .first()
+            .is_some_and(|f| f.status == FixStatus::Likely)
+    });
+    assert!(
+        is_likely,
+        "{:?}",
+        workspace.diagnostics().collect::<Vec<_>>()
+    );
     assert_eq!(fix(&mut workspace, false).unwrap(), Fixes::default());
     assert_eq!(folder.read("src/main.mos"), text);
     let fixes = fix(&mut workspace, true).unwrap();
     assert_eq!(fixes.applied.len(), 1);
-    assert_eq!(folder.read("src/main.mos"), "const answer = 1\nconst b = answer\n");
+    assert_eq!(
+        folder.read("src/main.mos"),
+        "const answer = 1\nconst b = answer\n"
+    );
 }
 
 #[test]
@@ -106,14 +124,20 @@ fn an_import_stays_while_there_are_errors() {
     fix(&mut workspace, false).unwrap();
     assert_eq!(folder.read("src/main.mos"), files[2].1);
     fix(&mut workspace, true).unwrap();
-    assert_eq!(folder.read("src/main.mos"), "import a.{answer}\n\nconst b = answer\n");
+    assert_eq!(
+        folder.read("src/main.mos"),
+        "import a.{answer}\n\nconst b = answer\n"
+    );
 }
 
 #[test]
 fn line_breaks_of_windows_stay() {
     let text = "import json\r\n\r\nfunction one() -> int = 1\r\n";
     let (_, after) = fix_text(text, false);
-    assert!(!after.replace("\r\n", "").contains(['\r', '\n']), "{after:?}");
+    assert!(
+        !after.replace("\r\n", "").contains(['\r', '\n']),
+        "{after:?}"
+    );
     assert!(after.contains("func one"), "{after:?}");
 }
 
@@ -137,7 +161,10 @@ fn a_package_file_is_fixed_too() {
     let mut workspace = Workspace::open(folder.path()).unwrap();
     // Its fix is to use the folder of `mosaic.toml`, a guess. The modules are only found afterwards.
     let fixes = fix(&mut workspace, true).unwrap();
-    assert!(folder.read("mosaic.toml").contains("source = \".\""), "{fixes:?}");
+    assert!(
+        folder.read("mosaic.toml").contains("source = \".\""),
+        "{fixes:?}"
+    );
     assert!(folder.read("main.mos").starts_with("func one"), "{fixes:?}");
     assert!(workspace.report(View::default()).is_ok());
     assert_eq!(fixes.changed.len(), 2);

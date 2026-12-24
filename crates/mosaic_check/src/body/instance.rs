@@ -1,20 +1,24 @@
 //! Code of components and services: first values, computed values, functions, `watch` and `mount`.
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, Expr, ExprKind, FuncId, Ty, TyId, TypeTable,
+    BlockId, Cell, CellId, CellKind, Code, CompId, Expr, ExprKind, FuncId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
 use super::assigned::Assigned;
+use super::members::Target;
 use super::{Body, LocalName, Ret, Want};
-use crate::checker::{Checker, Mention};
-use crate::comps::{CellState, Change, CodeRole, InstanceKind, InstanceName, Noted, Sort};
+use crate::checker::Checker;
+use crate::comps::{
+    CellInfo, CellState, Change, CodeRole, InstanceKind, InstanceName, Noted, Sort,
+};
 use crate::decl::{FuncInfo, ModuleId, Need, Needed, Owner, Structural};
 use crate::effects::EffectKind;
 use crate::hash::Set;
 use crate::index::Meaning;
 use crate::members::Env;
+use crate::text::similar;
 
 /// Facts that any code of a component can name.
 pub(super) const FACTS: [&str; 2] = ["dark", "reduced_motion"];
@@ -88,7 +92,9 @@ impl<'a> Checker<'a> {
         }
         match &mut decl.kind {
             CellKind::State(slot) | CellKind::Computed(slot) => *slot = code,
-            CellKind::Async { call, fallible: f } => {
+            CellKind::Async {
+                call, fallible: f, ..
+            } => {
                 *call = code;
                 *f = fallible;
             }
@@ -226,9 +232,9 @@ impl<'a> Body<'_, 'a> {
         if let Some(comp) = self.comp() {
             self.c.comps[comp].codes.push(Noted {
                 role,
+                span: expr.span,
                 quiet: self.quiet,
                 effects: frame.effects,
-                uses: frame.uses,
                 closures: frame.closures,
             });
         }
@@ -313,6 +319,14 @@ impl<'a> Body<'_, 'a> {
             .next()
     }
 
+    /// What to do with something that is loaded.
+    pub(super) fn how_to_read(&self, span: Span) -> String {
+        let text = self.c.text(span);
+        format!(
+            "`{text}.value` is what was loaded last, or `none` before that; `match` tells what is going on"
+        )
+    }
+
     /// `async computed x = f(…)`
     fn load(&mut self, value: &'a ast::Expr, want: Want) -> Loaded {
         let mut inner = value;
@@ -333,7 +347,7 @@ impl<'a> Body<'_, 'a> {
                     word,
                     "an `async computed` starts the call itself, and starts it again when something that it uses has changed",
                 )
-                .fix(mosaic_base::FixStatus::Certain, "leave out the word", after, ""),
+                .fix(FixStatus::Certain, "leave out the word", after, ""),
             );
             return wrong(self);
         }
@@ -349,22 +363,7 @@ impl<'a> Body<'_, 'a> {
                     value.span,
                     "an `async computed` calls an `async` function, and this isn't such a call",
                 );
-                let text = self.c.text(value.span);
-                let before = &self.c.project.sources.file(value.span.file).text
-                    [..value.span.start as usize];
-                diagnostic = match before.rfind("async") {
-                    Some(at) if !text.contains("async") => {
-                        let word =
-                            Span::new(value.span.file, at as u32, at as u32 + "async ".len() as u32);
-                        diagnostic.fix(
-                            mosaic_base::FixStatus::Likely,
-                            "a `computed` value has it at once",
-                            word,
-                            "",
-                        )
-                    }
-                    _ => diagnostic,
-                };
+                diagnostic = diagnostic.note("a `computed` value without `async` has it at once");
                 self.report(diagnostic);
                 return wrong(self);
             }
@@ -383,17 +382,105 @@ impl<'a> Body<'_, 'a> {
             && !self.c.has_error(ty)
         {
             let (shown, wanted) = (self.show(ty), self.show(want));
-            self.report(Diagnostic::error(
+            let diagnostic = Diagnostic::error(
                 "type.mismatch",
                 value.span,
                 format!("this gives a `{shown}`, and the type that is written is `{wanted}`"),
-            ));
+            );
+            let text = &self.c.project.sources.file(value.span.file).text;
+            let before = &text[..value.span.start as usize];
+            let line = &before[before.rfind("computed ").unwrap_or(0)..];
+            let place = line.find(':').zip(line.rfind('='));
+            let start = before.len() - line.len();
+            self.report(match place {
+                Some((colon, equals)) => {
+                    let written = Span::new(
+                        value.span.file,
+                        (start + colon) as u32,
+                        (start + equals) as u32,
+                    );
+                    diagnostic.fix(FixStatus::Certain, "leave out the type", written, " ")
+                }
+                None => diagnostic,
+            });
         }
         Loaded {
             call,
             ty: want.unwrap_or(ty),
             fallible,
         }
+    }
+
+    /// `x.value` and `x.reload` of an `async computed`.
+    pub(super) fn load_member(&mut self, cell: CellId, name: Ident) -> Option<Target<'a>> {
+        let comp = self.comp()?;
+        let of = &self.c.program.comps[comp].cells[cell];
+        if !matches!(of.kind, CellKind::Async { .. }) {
+            return None;
+        }
+        let (of_ty, of_name, of_span) = (of.ty, of.name, of.span);
+        match name.name.as_str() {
+            "reload" => Some(Target::Reload(cell)),
+            "value" => {
+                let Ty::Enum(_, args) = self.c.kind(of_ty) else {
+                    return None;
+                };
+                let ty = args[0];
+                let ty = self.c.optional(ty);
+                let cells = self.c.program.comps[comp].cells.iter_enumerated();
+                let known = cells
+                    .filter(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == cell))
+                    .map(|(id, _)| id)
+                    .next();
+                let last = known.unwrap_or_else(|| {
+                    let last = Cell {
+                        name: Symbol::new(&format!("{of_name}.value")),
+                        ty,
+                        kind: CellKind::LastValue(cell),
+                        block: None,
+                        span: of_span,
+                    };
+                    let module = self.c.comps[comp].module;
+                    self.c.new_cell(comp, last, CellInfo::done(module))
+                });
+                self.effect(EffectKind::Read(of_name), name.span);
+                Some(Target::Value(Expr::new(
+                    ExprKind::Cell(last),
+                    ty,
+                    name.span,
+                )))
+            }
+            text => {
+                let better = similar(text, ["value", "reload"])?;
+                self.report(
+                    Diagnostic::error(
+                        "type.unknown_member",
+                        name.span,
+                        format!("`{of_name}` has no member `{text}`"),
+                    )
+                    .fix(
+                        FixStatus::Likely,
+                        format!("use `{better}`"),
+                        name.span,
+                        better,
+                    ),
+                );
+                Some(Target::Error)
+            }
+        }
+    }
+
+    /// The condition of an arm of a `match` in views, where the names of its pattern are cells of the block.
+    pub(super) fn guard_of_view(&mut self, guard: &'a ast::Expr, block: BlockId) -> Code {
+        let (comp, outer) = self.here();
+        self.inside = Some((comp, block));
+        let code = self.code(|b| {
+            let value = b.condition(guard);
+            b.assume(&value, true);
+            value
+        });
+        self.inside = Some((comp, outer));
+        code
     }
 
     /// Whether a token has a value where this code runs, reported if it hasn't.
@@ -407,14 +494,13 @@ impl<'a> Body<'_, 'a> {
         };
         let text = self.c.text(span);
         self.report(
-            Diagnostic::error("token.no_theme", span, format!("`{text}` is a token, and {what}"))
-                .note("components, templates and functions that they call can use tokens"),
+            Diagnostic::error(
+                "token.no_theme",
+                span,
+                format!("`{text}` is a token, and {what}"),
+            )
+            .note("components, templates and functions that they call can use tokens"),
         );
         false
-    }
-
-    /// Mentions a function whose code belongs to another one.
-    pub(super) fn mentions(&mut self, func: FuncId, span: Span) {
-        self.mention(Mention::Func(func), span);
     }
 }

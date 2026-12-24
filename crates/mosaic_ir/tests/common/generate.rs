@@ -30,7 +30,7 @@ impl Rng {
     pub fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
     }
-    fn pick<'a, X>(&mut self, xs: &'a [X]) -> &'a X {
+    pub fn pick<'a, X>(&mut self, xs: &'a [X]) -> &'a X {
         &xs[self.below(xs.len())]
     }
 }

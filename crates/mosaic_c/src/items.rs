@@ -1,0 +1,153 @@
+//! What a C file is made of, and what each piece needs before it.
+//!
+//! Generating the text for something adds the [`Item`]s to a [`Needs`] that this text uses. A file has its functions, and everything
+//! that follows from their needs, and nothing else.
+
+use std::collections::HashSet;
+
+use mosaic_base::Symbol;
+use mosaic_ir::{EnumId, FuncId, GlobalId, KernelId, RefinedId, StructId, TyId};
+
+/// Something that is made for every type that needs it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum Op {
+    /// Adds an owner to every part.
+    Keep,
+    /// Takes an owner from every part.
+    Drop,
+    /// `==`
+    Eq,
+    /// Is the same key: like `==`, but NaN is the same as NaN.
+    SameKey,
+    /// Is exactly the same, as cells are compared: the order in maps and the sign of zero count too.
+    Same,
+    /// The hash of a key.
+    Hash,
+    /// Comes before or after: -1, 0, 1, or 2 when neither is true.
+    Order,
+    /// Writes JSON.
+    Write,
+    /// Reads JSON.
+    Read,
+    /// Writes a key of an object in JSON.
+    WriteKey,
+    /// Reads a key of an object in JSON.
+    ReadKey,
+    /// Reads a whole text, and gives a `Result`.
+    Decode,
+    /// Writes a value for people who look for mistakes. For tests of this crate.
+    Show,
+}
+
+impl Op {
+    /// As in `Point_eq`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Drop => "drop",
+            Self::Eq => "eq",
+            Self::SameKey => "same_key",
+            Self::Same => "same",
+            Self::Hash => "hash",
+            Self::Order => "order",
+            Self::Write => "write",
+            Self::Read => "read",
+            Self::WriteKey => "write_key",
+            Self::ReadKey => "read_key",
+            Self::Decode => "decode",
+            Self::Show => "show",
+        }
+    }
+}
+
+/// A piece of a C file outside of the functions of the program.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum Item {
+    /// The type itself, with `T_keep`, `T_drop`, `T_copy` and `T_set`.
+    Type(TyId),
+    /// The box of a type.
+    Box(TyId),
+    /// `T_type`: how a collection handles its items.
+    Kind(TyId),
+    /// `T_keep_some` and the others for an optional pointer, given its type without the `?`.
+    Some(TyId),
+    /// `T_eq` and the like.
+    Op(TyId, Op),
+    /// The same for two pointers to values, for macros of the core.
+    At(TyId, Op),
+    /// `T_drop_result`, for the results of tasks that nobody takes.
+    ResultDrop(TyId),
+    /// `T_keys`, `T_values` and `T_list` of a map or set, with the type of the list.
+    MapList(TyId, MapPart, TyId),
+    /// The value that a field gets when a JSON object doesn't have it.
+    Default(StructId, u32),
+    /// Constants for the cases of an enum.
+    Cases(EnumId),
+    /// A string that is written in the program.
+    Text(Symbol),
+    /// A function.
+    Func(FuncId),
+    /// A function as a value without captures.
+    FuncValue(FuncId),
+    /// The struct of a function value with captures, and how to end it.
+    Closure(FuncId),
+    /// A constant of the program.
+    Global(GlobalId),
+    /// A kernel for many values at once. The bits say which parameters are lists.
+    Kernel(KernelId, u32),
+    /// The version of a function on lanes for processors with registers of 32 bytes.
+    Wide(FuncId),
+    /// The function that asks whether a value is of a refinement type whose condition can stop.
+    Accepts(RefinedId),
+    /// The function that calls a foreign one.
+    Extern(FuncId),
+    /// The kind of an operation of the platform that gives this type.
+    Operation(TyId),
+    /// How `map_async` calls a function of this type with items of a list.
+    MapAsync(TyId),
+}
+
+/// What a list is made of.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum MapPart {
+    /// `m.keys`, or `s.to_list()`
+    Keys,
+    /// `m.values`
+    Values,
+}
+
+/// Items in the order in which they were first needed.
+#[derive(Clone, Default, Debug)]
+pub struct Needs {
+    list: Vec<Item>,
+    seen: HashSet<Item>,
+}
+
+impl Needs {
+    /// Something needs `item`.
+    pub fn add(&mut self, item: Item) {
+        if self.seen.insert(item) {
+            self.list.push(item);
+        }
+    }
+    /// Whether something needs `item` already.
+    pub fn has(&self, item: Item) -> bool {
+        self.seen.contains(&item)
+    }
+    /// Takes back what [`Self::add`] did.
+    pub fn remove(&mut self, item: Item) {
+        if self.seen.remove(&item) {
+            self.list.retain(|i| *i != item);
+        }
+    }
+    /// Every item once.
+    pub fn iter(&self) -> impl Iterator<Item = Item> + '_ {
+        self.list.iter().copied()
+    }
+    /// Adds what others need.
+    pub fn extend(&mut self, other: &Self) {
+        for item in other.iter() {
+            self.add(item);
+        }
+    }
+}

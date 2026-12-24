@@ -1,0 +1,236 @@
+//! Functions that use the library and the language with many types. The test calls each of them with many values.
+
+enum Suit { case hearts, spades, clubs }
+enum Shape {
+  case dot
+  case circle(radius: float)
+  case pair(int, string)
+  case many(List<Shape>)
+}
+struct Point {
+  x: int
+  y: float = 1.5
+}
+struct User {
+  name: string
+  age: int?
+  tags: Set<string>
+  best: Shape
+}
+type Small = int where self >= 0 && self <= 10
+
+// Lists.
+
+func ints(a: List<int>, b: List<int>, n: int) -> (List<int>, List<int>, List<int>, List<int>, int?, int?) {
+  (a.concat(b), a.slice(n), a.slice(n, 3), a.reversed(), a.first, b.last)
+}
+func more_ints(a: List<int>, b: List<int>, n: int) -> (List<int>, List<int>, List<int>, List<(int, int)>, int?, bool, Set<int>) {
+  (a.sorted(), a.unique(), a.take(n), a.zip(b), a.index_of(n), a.contains(n), Set.from(a).union(Set.from(b)))
+}
+func sums(a: List<int>, b: List<float>, c: List<int64>, d: List<px>) -> (int, float, int64, px) {
+  (a.sum(), b.sum(), c.sum(), d.sum())
+}
+func smallest(a: List<float>) -> (float, float, int) = (a.min(), a.max(), a.index_of_min())
+func changed(a: List<string>, item: string, at: int) -> (List<string>, string, string?) {
+  var list = a
+  list.insert(item, at: at)
+  list.push(item)
+  let gone = list.remove(at: 0)
+  let last = list.pop()
+  list.append(a)
+  list.remove_where(x => x == "a")
+  return (list, gone, last)
+}
+func moved(a: List<Point>, from: int, to: int) -> List<Point> {
+  var list = a
+  list.move(from: from, to: to)
+  return list
+}
+func grouped(a: List<int>, by: int) -> Map<int, List<int>> = a.grouped(x => x.modulo(by))
+func chunks(a: List<string>, size: int) -> int {
+  if size <= 0 { return -1 }
+  return a.chunked(size).count
+}
+func joined(a: List<string>, by: string) -> string = a.join(by)
+func set_at(a: List<List<int>>, i: int, k: int, value: int) -> List<List<int>> {
+  var list = a
+  list[i][k] = value
+  list[i][0] += list[i][k]
+  return list
+}
+func same_lists(a: List<Shape>, b: List<Shape>) -> (bool, bool) = (a == b, a == a)
+func with_none(a: List<int?>, b: List<int??>) -> (int??, int?, bool, List<int?>) {
+  var out: List<int?> = []
+  for x in b {
+    if let y = x { out.push(y) }
+  }
+  return (a.first, a.compact_map(x => x).first, a.contains(none), out)
+}
+func filled(n: int, x: Point) -> List<Point> = List.filled(n, x)
+func sorted_by(a: List<User>) -> List<string> = a.sorted(by: u => (u.age ?? 0, u.name)).map(u => u.name)
+func best(a: List<Point>) -> (Point?, Point?) = (a.min_by(p => p.x), a.max_by(p => p.y))
+
+// Maps and sets.
+
+func map_of_text(m: Map<string, int>, key: string, value: int) -> (int?, bool, Map<string, int>, List<string>, List<int>, int?, int) {
+  var out = m
+  out[key] = value
+  out["a"] = (out["a"] ?? 0) + 1
+  let gone = out.remove("b")
+  return (m[key], m.contains(key), out, out.keys, out.values, gone, out.count)
+}
+func map_of_points(m: Map<Point, string>, key: Point) -> (string?, Map<Point, string>, List<(Point, string)>) {
+  var out = m
+  out[key] = "new"
+  return (m[key], out, out.entries)
+}
+func map_of_shapes(m: Map<Shape, int>, key: Shape) -> (int?, bool, Map<Shape, int>) {
+  var out = m
+  out[key] = 7
+  let gone = out.remove(key)
+  return (m[key], gone == 7, out)
+}
+func map_of_floats(m: Map<float, int>, key: float) -> (int?, Map<float, int>) {
+  var out = m
+  out[key] = 1
+  return (m[key], out)
+}
+func map_of_lists(m: Map<string, List<int>>, key: string) -> Map<string, List<int>> {
+  var out = m
+  var list = out[key] ?? []
+  list.push(1)
+  out[key] = list
+  return out.map_values(v => v.reversed())
+}
+func map_of_options(m: Map<int, int?>, key: int) -> (int??, bool) = (m[key], m.contains(key))
+func maps_are(a: Map<string, int>, b: Map<string, int>) -> (bool, bool) = (a == b, a != b)
+func set_of_ints(s: Set<int>, x: int, other: Set<int>) -> (bool, Set<int>, Set<int>, Set<int>, int, bool) {
+  var out = s
+  let is_new = out.insert(x)
+  out.toggle(3)
+  let gone = out.remove(1)
+  return (is_new, out, s.union(other), s.intersection(other), out.count, gone)
+}
+func set_of_users(s: Set<User>, x: User) -> (bool, List<User>) {
+  var out = s
+  let was = out.contains(x)
+  out.toggle(x)
+  return (was, out.to_list())
+}
+func sets_are(a: Set<px>, b: Set<px>) -> bool = a == b
+func set_of_sets(a: Set<Set<int>>, x: Set<int>) -> bool = a.contains(x)
+
+// Structs, enums, tuples.
+
+func points(a: Point, b: Point) -> (bool, Order, Point, string) = (a == b, a.x.compare(b.x), Point { ...a, y: b.y }, "${a.x}/${a.y}")
+func shapes(s: Shape) -> string {
+  match s {
+    case dot => "dot"
+    case circle(r) if r > 1.0 => "big $r"
+    case circle(r) => "circle $r"
+    case pair(0, name) => name
+    case pair(n, "a" | "b") => "ab $n"
+    case pair(n, name) => "$n $name"
+    case many([]) => "nothing"
+    case many(all) => all.map(x => shapes(x)).join(", ")
+  }
+}
+func suits(a: Suit, b: Suit) -> (bool, int) {
+  let n = match a {
+    case hearts => 1
+    case spades | clubs => 2
+  }
+  return (a == b, n)
+}
+func users(u: User, name: string) -> User {
+  var out = u
+  out.name = "$name!"
+  out.age = (out.age ?? 40) + 1
+  out.tags.insert(name)
+  out.best = .many([u.best, .dot])
+  return out
+}
+func texts(a: int, b: float, c: int64, d: Color, e: Duration, f: px, g: bool, h: char) -> string = "$a $b $c ${d.hex()} $e $f $g $h"
+func tuples(a: (int, string), b: (int, string)) -> (bool, int, string) {
+  var c = a
+  c.0 += b.0
+  let (n, s) = c
+  return (a == b, n, s)
+}
+func compared(a: string, b: string, c: char, d: char) -> (Order, bool, bool, bool) = (a.compare(b), a < b, a >= b, c < d)
+
+// Numbers.
+
+func whole(a: int, b: int) -> (int, int, int) = (a + b, a - b, a * b)
+func divided(a: int, b: int) -> (int, int) = (a / b, a % b)
+func bits(a: int, b: int) -> (int, int, int, int) = (a & b, a | b, a ^ b, ~a)
+func shifted(a: int, b: int) -> (int, int) = (a << b, a >> b)
+func whole64(a: int64, b: int64) -> (int64, int64, int64, bool) = (a + b, a - b, a * b, a < b)
+func divided64(a: int64, b: int64) -> (int64, int64, int64) = (a / b, a % b, -a)
+func bits64(a: int64, b: int64, n: int) -> (int64, int64, int64, int64, int64) = (a & b, a | b, a ^ b, a << int64.from(n), a >> int64.from(n))
+func unsigned64(a: uint64, b: uint64) -> (uint64, uint64, uint64, bool) = (a / b, a % b, a & b, a > b)
+func more_unsigned64(a: uint64, b: uint64) -> (uint64, uint64) = (a + b, a - b)
+func times_unsigned64(a: uint64, b: uint64) -> uint64 = a * b
+func small(a: uint8, b: uint8, c: int8, d: int8) -> (uint8, int8) = (a + b, c * d)
+func small_minus(a: uint8, b: uint8, c: int16, d: int16) -> (uint8, int16) = (a - b, c - d)
+func unsigned(a: uint32, b: uint32) -> (uint32, uint32, uint32) = (a / b, a % b, a ^ b)
+func more_unsigned(a: uint32, b: uint32) -> (uint32, uint32) = (a + b, a * b)
+func floats(a: float, b: float) -> (float, float, float, float, float, bool, bool, bool) = (a + b, a - b, a * b, a / b, a % b, a < b, a == b, a != b)
+func floats32(a: float32, b: float32) -> (float32, float32, float32, float32) = (a + b, a - b, a * b, a / b)
+func numbers(a: int, b: float) -> (float, float, int, int, int) = (a.to_float() + b, b.clamp(-1.0, 1.0), min(a, 3), max(a, 3), a.clamp(0, 9))
+func negative(a: int, b: float) -> (int, float) = (-a, -b)
+func small_ones(a: int) -> int? = Small.from(a).map(x => x + 1)
+func rounded(a: float) -> (float, float, float, float) = (a.floor(), a.ceil(), a.round(), a.truncate())
+func sizes(a: Bytes, i: int) -> uint8 = a[i]
+
+// Control.
+
+func loops(n: int, stop: int) -> (int, int) {
+  var (sum, rounds) = (0, 0)
+  for i in 0..<min(n, 50) {
+    if i == stop { break }
+    if i % 2 == 0 { continue }
+    for k in 0..=i {
+      if k > 5 { break }
+      sum += k
+    }
+    rounds += 1
+  }
+  while sum > 100 { sum -= 7 }
+  return (sum, rounds)
+}
+func first_word(a: string) -> string? {
+  let words = a.words()
+  let word = words.first?
+  if word.is_empty { return none }
+  return word.upper()
+}
+func result(a: string) -> Result<int, string> {
+  let n = int.parse(a).ok_or("no number: $a")?
+  if n < 0 { return .error("negative") }
+  return .ok(n * 2)
+}
+func adder(n: int) -> (int) -> int = x => x + n
+func functions(a: int, b: int) -> (int, int) {
+  let add = adder(clamped(a))
+  let twice = (f: (int) -> int) => f(f(1))
+  return (add(clamped(b)), twice(add))
+}
+func clamped(a: int) -> int = a.clamp(-1000, 1000)
+func fib(n: int) -> int = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+func fibs(n: int) -> int = fib(n.clamp(0, 15))
+func index(a: List<int>, i: int) -> int = a[i]
+func failed(a: int?) -> int = a ?? panic("there is nothing")
+
+// JSON.
+
+func written(u: User, m: Map<string, Shape>, p: (int, float?), s: Suit) -> List<string> {
+  [json.encode(u), json.encode(m), json.encode(p), json.encode(s), json.encode(u, pretty: true)]
+}
+func there_and_back(u: User) -> bool = json.decode<User>(json.encode(u)) == .ok(u)
+func read_ints(text: string) -> string {
+  match json.decode<Map<string, List<int?>>>(text) {
+    case ok(m) => m.keys.join(",")
+    case error(e) => "${e.path}: ${e.message}"
+  }
+}

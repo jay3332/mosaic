@@ -6,10 +6,11 @@
 
 mod small;
 
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use mosaic_ir::CompId;
-use mosaic_prove::answer::{Answer, Verdict};
+use mosaic_prove::answer::{Answer, Shown, Verdict};
 use mosaic_prove::prove::{Prover, SpecAnswer};
 use small::cases::{FILES, own_comps};
 
@@ -21,8 +22,26 @@ fn expected<'a>(source: &'a str, answer: &Answer) -> (&'a str, &'a str) {
 fn line_at(source: &str, at: usize) -> (&str, &str) {
     let start = source[..at].rfind('\n').map_or(0, |i| i + 1);
     let line = source[start..].lines().next().unwrap_or_default();
-    let (statement, comment) = line.rsplit_once("//").expect("an answer behind it");
+    let (statement, comment) = line.rsplit_once("//").unwrap_or((line, "said"));
     (statement.trim(), comment.trim())
+}
+
+/// The sources to look at: another file if `MOSAIC_PROVE_FILE` names one.
+fn sources() -> Vec<(String, String)> {
+    if let Some(path) = std::env::var_os("MOSAIC_PROVE_FILE") {
+        let source = std::fs::read_to_string(path).expect("a file");
+        return vec![("file".into(), source)];
+    }
+    let own = FILES.map(|(name, source)| (name.into(), source.into()));
+    own.into()
+}
+
+/// How long this thread has been running. What else the machine does matters less for this than for the time.
+fn at_work() -> Duration {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    let known = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let nanos = known.and_then(|text| text.split(' ').next()?.parse().ok());
+    nanos.map_or_else(|| START.elapsed(), Duration::from_nanos)
 }
 
 /// Says how long every statement takes.
@@ -31,9 +50,10 @@ fn each(source: &str, prover: &Prover<'_>, comp: CompId, index: usize) {
     for statement in &spec.asserts {
         let (text, expected) = line_at(source, statement.expr.span.start as usize);
         println!("{}: {text}", prover.program.comps[comp].name);
-        let start = Instant::now();
+        let start = at_work();
         let verdict = prover.statement(comp, &spec.givens, statement);
-        println!("  {}, not {expected}, {:?}", verdict.name(), start.elapsed());
+        let time = at_work() - start;
+        println!("  {}, not {expected}, {time:?}", verdict.name());
         println!("{verdict}\n");
     }
 }
@@ -43,7 +63,7 @@ fn cases_get_the_expected_answers() {
     let only = std::env::var("MOSAIC_PROVE_ONLY").unwrap_or_default();
     let (mut right, mut all, mut wrong) = (0, 0, Vec::new());
     let mut slowest: Vec<(Duration, String)> = Vec::new();
-    for (file, source) in FILES {
+    for (file, source) in &sources() {
         let program = small::compile(source);
         let prover = Prover::new(&program);
         for comp in own_comps(&program) {
@@ -56,11 +76,12 @@ fn cases_get_the_expected_answers() {
                     each(source, &prover, comp, index);
                     continue;
                 }
-                let start = Instant::now();
+                let start = at_work();
                 let answer = prover.spec(comp, index);
-                slowest.push((start.elapsed(), format!("{file}.{name}")));
+                let time = at_work() - start;
+                slowest.push((time, format!("{file}.{name}")));
                 if !only.is_empty() {
-                    println!("{file}.{name}, spec {index}: {:?}\n", start.elapsed());
+                    println!("{file}.{name}, spec {index}: {time:?}\n");
                 }
                 match answer {
                     SpecAnswer::Answers(answers) => {
@@ -130,6 +151,14 @@ component Row2 {
         panic!("{}", answers[0].verdict)
     };
     println!("{}", answers[0].verdict);
-    let inputs: Vec<_> = example.inputs.iter().map(|i| i.path.as_str()).collect();
-    assert_eq!(inputs, ["self.width", "title", "width of \"a\""]);
+    // The text is one that a person could have written, and its width is the one that this text needs.
+    let [width, title, needs] = &example.inputs[..] else {
+        panic!("{:?}", example.inputs)
+    };
+    assert_eq!((&*width.path, &*title.path), ("self.width", "title"));
+    let Shown::Text(text) = &title.value else {
+        panic!("{:?}", title.value)
+    };
+    assert!(text.len() > 8 && text.contains(' '), "{text}");
+    assert_eq!(needs.path, format!("width of {text:?}"));
 }

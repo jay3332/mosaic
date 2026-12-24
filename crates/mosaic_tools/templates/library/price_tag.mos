@@ -1,0 +1,32 @@
+//! A component for others. Whatever has `export` can be used in other packages.
+
+import money.{Money}
+
+/// What something costs, and what it cost before.
+///
+/// ```mosaic
+/// PriceTag(price: Money(1250), before: Money(1500))
+/// ```
+export component PriceTag {
+  property price: Money
+  /// Shown with a line through it. Leave it out when nothing was reduced.
+  property before: Money? = none
+
+  Row(gap: space.sm, align: .baseline) {
+    Text(price.text, font: font.title.numeric)
+    if let old = before {
+      Text(old.text, color: color.text_muted, strikethrough: true)
+    }
+  }
+}
+
+test "shows both prices" {
+  let view = render PriceTag(price: Money(1250), before: Money(1500))
+  expect view.text.contains("12.50")
+  expect view.text.contains("15.00")
+}
+
+test "shows one price when nothing was reduced" {
+  let view = render PriceTag(price: Money(999))
+  expect view.text.contains("9.99")
+}

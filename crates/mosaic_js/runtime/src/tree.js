@@ -3,7 +3,7 @@
 // A line that ends in `//?NAME` belongs to the program only when it uses that part; names.js lists the parts. With all lines these files are valid too.
 import { stop } from './stop.js';
 import { placeNodes } from './block.js';
-import { measureShared, freshNodes, playSoon, playNow } from './motion.js';
+import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
 import { checkFocus } from './focus.js';
 import { cancel, ready, resume } from './task.js';
@@ -172,7 +172,7 @@ export const now = {
   _starts: 0,           //?SETTLE
   _busy: 0,
   _later: [],
-  _mounts: [],          //?AFTER
+  _mounts: [],          //?MOUNT
   _first: [],           //?AFTER
   _inner: undefined,    //?ORDER
   _at: undefined,       //?ORDER
@@ -183,10 +183,11 @@ export const now = {
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
 };
+export const endless = () => stop('turn.endless', 'changes cause each other without an end');
 /** Section 3 of runtime.md. When nothing but events changes cells, one look at the views is enough. */
 export const settle = () => {
   for (let round = 0; top._path || ready.length;) {   //?LOOP
-    if (round++ === 100) stop('turn.endless', 'watches keep changing what other watches look at');   //?LOOP
+    if (round++ === 100) endless();                             //?LOOP
     const starts = now._starts;                       //?SETTLE
     while (ready.length) resume(...ready.shift());    //?TASKS
     walk(top, WATCHES, runWatches);                   //?WATCH
@@ -224,8 +225,10 @@ export const turnInFrame = (cause, ...args) => {
  * `appear`.
  */
 export const afterLayout = () => {
-  for (let round = 0; now._mounts.length || now._first.length;) {
-    if (round++ === 100) stop('turn.endless', 'each layout or `mount` makes more to lay out');
+  for (let round = 0; now._first.length
+    || now._mounts.length                                 //?MOUNT
+  ;) {
+    if (round++ === 100) endless();
     if (now._first.length) {                              //?FIRST
       now._first.splice(0).sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());   //?FIRST
       settle();                                           //?FIRST
@@ -239,7 +242,7 @@ export const afterLayout = () => {
     list.filter(nodeOf).sort((a, b) => inOrder(nodeOf(a), nodeOf(b))).forEach(act);   //?MOUNT
     settle();                                             //?MOUNT
   }
-  if (layers.length) playSoon();                          //?LAYER
+  if (layers.length) freshNodes();                        //?LAYER
   if (now._focus) {                                       //?FOCUS
     const f = now._focus;                                 //?FOCUS
     now._focus = undefined;                               //?FOCUS

@@ -20,9 +20,14 @@ fn a_package_and_its_files() {
     assert_eq!(paths, ["cards.track_row", "main"]);
     assert_eq!(codes(&workspace), ["import.unused"]);
     assert_eq!(workspace.report(View::default()).subject, "small, 2 files");
-    let main = workspace.file_at(&folder.join("src/../src/main.mos")).unwrap();
+    let main = workspace
+        .file_at(&folder.join("src/../src/main.mos"))
+        .unwrap();
     assert!(workspace.can_edit(main));
-    assert_eq!(workspace.place(main), Some(folder.join("src/main.mos").as_path()));
+    assert_eq!(
+        workspace.place(main),
+        Some(folder.join("src/main.mos").as_path())
+    );
     let library = workspace.sources().find("std/core/math.mos").unwrap();
     assert!(!workspace.can_edit(library));
     assert_eq!(workspace.module_path(library), None);
@@ -98,7 +103,10 @@ fn changes_on_the_disk() {
     assert!(workspace.refresh().unwrap());
     assert_eq!(codes(&workspace), ["name.unknown", "name.unknown"]);
 
-    folder.write("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\nx = 1\n");
+    folder.write(
+        "mosaic.toml",
+        "name = \"small\"\nversion = \"1.0.0\"\nx = 1\n",
+    );
     assert!(workspace.refresh().unwrap());
     assert!(codes(&workspace).contains(&"package.file"));
 

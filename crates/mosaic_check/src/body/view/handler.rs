@@ -7,11 +7,12 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 
 use super::super::instance::Waits;
-use super::super::{Body, Handling, Ret, VarKind};
+use super::super::{Body, Brings, Ret, VarKind};
 use super::bind::Bound;
 use crate::comps::EventSig;
 use crate::decl::{FuncInfo, Owner};
 use crate::syms::sym;
+use crate::text::has_word;
 
 impl<'a> Body<'_, 'a> {
     /// The function that an event calls: first it stores what `bind` asks for, and then it runs the handler.
@@ -27,12 +28,19 @@ impl<'a> Body<'_, 'a> {
     ) -> FuncId {
         let (comp, block) = self.here();
         let name = event.sig.name;
-        let span = ast.map_or_else(|| bound.map_or(Span::default(), |b| b.span), |h| h.event.span);
+        let span = ast.map_or_else(
+            || bound.map_or(Span::default(), |b| b.span),
+            |h| h.event.span,
+        );
         let waits = ast.map(|h| Waits::of(&h.body)).unwrap_or_default();
         let can_wait = waits.waits || waits.spawns;
         let gives = is_key && (!can_wait || waits.returns);
         let id = self.new_handler(comp, name, span);
-        let ret = if gives { TypeTable::BOOL } else { TypeTable::VOID };
+        let ret = if gives {
+            TypeTable::BOOL
+        } else {
+            TypeTable::VOID
+        };
         let is_async = can_wait && !gives;
         let func = &mut self.c.program.funcs[id];
         func.owner = Some((comp, block));
@@ -43,14 +51,14 @@ impl<'a> Body<'_, 'a> {
 
         // It runs later, when states can have other values.
         let facts = self.flow.fork();
-        let outer = std::mem::replace(&mut self.func, Some(id));
+        let outer = self.func.replace(id);
         let role = self.role.take();
         let needs_wrong = std::mem::take(&mut self.needs_wrong);
         self.enter(Ret::Known(ret), is_async);
         let frame = self.frame();
         frame.must_wait = waits.waits;
         frame.params = types.len() as u32;
-        frame.handler = Some(if gives { Handling::Key } else { Handling::Other });
+        frame.handler = Some(brings(event, types, ast));
         self.states_changed();
         let code = self.apart(|b| {
             b.scoped(|b| {
@@ -94,7 +102,8 @@ impl<'a> Body<'_, 'a> {
         for (i, ty) in types.iter().enumerate() {
             match written.get(i) {
                 Some(name) if name.name != sym().underscore => {
-                    self.declare(*name, *ty, VarKind::LambdaParam);
+                    let (var, _) = self.declare(*name, *ty, VarKind::LambdaParam);
+                    self.vars[var].used |= written.len() > types.len();
                 }
                 Some(name) => {
                     self.temporary(*ty, name.span);
@@ -119,13 +128,26 @@ impl<'a> Body<'_, 'a> {
             }
         };
         let mut diagnostic = Diagnostic::error("event.parameters", first.to(last), brings);
-        // Without the parentheses, if nothing is left in them.
-        let cut = match types.len() {
-            0 => self.parens_around(first, last),
-            n => Some(Span::new(first.file, written[n - 1].span.end, last.end)),
-        };
-        if let Some(cut) = cut {
-            diagnostic = diagnostic.fix(FixStatus::Likely, "leave out the rest", cut, "");
+        // Those that the handler uses are the ones that it means.
+        let body = ast.map_or("", |h| self.c.text(h.body.span));
+        let used = written.iter().filter(|n| has_word(body, n.name.as_str()));
+        let mut kept: Vec<&str> = used.map(|n| n.name.as_str()).collect();
+        if kept.len() <= types.len() {
+            if kept.is_empty() {
+                kept = written[..types.len()]
+                    .iter()
+                    .map(|n| n.name.as_str())
+                    .collect();
+            }
+            let all = written[0].span.to(last);
+            let place = match kept.len() {
+                0 => self.parens_around(all, all),
+                _ => Some(all),
+            };
+            if let Some(place) = place {
+                let title = "leave out the rest";
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, place, kept.join(", "));
+            }
         }
         self.report(diagnostic);
         for name in extra {
@@ -205,5 +227,20 @@ impl<'a> Body<'_, 'a> {
     /// The value that an event brings, in its handler.
     pub(super) fn brought(&self, ty: TyId, span: Span) -> Expr {
         Expr::new(ExprKind::Local(LocalId(0)), ty, span)
+    }
+}
+
+/// What a handler gets, by the names that it has for it, or else by those in the declaration of the event.
+fn brings(event: &EventSig, types: &[TyId], ast: Option<&ast::Handler>) -> Brings {
+    let written = ast.map_or(&[][..], |handler| &handler.params);
+    let is_named = !written.is_empty();
+    Brings {
+        names: if is_named {
+            written.iter().map(|name| name.name).collect()
+        } else {
+            event.sig.params.iter().map(|param| param.name).collect()
+        },
+        types: types.to_vec(),
+        place: ast.filter(|_| !is_named).map(|h| h.event.span.at_end()),
     }
 }

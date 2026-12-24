@@ -1,0 +1,173 @@
+//! Completing commands in shells.
+//!
+//! The script for a shell is small: it asks this program what can come next, with a command that isn't in the help. So
+//! completions never differ from what the program understands.
+
+use std::ffi::OsString;
+
+use mosaic_tools::docs::Library;
+use mosaic_tools::{Exit, Failure, Loader, Project, Workspace};
+
+use crate::arguments::{COMMON, Call, Command, Value};
+use crate::commands::COMMANDS;
+use crate::output::Output;
+
+/// What scripts call, with everything after `mosaic` up to the place of the cursor.
+pub const COMMAND: &str = "__complete";
+
+/// The shells that there are scripts for.
+pub const SHELLS: &[&str] = &["bash", "zsh", "fish"];
+
+/// What scripts get instead of words when a file or folder fits.
+const FILES: &str = "\u{1}files";
+const FOLDERS: &str = "\u{1}folders";
+
+/// `mosaic completions <shell>`
+pub fn script(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    output.write(match call.words().as_str() {
+        "bash" => include_str!("scripts/mosaic.bash"),
+        "zsh" => include_str!("scripts/mosaic.zsh"),
+        _ => include_str!("scripts/mosaic.fish"),
+    })?;
+    Ok(Exit::Fine)
+}
+
+/// Writes what can stand in the place of the last word: one on each line, with a description after a tab.
+pub fn complete(words: &[OsString], output: &mut Output) -> Result<Exit, Failure> {
+    let words: Vec<String> = words
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let mut out = String::new();
+    for (word, about) in candidates(COMMANDS, &words) {
+        let about = about.replace(['\n', '\t'], " ");
+        out.push_str(&word);
+        if !about.is_empty() {
+            out.push('\t');
+            out.push_str(&about);
+        }
+        out.push('\n');
+    }
+    output.write(&out)?;
+    Ok(Exit::Fine)
+}
+
+fn candidates(commands: &'static [Command], words: &[String]) -> Vec<(String, String)> {
+    let Some((last, before)) = words.split_last() else {
+        return Vec::new();
+    };
+    let mut command: Option<&Command> = None;
+    let mut arguments = 0;
+    let mut expected: Option<Value> = None;
+    let mut only_arguments = false;
+    for word in before {
+        let own = command.map_or(&[][..], |command| command.options);
+        if expected.take().is_some() {
+            continue;
+        }
+        if word == "--" && !only_arguments {
+            only_arguments = true;
+        } else if !only_arguments && word.starts_with('-') && word != "-" {
+            let option = own.iter().chain(COMMON).find(|option| {
+                word.strip_prefix("--") == Some(option.name)
+                    || option
+                        .letter
+                        .is_some_and(|letter| *word == format!("-{letter}"))
+            });
+            expected = option.and_then(|option| option.value);
+        } else if command.is_none() {
+            command = commands.iter().find(|command| command.name == word);
+            if command.is_none() {
+                return Vec::new();
+            }
+        } else {
+            arguments += 1;
+        }
+    }
+    let own = command.map_or(&[][..], |command| command.options);
+    let found = if let Some(value) = expected {
+        values(&value)
+    } else if let Some((option, _)) = last.split_once('=').filter(|_| last.starts_with("--")) {
+        let found = own
+            .iter()
+            .chain(COMMON)
+            .find(|o| option.strip_prefix("--") == Some(o.name));
+        let values = found
+            .and_then(|option| option.value)
+            .map_or(Vec::new(), |value| values(&value));
+        let values = values
+            .into_iter()
+            .filter(|(word, _)| !word.starts_with('\u{1}'));
+        values
+            .map(|(word, about)| (format!("{option}={word}"), about))
+            .collect()
+    } else if last.starts_with('-') && !only_arguments {
+        let options = own.iter().chain(COMMON);
+        options
+            .map(|o| (format!("--{}", o.name), o.about.to_owned()))
+            .collect()
+    } else {
+        match command {
+            None => self::commands(),
+            Some(command) => {
+                let last = command.arguments.last().filter(|argument| argument.many);
+                let argument = command.arguments.get(arguments).or(last);
+                argument.map_or(Vec::new(), |argument| values(&argument.value))
+            }
+        }
+    };
+    let fits = |word: &str| {
+        word.starts_with('\u{1}') || word.to_lowercase().starts_with(&last.to_lowercase())
+    };
+    found.into_iter().filter(|(word, _)| fits(word)).collect()
+}
+
+fn values(value: &Value) -> Vec<(String, String)> {
+    match value {
+        Value::Path => vec![(FILES.into(), String::new())],
+        Value::Folder => vec![(FOLDERS.into(), String::new())],
+        Value::Choice(words) => words
+            .iter()
+            .map(|word| ((*word).into(), String::new()))
+            .collect(),
+        Value::Word(_, all) => all(),
+    }
+}
+
+/// The names of all commands.
+pub fn commands() -> Vec<(String, String)> {
+    let all = COMMANDS.iter();
+    all.map(|command| (command.name.into(), command.about.into()))
+        .collect()
+}
+
+/// All codes of messages.
+pub fn codes() -> Vec<(String, String)> {
+    let all = mosaic_tools::explain::all();
+    all.map(|entry| (entry.code.into(), entry.title.into()))
+        .collect()
+}
+
+/// All names in the documentation.
+pub fn names() -> Vec<(String, String)> {
+    let of = |library: Library| {
+        let pages = library.pages.iter().map(|page| {
+            let docs = &page.declarations[0].docs;
+            (
+                page.name.clone(),
+                mosaic_tools::declarations::first_sentence(docs),
+            )
+        });
+        pages.collect()
+    };
+    // A key that is pressed must not wait for the network, and must not write a file.
+    let loader = Loader {
+        offline: true,
+        save_lock: false,
+        ..Loader::default()
+    };
+    match Workspace::open_with(".".as_ref(), loader) {
+        Ok(workspace) => of(Library::of(&workspace)),
+        Err(_) => of(Library::new(&Project::new())),
+    }
+}

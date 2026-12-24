@@ -1,0 +1,106 @@
+# The runtime library
+
+Every native Mosaic program is linked with this library. The program itself is one C file that the compiler writes. With it come the small core in `crates/mosaic_c/runtime`, and `libmosaic_rt.a` from here: windows, layout, text, painting, and the services of the platform.
+
+`mosaic.h` in the runtime of `mosaic_c` is the contract. The program calls its functions, which are here. This library calls the program through the tables and functions that the program gives. [runtime.md](../../docs/design/runtime.md) says in which order.
+
+## Building a program
+
+```sh
+cargo rustc -p mosaic_rt --release --lib --crate-type staticlib --no-default-features --features desktop,x11,wayland
+cc -O2 -ffp-contract=off -Icrates/mosaic_c/runtime/include app.c crates/mosaic_c/runtime/src/*.c \
+   target/release/libmosaic_rt.a -lm -lpthread -ldl -Wl,--gc-sections -s -o app
+```
+
+`--gc-sections` matters. (`-dead_strip` for macOS; Windows does it on its own.) The library reaches the code for HTTP, pictures, files and so on only from the functions of `mosaic.h` that need it. What the program never calls isn't in it.
+
+What a linker needs besides, by system:
+
+| | |
+|---|---|
+| Linux, BSD | `-lm -lpthread -ldl` |
+| Windows | what `rustc --print native-static-libs` says: `kernel32 user32 gdi32 imm32 shell32 ole32 comdlg32 winhttp ws2_32 userenv ntdll` and others |
+| macOS, iOS | the frameworks `Foundation`, `AppKit` or `UIKit`, `CoreGraphics`, `CoreText`, `QuartzCore`, `UserNotifications`, and `-lobjc` |
+| Android | `-llog -landroid`, as a shared library |
+| Web | `wasm-ld --no-entry --export=main`, and the headers in `web/include` |
+
+## Features
+
+Nobody pays for what is left out.
+
+| Feature | |
+|---|---|
+| `desktop` | windows. On Linux and BSD together with `x11`, `wayland` or both |
+| `terminal` | the program runs in a terminal |
+| `headless` | the program runs without a display, for tests |
+| `accessibility` | screen readers |
+| `gpu` | painting with the graphics processor |
+| `shaping` | Arabic, Hindi and others, ligatures, text from right to left |
+| `picture-emoji` | emoji of fonts that have them as pictures, as on Linux and Android |
+| `images` | all formats of pictures: `png`, `jpeg`, `webp`, `gif`, `svg` |
+| `bundled-fonts` | Inter and JetBrains Mono inside of the program |
+| `test-host` | only for the tests of this crate |
+
+Without any of them only `mosaic_rt::notices` is left, for tools: `notices(target, features, has_icons)` lists the licenses of everything that ends up in a program, and `as_text` writes them as one text. `tools/notices.py` makes the list from what Cargo knows. Run it after a change of the dependencies; `--check` only looks.
+
+## Where a program runs
+
+The library tries what it has, in this order: a window, a terminal. If there is no display, a program with both runs in the terminal. The program starts only when the window or terminal is there, so nothing of it ever starts twice. If there is neither, it writes `platform.none` and why, and ends with 1.
+
+The graphics processor paints if the program has `gpu` and the machine offers one, unless the program was made for little memory: drivers alone take more than the whole program. If something is wrong with it, the processor paints.
+
+Environment variables, for tests and measurements:
+
+| | |
+|---|---|
+| `MOSAIC_PICTURE=file.png` | writes the first picture into a file, without a display |
+| `MOSAIC_SCRIPT=file` | plays a user, without a display. `-` is the standard input; the command `help` lists the others |
+| `MOSAIC_SIZE=800x600@2` | the size in px, and the pixels in each px, for these two |
+| `MOSAIC_DARK=1` | the dark theme, for these two |
+| `MOSAIC_FONTS=folder` | the fonts for these two: Inter and JetBrains Mono. Without it those of the system |
+| `MOSAIC_DATA=folder` | where files and storage are |
+| `MOSAIC_RUN=window`, `terminal` | only there |
+| `MOSAIC_RENDERER=cpu`, `gpu` | who paints |
+| `MOSAIC_ONCE=1` | ends after the first picture in a window |
+
+Without a display the clock stands still between commands, it is always the same day, and random numbers are always the same. So a script always gives the same result.
+
+## Services
+
+| | Linux, BSD | Windows | macOS, iOS | Android | Web |
+|---|---|---|---|---|---|
+| `http` | libcurl | WinHTTP | NSURLSession | HttpURLConnection | `fetch` |
+| `notifications` | D-Bus | a balloon | UserNotifications | NotificationManager | `Notification` |
+| `share` | clipboard | clipboard | share sheet (iOS), clipboard | share sheet | `navigator.share`, clipboard |
+| `storage` | one file | one file | one file | one file | `localStorage` |
+
+The libraries of the system know its proxies, certificates and protocols, and cost a program a few kB. libcurl and libdbus are opened when they are first used. If they aren't there, requests fail and say so, and nothing else changes.
+
+Storage is a file to which changes are only added, with a checksum for each. A crash in the middle of a write loses only that write. Files of the app live in one folder, and no path leads out of it.
+
+What takes time runs on another thread: files, HTTP, decoding of pictures. The result comes to the program in a turn of its own.
+
+## What is where
+
+| | |
+|---|---|
+| `abi.rs` | the types of `mosaic.h`. `tests/layout.rs` compares them with the C compiler |
+| `core.rs` | the functions of the core, and strings and lists for it |
+| `scene_api.rs`, `styles.rs`, `nodes.rs`, `canvas.rs` | what the program does with its views |
+| `host.rs`, `events.rs` | what the scene asks of the program |
+| `turns.rs` | windows, input, frames, timers and results, always in the same order |
+| `ops.rs` | what goes on while the program does something else |
+| `images.rs`, `services/` | pictures, and the platform |
+| `front/` | windows, terminals, scripts, browsers |
+| `web/mosaic.js`, `web/include` | the page around a program for WebAssembly, and the headers of C that it needs |
+| `android/java` | the part of an Android app that must be Java |
+
+There is one state, used by one thread. It is never borrowed while the program runs, because the program calls back.
+
+## Tests
+
+```sh
+cargo test -p mosaic_rt --features test-host
+```
+
+They build C programs with the first of `clang`, `cc` and `gcc`. They use `valgrind`, `Xvfb` and `xdotool` when these are installed, and say so when not. With `test-host` the tests of the core in `mosaic_c` run with the real scene behind them, and must print the same as with the one that they bring along. `MOSAIC_ACCEPT=1` writes the files in `tests/expected` anew.

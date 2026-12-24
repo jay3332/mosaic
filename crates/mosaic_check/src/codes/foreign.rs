@@ -237,7 +237,7 @@ export func double(n: int) -> int = n * 2
         r#"
 component Greeting {
   property name: string
-  <Row gap={8}>Hello, {name}</Row>
+  <Row gap={space.sm}>Hello, {name}</Row>
 }
 "#,
         r#"

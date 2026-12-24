@@ -44,11 +44,20 @@ impl<'p> Printer<'p> {
         self.put(" ");
         let is_short =
             is_value && is_short(&choice.then) && choice.other.as_ref().is_none_or(is_short);
-        if is_short { self.short_or_block(&choice.then) } else { self.block(&choice.then) }
+        if is_short {
+            self.short_or_block(&choice.then)
+        } else {
+            self.block(&choice.then)
+        }
         if let Some(other) = &choice.other {
             self.put(" else ");
             match &other[..] {
-                [Stmt::Expr(Expr { kind: Kind::If(next), .. })] => self.if_(next, is_value),
+                [
+                    Stmt::Expr(Expr {
+                        kind: Kind::If(next),
+                        ..
+                    }),
+                ] => self.if_(next, is_value),
                 _ if is_short => self.short_or_block(other),
                 _ => self.block(other),
             }
@@ -69,8 +78,14 @@ impl<'p> Printer<'p> {
             }
             p.put(" => ");
             match &arm.body[..] {
-                [one @ (Stmt::Expr(_) | Stmt::Return(_) | Stmt::Break | Stmt::Continue | Stmt::Print(_)
-                | Stmt::Assign(..))] => p.stmt(one),
+                [
+                    one @ (Stmt::Expr(_)
+                    | Stmt::Return(_)
+                    | Stmt::Break
+                    | Stmt::Continue
+                    | Stmt::Print(_)
+                    | Stmt::Assign(..)),
+                ] => p.stmt(one),
                 _ => p.block(&arm.body),
             }
         });
@@ -111,7 +126,9 @@ impl<'p> Printer<'p> {
     }
 
     fn field(&self, def: usize, field: usize) -> Id {
-        let Shape::Struct(fields) = &self.program.types[def].shape else { panic!("a field of something else") };
+        let Shape::Struct(fields) = &self.program.types[def].shape else {
+            panic!("a field of something else")
+        };
         fields[field].name.expect("fields have names")
     }
 
@@ -125,7 +142,13 @@ impl<'p> Printer<'p> {
 
     pub(super) fn stmt(&mut self, stmt: &'p Stmt) {
         match stmt {
-            Stmt::Let { mutable, pat, ty, value, other } => {
+            Stmt::Let {
+                mutable,
+                pat,
+                ty,
+                value,
+                other,
+            } => {
                 self.put(if *mutable { "var " } else { "let " });
                 self.pat(pat);
                 if let Some(ty) = ty {
@@ -149,14 +172,24 @@ impl<'p> Printer<'p> {
                 self.put("= ");
                 self.expr(value, 0);
             }
-            Stmt::Mutate { on, name, args, into } => {
+            Stmt::Mutate {
+                on,
+                name,
+                args,
+                into,
+            } => {
                 self.into(into);
                 self.place(on);
                 self.put(".");
                 self.put(name);
                 self.library_args(args);
             }
-            Stmt::MutateOwn { on, func, args, into } => {
+            Stmt::MutateOwn {
+                on,
+                func,
+                args,
+                into,
+            } => {
                 self.into(into);
                 self.place(on);
                 self.put(".");
@@ -170,7 +203,9 @@ impl<'p> Printer<'p> {
                     let from = self.out.len();
                     self.expr(e, 0);
                     // A `.` at the start of a line goes on with the statement before it.
-                    if self.out[from..].starts_with('.') && !self.out[..from].trim_end().ends_with(['{', ';']) {
+                    if self.out[from..].starts_with('.')
+                        && !self.out[..from].trim_end().ends_with(['{', ';'])
+                    {
                         self.out.insert(from, '(');
                         self.put(")");
                     }

@@ -261,6 +261,12 @@ impl Scene {
         let node = &self.nodes[ix];
         let rect = node.rect();
         let pose = geometry.pose(ix, When::Now);
+        let shadows = node.look.shadow.iter().flat_map(|layers| layers.iter());
+        // A little more than what is counted for each.
+        let blur = shadows.fold(node.look.blur * 2.0, |most, s| most.max(s.blur)) * 2.0;
+        self.widest_blur = self.widest_blur.max(blur);
+        let geometry = self.geometry();
+        let node = &self.nodes[ix];
         let mut all = self.own_extent(ix, &rect);
         let children = node.children.as_slice();
         let mut order = Sorting::default();
@@ -320,7 +326,7 @@ impl Scene {
             let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
         }
-        if self.in_cells() && node.is_bar() {
+        if self.in_cells() && self.nodes.is_bar(ix) {
             // Its ends are parts of the cells that they are in, which can be next to those of the box.
             let (x, y) = (
                 f32::from(self.grid.x) / 2.0 + 1.0,
@@ -373,6 +379,13 @@ impl Scene {
             let turn = pose.turn(look, self.rtl, PxPoint::default(), size);
             let edge = self.edge();
             all = turn.bounds(&all).inset(-edge, -edge, -edge, -edge);
+            let (wide, high) = pose.stretch;
+            if wide != high {
+                // A blur is as wide one way as the other, whatever it is stretched by.
+                let more = (wide * high).abs().sqrt() - wide.abs().min(high.abs());
+                let by = more * self.widest_blur;
+                all = all.inset(-by, -by, -by, -by);
+            }
         }
         all
     }
@@ -760,8 +773,11 @@ fn beyond(rect: &Rect, area: &PxRect) -> [u16; 4] {
         area.bottom - rect.height,
         -area.left,
     ]
-    // Sums of positions are off by a little in different ways.
-    .map(|v| (v - 0.01).ceil().clamp(0.0, 65535.0) as u16)
+    // Sums of positions are off by a little in different ways. Most nodes don't paint beyond their box.
+    .map(|v| match v > 0.01 {
+        true => (v - 0.01).ceil() as u16,
+        false => 0,
+    })
 }
 
 /// How far the area of a child goes beyond its box along the axis its parent is sorted by.

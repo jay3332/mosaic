@@ -7,7 +7,11 @@ use crate::value::Value;
 /// A whole number of this kind, or a stop.
 pub fn int(kind: IntKind, exact: i128) -> Outcome {
     let (low, high) = kind.range();
-    if (low..=high).contains(&exact) { Ok(Value::Int(kind, exact)) } else { stop("int.overflow") }
+    if (low..=high).contains(&exact) {
+        Ok(Value::Int(kind, exact))
+    } else {
+        stop("int.overflow")
+    }
 }
 
 fn bytes(exact: f64) -> Outcome {
@@ -60,7 +64,9 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> Outcome {
         (V::Dim(dim, x), V::Dim(Dim::Ratio, y)) => V::Dim(*dim, float(op, *x, *y)),
         (V::Dim(_, x), V::Dim(_, y)) if op == Op::Div => V::Float(x / y),
         (V::Dim(dim, x), V::Dim(_, y)) => V::Dim(*dim, float(op, *x, *y)),
-        (V::Dim(Dim::Ratio, x), n) if matches!(op, Op::Add | Op::Sub | Op::Rem) => V::Float(float(op, *x, n.as_float())),
+        (V::Dim(Dim::Ratio, x), n) if matches!(op, Op::Add | Op::Sub | Op::Rem) => {
+            V::Float(float(op, *x, n.as_float()))
+        }
         (V::Dim(dim, x), n) => V::Dim(*dim, float(op, *x, n.as_float())),
         (n, V::Dim(Dim::Ratio, y)) if op != Op::Mul => V::Float(float(op, n.as_float(), *y)),
         (n, V::Dim(dim, y)) => V::Dim(*dim, float(op, n.as_float(), *y)),
@@ -69,7 +75,9 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> Outcome {
 }
 
 fn size(exact: i128) -> Outcome {
-    i64::try_from(exact).map(Value::Bytes).or(stop("int.overflow"))
+    i64::try_from(exact)
+        .map(Value::Bytes)
+        .or(stop("int.overflow"))
 }
 
 fn whole(op: Op, kind: IntKind, x: i128, y: i128) -> Outcome {
@@ -97,7 +105,11 @@ fn whole(op: Op, kind: IntKind, x: i128, y: i128) -> Outcome {
 pub fn wrap(kind: IntKind, exact: i128) -> i128 {
     let count = 1i128 << kind.bits();
     let below = exact.rem_euclid(count);
-    if kind.is_signed() && below >= count / 2 { below - count } else { below }
+    if kind.is_signed() && below >= count / 2 {
+        below - count
+    } else {
+        below
+    }
 }
 
 /// `-a`.
@@ -122,7 +134,12 @@ pub fn not(a: &Value) -> Value {
 }
 
 /// An implicit conversion, or one that is written as the call of a type.
-pub fn convert(value: Value, from: &Type, to: &Type, base: &dyn Fn(&Type) -> Option<Type>) -> Value {
+pub fn convert(
+    value: Value,
+    from: &Type,
+    to: &Type,
+    base: &dyn Fn(&Type) -> Option<Type>,
+) -> Value {
     if from == to {
         return value;
     }

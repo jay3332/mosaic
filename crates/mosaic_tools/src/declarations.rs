@@ -8,8 +8,8 @@ mod tests;
 use mosaic_base::json::Json;
 use mosaic_base::{FileId, SourceMap, Span, obj};
 use mosaic_syntax::ast::{
-    self, Const, Expr, Extern, ExternItem, Func, Generic, Ident, ItemKind, Member, MemberKind, Module,
-    Param, ThemeEntry, TypeMember,
+    self, Const, Expr, Extern, ExternItem, Func, Generic, Ident, ItemKind, Member, MemberKind,
+    Module, Param, ThemeEntry, TypeMember,
 };
 
 /// Values longer than this are left out of signatures.
@@ -344,8 +344,12 @@ impl Source<'_> {
             ItemKind::Component(c) => {
                 found = Declaration::new(Kind::Component, c.name);
                 found.head.push_str(&self.generics(&c.generics));
-                let interface = |part: &Part| matches!(part.kind, PartKind::Property | PartKind::Event);
-                found.parts = self.component_members(&c.members).filter(interface).collect();
+                let interface =
+                    |part: &Part| matches!(part.kind, PartKind::Property | PartKind::Event);
+                found.parts = self
+                    .component_members(&c.members)
+                    .filter(interface)
+                    .collect();
             }
             ItemKind::Platform(p) => {
                 found = Declaration::new(Kind::Component, p.name);
@@ -354,15 +358,29 @@ impl Source<'_> {
             }
             ItemKind::Layout(p) | ItemKind::Draw(p) => {
                 found = Declaration::new(Kind::Component, p.name);
-                let word = if matches!(kind, ItemKind::Layout(_)) { "layout" } else { "draw" };
+                let word = if matches!(kind, ItemKind::Layout(_)) {
+                    "layout"
+                } else {
+                    "draw"
+                };
                 found.head = format!("{word} {}", p.name.name);
-                found.parts = p.params.iter().map(|param| self.property(param, None)).collect();
+                found.parts = p
+                    .params
+                    .iter()
+                    .map(|param| self.property(param, None))
+                    .collect();
             }
             ItemKind::Gesture(g) => {
                 found = Declaration::new(Kind::Gesture, g.name);
-                found.parts = g.params.iter().map(|param| self.property(param, None)).collect();
+                found.parts = g
+                    .params
+                    .iter()
+                    .map(|param| self.property(param, None))
+                    .collect();
                 let members = self.component_members(&g.members);
-                found.parts.extend(members.filter(|part| part.kind == PartKind::Event));
+                found
+                    .parts
+                    .extend(members.filter(|part| part.kind == PartKind::Event));
             }
             ItemKind::Template(t) => {
                 found = Declaration::new(Kind::Template, t.name);
@@ -422,7 +440,11 @@ impl Source<'_> {
         }
         if let Some(first) = app.targets.first() {
             let targets: Vec<_> = app.targets.iter().map(|t| t.name.to_string()).collect();
-            add("targets".into(), format!("targets {{ {} }}", targets.join(", ")), first.span);
+            add(
+                "targets".into(),
+                format!("targets {{ {} }}", targets.join(", ")),
+                first.span,
+            );
         }
         for (route, view) in &app.routes {
             let text = format!("route \"{}\" => {}", route.value, self.value(view.span));
@@ -529,7 +551,11 @@ impl Source<'_> {
                     part(PartKind::State, c.name, text, docs).with_value(Some(&c.value))
                 }
                 MemberKind::Computed { is_async, decl } => {
-                    let word = if *is_async { "async computed" } else { "computed" };
+                    let word = if *is_async {
+                        "async computed"
+                    } else {
+                        "computed"
+                    };
                     let mut text = format!("{word} {}", decl.name.name);
                     if let Some(ty) = &decl.ty {
                         text.push_str(&format!(": {}", self.text(ty.span)));
@@ -677,6 +703,10 @@ impl Part {
 }
 
 fn path(path: &ast::Path) -> String {
-    let parts: Vec<_> = path.parts.iter().map(|part| part.name.to_string()).collect();
+    let parts: Vec<_> = path
+        .parts
+        .iter()
+        .map(|part| part.name.to_string())
+        .collect();
     parts.join(".")
 }

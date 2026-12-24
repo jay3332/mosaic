@@ -49,19 +49,6 @@ impl Simd for Simd128 {
         u8x16_shuffle::<0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3>(v, v)
     }
     #[inline(always)]
-    unsafe fn load_channels(self, p: *const u32) -> v128 {
-        // SAFETY: `p` is valid for one pixel.
-        let v = u32x4_splat(unsafe { p.read_unaligned() });
-        u32x4_extend_low_u16x8(u16x8_extend_low_u8x16(v))
-    }
-    #[inline(always)]
-    unsafe fn store_channels(self, p: *mut u32, v: v128) {
-        let v = u16x8_narrow_i32x4(v, v);
-        let v = u8x16_narrow_i16x8(v, v);
-        // SAFETY: `p` is valid for one pixel.
-        unsafe { p.write_unaligned(u32x4_extract_lane::<0>(v)) }
-    }
-    #[inline(always)]
     unsafe fn load_f(self, p: *const f32) -> v128 {
         // SAFETY: `p` is valid for 16 bytes; alignment is only a hint in WebAssembly.
         unsafe { v128_load(p.cast()) }
@@ -73,8 +60,10 @@ impl Simd for Simd128 {
     }
     #[inline(always)]
     unsafe fn store_bytes(self, p: *mut u8, v: v128) {
-        // SAFETY: `p` is valid for 4 bytes, and a pixel is written without alignment.
-        unsafe { self.store_channels(p.cast(), v) }
+        let v = u16x8_narrow_i32x4(v, v);
+        let v = u8x16_narrow_i16x8(v, v);
+        // SAFETY: `p` is valid for 4 bytes, which are written without alignment.
+        unsafe { p.cast::<u32>().write_unaligned(u32x4_extract_lane::<0>(v)) }
     }
 
     ops! {
@@ -94,7 +83,6 @@ impl Simd for Simd128 {
         equal16(a: v128, b: v128) -> v128 = u16x8_eq(a, b);
         add8(a: v128, b: v128) -> v128 = u8x16_add_sat(a, b);
         add32(a: v128, b: v128) -> v128 = u32x4_add(a, b);
-        sub32(a: v128, b: v128) -> v128 = u32x4_sub(a, b);
         and(a: v128, b: v128) -> v128 = v128_and(a, b);
         or(a: v128, b: v128) -> v128 = v128_or(a, b);
         xor(a: v128, b: v128) -> v128 = v128_xor(a, b);
@@ -131,4 +119,4 @@ impl Simd for Simd128 {
     }
 }
 
-table!(SIMD128, "simd128", Simd128::assume(), 1, []);
+table!(SIMD128, "simd128", Simd128::assume(), 4, []);

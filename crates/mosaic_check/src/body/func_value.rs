@@ -2,14 +2,14 @@
 
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
-    Conversion, Expr, ExprKind, FuncBody, FuncId, JsonOp, Local, LocalId, ServiceId, TraitId, Ty,
-    TyId, TypeTable,
+    CellId, Conversion, Expr, ExprKind, FuncBody, FuncId, JsonOp, Local, LocalId, ServiceId,
+    TraitId, Ty, TyId, TypeTable,
 };
 
-use super::members::known_types;
+use super::target::known_types;
 use super::{Body, Passing, Want};
 use crate::checker::Mention;
-use crate::decl::Structural;
+use crate::decl::{Sig, Structural};
 use crate::effects::{Effect, EffectKind, Passed};
 
 /// Something with a name that can be called, and is used without a call.
@@ -156,6 +156,53 @@ impl<'a> Body<'_, 'a> {
             declared: if never { TypeTable::NEVER } else { ret },
         };
         self.wrapper(call, this, ty, span)
+    }
+
+    /// An event of the component around as a function: `Button(on click => retry)` hands it on.
+    pub(super) fn event_value(&mut self, number: u32, sig: &Sig, span: Span) -> Expr {
+        let params: Vec<TyId> = sig.params.iter().map(|p| p.ty).collect();
+        let effect = EffectKind::Emit(sig.name);
+        self.small_closure(params, effect, span, |args| ExprKind::Emit(number, args))
+    }
+
+    /// `x.reload` as a function.
+    pub(super) fn reload_value(&mut self, cell: CellId, span: Span) -> Expr {
+        self.small_closure(Vec::new(), EffectKind::Action, span, |_| {
+            ExprKind::Reload(cell)
+        })
+    }
+
+    /// A function that only does one thing and gives nothing.
+    fn small_closure(
+        &mut self,
+        params: Vec<TyId>,
+        effect: EffectKind,
+        span: Span,
+        code: impl FnOnce(Vec<Expr>) -> ExprKind,
+    ) -> Expr {
+        let id = self.new_closure(span);
+        let func = &mut self.c.program.funcs[id];
+        let args = params.iter().map(|ty| {
+            let local = func.locals.push(Local {
+                name: Symbol::EMPTY,
+                ty: *ty,
+                mutable: false,
+                span,
+            });
+            Expr::new(ExprKind::Local(local), *ty, span)
+        });
+        let kind = code(args.collect());
+        func.params = params.len() as u32;
+        func.defaults = vec![None; params.len()];
+        func.ret = TypeTable::VOID;
+        func.body = FuncBody::Expr(Expr::new(kind, TypeTable::VOID, span));
+        self.c.funcs[id].effects.push(Effect { kind: effect, span });
+        let ty = self.c.ty(Ty::Func {
+            is_async: false,
+            params,
+            ret: TypeTable::VOID,
+        });
+        Expr::new(ExprKind::Closure(id, Vec::new()), ty, span)
     }
 
     /// A function that calls something which can't be a value by itself.

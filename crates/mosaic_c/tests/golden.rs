@@ -1,0 +1,67 @@
+//! The C of small programs, so that a change of the generator is seen. `MOSAIC_BLESS=1` writes the files again.
+
+use std::path::Path;
+
+use mosaic_c::{Options, Target};
+use mosaic_check::Project;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::{FuncId, Optimize};
+
+/// What a file becomes. In a release build only functions are kept that `export` is in front of, or that they need.
+fn made(name: &str, source: &str, is_release: bool) -> String {
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, name, source);
+    let checked = mosaic_check::check(&project);
+    let errors: Vec<_> = checked.diagnostics.iter().map(|d| format!("{}: {}", d.code, d.message)).collect();
+    assert!(checked.is_ok(), "{name}: {errors:#?}");
+    let program = mono_with(checked.program, &MonoOptions { keep_all: true, ..MonoOptions::default() }).expect("no endless types");
+    let options = if is_release { OptOptions::release(Optimize::Balanced) } else { OptOptions::default() };
+    let program = opt(program, &OptOptions { keep_unused: true, ..options });
+    let exports: Vec<FuncId> = program.funcs.iter_enumerated().filter(|(_, f)| f.span.file == file && f.captures == 0 && !f.name.as_str().contains('.')).map(|(id, _)| id).collect();
+    let target = Target::parse("x86_64-linux-gnu").expect("a target");
+    let mut options = if is_release { Options::release(target, Optimize::Balanced) } else { Options::develop(target) };
+    options.exports = exports;
+    let output = mosaic_c::generate(&program, project.sources(), &options);
+    assert!(output.problems.is_empty(), "{name}: {:?}", output.problems);
+    assert_eq!(mosaic_c::generate(&program, project.sources(), &options).files, output.files, "the same every time");
+    let mut text = String::new();
+    for file in &output.files {
+        text.push_str(&format!("// ===== {}\n{}\n", file.name, file.text));
+    }
+    text
+}
+
+#[test]
+fn small_programs() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let is_blessed = std::env::var_os("MOSAIC_BLESS").is_some();
+    let mut wrong = Vec::new();
+    let mut count = 0;
+    let mut files: Vec<_> = std::fs::read_dir(&folder).expect("the folder").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "mos")).collect();
+    files.sort();
+    for path in files {
+        let source = std::fs::read_to_string(&path).expect("a file");
+        let name = path.file_name().and_then(|n| n.to_str()).expect("a name").to_owned();
+        for (kind, is_release) in [("c", true), ("develop.c", false)] {
+            // Only one file is needed to see what is different while a program is written.
+            if !is_release && !source.starts_with("// develop") {
+                continue;
+            }
+            let to = path.with_extension(kind);
+            let made = made(&name, &source, is_release);
+            count += 1;
+            if is_blessed {
+                std::fs::write(&to, &made).expect("can be written");
+                continue;
+            }
+            let right = std::fs::read_to_string(&to).unwrap_or_default().replace("\r\n", "\n");
+            if made != right {
+                let line = made.lines().zip(right.lines()).position(|(a, b)| a != b).unwrap_or(0);
+                wrong.push(format!("{}:{}: {:?} instead of {:?}", to.display(), line + 1, made.lines().nth(line), right.lines().nth(line)));
+            }
+        }
+    }
+    assert!(count > 0 && wrong.is_empty(), "set MOSAIC_BLESS=1 if these are right:\n{}", wrong.join("\n"));
+}

@@ -158,7 +158,7 @@ export component CommandPalette {
     anchor: .window_top,
     modal: true,
     scrim: color.scrim,
-    gap: 96px,
+    gap: raw 96px,
     width: 560px,
     on dismiss => close(),
     enter: Transition(opacity: 0%, scale: 0.98, motion: motion.quick),

@@ -6,17 +6,17 @@ import {
 
 // Constants: motions and transitions of the theme and the library.
 const ease = 'cubic-bezier(.16,1,.3,1)';
-const quick = { _ease: ease, _ms: 120, _wait: 0, _spring: undefined };
-const entering = { _ease: ease, _ms: 220, _wait: 0, _spring: undefined };
-const exiting = { _ease: ease, _ms: 140, _wait: 0, _spring: undefined };
+const quick = { _ease: ease, _ms: 120, _wait: 0 };
+const entering = { _ease: ease, _ms: 220, _wait: 0 };
+const exiting = { _ease: ease, _ms: 140, _wait: 0 };
 const settling = { _ease: 'linear(0,.0465,.1515,.279,.4078,.5264,.6297,.716,.786,.8414,.8843,.917,.9414,.9594,.9724,.9817,.9882,.9927,.9957,.9976,1)', _ms: 330, _wait: 0, _spring: [420, 38, 1] };
 const rowEnter = { _look: { opacity: 0 }, _motion: entering, _collapse: true };
 const rowExit = { _look: { opacity: 0 }, _motion: exiting, _collapse: true };
-const checkEnter = { _look: { opacity: 0, transform: 'scale(.4)' }, _motion: quick, _collapse: false };
-const tipEnter = { _look: { opacity: 0, transform: 'translate(0,4px)' }, _motion: quick, _collapse: false };
-const tipExit = { _look: { opacity: 0 }, _motion: quick, _collapse: false };
-const toastEnter = { _look: { opacity: 0, transform: 'translate(0,16px) scale(.96)' }, _motion: settling, _collapse: false };
-const toastExit = { _look: { opacity: 0, transform: 'scale(.96)' }, _motion: exiting, _collapse: false };
+const checkEnter = { _look: { opacity: 0, transform: 'scale(.4)' }, _motion: quick };
+const tipEnter = { _look: { opacity: 0, transform: 'translate(0,4px)' }, _motion: quick };
+const tipExit = { _look: { opacity: 0 }, _motion: quick };
+const toastEnter = { _look: { opacity: 0, transform: 'translate(0,16px) scale(.96)' }, _motion: settling };
+const toastExit = { _look: { opacity: 0, transform: 'scale(.96)' }, _motion: exiting };
 
 // struct Todo
 const sameTodo = (a, b) => a === b || a.$id === b.$id && a.$text === b.$text && a.$done === b.$done;
@@ -108,24 +108,24 @@ const Tooltip = (o, text) => {
   t0.data = text;
   n0._enter = tipEnter;
   n0._exit = tipExit;
-  openLayer(o, n0, { _anchor: 11, _gap: 8, _modal: false, _dismiss: undefined });
+  openLayer(o, n0, { _anchor: 11, _gap: 8 });
   return { _n: n0, _p: v => { if (text !== v) t0.data = text = v } };
 };
 
-const App$subtitle = template('<p class="m s"> </p>');
-const App$option = template('<button class="m B n fl" role=radio aria-checked=false><span class="m p"> </span></button>');
-const App$empty = template('<div class="m C t"><div class="m B u"><svg class="m v" viewBox="0 0 24 24" aria-hidden=true><path d="M13 5h8M13 12h8M13 19h8M3 17l2 2 4-4M3 7l2 2 4-4"/></svg></div><div class="m w"></div><h3 class="m x">Nothing here</h3><p class="m y">Items you add show up in this list.</p><div class="m B z"></div></div>');
-const App$list = template('<ul class="m C d" role=list></ul>');
-const App$row = template('<li class="m R A"></li>');
-const App$edit = template('<div class="m C g fl"><div class="m R h"><div class="m cut fl"><input class="m i" aria-label="Edit item"></div></div></div>');
-const App$item = template('<button class="m R S fl" role=checkbox aria-checked=false><span class="m B D"></span><span class="m C fl"><span class="m E"> </span></span></button><button class="m B F"><svg class="m G" viewBox="0 0 24 24" aria-hidden=true><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"/></svg></button><button class="m B F"><svg class="m G" viewBox="0 0 24 24" aria-hidden=true><path d="M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>', true);
-const App$check = template('<svg class="m H" viewBox="0 0 24 24" aria-hidden=true><path d="M20 6 9 17l-5-5"/></svg>');
-const App$clear = template('<div class="m R"><button class="m R j I"><span class="m">Clear done</span></button></div>');
-const App$toasts = template('<div popover=manual class="m C L"><div class="m C J" aria-live=polite></div></div>');
-const App$toast = template('<div class="m R K" role=status><p class="m M"> </p></div>');
-const App$success = template('<svg class="m G" viewBox="0 0 24 24" aria-hidden=true><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM16 9l-5.5 5.5L8 12"/></svg>');
-const App$problem = template('<svg class="m G" viewBox="0 0 24 24" aria-hidden=true><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 8L12 12M12 16L12.01 16"/></svg>');
-const App$action = template('<button class="m B N"><span class="m"> </span></button>');
+const App$subtitle = template('<p class="m V"> </p>');
+const App$option = template('<button class="m B box al h fl n" role=radio aria-checked=false><span class="m cut"><span class=ell> </span></span></button>');
+const App$empty = template('<div class="m C al t"><div class="m B box al w h u"><svg class="m pic icon w h v" viewBox="0 0 24 24" aria-hidden=true><path d="M13 5h8M13 12h8M13 19h8M3 17l2 2 4-4M3 7l2 2 4-4"/></svg></div><div class="m h W"></div><h3 class="m x">Nothing here</h3><p class="m y">Items you add show up in this list.</p><div class="m B box z"></div></div>');
+const App$list = template('<ul class="m C fx rel d" role=list></ul>');
+const App$row = template('<li class="m R fx A"></li>');
+const App$edit = template('<div class="m C fx fl g"><div class="m R fx h T"><div class="m cut fl i"><input aria-label="Edit item"></div></div></div>');
+const App$item = template('<button class="m R fx fl S" role=checkbox aria-checked=false><span class="m B box al w h D"></span><span class="m C fl U"><span class="m E"> </span></span></button><button class="m B box al w h F"><svg class="m pic icon w h G" viewBox="0 0 24 24" aria-hidden=true><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"/></svg></button><button class="m B box al w h F"><svg class="m pic icon w h G" viewBox="0 0 24 24" aria-hidden=true><path d="M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>', true);
+const App$check = template('<svg class="m pic icon w h H" viewBox="0 0 24 24" aria-hidden=true><path d="M20 6 9 17l-5-5"/></svg>');
+const App$clear = template('<div class="m R"><button class="m R h j I"><span class="m">Clear done</span></button></div>');
+const App$toasts = template('<div popover=manual class="m C L M"><div class="m C al rel J" aria-live=polite></div></div>');
+const App$toast = template('<div class="m R h K" role=status><p class="m cut"><span class=ell> </span></p></div>');
+const App$success = template('<svg class="m pic icon w h G" viewBox="0 0 24 24" aria-hidden=true><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM16 9l-5.5 5.5L8 12"/></svg>');
+const App$problem = template('<svg class="m pic icon w h G" viewBox="0 0 24 24" aria-hidden=true><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 8L12 12M12 16L12.01 16"/></svg>');
+const App$action = template('<button class="m B box al h N"><span class="m"> </span></button>');
 
 const App = up => {
   // Cells: 1 draft, 2 show, 4 todos.items, 8 toasts.shown
@@ -161,7 +161,7 @@ const App = up => {
     const n0 = b._n = App$option(), name = Show$title(option);
     let v0 = false;
     n0.ariaLabel = name;
-    n0.firstChild.firstChild.data = name;
+    n0.firstChild.firstChild.firstChild.data = name;
     n0._click = () => {
       show = option;
       mark(o, 2);
@@ -258,7 +258,7 @@ const App = up => {
   }]);
   const r4 = spot(o, undefined, n0, [b => {
     const n0 = b._n = App$toasts(), n1 = n0.firstChild, r0 = spot(b, undefined, n1, (b, toast) => {
-      const n0 = b._n = App$toast(), n1 = n0.firstChild, t0 = n1.firstChild;
+      const n0 = b._n = App$toast(), n1 = n0.firstChild, t0 = n1.firstChild.firstChild;
       n0._motion = settling;
       n0._enter = toastEnter;
       n0._exit = toastExit;
@@ -279,7 +279,7 @@ const App = up => {
         choose(r1, toast.$action !== '' ? 0 : 1, d);
       })(-1, toast);
     }, 0, toast => toast.$id);
-    openLayer(b, n0, { _anchor: 2, _gap: 16, _modal: false, _dismiss: undefined });
+    openLayer(b, n0, { _anchor: 2, _gap: 16 });
     (b._u = d => { if (d & 8) eachKeyed(r0, q.$shown(), d) })(-1);
     announce(n1);
   }]);

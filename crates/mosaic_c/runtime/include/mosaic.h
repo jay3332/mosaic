@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 1 // changes whenever something here changes
+#define MOS_INTERFACE 2 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -56,6 +56,14 @@ MOS_INLINE mos_image mos_image_keep(mos_image image) {
 MOS_INLINE void mos_image_drop(mos_image image) {
   if (mos_left(image)) mos_image_free(image);
 }
+MOS_INLINE void mos_image_set(mos_image *slot, mos_image value) {
+  mos_image old = *slot;
+  *slot = value;
+  mos_image_drop(old);
+}
+MOS_SOME(mos_image)
+bool mos_image_eq(mos_image a, mos_image b); // from the same file or address, or the same bytes
+uint32_t mos_image_hash(mos_image image);
 
 typedef struct mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
 typedef struct mos_stops_data *mos_stops;       // MOS_LIST(mos_stops, mos_stop_at, …)
@@ -231,8 +239,14 @@ void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, voi
 // The node is the root of a component that asks for its size: after a layout that changed it, mos_resized is called.
 void mos_node_watch_size(mos_node node, void *cx);
 
-// `claim()` in a gesture that the node has: from now on what is pressed on the node belongs to it alone.
-void mos_node_claim(mos_node node);
+// `claim()` in a gesture that the node has, given as the `cx` of its handlers: from now on what is pressed on the node belongs to it alone.
+void mos_node_claim(mos_node node, const void *gesture);
+// Whether a press that this gesture has claimed goes on. If so, `pointer_cancel` is about another one, and the gesture keeps what it knows.
+bool mos_node_has_press(mos_node node, const void *gesture);
+
+// `theme` in a view: a place in mos_app.themes for the node and everything in it, or MOS_NO_THEME for that of what is around it.
+#define MOS_NO_THEME UINT32_MAX
+void mos_node_theme(mos_node node, uint32_t theme);
 
 // A Column with `lazy`: during layout the library calls `items` for the part of its items that must exist, then mos_settle.
 void mos_node_lazy(mos_node node, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx);
@@ -285,7 +299,7 @@ void mos_op_dropped(mos_op *op);
 double mos_time(void);                         // ms since some moment; never goes back, and stands still during a turn. For timers
 double mos_clock_now(void);                    // ms since 1970, when the turn began
 double mos_clock_utc_offset(double at);        // ms
-void mos_clock_frame(mos_op *op);              // result: double, ms since the frame before
+void mos_clock_frame(mos_op *op);              // result: double, ms from now to that frame
 double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
 void mos_storage_set(mos_str key, mos_str value);
@@ -372,6 +386,10 @@ typedef struct mos_app {
   uint16_t constant_count, theme_count, token_count, window_count;
   uint8_t light_theme, dark_theme, terminal_theme;
   uint8_t fidelity; // native, balanced, exact
+  uint8_t optimize; // balanced, speed, size, memory
+  uint8_t renderer; // auto, cpu, gpu
+  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move whose motion is MOS_NO_CASE.
+  uint16_t enter_motion, exit_motion;
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

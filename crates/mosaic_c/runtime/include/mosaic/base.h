@@ -111,6 +111,33 @@ typedef struct mos_type {
   } \
   static const mos_type T##_type = {sizeof(T), T##_keep_all, T##_drop_all};
 
+// For the same types: `T_copy(&x)` gives another owner of everything in a value, and `T_set(&slot, value)` stores one that is given.
+#define MOS_COPIES(T) \
+  MOS_INLINE T T##_copy(const T *x) { \
+    T##_keep(x); \
+    return *x; \
+  } \
+  MOS_INLINE void T##_set(T *slot, T value) { \
+    T old = *slot; \
+    *slot = value; \
+    T##_drop(&old); \
+  }
+
+// `T?` for a type that is a pointer, where null is `none`. Declare T_keep and T_drop before.
+#define MOS_SOME(Name) \
+  MOS_INLINE Name Name##_keep_some(Name x) { \
+    mos_keep_some(x); \
+    return x; \
+  } \
+  MOS_INLINE void Name##_drop_some(Name x) { \
+    if (x) Name##_drop(x); \
+  } \
+  MOS_INLINE void Name##_set_some(Name *slot, Name value) { \
+    Name old = *slot; \
+    *slot = value; \
+    Name##_drop_some(old); \
+  }
+
 // Frees a block whose contents can lead to others of its kind, however deep they are inside each other: calls `free(block, how)` at once, or later when
 // too many such calls are active already, because each needs a piece of the stack.
 typedef void mos_freeing(void *block, const void *how);
@@ -140,6 +167,11 @@ void mos_free_deep(void *block, const void *how, mos_freeing *free);
   MOS_INLINE void Name##_drop(Name b) { \
     if (mos_left(b)) mos_free_deep(b, NULL, Name##_free); \
   } \
+  MOS_INLINE void Name##_set(Name *slot, Name value) { \
+    Name old = *slot; \
+    *slot = value; \
+    Name##_drop(old); \
+  } \
   /* What is in it, to change, after making the slot its only owner. */ \
   MOS_INLINE T *Name##_change(Name *slot) { \
     Name b = *slot; \
@@ -164,6 +196,7 @@ MOS_NORETURN MOS_COLD void mos_stop_shift(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_range(double x, mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_deep(mos_at at);
 MOS_NORETURN MOS_COLD void mos_stop_index(int32_t index, uint32_t count, mos_at at);
+MOS_NORETURN MOS_COLD void mos_stop_counts(uint32_t first, uint32_t other, mos_at at); // lists for a kernel that aren't equally long
 
 // At the start of functions that can call themselves, also through others: stops before the stack is full. The library sets the lowest address that
 // may be used, with some room left for itself; without it nothing is checked. In WebAssembly this is the stack in memory, which starts at `__stack_low`
@@ -183,6 +216,24 @@ extern const char *mos_stack_end;
   } while (0)
 #else
 #define MOS_CHECK_DEPTH(at) ((void)0)
+#endif
+
+// A condition of a refinement type that could stop: then the value isn't of the type, and the program goes on. Makes `Name(x)` out of `condition(x)`.
+#if defined(__wasm__)
+#define MOS_TRY(Name, T, condition) \
+  MOS_LOCAL bool Name(T x) { return condition(x); }
+#else
+#include <setjmp.h>
+extern jmp_buf *mos_trying; // where a stop goes on; null when it ends the program
+#define MOS_TRY(Name, T, condition) \
+  MOS_LOCAL bool Name(T x) { \
+    jmp_buf here, *outer = mos_trying; \
+    volatile bool is_true = false; \
+    mos_trying = &here; \
+    if (setjmp(here) == 0) is_true = condition(x); \
+    mos_trying = outer; \
+    return is_true; \
+  }
 #endif
 
 // Optionals of plain values ------------------------------------------------------------------------------------------
@@ -206,6 +257,9 @@ MOS_OPTIONAL(mos_opt_f64, double);
 // `bool?` is a `uint8_t` with 2 for `none`, and enums without payloads use MOS_NO_CASE.
 #define MOS_NO_BOOL 2
 #define MOS_NO_CASE UINT8_MAX
+
+// Two types that were written by hand after the same declaration in Mosaic.
+#define MOS_SAME_LAYOUT(A, B) _Static_assert(sizeof(A) == sizeof(B), #A " and " #B " must be the same")
 
 // Hashes -------------------------------------------------------------------------------------------------------------
 // 32 bits, the same on every target. Never 0, which maps use for removed entries. Keys that are the same have the same hash.

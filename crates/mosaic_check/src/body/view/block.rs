@@ -3,16 +3,17 @@
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, Attr, BlockId, CellKind, Code, CompUse, Const, Expr, ExprKind, Iter, Node, Provided, Ty,
-    TyId, TypeTable, View, ViewArm,
+    Arm, Attr, BlockId, CellKind, Code, Const, Expr, ExprKind, Iter, Node, Provided, Ty, TyId,
+    TypeTable, View, ViewArm,
 };
 use mosaic_syntax::ast::{self, Ident, PatternKind, StmtKind};
 
 use super::super::control::{Branch, End};
+use super::super::infer::Given;
 use super::super::pattern::{Lowered, Role};
 use super::super::{Body, LocalName, Ret, VarKind};
 use crate::comps::{Loop, no_code};
-use crate::decl::{Def, ItemWhat};
+use crate::decl::Def;
 use crate::effects::EffectKind;
 use crate::types::Wanted;
 
@@ -55,6 +56,10 @@ impl<'a> Body<'_, 'a> {
             } => self.view_for(pattern, iter, key.as_ref(), body, span, out),
             StmtKind::Provide { name, value, body } => {
                 self.view_provide(name, value, body, span, out);
+            }
+            StmtKind::Return(Some(value)) => {
+                self.not_in_views(stmt);
+                self.view(value, out);
             }
             _ => self.not_in_views(stmt),
         }
@@ -124,13 +129,14 @@ impl<'a> Body<'_, 'a> {
             StmtKind::Continue => (word(8), "a loop of views shows all of its items"),
             StmtKind::Defer(_) => (word(5), "views don't end; `defer` belongs into `mount`"),
             StmtKind::Expect(_) => (word(6), "`expect` belongs into a test"),
+            StmtKind::Go(_) => (word(2), "`go` belongs into a gesture"),
             _ => (stmt.span, "only views can stand here"),
         };
         let mut diagnostic = Diagnostic::error("view.statement", at, message);
         match &stmt.kind {
             StmtKind::Return(Some(value)) => {
                 let before = Span::new(at.file, at.start, value.span.start);
-                diagnostic = diagnostic.fix(FixStatus::Certain, "remove `return`", before, "");
+                diagnostic = diagnostic.fix(FixStatus::Likely, "remove `return`", before, "");
             }
             StmtKind::Continue | StmtKind::Break => {
                 diagnostic = diagnostic
@@ -200,6 +206,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Shows a value of the type `View`. A function that only makes a component is replaced by it.
     fn slot(&mut self, value: Code, span: Span) -> View {
+        if self.in_text {
+            self.not_in_text(span, "a value of the type `View`");
+        }
         if let Some(usage) = self.c.made_by(&value) {
             return View::Comp(Box::new(usage));
         }
@@ -209,7 +218,10 @@ impl<'a> Body<'_, 'a> {
     /// A string among views.
     fn text(&mut self, text: Code, span: Span) -> View {
         View::Node(Box::new(Node {
-            kind: NodeKind::Text,
+            kind: match self.in_text {
+                true => NodeKind::Span,
+                false => NodeKind::Text,
+            },
             comp: None,
             attrs: vec![Attr {
                 prop: PropId::Text,
@@ -230,64 +242,79 @@ impl<'a> Body<'_, 'a> {
         }
         let shown = self.show(value.ty);
         let text = self.c.text(e.span);
-        let diagnostic = match self.c.kind(value.ty).clone() {
-            Ty::Void | Ty::Task(_) => {
-                let diagnostic = Diagnostic::error(
-                    "view.type",
-                    e.span,
-                    "this shows nothing, and views do nothing else",
-                );
-                diagnostic.note("what a component does belongs into a handler, a function, `watch` or `mount`")
-            }
-            Ty::Optional(inner) if matches!(self.c.kind(inner), Ty::View | Ty::Str) => {
-                let name = match text.rsplit('.').next() {
-                    Some(last) if is_name(last) => last,
-                    _ => "shown",
-                };
-                Diagnostic::error(
-                    "view.type",
-                    e.span,
-                    format!("`{}` can be `none`", self.shorten(e.span)),
+        let diagnostic =
+            match self.c.kind(value.ty).clone() {
+                Ty::Void | Ty::Task(_) => {
+                    let diagnostic = Diagnostic::error(
+                        "view.type",
+                        e.span,
+                        "this shows nothing, and views do nothing else",
+                    );
+                    diagnostic.note(
+                    "what a component does belongs into a handler, a function, `watch` or `mount`",
                 )
-                .fix(
-                    FixStatus::Certain,
-                    "show it if it is there",
-                    e.span,
-                    format!("if let {name} = {text} {{ {name} }}"),
-                )
-            }
-            Ty::List(inner) if inner == TypeTable::VIEW => Diagnostic::error(
-                "view.type",
-                e.span,
-                "this is a list of views, not a view",
-            )
-            .fix(
-                FixStatus::Likely,
-                "show each of them",
-                e.span,
-                format!("for view in {text} {{ view }}"),
-            ),
-            Ty::Func { params, ret, .. } if ret == TypeTable::VIEW && params.is_empty() => {
-                Diagnostic::error("view.type", e.span, "this is a function that makes a view")
-                    .fix(FixStatus::Certain, "call it", e.span.at_end(), "()")
-            }
-            _ => {
-                let diagnostic = Diagnostic::error(
-                    "view.type",
-                    e.span,
-                    format!("this is a `{shown}`, and only views and texts can be shown"),
-                );
-                if self.c.can_be_text(value.ty, &self.env) && !text.contains('"') {
-                    let new = match is_name(text) {
-                        true => format!("\"${text}\""),
-                        false => format!("\"${{{text}}}\""),
-                    };
-                    diagnostic.fix(FixStatus::Certain, "put it into a text", e.span, new)
-                } else {
-                    diagnostic
                 }
-            }
-        };
+                Ty::Optional(inner) if matches!(self.c.kind(inner), Ty::View | Ty::Str) => {
+                    let name = match text.rsplit('.').next() {
+                        Some(last) if is_name(last) => last,
+                        _ => "shown",
+                    };
+                    Diagnostic::error(
+                        "view.type",
+                        e.span,
+                        format!("`{}` can be `none`", self.shorten(e.span)),
+                    )
+                    .fix(
+                        FixStatus::Certain,
+                        "show it if it is there",
+                        e.span,
+                        format!("if let {name} = {text} {{ {name} }}"),
+                    )
+                }
+                Ty::List(inner) if inner == TypeTable::VIEW => {
+                    Diagnostic::error("view.type", e.span, "this is a list of views, not a view")
+                        .fix(
+                            FixStatus::Likely,
+                            "show each of them",
+                            e.span,
+                            format!("for (i, view) in {text}.enumerated() key i {{ view }}"),
+                        )
+                }
+                Ty::List(inner) if inner == TypeTable::STR => {
+                    Diagnostic::error("view.type", e.span, "this is a list of texts, not one text")
+                        .fix(
+                            FixStatus::Likely,
+                            "show each of them",
+                            e.span,
+                            format!("for text in {text} {{ text }}"),
+                        )
+                }
+                Ty::Func { params, ret, .. } if ret == TypeTable::VIEW && params.is_empty() => {
+                    Diagnostic::error("view.type", e.span, "this is a function that makes a view")
+                        .fix(FixStatus::Certain, "call it", e.span.at_end(), "()")
+                }
+                _ => {
+                    let diagnostic = Diagnostic::error(
+                        "view.type",
+                        e.span,
+                        format!("this is a `{shown}`, and only views and texts can be shown"),
+                    );
+                    if self.c.is_describable(value.ty, &self.env) && !text.contains('"') {
+                        let new = match is_name(text) {
+                            true => format!("\"${text}\""),
+                            false => format!("\"${{{text}}}\""),
+                        };
+                        diagnostic.fix(FixStatus::Certain, "put it into a text", e.span, new)
+                    } else if let Ty::Enum(id, _) = *self.c.kind(value.ty)
+                        && self.c.is_load(id)
+                    {
+                        let note = self.how_to_read(e.span);
+                        diagnostic.note(note)
+                    } else {
+                        diagnostic
+                    }
+                }
+            };
         self.report(diagnostic);
     }
 
@@ -331,7 +358,11 @@ impl<'a> Body<'_, 'a> {
                 name: *name,
                 span: pattern.span,
             };
-            let ty = if ty == TypeTable::NEVER { TypeTable::ERROR } else { ty };
+            let ty = if ty == TypeTable::NEVER {
+                TypeTable::ERROR
+            } else {
+                ty
+            };
             let cell = self.block_cell(block, name, ty, CellKind::Let(code));
             let var = self.declare_cell(name, ty, cell);
             self.same_term(var, term);
@@ -568,7 +599,7 @@ impl<'a> Body<'_, 'a> {
         out: &mut Vec<View>,
     ) {
         let entry = self.c.path_entry(path, self.env.module, Wanted::Need);
-        let name = path.parts.last().map_or(path.span, |p| p.span);
+        let name = path.parts.last().map_or(span, |p| p.span);
         let def = entry.map_or(Def::Error, |e| e.def);
         let view = match def {
             Def::Context(id) => {
@@ -599,9 +630,12 @@ impl<'a> Body<'_, 'a> {
                 None
             }
         };
+        if self.in_text {
+            let word = Span::new(span.file, span.start, span.start + "provide".len() as u32);
+            self.not_in_text(word, "`provide`");
+        }
         let body = self.inner_block();
         self.fill(body, |b, out| b.views(block, out));
-        let _ = span;
         if let Some((context, value)) = view {
             out.push(View::ProvideContext {
                 context,
@@ -666,6 +700,26 @@ impl<'a> Body<'_, 'a> {
         }
         let wanted = self.c.program.services[service].name;
         if let ast::ExprKind::Call(call) = &inner.kind
+            && let ast::ExprKind::Name(name) = &call.callee.kind
+            && let Some(sig) = self.c.services[service].made.clone()
+            && let Some(entry) = self.c.lookup(self.env.module, *name)
+            && entry.def == Def::Service(service)
+        {
+            // The implementation that the service has itself.
+            let given = Given {
+                type_args: &call.type_args,
+                args: call.args.as_deref().unwrap_or(&[]),
+                span: inner.span,
+                name: call.callee.span,
+                children: call.children.as_ref(),
+                parens: call.args_span,
+            };
+            self.c.index.refer(call.callee.span, sig.def);
+            let props = self.service_values(&sig, given);
+            let comp = sig.comp()?;
+            return Some(Provided { comp, props });
+        }
+        if let ast::ExprKind::Call(call) = &inner.kind
             && is_path(&call.callee)
         {
             self.enter(Ret::Nothing, false);
@@ -674,7 +728,7 @@ impl<'a> Body<'_, 'a> {
             use super::super::members::Target;
             let id = match target {
                 Target::Error => return None,
-                Target::Other(id) if self.c.others[id].is(ItemWhat::Service) => Some(id),
+                Target::Other(id) if self.c.others[id].is_service() => Some(id),
                 _ => None,
             };
             if let Some(id) = id {
@@ -735,7 +789,5 @@ pub(super) fn is_path(e: &ast::Expr) -> bool {
 /// Whether a text is a single name.
 pub(super) fn is_name(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }

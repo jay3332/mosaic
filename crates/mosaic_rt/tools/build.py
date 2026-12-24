@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Builds the library that programs are linked with.
+
+    tools/build.py OUT --optimize size --features desktop,x11,wayland,accessibility [--target aarch64-unknown-linux-gnu]
+
+Levels: balanced (fast painting, layout and text, the rest small), speed, size, memory. They are those of `mosaic build --optimize`.
+
+For `size` the standard library of Rust is built too, so that nothing is left in it that only explains a panic: about 400 kB less for each program.
+A panic of the library, which is always a mistake in it, then ends the program without a word. This needs the component rust-src.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).absolute().parents[3]
+LEVELS = {"balanced": '"s"', "speed": "3", "size": '"z"', "memory": '"s"'}
+# What a program waits for while it draws.
+FAST = ["mosaic_layout", "mosaic_paint", "mosaic_text", "read-fonts"]
+
+
+def said(*command):
+    return subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--optimize", choices=LEVELS, default="balanced")
+    parser.add_argument("--features", required=True)
+    parser.add_argument("--target")
+    options = parser.parse_args()
+    version = dict(line.split(": ", 1) for line in said("rustc", "-vV").splitlines() if ": " in line)
+    target = options.target or version["host"]
+    env = dict(os.environ, CARGO_INCREMENTAL="0")
+    settings = {"lto": '"fat"', "codegen-units": "1", "panic": '"abort"', "opt-level": LEVELS[options.optimize]}
+    if options.optimize == "balanced":
+        settings |= {f"package.{name}.opt-level": "3" for name in FAST}
+    flags = []
+    if not any(part in target for part in ("windows", "apple", "wasm")):
+        # Tables for unwinding, 10 to 15 % of a program: nothing unwinds. Windows and Apple need them for other things.
+        flags.append("-Cforce-unwind-tables=no")
+    command = ["cargo", "rustc", "-p", "mosaic_rt", "--release", "--lib", "--crate-type", "staticlib", "--target", target]
+    command += ["--no-default-features", "--features", options.features]
+    for name, value in settings.items():
+        command += ["--config", f"profile.release.{name}={value}"]
+    if options.optimize == "size":
+        source = Path(said("rustc", "--print", "sysroot").strip(), "lib/rustlib/src/rust/library/Cargo.lock")
+        if not source.exists():
+            sys.exit("the sources of the standard library are missing: rustup component add rust-src")
+        env["RUSTC_BOOTSTRAP"] = "1"
+        flags += ["-Zunstable-options", "-Cpanic=immediate-abort"]
+        command.append("-Zbuild-std=std,panic_abort")
+    env["RUSTFLAGS"] = " ".join([env.get("RUSTFLAGS", ""), *flags]).strip()
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    folder = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target", target, "release")
+    built = next(path for path in (folder / "libmosaic_rt.a", folder / "mosaic_rt.lib") if path.exists())
+    options.out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(built, options.out)
+    print(f"{options.out}: {options.out.stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()

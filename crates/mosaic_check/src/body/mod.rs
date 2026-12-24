@@ -10,9 +10,11 @@
 mod assigned;
 mod async_;
 mod call;
+mod collections;
 mod control;
 mod convert;
 mod expr;
+mod flexible;
 mod func_value;
 mod infer;
 mod instance;
@@ -30,17 +32,17 @@ mod proof;
 mod range;
 mod simple;
 mod stmt;
+mod target;
 mod terms;
 mod text;
+mod type_args;
 mod type_call;
 mod view;
 
-use std::rc::Rc;
-
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
-    BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, PatternVar, StmtKind, Ty, TyId,
-    TypeTable,
+    BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
+    PatternVar, StmtKind, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -129,6 +131,8 @@ struct Frame {
     must_wait: bool,
     /// The place of the lambda, if this is one.
     lambda: Option<Span>,
+    /// What the event brings, if this is a handler.
+    handler: Option<Brings>,
     /// The type that is expected for the lambda isn't `async`.
     sync_wanted: bool,
     /// The lambda does something that no lambda can.
@@ -147,6 +151,15 @@ struct Frame {
     closures: Vec<FuncId>,
     /// What locals stand for in facts.
     terms: Map<LocalId, Term>,
+}
+
+/// What an event brings to its handler.
+struct Brings {
+    /// Names that the handler gives to the values, or could give to them.
+    names: Vec<Symbol>,
+    types: Vec<TyId>,
+    /// Where the names would be written, if the handler has none.
+    place: Option<Span>,
 }
 
 /// How a function value gets to its place.
@@ -218,6 +231,12 @@ pub(crate) struct Body<'c, 'a> {
     quiet: bool,
     /// Views around the code, in which variables of functions around them are cells.
     shown: Vec<view::Shown>,
+    /// The views stand in a `Text`, which shows only strings and `Span`s.
+    in_text: bool,
+    /// The code is the condition of a rule.
+    in_rule: bool,
+    /// Names in patterns after `is`, which can't give them to anything.
+    not_bound: Vec<Symbol>,
     /// Names of the next pattern become cells of this block.
     binding: Option<BlockId>,
     /// The function that is checked, or that a constant or default is for.
@@ -275,6 +294,9 @@ impl<'c, 'a> Body<'c, 'a> {
             role: None,
             quiet: false,
             shown: Vec::new(),
+            in_text: false,
+            in_rule: false,
+            not_bound: Vec::new(),
             binding: None,
             func: None,
             default_of: None,
@@ -307,6 +329,7 @@ impl<'c, 'a> Body<'c, 'a> {
             is_async,
             must_wait: is_async,
             lambda: None,
+            handler: None,
             sync_wanted: false,
             is_wrong: false,
             returns_none: false,

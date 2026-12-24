@@ -5,10 +5,9 @@
 
 use mosaic_abi::{Blend, NodeKind, Overflow};
 use mosaic_paint::{Affine, Border, Color, IRect, Layer, LineStyle, Painter, PlacedGlyph, RRect};
-use mosaic_text::FontDb;
+use mosaic_text::{FontDb, Paragraph};
 
 use crate::canvas::Replay;
-use crate::dump::{self, Letters};
 use crate::fill::{Filler, behind_border};
 use crate::geometry::{Geometry, When, blur_reach, grown};
 use crate::glyphs::{Drawn, Glyphs, paint_icon};
@@ -55,6 +54,22 @@ struct End {
     group: bool,
 }
 
+/// Paints something else in place of letters and icons. Only tools do that, and programs without them don't get their
+/// code.
+pub(crate) trait Instead {
+    /// A paragraph whose lines start at `at`, as far as it can be seen. Each span has its own ink.
+    fn words(
+        &self,
+        walk: &mut Walk<'_>,
+        paragraph: &Paragraph,
+        at: Place,
+        limits: IRect,
+        ink: &dyn Fn(usize) -> Ink,
+    );
+    /// An icon with a color.
+    fn icon(&self, walk: &mut Walk<'_>, square: IRect, color: u32);
+}
+
 /// Paints the nodes of a scene.
 pub(crate) struct Walk<'a> {
     pub painter: &'a mut dyn Painter,
@@ -66,7 +81,7 @@ pub(crate) struct Walk<'a> {
     pub clip: IRect,
     /// Something around the node is turned or scaled.
     pub turned: bool,
-    pub letters: Letters,
+    instead: Option<&'a dyn Instead>,
     work: Vec<Step>,
     sorted: Vec<u32>,
 }
@@ -77,10 +92,15 @@ impl Scene {
     ///
     /// Painting a part gives exactly the same pixels as painting everything, if it is a part that `frame` gave.
     pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
-        self.paint_with(painter, area, Letters::Real);
+        self.paint_with(painter, area, None);
     }
 
-    pub(crate) fn paint_with(&mut self, painter: &mut dyn Painter, area: IRect, letters: Letters) {
+    pub(crate) fn paint_with(
+        &mut self,
+        painter: &mut dyn Painter,
+        area: IRect,
+        instead: Option<&dyn Instead>,
+    ) {
         let layers: Vec<u32> = self.layers_in_order().collect();
         let clip = area
             .intersect(&painter.clip_bounds())
@@ -112,7 +132,7 @@ impl Scene {
             },
             clip,
             turned: false,
-            letters,
+            instead,
             work: Vec::new(),
             sorted: Vec::new(),
         };
@@ -387,8 +407,8 @@ impl Walk<'_> {
             at.edges(left, top, right, bottom)
         });
         let paragraph = block.paragraph.borrow();
-        if self.letters != Letters::Real {
-            return dump::stand_in(self, &paragraph, at, limits, ink);
+        if let Some(instead) = self.instead {
+            return instead.words(self, &paragraph, at, limits, &ink);
         }
         let mut text = TextPainter {
             painter: &mut *self.painter,
@@ -398,7 +418,7 @@ impl Walk<'_> {
             turned: self.turned,
             opacity: self.filler.opacity,
         };
-        text.paragraph(&paragraph, at, limits, |run| ink(run.span));
+        text.paragraph(&paragraph, at, limits, block.margin, |run| ink(run.span));
     }
 
     fn image(&mut self, node: &Node, image: ImageNode, shape: &RRect) {
@@ -433,9 +453,9 @@ impl Walk<'_> {
         let lines = icon.lines * scale;
         let x = inside.left + (inside.width() as i32 - side as i32) / 2;
         let y = inside.top + (inside.height() as i32 - side as i32) / 2;
-        if self.letters != Letters::Real {
-            let most = dump::most_of(IRect::new(x, y, side as i32, side as i32));
-            return dump::paint_area(self, most, node.inherited.color);
+        if let Some(instead) = self.instead {
+            let square = IRect::new(x, y, side as i32, side as i32);
+            return instead.icon(self, square, node.inherited.color);
         }
         if self.turned || side > 256 {
             self.painter.save();
@@ -477,7 +497,7 @@ impl Walk<'_> {
             let nodes = self.geometry.nodes;
             self.sorted
                 .extend(list.iter().filter(|&&ix| !nodes[ix].is_layer()));
-            self.sorted[from..].sort_by_key(|&ix| nodes[ix].look.z);
+            nodes.sort_by_z(&mut self.sorted[from..]);
             let to = self.sorted.len();
             if from < to {
                 self.work.push(Step::Sorted {

@@ -1,0 +1,736 @@
+//! The types of `mosaic.h`, as Rust sees them. `tests/layout.rs` compares sizes and places of fields with what a C compiler makes of the
+//! header.
+
+use std::ffi::{c_char, c_void};
+use std::mem::offset_of;
+use std::ptr;
+
+/// The number of the interface that this library speaks: `MOS_INTERFACE`.
+pub const INTERFACE: u32 = 2;
+
+/// How many owners a block has that is never counted or freed: `MOS_STATIC`.
+pub const STATIC: u32 = u32::MAX;
+
+/// `none` of an optional enum without payloads: `MOS_NO_CASE`.
+pub const NO_CASE: u8 = u8::MAX;
+
+/// `mos_text`: the bytes follow.
+#[repr(C)]
+pub struct Text {
+    /// How many owners.
+    pub owners: u32,
+    /// Length in bytes.
+    pub bytes: u32,
+    /// Length in characters.
+    pub chars: u32,
+}
+
+/// `mos_str`
+pub type TextRef = *mut Text;
+
+/// `mos_list`: the items follow.
+#[repr(C)]
+pub struct List<T> {
+    /// How many owners.
+    pub owners: u32,
+    /// How many items.
+    pub count: u32,
+    /// How many fit.
+    pub room: u32,
+    /// Always 0.
+    pub unused: u32,
+    /// The items start here.
+    pub at: [T; 0],
+}
+
+impl<T> List<T> {
+    /// The items of a list that a program lends.
+    ///
+    /// # Safety
+    /// `list` points to a list of the program whose items are of this type. It isn't changed as long as the result is used.
+    pub unsafe fn items<'a>(list: *const Self) -> &'a [T] {
+        // SAFETY: as many items as `count` says follow the header. The empty list is only a header, for items of every type, so it can be at a
+        // place where such items can't be.
+        unsafe {
+            let count = list.byte_add(offset_of!(Self, count)).cast::<u32>().read() as usize;
+            if count == 0 {
+                return &[];
+            }
+            std::slice::from_raw_parts((&raw const (*list).at).cast::<T>(), count)
+        }
+    }
+}
+
+/// `mos_map`: the entries follow.
+#[repr(C)]
+pub struct Map<E> {
+    /// How many owners.
+    pub owners: u32,
+    /// How many entries.
+    pub count: u32,
+    /// The same with gaps, where an entry was removed.
+    pub used: u32,
+    /// How many fit.
+    pub room: u32,
+    /// Size of the table less one, or 0 without a table.
+    pub mask: u32,
+    /// Always 0.
+    pub unused: u32,
+    /// The entries start here.
+    pub at: [E; 0],
+}
+
+/// `mos_dict_entry`
+#[repr(C)]
+pub struct DictEntry {
+    /// 0 is a gap.
+    pub hash: u32,
+    /// The key.
+    pub key: TextRef,
+    /// The value.
+    pub value: TextRef,
+}
+
+/// `mos_dict`, a `Map<string, string>`
+pub type Dict = *mut Map<DictEntry>;
+
+/// `mos_type`: how a list or map handles its items.
+#[repr(C)]
+pub struct Type {
+    /// Size of one.
+    pub size: u32,
+    /// Adds an owner to each of some neighbors.
+    pub keep: Option<unsafe extern "C" fn(items: *const c_void, count: u32)>,
+    /// Takes one away.
+    pub drop: Option<unsafe extern "C" fn(items: *mut c_void, count: u32)>,
+}
+
+/// `mos_opt_f64`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OptF64 {
+    /// Without meaning if there is none.
+    pub value: f64,
+    /// Whether there is one.
+    pub has: bool,
+}
+
+impl OptF64 {
+    /// As the scene takes it.
+    pub fn get(self) -> Option<f32> {
+        self.has.then_some(self.value as f32)
+    }
+}
+
+/// `mos_point`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Point {
+    /// To the right.
+    pub x: f64,
+    /// Down.
+    pub y: f64,
+}
+
+/// `mos_size`, and `mos_limits`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Size {
+    /// Width in px.
+    pub width: f64,
+    /// Height in px.
+    pub height: f64,
+}
+
+/// `mos_rect`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Rect {
+    /// Left side.
+    pub x: f64,
+    /// Upper side.
+    pub y: f64,
+    /// Width.
+    pub width: f64,
+    /// Height.
+    pub height: f64,
+}
+
+/// `mos_extent`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Extent {
+    /// `auto`, `hug`, a weight, a length or a part.
+    pub tag: u8,
+    /// How much.
+    pub value: f64,
+}
+
+/// `mos_font`
+#[repr(C)]
+pub struct Font {
+    /// Family name.
+    pub family: TextRef,
+    /// Size in px.
+    pub size: f64,
+    /// Height of a line.
+    pub line: f64,
+    /// 100 to 900.
+    pub weight: i32,
+    /// Extra space between characters.
+    pub tracking: f64,
+    /// Slanted.
+    pub italic: bool,
+    /// Digits of equal width.
+    pub tabular: bool,
+}
+
+/// `mos_stop_at`
+#[repr(C)]
+pub struct Stop {
+    /// `0xRRGGBBAA`
+    pub color: u32,
+    /// From 0 to 1.
+    pub at: f64,
+}
+
+/// `mos_paint`
+#[repr(C)]
+pub struct Paint {
+    /// Which part of `value` counts.
+    pub tag: u8,
+    /// The payload.
+    pub value: PaintValue,
+}
+
+/// The payload of a [`Paint`].
+#[repr(C)]
+pub union PaintValue {
+    /// Tag 0.
+    pub solid: u32,
+    /// Tag 1.
+    pub linear: Linear,
+    /// Tags 2 and 3.
+    pub round: Round,
+    /// Tag 4.
+    pub layers: *const List<Paint>,
+    /// Tag 5.
+    pub picture: *mut Image,
+}
+
+/// `.linear`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Linear {
+    /// In degrees.
+    pub angle: f64,
+    /// Colors on the way.
+    pub stops: *const List<Stop>,
+}
+
+/// `.radial` and `.conic`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Round {
+    /// Center.
+    pub x: f64,
+    /// Center.
+    pub y: f64,
+    /// Radius or angle.
+    pub reach: f64,
+    /// Colors on the way.
+    pub stops: *const List<Stop>,
+}
+
+/// `mos_shadow_layer`
+#[repr(C)]
+pub struct ShadowLayer {
+    /// To the right.
+    pub x: f64,
+    /// Down.
+    pub y: f64,
+    /// How soft.
+    pub blur: f64,
+    /// How much larger than the box.
+    pub spread: f64,
+    /// `0xRRGGBBAA`
+    pub color: u32,
+    /// Inside of the box.
+    pub inset: bool,
+}
+
+/// `mos_shadow`
+#[repr(C)]
+pub struct Shadow {
+    /// The first one is on top.
+    pub layers: *const List<ShadowLayer>,
+}
+
+/// `mos_motion`
+#[repr(C)]
+pub struct Motion {
+    /// `instant`, `curve`, `spring`, or [`NO_CASE`].
+    pub tag: u8,
+    /// `curve`: duration, x1, y1, x2, y2, delay. `spring`: stiffness, damping, mass, delay.
+    pub parts: [f64; 6],
+}
+
+/// `mos_transition`
+#[repr(C)]
+#[allow(missing_docs)] // As in `std/core/style.mos`.
+pub struct Transition {
+    pub opacity: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+    pub scale: f64,
+    pub rotate: f64,
+    pub collapse: bool,
+    pub motion: Motion,
+    pub delay: f64,
+    pub repeats: u8,
+    pub with_parent: bool,
+}
+
+/// `mos_tracks`
+#[repr(C)]
+pub struct Tracks {
+    /// Which part of `value` counts.
+    pub tag: u8,
+    /// The payload.
+    pub value: TracksValue,
+}
+
+/// The payload of [`Tracks`].
+#[repr(C)]
+pub union TracksValue {
+    /// Tag 0.
+    pub count: i32,
+    /// Tag 1.
+    pub fit: f64,
+    /// Tag 2.
+    pub list: *const List<Extent>,
+}
+
+/// `mos_icon`
+#[repr(C)]
+pub struct Icon {
+    /// For tools.
+    pub name: TextRef,
+    /// Side of its canvas.
+    pub size: f64,
+    /// SVG path data.
+    pub path: TextRef,
+    /// Thickness of lines; 0 fills the path.
+    pub stroke: f64,
+}
+
+/// `mos_image`: a picture, which the program only counts.
+#[repr(C)]
+pub struct Image {
+    /// How many owners.
+    pub owners: u32,
+    /// Which one it is.
+    pub number: u32,
+}
+
+/// `mos_modifiers`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[allow(missing_docs)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    pub meta: bool,
+}
+
+/// `mos_pointer`
+#[repr(C)]
+#[allow(missing_docs)] // As in `std/core/input.mos`.
+pub struct Pointer {
+    pub position: Point,
+    pub window_position: Point,
+    pub view_size: Size,
+    pub kind: u8,
+    pub button: u8,
+    pub pressure: f64,
+    pub modifiers: Modifiers,
+    pub id: i32,
+    pub clicks: i32,
+}
+
+/// `mos_drag`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Drag {
+    pub phase: u8,
+    pub start: Point,
+    pub position: Point,
+    pub offset: Point,
+    pub delta: Point,
+    pub velocity: Point,
+    pub size: Size,
+}
+
+/// `mos_wheel`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Wheel {
+    pub delta: Point,
+    pub modifiers: Modifiers,
+}
+
+/// `mos_key`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Key {
+    pub named: u8,
+    pub text: TextRef,
+    pub modifiers: Modifiers,
+    pub repeated: bool,
+    pub command: bool,
+}
+
+/// `mos_scroll_position`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct ScrollPosition {
+    pub offset: Point,
+    pub viewport: Size,
+    pub content: Size,
+}
+
+/// `mos_drop_item`: a text, or a file with name and data.
+#[repr(C)]
+pub struct DropItem {
+    /// 0 is text, 1 a file.
+    pub tag: u8,
+    /// The text, or the name of the file.
+    pub text: TextRef,
+    /// What is in the file.
+    pub data: *mut List<u8>,
+}
+
+/// `mos_prop`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Prop {
+    /// Which property.
+    pub prop: u8,
+    /// [`CONST`], …
+    pub from: u8,
+    /// Kind of an extent.
+    pub tag: u8,
+    /// Always 0.
+    pub unused: u8,
+    /// A `float`, an `int32_t` or a `uint32_t`.
+    pub bits: u32,
+}
+
+/// The value of a [`Prop`] is in it.
+pub const CONST: u8 = 0;
+/// It is one of [`App::constants`].
+pub const LARGE: u8 = 1;
+/// It is that of a token.
+pub const TOKEN: u8 = 2;
+/// It is in a slot of the node.
+pub const SLOT: u8 = 3;
+
+/// `mos_cond`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Cond {
+    /// Which kind.
+    pub what: u8,
+    /// Interaction, slot, or how many parts.
+    pub which: u8,
+    /// Least width.
+    pub from: f32,
+    /// First width that is too large.
+    pub below: f32,
+}
+
+/// `mos_rule`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Rule {
+    /// A condition with its parts.
+    pub cond: *const Cond,
+    /// What it sets.
+    pub props: *const Prop,
+    /// How many.
+    pub count: u16,
+}
+
+/// `mos_style`
+#[repr(C)]
+pub struct Style {
+    /// Properties in order.
+    pub props: *const Prop,
+    /// Later ones win.
+    pub rules: *const Rule,
+    /// How many properties.
+    pub prop_count: u16,
+    /// How many rules.
+    pub rule_count: u8,
+    /// How many slots.
+    pub slot_count: u8,
+    /// The number that this library gave it, or 0.
+    pub id: u32,
+}
+
+/// `mos_handler`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Handler {
+    /// Which event.
+    pub event: u32,
+    /// What to call with the `cx` of the node and the data of the event.
+    pub call: unsafe extern "C" fn(cx: *mut c_void, data: *const c_void) -> bool,
+}
+
+/// `items` of `mos_node_lazy`
+pub type ItemsFn = unsafe extern "C" fn(cx: *mut c_void, from: u32, to: u32);
+/// `paint` of `mos_node_draw`
+pub type DrawFn =
+    unsafe extern "C" fn(cx: *mut c_void, canvas: *mut crate::canvas::Canvas, size: Size);
+/// `arrange` of `mos_node_arrange`
+pub type ArrangeFn =
+    unsafe extern "C" fn(cx: *mut c_void, children: *mut List<u32>, limits: Size) -> Size;
+
+/// `mos_path_command`
+#[repr(C)]
+pub struct PathCommand {
+    /// Move, line, quad, cubic or close.
+    pub tag: u8,
+    /// As many as it needs.
+    pub points: [Point; 3],
+}
+
+/// `mos_stroke`
+#[repr(C)]
+pub struct Stroke {
+    /// Thickness.
+    pub width: f64,
+    /// `0xRRGGBBAA`
+    pub color: u32,
+    /// `butt`, `round` or `square`.
+    pub cap: u8,
+    /// Lengths of dashes and gaps.
+    pub dash: *const List<f64>,
+}
+
+/// `mos_op`: something that a task waits for.
+#[repr(C)]
+pub struct Op {
+    _private: [u8; 0],
+}
+
+/// `mos_request`
+#[repr(C)]
+pub struct Request {
+    /// The address.
+    pub url: TextRef,
+    /// GET, POST, PUT, PATCH, DELETE, HEAD.
+    pub method: u8,
+    /// Names and values.
+    pub headers: Dict,
+    /// What is sent.
+    pub body: TextRef,
+    /// In ms.
+    pub timeout: f64,
+}
+
+/// `mos_response`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Response {
+    /// 200 to 299.
+    pub status: i32,
+    /// Names in lower case, and values.
+    pub headers: Dict,
+    /// What came back.
+    pub body: TextRef,
+}
+
+/// `mos_http_error`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HttpError {
+    /// Offline, timeout, status, failed.
+    pub tag: u8,
+    /// The payload.
+    pub value: HttpErrorValue,
+}
+
+/// The payload of an [`HttpError`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union HttpErrorValue {
+    /// Tag 2.
+    pub status: Status,
+    /// Tag 3.
+    pub failed: TextRef,
+}
+
+/// `.status(code, body)`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Status {
+    /// The number.
+    pub code: i32,
+    /// What came with it.
+    pub body: TextRef,
+}
+
+/// `mos_http_result`
+#[repr(C)]
+pub struct HttpResult {
+    /// 0 is ok.
+    pub tag: u8,
+    /// The payload.
+    pub value: HttpValue,
+}
+
+/// The payload of an [`HttpResult`].
+#[repr(C)]
+pub union HttpValue {
+    /// Tag 0.
+    pub ok: Response,
+    /// Tag 1.
+    pub error: HttpError,
+}
+
+/// `mos_file_error`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FileError {
+    /// Not found, denied, failed.
+    pub tag: u8,
+    /// Why, for tag 2.
+    pub failed: TextRef,
+}
+
+/// `mos_file_text`, `mos_file_bytes`, `mos_file_names`: a result whose `ok` is one pointer.
+#[repr(C)]
+pub struct FileResult<T> {
+    /// 0 is ok.
+    pub tag: u8,
+    /// The payload.
+    pub value: FileValue<T>,
+}
+
+/// The payload of a [`FileResult`].
+#[repr(C)]
+pub union FileValue<T> {
+    /// Tag 0.
+    pub ok: *mut T,
+    /// Tag 1.
+    pub error: FileError,
+}
+
+/// `mos_file_done`
+#[repr(C)]
+pub struct FileDone {
+    /// 0 is ok.
+    pub tag: u8,
+    /// Why not.
+    pub error: FileError,
+}
+
+/// `mos_theme`
+#[repr(C)]
+pub struct Theme {
+    /// For tools.
+    pub name: *const c_char,
+    /// Whether it is meant for dark surroundings.
+    pub dark: bool,
+    /// [`App::token_count`] of them.
+    pub tokens: *const Prop,
+}
+
+/// `struct mos_frame`: a component that is shown.
+#[repr(C)]
+pub struct Frame {
+    _private: [u8; 0],
+}
+
+/// `mos_window`
+#[repr(C)]
+#[allow(missing_docs)] // As in the header.
+pub struct Window {
+    pub name: *const c_char,
+    pub open: Option<unsafe extern "C" fn(root: u32) -> *mut Frame>,
+    pub title: TextRef,
+    pub width: f64,
+    pub height: f64,
+    pub min_width: f64,
+    pub min_height: f64,
+    pub max_width: f64,
+    pub max_height: f64,
+}
+
+/// `mos_app`
+#[repr(C)]
+#[allow(missing_docs)] // As in the header.
+pub struct App {
+    pub interface: u32,
+    pub id: *const c_char,
+    pub name: *const c_char,
+    pub title: *const c_char,
+    pub version: *const c_char,
+    pub files: *const *const c_char,
+    pub constants: *const *const c_void,
+    pub themes: *const Theme,
+    pub windows: *const Window,
+    pub constant_count: u16,
+    pub theme_count: u16,
+    pub token_count: u16,
+    pub window_count: u16,
+    pub light_theme: u8,
+    pub dark_theme: u8,
+    pub terminal_theme: u8,
+    pub fidelity: u8,
+    pub optimize: u8,
+    pub renderer: u8,
+    pub enter_motion: u16,
+    pub exit_motion: u16,
+}
+
+/// `mos_surroundings`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[allow(missing_docs)] // As in the header.
+pub struct Surroundings {
+    pub window_width: f64,
+    pub window_height: f64,
+    pub dark: bool,
+    pub reduced_motion: bool,
+    pub right_to_left: bool,
+    pub theme: u8,
+}
+
+/// A slice for a pointer and a count, where null is fine without items.
+///
+/// # Safety
+/// `count` items are at `at` for as long as the program runs.
+pub unsafe fn slice<T>(at: *const T, count: usize) -> &'static [T] {
+    if count == 0 || at.is_null() {
+        return &[];
+    }
+    // SAFETY: the caller promises it.
+    unsafe { std::slice::from_raw_parts(at, count) }
+}
+
+/// A text of C that lives as long as the program. Null is the empty one.
+///
+/// # Safety
+/// `text` is null or ends with a 0, and never changes.
+pub unsafe fn c_text(text: *const c_char) -> &'static str {
+    if ptr::eq(text, ptr::null()) {
+        return "";
+    }
+    // SAFETY: the caller promises it.
+    let bytes = unsafe { std::ffi::CStr::from_ptr(text) }.to_bytes();
+    std::str::from_utf8(bytes).unwrap_or("")
+}

@@ -62,7 +62,9 @@ impl<'a> Docs<'a> {
         let (shown, mut others) = if is_clear {
             let is_new = |topic: &Topic| {
                 let page = library.page(*topic);
-                !named.iter().any(|known| std::ptr::eq(library.page(*known), page))
+                !named
+                    .iter()
+                    .any(|known| std::ptr::eq(library.page(*known), page))
             };
             let others = found.into_iter().filter(is_new).collect();
             (named, others)
@@ -199,7 +201,11 @@ impl<'a> Docs<'a> {
                     PartKind::Token => format!("in theme {}", page.name),
                     _ => format!("in {}", declaration.head),
                 };
-                out.push_str(&format!("{} {}\n", style.name(&part.text), style.dim(&owner)));
+                out.push_str(&format!(
+                    "{} {}\n",
+                    style.name(&part.text),
+                    style.dim(&owner)
+                ));
                 paragraphs(&part.docs, style, &mut out);
                 if part.kind == PartKind::Token {
                     self.versions(&part.name, style, &mut out);
@@ -223,7 +229,11 @@ impl<'a> Docs<'a> {
         if let Some(example) = self.library.example(topic)
             && !quoted.contains(&example)
         {
-            out.push_str(&format!("\n{}\n", style.dim(&format!("{}:{}", example.path, example.line))));
+            let place = match &example.place {
+                Some((path, line)) => format!("{path}:{line}"),
+                None => "for example".into(),
+            };
+            out.push_str(&format!("\n{}\n", style.dim(&place)));
             for line in example.text.lines() {
                 out.push_str(&format!("  {line}\n"));
             }
@@ -240,7 +250,10 @@ impl<'a> Docs<'a> {
         out.push('\n');
         paragraphs(&d.docs, style, out);
         if d.kind == Kind::Theme {
-            out.push_str(&format!("{} lists its tokens\n", style.name("mosaic docs tokens")));
+            out.push_str(&format!(
+                "{} lists its tokens\n",
+                style.name("mosaic docs tokens")
+            ));
             return;
         }
         let rows: Vec<_> = d
@@ -283,7 +296,10 @@ impl<'a> Docs<'a> {
                 let text = &self.library.sources().file(theme.file).text;
                 let value = &text[value.start as usize..value.end as usize];
                 let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
-                out.push_str(&format!("  {} {value}\n", style.dim(&format!("{}:", theme.name))));
+                out.push_str(&format!(
+                    "  {} {value}\n",
+                    style.dim(&format!("{}:", theme.name))
+                ));
             }
         }
     }
@@ -324,7 +340,12 @@ impl<'a> Docs<'a> {
         if is_whole && let Some(example) = library.example(topic) {
             add(
                 "example",
-                obj! { "file" => example.path, "line" => example.line, "text" => example.text },
+                match example.place {
+                    Some((path, line)) => {
+                        obj! { "file" => path, "line" => line, "text" => example.text }
+                    }
+                    None => obj! { "text" => example.text },
+                },
             );
         }
         Json::Obj(fields)
@@ -389,7 +410,10 @@ impl Answer for Docs<'_> {
             }
             out.push_str(&self.page_text(*topic, &mut quoted, style));
         }
-        let rows: Vec<_> = others.iter().map(|topic| self.line(*topic, style)).collect();
+        let rows: Vec<_> = others
+            .iter()
+            .map(|topic| self.line(*topic, style))
+            .collect();
         if !rows.is_empty() {
             if !shown.is_empty() {
                 out.push_str(&format!("\n{}\n", style.dim("see also")));

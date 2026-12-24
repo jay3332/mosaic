@@ -9,6 +9,8 @@
 //! 3. The same facts hold for the values at the end, which are unknown too, where the condition doesn't hold any more.
 //!
 //! Nothing here says that a loop ends. An answer holds for programs that get to the end.
+//!
+//! A loop that waits is different ([`super::tasks`]): when its function goes on, that is in some round, and the ones after it follow one by one.
 
 use std::collections::BTreeSet;
 
@@ -68,7 +70,7 @@ enum Rounds<'a> {
 
 impl Rounds<'_> {
     /// The same loop without the first rounds.
-    fn after(&self, rounds: i64) -> Self {
+    fn after(&self, rounds: &Term) -> Self {
         match self {
             Self::While(cond) => Self::While(cond),
             Self::Numbers(start, end, pattern) => {
@@ -142,6 +144,17 @@ impl Machine<'_> {
     }
 
     fn rounds(&mut self, rounds: &Rounds<'_>, body: &Expr, frame: &mut Frame) {
+        let may_wait = self.waits_inside(body)
+            || matches!(rounds, Rounds::While(cond) if self.waits_inside(cond));
+        if may_wait && self.effects.clone().is_past() {
+            if self.arrives_inside(rounds, body, frame) {
+                return;
+            }
+        } else if may_wait {
+            // It ends where it waits first.
+            self.one_by_one(rounds, body, frame);
+            return;
+        }
         if self.few(rounds, frame) {
             self.one_by_one(rounds, body, frame);
         } else {
@@ -178,8 +191,48 @@ impl Machine<'_> {
         constant || range.hi.is_some_and(|hi| hi <= most.into())
     }
 
+    /// Runs some round of a loop that lies in the past, to see whether the present begins there. If so, the rounds after it follow. Otherwise
+    /// nothing has changed.
+    fn arrives_inside(&mut self, rounds: &Rounds<'_>, body: &Expr, frame: &mut Frame) -> bool {
+        let entered = self.path.clone();
+        let first = self.state(frame);
+        let returned = frame.returned.len();
+        let issues = self.issues.len();
+        let arrivals = self.arrivals;
+        let changed = self.changed_by(rounds, body, frame);
+        self.forget(&changed, &[], frame);
+        self.effects.clone().time_passes(self);
+        let why = self.g.cx.note("the number of rounds of a loop");
+        let at = self.g.cx.loose_int(why, Range::from(0));
+        let more = self.start_round(rounds, &at, frame);
+        let mut exits: Vec<(Formula, State)> = Vec::new();
+        if self.arrivals != arrivals && !is_true(&more) {
+            exits.push((self.path.clone() & !&more, self.state(frame)));
+        }
+        self.path = self.path.clone() & more;
+        self.bind_round(rounds, &at, frame);
+        let around = self.round(body, frame);
+        if self.arrivals == arrivals {
+            self.issues.truncate(issues);
+            frame.returned.truncate(returned);
+            self.path = entered;
+            self.restore(frame, first);
+            return false;
+        }
+        exits.extend(around.broken);
+        if !is_false(&self.path) {
+            self.one_by_one(&rounds.after(&(at + 1)), body, frame);
+            if !is_false(&self.path) {
+                exits.push((self.path.clone(), self.state(frame)));
+            }
+        }
+        self.leave_loop(exits, frame);
+        true
+    }
+
     fn one_by_one(&mut self, rounds: &Rounds<'_>, body: &Expr, frame: &mut Frame) {
         let entered = self.path.clone();
+        let cuts = self.cuts.len();
         let returned = frame.returned.len();
         let mut exits: Vec<(Formula, State)> = Vec::new();
         let mut unsure = 0;
@@ -201,7 +254,7 @@ impl Machine<'_> {
             }
             if unsure > self.limits.rounds || !self.step() {
                 // Too many after all. The rest is any number of rounds.
-                self.any_round(&rounds.after(round), body, frame);
+                self.any_round(&rounds.after(&round.into()), body, frame);
                 if !is_false(&self.path) {
                     exits.push((self.path.clone(), self.state(frame)));
                 }
@@ -215,7 +268,8 @@ impl Machine<'_> {
             }
         }
         self.leave_loop(exits, frame);
-        if frame.returned.len() == returned && !is_false(&self.path) {
+        let has_left = frame.returned.len() > returned || self.was_cut(cuts);
+        if !has_left && !is_false(&self.path) {
             self.path = entered;
         }
     }
@@ -288,6 +342,8 @@ impl Machine<'_> {
         let entered = self.path.clone();
         let returned = frame.returned.len();
         let issues = self.issues.len();
+        let cuts = self.cuts.len();
+        let acts = self.acts;
         let changed = self.changed_by(rounds, body, frame);
         // Cells that function values change, which can't be seen in the code.
         let mut also: Vec<(Scope, CellId)> = Vec::new();
@@ -336,6 +392,7 @@ impl Machine<'_> {
             // Once more, where these are unknown at the start of a round too.
             also.extend(new);
             self.issues.truncate(issues);
+            self.cuts.truncate(cuts);
             frame.returned.truncate(returned);
             self.path = entered.clone();
             self.restore(frame, first.clone());
@@ -415,6 +472,7 @@ impl Machine<'_> {
             frame.returned[returned..]
                 .iter()
                 .map(|(when, ..)| when.clone())
+                .chain(self.cuts[cuts..].iter().map(|cut| cut.when.clone()))
                 .chain([broken.clone()]),
         );
         let ended = entered.clone() & !&left;
@@ -434,8 +492,15 @@ impl Machine<'_> {
             exits.push((self.path.clone(), end));
         }
         self.leave_loop(exits, frame);
-        if frame.returned.len() == returned && !is_false(&self.path) {
-            self.path = entered;
+        let has_left = frame.returned.len() > returned || self.was_cut(cuts);
+        if !has_left && !is_false(&self.path) {
+            self.path = entered.clone();
+        }
+        if self.follows && self.acts != acts {
+            // What the rounds did together isn't what one of them did.
+            let after = std::mem::replace(&mut self.path, entered);
+            self.outside_if(first_when, "a loop that calls services or starts tasks in rounds that aren't counted");
+            self.path = after;
         }
     }
 
@@ -593,7 +658,7 @@ impl Machine<'_> {
         }
     }
 
-    pub(super) fn forget_cell(&mut self, scope: &Scope, id: CellId) {
+    pub(crate) fn forget_cell(&mut self, scope: &Scope, id: CellId) {
         let ty = self.program.comps[scope.instance().comp].cells[id].ty;
         let value = self.any("a cell that a loop changes", ty);
         self.write_cell_quietly(scope, id, value);

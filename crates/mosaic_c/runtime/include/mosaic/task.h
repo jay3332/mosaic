@@ -124,6 +124,12 @@ MOS_INLINE mos_handle mos_handle_keep(mos_handle handle) {
 MOS_INLINE void mos_handle_drop(mos_handle handle) {
   if (mos_left(handle)) mos_handle_free(handle);
 }
+MOS_INLINE void mos_handle_set(mos_handle *slot, mos_handle value) {
+  mos_handle old = *slot;
+  *slot = value;
+  mos_handle_drop(old);
+}
+MOS_SOME(mos_handle)
 
 // Timers: `clock.sleep(ms)`. Always waits, even for no time at all.
 mos_task *mos_sleep(double ms);

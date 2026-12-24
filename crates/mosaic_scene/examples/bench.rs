@@ -276,6 +276,12 @@ impl Window {
     }
 }
 
+/// What is measured, for profilers that only look at a function: `valgrind --tool=callgrind --toggle-collect='*once*'`.
+#[inline(never)]
+fn once(run: &mut dyn FnMut(usize), n: usize) {
+    run(n);
+}
+
 /// Runs something many times and prints the middle time, the best, and allocations.
 fn measure(name: &str, times: usize, mut run: impl FnMut(usize)) {
     let mut words = std::env::args().skip(1);
@@ -287,7 +293,7 @@ fn measure(name: &str, times: usize, mut run: impl FnMut(usize)) {
     let mut all: Vec<f64> = (0..times)
         .map(|n| {
             let start = Instant::now();
-            run(n);
+            once(&mut run, n);
             start.elapsed().as_secs_f64() * 1000.0
         })
         .collect();

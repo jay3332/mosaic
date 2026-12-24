@@ -1,10 +1,11 @@
 //! Making a program small while something about it stays as it is.
 //!
-//! [`shrink`] works on the tree of a program, so that what it tries is nearly always a right program, and finds out anew what the
-//! smaller program does. [`text`] works on any text, by its tokens and brackets.
+//! [`shrink`] works on the tree of a program, so that what it tries is nearly always a right
+//! program, and finds out anew what the smaller program does. [`text`] works on any text, by its
+//! tokens and brackets.
 //!
-//! What is tried is given to the test in groups, because most of the time of a check goes into the standard library, and is
-//! spent once for a whole group.
+//! What is tried is given to the test in groups, because most of the time of a check goes into the
+//! standard library, and is spent once for a whole group.
 
 mod edits;
 pub mod text;
@@ -39,14 +40,19 @@ struct Shrinker<'a> {
     fails: &'a mut dyn FnMut(&[Case]) -> Vec<bool>,
 }
 
-/// Makes a program smaller for which `fails` holds, as long as it holds. `fails` gets up to [`TOGETHER`] programs and says it for
-/// each.
+/// Makes a program smaller for which `fails` holds, as long as it holds. `fails` gets up to
+/// [`TOGETHER`] programs and says it for each.
 ///
-/// What the program does is predicted anew for each try. The hook for panics should be silent: the prediction panics for some
-/// programs that aren't right, and these are left out.
+/// What the program does is predicted anew for each try. The hook for panics should be silent: the
+/// prediction panics for some programs that aren't right, and these are left out.
 pub fn shrink(case: Case, limits: Limits, fails: &mut dyn FnMut(&[Case]) -> Vec<bool>) -> Case {
     let length = case.source().len();
-    let mut shrinker = Shrinker { best: case, length, left: limits.tries, fails };
+    let mut shrinker = Shrinker {
+        best: case,
+        length,
+        left: limits.tries,
+        fails,
+    };
     loop {
         let before = shrinker.length;
         shrinker.round();
@@ -77,7 +83,10 @@ impl Shrinker<'_> {
             if unused.is_empty() || self.left == 0 {
                 return;
             }
-            if self.attempt(vec![vec![Edit::Items(unused.clone())]]).is_some() {
+            if self
+                .attempt(vec![vec![Edit::Items(unused.clone())]])
+                .is_some()
+            {
                 continue;
             }
             let mut any = false;
@@ -115,37 +124,53 @@ impl Shrinker<'_> {
             let mut tries = Vec::new();
             let count = edits::singles(&self.best, kind);
             while at < count && tries.len() < TOGETHER {
-                tries.extend(edits::choices(&self.best, kind, at).into_iter().map(|edit| vec![edit]));
+                tries.extend(
+                    edits::choices(&self.best, kind, at)
+                        .into_iter()
+                        .map(|edit| vec![edit]),
+                );
                 at += 1;
             }
             if tries.is_empty() {
                 return;
             }
-            // What was changed may now be changed further, but what comes after it has other numbers.
+            // What was changed may now be changed further, but what comes after it has other
+            // numbers.
             if let Some(first) = self.attempt(tries) {
                 at = at.min(first);
             }
         }
     }
 
-    /// Tries changes, and keeps all of them that are fine together, or else the first that is. Gives the place of the first.
+    /// Tries changes, and keeps all of them that are fine together, or else the first that is.
+    /// Gives the place of the first.
     fn attempt(&mut self, tries: Vec<Vec<Edit>>) -> Option<usize> {
         let mut good: Vec<(Vec<Edit>, Case)> = Vec::new();
         for group in tries.chunks(TOGETHER) {
-            let made: Vec<(Vec<Edit>, Case)> =
-                group.iter().filter_map(|edits| Some((edits.clone(), self.edited(edits)?))).collect();
+            let made: Vec<(Vec<Edit>, Case)> = group
+                .iter()
+                .filter_map(|edits| Some((edits.clone(), self.edited(edits)?)))
+                .collect();
             if made.is_empty() || self.left == 0 {
                 continue;
             }
             self.left = self.left.saturating_sub(made.len());
             let cases: Vec<Case> = made.iter().map(|(_, case)| case.clone()).collect();
             let holds = (self.fails)(&cases);
-            good.extend(made.into_iter().zip(holds).filter(|(_, holds)| *holds).map(|(made, _)| made));
+            good.extend(
+                made.into_iter()
+                    .zip(holds)
+                    .filter(|(_, holds)| *holds)
+                    .map(|(made, _)| made),
+            );
         }
         let first = good.iter().map(|(edits, _)| edits[0].place()).min()?;
         if good.len() > 1 {
             // Later places first, because a change moves what comes after it.
-            let mut all: Vec<Edit> = good.iter().flat_map(|(edits, _)| edits.iter().cloned()).collect();
+            let mut all: Vec<Edit> = good
+                .iter()
+                .flat_map(|(edits, _)| edits.iter().cloned())
+                .collect();
             all.sort_by_key(|edit| std::cmp::Reverse(edit.place()));
             all.dedup_by_key(|edit| edit.place());
             if let Some(case) = self.edited(&all) {
@@ -156,7 +181,9 @@ impl Shrinker<'_> {
                 }
             }
         }
-        let shortest = good.into_iter().min_by_key(|(_, case)| case.source().len())?;
+        let shortest = good
+            .into_iter()
+            .min_by_key(|(_, case)| case.source().len())?;
         self.keep(shortest.1);
         Some(first)
     }

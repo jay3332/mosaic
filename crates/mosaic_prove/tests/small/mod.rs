@@ -13,7 +13,7 @@ mod views;
 
 use std::collections::HashMap;
 
-use mosaic_base::{FileId, Idx, IndexVec, Span, Symbol};
+use mosaic_base::{FileId, Idx, IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellId, Code, CompId, Dim, Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, Local,
     LocalId, Program, Theme, Token, Ty, TyId, TypeTable as T, builder::Builder,
@@ -63,10 +63,19 @@ struct Env {
 /// Compiles a source. Panics if it has a mistake or uses something that isn't supported.
 pub fn compile(source: &str) -> Program {
     let mut small = Small::default();
-    small.module(STYLE, true);
-    small.module(PRELUDE, false);
-    small.module(source, false);
+    small.module(FileId(1), STYLE, true);
+    small.module(FileId(2), PRELUDE, false);
+    small.module(FileId(0), source, false);
     small.b.finish()
+}
+
+/// The files that the places in a program from [`compile`] are about.
+pub fn files(source: &str) -> SourceMap {
+    let mut files = SourceMap::new();
+    files.add("app.mos", source);
+    files.add("std/core/style.mos", STYLE);
+    files.add("std/ui/prelude.mos", PRELUDE);
+    files
 }
 
 /// A component by name.
@@ -87,8 +96,8 @@ pub fn func(program: &Program, name: &str) -> FuncId {
         .0
 }
 
-fn parse(source: &str) -> ast::Module {
-    let parsed = mosaic_syntax::parse(FileId(0), source);
+fn parse(file: FileId, source: &str) -> ast::Module {
+    let parsed = mosaic_syntax::parse(file, source);
     let errors: Vec<_> = parsed
         .diagnostics
         .iter()
@@ -100,11 +109,16 @@ fn parse(source: &str) -> ast::Module {
 
 impl Small {
     /// `only_types` for a module of the standard library whose functions aren't supported.
-    fn module(&mut self, source: &str, only_types: bool) {
-        let module = parse(source);
+    fn module(&mut self, file: FileId, source: &str, only_types: bool) {
+        let module = parse(file, source);
         self.declare_types(&module, only_types);
         if only_types {
             return;
+        }
+        for item in &module.items {
+            if let ItemKind::Alias(alias) = &item.kind {
+                self.narrowed(alias);
+            }
         }
         // Functions can call each other in any order.
         for item in &module.items {
@@ -274,6 +288,28 @@ impl Small {
             }
             ast::TypeKind::Error => return None,
         })
+    }
+
+    /// `type Weight = int where self >= 0`
+    fn narrowed(&mut self, alias: &ast::Alias) {
+        let name = alias.name.name;
+        let base = self.ty(alias.ty.as_ref().expect("a type"));
+        let condition = self.b.declare(name.as_str(), &[("self", base)], T::BOOL);
+        let mut env = Env::default();
+        env.local("self".into(), base, false);
+        let holds = alias.condition.as_ref().expect("a condition");
+        let holds = self.expr(holds, Some(T::BOOL), &mut env);
+        let func = &mut self.b.program.funcs[condition];
+        func.locals = env.locals;
+        func.body = FuncBody::Expr(holds);
+        let id = self.b.program.refined.push(mosaic_ir::Refined {
+            name,
+            base,
+            condition,
+            span: alias.name.span,
+        });
+        let ty = self.b.ty(Ty::Refined(id));
+        self.types.insert(name, ty);
     }
 
     /// The first theme declares the tokens. Every other one has the values of the one before unless it has its own.

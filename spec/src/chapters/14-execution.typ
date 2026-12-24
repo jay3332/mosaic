@@ -24,7 +24,7 @@ Between two pieces of code, everything about a running program is its #term[conf
   [$t$, the time], [The time of the turn (#sec("execution-turns"))],
 )
 
-*The tree.* At its top are the services that belong to the whole program, in the order in which they were made, and then the windows, in the order in which they were opened.
+*The tree.* At its top are the services that belong to the whole program, and then the windows, in the order in which they were opened. A service takes its place behind the other services when its creation (#sec("components-life")) is over. So the services that it uses come before it.
 Four kinds of things are in it:
 
 - An #t[instance] of a component or a service. It contains what its root block shows.
@@ -58,7 +58,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
     + If no task is ready, no watch or `async computed` is due and no view code is out of date, the turn is over.
 ]
 
-#stop-rule("turn.endless")[After 100 rounds a turn isn't over, or a frame needs more than 100 rounds of layout.]
+#stop-rule("turn.endless")[After 100 rounds a turn isn't over, or a frame needs more than 100 turns in its step 3.]
 
 #limit("Rounds in a turn", "100")[A turn that needs a round 101 stops the program. Each turn counts from zero.]
 
@@ -216,7 +216,7 @@ No task is ready while something is removed, because views are updated only when
 *What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
 A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
-*The end of the program.* When the last window is closed, or the platform asks the program to end, the windows are removed from the last to the first, and then the services, from the last made to the first. Each is a turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
+*The end of the program.* When the last window is closed, or the platform asks the program to end, the windows are removed from the last to the first, and then the services, from the last to the first in the tree, all in one turn. Each window is a turn. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
 
 == Updating views <execution-updates>
 
@@ -285,9 +285,9 @@ A #term[frame] is what brings the result of turns onto the screen. A frame is ne
 #algorithm("Frame", takes: [a time])[
   + Finish the operations `clock.frame()` that wait, in the order in which they were started. Each is a turn.
   + Move all animations to the time of the frame.
-  + Repeat this, at most 100 times:
+  + Repeat this:
     + Lay out the tree (#sec("layout")).
-    + Find the sizes that are new. An instance with a root view, or with a box in its place, has a new size if it uses `self.width` or `self.height`, and these are unknown or another size than this view has. A node has a new size if it listens to `resize` and has another size than it was told last. Skip those that this step has found before in this frame, not counting the time when it was their first size.
+    + Find the sizes that are new. An instance with a root view, or with a box in its place, has a new size if it uses `self.width`, and this is unknown or differs from the width of that view, or if the same holds for `self.height`. A node has a new size if it listens to `resize` and has another size than it was told last. Skip those that this step has found before in this frame, not counting the time when it was their first size.
       If there are any, do one turn whose cause is: set `self.width` and `self.height` of all of them, let the watches that waited remember their values, then send `resize` to the nodes, in tree order. Go on with the next repetition.
     + If instances haven't been mounted or nodes haven't been sent `appear`, do one turn whose cause is: go through them in tree order. For an instance, run its `mount`s, in the order of the declarations. Send `appear` to a node. Go on with the next repetition.
     + Otherwise leave the repetition.

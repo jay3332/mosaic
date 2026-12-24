@@ -1,0 +1,284 @@
+//! From the words of `mosaic_shell` to those of `mosaic_scene`, and back.
+
+use mosaic_scene::{Input, Key, Modifiers, NamedKey, Point, Size, Str, TextInputState};
+use mosaic_shell as shell;
+
+fn point(p: shell::Point) -> Point {
+    Point::new(p.x, p.y)
+}
+
+fn modifiers(m: shell::Modifiers) -> Modifiers {
+    Modifiers {
+        shift: m.shift,
+        control: m.control,
+        alt: m.alt,
+        meta: m.meta,
+    }
+}
+
+pub(super) fn resize(metrics: &shell::Metrics) -> Input {
+    let safe = metrics.safe_area;
+    Input::Resize {
+        size: Size::new(metrics.size.width, metrics.size.height),
+        scale: metrics.scale,
+        // The keyboard covers the lower edge with everything that is there.
+        insets: [safe.top, safe.right, safe.bottom.max(metrics.keyboard), safe.left],
+    }
+}
+
+/// None for buttons that programs don't hear of.
+pub(super) fn pointer(p: &shell::Pointer) -> Option<Input> {
+    use mosaic_scene::{Button, PointerAction, PointerKind};
+    let button = match p.button {
+        None | Some(shell::Button::Primary) => Button::Primary,
+        Some(shell::Button::Secondary) => Button::Secondary,
+        Some(shell::Button::Middle) => Button::Middle,
+        Some(shell::Button::Back | shell::Button::Forward) => return None,
+    };
+    Some(Input::Pointer {
+        time: p.time,
+        action: match p.phase {
+            shell::PointerPhase::Move => PointerAction::Move,
+            shell::PointerPhase::Down => PointerAction::Down,
+            shell::PointerPhase::Up => PointerAction::Up,
+            shell::PointerPhase::Leave => PointerAction::Leave,
+            shell::PointerPhase::Cancel => PointerAction::Cancel,
+        },
+        position: point(p.position),
+        kind: match p.kind {
+            shell::PointerKind::Mouse => PointerKind::Mouse,
+            shell::PointerKind::Touch => PointerKind::Touch,
+            shell::PointerKind::Pen => PointerKind::Pen,
+        },
+        id: p.id as i32,
+        button,
+        pressure: p.pressure,
+        modifiers: modifiers(p.modifiers),
+    })
+}
+
+/// px in a line that a wheel scrolls: three of them are the 100 px of browsers.
+const LINE: f32 = 100.0 / 3.0;
+
+pub(super) fn wheel(w: &shell::Wheel) -> Input {
+    let precise = w.unit == shell::WheelUnit::Pixels;
+    let by = if precise { 1.0 } else { LINE };
+    Input::Wheel {
+        time: w.time,
+        position: point(w.position),
+        delta: Point::new(w.delta.x * by, w.delta.y * by),
+        precise,
+        modifiers: modifiers(w.modifiers),
+    }
+}
+
+/// None for keys that are only held with others, and those that an input method uses.
+fn named(key: shell::NamedKey) -> Option<NamedKey> {
+    use shell::NamedKey as From;
+    Some(match key {
+        From::Character => NamedKey::Character,
+        From::Enter => NamedKey::Enter,
+        From::Tab => NamedKey::Tab,
+        From::Space => NamedKey::Space,
+        // The button of a phone closes what Escape closes.
+        From::Escape => NamedKey::Escape,
+        From::Back if cfg!(target_os = "android") => NamedKey::Escape,
+        From::Backspace => NamedKey::Backspace,
+        From::Delete => NamedKey::Delete,
+        From::Up => NamedKey::Up,
+        From::Down => NamedKey::Down,
+        From::Left => NamedKey::Left,
+        From::Right => NamedKey::Right,
+        From::Home => NamedKey::Home,
+        From::End => NamedKey::End,
+        From::PageUp => NamedKey::PageUp,
+        From::PageDown => NamedKey::PageDown,
+        From::Insert => NamedKey::Insert,
+        From::Menu => NamedKey::Menu,
+        From::F1 => NamedKey::F1,
+        From::F2 => NamedKey::F2,
+        From::F3 => NamedKey::F3,
+        From::F4 => NamedKey::F4,
+        From::F5 => NamedKey::F5,
+        From::F6 => NamedKey::F6,
+        From::F7 => NamedKey::F7,
+        From::F8 => NamedKey::F8,
+        From::F9 => NamedKey::F9,
+        From::F10 => NamedKey::F10,
+        From::F11 => NamedKey::F11,
+        From::F12 => NamedKey::F12,
+        From::Dead
+        | From::Process
+        | From::Shift
+        | From::Control
+        | From::Alt
+        | From::AltGraph
+        | From::Meta
+        | From::CapsLock
+        | From::NumLock
+        | From::ScrollLock => return None,
+        _ => NamedKey::Other,
+    })
+}
+
+/// What a press is for the scene, and what it types if nothing uses it.
+pub(super) fn key(k: &shell::Key) -> Option<(Input, Option<Input>)> {
+    if !k.pressed {
+        return None;
+    }
+    let named = named(k.named)?;
+    let typed = k.text.chars().next().filter(|c| !c.is_control());
+    let text = match named {
+        NamedKey::Character if k.shortcut || typed.is_none() => &k.character,
+        NamedKey::Character => &k.text,
+        NamedKey::Space => " ",
+        _ => "",
+    };
+    let key = Key {
+        named,
+        text: Str::new(text),
+        modifiers: modifiers(k.modifiers),
+        repeated: k.repeat,
+        command: k.shortcut,
+    };
+    let typed = typed.filter(|_| !k.shortcut);
+    Some((
+        Input::Key { time: k.time, key },
+        typed.map(|_| Input::Text(Str::new(&k.text))),
+    ))
+}
+
+/// How many characters are before a place in a text.
+fn characters(text: &str, bytes: usize) -> u32 {
+    let mut end = bytes.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].chars().count() as u32
+}
+
+/// Where a character starts.
+fn bytes(text: &str, characters: u32) -> usize {
+    let mut starts = text.char_indices().map(|(at, _)| at);
+    starts.nth(characters as usize).unwrap_or(text.len())
+}
+
+/// What an input method does, for the field whose text it was told.
+pub(super) fn ime(event: &shell::Ime, field: &str) -> Vec<Input> {
+    let range = |range: &std::ops::Range<usize>| {
+        Input::Select(characters(field, range.start), characters(field, range.end))
+    };
+    match event {
+        shell::Ime::Preedit { text, cursor } => {
+            let selection = cursor
+                .as_ref()
+                .map(|c| (characters(text, c.start), characters(text, c.end)));
+            let text = Str::new(text);
+            vec![Input::Compose { text, selection }]
+        }
+        shell::Ime::Commit { text, replace } => {
+            let mut inputs: Vec<Input> = replace.iter().map(range).collect();
+            inputs.push(Input::Text(Str::new(text)));
+            inputs
+        }
+        shell::Ime::Select(selected) => vec![range(selected)],
+    }
+}
+
+pub(super) fn text_input(state: &TextInputState) -> shell::TextInput {
+    use mosaic_abi::InputKind;
+    use shell::Purpose;
+    let (at, size) = state.caret;
+    let text = state.text.as_str();
+    shell::TextInput {
+        caret: shell::Rect::new(at.x, at.y, size.width, size.height),
+        purpose: match state.kind {
+            InputKind::Text => Purpose::Text,
+            InputKind::Email => Purpose::Email,
+            InputKind::Url => Purpose::Url,
+            InputKind::Phone => Purpose::Phone,
+            InputKind::Number => Purpose::Number,
+            InputKind::Decimal => Purpose::Decimal,
+            InputKind::Search => Purpose::Search,
+            InputKind::Password | InputKind::NewPassword => Purpose::Password,
+            InputKind::OneTimeCode => Purpose::OneTimeCode,
+            InputKind::Name => Purpose::Name,
+        },
+        multiline: state.multiline,
+        text: text.to_owned(),
+        selection: (bytes(text, state.selection.0), bytes(text, state.selection.1)),
+    }
+}
+
+pub(super) fn cursor(cursor: mosaic_abi::Cursor) -> shell::Cursor {
+    use mosaic_abi::Cursor;
+    match cursor {
+        Cursor::Auto | Cursor::Arrow => shell::Cursor::Arrow,
+        Cursor::Pointer => shell::Cursor::Pointer,
+        Cursor::Text => shell::Cursor::Text,
+        Cursor::Grab => shell::Cursor::Grab,
+        Cursor::Grabbing => shell::Cursor::Grabbing,
+        Cursor::Crosshair => shell::Cursor::Crosshair,
+        Cursor::Move => shell::Cursor::Move,
+        Cursor::ResizeHorizontal => shell::Cursor::ResizeHorizontal,
+        Cursor::ResizeVertical => shell::Cursor::ResizeVertical,
+        Cursor::NotAllowed => shell::Cursor::NotAllowed,
+        Cursor::Wait => shell::Cursor::Wait,
+        Cursor::Hidden => shell::Cursor::Hidden,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_that_type() {
+        let press = |named, character: &str, text: &str, shortcut| shell::Key {
+            pressed: true,
+            named,
+            character: character.into(),
+            text: text.into(),
+            shortcut,
+            ..shell::Key::default()
+        };
+        let both = |k: &shell::Key| {
+            let (input, typed) = key(k)?;
+            let Input::Key { key, .. } = input else {
+                panic!("a key")
+            };
+            let typed = typed.map(|input| match input {
+                Input::Text(text) => text.as_str().to_owned(),
+                _ => panic!("a text"),
+            });
+            Some((key.named, key.text.as_str().to_owned(), typed))
+        };
+        let character = shell::NamedKey::Character;
+        let a = both(&press(character, "a", "A", false)).unwrap();
+        assert_eq!(a, (NamedKey::Character, "A".into(), Some("A".into())));
+        // A shortcut types nothing, and is in lower case.
+        let copy = both(&press(character, "c", "", true)).unwrap();
+        assert_eq!(copy, (NamedKey::Character, "c".into(), None));
+        let space = both(&press(shell::NamedKey::Space, "", " ", false)).unwrap();
+        assert_eq!(space, (NamedKey::Space, " ".into(), Some(" ".into())));
+        // Enter is a line only for a field that wants lines: the scene knows.
+        let enter = both(&press(shell::NamedKey::Enter, "", "\r", false)).unwrap();
+        assert_eq!(enter, (NamedKey::Enter, String::new(), None));
+        assert!(both(&press(shell::NamedKey::Shift, "", "", false)).is_none());
+    }
+
+    #[test]
+    fn places_in_texts() {
+        let text = "aä𝄞b";
+        assert_eq!([0, 1, 3, 7, 8, 99].map(|b| characters(text, b)), [0, 1, 2, 3, 4, 4]);
+        // Inside of a character is before it.
+        assert_eq!(characters(text, 5), 2);
+        assert_eq!([0, 1, 2, 3, 4, 9].map(|c| bytes(text, c)), [0, 1, 3, 7, 8, 8]);
+        let commit = shell::Ime::Commit {
+            text: "x".into(),
+            replace: Some(1..7),
+        };
+        let inputs = ime(&commit, text);
+        assert!(matches!(inputs[..], [Input::Select(1, 3), Input::Text(_)]));
+    }
+}

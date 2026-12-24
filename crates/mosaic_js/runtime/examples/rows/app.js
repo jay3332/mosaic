@@ -4,7 +4,7 @@ const adjectives = ['pretty', 'large', 'big', 'small', 'tall', 'short', 'long', 
   colours = ['red', 'yellow', 'blue', 'green', 'pink', 'brown', 'purple', 'brown', 'white', 'black', 'orange'],
   nouns = ['table', 'chair', 'house', 'bbq', 'desk', 'car', 'pony', 'cookie', 'sandwich', 'burger', 'pizza', 'mouse', 'keyboard'];
 
-const App$row = template('<div class="m R f" role=row aria-selected=false><p class="m g"> </p><button class="m B h"> </button><button class="m B g h" aria-label=Remove><svg class="m i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>');
+const App$row = template('<div class="m R fx f" role=row aria-selected=false><p class="m w g"> </p><button class="m B box fl k"> </button><button class="m B box w g k" aria-label=Remove><svg class="m pic icon w h i" viewBox="0 0 24 24" aria-hidden=true><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>');
 
 const App = up => {
   const o = child(up);

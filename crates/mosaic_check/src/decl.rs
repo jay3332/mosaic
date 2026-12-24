@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol, define_index};
 use mosaic_ir::{
-    CompId, ContextId, Dim, EnumId, FuncId, GenericParam, GlobalId, IntTy, OpaqueId, RefinedId, ServiceId,
-    StructId, TraitId, Ty, TyId,
+    CompId, ContextId, Dim, EnumId, FuncId, GenericParam, GlobalId, IntTy, OpaqueId, RefinedId,
+    ServiceId, StructId, TraitId, Ty, TyId,
 };
 use mosaic_syntax::ast;
 
@@ -165,7 +165,12 @@ impl Other<'_> {
 
     /// Whether everything in it is checked, so that names which nothing uses are known.
     pub fn is_checked(&self) -> bool {
-        self.is_view() || matches!(self.item.kind, ast::ItemKind::Service(_))
+        self.is_view() || self.is_service()
+    }
+
+    /// Whether it is an implementation of a service.
+    pub fn is_service(&self) -> bool {
+        matches!(self.item.kind, ast::ItemKind::Service(_))
     }
 
     /// Whether a call of it gives a `View`.

@@ -263,6 +263,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
 #define MOS_SAME_F64(a, b) mos_same_f64(*(a), *(b)) // for MOS_MAP_SAME
 #define MOS_F64_HASH(p) mos_hash_f64(*(p))
 #define MOS_KEEP(p) mos_keep(*(p))
+#define MOS_KEEP_SOME(p) mos_keep_some(*(p)) // of `T?` that is a pointer
 #define MOS_STR_SAME(a, b) mos_str_eq(*(a), *(b))
 #define MOS_STR_HASH(p) mos_str_hash(*(p))
 #define MOS_STR_DROP(p) mos_str_drop(*(p))

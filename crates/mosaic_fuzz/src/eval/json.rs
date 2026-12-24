@@ -76,10 +76,16 @@ impl Writer<'_> {
 
     fn value(&mut self, value: &Value) {
         match value {
-            Value::Bool(_) | Value::Int(..) => self.out.push_str(&value.describe().expect("it has a text")),
+            Value::Bool(_) | Value::Int(..) => {
+                self.out.push_str(&value.describe().expect("it has a text"))
+            }
             Value::Float(_) | Value::Float32(_) | Value::Dim(..) => {
                 let x = value.as_float();
-                self.out.push_str(&if x.is_finite() { float_text(x) } else { "null".into() });
+                self.out.push_str(&if x.is_finite() {
+                    float_text(x)
+                } else {
+                    "null".into()
+                });
             }
             Value::Bytes(n) => self.out.push_str(&n.to_string()),
             Value::Char(c) => quoted(&c.to_string(), &mut self.out),
@@ -95,15 +101,26 @@ impl Writer<'_> {
                 self.object(entries);
             }
             Value::Struct(def, parts) => {
-                let Shape::Struct(fields) = &self.program.types[*def].shape else { panic!("not a struct") };
+                let Shape::Struct(fields) = &self.program.types[*def].shape else {
+                    panic!("not a struct")
+                };
                 let entries = (fields.iter().zip(parts.iter()))
                     .filter(|(_, value)| !matches!(value, Value::None))
-                    .map(|(field, value)| (self.program.name(field.name.expect("fields have names")).to_string(), value))
+                    .map(|(field, value)| {
+                        (
+                            self.program
+                                .name(field.name.expect("fields have names"))
+                                .to_string(),
+                            value,
+                        )
+                    })
                     .collect();
                 self.object(entries);
             }
             Value::Enum(def, case, parts) => {
-                let Shape::Enum(cases) = &self.program.types[*def].shape else { panic!("not an enum") };
+                let Shape::Enum(cases) = &self.program.types[*def].shape else {
+                    panic!("not an enum")
+                };
                 let (name, fields) = &cases[*case];
                 let name = self.program.name(*name).to_string();
                 if parts.is_empty() {
@@ -129,7 +146,9 @@ impl Writer<'_> {
     fn key_text(&self, key: &Value) -> String {
         match key {
             Value::Enum(def, case, _) => {
-                let Shape::Enum(cases) = &self.program.types[*def].shape else { panic!("not an enum") };
+                let Shape::Enum(cases) = &self.program.types[*def].shape else {
+                    panic!("not an enum")
+                };
                 self.program.name(cases[*case].0).to_string()
             }
             _ => key.describe().expect("a key has a text"),
@@ -141,13 +160,21 @@ fn part_names(program: &Program, fields: &[crate::ast::Field]) -> Vec<String> {
     fields
         .iter()
         .enumerate()
-        .map(|(i, field)| field.name.map_or_else(|| i.to_string(), |id| program.name(id).to_string()))
+        .map(|(i, field)| {
+            field
+                .name
+                .map_or_else(|| i.to_string(), |id| program.name(id).to_string())
+        })
         .collect()
 }
 
 /// `json.encode(value, pretty: pretty)`.
 pub fn encode(program: &Program, value: &Value, pretty: bool) -> String {
-    let mut writer = Writer { program, out: String::new(), depth: pretty.then_some(0) };
+    let mut writer = Writer {
+        program,
+        out: String::new(),
+        depth: pretty.then_some(0),
+    };
     writer.value(value);
     writer.out
 }
@@ -177,7 +204,11 @@ impl Reader<'_> {
     }
 
     fn space(&mut self) {
-        self.at += self.rest().len() - self.rest().trim_start_matches([' ', '\t', '\n', '\r']).len();
+        self.at += self.rest().len()
+            - self
+                .rest()
+                .trim_start_matches([' ', '\t', '\n', '\r'])
+                .len();
     }
 
     fn eat(&mut self, text: &str) -> bool {
@@ -232,7 +263,11 @@ impl Reader<'_> {
     }
 
     fn digits(&mut self) -> usize {
-        let count = self.rest().len() - self.rest().trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let count = self.rest().len()
+            - self
+                .rest()
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .len();
         self.at += count;
         count
     }
@@ -277,8 +312,12 @@ impl Reader<'_> {
                         'r' => 13,
                         't' => 9,
                         'u' => {
-                            let digits = self.rest().get(..4).filter(|d| d.bytes().all(|b| b.is_ascii_hexdigit()));
-                            let unit = u16::from_str_radix(digits.ok_or(NotJson)?, 16).map_err(|_| NotJson)?;
+                            let digits = self
+                                .rest()
+                                .get(..4)
+                                .filter(|d| d.bytes().all(|b| b.is_ascii_hexdigit()));
+                            let unit = u16::from_str_radix(digits.ok_or(NotJson)?, 16)
+                                .map_err(|_| NotJson)?;
                             self.at += 4;
                             unit
                         }
@@ -294,14 +333,26 @@ impl Reader<'_> {
 /// `json.decode<T>(text)`. The message of an error is left empty, because it isn't fixed.
 pub fn decode(eval: &mut Eval<'_>, text: &str, ty: &Type) -> Value {
     let mut reader = Reader { text, at: 0 };
-    let read = reader.value().and_then(|json| if reader.at == text.len() { Ok(json) } else { Err(NotJson) });
+    let read = reader.value().and_then(|json| {
+        if reader.at == text.len() {
+            Ok(json)
+        } else {
+            Err(NotJson)
+        }
+    });
     let mut path = Vec::new();
-    // A text that isn't JSON has its problem somewhere on the way, which only matters with types that the generator avoids.
-    let value = read.ok().and_then(|json| from_json(eval, &json, ty, &mut path).ok());
+    // A text that isn't JSON has its problem somewhere on the way, which only matters with types
+    // that the generator avoids.
+    let value = read
+        .ok()
+        .and_then(|json| from_json(eval, &json, ty, &mut path).ok());
     match value {
         Some(value) => Value::Enum(RESULT, OK, Rc::new(vec![value])),
         None => {
-            let error = Value::Struct(JSON_ERROR, Rc::new(vec![Value::text(""), Value::text(&path.join("."))]));
+            let error = Value::Struct(
+                JSON_ERROR,
+                Rc::new(vec![Value::text(""), Value::text(&path.join("."))]),
+            );
             Value::Enum(RESULT, ERROR, Rc::new(vec![error]))
         }
     }
@@ -310,14 +361,20 @@ pub fn decode(eval: &mut Eval<'_>, text: &str, ty: &Type) -> Value {
 /// Something doesn't fit. The path leads there.
 struct Unfit;
 
-fn from_json(eval: &mut Eval<'_>, json: &Json, ty: &Type, path: &mut Vec<String>) -> Result<Value, Unfit> {
+fn from_json(
+    eval: &mut Eval<'_>,
+    json: &Json,
+    ty: &Type,
+    path: &mut Vec<String>,
+) -> Result<Value, Unfit> {
     let program = eval.program;
-    let mut inner = |eval: &mut Eval<'_>, step: String, json: &Json, ty: &Type| -> Result<Value, Unfit> {
-        path.push(step);
-        let value = from_json(eval, json, ty, path)?;
-        path.pop();
-        Ok(value)
-    };
+    let mut inner =
+        |eval: &mut Eval<'_>, step: String, json: &Json, ty: &Type| -> Result<Value, Unfit> {
+            path.push(step);
+            let value = from_json(eval, json, ty, path)?;
+            path.pop();
+            Ok(value)
+        };
     let number = || match json {
         Json::Number(text) => text.parse::<f64>().map_err(|_| Unfit),
         Json::Null => Ok(f64::NAN),
@@ -372,10 +429,19 @@ fn from_json(eval: &mut Eval<'_>, json: &Json, ty: &Type, path: &mut Vec<String>
             for (k, v) in entries {
                 let key = match &**key {
                     Type::Str => Value::text(k),
-                    Type::Int(kind) => k.parse().ok().and_then(|n| ops::int(*kind, n).ok()).ok_or(Unfit)?,
+                    Type::Int(kind) => k
+                        .parse()
+                        .ok()
+                        .and_then(|n| ops::int(*kind, n).ok())
+                        .ok_or(Unfit)?,
                     Type::Named(def, _) => {
-                        let Shape::Enum(cases) = &program.types[*def].shape else { return Err(Unfit) };
-                        let case = cases.iter().position(|(name, _)| program.name(*name) == k).ok_or(Unfit)?;
+                        let Shape::Enum(cases) = &program.types[*def].shape else {
+                            return Err(Unfit);
+                        };
+                        let case = cases
+                            .iter()
+                            .position(|(name, _)| program.name(*name) == k)
+                            .ok_or(Unfit)?;
                         Value::Enum(*def, case, Rc::new(Vec::new()))
                     }
                     _ => return Err(Unfit),
@@ -387,7 +453,12 @@ fn from_json(eval: &mut Eval<'_>, json: &Json, ty: &Type, path: &mut Vec<String>
         }
         (Type::Named(def, args), _) => {
             let of = &program.types[*def];
-            let given: Vec<_> = of.params.iter().copied().zip(args.iter().cloned()).collect();
+            let given: Vec<_> = of
+                .params
+                .iter()
+                .copied()
+                .zip(args.iter().cloned())
+                .collect();
             match (&of.shape, json) {
                 (Shape::Refined(base, ..), _) => {
                     let value = from_json(eval, json, base, path)?;
@@ -400,14 +471,23 @@ fn from_json(eval: &mut Eval<'_>, json: &Json, ty: &Type, path: &mut Vec<String>
                     let mut all = Vec::new();
                     for field in fields {
                         let name = program.name(field.name.expect("fields have names"));
-                        all.push(match (entries.iter().rev().find(|(k, _)| k == name), &field.default) {
-                            (Some((_, json)), _) => inner(eval, name.to_string(), json, &field.ty.with(&given))?,
-                            (None, Some(default)) => {
-                                eval.eval(&mut super::Frame::default(), default).map_err(|_| Unfit)?
-                            }
-                            (None, None) if matches!(field.ty, Type::Optional(_)) => Value::None,
-                            _ => return Err(Unfit),
-                        });
+                        all.push(
+                            match (
+                                entries.iter().rev().find(|(k, _)| k == name),
+                                &field.default,
+                            ) {
+                                (Some((_, json)), _) => {
+                                    inner(eval, name.to_string(), json, &field.ty.with(&given))?
+                                }
+                                (None, Some(default)) => eval
+                                    .eval(&mut super::Frame::default(), default)
+                                    .map_err(|_| Unfit)?,
+                                (None, None) if matches!(field.ty, Type::Optional(_)) => {
+                                    Value::None
+                                }
+                                _ => return Err(Unfit),
+                            },
+                        );
                     }
                     Value::Struct(*def, Rc::new(all))
                 }
@@ -432,7 +512,8 @@ fn from_json(eval: &mut Eval<'_>, json: &Json, ty: &Type, path: &mut Vec<String>
                         (_, Json::Object(parts)) => {
                             let mut all = Vec::new();
                             for (field, name) in fields.iter().zip(part_names(program, fields)) {
-                                let (_, json) = parts.iter().rev().find(|(k, _)| *k == name).ok_or(Unfit)?;
+                                let (_, json) =
+                                    parts.iter().rev().find(|(k, _)| *k == name).ok_or(Unfit)?;
                                 all.push(inner(eval, name, json, &field.ty.with(&given))?);
                             }
                             all
@@ -447,7 +528,11 @@ fn from_json(eval: &mut Eval<'_>, json: &Json, ty: &Type, path: &mut Vec<String>
         (Type::Color, Json::Text(text)) => {
             let digits = text.strip_prefix('#').ok_or(Unfit)?;
             let color = u32::from_str_radix(digits, 16).map_err(|_| Unfit)?;
-            Value::Color(if digits.len() == 6 { color << 8 | 0xff } else { color })
+            Value::Color(if digits.len() == 6 {
+                color << 8 | 0xff
+            } else {
+                color
+            })
         }
         _ => return Err(Unfit),
     })
@@ -478,7 +563,10 @@ fn whole(text: &str) -> Option<i128> {
     if cut <= 0 || !is_whole {
         return None;
     }
-    digits[..cut as usize].parse::<i128>().ok().map(|n| sign * n)
+    digits[..cut as usize]
+        .parse::<i128>()
+        .ok()
+        .map(|n| sign * n)
 }
 
 #[cfg(test)]
@@ -498,9 +586,16 @@ mod tests {
     #[test]
     fn values_are_written_by_the_table() {
         let program = Program::empty();
-        let list = Value::list(vec![Value::Dim(Dim::Ratio, 0.5), Value::None, Value::text("a\"\u{1}")]);
+        let list = Value::list(vec![
+            Value::Dim(Dim::Ratio, 0.5),
+            Value::None,
+            Value::text("a\"\u{1}"),
+        ]);
         assert_eq!(encode(&program, &list, false), r#"[0.5,null,"a\"\u0001"]"#);
-        assert_eq!(encode(&program, &list, true), "[\n  0.5,\n  null,\n  \"a\\\"\\u0001\"\n]");
+        assert_eq!(
+            encode(&program, &list, true),
+            "[\n  0.5,\n  null,\n  \"a\\\"\\u0001\"\n]"
+        );
         assert_eq!(encode(&program, &Value::list(Vec::new()), true), "[]");
     }
 }

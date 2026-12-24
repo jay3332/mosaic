@@ -464,6 +464,44 @@ fn static_styles_are_constants() {
 }
 
 #[test]
+fn a_theme_that_is_also_the_dark_one_keeps_its_dark_form() {
+    let mut b = mono(sample().program).unwrap();
+    let dark = make(ExprKind::Token(TokenId(b.tokens.len() as u32)), T::BOOL);
+    let accent = if_else(dark, color(0xffff_ffff), color(0x0000_00ff));
+    let values = [
+        ("look.dark", T::BOOL, boolean(false)),
+        ("look.accent", T::COLOR, accent),
+    ];
+    for (name, ty, value) in values {
+        b.tokens.push(Token {
+            name: name.into(),
+            ty,
+            derived: None,
+        });
+        for theme in b.themes.iter_mut() {
+            theme.values.push(value.clone());
+            theme.spans.push(Span::default());
+        }
+    }
+    let app = b.app.as_mut().expect("an app");
+    app.dark_theme = app.theme;
+    let count = b.themes.len();
+    let accent = TokenId(b.tokens.len() as u32 - 1);
+    for options in [OptOptions::default(), release()] {
+        let after = run(b.clone(), &options);
+        let app = after.app.as_ref().expect("an app");
+        assert_eq!(after.themes.len(), count + 1);
+        let is = |theme: ThemeId, rgba| {
+            let value = &after.themes[theme].values[accent];
+            matches!(value.kind, ExprKind::Const(Const::Color(v)) if v == rgba)
+        };
+        assert!(is(app.theme, 0x0000_00ff) && is(app.dark_theme, 0xffff_ffff));
+        // A second run changes nothing.
+        assert_eq!(run(after.clone(), &options).themes.len(), count + 1);
+    }
+}
+
+#[test]
 fn explorations_can_change_tokens() {
     let mut b = Builder::new();
     let (_, space, _) = themed(&mut b);

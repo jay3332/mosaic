@@ -1,0 +1,394 @@
+Events, handlers and `bind`.
+
+## handlers of every form
+component Field {
+  event change(value: string, at: int)
+  event leave?()
+  Row(on click { change("a", 1); leave() }) { "x" }
+}
+component Page {
+  state text = ""
+  state count = 0
+  func store(value: string, at: int) { text = value; count = at }
+  func store_text(value: string) { text = value }
+  func reset() { text = ""; count = 0 }
+  async func later(value: string) { text = value }
+  Column {
+    "$text $count"
+    Field(on change(v, i) => store(v, i))
+    Field(on change(v) => text = v)
+    Field(on change(_, i) => count = i)
+    Field(on change => reset(), on leave => reset())
+    Field(on change(v) { text = v; count += 1 })
+    Field(on change(v) => later(v))
+    Field(on change(v) { if v == "" { return }; await later(v); count += 1 })
+    Field(on change => { })
+  }
+}
+>> warning name.unused 10:8 `store_text`: nothing in `Page` uses the function `store_text`
+>>   fix (likely): remove it: 10:3 `func store_text(value: string) { text = value }…` -> ``
+
+## events that nothing handles
+component Field { event change(value: string); event leave?(); Text("x", on click { change("a"); leave() }) }
+component Page {
+  Column {
+    Field()
+    Field
+    Field(opacity: 50%)
+    Button { "Save" }
+    Button(icon: .plus) { "Save" }
+  }
+}
+>> event.unhandled 4:5 `Field`: nothing here handles the event `change` of `Field`
+>>   1:25 `change`: declared here
+>>   fix (likely): handle it: 4:11 `` -> `on change(_) { }`
+>> name.not_a_value 5:5 `Field`: `Field` is a component, not a value
+>>   note: `Field(…)` makes one
+>> event.unhandled 6:5 `Field`: nothing here handles the event `change` of `Field`
+>>   1:25 `change`: declared here
+>>   fix (likely): handle it: 6:23 `` -> `, on change(_) { }`
+>> event.unhandled 7:5 `Button`: nothing here handles the event `click` of `Button`
+>>   buttons.mos `click`: declared here
+>>   fix (likely): handle it: 7:11 `` -> `(on click { })`
+>> event.unhandled 8:5 `Button`: nothing here handles the event `click` of `Button`
+>>   buttons.mos `click`: declared here
+>>   fix (likely): handle it: 8:23 `` -> `, on click { }`
+
+## unknown events
+component Page {
+  func save() { }
+  Column {
+    Button(on clik => save()) { "a" }
+    Button(on press => save()) { "b" }
+    Button(on click => save(), on onHover => save()) { "c" }
+    Button(on click => save(), on mouseenter => save()) { "d" }
+    Button(on click => save(), on whatever => save()) { "e" }
+    Text("x", on scroll => save())
+  }
+}
+>> event.unknown 4:15 `clik`: neither `Button` nor views in general have an event `clik`
+>>   fix (likely): use `click`: 4:15 `clik` -> `click`
+>> event.unknown 5:15 `press`: neither `Button` nor views in general have an event `press`
+>>   fix (certain): use `click`: 5:15 `press` -> `click`
+>> event.unknown 6:35 `onHover`: neither `Button` nor views in general have an event `onHover`
+>>   fix (likely): use `hover`: 6:35 `onHover` -> `hover`
+>> event.unknown 7:35 `mouseenter`: neither `Button` nor views in general have an event `mouseenter`
+>>   note: here it is written as `hover(inside)`
+>>   note: `on hover(inside) => …` runs when the pointer comes, with `true`, and when it leaves, with `false`.
+>> event.unknown 8:35 `whatever`: neither `Button` nor views in general have an event `whatever`
+>>   note: it has `click`, and those of every view, such as `click` and `key`
+>> event.unknown 9:18 `scroll`: neither `Text` nor views in general have an event `scroll`
+>>   note: every view has `click`, `hover`, `key` and the other events of the pointer and the keyboard
+
+## two handlers for one event
+component Page {
+  func save() { }
+  Button(on click => save(), on click { save() }) { "a" }
+}
+>> event.duplicate 3:33 `click`: `click` has a handler already
+>>   3:13 `click`: the first one is here
+>>   note: one handler can do both, one after the other
+
+## parameters of handlers
+component Page {
+  state name = ""
+  Column {
+    name
+    TextField(label: "a", value: name, on change(old, new) => name = new)
+    TextField(label: "b", value: name, on change(old, new) => name = "$old $new")
+    TextField(label: "c", value: name, on change(old, new) => name = "")
+    Button(on click(e) => name = "x") { "d" }
+    Button(on click(e, f) => print("$e")) { "d" }
+    TextField(label: "e", value: name, on change(value) => name = "")
+  }
+}
+>> event.parameters 5:55 `new`: `change` only brings `value`
+>>   fix (likely): leave out the rest: 5:50 `old, new` -> `new`
+>> event.parameters 6:55 `new`: `change` only brings `value`
+>> event.parameters 7:55 `new`: `change` only brings `value`
+>>   fix (likely): leave out the rest: 7:50 `old, new` -> `old`
+>> event.parameters 8:21 `e`: `click` brings nothing
+>>   fix (likely): leave out the rest: 8:20 `(e)` -> ``
+>> event.parameters 9:21 `e, f`: `click` brings nothing
+>> warning name.unused 10:50 `value`: nothing uses the parameter `value`
+>>   fix (certain): use `_` where a value isn't needed: 10:50 `value` -> `_`
+
+## values of handlers
+component Page {
+  state count = 0
+  func double() -> int { count *= 2; return count }
+  Column {
+    "$count"
+    Button(on click => double()) { "a" }
+    Button(on click => count + 1) { "b" }
+    Button(on click { return 3 }) { "c" }
+    Button(on click { return }) { "d" }
+    Button(on click => return) { "e" }
+  }
+}
+>> warning statement.unused 7:24 `count + 1`: nothing uses this value, and making it does nothing else
+>> statement.return 8:30 `3`: this is an `int`, and a handler has no result
+
+## keys
+component Page {
+  state count = 0
+  func handle(k: Key) -> bool { count += 1; return k.is(.up) }
+  async func save() { count = 0 }
+  Column {
+    "$count"
+    Box(on key(k) => handle(k))
+    Box(on key(k) => k.is(.enter))
+    Box(on key(k) { if k.is(.escape) { count = 0; return true } })
+    Box(on key => count += 1)
+    Box(on key(k) { count += 1; return k.is(.up) && count > 1 })
+    Box(on key(k) => save())
+    Box(on key { await save() })
+  }
+}
+>> warning name.unused 12:16 `k`: nothing uses the parameter `k`
+>>   fix (certain): use `_` where a value isn't needed: 12:16 `k` -> `_`
+
+## a handler for keys that waits can't answer
+component Page {
+  state count = 0
+  async func save() { count += 1 }
+  Column(on key(k) { await save(); return true }) { "$count" }
+}
+>> warning name.unused 4:17 `k`: nothing uses the parameter `k`
+>>   fix (certain): use `_` where a value isn't needed: 4:17 `k` -> `_`
+>> async.no_wait 4:22 `await`: `await` can only stand in code that can wait, such as an `async` function
+
+## the arguments of an event
+component Field {
+  event change(value: string, at: int = 3)
+  state n = 0
+  Row(on click { change("a"); change(1, 2); change("a", at: 1); change(value: "a", 1); n = change("b") }) { "$n" }
+}
+>> component.default 2:41 `3`: a parameter of an event has no default
+>>   note: whoever calls `change` says what happened
+>>   fix (likely): leave it out: 2:38 ` = 3` -> ``
+>> call.arguments 4:28 `)`: `change` also needs `at: int`
+>>   2:31 `at`: declared here
+>> type.mismatch 4:38 `1`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 4:38 `1` -> `"1"`
+>> call.order 4:84 `1`: an argument without a name can't follow one with a name
+>>   fix (likely): name it `at`: 4:84 `` -> `at: `
+>> type.void 4:92 `change("b")`: `change` doesn't give a value
+>> call.arguments 4:102 `)`: `change` also needs `at: int`
+>>   2:31 `at`: declared here
+
+## events in views
+component Field {
+  event change(value: string)
+  computed x = change("a")
+  property children: View
+  Row(on click => change("b")) { change("c"); children }
+}
+>> type.void 3:16 `change("a")`: `change` doesn't give a value
+>> view.type 5:34 `change("c")`: this shows nothing, and views do nothing else
+>>   note: what a component does belongs into a handler, a function, `watch` or `mount`
+
+## mutable event parameters
+component Page {
+  state all: List<string> = []
+  Column {
+    for x in all { x }
+    TextField(label: "a", value: "", on change(v) { v = "x"; all.push(v) })
+  }
+}
+>> assign.target 5:53 `v`: `v` is a parameter, so it can't be assigned to
+>>   note: a `var` can start with its value: `var new = v`
+
+## bind to a state and parts of it
+struct Person { name: string, tags: List<string>, age: int = 3 }
+component Page {
+  state name = ""
+  state on = false
+  state person = Person(name: "Ana", tags: ["a"])
+  state all = [Person(name: "Ben", tags: [])]
+  Column {
+    TextField(label: "a", value: bind name)
+    TextField(label: "b", value: bind person.name)
+    TextField(label: "c", value: bind person.tags[0])
+    Switch(label: "d", value: bind on)
+    for (i, p) in all.enumerated() key p.age { TextField(label: "e", value: bind all[i].name) }
+    TextField(label: "f", value: bind name, on change(v) => print("$v $name"))
+    TextField(label: "g", value: bind self.name)
+  }
+}
+
+## bind to a property that can be bound
+component NameField {
+  property value: string
+  property open: bool = false
+  event change(value: string)
+  event open_change?(open: bool)
+  Column {
+    TextField(label: "Name", value: bind value)
+    Switch(label: "Open", value: bind open)
+  }
+}
+component Page {
+  state name = ""
+  state is_open = false
+  NameField(value: bind name, open: bind is_open)
+}
+
+## what can't be bound
+const limit = "3"
+struct Person { name: string }
+service store { state name = "" }
+component Page {
+  consume store
+  property title: string
+  property person: Person
+  event person_change(person: Person)
+  state name = ""
+  state count = 0
+  state maybe: string? = none
+  computed long = name + "!"
+  Column {
+    "$count"
+    TextField(label: "a", value: bind title)
+    TextField(label: "b", value: bind person.name)
+    TextField(label: "c", value: bind long)
+    TextField(label: "d", value: bind limit)
+    TextField(label: "e", value: bind "x")
+    TextField(label: "f", value: bind name + "x")
+    TextField(label: "g", value: bind store.name)
+    TextField(label: "h", value: bind count)
+    TextField(label: "i", value: bind maybe)
+    TextField(label: "j", value: bind nme)
+    TextField(label: bind name, value: name, on change(v) => name = v)
+    Text("k", opacity: bind count)
+    for n in [name] { TextField(label: "l", value: bind n) }
+    print(bind name)
+  }
+}
+>> bind.target 15:39 `title`: `title` belongs to the parent, and nothing here tells it about a change
+>>   note: declare an event for it: `event change(title: string)`
+>> bind.target 16:39 `person.name`: this is a part of the property `person`, which only the parent changes
+>>   note: the whole property can be bound, if there is an event for it
+>> bind.target 17:39 `long`: `long` is a computed value, which can't be changed
+>>   note: `bind` takes a `state` of this component, a part of one, or a property that can be bound itself
+>> bind.target 18:39 `limit`: this isn't a place that can take a new value
+>>   note: `bind` takes a `state` of this component, a part of one, or a property that can be bound itself
+>> bind.target 19:39 `"x"`: this isn't a place that can take a new value
+>>   note: `bind` takes a `state` of this component, a part of one, or a property that can be bound itself
+>> bind.target 20:39 `name + "x"`: this isn't a place that can take a new value
+>>   note: `bind` takes a `state` of this component, a part of one, or a property that can be bound itself
+>> bind.target 21:39 `store.name`: only the service `store` changes its values
+>>   note: pass the value, and call a function of the service in a handler
+>> bind.type 22:39 `count`: this is an `int`, and `value` is a `string`
+>>   note: a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it
+>> bind.type 23:39 `maybe`: this is a `string?`, and `value` is a `string`
+>>   note: a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it
+>> name.unknown 24:39 `nme`: there is no name `nme` here
+>>   fix (likely): use `name`: 24:39 `nme` -> `name`
+>> bind.property 25:22 `bind`: `TextField` never says that `label` has changed, so there is nothing to bind
+>>   note: a property can be bound if there is an event `label_change(label: …)`, or `change(label: …)`
+>>   fix (likely): only pass the value: 25:22 `bind ` -> ``
+>> bind.property 26:24 `bind`: `Text` never says that `opacity` has changed, so there is nothing to bind
+>>   fix (likely): only pass the value: 26:24 `bind ` -> ``
+>> type.mismatch 26:29 `count`: this is an `int`, and a `Ratio` is expected
+>>   note: a unit says what the number means: `count * 1x`
+>> view.key 27:5 `for n in [name]`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>>   fix (likely): use `n` to tell the items apart: 27:20 `` -> ` key n`
+>> bind.target 27:57 `n`: `n` is a copy of the item, so changes would be lost
+>>   note: go through the list instead: `for i in 0..<items.count { … bind items[i].name … }`
+>>   note: `bind` takes a `state` of this component, a part of one, or a property that can be bound itself
+>> view.type 28:5 `print(bind name)`: this shows nothing, and views do nothing else
+>>   note: what a component does belongs into a handler, a function, `watch` or `mount`
+>> call.arguments 28:11 `bind name`: `bind` connects a property of a component to a state, and this isn't a component
+
+## bind in computed values and to computed parts
+struct Size { w: int, h: int; computed area: int = w * h }
+component Page {
+  state size = Size(w: 1, h: 2)
+  Column {
+    NumberField(label: "a", value: bind size.w)
+    NumberField(label: "b", value: bind size.area)
+  }
+}
+>> assign.target 6:41 `size.area`: this is a computed value, so nothing can be assigned to it
+
+## an event that is handled and one that isn't
+component Both {
+  property value: int
+  event change(value: int)
+  event done()
+  Row(on click { change(value + 1); done() }) { "x" }
+}
+component Page {
+  state n = 0
+  Column { Both(value: bind n); Both(value: bind n, on done => n = 0) }
+}
+>> event.unhandled 9:12 `Both`: nothing here handles the event `done` of `Both`
+>>   4:9 `done`: declared here
+>>   fix (likely): handle it: 9:30 `` -> `, on done { }`
+
+## an event with more than the value can't be bound
+component Both {
+  property value: int
+  event change(value: int, by: int)
+  Row(on click { change(value + 1, 1) }) { "x" }
+}
+component Page { state n = 0; Both(value: bind n) }
+>> bind.property 6:43 `bind`: `change` brings more than a new `value`, so nothing can be bound to it
+>>   3:9 `change`: declared here
+>>   fix (likely): pass the value, and store the new one in a handler: 6:43 `bind ` -> ``, 6:49 `` -> `, on change(value) => n = value`
+
+## handlers see what their place sees
+component Page {
+  state picked: string? = none
+  property names: List<string>
+  Column {
+    if let name = picked { Text(name, on click => picked = none) }
+    for (i, name) in names.enumerated() {
+      let label = "$i $name"
+      Button(on click => picked = label) { label }
+    }
+    match picked { case p => Text(p, on click => print(p)); case none => "none" }
+  }
+}
+
+## handlers of handlers
+component Page {
+  state n = 0
+  func run(f: () -> void) { f() }
+  Button(on click { run(() => { n += 1 }); let x = n; run(() => n = x) }) { "$n" }
+}
+
+## a handler can't change the names around it
+component Page {
+  property names: List<string>
+  Column { for name in names { Button(on click => name = "x") { name } } }
+}
+>> assign.target 3:51 `name`: this is a copy of the item, so nothing can be assigned to it
+
+## a handler that only names a function
+component Page {
+  state n = 0
+  func hit() { n += 1 }
+  func set(v: string) { print(v) }
+  func add(k: int) { n += k }
+  Column {
+    Button(on click => hit) { "a" }
+    TextInput(label: "c", value: "", on change => set)
+    TextInput(label: "d", value: "", on change(text) => set)
+    TextInput(label: "e", value: "", on change => add)
+    Button(on click { () => hit() }) { "f" }
+    Button(on click { hit }) { "g" }
+    Text("$n")
+  }
+}
+
+## a handler that is written as a function
+component Page {
+  state n = 0
+  Column {
+    Button(on click => () => n += 1) { "a" }
+    Button(on click => () => { n += 1 }) { "b" }
+    Text("$n")
+  }
+}

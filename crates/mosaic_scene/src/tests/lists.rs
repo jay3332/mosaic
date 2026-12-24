@@ -4,11 +4,11 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use mosaic_abi::{NodeKind, PropId};
+use mosaic_abi::{Extent, NodeKind, PropId};
 
 use super::{Call, Spec, World, block, column, view};
 use crate::test_util::Random;
-use crate::{NodeId, Point, Value};
+use crate::{NodeId, Point, StyleDef, StyleValue, Value};
 
 /// What a list shows: a number that names each item, and its height.
 type Items = Rc<RefCell<Vec<(u32, f32)>>>;
@@ -305,4 +305,27 @@ fn a_program_that_makes_too_few_items() {
     let frame = world.check();
     assert_eq!(frame.next, None);
     assert!(world.frame().is_unchanged());
+}
+
+/// The height of such an item depends on the space that is left for others, which depends on its height. The sums are
+/// rounded, but that is no reason to go on forever.
+#[test]
+fn an_item_that_is_as_high_as_a_part_of_all() {
+    let mut r = Random::new(3);
+    for _ in 0..40 {
+        let items = (0..60).map(|n| (n, 5.0 + r.below(200) as f32 / 4.0));
+        let mut l = list(items.collect(), 2.0);
+        let part = l.world.scene.define_style(StyleDef {
+            base: vec![(
+                PropId::Height,
+                StyleValue::Const(Value::Extent(Extent::Ratio(0.75))),
+            )],
+            rules: Vec::new(),
+        });
+        let child = l.world.child(l.node, 6);
+        l.world.scene.add_layer(child, part);
+        let rests = (0..40).any(|_| l.world.check().next.is_none());
+        assert!(rests);
+        assert!(l.world.frame().is_unchanged());
+    }
 }

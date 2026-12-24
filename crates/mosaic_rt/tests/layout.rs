@@ -1,0 +1,155 @@
+//! The structs of `src/abi.rs` are laid out as the C compiler does it for `mosaic.h`, and the numbers mean the same.
+
+mod common;
+
+use std::fmt::Write;
+use std::mem::{offset_of, size_of};
+use std::process::Command;
+
+use mosaic_rt::abi;
+use mosaic_scene::NamedKey;
+
+/// Asserts for a struct: its size, and where its fields are. Fields that have another name in C are written `rust = "c"`.
+macro_rules! same {
+    ($out:ident, $rust:ty, $c:literal, $($field:ident $(= $name:literal)?),*) => {{
+        let _ = writeln!($out, "_Static_assert(sizeof({}) == {}, \"{0}\");", $c, size_of::<$rust>());
+        $(
+            #[allow(unused_mut, unused_assignments)]
+            let mut name = stringify!($field);
+            $(name = $name;)?
+            let _ = writeln!(
+                $out, "_Static_assert(offsetof({}, {name}) == {}, \"{0}.{name}\");", $c, offset_of!($rust, $field)
+            );
+        )*
+    }};
+}
+
+fn number(out: &mut String, name: &str, value: u32) {
+    let _ = writeln!(out, "_Static_assert({name} == {value}, \"{name}\");");
+}
+
+#[test]
+fn structs_are_the_same_in_c() {
+    let Some(compiler) = common::compiler() else {
+        return;
+    };
+    let mut c = String::from("#include <stddef.h>\n#include \"mosaic/program.h\"\n");
+    let out = &mut c;
+    same!(out, abi::Text, "mos_text", owners, bytes, chars);
+    same!(out, abi::List<f64>, "struct mos_children_data", owners = "head.owners", count = "head.count", room = "head.room");
+    same!(out, abi::Map<abi::DictEntry>, "struct mos_dict_data",
+        owners = "head.owners", count = "head.count", used = "head.used", room = "head.room", mask = "head.mask", at);
+    same!(out, abi::DictEntry, "mos_dict_entry", hash, key, value);
+    same!(out, abi::Type, "mos_type", size, keep, drop);
+    same!(out, abi::OptF64, "mos_opt_f64", value, has);
+    same!(out, abi::Point, "mos_point", x, y);
+    same!(out, abi::Size, "mos_size", width, height);
+    same!(out, abi::Rect, "mos_rect", x, y, width, height);
+    same!(out, abi::Extent, "mos_extent", tag, value);
+    same!(out, abi::Font, "mos_font", family, size, line, weight, tracking, italic, tabular);
+    same!(out, abi::Stop, "mos_stop_at", color, at);
+    same!(out, abi::Paint, "mos_paint", tag, value = "as");
+    same!(out, abi::Paint, "mos_paint", value = "as.solid");
+    let base = offset_of!(abi::Paint, value);
+    for (path, at) in [
+        ("as.linear.angle", offset_of!(abi::Linear, angle)),
+        ("as.linear.stops", offset_of!(abi::Linear, stops)),
+        ("as.radial.x", offset_of!(abi::Round, x)),
+        ("as.radial.y", offset_of!(abi::Round, y)),
+        ("as.radial.radius", offset_of!(abi::Round, reach)),
+        ("as.radial.stops", offset_of!(abi::Round, stops)),
+        ("as.conic.angle", offset_of!(abi::Round, reach)),
+        ("as.conic.stops", offset_of!(abi::Round, stops)),
+        ("as.layers", 0),
+        ("as.picture", 0),
+    ] {
+        number(out, &format!("offsetof(mos_paint, {path})"), (base + at) as u32);
+    }
+    same!(out, abi::ShadowLayer, "mos_shadow_layer", x, y, blur, spread, color, inset);
+    same!(out, abi::Shadow, "mos_shadow", layers);
+    same!(out, abi::Motion, "mos_motion", tag, parts = "as");
+    same!(out, abi::Transition, "mos_transition",
+        opacity, offset_x, offset_y, scale, rotate, collapse, motion, delay, repeats, with_parent);
+    same!(out, abi::Tracks, "mos_tracks", tag, value = "as");
+    same!(out, abi::Icon, "mos_icon", name, size, path, stroke);
+    same!(out, abi::Modifiers, "mos_modifiers", shift, control, alt, meta);
+    same!(out, abi::Pointer, "mos_pointer",
+        position, window_position, view_size, kind, button, pressure, modifiers, id, clicks);
+    same!(out, abi::Drag, "mos_drag", phase, start, position, offset, delta, velocity, size);
+    same!(out, abi::Wheel, "mos_wheel", delta, modifiers);
+    same!(out, abi::Key, "mos_key", named, text, modifiers, repeated, command);
+    same!(out, abi::ScrollPosition, "mos_scroll_position", offset, viewport, content);
+    same!(out, abi::DropItem, "mos_drop_item", tag, text = "as.file.name", data = "as.file.data");
+    same!(out, abi::DropItem, "mos_drop_item", text = "as.text");
+    same!(out, abi::Prop, "mos_prop", prop, from, tag, bits = "as");
+    same!(out, abi::Cond, "mos_cond", what, which, from, below);
+    same!(out, abi::Rule, "mos_rule", cond, props, count);
+    same!(out, abi::Style, "mos_style", props, rules, prop_count, rule_count, slot_count, id);
+    same!(out, abi::Handler, "mos_handler", event, call);
+    same!(out, abi::PathCommand, "mos_path_command", tag, points);
+    same!(out, abi::Stroke, "mos_stroke", width, color, cap, dash);
+    same!(out, abi::Request, "mos_request", url, method, headers, body, timeout);
+    same!(out, abi::Response, "mos_response", status, headers, body);
+    same!(out, abi::HttpError, "mos_http_error", tag, value = "as");
+    same!(out, abi::Status, "struct { int32_t code; mos_str body; }", code);
+    same!(out, abi::HttpResult, "mos_http_result", tag, value = "as");
+    same!(out, abi::FileError, "mos_file_error", tag, failed);
+    same!(out, abi::FileResult<abi::Text>, "mos_file_text", tag, value = "as");
+    same!(out, abi::FileResult<abi::List<u8>>, "mos_file_bytes", tag, value = "as");
+    same!(out, abi::FileResult<abi::List<abi::TextRef>>, "mos_file_names", tag, value = "as");
+    same!(out, abi::FileDone, "mos_file_done", tag, error = "as.error");
+    same!(out, abi::Theme, "mos_theme", name, dark, tokens);
+    same!(out, abi::Window, "mos_window",
+        name, open, title, width, height, min_width, min_height, max_width, max_height);
+    same!(out, abi::App, "mos_app",
+        interface, id, name, title, version, files, constants, themes, windows, constant_count, theme_count,
+        token_count, window_count, light_theme, dark_theme, terminal_theme, fidelity, optimize, renderer,
+        enter_motion, exit_motion);
+    same!(out, abi::Surroundings, "mos_surroundings",
+        window_width, window_height, dark, reduced_motion, right_to_left, theme);
+    numbers(out);
+
+    let folder = common::folder();
+    let source = folder.join("layout.c");
+    std::fs::write(&source, &c).expect("the folder of the build can be written");
+    let built = Command::new(compiler)
+        .args(["-std=c11", "-fsyntax-only"])
+        .arg(format!("-I{}", common::core().join("include").display()))
+        .arg(&source)
+        .output()
+        .expect("the compiler runs");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+}
+
+/// What the scene counts the same way as the header.
+fn numbers(out: &mut String) {
+    use NamedKey as K;
+    let keys = [
+        ("CHARACTER", K::Character),
+        ("ENTER", K::Enter),
+        ("TAB", K::Tab),
+        ("SPACE", K::Space),
+        ("ESCAPE", K::Escape),
+        ("BACKSPACE", K::Backspace),
+        ("DELETE", K::Delete),
+        ("UP", K::Up),
+        ("DOWN", K::Down),
+        ("LEFT", K::Left),
+        ("RIGHT", K::Right),
+        ("HOME", K::Home),
+        ("END", K::End),
+        ("PAGE_UP", K::PageUp),
+        ("PAGE_DOWN", K::PageDown),
+        ("INSERT", K::Insert),
+        ("MENU", K::Menu),
+        ("F1", K::F1),
+        ("OTHER", K::Other),
+    ];
+    for (name, key) in keys {
+        number(out, &format!("MOS_KEY_{name}"), key as u32);
+    }
+    number(out, "MOS_CONST", abi::CONST.into());
+    number(out, "MOS_LARGE", abi::LARGE.into());
+    number(out, "MOS_TOKEN", abi::TOKEN.into());
+    number(out, "MOS_SLOT", abi::SLOT.into());
+}

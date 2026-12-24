@@ -53,7 +53,7 @@ test('left behind: layers, with the focus in them', async () => {
   listen();
   for (const modal of [false, true]) await cycles(b => {
     const el = b._n = m.template(modal ? '<dialog><button>a</button></dialog>' : '<div popover=manual><button>a</button></div>')();
-    el._exit = fade, m.openLayer(b, el, { _anchor: modal ? 0 : 7, _gap: 0, _modal: modal, _dismiss: () => {} }), m.autofocus(el.firstChild);
+    el._exit = fade, m[modal ? 'openModal' : 'openLayer'](b, el, { _anchor: modal ? 0 : 7, _gap: 0, _dismiss: () => {} }), m.autofocus(el.firstChild);
   }, { times: 300, frame: 20 });
   same([m.layers.length, m.placing._runs], [0, false]);
 });
@@ -61,13 +61,13 @@ test('left behind: layers that are shown on hovering', async () => {
   listen(), m.on('pointerover', m.onHint);
   const over = el => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
   await cycles(b => {
-    b._n = div(), m.hint(b, b._n, c => { c._n = m.template('<div popover=manual>tip</div>')(), m.openLayer(c, c._n, { _anchor: 7, _gap: 0, _modal: false }) }), m.mount(b, () => over(b._n));
+    b._n = div(), m.hint(b, b._n, c => { c._n = m.template('<div popover=manual>tip</div>')(), m.openLayer(c, c._n, { _anchor: 7, _gap: 0 }) }), m.mount(b, () => over(b._n));
   }, { times: 1000 });
 });
 test('left behind: transitions, moves, shared views', async () => {
   await cycles(b => { const el = b._n = div('<i data-leave>a</i>'); el._enter = el._exit = el.firstChild._exit = fade }, { times: 600, frame: 20 });
   await cycles(b => { const el = b._n = div(); el._motion = soon, m.gone(b, m.shareView(el, 'photo', soon)) }, { times: 600, frame: 20 });
-  same([m.shared._live.size, m.shared._was, m.shared._gone.size, m.looked.size, m.seen.size, m.entering.size, m.leaving.length], [0, undefined, 0, 0, 0, 0, 0]);
+  same([m.shared._live.size, m.shared._was, m.shared._gone.size, [...m.stages.values()].filter(x => x).length, m.seen.size, m.entering.size, m.leaving.length], [0, undefined, 0, 0, 0, 0, 0]);
 });
 test('left behind: canvases and pictures', async () => {
   const image = m.imageFrom([...new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>')]);

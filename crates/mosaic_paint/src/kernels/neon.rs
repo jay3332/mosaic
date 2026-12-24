@@ -69,23 +69,6 @@ impl Simd for Neon {
         }
     }
     #[inline(always)]
-    unsafe fn load_channels(self, p: *const u32) -> uint32x4_t {
-        // SAFETY: `p` is valid for one pixel.
-        unsafe {
-            let v = vreinterpret_u8_u32(vdup_n_u32(p.read_unaligned()));
-            vmovl_u16(vget_low_u16(vmovl_u8(v)))
-        }
-    }
-    #[inline(always)]
-    unsafe fn store_channels(self, p: *mut u32, v: uint32x4_t) {
-        // SAFETY: `p` is valid for one pixel.
-        unsafe {
-            let v = vmovn_u32(v);
-            let v = vmovn_u16(vcombine_u16(v, v));
-            p.write_unaligned(vget_lane_u32::<0>(vreinterpret_u32_u8(v)));
-        }
-    }
-    #[inline(always)]
     unsafe fn load_f(self, p: *const f32) -> float32x4_t {
         // SAFETY: `p` is valid for 16 bytes.
         unsafe { vld1q_f32(p) }
@@ -98,7 +81,12 @@ impl Simd for Neon {
     #[inline(always)]
     unsafe fn store_bytes(self, p: *mut u8, v: uint32x4_t) {
         // SAFETY: `p` is valid for 4 bytes, and a pixel is written without alignment.
-        unsafe { self.store_channels(p.cast(), v) }
+        unsafe {
+            let v = vmovn_u32(v);
+            let v = vmovn_u16(vcombine_u16(v, v));
+            p.cast::<u32>()
+                .write_unaligned(vget_lane_u32::<0>(vreinterpret_u32_u8(v)));
+        }
     }
 
     ops! {
@@ -132,7 +120,6 @@ impl Simd for Neon {
         add8(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t =
             vreinterpretq_u32_u8(vqaddq_u8(vreinterpretq_u8_u32(a), vreinterpretq_u8_u32(b)));
         add32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t = vaddq_u32(a, b);
-        sub32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t = vsubq_u32(a, b);
         and(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t = vandq_u32(a, b);
         or(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t = vorrq_u32(a, b);
         xor(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t = veorq_u32(a, b);
@@ -172,4 +159,4 @@ impl Simd for Neon {
     }
 }
 
-table!(NEON, "neon", Neon::assume(), 1, []);
+table!(NEON, "neon", Neon::assume(), 4, []);

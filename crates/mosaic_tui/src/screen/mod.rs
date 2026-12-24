@@ -646,8 +646,11 @@ impl Screen {
                     && cell.attrs == 0
                     && (cell.bg == OWN || self.capabilities.erases_in_color) =>
             {
-                self.out.control(count, b'X');
-                sent = count;
+                // Tmux clears the last one again when the second half of a character that was there is written over.
+                let end = self.front.get(x + count, y);
+                let is_cut = end.is_some_and(|c| c.text == text::REST);
+                sent = count - i32::from(is_cut);
+                self.out.control(sent, b'X');
                 // The cursor stays.
                 self.front.row_mut(y, x, x + sent).fill(cell);
                 return sent;

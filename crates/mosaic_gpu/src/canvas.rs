@@ -162,12 +162,12 @@ fn split(m: &Affine) -> (Affine, (i32, i32)) {
 /// so far away that it can't be computed there.
 fn place(m: &Affine, bounds: &Rect) -> (Affine, (i32, i32), IRect) {
     let (near, at) = split(m);
-    let all = near.bounds(bounds).outer();
+    let all = near.pixels(bounds);
     let far = 1 << 20;
     if all.intersect(&IRect::new(-far, -far, 2 * far, 2 * far)) == all {
         (near, at, all)
     } else {
-        (*m, (0, 0), m.bounds(bounds).outer())
+        (*m, (0, 0), m.pixels(bounds))
     }
 }
 
@@ -192,20 +192,24 @@ fn faded(color: u32, opacity: u8) -> u32 {
 
 /// Whether the shader computes something other than the area of the pixels that a shape covers after a transform. It
 /// measures distances from edges, which is only right if those of both directions are nearly perpendicular, if corners
-/// aren't much flatter than a pixel, and if a pixel has only one of them. The other shapes are rare, and become masks.
+/// aren't much flatter than a pixel, if a pixel has only one of them, and if there is room for all of them. The other shapes
+/// are rare, and become masks. So do those with corners that are too large for the numbers in a shader.
 fn is_awkward(m: &Affine, shape: &RRect) -> bool {
     let (x, y) = (m.a.hypot(m.b), m.c.hypot(m.d));
     let det = (m.a * m.d - m.b * m.c).abs();
     // As a radius of the sharpest bend in pixels, and the length of the corner.
     let is_flat = |r: &Point| {
         let (long, short) = ((r.x * x).max(r.y * y), (r.x * x).min(r.y * y));
-        short > 0.0 && long > 1.5 && short * short < long
+        short > 0.0 && (long > 1.5 && short * short < long || long > 1e5)
     };
     // Upright ones with even corners have a formula of their own.
     let first = shape.radii[0];
     let is_even = m.is_upright() && x * first.x == y * first.y && shape.radii == [first; 4];
     let is_tiny = (shape.rect.width() * x).min(shape.rect.height() * y) < 2.5;
-    det < 0.95 * x * y || shape.radii.iter().any(is_flat) || is_tiny && !is_even && !shape.is_rect()
+    det < 0.95 * x * y
+        || shape.radii.iter().any(is_flat)
+        || is_tiny && !is_even && !shape.is_rect()
+        || !shape.fits()
 }
 
 /// Everything around a shape within some pixels, for the rule that tells it apart from the shape.
@@ -241,26 +245,14 @@ type Draw<'a> = &'a mut dyn FnMut(&mut Coverage, &Affine, IRect, &mut dyn FnMut(
 impl Canvas<'_> {
     /// The pixels a shape within `bounds` may touch.
     fn visible(&self, bounds: &Rect) -> IRect {
-        let area = self.r.state.m.bounds(bounds).outer();
+        let area = self.r.state.m.pixels(bounds);
         area.intersect(&self.r.state.clip.bounds)
     }
 
     /// The rectangle of whole pixels that a shape is after the transform, if it is one.
     fn whole_pixels(&self, shape: &RRect) -> Option<IRect> {
-        if !shape.is_rect() || !self.r.state.m.is_upright() {
-            return None;
-        }
-        let r = self.r.state.m.bounds(&shape.rect);
-        let whole = |v: f32| {
-            let near = (v + 0.5).floor();
-            ((v - near).abs() < 1.0 / 512.0 && near.abs() < 1.0e9).then_some(near as i32)
-        };
-        Some(IRect {
-            left: whole(r.left)?,
-            top: whole(r.top)?,
-            right: whole(r.right)?,
-            bottom: whole(r.bottom)?,
-        })
+        let m = &self.r.state.m;
+        shape.is_rect().then(|| m.whole_pixels(&shape.rect))?
     }
 
     /// Adds a quad.
@@ -800,7 +792,7 @@ impl Canvas<'_> {
     fn general_shadow(&mut self, shape: &RRect, caster: &RRect, shadow: &Shadow, sigma: f32) {
         let m = self.r.state.m;
         let outside = if shadow.inset { shape } else { caster };
-        let area = m.bounds(&outside.rect).outer().grow(1 + blur::reach(sigma));
+        let area = m.pixels(&outside.rect).grow(1 + blur::reach(sigma));
         if area.intersect(&self.r.state.clip.bounds).is_empty() {
             return;
         }
@@ -812,7 +804,7 @@ impl Canvas<'_> {
         };
         self.save();
         if shadow.inset {
-            let bounds = m.bounds(&shape.rect).outer();
+            let bounds = m.pixels(&shape.rect);
             self.r.state.clip.intersect_rect(&bounds);
         }
         if !edge.rect.is_empty() {
@@ -954,7 +946,7 @@ impl Painter for Canvas<'_> {
             return;
         }
         let m = self.r.state.m;
-        let bounds = m.bounds(&shape.rect).outer();
+        let bounds = m.pixels(&shape.rect);
         self.r.state.clip.intersect_rect(&bounds);
         let visible = self.r.state.clip.bounds;
         if visible.is_empty() {
@@ -1101,7 +1093,7 @@ impl Painter for Canvas<'_> {
         let upright = m
             .upright(shape)
             .zip(m.upright(&caster))
-            .filter(|(_, c)| c.radii.iter().all(|r| r.x.max(r.y) <= MAX_CORNER));
+            .filter(|(_, c)| c.radii.iter().all(|r| r.x.max(r.y) <= MAX_CORNER) && c.fits());
         let Some((shape, caster)) = upright else {
             return self.general_shadow(shape, &caster, shadow, sigma);
         };
@@ -1296,7 +1288,7 @@ impl Painter for Canvas<'_> {
         if !blur::visible(sigma) || visible.is_empty() {
             return;
         }
-        let area = m.bounds(&shape.rect).outer();
+        let area = m.pixels(&shape.rect);
         // What is painted there may be blurred again by layers around it.
         let layers = self.r.open.iter().map(|&i| &self.r.layers[i as usize]);
         let reach = layers.map(|l| blur::reach(l.sigma)).sum();
@@ -1329,7 +1321,7 @@ impl Painter for Canvas<'_> {
     }
 
     fn push_layer(&mut self, layer: &Layer) {
-        let area = self.r.state.m.bounds(&layer.bounds).outer();
+        let area = self.r.state.m.pixels(&layer.bounds);
         let opacity = (layer.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let sigma = layer.blur * self.r.state.m.mean_scale();
         self.open(area, opacity, layer.blend, sigma);

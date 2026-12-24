@@ -1,0 +1,401 @@
+//! Controls that nobody can name: a button with only a picture, without a `label`.
+
+use mosaic_abi::{EventId, NodeKind, PropId};
+use mosaic_base::{Diagnostic, Span};
+use mosaic_ir::{
+    Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
+    Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
+};
+
+use super::walk::{Look, attr, blocks_of, parts};
+use crate::checker::Checker;
+use crate::hash::{Map, Set};
+
+/// Where the name of a control can come from.
+#[derive(Clone, Default, Debug)]
+struct Name {
+    /// There is something that is or can be a name.
+    has_one: bool,
+    /// Properties of the component that have it.
+    props: Vec<CellId>,
+}
+
+impl Name {
+    const FOUND: Self = Self {
+        has_one: true,
+        props: Vec::new(),
+    };
+    fn add(&mut self, other: Self) {
+        self.has_one |= other.has_one;
+        self.props.extend(other.props);
+    }
+    fn is_empty(&self) -> bool {
+        !self.has_one && self.props.is_empty()
+    }
+}
+
+/// What users of a component see of its names.
+#[derive(Clone, Default, Debug)]
+struct Seen {
+    /// The names of controls that can be its root view.
+    roots: Vec<Name>,
+    /// All text in it.
+    text: Name,
+}
+
+/// The names in all components.
+struct Names<'p> {
+    program: &'p Program,
+    seen: Map<CompId, Seen>,
+}
+
+/// What a value of a text or label says.
+fn words(comp: &Component, e: &Expr) -> Name {
+    match &e.kind {
+        ExprKind::Const(Const::Str(text)) if text.as_str().trim().is_empty() => Name::default(),
+        ExprKind::None => Name::default(),
+        ExprKind::Cell(cell) if matches!(comp.cells[*cell].kind, CellKind::Prop) => Name {
+            has_one: false,
+            props: vec![*cell],
+        },
+        ExprKind::Some(e) | ExprKind::Convert(_, e) | ExprKind::Field(e, 0) => words(comp, e),
+        ExprKind::Struct(parts) => match parts.first() {
+            Some(first) => words(comp, first),
+            None => Name::default(),
+        },
+        ExprKind::If(_, then, Some(or_else)) => {
+            let mut name = words(comp, then);
+            name.add(words(comp, or_else));
+            name
+        }
+        _ => Name::FOUND,
+    }
+}
+
+fn is_control(kind: Option<NodeKind>, attrs: &[Attr], rules: &[Rule], on: &[Handler]) -> bool {
+    let has_link = attr(attrs, rules, PropId::Href);
+    kind == Some(NodeKind::TextInput)
+        || on
+            .iter()
+            .any(|h| h.event == HandlerEvent::Scene(EventId::Click))
+        || has_link.is_some_and(|code| !matches!(code.expr.kind, ExprKind::None))
+}
+
+/// Whether people who only hear the program never hear of it.
+fn is_hidden(attrs: &[Attr]) -> bool {
+    let hidden = attrs.iter().find(|a| a.prop == PropId::Hidden);
+    hidden.is_some_and(|a| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(true))))
+}
+
+/// The views that can be the root of a component.
+pub(super) fn roots(comp: &Component) -> Vec<&View> {
+    let mut found = Vec::new();
+    let mut open = vec![BlockId(0)];
+    while let Some(block) = open.pop() {
+        let Some(block) = comp.blocks.get(block) else {
+            continue;
+        };
+        for view in &block.views {
+            match view {
+                View::Node(_) | View::Comp(_) => found.push(view),
+                View::For { .. } | View::Slot { .. } => {}
+                _ => blocks_of(view, &mut |block, _| open.push(block)),
+            }
+        }
+    }
+    found
+}
+
+impl Names<'_> {
+    fn comp(&mut self, id: CompId) -> Seen {
+        if let Some(seen) = self.seen.get(&id) {
+            return seen.clone();
+        }
+        // A component in itself adds nothing.
+        self.seen.insert(id, Seen::default());
+        let program = self.program;
+        let comp = &program.comps[id];
+        let mut seen = Seen::default();
+        if !comp.blocks.is_empty() {
+            seen.text = self.block(comp, BlockId(0));
+        }
+        for view in roots(comp) {
+            match view {
+                View::Node(node) => {
+                    if is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers) {
+                        let name = self.node(comp, node);
+                        seen.roots.push(name);
+                    }
+                }
+                View::Comp(usage) => {
+                    let names = self.controls(comp, usage);
+                    seen.roots.extend(names);
+                }
+                _ => {}
+            }
+        }
+        self.seen.insert(id, seen.clone());
+        seen
+    }
+
+    /// The names of the controls that a call of a component can make at its root.
+    fn controls(&mut self, around: &Component, usage: &CompUse) -> Vec<Name> {
+        let label = attr(&usage.outer, &usage.outer_rules, PropId::Label);
+        let label = label.map(|code| words(around, &code.expr));
+        let is_one = is_control(
+            None,
+            &usage.outer,
+            &usage.outer_rules,
+            &usage.outer_handlers,
+        );
+        let inner = self.comp(usage.comp);
+        if is_hidden(&usage.outer) {
+            return Vec::new();
+        }
+        let mut names = Vec::new();
+        for root in &inner.roots {
+            names.push(match &label {
+                Some(label) => label.clone(),
+                None => self.given(around, usage, root),
+            });
+        }
+        if is_one && names.is_empty() {
+            names.push(match label {
+                Some(label) => label,
+                None => self.given(around, usage, &inner.text),
+            });
+        }
+        names
+    }
+
+    /// What a name in a component is for a call, with its arguments.
+    fn given(&mut self, around: &Component, usage: &CompUse, name: &Name) -> Name {
+        let mut found = Name {
+            has_one: name.has_one,
+            props: Vec::new(),
+        };
+        let program = self.program;
+        for prop in &name.props {
+            if found.has_one {
+                break;
+            }
+            if let Some((_, code)) = usage.props.iter().find(|(cell, _)| cell == prop) {
+                let value = self.value(around, code);
+                found.add(value);
+                continue;
+            }
+            let of = &program.comps[usage.comp];
+            let default = of.props.iter().find(|p| p.cell == *prop);
+            if let Some(code) = default.and_then(|p| p.default.as_ref()) {
+                let value = self.value(of, code);
+                found.has_one |= !value.is_empty();
+            }
+        }
+        found
+    }
+
+    /// The text in the value of a property: a view, a string or a label.
+    fn value(&mut self, comp: &Component, code: &Code) -> Name {
+        let ty = &self.program.types;
+        let is_view = |ty| {
+            matches!(ty, mosaic_ir::Ty::View)
+                || matches!(ty, mosaic_ir::Ty::Func { ret, .. } if ret == TypeTable::VIEW)
+        };
+        let of = ty.get(code.expr.ty);
+        let below = match of {
+            mosaic_ir::Ty::Optional(inner) => ty.get(*inner),
+            other => other,
+        };
+        if is_view(below.clone()) {
+            return self.shown(comp, &code.expr);
+        }
+        words(comp, &code.expr)
+    }
+
+    /// The text in what an expression shows.
+    fn shown(&mut self, comp: &Component, e: &Expr) -> Name {
+        if let ExprKind::Cell(cell) = &e.kind
+            && matches!(comp.cells[*cell].kind, CellKind::Prop)
+        {
+            return Name {
+                has_one: false,
+                props: vec![*cell],
+            };
+        }
+        let mut look = Look::new(self.program);
+        look.view(e);
+        if look.passed {
+            return Name::FOUND;
+        }
+        let mut name = Name::default();
+        for block in look.blocks {
+            name.add(self.block(comp, block));
+        }
+        for usage in &look.comps {
+            name.add(self.usage(comp, usage));
+        }
+        name
+    }
+
+    fn block(&mut self, comp: &Component, block: BlockId) -> Name {
+        let mut name = Name::default();
+        for view in &comp.blocks[block].views {
+            name.add(self.view(comp, view));
+        }
+        name
+    }
+
+    fn view(&mut self, comp: &Component, view: &View) -> Name {
+        match view {
+            View::Node(node) if is_hidden(&node.attrs) => Name::default(),
+            View::Node(node) => self.node(comp, node),
+            View::Comp(usage) => self.usage(comp, usage),
+            View::Slot { value, .. } => self.shown(comp, &value.expr),
+            _ => {
+                let mut name = Name::default();
+                blocks_of(view, &mut |block, _| name.add(self.block(comp, block)));
+                name
+            }
+        }
+    }
+
+    /// The label of a node, or the text in it.
+    fn node(&mut self, comp: &Component, node: &Node) -> Name {
+        let mut name = Name::default();
+        for prop in [PropId::Label, PropId::Text] {
+            if let Some(code) = attr(&node.attrs, &node.rules, prop) {
+                name.add(words(comp, &code.expr));
+            }
+        }
+        // What somebody types is no name.
+        if node.kind != NodeKind::TextInput {
+            for child in &node.children {
+                name.add(self.view(comp, child));
+            }
+        }
+        if let Some(usage) = &node.comp {
+            name.add(self.usage(comp, usage));
+        }
+        name
+    }
+
+    fn usage(&mut self, comp: &Component, usage: &CompUse) -> Name {
+        if is_hidden(&usage.outer) {
+            return Name::default();
+        }
+        if let Some(label) = attr(&usage.outer, &usage.outer_rules, PropId::Label) {
+            return words(comp, &label.expr);
+        }
+        let inner = self.comp(usage.comp).text;
+        self.given(comp, usage, &inner)
+    }
+}
+
+/// A call without a name for the control that it makes.
+struct Bare {
+    of: CompId,
+    /// The component with the call, if the call is its root.
+    root_of: Option<CompId>,
+    span: Span,
+}
+
+impl Checker<'_> {
+    pub(super) fn labels(&mut self) {
+        let program = &self.program;
+        let mut names = Names {
+            program,
+            seen: Map::default(),
+        };
+        let mut wrong: Vec<Span> = Vec::new();
+        // Controls at the root of a component can also get their label where it is used.
+        let mut bare_roots: Vec<(CompId, Span)> = Vec::new();
+        let mut bare: Vec<Bare> = Vec::new();
+        let mut labeled: Set<CompId> = Set::default();
+        let mut under: Vec<(CompId, CompId)> = Vec::new();
+        for (id, comp) in program.comps.iter_enumerated() {
+            if self.comps[id].is_broken {
+                continue;
+            }
+            let blocks: Vec<BlockId> = comp.blocks.indices().collect();
+            let all = parts(comp, &blocks);
+            for node in all.nodes {
+                if !is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
+                    || is_hidden(&node.attrs)
+                    || !names.node(comp, node).is_empty()
+                {
+                    continue;
+                }
+                match node.is_root {
+                    true => bare_roots.push((id, node.span)),
+                    false => wrong.push(node.span),
+                }
+            }
+            let at_root = roots(comp);
+            for usage in all.comps {
+                let is_root = at_root
+                    .iter()
+                    .any(|v| matches!(v, View::Comp(u) if std::ptr::eq(&**u, usage)));
+                if is_root {
+                    under.push((id, usage.comp));
+                }
+                if attr(&usage.outer, &usage.outer_rules, PropId::Label).is_some() {
+                    labeled.insert(usage.comp);
+                } else if names.controls(comp, usage).iter().any(Name::is_empty) {
+                    bare.push(Bare {
+                        of: usage.comp,
+                        root_of: is_root.then_some(id),
+                        span: usage.span,
+                    });
+                }
+            }
+        }
+        // A label for a component is one for the component at its root.
+        loop {
+            let before = labeled.len();
+            for (outer, inner) in &under {
+                if labeled.contains(outer) {
+                    labeled.insert(*inner);
+                }
+            }
+            if labeled.len() == before {
+                break;
+            }
+        }
+        let mut blamed: Set<CompId> = Set::default();
+        for (comp, span) in bare_roots {
+            if !labeled.contains(&comp) {
+                blamed.insert(comp);
+                wrong.push(span);
+            }
+        }
+        loop {
+            let before = blamed.len();
+            for (outer, inner) in &under {
+                if blamed.contains(inner) {
+                    blamed.insert(*outer);
+                }
+            }
+            if blamed.len() == before {
+                break;
+            }
+        }
+        for of in bare {
+            let others_say_it = of.root_of.is_some_and(|comp| labeled.contains(&comp));
+            if !blamed.contains(&of.of) && !others_say_it {
+                wrong.push(of.span);
+            }
+        }
+        for span in wrong {
+            let name = self.text(span).split(|c: char| !c.is_alphanumeric()).next();
+            let name = name.unwrap_or("").to_string();
+            self.report(
+                Diagnostic::error(
+                    "access.no_label",
+                    Span::new(span.file, span.start, span.start + name.len() as u32),
+                    "this can be used, and has no name for people who only hear the program",
+                )
+                .note("put a text inside, or say what it is with `label: \"…\"`"),
+            );
+        }
+    }
+}

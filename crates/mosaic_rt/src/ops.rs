@@ -1,0 +1,383 @@
+//! Operations that take time, and what other threads send to the main one.
+
+use std::collections::{HashMap, VecDeque};
+use std::ffi::c_void;
+use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
+use crate::core::{give_bytes, give_list, give_new, mos_finished};
+use crate::events::drop_items;
+use crate::runtime::with;
+
+/// Tells operations apart whose addresses are used again.
+pub(crate) type Ticket = u64;
+
+/// Why something with a file wasn't possible.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FileProblem {
+    NotFound,
+    Denied,
+    Failed(String),
+}
+
+/// What a server answered.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Answered {
+    pub status: i32,
+    /// In lower case, each once.
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+/// Why there is no answer.
+#[derive(Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Not every system can tell all of them apart.
+pub(crate) enum HttpProblem {
+    Offline,
+    Timeout,
+    Failed(String),
+}
+
+/// A result, as other threads can make it: nothing of the program.
+#[derive(Debug)]
+pub(crate) enum Answer {
+    /// ms since the frame before.
+    Frame(f64),
+    /// Whether it was done.
+    Done(bool),
+    /// Text of the clipboard.
+    Text(Option<String>),
+    Http(Result<Answered, HttpProblem>),
+    FileText(Result<String, FileProblem>),
+    FileBytes(Result<Vec<u8>, FileProblem>),
+    FileNames(Result<Vec<String>, FileProblem>),
+    FileDone(Result<(), FileProblem>),
+    /// Files that the user has chosen, with their names.
+    Files(Vec<(String, Vec<u8>)>),
+}
+
+/// Something for the main thread.
+pub(crate) enum Arrival {
+    Answer(Ticket, Answer),
+    /// A picture was decoded, or can't be.
+    Picture(u32, Option<mosaic_paint::Pixmap>),
+    /// Files, or a text, that were dropped here.
+    #[cfg(any(feature = "desktop", target_family = "wasm"))]
+    Drop(mosaic_scene::Point, Vec<(String, Vec<u8>)>, Option<String>),
+}
+
+struct Inbox {
+    arrivals: Vec<Arrival>,
+    /// Makes the main thread look here.
+    wake: Option<Box<dyn Fn() + Send>>,
+}
+
+static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
+    arrivals: Vec::new(),
+    wake: None,
+});
+
+fn inbox() -> MutexGuard<'static, Inbox> {
+    INBOX.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What wakes the main thread when something arrives.
+pub(crate) fn set_waker(wake: impl Fn() + Send + 'static) {
+    inbox().wake = Some(Box::new(wake));
+}
+
+/// Gives something to the main thread. For all threads.
+pub(crate) fn arrive(arrival: Arrival) {
+    let mut inbox = inbox();
+    inbox.arrivals.push(arrival);
+    if let Some(wake) = &inbox.wake {
+        wake();
+    }
+}
+
+/// Whether something has arrived.
+pub(crate) fn has_arrivals() -> bool {
+    !inbox().arrivals.is_empty()
+}
+
+/// Takes what has arrived.
+pub(crate) fn arrivals() -> Vec<Arrival> {
+    std::mem::take(&mut inbox().arrivals)
+}
+
+/// Does some work on another thread. Where there are none, it is done at once.
+pub(crate) fn work(name: &str, job: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        // Enough for everything that is done there, on every system.
+        let thread = std::thread::Builder::new()
+            .name(name.to_owned())
+            .stack_size(1 << 20);
+        if let Err(error) = thread.spawn(job) {
+            crate::stop::warn("platform.thread", &format!("no thread for {name}: {error}"));
+        }
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = name;
+        job();
+    }
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Jobs that another thread does one after the other. It ends when nothing is left.
+struct Line {
+    jobs: VecDeque<Job>,
+    is_running: bool,
+}
+
+static LINE: Mutex<Line> = Mutex::new(Line {
+    jobs: VecDeque::new(),
+    is_running: false,
+});
+
+fn line() -> MutexGuard<'static, Line> {
+    LINE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Does some work on another thread, after everything that this was asked for before: of two writes to a file the second one has to win.
+fn work_in_order(job: impl FnOnce() + Send + 'static) {
+    let mut line = self::line();
+    line.jobs.push_back(Box::new(job));
+    if !std::mem::replace(&mut line.is_running, true) {
+        drop(line);
+        work("files", || {
+            loop {
+                let mut line = self::line();
+                let Some(job) = line.jobs.pop_front() else {
+                    line.is_running = false;
+                    return;
+                };
+                drop(line);
+                job();
+            }
+        });
+    }
+}
+
+/// Waits until everything that was asked for in order is done, so that the end of the program doesn't cut a file off.
+pub(crate) fn finish_line() {
+    #[cfg(not(target_family = "wasm"))]
+    while line().is_running {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// Whether nobody waits for the result of an operation any more.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Dropped(Arc<AtomicBool>);
+
+impl Dropped {
+    pub fn is(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// The operations that wait.
+#[derive(Default)]
+pub(crate) struct Ops {
+    last: Ticket,
+    tickets: HashMap<*mut Op, Ticket>,
+    waiting: HashMap<Ticket, *mut Op>,
+    /// `clock.frame()`, with the time of the call.
+    pub frames: Vec<(Ticket, f64)>,
+    /// Work that is given up when nobody waits for it.
+    costly: HashMap<Ticket, Dropped>,
+}
+
+impl Ops {
+    /// Notes that the program waits.
+    pub fn add(&mut self, op: *mut Op) -> Ticket {
+        self.last += 1;
+        self.tickets.insert(op, self.last);
+        self.waiting.insert(self.last, op);
+        self.last
+    }
+
+    /// Whether the program waits for something that needs no time of the clock.
+    #[cfg(feature = "headless")]
+    pub fn work_goes_on(&self) -> bool {
+        self.waiting.len() > self.frames.len()
+    }
+
+    fn take(&mut self, ticket: Ticket) -> Option<*mut Op> {
+        let op = self.waiting.remove(&ticket)?;
+        self.tickets.remove(&op);
+        self.costly.remove(&ticket);
+        Some(op)
+    }
+}
+
+/// Notes an answer that is known already. The program gets it when the turn is over.
+pub(crate) fn answer_later(op: *mut Op, answer: Answer) {
+    let ticket = with(|rt| rt.ops.add(op));
+    arrive(Arrival::Answer(ticket, answer));
+}
+
+/// Starts an operation with files, after those before it.
+pub(crate) fn start_in_order(op: *mut Op, job: impl FnOnce() -> Answer + Send + 'static) {
+    let ticket = with(|rt| rt.ops.add(op));
+    work_in_order(move || arrive(Arrival::Answer(ticket, job())));
+}
+
+/// Starts an operation on a thread of its own, which looks now and then whether someone still waits.
+pub(crate) fn start(
+    op: *mut Op,
+    name: &str,
+    job: impl FnOnce(&Dropped) -> Answer + Send + 'static,
+) {
+    let dropped = Dropped::default();
+    let ticket = with(|rt| {
+        let ticket = rt.ops.add(op);
+        rt.ops.costly.insert(ticket, dropped.clone());
+        ticket
+    });
+    work(name, move || {
+        let answer = job(&dropped);
+        arrive(Arrival::Answer(ticket, answer));
+    });
+}
+
+/// The program doesn't wait any more.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_op_dropped(op: *mut Op) {
+    with(|rt| {
+        if let Some(ticket) = rt.ops.tickets.remove(&op) {
+            rt.ops.waiting.remove(&ticket);
+            rt.ops.frames.retain(|(other, _)| *other != ticket);
+            if let Some(dropped) = rt.ops.costly.remove(&ticket) {
+                dropped.0.store(true, Ordering::Relaxed);
+            }
+        }
+    });
+}
+
+fn file_error(problem: &FileProblem) -> FileError {
+    let (tag, failed) = match problem {
+        FileProblem::NotFound => (0, ptr::null_mut()),
+        FileProblem::Denied => (1, ptr::null_mut()),
+        FileProblem::Failed(why) => (2, give_new(why)),
+    };
+    FileError { tag, failed }
+}
+
+fn file_result<T, U>(
+    result: &Result<T, FileProblem>,
+    give: impl FnOnce(&T) -> *mut U,
+) -> FileResult<U> {
+    match result {
+        Ok(value) => FileResult {
+            tag: 0,
+            value: FileValue { ok: give(value) },
+        },
+        Err(problem) => FileResult {
+            tag: 1,
+            value: FileValue {
+                error: file_error(problem),
+            },
+        },
+    }
+}
+
+fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
+    let error = |tag, value| abi::HttpResult {
+        tag: 1,
+        value: abi::HttpValue {
+            error: abi::HttpError { tag, value },
+        },
+    };
+    let nothing = abi::HttpErrorValue { failed: ptr::null_mut() };
+    match result {
+        // The error of the standard library for a server that refuses.
+        Ok(answer) if !(200..300).contains(&answer.status) => {
+            let status = abi::Status {
+                code: answer.status,
+                body: give_new(&answer.body),
+            };
+            error(2, abi::HttpErrorValue { status })
+        }
+        Ok(answer) => abi::HttpResult {
+            tag: 0,
+            value: abi::HttpValue {
+                ok: abi::Response {
+                    status: answer.status,
+                    headers: crate::core::give_dict(&answer.headers),
+                    body: give_new(&answer.body),
+                },
+            },
+        },
+        Err(HttpProblem::Offline) => error(0, nothing),
+        Err(HttpProblem::Timeout) => error(1, nothing),
+        Err(HttpProblem::Failed(why)) => {
+            let failed = give_new(why);
+            error(3, abi::HttpErrorValue { failed })
+        }
+    }
+}
+
+/// A file with its name, as programs get it.
+pub(crate) fn dropped_file((name, data): &(String, Vec<u8>)) -> mosaic_scene::DropItem {
+    mosaic_scene::DropItem::File {
+        name: mosaic_scene::Str::new(name),
+        data: data.as_slice().into(),
+    }
+}
+
+/// Gives the program the result of an operation, which is a turn. Nothing happens if it doesn't wait any more.
+pub(crate) fn finish(ticket: Ticket, answer: &Answer) {
+    let Some(op) = with(|rt| rt.ops.take(ticket)) else {
+        return;
+    };
+    fn done<T>(op: *mut Op, mut result: T) {
+        // The program owns what is in it from now on.
+        let at = (&raw mut result).cast::<c_void>();
+        // SAFETY: the operation waits, and `result` has the type that its function promises.
+        unsafe { mos_finished(op, at) };
+        std::mem::forget(result);
+    }
+    match answer {
+        Answer::Frame(ms) => done(op, *ms),
+        Answer::Done(yes) => done(op, *yes),
+        Answer::Text(text) => {
+            let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
+            done(op, text);
+        }
+        Answer::Http(result) => done(op, http_result(result)),
+        Answer::FileText(result) => {
+            done(op, file_result(result, |text| give_new(text)));
+        }
+        Answer::FileBytes(result) => done(op, file_result(result, |bytes| give_bytes(bytes))),
+        Answer::FileNames(result) => done(
+            op,
+            file_result(result, |names| {
+                give_list(names.iter().map(|name| give_new(name)))
+            }),
+        ),
+        Answer::FileDone(result) => {
+            let nothing = FileError {
+                tag: 0,
+                failed: ptr::null_mut(),
+            };
+            done(
+                op,
+                FileDone {
+                    tag: result.is_err().into(),
+                    error: result.as_ref().map_or_else(file_error, |()| nothing),
+                },
+            );
+        }
+        Answer::Files(files) => {
+            let items: Vec<_> = files.iter().map(dropped_file).collect();
+            done(op, drop_items(&items));
+        }
+    }
+    crate::host::turn_is_over();
+}

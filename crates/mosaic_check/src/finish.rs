@@ -145,16 +145,12 @@ impl<'a> Checker<'a> {
     pub fn finish_diagnostics(&mut self) {
         let confused = self.broken.confused();
         // In code that isn't checked yet, or can't be read, a name may well be used.
-        let partial = self
-            .partial
-            .iter()
-            .copied()
-            .chain(
-                self.others
-                    .iter()
-                    .filter(|o| !o.is_checked())
-                    .map(|o| o.module),
-            );
+        let partial = self.partial.iter().copied().chain(
+            self.others
+                .iter()
+                .filter(|o| !o.is_checked())
+                .map(|o| o.module),
+        );
         let partial: Set<FileId> = partial.map(|m| self.modules[m].file).collect();
         let lost = self.without_items();
         // What is wrong itself isn't unused as well.

@@ -1,0 +1,33 @@
+//! Messages of the system: `notifications.show`. For another thread, because services of the system may take a while.
+
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+#[path = "tell/bus.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "tell/windows.rs"]
+mod system;
+#[cfg(target_vendor = "apple")]
+use super::apple as system;
+#[cfg(target_os = "android")]
+use super::android as system;
+
+#[cfg(target_family = "wasm")]
+use crate::front::web as system;
+
+/// Lets the user send this to someone. False if the system has nothing for it.
+#[cfg(feature = "desktop")]
+pub(crate) fn share(title: &str, text: &str, url: &str) -> bool {
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    return system::share(title, text, url);
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    {
+        let _ = (title, text, url);
+        false
+    }
+}
+
+/// Shows a message. False if nobody will see it.
+#[cfg_attr(not(any(feature = "desktop", feature = "terminal")), allow(dead_code))]
+pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
+    system::notify(app, title, text)
+}

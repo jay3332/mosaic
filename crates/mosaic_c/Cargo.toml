@@ -9,6 +9,14 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+mosaic_abi.workspace = true
+mosaic_base.workspace = true
+mosaic_ir.workspace = true
+
+[dev-dependencies]
+mosaic_check.workspace = true
+mosaic_fuzz = { path = "../mosaic_fuzz" }
+mosaic_interp = { path = "../mosaic_interp" }
 
 [lints]
 workspace = true

@@ -15,10 +15,10 @@ fn run(program: &str, args: &[&str]) -> Vec<u8> {
     out.unwrap_or_else(|e| panic!("{program}: {e}")).stdout
 }
 
-fn wait_for(file: &Path) {
+fn wait_for(is_there: impl Fn() -> bool, what: &str) {
     let start = Instant::now();
-    while !file.exists() {
-        assert!(start.elapsed() < Duration::from_secs(20), "{} never came", file.display());
+    while !is_there() {
+        assert!(start.elapsed() < Duration::from_secs(20), "{what} never came");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -42,7 +42,7 @@ fn tmux(dir: &Path, (columns, rows): (i32, i32), bytes: &[u8]) -> Vec<u8> {
     let script = script(dir, bytes, "sleep 0.02");
     let (columns, rows) = (columns.to_string(), rows.to_string());
     own(&["new-session", "-d", "-s", "one", "-x", &columns, "-y", &rows, &script]);
-    wait_for(&dir.join("done"));
+    wait_for(|| dir.join("done").exists(), "the end");
     let screen = own(&["capture-pane", "-t", "one", "-p", "-e", "-N"]);
     own(&["kill-session", "-t", "one"]);
     screen
@@ -57,13 +57,19 @@ fn xterm(dir: &Path, (columns, rows): (i32, i32), bytes: &[u8]) -> Vec<u8> {
         .args(["-geometry", &format!("{columns}x{rows}"), "-fa", "DejaVu Sans Mono", "-tn", "xterm-256color", "-u8"])
         .args(["-xrm", &format!("*printerCommand: cat > {}", printed.display())])
         .args(["-xrm", "*printAttributes: 2", "-xrm", "*printerFormFeed: false", "-xrm", "*directColor: true"])
+        // They are lighter otherwise, as they were on old terminals.
+        .args(["-xrm", "*boldColors: false"])
         .args(["-e", "sh", "-c", &script])
         .env("LC_ALL", "C.UTF-8")
         .spawn()
         .expect("xterm");
-    wait_for(&dir.join("done"));
-    wait_for(&printed);
-    std::thread::sleep(Duration::from_millis(30));
+    wait_for(|| dir.join("done").exists(), "the end");
+    // A line may come in parts.
+    let is_all = || {
+        let text = std::fs::read(&printed).unwrap_or_default();
+        text.iter().filter(|b| **b == b'\n').count() >= rows as usize
+    };
+    wait_for(is_all, "what xterm printed");
     let _ = child.kill();
     let _ = child.wait();
     std::fs::read(&printed).expect("what was printed")
@@ -73,10 +79,17 @@ fn xterm(dir: &Path, (columns, rows): (i32, i32), bytes: &[u8]) -> Vec<u8> {
 fn read(printed: &[u8], columns: i32, rows: i32) -> Emulator {
     let mut out = Emulator::with(columns as usize, rows as usize, Abilities::default());
     out.modes.remove(&7);
+    // Xterm puts them together.
+    let printed = String::from_utf8_lossy(printed).replace('é', "e\u{301}");
+    let printed = printed.as_bytes();
     let mut text: Vec<u8> = printed.iter().copied().filter(|b| *b != b'\r' && *b != 12).collect();
     // How large the letters of a line are.
     while let Some(at) = text.windows(3).position(|w| w == b"\x1b#5") {
         text.drain(at..at + 3);
+    }
+    // The empty place is for the kind of colors.
+    while let Some(at) = text.windows(4).position(|w| w == b":2::") {
+        text.remove(at + 3);
     }
     for (y, line) in text.split(|b| *b == b'\n').take(rows as usize).enumerate() {
         out.feed(format!("\x1b[{}H", y + 1).as_bytes());
@@ -105,8 +118,7 @@ fn others_show_the_same() {
         let world = fuzz::play(seed, Some(can));
         let size = world.screen.size();
         let mut theirs = read(&show(&dir, size, &world.all), size.0, size.1);
-        // Neither prints all links.
-        theirs.take_links(&world.terminal);
+        theirs.take_unprinted(&world.terminal, which == "xterm");
         if let Some(what) = world.terminal.same_cells(&theirs) {
             picture::save(&format!("{which}_ours_{seed}"), &world.terminal, &picture::DARK);
             picture::save(&format!("{which}_theirs_{seed}"), &theirs, &picture::DARK);

@@ -285,6 +285,14 @@ dependencies = [
 [[package]]
 name = "mosaic_c"
 version = "0.1.0"
+dependencies = [
+ "mosaic_abi",
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_fuzz",
+ "mosaic_interp",
+ "mosaic_ir",
+]
 
 [[package]]
 name = "mosaic_check"
@@ -357,6 +365,16 @@ dependencies = [
 [[package]]
 name = "mosaic_js"
 version = "0.1.0"
+dependencies = [
+ "mosaic_abi",
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_fuzz",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_layout",
+ "mosaic_syntax",
+]
 
 [[package]]
 name = "mosaic_layout"
@@ -379,10 +397,33 @@ dependencies = [
  "mosaic_abi",
  "mosaic_base",
  "mosaic_check",
+ "mosaic_interp",
  "mosaic_ir",
  "mosaic_layout",
+ "mosaic_scene",
  "mosaic_solver",
  "mosaic_syntax",
+ "mosaic_text",
+]
+
+[[package]]
+name = "mosaic_rt"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "jni",
+ "libc",
+ "mosaic_abi",
+ "mosaic_image",
+ "mosaic_ir",
+ "mosaic_paint",
+ "mosaic_scene",
+ "mosaic_shell",
+ "mosaic_text",
+ "mosaic_tui",
+ "objc2",
+ "objc2-foundation",
+ "windows-sys",
 ]
 
 [[package]]

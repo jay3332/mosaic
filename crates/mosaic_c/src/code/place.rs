@@ -1,0 +1,150 @@
+//! Places: the way down to a part of a variable.
+
+use mosaic_ir::{Expr, Place, PlaceRoot, PlaceStep, Ty, TyId};
+
+use super::args::Want;
+use super::value::{Fx, Own, Stops, Val, bit, member};
+use super::Fun;
+use crate::types::owners::{address, pointee};
+
+/// A place whose indexes and keys were evaluated.
+#[derive(Clone, Debug)]
+pub(crate) struct Target<'p> {
+    pub root: PlaceRoot,
+    pub steps: Vec<Step<'p>>,
+    pub ty: TyId,
+    /// What the indexes do.
+    pub fx: Fx,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Step<'p> {
+    Field(u32),
+    Index(Val, &'p Expr),
+    Key(Val, TyId),
+}
+
+impl<'p> Fun<'_, 'p> {
+    /// Evaluates the indexes and keys of a place, and then other values. All of them can wait until the place is followed.
+    pub(crate) fn target(&mut self, place: &'p Place, others: &[(&'p Expr, Want)]) -> (Target<'p>, Vec<Val>) {
+        let mut parts: Vec<(&'p Expr, Want)> = Vec::new();
+        for step in &place.path {
+            match step {
+                PlaceStep::Index(e) | PlaceStep::Key(e) => parts.push((e, Want::Lent)),
+                PlaceStep::Field(_) => {}
+            }
+        }
+        let count = parts.len();
+        parts.extend_from_slice(others);
+        let mut vals = self.operands(&parts);
+        let rest = vals.split_off(count);
+        let mut vals = vals.into_iter();
+        let mut fx = Fx::NONE;
+        let mut steps = Vec::new();
+        for step in &place.path {
+            steps.push(match step {
+                PlaceStep::Field(i) => Step::Field(*i),
+                PlaceStep::Index(e) | PlaceStep::Key(e) => {
+                    let val = vals.next().unwrap_or_else(|| Val::constant("0", Own::Plain));
+                    fx = fx.and(val.fx);
+                    if matches!(step, PlaceStep::Index(_)) { Step::Index(val, e) } else { Step::Key(val, e.ty) }
+                }
+            });
+        }
+        (Target { root: place.root, steps, ty: place.ty, fx }, rest)
+    }
+
+    /// Where the way starts, its type, and what reading it does.
+    pub(crate) fn root(&mut self, root: PlaceRoot) -> (String, TyId, Fx) {
+        match root {
+            PlaceRoot::Local(id) => {
+                let var = self.var(id);
+                (var.place, self.locals[id].ty, Fx { reads: bit(id), ..Fx::NONE })
+            }
+            PlaceRoot::Cell(cell) => {
+                let host = self.host;
+                match host.cell(self, cell) {
+                    Some((place, ty)) => (place, ty, Fx { sees: true, ..Fx::NONE }),
+                    None => {
+                        self.problem(self.span, "this needs a component");
+                        ("0".into(), mosaic_ir::TypeTable::VOID, Fx::NONE)
+                    }
+                }
+            }
+        }
+    }
+
+    /// What changing the root of a place does.
+    pub(crate) fn root_fx(root: PlaceRoot) -> Fx {
+        match root {
+            PlaceRoot::Local(id) => Fx { writes: bit(id), ..Fx::NONE },
+            PlaceRoot::Cell(_) => Fx { changes: true, ..Fx::NONE },
+        }
+    }
+
+    /// The type of a part.
+    pub(crate) fn part_ty(&self, ty: TyId, step: &Step) -> TyId {
+        match (self.cx.program.types.get(self.cx.layouts.base(ty)), step) {
+            (Ty::Struct(id, _), Step::Field(i)) => self.cx.program.structs[*id].fields[*i as usize].ty,
+            (Ty::Tuple(parts), Step::Field(i)) => parts[*i as usize],
+            (Ty::List(of) | Ty::Map(_, of), _) => *of,
+            _ => ty,
+        }
+    }
+
+    /// Follows a place to its end, for reading (`changes` false) or for changing it. Lists on the way get a single owner when they are changed.
+    /// Gives the place in C and what following it does.
+    pub(crate) fn follow(&mut self, target: &Target<'p>, changes: bool) -> (String, Fx) {
+        let (mut place, mut ty, mut fx) = self.root(target.root);
+        for step in &target.steps {
+            let next = self.part_ty(ty, step);
+            match step {
+                Step::Field(i) => place = member(&place, &self.member_name(ty, *i)),
+                Step::Index(index, e) => {
+                    let name = self.cx.ty(&mut self.needs, ty).to_owned();
+                    let is_safe = self.cx.proofs.is_index_safe(e);
+                    let at = self.cx.at(e.span);
+                    place = match (changes, is_safe) {
+                        (true, true) => format!("{name}_own({})[{}]", address(&place), index.text),
+                        (true, false) => pointee(&format!("{name}_change({}, {}, {at})", address(&place), index.text)),
+                        (false, true) => format!("{}->at[{}]", arrow_base(&place), index.text),
+                        (false, false) => pointee(&format!("{name}_at({place}, {}, {at})", index.text)),
+                    };
+                    if !is_safe {
+                        fx = fx.and(Fx { stops: Stops::Any, ..Fx::NONE });
+                    }
+                }
+                // The last step of an assignment, which is done with `put`.
+                Step::Key(..) => {}
+            }
+            ty = next;
+        }
+        (place, fx)
+    }
+
+    /// Notes that a local has a value that this body owns, after it was changed.
+    pub(crate) fn changed(&mut self, root: PlaceRoot, target: &Target<'p>) {
+        if let PlaceRoot::Cell(cell) = root {
+            let host = self.host;
+            host.changed(self, cell, target.steps.first().and_then(|s| if let Step::Field(i) = s { Some(*i) } else { None }));
+        }
+    }
+
+    /// The slot of a local, if it has one.
+    pub(crate) fn slot_of(&self, root: PlaceRoot) -> Option<usize> {
+        match root {
+            PlaceRoot::Local(id) => self.vars[id].as_ref().and_then(|v| v.slot),
+            PlaceRoot::Cell(_) => None,
+        }
+    }
+
+    /// Whether a slot of a local is alive. A local that was given away gets a new value without ending the old one.
+    pub(crate) fn is_live(&self, slot: usize) -> bool {
+        self.slots[slot].is_live
+    }
+}
+
+/// `(*x)` for `*x`, so that `->` can follow.
+fn arrow_base(place: &str) -> String {
+    if place.starts_with('*') { format!("({place})") } else { place.to_owned() }
+}
