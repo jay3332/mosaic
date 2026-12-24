@@ -1,0 +1,66 @@
+//! Commonplace: a place to share what one knows. People write articles, read those of others, and talk below them.
+
+import accounts.{SignInScreen, SignUpScreen}
+import article.{ArticleScreen}
+import demo.{DemoHttp}
+import editor.{EditArticle, NewArticle}
+import home.{Home}
+import models.{Slug, Username}
+import page.{Fresh, NotFound, SignOut, TopBar}
+import profile.{ProfileScreen}
+import settings.{SettingsScreen}
+
+/// Warm paper, ink, and a quiet green. Titles and articles have the letters of a book, and everything else those of the system.
+export theme Paper {
+  look {
+    hue = 88.0
+    accent_hue = 160.0
+    vividness = 0.45
+    tint = 2.2
+    roundness = 0.7
+    density = 1.1
+    depth = 0.6
+    title_font = "system_serif"
+  }
+  color {
+    // Paper is a little darker than what lies on it.
+    surface = if look.dark { neutral(0.19, 0.005) } else { neutral(0.98, 0.006) }
+    surface_raised = if look.dark { neutral(0.23, 0.006) } else { neutral(0.997, 0.002) }
+    surface_sunken = if look.dark { neutral(0.16, 0.005) } else { neutral(0.955, 0.008) }
+    line = if look.dark { neutral(0.30, 0.007) } else { neutral(0.905, 0.009) }
+  }
+  font {
+    // The text of an article is set in this.
+    lead = Font("system_serif", size: 19px, line: 32px)
+    heading = Font("system_serif", size: 23px, line: 30px, weight: 600, tracking: -0.2px)
+    title = Font("system_serif", size: 38px, line: 46px, weight: 600, tracking: -0.7px)
+    display = Font("system_serif", size: 52px, line: 60px, weight: 600, tracking: -1.4px)
+  }
+}
+
+app Commonplace {
+  id = "com.example.commonplace"
+  title = "Commonplace"
+  theme = Paper
+  // Without this line the app talks to the real server.
+  provide http = DemoHttp()
+
+  route "/" => Home()
+  route "/login" => SignInScreen()
+  route "/logout" => SignOut()
+  route "/register" => SignUpScreen()
+  route "/settings" => SettingsScreen()
+  route "/profile/:name" => Fresh(route.name, view: name => ProfileScreen(Username(name)))
+  route "/article/:slug" => Fresh(route.slug, view: slug => ArticleScreen(Slug(slug)))
+  route "/editor" => NewArticle()
+  route "/editor/:slug" => Fresh(route.slug, view: slug => EditArticle(Slug(slug)))
+  route "/*rest" => NotFound()
+
+  window Main(width: 1120px, height: 820px, min_width: 320px) {
+    Column(width: .fill, height: .fill) {
+      TopBar()
+      Box(fill: true, width: .fill, min_height: 0px) { Router() }
+      Toasts()
+    }
+  }
+}

@@ -1,0 +1,76 @@
+//! Changes that show at once, before the server has agreed.
+
+import api.{Ask, outbox, submit}
+import models.{Cred}
+import session.{session}
+
+/// A value that is shown as the reader wants it, and what the server has last said it is.
+export struct Guess<T> {
+  confirmed: T
+  shown: T
+  /// Counts the presses. Only the answer to the last one decides what is shown.
+  asked: int = 0
+
+  static func of(value: T) -> Guess<T> = Guess(value, shown: value)
+
+  /// The reader wants another value.
+  func expecting(value: T) -> Guess<T> = with(shown: value, asked: asked + 1)
+
+  /// The server has answered the press with the number `press`, with `none` if it has refused.
+  func settled(answer: T?, press: int) -> Guess<T> {
+    let known = answer ?? confirmed
+    return Guess(known, shown: if press == asked { known } else { shown }, asked: asked)
+  }
+}
+
+/// Shows a value that a press changes. The view gets the value as the reader wants it, and what a press calls.
+export component Optimistic<T: Equatable> {
+  /// What the server has said.
+  property value: T
+  /// The value after a press.
+  property next: (T) -> T
+  /// Asks the server for a value. It answers with what it has then.
+  property ask: (T, Cred) -> Ask<T>
+  property view: (T, () -> void) -> View
+  /// What to say when the server refuses.
+  property trouble: string
+  consume outbox
+  consume session
+  consume toasts
+  state guess = Guess.of(value)
+  watch value { guess = Guess.of(value) }
+
+  func press() {
+    let cred = session.cred else { return }
+    guess = guess.expecting(next(guess.shown))
+    let number = guess.asked
+    submit(ask(guess.shown, cred), done: answer => {
+      guess = guess.settled(answer.value, press: number)
+      if answer is .error { toasts.show(trouble, tone: .danger) }
+    })
+  }
+
+  Box(width: .fill) { view(guess.shown, press) }
+}
+
+test "a guess shows at once and is confirmed later" {
+  let pressed = Guess.of(3).expecting(4)
+  expect pressed.shown == 4
+  expect pressed.confirmed == 3
+  // Somebody else has pressed as well
+  expect pressed.settled(5, press: 1) == Guess(5, shown: 5, asked: 1)
+}
+
+test "a refused guess goes back" {
+  expect Guess.of(3).expecting(4).settled(none, press: 1).shown == 3
+}
+
+test "an early answer doesn't disturb a later press" {
+  let twice = Guess.of("off").expecting("on").expecting("off")
+  let first = twice.settled("on", press: 1)
+  expect first.shown == "off"
+  expect first.confirmed == "on"
+  expect first.settled("off", press: 2).shown == "off"
+  // The second is refused, so what the first has done stays
+  expect first.settled(none, press: 2).shown == "on"
+}

@@ -1,0 +1,120 @@
+//! Writing an article, new or again.
+
+import api.{Ask, create, edit, load, story}
+import form_page.{FormPage}
+import forms.{Checked, Draft, at_field}
+import models.{Cred, Slug, Story}
+import page.{Page, SignInFirst}
+import places.{Place}
+import session.{session}
+import waiting.{Waiting}
+
+export component NewArticle {
+  consume session
+  if let cred = session.cred {
+    DraftFields(
+      title: "New Article",
+      action: "Publish Article",
+      given: Draft(),
+      send: checked => create(checked, cred: cred),
+    )
+  } else {
+    SignInFirst(title: "New Article", message: "Sign in to edit this article.")
+  }
+}
+
+export component EditArticle {
+  property slug: Slug
+  consume session
+  if let cred = session.cred {
+    EditArticleOf(slug, cred: cred)
+  } else {
+    SignInFirst(title: "Edit Article - ${slug.text}", message: "Sign in to edit this article.")
+  }
+}
+
+component EditArticleOf {
+  property slug: Slug
+  property cred: Cred
+  consume http
+  async computed old = load(story(slug, cred: cred))
+  let title = "Edit Article - ${slug.text}"
+
+  Box(width: .fill, height: .fill) {
+    if let story = old.value, !(old is .failed) {
+      DraftFields(
+        title: title,
+        action: "Update Article",
+        given: Draft(
+          title: story.article.title,
+          description: story.article.description,
+          body: story.body,
+          tags: story.article.tags.join(" "),
+        ),
+        tags_stay: true,
+        send: checked => edit(slug, checked: checked, cred: cred),
+      )
+    } else {
+      Page(title: title) {
+        Waiting(failed: old is .failed, what: "article", rows: 10, on retry => old.reload())
+      }
+    }
+  }
+}
+
+component DraftFields {
+  property title: string
+  property action: string
+  property given: Draft
+  /// The server has no way to change the tags later.
+  property tags_stay: bool = false
+  property send: (Checked<Draft>) -> Ask<Story>
+  consume router
+  state form = given
+
+  FormPage<Story>(
+    title: title,
+    heading: if tags_stay { "Edit Article" } else { "New Article" },
+    fields: ["title", "description", "body", "tagList"],
+    action: action,
+    trouble: "Error saving article",
+    widest: 720px,
+    ask: () => form.check().map(send),
+    // In place of the form, so that going back doesn't lead to it again.
+    on done(story) => router.replace(Place.article(story.article.slug).path),
+    view: (problems, enter) => Column(gap: space.lg) {
+      TextField(
+        label: "Article Title",
+        value: bind form.title,
+        error: at_field(problems, "title"),
+        autofocus: !tags_stay,
+        on submit => enter(),
+      )
+      TextField(
+        label: "What's this article about?",
+        value: bind form.description,
+        error: at_field(problems, "description"),
+        on submit => enter(),
+      )
+      TextArea(
+        label: "Write your article (in markdown)",
+        value: bind form.body,
+        rows: 14,
+        error: at_field(problems, "body"),
+      )
+      TextField(
+        label: "Tags",
+        value: bind form.tags,
+        placeholder: "Enter tags",
+        hint: if tags_stay {
+          "Tags can't be changed after an article is published."
+        } else {
+          "With spaces between them."
+        },
+        error: at_field(problems, "tagList"),
+        disabled: tags_stay,
+        on submit => enter(),
+      )
+    },
+  )
+}
