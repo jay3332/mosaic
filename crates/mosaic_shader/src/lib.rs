@@ -5,6 +5,7 @@
 //!
 //! - [`check`] gives an error `gpu.unsupported` for everything in a function, and in what it calls, that graphics cards can't do.
 //! - [`translate`] writes functions in one of the [`Language`]s.
+//! - [`Kernel`] is a whole program that runs a function for every item of lists, for `mosaic_compute`.
 //! - [`Pixel`] is a whole shader for the devices of `mosaic_gpu`, made of a function from a position to a color.
 //!
 //! The check is the translation without its result, so what passes it can be translated, into every language.
@@ -23,17 +24,18 @@
 //!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
 //!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
 //! - GLSL, WGSL and HLSL let the compiler assume that nothing is NaN, and GLSL has 0 without a sign. So a comparison with NaN can give
-//!   anything there. `x.is_nan()` and `x == x` look at the bits and are right.
+//!   anything there, and with it `min`, `max`, `clamp` and mixing colors. `x.is_nan()` and `x == x` look at the bits and are right.
 //! - Everywhere, numbers below about 1.2e-38 can be taken for 0.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
 //!   many digits before the point can be anything from -1 to 1.
-//! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds. Otherwise it could hang the graphics card,
-//!   and the screen with it.
+//! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
+//!   more than [`MOST_KERNEL_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it.
 #![forbid(unsafe_code)]
 
 mod dialect;
+mod kernel;
 mod library;
 mod lower;
 mod pixel;
@@ -43,10 +45,14 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
 
 pub use dialect::Language;
-pub use pixel::{Frame, Number, Pixel};
+pub use kernel::{Kernel, Param};
+pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
 /// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
 pub const MOST_ROUNDS: u32 = 65_536;
+
+/// The same for an item of a [`Kernel`], which may go through a long list.
+pub const MOST_KERNEL_ROUNDS: u32 = 16_777_216;
 
 /// Why a run stopped. The number is what `run.stop` has in its last three bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -64,7 +70,7 @@ pub enum Stop {
     ListIndex = 5,
     /// `panic`
     Panic = 6,
-    /// More than [`MOST_ROUNDS`]. The only reason that the processor doesn't have.
+    /// More than [`MOST_ROUNDS`] or [`MOST_KERNEL_ROUNDS`]. The only reason that the processor doesn't have.
     TooLong = 7,
 }
 
@@ -186,6 +192,8 @@ pub enum Type {
     Color,
     /// The number of a case in a `uint`.
     Case,
+    /// What is behind an effect: a `uint` that says nothing.
+    Layer,
     /// A struct or tuple.
     Struct {
         /// The type there. `make_` before it gives a function that takes a value for each field.
@@ -210,7 +218,7 @@ impl Type {
         match self {
             Self::Void => "void",
             Self::Bool => "bool",
-            Self::Int(IntTy::U32) | Self::Color | Self::Case => "uint",
+            Self::Int(IntTy::U32) | Self::Color | Self::Case | Self::Layer => "uint",
             Self::Int(_) => "int",
             Self::Float => "float",
             Self::Struct { name, .. } | Self::List { name, .. } => name,
@@ -222,7 +230,7 @@ impl Type {
 ///
 /// Each names the construct and is where that is written, with the calls that lead there as labels.
 pub fn check(program: &Program, func: FuncId) -> Vec<Diagnostic> {
-    let mut lower = lower::Lower::new(program);
+    let mut lower = lower::Lower::new(program, true);
     lower.entry(func);
     lower.problems
 }
@@ -236,13 +244,25 @@ pub fn translate(
     funcs: &[FuncId],
     language: Language,
 ) -> Result<Module, Vec<Diagnostic>> {
-    let mut lower = lower::Lower::new(program);
+    translate_for(program, funcs, language, MOST_ROUNDS, None)
+}
+
+/// Like `translate`, with another number of rounds for all loops together, and for effects with what [`lower::Lower::text`] needs to see what is
+/// behind them.
+fn translate_for(
+    program: &Program,
+    funcs: &[FuncId],
+    language: Language,
+    rounds: u32,
+    behind: Option<[&str; 2]>,
+) -> Result<Module, Vec<Diagnostic>> {
+    let mut lower = lower::Lower::new(program, behind.is_some());
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);
     }
     Ok(Module {
-        text: lower.text(language),
+        text: lower.text(language, rounds, behind.unwrap_or_default()),
         functions: functions
             .into_iter()
             .map(|f| f.expect("there are no problems"))

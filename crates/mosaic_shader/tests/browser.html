@@ -56,6 +56,10 @@ function runGl(gl, job) {
 function runPicture(gl, job) {
   const made = program(gl, job.vertex, job.text);
   target(gl, texture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, job.width, job.height, null));
+  if (job.behind) {
+    const [width, height, bytes] = job.behind;
+    texture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, width, height, new Uint8Array(bytes));
+  }
   gl.viewport(0, 0, job.width, job.height);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
