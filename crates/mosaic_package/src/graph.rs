@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::{env, fs, io, thread};
+use std::{env, fs, io};
 
 use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
 
@@ -10,14 +10,13 @@ use super::Problem;
 use super::files::{self, MOST_LOCK, MOST_MANIFEST};
 use super::lock::{Lock, LockedVersion};
 use super::manifest::{Dependency, Manifest, Source, read_manifest};
+use super::process::at_once;
 use super::resolve::{Choice, Wanted, choose};
 use super::store::{Files, Needed, Store, same_repository};
 use super::toml::{CODE, quote};
 use super::tree::{brief, show};
 use super::version::Version;
 
-/// How many repositories are fetched at once.
-pub(crate) const MOST_AT_ONCE: usize = 8;
 /// How many circles are reported. A few packages that all depend on each other have thousands.
 const MOST_CIRCLES: usize = 10;
 
@@ -465,19 +464,10 @@ impl Finding<'_> {
             }
             !is_complete
         });
-        for some in groups.chunks(MOST_AT_ONCE) {
-            let fetched: Vec<_> = thread::scope(|scope| {
-                let threads: Vec<_> = some
-                    .iter()
-                    .map(|group| scope.spawn(|| self.store.get(group.url, &group.needed)))
-                    .collect();
-                threads.into_iter().map(|thread| thread.join()).collect()
-            });
-            for (group, fetched) in some.iter().zip(fetched) {
-                let fetched = fetched.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                for (at, files) in group.positions.iter().zip(fetched) {
-                    results[*at] = Some(files);
-                }
+        let fetched = at_once(&groups, |group| self.store.get(group.url, &group.needed));
+        for (group, fetched) in groups.iter().zip(fetched) {
+            for (at, files) in group.positions.iter().zip(fetched) {
+                results[*at] = Some(files);
             }
         }
         results

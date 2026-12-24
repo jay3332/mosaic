@@ -223,11 +223,13 @@ impl<'a> Clone<'a> {
             .collect();
         let written = thread::scope(|scope| {
             // From another thread, because `git` stops reading while nobody takes what it writes.
-            scope.spawn(move || {
+            let ask = move || {
                 if let Some(mut stdin) = stdin {
                     let _ = stdin.write_all(objects.as_bytes());
                 }
-            });
+            };
+            let thread = thread::Builder::new().spawn_scoped(scope, ask);
+            thread.map_err(|error| cannot_start(&error))?;
             // Taken in here, so that it is closed after a mistake. Otherwise the other thread could wait forever.
             let mut output = BufReader::new(stdout.expect("it is piped"));
             let mut list = HashList::default();

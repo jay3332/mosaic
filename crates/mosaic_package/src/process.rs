@@ -1,6 +1,7 @@
-//! Running a program with limits, and stopping it together with all that it has started.
+//! Running programs: with limits, several at once, and stopping one together with all that it has started.
 
 use std::io::{self, Read};
+use std::panic::resume_unwind;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -37,11 +38,18 @@ pub(crate) fn run(command: &mut Command, limits: &Limits, most: u64) -> Result<E
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| cannot_start(&error))?;
-    let output = child.stdout.take().map(|from| Reading::new(from, most + 1));
-    let errors = child
-        .stderr
-        .take()
-        .map(|from| Reading::new(from, MOST_ERRORS));
+    let (output, errors) = (child.stdout.take(), child.stderr.take());
+    let output = output.map(|from| Reading::new(from, most + 1)).transpose();
+    let errors = errors
+        .map(|from| Reading::new(from, MOST_ERRORS))
+        .transpose();
+    let (output, errors) = match (output, errors) {
+        (Ok(output), Ok(errors)) => (output, errors),
+        (Err(error), _) | (_, Err(error)) => {
+            stop(&mut child);
+            return Err(cannot_start(&error));
+        }
+    };
     let mut wait = Duration::from_millis(1);
     let mut looked = start;
     let ended = loop {
@@ -75,15 +83,34 @@ pub(crate) fn run(command: &mut Command, limits: &Limits, most: u64) -> Result<E
         }
     };
     let is_success = ended.inspect_err(|_| stop(&mut child))?;
-    let text = |from: Option<io::Result<Reading>>| match from {
-        Some(Ok(reading)) => Ok(reading.finish()),
-        Some(Err(error)) => Err(Problem::Git(error.to_string())),
-        None => Ok(Vec::new()),
-    };
     Ok(Ended {
         is_success,
-        output: text(output)?,
-        errors: text(errors)?,
+        output: output.map(Reading::finish).unwrap_or_default(),
+        errors: errors.map(Reading::finish).unwrap_or_default(),
+    })
+}
+
+/// How many repositories are asked at once.
+const MOST_AT_ONCE: usize = 8;
+
+/// Does the same with several repositories at once, because most of the time goes by with waiting for servers.
+pub(crate) fn at_once<'a, T: Sync, R: Send + 'a>(
+    all: &'a [T],
+    work: impl Fn(&T) -> R + Sync + 'a,
+) -> impl Iterator<Item = R> + 'a {
+    all.chunks(MOST_AT_ONCE).flat_map(move |some| {
+        let work = &work;
+        thread::scope(|scope| {
+            let start = |one| thread::Builder::new().spawn_scoped(scope, move || work(one));
+            let threads: Vec<_> = some.iter().map(start).collect();
+            let results = threads.into_iter().zip(some);
+            let results = results.map(|(thread, one)| match thread {
+                Ok(thread) => thread.join().unwrap_or_else(|panic| resume_unwind(panic)),
+                // Some systems allow only a few.
+                Err(_) => work(one),
+            });
+            results.collect::<Vec<R>>()
+        })
     })
 }
 

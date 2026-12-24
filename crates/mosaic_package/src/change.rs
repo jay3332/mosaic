@@ -4,17 +4,15 @@
 //! whoever stops this in the middle has the old state, or the new one with a lock that the next command completes.
 
 use std::path::{Component, Path, PathBuf};
-use std::thread;
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 
 use super::edit::{nowhere, remove, set, short};
 use super::files::{self, MOST_MANIFEST};
-use super::graph::{
-    MOST_AT_ONCE, Packages, Resolver, Sources, canonical, find_package, read_remote,
-};
+use super::graph::{Packages, Resolver, Sources, canonical, find_package, read_remote};
 use super::manifest::{Dependency, Manifest, Source, is_address, read_manifest};
 use super::names::is_module_name;
+use super::process::at_once;
 use super::store::same_repository;
 use super::version::Version;
 
@@ -220,33 +218,24 @@ impl Resolver {
             }
             let mut text = text.to_owned();
             let mut changed = Vec::new();
-            for some in wanted.chunks(MOST_AT_ONCE) {
-                let found: Vec<_> = thread::scope(|scope| {
-                    let threads: Vec<_> = some
-                        .iter()
-                        .map(|(_, url, _)| scope.spawn(|| self.store.versions(url)))
-                        .collect();
-                    threads.into_iter().map(|thread| thread.join()).collect()
-                });
-                for ((name, url, version), found) in some.iter().zip(found) {
-                    let found = found.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                    let found = found.map_err(|why| cant_be_used(url, &why))?;
-                    let last = found.last().copied().unwrap_or(*version);
-                    let compatible = found.iter().rfind(|other| other.major == version.major);
-                    let best = if newest { Some(&last) } else { compatible };
-                    let best = best.copied().unwrap_or(*version).max(*version);
-                    if best > *version {
-                        let source = Source::Git {
-                            url: (*url).clone(),
-                            version: best,
-                            span: nowhere(),
-                        };
-                        text = set(&text, name, &source, &short(best)).ok_or_else(by_hand)?;
-                    }
-                    let newer = Some(last).filter(|last| last.major > best.major);
-                    if best > *version || newer.is_some() {
-                        changed.push(((*name).to_owned(), newer));
-                    }
+            let found = at_once(&wanted, |(_, url, _)| self.store.versions(url));
+            for ((name, url, version), found) in wanted.iter().zip(found) {
+                let found = found.map_err(|why| cant_be_used(url, &why))?;
+                let last = found.last().copied().unwrap_or(*version);
+                let compatible = found.iter().rfind(|other| other.major == version.major);
+                let best = if newest { Some(&last) } else { compatible };
+                let best = best.copied().unwrap_or(*version).max(*version);
+                if best > *version {
+                    let source = Source::Git {
+                        url: (*url).clone(),
+                        version: best,
+                        span: nowhere(),
+                    };
+                    text = set(&text, name, &source, &short(best)).ok_or_else(by_hand)?;
+                }
+                let newer = Some(last).filter(|last| last.major > best.major);
+                if best > *version || newer.is_some() {
+                    changed.push(((*name).to_owned(), newer));
                 }
             }
             Ok((text, changed))
