@@ -351,6 +351,13 @@ props! {
     Modal = "modal": Bool, Meaning;
     /// Color between a modal layer and what is behind it.
     Scrim = "scrim": Paint, Paint;
+    // Added later
+    /// Color of the ring around what has keyboard focus; transparent is none.
+    FocusRing = "focus_ring": Color, Paint, inherited;
+    /// A layer shown only while the pointer rests on its anchor or the anchor has keyboard focus.
+    HoverOnly = "hover_only": Bool, Meaning;
+    /// A scroll that follows new content while it is at the end.
+    StickToEnd = "stick_to_end": Bool, Meaning;
 }
 
 named_enum! {
@@ -504,6 +511,18 @@ named_enum! {
         End = "end",
         /// Both edges.
         Justify = "justify",
+    }
+}
+
+named_enum! {
+    /// Whether an `enter` transition runs again.
+    pub enum Repeat {
+        /// Runs once.
+        Once = "once",
+        /// Starts over.
+        Forever = "forever",
+        /// Returns to where it began, then starts over.
+        BackAndForth = "back_and_forth",
     }
 }
 
