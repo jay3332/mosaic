@@ -30,6 +30,7 @@ export function landing({ root, command, repository, highlight, href, picture })
     return marked ? `<i class=bad>${escape(marked[1])}</i>${escape(marked[2])}` : escape(line);
   });
 
+  const lines = readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length;
   const pieces = JSON.parse(readFileSync(join(root, 'site/pages/pieces.json'), 'utf8'));
   const done = pieces.filter(p => p.done).length;
   const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'All'];
@@ -75,6 +76,9 @@ ${POSTER.map(line => `  ${line}`).join('\n')}
 <div class="t c ends x6"><h2 class=say>Written once.</h2>
 <div class=ps><p>It becomes small HTML, CSS and JavaScript for browsers, native programs by way of C, and cells in a terminal.</p>
 <p>What it does is defined once, by an interpreter that every compiled version is tested against.</p></div></div>
+<div class="t shot wide-window">${picture('shots/dashboard', 'A dashboard with a side bar, three numbers with small curves, a chart of the revenue in two years, a ring with the seats of each plan, and the beginning of a table', 1.25)}</div>
+<div class="t shot phone">${picture('shots/dashboard-phone', 'The same dashboard on a phone: the side bar has become a button, and everything stands below each other', 1.25)}</div>
+<div class="t c ends x8"><p class=say>One program of ${lines} lines, in a window and on a phone.</p><p>Also painted by Mosaic’s engine. <a href="${href('examples/dashboard')}">Read the program</a></p></div>
 </section>
 <section class=f aria-label="Fidelity">
 <div class="t c x7"><h2 class=say>How alike it looks is your choice.</h2></div>
