@@ -25,6 +25,7 @@ pub(super) enum Again<'a> {
 impl Runtime {
     /// Updates everything that has a flag.
     pub(super) fn update_all(&mut self) -> Result<(), Trap> {
+        self.pass = self.pass.wrapping_add(1);
         let mut at = 0;
         while let Some(service) = self.services.get(at).cloned() {
             self.update(
@@ -52,6 +53,10 @@ impl Runtime {
 
     /// Updates an instance or block instance and what is in it.
     pub(super) fn update(&mut self, scope: &Rc<Scope>, place: &Place) -> Result<(), Trap> {
+        if scope.made.get() == self.pass {
+            // What is made on the way isn't gone through.
+            return Ok(());
+        }
         if scope.flags.get().has(Flags::BEGIN) {
             self.begin(scope);
         }

@@ -906,3 +906,54 @@ work
 "#,
     );
 }
+
+#[test]
+fn what_is_made_on_the_way_is_not_gone_through() {
+    check(
+        "made on the way",
+        r#"
+component App {
+  state open = false
+  Column {
+    Button(on click => open = true) { "open" }
+    if open { Inner() }
+  }
+}
+/// Its child tells of itself while the views are made, after the `if` has been looked at. So that is for the next round, and there a load that
+/// is due comes before the views.
+component Inner {
+  state n = 1
+  async computed load = fetch(n)
+  Column {
+    if n == 1 { Child(name: "first", on told => n = 2) } else { Child(name: "second") }
+  }
+  async func fetch(n: int) -> int {
+    print("load $n")
+    return n
+  }
+}
+component Child {
+  property name: string
+  event told?()
+  async computed load = tell()
+  Text(name)
+  async func tell() -> int {
+    print(name)
+    told()
+    return 1
+  }
+}
+test "made on the way" {
+  let view = render App()
+  view.find(.button, "open").click()
+}
+
+/* log
+load 1
+first
+load 2
+second
+*/
+"#,
+    );
+}
