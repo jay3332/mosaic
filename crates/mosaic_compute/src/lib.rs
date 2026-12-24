@@ -36,6 +36,8 @@ mod data;
 mod job;
 #[cfg(target_vendor = "apple")]
 mod metal;
+#[cfg(not(target_arch = "wasm32"))]
+mod opengl;
 mod processor;
 #[cfg(test)]
 mod tests;
@@ -86,16 +88,34 @@ impl Shader {
         }
     }
 
-    /// Whether there is a text for this system.
-    fn is_there(&self) -> bool {
-        if cfg!(target_vendor = "apple") {
-            !self.metal.is_empty()
-        } else if cfg!(target_arch = "wasm32") {
-            !self.wgsl.is_empty() || !self.pixels.is_empty()
-        } else {
-            !self.compute.is_empty()
+    /// Whether there is a text for a system.
+    fn is_for(&self, system: System) -> bool {
+        match system {
+            System::Metal => !self.metal.is_empty(),
+            System::OpenGl => !self.compute.is_empty(),
+            System::Web => !self.wgsl.is_empty() || !self.pixels.is_empty(),
         }
     }
+}
+
+/// A way to graphics cards.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code)]
+enum System {
+    Metal,
+    OpenGl,
+    Web,
+}
+
+impl System {
+    /// The one that programs use here if nobody says anything else.
+    const HERE: Self = if cfg!(target_vendor = "apple") {
+        Self::Metal
+    } else if cfg!(target_arch = "wasm32") {
+        Self::Web
+    } else {
+        Self::OpenGl
+    };
 }
 
 /// A function that can run for every item of lists.
@@ -140,8 +160,8 @@ impl Kernel {
         }
     }
 
-    fn may_use_card(&self) -> bool {
-        self.shader.is_there() && (self.shader.exact || self.nearly)
+    fn may_use_card(&self, system: System) -> bool {
+        self.shader.is_for(system) && (self.shader.exact || self.nearly)
     }
 }
 
@@ -205,6 +225,7 @@ type Connect = Box<dyn FnMut() -> Result<Box<dyn Card>, String>>;
 
 /// Runs kernels, and knows where they are fast.
 pub struct Compute {
+    system: System,
     connect: Connect,
     card: Option<Box<dyn Card>>,
     /// How often there will be another try to find one.
@@ -236,16 +257,50 @@ impl Compute {
     ///
     /// For OpenGL there is [`Compute::with_opengl`], since that needs a context.
     pub fn new() -> Self {
-        Self::with(Box::new(|| {
-            #[cfg(target_vendor = "apple")]
-            return Ok(Box::new(metal::Metal::new()?));
-            #[cfg(not(target_vendor = "apple"))]
-            Err("there is no way to a graphics card".into())
-        }))
+        Self::with(
+            System::HERE,
+            Box::new(|| {
+                #[cfg(target_vendor = "apple")]
+                return Ok(Box::new(metal::Metal::new()?));
+                #[cfg(not(target_vendor = "apple"))]
+                Err("there is no way to a graphics card".into())
+            }),
+        )
     }
 
-    fn with(connect: Connect) -> Self {
+    /// Computes with OpenGL from 4.3 on, or OpenGL ES from 3.1 on. `enter` makes a context current, and returns `false` if it is gone. `find` finds
+    /// a function by its name, and returns null if there is none. The context can be the one that paints: everything that is bound stays so, except
+    /// for storage buffers.
+    ///
+    /// If the context is lost, `enter` may make another one, as soon as it is called again.
+    ///
+    /// # Safety
+    /// After `enter` returned `true`, that context must be current on this thread as long as the call lasts that asked for it, and `find` must
+    /// give functions of this context, which stay valid.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub unsafe fn with_opengl(
+        enter: impl FnMut() -> bool + 'static,
+        find: impl FnMut(&std::ffi::CStr) -> *const std::ffi::c_void + 'static,
+    ) -> Self {
+        let enter = Rc::new(std::cell::RefCell::new(enter));
+        let own = enter.clone();
+        let mut context = opengl::Context {
+            enter: Box::new(move || own.borrow_mut()()),
+            find: Box::new(find),
+        };
+        let connect = move || {
+            // SAFETY: the caller promises all of this.
+            let mut card = unsafe { opengl::OpenGl::new(&mut context) }?;
+            let enter = enter.clone();
+            card.enter_with(Box::new(move || enter.borrow_mut()()));
+            Ok(Box::new(card) as Box<dyn Card>)
+        };
+        Self::with(System::OpenGl, Box::new(connect))
+    }
+
+    fn with(system: System, connect: Connect) -> Self {
         Self {
+            system,
             connect,
             card: None,
             tries: MOST_LOSSES,
@@ -338,11 +393,16 @@ impl Compute {
                 }
             }
         }
-        if kernel.shader.is_there() {
+        if kernel.shader.is_for(self.system) {
             assert_eq!(widths, *kernel.shader.lists, "words of the lists");
         }
         let items = items.expect("one of the arguments is a list");
-        Ok(Job::new(kernel.clone(), args, items, &self.trash))
+        Ok(self.job(kernel, args, items))
+    }
+
+    fn job(&self, kernel: &Rc<Kernel>, args: Vec<Arg>, items: usize) -> Job {
+        let card = kernel.may_use_card(self.system);
+        Job::new(kernel.clone(), args, items, card, &self.trash)
     }
 
     /// Goes on with a job for a few milliseconds. The result, or nothing if there is more to do. After that it gives nothing.
@@ -497,12 +557,7 @@ impl Compute {
             }
             let job = state.making.take().or_else(|| {
                 let recipe = state.recipe.as_ref()?;
-                let job = Job::new(
-                    recipe.kernel.clone(),
-                    recipe.args(),
-                    node.items,
-                    &self.trash,
-                );
+                let job = self.job(&recipe.kernel, recipe.args(), node.items);
                 Some(Box::new(job))
             });
             drop(state);

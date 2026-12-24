@@ -1,6 +1,8 @@
 //! Kernels made of functions of the language, for the tests of `mosaic_compute`.
 #![allow(dead_code)]
 
+#[cfg(unix)]
+pub mod angle;
 #[path = "../../../mosaic_shader/tests/common/mod.rs"]
 pub mod shader;
 
@@ -131,4 +133,22 @@ pub fn compare(compute: &mut Compute, judge: &mut Judge, program: &Program, case
             }
         }
     }
+}
+
+/// Every way to a graphics card that there is here, with its name, and whether its arithmetic follows the standard exactly.
+pub fn cards() -> Vec<(&'static str, bool, Compute)> {
+    let mut all = vec![("this system's", true, Compute::new())];
+    #[cfg(unix)]
+    if let Some(angle) = angle::Angle::new() {
+        // SAFETY: the context stays, and is made current whenever that is asked for.
+        let compute =
+            unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
+        all.push(("OpenGL ES", false, compute));
+    }
+    all.retain_mut(|(name, _, compute)| {
+        let card = compute.card_name();
+        println!("{name}: {card:?} {:?}", compute.reports());
+        card.is_some()
+    });
+    all
 }

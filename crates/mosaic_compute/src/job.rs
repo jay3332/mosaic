@@ -76,9 +76,15 @@ impl Drop for Flight {
 }
 
 impl Job {
-    pub(crate) fn new(kernel: Rc<Kernel>, args: Vec<Arg>, items: usize, trash: &Trash) -> Self {
+    pub(crate) fn new(
+        kernel: Rc<Kernel>,
+        args: Vec<Arg>,
+        items: usize,
+        card: bool,
+        trash: &Trash,
+    ) -> Self {
         Self {
-            card: kernel.may_use_card(),
+            card,
             kernel,
             args,
             items,

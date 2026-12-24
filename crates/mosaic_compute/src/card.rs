@@ -114,6 +114,10 @@ impl<T> Slots<T> {
         self.0.get_mut(name.get() as usize - 1)?.as_mut()
     }
 
+    pub fn into_iter(self) -> impl Iterator<Item = T> {
+        self.0.into_iter().flatten()
+    }
+
     pub fn take(&mut self, name: NonZeroU32) -> Option<T> {
         self.0.get_mut(name.get() as usize - 1)?.take()
     }

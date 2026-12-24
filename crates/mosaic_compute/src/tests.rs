@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::card::{Answer, Buffer, Card, Program, Run, Slots, Ticket, Trouble};
-use crate::{Arg, Column, Compute, Data, Error, Kernel, Place, Shader};
+use crate::{Arg, Column, Compute, Data, Error, Kernel, Place, Shader, System};
 
 /// What happens to the card, from outside.
 #[derive(Default)]
@@ -174,15 +174,18 @@ fn kernel() -> Rc<Kernel> {
 
 fn compute(fate: &Rc<Fate>) -> Compute {
     let fate = fate.clone();
-    Compute::with(Box::new(move || {
-        fate.connected.set(fate.connected.get() + 1);
-        Ok(Box::new(Fake {
-            fate: fate.clone(),
-            lost: false,
-            buffers: Slots::default(),
-            work: Slots::default(),
-        }))
-    }))
+    Compute::with(
+        System::HERE,
+        Box::new(move || {
+            fate.connected.set(fate.connected.get() + 1);
+            Ok(Box::new(Fake {
+                fate: fate.clone(),
+                lost: false,
+                buffers: Slots::default(),
+                work: Slots::default(),
+            }))
+        }),
+    )
 }
 
 const NEVER: u32 = 0xffff_0000;
