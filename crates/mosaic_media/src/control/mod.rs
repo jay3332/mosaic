@@ -1,5 +1,7 @@
 //! Lock screens, media keys and the buttons of headphones: what they show, and what people ask for with them.
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(target_vendor = "apple")]
 pub(crate) mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
@@ -173,6 +175,8 @@ fn panel(program: Program<'_>, ask: Ask) -> Box<dyn Panel> {
     return Box::new(linux::Mpris::new(program, ask));
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::NowPlaying::new(ask));
+    #[cfg(target_os = "android")]
+    return Box::new(android::Session::new(ask));
     #[cfg(windows)]
     if let Some(transport) = program
         .window
