@@ -57,6 +57,8 @@ pub fn generate_with(
     file::with_stack(|| {
         let cx = Cx::new(program, sources, options);
         let (funcs, items) = roots(&cx);
-        file::assemble(&cx, host, &funcs, &items)
+        let mut output = file::assemble(&cx, host, &funcs, &items);
+        code::locale::add_languages(&cx, &mut output);
+        output
     })
 }

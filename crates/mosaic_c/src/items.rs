@@ -91,6 +91,8 @@ pub enum Item {
     Cases(EnumId),
     /// A string that is written in the program.
     Text(Symbol),
+    /// The tables of the program's languages.
+    Languages,
     /// A function.
     Func(FuncId),
     /// A function as a value without captures.

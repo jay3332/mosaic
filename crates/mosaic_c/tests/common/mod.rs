@@ -6,6 +6,7 @@ pub mod show;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -221,6 +222,52 @@ pub fn run_until(
     run_with(program, sources, funcs, way, times, &[], &[])
 }
 
+/// The library with the functions that write texts in languages, which is in Rust. Made once by each test program.
+fn languages() -> Result<&'static [String], String> {
+    static LINK: OnceLock<Result<Vec<String>, String>> = OnceLock::new();
+    let make = || {
+        let target = folder().join("languages");
+        let mut cargo = Command::new(env!("CARGO"));
+        cargo
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["rustc", "-p", "mosaic_rt", "--lib"])
+            .args(["--crate-type", "staticlib"])
+            .args(["--no-default-features", "--features", "locale"])
+            .arg("--target-dir")
+            .arg(&target);
+        let done = cargo.output().map_err(|error| error.to_string())?;
+        if !done.status.success() {
+            return Err(String::from_utf8_lossy(&done.stderr).into_owned());
+        }
+        let library = target.join("debug").join("libmosaic_rt.a");
+        let system = ["-lpthread", "-ldl"].map(str::to_owned);
+        Ok([library.display().to_string()]
+            .into_iter()
+            .chain(system)
+            .collect())
+    };
+    LINK.get_or_init(make).as_deref().map_err(Clone::clone)
+}
+
+/// Whether a program calls one of these functions: `mosaic.h` has them all behind one comment.
+fn has_languages(output: &mosaic_c::Output) -> bool {
+    static NAMES: OnceLock<Vec<&str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let header = include_str!("../../runtime/include/mosaic.h");
+        let from = header
+            .split_once("// Texts in the language")
+            .map_or("", |(_, rest)| rest);
+        let lines = from.lines().skip(1).take_while(|line| !line.is_empty());
+        lines
+            .filter(|line| !line.starts_with("//"))
+            .filter_map(|line| line.split_once('(')?.0.rsplit(' ').next())
+            .collect()
+    });
+    assert!(names.len() > 20, "{names:?}");
+    let has = |text: &str| names.iter().any(|name| text.contains(&format!("{name}(")));
+    output.files.iter().any(|file| has(&file.text))
+}
+
 /// The same with other C files, and folders with headers.
 pub fn run_with(
     program: &Program,
@@ -266,11 +313,16 @@ pub fn run_with(
     let path = folder().join("programs").join(name);
     let cache = folder().join("cache");
     clean_cache(&cache);
+    let mut link = Vec::new();
+    if has_languages(&output) {
+        link.extend_from_slice(languages()?);
+    }
+    link.push("-lm".to_owned());
     let build = Build {
         options: &options,
         output: &output,
         extra: &extra,
-        link: &["-lm".to_owned()],
+        link: &link,
         include,
         folders: &[],
         cache: &cache,

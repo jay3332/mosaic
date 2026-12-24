@@ -58,6 +58,7 @@ strong it binds (`prec`), who owns the value (`Own`), and what evaluating it doe
 | `assign.rs`, `place.rs` | Changing something in its place |
 | `task.rs`, `platform.rs` | Async functions as state machines. Services that the platform has |
 | `intrinsic.rs`, `lanes.rs`, `kernel.rs` | The library, and kernels |
+| `locale.rs` | Functions that write texts in the language of somebody, and the text with the tables that they get |
 | `externs/` | Foreign libraries: `c`, `packed` for Rust and JavaScript, and `rust` with the Rust side |
 | `tidy.rs` | Finds variables that nothing reads, once a function is finished, so that no compiler warns |
 

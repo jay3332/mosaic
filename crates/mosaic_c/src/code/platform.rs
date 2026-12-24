@@ -18,7 +18,7 @@ const ACTS: Fx = Fx {
     sees: true,
     ..Fx::NONE
 };
-const SEES: Fx = Fx {
+pub(crate) const SEES: Fx = Fx {
     sees: true,
     ..Fx::NONE
 };

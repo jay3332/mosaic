@@ -1,6 +1,7 @@
 //! What every part of the generator looks at: the program, and everything that was decided about it before any text is written.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Mutex;
 
 use crate::known::Known;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
@@ -102,6 +103,8 @@ pub struct Cx<'p> {
     pub values_fx: HashMap<TyId, Fx>,
     /// Names of the functions that work on lanes.
     pub lane_names: HashSet<String>,
+    /// Functions of the library that need the tables of the program's languages, as far as something calls them.
+    pub(crate) language_calls: Mutex<BTreeSet<&'static str>>,
 }
 
 /// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
@@ -196,6 +199,7 @@ impl<'p> Cx<'p> {
             wrappers,
             values_fx,
             lane_names: HashSet::new(),
+            language_calls: Mutex::default(),
         };
         cx.values_fx = closure::values_fx(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {
