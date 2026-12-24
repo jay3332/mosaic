@@ -20,6 +20,11 @@ impl Tally {
         self.found.entry(finding.kind).or_insert((0, seed, finding.detail)).0 += 1;
     }
 
+    /// Whether nothing of this kind was found yet.
+    pub fn is_new(&self, kind: &str) -> bool {
+        !self.found.contains_key(kind)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.found.is_empty()
     }

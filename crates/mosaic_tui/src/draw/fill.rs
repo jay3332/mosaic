@@ -3,10 +3,10 @@
 use mosaic_paint::IRect;
 use mosaic_scene::{CellsBox, Paint, Stop};
 
-use super::border::BLOCKS;
+use super::border::{BLOCKS, is_flat};
 use super::lines::{Arms, THICK, THIN};
 use super::{Drawer, common, contains};
-use crate::color::{OWN, alpha, mix};
+use crate::color::{OWN, alpha, is_near, is_same, mix};
 use crate::grid::{Cell, attr, text};
 
 /// Eighths of a cell from the left, and from the bottom.
@@ -24,6 +24,7 @@ impl Drawer<'_> {
     pub(super) fn fill_box(&mut self, area: &CellsBox, paint: &Paint) {
         let area = &inside_frame(area);
         match paint {
+            Paint::Solid(color) if is_chip(area) => self.fill_chip(area, *color),
             Paint::Solid(color) => {
                 if !self.fill_thin(area, *color) && !(area.leaf && self.fill_parts(area, *color)) {
                     self.fill_cells(area, *color);
@@ -53,34 +54,65 @@ impl Drawer<'_> {
                     .fill(Cell::blank(color));
             }
         } else {
-            self.each_cell(part, area.blurs, |_, _| (color, a));
+            self.each_cell(part, area.blurs, |_| (color, a));
         }
     }
 
+    /// Fills a box that is one line high, which has no room for all of its border. Where only that would tell it from what
+    /// is behind it, it is filled with the color of the border.
+    fn fill_chip(&mut self, area: &CellsBox, color: u32) {
+        let part = common(&area.edges, &area.clip, self.grid.bounds());
+        let line = area.lines.map_or(0, |lines| lines.color);
+        let own = self.look.bg;
+        self.each_cell(part, area.blurs, |cell| {
+            let behind = if cell.bg == OWN { own } else { cell.bg };
+            let filled = mix(behind, color, alpha(color, area.opacity));
+            let color = if is_same(filled, behind) && is_near(filled, line) {
+                line
+            } else {
+                color
+            };
+            (color, alpha(color, area.opacity))
+        });
+    }
+
     /// Paints something over cells. If it is opaque or blurs, nothing of the letters is left.
-    fn each_cell(&mut self, part: IRect, blurs: bool, color: impl Fn(i32, i32) -> (u32, u32)) {
+    fn each_cell(&mut self, part: IRect, blurs: bool, color: impl Fn(&Cell) -> (u32, u32)) {
+        self.each_place(part, blurs, |_, _, cell| color(cell));
+    }
+
+    fn each_place(
+        &mut self,
+        part: IRect,
+        blurs: bool,
+        color: impl Fn(i32, i32, &Cell) -> (u32, u32),
+    ) {
         let look = self.look;
         for y in part.top..part.bottom {
-            if blurs {
-                self.grid.cut(y, part.left, part.right);
-            }
-            let row = self.grid.row_mut(y, part.left, part.right);
-            for (x, cell) in (part.left..).zip(row) {
-                let (color, a) = color(x, y);
+            for x in part.left..part.right {
+                let Some(&before) = self.grid.get(x, y) else {
+                    continue;
+                };
+                let (color, a) = color(x, y, &before);
                 if a == 0 && !blurs {
                     continue;
                 }
-                let behind = if cell.bg == OWN { look.bg } else { cell.bg };
+                let behind = if before.bg == OWN { look.bg } else { before.bg };
                 let bg = mix(behind, color, a);
+                let mut cell = Cell::blank(bg);
                 if a == 255 || blurs {
-                    *cell = Cell::blank(bg);
-                } else {
-                    cell.bg = bg;
-                    if cell.text != text::BLANK || cell.attrs != 0 {
-                        let fg = if cell.fg == OWN { look.fg } else { cell.fg };
-                        cell.fg = mix(fg, color, a);
-                        cell.attrs &= !attr::MARK;
-                    }
+                    self.grid.cut(y, x, x + 1);
+                } else if before.text != text::BLANK || before.attrs != 0 {
+                    let fg = if before.fg == OWN { look.fg } else { before.fg };
+                    cell = Cell {
+                        fg: mix(fg, color, a),
+                        bg,
+                        attrs: before.attrs & !attr::MARK,
+                        ..before
+                    };
+                }
+                if let Some(place) = self.grid.get_mut(x, y) {
+                    *place = cell;
                 }
             }
         }
@@ -91,10 +123,21 @@ impl Drawer<'_> {
         let [width, height] = area.meant;
         let e = area.edges;
         let size = [
-            if width > 0.0 { width } else { (e.right - e.left) as f32 * WIDTH },
-            if height > 0.0 { height } else { (e.bottom - e.top) as f32 * HEIGHT },
+            if width > 0.0 {
+                width
+            } else {
+                (e.right - e.left) as f32 * WIDTH
+            },
+            if height > 0.0 {
+                height
+            } else {
+                (e.bottom - e.top) as f32 * HEIGHT
+            },
         ];
-        let is_round = area.radii.iter().all(|r| *r >= size[0].min(size[1]) / 2.0 - 0.1);
+        let is_round = area
+            .radii
+            .iter()
+            .all(|r| *r >= size[0].min(size[1]) / 2.0 - 0.1);
         if is_round && size[0].max(size[1]) < HEIGHT && (size[0] - size[1]).abs() <= 4.0 {
             let letter = match size[0].max(size[1]) {
                 ..4.5 => '·',
@@ -155,19 +198,38 @@ impl Drawer<'_> {
         if !upright && !is_between(left) && !is_between(right) {
             return false;
         }
-        let (from, to) = if upright { (top, bottom) } else { (left, right) };
-        let (first, end) = (from.floor() as i32, (to.ceil() as i32).max(from.floor() as i32 + 1));
+        let (from, to) = if upright {
+            (top, bottom)
+        } else {
+            (left, right)
+        };
+        let (first, end) = (
+            from.floor() as i32,
+            (to.ceil() as i32).max(from.floor() as i32 + 1),
+        );
         let e = area.edges;
         for at in first..end {
             // How much of the cell is before it, and how much is up to its end, in eighths.
             let eighths = |v: f32| ((v - at as f32).clamp(0.0, 1.0) * 8.0).round() as usize;
             let (before, until) = (eighths(from), eighths(to));
             let cells = match upright {
-                true => IRect { top: at, bottom: at + 1, ..e },
-                false => IRect { left: at, right: at + 1, ..e },
+                true => IRect {
+                    top: at,
+                    bottom: at + 1,
+                    ..e
+                },
+                false => IRect {
+                    left: at,
+                    right: at + 1,
+                    ..e
+                },
             };
             if before == 0 && until == 8 {
-                let whole = CellsBox { edges: cells, exact: [0.0; 4], ..*area };
+                let whole = CellsBox {
+                    edges: cells,
+                    exact: [0.0; 4],
+                    ..*area
+                };
                 self.fill_cells(&whole, color);
                 continue;
             }
@@ -177,14 +239,20 @@ impl Drawer<'_> {
             for y in part.top..part.bottom {
                 for x in part.left..part.right {
                     match (upright, before == 0) {
-                        (false, true) => self.put_part(x, y, FROM_LEFT[until.max(least)], color, area.opacity),
-                        (false, false) => self.put_rest(x, y, FROM_LEFT[before], color, area.opacity),
+                        (false, true) => {
+                            self.put_part(x, y, FROM_LEFT[until.max(least)], color, area.opacity)
+                        }
+                        (false, false) => {
+                            self.put_rest(x, y, FROM_LEFT[before], color, area.opacity)
+                        }
                         // From the bottom, the other way round.
                         (true, false) => {
                             let part = FROM_BOTTOM[(8 - before).max(least)];
                             self.put_part(x, y, part, color, area.opacity);
                         }
-                        (true, true) => self.put_rest(x, y, FROM_BOTTOM[8 - until], color, area.opacity),
+                        (true, true) => {
+                            self.put_rest(x, y, FROM_BOTTOM[8 - until], color, area.opacity)
+                        }
                     }
                 }
             }
@@ -208,11 +276,18 @@ impl Drawer<'_> {
             return;
         };
         let behind = if cell.bg == OWN { own } else { cell.bg };
-        let is_end = FROM_LEFT.iter().chain(&FROM_BOTTOM).any(|c| *c as u32 == cell.text);
+        let is_end = FROM_LEFT
+            .iter()
+            .chain(&FROM_BOTTOM)
+            .any(|c| *c as u32 == cell.text);
         let fg = if is_end { cell.fg } else { behind };
         *cell = Cell {
             fg,
-            text: if letter == ' ' { text::BLANK } else { letter as u32 },
+            text: if letter == ' ' {
+                text::BLANK
+            } else {
+                letter as u32
+            },
             ..Cell::blank(mix(behind, color, a))
         };
     }
@@ -228,7 +303,7 @@ impl Drawer<'_> {
             (e.bottom - e.top) as f32 * HEIGHT,
         );
         let opacity = area.opacity;
-        self.each_cell(part, area.blurs, |x, y| {
+        self.each_place(part, area.blurs, |x, y, _| {
             let at = (
                 ((x - e.left) as f32 + 0.5) * WIDTH,
                 ((y - e.top) as f32 + 0.5) * HEIGHT,
@@ -237,6 +312,16 @@ impl Drawer<'_> {
             (color, alpha(color, opacity))
         });
     }
+}
+
+/// Whether a box is a button or something like that: one line high, with a border that has no room above and below.
+fn is_chip(area: &CellsBox) -> bool {
+    let e = &area.edges;
+    e.right - e.left > 3
+        && area
+            .lines
+            .as_ref()
+            .is_some_and(|lines| is_flat(area, lines))
 }
 
 /// The part of a box within the lines of its frame. They are in the middle of their cells, so half of what fills those
@@ -265,11 +350,21 @@ fn color_at(paint: &Paint, (x, y): (f32, f32), (width, height): (f32, f32)) -> u
             let along = (x - width / 2.0) * sin - (y - height / 2.0) * cos;
             along_stops(stops, along / length.max(1.0) + 0.5)
         }
-        Paint::Radial { x: cx, y: cy, radius, stops } => {
+        Paint::Radial {
+            x: cx,
+            y: cy,
+            radius,
+            stops,
+        } => {
             let far = (x - cx * width).hypot(y - cy * height);
             along_stops(stops, far / (radius * width.max(height)).max(0.01))
         }
-        Paint::Conic { x: cx, y: cy, angle, stops } => {
+        Paint::Conic {
+            x: cx,
+            y: cy,
+            angle,
+            stops,
+        } => {
             let turn = (x - cx * width).atan2(cy * height - y).to_degrees() - angle;
             along_stops(stops, turn.rem_euclid(360.0) / 360.0)
         }
@@ -293,10 +388,12 @@ fn along_stops(stops: &[Stop], at: f32) -> u32 {
     }
     // Colors count as much as they can be seen.
     let part = channel(b.color, 0) * part / opacity;
-    [24, 16, 8].iter().fold(opacity.round() as u32, |sum, &shift| {
-        let mixed = channel(a.color, shift) * (1.0 - part) + channel(b.color, shift) * part;
-        sum | (mixed.round() as u32) << shift
-    })
+    [24, 16, 8]
+        .iter()
+        .fold(opacity.round() as u32, |sum, &shift| {
+            let mixed = channel(a.color, shift) * (1.0 - part) + channel(b.color, shift) * part;
+            sum | (mixed.round() as u32) << shift
+        })
 }
 
 #[cfg(test)]
@@ -306,28 +403,53 @@ mod tests {
     #[test]
     fn gradients() {
         let stops = vec![
-            Stop { color: 0xff00_00ff, at: 0.0 },
-            Stop { color: 0x0000_ffff, at: 1.0 },
+            Stop {
+                color: 0xff00_00ff,
+                at: 0.0,
+            },
+            Stop {
+                color: 0x0000_ffff,
+                at: 1.0,
+            },
         ];
         let size = (100.0, 40.0);
-        let linear = |angle| Paint::Linear { angle, stops: stops.clone() };
+        let linear = |angle| Paint::Linear {
+            angle,
+            stops: stops.clone(),
+        };
         assert_eq!(color_at(&linear(90.0), (0.0, 5.0), size), 0xff00_00ff);
         assert_eq!(color_at(&linear(90.0), (100.0, 5.0), size), 0x0000_ffff);
         assert_eq!(color_at(&linear(90.0), (50.0, 30.0), size), 0x8000_80ff);
         assert_eq!(color_at(&linear(0.0), (50.0, 40.0), size), 0xff00_00ff);
         assert_eq!(color_at(&linear(180.0), (50.0, 40.0), size), 0x0000_ffff);
-        let radial = Paint::Radial { x: 0.5, y: 0.5, radius: 0.5, stops: stops.clone() };
+        let radial = Paint::Radial {
+            x: 0.5,
+            y: 0.5,
+            radius: 0.5,
+            stops: stops.clone(),
+        };
         assert_eq!(color_at(&radial, (50.0, 20.0), size), 0xff00_00ff);
         assert_eq!(color_at(&radial, (0.0, 20.0), size), 0x0000_ffff);
-        let conic = Paint::Conic { x: 0.5, y: 0.5, angle: 0.0, stops };
+        let conic = Paint::Conic {
+            x: 0.5,
+            y: 0.5,
+            angle: 0.0,
+            stops,
+        };
         assert_eq!(color_at(&conic, (50.0, 40.0), size), 0x8000_80ff);
     }
 
     #[test]
     fn stops_without_opacity_have_no_color() {
         let stops = [
-            Stop { color: 0x0000_0000, at: 0.25 },
-            Stop { color: 0xffff_ffff, at: 0.75 },
+            Stop {
+                color: 0x0000_0000,
+                at: 0.25,
+            },
+            Stop {
+                color: 0xffff_ffff,
+                at: 0.75,
+            },
         ];
         assert_eq!(along_stops(&stops, 0.1), 0);
         assert_eq!(along_stops(&stops, 0.5), 0xffff_ff80);

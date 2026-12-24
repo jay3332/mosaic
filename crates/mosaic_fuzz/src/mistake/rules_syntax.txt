@@ -211,7 +211,8 @@ let alpha = [1, 2]‹¦]›
 const seventeen = «[1, 2‹]¦›»
 === syntax.unclosed file
 func alpha() {
-  print(«(1 + 2‹)¦›»)
+  let bravo = «(1 + 2‹)¦›»
+  print("$bravo")
 }
 === syntax.character
 const seventeen‹ ¦ ›= 1

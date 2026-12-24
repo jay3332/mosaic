@@ -8,7 +8,7 @@ use mosaic_layout::LayoutStyle;
 use crate::look::{Inherited, Look, case, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
 use crate::sheet::{Group, Holding, Rule, Stack};
-use crate::{Facts, Fill, Motion, Scene, Value, edit, motion};
+use crate::{Facts, Fill, Motion, Scene, Value, access, edit, motion};
 
 /// How often rules that change what they depend on are looked at again.
 const MOST_ROUNDS: usize = 4;
@@ -354,6 +354,7 @@ impl Scene {
         };
         let style = self.fit_cells(ix, style);
         let node = &mut self.nodes[ix];
+        let kind = node.kind;
         let before = node.base_layout();
         if Rc::ptr_eq(before, &style) || same_layout(before, &style) {
             return;
@@ -373,6 +374,10 @@ impl Scene {
         }
         self.adjust_layout(ix);
         self.mark_layout(ix, true);
+        if matches!(kind, NodeKind::Text | NodeKind::TextInput) {
+            // Its letters can be somewhere else in a box that stays the same.
+            access::changed(self, ix);
+        }
         // Borders are part of it, but only painted.
         self.mark_paint(ix, Flags::REPAINT);
     }

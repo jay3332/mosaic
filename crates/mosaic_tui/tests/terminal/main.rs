@@ -2,13 +2,14 @@
 
 #![allow(dead_code)]
 
+mod bytes;
 mod emulator;
-#[path = "../../examples/kit/mod.rs"]
-mod kit;
 #[cfg(unix)]
 mod ends;
 mod fuzz;
 mod input;
+#[path = "../../examples/kit/mod.rs"]
+mod kit;
 mod looks;
 mod picture;
 mod random;

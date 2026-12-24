@@ -270,6 +270,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_syntax",
+ "unicode-ident",
 ]
 
 [[package]]

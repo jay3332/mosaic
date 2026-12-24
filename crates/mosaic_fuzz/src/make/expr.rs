@@ -856,7 +856,7 @@ impl Gen {
         {
             let int = |n: i128| Expr::int(n as i64);
             match self.rng.below(5) {
-                0 => {
+                0 if !self.is_hidden("clamp") => {
                     let value = self.fixed_of(&INT, d);
                     let clamped = self.static_call(None, "clamp", vec![value, int(low), int(high)], INT);
                     return Some(clamped.converted(ty.clone()));

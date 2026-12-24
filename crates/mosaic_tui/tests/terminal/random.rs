@@ -18,7 +18,11 @@ impl Random {
 
     /// From 0 up to but without `n`.
     pub fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
     }
 
     pub fn one_in(&mut self, n: usize) -> bool {

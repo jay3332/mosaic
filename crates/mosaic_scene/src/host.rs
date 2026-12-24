@@ -10,6 +10,7 @@ use crate::{Canvas, EventData, ImageRef, NodeId, Scene, Size};
 /// The program behind a scene. An interpreter and compiled programs implement it.
 ///
 /// Every method that gets the scene may change it in any way, except by calling [`Scene::frame`] or [`Scene::input`].
+/// None is called for a view that was removed, also while its `exit` transition still shows it.
 pub trait Host {
     /// One turn: runs what listens to the event, and brings views up to date. True when a `key` handler used the key.
     fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool;

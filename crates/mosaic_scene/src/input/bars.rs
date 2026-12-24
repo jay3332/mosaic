@@ -82,6 +82,8 @@ struct Painted {
     /// What it covers in the window.
     area: IRect,
     opacity: f32,
+    /// That of the text around it.
+    color: u32,
 }
 
 impl Shown {
@@ -177,11 +179,11 @@ fn rail(geometry: &Geometry<'_>, node: &Node, edges: IRect, sideways: bool) -> O
             left: start,
             right: end,
             top: far,
-            bottom: far + thick,
+            bottom: far.saturating_add(thick),
         },
         false => IRect {
             left: far,
-            right: far + thick,
+            right: far.saturating_add(thick),
             top: start,
             bottom: end,
         },
@@ -403,6 +405,7 @@ pub(crate) fn update_bars(scene: &mut Scene) {
                 shape: rail.bar,
                 area: found.in_window(area),
                 opacity,
+                color: node.inherited.color,
             });
         }
     }

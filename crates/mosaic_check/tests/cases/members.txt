@@ -311,3 +311,37 @@ func e(s: string) -> string = s.toUpperCase()
 >>   fix (likely): use `count`: 4:35 `cout` -> `count`
 >> type.unknown_member 5:33 `toUpperCase`: `string` has no member `toUpperCase`
 >>   fix (certain): use `upper`: 5:33 `toUpperCase` -> `upper`
+
+## members with the same name are used
+struct V { minor: int, minor: string }
+func f(v: V) -> int = v.minor
+func g(v: V) -> string = v.minor + "x"
+func h(v: V) -> V { var w = v; w.minor = 2; w.minor += 1; return w.with(minor: 3) }
+func i() -> V = V(minor: 1, minor: "a")
+extend V { func j() -> int = minor }
+struct W { a: int
+  func a() -> int = 1
+}
+func k(w: W) -> int = w.a + w.a()
+enum E { case a(int)  case a(string)  case b }
+func l(e: E) -> int = match e { case .a(x) => x  case .b => 0 }
+func m() -> E = .a(1)
+func n(e: E) -> bool = e == E.a(2)
+struct C { x: int
+  const zero: int = 0
+  const zero: string = ""
+  static func zero() -> int = 1
+}
+func o() -> int = C.zero + C.zero()
+>> type.duplicate_member 1:24 `minor`: there is already a member with the name `minor`
+>>   1:12 `minor`: the first one is here
+>> call.arguments 5:29 `minor: "a"`: `minor` is given twice
+>>   5:19 `minor: 1`: the first time here
+>> type.duplicate_member 8:8 `a`: there is already a member with the name `a`
+>>   7:12 `a`: the first one is here
+>> type.duplicate_member 11:28 `a`: there is already a member with the name `a`
+>>   11:15 `a`: the first one is here
+>> type.duplicate_member 17:9 `zero`: there is already a member with the name `zero`
+>>   16:9 `zero`: the first one is here
+>> type.duplicate_member 18:15 `zero`: there is already a member with the name `zero`
+>>   16:9 `zero`: the first one is here

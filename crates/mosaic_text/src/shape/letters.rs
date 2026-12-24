@@ -73,10 +73,20 @@ impl Letters {
             return None;
         }
         if let Some(gsub) = exists(tables.gsub()) {
-            self.layout(Table(gsub.ok()?.offset_data().as_bytes()), glyphs, false, &mut rules)?;
+            self.layout(
+                Table(gsub.ok()?.offset_data().as_bytes()),
+                glyphs,
+                false,
+                &mut rules,
+            )?;
         }
         if let Some(gpos) = exists(tables.gpos()) {
-            self.layout(Table(gpos.ok()?.offset_data().as_bytes()), glyphs, true, &mut rules)?;
+            self.layout(
+                Table(gpos.ok()?.offset_data().as_bytes()),
+                glyphs,
+                true,
+                &mut rules,
+            )?;
         }
         if let Some(gdef) = exists(tables.gdef()) {
             let gdef = Table(gdef.ok()?.offset_data().as_bytes());
@@ -106,8 +116,7 @@ impl Letters {
         if minor > 1 || minor == 1 && table.long(10)? != 0 {
             return None;
         }
-        let (scripts, features, lookups) =
-            (table.follow(4)?, table.follow(6)?, table.follow(8)?);
+        let (scripts, features, lookups) = (table.follow(4)?, table.follow(6)?, table.follow(8)?);
         for n in 0..scripts.get(0)? {
             let script = scripts.follow(6 + n * 6)?;
             for at in (0..=script.get(2)?).map(|n| if n == 0 { 0 } else { 2 + n * 6 }) {
@@ -419,7 +428,10 @@ impl Table<'_> {
                 let glyph = (glyph as u16).to_be_bytes();
                 Some(all.binary_search(&glyph).ok())
             }
-            2 => Some(self.range(glyph)?.map(|(start, value)| value + glyph - start)),
+            2 => Some(
+                self.range(glyph)?
+                    .map(|(start, value)| value + glyph - start),
+            ),
             _ => None,
         }
     }
@@ -465,15 +477,46 @@ impl Table<'_> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn show() {
-        for path in std::fs::read_to_string(std::env::var("FONTS").unwrap()).unwrap().lines() {
-            let font = Font::new(std::fs::read(path).unwrap(), 0).unwrap();
-            let l = Letters::of(&font);
-            let set = |s: u128| (0..128u8).filter(|c| s >> c & 1 != 0).map(char::from).collect::<String>();
-            let mut apart = String::new();
-            for (c, s) in l.apart.iter().enumerate() { if *s & l.plain != 0 && l.plain >> c & 1 != 0 { apart += &format!("{}<{}> ", c as u8 as char, set(*s & l.plain)); } }
-            println!("{} out {:?} unpaired {:?} apart {apart}", path.rsplit('/').next().unwrap(), set(!l.plain & (u128::MAX >> 1) & !0xFFFF_FFFF), set(!l.paired & l.plain));
+    /// Whether characters are plain, and whether pairs of them are left out.
+    fn check(data: &'static [u8], plain: &str, apart: &[&str], together: &[&str]) {
+        let letters = Letters::of(&Font::new(data, 0).unwrap());
+        let has = |set: u128, c: u8| set >> c & 1 != 0;
+        for c in b' '..=b'~' {
+            assert_eq!(
+                has(letters.plain, c),
+                plain.contains(c as char),
+                "{}",
+                c as char
+            );
         }
+        for (pairs, expected) in [(apart, true), (together, false)] {
+            for pair in pairs {
+                let [first, second] = pair.as_bytes() else {
+                    panic!("{pair}")
+                };
+                assert_eq!(
+                    has(letters.apart[*first as usize], *second),
+                    expected,
+                    "{pair}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_rules_can_reach() {
+        let all: String = (' '..='~').collect();
+        // Signs move up next to capital letters and digits, "x" becomes a cross between digits, and arrows are drawn.
+        let apart = ["->", "=>", "5-", "-5", "A-", "5x", "A:", "(A"];
+        let together = ["th", "fi", "To", "AV", "e-", "s,", ". ", "19", "a:", " N"];
+        check(crate::assets::INTER, &all, &apart, &together);
+        // This one only has arrows and the like.
+        let apart = ["->", "!=", "||"];
+        check(
+            crate::assets::JETBRAINS_MONO,
+            &all,
+            &apart,
+            &["th", "5-", "A:"],
+        );
     }
 }

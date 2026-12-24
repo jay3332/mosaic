@@ -21,6 +21,7 @@ mosaic_check = { workspace = true, optional = true }
 mosaic_interp = { path = "../mosaic_interp", optional = true }
 mosaic_ir = { workspace = true, optional = true }
 mosaic_syntax = { workspace = true, optional = true }
+unicode-ident = "1"
 
 [[bin]]
 name = "mosaic-fuzz"

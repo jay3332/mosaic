@@ -72,7 +72,11 @@ impl Tasks {
             ("Read chapter 7", false),
             ("Buy 牛乳 and bread", false),
         ];
-        let task = |(name, done): (&str, bool)| Task { name: name.into(), done, parts: None };
+        let task = |(name, done): (&str, bool)| Task {
+            name: name.into(),
+            done,
+            parts: None,
+        };
         Self {
             look: &kit::DARK,
             tasks: names.map(task).into(),
@@ -87,7 +91,9 @@ impl Tasks {
     fn page(&self) -> View {
         let look = self.look;
         let key = |key: &str, what: &str| {
-            row().gap(8.0).with([text(key).color(look.focus), text(what).color(look.muted)])
+            row()
+                .gap(8.0)
+                .with([text(key).color(look.focus), text(what).color(look.muted)])
         };
         let list = view(NodeKind::Scroll).grow().with([column()
             .named("list")
@@ -96,27 +102,40 @@ impl Tasks {
             .p(PropId::FocusGroup, Value::Enum(Axis::Vertical as u8))]);
         let left = column().grow().full_height().gap(16.0).with([
             row().gap(8.0).align(Align::End).with([
-                look.field("field", "New task", &self.typed, "What is there to do?").grow(),
+                look.field("field", "New task", &self.typed, "What is there to do?")
+                    .grow(),
                 look.main_button("Add").named("add"),
             ]),
             list,
         ]);
-        let right = column().width(296.0).full_height().border(1.0, look.strong).radius(8.0).with([
-            text("").font(700).named("title").pad(8.0, 0.0).short(),
-            look.divider().fill(look.strong),
-            view(NodeKind::Scroll)
-                .grow()
-                .yes(PropId::Focusable)
-                .with([text(NOTES).color(look.muted).pad(8.0, 0.0)]),
-            row().pad(8.0, 0.0).with([boxed().grow(), look.danger_button("Delete…").named("remove")]),
-        ]);
+        let right = column()
+            .width(296.0)
+            .full_height()
+            .border(1.0, look.strong)
+            .radius(8.0)
+            .with([
+                text("").font(700).named("title").pad(8.0, 0.0).short(),
+                look.divider().fill(look.strong),
+                view(NodeKind::Scroll)
+                    .grow()
+                    .yes(PropId::Focusable)
+                    .with([text(NOTES).color(look.muted).pad(8.0, 0.0)]),
+                row().pad(8.0, 0.0).with([
+                    boxed().grow(),
+                    look.danger_button("Delete…").named("remove"),
+                ]),
+            ]);
         look.window().pad(16.0, 0.0).with([
             row().height(48.0).gap(16.0).with([
                 text("Tasks").font(700),
                 look.progress("bar", 0.0).grow(),
                 text("").color(look.muted).named("count"),
             ]),
-            row().grow().gap(16.0).align(Align::Stretch).with([left, right]),
+            row()
+                .grow()
+                .gap(16.0)
+                .align(Align::Stretch)
+                .with([left, right]),
             row().height(32.0).gap(16.0).align(Align::End).with([
                 key("Tab", "Next"),
                 key("↑↓", "Choose"),
@@ -134,7 +153,9 @@ impl Tasks {
         };
         let look = self.look;
         let task = &mut self.tasks[at];
-        let mark = icon("circle", 16.0).set(PropId::Data, 0, circle(task.done)).set(PropId::Color, 1, Value::Color(0));
+        let mark = icon("circle", 16.0)
+            .set(PropId::Data, 0, circle(task.done))
+            .set(PropId::Color, 1, Value::Color(0));
         let label = text(&task.name)
             .grow()
             .short()
@@ -146,7 +167,11 @@ impl Tasks {
             .on(EventId::Focus)
             .with([mark.named("mark"), label.named("label")]);
         let (node, names) = row.add_to(scene, list);
-        task.parts = Some(Parts { row: node, mark: names["mark"], label: names["label"] });
+        task.parts = Some(Parts {
+            row: node,
+            mark: names["mark"],
+            label: names["label"],
+        });
         self.update(scene);
     }
 
@@ -162,11 +187,19 @@ impl Tasks {
             scene.set(row, 0, 1, Value::Color(if chosen { look.soft } else { 0 }));
             scene.set(row, 0, 2, Value::Bool(chosen));
             scene.set(mark, 0, 0, circle(task.done));
-            scene.set(mark, 0, 1, Value::Color(if task.done { look.success } else { look.muted }));
+            scene.set(
+                mark,
+                0,
+                1,
+                Value::Color(if task.done { look.success } else { look.muted }),
+            );
             scene.set(label, 0, 1, Value::Bool(task.done));
             scene.set(label, 0, 2, Value::Color(color));
         }
-        let (done, all) = (self.tasks.iter().filter(|t| t.done).count(), self.tasks.len());
+        let (done, all) = (
+            self.tasks.iter().filter(|t| t.done).count(),
+            self.tasks.len(),
+        );
         let part = done as f32 / all.max(1) as f32;
         let mut set = |node: Option<NodeId>, value| {
             if let Some(node) = node {
@@ -175,7 +208,10 @@ impl Tasks {
         };
         set(self.views.bar, Value::Extent(Extent::Ratio(part)));
         set(self.views.count, string(&format!("{done} of {all}")));
-        let title = self.tasks.get(self.chosen).map_or("Nothing to do", |t| &t.name);
+        let title = self
+            .tasks
+            .get(self.chosen)
+            .map_or("Nothing to do", |t| &t.name);
         set(self.views.title, string(title));
     }
 
@@ -191,7 +227,11 @@ impl Tasks {
         if name.is_empty() {
             return;
         }
-        self.tasks.push(Task { name, done: false, parts: None });
+        self.tasks.push(Task {
+            name,
+            done: false,
+            parts: None,
+        });
         self.chosen = self.tasks.len() - 1;
         self.add_row(scene, self.chosen);
         self.typed.clear();
@@ -201,7 +241,11 @@ impl Tasks {
     }
 
     fn ask(&mut self, scene: &mut Scene) {
-        let Some(task) = self.tasks.get(self.chosen).filter(|_| self.views.dialog.is_none()) else {
+        let Some(task) = self
+            .tasks
+            .get(self.chosen)
+            .filter(|_| self.views.dialog.is_none())
+        else {
             return;
         };
         let look = self.look;
@@ -291,7 +335,10 @@ impl Program for Tasks {
 
 impl Host for Tasks {
     fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool {
-        let at = self.tasks.iter().position(|t| t.parts.is_some_and(|p| p.row == node));
+        let at = self
+            .tasks
+            .iter()
+            .position(|t| t.parts.is_some_and(|p| p.row == node));
         let node = Some(node);
         match (event, at) {
             (EventId::Focus, Some(at)) => self.choose(scene, at),
@@ -303,7 +350,10 @@ impl Host for Tasks {
             (EventId::Submit, None) => self.add(scene),
             (EventId::Click, None) if node == self.views.remove => self.ask(scene),
             (EventId::Click, None) => {
-                let is_yes = self.views.dialog.is_some_and(|(_, yes, _)| Some(yes) == node);
+                let is_yes = self
+                    .views
+                    .dialog
+                    .is_some_and(|(_, yes, _)| Some(yes) == node);
                 self.answer(scene, is_yes);
             }
             (EventId::Dismiss, None) => self.answer(scene, false),
@@ -334,6 +384,10 @@ impl Host for Tasks {
 
 fn main() -> std::io::Result<()> {
     let crashes = std::env::args().any(|a| a == "--crash");
-    let options = Options { title: "Tasks".into(), least: (50, 12), ..Options::default() };
+    let options = Options {
+        title: "Tasks".into(),
+        least: (50, 12),
+        ..Options::default()
+    };
     mosaic_tui::run(options, Window::new(Tasks::new(crashes)))
 }

@@ -4,6 +4,7 @@
 //! frame says so. [`Spec`] describes views.
 
 mod access;
+mod cells;
 mod frames;
 mod hooks;
 mod input;
@@ -18,6 +19,7 @@ mod problems;
 mod random;
 mod scrolling;
 mod styles;
+mod torture;
 mod trees;
 
 use std::collections::HashMap;
@@ -173,8 +175,12 @@ pub(crate) fn fonts() -> FontDb {
 
 impl World {
     pub fn new(width: f32, height: f32) -> Self {
+        Self::with(fonts(), width, height)
+    }
+
+    pub fn with(fonts: FontDb, width: f32, height: f32) -> Self {
         let mut world = Self {
-            scene: Scene::new(fonts()),
+            scene: Scene::new(fonts),
             host: Fake::default(),
             pixels: Pixmap::new(1, 1),
             renderer: Renderer::new(),

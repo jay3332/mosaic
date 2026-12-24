@@ -140,10 +140,10 @@ impl Pictures {
         let away = away.round() as i32;
         let (x, y) = middle(edges);
         let places = [
-            (x, edges.top - away),
-            (x, edges.bottom + away - 1),
-            (edges.left - away, y),
-            (edges.right + away - 1, y),
+            (x, edges.top.saturating_sub(away)),
+            (x, edges.bottom.saturating_add(away - 1)),
+            (edges.left.saturating_sub(away), y),
+            (edges.right.saturating_add(away - 1), y),
         ];
         let mut all: Vec<f32> = places
             .into_iter()
@@ -462,7 +462,7 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
     let away = (1.5 * s).round().max(1.0) as i32;
     let shape = geometry.shape(&node.look, r);
     let round = shape.radii.iter().map(|radius| radius.x.max(radius.y));
-    let round = round.fold(0.0, f32::max) as i32 + 1;
+    let round = i64::from(round.fold(0.0, f32::max) as i32) + 1;
     let mut samples: Vec<Sample> = Vec::new();
     for (side, &width) in widths.iter().enumerate() {
         if has_border && width == 0.0 {
@@ -474,21 +474,22 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
         } else {
             (r.top, r.bottom)
         };
+        let (from, to) = (i64::from(from), i64::from(to));
         // Not where corners are round.
         let straight = to - from - 2 * round;
-        let steps: &[i32] = if straight >= 8 { &[1, 3, 5, 7] } else { &[4] };
+        let steps: &[i64] = if straight >= 8 { &[1, 3, 5, 7] } else { &[4] };
         for step in steps {
             let along = if straight >= 8 {
                 from + round + straight * step / 8
             } else {
                 (from + to) / 2
-            };
+            } as i32;
             // From the edge outwards.
             let at = |out: i32| match side {
-                0 => (along, r.top - out),
-                1 => (r.right - 1 + out, along),
-                2 => (along, r.bottom - 1 + out),
-                _ => (r.left - out, along),
+                0 => (along, r.top.saturating_sub(out)),
+                1 => ((r.right - 1).saturating_add(out), along),
+                2 => (along, (r.bottom - 1).saturating_add(out)),
+                _ => (r.left.saturating_sub(out), along),
             };
             let places = [
                 at(away),

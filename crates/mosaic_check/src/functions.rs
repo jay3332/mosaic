@@ -274,12 +274,7 @@ impl<'a> Checker<'a> {
                 self.report(diagnostic);
                 continue;
             }
-            self.report(diagnostic.fix(
-                FixStatus::Likely,
-                format!("remove `{shown}`"),
-                whole,
-                "",
-            ));
+            self.report(diagnostic.fix(FixStatus::Likely, format!("remove `{shown}`"), whole, ""));
         }
     }
 

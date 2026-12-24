@@ -131,7 +131,10 @@ impl Painter for Split<'_> {
     fn backdrop_blur(&mut self, _: &RRect, _: f32) {}
 
     fn push_layer(&mut self, layer: &Layer) {
-        let layer = Layer { blur: 0.0, ..*layer };
+        let layer = Layer {
+            blur: 0.0,
+            ..*layer
+        };
         self.both(|c| c.push_layer(&layer));
     }
 
@@ -166,14 +169,20 @@ impl Drawer<'_> {
         drawing.paint(&mut split, &mut |line| self.write_apart(line, &mut texts));
         drop(split);
         for y in part.top..part.bottom {
-            self.grid.cut(y, part.left, part.right);
             for x in part.left..part.right {
                 self.put_dots(x, y, part, &lines, &areas);
             }
         }
-        for (x, y, cell) in texts {
-            if let Some(to) = self.grid.get_mut(x, y) {
-                *to = Cell { bg: to.bg, ..cell };
+        let mut texts = texts.into_iter().peekable();
+        while let Some((x, y, cell)) = texts.next() {
+            let is_rest =
+                |(column, _, next): &(i32, i32, Cell)| *column == x + 1 && next.text == text::REST;
+            let rest = texts.next_if(is_rest);
+            self.grid.cut(y, x, x + 1 + i32::from(rest.is_some()));
+            for (x, y, cell) in [Some((x, y, cell)), rest].into_iter().flatten() {
+                if let Some(to) = self.grid.get_mut(x, y) {
+                    *to = Cell { bg: to.bg, ..cell };
+                }
             }
         }
     }
@@ -200,9 +209,6 @@ impl Drawer<'_> {
 
     fn put_dots(&mut self, x: i32, y: i32, part: IRect, lines: &Pixmap, areas: &Pixmap) {
         let own = self.look.bg;
-        let Some(cell) = self.grid.get_mut(x, y) else {
-            return;
-        };
         let at = |pixels: &Pixmap, n: i32| {
             let (x, y) = ((x - part.left) * ACROSS, (y - part.top) * DOWN);
             straight(pixels.get(x + n % ACROSS, y + n / ACROSS))
@@ -214,6 +220,10 @@ impl Drawer<'_> {
         if !has_line && !has_area {
             return;
         }
+        self.grid.cut(y, x, x + 1);
+        let Some(cell) = self.grid.get_mut(x, y) else {
+            return;
+        };
         let behind = if cell.bg == OWN { own } else { cell.bg };
         let dots = area.map(|(color, a)| mix(behind, color, a));
         if has_line {
@@ -263,17 +273,28 @@ impl Drawer<'_> {
 fn mean(colors: &[u32; 8], which: u8) -> u32 {
     let count = which.count_ones().max(1);
     let sum = |shift: u32| {
-        let all = colors.iter().enumerate().filter(|(n, _)| which >> n & 1 != 0);
+        let all = colors
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| which >> n & 1 != 0);
         all.map(|(_, c)| c >> shift & 0xff).sum::<u32>()
     };
-    [24, 16, 8].iter().fold(0xff, |out, &shift| out | (sum(shift) + count / 2) / count << shift)
+    [24, 16, 8].iter().fold(0xff, |out, &shift| {
+        out | (sum(shift) + count / 2) / count << shift
+    })
 }
 
 /// How far some of the colors are from another.
 fn error(colors: &[u32; 8], which: u8, from: u32) -> u32 {
-    let all = colors.iter().enumerate().filter(|(n, _)| which >> n & 1 != 0);
+    let all = colors
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| which >> n & 1 != 0);
     all.map(|(_, c)| {
-        [24, 16, 8].iter().map(|&s| (c >> s & 0xff).abs_diff(from >> s & 0xff).pow(2)).sum::<u32>()
+        [24, 16, 8]
+            .iter()
+            .map(|&s| (c >> s & 0xff).abs_diff(from >> s & 0xff).pow(2))
+            .sum::<u32>()
     })
     .sum()
 }

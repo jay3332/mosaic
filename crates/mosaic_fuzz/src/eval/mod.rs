@@ -622,7 +622,9 @@ impl<'p> Eval<'p> {
 
     fn method(&mut self, f: &mut Frame, on: &Expr, func: usize, args: &[Arg]) -> Outcome {
         let program = self.program;
-        if let Kind::Consumed(part) = on.kind {
+        if let Kind::Consumed(part) = on.kind
+            && let crate::ui::PartKind::Service(_) = program.parts[part].kind
+        {
             let args = self.args(f, args, &program.funcs[func].params)?;
             return self.call_service(f, part, func, args);
         }
@@ -715,7 +717,10 @@ impl<'p> Eval<'p> {
                     }
                 }
             }
-            _ => return ops::binary(op, a, b),
+            _ => {
+                let value = ops::binary(op, a, b);
+                return self.paid(value);
+            }
         };
         Ok(Value::Bool(holds))
     }

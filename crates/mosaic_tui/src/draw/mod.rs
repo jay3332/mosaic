@@ -73,7 +73,11 @@ impl<'a> Drawer<'a> {
 
     /// The color behind a cell.
     fn behind(&self, cell: &Cell) -> u32 {
-        if cell.bg == OWN { self.look.bg } else { cell.bg }
+        if cell.bg == OWN {
+            self.look.bg
+        } else {
+            cell.bg
+        }
     }
 
     /// Puts a character that takes one cell somewhere, in front of what is behind the one that was there.
@@ -113,7 +117,8 @@ fn contains(area: &IRect, x: i32, y: i32) -> bool {
 
 /// Whether a terminal can be given a character without being confused by it.
 fn is_harmless(c: char) -> bool {
-    !c.is_control() && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    !c.is_control()
+        && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 impl CellPainter for Drawer<'_> {
@@ -170,9 +175,9 @@ impl CellPainter for Drawer<'_> {
         add(line.underline != Underline::None, attr::UNDERLINE);
         add(line.underline == Underline::Strong, attr::BOLD);
         add(line.strikethrough, attr::STRIKE);
-        let link = line
-            .link
-            .map_or(0, |to| u16::try_from(self.links.number(to) + 1).unwrap_or(0));
+        let link = line.link.map_or(0, |to| {
+            u16::try_from(self.links.number(to) + 1).unwrap_or(0)
+        });
         // A space can be seen if something is under it.
         let space_shows = attrs & (attr::UNDERLINE | attr::STRIKE) != 0 || link != 0;
         let own = self.look.bg;
@@ -192,7 +197,14 @@ impl CellPainter for Drawer<'_> {
             } else if letter == ' ' as u32 || letter == 0xA0 {
                 letter = text::BLANK;
             }
-            let (x, width) = (first.column, 1 + i32::from(first.wide));
+            let mut width = 1 + i32::from(first.wide);
+            let x = first.column;
+            if letter == text::BLANK
+                && let Some(next) = letters.peek()
+            {
+                // Those in justified text can be as wide as they like.
+                width = (next.column - x).max(1);
+            }
             if letter == text::BLANK && !space_shows || x + width <= clip.left || x >= clip.right {
                 continue;
             }
@@ -208,6 +220,7 @@ impl CellPainter for Drawer<'_> {
                     text: match (whole, n) {
                         (false, _) => text::BLANK,
                         (true, 0) => letter,
+                        (true, _) if letter == text::BLANK => text::BLANK,
                         (true, _) => text::REST,
                     },
                     fg: mix(behind, line.color, a),

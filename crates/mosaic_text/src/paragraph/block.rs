@@ -208,7 +208,9 @@ impl<'a> Clusters<'a> {
     /// character.
     pub fn sum(mut self, mut at: f32, ink: u32) -> (f32, Option<f32>) {
         let mut before = None;
-        if self.simple && let Some(first) = self.glyphs.first() {
+        if self.simple
+            && let Some(first) = self.glyphs.first()
+        {
             // As below, but much faster.
             let count = ink.saturating_sub(first.cluster) as usize;
             let (inside, after) = self.glyphs.split_at(count.min(self.glyphs.len()));
@@ -399,10 +401,7 @@ impl Block {
             tabs |= run.kind == Kind::Tab;
         }
         if simple {
-            let single = matches!(
-                (&*shaped.runs, shaped.base, shaped.mixed),
-                ([_], 0, false)
-            );
+            let single = matches!((&*shaped.runs, shaped.base, shaped.mixed), ([_], 0, false));
             let whole = self.segment_simple(words, &mut shaped, !single);
             shaped.whole = single.then_some(whole);
         } else {

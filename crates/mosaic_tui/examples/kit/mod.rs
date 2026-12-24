@@ -7,9 +7,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_abi::{
-    Align, Anchor, EventId, Extent, Interaction, Justify, NodeKind, Overflow, PropId, Role, Tristate,
+    Align, Anchor, EventId, Extent, Interaction, Justify, NodeKind, Overflow, PropId, Role,
+    Tristate,
 };
-use mosaic_scene::{Cond, Font, Icon, NodeId, Paint, Scene, Stop, Str, StyleDef, StyleRule, StyleValue, Value};
+use mosaic_scene::{
+    Cond, Font, Icon, NodeId, Paint, Scene, Stop, Str, StyleDef, StyleRule, StyleValue, Value,
+};
 
 /// Colors of a theme.
 #[derive(Clone, Copy, Debug)]
@@ -136,13 +139,20 @@ pub fn icon(name: &str, side: f32) -> View {
         path: CHECK.into(),
         stroke: 2.0,
     };
-    view(NodeKind::Icon).size(side, side).p(PropId::Data, Value::Icon(Rc::new(icon)))
+    view(NodeKind::Icon)
+        .size(side, side)
+        .p(PropId::Data, Value::Icon(Rc::new(icon)))
 }
 
 pub fn gradient(angle: f32, colors: &[u32]) -> Value {
     let last = colors.len().max(2) as f32 - 1.0;
     let stops = colors.iter().enumerate();
-    let stops = stops.map(|(n, color)| Stop { at: n as f32 / last, color: *color }).collect();
+    let stops = stops
+        .map(|(n, color)| Stop {
+            at: n as f32 / last,
+            color: *color,
+        })
+        .collect();
     Value::Paint(Rc::new(Paint::Linear { angle, stops }))
 }
 
@@ -180,7 +190,10 @@ impl View {
         let constant = |(p, v): &(PropId, Value)| (*p, StyleValue::Const(v.clone()));
         let mut values: Vec<_> = values.iter().map(constant).collect();
         values.sort_by_key(|(p, _)| *p);
-        self.style.rules.push(StyleRule { cond: Cond::Interaction(cond), values });
+        self.style.rules.push(StyleRule {
+            cond: Cond::Interaction(cond),
+            values,
+        });
         self
     }
 
@@ -226,7 +239,10 @@ impl View {
     }
 
     pub fn pad(self, x: f32, y: f32) -> Self {
-        self.f(PropId::PadStart, x).f(PropId::PadEnd, x).f(PropId::PadTop, y).f(PropId::PadBottom, y)
+        self.f(PropId::PadStart, x)
+            .f(PropId::PadEnd, x)
+            .f(PropId::PadTop, y)
+            .f(PropId::PadBottom, y)
     }
 
     pub fn gap(self, by: f32) -> Self {
@@ -268,7 +284,12 @@ impl View {
     }
 
     pub fn sized(self, size: f32, line: f32, weight: u16) -> Self {
-        let font = Font { size, line, weight, ..Font::default() };
+        let font = Font {
+            size,
+            line,
+            weight,
+            ..Font::default()
+        };
         self.p(PropId::Font, Value::Font(Rc::new(font)))
     }
 
@@ -340,7 +361,9 @@ impl std::ops::Index<&str> for Names {
 
     fn index(&self, name: &str) -> &NodeId {
         let found = self.0.iter().find(|(n, _)| &***n == name);
-        found.map(|(_, node)| node).unwrap_or_else(|| panic!("no view is called {name:?}"))
+        found
+            .map(|(_, node)| node)
+            .unwrap_or_else(|| panic!("no view is called {name:?}"))
     }
 }
 
@@ -374,8 +397,14 @@ impl Look {
             .is(Role::Button)
             .on(EventId::Click)
             .off(false)
-            .when(Interaction::Hovered, &[(PropId::Background, Value::Color(self.line))])
-            .when(Interaction::Pressed, &[(PropId::Background, Value::Color(self.sunken))])
+            .when(
+                Interaction::Hovered,
+                &[(PropId::Background, Value::Color(self.line))],
+            )
+            .when(
+                Interaction::Pressed,
+                &[(PropId::Background, Value::Color(self.sunken))],
+            )
             .when(Interaction::Disabled, &[(PropId::Opacity, Value::F32(0.5))])
             .with([label])
     }
@@ -418,8 +447,14 @@ impl Look {
             .border(1.0, self.strong)
             .radius(8.0)
             .p(PropId::FocusRing, Value::Color(0))
-            .when(Interaction::Focused, &[(PropId::BorderColor, Value::Color(self.focus))])
-            .when(Interaction::Disabled, &[(PropId::Opacity, Value::F32(0.55))])
+            .when(
+                Interaction::Focused,
+                &[(PropId::BorderColor, Value::Color(self.focus))],
+            )
+            .when(
+                Interaction::Disabled,
+                &[(PropId::Opacity, Value::F32(0.55))],
+            )
             .with([input]);
         let label = (!label.is_empty()).then(|| text(label).font(500).yes(PropId::Hidden));
         column().gap(6.0).with(label).with([frame])
@@ -435,7 +470,9 @@ impl Look {
             .fill(if on { self.accent } else { self.raised })
             .border(1.0, if on { self.accent } else { self.strong })
             .with(on.then(|| icon("check", 14.0)));
-        self.choice(Role::Checkbox, on).align(Align::Start).with([mark, text(label).grow()])
+        self.choice(Role::Checkbox, on)
+            .align(Align::Start)
+            .with([mark, text(label).grow()])
     }
 
     pub fn radio(&self, label: &str, on: bool) -> View {
@@ -443,7 +480,10 @@ impl Look {
             .size(18.0, 18.0)
             .radius(999.0)
             .fill(self.raised)
-            .border(if on { 5.0 } else { 1.0 }, if on { self.accent } else { self.strong });
+            .border(
+                if on { 5.0 } else { 1.0 },
+                if on { self.accent } else { self.strong },
+            );
         self.choice(Role::Radio, on).with([mark, text(label)])
     }
 
@@ -459,7 +499,9 @@ impl Look {
             .radius(999.0)
             .fill(if on { self.accent } else { self.strong })
             .with([thumb]);
-        self.choice(Role::Switch, on).gap(16.0).with([text(label).grow(), track])
+        self.choice(Role::Switch, on)
+            .gap(16.0)
+            .with([text(label).grow(), track])
     }
 
     fn choice(&self, role: Role, on: bool) -> View {
@@ -473,13 +515,28 @@ impl Look {
     }
 
     pub fn slider(&self, part: f32) -> View {
-        let track = |fill, color| boxed().f(PropId::Fill, fill).height(4.0).radius(999.0).fill(color);
-        let thumb = boxed().size(18.0, 18.0).radius(999.0).fill(0xffff_ffff).border(2.0, self.accent);
-        row().is(Role::Slider).height(16.0).radius(6.0).yes(PropId::Focusable).with([
-            track(part, self.accent),
-            thumb,
-            track(1.0 - part, self.strong & 0xffff_ff00 | 0x73),
-        ])
+        let track = |fill, color| {
+            boxed()
+                .f(PropId::Fill, fill)
+                .height(4.0)
+                .radius(999.0)
+                .fill(color)
+        };
+        let thumb = boxed()
+            .size(18.0, 18.0)
+            .radius(999.0)
+            .fill(0xffff_ffff)
+            .border(2.0, self.accent);
+        row()
+            .is(Role::Slider)
+            .height(16.0)
+            .radius(6.0)
+            .yes(PropId::Focusable)
+            .with([
+                track(part, self.accent),
+                thumb,
+                track(1.0 - part, self.strong & 0xffff_ff00 | 0x73),
+            ])
     }
 
     pub fn divider(&self) -> View {
@@ -513,7 +570,12 @@ impl Look {
     }
 
     pub fn card(&self) -> View {
-        column().pad(16.0, 16.0).gap(8.0).fill(self.raised).border(1.0, self.line).radius(12.0)
+        column()
+            .pad(16.0, 16.0)
+            .gap(8.0)
+            .fill(self.raised)
+            .border(1.0, self.line)
+            .radius(12.0)
     }
 
     pub fn badge(&self, words: &str) -> View {
@@ -527,7 +589,12 @@ impl Look {
     }
 
     pub fn keys(&self, words: &str) -> View {
-        text(words).color(self.muted).fill(self.sunken).border(1.0, self.line).radius(4.0).pad(5.0, 1.0)
+        text(words)
+            .color(self.muted)
+            .fill(self.sunken)
+            .border(1.0, self.line)
+            .radius(4.0)
+            .pad(5.0, 1.0)
     }
 
     /// A row that can be chosen. Slot 1 has the background and slot 2 whether it is chosen.
@@ -536,16 +603,29 @@ impl Look {
             .is(Role::Option)
             .pad(8.0, 0.0)
             .gap(8.0)
-            .set(PropId::Background, 1, Value::Color(if chosen { self.soft } else { 0 }))
+            .set(
+                PropId::Background,
+                1,
+                Value::Color(if chosen { self.soft } else { 0 }),
+            )
             .set(PropId::Selected, 2, Value::Bool(chosen))
             .yes(PropId::Focusable)
-            .when(Interaction::Hovered, &[(PropId::Background, Value::Color(self.line))])
+            .when(
+                Interaction::Hovered,
+                &[(PropId::Background, Value::Color(self.line))],
+            )
             .on(EventId::Click)
     }
 
     pub fn dialog(&self, title: &str, body: View, buttons: Vec<View>) -> View {
-        let title = text(title).font(600).is(Role::Heading).pad(16.0, 0.0).f(PropId::PadTop, 16.0);
-        let body = view(NodeKind::Scroll).pad(16.0, 16.0).with([body.color(self.muted)]);
+        let title = text(title)
+            .font(600)
+            .is(Role::Heading)
+            .pad(16.0, 0.0)
+            .f(PropId::PadTop, 16.0);
+        let body = view(NodeKind::Scroll)
+            .pad(16.0, 16.0)
+            .with([body.color(self.muted)]);
         let row = view(NodeKind::Flow)
             .pad(16.0, 0.0)
             .f(PropId::PadBottom, 16.0)
@@ -560,6 +640,7 @@ impl Look {
             .gap(16.0)
             .width(440.0)
             .color(self.text)
+            .p(PropId::FocusRing, Value::Color(self.focus))
             .on(EventId::Dismiss)
             .with([column()
                 .fill(self.raised)
@@ -573,13 +654,17 @@ impl Look {
         view(NodeKind::Layer)
             .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
             .color(self.text)
+            .p(PropId::FocusRing, Value::Color(self.focus))
             .on(EventId::Dismiss)
             .with([view(NodeKind::Scroll)
                 .p(PropId::MaxHeight, px(420.0))
                 .fill(self.raised)
                 .border(1.0, self.line)
                 .radius(8.0)
-                .with([column().is(Role::Menu).f(PropId::MinWidth, 200.0).with(items)])])
+                .with([column()
+                    .is(Role::Menu)
+                    .f(PropId::MinWidth, 200.0)
+                    .with(items)])])
     }
 
     pub fn menu_item(&self, mark: &str, words: &str, keys: &str) -> View {
@@ -589,8 +674,14 @@ impl Look {
             .pad(8.0, 0.0)
             .gap(8.0)
             .radius(6.0)
-            .when(Interaction::Hovered, &[(PropId::Background, Value::Color(self.hover))])
-            .when(Interaction::Focused, &[(PropId::Background, Value::Color(self.hover))])
+            .when(
+                Interaction::Hovered,
+                &[(PropId::Background, Value::Color(self.hover))],
+            )
+            .when(
+                Interaction::Focused,
+                &[(PropId::Background, Value::Color(self.hover))],
+            )
             .on(EventId::Click)
             .with([
                 icon(mark, 16.0),

@@ -310,6 +310,14 @@ impl Scene {
             let by = RING.0 + RING.1 + 1.0;
             all = union(&all, &own.inset(-by, -by, -by, -by));
         }
+        if self.in_cells() && node.is_bar() {
+            // Its ends are parts of the cells that they are in, which can be next to those of the box.
+            let (x, y) = (
+                f32::from(self.grid.x) / 2.0 + 1.0,
+                f32::from(self.grid.y) / 2.0 + 1.0,
+            );
+            all = union(&all, &own.inset(-x, -y, -x, -y));
+        }
         match &node.content {
             // What it paints is cut.
             Content::Text(_) | Content::Canvas(_) if node.clips() => {}

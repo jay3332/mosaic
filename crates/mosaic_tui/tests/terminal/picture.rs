@@ -2,7 +2,9 @@
 
 use std::path::Path as File;
 
-use mosaic_paint::{Affine, Color as Paint, FillRule, Painter, Path, Pixmap, Point, Rect, Renderer};
+use mosaic_paint::{
+    Affine, Color as Paint, FillRule, Painter, Path, Pixmap, Point, Rect, Renderer,
+};
 use mosaic_text::{Family, FontDb, OutlineSink, TextStyle};
 
 use super::emulator::{Color, Emulator};
@@ -24,8 +26,8 @@ pub const DARK: Palette = Palette {
     fg: 0xd6d6dc,
     bg: 0x131316,
     ansi: [
-        0x1d1f24, 0xd9534f, 0x5fb35f, 0xd6a546, 0x4d86d9, 0xa86bd0, 0x45a8b3, 0xc9ccd1, 0x6a6e78, 0xf07a76, 0x86d186,
-        0xf0c674, 0x7fb0f5, 0xc793ea, 0x73cfd9, 0xf5f6f8,
+        0x1d1f24, 0xd9534f, 0x5fb35f, 0xd6a546, 0x4d86d9, 0xa86bd0, 0x45a8b3, 0xc9ccd1, 0x6a6e78,
+        0xf07a76, 0x86d186, 0xf0c674, 0x7fb0f5, 0xc793ea, 0x73cfd9, 0xf5f6f8,
     ],
 };
 
@@ -33,8 +35,8 @@ pub const LIGHT: Palette = Palette {
     fg: 0x24252a,
     bg: 0xfbfbfc,
     ansi: [
-        0x24252a, 0xc0322d, 0x2f8a3c, 0xa56a00, 0x215dc4, 0x8b3fb8, 0x0b7a86, 0xd5d6da, 0x7b7e87, 0xd9534f, 0x44a552,
-        0xc28a1c, 0x4680e0, 0xa65fd0, 0x2a9ba8, 0xffffff,
+        0x24252a, 0xc0322d, 0x2f8a3c, 0xa56a00, 0x215dc4, 0x8b3fb8, 0x0b7a86, 0xd5d6da, 0x7b7e87,
+        0xd9534f, 0x44a552, 0xc28a1c, 0x4680e0, 0xa65fd0, 0x2a9ba8, 0xffffff,
     ],
 };
 
@@ -51,7 +53,8 @@ impl OutlineSink for Sink {
         self.0.quad_to(Point::new(cx, cy), Point::new(x, y));
     }
     fn cubic_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
-        self.0.cubic_to(Point::new(ax, ay), Point::new(bx, by), Point::new(x, y));
+        self.0
+            .cubic_to(Point::new(ax, ay), Point::new(bx, by), Point::new(x, y));
     }
     fn close(&mut self) {
         self.0.close();
@@ -68,7 +71,9 @@ fn fonts() -> (FontDb, Vec<Family>) {
         "droid/DroidSansFallbackFull.ttf",
         "freefont/FreeMono.ttf",
     ];
-    let others = others.iter().map(|name| File::new("/usr/share/fonts/truetype").join(name));
+    let others = others
+        .iter()
+        .map(|name| File::new("/usr/share/fonts/truetype").join(name));
     let mut families = Vec::new();
     for file in std::iter::once(own).chain(others) {
         if let Ok(data) = std::fs::read(file) {
@@ -109,7 +114,8 @@ pub fn draw(screen: &Emulator, palette: &Palette) -> Pixmap {
             (fg, bg) = (bg, fg);
         }
         if pen.dim {
-            let half = |shift: u32| ((fg >> shift & 0xff) * 6 + (bg >> shift & 0xff) * 4) / 10 << shift;
+            let half =
+                |shift: u32| ((fg >> shift & 0xff) * 6 + (bg >> shift & 0xff) * 4) / 10 << shift;
             fg = half(16) | half(8) | half(0);
         }
         (fg, bg)
@@ -151,7 +157,10 @@ pub fn draw(screen: &Emulator, palette: &Palette) -> Pixmap {
                 Some((id, glyph, *family == families[0]))
             });
             let Some((id, glyph, is_own)) = found else {
-                painter.fill_rect(Rect::new(at + 1.0, top + 4.0, columns * WIDTH - 2.0, HEIGHT - 8.0), fg);
+                painter.fill_rect(
+                    Rect::new(at + 1.0, top + 4.0, columns * WIDTH - 2.0, HEIGHT - 8.0),
+                    fg,
+                );
                 continue;
             };
             let font = fonts.font(id);
@@ -189,7 +198,12 @@ pub fn draw(screen: &Emulator, palette: &Palette) -> Pixmap {
 fn draw_block(painter: &mut impl Painter, c: char, x: f32, y: f32, color: Paint) -> bool {
     let mut part = |left: f32, top: f32, right: f32, bottom: f32| {
         painter.fill_rect(
-            Rect::new(x + left * WIDTH, y + top * HEIGHT, (right - left) * WIDTH, (bottom - top) * HEIGHT),
+            Rect::new(
+                x + left * WIDTH,
+                y + top * HEIGHT,
+                (right - left) * WIDTH,
+                (bottom - top) * HEIGHT,
+            ),
             color,
         );
     };

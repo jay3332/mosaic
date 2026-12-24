@@ -238,7 +238,8 @@ impl Paragraph {
             // Nearly all are like this.
             let easy = |s: &&Segment| {
                 let next = b.chars.get(s.end as usize);
-                !s.tabs && next.is_none_or(|c| c.is_safe() && b.chars[s.end as usize - 1].is_space())
+                !s.tabs
+                    && next.is_none_or(|c| c.is_safe() && b.chars[s.end as usize - 1].is_space())
             };
             while !shaped.mixed
                 && b.is_safe(start)
@@ -313,6 +314,10 @@ impl Paragraph {
         self.undo(0, 0);
         self.whole = true;
         self.truncated = false;
+        if self.blocks.first().is_some_and(|b| b.newline != 0) {
+            // Selected line breaks are shown with it.
+            self.need_tab(db);
+        }
         let limit = match max_lines(&self.style) {
             0 => usize::MAX,
             n => n as usize,

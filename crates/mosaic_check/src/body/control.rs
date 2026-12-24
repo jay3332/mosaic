@@ -575,6 +575,15 @@ impl<'a> Body<'_, 'a> {
         ty: TyId,
         span: Span,
     ) {
+        if let Ty::Enum(id, _) = self.c.kind(self.c.below_optionals(ty)) {
+            let cases = &self.c.program.enums[*id].cases;
+            let mut names: Vec<_> = cases.iter().map(|case| case.name.as_str()).collect();
+            names.sort_unstable();
+            if names.windows(2).any(|two| two[0] == two[1]) {
+                // No arm can be for the second of two cases with one name. The enum has been reported.
+                return;
+            }
+        }
         let shown = self.show(ty);
         let word = Span::new(span.file, span.start, m.value.span.end);
         let examples = coverage.missing.iter().take(4).map(|m| &m.example);

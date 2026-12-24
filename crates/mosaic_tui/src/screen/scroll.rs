@@ -50,10 +50,15 @@ impl Screen {
             if from >= area.top && from < area.bottom {
                 let front = self.front.row(from, area.left, area.right);
                 let all = back.iter().zip(front);
-                count += all.filter(|(b, f)| b.text != f.text || reduce(b, &look, self.page) != **f).count();
+                count += all
+                    .filter(|(b, f)| b.text != f.text || reduce(b, &look, self.page) != **f)
+                    .count();
             } else {
                 let blank = Cell::blank(OWN);
-                count += back.iter().filter(|b| reduce(b, &look, self.page) != blank).count();
+                count += back
+                    .iter()
+                    .filter(|b| reduce(b, &look, self.page) != blank)
+                    .count();
             }
         }
         count as i32
@@ -88,7 +93,9 @@ impl Screen {
             false => area.bottom + by..area.bottom,
         };
         for y in new {
-            self.front.row_mut(y, area.left, area.right).fill(Cell::blank(OWN));
+            self.front
+                .row_mut(y, area.left, area.right)
+                .fill(Cell::blank(OWN));
         }
         self.touch(area);
     }

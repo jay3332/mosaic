@@ -4,7 +4,7 @@ use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::builder::{self, boolean, cell, discard, make, ret, stmt, string};
 use mosaic_ir::{
     Arm, BinaryOp, BlockId, CellId, CellKind, CompId, Const, Conversion, Expr, ExprKind, Iter,
-    LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Render, StmtKind, Ty, TyId,
+    LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Render, ServiceId, StmtKind, Ty, TyId,
     TypeTable as T, UnaryOp,
 };
 use mosaic_syntax::ast::{self, ArgKind};
@@ -380,6 +380,11 @@ impl Lower {
                 return Some(cell(id, T::BOOL));
             }
         }
+        let themes = self.b.program.themes.iter();
+        if let Some(theme) = themes.clone().position(|theme| theme.name == name) {
+            let theme = ExprKind::Const(Const::Int(theme as i128));
+            return Some(make(theme, self.named("Theme")));
+        }
         let func = env
             .comp
             .and_then(|comp| self.infos[comp].funcs.get(&name))
@@ -699,16 +704,16 @@ impl Lower {
                 );
             }
             // A cell of a service
-            if let Some(comp) = env.comp
-                && self.infos[comp].consumes.contains(&object)
-            {
-                let service = self.services[&object];
+            if let Some(service) = self.service_named(env, object) {
                 let cells = &self.b.program.services[service].cells;
                 let at = cells
                     .iter()
                     .position(|(cell, _)| *cell == name)
                     .unwrap_or_else(|| panic!("no {object}.{name}"));
                 let ty = cells[at].1;
+                let Some(comp) = env.comp else {
+                    return make(ExprKind::ServiceCell(service, at as u32), ty);
+                };
                 return cell(
                     self.special(
                         comp,
@@ -921,13 +926,20 @@ impl Lower {
         make(ExprKind::Struct(fields.collect()), ty)
     }
 
+    /// The service that a name stands for: one that the component consumes, or any in the code of a test.
+    fn service_named(&self, env: &Env, name: Symbol) -> Option<ServiceId> {
+        let known = match env.comp {
+            Some(comp) => self.infos[comp].consumes.contains(&name),
+            None => !env.visible.iter().any(|(local, _)| *local == name),
+        };
+        self.services.get(&name).copied().filter(|_| known)
+    }
+
     fn method(&mut self, env: &mut Env, object: &ast::Expr, name: Symbol, args: &Args<'_>) -> Expr {
         if let ast::ExprKind::Name(object) = object.kind
             && !env.visible.iter().any(|(local, _)| *local == object)
-            && let Some(comp) = env.comp
         {
-            if self.infos[comp].consumes.contains(&object) {
-                let service = self.services[&object];
+            if let Some(service) = self.service_named(env, object) {
                 let methods = self.b.program.services[service].methods.clone();
                 let short = |lower: &mut Self, func| {
                     lower
@@ -951,7 +963,9 @@ impl Lower {
                     called.ty,
                 );
             }
-            if name.as_str() == "reload" {
+            if name.as_str() == "reload"
+                && let Some(comp) = env.comp
+            {
                 return make(ExprKind::Reload(self.infos[comp].cells[&object]), T::VOID);
             }
         }

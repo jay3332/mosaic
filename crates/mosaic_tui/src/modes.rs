@@ -68,7 +68,10 @@ impl Modes {
         }
         if options.full_screen && options.mouse {
             // The old ones first, for terminals that don't know the newer ones.
-            out.pair("\x1b[?1000h\x1b[?1002h\x1b[?1003h", "\x1b[?1003l\x1b[?1002l\x1b[?1000l");
+            out.pair(
+                "\x1b[?1000h\x1b[?1002h\x1b[?1003h",
+                "\x1b[?1003l\x1b[?1002l\x1b[?1000l",
+            );
             out.pair("\x1b[?1006h", "\x1b[?1006l");
             if capabilities.fine_mouse && capabilities.cell.is_some() {
                 out.pair("\x1b[?1016h", "\x1b[?1016l");
@@ -103,7 +106,13 @@ impl Modes {
 /// Changes the title of the window.
 pub(crate) fn title(title: &str) -> Vec<u8> {
     let mut out = b"\x1b]2;".to_vec();
-    out.extend(title.chars().filter(|c| !c.is_control()).collect::<String>().bytes());
+    out.extend(
+        title
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>()
+            .bytes(),
+    );
     out.extend_from_slice(b"\x1b\\");
     out
 }
@@ -132,7 +141,10 @@ mod tests {
             let all = text.split("\x1b[?").skip(1);
             all.filter_map(|part| {
                 let (number, _) = part.split_once(end)?;
-                number.bytes().all(|b| b.is_ascii_digit()).then(|| number.to_owned())
+                number
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+                    .then(|| number.to_owned())
             })
             .collect()
         };

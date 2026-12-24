@@ -88,7 +88,12 @@ impl Scene {
     ///
     /// True if something was done with it. The platform can do what it likes with a key for which this is false: send
     /// what it types as [`Input::Text`], for example.
-    pub fn input(&mut self, input: Input, host: &mut dyn Host) -> bool {
+    pub fn input(&mut self, mut input: Input, host: &mut dyn Host) -> bool {
+        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } = &mut input
+            && !time.is_finite()
+        {
+            *time = self.now;
+        }
         let used = self.handle(input, host);
         self.deliver(host);
         // Handlers may have removed or disabled what has the focus.
@@ -151,6 +156,8 @@ impl Scene {
                 Some(ix) => edit::insert(self, ix, &text, host),
                 None => return false,
             },
+            // Nothing would end it in a window that isn't the active one.
+            Input::Compose { .. } if self.input.focus.away => return false,
             Input::Compose { text, selection } => match self.text_input() {
                 Some(ix) => edit::compose(self, ix, &text, selection, host),
                 None => return false,
@@ -205,13 +212,7 @@ impl Scene {
     /// Where a view is that can take part in input: in the window, and not on its way out.
     pub(crate) fn there(&self, id: NodeId) -> Option<u32> {
         let ix = self.nodes.find(id)?;
-        let there = self.nodes[ix].has(Flags::ATTACHED) && !self.is_leaving(ix);
-        there.then_some(ix)
-    }
-
-    /// Whether a view, or one around it, is on its way out. Only the outermost has the flag.
-    fn is_leaving(&self, ix: u32) -> bool {
-        self.around(ix).any(|at| self.nodes[at].has(Flags::LEAVING))
+        self.nodes[ix].has(Flags::ATTACHED).then_some(ix)
     }
 
     /// The chain of a view: itself and those around it, up to the root of the window or its layer.

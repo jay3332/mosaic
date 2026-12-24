@@ -307,7 +307,8 @@ impl<'p> Split<'p> {
     }
 
     fn attrs(&mut self, attrs: &'p [Attr]) {
-        for attr in attrs {
+        // The theme isn't part of a style: a backend sets it for the node, and what is in it.
+        for attr in attrs.iter().filter(|attr| attr.prop.name() != "theme") {
             match self.given(attr, self.lowest) {
                 Given::Nothing => {}
                 Given::Value(value) => self.style.base.push((attr.prop, value)),

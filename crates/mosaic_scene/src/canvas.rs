@@ -539,6 +539,11 @@ fn around(center: Point, radius: f32) -> PxRect {
 }
 
 impl Drawing {
+    /// Makes sure that the next drawing counts as another one, because letters look different now.
+    pub fn outdate(&mut self) {
+        self.size.width = f32::NAN;
+    }
+
     /// Whether it shows a picture.
     pub fn shows(&self, image: ImageRef) -> bool {
         self.steps.iter().any(|step| match step {

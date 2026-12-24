@@ -264,7 +264,7 @@ impl Shaper {
                     .clone()
                     .map(|i| Glyph::new(0, i as u32, style.size * 0.6)),
             );
-            track(&mut out[first..], request.tracking(), false);
+            finish(&mut out[first..], request);
             return false;
         };
         let rules = self
@@ -385,9 +385,26 @@ impl Shaper {
                 out[i].set_unsafe();
             }
         }
-        track(&mut out[first..], request.tracking(), false);
+        finish(&mut out[first..], request);
         false
     }
+}
+
+/// Puts glyphs in the order they are seen, and adds the extra space.
+fn finish(glyphs: &mut [Glyph], request: &Request<'_>) {
+    if request.rtl {
+        // Marks then come before their letter, so they are no longer placed from its end.
+        let mut width = 0.0;
+        for glyph in &mut *glyphs {
+            if glyph.advance != 0.0 {
+                width = glyph.advance;
+            } else if !glyph.is_hidden() {
+                glyph.dx += width;
+            }
+        }
+        glyphs.reverse();
+    }
+    track(glyphs, request.tracking(), request.rtl);
 }
 
 fn attach(

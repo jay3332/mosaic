@@ -120,8 +120,14 @@ impl Checker {
         let all = || checked.diagnostics.iter().filter(|d| d.span.file == file && !UNKNOWN.contains(&d.code));
         let of = |severity| all().filter(move |d| d.severity == severity);
         let mut sorted = of(Severity::Error).chain(of(Severity::Warning)).peekable();
-        let first = sorted.peek()?.code;
+        let first = sorted.peek()?;
+        let kind = format!("check: {}: {}", first.code, without_names(&first.message));
         let text = sorted.map(|d| mosaic_base::render::text(self.project.sources(), d, false)).collect::<String>();
-        Some(Finding::new(format!("check: {first}"), text))
+        Some(Finding::new(kind, text))
     }
+}
+
+/// A message without the parts of the program in it, so that messages about other programs are the same.
+fn without_names(message: &str) -> String {
+    message.split('`').step_by(2).collect::<Vec<_>>().join("`…`")
 }

@@ -340,7 +340,7 @@ impl Paragraph {
                 continue;
             }
             if n == 0 {
-                // Found out when there is a tab.
+                // Found out when it is needed.
                 self.tab = 0.0;
             }
         }
@@ -362,12 +362,19 @@ impl Paragraph {
                 self.style.direction,
                 wraps(&self.style),
             );
-            if tabs && self.tab == 0.0 {
-                let look = &self.looks[0];
-                let (font, size) = (db.font(look.font), look.text.size);
-                let space = font.glyph(' ');
-                self.tab = 8.0 * space.map_or(size * 0.25, |g| font.advance(g, size));
+            if tabs {
+                self.need_tab(db);
             }
+        }
+    }
+
+    /// Finds out how far tab stops are apart, if that isn't known.
+    fn need_tab(&mut self, db: &FontDb) {
+        if self.tab == 0.0 {
+            let look = &self.looks[0];
+            let (font, size) = (db.font(look.font), look.text.size);
+            let space = font.glyph(' ');
+            self.tab = 8.0 * space.map_or(size * 0.25, |g| font.advance(g, size));
         }
     }
 
@@ -538,7 +545,7 @@ fn max_lines(style: &ParagraphStyle) -> u32 {
 }
 
 /// Characters with their clusters marked, as shaping gets them.
-#[cfg(test)]
+#[cfg(all(test, feature = "bidi"))]
 pub(crate) fn chars_for_tests(text: &str) -> Vec<Char> {
     let mut block = Block {
         chars: text.chars().map(Char::new).collect(),

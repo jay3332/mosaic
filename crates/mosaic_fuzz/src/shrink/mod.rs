@@ -11,7 +11,9 @@ pub mod text;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use crate::ast::{Kind, Stmt};
 use crate::make::Case;
+use crate::ui::Member;
 use edits::Edit;
 
 /// How many programs a test gets at once.
@@ -171,7 +173,13 @@ impl Shrinker<'_> {
             for edit in edits {
                 edit.apply(&mut case);
             }
-            if !edits::is_closed(&case.program) {
+            // What calls `main` for the test must stay, because others may call it themselves.
+            let is_started = |m: &Member| {
+                matches!(m, Member::Mount(block) if matches!(block.as_slice(), [Stmt::Expr(e)] if matches!(e.kind, Kind::Call { .. })))
+            };
+            if !edits::is_closed(&case.program)
+                || (case.main.is_some() && !case.program.parts[case.app].members.iter().any(is_started))
+            {
                 return None;
             }
             edits::tidy(&mut case.program);

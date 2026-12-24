@@ -152,8 +152,9 @@ impl<'p> Eval<'p> {
             self.react(reaction)?;
             self.instance(i).props.push(reaction);
         }
-        let shared = if let PartKind::Service(Some(of)) = part.kind { &self.part(of).props[..] } else { &[] };
-        for field in part.props.iter().chain(shared) {
+        // An implementation also has what it takes from the service.
+        let of = if let PartKind::Service(Some(of)) = part.kind { Some(self.part(of)) } else { None };
+        for field in part.props.iter().chain(of.iter().flat_map(|of| &of.props)) {
             let name = field.name.expect("properties have names");
             if let Some(default) = &field.default
                 && self.screen.places[i].cells.iter().all(|(id, _)| self.program.name(*id) != self.program.name(name))
@@ -162,7 +163,9 @@ impl<'p> Eval<'p> {
                 self.screen.places[i].cells.push((name, cell));
             }
         }
-        for used in &part.consumes {
+        let mut consumes: Vec<Used> = of.iter().flat_map(|of| of.consumes.iter().copied()).collect();
+        consumes.extend(part.consumes.iter().copied().filter(|used| of.is_none_or(|of| !of.consumes.contains(used))));
+        for used in &consumes {
             let scope = self.screen.places[i].scope;
             let link = self.connect(scope, *used)?;
             self.instance(i).links.push(link);

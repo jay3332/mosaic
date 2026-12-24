@@ -234,6 +234,23 @@ fn moves_pixels_instead_of_painting() {
     assert!(world.check().is_unchanged());
 }
 
+#[test]
+fn bars_have_the_color_of_the_text() {
+    let mut world = World::new(100.0, 100.0);
+    let node = world.add(
+        scroll(Axis::Vertical)
+            .size(100.0, 100.0)
+            .slot(PropId::Color, 0)
+            .with([block(50.0, 300.0, GREEN)]),
+    );
+    world.check();
+    world.scene.scroll_to(node, Point::new(0.0, 7.0));
+    world.check();
+    world.set(node, 0, Value::Color(0xff00_00ff));
+    // Also compares it with everything painted again.
+    assert!(!world.check().is_unchanged());
+}
+
 /// Things in and over a scroll that keep pixels from being moved, or need care when they are.
 #[test]
 fn moves_the_right_pixels_whatever_is_around() {

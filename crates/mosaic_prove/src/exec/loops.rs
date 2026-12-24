@@ -357,6 +357,8 @@ impl Machine<'_> {
             Rounds::Numbers(start, end, _) => self.g.cx.positive(end - start),
             Rounds::Items { from, count, .. } => self.g.cx.positive(count - from),
         };
+        // Whether the condition can be evaluated at the end follows from what is known about the end, so it isn't a condition for that.
+        let arrived = self.unharmed();
         let done = match rounds {
             Rounds::While(cond) => !self.condition(cond, frame),
             _ => Formula::TRUE,
@@ -416,11 +418,12 @@ impl Machine<'_> {
                 .chain([broken.clone()]),
         );
         let ended = entered.clone() & !&left;
+        let arrived = ended.clone() & arrived;
+        for candidate in candidates {
+            self.g.cx.fact_when(&arrived, candidate.last);
+        }
         let alive = ended.clone() & self.unharmed();
         self.g.cx.fact_when(&alive, done);
-        for candidate in candidates {
-            self.g.cx.fact_when(&alive, candidate.last);
-        }
         let without = no_rounds.clone().implies(Formula::and(same_without));
         self.g
             .cx

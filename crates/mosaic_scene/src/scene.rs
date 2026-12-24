@@ -42,6 +42,9 @@ impl Window {
     }
 }
 
+/// How many slots of nodes that are gone may wait for the next frame.
+const MOST_WAITING: usize = if cfg!(test) { 6 } else { 4096 };
+
 /// The nodes of one window, and everything that needs no program code.
 ///
 /// The methods are in the modules of what they are about. What belongs to one frame is in the order in which
@@ -69,6 +72,8 @@ pub struct Scene {
     pub(crate) layout: Layout<u32>,
     /// Time of the current or last frame, in ms.
     pub(crate) now: f64,
+    /// A frame is being made, which has lists of nodes of its own.
+    pub(crate) in_frame: bool,
 
     // Nodes in the tree with something special. They may contain nodes that are gone until `sweep` runs.
     /// In the order they came, which is the order they are painted in.
@@ -141,6 +146,7 @@ impl Scene {
             glyphs: Glyphs::default(),
             layout: Layout::new(),
             now: 0.0,
+            in_frame: false,
             layers: Vec::new(),
             scrolls: Vec::new(),
             lazies: Vec::new(),
@@ -241,7 +247,7 @@ impl Scene {
 
     /// Makes a node that isn't in the tree yet.
     pub fn create(&mut self, kind: NodeKind, style: StyleId) -> NodeId {
-        if self.nodes.waiting() > 4096 {
+        if self.nodes.waiting() > MOST_WAITING && !self.in_frame {
             self.sweep();
         }
         let stack = self.sheets.on_top(0, style);
@@ -341,7 +347,10 @@ impl Scene {
             }
             self.mark_paint(child, Flags::MOVED);
         } else if self.nodes[child].parent != NIL {
-            self.take_out(child);
+            // What was leaving inside of it doesn't come along.
+            for ix in self.take_out(child) {
+                self.remove_now(ix);
+            }
         }
         let list = self.nodes[parent].children.list();
         // Most views are added at the end.
@@ -431,11 +440,12 @@ impl Scene {
         self.work = work;
     }
 
-    /// Takes a node out of its parent.
-    fn take_out(&mut self, ix: u32) {
-        if self.nodes[ix].has(Flags::ATTACHED) {
-            self.detach(ix);
-        }
+    /// Takes a node out of its parent. The result is what is leaving inside of it, which nothing would remove anymore.
+    fn take_out(&mut self, ix: u32) -> Vec<u32> {
+        let leaving = match self.nodes[ix].has(Flags::ATTACHED) {
+            true => self.detach(ix),
+            false => Vec::new(),
+        };
         let parent = std::mem::replace(&mut self.nodes[ix].parent, NIL);
         if parent != NIL {
             let list = self.nodes[parent].children.list();
@@ -444,6 +454,7 @@ impl Scene {
             }
             self.children_changed(parent);
         }
+        leaving
     }
 
     /// Everything inside `ix` is now in the window.
@@ -471,6 +482,10 @@ impl Scene {
             if node.has(Flags::REDRAW) {
                 self.redraw.push(ix);
             }
+            if node.has(Flags::LIST_CHANGED) {
+                node.set(Flags::LAYOUT_QUEUED);
+                self.relayout.push(ix);
+            }
             if matches!(node.kind, NodeKind::Layer | NodeKind::Scroll)
                 || node.any(Flags::STICKY.and(Flags::BACKDROP))
                 || node.lazy().is_some()
@@ -486,9 +501,10 @@ impl Scene {
         }
     }
 
-    /// Everything inside `ix` is about to leave the window.
-    fn detach(&mut self, ix: u32) {
+    /// Everything inside `ix` is about to leave the window. The result is what is leaving inside of it.
+    fn detach(&mut self, ix: u32) -> Vec<u32> {
         self.damage_now(ix);
+        let mut leaving = Vec::new();
         let mut work = std::mem::take(&mut self.work);
         let floor = work.len();
         work.push(ix);
@@ -498,6 +514,13 @@ impl Scene {
             work.extend_from_slice(self.nodes.children(ix));
             if self.nodes[ix].kind == NodeKind::Layer {
                 self.damage_now(ix);
+            }
+            let node = &self.nodes[ix];
+            if node.has(Flags::LEAVING)
+                && node.parent != NIL
+                && !self.nodes[node.parent].has(Flags::LEAVING)
+            {
+                leaving.push(ix);
             }
             let node = &mut self.nodes[ix];
             if node.has(Flags::OLD) {
@@ -522,6 +545,7 @@ impl Scene {
             }
         }
         self.work = work;
+        leaving
     }
 
     /// Puts a node with something special into the lists for that. Nodes that have it no longer are taken out by
@@ -736,7 +760,12 @@ impl Scene {
         for ix in nodes {
             match self.nodes[ix].kind {
                 NodeKind::Text | NodeKind::TextInput => self.stale_text(ix),
-                NodeKind::Canvas => self.mark_redraw(ix),
+                NodeKind::Canvas => {
+                    if let Content::Canvas(drawing) = &mut self.nodes[ix].content {
+                        drawing.outdate();
+                    }
+                    self.mark_redraw(ix);
+                }
                 _ => {}
             }
         }

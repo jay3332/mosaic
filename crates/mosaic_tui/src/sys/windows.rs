@@ -5,7 +5,9 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 
-use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GlobalFree, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED,
+};
 use windows_sys::Win32::System::Console::{
     CONSOLE_SCREEN_BUFFER_INFO, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
     DISABLE_NEWLINE_AUTO_RETURN, ENABLE_EXTENDED_FLAGS, ENABLE_PROCESSED_OUTPUT,
@@ -43,7 +45,12 @@ static CLEANUP_LEN: AtomicUsize = AtomicUsize::new(0);
 /// Where the program reads and writes.
 fn handles() -> (HANDLE, HANDLE) {
     // SAFETY: it has no conditions.
-    unsafe { (GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE)) }
+    unsafe {
+        (
+            GetStdHandle(STD_INPUT_HANDLE),
+            GetStdHandle(STD_OUTPUT_HANDLE),
+        )
+    }
 }
 
 fn check(result: BOOL) -> io::Result<()> {
@@ -65,7 +72,15 @@ fn write_all(output: HANDLE, bytes: &[u8]) -> io::Result<()> {
         }
         let mut written = 0;
         // SAFETY: the pointer and the length are those of a part of the slice.
-        check(unsafe { WriteConsoleW(output, rest.as_ptr().cast(), len as u32, &mut written, null_mut()) })?;
+        check(unsafe {
+            WriteConsoleW(
+                output,
+                rest.as_ptr().cast(),
+                len as u32,
+                &mut written,
+                null_mut(),
+            )
+        })?;
         if written == 0 {
             return Err(io::ErrorKind::WriteZero.into());
         }
@@ -80,7 +95,10 @@ pub(crate) fn restore() {
         return;
     }
     let (input, output) = handles();
-    let (bytes, len) = (CLEANUP.load(Ordering::Acquire), CLEANUP_LEN.load(Ordering::Acquire));
+    let (bytes, len) = (
+        CLEANUP.load(Ordering::Acquire),
+        CLEANUP_LEN.load(Ordering::Acquire),
+    );
     if !bytes.is_null() {
         // SAFETY: `set_cleanup` stored the pointer and length of a leaked slice, longer ones after the pointer to them.
         let _ = write_all(output, unsafe { std::slice::from_raw_parts(bytes, len) });
@@ -95,7 +113,10 @@ pub(crate) fn restore() {
 
 /// Called in a thread of its own when the window closes. The program ends when it returns.
 unsafe extern "system" fn control(event: u32) -> BOOL {
-    if matches!(event, CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT) {
+    if matches!(
+        event,
+        CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT
+    ) {
         restore();
     }
     0
@@ -176,7 +197,10 @@ impl Terminal {
         Ok(Self {
             input,
             output,
-            wake: Arc::new(Wake { event, is_set: AtomicBool::new(false) }),
+            wake: Arc::new(Wake {
+                event,
+                is_set: AtomicBool::new(false),
+            }),
             modes: (
                 ENABLE_VIRTUAL_TERMINAL_INPUT | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS,
                 output_mode
@@ -236,8 +260,16 @@ impl Terminal {
             i32::from(window.Bottom) - i32::from(window.Top) + 1,
         );
         match is_known && columns > 0 && rows > 0 {
-            true => Size { columns, rows, cell: None },
-            false => Size { columns: 80, rows: 24, cell: None },
+            true => Size {
+                columns,
+                rows,
+                cell: None,
+            },
+            false => Size {
+                columns: 80,
+                rows: 24,
+                cell: None,
+            },
         }
     }
 
@@ -251,7 +283,14 @@ impl Terminal {
         let mut records: [INPUT_RECORD; 128] = unsafe { std::mem::zeroed() };
         let mut count = 0;
         // SAFETY: the pointer and the length are those of the array.
-        check(unsafe { ReadConsoleInputW(self.input, records.as_mut_ptr(), records.len() as u32, &mut count) })?;
+        check(unsafe {
+            ReadConsoleInputW(
+                self.input,
+                records.as_mut_ptr(),
+                records.len() as u32,
+                &mut count,
+            )
+        })?;
         for record in &records[..count as usize] {
             match u32::from(record.EventType) {
                 KEY_EVENT => {
@@ -278,7 +317,11 @@ impl Terminal {
     /// Appends a character of which only halves may arrive.
     fn take(&mut self, unit: u16, to: &mut Vec<u8>) {
         let units = [self.half.take().unwrap_or(0), unit];
-        let units = if units[0] == 0 { &units[1..] } else { &units[..] };
+        let units = if units[0] == 0 {
+            &units[1..]
+        } else {
+            &units[..]
+        };
         if units.len() == 1 && (0xD800..0xDC00).contains(&unit) {
             self.half = Some(unit);
             return;
@@ -291,7 +334,10 @@ impl Terminal {
     /// Waits until something happens, or some milliseconds have passed.
     pub fn wait(&mut self, ms: Option<f64>) -> io::Result<Woken> {
         if std::mem::take(&mut self.resized) {
-            return Ok(Woken { resized: true, ..Woken::default() });
+            return Ok(Woken {
+                resized: true,
+                ..Woken::default()
+            });
         }
         let ms = ms.map_or(INFINITE, |ms| ms.ceil().clamp(0.0, 1e9) as u32);
         let handles = [self.input, self.wake.event];
@@ -411,7 +457,14 @@ pub(crate) fn open_url(url: &str) -> bool {
     let (verb, url) = (wide("open"), wide(url));
     // SAFETY: both strings end with a zero, and null pointers stand for nothing.
     let result = unsafe {
-        ShellExecuteW(null_mut(), verb.as_ptr(), url.as_ptr(), null_mut(), null_mut(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            url.as_ptr(),
+            null_mut(),
+            null_mut(),
+            SW_SHOWNORMAL,
+        )
     };
     // The documentation wants it to be compared like this.
     result as usize > 32

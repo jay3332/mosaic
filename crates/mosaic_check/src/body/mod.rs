@@ -536,9 +536,7 @@ impl<'a> Body<'_, 'a> {
         self.c
             .diagnostics
             .retain(|d| !(d.code == "statement.unused" && d.span == value));
-        self.c
-            .pending_unused
-            .retain(|p| p.diagnostic.span != value);
+        self.c.pending_unused.retain(|p| p.diagnostic.span != value);
     }
 
     /// Gives the parameters of a function names.

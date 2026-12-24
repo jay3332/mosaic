@@ -369,6 +369,17 @@ impl<'a> Body<'_, 'a> {
 
     /// Several functions with the same name.
     fn several(&mut self, value: Option<Expr>, found: &[Candidate], name: Ident) -> Target<'a> {
+        let is_function = |candidate: &Candidate| match candidate {
+            Candidate::Member { id, .. } => matches!(
+                self.c.members[*id].kind,
+                MemberKind::Func(_) | MemberKind::Mutating(_) | MemberKind::Static(_)
+            ),
+            _ => true,
+        };
+        if !found.iter().all(is_function) {
+            // Only functions can share a name. The declarations have been reported.
+            return Target::Error;
+        }
         let mut funcs = Vec::new();
         let mut on = None;
         let mut traits = Vec::new();

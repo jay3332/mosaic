@@ -3,25 +3,58 @@
 //!
 //! `MOSAIC_SEEDS=from..to` tries others.
 
-use mosaic_abi::{Align, Anchor, Axis, EventId, Extent, Fit, Interaction, Justify, LineStyle, NodeKind, Overflow, PropId, TextAlign};
-use mosaic_scene::{Cap, ImageRef, Input, NamedKey, NodeId, Paint, Point, Rect, Size, Stroke, Value};
+use mosaic_abi::{
+    Align, Anchor, Axis, EventId, Extent, Fit, Interaction, Justify, LineStyle, NodeKind, Overflow,
+    PropId, TextAlign,
+};
+use mosaic_scene::{
+    Cap, ImageRef, Input, NamedKey, NodeId, Paint, Point, Rect, Size, Stroke, Value,
+};
 use mosaic_tui::{Depth, Graphics};
 
 use super::emulator::Abilities;
 use super::kit::{View, gradient, icon, string, view};
 use super::looks::photo;
 use super::random::Random;
-use super::world::World;
+use super::world::{World, capabilities};
 
 const COLORS: &[u32] = &[
-    0x1212_12ff, 0x1b1b_1bff, 0xeeee_eeff, 0x1f6c_e0ff, 0xcf2a_2aff, 0x2f9e_44ff, 0x7676_76ff, 0xf1b1_2e80, 0x5ea8_ff40, 0,
-    0xffff_ffff, 0x0000_00ff, 0x162c_4cff, 0x0000_0099,
+    0x1212_12ff,
+    0x1b1b_1bff,
+    0xeeee_eeff,
+    0x1f6c_e0ff,
+    0xcf2a_2aff,
+    0x2f9e_44ff,
+    0x7676_76ff,
+    0xf1b1_2e80,
+    0x5ea8_ff40,
+    0,
+    0xffff_ffff,
+    0x0000_00ff,
+    0x162c_4cff,
+    0x0000_0099,
 ];
 
 const WORDS: &[&str] = &[
-    "", "a", "Save", "Two words", "One\ntwo\nthree", "A longer text that has to be broken into lines somewhere",
-    "漢字とかな", "e\u{301}clair", "👍🏽👩‍🚀", "❤️ 1️⃣", "مرحبا abc", "tab\there", "────", "x漢y漢z", "aaaaaaaaaaaaaaaaaaaaaaaaa", "  spaces  ",
-    "🇳🇱🇳🇱", "=========", "ｶﾅ",
+    "",
+    "a",
+    "Save",
+    "Two words",
+    "One\ntwo\nthree",
+    "A longer text that has to be broken into lines somewhere",
+    "漢字とかな",
+    "e\u{301}clair",
+    "👍🏽👩‍🚀",
+    "❤️ 1️⃣",
+    "مرحبا abc",
+    "tab\there",
+    "────",
+    "x漢y漢z",
+    "aaaaaaaaaaaaaaaaaaaaaaaaa",
+    "  spaces  ",
+    "🇳🇱🇳🇱",
+    "=========",
+    "ｶﾅ",
 ];
 
 /// Values that can change, by their slots.
@@ -53,12 +86,16 @@ const SLOTS: &[(u8, PropId)] = &[
 ];
 
 fn value(random: &mut Random, prop: PropId) -> Value {
-    let length = |random: &mut Random| *random.pick(&[0.0, 1.0, 4.0, 8.0, 12.0, 16.0, 20.0, 40.0, 100.0]);
+    let length =
+        |random: &mut Random| *random.pick(&[0.0, 1.0, 4.0, 8.0, 12.0, 16.0, 20.0, 40.0, 100.0]);
     match prop {
-        PropId::Background if random.one_in(8) => {
-            gradient(*random.pick(&[0.0, 45.0, 90.0, 180.0]), &[*random.pick(COLORS), *random.pick(COLORS)])
+        PropId::Background if random.one_in(8) => gradient(
+            *random.pick(&[0.0, 45.0, 90.0, 180.0]),
+            &[*random.pick(COLORS), *random.pick(COLORS)],
+        ),
+        PropId::Background | PropId::Color | PropId::BorderColor => {
+            Value::Color(*random.pick(COLORS))
         }
-        PropId::Background | PropId::Color | PropId::BorderColor => Value::Color(*random.pick(COLORS)),
         PropId::Width | PropId::Height => Value::Extent(match random.below(6) {
             0..=2 => Extent::Auto,
             3 => Extent::Fill(1.0),
@@ -109,7 +146,10 @@ fn any(random: &mut Random, depth: usize) -> View {
         _ => NodeKind::Layer,
     };
     let mut it = match kind {
-        NodeKind::Icon => icon(random.pick(&["check", "x", "nothing", "panel-left", "chart-bar"]), 16.0),
+        NodeKind::Icon => icon(
+            random.pick(&["check", "x", "nothing", "panel-left", "chart-bar"]),
+            16.0,
+        ),
         _ => view(kind),
     };
     for (slot, prop) in SLOTS {
@@ -117,7 +157,9 @@ fn any(random: &mut Random, depth: usize) -> View {
         let is_leaf = matches!(kind, NodeKind::Canvas | NodeKind::Image | NodeKind::Box);
         if random.one_in(4) || is_size && is_leaf {
             let value = match (is_size && is_leaf, value(random, *prop)) {
-                (true, Value::Extent(Extent::Auto)) => Value::Extent(Extent::Px(8.0 * random.below(12) as f32)),
+                (true, Value::Extent(Extent::Auto)) => {
+                    Value::Extent(Extent::Px(8.0 * random.below(12) as f32))
+                }
                 (_, value) => value,
             };
             it = it.set(*prop, *slot, value);
@@ -140,7 +182,10 @@ fn any(random: &mut Random, depth: usize) -> View {
             }
         }
         NodeKind::TextInput => {
-            it = it.set(PropId::Value, 0, words(random)).p(PropId::Placeholder, string("Type here")).on(EventId::Change);
+            it = it
+                .set(PropId::Value, 0, words(random))
+                .p(PropId::Placeholder, string("Type here"))
+                .on(EventId::Change);
             if random.one_in(2) {
                 it = it.yes(PropId::Multiline);
             }
@@ -149,22 +194,38 @@ fn any(random: &mut Random, depth: usize) -> View {
             it = it.p(PropId::Source, Value::Image(ImageRef(1)));
             it = it.p(PropId::Fit, Value::Enum(random.below(Fit::ALL.len()) as u8));
         }
-        NodeKind::Scroll if random.one_in(3) => it = it.p(PropId::Axis, Value::Enum(Axis::Horizontal as u8)),
+        NodeKind::Scroll if random.one_in(3) => {
+            it = it.p(PropId::Axis, Value::Enum(Axis::Horizontal as u8))
+        }
         NodeKind::Layer => {
-            it = it.p(PropId::Anchor, Value::Enum(random.below(Anchor::ALL.len()) as u8));
+            it = it.p(
+                PropId::Anchor,
+                Value::Enum(random.below(Anchor::ALL.len()) as u8),
+            );
             if random.one_in(3) {
-                it = it.yes(PropId::Modal).p(PropId::Scrim, Value::Paint(Paint::Solid(0x0000_0080).into()));
+                it = it.yes(PropId::Modal).p(
+                    PropId::Scrim,
+                    Value::Paint(Paint::Solid(0x0000_0080).into()),
+                );
             }
         }
         _ => {}
     }
     if random.one_in(2) {
         it = it.align(*random.pick(&[Align::Start, Align::Center, Align::End, Align::Stretch]));
-        it = it.justify(*random.pick(&[Justify::Start, Justify::Center, Justify::End, Justify::Between]));
+        it = it.justify(*random.pick(&[
+            Justify::Start,
+            Justify::Center,
+            Justify::End,
+            Justify::Between,
+        ]));
     }
     if random.one_in(3) {
         it = it.yes(PropId::Focusable).on(EventId::Click);
-        it = it.when(Interaction::Hovered, &[(PropId::Background, Value::Color(*random.pick(COLORS)))]);
+        it = it.when(
+            Interaction::Hovered,
+            &[(PropId::Background, Value::Color(*random.pick(COLORS)))],
+        );
     }
     if kind >= NodeKind::Text && kind != NodeKind::Layer {
         return it;
@@ -174,7 +235,9 @@ fn any(random: &mut Random, depth: usize) -> View {
         _ if depth == 0 => 0,
         _ => random.below(5),
     };
-    let children: Vec<View> = (0..count).map(|_| any(random, depth.saturating_sub(1))).collect();
+    let children: Vec<View> = (0..count)
+        .map(|_| any(random, depth.saturating_sub(1)))
+        .collect();
     it.with(children)
 }
 
@@ -191,8 +254,17 @@ fn nodes(world: &World) -> Vec<NodeId> {
 fn change(world: &mut World, random: &mut Random) -> String {
     let all = nodes(world);
     let (columns, rows) = world.screen.size();
-    let any_point = |random: &mut Random| (random.below(columns as usize) as i32, random.below(rows as usize) as i32);
-    let node = *random.pick(&all);
+    let any_point = |random: &mut Random| {
+        (
+            random.below(columns as usize) as i32,
+            random.below(rows as usize) as i32,
+        )
+    };
+    let Some(&node) = all.get(random.below(all.len())) else {
+        let more = any(random, 2);
+        world.add(&more);
+        return "something new".into();
+    };
     match random.below(16) {
         0..=6 => {
             let (slot, prop) = *random.pick(SLOTS);
@@ -227,12 +299,22 @@ fn change(world: &mut World, random: &mut Random) -> String {
         10 | 11 => {
             let (x, y) = any_point(random);
             let delta = Point::new(
-                if random.one_in(4) { random.below(80) as f32 - 40.0 } else { 0.0 },
+                if random.one_in(4) {
+                    random.below(80) as f32 - 40.0
+                } else {
+                    0.0
+                },
                 random.below(160) as f32 - 80.0,
             );
             let position = Point::new(x as f32 * 8.0 + 3.0, y as f32 * 16.0 + 7.0);
             let (time, modifiers) = (world.now, Default::default());
-            world.input(Input::Wheel { time, position, delta, precise: true, modifiers });
+            world.input(Input::Wheel {
+                time,
+                position,
+                delta,
+                precise: true,
+                modifiers,
+            });
             format!("the wheel at {x}, {y} by {delta:?}")
         }
         12 => {
@@ -246,18 +328,24 @@ fn change(world: &mut World, random: &mut Random) -> String {
             format!("the focus on {node:?}")
         }
         14 => {
-            let key = *random.pick(&[NamedKey::Tab, NamedKey::Down, NamedKey::End, NamedKey::Right, NamedKey::Backspace]);
+            let key = *random.pick(&[
+                NamedKey::Tab,
+                NamedKey::Down,
+                NamedKey::End,
+                NamedKey::Right,
+                NamedKey::Backspace,
+            ]);
             world.key(key);
             world.input(Input::Text("w漢".into()));
             format!("{key:?} and something typed")
         }
         _ => {
-            if random.one_in(2) {
+            if random.one_in(2) && !world.in_lines {
                 let (columns, rows) = (1 + random.below(50) as i32, 1 + random.below(20) as i32);
                 world.resize(columns, rows);
                 return format!("{columns} by {rows}");
             }
-            if random.one_in(2) {
+            if random.one_in(2) && !world.in_lines {
                 world.screen.forget();
                 world.terminal.spoil();
             }
@@ -269,21 +357,44 @@ fn change(world: &mut World, random: &mut Random) -> String {
 fn play(seed: u64) {
     let random = &mut Random::new(seed);
     let mut yes = || random.below(4) > 0;
-    let can = Abilities { joins: yes(), erases_in_color: yes(), repeats: yes(), margins: yes() };
-    let depth = *random.pick(&[Depth::True, Depth::True, Depth::Indexed, Depth::Ansi, Depth::None]);
+    let can = Abilities {
+        joins: yes(),
+        erases_in_color: yes(),
+        repeats: yes(),
+        margins: yes(),
+    };
+    let depth = *random.pick(&[
+        Depth::True,
+        Depth::True,
+        Depth::Indexed,
+        Depth::Ansi,
+        Depth::None,
+    ]);
     let graphics = *random.pick(&[Graphics::None, Graphics::None, Graphics::Kitty]);
     let (columns, rows) = (10 + random.below(40) as i32, 4 + random.below(16) as i32);
-    let mut world = World::with(columns, rows, can, |mut c| {
-        c.colors = depth;
-        c.graphics = graphics;
-        c
-    });
+    let mut capabilities = capabilities(can);
+    capabilities.colors = depth;
+    capabilities.graphics = graphics;
+    let mut world = World::make(columns, rows, can, capabilities, random.one_in(6));
     world.host.image = Some(photo());
     world.host.draw = Some(Box::new(|node, canvas, size: Size| {
         let color = COLORS[3 + format!("{node:?}").len() % 3];
-        canvas.fill_rect(Rect::new(0.0, 0.0, size.width / 2.0, size.height / 2.0), &Paint::Solid(color), 0.0);
-        let stroke = Stroke { width: 1.0, color: 0xeeee_eeff, cap: Cap::Round, dash: Vec::new() };
-        canvas.line(Point::new(0.0, 0.0), Point::new(size.width, size.height), stroke);
+        canvas.fill_rect(
+            Rect::new(0.0, 0.0, size.width / 2.0, size.height / 2.0),
+            &Paint::Solid(color),
+            0.0,
+        );
+        let stroke = Stroke {
+            width: 1.0,
+            color: 0xeeee_eeff,
+            cap: Cap::Round,
+            dash: Vec::new(),
+        };
+        canvas.line(
+            Point::new(0.0, 0.0),
+            Point::new(size.width, size.height),
+            stroke,
+        );
     }));
     if random.one_in(6) {
         world.scene.set_rtl(true);
@@ -298,14 +409,17 @@ fn play(seed: u64) {
     let mut done = vec!["the first frame".to_owned()];
     let steps = 1 + random.below(12);
     for step in 0..=steps {
-        world.frame();
+        let frame = world.frame();
         let whole = world.afresh();
         if let Some(what) = world.terminal.difference(&whole) {
             super::picture::save("wrong", &world.terminal, &super::picture::DARK);
             super::picture::save("right", &whole, &super::picture::DARK);
             let sent = String::from_utf8_lossy(&world.sent).replace('\x1b', "\n\u{241B}");
             let dump = world.scene.dump(world.scene.root());
-            panic!("seed {seed}, step {step}: {what}\nafter {}\n{can:?} {depth:?}\n{sent}\n{dump}", done.join("\n"));
+            panic!(
+                "seed {seed}, step {step}: {what}\nafter {}\n{frame:?}\n{can:?} {depth:?}\n{sent}\n{dump}",
+                done.join("\n")
+            );
         }
         let changes = 1 + random.below(3);
         for _ in 0..changes {

@@ -341,6 +341,66 @@ dark: true, 32
 }
 
 #[test]
+fn a_part_can_have_another_theme() {
+    if mosaic_abi::PropId::from_name("theme").is_none() {
+        // The other crates don't have the property yet.
+        return;
+    }
+    check(
+        "a theme for a part",
+        r#"
+theme Light {
+  look { dark = false }
+  space { md = 16px }
+}
+theme Night: Light {
+  look { dark = true }
+  space { md = 20px }
+}
+app Main {
+  window Main() { App() }
+}
+component Label {
+  property name: string
+  watch space.md { print("$name: other space") }
+  Text("$name ${(space.md / 1px).round()} $dark")
+}
+component App {
+  state night = false
+  Column {
+    Label(name: "out")
+    Row(theme: if night { Night } else { Light }) {
+      Label(name: "in")
+      Text("mine ${(space.md / 1px).round()}")
+    }
+    Label(name: "call", theme: Night)
+    Button(on click => night = !night) { "switch" }
+  }
+}
+
+test "parts" {
+  let view = render App()
+  print(view.text)
+  view.find(.button, "switch").click()
+  print(view.text)
+}
+
+/* log
+out 16 false
+in 16 false mine 16
+call 20 true
+switch
+in: other space
+out 16 false
+in 20 true mine 20
+call 20 true
+switch
+*/
+"#,
+    );
+}
+
+#[test]
 fn a_button_waits_for_what_it_starts() {
     check(
         "async handlers",
@@ -580,6 +640,145 @@ test "map_async" {
 20 ends
 5 ends
 all: 60 20 40 10
+*/
+"#,
+    );
+}
+
+#[test]
+fn layers_close_from_the_front_to_the_back() {
+    check(
+        "layers",
+        r#"
+component App {
+  state open = 0
+  Column(pad: 20px, gap: 10px) {
+    Button(on click => open = 1) { "open" }
+    if open > 0 {
+      Layer(role: .dialog, label: "First", modal: true, anchor: .window, on dismiss { print("dismiss 1"); open = 0 }) {
+        Column(pad: 10px, width: 200px) {
+          Button(on click => open = 2) { "more" }
+          Text("one", on appear => print("one is there"), on disappear => print("one is gone"))
+          if open > 1 {
+            Layer(role: .dialog, label: "Second", modal: true, anchor: .window, on dismiss { print("dismiss 2"); open = 1 }) {
+              Text("two", on disappear => print("two is gone"))
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+test "layers" {
+  let view = render App()
+  view.find(.button, "open").click()
+  // What is behind a modal layer can't be found.
+  print("${view.find_all(.button).count} ${view.has(.button, "open")}")
+  view.find(.button, "more").click()
+  print(view.text)
+  view.press(.escape)
+  print(view.text)
+  view.press(.escape)
+  print(view.text)
+  view.press(.escape)
+}
+
+/* log
+one is there
+1 false
+two
+dismiss 2
+two is gone
+more
+one
+dismiss 1
+one is gone
+open
+*/
+"#,
+    );
+}
+
+#[test]
+fn views_hear_of_their_size_and_of_what_the_pointer_does() {
+    check(
+        "events",
+        r#"
+component App {
+  state width = 100px
+  state open = true
+  Column {
+    Box(width: width, height: 40px, on resize(size) => print("resize ${(size.width / 1px).round()}"))
+    Box(id: "hover", width: 50px, height: 50px, on hover(inside) => print("hover $inside"))
+    Box(id: "drag", width: 50px, height: 50px, on drag(d) {
+      if d.phase is .started { print("drag") }
+      if d.phase is .ended { print("dropped after ${(d.offset.x / 1px).round()}") }
+    })
+    Button(on click => width = width * 2.0) { "wider" }
+    Button(on click => open = !open) { "toggle" }
+    if open { Text("text", on appear => print("appear"), on disappear => print("disappear")) }
+    Scroll(id: "scroll", height: 100px, on scroll(at) {
+      if at.offset.y > 0px { print("scroll ${(at.offset.y / 1px).round()}") }
+    }) {
+      Column { for i in numbers(0, 20) { Text("row $i", height: 30px) } }
+    }
+  }
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<count { all.push(from + i) }
+  return all
+}
+
+test "events" {
+  let view = render App()
+  view.find(.button, "wider").click()
+  view.by_id("hover").hover()
+  view.by_id("drag").drag(Point(30px, 0px))
+  view.find(.button, "toggle").click()
+  view.find(.button, "toggle").click()
+  view.by_id("scroll").scroll(Point(0px, 50px))
+}
+
+/* log
+resize 100
+appear
+resize 200
+hover true
+hover false
+drag
+dropped after 30
+disappear
+appear
+scroll 50
+disappear
+*/
+"#,
+    );
+}
+
+#[test]
+fn services_are_mounted_without_a_view() {
+    check(
+        "services alone",
+        r#"
+service counter {
+  state count: int = 0
+  mount { print("mounted at $count"); count += 1 }
+  func add() { count += 10 }
+}
+
+test "alone" {
+  let clock = TestClock()
+  counter.add()
+  clock.advance(1ms)
+  print("${counter.count}")
+}
+
+/* log
+mounted at 10
+11
 */
 "#,
     );

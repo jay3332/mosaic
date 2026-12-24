@@ -464,12 +464,12 @@ impl<'a> Geometry<'a> {
         let least = |a: f32, b: f32, c: f32, d: f32| a.min(b).min(c.min(d));
         let most = |a: f32, b: f32, c: f32, d: f32| a.max(b).max(c.max(d));
         let (x, y) = (least(a.x, b.x, c.x, d.x), least(a.y, b.y, c.y, d.y));
-        Rect::new(
-            x,
-            y,
-            most(a.x, b.x, c.x, d.x) - x,
-            most(a.y, b.y, c.y, d.y) - y,
-        )
+        let (width, height) = (most(a.x, b.x, c.x, d.x) - x, most(a.y, b.y, c.y, d.y) - y);
+        // Views that are scaled to the end of what numbers can hold are nowhere.
+        match [x, y, width, height].iter().all(|v| v.is_finite()) {
+            true => Rect::new(x, y, width, height),
+            false => Rect::default(),
+        }
     }
 }
 

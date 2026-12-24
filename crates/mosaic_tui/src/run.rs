@@ -85,7 +85,12 @@ fn print(options: &Options, app: &mut impl App) -> io::Result<()> {
         joins: true,
         ..Capabilities::default()
     };
-    let number = |name: &str| sys::var(name)?.parse().ok().filter(|n| (1..10_000).contains(n));
+    let number = |name: &str| {
+        sys::var(name)?
+            .parse()
+            .ok()
+            .filter(|n| (1..10_000).contains(n))
+    };
     let size = (
         number("COLUMNS").unwrap_or(80).max(options.least.0),
         number("LINES").unwrap_or(24).max(options.least.1),
@@ -103,7 +108,9 @@ fn print(options: &Options, app: &mut impl App) -> io::Result<()> {
     };
     app.frame(&mut shell, target);
     let mut out = io::stdout().lock();
-    let written = out.write_all(screen.plain_text().as_bytes()).and_then(|()| out.flush());
+    let written = out
+        .write_all(screen.plain_text().as_bytes())
+        .and_then(|()| out.flush());
     match written {
         // Someone only wanted to see its first lines.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
@@ -335,7 +342,8 @@ impl<A: App> Runner<A> {
         let cells = (size.columns.clamp(1, 1000), size.rows.clamp(1, 1000));
         if let (Some(cell), true) = (size.cell, size.cell != self.shell.capabilities.cell) {
             self.shell.capabilities.cell = Some(cell);
-            self.screen.set_capabilities(self.shell.capabilities.clone());
+            self.screen
+                .set_capabilities(self.shell.capabilities.clone());
             self.shell.request_frame();
         }
         if self.shell.size == cells {
@@ -344,7 +352,8 @@ impl<A: App> Runner<A> {
         self.shell.size = cells;
         self.screen.resize(cells.0, cells.1);
         self.shell.request_frame();
-        self.app.event(&mut self.shell, resize_event(cells, self.options.least));
+        self.app
+            .event(&mut self.shell, resize_event(cells, self.options.least));
     }
 
     /// Paints if it is time for it. Returns how long to wait for what comes next.
@@ -372,7 +381,9 @@ impl<A: App> Runner<A> {
         let times = [
             self.shell.wants_frame.then_some(self.painted_at + frame),
             self.shell.wake_at,
-            self.parser.is_waiting().then(|| self.read_at + self.patience()),
+            self.parser
+                .is_waiting()
+                .then(|| self.read_at + self.patience()),
             self.asked.first().map(|(_, since)| since + CLIPBOARD),
         ];
         let first = times.into_iter().flatten().reduce(f64::min);
@@ -473,7 +484,8 @@ impl<A: App> Runner<A> {
             true => key.text.chars().next(),
             false => None,
         };
-        let is_second = shortcut == Some('c') && self.interrupted_at.is_some_and(|at| time < at + TWICE);
+        let is_second =
+            shortcut == Some('c') && self.interrupted_at.is_some_and(|at| time < at + TWICE);
         self.interrupted_at = (shortcut == Some('c') && !is_second).then_some(time);
         // What it would type, if nothing else happens.
         let types = !key.text.is_empty() && !held.control && !held.meta && !held.alt;
@@ -548,9 +560,15 @@ impl<A: App> Runner<A> {
                 let at = self.position(x, y);
                 match &mut self.wheel {
                     // Many steps can arrive at once.
-                    Some((Input::Wheel { position, delta, modifiers: held, .. }, _))
-                        if *position == at && *held == modifiers =>
-                    {
+                    Some((
+                        Input::Wheel {
+                            position,
+                            delta,
+                            modifiers: held,
+                            ..
+                        },
+                        _,
+                    )) if *position == at && *held == modifiers => {
                         (delta.x, delta.y) = (delta.x + step.x, delta.y + step.y);
                     }
                     _ => {
@@ -607,7 +625,8 @@ impl<A: App> Runner<A> {
 
     fn pasted(&mut self, id: RequestId, text: Option<String>) {
         let text = text.or_else(|| self.copied.clone());
-        self.app.notice(&mut self.shell, Notice::Clipboard(id, text));
+        self.app
+            .notice(&mut self.shell, Notice::Clipboard(id, text));
     }
 
     /// Does what the program wants from the terminal.

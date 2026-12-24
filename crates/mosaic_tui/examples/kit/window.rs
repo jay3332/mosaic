@@ -27,7 +27,11 @@ pub struct Window<P> {
 
 impl<P: Program> Window<P> {
     pub fn new(program: P) -> Self {
-        Self { program, scene: None, paste: None }
+        Self {
+            program,
+            scene: None,
+            paste: None,
+        }
     }
 
     /// Makes everything again: for the first time, or with other colors.
@@ -51,7 +55,10 @@ impl<P: Program> Window<P> {
         if let Some(key) = key.filter(|_| !is_used) {
             // What types goes to the field with the focus. What it types comes next.
             let types = key.named == NamedKey::Character && !key.command && !key.modifiers.alt;
-            let is_typing = types && scene.focused().is_some_and(|n| scene.kind(n) == Some(NodeKind::TextInput));
+            let is_typing = types
+                && scene
+                    .focused()
+                    .is_some_and(|n| scene.kind(n) == Some(NodeKind::TextInput));
             is_used = !is_typing && self.program.key(scene, &key);
         }
         self.paste = cx.answer(scene.take_asks()).or(self.paste);
@@ -100,7 +107,14 @@ impl<P: Program> App for Window<P> {
                     columns as f32 * mosaic_tui::CELL_WIDTH,
                     rows as f32 * mosaic_tui::CELL_HEIGHT,
                 );
-                self.input(cx, Input::Resize { size, scale: 1.0, insets: [0.0; 4] });
+                self.input(
+                    cx,
+                    Input::Resize {
+                        size,
+                        scale: 1.0,
+                        insets: [0.0; 4],
+                    },
+                );
             }
             Notice::Fonts => {
                 if let Some(scene) = &mut self.scene {

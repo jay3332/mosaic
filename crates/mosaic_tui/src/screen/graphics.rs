@@ -83,7 +83,11 @@ impl Screen {
                     out.number(pixels.height());
                     out.text(",");
                 }
-                out.text(if parts.peek().is_some() { "m=1;" } else { "m=0;" });
+                out.text(if parts.peek().is_some() {
+                    "m=1;"
+                } else {
+                    "m=0;"
+                });
                 out.bytes.extend_from_slice(part);
                 out.text("\x1b\\");
             }
@@ -106,9 +110,9 @@ impl Screen {
             for n in [row, column] {
                 self.out.text(accent(n).encode_utf8(&mut [0; 4]));
             }
-            // Not all terminals agree on its width.
-            self.out.at = None;
-            if self.out.is_relative {
+            // Terminals that know what it stands for give it one cell.
+            self.out.at = (x + 1 < self.back.width).then_some((x + 1, y));
+            if self.out.is_relative && self.out.at.is_none() {
                 self.out.bytes.push(b'\r');
                 self.out.at = Some((0, y));
             }
@@ -174,7 +178,8 @@ impl Screen {
             let pixels = part_of(&picture.pixels, at, size, behind);
             self.out.go(area.left, area.top);
             if self.pictures.kind == Graphics::Iterm {
-                self.out.text("\x1b]1337;File=inline=1;preserveAspectRatio=0;doNotMoveCursor=1;width=");
+                self.out
+                    .text("\x1b]1337;File=inline=1;preserveAspectRatio=0;doNotMoveCursor=1;width=");
                 self.out.number((area.right - area.left) as u32);
                 self.out.text(";height=");
                 self.out.number((area.bottom - area.top) as u32);
@@ -209,7 +214,8 @@ fn part_of(pixels: &Pixmap, at: (i32, i32), size: (i32, i32), behind: u32) -> Ve
         for x in 0..size.0 {
             let p = pixels.get(at.0 + x, at.1 + y).to_le_bytes();
             let rest = 255 - u32::from(p[3]);
-            let over = |c: u8, below: u8| (u32::from(c) + u32::from(below) * rest / 255).min(255) as u8;
+            let over =
+                |c: u8, below: u8| (u32::from(c) + u32::from(below) * rest / 255).min(255) as u8;
             out.push([over(p[0], r), over(p[1], g), over(p[2], b)]);
         }
     }
@@ -257,7 +263,11 @@ fn encode_png(pixels: &[[u8; 3]], (width, height): (i32, i32), out: &mut Vec<u8>
 
 fn crc(sum: u32, byte: &u8) -> u32 {
     (0..8).fold(sum ^ u32::from(*byte), |s, _| {
-        if s & 1 != 0 { s >> 1 ^ 0xedb8_8320 } else { s >> 1 }
+        if s & 1 != 0 {
+            s >> 1 ^ 0xedb8_8320
+        } else {
+            s >> 1
+        }
     })
 }
 
@@ -279,7 +289,8 @@ fn encode_sixel(pixels: &[[u8; 3]], (width, height): (i32, i32), out: &mut Vec<u
             let mut number = 0;
             for channel in 0..3 {
                 let steps = STEPS[channel] - 1;
-                let wanted = (i32::from(pixels[y * width + x][channel]) + now[x + 1][channel] / 16).clamp(0, 255);
+                let wanted = (i32::from(pixels[y * width + x][channel]) + now[x + 1][channel] / 16)
+                    .clamp(0, 255);
                 let step = (wanted * steps + 127) / 255;
                 let rest = wanted - step * 255 / steps;
                 now[x + 2][channel] += rest * 7;
@@ -326,7 +337,9 @@ fn encode_sixel(pixels: &[[u8; 3]], (width, height): (i32, i32), out: &mut Vec<u
             };
             for x in 0..width {
                 let rows = band.chunks(width).enumerate();
-                let bits = rows.fold(0, |bits, (y, row)| bits | u8::from(usize::from(row[x]) == n) << y);
+                let bits = rows.fold(0, |bits, (y, row)| {
+                    bits | u8::from(usize::from(row[x]) == n) << y
+                });
                 if bits == last {
                     count += 1;
                 } else {
@@ -365,7 +378,10 @@ mod tests {
         encode_png(&[[1, 2, 3], [4, 5, 6]], (2, 1), &mut out);
         // Taken from another encoder, apart from the way in which it stores the data.
         assert_eq!(&out[..8], b"\x89PNG\r\n\x1a\n");
-        assert_eq!(&out[8..33], b"\0\0\0\rIHDR\0\0\0\x02\0\0\0\x01\x08\x02\0\0\0\x7b\x40\xe8\xdd");
+        assert_eq!(
+            &out[8..33],
+            b"\0\0\0\rIHDR\0\0\0\x02\0\0\0\x01\x08\x02\0\0\0\x7b\x40\xe8\xdd"
+        );
         assert!(out.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82"));
     }
 

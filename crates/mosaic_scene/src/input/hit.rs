@@ -57,7 +57,7 @@ impl Scene {
             let Some(layer) = self.nodes[ix].layer().filter(|layer| layer.open) else {
                 continue;
             };
-            if self.is_in_hint(ix) || self.is_leaving(ix) {
+            if self.is_in_hint(ix) || self.nodes[ix].has(Flags::LEAVING) {
                 continue;
             }
             if let Some(ix) = self.hit_in(ix, point) {

@@ -1,0 +1,452 @@
+//! Scenes in a terminal.
+
+use mosaic_abi::{Align, Axis, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign};
+use mosaic_paint::IRect;
+use mosaic_text::{Cells, FontDb};
+
+use super::{Spec, World, block, column, px, row, text, view};
+use crate::Input;
+use crate::test_util::Random;
+use crate::{
+    CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture, CellsText,
+    CellsTint, Key, NamedKey, NodeId, Paint, Point, Value,
+};
+
+const RED: u32 = 0xff00_00ff;
+const BLUE: u32 = 0x0000_ffff;
+
+/// A terminal of so many columns and lines, with cells of 8 by 16 px.
+fn terminal(columns: i32, lines: i32) -> World {
+    let cells = Cells {
+        width: 8.0,
+        height: 16.0,
+        joins: true,
+    };
+    World::with(
+        FontDb::cells(cells),
+        columns as f32 * 8.0,
+        lines as f32 * 16.0,
+    )
+}
+
+/// Notes what it is given.
+#[derive(Default)]
+struct Notes {
+    boxes: Vec<(CellsBox, u32)>,
+    borders: Vec<(IRect, CellsLines)>,
+    focus: Vec<IRect>,
+    tints: Vec<IRect>,
+    /// Column, line, letters, and whether they take two cells.
+    letters: Vec<(i32, i32, String, bool)>,
+    bars: Vec<CellsBar>,
+    /// Everything in order, in a few words.
+    order: Vec<String>,
+}
+
+impl CellPainter for Notes {
+    fn layer(&mut self, _: u32) {
+        self.order.push("layer".into());
+    }
+
+    fn open(&mut self, _: IRect, opacity: f32) {
+        self.order.push(format!("open {opacity}"));
+    }
+
+    fn close(&mut self) {
+        self.order.push("close".into());
+    }
+
+    fn fill(&mut self, area: &CellsBox, paint: &Paint) {
+        let Paint::Solid(color) = paint else { return };
+        self.boxes.push((*area, *color));
+        self.order.push(format!("fill {color:08x}"));
+    }
+
+    fn border(&mut self, area: &CellsBox, lines: &CellsLines) {
+        self.borders.push((area.edges, *lines));
+        self.order.push("border".into());
+    }
+
+    fn focus(&mut self, area: &CellsBox, _: Option<&CellsLines>, _: u32) {
+        self.focus.push(area.edges);
+        self.order.push("focus".into());
+    }
+
+    fn tint(&mut self, tint: &CellsTint) {
+        self.tints.push(tint.area);
+        self.order.push("tint".into());
+    }
+
+    fn text(&mut self, line: &CellsText<'_>) {
+        for letter in line.letters() {
+            match self.letters.last_mut() {
+                Some((_, _, all, _)) if letter.joined => all.push(letter.letter),
+                _ => {
+                    self.letters
+                        .push((letter.column, line.row, letter.letter.into(), letter.wide))
+                }
+            }
+        }
+        self.order.push("text".into());
+    }
+
+    fn icon(&mut self, icon: &CellsIcon<'_>) {
+        self.order.push(format!("icon {}", icon.name));
+    }
+
+    fn picture(&mut self, _: &CellsPicture<'_>) {
+        self.order.push("picture".into());
+    }
+
+    fn drawing(&mut self, _: &mut CellsDrawing<'_>) {
+        self.order.push("drawing".into());
+    }
+
+    fn bar(&mut self, bar: &CellsBar) {
+        self.bars.push(*bar);
+        self.order.push("bar".into());
+    }
+}
+
+fn look_at(world: &World, area: IRect) -> Notes {
+    let mut notes = Notes::default();
+    world.scene.paint_cells(&mut notes, area);
+    notes
+}
+
+fn everything(world: &mut World) -> Notes {
+    world.frame();
+    look_at(world, world.scene.window.pixels())
+}
+
+/// The letters of a line, with a space for every cell that has none.
+fn line(notes: &Notes, line: i32) -> String {
+    let mut all = String::new();
+    let mut at = 0;
+    for (column, _, letter, wide) in notes.letters.iter().filter(|l| l.1 == line) {
+        while at < *column {
+            all.push(' ');
+            at += 1;
+        }
+        all.push_str(letter);
+        at += 1 + i32::from(*wide);
+    }
+    all.trim_end().to_owned()
+}
+
+fn cells(left: i32, top: i32, right: i32, bottom: i32) -> IRect {
+    IRect {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+#[test]
+fn sizes_are_whole_cells() {
+    let mut random = Random::new(5);
+    for _ in 0..300 {
+        let r = &mut random;
+        let mut world = terminal(60, 40);
+        let any = |r: &mut Random, inside: Vec<Spec>| {
+            let kind = [
+                NodeKind::Row,
+                NodeKind::Column,
+                NodeKind::Flow,
+                NodeKind::Box,
+            ][r.below(4) as usize];
+            let mut size = |most: f32| r.below(100) as f32 / 100.0 * most;
+            let values = [
+                (PropId::Gap, size(20.0)),
+                (PropId::PadStart, size(20.0)),
+                (PropId::PadTop, size(20.0)),
+                (PropId::BorderTop, size(2.0)),
+                (PropId::BorderStart, size(2.0)),
+            ];
+            let mut spec = values
+                .iter()
+                .fold(view(kind), |s, (prop, v)| s.f(*prop, *v));
+            if r.below(3) == 0 {
+                spec = spec.size(r.below(200) as f32 + 0.3, r.below(90) as f32 + 0.7);
+            }
+            spec.fill(BLUE).with(inside)
+        };
+        let leaves: Vec<Spec> = (0..6)
+            .map(|n| text(["Some words", "x", "字"][n % 3]))
+            .collect();
+        let mut leaves = leaves.into_iter();
+        let inner: Vec<Spec> = (0..3)
+            .map(|_| any(r, leaves.by_ref().take(2).collect()))
+            .collect();
+        let all = any(r, inner);
+        let top = world.add(all);
+        world.frame();
+        let mut work = vec![top];
+        while let Some(node) = work.pop() {
+            // What is in the middle of something can still be between cells. It is painted at the nearest one.
+            let [_, _, width, height] = world.at(node);
+            let is_whole = |v: f32, cell: f32| (v / cell - (v / cell).round()).abs() < 1e-3;
+            assert!(
+                is_whole(width, 8.0) && is_whole(height, 16.0),
+                "{node:?} is {width}x{height}\n{}",
+                world.scene.dump(top)
+            );
+            work.extend(world.scene.children(node));
+        }
+    }
+}
+
+#[test]
+fn parts_of_a_whole_have_no_gaps() {
+    let mut world = terminal(50, 3);
+    let part = |by: f32, color| {
+        view(NodeKind::Box)
+            .p(PropId::Width, Value::Extent(Extent::Ratio(by)))
+            .f(PropId::Height, 16.0)
+            .fill(color)
+    };
+    world.add(
+        row()
+            .wide()
+            .with([part(0.33, RED), part(0.21, BLUE), part(0.46, RED)]),
+    );
+    let notes = everything(&mut world);
+    let edges: Vec<IRect> = notes.boxes.iter().map(|(b, _)| b.edges).collect();
+    assert_eq!(
+        edges,
+        [cells(0, 0, 17, 1), cells(17, 0, 27, 1), cells(27, 0, 50, 1)]
+    );
+    let exact = notes.boxes[0].0.exact;
+    assert!((exact[2] - 16.5).abs() < 0.01, "{exact:?}");
+}
+
+#[test]
+fn thin_things_keep_what_they_mean() {
+    let mut world = terminal(20, 6);
+    world.add(column().size(160.0, 96.0).with([
+        block(160.0, 1.0, RED),
+        block(3.0, 32.0, BLUE),
+        block(160.0, 40.0, RED),
+    ]));
+    let notes = everything(&mut world);
+    let seen: Vec<_> = notes
+        .boxes
+        .iter()
+        .map(|(b, _)| (b.edges, b.meant))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (cells(0, 0, 20, 1), [0.0, 1.0]),
+            (cells(0, 1, 1, 3), [3.0, 0.0]),
+            (cells(0, 3, 20, 6), [0.0, 0.0]),
+        ]
+    );
+}
+
+#[test]
+fn a_border_takes_cells_if_there_is_room() {
+    let mut world = terminal(20, 8);
+    world.add(
+        column().with([
+            view(NodeKind::Row)
+                .size(80.0, 16.0)
+                .border(1.0, RED)
+                .with([text("Name")]),
+            view(NodeKind::Row)
+                .size(80.0, 48.0)
+                .border(1.0, RED)
+                .with([text("Name")]),
+        ]),
+    );
+    let notes = everything(&mut world);
+    let rooms: Vec<_> = notes
+        .borders
+        .iter()
+        .map(|(at, lines)| (*at, lines.room))
+        .collect();
+    assert_eq!(
+        rooms,
+        [
+            (cells(0, 0, 10, 1), [false, true, false, true]),
+            (cells(0, 1, 10, 4), [true; 4]),
+        ]
+    );
+    assert_eq!(line(&notes, 0), " Name");
+    assert_eq!(line(&notes, 2), " Name");
+}
+
+#[test]
+fn letters_are_in_their_cells() {
+    let mut world = terminal(24, 8);
+    world.add(
+        column().size(192.0, 128.0).with([
+            text("a漢b"),
+            text("e\u{301}👍🏽x"),
+            text("right")
+                .wide()
+                .p(PropId::TextAlign, Value::Enum(TextAlign::End as u8)),
+            text("this is broken into several lines")
+                .wide()
+                .p(PropId::TextAlign, Value::Enum(TextAlign::Justify as u8)),
+            text("too long for one line of it")
+                .wide()
+                .p(PropId::MaxLines, Value::I32(1))
+                .p(PropId::Overflow, Value::Enum(Overflow::Ellipsis as u8)),
+        ]),
+    );
+    let notes = everything(&mut world);
+    let at = |row: i32| {
+        notes
+            .letters
+            .iter()
+            .filter(|l| l.1 == row)
+            .map(|l| (l.0, l.2.as_str(), l.3))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(at(0), [(0, "a", false), (1, "漢", true), (3, "b", false)]);
+    assert_eq!(
+        at(1),
+        [(0, "e\u{301}", false), (1, "👍🏽", true), (3, "x", false)]
+    );
+    assert_eq!(line(&notes, 2), format!("{:>24}", "right"));
+    let justified = line(&notes, 3);
+    assert_eq!(justified.chars().count(), 24, "{justified:?}");
+    assert!(justified.starts_with("this") && justified.ends_with("into"));
+    // Spaces that are stretched aren't wide characters.
+    assert!(at(3).iter().all(|(_, _, wide)| !wide));
+    assert_eq!(line(&notes, 4), "several lines");
+}
+
+#[test]
+fn bars_are_painted_with_the_cells_that_their_ends_are_in() {
+    let mut world = terminal(20, 6);
+    let bar = view(NodeKind::Box)
+        .p(PropId::Width, Value::Extent(Extent::Ratio(0.52)))
+        .f(PropId::Height, 16.0)
+        .fill(RED);
+    let bar = world.add(row().size(160.0, 16.0).with([bar]));
+    world.frame();
+    // 10.4 cells: its edge is at 10, but a part of the next cell belongs to it.
+    let next = IRect::new(80, 0, 8, 16);
+    let notes = look_at(&world, next);
+    assert_eq!(notes.boxes.len(), 1, "{:?}", world.scene.dump(bar));
+    assert_eq!(notes.boxes[0].0.edges, cells(0, 0, 10, 1));
+    // When it goes, that cell is painted again.
+    let node = world.child(bar, 0);
+    world.scene.remove(node);
+    let frame = world.frame();
+    assert!(frame.damage.iter().any(|d| d.right > 80), "{frame:?}");
+}
+
+#[test]
+fn everything_in_order() {
+    let mut world = terminal(20, 6);
+    let faint = column()
+        .fill(BLUE)
+        .f(PropId::Opacity, 0.5)
+        .with([text("in")]);
+    world.add(column().with([faint, text("last")]));
+    let layer = view(NodeKind::Layer).fill(RED).with([text("above")]);
+    world.add(layer);
+    let notes = everything(&mut world);
+    let order: Vec<&str> = notes.order.iter().map(String::as_str).collect();
+    assert_eq!(
+        order,
+        [
+            "open 0.5",
+            "fill 0000ffff",
+            "text",
+            "close",
+            "text",
+            "layer",
+            "fill ff0000ff",
+            "text"
+        ]
+    );
+}
+
+#[test]
+fn the_focus_comes_last() {
+    let mut world = terminal(20, 6);
+    let button = view(NodeKind::Row)
+        .size(80.0, 16.0)
+        .fill(BLUE)
+        .p(PropId::Focusable, Value::Bool(true))
+        .p(PropId::FocusRing, Value::Color(RED))
+        .on(EventId::Click)
+        .with([text("Save")]);
+    let button = world.add(button);
+    world.frame();
+    world.scene.focus(Some(button), true);
+    let notes = everything(&mut world);
+    assert_eq!(notes.focus, [cells(0, 0, 10, 1)]);
+    assert_eq!(notes.order.last().map(String::as_str), Some("focus"));
+}
+
+#[test]
+fn a_field_shows_its_cursor_and_what_is_selected() {
+    let mut world = terminal(20, 3);
+    let field = world.add(
+        view(NodeKind::TextInput)
+            .size(160.0, 16.0)
+            .p(PropId::Value, super::string("a漢b")),
+    );
+    world.frame();
+    world.scene.focus(Some(field), true);
+    world.frame();
+    let mut press = |named, shift| {
+        let mut key = Key {
+            named,
+            ..Key::default()
+        };
+        key.modifiers.shift = shift;
+        world.input(Input::Key { time: 0.0, key });
+    };
+    press(NamedKey::Home, false);
+    press(NamedKey::Right, false);
+    press(NamedKey::Right, true);
+    let notes = everything(&mut world);
+    assert_eq!(notes.tints, [cells(1, 0, 3, 1)]);
+}
+
+#[test]
+fn a_scroll_moves_by_lines() {
+    let mut world = terminal(20, 5);
+    let lines = (0..30).map(|n| text(&format!("Line {n}")));
+    let list = view(NodeKind::Scroll)
+        .p(PropId::Axis, Value::Enum(Axis::Vertical as u8))
+        .size(160.0, 80.0);
+    let list: NodeId = world.add(list.with([column().with(lines)]));
+    world.frame();
+    world.scene.scroll_to(list, Point::new(0.0, 45.0));
+    let frame = world.frame();
+    assert!(
+        frame.moves.iter().all(|m| m.y % 16 == 0 && m.y != 0),
+        "{frame:?}"
+    );
+    let notes = look_at(&world, world.scene.window.pixels());
+    assert_eq!(line(&notes, 0), "Line 3");
+    assert_eq!(line(&notes, 4), "Line 7");
+    assert_eq!(notes.bars.len(), 1);
+    let bar = notes.bars[0];
+    assert!(
+        bar.from > 0.4 && bar.to < 2.1 && bar.to - bar.from > 0.5,
+        "{bar:?}"
+    );
+}
+
+#[test]
+fn alignment_in_the_middle_goes_to_a_cell() {
+    let mut world = terminal(21, 4);
+    let bar = row()
+        .size(168.0, 32.0)
+        .p(PropId::Align, Value::Enum(Align::Center as u8))
+        .p(PropId::Justify, Value::Enum(Justify::Center as u8));
+    let word = text("four").p(PropId::Height, px(16.0));
+    world.add(bar.with([word]));
+    let notes = everything(&mut world);
+    // There is no middle, so it is a little after it.
+    assert_eq!(notes.letters[0].0, 9);
+}

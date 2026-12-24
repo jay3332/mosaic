@@ -3,11 +3,13 @@
 use std::cell::RefCell;
 
 use mosaic_abi::NodeKind;
-use mosaic_layout::{Children, LayoutStyle, Lines, NodeCache, Size as LayoutSize, Tree, Widths};
+use mosaic_layout::{
+    Children, LayoutStyle, Lines, NodeCache, Rect, Size as LayoutSize, Tree, Widths,
+};
 use mosaic_text::FontDb;
 
 use crate::host::{Arrange, ArrangeCx};
-use crate::node::{Content, Nodes};
+use crate::node::{Content, Flags, Nodes};
 use crate::picture::Pictures;
 use crate::{Host, Point, Size};
 
@@ -16,6 +18,7 @@ pub(crate) struct View<'a> {
     pub nodes: &'a Nodes,
     pub fonts: &'a RefCell<FontDb>,
     pub pictures: &'a Pictures,
+    pub rtl: bool,
     /// Not there when only finished boxes are looked at.
     pub host: Option<RefCell<&'a mut dyn Host>>,
 }
@@ -85,6 +88,9 @@ impl Tree for View<'_> {
         children: &mut Children<'_, Self>,
         limits: LayoutSize,
     ) -> LayoutSize {
+        if self.nodes[id].has(Flags::LEAVING) {
+            return self.stay(id, children);
+        }
         // It can't be in use: a layout inside this one gets the host from the program, in a view of its own.
         let Some(mut host) = self.host.as_ref().and_then(|h| h.try_borrow_mut().ok()) else {
             return LayoutSize::default();
@@ -98,6 +104,39 @@ impl Tree for View<'_> {
         };
         host.arrange(&mut cx, self.nodes.id(id), limits.into())
             .into()
+    }
+}
+
+impl View<'_> {
+    /// Places the children of a `layout` that the program has removed already, and so can't run anymore: where they were
+    /// in the last frame.
+    fn stay(&self, id: u32, children: &mut Children<'_, Self>) -> LayoutSize {
+        let node = &self.nodes[id];
+        let (border, pad) = (&node.layout.border, &node.layout.pad);
+        let [top, bottom, start, end] = [
+            (border.top, pad.top),
+            (border.bottom, pad.bottom),
+            (border.start, pad.start),
+            (border.end, pad.end),
+        ]
+        .map(|(border, pad)| border.max(0.0) + pad.max(0.0));
+        let placed = node.children.for_layout().iter();
+        let placed = placed.filter(|&&child| !self.nodes[child].is_layer());
+        for (at, &child) in placed.enumerate() {
+            let was = self.nodes[child].shown;
+            if was == Rect::default() {
+                continue;
+            }
+            let x = match self.rtl {
+                true => node.shown.width - was.x - was.width,
+                false => was.x,
+            };
+            let natural = children.measure(at, Some(was.width)).height;
+            let height = (natural != was.height).then_some(was.height);
+            children.place(at, x - start, was.y - top, Some(was.width), height);
+        }
+        let size = node.cache.full_size();
+        LayoutSize::new(size.width - start - end, size.height - top - bottom)
     }
 }
 
@@ -118,6 +157,7 @@ impl Arranged<'_, '_, '_> {
             nodes: self.view.nodes,
             fonts: self.view.fonts,
             pictures: self.view.pictures,
+            rtl: self.view.rtl,
             host: Some(RefCell::new(host)),
         };
         f(&mut self.children.through(&view))

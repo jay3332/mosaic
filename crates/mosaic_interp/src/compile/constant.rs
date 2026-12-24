@@ -6,6 +6,7 @@ use mosaic_scene::Str;
 use super::Compiler;
 use crate::cells::{can_be_none, underlying};
 use crate::code::{N, Op, V};
+use crate::value::Theme;
 use crate::{List, Map, Set, Value};
 
 /// The bits of a constant that fits in a number register.
@@ -30,7 +31,10 @@ pub(crate) fn value(program: &Program, e: &Expr) -> Option<Value> {
             Const::Int(v) if matches!(program.types.get(underlying(program, e.ty)), Ty::Int(mosaic_ir::IntTy::U64)) => {
                 Value::UInt64(*v as u64)
             }
-            Const::Int(v) => Value::Int(*v as i64),
+            Const::Int(v) => match program.types.get(e.ty) {
+                Ty::Opaque(_) => Value::Theme(Theme { id: mosaic_ir::ThemeId(*v as u32), dark: None }),
+                _ => Value::Int(*v as i64),
+            },
             Const::Float(v) => Value::Float(*v),
             Const::Char(v) => Value::Char(*v),
             Const::Color(v) => Value::Color(*v),

@@ -47,6 +47,8 @@ pub struct Screen {
     page: u32,
     /// The cells of what has the focus, and those around it.
     focus: IRect,
+    /// Cells next to those that are painted, kept for the next time.
+    beside: Vec<Cell>,
     /// The columns of each row that may be different.
     dirty: Vec<(i32, i32)>,
     scrolls: Vec<Scroll>,
@@ -82,6 +84,7 @@ impl Screen {
             lines: in_lines.then_some((0, 0)),
             is_stale: true,
             focus: IRect::default(),
+            beside: Vec::new(),
         };
         screen.set_capabilities(capabilities);
         screen
@@ -112,7 +115,10 @@ impl Screen {
         // Placing Kitty's pictures takes colors.
         let graphics = match capabilities.graphics {
             Graphics::Kitty if capabilities.colors < Depth::Indexed => Graphics::None,
-            graphics if capabilities.colors == Depth::None || self.lines.is_some() && graphics != Graphics::Kitty => {
+            graphics
+                if capabilities.colors == Depth::None
+                    || self.lines.is_some() && graphics != Graphics::Kitty =>
+            {
                 Graphics::None
             }
             graphics => graphics,
@@ -247,16 +253,57 @@ impl Screen {
                 self.focus = IRect::default();
             }
             self.touch(area);
+            if area == self.back.bounds() {
+                // Maybe nothing fills the window anymore.
+                self.page = OWN;
+            }
             let names = [&mut self.clusters, &mut self.links];
-            let mut drawer = Drawer::new(&mut self.back, names, &mut self.pictures, look, &mut self.page, &mut self.focus);
+            let mut drawer = Drawer::new(
+                &mut self.back,
+                names,
+                &mut self.pictures,
+                look,
+                &mut self.page,
+                &mut self.focus,
+            );
+            // Wide characters at the edges are painted as a whole. What is next to the area stays as it is.
+            let wide = IRect {
+                left: area.left - 1,
+                right: area.right + 1,
+                ..area
+            }
+            .intersect(&drawer.grid.bounds());
+            // One more, because half of a character that is cut there would go away.
+            let (first, last) = (
+                (wide.left - 1).max(0),
+                (wide.right + 1).min(drawer.grid.width),
+            );
+            self.beside.clear();
+            for y in area.top..area.bottom {
+                self.beside
+                    .extend_from_slice(drawer.grid.row(y, first, area.left));
+                self.beside
+                    .extend_from_slice(drawer.grid.row(y, area.right, last));
+                drawer
+                    .grid
+                    .row_mut(y, wide.left, wide.right)
+                    .fill(Cell::blank(OWN));
+            }
             let px = IRect {
-                left: area.left * 8,
-                top: area.top * 16,
-                right: area.right * 8,
-                bottom: area.bottom * 16,
+                left: wide.left * 8,
+                top: wide.top * 16,
+                right: wide.right * 8,
+                bottom: wide.bottom * 16,
             };
-            clear(drawer.grid, area);
             scene.paint_cells(&mut drawer, px);
+            let mut beside = &self.beside[..];
+            for y in area.top..area.bottom {
+                for (left, right) in [(first, area.left), (area.right, last)] {
+                    let (cells, rest) = beside.split_at((right - left) as usize);
+                    drawer.grid.row_mut(y, left, right).copy_from_slice(cells);
+                    beside = rest;
+                }
+            }
             drawer.join_lines(area);
         }
         self.measure(scene);
@@ -286,7 +333,10 @@ impl Screen {
                 let row = self.back.row(*y, 0, self.back.width);
                 row.iter().all(|c| c.text == text::BLANK && c.bg == OWN)
             };
-            let painted = (content.max(0)..most).rev().find(|y| !is_empty(y)).map_or(0, |y| y + 1);
+            let painted = (content.max(0)..most)
+                .rev()
+                .find(|y| !is_empty(y))
+                .map_or(0, |y| y + 1);
             *needed = content.max(painted).clamp(1, most.max(1));
         }
     }
@@ -441,7 +491,9 @@ impl Screen {
                     text::REST => {}
                     text::BLANK => out.push(' '),
                     t if text::is_picture(t) => out.push(' '),
-                    t if t & text::CLUSTER != 0 => out.push_str(self.clusters.get(t & !text::CLUSTER)),
+                    t if t & text::CLUSTER != 0 => {
+                        out.push_str(self.clusters.get(t & !text::CLUSTER))
+                    }
                     t => out.extend(char::from_u32(t)),
                 }
             }
@@ -475,18 +527,30 @@ impl Screen {
     }
 
     /// Sends the cells of a row that are different.
-    fn send_row(&mut self, y: i32, left: i32, right: i32, look: &Look, pictures: &mut Vec<(u8, IRect)>) {
+    fn send_row(
+        &mut self,
+        y: i32,
+        left: i32,
+        right: i32,
+        look: &Look,
+        pictures: &mut Vec<(u8, IRect)>,
+    ) {
         let width = self.back.width;
         let page = self.page;
         let erases = self.capabilities.erases_in_color;
         // Where nothing but the same blank cells are left.
         let row = self.back.row(y, 0, width);
         let last = reduce(&row[width as usize - 1], look, page);
-        let can_erase = last.text == text::BLANK && last.attrs == 0 && last.link == 0 && (last.bg == OWN || erases);
+        let can_erase = last.text == text::BLANK
+            && last.attrs == 0
+            && last.link == 0
+            && (last.bg == OWN || erases);
         let tail = match can_erase {
             true => {
                 let same = |c: &Cell| c.text == text::BLANK && reduce(c, look, page) == last;
-                row.iter().rposition(|c| !same(c)).map_or(0, |at| at as i32 + 1)
+                row.iter()
+                    .rposition(|c| !same(c))
+                    .map_or(0, |at| at as i32 + 1)
             }
             false => width,
         };
@@ -494,11 +558,18 @@ impl Screen {
         // Unchanged cells that were passed since the last change.
         let mut passed = i32::MAX;
         while x < right {
-            let cell = reduce(&self.back.row(y, x, x + 1)[0], look, page);
-            if cell == self.front.row(y, x, x + 1)[0] {
+            let mut cell = reduce(&self.back.row(y, x, x + 1)[0], look, page);
+            let is_rest = cell.text == text::REST && self.back.is_wide(x - 1, y);
+            let shown = self.front.row(y, x, x + 1)[0];
+            // The second half of a character looks like the first one, whatever is behind it.
+            if cell == shown || is_rest && shown.text == text::REST {
                 x += 1;
                 passed = passed.saturating_add(1);
                 continue;
+            }
+            if is_rest {
+                x -= 1;
+                cell = reduce(&self.back.row(y, x, x + 1)[0], look, page);
             }
             if x >= tail && width - x >= 3 {
                 self.go_on(x, y, passed, look);
@@ -516,7 +587,8 @@ impl Screen {
 
     /// How many cells from this one on are the same, but not in the terminal yet.
     fn repeated(&self, x: i32, y: i32, right: i32, cell: &Cell, look: &Look) -> i32 {
-        let is_letter = cell.text < text::PICTURE && self.back.get(x + 1, y).is_some_and(|c| c.text == cell.text);
+        let is_letter = cell.text < text::PICTURE
+            && self.back.get(x + 1, y).is_some_and(|c| c.text == cell.text);
         if !is_letter {
             return 1;
         }
@@ -529,13 +601,11 @@ impl Screen {
     fn go_on(&mut self, x: i32, y: i32, passed: i32, look: &Look) {
         if (1..=GAP).contains(&passed) && self.out.at == Some((x - passed, y)) {
             let row = self.back.row(y, x - passed, x);
-            let first = reduce(&row[0], look, self.page);
             let simple = |c: &Cell| {
                 let c = reduce(c, look, self.page);
-                (c.text == text::BLANK || (0x21..0x7f).contains(&c.text) && c.fg == first.fg)
-                    && (c.bg, c.attrs, c.link) == (first.bg, first.attrs, first.link)
+                (c.text == text::BLANK || (0x21..0x7f).contains(&c.text)) && self.out.has_look(&c)
             };
-            if row.iter().all(simple) && self.out.has_look(&first) {
+            if row.iter().all(simple) {
                 for cell in row {
                     self.out.bytes.push(match cell.text {
                         text::BLANK => b' ',
@@ -550,7 +620,14 @@ impl Screen {
     }
 
     /// Sends a cell, or `count` equal ones. Returns how many cells that were.
-    fn send_cell(&mut self, x: i32, y: i32, count: i32, cell: Cell, pictures: &mut Vec<(u8, IRect)>) -> i32 {
+    fn send_cell(
+        &mut self,
+        x: i32,
+        y: i32,
+        count: i32,
+        cell: Cell,
+        pictures: &mut Vec<(u8, IRect)>,
+    ) -> i32 {
         let width = self.back.width;
         let links = &self.links;
         if text::is_picture(cell.text) {
@@ -558,12 +635,17 @@ impl Screen {
             self.front.row_mut(y, x, x + 1)[0] = cell;
             return 1;
         }
-        self.out.look(&cell, |n| links.get(u32::from(n) - 1).to_owned());
+        self.out
+            .look(&cell, |n| links.get(u32::from(n) - 1).to_owned());
         let columns = if self.back.is_wide(x, y) { 2 } else { 1 };
         let mut sent = columns;
         let mut is_certain = true;
         match cell.text {
-            text::BLANK if count > MANY && cell.attrs == 0 && (cell.bg == OWN || self.capabilities.erases_in_color) => {
+            text::BLANK
+                if count > MANY
+                    && cell.attrs == 0
+                    && (cell.bg == OWN || self.capabilities.erases_in_color) =>
+            {
                 self.out.control(count, b'X');
                 sent = count;
                 // The cursor stays.
@@ -580,7 +662,11 @@ impl Screen {
             }
             c => {
                 let c = char::from_u32(c).unwrap_or('\u{FFFD}');
-                let c = if self.capabilities.is_basic { basic(c) } else { c };
+                let c = if self.capabilities.is_basic {
+                    basic(c)
+                } else {
+                    c
+                };
                 self.out.text(c.encode_utf8(&mut [0; 4]));
                 is_certain = has_certain_width(c);
             }
@@ -597,7 +683,10 @@ impl Screen {
         let row = self.front.row_mut(y, x, x + sent);
         if columns == 2 {
             row[0] = cell;
-            row[1] = Cell { text: text::REST, ..cell };
+            row[1] = Cell {
+                text: text::REST,
+                ..cell
+            };
         } else {
             row.fill(cell);
         }
@@ -616,7 +705,8 @@ impl Screen {
 fn clear(grid: &mut Grid, area: IRect) {
     for y in area.top..area.bottom {
         grid.cut(y, area.left, area.right);
-        grid.row_mut(y, area.left, area.right).fill(Cell::blank(OWN));
+        grid.row_mut(y, area.left, area.right)
+            .fill(Cell::blank(OWN));
     }
 }
 

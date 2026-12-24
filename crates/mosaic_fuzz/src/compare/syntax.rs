@@ -1,14 +1,32 @@
 //! The parser and the formatter.
 
-use mosaic_base::FileId;
+use mosaic_base::{FileId, Severity};
+use mosaic_syntax::token::TokenKind;
 use mosaic_syntax::tree::Tree;
-use mosaic_syntax::{Parsed, format_parsed, parse};
+use mosaic_syntax::{Parsed, format_parsed, lex, parse};
 
 use super::Finding;
+use crate::grammar::{Grammar, Kind, Token, tokens};
 
-/// The tree without positions.
+/// The tree without positions. The formatter may give the names of an import another order.
 fn shape(parsed: &Parsed) -> String {
-    Tree::from(&parsed.module).to_string()
+    let tree = Tree::from(&parsed.module).to_string();
+    let in_order = |line: &str| match line.split_once("(names ") {
+        Some((before, names)) if before.contains("(import ") => {
+            let mut depth = 0;
+            let mut names: Vec<&str> = names
+                .split(|c: char| {
+                    depth += i32::from(c == '(') - i32::from(c == ')');
+                    c == ' ' && depth == 0
+                })
+                .map(|name| name.trim_end_matches("))"))
+                .collect();
+            names.sort_unstable();
+            format!("{before}(names {}", names.join(" "))
+        }
+        _ => line.to_string(),
+    };
+    tree.lines().map(in_order).collect::<Vec<_>>().join("\n")
 }
 
 /// A program that is right has no syntax errors, and stays the same program when it is formatted, once and twice.
@@ -19,15 +37,20 @@ pub fn accepts(source: &str) -> Result<(), Finding> {
         let detail = format!("{}\nat {:?}", first.message, at.chars().take(40).collect::<String>());
         return Err(Finding::new(format!("parse: {}", first.code), detail));
     }
-    let Some(formatted) = format_parsed(source, &parsed) else {
+    formats(source, &parsed)
+}
+
+/// Formatting keeps the tree, and formatting again changes nothing.
+fn formats(source: &str, parsed: &Parsed) -> Result<(), Finding> {
+    let Some(formatted) = format_parsed(source, parsed) else {
         return Err(Finding::new("format: nothing", "the formatter says that there are errors"));
     };
     let again = parse(FileId::default(), &formatted);
-    if let Some(first) = again.diagnostics.first() {
+    if let Some(first) = again.diagnostics.iter().find(|d| d.severity == Severity::Error) {
         let detail = format!("{}\n{formatted}", first.message);
         return Err(Finding::new(format!("format: makes {}", first.code), detail));
     }
-    let (a, b) = (shape(&parsed), shape(&again));
+    let (a, b) = (shape(parsed), shape(&again));
     if a != b {
         return Err(Finding::new("format: another tree", difference(&a, &b)));
     }
@@ -36,6 +59,73 @@ pub fn accepts(source: &str) -> Result<(), Finding> {
         return Err(Finding::new("format: twice isn't once", difference(&formatted, &twice)));
     }
     Ok(())
+}
+
+/// What the parser may reject although the productions match, because a rule in words says so.
+/// `import a.B` names a module like a type, so it is wrong anyway.
+const BY_WORDS: [&str; 7] = [
+    "syntax.modifier", "syntax.missing_body", "syntax.duplicate", "syntax.reserved", "syntax.too_deep", "syntax.number",
+    "syntax.import",
+];
+
+/// The parser and the productions of the specification agree on a text: whether it is a program, and its tokens.
+pub fn agrees(grammar: &Grammar, text: &str) -> Result<(), Finding> {
+    let own = grammar.accepts(text);
+    let parsed = parse(FileId::default(), text);
+    let error = parsed.diagnostics.iter().find(|d| d.severity == Severity::Error);
+    match (&own, error) {
+        (Ok(()), Some(error)) if error.code.starts_with("syntax.") && !BY_WORDS.contains(&error.code) => {
+            let at: String = text[error.span.start as usize..].chars().take(30).collect();
+            let detail = format!("{}\nat {at:?} in\n{text}", error.message);
+            return Err(Finding::new(format!("grammar: accepts what gives {}", error.code), detail));
+        }
+        (Err(wrong), None) => {
+            let at: String = text[wrong.at..].chars().take(30).collect();
+            let detail = format!("{}\nat {at:?} in\n{text}", wrong.message);
+            let kind = if wrong.code == "syntax" { "rejects what the parser accepts" } else { wrong.code };
+            return Err(Finding::new(format!("grammar: {kind}"), detail));
+        }
+        _ => {}
+    }
+    if own.is_err() || error.is_some() {
+        return Ok(());
+    }
+    if let Ok(own) = tokens(text) {
+        let all = lex(FileId::default(), text).tokens;
+        let same = |a: &Token, b: &mosaic_syntax::token::Token| {
+            // Whether the end is on a line of its own is a matter of taste.
+            (a.newline == b.newline_before || a.kind == Kind::End)
+                && (a.range.start, a.range.end) == (b.span.start as usize, b.span.end as usize)
+                && is_kind(a.kind, b.kind)
+        };
+        if own.len() != all.len() || !own.iter().zip(&all).all(|(a, b)| same(a, b)) {
+            let first = own.iter().zip(&all).find(|(a, b)| !same(a, b));
+            return Err(Finding::new("grammar: other tokens", format!("{first:?} in\n{text}")));
+        }
+    }
+    formats(text, &parsed).map_err(|f| Finding { detail: format!("{}\nin\n{text}", f.detail), ..f })
+}
+
+fn is_kind(own: Kind, theirs: TokenKind) -> bool {
+    match own {
+        Kind::Word => {
+            matches!(theirs, TokenKind::Ident | TokenKind::Underscore)
+                || theirs.text().is_some_and(|t| t.starts_with(|c: char| c.is_ascii_lowercase()))
+        }
+        Kind::Number | Kind::Index => theirs == TokenKind::Number,
+        Kind::Str => theirs == TokenKind::Str,
+        Kind::StrStart => theirs == TokenKind::StrStart,
+        Kind::StrText => theirs == TokenKind::StrText,
+        Kind::StrName => theirs == TokenKind::StrName,
+        Kind::StrEnd => theirs == TokenKind::StrEnd,
+        Kind::Char => theirs == TokenKind::Char,
+        Kind::Color => theirs == TokenKind::Color,
+        Kind::Symbol => {
+            matches!(theirs, TokenKind::StrOpen | TokenKind::StrClose)
+                || theirs.text().is_some_and(|t| !t.starts_with(|c: char| c.is_ascii_lowercase()))
+        }
+        Kind::End => theirs == TokenKind::Eof,
+    }
 }
 
 /// The first line that isn't the same.

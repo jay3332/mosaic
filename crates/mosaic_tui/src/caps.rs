@@ -225,12 +225,21 @@ mod tests {
         assert_eq!(depth(&[term("vt100")]), Some(Depth::None));
         let all = ("COLORTERM", "truecolor");
         assert_eq!(depth(&[term("xterm-256color"), all]), Some(Depth::True));
-        assert_eq!(depth(&[term("tmux-256color"), ("TERM_PROGRAM", "tmux")]), Some(Depth::Indexed));
+        assert_eq!(
+            depth(&[term("tmux-256color"), ("TERM_PROGRAM", "tmux")]),
+            Some(Depth::Indexed)
+        );
         let none = ("NO_COLOR", "1");
         assert_eq!(depth(&[term("xterm-kitty"), all, none]), Some(Depth::None));
-        assert_eq!(depth(&[term("xterm-kitty"), ("NO_COLOR", "")]), Some(Depth::True));
+        assert_eq!(
+            depth(&[term("xterm-kitty"), ("NO_COLOR", "")]),
+            Some(Depth::True)
+        );
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        assert_eq!(depth(&[term("xterm-256color"), apple]), Some(Depth::Indexed));
+        assert_eq!(
+            depth(&[term("xterm-256color"), apple]),
+            Some(Depth::Indexed)
+        );
     }
 
     #[test]

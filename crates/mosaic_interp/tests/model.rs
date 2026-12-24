@@ -20,6 +20,7 @@ scenarios! {
     children_of_something_that_closes
     disappearing_changes_what_comes_later
     event_for_something_that_is_gone
+    gone_before_it_appears
     items_of_a_list
     load_of_a_load
     load_that_counts_its_runs

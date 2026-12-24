@@ -10,9 +10,10 @@
 //! [`Letters`].
 
 use super::{
-    Glyph, Request, track,
+    Glyph, Request,
     letters::Letters,
     pairs::Pairs,
+    track,
     words::{CUT, Key, LONGEST, OPEN_LEFT, OPEN_RIGHT, Place, Words},
 };
 use crate::{
@@ -87,6 +88,9 @@ pub(crate) struct Shaper {
     advances: Advances,
     locale: Box<str>,
     language: Option<Language>,
+    /// Doesn't use what is known about parts of a run.
+    #[cfg(test)]
+    pub at_once: bool,
     // Memory that is used again.
     codes: Vec<u32>,
     glyphs: Vec<Glyph>,
@@ -105,6 +109,8 @@ impl Default for Shaper {
             advances: Advances::default(),
             locale: "".into(),
             language: None,
+            #[cfg(test)]
+            at_once: false,
             codes: Vec::new(),
             glyphs: Vec::new(),
         };
@@ -144,6 +150,12 @@ impl Shaper {
             self.forget();
         }
         let voice = self.voice(request);
+        #[cfg(test)]
+        if self.at_once {
+            self.whole(request, voice, out);
+            track(&mut out[first..], request.tracking(), rtl);
+            return false;
+        }
         let simple = self.letters(request, voice, out);
         if !simple {
             out.truncate(first);
@@ -179,9 +191,8 @@ impl Shaper {
         if request.rtl {
             set |= RTL;
         }
-        let rules = u32::from(request.id.0) << 16
-            | u32::from(request.script.index()) << 8
-            | u32::from(set);
+        let rules =
+            u32::from(request.id.0) << 16 | u32::from(request.script.index()) << 8 | u32::from(set);
         let key = u64::from(request.style.size.to_bits()) << 32 | u64::from(rules);
         if let Some(n) = self.voices.iter().position(|v| v.key == key) {
             return n;
@@ -353,8 +364,7 @@ impl Shaper {
             self.start(request);
             self.buffer.push(0x20, 0);
             self.run(request, voice);
-            if let ([info], [position]) =
-                (self.buffer.glyph_infos(), self.buffer.glyph_positions())
+            if let ([info], [position]) = (self.buffer.glyph_infos(), self.buffer.glyph_positions())
                 && !info.unsafe_to_concat()
             {
                 let scale = Scale::new(request.font, request.style.size);

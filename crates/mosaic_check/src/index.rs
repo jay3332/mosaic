@@ -121,10 +121,11 @@ impl SemanticIndex {
 
     /// Brings everything into order.
     pub(crate) fn finish(&mut self) {
-        // Most of both is in order already, which a stable sort makes use of.
+        sort_by_place(&mut self.references);
+        // Only names that mean several things are still out of order.
         self.references.sort_by_key(|(s, id)| (order(*s), *id));
         self.references.dedup();
-        self.types.sort_by_key(|(s, _)| order(*s));
+        sort_by_place(&mut self.types);
         self.types.dedup_by_key(|(span, _)| *span);
     }
 
@@ -213,6 +214,18 @@ impl SemanticIndex {
 fn order(span: Span) -> u128 {
     let end = u32::MAX - span.end;
     u128::from(span.file.0) << 64 | u128::from(span.start) << 32 | u128::from(end)
+}
+
+/// Sorts by [`order`], and keeps the order of what is at the same place. There is an entry for every expression of a
+/// project, and plain numbers sort several times as fast as the entries themselves.
+fn sort_by_place<T: Copy>(entries: &mut Vec<(Span, T)>) {
+    let numbered = entries.iter().enumerate();
+    let mut keys: Vec<u128> = numbered
+        .map(|(i, (span, _))| order(*span) << 32 | i as u128)
+        .collect();
+    keys.sort_unstable();
+    let sorted = keys.iter().map(|key| entries[*key as u32 as usize]);
+    *entries = sorted.collect();
 }
 
 /// `async func f<T: Comparable>(a: T, b: int) -> List<T>`, without `self`.

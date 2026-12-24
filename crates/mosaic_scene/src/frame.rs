@@ -25,13 +25,14 @@ impl Scene {
     /// Brings everything up to date for a time in ms, and says what to paint.
     ///
     /// Call it after input, after the program changed something, and when the last frame asked for it. Times never go
-    /// back; an earlier one counts as the last one.
+    /// back; an earlier one counts as the last one, and so does one without end.
     pub fn frame(&mut self, now: f64, host: &mut dyn Host) -> Frame {
-        if now > self.now {
+        if now > self.now && now.is_finite() {
             self.now = now;
         }
         let now = self.now;
         self.sweep();
+        self.in_frame = true;
         self.deliver(host);
         motion::advance(self, now);
         edit::advance(self, now);
@@ -77,6 +78,7 @@ impl Scene {
         edit::finish(self);
         input::update_bars(self);
         let (moves, damage) = self.present();
+        self.in_frame = false;
         Frame {
             moves,
             damage,
@@ -237,6 +239,7 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
+            rtl: self.rtl,
             host: Some(RefCell::new(host)),
         };
         let window = self.window.size.into();
@@ -428,6 +431,10 @@ impl Scene {
                 continue;
             }
             self.nodes[ix].clear(Flags::REDRAW);
+            if self.nodes[ix].has(Flags::LEAVING) {
+                // The program doesn't have it anymore.
+                continue;
+            }
             let size = self.drawing_size(ix);
             let fonts = self.fonts.get_mut();
             let mut canvas = Canvas::new(size, fonts, &mut self.pictures, self.rtl);

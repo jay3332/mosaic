@@ -162,7 +162,11 @@ impl Out {
         let blank = cell.text == text::BLANK;
         let pen = Pen {
             // What isn't seen needn't be changed.
-            fg: if blank && cell.attrs == 0 { self.pen.fg } else { cell.fg },
+            fg: if blank && cell.attrs == 0 {
+                self.pen.fg
+            } else {
+                cell.fg
+            },
             bg: cell.bg,
             attrs: match blank && cell.attrs == 0 {
                 true => self.pen.attrs & (attr::BOLD | attr::ITALIC | attr::DIM),
@@ -183,7 +187,8 @@ impl Out {
             self.text(";");
             if pen.link != 0 {
                 let to = links(pen.link);
-                self.bytes.extend(to.bytes().filter(|b| (0x21..0x7f).contains(b)));
+                self.bytes
+                    .extend(to.bytes().filter(|b| (0x21..0x7f).contains(b)));
             }
             self.text("\x1b\\");
             self.pen.link = pen.link;
@@ -272,7 +277,12 @@ impl Out {
     pub fn picture_color(&mut self, number: u8, bg: u32) {
         let fg = u32::from(number) << 8 | NUMBERED;
         // Numbers below 16 would be sent in another way, which is a different color to it.
-        self.style(Pen { fg: OWN, bg, attrs: 0, link: self.pen.link });
+        self.style(Pen {
+            fg: OWN,
+            bg,
+            attrs: 0,
+            link: self.pen.link,
+        });
         self.text("\x1b[38;5;");
         self.number(number.into());
         self.text("m");
@@ -284,7 +294,10 @@ impl Out {
     /// Whether letters of a cell can be sent without changing how they look.
     pub fn has_look(&self, cell: &Cell) -> bool {
         let pen = &self.pen;
-        (pen.bg, pen.link, pen.attrs) == (cell.bg, cell.link, cell.attrs)
-            && (cell.fg == pen.fg || cell.text == text::BLANK)
+        let shown = match cell.text == text::BLANK && cell.attrs == 0 {
+            true => pen.attrs & !(attr::BOLD | attr::ITALIC | attr::DIM) == 0,
+            false => (pen.fg, pen.attrs) == (cell.fg, cell.attrs),
+        };
+        shown && (pen.bg, pen.link) == (cell.bg, cell.link)
     }
 }

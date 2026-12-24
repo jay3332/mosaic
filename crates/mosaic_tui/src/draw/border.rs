@@ -120,15 +120,16 @@ impl Drawer<'_> {
     fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines, color: u32) {
         let e = area.edges;
         let is_small = e.right - e.left <= 3;
-        for (side, x, letter) in [
-            (LEFT_SIDE, e.left, '▏'),
-            (RIGHT_SIDE, e.right - 1, '▕'),
-        ] {
-            let is_seen = self.grid.get(x, e.top).is_some_and(|cell| !is_near(self.behind(cell), color));
+        for (side, x, letter) in [(LEFT_SIDE, e.left, '▏'), (RIGHT_SIDE, e.right - 1, '▕')] {
+            let is_seen = self
+                .grid
+                .get(x, e.top)
+                .is_some_and(|cell| !is_near(self.behind(cell), color));
             if lines.widths[side] > 0.0
                 && (lines.room[side] || is_small)
                 && is_seen
-                && contains(&area.clip, x, e.top) {
+                && contains(&area.clip, x, e.top)
+            {
                 self.put(x, e.top, letter as u32, color, area.opacity);
             }
         }
@@ -178,7 +179,9 @@ impl Drawer<'_> {
         };
         let part = common(&e, clip, self.grid.bounds());
         for y in part.top..part.bottom {
-            self.grid.row_mut(y, part.left, part.right).fill(Cell::blank(bg));
+            self.grid
+                .row_mut(y, part.left, part.right)
+                .fill(Cell::blank(bg));
         }
     }
 

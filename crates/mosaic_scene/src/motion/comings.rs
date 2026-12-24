@@ -145,7 +145,7 @@ impl Scene {
         let shows = match repeats {
             Repeat::Once => !self.motion.still,
             // With `still`, it stays at its start.
-            _ => self.motion.still || !self.reduced_motion,
+            _ => !self.reduced_motion,
         };
         if !shows {
             return None;
@@ -449,6 +449,9 @@ fn come(scene: &mut Scene, ix: u32) {
         _ => return,
     };
     let done = !going.repeats() && going.flight.is_over(now);
+    if done && super::moving(scene, ix).is_none() {
+        return;
+    }
     super::start(scene, ix).going = (!done).then_some(going);
     super::apply(scene, ix);
 }

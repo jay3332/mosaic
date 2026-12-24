@@ -34,7 +34,8 @@ impl<'a> Key<'a> {
             | chars.len() as u32;
         let mut hash = u64::from(head);
         for c in chars {
-            hash = (hash.rotate_left(5) ^ u64::from(c.shaped())).wrapping_mul(0x517C_C1B7_2722_0A95);
+            hash =
+                (hash.rotate_left(5) ^ u64::from(c.shaped())).wrapping_mul(0x517C_C1B7_2722_0A95);
         }
         Self {
             chars,
@@ -181,7 +182,9 @@ impl Words {
         let data = &mut self.young.data;
         if data.capacity() - data.len() < len {
             // Twice as much, but not more than may be used.
-            let most = self.limit.saturating_sub(data.len());
+            let most = self
+                .limit
+                .saturating_sub(data.len() + self.young.table.len());
             data.reserve_exact(data.len().max(256).min(most).max(len));
         }
         data.len()
@@ -242,6 +245,77 @@ impl Glyph {
             advance: f32::from_bits(advance),
             dx: 0.0,
             dy: 0.0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Random;
+    use std::collections::HashMap;
+
+    /// A piece of text with some glyphs.
+    fn random_piece(random: &mut Random) -> (Vec<Char>, Vec<Glyph>) {
+        let most = if random.below(20) == 0 { LONGEST } else { 5 };
+        let count = 1 + random.below(most);
+        let pick = |_| Char::new(random.pick(&['a', 'b', 'c', 'd']));
+        let chars = (0..count).map(pick).collect();
+        let count = random.below(2 * count);
+        let glyphs = (0..count).map(|n| {
+            let mut glyph = Glyph::new(random.next() >> 8, n as u32 / 2, random.next() as f32);
+            if random.below(20) == 0 {
+                glyph.dy = 1.5;
+            }
+            if random.below(5) == 0 {
+                glyph.set_unsafe();
+            }
+            glyph
+        });
+        (chars, glyphs.collect())
+    }
+
+    #[test]
+    fn never_the_wrong_piece() {
+        let mut random = Random::new(1);
+        for bytes in [0, 3000, 100_000] {
+            let mut words = Words::new(bytes);
+            let mut all = HashMap::new();
+            let mut found = 0;
+            for _ in 0..20_000 {
+                let (chars, glyphs) = random_piece(&mut random);
+                let around = (
+                    random.below(3) as u16,
+                    random.below(2) == 0,
+                    random.below(2) == 0,
+                );
+                let mut key = Key::new(around.0, around.1, around.2, &chars);
+                // Many have the same hash.
+                key.hash &= 0x8000_0007;
+                let text: Vec<u32> = chars.iter().map(|c| c.shaped()).collect();
+                let id = (around, text);
+                let place = if let Some(place) = words.find(&key) {
+                    found += 1;
+                    place
+                } else {
+                    all.insert(id.clone(), glyphs.clone());
+                    words.add(&key, CUT, &glyphs)
+                };
+                let mut out = Vec::new();
+                assert_eq!(
+                    words.read(place, 0, &mut out) & (OPEN_LEFT | OPEN_RIGHT | CUT),
+                    CUT
+                );
+                assert_eq!(out, all[&id]);
+            }
+            let size = words.young.data.capacity() + words.young.table.capacity();
+            let old = words.old.data.capacity() + words.old.table.capacity();
+            // One long piece always has a place.
+            assert!(
+                (size + old) * 4 <= (bytes / 8 * 9).max(6000),
+                "{size} {old} {bytes}"
+            );
+            assert!(bytes < 10_000 || found > 1000, "{found}");
         }
     }
 }

@@ -579,6 +579,13 @@ fn letters_stay_connected_across_styles() {
     p.layout(&mut db, 500.0);
     let ids = |p: &Paragraph| glyphs(p, 0).iter().map(|g| g.0).collect::<Vec<_>>();
     assert_eq!(ids(&p), ids(&whole));
+
+    // Alef doesn't connect to what comes after it, even if the letter before it would.
+    let whole = styled(&mut db, "باب", style);
+    let spans = [("با", style), ("ب", bold)].map(|(text, style)| Span { text, style });
+    let mut p = Paragraph::new(&spans, ParagraphStyle::default());
+    p.layout(&mut db, 500.0);
+    assert_eq!(ids(&p), ids(&whole));
 }
 
 #[test]

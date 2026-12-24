@@ -151,11 +151,10 @@ fn random_run<'p>(
             }
         }
         for id in run.measured() {
-            if !example.widths.contains_key(&id) {
-                let widths = dice.widths(&id.0);
-                example.widths.insert(id, widths);
+            example.widths.entry(id).or_insert_with_key(|id| {
                 is_complete = false;
-            }
+                dice.widths(&id.0)
+            });
         }
         if is_complete {
             return is_allowed.then_some(run);

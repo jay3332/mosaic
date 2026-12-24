@@ -55,7 +55,11 @@ pub(crate) fn is_here() -> bool {
 
 /// Programs that know the clipboard: the name and what it needs, to write to it and to read it.
 #[cfg(unix)]
-type Tool = (&'static str, &'static [&'static str], &'static [&'static str]);
+type Tool = (
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+);
 
 #[cfg(unix)]
 fn clipboard_tools() -> Vec<Tool> {
@@ -107,7 +111,10 @@ pub(crate) fn write_clipboard(text: &str) {
                 .stdout(Stdio::null())
                 .spawn();
             let Ok(mut child) = started else { continue };
-            let written = child.stdin.take().is_some_and(|mut to| to.write_all(text.as_bytes()).is_ok());
+            let written = child
+                .stdin
+                .take()
+                .is_some_and(|mut to| to.write_all(text.as_bytes()).is_ok());
             if written && child.wait().is_ok_and(|status| status.success()) {
                 return;
             }
@@ -129,7 +136,11 @@ pub(crate) fn read_clipboard(then: impl FnOnce(Option<String>) + Send + 'static)
                 "wl-copy" => "wl-paste",
                 name => name,
             };
-            let out = command(name).args(read).stdin(Stdio::null()).output().ok()?;
+            let out = command(name)
+                .args(read)
+                .stdin(Stdio::null())
+                .output()
+                .ok()?;
             let text = out.status.success().then_some(out.stdout)?;
             String::from_utf8(text).ok()
         });

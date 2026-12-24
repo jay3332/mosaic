@@ -1,6 +1,9 @@
 //! The command `mosaic-fuzz`.
 
+#[cfg(feature = "syntax")]
+mod grammar;
 mod run;
+mod single;
 #[cfg(feature = "check")]
 mod variants;
 
@@ -13,11 +16,16 @@ mosaic-fuzz show <kind> <seed>      writes one program and what it does
 mosaic-fuzz run <kind>              writes many programs and compares the parts
 mosaic-fuzz shrink <kind> <seed>    makes a program small for which something is wrong
 mosaic-fuzz rules [code]            tries all programs with one mistake, each alone
+mosaic-fuzz try <file> [function]   shows what all parts say about a file
+mosaic-fuzz reduce <file> <command> makes a file small while the command, which gets a path, ends with 0
 
 Kinds: pure      a function that uses all of the language without interfaces
        ui        components, with a script of what is done with them
        mistakes  both, with one mistake
        changed   both, in two forms that mean the same
+       grammar   texts from the productions, and programs with damage
+
+  --write folder         also writes the texts to files, for spec/check_grammar.py
 
   --from N --count N     the seeds
   --size N --depth N     how large programs are
@@ -40,6 +48,7 @@ struct Options {
     all: bool,
     shrink: bool,
     kind: String,
+    write: Option<String>,
 }
 
 fn options(args: Vec<String>) -> Result<Options, String> {
@@ -52,6 +61,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         all: false,
         shrink: false,
         kind: String::new(),
+        write: None,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -87,6 +97,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
                 })?;
             }
             "--kind" => o.kind = value,
+            "--write" => o.write = Some(value),
             "--parts" => o.parts = value.split(',').map(str::to_string).collect(),
             _ => return Err(format!("there is no option {arg}")),
         }
@@ -131,6 +142,11 @@ fn answer(args: Vec<String>) -> ExitCode {
             ["run", "mistakes" | "changed"] => Ok(variants::run(&o)),
             #[cfg(feature = "check")]
             ["show" | "shrink", "mistakes" | "changed"] => variants::show(&o).map(|()| true),
+            #[cfg(feature = "syntax")]
+            ["run", "grammar"] => grammar::run(&o),
+            #[cfg(feature = "interp")]
+            ["try", _] => single::try_file(&o),
+            ["reduce", _] => single::reduce(&o),
             ["show", _] => run::show(&o).map(|()| true),
             ["shrink", _] => run::shrink(&o).map(|()| true),
             ["run", _] => run::run(&o),

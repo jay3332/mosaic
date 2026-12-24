@@ -136,6 +136,7 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
+            rtl: self.rtl,
             host: None,
         }
     }

@@ -50,8 +50,17 @@ pub(crate) fn brightness(color: u32) -> i32 {
 
 /// Whether two colors can hardly be told apart.
 pub(crate) fn is_near(a: u32, b: u32) -> bool {
+    is_within(a, b, 20)
+}
+
+/// Whether nobody sees where one of two colors ends and the other one starts.
+pub(crate) fn is_same(a: u32, b: u32) -> bool {
+    is_within(a, b, 5)
+}
+
+fn is_within(a: u32, b: u32, most: i32) -> bool {
     let (a, b) = (channels(a), channels(b));
-    (0..3).all(|n| (a[n] - b[n]).abs() <= 20)
+    (0..3).all(|n| (a[n] - b[n]).abs() <= most)
 }
 
 /// How far apart two colors look.
@@ -136,7 +145,10 @@ mod tests {
             let c = channels(color);
             let best = (16..=255).map(|n| distance(c, all(n))).min().unwrap();
             let found = distance(c, all(indexed(color)));
-            assert!(found <= best * 3 + 900, "{color:08x}: {found} instead of {best}");
+            assert!(
+                found <= best * 3 + 900,
+                "{color:08x}: {found} instead of {best}"
+            );
         }
     }
 

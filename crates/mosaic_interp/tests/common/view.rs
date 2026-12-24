@@ -436,6 +436,7 @@ impl Lower {
                 }
                 extent
             }
+            _ if prop.name() == "theme" => self.named("Theme"),
             ValueKind::F32 if matches!(prop, PropId::Opacity | PropId::Scale) => T::FLOAT,
             ValueKind::F32 => self.named("px"),
             ValueKind::Bool => T::BOOL,

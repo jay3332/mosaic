@@ -4,7 +4,8 @@ use std::ops::Range;
 
 use mosaic_abi::EventId;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Picture, Point, Scene, Size, Value,
+    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Picture, Point, Scene,
+    Size, Value,
 };
 use mosaic_tui::{CELL_HEIGHT, CELL_WIDTH, Capabilities, Depth, Screen};
 
@@ -66,7 +67,9 @@ pub struct World {
     pub now: f64,
     /// Bytes of the last frame.
     pub sent: Vec<u8>,
-    in_lines: bool,
+    cursor: Option<(i32, i32)>,
+    /// Not on the whole screen, but below what was there.
+    pub in_lines: bool,
 }
 
 /// Capabilities that go with what an emulated terminal can do.
@@ -86,15 +89,22 @@ impl World {
         Self::with(columns, rows, Abilities::default(), |c| c)
     }
 
-    pub fn with(columns: i32, rows: i32, can: Abilities, change: impl FnOnce(Capabilities) -> Capabilities) -> Self {
+    pub fn with(
+        columns: i32,
+        rows: i32,
+        can: Abilities,
+        change: impl FnOnce(Capabilities) -> Capabilities,
+    ) -> Self {
         Self::make(columns, rows, can, change(capabilities(can)), false)
     }
 
-    pub fn in_lines(columns: i32, rows: i32, can: Abilities) -> Self {
-        Self::make(columns, rows, can, capabilities(can), true)
-    }
-
-    fn make(columns: i32, rows: i32, can: Abilities, capabilities: Capabilities, in_lines: bool) -> Self {
+    pub fn make(
+        columns: i32,
+        rows: i32,
+        can: Abilities,
+        capabilities: Capabilities,
+        in_lines: bool,
+    ) -> Self {
         let screen = Screen::new(capabilities, in_lines);
         let mut terminal = Emulator::with(columns as usize, rows as usize, can);
         terminal.modes.remove(&7);
@@ -106,6 +116,7 @@ impl World {
             names: Names::default(),
             now: 0.0,
             sent: Vec::new(),
+            cursor: None,
             in_lines,
         };
         world.scene.set_reduced_motion(true);
@@ -139,21 +150,35 @@ impl World {
     }
 
     pub fn key(&mut self, named: mosaic_scene::NamedKey) {
-        let key = mosaic_scene::Key { named, ..Default::default() };
-        self.input(Input::Key { time: self.now, key });
+        let key = mosaic_scene::Key {
+            named,
+            ..Default::default()
+        };
+        self.input(Input::Key {
+            time: self.now,
+            key,
+        });
     }
 
     pub fn point_at(&mut self, column: i32, row: i32) {
         self.input(Input::Pointer {
             time: self.now,
             action: mosaic_scene::PointerAction::Move,
-            position: Point::new((column as f32 + 0.4) * CELL_WIDTH, (row as f32 + 0.5) * CELL_HEIGHT),
+            position: Point::new(
+                (column as f32 + 0.4) * CELL_WIDTH,
+                (row as f32 + 0.5) * CELL_HEIGHT,
+            ),
             kind: mosaic_scene::PointerKind::Mouse,
             id: 0,
             button: mosaic_scene::Button::Primary,
             pressure: 0.0,
             modifiers: Default::default(),
         });
+    }
+
+    pub fn put_cursor(&mut self, column: i32, row: i32) {
+        self.cursor = Some((column, row));
+        self.screen.set_cursor(self.cursor);
     }
 
     /// Adds views to the end of the window.
@@ -172,7 +197,10 @@ impl World {
         self.screen.flush(&mut self.sent);
         self.terminal.feed(&self.sent);
         assert!(self.terminal.is_done());
-        assert!(!self.terminal.modes.contains(&2026), "an update that doesn't end");
+        assert!(
+            !self.terminal.modes.contains(&2026),
+            "an update that doesn't end"
+        );
         frame
     }
 
@@ -182,6 +210,7 @@ impl World {
         let mut screen = Screen::new(self.screen.capabilities().clone(), self.in_lines);
         screen.resize(columns, rows);
         screen.show(&self.scene, &Frame::default());
+        screen.set_cursor(self.cursor);
         let mut bytes = Vec::new();
         screen.flush(&mut bytes);
         let mut terminal = Emulator::with(columns as usize, rows as usize, self.terminal.can);
@@ -198,7 +227,10 @@ impl World {
             picture::save("wrong", &self.terminal, &picture::DARK);
             picture::save("right", &whole, &picture::DARK);
             let sent = String::from_utf8_lossy(&self.sent).replace('\x1b', "\u{241B}");
-            panic!("{what}\nafter {frame:?}\nand {sent}\n{}", self.scene.dump(self.scene.root()));
+            panic!(
+                "{what}\nafter {frame:?}\nand {sent}\n{}",
+                self.scene.dump(self.scene.root())
+            );
         }
         frame
     }

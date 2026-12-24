@@ -80,7 +80,11 @@ impl LineBreaker {
             number = number.after(a.class);
             // Most text needs none of the rules below: words never part, and a line may start with each.
             let b = units[i].class;
-            if plain(b) && plain(units[solid].class) && (a.class == lb::SP || plain(a.class)) && !a.is(JOINER_LAST) {
+            if plain(b)
+                && plain(units[solid].class)
+                && (a.class == lb::SP || plain(a.class))
+                && !a.is(JOINER_LAST)
+            {
                 if a.class == lb::SP {
                     out(at, Break::Allowed);
                 }

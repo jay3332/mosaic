@@ -177,7 +177,9 @@ impl CellsText<'_> {
                     column: self.column(glyph.x),
                     letter,
                     joined: false,
-                    wide: self.end_after(glyph.x, &glyphs, ahead) - glyph.x > 1.5 * self.cell,
+                    // Spaces of justified text can have any width.
+                    wide: !letter.is_whitespace()
+                        && self.end_after(glyph.x, &glyphs, ahead) - glyph.x > 1.5 * self.cell,
                 },
             };
             at = glyph.x;
@@ -429,8 +431,8 @@ impl Scene {
         if before.unwrap_or_default() != lost {
             self.mark_paint(ix, Flags::REPAINT);
         }
-        let down = kind == NodeKind::Column
-            || kind == NodeKind::Scroll && style.axis != Axis::Horizontal;
+        let down =
+            kind == NodeKind::Column || kind == NodeKind::Scroll && style.axis != Axis::Horizontal;
         let key = match kind {
             NodeKind::Text => 2,
             _ => usize::from(down),
@@ -588,7 +590,10 @@ impl<'a> CellWalk<'a> {
 
     /// Px that are at the edges of cells, as cells.
     pub fn cells(&self, r: IRect) -> IRect {
-        let (x, y) = (i32::from(self.geometry.grid.x), i32::from(self.geometry.grid.y));
+        let (x, y) = (
+            i32::from(self.geometry.grid.x),
+            i32::from(self.geometry.grid.y),
+        );
         IRect {
             left: r.left.div_euclid(x),
             top: r.top.div_euclid(y),
@@ -682,7 +687,8 @@ impl<'a> CellWalk<'a> {
             }
         }
         let has_ring = node.has_ring();
-        if has_ring || !look.background.is_clear() || look.border_color & 0xff != 0 {
+        let has_look = has_ring || !look.background.is_clear() || look.border_color & 0xff != 0;
+        if has_look && !edges.is_empty() {
             let meant = self.scene.cells.meant.get(&ix).copied();
             let meant = meant.unwrap_or_default();
             let lines = self.lines(node, &meant);
@@ -700,7 +706,7 @@ impl<'a> CellWalk<'a> {
                 meant: meant.size,
                 radii: self.corners(look),
                 blurs: look.backdrop_blur > 0.0,
-                leaf: node.kind == NodeKind::Box && node.children.as_slice().is_empty(),
+                leaf: node.is_bar(),
                 lines: lines.filter(|lines| lines.color & 0xff != 0),
                 ..self.plain(edges)
             };
@@ -756,7 +762,12 @@ impl<'a> CellWalk<'a> {
             Content::Input(input) => edit::paint_cells(self, node, input, place, edges),
             Content::Image(image) => {
                 let (_, area) = self.content_box(node, place);
-                self.picture(image.source, image.fit, self.corners(&node.look), self.cells(area));
+                self.picture(
+                    image.source,
+                    image.fit,
+                    self.corners(&node.look),
+                    self.cells(area),
+                );
             }
             Content::Icon(icon) => {
                 let (_, area) = self.content_box(node, place);

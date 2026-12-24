@@ -89,8 +89,8 @@ pub use access::{
 };
 pub use canvas::{Canvas, Rect, Stroke};
 pub use cells::{
-    CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLetter, CellsLines, CellsPicture,
-    CellsText, CellsTint, Underline,
+    CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLetter, CellsLines,
+    CellsPicture, CellsText, CellsTint, Underline,
 };
 pub use dump::{Called, Checks, Problem, ProblemKind};
 pub use event::*;

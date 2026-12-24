@@ -243,9 +243,7 @@ pub(super) fn sequence(found: &Sequence<'_>) -> Option<(Key, bool)> {
             coded(code, base, held, &types)?
         }
         // As xterm sends what it calls other keys.
-        b'~' if found.number(0) == 27 && found.count() >= 3 => {
-            coded(found.number(2), 0, held, "")?
-        }
+        b'~' if found.number(0) == 27 && found.count() >= 3 => coded(found.number(2), 0, held, "")?,
         b'~' | b'^' | b'$' | b'@' => {
             let name = by_number(found.number(0))?;
             let mut held = held;
@@ -283,9 +281,15 @@ pub(super) fn sequence(found: &Sequence<'_>) -> Option<(Key, bool)> {
 
 /// A key after `ESC O`, if it is one, and the length of what follows. None if there is nothing yet.
 pub(super) fn application(rest: &[u8]) -> Option<(Option<Key>, usize)> {
-    let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count().min(3);
+    let digits = rest
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count()
+        .min(3);
     let last = *rest.get(digits)?;
-    let held = rest[..digits].iter().fold(0, |n, b| n * 10 + u32::from(b - b'0'));
+    let held = rest[..digits]
+        .iter()
+        .fold(0, |n, b| n * 10 + u32::from(b - b'0'));
     let held = modifiers(held);
     let key = match last {
         b'A'..=b'H' | b'P'..=b'S' | b'Z' => by_letter(last).map(named),

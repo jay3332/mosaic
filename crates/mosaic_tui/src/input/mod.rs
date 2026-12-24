@@ -232,7 +232,10 @@ impl Parser {
         };
         let part = |rest: &[u8]| match is_last && rest.len() == 2 {
             // Alt with what would start a sequence.
-            true => Found::Item(Item::Key(keys::with_alt(keys::typed(char::from(second)))), 2),
+            true => Found::Item(
+                Item::Key(keys::with_alt(keys::typed(char::from(second)))),
+                2,
+            ),
             false => Found::Part,
         };
         match second {
@@ -254,13 +257,15 @@ impl Parser {
                 }),
                 None => part(rest),
             },
-            b']' | b'P' | b'_' if rest.get(2).is_none_or(|b| *b >= b' ') => match string_end(&rest[2..], self.searched.saturating_sub(3)) {
-                Some((end, len)) => match reply::string(second, &rest[2..2 + end]) {
-                    Some(reply) => Found::Item(Item::Reply(reply), 2 + len),
-                    None => Found::Nothing(2 + len),
-                },
-                None => part(rest),
-            },
+            b']' | b'P' | b'_' if rest.get(2).is_none_or(|b| *b >= b' ') => {
+                match string_end(&rest[2..], self.searched.saturating_sub(3)) {
+                    Some((end, len)) => match reply::string(second, &rest[2..2 + end]) {
+                        Some(reply) => Found::Item(Item::Reply(reply), 2 + len),
+                        None => Found::Nothing(2 + len),
+                    },
+                    None => part(rest),
+                }
+            }
             ESC => match rest.get(2) {
                 // Some send Escape before the sequence of a key for Alt.
                 Some(b'[' | b'O') => match self.escape(&rest[1..], is_last) {
@@ -279,9 +284,7 @@ impl Parser {
                 Found::Item(Item::Key(keys::with_alt(self.control(b))), 2)
             }
             _ => match first_char(&rest[1..]) {
-                Ok((c, len)) => {
-                    Found::Item(Item::Key(keys::with_alt(keys::typed(c))), 1 + len)
-                }
+                Ok((c, len)) => Found::Item(Item::Key(keys::with_alt(keys::typed(c))), 1 + len),
                 Err(true) if !is_last => Found::Part,
                 Err(_) => Found::Nothing(2),
             },
@@ -420,7 +423,10 @@ fn escape_key() -> Item {
 
 /// Where the content of a string ends, and where all of it does. The end isn't before `from`.
 fn string_end(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
-    let found = bytes.get(from..)?.iter().position(|b| matches!(*b, 0x07 | ESC))?;
+    let found = bytes
+        .get(from..)?
+        .iter()
+        .position(|b| matches!(*b, 0x07 | ESC))?;
     let at = from + found;
     if bytes[at] == 0x07 {
         return Some((at, at + 1));

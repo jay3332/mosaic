@@ -16,7 +16,9 @@ use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
 use crate::consts::PendingProof;
 use crate::hash::Map;
-use crate::refine::{Compare, Facts, Kind, Misfit, Number, Range, Repair, Stability, Term, Verdict, fits};
+use crate::refine::{
+    Compare, Facts, Kind, Misfit, Number, Range, Repair, Stability, Term, Verdict, fits,
+};
 
 /// The facts at the place that is being checked.
 pub(super) struct Flow {
@@ -409,7 +411,9 @@ impl<'a> Body<'_, 'a> {
             misfit.known,
             Some(range) if range.low.is_some() && range.low == range.high
         );
-        let known = misfit.known.map(|range| self.without_type_limits(range, value.ty));
+        let known = misfit
+            .known
+            .map(|range| self.without_type_limits(range, value.ty));
         let known = known.filter(|range| range.low.is_some() || range.high.is_some());
         let message = match (&known, misfit.verdict) {
             (Some(known), Verdict::Never) if is_same => {

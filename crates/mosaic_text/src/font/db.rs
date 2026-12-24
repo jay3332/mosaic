@@ -135,7 +135,7 @@ pub struct FontDb {
     generation: u32,
     /// Set when this stands for the one font of a terminal.
     cells: Option<Cells>,
-    shaper: Shaper,
+    pub(crate) shaper: Shaper,
     pub(crate) scratch: Scratch,
 }
 
@@ -303,9 +303,10 @@ impl FontDb {
         self.loader = loader;
     }
 
-    /// Limits the memory for words that were shaped before, in bytes, and empties it. Laying out text with known words
-    /// is about ten times as fast. The default is 256 kB, enough for some 2,000 words, and it is only taken as words
-    /// are used. Without the feature `shaping` there is no such memory.
+    /// Limits the memory for what was shaped before, in bytes, and empties it: the glyphs of letters, the kerning of
+    /// pairs, and whole words where a font has rules that need more than that. Laying out text that only has known ones
+    /// is more than ten times as fast. The default is 256 kB, and it is only taken as text is shaped. 32 kB are enough
+    /// for an app with a few styles and a Latin script. Without the feature `shaping` there is no such memory.
     pub fn set_word_cache(&mut self, bytes: usize) {
         #[cfg(feature = "shaping")]
         self.shaper.set_limit(bytes);

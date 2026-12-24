@@ -86,3 +86,36 @@ impl Pairs {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Random;
+    use std::collections::HashMap;
+
+    fn random_pair(random: &mut Random) -> (usize, u32, u32) {
+        let mut char = || 32 + random.below(96) as u32;
+        let (before, after) = (char(), char());
+        (random.below(8), before, after)
+    }
+
+    #[test]
+    fn never_the_wrong_pair() {
+        let mut random = Random::new(1);
+        for bytes in [0, 2000, 100_000] {
+            let mut pairs = Pairs::new(bytes);
+            let mut all = HashMap::new();
+            for n in 0..20_000 {
+                let pair @ (voice, before, after) = random_pair(&mut random);
+                let joined = random.below(2) == 0;
+                pairs.add(voice, before, after, n as f32, joined);
+                all.insert(pair, (n as f32, if joined { Glyph::UNSAFE } else { 0 }));
+                assert_eq!(pairs.find(voice, before, after), Some(all[&pair]));
+                let pair @ (voice, before, after) = random_pair(&mut random);
+                let found = pairs.find(voice, before, after);
+                assert!(found.is_none() || found == all.get(&pair).copied());
+            }
+            assert!(pairs.table.capacity() * 8 <= bytes.max(512));
+        }
+    }
+}

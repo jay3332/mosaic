@@ -490,13 +490,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Why a member that exists can't be used on this type here.
-    fn why_unfit(
-        &mut self,
-        ty: TyId,
-        name: Symbol,
-        values: bool,
-        env: &Env,
-    ) -> Option<WhyUnfit> {
+    fn why_unfit(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Option<WhyUnfit> {
         let mut ty = ty;
         loop {
             if let Some(head) = self.head(ty) {

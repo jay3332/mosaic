@@ -126,7 +126,8 @@ fn a_condition_that_changes_something() {
     let ask = |limit: i32| {
         let mut b = Builder::new();
         let asks = b.func("asks", &[("n", TypeTable::INT)], TypeTable::BOOL, |b| {
-            let (left, first) = b.var("left", b.param(0));
+            let start = if_else(lt(b.param(0), int(0)), int(0), b.param(0));
+            let (left, first) = b.var("left", start);
             let next = assign(left, sub(b.get(left), int(1)));
             let goes_on = block(vec![next], lt(int(0), b.get(left)));
             let rounds = while_loop(goes_on, Vec::new());

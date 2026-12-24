@@ -71,7 +71,8 @@ impl Drawer<'_> {
     fn is_free(&self, x: i32, top: i32, bottom: i32) -> bool {
         (top..bottom).all(|y| {
             self.grid.get(x, y).is_none_or(|cell| {
-                cell.text == text::BLANK || matches!(char::from_u32(cell.text), Some('▏' | '▕' | '▌' | '▐'))
+                cell.text == text::BLANK
+                    || matches!(char::from_u32(cell.text), Some('▏' | '▕' | '▌' | '▐'))
             })
         })
     }
@@ -80,7 +81,10 @@ impl Drawer<'_> {
     /// a mark in there would belong to that.
     fn is_other(&self, end: i32, outside: i32, edges: &IRect) -> bool {
         let is_filled = |x: i32| {
-            let cells = (self.grid.get(x, edges.top), self.grid.get(outside, edges.top));
+            let cells = (
+                self.grid.get(x, edges.top),
+                self.grid.get(outside, edges.top),
+            );
             matches!(cells, (Some(a), Some(b)) if a.bg != b.bg)
         };
         let middle = (edges.left + edges.right) / 2;

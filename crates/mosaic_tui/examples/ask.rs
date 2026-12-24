@@ -13,7 +13,9 @@ use std::ops::Range;
 use kit::window::{Program, Window};
 use kit::{Look, column, icon, row, string, text};
 use mosaic_abi::{Align, EventId, NodeKind, PropId};
-use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, Key, NamedKey, NodeId, Scene, Size, Value};
+use mosaic_scene::{
+    ArrangeCx, Canvas, EventData, Host, ImageRef, Key, NamedKey, NodeId, Scene, Size, Value,
+};
 use mosaic_tui::Options;
 
 #[derive(Default)]
@@ -41,24 +43,33 @@ impl Question {
 
 impl Program for Question {
     fn start(&mut self, scene: &mut Scene, look: &'static Look) {
-        let page = column().full_width().color(look.text).p(PropId::FocusRing, Value::Color(look.focus)).with([
-            row().gap(8.0).with([icon("question-mark", 8.0).color(look.focus), text(&self.words).font(700)]),
-            row().gap(8.0).align(Align::Start).with([
-                icon("chevron-right", 8.0).color(look.focus),
-                kit::view(NodeKind::TextInput)
-                    .grow()
-                    .label(&self.words)
-                    .named("field")
-                    .set(PropId::Value, 0, string(&self.typed))
-                    .p(PropId::Placeholder, string("Type your answer"))
-                    .p(PropId::PlaceholderColor, Value::Color(look.muted))
-                    .p(PropId::SelectionColor, Value::Color(look.selection))
-                    .p(PropId::FocusRing, Value::Color(0))
-                    .on(EventId::Change)
-                    .on(EventId::Submit),
-            ]),
-            text("Enter to answer, Escape to leave").color(look.muted).named("hint"),
-        ]);
+        let page = column()
+            .full_width()
+            .color(look.text)
+            .p(PropId::FocusRing, Value::Color(look.focus))
+            .with([
+                row().gap(8.0).with([
+                    icon("question-mark", 8.0).color(look.focus),
+                    text(&self.words).font(700),
+                ]),
+                row().gap(8.0).align(Align::Start).with([
+                    icon("chevron-right", 8.0).color(look.focus),
+                    kit::view(NodeKind::TextInput)
+                        .grow()
+                        .label(&self.words)
+                        .named("field")
+                        .set(PropId::Value, 0, string(&self.typed))
+                        .p(PropId::Placeholder, string("Type your answer"))
+                        .p(PropId::PlaceholderColor, Value::Color(look.muted))
+                        .p(PropId::SelectionColor, Value::Color(look.selection))
+                        .p(PropId::FocusRing, Value::Color(0))
+                        .on(EventId::Change)
+                        .on(EventId::Submit),
+                ]),
+                text("Enter to answer, Escape to leave")
+                    .color(look.muted)
+                    .named("hint"),
+            ]);
         let root = scene.root();
         let (_, names) = page.add_to(scene, root);
         (self.field, self.hint) = (Some(names["field"]), Some(names["hint"]));
@@ -105,11 +116,21 @@ impl Host for Question {
 }
 
 fn main() -> std::io::Result<()> {
-    let words = std::env::args().nth(1).unwrap_or_else(|| "What is your name?".into());
-    let options = Options { full_screen: false, ..Options::default() };
-    let mut window = Window::new(Question { words, ..Question::default() });
+    let words = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "What is your name?".into());
+    let options = Options {
+        full_screen: false,
+        ..Options::default()
+    };
+    let mut window = Window::new(Question {
+        words,
+        ..Question::default()
+    });
     mosaic_tui::run(options, &mut window)?;
-    let Question { typed, is_answered, .. } = window.program;
+    let Question {
+        typed, is_answered, ..
+    } = window.program;
     if !is_answered {
         std::process::exit(1);
     }

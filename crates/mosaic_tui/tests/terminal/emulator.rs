@@ -44,11 +44,17 @@ impl Cell {
     fn blank(bg: Color) -> Self {
         Self {
             text: " ".into(),
-            pen: Pen { bg, ..Pen::default() },
+            pen: Pen {
+                bg,
+                ..Pen::default()
+            },
             wide: false,
         }
     }
 }
+
+/// Stands for a part of a picture.
+const PLACE: char = '\u{10EEEE}';
 
 /// A picture that was sent, with straight R, G, B, A.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +121,8 @@ pub struct Emulator {
     /// Questions that were asked.
     pub asked: Vec<String>,
     last: Option<char>,
+    /// The column of the last letter, if the cursor is still behind it.
+    written: Option<usize>,
     /// The next letter goes to the next line.
     is_full: bool,
     rest: Vec<u8>,
@@ -152,6 +160,7 @@ impl Emulator {
             clipboard: Vec::new(),
             asked: Vec::new(),
             last: None,
+            written: None,
             is_full: false,
             rest: Vec::new(),
             transfer: None,
@@ -194,17 +203,34 @@ impl Emulator {
     pub fn find(&self, what: &str) -> Option<(usize, usize)> {
         (0..self.height).find_map(|y| {
             let line = &self.page.cells[y * self.width..(y + 1) * self.width];
-            (0..self.width).find(|x| line_of(&line[*x..]).starts_with(what)).map(|x| (x, y))
+            (0..self.width)
+                .find(|x| line_of(&line[*x..]).starts_with(what))
+                .map(|x| (x, y))
         })
     }
 
     /// What differs from another one, if anything.
     pub fn difference(&self, other: &Self) -> Option<String> {
         if self.cursor() != other.cursor() {
-            return Some(format!("cursors {:?} and {:?}", self.cursor(), other.cursor()));
+            return Some(format!(
+                "cursors {:?} and {:?}",
+                self.cursor(),
+                other.cursor()
+            ));
         }
         let pairs = self.page.cells.iter().zip(&other.page.cells);
-        let different: Vec<_> = pairs.enumerate().filter(|(_, (a, b))| a != b).collect();
+        // The same picture can have another number.
+        let is_same = |a: &Cell, b: &Cell| {
+            a == b
+                || a.text.starts_with(PLACE)
+                    && (&a.text, a.pen.bg) == (&b.text, b.pen.bg)
+                    && self.picture(a).is_some()
+                    && self.picture(a) == other.picture(b)
+        };
+        let different: Vec<_> = pairs
+            .enumerate()
+            .filter(|(_, (a, b))| !is_same(a, b))
+            .collect();
         let (at, (a, b)) = different.first()?;
         let (x, y) = (at % self.width, at / self.width);
         Some(format!(
@@ -215,14 +241,30 @@ impl Emulator {
         ))
     }
 
+    /// The picture that a cell has a part of.
+    fn picture(&self, cell: &Cell) -> Option<&Image> {
+        match cell.pen.fg {
+            Color::Number(n) => self.images.get(&n.into()),
+            _ => None,
+        }
+    }
+
     /// Something else writes all over the screen.
     pub fn spoil(&mut self) {
-        self.page.cells.fill(Cell { text: "#".into(), ..Cell::default() });
+        self.page.cells.fill(Cell {
+            text: "#".into(),
+            ..Cell::default()
+        });
     }
 
     /// Takes over the cells of another one that differ from those of a third.
     pub fn merge(&mut self, other: &Self, base: &Self) {
-        let all = self.page.cells.iter_mut().zip(&other.page.cells).zip(&base.page.cells);
+        let all = self
+            .page
+            .cells
+            .iter_mut()
+            .zip(&other.page.cells)
+            .zip(&base.page.cells);
         for ((cell, new), old) in all {
             if new != old {
                 cell.clone_from(new);
@@ -269,7 +311,10 @@ impl Emulator {
 
     /// Takes in one thing. None if its end is missing.
     fn step(&mut self, bytes: &[u8]) -> Option<usize> {
-        self.is_full &= bytes[0] >= b' ';
+        if bytes[0] < b' ' {
+            self.is_full = false;
+            self.written = None;
+        }
         match bytes[0] {
             0x1b => return self.escape(bytes),
             b'\r' => self.page.cursor.0 = 0,
@@ -279,7 +324,10 @@ impl Emulator {
             b if b < 0x20 || b == 0x7f => panic!("unexpected control character {b:#x}"),
             // Many at once, as this is slow otherwise.
             0x20..0x7f => {
-                let count = bytes.iter().take_while(|b| (0x20..0x7f).contains(*b)).count();
+                let count = bytes
+                    .iter()
+                    .take_while(|b| (0x20..0x7f).contains(*b))
+                    .count();
                 bytes[..count].iter().for_each(|b| self.put(char::from(*b)));
                 return Some(count);
             }
@@ -308,20 +356,18 @@ impl Emulator {
             })
         };
         let (x, y) = self.page.cursor;
-        // The cursor stays behind the last letter, also at the edge.
-        let before = (0..x.min(self.width)).rev().find(|x| !self.cell(*x, y).text.is_empty());
-        let is_edge = x == self.width - 1 && self.last.is_some();
-        let before = if is_edge && !self.cell(x, y).text.trim().is_empty() { Some(x) } else { before };
+        let before = self.written;
         let joins = self.can.joins || self.modes.contains(&2027);
         let belongs = is_in(NONE).is_ok()
             || joins && {
                 let text = before.map_or("", |x| self.cell(x, y).text.as_str());
                 let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
                 text.ends_with('\u{200D}')
-                    || ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) && WIDE.iter().any(|(a, b)| {
-                        let first = text.chars().next().map_or(0, |c| c as u32);
-                        (*a..=*b).contains(&first) && first >= 0x2600
-                    })
+                    || ('\u{1F3FB}'..='\u{1F3FF}').contains(&c)
+                        && WIDE.iter().any(|(a, b)| {
+                            let first = text.chars().next().map_or(0, |c| c as u32);
+                            (*a..=*b).contains(&first) && first >= 0x2600
+                        })
                     || flag(c) && text.chars().count() == 1 && text.chars().all(flag)
             };
         if belongs {
@@ -335,7 +381,11 @@ impl Emulator {
                     self.cell_mut(at, y).wide = true;
                     let pen = self.cell(at, y).pen.clone();
                     self.clear_cell(at + 1, y, bg);
-                    *self.cell_mut(at + 1, y) = Cell { text: String::new(), pen, wide: false };
+                    *self.cell_mut(at + 1, y) = Cell {
+                        text: String::new(),
+                        pen,
+                        wide: false,
+                    };
                     self.page.cursor.0 = (at + 2).min(self.width - 1);
                 }
             }
@@ -358,16 +408,29 @@ impl Emulator {
         let mut pen = self.pen.clone();
         if c == ' ' && !(pen.underline || pen.strike || pen.reverse) {
             // Nobody sees the rest.
-            pen = Pen { bg: pen.bg, link: pen.link, ..Pen::default() };
+            pen = Pen {
+                bg: pen.bg,
+                link: pen.link,
+                ..Pen::default()
+            };
         }
         self.clear_cell(x, y, Color::Own);
         if wide {
             self.clear_cell(x + 1, y, Color::Own);
-            *self.cell_mut(x + 1, y) = Cell { text: String::new(), pen: pen.clone(), wide: false };
+            *self.cell_mut(x + 1, y) = Cell {
+                text: String::new(),
+                pen: pen.clone(),
+                wide: false,
+            };
         }
-        *self.cell_mut(x, y) = Cell { text: c.into(), pen, wide };
+        *self.cell_mut(x, y) = Cell {
+            text: c.into(),
+            pen,
+            wide,
+        };
         self.page.cursor.0 = (x + 1 + usize::from(wide)).min(self.width - 1);
         self.last = Some(c);
+        self.written = Some(x);
     }
 
     fn cell_mut(&mut self, x: usize, y: usize) -> &mut Cell {
@@ -387,7 +450,11 @@ impl Emulator {
     }
 
     fn erase(&mut self, from: usize, to: usize, y: usize) {
-        let bg = if self.can.erases_in_color { self.pen.bg } else { Color::Own };
+        let bg = if self.can.erases_in_color {
+            self.pen.bg
+        } else {
+            Color::Own
+        };
         (from..to.min(self.width)).for_each(|x| self.clear_cell(x, y, bg));
     }
 
@@ -406,10 +473,15 @@ impl Emulator {
         let (left, right) = self.columns;
         if self.other.is_none() && by > 0 && top == 0 && self.columns == (0, self.width) {
             for y in 0..(by as usize).min(bottom) {
-                self.history.push(self.page.cells[y * self.width..(y + 1) * self.width].to_vec());
+                self.history
+                    .push(self.page.cells[y * self.width..(y + 1) * self.width].to_vec());
             }
         }
-        let bg = if self.can.erases_in_color { self.pen.bg } else { Color::Own };
+        let bg = if self.can.erases_in_color {
+            self.pen.bg
+        } else {
+            Color::Own
+        };
         let old = self.page.cells.clone();
         for y in top..bottom {
             let from = y as isize + by;
@@ -444,7 +516,10 @@ impl Emulator {
     }
 
     fn control(&mut self, body: &str, last: u8) {
-        let mut name: String = body.chars().filter(|c| !c.is_ascii_digit() && *c != ';').collect();
+        let mut name: String = body
+            .chars()
+            .filter(|c| !c.is_ascii_digit() && *c != ';')
+            .collect();
         name.push(char::from(last));
         let params: Vec<usize> = body
             .trim_start_matches(['?', '>', '<', '='])
@@ -461,7 +536,10 @@ impl Emulator {
             "D" => self.page.cursor.0 = x.saturating_sub(one),
             "H" => {
                 let column = params.get(1).copied().unwrap_or(1).max(1);
-                assert!(one <= self.height && column <= self.width, "outside: {body}H");
+                assert!(
+                    one <= self.height && column <= self.width,
+                    "outside: {body}H"
+                );
                 self.page.cursor = (column - 1, one - 1);
             }
             "J" if params[0] == 2 => (0..self.height).for_each(|y| self.erase(0, self.width, y)),
@@ -555,7 +633,10 @@ impl Emulator {
             match n {
                 0 => {
                     let link = pen.link.take();
-                    *pen = Pen { link, ..Pen::default() };
+                    *pen = Pen {
+                        link,
+                        ..Pen::default()
+                    };
                 }
                 1 => pen.bold = true,
                 2 => pen.dim = true,
@@ -597,11 +678,13 @@ impl Emulator {
                 None => panic!("a broken clipboard"),
             },
             (b']', Some(("1337", _))) => {
-                self.pictures.push((self.page.cursor.0, self.page.cursor.1, content.to_vec()));
+                self.pictures
+                    .push((self.page.cursor.0, self.page.cursor.1, content.to_vec()));
             }
             (b'P', _) if text == "$qm" => self.asked.push("P$qm".into()),
             (b'P', _) if text.starts_with("0;1q") => {
-                self.pictures.push((self.page.cursor.0, self.page.cursor.1, content.to_vec()));
+                self.pictures
+                    .push((self.page.cursor.0, self.page.cursor.1, content.to_vec()));
             }
             (b'_', Some((head, data))) => self.graphics(head, data),
             (b'_', None) => self.graphics(&text, ""),
@@ -612,8 +695,14 @@ impl Emulator {
     /// The protocol of Kitty.
     fn graphics(&mut self, head: &str, data: &str) {
         let head = head.strip_prefix('G').expect("not graphics");
-        let keys: HashMap<&str, &str> = head.split(',').filter_map(|part| part.split_once('=')).collect();
-        let number = |key: &str| keys.get(key).map_or(0, |v| v.parse().expect("not a number"));
+        let keys: HashMap<&str, &str> = head
+            .split(',')
+            .filter_map(|part| part.split_once('='))
+            .collect();
+        let number = |key: &str| {
+            keys.get(key)
+                .map_or(0, |v| v.parse().expect("not a number"))
+        };
         match keys.get("a").copied() {
             Some("p") => {
                 assert!(self.images.contains_key(&number("i")), "no such picture");
@@ -642,7 +731,10 @@ impl Emulator {
         if number("m") == 0 {
             let (id, mut image, data) = self.transfer.take().expect("just used");
             image.pixels = decode(&String::from_utf8(data).expect("not base64"));
-            assert_eq!(image.pixels.len(), (image.width * image.height * 4) as usize);
+            assert_eq!(
+                image.pixels.len(),
+                (image.width * image.height * 4) as usize
+            );
             self.images.insert(id, image);
         }
     }

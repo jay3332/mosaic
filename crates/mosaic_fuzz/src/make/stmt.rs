@@ -50,8 +50,17 @@ impl Gen {
         self.scoped(|g| (0..count).flat_map(|_| g.stmt(d)).collect())
     }
 
-    /// One statement, or a few that belong together.
+    /// One statement, or a few that belong together, or none if there is nothing to do.
     pub(crate) fn stmt(&mut self, d: u32) -> Vec<Stmt> {
+        let names = self.scopes.last().map_or(0, Vec::len);
+        let stmts = self.some_stmt(d);
+        if stmts.is_empty() {
+            self.scopes.last_mut().expect("a block").truncate(names);
+        }
+        stmts
+    }
+
+    fn some_stmt(&mut self, d: u32) -> Vec<Stmt> {
         let has = self.has;
         let n = |b: bool, w: u32| u32::from(b) * w;
         let inner = d.saturating_sub(1);
@@ -101,9 +110,13 @@ impl Gen {
             7 => self.while_stmt(d),
             8 => {
                 let saved = (std::mem::take(&mut self.loops), self.result.take());
+                let may_wait = self.around.as_mut().map(|a| std::mem::take(&mut a.is_async));
                 let count = self.rng.below(2) + 1;
                 let block = self.stmts(count, inner);
                 (self.loops, self.result) = saved;
+                if let (Some(around), Some(may_wait)) = (&mut self.around, may_wait) {
+                    around.is_async = may_wait;
+                }
                 vec![Stmt::Defer(block)]
             }
             9 => {

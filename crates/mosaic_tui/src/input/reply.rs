@@ -72,7 +72,9 @@ pub(super) fn string(kind: u8, content: &[u8]) -> Option<Reply> {
         b'P' => {
             if let Some(name) = content.strip_prefix(b">|") {
                 let name = String::from_utf8_lossy(name);
-                return Some(Reply::Name(name.chars().filter(|c| !c.is_control()).collect()));
+                return Some(Reply::Name(
+                    name.chars().filter(|c| !c.is_control()).collect(),
+                ));
             }
             let style = content.strip_prefix(b"1$r")?;
             Some(Reply::Style(String::from_utf8_lossy(style).into_owned()))

@@ -465,6 +465,80 @@ fn any_text_keeps_the_rules() {
     }
 }
 
+/// Most text goes a short way from characters to glyphs and lines, and its words are only shaped once. Everything has
+/// to be exactly the same as when each run is shaped at once.
+#[test]
+#[cfg(feature = "shaping")]
+fn shaped_in_parts_or_at_once() {
+    const WORDS: &[&str] = &[
+        "Changed",
+        "the",
+        "settings",
+        "To",
+        "AVA",
+        "fi",
+        "office",
+        "1,234.50",
+        "12:30",
+        "4x4",
+        "->",
+        "a",
+        "(new)",
+        "well-known",
+        "Ta.",
+        "f",
+        "...",
+        "السلام",
+        "क्षि",
+        "e\u{301}",
+        "\n",
+        "\t",
+    ];
+    let mut db = many_fonts();
+    let mut at_once = many_fonts();
+    at_once.shaper.at_once = true;
+    let ligatures = db.family("Amiri");
+    let first = number("MOSAIC_SEED", 0) as u64;
+    for seed in first..first + rounds() as u64 {
+        let mut random = Random::new(seed);
+        if seed % 200 == 0 {
+            db.set_word_cache(random.pick(&[0, 2000, 10_000, 256 << 10]));
+        }
+        let mut text = random_text(&mut random);
+        if random.below(3) > 0 {
+            text.clear();
+            for _ in 0..random.below(8) {
+                text.push_str(random.pick(WORDS));
+                text.push_str(random.pick(&[" ", " ", " ", " ", "  ", ""]));
+            }
+        }
+        let spans = random_spans(&mut random, &text, ligatures);
+        let style = ParagraphStyle {
+            overflow: random.pick(&[Overflow::Wrap, Overflow::Wrap, Overflow::Ellipsis]),
+            align: random.pick(&[Align::Start, Align::Center, Align::Justify]),
+            max_lines: random.pick(&[0, 0, 2]),
+            ..ParagraphStyle::default()
+        };
+        let _report = Report(format!("seed {seed}: {spans:?}\n{style:?}"));
+        let (mut p, mut q) = (Paragraph::new(&spans, style), Paragraph::new(&spans, style));
+        let natural = p.natural_width(&mut db);
+        assert_eq!(natural, q.natural_width(&mut at_once));
+        assert_eq!(p.least_width(&mut db), q.least_width(&mut at_once));
+        for width in [natural, natural * 0.6, random.below(200) as f32] {
+            assert_eq!(p.layout(&mut db, width), q.layout(&mut at_once, width));
+            assert_eq!(p.lines(), q.lines());
+            for n in 0..p.lines().len() {
+                let runs = |p: &Paragraph| -> Vec<_> {
+                    p.runs(n)
+                        .map(|r| (r.font, r.span, r.x, r.width, r.glyphs().collect::<Vec<_>>()))
+                        .collect()
+                };
+                assert_eq!(runs(&p), runs(&q));
+            }
+        }
+    }
+}
+
 #[test]
 fn updating_is_the_same_as_starting_over() {
     let mut db = many_fonts();

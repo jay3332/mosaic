@@ -58,7 +58,7 @@ pub struct Expr {
 pub enum Const {
     /// `bool`
     Bool(bool),
-    /// Any integer type, and [`crate::Dim::Bytes`].
+    /// Any integer type, and [`crate::Dim::Bytes`]. Of the type `Theme`, the number of a theme of the program: its name in the source.
     Int(i128),
     /// `float`, `float32` and the other dimensions.
     Float(f64),

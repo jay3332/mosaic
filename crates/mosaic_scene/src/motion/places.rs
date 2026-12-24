@@ -133,8 +133,13 @@ pub(super) fn start_shifts(scene: &mut Scene) {
                 }
             }
             let flight = Flight::new(&motion, 0.0, now, &mut legs);
-            let over = flight.is_over(now);
-            super::start(scene, ix).shift = (!over).then_some(Shift { legs, flight });
+            if !flight.is_over(now) {
+                super::start(scene, ix).shift = Some(Shift { legs, flight });
+            } else if old.is_some() {
+                super::start(scene, ix).shift = None;
+            } else {
+                continue;
+            }
             super::apply(scene, ix);
         }
     }

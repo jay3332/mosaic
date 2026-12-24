@@ -26,7 +26,8 @@ impl Drawer<'_> {
         if area.is_empty() {
             area = IRect::default();
         }
-        let mut cells = Vec::with_capacity(((area.right - area.left) * (area.bottom - area.top)) as usize);
+        let mut cells =
+            Vec::with_capacity(((area.right - area.left) * (area.bottom - area.top)) as usize);
         for y in area.top..area.bottom {
             cells.extend_from_slice(self.grid.row(y, area.left, area.right));
         }
@@ -63,7 +64,9 @@ impl Drawer<'_> {
                     continue;
                 }
                 let is_empty = |cells: &[Cell]| {
-                    cells.iter().all(|c| c.text == text::BLANK && c.attrs & attr::SHOWN == 0)
+                    cells
+                        .iter()
+                        .all(|c| c.text == text::BLANK && c.attrs & attr::SHOWN == 0)
                 };
                 let same = old.iter().zip(&*new).all(|(old, new)| old.text == new.text);
                 let shows_new = same
@@ -77,7 +80,14 @@ impl Drawer<'_> {
     }
 }
 
-fn blend(old: &Cell, new: &Cell, opacity: u32, shows_new: bool, same: bool, own: (u32, u32)) -> Cell {
+fn blend(
+    old: &Cell,
+    new: &Cell,
+    opacity: u32,
+    shows_new: bool,
+    same: bool,
+    own: (u32, u32),
+) -> Cell {
     let bg = |cell: &Cell| if cell.bg == OWN { own.1 } else { cell.bg };
     let fg = |cell: &Cell| if cell.fg == OWN { own.0 } else { cell.fg };
     let behind = match old.bg == new.bg {

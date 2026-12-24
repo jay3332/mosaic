@@ -6,7 +6,8 @@ const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy
 pub(crate) fn encode(bytes: &[u8], out: &mut Vec<u8>) {
     out.reserve(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let all = chunk.iter().fold(0, |all, b| all << 8 | u32::from(*b)) << (8 * (3 - chunk.len()));
+        let all =
+            chunk.iter().fold(0, |all, b| all << 8 | u32::from(*b)) << (8 * (3 - chunk.len()));
         for n in 0..4 {
             out.push(match n <= chunk.len() {
                 true => LETTERS[(all >> (18 - 6 * n) & 63) as usize],

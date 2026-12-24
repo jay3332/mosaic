@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Makes random programs with the log that the executable model of the specification gives for them.
 
-    python3 crates/mosaic_interp/tests/random_programs.py FIRST COUNT > crates/mosaic_interp/tests/random_programs.txt
+    python3 crates/mosaic_interp/tests/random_programs.py FIRST COUNT [MOST_BYTES] > programs.txt
+    PROGRAMS=programs.txt cargo test -p mosaic_interp --test random_programs
 
-Each program is made once as data, and turned both into source and into what `spec/model/turns.py` runs. Everything random is decided
+`random_programs.txt` is made with `0 40 8000`. Each program is made once as data, and turned both into source and into what `spec/model/turns.py` runs. Everything random is decided
 before it runs. `random_programs.rs` compares what the interpreter prints.
 """
 
@@ -14,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "spec" / "model"))
 
-from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
+from turns import ROUNDS, All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
 
 DEEPEST = 2
 
@@ -28,11 +29,44 @@ class Model(Machine):
     def find(self, frame, name):
         return frame.inst.width if name == "width" else super().find(frame, name)
 
-    # The model tells every node that it disappears. By the text of chapter 14, one that was removed before it could appear isn't told.
+    # In some details the model isn't exact about what the text of chapter 14 says.
+
+    def measured(self):
+        """Only instances that use their size have one."""
+        return [x for x in super().measured() if getattr(x.comp, "is_sized", False)]
+
+    def update(self, x):
+        """Things that are made on the way are not gone through."""
+        if x in self.services or x in self.windows:
+            self.there = set(self.all_in_order(x))
+        if x in self.there:
+            super().update(x)
+
+    def frame_is_needed(self):
+        """Also if what is new looks like what was there before."""
+        new = any(n not in self.appeared for w in self.windows for n in self.all_nodes(w))
+        return super().frame_is_needed() or new and not self.stopped
 
     def frame(self, time=None):
-        super().frame(time)
-        self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
+        """It ends after 100 rounds, not 101."""
+        assert time is None
+        for x in self.measured():
+            x.sized = False
+        rounds = 0
+        while not self.stopped:
+            self.layout()
+            cause = self.give_sizes if self.resized() else self.mount if self.fresh else None
+            if not cause:
+                self.painted = self.picture()
+                self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
+                return
+            if rounds == ROUNDS:
+                self.stop("turn.endless")
+                return
+            self.turn(cause)
+            rounds += 1
+
+    # A node that was removed before it could appear isn't told that it disappears.
 
     def mount(self):
         self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
@@ -459,6 +493,7 @@ class Component:
             mounts=[self.code(body, is_mount=True) for body in self.mounts],
             view=[Node("box", {"pad": lambda x: value(x, self.pad)}, self.view_model(self.view), {"disappear": self.code(self.bye)} if self.bye else {})],
         )
+        self.made.is_sized = "self.width" in self.to_source()
         return self.made
 
 
@@ -559,10 +594,13 @@ func click(found: List<Found>, at: int) {
 
 def main():
     first, count = int(sys.argv[1]), int(sys.argv[2])
+    most = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9
     for seed in range(first, first + count):
         made = Maker(seed)
         log = "\n".join(made.log())
-        print(f"=== {seed}\n{made.source()}\n/* log\n{log}\n*/")
+        text = f"=== {seed}\n{made.source()}\n/* log\n{log}\n*/"
+        if len(text) < most:
+            print(text)
 
 
 if __name__ == "__main__":

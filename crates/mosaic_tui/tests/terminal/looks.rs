@@ -2,8 +2,12 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Align, Anchor, EventId, Interaction, Justify, LineStyle, NodeKind, PropId, TextAlign};
-use mosaic_scene::{Cap, Font, ImageRef, Input, Paint, Path, Picture, Point, Rect, Size, Stroke, Value};
+use mosaic_abi::{
+    Align, Anchor, EventId, Interaction, Justify, LineStyle, NodeKind, PropId, TextAlign,
+};
+use mosaic_scene::{
+    Cap, Font, ImageRef, Input, Paint, Path, Picture, Point, Rect, Size, Stroke, Value,
+};
 
 use super::kit::{DARK, Look, View, boxed, column, gradient, icon, px, row, string, text, view};
 use super::world::World;
@@ -65,11 +69,22 @@ fn focus() {
         look.radio("Once a day", true).named("e"),
         look.switch("Dark colors", true).named("f"),
         look.slider(0.4).named("g"),
-        look.option(true).named("h").with([text("An option that is chosen")]),
+        look.option(true)
+            .named("h")
+            .with([text("An option that is chosen")]),
         look.option(false).named("i").with([text("Another option")]),
-        look.card().on(EventId::Click).named("j").with([text("A card that is a button")]),
-        text("A link").color(look.focus).yes(PropId::Focusable).named("k"),
-        row().with([icon("x", 16.0).yes(PropId::Focusable).named("l"), text("after it")]),
+        look.card()
+            .on(EventId::Click)
+            .named("j")
+            .with([text("A card that is a button")]),
+        text("A link")
+            .color(look.focus)
+            .yes(PropId::Focusable)
+            .named("k"),
+        row().with([
+            icon("x", 16.0).yes(PropId::Focusable).named("l"),
+            text("after it"),
+        ]),
     ];
     let columns = |name: &str| {
         let list = rows.iter().cloned().map(|mut view| {
@@ -88,7 +103,10 @@ fn focus() {
         let node = world.names[name];
         world.scene.focus(Some(node), true);
         world.check();
-        assert!(world.terminal.difference(&plain).is_some(), "{name} shows nothing");
+        assert!(
+            world.terminal.difference(&plain).is_some(),
+            "{name} shows nothing"
+        );
         screens.push(world.terminal.clone());
         // And it goes away again.
         world.scene.focus(None, false);
@@ -140,7 +158,10 @@ fn letters() {
     let mut world = World::show(60, 18, &page);
     world.check();
     let line = |n| world.terminal.line(n);
-    assert_eq!(line(3), "  日本語のテキスト、 한국어, 中文。 Mixed with Latin.");
+    assert_eq!(
+        line(3),
+        "  日本語のテキスト、 한국어, 中文。 Mixed with Latin."
+    );
     assert_eq!(line(5), "  👍🏽 👩‍🚀 🇳🇱 ❤️ 1️⃣ 🎉 next to letters");
     let (x, y) = world.terminal.find("link").expect("no link");
     let to = world.terminal.cell(x, y).pen.link.as_deref();
@@ -152,7 +173,11 @@ fn letters() {
 fn borders() {
     let look = DARK;
     let frame = |name: &str, width: f32| {
-        boxed().size(112.0, 48.0).align(Align::Center).border(width, look.strong).with([text(name)])
+        boxed()
+            .size(112.0, 48.0)
+            .align(Align::Center)
+            .border(width, look.strong)
+            .with([text(name)])
     };
     let line = |style: LineStyle| Value::Enum(style as u8);
     let side = |name: &str, side: PropId, width: f32| {
@@ -184,7 +209,10 @@ fn borders() {
             frame("dotted", 1.0).p(PropId::BorderStyle, line(LineStyle::Dotted)),
             frame("filled", 1.0).radius(8.0).fill(look.soft),
             frame("filled", 6.0).fill(look.soft),
-            boxed().size(112.0, 16.0).border(1.0, look.strong).with([text("one line")]),
+            boxed()
+                .size(112.0, 16.0)
+                .border(1.0, look.strong)
+                .with([text("one line")]),
         ]),
         row().gap(16.0).with([
             side("top", PropId::BorderTop, 1.0),
@@ -222,15 +250,26 @@ fn files(look: &Look) -> View {
         ("image", "logo.png", "214 KB", "Last week"),
         ("lock", "Cargo.lock", "96 KB", "Yesterday"),
     ];
-    let rows = names.iter().cycle().take(40).enumerate().map(|(n, (mark, name, size, time))| {
-        look.option(n == 3).with([
-            icon(mark, 16.0).color(if n == 3 { look.on_soft } else { look.muted }),
-            text(name).grow().short(),
-            text(size).color(look.muted).width(72.0).p(PropId::TextAlign, Value::Enum(TextAlign::End as u8)),
-            text(time).color(look.muted).width(96.0),
-        ])
-    });
-    view(NodeKind::Scroll).grow().named("list").with([column().with(rows)])
+    let rows = names
+        .iter()
+        .cycle()
+        .take(40)
+        .enumerate()
+        .map(|(n, (mark, name, size, time))| {
+            look.option(n == 3).with([
+                icon(mark, 16.0).color(if n == 3 { look.on_soft } else { look.muted }),
+                text(name).grow().short(),
+                text(size)
+                    .color(look.muted)
+                    .width(72.0)
+                    .p(PropId::TextAlign, Value::Enum(TextAlign::End as u8)),
+                text(time).color(look.muted).width(96.0),
+            ])
+        });
+    view(NodeKind::Scroll)
+        .grow()
+        .named("list")
+        .with([column().with(rows)])
 }
 
 /// A page with a side panel, a list, a line of keys, and a dialog over it.
@@ -243,7 +282,11 @@ fn page() {
             .gap(8.0)
             .fill(if on { look.soft } else { 0 })
             .color(if on { look.on_soft } else { look.text })
-            .with([icon(mark, 16.0), text(name).grow(), text(if on { "12" } else { "" }).color(look.muted)])
+            .with([
+                icon(mark, 16.0),
+                text(name).grow(),
+                text(if on { "12" } else { "" }).color(look.muted),
+            ])
     };
     let side = column()
         .width(192.0)
@@ -261,7 +304,9 @@ fn page() {
             text("72 of 100 GB").color(look.muted).pad(8.0, 0.0),
         ]);
     let keys = |key: &str, what: &str| {
-        row().gap(8.0).with([text(key).color(look.focus), text(what).color(look.muted)])
+        row()
+            .gap(8.0)
+            .with([text(key).color(look.focus), text(what).color(look.muted)])
     };
     let main = column().grow().full_height().with([
         row().pad(8.0, 0.0).gap(8.0).with([
@@ -280,7 +325,11 @@ fn page() {
             keys("?", "Help"),
         ]),
     ]);
-    let page = look.window().with([row().grow().full_width().align(Align::Stretch).with([side, main])]);
+    let page = look.window().with([row()
+        .grow()
+        .full_width()
+        .align(Align::Stretch)
+        .with([side, main])]);
     let mut world = World::show(90, 24, &page);
     world.save("page");
     world.point_at(60, 10);
@@ -299,7 +348,10 @@ fn page() {
         text("It goes to the trash, where it stays for 30 days."),
         look.checkbox("Don't ask again", false),
     ]);
-    let buttons = vec![look.button("Cancel"), look.danger_button("Delete").named("delete")];
+    let buttons = vec![
+        look.button("Cancel"),
+        look.danger_button("Delete").named("delete"),
+    ];
     let dialog = world.add(&look.dialog("Delete “README.md”?", body, buttons));
     world.check();
     let node = world.names["delete"];
@@ -325,20 +377,36 @@ fn charts() {
         let bar = move |part: f32| {
             let size = Value::Extent(mosaic_abi::Extent::Ratio(part));
             match upright {
-                true => boxed().p(PropId::Height, size).width(16.0).fill(look.accent),
-                false => boxed().p(PropId::Width, size).height(16.0).fill(look.success),
+                true => boxed()
+                    .p(PropId::Height, size)
+                    .width(16.0)
+                    .fill(look.accent),
+                false => boxed()
+                    .p(PropId::Width, size)
+                    .height(16.0)
+                    .fill(look.success),
             }
         };
         match upright {
-            true => row().height(128.0).gap(8.0).align(Align::End).with(parts.map(bar)),
-            false => column().width(240.0).align(Align::Start).with(parts.map(bar)),
+            true => row()
+                .height(128.0)
+                .gap(8.0)
+                .align(Align::End)
+                .with(parts.map(bar)),
+            false => column()
+                .width(240.0)
+                .align(Align::Start)
+                .with(parts.map(bar)),
         }
     };
     let page = look.window().pad(16.0, 16.0).gap(16.0).with([
         row().gap(32.0).align(Align::End).with([
             bars(true),
             bars(false),
-            boxed().size(160.0, 96.0).p(PropId::Background, gradient(90.0, &[0x1f6c_e0ff, 0xc051_c0ff, 0xf1b1_2eff])),
+            boxed().size(160.0, 96.0).p(
+                PropId::Background,
+                gradient(90.0, &[0x1f6c_e0ff, 0xc051_c0ff, 0xf1b1_2eff]),
+            ),
         ]),
         row().gap(32.0).with([
             view(NodeKind::Canvas).named("lines").size(320.0, 128.0),
@@ -347,11 +415,22 @@ fn charts() {
     ]);
     let mut world = World::new(80, 24);
     world.host.draw = Some(Box::new(move |_, canvas, size: Size| {
-        let stroke = |color: u32, width: f32| Stroke { width, color, cap: Cap::Round, dash: Vec::new() };
+        let stroke = |color: u32, width: f32| Stroke {
+            width,
+            color,
+            cap: Cap::Round,
+            dash: Vec::new(),
+        };
         if size.width > 200.0 {
             let bottom = size.height - 1.0;
-            canvas.line(Point::new(0.0, bottom), Point::new(size.width, bottom), stroke(look.strong, 1.0));
-            let wave = |x: f32, phase: f32| size.height / 2.0 - (x / 28.0 + phase).sin() * size.height * 0.4;
+            canvas.line(
+                Point::new(0.0, bottom),
+                Point::new(size.width, bottom),
+                stroke(look.strong, 1.0),
+            );
+            let wave = |x: f32, phase: f32| {
+                size.height / 2.0 - (x / 28.0 + phase).sin() * size.height * 0.4
+            };
             for (color, phase) in [(0x5ea8_ffff, 0.0), (0xf1b1_2eff, 2.0)] {
                 let mut path = Path::new();
                 path.move_to(mosaic_paint::Point::new(0.0, wave(0.0, phase)));
@@ -361,12 +440,21 @@ fn charts() {
                 canvas.stroke_path(path, stroke(color, 2.0));
             }
             let font = Rc::new(Font::default());
-            canvas.text(&"sin".into(), Point::new(8.0, 0.0), &font, look.text, TextAlign::Start);
+            canvas.text(
+                &"sin".into(),
+                Point::new(8.0, 0.0),
+                &font,
+                look.text,
+                TextAlign::Start,
+            );
         } else {
             let middle = Point::new(64.0, 64.0);
             canvas.fill_circle(middle, 56.0, &Paint::Solid(look.soft));
             canvas.stroke_circle(middle, 56.0, stroke(look.focus, 2.0));
-            let inside = Rect { origin: Point::new(44.0, 44.0), size: Size::new(40.0, 40.0) };
+            let inside = Rect {
+                origin: Point::new(44.0, 44.0),
+                size: Size::new(40.0, 40.0),
+            };
             canvas.fill_rect(inside, &Paint::Solid(0xf1b1_2eff), 0.0);
         }
     }));
@@ -420,22 +508,41 @@ fn layers_and_opacity() {
     let look = DARK;
     let page = look.window().pad(16.0, 16.0).gap(16.0).with([
         row().gap(16.0).with([
-            look.card().f(PropId::Opacity, 0.4).with([text("All of it at 40%"), look.main_button("Save")]),
+            look.card()
+                .f(PropId::Opacity, 0.4)
+                .with([text("All of it at 40%"), look.main_button("Save")]),
             boxed()
                 .size(160.0, 80.0)
-                .p(PropId::Background, gradient(180.0, &[0x2b2b_2bff, 0x1212_12ff]))
+                .p(
+                    PropId::Background,
+                    gradient(180.0, &[0x2b2b_2bff, 0x1212_12ff]),
+                )
                 .p(PropId::BackdropBlur, Value::F32(4.0)),
         ]),
         row().height(96.0).with([
             text("Words that lie behind something else").yes(PropId::Hidden),
-            boxed().size(120.0, 48.0).fill(0x1f6c_e080).f(PropId::OffsetX, -200.0),
-            boxed().size(120.0, 48.0).fill(0x1212_12ff).f(PropId::OffsetX, -400.0),
+            boxed()
+                .size(120.0, 48.0)
+                .fill(0x1f6c_e080)
+                .f(PropId::OffsetX, -200.0),
+            boxed()
+                .size(120.0, 48.0)
+                .fill(0x1212_12ff)
+                .f(PropId::OffsetX, -400.0),
         ]),
         row().with([look.button("Hint").with([view(NodeKind::Layer)
             .p(PropId::Anchor, Value::Enum(Anchor::AboveCenter as u8))
-            .with([text("Above the button").pad(8.0, 0.0).fill(look.text).color(look.surface)])])]),
+            .with([text("Above the button")
+                .pad(8.0, 0.0)
+                .fill(look.text)
+                .color(look.surface)])])]),
     ]);
     let world = World::show(70, 20, &page);
     world.save("layers");
-    let _ = (Interaction::Hovered, Justify::Center, px(1.0), Paint::Solid(0));
+    let _ = (
+        Interaction::Hovered,
+        Justify::Center,
+        px(1.0),
+        Paint::Solid(0),
+    );
 }

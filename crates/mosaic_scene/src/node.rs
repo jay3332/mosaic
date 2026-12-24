@@ -385,6 +385,14 @@ impl Node {
         self.kind == NodeKind::Layer
     }
 
+    /// Whether it is a box with nothing in it but its color, like the filled part of a progress bar. In a terminal it ends
+    /// where it should, between cells too.
+    pub fn is_bar(&self) -> bool {
+        self.kind == NodeKind::Box
+            && self.children.as_slice().is_empty()
+            && !self.look.background.is_clear()
+    }
+
     /// Whether a ring is painted around it because it has the keyboard focus.
     pub fn has_ring(&self) -> bool {
         self.is(Interaction::FocusVisible) && self.inherited.focus_ring & 0xff != 0

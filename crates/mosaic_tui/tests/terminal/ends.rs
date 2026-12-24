@@ -15,8 +15,17 @@ use super::picture;
 /// Where cargo puts the examples. It makes them for `cargo test`, but not for `cargo test --test terminal`.
 fn example(name: &str) -> PathBuf {
     let own = std::env::current_exe().unwrap();
-    let path = own.parent().unwrap().parent().unwrap().join("examples").join(name);
-    assert!(path.exists(), "first run `cargo build -p mosaic_tui --examples`");
+    let path = own
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("examples")
+        .join(name);
+    assert!(
+        path.exists(),
+        "first run `cargo build -p mosaic_tui --examples`"
+    );
     path
 }
 
@@ -45,21 +54,49 @@ impl Session {
         Self::start_with(name, args, size, true, |_| {})
     }
 
-    fn start_with(name: &str, args: &[&str], (columns, rows): (u16, u16), answers: bool, change: impl FnOnce(&mut Command)) -> Self {
+    fn start_with(
+        name: &str,
+        args: &[&str],
+        (columns, rows): (u16, u16),
+        answers: bool,
+        change: impl FnOnce(&mut Command),
+    ) -> Self {
         let (mut master, mut slave) = (0, 0);
-        let size = libc::winsize { ws_row: rows, ws_col: columns, ws_xpixel: 0, ws_ypixel: 0 };
+        let size = libc::winsize {
+            ws_row: rows,
+            ws_col: columns,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
         let (master, slave) = unsafe {
             let none = std::ptr::null_mut();
-            assert_eq!(libc::openpty(&mut master, &mut slave, none, none.cast(), (&raw const size).cast_mut()), 0);
+            assert_eq!(
+                libc::openpty(
+                    &mut master,
+                    &mut slave,
+                    none,
+                    none.cast(),
+                    (&raw const size).cast_mut()
+                ),
+                0
+            );
             libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
             libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
             (File::from_raw_fd(master), File::from_raw_fd(slave))
         };
         let end = || Stdio::from(OwnedFd::from(slave.try_clone().unwrap()));
         // A shell has a name of its own.
-        let mut command = if name.starts_with('/') { Command::new(name) } else { Command::new(example(name)) };
+        let mut command = if name.starts_with('/') {
+            Command::new(name)
+        } else {
+            Command::new(example(name))
+        };
         command.args(args).stdin(end()).stdout(end()).stderr(end());
-        command.env_clear().env("TERM", "xterm-256color").env("COLORTERM", "truecolor").env("LANG", "en_US.UTF-8");
+        command
+            .env_clear()
+            .env("TERM", "xterm-256color")
+            .env("COLORTERM", "truecolor")
+            .env("LANG", "en_US.UTF-8");
         change(&mut command);
         unsafe {
             command.pre_exec(|| {
@@ -75,7 +112,15 @@ impl Session {
         // What was there before.
         terminal.feed(b"$ ls\r\na  b  c\r\n$ program\r\n");
         let child = command.spawn().unwrap();
-        Self { child, master, slave, before, terminal, answers, received: Vec::new() }
+        Self {
+            child,
+            master,
+            slave,
+            before,
+            terminal,
+            answers,
+            received: Vec::new(),
+        }
     }
 
     /// Passes on what the program sends, and answers it, until it has been quiet for a while.
@@ -83,7 +128,11 @@ impl Session {
         let mut last = Instant::now();
         let start = Instant::now();
         while last.elapsed() < quiet && start.elapsed() < Duration::from_secs(30) {
-            let mut poll = libc::pollfd { fd: self.master.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut poll = libc::pollfd {
+                fd: self.master.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             if unsafe { libc::poll(&mut poll, 1, 10) } != 1 {
                 continue;
             }
@@ -131,7 +180,11 @@ impl Session {
         let start = Instant::now();
         while !is_so(&self.terminal) {
             self.pump(Duration::from_millis(20));
-            assert!(start.elapsed() < Duration::from_secs(60), "no {what:?} in\n{}", self.terminal.text());
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "no {what:?} in\n{}",
+                self.terminal.text()
+            );
         }
         self.pump(Duration::from_millis(60));
     }
@@ -188,7 +241,12 @@ fn quits() {
     session.wait_for("3 of 6");
     session.type_in(b"n");
     session.type_in("Call 花子".as_bytes());
-    assert_eq!(session.terminal.cursor(), Some((13, 4)), "{}", session.terminal.text());
+    assert_eq!(
+        session.terminal.cursor(),
+        Some((13, 4)),
+        "{}",
+        session.terminal.text()
+    );
     session.type_in(b"\r");
     session.wait_for("3 of 7");
     picture::save("tasks_typed", &session.terminal, &picture::DARK);
@@ -245,7 +303,10 @@ fn crashes() {
     session.is_clean();
     // The message can be read.
     let text = session.terminal.text();
-    assert!(text.starts_with(PROMPT) && text.contains("this is what was asked for"), "{text}");
+    assert!(
+        text.starts_with(PROMPT) && text.contains("this is what was asked for"),
+        "{text}"
+    );
 }
 
 /// A shell is needed for that, as nobody else could continue it.
@@ -254,9 +315,15 @@ fn stops_and_goes_on() {
     if !std::path::Path::new("/bin/bash").exists() {
         return;
     }
-    let mut session = Session::start_with("/bin/bash", &["--norc", "--noprofile", "-i"], (80, 24), true, |c| {
-        c.env("PS1", "% ");
-    });
+    let mut session = Session::start_with(
+        "/bin/bash",
+        &["--norc", "--noprofile", "-i"],
+        (80, 24),
+        true,
+        |c| {
+            c.env("PS1", "% ");
+        },
+    );
     session.wait_for("%");
     session.type_in(format!("{}\r", example("tasks").display()).as_bytes());
     session.wait_for("Water the plants");
@@ -266,7 +333,14 @@ fn stops_and_goes_on() {
     let is_quiet = |session: &Session| {
         let t = &session.terminal;
         // The shell wants to know what is pasted.
-        assert_eq!(t.modes.iter().copied().filter(|m| *m != 2004).collect::<Vec<_>>(), [7, 25]);
+        assert_eq!(
+            t.modes
+                .iter()
+                .copied()
+                .filter(|m| *m != 2004)
+                .collect::<Vec<_>>(),
+            [7, 25]
+        );
         assert!(!t.is_on_other_page() && t.keyboard.is_empty() && t.title == "sh");
     };
     is_quiet(&session);
@@ -307,8 +381,12 @@ fn rests() {
     session.pump(Duration::from_millis(1500));
     let count = session.received.len();
     let wakes = || {
-        let status = std::fs::read_to_string(format!("/proc/{}/status", session.child.id())).unwrap_or_default();
-        let line = status.lines().find(|l| l.starts_with("voluntary_ctxt_switches")).map(str::to_owned);
+        let status = std::fs::read_to_string(format!("/proc/{}/status", session.child.id()))
+            .unwrap_or_default();
+        let line = status
+            .lines()
+            .find(|l| l.starts_with("voluntary_ctxt_switches"))
+            .map(str::to_owned);
         line.unwrap_or_default()
     };
     let before = wakes();
@@ -326,7 +404,12 @@ fn resizes() {
     let mut session = Session::start("tasks", &[], (80, 24));
     session.wait_for("Water the plants");
     let mut resize = |columns: u16, rows: u16| {
-        let size = libc::winsize { ws_row: rows, ws_col: columns, ws_xpixel: 0, ws_ypixel: 0 };
+        let size = libc::winsize {
+            ws_row: rows,
+            ws_col: columns,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
         session.terminal.resize(columns.into(), rows.into());
         unsafe { libc::ioctl(session.master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) };
         session.pump(Duration::from_millis(150));
@@ -334,7 +417,10 @@ fn resizes() {
     };
     assert!(resize(100, 30).contains("Water the plants"));
     let small = resize(30, 8);
-    assert!(small.contains("More room, please") && small.contains("30 × 8 → 50 × 12"), "{small}");
+    assert!(
+        small.contains("More room, please") && small.contains("30 × 8 → 50 × 12"),
+        "{small}"
+    );
     assert!(resize(60, 20).contains("Water the"));
 }
 
@@ -357,11 +443,17 @@ fn silent_and_dumb() {
 #[test]
 fn into_a_pipe() {
     let mut command = Command::new(example("tasks"));
-    command.env_clear().env("TERM", "xterm-256color").stdin(Stdio::null());
+    command
+        .env_clear()
+        .env("TERM", "xterm-256color")
+        .stdin(Stdio::null());
     let output = command.output().unwrap();
     assert!(output.status.success());
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("Water the plants") && !text.contains('\x1b'), "{text}");
+    assert!(
+        text.contains("Water the plants") && !text.contains('\x1b'),
+        "{text}"
+    );
     assert!(output.stderr.is_empty());
 }
 
@@ -371,7 +463,10 @@ fn in_lines() {
     session.wait_for("Type your answer");
     assert!(!session.terminal.is_on_other_page());
     let text = session.terminal.text();
-    assert!(text.starts_with(&format!("{PROMPT}\n? Who is there?")), "{text}");
+    assert!(
+        text.starts_with(&format!("{PROMPT}\n? Who is there?")),
+        "{text}"
+    );
     picture::save("ask", &session.terminal, &picture::DARK);
     session.type_in(b"Ana");
     assert_eq!(session.terminal.cursor(), Some((5, 4)));
@@ -379,7 +474,10 @@ fn in_lines() {
     assert!(session.end().success());
     session.is_clean();
     // The answer stays, the hint doesn't, and what the program prints comes after it.
-    assert_eq!(session.terminal.text().trim_end(), format!("{PROMPT}\n? Who is there?\n▸ Ana\nAna"));
+    assert_eq!(
+        session.terminal.text().trim_end(),
+        format!("{PROMPT}\n? Who is there?\n▸ Ana\nAna")
+    );
     assert_eq!(session.terminal.cursor(), Some((0, 6)));
 }
 
@@ -392,7 +490,24 @@ fn in_lines_at_the_bottom() {
     session.pump(Duration::from_millis(200));
     assert_eq!(session.end().code(), Some(1));
     session.is_clean();
-    let history: Vec<String> = session.terminal.history.iter().map(|row| row.iter().map(|c| &*c.text).collect::<String>()).collect();
-    let all = format!("{}\n{}", history.iter().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n"), session.terminal.text());
-    assert!(all.trim_end().starts_with(&format!("{PROMPT}\n? Who is there?")), "{all}");
+    let history: Vec<String> = session
+        .terminal
+        .history
+        .iter()
+        .map(|row| row.iter().map(|c| &*c.text).collect::<String>())
+        .collect();
+    let all = format!(
+        "{}\n{}",
+        history
+            .iter()
+            .map(|l| l.trim_end())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        session.terminal.text()
+    );
+    assert!(
+        all.trim_end()
+            .starts_with(&format!("{PROMPT}\n? Who is there?")),
+        "{all}"
+    );
 }

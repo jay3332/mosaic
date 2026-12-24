@@ -43,7 +43,8 @@ const CRASHES: [i32; 5] = [
 ];
 
 /// What would have been done after a crash.
-static BEFORE: [AtomicPtr<libc::sigaction>; 5] = [const { AtomicPtr::new(std::ptr::null_mut()) }; 5];
+static BEFORE: [AtomicPtr<libc::sigaction>; 5] =
+    [const { AtomicPtr::new(std::ptr::null_mut()) }; 5];
 
 fn check(result: i32) -> io::Result<i32> {
     match result {
@@ -66,7 +67,11 @@ fn write_all(fd: RawFd, mut bytes: &[u8]) -> io::Result<()> {
             io::ErrorKind::Interrupted => {}
             io::ErrorKind::WouldBlock => {
                 // Someone else made it non-blocking.
-                let mut poll = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
+                let mut poll = libc::pollfd {
+                    fd,
+                    events: libc::POLLOUT,
+                    revents: 0,
+                };
                 // SAFETY: the pointer is to one of them, as the length says.
                 unsafe { libc::poll(&mut poll, 1, 1000) };
             }
@@ -83,7 +88,10 @@ pub(crate) fn restore() {
         return;
     }
     let fd = OUTPUT.load(Ordering::Acquire);
-    let (bytes, len) = (CLEANUP.load(Ordering::Acquire), CLEANUP_LEN.load(Ordering::Acquire));
+    let (bytes, len) = (
+        CLEANUP.load(Ordering::Acquire),
+        CLEANUP_LEN.load(Ordering::Acquire),
+    );
     if !bytes.is_null() {
         // SAFETY: `set_cleanup` stored the pointer and length of a leaked slice, longer ones after the pointer to them.
         let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
@@ -288,7 +296,10 @@ impl Terminal {
             output,
             _own: own,
             pipe,
-            wake: Arc::new(Wake { fd: writer, is_set: AtomicBool::new(false) }),
+            wake: Arc::new(Wake {
+                fd: writer,
+                is_set: AtomicBool::new(false),
+            }),
             before,
             raw,
         })
@@ -333,7 +344,11 @@ impl Terminal {
         // SAFETY: the pointer is to a structure of the kind that this request fills.
         let result = unsafe { libc::ioctl(self.output, libc::TIOCGWINSZ, &mut size) };
         if result == -1 || size.ws_col == 0 || size.ws_row == 0 {
-            return Size { columns: 80, rows: 24, cell: None };
+            return Size {
+                columns: 80,
+                rows: 24,
+                cell: None,
+            };
         }
         let (width, height) = (size.ws_xpixel / size.ws_col, size.ws_ypixel / size.ws_row);
         Size {
@@ -379,7 +394,10 @@ impl Terminal {
                 (input, pipe)
             }
         };
-        let mut out = Woken { input: has_input, ..Woken::default() };
+        let mut out = Woken {
+            input: has_input,
+            ..Woken::default()
+        };
         if !has_signal {
             return Ok(out);
         }
@@ -435,7 +453,11 @@ impl Drop for Terminal {
 /// Which of the files have something to read.
 #[cfg(not(target_vendor = "apple"))]
 fn wait_for(files: [RawFd; 2], ms: Option<f64>) -> io::Result<[bool; 2]> {
-    let mut polls = files.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+    let mut polls = files.map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
     let ms = ms.map_or(-1, |ms| ms.ceil().clamp(0.0, 1e9) as i32);
     // SAFETY: the pointer is to two of them, as the length says.
     check(unsafe { libc::poll(polls.as_mut_ptr(), 2, ms) })?;
@@ -453,7 +475,10 @@ fn wait_for(files: [RawFd; 2], ms: Option<f64>) -> io::Result<[bool; 2]> {
     unsafe {
         let mut set: libc::fd_set = std::mem::zeroed();
         files.iter().for_each(|fd| libc::FD_SET(*fd, &mut set));
-        let mut time = libc::timeval { tv_sec: 0, tv_usec: 0 };
+        let mut time = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        };
         let time = match ms {
             Some(ms) => {
                 let us = (ms.clamp(0.0, 1e9) * 1000.0).ceil() as i64;
@@ -464,7 +489,13 @@ fn wait_for(files: [RawFd; 2], ms: Option<f64>) -> io::Result<[bool; 2]> {
             None => std::ptr::null_mut(),
         };
         let none = std::ptr::null_mut();
-        check(libc::select(files[0].max(files[1]) + 1, &mut set, none, none, time))?;
+        check(libc::select(
+            files[0].max(files[1]) + 1,
+            &mut set,
+            none,
+            none,
+            time,
+        ))?;
         Ok(files.map(|fd| libc::FD_ISSET(fd, &set)))
     }
 }

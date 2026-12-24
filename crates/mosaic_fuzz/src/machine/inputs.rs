@@ -23,6 +23,10 @@ struct Finds<'p> {
 }
 
 impl Finds<'_> {
+    fn is_service(&self, part: usize) -> bool {
+        matches!(self.program.parts[part].kind, PartKind::Service(_))
+    }
+
     fn read(&mut self, input: Input) {
         if !self.reads.contains(&input) {
             self.reads.push(input);
@@ -77,10 +81,8 @@ impl Visit for Finds<'_> {
                     self.read(Input::Context(*part));
                 }
             }
-            Kind::Method { on, func, .. } if matches!(on.kind, Kind::Consumed(_)) => {
-                // Functions of other services aren't looked into.
-                let _ = func;
-            }
+            // Functions of other services aren't looked into.
+            Kind::Method { on, .. } if matches!(on.kind, Kind::Consumed(part) if self.is_service(part)) => {}
             Kind::Call { func, .. } | Kind::Method { func, .. } | Kind::TypeCall { func, .. } => self.follow(*func),
             Kind::Computed(_, func) | Kind::FuncValue(func) => self.follow(*func),
             Kind::Const(id) => {

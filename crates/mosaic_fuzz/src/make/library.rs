@@ -752,6 +752,10 @@ impl Gen {
         let on = self.alone_of(&of.clone().optional(), d);
         let start = Expr::var(hole, of.clone());
         let mut rest = self.step(start, d)?;
+        if matches!(&rest.kind, Kind::Index(on, _) if matches!(on.kind, Kind::Var(_))) {
+            // After `?` a `[` would start something else.
+            return None;
+        }
         for _ in 0..2 {
             if rest.ty == **inner || rest.ty == *ty {
                 break;

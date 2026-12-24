@@ -30,7 +30,7 @@ pub(super) struct Focus {
     /// Has to be scrolled into view.
     pub reveal: Option<NodeId>,
     /// The window doesn't have the keyboard.
-    away: bool,
+    pub(super) away: bool,
 }
 
 /// A layer that the focus has gone into.
@@ -261,7 +261,7 @@ impl Scene {
     pub(super) fn is_shown_layer(&self, ix: u32) -> bool {
         self.nodes[ix].layer().is_some_and(|layer| layer.open)
             && !self.is_in_hint(ix)
-            && !self.is_leaving(ix)
+            && !self.nodes[ix].has(Flags::LEAVING)
     }
 
     // What changes it without anyone asking.

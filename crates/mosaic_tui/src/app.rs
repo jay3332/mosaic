@@ -139,7 +139,9 @@ impl Target<'_> {
         if columns < self.least.0 || rows < self.least.1 {
             let size = |(columns, rows)| format!("{columns} \u{d7} {rows}");
             let (has, needs) = (size((columns, rows)), size(self.least));
-            return self.screen.say(&["More room, please", &format!("{has} \u{2192} {needs}")]);
+            return self
+                .screen
+                .say(&["More room, please", &format!("{has} \u{2192} {needs}")]);
         }
         self.screen.show(scene, frame);
     }
@@ -294,7 +296,10 @@ impl Shell {
         self.caret = caret.map(|(at, size)| {
             // Carets are thin, and end up at the end of a cell if there is no other place.
             let column = ((at.x + 0.75) / CELL_WIDTH).floor() as i32;
-            (column, ((at.y + size.height / 2.0) / CELL_HEIGHT).floor() as i32)
+            (
+                column,
+                ((at.y + size.height / 2.0) / CELL_HEIGHT).floor() as i32,
+            )
         });
     }
 
@@ -352,7 +357,10 @@ pub(crate) fn now() -> f64 {
 /// `de_DE.UTF-8` as `de-DE`.
 fn language(var: impl Fn(&str) -> Option<String>) -> String {
     let names = ["LC_ALL", "LC_MESSAGES", "LANG"];
-    let set = names.iter().filter_map(|name| var(name)).find(|v| !v.is_empty());
+    let set = names
+        .iter()
+        .filter_map(|name| var(name))
+        .find(|v| !v.is_empty());
     let set = set.unwrap_or_default();
     let name = set.split(['.', '@']).next().unwrap_or_default();
     match name {
@@ -365,7 +373,9 @@ fn is_harmless_url(url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once(':') else {
         return false;
     };
-    let is_known = ["http", "https", "mailto", "tel", "sms"].iter().any(|s| scheme.eq_ignore_ascii_case(s));
+    let is_known = ["http", "https", "mailto", "tel", "sms"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s));
     is_known && !rest.is_empty() && !url.chars().any(char::is_control)
 }
 
@@ -388,7 +398,14 @@ mod tests {
     fn urls() {
         assert!(is_harmless_url("https://example.com/a?b=c"));
         assert!(is_harmless_url("MAILTO:someone@example.com"));
-        for url in ["file:///etc/passwd", "javascript:x", "-x", "", "https:", "http://a\nb"] {
+        for url in [
+            "file:///etc/passwd",
+            "javascript:x",
+            "-x",
+            "",
+            "https:",
+            "http://a\nb",
+        ] {
             assert!(!is_harmless_url(url), "{url}");
         }
     }

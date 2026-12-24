@@ -244,11 +244,21 @@ impl Machine<'_> {
 
     fn int_op(&mut self, op: BinaryOp, int: IntTy, x: &Term, y: &Term) -> Value {
         use BinaryOp::*;
-        let wide = |t: &Term| {
-            t.as_constant()
-                .and_then(|v| v.to_string().parse::<i128>().ok())
+        // Where the program has stopped, values needn't be those of their types.
+        let wide = |t: &Term, int: IntTy| {
+            let value = t.as_constant()?.to_string().parse::<i128>().ok()?;
+            let (least, most) = int.range();
+            Some(value.clamp(least, most))
         };
-        if let (Some(a), Some(b)) = (wide(x), wide(y)) {
+        let right = if matches!(op, Shl | Shr) {
+            IntTy::I32
+        } else {
+            int
+        };
+        // A product of constants is exact below too, and may be longer than 128 bits.
+        if let (Some(a), Some(b)) = (wide(x, int), wide(y, right))
+            && op != Mul
+        {
             return match c::int_op(op, int, a, b) {
                 Ok(value) => Value::Num(whole(value).into()),
                 Err(stop) => {

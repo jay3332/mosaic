@@ -399,7 +399,33 @@ impl Scene {
     /// Whether nothing moves, and nothing is kept for that.
     #[cfg(test)]
     pub(crate) fn is_at_rest(&self) -> bool {
-        next(self).is_none() && self.motion.active.iter().all(|&ix| !has_motion(self, ix))
+        next(self).is_none() && self.kept_motions().is_empty()
+    }
+
+    /// What is kept for motions that will end.
+    #[cfg(test)]
+    pub(crate) fn kept_motions(&self) -> Vec<(u32, &'static str)> {
+        let mut all = Vec::new();
+        for &ix in &self.motion.active {
+            let Some(moving) = moving(self, ix) else {
+                continue;
+            };
+            // Those that repeat never end, but nothing wakes the program for those that nobody sees.
+            let going = moving.going.as_ref();
+            let kept = [
+                ("track", !moving.tracks.is_empty()),
+                ("going", going.is_some_and(|going| !going.repeats())),
+                ("exit", moving.exit.is_some()),
+                ("resumes", moving.resumes.is_some()),
+                ("shift", moving.shift.is_some()),
+                ("link", moving.link.is_some()),
+                ("hidden", moving.hidden),
+                ("roll", moving.roll.is_some()),
+                ("nothing", moving.is_empty()),
+            ];
+            all.extend(kept.iter().filter(|kept| kept.1).map(|kept| (ix, kept.0)));
+        }
+        all
     }
 }
 

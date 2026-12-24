@@ -334,11 +334,17 @@ impl Scene {
         (start, (from, from + state.viewport.height), Some(scroll))
     }
 
+    /// Whether a container needs items. One that the program has removed stays as it is until it is gone.
+    fn is_lazy(&self, ix: u32) -> bool {
+        let node = &self.nodes[ix];
+        node.has(Flags::ATTACHED) && !node.has(Flags::LEAVING) && node.lazy().is_some()
+    }
+
     /// Learns the heights of items after layout, and scrolls so that what is visible stays where it is.
     pub(crate) fn learn_heights(&mut self) {
         for at in 0..self.lazies.len() {
             let ix = self.lazies[at];
-            if self.nodes[ix].has(Flags::ATTACHED) && self.nodes[ix].lazy().is_some() {
+            if self.is_lazy(ix) {
                 self.learn_heights_of(ix);
             }
         }
@@ -445,7 +451,7 @@ impl Scene {
     pub(crate) fn ask_for_items(&mut self, host: &mut dyn Host) {
         self.lazies_stale = false;
         for ix in self.lazies.clone() {
-            if self.nodes[ix].has(Flags::ATTACHED) && self.nodes[ix].lazy().is_some() {
+            if self.is_lazy(ix) {
                 self.ask_for_items_of(ix, host);
             }
         }

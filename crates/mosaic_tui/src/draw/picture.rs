@@ -5,9 +5,9 @@ use mosaic_scene::CellsPicture;
 
 use super::{Drawer, common};
 use crate::caps::Graphics;
-use crate::{CELL_HEIGHT, CELL_WIDTH};
 use crate::color::{OWN, mix};
 use crate::grid::{Cell, Grid, attr, text};
+use crate::{CELL_HEIGHT, CELL_WIDTH};
 
 /// Rows and columns that Kitty can number.
 const MOST: i32 = 297;
@@ -65,8 +65,20 @@ impl Pictures {
             place.height(),
         );
         let [a, b, c, d] = picture.radii;
-        let near = [place.left, place.top, place.width(), place.height(), a, b, c, d];
-        let key = (picture.picture.image.id(), near.map(|v| (v * 8.0).round() as i32));
+        let near = [
+            place.left,
+            place.top,
+            place.width(),
+            place.height(),
+            a,
+            b,
+            c,
+            d,
+        ];
+        let key = (
+            picture.picture.image.id(),
+            near.map(|v| (v * 8.0).round() as i32),
+        );
         let is_same = |s: &Shown| s.key == key && s.columns == columns && s.rows == rows;
         if let Some(at) = self.shown.iter().position(is_same) {
             return Some(at as u8);
@@ -78,7 +90,13 @@ impl Pictures {
             .paint(&mut pixels, bounds)
             .image(&picture.picture.image, place, 1.0);
         let unit = (CELL_WIDTH / width as f32, CELL_HEIGHT / height as f32);
-        round_off(&mut pixels, (0, 0), (columns * width, rows * height), picture.radii, unit);
+        round_off(
+            &mut pixels,
+            (0, 0),
+            (columns * width, rows * height),
+            picture.radii,
+            unit,
+        );
         let shown = Shown {
             key,
             columns,
@@ -110,11 +128,20 @@ pub(super) fn straight(pixel: u32) -> (u32, u32) {
         return (0, 0);
     }
     let channel = |shift: u32| ((pixel >> shift & 0xff) * 255 / a).min(255);
-    (channel(0) << 24 | channel(8) << 16 | channel(16) << 8 | 0xff, a)
+    (
+        channel(0) << 24 | channel(8) << 16 | channel(16) << 8 | 0xff,
+        a,
+    )
 }
 
 /// Cuts off the corners of a picture of which `pixels` have the part that starts at `from`. Pixels are `unit` px large.
-fn round_off(pixels: &mut Pixmap, from: (i32, i32), size: (i32, i32), radii: [f32; 4], unit: (f32, f32)) {
+fn round_off(
+    pixels: &mut Pixmap,
+    from: (i32, i32),
+    size: (i32, i32),
+    radii: [f32; 4],
+    unit: (f32, f32),
+) {
     let (width, height) = (size.0 as f32 * unit.0, size.1 as f32 * unit.1);
     let most = (width / 2.0).min(height / 2.0);
     let radii = radii.map(|r| r.min(most));
@@ -180,7 +207,12 @@ impl Drawer<'_> {
         // Half a cell is as high as it is wide.
         let place = picture.place((1.0, 2.0));
         let (left, top) = (part.left as f32, (part.top * 2) as f32);
-        let place = Rect::new(place.left - left, place.top - top, place.width(), place.height());
+        let place = Rect::new(
+            place.left - left,
+            place.top - top,
+            place.width(),
+            place.height(),
+        );
         let (width, height) = (part.right - part.left, part.bottom - part.top);
         let mut pixels = Pixmap::new(width as u32, height as u32 * 2);
         let bounds = pixels.bounds();
@@ -191,7 +223,13 @@ impl Drawer<'_> {
         let area = picture.area;
         let from = (part.left - area.left, (part.top - area.top) * 2);
         let size = (area.right - area.left, (area.bottom - area.top) * 2);
-        round_off(&mut pixels, from, size, picture.radii, (CELL_WIDTH, CELL_HEIGHT / 2.0));
+        round_off(
+            &mut pixels,
+            from,
+            size,
+            picture.radii,
+            (CELL_WIDTH, CELL_HEIGHT / 2.0),
+        );
         self.put_halves(part, &pixels);
     }
 
@@ -199,15 +237,13 @@ impl Drawer<'_> {
     fn put_halves(&mut self, part: IRect, pixels: &Pixmap) {
         let own = self.look.bg;
         for y in part.top..part.bottom {
-            self.grid.cut(y, part.left, part.right);
             for x in part.left..part.right {
-                let at = |half: i32| {
-                    straight(pixels.get(x - part.left, (y - part.top) * 2 + half))
-                };
+                let at = |half: i32| straight(pixels.get(x - part.left, (y - part.top) * 2 + half));
                 let ((above, a), (below, b)) = (at(0), at(1));
                 if a == 0 && b == 0 {
                     continue;
                 }
+                self.grid.cut(y, x, x + 1);
                 let Some(cell) = self.grid.get_mut(x, y) else {
                     continue;
                 };

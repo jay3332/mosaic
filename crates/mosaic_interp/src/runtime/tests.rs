@@ -110,12 +110,16 @@ impl Runtime {
                 continue;
             }
             let open: Vec<u32> = self.windows().filter(|window| self.needs_frame(*window)).collect();
-            if open.is_empty() {
+            if open.is_empty() && !self.has_fresh() {
                 return Ok(frames + answers > 0);
             }
             frames += 1;
             if frames > FRAMES {
                 return self.endless("the program needs one frame after the other, without an end");
+            }
+            if open.is_empty() {
+                // Services can have a `mount` too.
+                self.run_fresh();
             }
             for window in open {
                 let time = self.window_time(window);
