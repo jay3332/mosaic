@@ -1,233 +1,219 @@
 import AppKit
 
-@main
-enum Todo {
-    @MainActor
-    static func main() {
-        Application.run("To do", TodoController())
-    }
+private final class Item {
+    var text: String
+    var isDone = false
+
+    init(_ text: String) { self.text = text }
 }
 
-enum Filter: Int, CaseIterable {
-    case all, open, done
+private enum Filter: String, CaseIterable {
+    case all = "All", open = "Open", done = "Done"
 
-    var title: String {
+    func shows(_ item: Item) -> Bool {
         switch self {
-        case .all: "All"
-        case .open: "Open"
-        case .done: "Done"
+        case .all: true
+        case .open: !item.isDone
+        case .done: item.isDone
         }
     }
-
-    func accepts(isDone: Bool) -> Bool {
-        self == .all || isDone == (self == .done)
-    }
 }
 
-extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
+final class TodoController: NSViewController {
+    private var items: [Item] = []
+    private var filter = Filter.all
 
-final class TodoController: NSViewController, NSTextFieldDelegate {
-    private var items: [ItemView] = []
-    private let draft = NSTextField()
-    private let addButton = NSButton(title: "Add", target: nil, action: nil)
-    private let filters = NSSegmentedControl(labels: Filter.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
-    private let left = NSTextField(labelWithString: "")
-    private let list = NSStackView()
-    private let nothing = NSTextField(labelWithString: "Nothing here")
-    private let clear = NSButton(title: "Clear done", target: nil, action: nil)
+    private lazy var draft = input(placeholder: "What needs doing?", label: "New item", id: "draft", delegate: self)
+    private lazy var add = button("Add", id: "add", target: self, action: #selector(addItem))
+    private lazy var filters = NSSegmentedControl(labels: Filter.allCases.map(\.rawValue), trackingMode: .selectOne, target: self, action: #selector(changeFilter))
+    private let left = label(id: "left")
+    private let list = stack(.vertical, spacing: 0, [])
+    private let empty = label("Nothing here", color: .secondaryLabelColor, id: "empty")
+    private lazy var clear = button("Clear done", id: "clear", target: self, action: #selector(clearDone))
 
     override func loadView() {
-        let title = NSTextField(labelWithString: "To do")
-        title.font = .systemFont(ofSize: 32)
-        draft.placeholderString = "What needs doing?"
-        draft.delegate = self
-        draft.target = self
-        draft.action = #selector(add)
-        // Only Enter adds an item, and not leaving the field.
-        (draft.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-        addButton.target = self
-        addButton.action = #selector(add)
-        filters.selectedSegment = Filter.all.rawValue
-        filters.target = self
-        filters.action = #selector(update)
-        list.orientation = .vertical
-        list.spacing = 8
-        nothing.textColor = .secondaryLabelColor
-        clear.target = self
-        clear.action = #selector(clearDone)
+        add.isEnabled = false
+        filters.selectedSegment = 0
+        let form = stack(.horizontal, spacing: 8, [draft, add])
+        let page = stack(.vertical, spacing: 12, [label("To do", size: 32), form, filters, left, list, empty, clear])
 
-        let entry = NSStackView(views: [draft, addButton])
-        entry.spacing = 8
-        entry.distribution = .fill
-        let column = NSStackView(views: [title, entry, filters, left, list, nothing, clear])
-        column.orientation = .vertical
-        column.alignment = .leading
-        column.spacing = 12
-        let page = Page()
-        page.addSubview(column)
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-        scroll.documentView = page
+        let document = FlippedView(), scroll = NSScrollView()
+        scroll.documentView = document
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
-        column.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(page)
+        document.translatesAutoresizingMaskIntoConstraints = false
         page.translatesAutoresizingMaskIntoConstraints = false
-        let wide = column.widthAnchor.constraint(equalToConstant: 520)
-        wide.priority = .defaultHigh
+        let width = page.widthAnchor.constraint(equalTo: document.widthAnchor, constant: -32)
+        width.priority = .windowSizeStayPut - 1
         NSLayoutConstraint.activate([
-            page.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            page.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            page.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
-            column.topAnchor.constraint(equalTo: page.topAnchor, constant: 16),
-            column.bottomAnchor.constraint(equalTo: page.bottomAnchor, constant: -16),
-            column.centerXAnchor.constraint(equalTo: page.centerXAnchor),
-            column.leadingAnchor.constraint(greaterThanOrEqualTo: page.leadingAnchor, constant: 16),
-            wide,
-            entry.widthAnchor.constraint(equalTo: column.widthAnchor),
-            list.widthAnchor.constraint(equalTo: column.widthAnchor),
+            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            page.topAnchor.constraint(equalTo: document.topAnchor, constant: 16),
+            page.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -16),
+            page.centerXAnchor.constraint(equalTo: document.centerXAnchor),
+            page.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            width,
+            form.widthAnchor.constraint(equalTo: page.widthAnchor),
+            list.widthAnchor.constraint(equalTo: page.widthAnchor),
         ])
         view = scroll
         update()
     }
 
-    func controlTextDidChange(_ notification: Notification) {
-        addButton.isEnabled = !draft.stringValue.trimmed.isEmpty
-    }
-
-    @objc private func add() {
-        let text = draft.stringValue.trimmed
-        if !text.isEmpty {
-            let item = ItemView(text, changed: { [weak self] in self?.update() }, deleted: { [weak self] in self?.remove($0) })
-            items.append(item)
-            list.addArrangedSubview(item)
-            item.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
-            draft.stringValue = ""
-            update()
+    /// Shows the items that the filter lets through. Views stay with their items.
+    private func update() {
+        let shown = items.filter(filter.shows)
+        let old = list.arrangedSubviews.compactMap { $0 as? ItemView }
+        for view in old where !shown.contains(where: { $0 === view.item }) { view.removeFromSuperview() }
+        for (index, item) in shown.enumerated() {
+            if let view = old.first(where: { $0.item === item }) {
+                view.update()
+            } else {
+                let view = ItemView(item, owner: self)
+                list.insertArrangedSubview(view, at: index)
+                view.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+            }
         }
-        view.window?.makeFirstResponder(draft)
+        let open = items.count { !$0.isDone }
+        left.stringValue = "\(open) left"
+        list.isHidden = shown.isEmpty
+        empty.isHidden = !shown.isEmpty
+        clear.isHidden = open == items.count
     }
 
-    private func remove(_ item: ItemView) {
-        items.removeAll { $0 === item }
-        item.removeFromSuperview()
+    private var draftText: String { draft.stringValue.trimmingCharacters(in: .whitespaces) }
+
+    @objc private func addItem() {
+        let text = draftText
+        guard !text.isEmpty else { return }
+        items.append(Item(text))
+        draft.stringValue = ""
+        add.isEnabled = false
+        update()
+    }
+
+    @objc private func changeFilter() {
+        filter = Filter.allCases[filters.selectedSegment]
         update()
     }
 
     @objc private func clearDone() {
-        for item in items where item.isDone { item.removeFromSuperview() }
         items.removeAll(where: \.isDone)
         update()
     }
 
-    @objc private func update() {
-        let filter = Filter(rawValue: filters.selectedSegment) ?? .all
-        for item in items { item.isHidden = !filter.accepts(isDone: item.isDone) }
-        left.stringValue = "\(items.filter { !$0.isDone }.count) left"
-        list.isHidden = items.allSatisfy(\.isHidden)
-        nothing.isHidden = !list.isHidden
-        clear.isHidden = !items.contains(where: \.isDone)
-        addButton.isEnabled = !draft.stringValue.trimmed.isEmpty
+    fileprivate func toggle(_ item: Item) {
+        item.isDone.toggle()
+        update()
+    }
+
+    fileprivate func remove(_ item: Item) {
+        items.removeAll { $0 === item }
+        update()
+    }
+
+    fileprivate func change(_ item: Item, to text: String) {
+        if text.isEmpty {
+            remove(item)
+        } else {
+            item.text = text
+            update()
+        }
     }
 }
 
-/// What is scrolled. It starts at the top, which other views in AppKit don't.
-final class Page: NSView {
-    override var isFlipped: Bool { true }
+extension TodoController: NSTextFieldDelegate {
+    func controlTextDidChange(_ notification: Notification) { add.isEnabled = !draftText.isEmpty }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(insertNewline) else { return false }
+        addItem()
+        return true
+    }
 }
 
-final class ItemView: NSStackView, NSTextFieldDelegate {
-    private var text: String
-    private let changed: () -> Void
-    private let deleted: (ItemView) -> Void
-    private let box = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let editButton = NSButton(title: "Edit", target: nil, action: nil)
-    private let deleteButton = NSButton(title: "Delete", target: nil, action: nil)
-    private let editor = NSTextField()
+private final class ItemView: NSView, NSTextFieldDelegate {
+    let item: Item
+    private unowned let owner: TodoController
+    private let row: NSStackView
+    private let toggle: NSButton
+    private var editor: NSTextField?
 
-    var isDone: Bool { box.state == .on }
-
-    init(_ text: String, changed: @escaping () -> Void, deleted: @escaping (ItemView) -> Void) {
-        self.text = text
-        self.changed = changed
-        self.deleted = deleted
+    init(_ item: Item, owner: TodoController) {
+        self.item = item
+        self.owner = owner
+        toggle = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+        row = stack(.horizontal, spacing: 8, [toggle])
         super.init(frame: .zero)
-        box.target = self
-        box.action = #selector(toggle)
-        editButton.target = self
-        editButton.action = #selector(edit)
-        deleteButton.target = self
-        deleteButton.action = #selector(remove)
-        editor.delegate = self
-        spacing = 8
-        distribution = .fill
-        // The text takes the room that the buttons leave.
-        box.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        for part in [box, editor, editButton, deleteButton] { addArrangedSubview(part) }
-        setEditing(false)
-        show()
+        toggle.target = self
+        toggle.action = #selector(toggleItem)
+        toggle.lineBreakMode = .byTruncatingTail
+        toggle.setAccessibilityIdentifier("toggle")
+        toggle.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        toggle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        row.addArrangedSubview(button("Edit", id: "edit", target: self, action: #selector(startEditing)))
+        row.addArrangedSubview(button("Delete", id: "remove", target: self, action: #selector(deleteItem)))
+        fill(with: row)
+        heightAnchor.constraint(equalToConstant: 40).isActive = true
+        update()
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Items are made in code")
-    }
+    required init?(coder: NSCoder) { fatalError("Not made from a nib") }
 
-    private func show() {
-        box.attributedTitle = NSAttributedString(string: text, attributes: [
+    func update() {
+        toggle.state = item.isDone ? .on : .off
+        toggle.attributedTitle = NSAttributedString(string: item.text, attributes: [
             .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
-            .foregroundColor: isDone ? NSColor.secondaryLabelColor : NSColor.labelColor,
-            .strikethroughStyle: isDone ? NSUnderlineStyle.single.rawValue : 0,
+            .foregroundColor: item.isDone ? NSColor.secondaryLabelColor : .labelColor,
+            .strikethroughStyle: item.isDone ? NSUnderlineStyle.single.rawValue : 0,
         ])
     }
 
-    private func setEditing(_ isEditing: Bool) {
-        editor.isHidden = !isEditing
-        for part in [box, editButton, deleteButton] { part.isHidden = isEditing }
+    private func fill(with view: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            view.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
     }
 
-    @objc private func toggle() {
-        show()
-        changed()
-    }
+    @objc private func toggleItem() { owner.toggle(item) }
+    @objc private func deleteItem() { owner.remove(item) }
 
-    @objc private func edit() {
-        editor.stringValue = text
-        setEditing(true)
+    @objc private func startEditing() {
+        let editor = input(item.text, label: "Edit item", id: "editor", delegate: self)
+        self.editor = editor
+        row.isHidden = true
+        fill(with: editor)
         window?.makeFirstResponder(editor)
     }
 
-    @objc private func remove() {
-        deleted(self)
+    private func stopEditing() {
+        guard let editor else { return }
+        self.editor = nil
+        editor.removeFromSuperview()
+        row.isHidden = false
     }
 
-    /// Takes the keyboard away from the field, which ends editing.
-    private func cancel() {
-        window?.makeFirstResponder(nil)
-        setEditing(false)
-    }
+    func controlTextDidEndEditing(_ notification: Notification) { stopEditing() }
 
-    private func save() {
-        let new = editor.stringValue.trimmed
-        cancel()
-        if new.isEmpty {
-            deleted(self)
-        } else {
-            text = new
-            show()
-        }
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        switch command {
-        case #selector(NSResponder.insertNewline(_:)): save()
-        case #selector(NSResponder.cancelOperation(_:)): cancel()
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(insertNewline):
+            let text = control.stringValue.trimmingCharacters(in: .whitespaces)
+            stopEditing()
+            owner.change(item, to: text)
+        case #selector(cancelOperation): stopEditing()
         default: return false
         }
         return true
     }
+}
 
-    func controlTextDidEndEditing(_ notification: Notification) {
-        setEditing(false)
-    }
+@main enum Todo {
+    static func main() { AppDelegate.run("To do", content: TodoController()) }
 }

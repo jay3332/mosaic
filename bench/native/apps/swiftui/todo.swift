@@ -1,15 +1,5 @@
 import SwiftUI
 
-@main
-struct TodoApp: App {
-    var body: some Scene {
-        Window("To do", id: "todo") {
-            TodoView()
-        }
-        .defaultSize(width: 800, height: 600)
-    }
-}
-
 struct Item: Identifiable {
     let id = UUID()
     var text: String
@@ -17,130 +7,123 @@ struct Item: Identifiable {
 }
 
 enum Filter: String, CaseIterable {
-    case all = "All"
-    case open = "Open"
-    case done = "Done"
+    case all = "All", open = "Open", done = "Done"
 
-    func accepts(_ item: Item) -> Bool {
-        self == .all || item.isDone == (self == .done)
+    func shows(_ item: Item) -> Bool {
+        switch self {
+        case .all: true
+        case .open: !item.isDone
+        case .done: item.isDone
+        }
     }
-}
-
-extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
 struct TodoView: View {
     @State private var items: [Item] = []
-    @State private var filter = Filter.all
     @State private var draft = ""
-    @FocusState private var isDrafting: Bool
+    @State private var filter = Filter.all
+
+    private var draftText: String { draft.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
+        let open = items.count { !$0.isDone }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("To do")
                     .font(.system(size: 32))
                 HStack(spacing: 8) {
-                    TextField("What needs doing?", text: $draft)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($isDrafting)
+                    TextField("New item", text: $draft, prompt: Text("What needs doing?"))
                         .onSubmit(add)
+                        .accessibilityIdentifier("draft")
                     Button("Add", action: add)
-                        .disabled(draft.trimmed.isEmpty)
+                        .disabled(draftText.isEmpty)
+                        .accessibilityIdentifier("add")
                 }
                 Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases, id: \.self) { filter in
-                        Text(filter.rawValue)
-                    }
+                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                Text(verbatim: "\(items.filter { !$0.isDone }.count) left")
-                if items.contains(where: filter.accepts) {
-                    list
+                Text("\(open) left")
+                    .accessibilityIdentifier("left")
+                if items.contains(where: filter.shows) {
+                    LazyVStack(spacing: 0) {
+                        ForEach($items) { $item in
+                            if filter.shows(item) {
+                                ItemView(item: $item) { items.removeAll { $0.id == item.id } }
+                            }
+                        }
+                    }
                 } else {
                     Text("Nothing here")
                         .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("empty")
                 }
-                if items.contains(where: \.isDone) {
+                if open < items.count {
                     Button("Clear done") { items.removeAll(where: \.isDone) }
+                        .accessibilityIdentifier("clear")
                 }
             }
-            .frame(maxWidth: 520, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: 520)
             .padding(16)
-        }
-    }
-
-    private var list: some View {
-        VStack(spacing: 8) {
-            ForEach($items) { $item in
-                if filter.accepts(item) {
-                    ItemView(item: $item) {
-                        items.removeAll { $0.id == item.id }
-                    }
-                }
-            }
+            .frame(maxWidth: .infinity)
         }
     }
 
     private func add() {
-        let text = draft.trimmed
-        if !text.isEmpty {
-            items.append(Item(text: text))
-            draft = ""
-        }
-        isDrafting = true
+        guard !draftText.isEmpty else { return }
+        items.append(Item(text: draftText))
+        draft = ""
     }
 }
 
 struct ItemView: View {
     @Binding var item: Item
-    let delete: () -> Void
-
-    @State private var isEditing = false
-    @State private var text = ""
-    @FocusState private var isFocused: Bool
+    let remove: () -> Void
+    @State private var change: String?
+    @FocusState private var isEditorFocused: Bool
 
     var body: some View {
-        if isEditing {
-            TextField("Text", text: $text)
-                .textFieldStyle(.roundedBorder)
-                .labelsHidden()
-                .focused($isFocused)
-                .onAppear { isFocused = true }
-                .onSubmit(save)
-                .onExitCommand { isEditing = false }
-                .onChange(of: isFocused) {
-                    if !isFocused { isEditing = false }
-                }
-        } else {
-            HStack(spacing: 8) {
+        HStack(spacing: 8) {
+            if let change {
+                TextField("Edit item", text: Binding { change } set: { self.change = $0 })
+                    .focused($isEditorFocused)
+                    .onAppear { isEditorFocused = true }
+                    .onSubmit(save)
+                    .onExitCommand { self.change = nil }
+                    .onChange(of: isEditorFocused) { if !isEditorFocused { self.change = nil } }
+                    .accessibilityIdentifier("editor")
+            } else {
                 Toggle(isOn: $item.isDone) {
                     Text(verbatim: item.text)
                         .strikethrough(item.isDone)
                         .foregroundStyle(item.isDone ? .secondary : .primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
                 }
-                Spacer()
-                Button("Edit", action: edit)
-                Button("Delete", action: delete)
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("toggle")
+                Button("Edit") { change = item.text }
+                    .accessibilityIdentifier("edit")
+                Button("Delete", action: remove)
+                    .accessibilityIdentifier("remove")
             }
         }
-    }
-
-    private func edit() {
-        text = item.text
-        isEditing = true
+        .frame(height: 40)
     }
 
     private func save() {
-        isEditing = false
-        if text.trimmed.isEmpty {
-            delete()
-        } else {
-            item.text = text.trimmed
-        }
+        guard let text = change?.trimmingCharacters(in: .whitespaces) else { return }
+        change = nil
+        if text.isEmpty { remove() } else { item.text = text }
+    }
+}
+
+@main struct TodoApp: App {
+    var body: some Scene {
+        Window("To do", id: "todo") { TodoView() }
+            .defaultSize(width: 800, height: 600)
     }
 }

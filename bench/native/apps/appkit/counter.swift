@@ -1,53 +1,34 @@
 import AppKit
 
-@main
-enum Counter {
-    @MainActor
-    static func main() {
-        Application.run("Counter", CounterController())
-    }
-}
-
 final class CounterController: NSViewController {
     private var count = 0 {
-        didSet { show() }
+        didSet {
+            number.stringValue = String(count)
+            less.isEnabled = count > 0
+        }
     }
-    private let number = NSTextField(labelWithString: "")
-    private let less = NSButton(title: "Less", target: nil, action: nil)
-    private let more = NSButton(title: "More", target: nil, action: nil)
+    private let number = label("0", id: "count")
+    private lazy var less = button("Less", id: "less", target: self, action: #selector(takeOne))
+    private lazy var more = button("More", id: "more", target: self, action: #selector(addOne))
 
     override func loadView() {
         number.font = .monospacedDigitSystemFont(ofSize: 40, weight: .regular)
-        less.target = self
-        less.action = #selector(decrease)
-        more.target = self
-        more.action = #selector(increase)
-
-        let buttons = NSStackView(views: [less, more])
-        buttons.spacing = 8
-        let column = NSStackView(views: [number, buttons])
-        column.orientation = .vertical
-        column.spacing = 16
+        less.isEnabled = false
+        let column = stack(.vertical, spacing: 16, [number, stack(.horizontal, spacing: 8, [less, more])])
+        column.alignment = .centerX
         column.translatesAutoresizingMaskIntoConstraints = false
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        view = NSView()
         view.addSubview(column)
         NSLayoutConstraint.activate([
             column.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             column.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
-        show()
     }
 
-    private func show() {
-        number.integerValue = count
-        less.isEnabled = count > 0
-    }
+    @objc private func takeOne() { count -= 1 }
+    @objc private func addOne() { count += 1 }
+}
 
-    @objc private func decrease() {
-        count -= 1
-    }
-
-    @objc private func increase() {
-        count += 1
-    }
+@main enum Counter {
+    static func main() { AppDelegate.run("Counter", content: CounterController()) }
 }

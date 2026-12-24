@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, r
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { app, build as buildApple } from './apps/appkit/shared/programs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === 'darwin';
@@ -81,16 +82,19 @@ function cargo(toolkit) {
   };
 }
 
-function swift(toolkit) {
-  return (program, to) => {
-    const file = join(work, toolkit, program);
-    mkdirSync(dirname(file), { recursive: true });
-    const sources = [join(apps, toolkit, `${program}.swift`)];
-    if (program === 'rows') sources.push(join(here, 'shared/rows.swift'));
-    if (existsSync(join(apps, toolkit, 'application.swift'))) sources.push(join(apps, toolkit, 'application.swift'));
-    run('xcrun', ['swiftc', '-O', '-whole-module-optimization', '-parse-as-library', '-swift-version', '5', '-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos14.0`, '-module-name', `Bench_${program}`, ...sources, '-o', file]);
-    strip(file);
-    deliver(file, program, to);
+/** Both have their own script. It makes the program, and a second copy with a probe in it, which is the one that is measured. */
+function apple(toolkit, title) {
+  return {
+    title,
+    systems: ['darwin'],
+    needs: [needs.xcode, needs.appleSilicon],
+    version: () => ask('xcrun', 'swiftc', '--version')?.split('\n')[0],
+    async build(program, to) {
+      await buildApple([toolkit], [program]);
+      const from = app(toolkit, program, 'plain');
+      cpSync(from, join(to, basename(from)), { recursive: true, verbatimSymlinks: true });
+    },
+    measured: program => app(toolkit, program, 'measured'),
   };
 }
 
@@ -132,6 +136,7 @@ const needs = {
   cargo: { there: () => has('cargo', '--version'), install: { linux: 'https://rustup.rs', darwin: 'https://rustup.rs' } },
   npm: { there: () => has('npm', '--version'), install: { linux: 'apt install npm', darwin: 'brew install node' } },
   xcode: { there: () => has('xcrun', '--find', 'swiftc'), install: { darwin: 'xcode-select --install' } },
+  appleSilicon: { there: () => process.arch === 'arm64' && parseInt(ask('sw_vers', '-productVersion')) >= 15, install: { darwin: "a Mac with Apple's processor and macOS 15" } },
   fullXcode: { there: () => has('xcodebuild', '-version'), install: { darwin: 'Xcode from the App Store, then sudo xcode-select -s /Applications/Xcode.app' } },
   library: (name, install) => ({ there: () => has('pkg-config', '--exists', name), install }),
 };
@@ -148,8 +153,8 @@ export const toolkits = {
     has: program => existsSync(join(apps, 'mosaic', program)),
     build: (program, to) => cpSync(join(apps, 'mosaic', program), to, { recursive: true, verbatimSymlinks: true }),
   },
-  swiftui: { title: 'SwiftUI', systems: ['darwin'], needs: [needs.xcode], version: () => ask('xcrun', 'swiftc', '--version')?.split('\n')[0], build: swift('swiftui') },
-  appkit: { title: 'AppKit', systems: ['darwin'], needs: [needs.xcode], version: () => ask('xcrun', 'swiftc', '--version')?.split('\n')[0], build: swift('appkit') },
+  swiftui: apple('swiftui', 'SwiftUI'),
+  appkit: apple('appkit', 'AppKit'),
   gtk: {
     title: 'GTK 4',
     systems: ['linux'],
@@ -283,19 +288,20 @@ export function missing(name) {
 export const folder = (toolkit, program) => join(here, 'dist', toolkit, program);
 
 /** Builds a program into its folder. */
-export function build(toolkit, program) {
+export async function build(toolkit, program) {
   const to = folder(toolkit, program);
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
-  toolkits[toolkit].build(program, to);
+  await toolkits[toolkit].build(program, to);
 }
 
 /** The command that starts a program that was built, or null. */
 export function command(toolkit, program) {
-  const { executable = program, arguments: more = () => [] } = toolkits[toolkit], at = folder(toolkit, program);
+  const { executable = program, arguments: more = () => [], measured } = toolkits[toolkit], at = folder(toolkit, program);
   if (!existsSync(at)) return null;
-  const app = mac && readdirSync(at).find(name => name.endsWith('.app'));
-  if (!app) return existsSync(join(at, executable)) ? [join(at, executable), ...more()] : null;
-  const inside = join(at, app, 'Contents/MacOS'), found = readdirSync(inside);
+  const name = mac && readdirSync(at).find(name => name.endsWith('.app')), bundle = measured?.(program) ?? join(at, name || '');
+  if (!name) return existsSync(join(at, executable)) ? [join(at, executable), ...more()] : null;
+  if (!existsSync(bundle)) return null;
+  const inside = join(bundle, 'Contents/MacOS'), found = readdirSync(inside);
   return [join(inside, found.includes(executable) ? executable : found[0]), ...more()];
 }

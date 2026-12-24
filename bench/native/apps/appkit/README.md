@@ -2,6 +2,8 @@
 
 Three programs with AppKit: a counter, a to-do list, and 10,000 rows with a filter. The same ones with SwiftUI are in [`../swiftui`](../swiftui). What measures both is in [`shared`](shared).
 
+The scripts here compare these two with each other. [`run.mjs`](../../README.md) compares them with other toolkits, and uses the same programs, the same probe and the same input.
+
 ```sh
 node shared/check.mjs     # builds, and tries whether the programs do what they should. Half a minute
 node shared/measure.mjs   # builds and measures. One and a half minutes
@@ -18,7 +20,7 @@ All windows are 800 by 600 points without the title bar, and use the controls, t
 | | |
 | --- | --- |
 | `counter` | A number, a button that takes one off and is disabled at 0, and one that adds one |
-| `todo` | The to-do list of [`bench/web`](../../web): add, toggle, filter, edit, delete, clear |
+| `todo` | The to-do list of [`bench/web`](../../../web): add, toggle, filter, edit, delete, clear |
 | `rows` | 10,000 rows, 32 points high, with a number and a label from the generator of `bench/web`. The filter keeps the labels that contain the text, in small letters. "54 of 10000" says how many there are, and the list goes back to its first row |
 
 They are written the way that the toolkit is meant to be used. For the rows this is a view-based `NSTableView` that uses its cells again. After a change of the filter, the cells that are there get new texts: `reloadData` would make all of them anew.

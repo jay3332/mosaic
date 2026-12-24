@@ -1,58 +1,41 @@
 import SwiftUI
 
-@main
-struct RowsApp: App {
-    var body: some Scene {
-        Window("Rows", id: "rows") {
-            RowsView()
-        }
-        .defaultSize(width: 800, height: 600)
-    }
-}
-
-/// The rows that contain a text.
-struct Found {
-    static let all = rows(10_000)
-
-    let text: String
-    let matches: [Row]
-
-    init(_ text: String) {
-        self.text = text
-        matches = Self.all.matching(text)
-    }
-}
-
 struct RowsView: View {
+    @State private var rows: [Row]
+    /// The rows that the filter lets through.
+    @State private var shown: [Row]
     @State private var filter = ""
-    @State private var found = Found("")
+    @State private var position = ScrollPosition(edge: .top)
+
+    init() {
+        let rows = makeRows(10_000)
+        _rows = State(initialValue: rows)
+        _shown = State(initialValue: rows)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Filter", text: $filter)
-                    .textFieldStyle(.roundedBorder)
-                Text(verbatim: "\(found.matches.count) of \(Found.all.count)")
+                TextField("Filter", text: $filter, prompt: Text("Filter"))
+                    .accessibilityIdentifier("filter")
+                Text(verbatim: "\(shown.count) of \(rows.count)")
+                    .accessibilityIdentifier("shown")
             }
             .padding(16)
             .frame(height: 96, alignment: .top)
-            ScrollViewReader { list in
-                List(found.matches) { row in
-                    RowView(row: row)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                }
-                .listStyle(.plain)
-                .environment(\.defaultMinListRowHeight, 32)
-                // Once the list has the new rows.
-                .onChange(of: found.text) {
-                    if let first = found.matches.first {
-                        list.scrollTo(first.id, anchor: .top)
-                    }
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(shown) { RowView(row: $0) }
                 }
             }
+            .scrollPosition($position)
         }
-        .onChange(of: filter) { found = Found(filter) }
+        .onChange(of: filter) {
+            let text = filter.lowercased()
+            shown = text.isEmpty ? rows : rows.filter { $0.label.contains(text) }
+            position.scrollTo(edge: .top)
+        }
     }
 }
 
@@ -64,9 +47,19 @@ struct RowView: View {
             Text(verbatim: "\(row.id)")
                 .foregroundStyle(.secondary)
                 .frame(width: 64, alignment: .leading)
+                .accessibilityIdentifier("number")
             Text(verbatim: row.label)
+                .accessibilityIdentifier("label")
+            Spacer(minLength: 0)
         }
-        .padding(.leading, 16)
-        .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
+        .padding(.horizontal, 16)
+        .frame(height: 32)
+    }
+}
+
+@main struct RowsApp: App {
+    var body: some Scene {
+        Window("Rows", id: "rows") { RowsView() }
+            .defaultSize(width: 800, height: 600)
     }
 }
