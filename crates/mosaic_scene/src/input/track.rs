@@ -8,8 +8,8 @@ const SPAN: f64 = 100.0;
 /// Movements closer to each other than this count as one, in ms.
 const STEP: f64 = 5.0;
 
-/// Enough for `SPAN`.
-const MOST: usize = 24;
+/// Enough for `SPAN`: of three in a row, the first and the last are at least a `STEP` apart.
+const MOST: usize = 42;
 
 /// Where a pointer was in the last moments.
 #[derive(Clone, Debug, Default)]
@@ -23,6 +23,7 @@ impl Track {
         let time = self.list.last().map_or(time, |last| time.max(last.0));
         if let [.., before, last] = self.list.as_mut_slice()
             && last.0 - before.0 < STEP
+            && time - last.0 < STEP
         {
             *last = (time, at);
             return;
@@ -83,18 +84,26 @@ mod tests {
 
     fn assert_speed(track: &Track, now: f64, x: f32) {
         let v = track.velocity(now);
-        assert!((v.x - x).abs() < 0.5 && (v.y - 2.0 * x).abs() < 1.0, "{v:?}");
+        assert!(
+            (v.x - x).abs() < 0.5 && (v.y - 2.0 * x).abs() < 1.0,
+            "{v:?}"
+        );
     }
 
     #[test]
     fn only_the_last_moments_count() {
         // Slow at first, then 1 px per ms.
-        let mut samples: Vec<_> = (0..50).map(|n| (f64::from(n) * 10.0, n as f32 * 0.1)).collect();
+        let mut samples: Vec<_> = (0..50)
+            .map(|n| (f64::from(n) * 10.0, n as f32 * 0.1))
+            .collect();
         samples.extend((1..=20).map(|n| (490.0 + f64::from(n) * 10.0, 4.9 + n as f32 * 10.0)));
         assert_speed(&track(&samples), 690.0, 1000.0);
         // Held still before letting go.
         assert_speed(&track(&samples), 740.0, 500.0);
         assert_speed(&track(&samples), 900.0, 0.0);
+        // The same if it had just moved twice in one moment.
+        let jump = [(480.0, 0.0), (500.0, 40.0), (500.0, 90.0), (800.0, 90.0)];
+        assert_speed(&track(&jump), 800.0, 0.0);
     }
 
     #[test]
@@ -106,10 +115,15 @@ mod tests {
 
     #[test]
     fn many_movements_need_no_more_room() {
-        let samples: Vec<_> = (0..10_000).map(|n| (f64::from(n) * 0.25, n as f32 * 0.5)).collect();
+        let samples: Vec<_> = (0..10_000)
+            .map(|n| (f64::from(n) * 0.25, n as f32 * 0.5))
+            .collect();
         let track = track(&samples);
         assert!(track.list.len() <= MOST);
         assert_speed(&track, samples[samples.len() - 1].0, 2000.0);
+        // Pairs that belong together, with more time between them.
+        let far = f64::from(MOST as u32 / 2 - 1) * (STEP + 0.1);
+        assert!(far >= SPAN, "{far}");
     }
 
     #[test]

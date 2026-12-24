@@ -288,8 +288,8 @@ impl Scene {
         let mut old = self.input.focus.chain.iter();
         let mut same = true;
         for at in self.chain(ix) {
-            same &= old.next() == Some(&self.nodes.id(at))
-                && self.nodes[at].is(Interaction::Focused);
+            same &=
+                old.next() == Some(&self.nodes.id(at)) && self.nodes[at].is(Interaction::Focused);
         }
         if !same || old.next().is_some() {
             // It was moved to another place.

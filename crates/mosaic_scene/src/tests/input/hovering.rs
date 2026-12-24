@@ -18,11 +18,17 @@ fn in_and_out() {
     let inner = hears_hover(block(20.0, 20.0, RED));
     let mut stage = Stage::new(hears_hover(row()).with([card(Some(inner)), card(None)]));
     stage.moved(10.0, 10.0);
-    assert_eq!(stage.log(), ["a hover true", "b hover true", "c hover true"]);
+    assert_eq!(
+        stage.log(),
+        ["a hover true", "b hover true", "c hover true"]
+    );
     stage.moved(11.0, 10.0);
     assert!(stage.log().is_empty());
     stage.moved(60.0, 10.0);
-    assert_eq!(stage.log(), ["c hover false", "b hover false", "d hover true"]);
+    assert_eq!(
+        stage.log(),
+        ["c hover false", "b hover false", "d hover true"]
+    );
     assert_eq!(stage.those(Interaction::Hovered), "ad");
     stage.mouse(PointerAction::Leave, 60.0, 10.0);
     assert_eq!(stage.log(), ["d hover false", "a hover false"]);
@@ -182,7 +188,9 @@ fn hint() -> Spec {
 fn is_shown(stage: &Stage, name: &str) -> bool {
     let node = stage.node(name);
     let ix = stage.scene.nodes.find(node).expect("there");
-    stage.scene.nodes[ix].layer().is_some_and(|layer| layer.open)
+    stage.scene.nodes[ix]
+        .layer()
+        .is_some_and(|layer| layer.open)
 }
 
 #[test]
@@ -230,11 +238,7 @@ fn hints_wait() {
 
 #[test]
 fn hints_of_what_has_the_focus() {
-    let button = || {
-        block(50.0, 50.0, RED)
-            .on(EventId::Click)
-            .with([hint()])
-    };
+    let button = || block(50.0, 50.0, RED).on(EventId::Click).with([hint()]);
     let mut stage = Stage::new(row().with([button(), button()]));
     stage.key(NamedKey::Tab);
     stage.check();
@@ -267,17 +271,19 @@ fn hints_in_hints() {
 #[test]
 fn how_the_pointer_looks() {
     let cursor = |cursor: Cursor| Value::Enum(cursor as u8);
-    let mut stage = Stage::new(row().with([
-        block(20.0, 20.0, RED),
-        block(20.0, 20.0, RED).on(EventId::Click),
-        view(NodeKind::TextInput).size(20.0, 20.0),
-        block(20.0, 20.0, RED)
-            .p(PropId::Cursor, cursor(Cursor::Grab))
-            .with([block(10.0, 10.0, RED).on(EventId::Click)]),
-        block(20.0, 20.0, RED)
-            .on(EventId::Click)
-            .slot(PropId::Disabled, 0),
-    ]));
+    let mut stage = Stage::new(
+        row().with([
+            block(20.0, 20.0, RED),
+            block(20.0, 20.0, RED).on(EventId::Click),
+            view(NodeKind::TextInput).size(20.0, 20.0),
+            block(20.0, 20.0, RED)
+                .p(PropId::Cursor, cursor(Cursor::Grab))
+                .with([block(10.0, 10.0, RED).on(EventId::Click)]),
+            block(20.0, 20.0, RED)
+                .on(EventId::Click)
+                .slot(PropId::Disabled, 0),
+        ]),
+    );
     stage.asks();
     let button = stage.node("g");
     for (x, expected) in [

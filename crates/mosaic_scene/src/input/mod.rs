@@ -211,8 +211,7 @@ impl Scene {
 
     /// Whether a view, or one around it, is on its way out. Only the outermost has the flag.
     fn is_leaving(&self, ix: u32) -> bool {
-        self.around(ix)
-            .any(|at| self.nodes[at].has(Flags::LEAVING))
+        self.around(ix).any(|at| self.nodes[at].has(Flags::LEAVING))
     }
 
     /// The chain of a view: itself and those around it, up to the root of the window or its layer.
@@ -293,11 +292,7 @@ impl Scene {
 /// Without infinities and what isn't a number, which the arithmetic here isn't made for.
 fn finite(p: Point) -> Point {
     let side = |v: f32| {
-        if v.is_nan() {
-            0.0
-        } else {
-            v.clamp(-1e7, 1e7)
-        }
+        if v.is_nan() { 0.0 } else { v.clamp(-1e7, 1e7) }
     };
     Point::new(side(p.x), side(p.y))
 }
@@ -363,7 +358,11 @@ pub(crate) fn held_children(
     container: u32,
 ) -> impl Iterator<Item = (u32, bool)> + '_ {
     let focused = scene.input.focus.first().map(|id| (id, false));
-    let pressed = scene.input.presses.iter().filter(|press| press.needs_view());
+    let pressed = scene
+        .input
+        .presses
+        .iter()
+        .filter(|press| press.needs_view());
     let pressed = pressed.filter_map(|press| Some((press.hit()?, true)));
     pressed
         .chain(focused)

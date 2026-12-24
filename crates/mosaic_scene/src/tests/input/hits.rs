@@ -37,13 +37,17 @@ fn boxes_that_meet_are_never_both_hit() {
 #[test]
 fn corners_clips_and_what_sticks_out() {
     let inner = || block(40.0, 40.0, RED).f(PropId::OffsetX, 30.0);
-    let mut stage = Stage::new(column().with([
-        block(40.0, 40.0, RED).radius(20.0),
-        block(40.0, 40.0, RED).with([inner()]),
-        block(40.0, 40.0, RED).p(PropId::Clip, yes()).with([inner()]),
-        block(40.0, 0.0, RED),
-        block(40.0, 40.0, RED).f(PropId::Opacity, 0.0),
-    ]));
+    let mut stage = Stage::new(
+        column().with([
+            block(40.0, 40.0, RED).radius(20.0),
+            block(40.0, 40.0, RED).with([inner()]),
+            block(40.0, 40.0, RED)
+                .p(PropId::Clip, yes())
+                .with([inner()]),
+            block(40.0, 0.0, RED),
+            block(40.0, 40.0, RED).f(PropId::Opacity, 0.0),
+        ]),
+    );
     assert_eq!(hovered(&mut stage, 2.0, 2.0), "a");
     assert_eq!(hovered(&mut stage, 20.0, 20.0), "ab");
     assert_eq!(hovered(&mut stage, 60.0, 60.0), "acd", "sticks out");
@@ -108,7 +112,11 @@ fn links_in_a_text() {
         span("the terms").on(EventId::Click),
         span(" first"),
     ]);
-    let mut stage = Stage::new(column().p(PropId::Width, super::super::px(400.0)).with([words]));
+    let mut stage = Stage::new(
+        column()
+            .p(PropId::Width, super::super::px(400.0))
+            .with([words]),
+    );
     let [_, top, _, height] = stage.at(stage.node("b"));
     let middle = top + height / 2.0;
     let widths: Vec<String> = (0..300)
@@ -119,7 +127,10 @@ fn links_in_a_text() {
     assert!(first > 20 && second > first && third > 20, "{widths:?}");
     assert_eq!(widths[299], "ab", "beside the letters");
     // From the start to the end of its letters.
-    let link = widths.iter().position(|names| names == "abd").expect("a link") as f32;
+    let link = widths
+        .iter()
+        .position(|names| names == "abd")
+        .expect("a link") as f32;
     for (x, clicked) in [
         (link - 2.0, false),
         (link + 2.0, true),

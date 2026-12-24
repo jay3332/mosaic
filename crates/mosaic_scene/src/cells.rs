@@ -69,6 +69,8 @@ pub struct CellsBox {
     pub blurs: bool,
     /// Nothing is inside, so it can be shown with parts of cells: a bar of a chart, say.
     pub leaf: bool,
+    /// Its border, if that can be seen. [`CellPainter::border`] gets it next.
+    pub lines: Option<CellsLines>,
     /// The cells that can be painted.
     pub clip: IRect,
     /// Times every color's opacity.
@@ -235,6 +237,8 @@ pub struct CellsPicture<'a> {
     pub picture: &'a Picture,
     /// How it fills its cells.
     pub fit: Fit,
+    /// How round the corners of its cells are, in px: top left, top right, bottom right, bottom left.
+    pub radii: [f32; 4],
     /// The cells it has.
     pub area: IRect,
     /// The cells that can be painted.
@@ -341,7 +345,8 @@ const MOST_STYLES: usize = 2048;
 /// Layout styles in whole cells.
 #[derive(Default)]
 pub(crate) struct CellStyles {
-    /// Rounded ones by the address of the one they are made of, with 1 added for columns: they round gaps differently.
+    /// Rounded ones by the address of the one they are made of, with 1 added for columns, which round gaps differently,
+    /// and 2 for text.
     fitted: QuickMap<usize, (Rc<LayoutStyle>, Rc<LayoutStyle>)>,
     /// Of nodes that lost something.
     meant: QuickMap<u32, Meant>,
@@ -356,12 +361,12 @@ pub(crate) fn grid(fonts: &FontDb) -> Grid {
 }
 
 /// A style in whole cells. The lines above and below a box that is only as high as they are don't leave room for anything
-/// in it, so they get none; the same for those at the sides.
+/// in it, so they get none; the same for those at the sides. Words with a border of their own are a part of a line, too.
 fn fitted(style: &LayoutStyle, kind: NodeKind, cell: Cell) -> LayoutStyle {
     let mut style = style.quantized(kind, cell);
     let full = |size: Extent, a: f32, b: f32| matches!(size, Extent::Px(v) if v <= a + b);
     let border = &mut style.border;
-    if full(style.height, border.top, border.bottom) {
+    if kind == NodeKind::Text || full(style.height, border.top, border.bottom) {
         (border.top, border.bottom) = (0.0, 0.0);
     }
     if full(style.width, border.start, border.end) {
@@ -426,7 +431,11 @@ impl Scene {
         }
         let down = kind == NodeKind::Column
             || kind == NodeKind::Scroll && style.axis != Axis::Horizontal;
-        let key = Rc::as_ptr(&style) as usize + usize::from(down);
+        let key = match kind {
+            NodeKind::Text => 2,
+            _ => usize::from(down),
+        };
+        let key = Rc::as_ptr(&style) as usize + key;
         let known = &mut self.cells.fitted;
         if let Some((_, fitted)) = known.get(&key) {
             return fitted.clone();
@@ -603,6 +612,7 @@ impl<'a> CellWalk<'a> {
             radii: [0.0; 4],
             blurs: false,
             leaf: false,
+            lines: None,
             clip: self.cells(self.clip),
             opacity: self.opacity,
         }
@@ -619,17 +629,18 @@ impl<'a> CellWalk<'a> {
     fn paint(&mut self, area: &CellsBox, paint: &Paint) {
         match paint {
             Paint::Layers(all) => all.iter().rev().for_each(|p| self.paint(area, p)),
-            Paint::Picture(image) => self.picture(*image, Fit::Cover, area.edges),
+            Paint::Picture(image) => self.picture(*image, Fit::Cover, area.radii, area.edges),
             paint => self.out.fill(area, paint),
         }
     }
 
-    fn picture(&mut self, image: ImageRef, fit: Fit, area: IRect) {
+    fn picture(&mut self, image: ImageRef, fit: Fit, radii: [f32; 4], area: IRect) {
         if let Some(picture) = self.scene.pictures.get(image) {
             self.out.picture(&CellsPicture {
                 image,
                 picture,
                 fit,
+                radii,
                 area,
                 clip: self.cells(self.clip),
                 opacity: self.opacity,
@@ -690,12 +701,11 @@ impl<'a> CellWalk<'a> {
                 radii: self.corners(look),
                 blurs: look.backdrop_blur > 0.0,
                 leaf: node.kind == NodeKind::Box && node.children.as_slice().is_empty(),
+                lines: lines.filter(|lines| lines.color & 0xff != 0),
                 ..self.plain(edges)
             };
             self.fill(&area, &look.background);
-            if let Some(lines) = &lines
-                && lines.color & 0xff != 0
-            {
+            if let Some(lines) = &area.lines {
                 self.out.border(&area, lines);
             }
             if has_ring {
@@ -746,7 +756,7 @@ impl<'a> CellWalk<'a> {
             Content::Input(input) => edit::paint_cells(self, node, input, place, edges),
             Content::Image(image) => {
                 let (_, area) = self.content_box(node, place);
-                self.picture(image.source, image.fit, self.cells(area));
+                self.picture(image.source, image.fit, self.corners(&node.look), self.cells(area));
             }
             Content::Icon(icon) => {
                 let (_, area) = self.content_box(node, place);

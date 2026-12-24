@@ -525,9 +525,7 @@ impl Scene {
     fn unfold_heights(&mut self, ix: u32, before: Range<u32>, after: &Range<u32>) {
         let folded: Vec<(u32, f32)> = before
             .zip(self.item_nodes(ix))
-            .filter(|(item, child)| {
-                !after.contains(item) && self.nodes[*child].room() != 1.0
-            })
+            .filter(|(item, child)| !after.contains(item) && self.nodes[*child].room() != 1.0)
             .map(|(item, child)| (item, self.nodes[child].cache.full_size().height))
             .collect();
         if folded.is_empty() {

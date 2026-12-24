@@ -16,7 +16,9 @@ fn layer(anchor: Anchor) -> Spec {
 }
 
 fn dialog() -> Spec {
-    layer(Anchor::Window).p(PropId::Modal, yes()).on(EventId::Dismiss)
+    layer(Anchor::Window)
+        .p(PropId::Modal, yes())
+        .on(EventId::Dismiss)
 }
 
 fn stop() -> Spec {
@@ -45,7 +47,10 @@ fn closes(stage: &mut Stage) {
 fn a_dialog_has_the_focus_while_it_is_there() {
     let mut stage = stage();
     // In what has the focus, as components do.
-    stage.put_in("b", dialog().with([block(100.0, 100.0, RED), stop(), stop()]));
+    stage.put_in(
+        "b",
+        dialog().with([block(100.0, 100.0, RED), stop(), stop()]),
+    );
     stage.check();
     assert_eq!(stage.focused(), "f");
     for to in ["g", "f", "g"] {
@@ -193,11 +198,18 @@ fn a_press_beside_a_menu_closes_it_and_does_what_it_does() {
     stage.put_in("b", menu);
     stage.check();
     assert_eq!(press(&mut stage, 10.0, 50.0), NOTHING, "in the menu");
-    assert_eq!(press(&mut stage, 10.0, 10.0), ["b click"], "on what it is attached to");
+    assert_eq!(
+        press(&mut stage, 10.0, 10.0),
+        ["b click"],
+        "on what it is attached to"
+    );
     assert_eq!(press(&mut stage, 50.0, 10.0), ["d dismiss", "c click"]);
     // From inside to outside, and the other way round.
     stage.log();
-    for (from, to) in [((10.0, 50.0), (300.0, 200.0)), ((300.0, 200.0), (10.0, 50.0))] {
+    for (from, to) in [
+        ((10.0, 50.0), (300.0, 200.0)),
+        ((300.0, 200.0), (10.0, 50.0)),
+    ] {
         stage.wait(1000.0);
         stage.down(from.0, from.1);
         stage.up(to.0, to.1);
@@ -227,8 +239,16 @@ fn which_layers_a_press_closes() {
     let [d, f, g, h, i] = ["d", "f", "g", "h", "i"].map(|name| stage.at(stage.node(name)));
     assert_eq!(d, [150.0, 100.0, 100.0, 100.0]);
     assert_eq!((f[1], g[1], h[1], i[1]), (100.0, 120.0, 120.0, 150.0));
-    assert_eq!(press(&mut stage, 152.0, 152.0), NOTHING, "the menu in front");
-    assert_eq!(press(&mut stage, 175.0, 125.0), NOTHING, "what it is attached to");
+    assert_eq!(
+        press(&mut stage, 152.0, 152.0),
+        NOTHING,
+        "the menu in front"
+    );
+    assert_eq!(
+        press(&mut stage, 175.0, 125.0),
+        NOTHING,
+        "what it is attached to"
+    );
     assert_eq!(press(&mut stage, 240.0, 190.0), ["i dismiss", "g dismiss"]);
     // The dialog stays as long as there is something in front of it to close.
     assert_eq!(press(&mut stage, 10.0, 10.0), ["i dismiss", "g dismiss"]);
@@ -282,12 +302,18 @@ fn layers_that_open_during_a_press() {
 fn a_claimed_press_closes_nothing() {
     let card = block(100.0, 100.0, RED).on(EventId::Drag);
     let mut stage = Stage::new(row().with([card, block(1.0, 1.0, RED)]));
-    stage.put_in("c", layer(Anchor::Window).on(EventId::Dismiss).with([stop()]));
+    stage.put_in(
+        "c",
+        layer(Anchor::Window).on(EventId::Dismiss).with([stop()]),
+    );
     stage.check();
     stage.down(10.0, 10.0);
     stage.moved(50.0, 10.0);
     stage.up(50.0, 10.0);
-    assert_eq!(stage.log(), ["b drag Started", "b drag Moved", "b drag Ended"]);
+    assert_eq!(
+        stage.log(),
+        ["b drag Started", "b drag Moved", "b drag Ended"]
+    );
     stage.click(200.0, 290.0);
     assert_eq!(stage.log(), ["d dismiss"]);
 }
@@ -299,7 +325,11 @@ fn keys_without_a_focus() {
     let mut stage = Stage::new(column().with([root]));
     stage.key(NamedKey::F1);
     assert_eq!(stage.log(), NOTHING, "it isn't the outermost view");
-    let menu = stage.put(layer(Anchor::Below).on(EventId::Key).with([stop().on(EventId::Key)]));
+    let menu = stage.put(
+        layer(Anchor::Below)
+            .on(EventId::Key)
+            .with([stop().on(EventId::Key)]),
+    );
     stage.check();
     stage.key(NamedKey::F1);
     assert_eq!(stage.log(), ["d key"]);

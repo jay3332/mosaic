@@ -5,17 +5,17 @@ use mosaic_abi::{Cursor, EventId, Interaction, NodeKind, PropId};
 use super::super::{Call, block, column, row, string, view};
 use super::{POINTER, Stage, hears, yes};
 use crate::{
-    Ask, Button, EventData, Point, PointerAction, PointerKind, Value, Input, NamedKey, AssistAction,
+    Ask, AssistAction, Button, EventData, Input, NamedKey, Point, PointerAction, PointerKind, Value,
 };
 
 const RED: u32 = 0xff00_00ff;
 
 /// A row that can be clicked with a button in it: `a`, `b`, and beside the button `c`.
 fn mail() -> Stage {
-    let row = row()
-        .size(200.0, 40.0)
-        .on(EventId::Click)
-        .with([block(40.0, 40.0, RED).on(EventId::Click), block(40.0, 40.0, RED)]);
+    let row = row().size(200.0, 40.0).on(EventId::Click).with([
+        block(40.0, 40.0, RED).on(EventId::Click),
+        block(40.0, 40.0, RED),
+    ]);
     Stage::new(row)
 }
 
@@ -44,7 +44,12 @@ fn everything_goes_to_what_was_pressed() {
     // It has moved before it was lifted there.
     assert_eq!(
         stage.log(),
-        ["b pointer_move", "a pointer_move", "b pointer_up", "a pointer_up"]
+        [
+            "b pointer_move",
+            "a pointer_move",
+            "b pointer_up",
+            "a pointer_up"
+        ]
     );
     stage.moved(71.0, 10.0);
     assert_eq!(stage.log(), ["c pointer_move", "a pointer_move"]);
@@ -78,7 +83,9 @@ fn only_the_innermost_control_is_clicked() {
 
 #[test]
 fn a_text_field_lets_what_is_around_it_be_clicked() {
-    let field = view(NodeKind::TextInput).size(80.0, 30.0).on(EventId::Click);
+    let field = view(NodeKind::TextInput)
+        .size(80.0, 30.0)
+        .on(EventId::Click);
     let mut stage = Stage::new(row().size(200.0, 40.0).on(EventId::Click).with([field]));
     stage.click(10.0, 10.0);
     assert_eq!(stage.log(), ["a click"]);
@@ -95,7 +102,10 @@ fn links() {
     ]));
     stage.click(10.0, 10.0);
     assert_eq!(stage.log(), ["b click"]);
-    assert_eq!(stage.asks(), [Ask::Cursor(Cursor::Pointer), Ask::Open("/settings".into())]);
+    assert_eq!(
+        stage.asks(),
+        [Ask::Cursor(Cursor::Pointer), Ask::Open("/settings".into())]
+    );
     // The button in the link is clicked alone.
     stage.click(50.0, 10.0);
     assert_eq!(stage.log(), ["d click"]);
@@ -339,10 +349,7 @@ fn removing_what_is_pressed() {
     stage.moved(12.0, 10.0);
     stage.up(12.0, 10.0);
     // The view around it is in both chains, so it is clicked.
-    assert_eq!(
-        stage.log(),
-        ["a pointer_move", "a pointer_up", "a click"]
-    );
+    assert_eq!(stage.log(), ["a pointer_move", "a pointer_up", "a click"]);
     assert_eq!(stage.those(Interaction::Pressed), "");
     assert_eq!(stage.those(Interaction::Hovered), "a");
 }
@@ -389,7 +396,9 @@ fn what_is_new_isn_t_clicked() {
     let new = made.get().expect("made");
     assert!(stage.scene.is(new, Interaction::Hovered));
     stage.click(10.0, 10.0);
-    assert!(matches!(stage.host.take()[..], [.., Call::Event(node, EventId::Click, _)] if node == new));
+    assert!(
+        matches!(stage.host.take()[..], [.., Call::Event(node, EventId::Click, _)] if node == new)
+    );
 }
 
 #[test]
@@ -409,7 +418,10 @@ fn clicks_without_a_pointer() {
         };
         assert_eq!(p.position, Point::new(25.0, 15.0));
         assert_eq!(p.window_position, Point::new(45.0, 35.0));
-        assert_eq!((p.kind, p.button, p.clicks), (PointerKind::Mouse, Button::Primary, 1));
+        assert_eq!(
+            (p.kind, p.button, p.clicks),
+            (PointerKind::Mouse, Button::Primary, 1)
+        );
         assert_eq!(stage.those(Interaction::Pressed), "");
     };
     assert!(stage.key(NamedKey::Enter));

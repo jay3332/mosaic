@@ -469,7 +469,10 @@ impl Model {
         world.now += 400.0;
         // New modal layers have taken the focus.
         let focused = from.focused();
-        let at = focused.and_then(|node| { let mut alive = self.alive().into_iter(); alive.find(|&at| self.view(at).node == node) });
+        let at = focused.and_then(|node| {
+            let mut alive = self.alive().into_iter();
+            alive.find(|&at| self.view(at).node == node)
+        });
         let visible = focused.is_some_and(|node| from.is(node, Interaction::FocusVisible));
         world.scene.focus(at.map(id), visible);
         for _ in 0..3 {
@@ -767,7 +770,10 @@ fn run(seed: u64, edits: usize, gentle: bool) {
         }
         // Scroll bars go away a while after something moved, and hints come.
         let mut frame = world.frame();
-        let focused = world.scene.focused().and_then(|node| world.scene.kind(node));
+        let focused = world
+            .scene
+            .focused()
+            .and_then(|node| world.scene.kind(node));
         if focused == Some(NodeKind::TextInput) {
             // Its caret blinks.
             world.scene.focus(None, false);

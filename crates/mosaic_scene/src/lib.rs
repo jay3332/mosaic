@@ -88,11 +88,11 @@ pub use access::{
     AccessUpdate,
 };
 pub use canvas::{Canvas, Rect, Stroke};
-pub use dump::{Called, Checks, Problem, ProblemKind};
 pub use cells::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLetter, CellsLines, CellsPicture,
     CellsText, CellsTint, Underline,
 };
+pub use dump::{Called, Checks, Problem, ProblemKind};
 pub use event::*;
 pub use host::{ArrangeCx, Frame, Host, Move};
 pub use mosaic_layout::UNLIMITED;

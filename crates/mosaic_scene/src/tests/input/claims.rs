@@ -96,14 +96,22 @@ fn what_a_drag_says() {
             size: Size::new(100.0, 60.0),
         }
     );
-    let sum = all.iter().fold((0.0, 0.0), |sum, d| (sum.0 + d.delta.x, sum.1 + d.delta.y));
+    let sum = all
+        .iter()
+        .fold((0.0, 0.0), |sum, d| (sum.0 + d.delta.x, sum.1 + d.delta.y));
     assert_eq!(sum, (100.0, 20.0));
     let last = all[21];
     assert_eq!(last.phase, DragPhase::Ended);
-    assert_eq!((last.offset, last.delta), (Point::new(100.0, 20.0), Point::default()));
+    assert_eq!(
+        (last.offset, last.delta),
+        (Point::new(100.0, 20.0), Point::default())
+    );
     assert_eq!(last.position, Point::new(110.0, 25.0));
     let v = last.velocity;
-    assert!((v.x - 500.0).abs() < 1.0 && (v.y - 100.0).abs() < 1.0, "{v:?}");
+    assert!(
+        (v.x - 500.0).abs() < 1.0 && (v.y - 100.0).abs() < 1.0,
+        "{v:?}"
+    );
 }
 
 /// In a window from right to left, `x` goes to the left.
@@ -135,7 +143,10 @@ fn a_view_is_dragged_by_one_finger_at_a_time() {
     stage.finger(1, PointerAction::Move, 10.0, 50.0);
     stage.finger(1, PointerAction::Up, 10.0, 50.0);
     stage.finger(3, PointerAction::Up, 110.0, 10.0);
-    assert_eq!(stage.log(), ["b drag Moved", "b drag Ended", "c drag Ended"]);
+    assert_eq!(
+        stage.log(),
+        ["b drag Moved", "b drag Ended", "c drag Ended"]
+    );
     stage.finger(4, PointerAction::Down, 10.0, 10.0);
     assert_eq!(stage.log(), ["b drag Started"]);
 }
@@ -164,7 +175,12 @@ fn claiming_when_it_begins_hides_the_press() {
     // `b` hears of the cancellation for its other handlers. `a` never hears of anything.
     assert_eq!(
         stage.log(),
-        ["c pointer_down", "b pointer_down", "c pointer_cancel", "b pointer_cancel"]
+        [
+            "c pointer_down",
+            "b pointer_down",
+            "c pointer_cancel",
+            "b pointer_cancel"
+        ]
     );
     assert_eq!(*claimed.borrow(), [(PointerKind::Mouse, 0)]);
     assert_eq!(stage.those(Interaction::Pressed), "b");
@@ -237,13 +253,13 @@ fn claiming_several_fingers() {
     assert_eq!(claimed, [(PointerKind::Touch, 1), (PointerKind::Touch, 2)]);
     assert!(stage.scene.claim(view).is_empty());
     stage.check();
-    assert_eq!(
-        stage.log(),
-        ["b pointer_cancel #1", "b pointer_cancel #2"]
-    );
+    assert_eq!(stage.log(), ["b pointer_cancel #1", "b pointer_cancel #2"]);
     stage.finger(2, PointerAction::Up, 300.0, 200.0);
     stage.finger(3, PointerAction::Up, 110.0, 10.0);
-    assert_eq!(stage.log(), ["b pointer_move #2", "b pointer_up #2", "c pointer_up #3"]);
+    assert_eq!(
+        stage.log(),
+        ["b pointer_move #2", "b pointer_up #2", "c pointer_up #3"]
+    );
 }
 
 #[test]
@@ -334,7 +350,10 @@ fn the_system_takes_a_press() {
     assert_eq!(stage.log(), ["b pointer_cancel", "b drag Cancelled"]);
     // It can be dragged again.
     stage.down(10.0, 10.0);
-    assert_eq!(stage.log().last().map(String::as_str), Some("b drag Started"));
+    assert_eq!(
+        stage.log().last().map(String::as_str),
+        Some("b drag Started")
+    );
 }
 
 /// The view that has the pointer is removed, by its own handler and by something else.

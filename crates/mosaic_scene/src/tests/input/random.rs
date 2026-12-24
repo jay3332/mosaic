@@ -44,7 +44,11 @@ fn colored(r: &mut Random, depth: u32, set: u32, next: &mut u32) -> Spec {
         NodeKind::Scroll,
         NodeKind::Layer,
     ];
-    let kind = if depth == 0 { NodeKind::Column } else { pick(r, &kinds) };
+    let kind = if depth == 0 {
+        NodeKind::Column
+    } else {
+        pick(r, &kinds)
+    };
     *next += 1;
     let mut spec = view(kind).fill(color(*next, set));
     if r.below(3) > 0 || kind == NodeKind::Scroll {
@@ -52,24 +56,43 @@ fn colored(r: &mut Random, depth: u32, set: u32, next: &mut u32) -> Spec {
         spec = spec.size(side(r), side(r));
     }
     let mut maybe = |spec: Spec, chance: u32, f: &mut dyn FnMut(Spec, &mut Random) -> Spec| {
-        if r.below(chance) == 0 { f(spec, r) } else { spec }
+        if r.below(chance) == 0 {
+            f(spec, r)
+        } else {
+            spec
+        }
     };
     let around = |r: &mut Random, by: u32| r.below(2 * by) as f32 / 2.0 - by as f32 / 2.0;
     spec = maybe(spec, 3, &mut |spec, r| spec.pad(r.below(20) as f32 / 2.0));
     spec = maybe(spec, 4, &mut |spec, r| spec.radius(r.below(40) as f32));
-    spec = maybe(spec, 4, &mut |spec, r| spec.f(PropId::OffsetX, around(r, 60)));
-    spec = maybe(spec, 4, &mut |spec, r| spec.f(PropId::OffsetY, around(r, 60)));
+    spec = maybe(spec, 4, &mut |spec, r| {
+        spec.f(PropId::OffsetX, around(r, 60))
+    });
+    spec = maybe(spec, 4, &mut |spec, r| {
+        spec.f(PropId::OffsetY, around(r, 60))
+    });
     spec = maybe(spec, 4, &mut |spec, r| {
         spec.p(PropId::Z, Value::I32(r.below(5) as i32 - 2))
     });
-    spec = maybe(spec, 4, &mut |spec, _| spec.p(PropId::Clip, Value::Bool(true)));
-    spec = maybe(spec, 8, &mut |spec, r| spec.f(PropId::Rotate, around(r, 180)));
+    spec = maybe(spec, 4, &mut |spec, _| {
+        spec.p(PropId::Clip, Value::Bool(true))
+    });
+    spec = maybe(spec, 8, &mut |spec, r| {
+        spec.f(PropId::Rotate, around(r, 180))
+    });
     spec = maybe(spec, 8, &mut |spec, r| {
         spec.f(PropId::Scale, 0.5 + r.below(4) as f32 / 4.0)
     });
-    spec = maybe(spec, 8, &mut |spec, r| spec.f(PropId::Gap, r.below(8) as f32));
+    spec = maybe(spec, 8, &mut |spec, r| {
+        spec.f(PropId::Gap, r.below(8) as f32)
+    });
     if kind == NodeKind::Layer {
-        let anchors = [Anchor::Below, Anchor::After, Anchor::Window, Anchor::WindowEnd];
+        let anchors = [
+            Anchor::Below,
+            Anchor::After,
+            Anchor::Window,
+            Anchor::WindowEnd,
+        ];
         spec = spec.p(PropId::Anchor, Value::Enum(pick(r, &anchors) as u8));
         if r.below(3) == 0 {
             // What is behind has other colors.
@@ -261,12 +284,7 @@ fn make(scene: &mut Scene, r: &mut Random, depth: u32, disabling: bool) -> NodeI
 }
 
 /// What a program does to its views.
-fn change(
-    scene: &mut Scene,
-    r: &mut Random,
-    disabling: bool,
-    claims: &mut Vec<Claimed>,
-) -> String {
+fn change(scene: &mut Scene, r: &mut Random, disabling: bool, claims: &mut Vec<Claimed>) -> String {
     let root = scene.root();
     let all = all_in(scene, root);
     let node = pick(r, &all);
@@ -426,7 +444,10 @@ const KEYS: [NamedKey; 12] = [
 fn input(r: &mut Random, now: f64, down: &mut Vec<(PointerKind, i32)>, last: &mut Point) -> Input {
     let position = match r.below(4) {
         0 => Point::new(r.below(400) as f32, r.below(300) as f32),
-        1 => Point::new(last.x + r.below(40) as f32 - 20.0, last.y + r.below(40) as f32 - 20.0),
+        1 => Point::new(
+            last.x + r.below(40) as f32 - 20.0,
+            last.y + r.below(40) as f32 - 20.0,
+        ),
         _ => *last,
     };
     *last = position;
@@ -540,7 +561,11 @@ fn run(seed: u64, disabling: bool) {
             1..=2 => {
                 world.now += r.below(500) as f64;
                 if std::env::var_os("MOSAIC_LOG").is_some() {
-                    eprintln!("{}\n{}", log.join("\n"), world.scene.dump(world.scene.root()));
+                    eprintln!(
+                        "{}\n{}",
+                        log.join("\n"),
+                        world.scene.dump(world.scene.root())
+                    );
                 }
                 world.check();
                 log.push(format!("{step}: a frame at {}", world.now));
@@ -765,11 +790,19 @@ fn tab_goes_where_a_simple_model_says() {
         let count = order.len();
         for n in 0..=count {
             let to = press(&mut world, NamedKey::Tab, false);
-            assert_eq!(to, Some(order[n % count]), "step {n}, seed {seed}\n{plan:#?}");
+            assert_eq!(
+                to,
+                Some(order[n % count]),
+                "step {n}, seed {seed}\n{plan:#?}"
+            );
         }
         for n in (0..2 * count).rev() {
             let to = press(&mut world, NamedKey::Tab, true);
-            assert_eq!(to, Some(order[n % count]), "back {n}, seed {seed}\n{plan:#?}");
+            assert_eq!(
+                to,
+                Some(order[n % count]),
+                "back {n}, seed {seed}\n{plan:#?}"
+            );
         }
         // Inside of a group, arrow keys go to each.
         let mut all = Vec::new();
@@ -807,7 +840,9 @@ fn tab_goes_where_a_simple_model_says() {
         collect(&plan, None, &mut all);
         let is_plain = |node: &NodeId| all.iter().any(|(index, n, _)| n == node && *index == 0);
         let mut later = left.iter().filter(|node| is_plain(node));
-        let next = later.find(|&&node| rank(node) > rank(gone)).or(left.first());
+        let next = later
+            .find(|&&node| rank(node) > rank(gone))
+            .or(left.first());
         let to = press(&mut world, NamedKey::Tab, false);
         // The last item that had the focus in a group is remembered, which the model doesn't do.
         if all.iter().all(|(_, _, group)| group.is_none()) {

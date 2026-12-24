@@ -164,7 +164,7 @@ What assistive technology sees: chapter 19 of the specification.
 | `text.rs` | Letters, words, caret and selection of fields |
 | `kit.rs` | Updates for AccessKit, and what it asks for as `Input`. Only with the feature `accesskit` |
 
-`access_tree` makes the tree from scratch. `access_update` gives what is different since the last call, for hosts that speak to a system. The first call starts to note changes, which costs nothing before. `changed(ix)` is called when the meaning, the text, the state, the box or the children of a node changed, `moved()` when only places, the focus or the window did. An update goes through all shown views, but looks closer only at those with changes: about 2 ms for a window with 10,000 nodes. A new property that matters here has to be in `Group::Meaning`, or needs a call of `changed` where it is computed. `tests/access.rs` finds what was forgotten.
+`access_tree` makes the tree from scratch. `access_update` gives what is different since the last call, for hosts that speak to a system. The first call starts to note changes, which costs nothing before. `changed(ix)` is called when the meaning, the text, the state, the box or the children of a node changed, `moved()` when only places, the focus or the window did. An update goes through all shown views, but looks closer only at those with changes: about 2 ms for a window with 10,000 nodes. A new property that matters here has to be in `Group::Meaning`, or needs a call of `changed` where it is computed. `tests/access/random.rs` finds what was forgotten.
 
 A program that uses AccessKit calls `accesskit_tree` when its adapter asks for the whole tree, `accesskit_update` after each frame, and gives `scene.input` what `accesskit_input` makes of a request.
 

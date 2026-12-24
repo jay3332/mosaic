@@ -50,7 +50,7 @@ fn tab_goes_through_the_tree() {
         index(7),
         index(3).with([index(3)]),
     ]));
-    assert_eq!(tabs(&mut stage, 8, false), "klj" .to_owned() + "bcfhk");
+    assert_eq!(tabs(&mut stage, 8, false), "klj".to_owned() + "bcfhk");
     assert_eq!(tabs(&mut stage, 8, true), "hfcbjlkh");
     assert_eq!(stage.those(Interaction::FocusVisible), "h");
     // -1 can be reached in other ways.
@@ -143,11 +143,8 @@ fn focus_from_code() {
 
 #[test]
 fn focus_groups_are_one_stop() {
-    let mut stage = Stage::new(column().with([
-        stop(),
-        group(0).with([stop(), stop(), stop()]),
-        stop(),
-    ]));
+    let mut stage =
+        Stage::new(column().with([stop(), group(0).with([stop(), stop(), stop()]), stop()]));
     assert_eq!(tabs(&mut stage, 4, false), "bdgb");
     assert_eq!(tabs(&mut stage, 2, false), "dg");
     assert_eq!(tabs(&mut stage, 1, true), "d");
@@ -224,14 +221,16 @@ fn groups_in_groups() {
 #[test]
 fn a_text_field_in_a_group_keeps_its_own_keys() {
     let field = || view(NodeKind::TextInput).size(80.0, 30.0);
-    let mut stage = Stage::new(group(2).with([
-        field(),
-        field().p(PropId::Multiline, yes()),
-        stop(),
-    ]));
+    let mut stage =
+        Stage::new(group(2).with([field(), field().p(PropId::Multiline, yes()), stop()]));
     stage.click(5.0, 5.0);
     assert_eq!(stage.focused(), "b");
-    for key in [NamedKey::Right, NamedKey::Left, NamedKey::Home, NamedKey::End] {
+    for key in [
+        NamedKey::Right,
+        NamedKey::Left,
+        NamedKey::Home,
+        NamedKey::End,
+    ] {
         stage.key(key);
         assert_eq!(stage.focused(), "b", "{key:?}");
     }
@@ -300,7 +299,11 @@ fn moving_what_has_the_focus() {
 
 #[test]
 fn autofocus() {
-    let wants = || stop().slot(PropId::Autofocus, 0).p(PropId::Autofocus, yes());
+    let wants = || {
+        stop()
+            .slot(PropId::Autofocus, 0)
+            .p(PropId::Autofocus, yes())
+    };
     let mut stage = Stage::new(column().with([stop(), wants(), wants()]));
     assert_eq!(stage.focused(), "c", "the first of two");
     // It counts only when a view is made.

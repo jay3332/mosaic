@@ -5,7 +5,7 @@ use mosaic_paint::{IRect, Point as PxPoint, RRect};
 
 use super::press::{Claim, Press};
 use crate::cells::{CellWalk, CellsBar};
-use crate::geometry::{Geometry, When};
+use crate::geometry::{Geometry, When, blur_reach};
 use crate::node::{Flags, Node};
 use crate::paint::Walk;
 use crate::place::{round, to_px};
@@ -228,9 +228,18 @@ impl Scene {
             let rail = rail(&geometry, node, edges, sideways)?;
             let bar = to_px(rail.bar);
             let (at_edge, on_bar) = match (sideways, self.rtl) {
-                (true, _) => (p.y >= inside.bottom - reach, bar.left <= p.x && p.x < bar.right),
-                (false, false) => (p.x >= inside.right - reach, bar.top <= p.y && p.y < bar.bottom),
-                (false, true) => (p.x < inside.left + reach, bar.top <= p.y && p.y < bar.bottom),
+                (true, _) => (
+                    p.y >= inside.bottom - reach,
+                    bar.left <= p.x && p.x < bar.right,
+                ),
+                (false, false) => (
+                    p.x >= inside.right - reach,
+                    bar.top <= p.y && p.y < bar.bottom,
+                ),
+                (false, true) => (
+                    p.x < inside.left + reach,
+                    bar.top <= p.y && p.y < bar.bottom,
+                ),
             };
             let scroll = self.nodes.id(ix);
             at_edge.then_some((Which { scroll, sideways }, on_bar))
@@ -282,10 +291,9 @@ impl Scene {
         let sideways = held.bar.sideways;
         let (edges, p) = self.at_scroll(ix, press.now.position);
         let node = &self.nodes[ix];
-        let (Some(rail), Some(scroll)) = (
-            rail(&self.geometry(), node, edges, sideways),
-            node.scroll(),
-        ) else {
+        let (Some(rail), Some(scroll)) =
+            (rail(&self.geometry(), node, edges, sideways), node.scroll())
+        else {
             return true;
         };
         let start = if sideways { p.x } else { p.y } - held.at - rail.from;
@@ -314,7 +322,8 @@ impl Scene {
             .filter_map(|&ix| Some((self.nodes.id(ix), self.nodes[ix].scroll()?)))
             .flat_map(|(scroll, state)| {
                 let which = move |sideways| Which { scroll, sideways };
-                [false, true].map(|sideways| (which(sideways), state.bars.each[usize::from(sideways)]))
+                [false, true]
+                    .map(|sideways| (which(sideways), state.bars.each[usize::from(sideways)]))
             })
             .filter(|(which, bar)| bar.opacity > 0.0 && !self.input.bars.is_active(*which))
             .filter_map(|(_, bar)| Some(bar.until?.max(self.now)))
@@ -382,6 +391,8 @@ pub(crate) fn update_bars(scene: &mut Scene) {
                 Some(turn) => turn.bounds(&to_px(rail.bar)).outer().grow(1),
                 None => rail.bar,
             };
+            // The scroll may be blurred, together with its bars.
+            let area = area.grow(blur_reach(node.look.blur * scale));
             painted.push(Painted {
                 bar: Which {
                     scroll: id,

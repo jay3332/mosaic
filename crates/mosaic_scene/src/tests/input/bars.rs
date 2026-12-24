@@ -46,7 +46,10 @@ fn they_come_and_go() {
     // 96 px of the way, a quarter of it is the bar. It has moved by a tenth of what is left.
     let bar = shown(&stage).expect("a bar");
     assert_eq!((bar[0], bar[2]), (194, 198));
-    assert!((bar[1] - 9).abs() <= 1 && (bar[3] - bar[1] - 24).abs() <= 1, "{bar:?}");
+    assert!(
+        (bar[1] - 9).abs() <= 1 && (bar[3] - bar[1] - 24).abs() <= 1,
+        "{bar:?}"
+    );
     // 40 percent of the text's color.
     let color = stage.pixels.get(196, 20).to_le_bytes();
     assert_eq!(color[..3], [153, 153, 255]);

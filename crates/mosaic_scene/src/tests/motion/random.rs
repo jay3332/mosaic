@@ -323,6 +323,8 @@ fn run(seed: u64) {
             if matches!(&enter, Value::Transition(t) if t.repeats != Repeat::Once) {
                 twin.world.scene.stop_repeating(ix);
             }
+            // The end of a scroll was at other places on the way.
+            twin.world.scene.scroll_to(node, Point::default());
         }
     }
     let [moves, still] = &mut program.twins;
@@ -337,9 +339,11 @@ fn run(seed: u64) {
     assert!(moves.world.scene.is_at_rest(), "seed {seed}");
     let counts = (moves.world.scene.node_count(), still.world.scene.node_count());
     assert_eq!(counts.0, counts.1, "seed {seed}");
-    // What is under the pointer may have changed on the way.
+    // What is under the pointer may have changed on the way, and scroll bars may still be there.
     for world in [&mut moves.world, &mut still.world] {
         world.point_at(-10.0, -10.0);
+        world.frame();
+        world.now += 5000.0;
         world.frame();
     }
     let pictures = [moves.world.whole(), still.world.whole()];

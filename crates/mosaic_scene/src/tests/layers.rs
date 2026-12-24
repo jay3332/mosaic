@@ -241,9 +241,12 @@ fn hints_show_for_the_innermost_view_at_the_pointer() {
     };
     let mut world = World::new(200.0, 100.0);
     let outer = world.add(
-        column()
-            .size(100.0, 50.0)
-            .with([hint(RED), block(20.0, 20.0, 0xff).p(PropId::Focusable, Value::Bool(true)).with([hint(BLUE)])]),
+        column().size(100.0, 50.0).with([
+            hint(RED),
+            block(20.0, 20.0, 0xff)
+                .p(PropId::Focusable, Value::Bool(true))
+                .with([hint(BLUE)]),
+        ]),
     );
     // They come after a while.
     let rest = |world: &mut World| {

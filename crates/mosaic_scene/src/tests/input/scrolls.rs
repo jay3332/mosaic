@@ -124,7 +124,13 @@ fn shift_turns_a_wheel_sideways() {
                 ..Modifiers::default()
             },
         };
-        stage.pointer(Down, (crate::PointerKind::Touch, 1), crate::Button::Primary, 0.0, 290.0);
+        stage.pointer(
+            Down,
+            (crate::PointerKind::Touch, 1),
+            crate::Button::Primary,
+            0.0,
+            290.0,
+        );
         stage.input(input);
         let by = if rtl { -100.0 } else { 100.0 };
         let x = stage.offset("a").x;
@@ -141,7 +147,14 @@ fn a_wheel_handler_gets_all_of_it() {
     let calls = stage.host.take();
     assert!(matches!(
         calls[..],
-        [Call::Event(_, EventId::Wheel, EventData::Wheel { delta: Point { x: 3.0, y: 20.0 }, .. })]
+        [Call::Event(
+            _,
+            EventId::Wheel,
+            EventData::Wheel {
+                delta: Point { x: 3.0, y: 20.0 },
+                ..
+            }
+        )]
     ));
     assert_eq!(stage.offset("a").y, 0.0);
 }
@@ -511,7 +524,7 @@ fn items_stay_while_they_are_needed() {
     assert_eq!(item(&stage, 3055), next);
     // Tab goes on from there, and shows the next one.
     stage.key(NamedKey::Tab);
-    stage.check();
+    settle(&mut stage, "a");
     assert_eq!(stage.scene.focused(), Some(item(&stage, 3056)));
     let (place, _) = stage.scene.rect(item(&stage, 3056)).expect("shown");
     assert!((0.0..=180.0).contains(&place.y), "{place:?}");

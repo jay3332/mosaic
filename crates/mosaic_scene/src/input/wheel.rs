@@ -7,9 +7,7 @@ use mosaic_paint::Rect as PxRect;
 use super::hit::Path;
 use super::{minus, plus};
 use crate::geometry::When;
-use crate::{
-    EventData, Host, Key, Modifiers, NamedKey, NodeId, Point, Scene, edit, motion,
-};
+use crate::{EventData, Host, Key, Modifiers, NamedKey, NodeId, Point, Scene, edit, motion};
 
 /// How far an arrow key scrolls, in px.
 const LINE: f32 = 40.0;
@@ -124,7 +122,9 @@ impl Scene {
 
     fn glide_to(&mut self, ix: u32, to: Point) {
         let rtl = self.rtl;
-        let to = self.nodes[ix].scroll().map(|scroll| scroll.clamped(to, rtl));
+        let to = self.nodes[ix]
+            .scroll()
+            .map(|scroll| scroll.clamped(to, rtl));
         if let Some(to) = to.filter(|&to| to != motion::aim(self, ix)) {
             motion::glide(self, ix, to);
         }
@@ -236,7 +236,9 @@ impl Scene {
         let mut work: Vec<u32> = candidates
             .filter(|&ix| self.there(self.nodes.id(ix)).is_some())
             .filter(|&ix| self.layer_of(ix).unwrap_or(self.root) == from)
-            .filter(|&ix| self.geometry().is_there(ix, When::Now) && self.step_for(ix, key).is_some())
+            .filter(|&ix| {
+                self.geometry().is_there(ix, When::Now) && self.step_for(ix, key).is_some()
+            })
             .collect();
         // Mostly there is only one.
         if work.len() > 1 {
@@ -391,7 +393,10 @@ mod tests {
             let pull = pull_for(beyond, 400.0);
             assert!(pull.abs() <= beyond.abs() * GIVES + 0.001 && pull.abs() < 400.0);
             let back = beyond_for(pull, 400.0);
-            assert!((back - beyond).abs() < 0.1 + beyond.abs() * 0.001, "{beyond} {back}");
+            assert!(
+                (back - beyond).abs() < 0.1 + beyond.abs() * 0.001,
+                "{beyond} {back}"
+            );
         }
         assert_eq!(pull_for(10.0, 0.0), 0.0);
     }

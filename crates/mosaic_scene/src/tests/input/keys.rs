@@ -121,10 +121,7 @@ fn a_key_that_removes_what_has_the_focus() {
 /// A handler moves the focus and doesn't use the key: it counts for what has the focus then.
 #[test]
 fn a_key_that_moves_the_focus() {
-    let mut stage = Stage::new(row().with([
-        stop().on(EventId::Key),
-        stop().on(EventId::Click),
-    ]));
+    let mut stage = Stage::new(row().with([stop().on(EventId::Key), stop().on(EventId::Click)]));
     stage.key(NamedKey::Tab);
     let other = stage.node("c");
     stage.on_event(move |scene, _, _, _| scene.focus(Some(other), true));
@@ -196,7 +193,10 @@ fn the_menu_key() {
         assert_eq!(stage.name(node), "a");
         // In the middle of what has the focus.
         assert_eq!(p.position, Point::new(30.0, 70.0));
-        assert_eq!((p.window_position, p.button), (Point::new(30.0, 70.0), Button::Secondary));
+        assert_eq!(
+            (p.window_position, p.button),
+            (Point::new(30.0, 70.0), Button::Secondary)
+        );
     }
     // A menu at the pointer goes there as well.
     let menu = view(NodeKind::Layer)
@@ -205,7 +205,10 @@ fn the_menu_key() {
     let menu = stage.put(menu);
     stage.check();
     let [x, y, ..] = stage.at(menu);
-    assert!((30.0..40.0).contains(&x) && (70.0..80.0).contains(&y), "{x} {y}");
+    assert!(
+        (30.0..40.0).contains(&x) && (70.0..80.0).contains(&y),
+        "{x} {y}"
+    );
 }
 
 #[test]
