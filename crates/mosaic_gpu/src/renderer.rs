@@ -888,3 +888,27 @@ impl Renderer {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// If one of them doesn't work, the rest of a picture is still painted. So this says why it is wrong.
+    #[test]
+    fn all_programs_work() {
+        let gpu = match crate::Gpu::offscreen() {
+            Ok(gpu) => gpu,
+            Err(reason) => return eprintln!("skipped: {reason}"),
+        };
+        let all = [
+            Program::Over,
+            Program::Plus,
+            Program::Screen,
+            Program::Behind,
+            Program::Blur,
+        ];
+        let work = gpu.with_renderer(|r| all.map(|program| r.pipeline(program).is_some()));
+        let error = gpu.with_renderer(|r| r.error.take()).unwrap();
+        assert_eq!((work.unwrap(), error), ([true; 5], None));
+    }
+}

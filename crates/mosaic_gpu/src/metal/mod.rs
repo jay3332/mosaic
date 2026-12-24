@@ -99,6 +99,8 @@ struct Picture {
 }
 
 /// What is being written into the command buffer.
+// There is only one of it, and a box would be an allocation for each pass.
+#[allow(clippy::large_enum_variant)]
 enum Encoder {
     None,
     Copy(Object<dyn MTLBlitCommandEncoder>),
@@ -591,15 +593,15 @@ fn swap_channels(from: &[u8], to: &mut [u8]) {
     }
 }
 
-/// The bytes of a buffer from `start` on, for as long as nothing else looks at them.
+/// The bytes of a buffer from `start` on. They live as long as the buffer, and may be used while no command buffer that
+/// isn't done does so.
 ///
 /// # Safety
-/// `start + len` must not be more than its size, and no command buffer that isn't done may use these bytes.
-unsafe fn contents(buffer: &ProtocolObject<dyn MTLBuffer>, start: usize, len: usize) -> &mut [u8] {
-    // SAFETY: the memory is shared and lives as long as the buffer. The caller promises the rest.
-    unsafe {
-        std::slice::from_raw_parts_mut(buffer.contents().as_ptr().cast::<u8>().add(start), len)
-    }
+/// `start + len` must not be more than its size.
+unsafe fn contents(buffer: &ProtocolObject<dyn MTLBuffer>, start: usize, len: usize) -> *mut [u8] {
+    // SAFETY: the memory is shared, and the caller promises that this is a part of it.
+    let first = unsafe { buffer.contents().as_ptr().cast::<u8>().add(start) };
+    std::ptr::slice_from_raw_parts_mut(first, len)
 }
 
 impl Device for Metal {
@@ -647,7 +649,7 @@ impl Device for Metal {
                 && data.len() < size
             {
                 // SAFETY: both have this size. Nobody writes to the old one, and the new one isn't used yet.
-                unsafe { contents(new, 0, size).copy_from_slice(contents(old, 0, size)) };
+                unsafe { (*contents(new, 0, size)).copy_from_slice(&*contents(old, 0, size)) };
             }
             self.forget();
         }
@@ -655,7 +657,7 @@ impl Device for Metal {
             && let Some(buffer) = &memory.buffer
         {
             // SAFETY: checked above, and no command buffer uses it.
-            unsafe { contents(buffer, offset, data.len()) }.copy_from_slice(data);
+            unsafe { &mut *contents(buffer, offset, data.len()) }.copy_from_slice(data);
         }
     }
 
@@ -725,7 +727,7 @@ impl Device for Metal {
             return;
         };
         // SAFETY: `stage` found room for so many bytes that nothing uses.
-        let room = unsafe { contents(&buffer, start, bytes) };
+        let room = unsafe { &mut *contents(&buffer, start, bytes) };
         if info.format == Format::Rgba8 {
             swap_channels(&data[..bytes], room);
         } else {
@@ -844,7 +846,7 @@ impl Device for Metal {
                 return;
             };
             painting.pipeline = Some(draw.pipeline);
-            painting.encoder.setRenderPipelineState(&program.state);
+            painting.encoder.setRenderPipelineState(program.state);
             painting.encoder.setDepthStencilState(program.depth);
             painting.encoder.setCullMode(program.cull);
         }
@@ -1005,7 +1007,7 @@ impl Device for Metal {
         self.send();
         self.wait();
         // SAFETY: it has so many bytes, and everything that uses it is done.
-        let bytes = unsafe { contents(&buffer, 0, 4 * pixels) };
+        let bytes = unsafe { &*contents(&buffer, 0, 4 * pixels) };
         for (out, &[b, g, r, a]) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
             *out = u32::from_le_bytes([r, g, b, a]);
         }

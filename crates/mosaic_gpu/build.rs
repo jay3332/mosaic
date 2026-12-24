@@ -48,6 +48,7 @@ int2 textureSize(sampler2D t, int l) { return int2(t.t.get_width(l), t.t.get_hei
 float2 mod(float2 a, float2 b) { return a - b * floor(a / b); }
 float atan(float y, float x) { return atan2(y, x); }
 float3 mix(float3 a, float3 b, bool3 c) { return select(a, b, c); }
+bool2 lessThan(float2 a, float2 b) { return a < b; }
 bool3 lessThanEqual(float3 a, float3 b) { return a <= b; }
 ";
 
