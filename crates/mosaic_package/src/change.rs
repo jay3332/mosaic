@@ -85,6 +85,12 @@ impl Place {
                 let version = version.strip_prefix('v').unwrap_or(version);
                 (address, Some(version.to_owned()))
             }
+            // Other tools have `@latest` and `@^2`. In `git@a.b:c` and `https://me@a.b/c`, it stands in front of the rest.
+            Some((address, version)) if address.contains('/') && !version.contains(['/', ':']) => {
+                return Err(format!(
+                    "`@{version}` isn't a version such as `@2`, `@2.1` or `@2.1.0`. Without one, the newest is taken"
+                ));
+            }
             _ => (argument, None),
         };
         // `github.com/ana/charts`, as it stands in the address bar of some browsers.

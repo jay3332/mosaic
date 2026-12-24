@@ -147,6 +147,16 @@ fn places() {
         assert!(Place::parse(written).is_err(), "{written}");
         assert!(!is_address(written), "{written}");
     }
+    // The repository may well be there, so this isn't about its address.
+    for version in ["2.1.0-beta", "latest", "^2", "1.0.0.0", "", "main"] {
+        let expected = format!(
+            "`@{version}` isn't a version such as `@2`, `@2.1` or `@2.1.0`. Without one, the newest is taken"
+        );
+        for address in ["github.com/ana/charts", "https://a.b/c", "git@a.b:x/charts"] {
+            let written = format!("{address}@{version}");
+            assert_eq!(Place::parse(&written), Err(expected.clone()), "{written}");
+        }
+    }
     // Only names of computers are a danger, not those of folders.
     assert!(is_address("https://a.b/-c@-d"));
     // They go to `ssh`, and from there to other programs, which may ask a shell.
