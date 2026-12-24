@@ -17,10 +17,12 @@
 //! names it. If somebody has changed files, the right ones get another folder, and then the note names that one. Those who
 //! write into the folder of a repository wait for each other, so nothing is fetched twice.
 
+use std::fs::TryLockError;
+use std::io::Write;
 use std::path::{self, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
-use std::{env, fs, io};
+use std::time::{Duration, Instant, SystemTime};
+use std::{env, fs, io, process, thread};
 
 use super::Problem;
 use super::files::{REST, is_older, is_own_name, own_name, patiently, replace, unfinished};
@@ -95,6 +97,9 @@ pub struct Store {
 
 /// A version that is needed, and what `mosaic.lock` says about it.
 pub type Needed<'a> = (Version, Option<&'a LockedVersion>);
+
+/// How long to wait for somebody else who fetches from the same repository. Nobody needs as long as this for one version.
+const LONGEST_WAIT: Duration = Duration::from_secs(20 * 60);
 
 /// What the store knows about a version.
 enum Known {
@@ -214,7 +219,7 @@ impl Store {
             return None;
         }
         fs::create_dir_all(&self.cache).ok()?;
-        hold(&self.cache.join("lock")).ok()
+        hold(&self.cache.join("lock"), Duration::from_secs(10)).ok()
     }
 
     fn place(&self, url: &str) -> PathBuf {
@@ -267,7 +272,7 @@ impl Store {
     ) -> Get<()> {
         let place = &self.place(url);
         fs::create_dir_all(place).map_err(|error| Problem::cache(place, &error))?;
-        let _alone = hold(&place.join("lock"))?;
+        let _alone = hold(&place.join("lock"), LONGEST_WAIT)?;
         // Somebody else may have fetched them while this waited.
         for (result, (version, locked)) in results.iter_mut().zip(needed) {
             if result.is_none() {
@@ -532,11 +537,27 @@ fn open_lock(place: &Path) -> io::Result<fs::File> {
         .open(place)
 }
 
-/// Waits until nobody else holds a file. Whoever is stopped lets go of it. Where files can't be held, this goes on
-/// without: then something may be fetched twice, and nothing worse.
-fn hold(place: &Path) -> Get<fs::File> {
-    let file = open_lock(place).map_err(|error| Problem::cache(place, &error))?;
-    let _ = file.lock();
+/// Waits until nobody else holds a file. Whoever is killed lets go of it, but not who is only stopped, so there is an end
+/// to this. Where files can't be held, this goes on without: then something may be fetched twice, and nothing worse.
+pub(crate) fn hold(place: &Path, most: Duration) -> Get<fs::File> {
+    let start = Instant::now();
+    let mut file = open_lock(place).map_err(|error| Problem::cache(place, &error))?;
+    let mut wait = Duration::from_millis(1);
+    while let Err(TryLockError::WouldBlock) = file.try_lock() {
+        if start.elapsed() > most {
+            let who = fs::read_to_string(place).unwrap_or_default();
+            let who = who.trim().parse::<u32>();
+            let who = who.map_or(String::new(), |number| format!(" {number}"));
+            let minutes = most.as_secs() / 60;
+            let message = format!("another process{who} has held it for {minutes} minutes");
+            return Err(Problem::Cache(place.to_owned(), message));
+        }
+        thread::sleep(wait);
+        wait = (wait * 3 / 2).min(Duration::from_millis(50));
+    }
+    // For whoever waits. Nothing depends on it.
+    let _ = file.set_len(0);
+    let _ = write!(file, "{}", process::id());
     Ok(file)
 }
 

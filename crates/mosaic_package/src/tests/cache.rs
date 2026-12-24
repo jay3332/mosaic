@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use std::{fs, thread};
 
 use super::stores::Folder;
-use crate::store::move_to;
+use crate::store::{hold, move_to};
 use crate::{Files, Problem, Store, Version};
 
 impl Folder {
@@ -195,4 +195,26 @@ fn hidden_files_of_other_programs() {
     let file = fs::File::open(files.folder.join("a.txt")).unwrap();
     let _ = file.set_modified(SystemTime::now());
     assert_eq!(folder.look_offline(), Ok(files));
+}
+
+/// Such as one that was stopped with Ctrl+Z.
+#[test]
+fn a_process_that_never_lets_go() {
+    let folder = Folder::new("holds");
+    let place = folder.at("lock");
+    let first = hold(&place, Duration::from_secs(60)).unwrap();
+    let found = hold(&place, Duration::from_millis(50)).map(drop);
+    let Err(Problem::Cache(_, message)) = &found else {
+        panic!("{found:?}");
+    };
+    // On Windows, nobody can read a file that somebody else holds.
+    let who = if cfg!(windows) {
+        String::new()
+    } else {
+        format!(" {}", std::process::id())
+    };
+    let expected = format!("another process{who} has held it for 0 minutes");
+    assert_eq!(*message, expected);
+    drop(first);
+    hold(&place, Duration::from_millis(50)).unwrap();
 }
