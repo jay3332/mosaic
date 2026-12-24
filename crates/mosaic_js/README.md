@@ -29,6 +29,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 |---|---|
 | `mod.rs` | `Gen`: the state of the generator, what is generated when (`Todo`), bodies of functions |
 | `expr.rs` | Expressions. `value` gives an expression, `into` puts the value somewhere, `own` makes it the property of who gets it |
+| `call.rs`, `make.rs` | Calls and closures; constants, structs, enums, lists, maps and texts with parts |
 | `stmt.rs`, `pattern.rs`, `place.rs` | Statements, patterns, and changes of parts of values (`a[i].b = c`) |
 | `ops.rs`, `intrinsics.rs` | Operators and conversions, functions of the library that the runtime has |
 | `equal.rs`, `json.rs`, `externs.rs` | Functions that are made for a type: equality, order, keys, texts for tests, JSON, foreign values |
@@ -47,6 +48,8 @@ program ─ Facts ─ Gen ─────────────── Script �
 - A question about ranges, last uses or changes goes to `mosaic_ir::proofs` and `mosaic_ir::uses`. They know expressions by their address, so
   the program must not be copied in between.
 - What can't be generated goes to `Gen::missing` with its place. `generate` gives the list as an error.
+- `Entry::Tests` gives other functions for services (`in_test` in `intrinsics.rs`), and `TestClock` and `TestRandom` in place of the clock and the random
+  numbers.
 - Everything is generated in the order of the program or of its first use, and never in the order of a hash map.
 
 ## For the generator of views
@@ -68,6 +71,9 @@ A component is a function `(up, …properties) => …`, and so is a service. `Ge
 4. `code(Some(comp), code, want)` for the code of a property or style. `sources(comp, cell, seen)` gives the bits that a cell depends on.
 5. `declare_effects(comp)` for `mount`, `watch` and the like, then `close(outer)`, which gives the statements.
 
+`context_name(id)` and `service_name(id)` say under which name `provide`, `setContext` and `serve` have to put a context or service, and
+`default_maker(comp)` gives the function that makes an implementation with its default properties.
+
 `Gen::of_runtime(name)` and `Gen::call(name, args, at)` use the runtime. `Gen::same(ty)` gives the function that says whether a value has changed.
 
 ## Tests
@@ -77,7 +83,10 @@ A component is a function `(up, …properties) => …`, and so is a service. `Ge
 | `tests/random.rs` | Random programs of `mosaic_ir`'s tests against its reference machine: values, output, places of stops |
 | `tests/fuzz.rs` | Random programs of `mosaic_fuzz` as text, against what it expects and what the interpreter does |
 | `tests/library.rs` | All pure functions of the library and the examples with many inputs, against the interpreter |
+| `tests/tests.rs` | Test blocks with tasks and services, against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`. `UPDATE=1` writes the files |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
+
+| `tests/measure.rs` | Prints sizes and the time for a program of 50,000 lines: `cargo test --release -p mosaic_js --test measure -- --ignored --nocapture` |
 
 `SEEDS=20000 FIRST_SEED=5000` tries more random programs. A failure says which seed it was and where the script is.

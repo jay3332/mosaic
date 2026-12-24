@@ -132,5 +132,11 @@ pub(super) fn comp_use<'p>(here: Option<CompId>, usage: &'p CompUse, f: Found<'_
     for (cell, code) in &usage.props {
         f(here, code, Some(Slot::Cell(usage.comp, *cell)));
     }
-    look(here, &usage.outer, &usage.outer_rules, &usage.outer_gestures, f);
+    look(
+        here,
+        &usage.outer,
+        &usage.outer_rules,
+        &usage.outer_gestures,
+        f,
+    );
 }

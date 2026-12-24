@@ -11,7 +11,7 @@ use super::Runtime;
 use crate::context::Outside;
 use crate::instance::Scope;
 use crate::value::{Fields, List};
-use crate::views::{Item, NodeView, Shown};
+use crate::views::{Item, NodeView, Press, Shown};
 use crate::{Trap, Value};
 
 fn point(point: Point) -> Value {
@@ -119,6 +119,9 @@ impl Runtime {
         };
         let mut is_used = false;
         self.turn(event.name(), |rt| {
+            if rt.is_traced() {
+                rt.trace_event(view, event.name(), data);
+            }
             is_used = rt.offer(view, event, pointer, &args)?;
             Ok(())
         });
@@ -136,7 +139,13 @@ impl Runtime {
         pointer: Option<(PointerKind, i32)>,
         args: &[Value],
     ) -> Result<bool, Trap> {
-        let press = pointer.and_then(|pointer| view.press(pointer, event == EventId::PointerDown));
+        let is_new = event == EventId::PointerDown;
+        if is_new {
+            // The scene doesn't end what is disabled meanwhile.
+            let is_old = |press: &Rc<Press>| Some(press.pointer) == pointer && press.is_over.get();
+            view.presses.borrow_mut().retain(|press| !is_old(press));
+        }
+        let press = pointer.and_then(|pointer| view.press(pointer, is_new));
         let owner = press
             .as_ref()
             .and_then(|press| press.claimed.borrow().clone());
@@ -145,18 +154,29 @@ impl Runtime {
             && press
                 .as_ref()
                 .is_some_and(|press| !press.told.replace(true));
-        let is_over =
-            event == EventId::PointerUp || event == EventId::PointerCancel && !is_for_others;
+        let is_over = event == EventId::PointerUp
+            || event == EventId::PointerCancel && !is_for_others
+            || press.as_ref().is_some_and(|press| press.is_over.get());
         if let Some(press) = &press {
             press.is_over.set(is_over);
         }
-        // Whether the gesture with this number, or the handlers behind them, hear of it. Nobody does as soon as the press is claimed on
+        let claims = || {
+            let presses = view.presses.borrow();
+            let claimed = presses
+                .iter()
+                .filter(|press| press.claimed.borrow().is_some());
+            claimed.count()
+        };
+        let claims_before = claims();
+        // Whether the gesture with this number, or the handlers behind them, hear of it. Nobody does as soon as a press is claimed on
         // the way.
         let hears = |number: usize, gesture: Option<&Rc<Scope>>| {
+            if claims() > claims_before {
+                return false;
+            }
             let Some(press) = &press else { return true };
             let is_owner = matches!((&owner, gesture), (Some(owner), Some(gesture)) if Rc::ptr_eq(owner, gesture));
             match event {
-                EventId::PointerDown if press.claimed.borrow().is_some() => return false,
                 EventId::PointerDown => press.reached.set(number + 1),
                 _ if is_for_others => return !is_owner && number < press.reached.get(),
                 _ if owner.is_some() => return is_owner,
@@ -179,7 +199,11 @@ impl Runtime {
                     || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
             }
         }
-        if is_over {
+        // One that is claimed as it ends is still needed when the others hear of that.
+        let is_awaited = press
+            .as_ref()
+            .is_some_and(|press| press.claimed.borrow().is_some() && !press.told.get());
+        if is_over && !is_awaited {
             view.presses
                 .borrow_mut()
                 .retain(|press| Some(press.pointer) != pointer);
@@ -282,6 +306,9 @@ impl Runtime {
         let instance = scope.instance().clone();
         if instance.gone.get() {
             return Ok(());
+        }
+        if self.is_traced() {
+            self.trace_sent(&instance, event, args);
         }
         let inst = instance.inst();
         if let Some(heard) = &inst.heard {

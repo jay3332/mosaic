@@ -2,11 +2,11 @@
 
 use mosaic_abi::Overflow;
 use mosaic_base::{IndexVec, Span, Symbol};
+use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     BinaryOp, Code, CompId, Component, Const, Dim, Expr, ExprKind, Local, LocalId, Program,
     Quantifier, Ty, TyId, TypeTable, UnaryOp,
 };
-use mosaic_ir::visit::{Visitor, read};
 
 use crate::spec::{IN_LINE, IS_AT};
 
@@ -139,7 +139,10 @@ pub(super) fn without(statement: &Code, places: &[String]) -> Code {
         let view = make(ExprKind::Local(q.names[0]), TypeTable::VIEW_REF);
         let parent = ExprKind::SpecAttr(Box::new(view), Symbol::new("parent"));
         let parent = Box::new(make(parent, TypeTable::VIEW_REF));
-        let place = make(ExprKind::Const(Const::Str(place.as_str().into())), TypeTable::STR);
+        let place = make(
+            ExprKind::Const(Const::Str(place.as_str().into())),
+            TypeTable::STR,
+        );
         let is_there = ExprKind::SpecCall(parent, Symbol::new(IS_AT), vec![place]);
         let is_there = Box::new(make(is_there, TypeTable::BOOL));
         let other = make(ExprKind::Unary(UnaryOp::Not, is_there), TypeTable::BOOL);
@@ -171,4 +174,3 @@ fn says_width(comp: &Component) -> bool {
     }
     width.0
 }
-

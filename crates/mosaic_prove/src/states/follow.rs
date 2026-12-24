@@ -279,12 +279,12 @@ impl Follow {
             return (what.into(), Vec::new());
         }
         let log = self.0.borrow();
-        let calls = log.acts.iter().rev();
-        let calls = calls.map_while(|done| match &done.act {
-            Act::Call(call) if call.at_once.is_none() => Some(call.method),
+        let calls = log.acts.iter().rev().filter_map(|done| match &done.act {
+            Act::Call(call) => Some(call.method),
             _ => None,
         });
-        let mut methods: Vec<FuncId> = calls.collect();
+        let calls = calls.filter(|method| m.program.funcs[*method].is_async);
+        let mut methods: Vec<FuncId> = calls.take(m.awaited_calls).collect();
         methods.reverse();
         let mut names: Vec<String> = Vec::new();
         for method in &methods {
@@ -550,11 +550,12 @@ impl Effects for Follow {
         };
         if waits == Waits::Service {
             let mut log = self.0.borrow_mut();
-            let calls = log.acts.iter_mut().rev();
-            let calls = calls.map_while(|done| match &mut done.act {
-                Act::Call(call) if call.at_once.is_none() => Some(call),
+            let calls = log.acts.iter_mut().rev().filter_map(|done| match &mut done.act {
+                Act::Call(call) => Some(call),
                 _ => None,
             });
+            let calls = calls.filter(|call| m.program.funcs[call.method].is_async);
+            let calls = calls.take(m.awaited_calls);
             calls.for_each(|call| call.at_once = Some(at_once.clone()));
         }
         let path = m.path.clone();

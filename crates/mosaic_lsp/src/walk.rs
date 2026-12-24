@@ -778,8 +778,10 @@ mod tests {
                 // `$name` in a string is an expression without the `$`.
                 let start = token.span.start + u32::from(token.kind == TokenKind::StrName);
                 let span = Span::new(file, start, token.span.end);
-                if is_name && !names.contains(&span) {
-                    left.insert(project.sources().slice(span).to_owned());
+                let text = project.sources().slice(span);
+                // `self` among parameters names nothing.
+                if is_name && !names.contains(&span) && text != "self" {
+                    left.insert(text.to_owned());
                 }
             }
         }
@@ -805,7 +807,8 @@ mod tests {
                 _ => "?",
             })
             .collect();
-        let wanted = "item member stmt expr block stmt expr arg handler block stmt expr arg expr expr";
+        let wanted =
+            "item member stmt expr block stmt expr arg handler block stmt expr arg expr expr";
         assert_eq!(kinds.join(" "), wanted);
         assert!(path_to(&parsed.module, Span::new(FileId(0), 0, 9)).is_none());
     }

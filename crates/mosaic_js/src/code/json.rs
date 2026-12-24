@@ -165,8 +165,8 @@ impl<'p> Gen<'p> {
                 self.call("writeText", vec![text], at)
             }
             Ty::List(item) | Ty::Set(item) => {
-                let is_plain = matches!(self.types.get(ty), Ty::List(_))
-                    || self.types.is_simple_key(*item);
+                let is_plain =
+                    matches!(self.types.get(ty), Ty::List(_)) || self.types.is_simple_key(*item);
                 let write = self.writer(*item);
                 let items = if is_plain {
                     x
@@ -210,8 +210,7 @@ impl<'p> Gen<'p> {
             }
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;
-                let is_optional =
-                    |g: &Self, ty: TyId| matches!(g.types.get(ty), Ty::Optional(_));
+                let is_optional = |g: &Self, ty: TyId| matches!(g.types.get(ty), Ty::Optional(_));
                 let has_optional = fields.iter().any(|field| is_optional(self, field.ty));
                 let mut written = Vec::with_capacity(fields.len());
                 for (i, field) in fields.iter().enumerate() {
@@ -222,11 +221,7 @@ impl<'p> Gen<'p> {
                             js::Expr::binary(Binary::Ne, value.clone(), js::Expr::Undefined);
                         let inside = self.inside(value, field.ty);
                         let inside = without_empty(self.write_text(*inner, inside));
-                        written.push(js::Expr::binary(
-                            Binary::And,
-                            is_there,
-                            plus(name, inside),
-                        ));
+                        written.push(js::Expr::binary(Binary::And, is_there, plus(name, inside)));
                     } else {
                         written.push(plus(name, without_empty(self.write_text(field.ty, value))));
                     }
@@ -248,7 +243,9 @@ impl<'p> Gen<'p> {
                 let is_plain = self.types.is_plain(*id);
                 let names = js::Expr::Array(
                     (of.cases.iter())
-                        .map(|case| text(&mosaic_base::json::Json::from(case.name.as_str()).to_string()))
+                        .map(|case| {
+                            text(&mosaic_base::json::Json::from(case.name.as_str()).to_string())
+                        })
                         .collect(),
                 );
                 let tag = if is_plain {
@@ -364,7 +361,11 @@ impl<'p> Gen<'p> {
             Ty::Color => {
                 let found = self.call("readString", vec![v, path.clone()], at);
                 let color = self.call("parseColor", vec![found], at);
-                let bad = self.call("bad", vec![path, text("expected a color such as #ff8000")], at);
+                let bad = self.call(
+                    "bad",
+                    vec![path, text("expected a color such as #ff8000")],
+                    at,
+                );
                 js::Expr::binary(Binary::Else, color, bad)
             }
             Ty::Optional(inner) => {
@@ -407,8 +408,7 @@ impl<'p> Gen<'p> {
                 for field in fields {
                     let mut part = vec![text(field.name.as_str()), self.reader(field.ty)];
                     if let Some(default) = &field.default {
-                        let (mut stmts, value) =
-                            self.apart(|g| g.code(None, default, Want::Keep));
+                        let (mut stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
                         stmts.push(Stmt::new(Js::Return(Some(value))));
                         part.push(js::Func::arrow(Vec::new(), stmts).into());
                     } else if matches!(self.types.get(field.ty), Ty::Optional(_)) {
@@ -430,7 +430,11 @@ impl<'p> Gen<'p> {
                 for (i, case) in program.enums[*id].cases.iter().enumerate() {
                     reads.push(self.case_reader(ty, i as u32, case));
                 }
-                self.call("readVariant", vec![v, path, names, js::Expr::Array(reads)], at)
+                self.call(
+                    "readVariant",
+                    vec![v, path, names, js::Expr::Array(reads)],
+                    at,
+                )
             }
             ty => unreachable!("{ty:?} has no JSON"),
         }
@@ -554,9 +558,7 @@ fn nothing() -> js::Expr {
 /// `'' + x` next to a text is just `x`.
 fn without_empty(text: js::Expr) -> js::Expr {
     match text {
-        js::Expr::Binary(Binary::Add, sides)
-            if matches!(&sides.0, js::Expr::Str(s) if s.as_str().is_empty()) =>
-        {
+        js::Expr::Binary(Binary::Add, sides) if matches!(&sides.0, js::Expr::Str(s) if s.as_str().is_empty()) => {
             sides.1
         }
         text => text,

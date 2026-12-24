@@ -663,13 +663,22 @@ macro_rules! visitor {
                     v.func_id(&$($m)? k.reference, None);
                     for (_, func) in &$($m)? k.impls { v.func_id(func, None) }
                 }
-                for t in &$($m)? p.tests { v.func_id(&$($m)? t.func, None) }
+                for t in &$($m)? p.tests {
+                    v.func_id(&$($m)? t.func, None);
+                    for (id, code) in &$($m)? t.services {
+                        v.service_id(id);
+                        v.code(code);
+                    }
+                    for (id, code) in &$($m)? t.contexts {
+                        v.context_id(id);
+                        v.code(code);
+                    }
+                }
                 for x in &$($m)? p.explores {
                     let comp = x.comp;
                     v.comp_id(&$($m)? x.comp, None);
                     for d in &$($m)? x.vary { walk_dimension(v, comp, d) }
                     for d in &$($m)? x.across { walk_dimension(v, comp, d) }
-                    if let Some(judge) = &$($m)? x.judge { v.code(judge) }
                 }
                 if let Some(app) = &$($m)? p.app {
                     v.theme_id(&$($m)? app.theme);
@@ -690,8 +699,8 @@ macro_rules! visitor {
             /// Visits a dimension of an exploration of `comp`.
             pub fn walk_dimension<V: $Visitor + ?Sized>(v: &mut V, comp: CompId, d: &$($m)? Dimension) {
                 match &$($m)? d.what {
-                    DimensionKind::Theme | DimensionKind::Token(_) | DimensionKind::Width => {}
                     DimensionKind::Property(cell) => v.foreign_cell(comp, cell),
+                    _ => {}
                 }
                 v.code(&$($m)? d.values);
             }

@@ -469,7 +469,10 @@ impl Geometry {
         if all_weights.as_constant().is_some() {
             return;
         }
-        let (less, more) = (Rational::ONE - nearly_nothing(), Rational::ONE + nearly_nothing());
+        let (less, more) = (
+            Rational::ONE - nearly_nothing(),
+            Rational::ONE + nearly_nothing(),
+        );
         let is_whole = all_weights.ge(less.clone()) & all_weights.le(more.clone());
         let growth = |by: Rational| growth.clone() * by;
         let gets_all = all_more.ge(growth(less)) & all_more.le(growth(more));

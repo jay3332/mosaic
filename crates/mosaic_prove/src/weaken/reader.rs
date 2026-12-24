@@ -242,7 +242,9 @@ impl<'p> Reader<'p> {
                 let service = &self.program.services[*id];
                 format!("{}.{}", service.name, service.cells[*index as usize].0)
             }
-            CellKind::Computed(_) | CellKind::Let(_) => return self.not_understood(cell.name.as_str()),
+            CellKind::Computed(_) | CellKind::Let(_) => {
+                return self.not_understood(cell.name.as_str());
+            }
             _ => cell.name.to_string(),
         };
         self.named(name, cell.ty)
@@ -303,9 +305,9 @@ impl<'p> Reader<'p> {
             ExprKind::Field(of, index) => {
                 let value = self.value(of, names).text();
                 let name = match self.base(of.ty) {
-                    Ty::Struct(id, _) => {
-                        program.structs[*id].fields[*index as usize].name.to_string()
-                    }
+                    Ty::Struct(id, _) => program.structs[*id].fields[*index as usize]
+                        .name
+                        .to_string(),
                     _ => index.to_string(),
                 };
                 self.named(format!("{value}.{name}"), e.ty)

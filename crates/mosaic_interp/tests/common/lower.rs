@@ -365,12 +365,15 @@ impl Lower {
         for item in &module.items {
             if let ItemKind::Test(test) = &item.kind {
                 let id = self.b.declare("test", &[], T::VOID);
+                let (services, contexts) = self.given_with(&test.with);
                 let mut env = Env::new(None, T::VOID);
                 let body = self.block(&mut env, &test.body, None);
                 self.set_body(id, env, body, true);
                 let test = mosaic_ir::Test {
                     name: test.name.value.clone(),
                     func: id,
+                    services,
+                    contexts,
                     span: item.span,
                 };
                 self.b.program.tests.push(test);

@@ -42,7 +42,17 @@ const TEXT_ALIGNS: &[&str] = &["start", "center", "end", "justify"];
 const FITS: &[&str] = &["cover", "contain", "fill", "none"];
 /// `Align` as a point of the box.
 const POINTS: &[&str] = &[
-    "0", "50%", "100%", "50%", "0", "0 0", "50% 0", "100% 0", "0 100%", "50% 100%", "100% 100%",
+    "0",
+    "50%",
+    "100%",
+    "50%",
+    "0",
+    "0 0",
+    "50% 0",
+    "100% 0",
+    "0 100%",
+    "50% 100%",
+    "100% 100%",
 ];
 /// The same for pages that can be mirrored: `--dir` is -1 where text goes from right to left.
 const SIDED: &[&str] = &[
@@ -96,8 +106,12 @@ pub(crate) struct Setting {
 }
 
 /// Widths of the border.
-pub(crate) const EDGES: [PropId; 4] =
-    [PropId::BorderTop, PropId::BorderEnd, PropId::BorderBottom, PropId::BorderStart];
+pub(crate) const EDGES: [PropId; 4] = [
+    PropId::BorderTop,
+    PropId::BorderEnd,
+    PropId::BorderBottom,
+    PropId::BorderStart,
+];
 
 const RADII: [(PropId, &str); 4] = [
     (PropId::RadiusTopStart, "border-start-start-radius"),
@@ -161,7 +175,14 @@ pub(crate) fn add(
     if kind == NodeKind::Layer {
         copy(PropId::Scrim, "--scrim", Format::Paint(Longer::Asked));
     }
-    let sticks = [Classes::KT, Classes::KB, Classes::KS, Classes::KE, Classes::REL, Classes::L];
+    let sticks = [
+        Classes::KT,
+        Classes::KB,
+        Classes::KS,
+        Classes::KE,
+        Classes::REL,
+        Classes::L,
+    ];
     let is_placed = sticks.into_iter().any(|class| look.classes.has(class))
         || state.place.parent.has(Classes::REL);
     if setting.is_left && !setting.has_helper && !is_placed {
@@ -214,7 +235,10 @@ pub(crate) fn add(
         look.set("-webkit-backdrop-filter", blur.clone());
         look.set("backdrop-filter", blur);
     }
-    let lines = (state.flag(PropId::Underline), state.flag(PropId::Strikethrough));
+    let lines = (
+        state.flag(PropId::Underline),
+        state.flag(PropId::Strikethrough),
+    );
     match lines {
         (true, true) => look.set("text-decoration-line", "underline line-through"),
         (true, false) => look.set("text-decoration-line", "underline"),
@@ -266,7 +290,11 @@ fn longer(kind: NodeKind, state: &State<'_, '_>) -> Longer {
 }
 
 fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &Setting) {
-    let longer = if setting.has_helper { Longer::Asked } else { longer(kind, state) };
+    let longer = if setting.has_helper {
+        Longer::Asked
+    } else {
+        longer(kind, state)
+    };
     let paint = state.text(PropId::Background, Format::Paint(longer));
     if setting.has_helper {
         // The element in the view, which can be asked for its size, paints it.
@@ -299,7 +327,11 @@ fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &
     // Gradients and pictures reach under the border, as everywhere else.
     let layers = split_list(&paint).map(|layer| {
         let is_color = !layer.contains(['(', super::state::OPEN]);
-        if is_color { layer.to_string() } else { format!("{layer} border-box") }
+        if is_color {
+            layer.to_string()
+        } else {
+            format!("{layer} border-box")
+        }
     });
     look.set("background", layers.collect::<Vec<_>>().join(","));
 }
@@ -316,9 +348,17 @@ pub(crate) fn needs_helper(kind: NodeKind, state: &State<'_, '_>) -> bool {
 }
 
 fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
-    let text = |prop| state.text(prop, Format::SignedPx).unwrap_or_else(|| "0".into());
+    let text = |prop| {
+        state
+            .text(prop, Format::SignedPx)
+            .unwrap_or_else(|| "0".into())
+    };
     let (x, y) = (text(PropId::OffsetX), text(PropId::OffsetY));
-    let x = if setting.can_mirror && x != "0" { format!("calc({x}*var(--dir,1))") } else { x };
+    let x = if setting.can_mirror && x != "0" {
+        format!("calc({x}*var(--dir,1))")
+    } else {
+        x
+    };
     if x != "0" || y != "0" {
         look.set("translate", if y == "0" { x } else { format!("{x} {y}") });
     }
@@ -350,8 +390,13 @@ fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Opti
         let name = state.read.mark(Hole::Keyframes(frames));
         look.set("animation", format!("{} {name}", transition.animation()));
     }
-    if let Some(opacity) = transition.opacity(normal).filter(|_| transition.repeats == 0) {
-        let name = state.read.mark(Hole::Keyframes(format!("0%{{opacity:{opacity}}}")));
+    if let Some(opacity) = transition
+        .opacity(normal)
+        .filter(|_| transition.repeats == 0)
+    {
+        let name = state
+            .read
+            .mark(Hole::Keyframes(format!("0%{{opacity:{opacity}}}")));
         look.set(LESS_MOTION, format!("{} {name}", transition.animation()));
     }
 }

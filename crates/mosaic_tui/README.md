@@ -32,6 +32,12 @@ What is different from `mosaic_shell`, and why:
 - `Shell::answer` does what `Scene::take_asks` returns, and `Shell::follow` what `Frame::next` asks for.
 - `Notice::Fonts`: the terminal said how it measures letters after the first frame. Give the scene `cx.fonts()` and call `fonts_changed()`.
 
+A host for Mosaic programs also has to do two things with their themes:
+
+- Use `terminal_theme` of the `app`, with `look.dark` as `cx.appearance().dark` says, also after `Notice::Appearance`.
+- Call `target.screen().set_surface(Some(…))` with the value of `color.surface`. The terminal keeps its own background if that is as dark or as light;
+  otherwise, as for a theme that is only light in a dark terminal, everything is filled with that color.
+
 `Options::full_screen` takes the whole terminal. Without it the program gets as many lines as its content needs below the prompt, and leaves them there
 when it ends. If the output isn't a terminal, the first frame is written as plain text, in `COLUMNS` × `LINES` or 80 × 24 cells, and the program ends.
 
@@ -46,8 +52,8 @@ One cell is 8 × 16 px. The scene lays out in whole cells; this crate decides wh
 | Text | One look per cell: 600 and more is bold. Sizes, fonts and letter spacing are ignored. Wide and combining characters and emoji take the cells that the terminal gives them; a terminal that doesn't join emoji gets the first of each sequence, and letters for flags. |
 | Right to left | Put in order and joined here, since most terminals do neither. |
 | Links | OSC 8. Only addresses of the web, mail and phones are opened when a program asks for it. |
-| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. Next to a background, the border is as if it was inside of the box. |
-| One line high with a border | `▏ ▕` at the sides, as for text fields. A button in the color of what is behind it gets the color of its border as background. |
+| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. What fills a box ends at the middle of its border, so in whole cells inside of it; menus and dialogs fill the cells of their borders too. |
+| One line high with a border | `▏ ▕` at the sides, as for text fields. A box with a hairline that hardly differs from what is behind it, such as a button, is filled with the color of the hairline. |
 | Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
 | Gradients | A color per cell. |
 | Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |
@@ -63,7 +69,7 @@ Colors are mixed in 24 bits and then reduced to what there is: 24 bits, 256, 16,
 `NO_COLOR`, `COLORTERM`, `TERM`, `TERM_PROGRAM`, and from asking the terminal. Its own background (OSC 11) decides between dark and light, also when it
 changes (mode 2031).
 
-`TerminalTheme` in `std/ui/theme.mos` has the sizes that go with this: controls one line high, no rounding, no shadows.
+`TerminalTheme` in `std/ui/theme.mos` has the sizes that go with this: controls one line high, no shadows, light or dark as the terminal is.
 
 ## How it works
 

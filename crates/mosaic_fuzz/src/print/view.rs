@@ -139,7 +139,7 @@ impl<'p> Printer<'p> {
                 self.put(" ");
                 self.braces(arms, |p, (pat, guard, body)| {
                     p.put("case ");
-                    p.pat(pat);
+                    p.arm_pat(pat, &on.ty);
                     if let Some(guard) = guard {
                         p.put(" if ");
                         p.expr(guard, 1);

@@ -1,11 +1,11 @@
 //! What runs by itself in a turn after its first code: watches, loads, tasks that waited for others, what appears and disappears.
 
 use mosaic_abi::EventId;
-use mosaic_ir::{CellId, CellKind, Component, Ty, TyId};
+use mosaic_ir::{CellId, CellKind, Component, Expr, FuncBody, FuncId, Ty, TyId};
 use mosaic_solver::Formula;
 
 use super::follow::{Act, Code as Any, Done, RootCode, finds, is_outside, is_quiet};
-use super::turns::{Point, Turns};
+use super::turns::{Cause, Point, Turns};
 use crate::boxes::NodeId;
 use crate::exec::{IssueKind, Machine, Waits};
 use crate::math::{Range, is_false};
@@ -193,9 +193,7 @@ impl Turns<'_> {
             due.watched[index].1 = now.clone();
             let path = self.m().path.clone();
             let mut differs = self.differs(&now, &before, watch.value.expr.ty);
-            let id = scope.instance().comp;
-            if mosaic_ir::text::needs_size(self.case.machine.program, id, &watch.value.expr).is_some()
-            {
+            if self.needs_size(&watch.value.expr) {
                 // It remembers nothing before the size is known.
                 differs = differs & self.perhaps("whether the size is known");
             }
@@ -207,6 +205,10 @@ impl Turns<'_> {
             if only_look {
                 continue;
             }
+            if self.may_be_early(due) && self.reads_size(watch.func) {
+                let what = "a `watch` that reads the size before it is known";
+                self.outside_if(differs.clone(), what);
+            }
             due.watched[index].0 = self.m().join(&differs, now, before);
             self.only_if(&differs, |t| {
                 t.cancel(RootCode::Func(watch.func), &scope);
@@ -214,6 +216,29 @@ impl Turns<'_> {
             });
         }
         Formula::or(any)
+    }
+
+    /// Whether code reads the size of the component. Before the first layout that is the size of the window.
+    pub fn needs_size(&self, code: &Expr) -> bool {
+        let program = self.case.machine.program;
+        let comp = self.case.scope.instance().comp;
+        mosaic_ir::text::needs_size(program, comp, code).is_some()
+    }
+
+    fn reads_size(&self, func: FuncId) -> bool {
+        match &self.case.machine.program.funcs[func].body {
+            FuncBody::Expr(body) => self.needs_size(body),
+            _ => false,
+        }
+    }
+
+    /// Whether the turn can come before the first layout. Events and tasks that they start come later.
+    fn may_be_early(&self, due: &Due) -> bool {
+        match self.cause {
+            Cause::Start | Cause::Answer | Cause::Outside => true,
+            Cause::GoOn(_) => !due.loads.is_empty(),
+            Cause::Event(..) | Cause::Mount | Cause::Appear => false,
+        }
     }
 
     /// Tasks of some code end, because it starts again.
@@ -412,7 +437,7 @@ impl Turns<'_> {
     }
 }
 
-fn strip_await(e: &mosaic_ir::Expr) -> &mosaic_ir::Expr {
+fn strip_await(e: &Expr) -> &Expr {
     match &e.kind {
         mosaic_ir::ExprKind::Await(inner) => inner,
         _ => e,
@@ -433,22 +458,27 @@ impl Machine<'_> {
     /// Whether values of a type may have numbers with a sign for zero.
     fn has_floats(&self, ty: TyId, depth: usize) -> bool {
         let has = |ty: &TyId| self.has_floats(*ty, depth + 1);
+        // Types of the program can have parameters. What they stand for here is written in the type of the value.
+        let has_part = |ty: &TyId, args: &[TyId]| match self.program.types.get(*ty) {
+            Ty::Param(index, _) => args.get(*index as usize).is_none_or(has),
+            _ => has(ty),
+        };
         if depth > MOST_DEPTH {
             return true;
         }
         match self.base(ty) {
-            Ty::Bool | Ty::Int(_) | Ty::Str | Ty::Char | Ty::Color | Ty::Void => false,
+            Ty::Bool | Ty::Int(_) | Ty::Str | Ty::Char | Ty::Color | Ty::Void | Ty::Never => false,
             Ty::Optional(item) | Ty::List(item) | Ty::Set(item) => has(item),
             Ty::Map(key, item) => has(key) || has(item),
             Ty::Tuple(parts) => parts.iter().any(has),
-            Ty::Struct(id, _) => {
+            Ty::Struct(id, args) => {
                 let mut fields = self.program.structs[*id].fields.iter();
-                fields.any(|field| has(&field.ty))
+                fields.any(|field| has_part(&field.ty, args))
             }
-            Ty::Enum(id, _) => {
+            Ty::Enum(id, args) => {
                 let cases = self.program.enums[*id].cases.iter();
                 let mut parts = cases.flat_map(|case| &case.payload);
-                parts.any(|(_, ty)| has(ty))
+                parts.any(|(_, ty)| has_part(ty, args))
             }
             _ => true,
         }

@@ -433,7 +433,7 @@ fn mouse_and_clipboard() {
         let found = session.terminal.find(words);
         found.unwrap_or_else(|| panic!("no {words:?} in\n{}", session.terminal.text()))
     };
-    let mut mouse = |session: &mut Session, button: u32, times: usize, words: &str| {
+    let mouse = |session: &mut Session, button: u32, times: usize, words: &str| {
         let (x, y) = find(session, words);
         let (x, y) = (x + 2, y + 1);
         for _ in 0..times {
@@ -445,14 +445,17 @@ fn mouse_and_clipboard() {
             session.type_in(format!("\x1b[<{button};{x};{y}M{up}").as_bytes());
         }
     };
-    mouse(&mut session, 0, 1, "Book the train");
-    let (x, y) = find(&session, "Book the train");
+    // Later, the name of the chosen one is above the text too.
+    let (x, y) = find(&session, "Fix the bike");
+    mouse(&mut session, 0, 1, "Fix the bike");
     let behind = |t: &Emulator, y: usize| t.cell(x, y).pen.bg;
     session.wait_until("chosen line", |t| behind(t, y) != behind(t, y + 1));
     // The wheel moves the text at the right.
     assert!(session.terminal.find("Everything about it").is_some());
     mouse(&mut session, 65, 1, "lines as it takes");
-    session.wait_until("a scrolled text", |t| t.find("Everything about it").is_none());
+    session.wait_until("a scrolled text", |t| {
+        t.find("Everything about it").is_none()
+    });
     mouse(&mut session, 64, 3, "This text is longer");
     session.wait_for("Everything about it");
     // A double click selects a word, which is copied.
@@ -464,9 +467,12 @@ fn mouse_and_clipboard() {
     // It is pasted over all of it. The terminal doesn't tell what is on its clipboard, but the program knows.
     session.type_in(b"\x01\x16");
     let start = Instant::now();
-    while session.terminal.find("one").is_some() {
+    while session.terminal.find("one zwölf").is_some() {
         session.pump(Duration::from_millis(100));
-        assert!(start.elapsed() < Duration::from_secs(30), "nothing was pasted");
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "nothing was pasted"
+        );
     }
     session.wait_for("▏ zwölf");
     // With nothing to copy, the same key ends the program.

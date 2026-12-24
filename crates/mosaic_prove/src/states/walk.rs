@@ -490,6 +490,16 @@ impl<'a, 'p> Walk<'a, 'p> {
             for f in &place {
                 if !self.explored.always(pins.clone(), f) {
                     eprintln!("TRACE not implied: {f:?}");
+                    if let Formula::And(parts) = f {
+                        for f in parts.iter() {
+                            if !self.explored.always(pins.clone(), f) {
+                                let cx = &self.explored.m().g.cx;
+                                let why = cx.loose_in(std::slice::from_ref(f));
+                                let why: Vec<_> = why.iter().map(|w| &cx.loose[w.0 as usize].what).collect();
+                                eprintln!("  part {f:?} {why:?}");
+                            }
+                        }
+                    }
                 }
             }
         }

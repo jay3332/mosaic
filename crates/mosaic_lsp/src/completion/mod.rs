@@ -16,12 +16,12 @@ use mosaic_syntax::ast::ItemKind;
 use mosaic_syntax::token::TokenKind;
 
 use crate::analysis::Analysis;
+use crate::fuzzy;
 use crate::hover;
 use crate::pictures;
 use crate::protocol::{Problem, markdown};
 use crate::question::Question;
 use crate::theme::Look;
-use crate::fuzzy;
 use entry::{Entry, Kind};
 use imports::Wanted;
 use place::{Inside, Place, Probe};
@@ -178,12 +178,17 @@ impl List<'_> {
         match self.place {
             Place::ImportPath(before) => self.entries.extend(imports::paths(&project, own, before)),
             Place::ImportName(path) => {
-                self.entries.extend(imports::names(&project, own, path, self.probe.name));
+                self.entries
+                    .extend(imports::names(&project, own, path, self.probe.name));
             }
             Place::Statement { in_view } => {
                 self.words();
                 self.values(*in_view);
-                self.elsewhere(if *in_view { Wanted::View } else { Wanted::Value });
+                self.elsewhere(if *in_view {
+                    Wanted::View
+                } else {
+                    Wanted::Value
+                });
             }
             Place::Member(Inside::Component) => {
                 self.words();
@@ -239,18 +244,22 @@ impl List<'_> {
     /// Words of the language. Those that begin what usually stands in a place come first there.
     fn words(&mut self) {
         let wanted = self.wanted_text().unwrap_or_default();
-        let is_start = matches!(self.place, Place::Item { .. } | Place::Member(_) | Place::Arm);
+        let is_start = matches!(
+            self.place,
+            Place::Item { .. } | Place::Member(_) | Place::Arm
+        );
         for (i, word) in words::words(self.place, self.probe).into_iter().enumerate() {
             let is_value = words::is_value_of(word, &wanted);
             let rank = match (is_value, is_start) {
                 (true, _) => -8,
                 (_, true) => i as i32,
+                // After variables, but before all that the module and the library have.
+                _ if matches!(self.place, Place::Statement { .. }) => 11,
                 _ => 50 + i as i32,
             };
             // Where a type is expected that has other values, these can't be meant.
-            let is_wrong = !is_value
-                && !wanted.is_empty()
-                && matches!(word.text, "true" | "false" | "none");
+            let is_wrong =
+                !is_value && !wanted.is_empty() && matches!(word.text, "true" | "false" | "none");
             if is_wrong {
                 continue;
             }
@@ -342,7 +351,8 @@ impl List<'_> {
         for one in &found {
             let mut entry = imports::with_import(document, text, one, own);
             entry.rank -= i32::from(wanted == Wanted::View && entry.kind == Kind::Class) * 10;
-            entry.insert = values::call_of_item(one.item, one.name.name.as_str(), self.probe, self.place);
+            entry.insert =
+                values::call_of_item(one.item, one.name.name.as_str(), self.probe, self.place);
             self.entries.push(entry);
         }
     }
@@ -350,15 +360,20 @@ impl List<'_> {
     /// The list for the client, sorted and as long as is useful.
     fn json(mut self, number: u64) -> Json {
         let typed = self.probe.typed.as_str();
-        let mut found: Vec<((bool, i32, i32), Entry)> = Vec::new();
+        let mut found: Vec<((u8, i32, i32), Entry)> = Vec::new();
         for entry in std::mem::take(&mut self.entries) {
             let Some(score) = fuzzy::score(typed, entry.searched()) else {
                 continue;
             };
-            // What begins with the typed letters comes before what only has them.
-            let is_start = typed.is_empty() || score >= 500;
+            // What begins with the typed letters comes before what begins with their other case, and that before what only
+            // has them. Types and components have an upper-case letter, so this says a lot.
+            let far = match entry.searched() {
+                name if name.starts_with(typed) => 0,
+                _ if score >= 500 => 1,
+                _ => 2,
+            };
             let quality = if typed.is_empty() { 0 } else { -score };
-            found.push(((!is_start, entry.rank, quality), entry));
+            found.push(((far, entry.rank, quality), entry));
         }
         found.sort_by_key(|(key, _)| *key);
         // The first of several with one name is the one that the name means.
@@ -375,9 +390,10 @@ impl List<'_> {
         let typed = Span::new(word.file, word.start, word.start + typed.len() as u32);
         let data = |id: DefinitionId| Json::Arr(vec![(number as i64).into(), id.0.into()]);
         let client = self.question.client;
-        let items = found.into_iter().enumerate().map(|(i, (_, entry))| {
-            entry.json(client, file, word, typed, i, data)
-        });
+        let items = found
+            .into_iter()
+            .enumerate()
+            .map(|(i, (_, entry))| entry.json(client, file, word, typed, i, data));
         obj! { "isIncomplete" => is_incomplete, "items" => Json::Arr(items.collect()) }
     }
 }

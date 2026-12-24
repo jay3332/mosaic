@@ -48,6 +48,11 @@ pub(crate) fn brightness(color: u32) -> i32 {
     (r * 54 + g * 183 + b * 19) >> 8
 }
 
+/// Whether light text belongs on a color.
+pub(crate) fn is_dark(color: u32) -> bool {
+    brightness(color) < 128
+}
+
 /// Whether a color is so different from that of the page that inverse letters stand for it where there are no colors.
 pub(crate) fn stands_out(color: u32, page: u32) -> bool {
     (brightness(color) - brightness(page)).abs() > 56
@@ -58,9 +63,14 @@ pub(crate) fn is_near(a: u32, b: u32) -> bool {
     is_within(a, b, 20)
 }
 
-/// Whether nobody sees where one of two colors ends and the other one starts.
-pub(crate) fn is_same(a: u32, b: u32) -> bool {
-    is_within(a, b, 5)
+/// Whether something filled with a color hardly stands out from what is behind it.
+pub(crate) fn is_quiet(fill: u32, behind: u32) -> bool {
+    is_within(fill, behind, 40)
+}
+
+/// Whether a line around something is only a hairline, rather than one that has to be seen.
+pub(crate) fn is_faint(line: u32, fill: u32) -> bool {
+    is_within(line, fill, 70)
 }
 
 fn is_within(a: u32, b: u32, most: i32) -> bool {
