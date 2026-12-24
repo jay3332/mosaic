@@ -1,0 +1,163 @@
+// Looks at a page of each kind in a browser, in every width and in both looks.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import playwright from 'playwright';
+import { serve } from '../serve.mjs';
+
+const dist = join(dirname(fileURLToPath(import.meta.url)), '../dist');
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+
+/** One of each kind, and those that have the widest content. */
+const PAGES = ['', 'guide/', 'guide/state', 'guide/finished-app', 'tutorials/timer', 'reference/', 'reference/Button', 'reference/List', 'reference/words', 'reference/language/layout-model', 'reference/command', 'reference/messages/', 'reference/messages/type.mismatch', 'examples/', 'examples/invite_row', 'examples/apps/sheet', 'agents/', 'agents/mosaic', 'spec/', 'spec/types', 'spec/layout', 'spec/appendix-diagnostics', 'status', 'not/there'];
+const WIDTHS = [320, 390, 768, 1280, 1920];
+
+const browsers = (process.env.BROWSERS ?? 'chromium').split(',');
+for (const name of browsers) {
+  describe(name, () => {
+    let site, browser;
+    before(async () => {
+      site = await serve(dist);
+      browser = await playwright[name].launch();
+    });
+    after(async () => {
+      await browser?.close();
+      site?.close();
+    });
+
+    const open = async (path, options = {}) => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
+      const page = await context.newPage();
+      const wrong = [];
+      page.on('console', message => message.type() === 'error' && !/404 \(Not Found\)/.test(message.text()) && wrong.push(message.text()));
+      page.on('pageerror', error => wrong.push(String(error)));
+      page.on('request', request => new URL(request.url()).origin !== new URL(site.address).origin && !request.url().startsWith('data:') && wrong.push(`asks another server: ${request.url()}`));
+      await page.goto(site.address + path);
+      return { page, wrong, close: () => context.close() };
+    };
+
+    for (const path of PAGES) {
+      test(`${path || 'first page'} fits everywhere`, async () => {
+        for (const colorScheme of ['light', 'dark']) {
+          const { page, wrong, close } = await open(path, { colorScheme });
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 800 });
+            const wide = await page.evaluate(() => {
+              const most = document.documentElement.clientWidth;
+              if (document.documentElement.scrollWidth <= most) return [];
+              return [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > most + 0.5 && !e.closest('pre,.table,[popover],dialog')).slice(0, 3).map(e => `${e.tagName}.${e.className}: ${e.textContent.trim().slice(0, 40)}`);
+            });
+            assert.deepEqual(wide, [], `at ${width}px something sticks out`);
+          }
+          assert.deepEqual(wrong, []);
+          await close();
+        }
+      });
+
+      if (name !== 'chromium') continue;
+      test(`${path || 'first page'} can be used by everybody`, async () => {
+        for (const colorScheme of ['light', 'dark']) {
+          for (const width of [390, 1280]) {
+            const { page, close } = await open(path, { colorScheme, viewport: { width, height: 800 } });
+            await page.evaluate(axe);
+            const { violations } = await page.evaluate(() => axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] }));
+            assert.deepEqual(violations.map(v => `${v.id}: ${v.help}\n${v.nodes.slice(0, 3).map(n => `  ${n.html.slice(0, 160)}\n  ${n.failureSummary}`).join('\n')}`), [], `${colorScheme}, ${width}px`);
+            await close();
+          }
+        }
+      });
+    }
+
+    test('nothing moves while a page loads', async t => {
+      if (name !== 'chromium') return t.skip('only Chromium measures it');
+      for (const path of ['', 'guide/state', 'reference/Button', 'spec/types']) {
+        for (const width of [390, 1280]) {
+          const { page, close } = await open(path, { viewport: { width, height: 800 } });
+          await page.waitForTimeout(500);
+          const shift = await page.evaluate(() => new Promise(done => {
+            let sum = 0;
+            new PerformanceObserver(list => list.getEntries().forEach(e => (sum += e.value))).observe({ type: 'layout-shift', buffered: true });
+            setTimeout(() => done(sum), 100);
+          }));
+          assert.ok(shift < 0.005, `${path} at ${width}px moves by ${shift}`);
+          await close();
+        }
+      }
+    });
+
+    test('everything can be read without a script', async () => {
+      for (const path of ['', 'guide/state', 'reference/Button']) {
+        const { page, close } = await open(path, { javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
+        assert.ok(await page.locator('h1').isVisible());
+        const hidden = await page.locator('main p, main pre, main h2').evaluateAll(list => list.filter(e => !e.checkVisibility()).length).catch(() => 0);
+        assert.equal(hidden, 0);
+        await close();
+      }
+    });
+
+    test('the search finds things by what they are for', async () => {
+      const { page, wrong, close } = await open('guide/state');
+      await page.keyboard.press('/');
+      const field = page.getByRole('combobox', { name: 'Search' });
+      await field.waitFor();
+      const first = async words => {
+        await field.fill(words);
+        await page.locator('#the-found li').first().waitFor();
+        return page.locator('#the-found li a').first().evaluate(a => a.href);
+      };
+      assert.match(await first('button'), /reference\/Button$/);
+      assert.match(await first('type.mismatch'), /messages\/type\.mismatch$/);
+      assert.match(await first('layout'), /layout/i);
+      assert.match(await first('useState'), /from-react|state/);
+      await field.fill('zzzzqqq');
+      await page.getByText('Nothing has all of these words.').waitFor();
+      await field.fill('date');
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await page.locator('#the-found li[aria-selected=true]').evaluate(li => [...li.parentNode.children].indexOf(li)), 1);
+      const target = await page.locator('#the-found li').nth(1).locator('a').evaluate(a => a.href);
+      await page.keyboard.press('Enter');
+      await page.waitForURL(target);
+      assert.deepEqual(wrong, []);
+      await close();
+    });
+
+    test('light and dark can be chosen, and the choice stays', async () => {
+      const { page, close } = await open('', { colorScheme: 'light' });
+      const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor + getComputedStyle(document.documentElement).backgroundColor);
+      const light = await background();
+      await page.getByRole('button', { name: 'Dark' }).click();
+      const dark = await background();
+      assert.notEqual(dark, light);
+      await page.goto(`${site.address}guide/state`);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+      await page.getByRole('button', { name: 'Light' }).click();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), '');
+      await close();
+    });
+
+    test('the pages are at hand on a phone', async () => {
+      const { page, close } = await open('guide/state', { viewport: { width: 390, height: 800 } });
+      const link = page.getByRole('link', { name: 'Lists', exact: true });
+      assert.equal(await link.isVisible(), false);
+      await page.getByRole('button', { name: 'Pages' }).click();
+      await link.waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await link.isVisible(), false);
+      await close();
+    });
+
+    test('a key press leads past the bar', async t => {
+      if (name === 'webkit') return t.skip('Safari reaches links with Option and Tab');
+      const { page, close } = await open('guide/state');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.className), 'skip');
+      await page.keyboard.press('Enter');
+      assert.equal(new URL(page.url()).hash, '#the-text');
+      await close();
+    });
+  });
+}
