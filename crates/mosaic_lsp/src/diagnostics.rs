@@ -75,7 +75,10 @@ impl Published {
         found: BTreeMap<String, Vec<Json>>,
         versions: &HashMap<&str, i64>,
     ) -> Vec<Json> {
-        let old = self.packages.insert(number, found.clone()).unwrap_or_default();
+        let old = self
+            .packages
+            .insert(number, found.clone())
+            .unwrap_or_default();
         let mut changed: BTreeSet<&str> = BTreeSet::new();
         for uri in old.keys().chain(found.keys()) {
             if old.get(uri) != found.get(uri) {
@@ -90,7 +93,12 @@ impl Published {
         let messages = changed.into_iter().map(|uri| {
             // A file can be in several packages.
             let mut all: Vec<Json> = Vec::new();
-            for one in self.packages.values().filter_map(|files| files.get(uri)).flatten() {
+            for one in self
+                .packages
+                .values()
+                .filter_map(|files| files.get(uri))
+                .flatten()
+            {
                 if !all.contains(one) {
                     all.push(one.clone());
                 }
@@ -174,7 +182,10 @@ fn json(packages: &Packages, package: &Package, diagnostic: &Diagnostic, client:
             fields.push(("relatedInformation".into(), related.into()));
         }
         // Editors make this code paler.
-        if matches!(diagnostic.code, "import.unused" | "name.unused" | "needs.unused") {
+        if matches!(
+            diagnostic.code,
+            "import.unused" | "name.unused" | "needs.unused"
+        ) {
             fields.push(("tags".into(), vec![1].into()));
         }
     }

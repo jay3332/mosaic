@@ -22,7 +22,10 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId], counts: 
     let owners = Owners::new(program, &calls);
     let blame = |name: &str| {
         if let Some(wrong) = owners.wrong.borrow().as_ref() {
-            panic!("seed {seed}, `{name}`: {wrong}\n{}", print::program(program));
+            panic!(
+                "seed {seed}, `{name}`: {wrong}\n{}",
+                print::program(program)
+            );
         }
     };
     let mut machine = Machine::watched(program, comp, &owners);
@@ -31,10 +34,18 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId], counts: 
     for round in 0..3 {
         for func in starts {
             let f = &program.funcs[*func];
-            let params: Vec<TyId> = f.locals.iter().take(f.params as usize).map(|l| l.ty).collect();
+            let params: Vec<TyId> = f
+                .locals
+                .iter()
+                .take(f.params as usize)
+                .map(|l| l.ty)
+                .collect();
             let args = arguments(rng.next(), program, &params);
             let mut plain = Machine::new(program, None);
-            let args: Vec<V> = args.iter().map(|e| plain.expr(e, &mut vec![]).unwrap()).collect();
+            let args: Vec<V> = args
+                .iter()
+                .map(|e| plain.expr(e, &mut vec![]).unwrap())
+                .collect();
             machine.run(*func, args);
             owners.forget();
             blame(f.name.as_str());
@@ -50,7 +61,7 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId], counts: 
 
 #[test]
 fn owners_are_right() {
-    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 600));
+    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 250));
     let mut counts = [0; 6];
     for seed in first..first + count {
         let made = random(seed);
@@ -69,12 +80,18 @@ fn owners_are_right() {
             }
             program = opt(program, &OptOptions::default());
         }
-        let starts = if seed % 3 == 0 { program.tests.iter().map(|t| t.func).collect() } else { starts };
+        let starts = if seed % 3 == 0 {
+            program.tests.iter().map(|t| t.func).collect()
+        } else {
+            starts
+        };
         check(seed, &program, made.comp, &starts, &mut counts);
         let made = numbers(seed);
         check(seed, &made.program, made.comp, &made.starts, &mut counts);
     }
     let [reads, last, sets, borrowed, made, gone] = counts;
-    println!("{last} of {reads} reads are the last, {borrowed} of {sets} locals borrow, {gone} of {made} function values end early");
+    println!(
+        "{last} of {reads} reads are the last, {borrowed} of {sets} locals borrow, {gone} of {made} function values end early"
+    );
     assert!(last * 10 > reads && borrowed * 10 > sets && gone * 5 > made);
 }

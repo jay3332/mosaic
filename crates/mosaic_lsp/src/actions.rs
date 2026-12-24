@@ -85,7 +85,10 @@ impl Actions<'_> {
 
     /// The changes of one file, which is that of the question.
     fn here(&self, edits: Vec<Json>) -> Json {
-        let uri = self.question.packages.uri(self.question.package(), self.question.file());
+        let uri = self
+            .question
+            .packages
+            .uri(self.question.package(), self.question.file());
         workspace_edit(uri.map(|uri| (uri, edits)).into_iter())
     }
 
@@ -160,9 +163,16 @@ impl Actions<'_> {
         all.sort_by_key(|edit| edit.span.start);
         if !all.is_empty() {
             let file = self.question.source();
-            let edits = all.iter().map(|edit| text_edit(file, edit.span, &edit.text));
+            let edits = all
+                .iter()
+                .map(|edit| text_edit(file, edit.span, &edit.text));
             let edit = self.here(edits.collect());
-            self.add("Fix everything that is safe to fix", "source.fixAll", edit, Vec::new());
+            self.add(
+                "Fix everything that is safe to fix",
+                "source.fixAll",
+                edit,
+                Vec::new(),
+            );
         }
     }
 
@@ -202,7 +212,12 @@ impl Actions<'_> {
             && !edits.is_empty()
         {
             let edit = self.here(edits);
-            self.add("Sort the imports", "source.organizeImports", edit, Vec::new());
+            self.add(
+                "Sort the imports",
+                "source.organizeImports",
+                edit,
+                Vec::new(),
+            );
         }
         Ok(())
     }

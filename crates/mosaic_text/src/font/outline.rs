@@ -2,7 +2,7 @@
 
 use super::{EMBOLDEN, Font, SLANT};
 use read_fonts::{
-    model::glyph::outline::{DrawMemory, DrawOptions, PathSink},
+    model::glyph::outline::{DrawMemory, DrawOptions, OutlineGlyph, PathSink},
     types::GlyphId,
 };
 
@@ -55,35 +55,134 @@ impl PathSink for Placed<'_> {
     }
 }
 
+/// The box around the shape of a glyph in px, with y going up.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub(crate) struct Extent {
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
+#[cfg(feature = "shaping")]
+impl Extent {
+    pub const fn middle(&self) -> (f32, f32) {
+        (
+            f32::midpoint(self.left, self.right),
+            f32::midpoint(self.top, self.bottom),
+        )
+    }
+}
+
+/// Finds the box around a shape. For cubic curves it can be a little too large.
+#[cfg(feature = "shaping")]
+#[derive(Default)]
+struct Measure {
+    extent: Option<Extent>,
+    pen: (f32, f32),
+}
+
+#[cfg(feature = "shaping")]
+impl Measure {
+    fn add(&mut self, x: f32, y: f32) {
+        let y = -y;
+        let extent = self.extent.get_or_insert(Extent {
+            left: x,
+            right: x,
+            top: y,
+            bottom: y,
+        });
+        extent.left = extent.left.min(x);
+        extent.right = extent.right.max(x);
+        extent.top = extent.top.max(y);
+        extent.bottom = extent.bottom.min(y);
+    }
+}
+
+#[cfg(feature = "shaping")]
+impl OutlineSink for Measure {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.line_to(x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.add(x, y);
+        self.pen = (x, y);
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        // Where the curve turns around, if it does.
+        let turn = |a: f32, b: f32, c: f32| {
+            let t = (a - b) / (a - 2.0 * b + c);
+            if t > 0.0 && t < 1.0 {
+                (a * (1.0 - t) + b * t) * (1.0 - t) + (b * (1.0 - t) + c * t) * t
+            } else {
+                a
+            }
+        };
+        self.add(turn(self.pen.0, cx, x), turn(self.pen.1, cy, y));
+        self.line_to(x, y);
+    }
+    fn cubic_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.add(ax, ay);
+        self.add(bx, by);
+        self.line_to(x, y);
+    }
+    fn close(&mut self) {}
+}
+
 impl Font {
+    /// The box around a glyph, before it is slanted. None for one without a shape.
+    #[cfg(feature = "shaping")]
+    pub(crate) fn extent(&self, glyph: u32, size: f32) -> Option<Extent> {
+        let mut measure = Measure::default();
+        self.send(glyph, size, 0.0, &mut measure);
+        measure.extent
+    }
+
+    /// How far a point moves to the right for each px that it is above the baseline.
+    pub(crate) const fn slant(&self) -> f32 {
+        if self.slanted { SLANT } else { 0.0 }
+    }
+
     /// Sends the shape of a glyph at a size to `sink`. Returns false for a glyph without one, such as a space.
     ///
     /// Curves are not hinted, so a glyph may be placed at any fraction of a pixel; [`subpixel`](crate::subpixel)
     /// picks one of four.
     pub fn outline(&self, glyph: u32, size: f32, sink: &mut dyn OutlineSink) -> bool {
+        self.send(glyph, size, self.slant(), sink)
+    }
+
+    fn send(&self, glyph: u32, size: f32, slant: f32, sink: &mut dyn OutlineSink) -> bool {
         let Some(model) = self.model() else {
             missing(size, sink);
             return true;
         };
-        let Some(outline) = model.outline_glyphs().get(GlyphId::new(glyph)) else {
+        let outline = model.outline_glyphs().get(GlyphId::new(glyph));
+        if outline.is_none() && self.hvgl.is_none() {
             return false;
-        };
+        }
         let scale = size / f32::from(model.units_per_em());
-        let slant = if self.slanted { SLANT * scale } else { 0.0 };
         let mut counted = Counted { sink, any: false };
         let mut placed = Placed {
             sink: &mut counted,
-            matrix: [scale, 0.0, slant, -scale, 0.0, 0.0],
+            matrix: [scale, 0.0, slant * scale, -scale, 0.0, 0.0],
         };
         // A damaged glyph draws the part before the damage, as other renderers do.
         if self.emboldened {
             let mut bold = Embolden::default();
-            let _ = outline.draw(&DrawOptions::new(), DrawMemory::Scratch, &mut bold);
+            self.draw(outline.as_ref(), glyph, &mut bold);
             bold.finish(EMBOLDEN * f32::from(model.units_per_em()), &mut placed);
         } else {
-            let _ = outline.draw(&DrawOptions::new(), DrawMemory::Scratch, &mut placed);
+            self.draw(outline.as_ref(), glyph, &mut placed);
         }
         counted.any
+    }
+
+    fn draw(&self, outline: Option<&OutlineGlyph>, glyph: u32, sink: &mut impl PathSink) {
+        if let Some(outline) = outline {
+            let _ = outline.draw(&DrawOptions::new(), DrawMemory::Scratch, sink);
+        } else if let Some(hvgl) = &self.hvgl {
+            let _ = hvgl.draw(glyph, sink);
+        }
     }
 }
 
@@ -372,6 +471,8 @@ mod tests {
             slant_axis: false,
             slanted: false,
             emboldened: false,
+            named: false,
+            signs: crate::font::Signs::Plain,
         };
         let plain = Font::new(&model, setup);
         let slanted = Font::new(

@@ -6,6 +6,8 @@ mod complex;
 #[cfg(feature = "shaping")]
 mod letters;
 #[cfg(feature = "shaping")]
+mod marks;
+#[cfg(feature = "shaping")]
 mod pairs;
 #[cfg(any(not(feature = "shaping"), test))]
 mod simple;
@@ -131,7 +133,8 @@ fn track(glyphs: &mut [Glyph], tracking: f32, rtl: bool) {
         let tracking = tracking.max(-width);
         // The space goes where reading goes: to the left of right-to-left characters.
         if rtl {
-            group.iter_mut().for_each(|g| g.dx += tracking);
+            // What this one gets wider moves the others of the cluster along.
+            group[0].dx += tracking;
             group[0].advance += tracking;
         } else {
             group[len - 1].advance += tracking;
@@ -183,6 +186,35 @@ mod tests {
                     && near(a.dy, b.dy),
                 "{text:?} {style:?} glyph {n}: {a:?} {b:?}"
             );
+        }
+    }
+
+    #[test]
+    fn marks_stay_on_letters_that_are_spaced_out() {
+        for rtl in [false, true] {
+            // The marks of a letter come before it in text from right to left.
+            let mut glyphs = vec![Glyph::new(1, 0, 0.0), Glyph::new(2, 0, 10.0)];
+            glyphs[0].dx = 4.0;
+            if !rtl {
+                glyphs.reverse();
+                glyphs[1].dx = -6.0;
+            }
+            glyphs.push(Glyph::new(3, 1, 8.0));
+            let places = |glyphs: &[Glyph]| {
+                let mut pen = 0.0;
+                let mut at = Vec::new();
+                for g in glyphs {
+                    at.push(pen + g.dx);
+                    pen += g.advance;
+                }
+                (at, pen)
+            };
+            let (before, width) = places(&glyphs);
+            track(&mut glyphs, 1.5, rtl);
+            let (after, wider) = places(&glyphs);
+            assert_eq!(after[1] - after[0], before[1] - before[0], "{rtl}");
+            assert_eq!(after[2] - after[1], before[2] - before[1] + 1.5, "{rtl}");
+            assert_eq!(wider, width + 3.0);
         }
     }
 

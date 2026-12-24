@@ -33,4 +33,6 @@ pub use device::{Device, Info, Load, Target};
 pub use gl::Gl;
 pub use mosaic_paint;
 pub use renderer::{Renderer, Stats};
+#[cfg(not(target_arch = "wasm32"))]
+pub use window::Prepared;
 pub use window::{Gpu, Lost, Window};

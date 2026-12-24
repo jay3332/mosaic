@@ -63,8 +63,12 @@ impl Target {
         };
         let system = match std::env::consts::OS {
             "macos" => System::MacOs,
-            "windows" => System::Windows { gnu: cfg!(target_env = "gnu") },
-            _ => System::Linux { musl: cfg!(target_env = "musl") },
+            "windows" => System::Windows {
+                gnu: cfg!(target_env = "gnu"),
+            },
+            _ => System::Linux {
+                musl: cfg!(target_env = "musl"),
+            },
         };
         Self { system, arch }
     }
@@ -92,13 +96,20 @@ impl Target {
         } else if has("darwin") || has("macos") {
             System::MacOs
         } else if has("ios") {
-            System::Ios { simulator: has("sim") }
+            System::Ios {
+                simulator: has("sim"),
+            }
         } else if has("windows") || has("mingw") {
-            System::Windows { gnu: has("gnu") || has("mingw") }
+            System::Windows {
+                gnu: has("gnu") || has("mingw"),
+            }
         } else {
             return None;
         };
-        Some(Self { system, arch: arch.unwrap_or(Self::host().arch) })
+        Some(Self {
+            system,
+            arch: arch.unwrap_or(Self::host().arch),
+        })
     }
 
     /// The name that clang and zig know it by.
@@ -126,6 +137,34 @@ impl Target {
             System::Wasm => "unknown-unknown",
         };
         format!("{arch}-{rest}")
+    }
+
+    /// The name that Rust knows it by.
+    pub fn rust_name(self) -> &'static str {
+        match (self.system, self.arch) {
+            (System::Linux { musl: false }, Arch::X64) => "x86_64-unknown-linux-gnu",
+            (System::Linux { musl: false }, Arch::Arm64) => "aarch64-unknown-linux-gnu",
+            (System::Linux { musl: false }, Arch::Arm) => "armv7-unknown-linux-gnueabihf",
+            (System::Linux { musl: false }, _) => "riscv64gc-unknown-linux-gnu",
+            (System::Linux { musl: true }, Arch::X64) => "x86_64-unknown-linux-musl",
+            (System::Linux { musl: true }, Arch::Arm64) => "aarch64-unknown-linux-musl",
+            (System::Linux { musl: true }, Arch::Arm) => "armv7-unknown-linux-musleabihf",
+            (System::Linux { musl: true }, _) => "riscv64gc-unknown-linux-musl",
+            (System::MacOs, Arch::X64) => "x86_64-apple-darwin",
+            (System::MacOs, _) => "aarch64-apple-darwin",
+            (System::Ios { .. }, Arch::X64) => "x86_64-apple-ios",
+            (System::Ios { simulator: true }, _) => "aarch64-apple-ios-sim",
+            (System::Ios { simulator: false }, _) => "aarch64-apple-ios",
+            (System::Android, Arch::X64) => "x86_64-linux-android",
+            (System::Android, Arch::Arm) => "armv7-linux-androideabi",
+            (System::Android, Arch::Riscv64) => "riscv64-linux-android",
+            (System::Android, _) => "aarch64-linux-android",
+            (System::Windows { gnu: true }, Arch::Arm64) => "aarch64-pc-windows-gnullvm",
+            (System::Windows { gnu: true }, _) => "x86_64-pc-windows-gnu",
+            (System::Windows { gnu: false }, Arch::Arm64) => "aarch64-pc-windows-msvc",
+            (System::Windows { gnu: false }, _) => "x86_64-pc-windows-msvc",
+            (System::Wasm, _) => "wasm32-unknown-unknown",
+        }
     }
 
     /// Whether programs for it run here.

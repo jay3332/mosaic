@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::{Case, Dim, EnumId, IntTy, OpaqueId, Program, StructId, Ty, TyId, TypeTable};
 
+use super::circles::circles;
 use crate::names::{self, Names};
 
 /// What a value is in C.
@@ -104,7 +105,12 @@ impl Layout {
     pub fn is_aggregate(&self) -> bool {
         matches!(
             self.repr,
-            Repr::Struct(_) | Repr::Tuple(_) | Repr::Enum(_) | Repr::View | Repr::OptView | Repr::Opt(_)
+            Repr::Struct(_)
+                | Repr::Tuple(_)
+                | Repr::Enum(_)
+                | Repr::View
+                | Repr::OptView
+                | Repr::Opt(_)
         )
     }
     /// One pointer to a counted block, never null.
@@ -160,7 +166,14 @@ impl Layouts {
                 id
             })
             .collect();
-        let mut maker = Maker { program, names, base: &base, by_value: Vec::new(), boxes: Vec::new(), of: types.iter().map(|_| None).collect() };
+        let mut maker = Maker {
+            program,
+            names,
+            base: &base,
+            by_value: Vec::new(),
+            boxes: Vec::new(),
+            of: types.iter().map(|_| None).collect(),
+        };
         maker.by_value = maker.groups(Parts::Inside);
         for (id, _) in types.iter() {
             maker.layout(id);
@@ -185,25 +198,52 @@ impl Layouts {
             Ty::Enum(e, _) => Some((*e, of[id].as_ref()?.clone())),
             _ => None,
         };
-        let mut enum_names: HashMap<EnumId, String> =
-            types.iter().filter_map(enum_name).filter(|(_, l)| l.is_aggregate()).map(|(e, l)| (e, l.name)).collect();
+        let mut enum_names: HashMap<EnumId, String> = types
+            .iter()
+            .filter_map(enum_name)
+            .filter(|(_, l)| l.is_aggregate())
+            .map(|(e, l)| (e, l.name))
+            .collect();
         let enums = program
             .enums
             .iter_enumerated()
             .map(|(id, e)| {
-                let name = enum_names.remove(&id).unwrap_or_else(|| names.unique(names::plain(e.name.as_str())));
+                let name = enum_names
+                    .remove(&id)
+                    .unwrap_or_else(|| names.unique(names::plain(e.name.as_str())));
                 let start = name.to_ascii_uppercase();
-                let cases = e.cases.iter().map(|c| names.unique(format!("{start}_{}", names::plain(c.name.as_str()).to_ascii_uppercase())));
+                let cases = e.cases.iter().map(|c| {
+                    names.unique(format!(
+                        "{start}_{}",
+                        names::plain(c.name.as_str()).to_ascii_uppercase()
+                    ))
+                });
                 (name.clone(), cases.collect())
             })
             .collect();
-        let members = program.structs.iter().map(|s| members(s.fields.iter().map(|f| f.name.as_str()))).collect();
-        Self { of, base, boxed, recursive, circles, boxes: named, enums, members, twins }
+        let members = program
+            .structs
+            .iter()
+            .map(|s| members(s.fields.iter().map(|f| f.name.as_str())))
+            .collect();
+        Self {
+            of,
+            base,
+            boxed,
+            recursive,
+            circles,
+            boxes: named,
+            enums,
+            members,
+            twins,
+        }
     }
 
     /// The layout of a type.
     pub fn get(&self, id: TyId) -> &Layout {
-        self.of[self.base[id]].as_ref().expect("every type has a layout")
+        self.of[self.base[id]]
+            .as_ref()
+            .expect("every type has a layout")
     }
     /// How a type is written in C.
     pub fn name(&self, id: TyId) -> &str {
@@ -216,7 +256,9 @@ impl Layouts {
     }
     /// A name that no other type has, for functions that are different for types that look the same in C.
     pub fn own_name(&self, id: TyId) -> &str {
-        self.twins.get(&self.base(id)).map_or_else(|| self.name(id), |twin| &twin.1)
+        self.twins
+            .get(&self.base(id))
+            .map_or_else(|| self.name(id), |twin| &twin.1)
     }
     /// The type itself, or what a refinement type refines.
     pub fn base(&self, id: TyId) -> TyId {
@@ -240,7 +282,11 @@ impl Layouts {
     }
     /// Every type in a circle.
     pub fn in_circle(&self, circle: u32) -> impl Iterator<Item = TyId> + '_ {
-        self.circles.iter().enumerate().filter(move |(_, c)| **c == circle).map(|(id, _)| TyId(id as u32))
+        self.circles
+            .iter()
+            .enumerate()
+            .filter(move |(_, c)| **c == circle)
+            .map(|(id, _)| TyId(id as u32))
     }
     /// The name of an enum, also of one that is a number in C.
     pub fn enum_name(&self, of: EnumId) -> &str {
@@ -265,7 +311,12 @@ pub fn members<'n>(all: impl Iterator<Item = &'n str>) -> Vec<String> {
 /// The names of the parts of a payload: what is written, or `_0`, `_1`, …
 pub fn payload_names(case: &Case) -> Vec<String> {
     let numbers: Vec<String> = (0..case.payload.len()).map(|i| i.to_string()).collect();
-    members(case.payload.iter().zip(&numbers).map(|((name, _), i)| name.map_or(i.as_str(), |n| n.as_str())))
+    members(
+        case.payload
+            .iter()
+            .zip(&numbers)
+            .map(|((name, _), i)| name.map_or(i.as_str(), |n| n.as_str())),
+    )
 }
 
 /// Which parts of a type to follow.
@@ -286,10 +337,17 @@ fn parts(program: &Program, ty: &Ty, which: Parts) -> Vec<TyId> {
         Ty::Optional(of) => vec![*of],
         Ty::Tuple(parts) => parts.clone(),
         Ty::Struct(id, _) => program.structs[*id].fields.iter().map(|f| f.ty).collect(),
-        Ty::Enum(id, _) => program.enums[*id].cases.iter().flat_map(|c| &c.payload).map(|(_, ty)| *ty).collect(),
+        Ty::Enum(id, _) => program.enums[*id]
+            .cases
+            .iter()
+            .flat_map(|c| &c.payload)
+            .map(|(_, ty)| *ty)
+            .collect(),
         Ty::List(of) | Ty::Set(of) if around => vec![*of],
         Ty::Map(k, v) if around => vec![*k, *v],
-        Ty::Func { params, ret, .. } if which == Parts::All => params.iter().chain([ret]).copied().collect(),
+        Ty::Func { params, ret, .. } if which == Parts::All => {
+            params.iter().chain([ret]).copied().collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -308,19 +366,30 @@ impl Maker<'_> {
     /// Groups of types that contain each other. Types in no circle get 0.
     fn groups(&self, which: Parts) -> Vec<u32> {
         let types = self.program.types.iter();
-        let edges = types.map(|(_, ty)| parts(self.program, ty, which).into_iter().map(|id| self.base[id].index()).collect()).collect();
-        Groups::find(edges)
+        let edges = types
+            .map(|(_, ty)| {
+                parts(self.program, ty, which)
+                    .into_iter()
+                    .map(|id| self.base[id].index())
+                    .collect()
+            })
+            .collect();
+        circles(edges)
     }
 
     /// Whether `part` of `whole` has to be in a box.
     fn needs_box(&self, whole: TyId, part: TyId) -> bool {
-        let (whole, part) = (self.by_value[whole.index()], self.by_value[self.base[part].index()]);
+        let (whole, part) = (
+            self.by_value[whole.index()],
+            self.by_value[self.base[part].index()],
+        );
         whole != 0 && whole == part
     }
 
     /// Whether a part of a payload has to be in a box. An optional that has a box itself needs no second one.
     fn payload_needs_box(&self, whole: TyId, part: TyId) -> bool {
-        self.needs_box(whole, part) && !matches!(self.program.types.get(self.base[part]), Ty::Optional(of) if self.needs_box(part, *of))
+        self.needs_box(whole, part)
+            && !matches!(self.program.types.get(self.base[part]), Ty::Optional(of) if self.needs_box(part, *of))
     }
 
     /// Optionals that share a type of the core.
@@ -328,7 +397,9 @@ impl Maker<'_> {
         let mut first: HashMap<String, TyId> = HashMap::new();
         let mut out = HashMap::new();
         for (id, ty) in self.program.types.iter() {
-            let (Ty::Optional(of), name) = (ty, self.layout(id).name) else { continue };
+            let (Ty::Optional(of), name) = (ty, self.layout(id).name) else {
+                continue;
+            };
             if !name.starts_with("mos_") && !matches!(self.program.types.get(*of), Ty::Refined(_)) {
                 continue;
             }
@@ -372,8 +443,20 @@ impl Maker<'_> {
     }
 
     fn make(&mut self, id: TyId) -> Layout {
-        let plain = |name: &str, repr, size| Layout { name: name.into(), repr, counted: false, size, align: size };
-        let pointer = |name: String, repr| Layout { name, repr, counted: true, size: 8, align: 8 };
+        let plain = |name: &str, repr, size| Layout {
+            name: name.into(),
+            repr,
+            counted: false,
+            size,
+            align: size,
+        };
+        let pointer = |name: String, repr| Layout {
+            name,
+            repr,
+            counted: true,
+            size: 8,
+            align: 8,
+        };
         let ty = self.program.types.get(id).clone();
         match &ty {
             Ty::Void | Ty::Never => plain("uint8_t", Repr::Unit, 1),
@@ -396,30 +479,69 @@ impl Maker<'_> {
             }
             Ty::Map(k, v) => {
                 let is_text = |id: &TyId| *self.program.types.get(*id) == Ty::Str;
-                let name = if is_text(k) && is_text(v) { "mos_dict".into() } else { self.named("Map", &[*k, *v]) };
+                let name = if is_text(k) && is_text(v) {
+                    "mos_dict".into()
+                } else {
+                    self.named("Map", &[*k, *v])
+                };
                 pointer(name, Repr::Map(*k, *v))
             }
             Ty::Set(of) => pointer(self.named("Set", &[*of]), Repr::Set(*of)),
-            Ty::Func { is_async, params, ret } => {
+            Ty::Func {
+                is_async,
+                params,
+                ret,
+            } => {
                 let mut all = params.clone();
                 all.push(*ret);
                 let name = self.named(if *is_async { "Async" } else { "Fn" }, &all);
-                pointer(name, Repr::Fn { is_async: *is_async, params: params.clone(), ret: *ret })
+                pointer(
+                    name,
+                    Repr::Fn {
+                        is_async: *is_async,
+                        params: params.clone(),
+                        ret: *ret,
+                    },
+                )
             }
             Ty::Task(of) => pointer("mos_handle".into(), Repr::Handle(*of)),
             Ty::Opaque(opaque) => self.opaque(*opaque),
-            Ty::View => Layout { name: "mos_view".into(), repr: Repr::View, counted: true, size: 16, align: 8 },
+            Ty::View => Layout {
+                name: "mos_view".into(),
+                repr: Repr::View,
+                counted: true,
+                size: 16,
+                align: 8,
+            },
             Ty::Optional(of) => self.optional(id, *of),
             Ty::Tuple(parts) => {
                 let name = self.named("Tuple", parts);
                 let (size, align, counted) = self.fields(parts);
-                Layout { name, repr: Repr::Tuple(parts.clone()), counted, size, align }
+                Layout {
+                    name,
+                    repr: Repr::Tuple(parts.clone()),
+                    counted,
+                    size,
+                    align,
+                }
             }
             Ty::Struct(of, _) => {
-                let name = self.names.unique(names::plain(self.program.structs[*of].name.as_str()));
-                let fields: Vec<TyId> = self.program.structs[*of].fields.iter().map(|f| f.ty).collect();
+                let name = self
+                    .names
+                    .unique(names::plain(self.program.structs[*of].name.as_str()));
+                let fields: Vec<TyId> = self.program.structs[*of]
+                    .fields
+                    .iter()
+                    .map(|f| f.ty)
+                    .collect();
                 let (size, align, counted) = self.fields(&fields);
-                Layout { name, repr: Repr::Struct(*of), counted, size, align }
+                Layout {
+                    name,
+                    repr: Repr::Struct(*of),
+                    counted,
+                    size,
+                    align,
+                }
             }
             Ty::Enum(of, _) => self.enumeration(id, *of),
             Ty::Error
@@ -439,12 +561,25 @@ impl Maker<'_> {
         if self.needs_box(whole, of) {
             self.boxes.push(self.base[of]);
             // The name is asked for with `box_name`, because the type in the box isn't known yet.
-            return Layout { name: String::new(), repr: Repr::OptBox(of), counted: true, size: 8, align: 8 };
+            return Layout {
+                name: String::new(),
+                repr: Repr::OptBox(of),
+                counted: true,
+                size: 8,
+                align: 8,
+            };
         }
         let inner = self.layout(of);
-        let same = |repr| Layout { repr, ..inner.clone() };
+        let same = |repr| Layout {
+            repr,
+            ..inner.clone()
+        };
         match &inner.repr {
-            Repr::Bool => Layout { name: "uint8_t".into(), repr: Repr::OptBool, ..inner },
+            Repr::Bool => Layout {
+                name: "uint8_t".into(),
+                repr: Repr::OptBool,
+                ..inner
+            },
             Repr::Case { wide } => same(Repr::OptCase { wide: *wide }),
             Repr::View => same(Repr::OptView),
             _ if inner.is_pointer() => same(Repr::OptPointer(of)),
@@ -464,10 +599,20 @@ impl Maker<'_> {
                     Repr::F64 => "mos_opt_f64",
                     _ => "",
                 };
-                let name = if known.is_empty() { self.named("Opt", &[of]) } else { known.into() };
+                let name = if known.is_empty() {
+                    self.named("Opt", &[of])
+                } else {
+                    known.into()
+                };
                 let align = inner.align.max(1);
                 let size = (inner.size + 1).next_multiple_of(align);
-                Layout { name, repr: Repr::Opt(of), counted: inner.counted, size, align }
+                Layout {
+                    name,
+                    repr: Repr::Opt(of),
+                    counted: inner.counted,
+                    size,
+                    align,
+                }
             }
         }
     }
@@ -476,10 +621,22 @@ impl Maker<'_> {
         let cases = &self.program.enums[of].cases;
         let wide = cases.len() > 255;
         if cases.iter().all(|c| c.payload.is_empty()) {
-            let (name, size) = if wide { ("uint16_t", 2) } else { ("uint8_t", 1) };
-            return Layout { name: name.into(), repr: Repr::Case { wide }, counted: false, size, align: size };
+            let (name, size) = if wide {
+                ("uint16_t", 2)
+            } else {
+                ("uint8_t", 1)
+            };
+            return Layout {
+                name: name.into(),
+                repr: Repr::Case { wide },
+                counted: false,
+                size,
+                align: size,
+            };
         }
-        let name = self.names.unique(names::plain(self.program.enums[of].name.as_str()));
+        let name = self
+            .names
+            .unique(names::plain(self.program.enums[of].name.as_str()));
         let (mut size, mut align, mut counted) = (0, 1, false);
         for case in cases {
             let (mut case_size, mut case_align) = (0_u32, 1);
@@ -499,13 +656,22 @@ impl Maker<'_> {
             align = align.max(case_align);
         }
         let size = (align.max(1 + u32::from(wide)) + size).next_multiple_of(align);
-        Layout { name, repr: Repr::Enum(of), counted, size, align }
+        Layout {
+            name,
+            repr: Repr::Enum(of),
+            counted,
+            size,
+            align,
+        }
     }
 
     fn opaque(&mut self, id: OpaqueId) -> Layout {
         let opaque = &self.program.opaques[id];
         let name = opaque.name.as_str();
-        if let Some(lane) = name.strip_prefix("Lanes<").and_then(|n| n.strip_suffix('>')) {
+        if let Some(lane) = name
+            .strip_prefix("Lanes<")
+            .and_then(|n| n.strip_suffix('>'))
+        {
             let (lane_ty, short) = match lane {
                 "bool" => (TypeTable::BOOL, "b8"),
                 "uint8" => (TypeTable::UINT8, "u8"),
@@ -513,20 +679,52 @@ impl Maker<'_> {
                 "int16" => (self.find(&Ty::Int(IntTy::I16)), "i16"),
                 _ => (TypeTable::INT, "i32"),
             };
-            return Layout { name: format!("mos_lanes16_{short}"), repr: Repr::Lanes(lane_ty), counted: false, size: 32, align: 16 };
+            return Layout {
+                name: format!("mos_lanes16_{short}"),
+                repr: Repr::Lanes(lane_ty),
+                counted: false,
+                size: 32,
+                align: 16,
+            };
         }
         match name {
-            "image" => Layout { name: "mos_image".into(), repr: Repr::Image, counted: true, size: 8, align: 8 },
-            "Theme" => Layout { name: "uint8_t".into(), repr: Repr::Case { wide: false }, counted: false, size: 1, align: 1 },
-            _ if opaque.foreign.is_some() || opaque.close.is_some() => {
-                Layout { name: "mos_foreign".into(), repr: Repr::Foreign(id), counted: true, size: 8, align: 8 }
-            }
-            _ => Layout { name: "uint8_t".into(), repr: Repr::Nothing, counted: false, size: 1, align: 1 },
+            "image" => Layout {
+                name: "mos_image".into(),
+                repr: Repr::Image,
+                counted: true,
+                size: 8,
+                align: 8,
+            },
+            "Theme" => Layout {
+                name: "uint8_t".into(),
+                repr: Repr::Case { wide: false },
+                counted: false,
+                size: 1,
+                align: 1,
+            },
+            _ if opaque.foreign.is_some() || opaque.close.is_some() => Layout {
+                name: "mos_foreign".into(),
+                repr: Repr::Foreign(id),
+                counted: true,
+                size: 8,
+                align: 8,
+            },
+            _ => Layout {
+                name: "uint8_t".into(),
+                repr: Repr::Nothing,
+                counted: false,
+                size: 1,
+                align: 1,
+            },
         }
     }
 
     fn find(&self, wanted: &Ty) -> TyId {
-        self.program.types.iter().find(|(_, ty)| *ty == wanted).map_or(TypeTable::INT, |(id, _)| id)
+        self.program
+            .types
+            .iter()
+            .find(|(_, ty)| *ty == wanted)
+            .map_or(TypeTable::INT, |(id, _)| id)
     }
 
     fn fields(&mut self, parts: &[TyId]) -> (u32, u32, bool) {
@@ -575,7 +773,11 @@ impl Maker<'_> {
             Ty::List(of) => several("List", &[*of]),
             Ty::Map(k, v) => several("Map", &[*k, *v]),
             Ty::Set(of) => several("Set", &[*of]),
-            Ty::Func { is_async, params, ret } => {
+            Ty::Func {
+                is_async,
+                params,
+                ret,
+            } => {
                 let mut all = params.clone();
                 all.push(*ret);
                 several(if *is_async { "Async" } else { "Fn" }, &all);
@@ -624,74 +826,5 @@ pub fn lane_suffix(repr: &Repr) -> &'static str {
         Repr::Bool => "b8",
         Repr::Int(ty) => int_suffix(*ty),
         _ => "f32",
-    }
-}
-
-/// For each number, the group of numbers that lead to each other through `edges`; 0 for those that don't lead back to themselves.
-pub fn circles(edges: Vec<Vec<usize>>) -> Vec<u32> {
-    Groups::find(edges)
-}
-
-struct Groups {
-    edges: Vec<Vec<usize>>,
-    order: Vec<u32>,
-    low: Vec<u32>,
-    stack: Vec<usize>,
-    waits: Vec<bool>,
-    next: u32,
-    group: Vec<u32>,
-    groups: u32,
-}
-
-impl Groups {
-    fn find(edges: Vec<Vec<usize>>) -> Vec<u32> {
-        let count = edges.len();
-        let (order, low, group) = (vec![0; count], vec![0; count], vec![0; count]);
-        let mut state = Self { edges, order, low, stack: Vec::new(), waits: vec![false; count], next: 1, group, groups: 0 };
-        for id in 0..count {
-            if state.order[id] == 0 {
-                state.visit(id);
-            }
-        }
-        state.group
-    }
-
-    /// Tarjan's algorithm, without calling itself, because types can be in long chains.
-    fn visit(&mut self, start: usize) {
-        let mut calls = vec![(start, 0)];
-        while let Some((at, edge)) = calls.last_mut() {
-            let at = *at;
-            if *edge == 0 {
-                self.order[at] = self.next;
-                self.low[at] = self.next;
-                self.next += 1;
-                self.stack.push(at);
-                self.waits[at] = true;
-            }
-            if let Some(&to) = self.edges[at].get(*edge) {
-                *edge += 1;
-                if self.order[to] == 0 {
-                    calls.push((to, 0));
-                } else if self.waits[to] {
-                    self.low[at] = self.low[at].min(self.order[to]);
-                }
-                continue;
-            }
-            calls.pop();
-            if let Some((from, _)) = calls.last() {
-                self.low[*from] = self.low[*from].min(self.low[at]);
-            }
-            if self.low[at] == self.order[at] {
-                let start = self.stack.iter().rposition(|x| *x == at).expect("it is on the stack");
-                let group = self.stack.split_off(start);
-                group.iter().for_each(|x| self.waits[*x] = false);
-                if group.len() > 1 || self.edges[at].contains(&at) {
-                    self.groups += 1;
-                    for x in group {
-                        self.group[x] = self.groups;
-                    }
-                }
-            }
-        }
     }
 }

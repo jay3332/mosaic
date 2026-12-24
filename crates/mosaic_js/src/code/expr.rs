@@ -1,14 +1,12 @@
 //! Expressions.
 
 use mosaic_base::{Idx, Span};
-use mosaic_ir::{
-    Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId,
-};
+use mosaic_ir::{Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId, TypeTable};
 
 use super::make::object;
 use super::stmt::leaves;
-use super::{Gen, Leave, Slot};
 use super::tasks::is_async_call;
+use super::{Gen, Leave, Slot};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Stmt, Var};
 
@@ -167,7 +165,41 @@ impl<'p> Gen<'p> {
 
     /// The value of an expression. Statements that it needs are generated before.
     pub(super) fn value(&mut self, e: &'p Expr, want: Want) -> js::Expr {
+        if let Some(value) = self.decided(e) {
+            return js::Expr::Bool(value);
+        }
         self.placed(e, |g| g.value_here(e, want))
+    }
+
+    /// The value of a condition that is always the same, if nobody would miss the condition.
+    pub(super) fn decided(&self, e: &Expr) -> Option<bool> {
+        if e.ty != TypeTable::BOOL
+            || !self.options.is_release()
+            || !matches!(e.kind, ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::And(..) | ExprKind::Or(..))
+        {
+            return None;
+        }
+        let value = self.facts.proofs.truth(e)?;
+        let mut does_nothing = true;
+        mosaic_ir::visit::each_expr(e, &mut |e| {
+            does_nothing &= self.facts.proofs.is_safe(e)
+                && match &e.kind {
+                    ExprKind::Call(id, ..) => match &self.program.funcs[*id].body {
+                        FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
+                        _ => false,
+                    },
+                    ExprKind::Const(_)
+                    | ExprKind::Local(_)
+                    | ExprKind::Field(..)
+                    | ExprKind::Unary(..)
+                    | ExprKind::Binary(..)
+                    | ExprKind::And(..)
+                    | ExprKind::Or(..)
+                    | ExprKind::Convert(..) => true,
+                    _ => false,
+                };
+        });
+        does_nothing.then_some(value)
     }
 
     #[allow(clippy::too_many_lines, reason = "a table")]
@@ -293,7 +325,9 @@ impl<'p> Gen<'p> {
                 Some(value) if stmts.is_empty() => self.value(value, want),
                 _ => self.block_value(stmts, value.as_deref(), want),
             },
-            ExprKind::If(cond, then, or_else) => self.if_value(e, cond, then, or_else.as_deref(), want),
+            ExprKind::If(cond, then, or_else) => {
+                self.if_value(e, cond, then, or_else.as_deref(), want)
+            }
             ExprKind::Match(..) => self.match_value(e, want),
             ExprKind::Is(value, pattern) => {
                 let is_kept = super::pattern::binds(pattern) && self.types.owns(value.ty);
@@ -318,7 +352,12 @@ impl<'p> Gen<'p> {
                 let refined = &self.program.refined[*id];
                 let value = self.value(a, want);
                 let value = self.stable("v", value);
-                let test = self.call_with(refined.condition, vec![value.clone()], mosaic_ir::TypeTable::BOOL, at);
+                let test = self.call_with(
+                    refined.condition,
+                    vec![value.clone()],
+                    mosaic_ir::TypeTable::BOOL,
+                    at,
+                );
                 let some = self.some(value, e.ty);
                 js::Expr::cond(test, some, js::Expr::Undefined)
             }
@@ -336,7 +375,10 @@ impl<'p> Gen<'p> {
             | ExprKind::SpecSelf
             | ExprKind::SpecStateIs(..)
             | ExprKind::Error => {
-                unreachable!("a program that was checked and specialized has no {:?}", e.kind)
+                unreachable!(
+                    "a program that was checked and specialized has no {:?}",
+                    e.kind
+                )
             }
         }
     }
@@ -382,6 +424,11 @@ impl<'p> Gen<'p> {
                 self.placed(e, |g| g.when(cond, |g| g.into(then, dest)));
             }
             ExprKind::If(cond, then, or_else) => {
+                match (self.decided(cond), or_else) {
+                    (Some(true), _) => return self.into(then, dest),
+                    (Some(false), Some(or_else)) => return self.into(or_else, dest),
+                    _ => {}
+                }
                 let test = self.value(cond, Want::Read);
                 let (then, ()) = self.apart(|g| {
                     g.settle(cond);
@@ -426,7 +473,8 @@ impl<'p> Gen<'p> {
         if then.is_empty() && or_else.is_empty() {
             self.out.push(Stmt::expr(test));
         } else if then.is_empty() {
-            self.out.push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
+            self.out
+                .push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
         } else {
             self.out.push(Stmt::new(Js::If(test, then, or_else)));
         }
@@ -530,7 +578,12 @@ impl<'p> Gen<'p> {
         }
     }
 
-    fn block_value(&mut self, stmts: &'p [mosaic_ir::Stmt], value: Option<&'p Expr>, want: Want) -> js::Expr {
+    fn block_value(
+        &mut self,
+        stmts: &'p [mosaic_ir::Stmt],
+        value: Option<&'p Expr>,
+        want: Want,
+    ) -> js::Expr {
         let has_defers = stmts.iter().any(|s| matches!(s.kind, StmtKind::Defer(_)));
         let Some(value) = value else {
             self.block(stmts, None, Dest::Discard);
@@ -567,9 +620,12 @@ impl<'p> Gen<'p> {
         if !is_simple || or_else.is_none() {
             return self.value_by_statements(e);
         }
+        let or_else = or_else.expect("it was looked at");
+        if let Some(is_then) = self.decided(cond) {
+            return self.value(if is_then { then } else { or_else }, want);
+        }
         let outer = std::mem::replace(&mut self.body.is_simple, true);
         let test = self.value(cond, Want::Read);
-        let or_else = or_else.expect("it was looked at");
         let (mut yes, then) = self.apart(|g| g.value(then, want));
         let (mut no, or_else) = self.apart(|g| g.value(or_else, want));
         self.body.is_simple = outer;

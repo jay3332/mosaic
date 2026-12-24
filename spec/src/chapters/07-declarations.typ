@@ -6,8 +6,8 @@ This chapter says how a program is made of packages and modules, what they share
 
 == Packages and modules <declarations-modules>
 
-A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos`.
-Each `.mos` file is a module (#sec("lexical")). A package that is a single file has only this module, and no dependencies.
+A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos` or `.mosaic`.
+Each file whose name ends like this is a module (#sec("lexical")). A package that is a single file has only this module, and no dependencies.
 
 `mosaic.toml` is a TOML file:
 
@@ -25,9 +25,9 @@ An implementation can have more keys, and must reject the ones that it doesn't k
 
 #error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, has one that isn't known, or has a value of the wrong form.]
 
-The path of a module is its place below the source root, with `.` between the names and without `.mos`: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
+The path of a module is its place below the source root, with `.` between the names and without the ending: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
 
-#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case.]
+#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case, or only in their endings.]
 
 The program is the package that is built, its dependencies, their dependencies, and the standard library. All modules in it are checked, whether something imports them or not.
 
@@ -43,8 +43,8 @@ charts = { git = "https://github.com/ana/charts", version = "2.1" }
 shared = { path = "../shared" }
 ```
 
-- `path` leads to the folder of another package, relative to this one. In a package that comes from a repository, it must stay inside of the repository.
-- `git` is the address of a repository with a package at its root, and `version` the least version that will do.
+- `path` leads to the folder of another package, relative to this one.
+- `git` is the address of a repository with a package at its root, and `version` the least version that will do. Two addresses are the same repository if they differ only in a `/` or `.git` at the end, or in upper and lower case in the name of the host.
 
 A #term("package version")[version] is three numbers with dots: `2.1.0`. In a dependency, missing numbers at the end are 0. The files of a version are those of the commit with one of the tags `2.1.0` and `v2.1.0`, or, where the last numbers are 0, the same without them.
 Versions are compared number by number. Two are _compatible_ if their first numbers are equal.
@@ -58,11 +58,43 @@ Versions are compared number by number. Two are _compatible_ if their first numb
 In words: a build uses the newest version that somebody in it asks for, and never one that nobody asks for. So the same files always give the same build.
 Versions that aren't compatible are different packages, which can be used side by side; their types are different types.
 
-`mosaic.lock` stands next to `mosaic.toml` of the package that is built, and is written by the tools. It holds the commit and a hash of the files for each version chosen, what was measured for kernels (#sec("kernels-selection")), and the approvals of weaker specs (#sec("specs-weakening")). While it has an entry for a version, that commit is used.
-
 #error-rule("package.version")[A repository has no tag for a version that is asked for, or two tags for it that name different commits.]
-#error-rule("package.changed")[The files of a version don't have the hash in `mosaic.lock`.]
 #error-rule("package.cycle")[A package depends on itself, directly or through others.]
+
+=== The files of a version <declarations-version-files>
+
+The #term[files of a version] are the files in its commit, except for links, submodules, and everything whose path has a part that starts with a dot. Those are settings for tools, or lead somewhere else.
+
+Anybody can publish a package. So that a version is the same everywhere and can't do harm, these rules hold for one that comes from a repository:
+
+#limit("Files of a version", "20,000")[A version has at most 20,000 files.]
+#limit("Size of the files of a version", "256 MiB")[The files of a version have at most 256 MiB together. An implementation may also refuse a repository that sends more than 512 MiB for them.]
+#limit("Path of a file in a version", "160 bytes")[The path from the root of the repository, in UTF-8 with `/`, has at most 160 bytes.]
+
+- Paths are Unicode. No part of one contains a control character or one of `\` `:` `*` `?` `"` `<` `>` `|`, or ends with a dot or a space.
+- No part is the name of a device, in upper or lower case, with or without an ending: `con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, and `com` or `lpt` with one digit, which may be one of `¹²³`.
+- No two paths of files, or of folders with files, differ only in upper and lower case, or only in how Unicode writes a letter with an accent: as one character or as several. `ß` and `ss` count as the same, because both are `SS` in upper case, and so do all others of which that is true, except for the Turkish `ı` and `i`.
+- A `path` in its `mosaic.toml` stays inside of the repository. The same holds for the packages that such paths lead to.
+- If its own address doesn't start with `file://`, neither do those of its dependencies.
+
+#error-rule("package.refused")[A version from a repository breaks one of these rules, or its tag names something that isn't a commit.]
+
+=== The lock <declarations-lock>
+
+
+`mosaic.lock` stands next to `mosaic.toml` of the package that is built, and is written by the tools. It holds the commit and the hash of the files for each version that is collected, what was measured for kernels (#sec("kernels-selection")), and the approvals of weaker specs (#sec("specs-weakening")). While it has an entry for a version, that commit is used, wherever the tag is by then.
+
+```toml
+[[package]]
+git = "https://github.com/ana/charts"
+version = "2.1.0"
+commit = "6f1d5c7a0e0b4d0f9f7a3f8f0a4f3c2b1d0e9f8a"
+hash = "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+```
+
+The hash is the SHA-256 of a list with one line for each of the files, sorted by the bytes of their paths: the SHA-256 of the content in 64 lower-case hexadecimal digits, two spaces, the path, and a line feed. So it doesn't depend on Git, and `sha256sum` can make the list.
+
+#error-rule("package.changed")[The files of a version don't have the hash in `mosaic.lock`.]
 
 == Imports <declarations-imports>
 

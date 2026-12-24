@@ -178,6 +178,18 @@ This is another kind of question: about bits, not about sizes and texts, so it h
 wrong for a = 0, b = 128, t = 1: the reference gives 1, this gives 0
 ```
 
+What isn't modelled stays *unknown*: products with too many unknown factors, and most equations about floats, since circuits don't look inside of float arithmetic. Every input can still be tried, or some of them.
+
+Time on one core with optimizations, measured on a machine that was busy with other things:
+
+| | |
+|---|---|
+| `add_light` and `fade` of `examples/kernels.mos`, each version | 0.5 to 10 ms |
+| The 34 kernels of `tests/cases/lanes.mos` | under 0.1 s each, those with `sampled(200000)` 0.3 to 1.4 s |
+| Counting the bits of a `uint32`, a loop against the usual trick, by circuits | 15 s |
+| All 2³² values of a `float32` or an `int`, about ten operations | 85 to 110 s, shared by all cores |
+| Until circuits give up | 20 s |
+
 ## Where to look
 
 | Module | |

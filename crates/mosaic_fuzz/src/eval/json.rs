@@ -471,20 +471,19 @@ fn from_json(
                     let mut all = Vec::new();
                     for field in fields {
                         let name = program.name(field.name.expect("fields have names"));
+                        let ty = field.ty.with(&given);
                         all.push(
                             match (
                                 entries.iter().rev().find(|(k, _)| k == name),
                                 &field.default,
                             ) {
                                 (Some((_, json)), _) => {
-                                    inner(eval, name.to_string(), json, &field.ty.with(&given))?
+                                    inner(eval, name.to_string(), json, &ty)?
                                 }
                                 (None, Some(default)) => eval
                                     .eval(&mut super::Frame::default(), default)
                                     .map_err(|_| Unfit)?,
-                                (None, None) if matches!(field.ty, Type::Optional(_)) => {
-                                    Value::None
-                                }
+                                (None, None) if matches!(ty, Type::Optional(_)) => Value::None,
                                 _ => return Err(Unfit),
                             },
                         );

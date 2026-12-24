@@ -48,6 +48,14 @@ python3 crates/mosaic_shell/tools/measure.py aarch64-apple-ios | tee "$out/hello
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 print(next(d["udid"] for _, all in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in _ for d in all if sys.argv[1] in d["name"]))' "${2:-iPhone}")
+cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
+play() {
+  TEST_RUNNER_OUT=$out xcodebuild "$1" -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
+    >> "$out/xcodebuild.txt" 2>&1
+}
+rm -f "$out/xcodebuild.txt"
+play build-for-testing || { tail -60 "$out/xcodebuild.txt"; exit 1; }
+
 xcrun simctl bootstatus "$phone" -b > /dev/null
 trap 'xcrun simctl shutdown "$phone"' EXIT
 xcrun simctl install "$phone" "$app"
@@ -72,12 +80,20 @@ watch() {
 watch > "$out/work.log" 2>&1 &
 watcher=$!
 
-cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
-TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
-  > "$out/xcodebuild.txt" 2>&1 || failed=1
+# A phone that starts for the first time is busy with itself for a while. Meanwhile XCTest gives up on programs that are only slow to start.
+# On the machines of GitHub it is never calm in this time (0 to 24 % idle after three minutes, in six jobs), so there it is only a pause.
+calm=0
+for i in $(seq 30); do
+  idle=$(top -l 2 -n 0 -s 5 | awk '/^CPU usage/ { idle = int($7) } END { print idle }')
+  if [ "$idle" -ge 50 ]; then calm=$((calm + 1)); else calm=0; fi
+  [ $calm -lt 2 ] || break
+done
+echo "after $((i * 6)) seconds, $idle % of the processors are idle"
+
+play test-without-building || failed=1
 kill $watcher
 if [ -n "${failed:-}" ]; then
-  xcrun simctl spawn "$phone" log show --last 20m --style compact --predicate 'process == "probe" AND (messageType == error OR messageType == fault)' \
+  xcrun simctl spawn "$phone" log show --last 20m --style compact --predicate 'process == "probe" AND (messageType == error OR messageType == fault) AND subsystem != "com.apple.CoreHaptics"' \
     > "$out/system.log" 2>&1 || true
 fi
 grep -E "^Test |^the probe|error:|not received|frames per second|^a (window|dialog|way home)[ :]|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other|Cell|StaticText|TabBar)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"

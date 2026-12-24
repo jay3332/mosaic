@@ -797,3 +797,26 @@ fn shadows_of_what_is_stretched() {
     }
     rest(&mut world);
 }
+
+/// How far a view reaches is only known roughly after something in it has moved. What is just outside of a scaled box
+/// that ends within a pixel is not to be seen all the same.
+#[test]
+fn next_to_an_edge_within_a_pixel() {
+    let mut world = World::new(100.0, 100.0);
+    let child = block(20.0, 5.0, RED).slot(PropId::OffsetY, 0);
+    let below = block(40.0, 20.0, BLUE).with([child]);
+    let field = view(NodeKind::TextInput).size(40.0, 20.0).fill(BLUE);
+    let scaled = column().size(40.0, 36.0).f(PropId::Scale, 1.25);
+    let scaled = scaled.p(PropId::Clip, Value::Bool(true));
+    let scaled = world.add(scaled.with([block(40.0, 36.0, 0xffff_ffff), below, field]));
+    let child = world.child(world.child(scaled, 1), 0);
+    world.set(child, 0, Value::F32(0.0));
+    world.check();
+    let before = world.whole();
+    world.set(child, 0, Value::F32(-10.0));
+    world.check();
+    assert!(super::difference(&before, &world.whole()).is_some());
+    world.set(child, 0, Value::F32(0.0));
+    world.check();
+    assert_eq!(super::difference(&before, &world.whole()), None);
+}

@@ -229,6 +229,7 @@ impl Page<'_, '_, '_> {
                 continue;
             };
             let target = match entry.inline.get(set) {
+                Some(name) if name.starts_with("--") => Target::Variable(name.clone()),
                 Some(name) => Target::Style(name.clone()),
                 None => Target::Variable(String::new()),
             };
@@ -320,7 +321,9 @@ impl Page<'_, '_, '_> {
             SetBy::Value(..) => None,
         });
         let values = early.into_iter().map(|Early { mut value, set }| {
-            if let Target::Variable(name) = &mut value.target {
+            if let Target::Variable(name) = &mut value.target
+                && name.is_empty()
+            {
                 *name = format!("--{}", names.values[&(entry_id, set)]);
             }
             for leaf in &mut value.leaves {

@@ -29,7 +29,9 @@ impl Library {
             Self::Asked => Some(uri::of_std(shown)),
             Self::Written(folder) => {
                 let inside = shown.strip_prefix("std/").unwrap_or(shown);
-                let place = inside.split('/').fold(folder.clone(), |f, part| f.join(part));
+                let place = inside
+                    .split('/')
+                    .fold(folder.clone(), |f, part| f.join(part));
                 write(&place, text).then(|| uri::of_path(&place))
             }
         }

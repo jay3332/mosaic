@@ -47,8 +47,8 @@ expected type, all names, and the call around it.
 
 **Order of completion.** Every entry has a rank: members, then variables, the component or type around, the module, the library, other
 modules. What has the expected type comes much earlier. Arguments that a call needs come before those that it can do without. Entries that
-start with the typed letters come before those that only contain them. The comment of `List::rank` in `completion/values.rs` and the tests
-in `tests/session/completion.rs` say what has to be first.
+start with the typed letters come first, then those that start with them in the other case (`t` for `Text`), then those that only contain
+them. `rank` in `completion/values.rs` has the numbers, and the tests in `tests/session/completion.rs` say what has to be first.
 
 **The standard library** is a part of the program. Editors that can ask the server for texts (`workspace/textDocumentContent`) get it under
 `mosaic-std:`. For the others it is written into the cache folder, as files that can only be read.

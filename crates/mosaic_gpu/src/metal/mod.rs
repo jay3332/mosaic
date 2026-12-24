@@ -29,8 +29,8 @@ use objc2_metal::{
 use objc2_quartz_core::CAMetalDrawable;
 
 use crate::device::{
-    Buffer, BufferKind, Device, Draw, Filter, Format, Info, Load, MAX_TEXTURES, MAX_UNIFORMS, Pass,
-    Pipeline, PipelineInfo, Target, Texture, TextureInfo,
+    Buffer, BufferKind, Device, Draw, Edge, Filter, Format, Info, Load, MAX_TEXTURES, MAX_UNIFORMS,
+    Pass, Pipeline, PipelineInfo, Target, Texture, TextureInfo,
 };
 use crate::slots::Slots;
 use crate::window::Screen;
@@ -50,6 +50,9 @@ const MOST_WAITING: usize = 1 << 25;
 
 /// What shaders see first: how large the target is, and the numbers of a draw.
 type Numbers = [[f32; 4]; MAX_UNIFORMS + 1];
+
+/// How a texture is read between its pixels, and beyond its edges.
+type Sampling = (Filter, [Edge; 2]);
 
 /// A device of Metal.
 pub(crate) struct Metal {
@@ -74,7 +77,7 @@ pub(crate) struct Metal {
     buffers: Slots<Memory>,
     textures: Slots<Picture>,
     pipelines: Pipelines,
-    samplers: Vec<((Filter, bool), Object<dyn MTLSamplerState>)>,
+    samplers: Vec<(Sampling, Object<dyn MTLSamplerState>)>,
     stages: Vec<Memory>,
     /// How much of the last one of them is used.
     staged: usize,
@@ -715,8 +718,8 @@ impl Metal {
         Some((buffer?, 0))
     }
 
-    fn sampler(&mut self, filter: Filter, repeat: bool) -> Option<Object<dyn MTLSamplerState>> {
-        let kind = (filter, repeat);
+    fn sampler(&mut self, filter: Filter, edges: [Edge; 2]) -> Option<Object<dyn MTLSamplerState>> {
+        let kind = (filter, edges);
         if let Some((_, sampler)) = self.samplers.iter().find(|s| s.0 == kind) {
             return Some(sampler.clone());
         }
@@ -730,13 +733,13 @@ impl Metal {
         if filter == Filter::Mipmaps {
             descriptor.setMipFilter(MTLSamplerMipFilter::Linear);
         }
-        let mode = if repeat {
-            MTLSamplerAddressMode::Repeat
-        } else {
-            MTLSamplerAddressMode::ClampToEdge
-        };
-        descriptor.setSAddressMode(mode);
-        descriptor.setTAddressMode(mode);
+        let [across, down] = edges.map(|e| match e {
+            Edge::Hold => MTLSamplerAddressMode::ClampToEdge,
+            Edge::Repeat => MTLSamplerAddressMode::Repeat,
+            Edge::Mirror => MTLSamplerAddressMode::MirrorRepeat,
+        });
+        descriptor.setSAddressMode(across);
+        descriptor.setTAddressMode(down);
         let sampler = self.device.newSamplerStateWithDescriptor(&descriptor)?;
         self.samplers.push((kind, sampler.clone()));
         Some(sampler)
@@ -839,7 +842,7 @@ impl Device for Metal {
             self.refuse("a texture that is empty or too large, or has too many levels or samples");
             None
         };
-        let sampler = self.sampler(info.filter, info.repeat);
+        let sampler = self.sampler(info.filter, info.edges);
         Texture(self.textures.add(Picture {
             texture,
             sampler,

@@ -18,6 +18,23 @@ export struct Track { title: string }
 export enum Repeat { case off  case one }
 export func load(n: int) -> List<Track> = (0..<n).map(i => Track("$i"))
 
+## both endings
+// file: main.mosaic
+import cards.track.{title}
+const a = title
+// file: cards/track.mosaic
+export const title = "Halo"
+
+## two files that are the same module
+// file: main.mos
+import track.{title}
+const a = title
+// file: track.mos
+export const title = "Halo"
+// file: track.mosaic
+export const title = "Halo"
+>> module.name track.mosaic:1:1 ``: `track.mosaic` and `track.mos` are both the module `track`
+
 ## what isn't exported
 // file: main.mos
 import model

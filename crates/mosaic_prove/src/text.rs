@@ -493,6 +493,8 @@ impl Texts {
         }
         let equal = cx.boolean("");
         cx.fact(equal.clone().implies(same_count));
+        let (no_x, no_y) = (cx.le(&x, &Term::zero()), cx.le(&y, &Term::zero()));
+        cx.fact((no_x & no_y).implies(equal.clone()));
         // A string is equal to at most one of several constants.
         for ((c, d), other) in &self.equal {
             let (old, fixed) = match (c, d) {
@@ -505,7 +507,42 @@ impl Texts {
             }
         }
         self.equal.insert((a.clone(), b.clone()), equal.clone());
+        self.both_or_neither(cx, a, b, &equal);
         equal
+    }
+
+    /// Of two equal strings, both are equal to a constant or neither is. Without this, strings that are known to be `"a"` and `"b"` could still
+    /// be equal.
+    fn both_or_neither(&mut self, cx: &mut Cx, a: &Key, b: &Key, equal: &Formula) {
+        let is_const = |key: &Key| matches!(key, Key::Const(_));
+        // Each time: a string, what it is compared with now, and what it has been compared with.
+        let mut pairs = Vec::new();
+        for (one, other) in [(a, b), (b, a)] {
+            if is_const(one) {
+                continue;
+            }
+            for ((x, y), known) in &self.equal {
+                let third = match (x == one, y == one) {
+                    (true, false) if y != other => y,
+                    (false, true) if x != other => x,
+                    _ => continue,
+                };
+                if is_const(third) != is_const(other) {
+                    pairs.push((other.clone(), third.clone(), known.clone()));
+                }
+            }
+        }
+        // In the order in which they were compared.
+        pairs.sort_by_key(|(_, _, known)| match known {
+            Formula::Bool(var) => var.index(),
+            _ => 0,
+        });
+        for (other, third, known) in pairs {
+            let last = self.keys_equal(cx, &other, &third);
+            cx.fact((equal.clone() & &known).implies(last.clone()));
+            cx.fact((equal.clone() & &last).implies(known.clone()));
+            cx.fact((known & last).implies(equal.clone()));
+        }
     }
 
     /// The name of a font. Equal names are equal fonts.

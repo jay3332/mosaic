@@ -1,8 +1,8 @@
 //! What a `Canvas` paints: lines as braille dots, eight in a cell, and areas as blocks.
 
 use mosaic_paint::{
-    Affine, Border, Canvas, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap, PlacedGlyph, Point,
-    RRect, Rect, Renderer, Shadow, Stroke,
+    Affine, Border, Canvas, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap, PlacedGlyph,
+    Point, RRect, Rect, Renderer, Shadow, Stroke,
 };
 use mosaic_scene::{CellPainter, CellsDrawing, CellsText};
 

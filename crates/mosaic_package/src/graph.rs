@@ -19,6 +19,9 @@ use super::toml::{CODE, quote};
 use super::tree::{brief, show};
 use super::version::Version;
 
+/// The code for versions that break a rule for packages of others.
+const REFUSED: &str = "package.refused";
+
 /// How many circles are reported. A few packages that all depend on each other have thousands.
 const MOST_CIRCLES: usize = 10;
 
@@ -70,6 +73,8 @@ pub struct Package {
 pub struct Origin {
     /// The address of the repository, as it was written first.
     pub url: String,
+    /// The version that its tag names. Its `mosaic.toml` can say something else.
+    pub version: Version,
     /// All files of the repository.
     pub checkout: PathBuf,
     /// The dependency of the user that led here. Mistakes in packages of others are reported there.
@@ -532,7 +537,7 @@ impl Finding<'_> {
             let manifest = match read_remote(&folder) {
                 Ok(manifest) => manifest,
                 Err(message) => {
-                    self.remote_error(span, &name, &message);
+                    self.remote_error(CODE, span, &name, &message);
                     continue;
                 }
             };
@@ -542,20 +547,20 @@ impl Finding<'_> {
             let depth = inner.components().count();
             for path in manifest.links.iter().flat_map(Link::paths) {
                 if !stays_inside(path, depth) {
-                    self.remote_error(span, &name, &leads_out(path));
+                    self.remote_error(REFUSED, span, &name, &leads_out(path));
                 }
             }
             for dependency in &manifest.dependencies {
                 match &dependency.source {
                     Source::Path { path, .. } => match find_package(&folder.join(path), path) {
                         Ok(inner) if inner.starts_with(&checkout) => open.push(inner),
-                        Ok(_) => self.remote_error(span, &name, &leads_out(path)),
-                        Err(message) => self.remote_error(span, &name, &message),
+                        Ok(_) => self.remote_error(REFUSED, span, &name, &leads_out(path)),
+                        Err(message) => self.remote_error(CODE, span, &name, &message),
                     },
                     // On Windows, such an address can also make this computer sign in to another one.
                     Source::Git { url, .. } if is_far && url.starts_with("file://") => {
                         let message = format!("its dependency `{}` is a folder", dependency.name);
-                        self.remote_error(span, &name, &message);
+                        self.remote_error(REFUSED, span, &name, &message);
                     }
                     Source::Git { .. } => wants.extend(self.ask(dependency, Some((&name, span)))),
                 }
@@ -564,9 +569,9 @@ impl Finding<'_> {
         wants
     }
 
-    fn remote_error(&mut self, span: Span, name: &str, message: &str) {
+    fn remote_error(&mut self, code: &'static str, span: Span, name: &str, message: &str) {
         let message = format!("{} can't be used: {}", show(name), brief(message));
-        let error = Diagnostic::error(CODE, span, message);
+        let error = Diagnostic::error(code, span, message);
         if !self.out.diagnostics.contains(&error) {
             self.out.diagnostics.push(error);
         }
@@ -609,6 +614,7 @@ impl Finding<'_> {
                 let checkout = canonical(&asked.files.as_ref()?.folder).ok()?;
                 let origin = Origin {
                     url: asked.url.clone(),
+                    version: chosen,
                     checkout: checkout.clone(),
                     span: origin.map_or(dependency.span, |origin| origin.span),
                 };
@@ -770,9 +776,10 @@ fn describe(
         )),
         Problem::Git(message) => error(format!("version {version} of `{name}` can't be fetched"))
             .note(format!("`git` says: {message}")),
-        Problem::Refused(why) => error(format!(
-            "version {version} of `{name}` can't be used: {why}"
-        )),
+        Problem::Refused(why) => {
+            let message = format!("version {version} of `{name}` can't be used: {why}");
+            Diagnostic::error(REFUSED, asked.span, message)
+        }
         Problem::CommitGone(commit) => {
             let commit = commit.get(..12).unwrap_or(commit);
             error(format!(

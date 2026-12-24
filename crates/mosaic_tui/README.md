@@ -52,8 +52,8 @@ One cell is 8 × 16 px. The scene lays out in whole cells; this crate decides wh
 | Text | One look per cell: 600 and more is bold. Sizes, fonts and letter spacing are ignored. Wide and combining characters and emoji take the cells that the terminal gives them; a terminal that doesn't join emoji gets the first of each sequence, and letters for flags. |
 | Right to left | Put in order and joined here, since most terminals do neither. |
 | Links | OSC 8. Only addresses of the web, mail and phones are opened when a program asks for it. |
-| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. Next to a background, the border is as if it was inside of the box. |
-| One line high with a border | `▏ ▕` at the sides, as for text fields. A button in the color of what is behind it gets the color of its border as background. |
+| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. What fills a box ends at the middle of its border, so in whole cells inside of it; menus and dialogs fill the cells of their borders too. |
+| One line high with a border | `▏ ▕` at the sides, as for text fields. A box with a hairline that hardly differs from what is behind it, such as a button, is filled with the color of the hairline. |
 | Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
 | Gradients | A color per cell. |
 | Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |
@@ -95,17 +95,31 @@ changes (mode 2031).
 
 ## Speed and size
 
-`examples/speed.rs` in the release profile, on a shared machine with 4 busy cores, median:
+`examples/speed.rs` in the release profile, on a machine with 4 cores that were busy with much else, median:
 
-SPEED_TABLE
+| 200 × 60 cells | Scene | Screen | Bytes |
+| --- | --- | --- | --- |
+| Everything painted and sent again | 1 µs | 325 µs | 15,808 |
+| A changed line | 6 µs | 33 µs | 38 |
+| Scrolled by three lines | 13 µs | 640 µs | 1,067 |
+| Nothing changed | 0.2 µs | 0.1 µs | 0 |
+| The first frame of a program | 24 ms, best 7.7 ms | 1.1 ms, best 1.0 ms | 15,808 |
+
+When something scrolls, its area is compared with the screen twice, as it is and moved, to choose what leaves less to send.
+
+From the start of `tasks` to its first screen it takes 11 ms (best 3) in a terminal that answers questions, and 165 ms in one that never does, since that
+is how long the program waits for it. A program where nothing moves isn't woken and sends nothing.
+
+`tasks` is 1.86 MB stripped in the release profile, and 1.37 MB with `opt-level = "s"`, one codegen unit and fat LTO. The goal of 1 MB is missed: the scene with its
+layout, input and editing is about 300 kB, this crate 120 kB, and the part of `std` that prints where a panic happened about 180 kB.
 
 ## What was tried
 
 | | |
 | --- | --- |
 | The emulator in `tests/terminal/emulator.rs` | Understands exactly what is sent, and panics at anything else. After each of many random changes to random scenes, it has to show the same as if everything was sent afresh. |
-| tmux 3.4 | 1,500 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
-| xterm 390 | 500 random programs (`MOSAIC_REAL=xterm`), and `tasks` by hand, with pictures. |
+| tmux 3.4 | 600 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
+| xterm 390 | 200 random programs (`MOSAIC_REAL=xterm`). `tasks` and programs in Mosaic with most of `std/ui` by hand, dark and light, with pictures. |
 | Real pseudo-terminals, `script` | Start, end, panic, crash, signals, Ctrl+Z, resizing, output into files (`tests/terminal/ends.rs`). |
 
 Not tried, only written by what they document: Kitty, Ghostty, WezTerm, iTerm2, foot, Alacritty, the terminal of VS Code, Windows Terminal and the console of
