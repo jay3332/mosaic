@@ -184,7 +184,7 @@ impl<'a> Body<'_, 'a> {
         }
         if known.iter().any(Option::is_none) {
             let shown = self.shorten(span);
-            self.unknown_type(span, &format!("`{shown}`"), "`let x: … = …`");
+            self.unknown_type(span, &format!("`{shown}` has"), "`let x: … = …`");
             return self.error(span);
         }
         let args = known_types(&known);
@@ -243,7 +243,7 @@ impl<'a> Body<'_, 'a> {
             let name = self.c.program.enums[id].name;
             self.unknown_type(
                 span,
-                &format!("`{shown}`"),
+                &format!("`{shown}` has"),
                 &format!("`let x: {name}<…> = …`"),
             );
             return self.error(span);

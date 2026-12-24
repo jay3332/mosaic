@@ -189,7 +189,7 @@ func f() {
   let x = []
   print("${x.count}")
 }
->> type.unknown 2:11 `[]`: nothing here says which type the items of `[]` has
+>> type.unknown 2:11 `[]`: nothing here says which type the items of `[]` have
 >>   note: write the type where the value goes, as in `let names: List<string> = []`
 
 ## lists
@@ -212,7 +212,7 @@ const a: Map<string, int> = ["a": 1, "b": 2]
 const b: Map<string, int> = [:]
 const c = ["a": 1, "b": 2]
 const d = [:]
->> type.unknown 4:11 `[:]`: nothing here says which type the entries of `[:]` has
+>> type.unknown 4:11 `[:]`: nothing here says which type the entries of `[:]` have
 >>   note: write the type where the value goes, as in `let ages: Map<string, int> = [:]`
 
 ## the same key twice

@@ -86,7 +86,7 @@ impl<'a> Body<'_, 'a> {
                 } else if again {
                     self.unknown_type(
                         span,
-                        "the result of this lambda",
+                        "the result of this lambda has",
                         "`let f: (int) -> int = …`",
                     );
                     return self.error(span);
@@ -480,7 +480,7 @@ impl<'a> Body<'_, 'a> {
             } else if let Some(none) = returned.iter().find(|r| !r.has_type) {
                 self.unknown_type(
                     none.part.span,
-                    "the result of this lambda",
+                    "the result of this lambda has",
                     "`let f: (int) -> int? = …`",
                 );
                 return (TypeTable::ERROR, false);
