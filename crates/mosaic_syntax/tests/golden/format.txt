@@ -713,12 +713,31 @@ const m = exists a in c { a }
 
 === render
 test "a" {
-  let v = render Counter(start:1) with{a:b(),c} at(320px,200px)
+  let v = render Counter(start:1) with{a:b(),c} at(320px,200px,)
+  let v = render Editor(file: "a.c", start: "a long text of words", more: "another long text of words") at (640px, 384px) with { clock: TestClock(), log }
+  let v = render Editor("a.c") at (640px, 384px) with { clock: TestClock(), files: FakeFiles(broken: true), log: Log() }
+  let v = render Editor("a.c") at (
+    640px, // as wide as a page
+    384px) with { clock }
   let v = render CommandPalette(commands: [Command("Open", run: () => ran.add("open")), Command("Save", run: () => ran.add("save"))])
 }
 ---
 test "a" {
   let v = render Counter(start: 1) with { a: b(), c } at (320px, 200px)
+  let v = render Editor(
+    file: "a.c",
+    start: "a long text of words",
+    more: "another long text of words",
+  ) at (640px, 384px) with { clock: TestClock(), log }
+  let v = render Editor("a.c") at (640px, 384px) with {
+    clock: TestClock(),
+    files: FakeFiles(broken: true),
+    log: Log(),
+  }
+  let v = render Editor("a.c") at (
+    640px, // as wide as a page
+    384px,
+  ) with { clock }
   let v = render CommandPalette(commands: [
     Command("Open", run: () => ran.add("open")),
     Command("Save", run: () => ran.add("save")),
