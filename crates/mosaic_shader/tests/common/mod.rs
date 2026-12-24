@@ -99,6 +99,11 @@ pub struct Case {
     pub expected: Vec<End>,
 }
 
+/// How many words the arguments take.
+pub fn size_of_arguments(case: &Case) -> usize {
+    case.kinds.len()
+}
+
 /// How many words a value takes.
 pub fn size(ty: &Type) -> usize {
     match ty {

@@ -376,15 +376,15 @@ impl<'a> Lower<'a> {
             .collect()
     }
 
-    /// Everything, in a language.
-    pub fn text(&self, language: Language) -> String {
+    /// Everything, in a language. Loops may take so many rounds together.
+    pub fn text(&self, language: Language, rounds: u32) -> String {
         let functions = self.shapes.makers() + &self.ops + &self.functions;
         let mut types = self.shapes.types() + "struct mo_Run {\nuint stop;\nuint rounds;\n";
         for (_, name, shape) in &self.inputs {
             types += &format!("{} {name};\n", self.shapes.name(*shape));
         }
         types += "};\n";
-        let rest = library::needed(&functions, language) + &functions;
+        let rest = library::needed(&functions, language, rounds) + &functions;
         let spell = |text: &str| language.spell(&indented(text));
         [
             language.head(),

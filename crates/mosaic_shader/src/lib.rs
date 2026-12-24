@@ -5,6 +5,7 @@
 //!
 //! - [`check`] gives an error `gpu.unsupported` for everything in a function, and in what it calls, that graphics cards can't do.
 //! - [`translate`] writes functions in one of the [`Language`]s.
+//! - [`Kernel`] is a whole program that runs a function for every item of lists, for `mosaic_compute`.
 //! - [`Pixel`] is a whole shader for the devices of `mosaic_gpu`, made of a function from a position to a color.
 //!
 //! The check is the translation without its result, so what passes it can be translated, into every language.
@@ -29,11 +30,12 @@
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
 //!   many digits before the point can be anything from -1 to 1.
-//! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds. Otherwise it could hang the graphics card,
-//!   and the screen with it.
+//! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
+//!   more than [`MOST_KERNEL_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it.
 #![forbid(unsafe_code)]
 
 mod dialect;
+mod kernel;
 mod library;
 mod lower;
 mod pixel;
@@ -43,10 +45,14 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
 
 pub use dialect::Language;
+pub use kernel::{Kernel, Param};
 pub use pixel::{Frame, Number, Pixel};
 
 /// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
 pub const MOST_ROUNDS: u32 = 65_536;
+
+/// The same for an item of a [`Kernel`], which may go through a long list.
+pub const MOST_KERNEL_ROUNDS: u32 = 16_777_216;
 
 /// Why a run stopped. The number is what `run.stop` has in its last three bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -64,7 +70,7 @@ pub enum Stop {
     ListIndex = 5,
     /// `panic`
     Panic = 6,
-    /// More than [`MOST_ROUNDS`]. The only reason that the processor doesn't have.
+    /// More than [`MOST_ROUNDS`] or [`MOST_KERNEL_ROUNDS`]. The only reason that the processor doesn't have.
     TooLong = 7,
 }
 
@@ -236,13 +242,23 @@ pub fn translate(
     funcs: &[FuncId],
     language: Language,
 ) -> Result<Module, Vec<Diagnostic>> {
+    translate_for(program, funcs, language, MOST_ROUNDS)
+}
+
+/// Like `translate`, with another number of rounds for all loops together.
+fn translate_for(
+    program: &Program,
+    funcs: &[FuncId],
+    language: Language,
+    rounds: u32,
+) -> Result<Module, Vec<Diagnostic>> {
     let mut lower = lower::Lower::new(program);
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);
     }
     Ok(Module {
-        text: lower.text(language),
+        text: lower.text(language, rounds),
         functions: functions
             .into_iter()
             .map(|f| f.expect("there are no problems"))
