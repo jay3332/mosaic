@@ -37,8 +37,6 @@ Names are compared without regard to case.
 
 #error-rule("asset.font", severity: "warning")[`family` in a theme is a constant that is neither one of the four names nor the family of a font that comes with the program, and the fidelity isn't `.native`.]
 
-#open[The design has no way to say which font files come with a program. Here they are the files that end in `.ttf` or `.otf` among the assets of its package. Their family names come from the files. The warning is new too: without it, a misspelled name shows text in `system` and nothing tells.]
-
 *Shaping.* Glyphs and their widths come from the font by the rules of OpenType, for the script and language of the text, with the features that OpenType turns on by default.
 `tabular` turns on `tnum`. `tracking` is added after each grapheme cluster (UAX 29), also after the last one, but never makes one narrower than 0. If it isn't 0, the ligatures of `liga` and `clig` are off. In scripts whose letters are connected, such as Arabic, `tracking` has no effect.
 Widths aren't rounded to device pixels.
@@ -111,8 +109,6 @@ With `.clip`, what is wider than the content box is cut at its edge. With `.wrap
 
 What isn't shown is still there for assistive technology. `selectable` lets the user select what is shown, and copy it.
 
-#open[The ABI says that `.clip` is "on one line". The text crate and the library's `Code` rely on hard lines being kept, so that is the rule here.]
-
 == Spans <text-spans>
 
 A `Text` shows either its `text` or its children. The children block of a `Text` can contain only strings, `Span` views and `let`, and `if`, `match` and `for` with these. A string is a `Span` with that `text`.
@@ -178,5 +174,3 @@ Moving by a word goes to its end, or back to its start. On Windows it goes to th
 A field with one line scrolls sideways to keep the caret in sight, and so does the nearest `Scroll` around any field.
 
 #choice[An implementation may use the platform's own shortcuts, menus and handles for editing in addition to those in the table. How many steps can be undone, and what a step is, isn't defined, except that undoing calls `change` like any other edit.]
-
-#open[The design doesn't say what happens if a program doesn't take a change, nor what counts while text is being composed. On most phones all typing is composing, so a search field would stay empty until the word is done if `change` waited. The web runtime runs `submit` for Enter in a field with several lines, too, unless Shift is held. That would make it impossible to type a paragraph on a phone, so here it needs the shortcut key.]

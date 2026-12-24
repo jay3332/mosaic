@@ -57,9 +57,11 @@
 }
 
 #if only == none {
-  heading(level: 1, numbering: none)[Open points]
-  [The design doesn't settle these. The text makes a choice, and marks it.]
-  all-open()
+  // Only while there are questions that nobody has decided.
+  context if query(<open-point>).len() > 0 {
+    heading(level: 1, numbering: none)[Open points]
+    all-open()
+  }
 
   heading(level: 1, numbering: none)[Index]
   whole-index()

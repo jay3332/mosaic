@@ -50,7 +50,7 @@ export component Calendar {
     }
     Grid(columns: 7, gap: 0px, line_gap: space.xxs) {
       for i in 0..<7 {
-        let name = Weekday.all[(week_starts.number + i) % 7].title
+        let name = Weekday.cases[(week_starts.number + i) % 7].title
         Text(name.slice(0, 2), label: name, font: font.caption, color: color.text_muted, text_align: .center, pad_y: space.xs)
       }
       for i in 0..<42 {

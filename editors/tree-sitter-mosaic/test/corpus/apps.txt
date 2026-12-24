@@ -67,7 +67,7 @@ Explore
 ================================================================================
 
 explore ui.Button {
-  vary kind in Kind.all
+  vary kind in Kind.cases
   across theme in [Light, Dark]
   judge contrast >= 4.5
 }

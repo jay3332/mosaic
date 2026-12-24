@@ -229,8 +229,6 @@ At a view with a `theme`, the inherited `color`, `font` and `focus_ring` start a
 
 *Borders.* Each edge is painted in the color and style of its own `Border`. Where two edges with different ones meet, the corner is divided along the line from the outer to the inner corner.
 
-#open[The ABI has four widths for a border, but only one color and one style. With it, a view with `border_top: Border(color.accent, 2px)` and `border_bottom: color.line` can only be painted wrong. It needs a color and a style for each edge.]
-
 #open("The file with the built-in views gives defaults such as `color: #000000` and `focus_ring: #00000000`. With them, text would be black on dark, and no focus would be visible. The design only says that the theme comes last. So the window's values are tokens here.")
 
 #example[

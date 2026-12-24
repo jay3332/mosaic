@@ -141,8 +141,6 @@ The first statement of `mount` prints `first` once, reads 10, takes out 20, and 
 #error-rule("assign.map_entry")[An entry of a map is followed by another step, or used with an operator such as `+=`. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`.]
 #error-rule("assign.refined")[A part of a value with a refinement type is assigned to. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
 
-#open[The design gives this order for `=`. For `+=` and the others it doesn't say whether the old value is read before or after the right side. It is read before here, like the left side of every operator.]
-
 === Functions that change their value <statements-mutating>
 
 A `mutating func` of a type computes a new value for the place that it is called on. In its body `self` is a variable, and so its fields and items are places.
@@ -255,8 +253,6 @@ A function has a body, except in a trait, a service or an `extern` block, and wi
 
 #choice[The number of calls that can be active, from 1000 up, and the memory that a program may use.]
 
-#open[The design doesn't mention recursion. A program that needs more than 1000 active calls may stop on one target and not on another. That and memory are the only such cases.]
-
 == Purity and needs <statements-purity>
 
 An #term[effect] is something that a piece of code does besides giving its value. These are effects:
@@ -327,5 +323,3 @@ service numbers {
   func take() -> int { next += 1; return next }
 }
 ```]
-
-#open[The design has the rule about types of actions, but neither the exception for a lambda that is written as an argument, which `run(() => { … })` and `(1..n).map(_ => take())` need, nor `needs { }` for effects without a service.]

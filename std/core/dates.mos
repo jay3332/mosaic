@@ -85,7 +85,7 @@ export struct Date {
     return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468
   })
 
-  computed weekday: Weekday = Weekday.all[(day_number + 3).modulo(7)]
+  computed weekday: Weekday = Weekday.cases[(day_number + 3).modulo(7)]
   computed month_name: string = Date.month_names[month - 1]
   /// `2026-03-31`.
   computed iso: string = "${year.padded(4)}-${month.padded(2)}-${day.padded(2)}"

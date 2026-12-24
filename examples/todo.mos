@@ -57,7 +57,7 @@ export component App {
         TextField(label: "New item", placeholder: "What needs doing?", hide_label: true, value: bind draft, autofocus: true, fill: true, on submit => add())
         Button(use Primary, disabled: draft.trim() == "", on click => add()) { "Add" }
       }
-      Segments(label: "Show", options: Show.all, name: s => s.title, value: bind show)
+      Segments(label: "Show", options: Show.cases, name: s => s.title, value: bind show)
       if shown.is_empty {
         EmptyState(title: "Nothing here", text: "Items you add show up in this list.", icon: .list_checks)
       } else {

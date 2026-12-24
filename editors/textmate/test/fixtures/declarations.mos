@@ -109,7 +109,7 @@ kernel blend(a: uint8, b: uint8) -> uint8 {
   keep if self.speedup >= 1.5x
 }
 
-explore ui.Button { vary kind in Kind.all; across theme in [Light]; judge contrast >= 4.5 }
+explore ui.Button { vary kind in Kind.cases; across theme in [Light]; judge contrast >= 4.5 }
 
 app Notes {
   title = "Notes"

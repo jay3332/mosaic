@@ -132,7 +132,7 @@ idiomatic. `track.with(title: "Outro")` returns a changed copy. In a method, fie
 
 **Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`.
 Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums whose cases have no payload also have
-`Step.all` and `step.name`.
+`Step.cases`, the list of them, and `step.name`.
 
 **Generics.** `struct Pair<A, B>`, `func first<T>(items: List<T>) -> T?`, constraints `<T: Comparable + Describable>`.
 Type arguments are inferred, or written `parse<int>("4")`: `<` directly after a name begins them when what follows reads as types, `>` and `(` or a children block. Generic code is specialized per type.
@@ -230,7 +230,7 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 ## 6 Items
 
 `import const func struct enum type trait extend component template theme context service layout draw gesture platform extern
-kernel test explore app`. `export` makes an item visible to other modules, and in a library build to host languages.
+kernel test explore app`. `export` makes an item visible to other modules, and in a library build to host languages. What it names must be exported too (`export.private_type`).
 
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency

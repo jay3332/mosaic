@@ -97,8 +97,6 @@ component Backup {
 }
 ```]
 
-#open[The example `items.map_async(i => load(i), at_once: 4)` in the design has a lambda without `async` for an `async` parameter. The short form in #sec("expressions-lambdas") allows this, and nothing more: a lambda with a block, or with another expression, needs `async`.]
-
 === How tasks run <async-running>
 
 A configuration has for each task $k$ a record $K(k)$ with its owner, its state and what is left to run. $op("left")(k)$ is the number of tasks that $k$ still waits for, and $op("for")(k)$ is the sequence of tasks that wait for $k$, in the order in which they began to.

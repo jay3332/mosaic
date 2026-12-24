@@ -204,8 +204,6 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 #stop-rule("int.overflow")[The result of `+`, `-`, `*`, `/` or unary `-` isn't in the range of an integer type, or that of a computation with a `ByteSize` isn't a number of bytes in the range of `int64`.]
 
-#open[The design says that a `Ratio` "acts as a `float` in arithmetic", but not what type `50% * 50%`, `50% * 2` and `1 - 50%` have. The theme of the library needs a `Ratio` times a number to be a `Ratio` again. A sum with a plain number is a `float`.]
-
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
 == Text and colors <types-text>
@@ -215,8 +213,6 @@ A `string` is a finite sequence of characters. Its length and all positions in i
 Texts are never normalized or changed on the way. Two texts are equal if they have the same characters in the same order.
 
 A text can't be indexed, because `s[i]` would suggest that it is as fast as for a list. Use `slice`, or `chars()`.
-
-#open[The design says that positions are in characters, but not whether `text[i]` exists. No program in the library or the examples uses it.]
 
 #table(
   columns: (auto, 1fr),
@@ -291,8 +287,6 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
 ]
 
 #example[`oklch(0.5, 0.4, 145.0)` has more color than sRGB can show. Its lightness and hue stay, and its chroma becomes the largest that fits.]
-
-#open[The design only says "nearest color that a screen can show". Results must be the same on every target, so the steps are fixed here, down to how the roots are computed.]
 
 == Optionals and results <types-optionals>
 
@@ -442,10 +436,8 @@ A case with a payload is used like a function, one without like a constant: `Ste
 - A case isn't a function value: `steps.map(Step.payment)` is an error, and #box[`steps.map(s => .payment(s))`] is right.
 - Two cases can't have the same name. An enum without cases is allowed, and has no values.
 
-If no case of an enum has a payload, the enum also has `E.all`, the `List<E>` of its cases in the order of their declarations, and each value has `name`, the name of its case as a `string`.
-If such an enum has a case named `all`, `E.all` is still the list, and the case is written `.all`.
-
-#open[The example `todo.mos` declares `enum Show { case all  case active  case done }` and uses `Show.all` for the list and `.all` for the case. The design doesn't mention this clash.]
+If no case of an enum has a payload, the enum also has `E.cases`, the `List<E>` of its cases in the order of their declarations, and each value has `name`, the name of its case as a `string`.
+Such an enum can't have a case or another member with the name `cases`.
 
 == Generic types and inference <types-generics>
 
@@ -462,8 +454,6 @@ Generic code means what the same code means with the type arguments in place of 
 #limit("Nesting of type arguments", "40")[A program is an error if it needs a generic declaration with type arguments that are nested more than 40 levels deep.]
 #error-rule("generic.infinite")[A generic function or type needs itself with ever larger type arguments, so that the limit is passed.]
 #error-rule("generic.bound")[A type argument doesn't have a trait that the type parameter asks for.]
-
-#open[The library writes `extend<K, V> Map<K, V>` without `K: Hashable`. Rather than an error there, the bound is implied. The limit of 40 comes from the compiler.]
 
 === Finding type arguments <types-inference>
 
@@ -502,8 +492,6 @@ const e = [3, 1].fold([], (sum, x) => sum.concat([x]))       // error type.unkno
 
 The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters.
 For a function of a value, the type parameters of its type are known from the value before the dot.
-
-#open[The design says "type arguments are inferred". The order above decides which programs are right, for example whether a literal may turn into a `float` because of a later argument.]
 
 === Joining types <types-join>
 
@@ -552,8 +540,6 @@ extend Square: Shape { func area() -> float = side * side }
 *Added functions.* `extend T { … }` adds members to a type of any package. They can have the kinds of members that structs have, except fields and cases.
 #Sec("declarations-extend") says where they can be seen.
 A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label.
-
-#open[The library declares both `sorted()` and `sorted(by:)` for lists. The design doesn't have overloading, so this is the smallest rule that allows it.]
 
 === Built-in traits <types-built-in-traits>
 
@@ -604,8 +590,6 @@ In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`,
 An error gives the first problem in the order of the text. `path` leads there, with a `.` between keys and positions: `items.3.price`. The wording of `message` isn't fixed.
 
 #choice[The text in `JsonError.message`.]
-
-#open[The design gives the main cases of the format in the comments of `json.mos`. The rest is chosen here: order, spaces, duplicate keys, NaN, payloads with names, tuples, and keys of maps.]
 
 == Refinement types <types-refinements>
 
@@ -709,5 +693,3 @@ Only the value itself is converted, not what is inside it: a `List<int>` never b
 A `uint32`, `int64` or `uint64` doesn't become a `float` by itself. #Sec("types-number-calls") says how it is done.
 
 *Operands aren't converted.* An operator expects no type for its operands, apart from what #sec("expressions-operators") says about literals. `count * 1.5` with an `int` is an error; `float(count) * 1.5` is right. `1.5px * count` is right, because a dimension is multiplied by a `float`, which an `int` fits.
-
-#open[The design gives the list, but not in which order `T?`, refinement types and the others are tried, or whether two of its rows can follow each other.]

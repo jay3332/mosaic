@@ -188,8 +188,6 @@ A key can so do one thing only. Left and Right are those of the keyboard. In a w
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
 
-#open[The design allows `await` in every handler, but the program must know whether a key is used before the next one comes. So a `key` handler can either wait or give a value here.]
-
 === What built-in controls do <input-builtin>
 
 The controls of `std/ui` are ordinary components. With the rules above and their own handlers for `key`, they do this:
@@ -314,4 +312,3 @@ gesture Swipe(threshold: px = 48px) {
   }
 }
 ```]
-

@@ -70,11 +70,7 @@ Compilers and other backends are tested against the interpreter: the same progra
 
 If the interpreter does something else than this text says, that is a defect, and the tests of the project decide which one is wrong. Both are then changed until they agree again. Until that happens, a program that depends on the difference has no defined meaning.
 
-A question that this text leaves open by mistake is a defect too. Where the design of the language was silent and this text had to choose, it says so:
-
-#block(inset: (left: 9pt, right: 8pt, y: 6pt), stroke: (left: 1.6pt + rgb("#e0a100")), fill: rgb("#fff9e8"), width: 100%, text(9.6pt)[*Open* #h(0.3em) What the design left out, and what was chosen here.])
-
-The choice is normative like the rest of the text. All of them are listed at the end.
+A question that this text leaves open by mistake is a defect too.
 
 == The rules behind the language <introduction-rules>
 

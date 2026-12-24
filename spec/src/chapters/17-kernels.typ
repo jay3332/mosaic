@@ -57,8 +57,6 @@ A kernel without `impl` is an ordinary function. `verify` and `keep` then have n
 #error-rule("kernel.over")[A call of `over` has no list among its arguments, or `f.over` is used without being called.]
 #stop-rule("kernel.counts")[Two lists in a call of `over` have different counts.]
 
-#open[The design says that lists must have the same count, but not what happens otherwise. The counts aren't known while compiling, so the program stops.]
-
 == Implementations <kernels-implementations>
 
 `impl x` gives another body for the kernel. `x` says where it can run, and whether it works on one set of values or on many:
@@ -118,8 +116,6 @@ Only the argument $n$ of a shift can stop the program, with #code-ref("int.shift
 In 0.1, `avx2`, `sse4`, `neon` and `wasm_simd` have the same functions as `simd` and none of their own.
 
 No function gives an ordinary value for a lane. So whether such a body stops, and how often its loops run, can't depend on the values: it stops for all of them or for none. And an implementation may use any number of lanes, also one, and fill lanes that aren't needed with any values.
-
-#open[Chosen here are what `min` and `max` do with NaN and with zeros of different signs, which types have lanes, and that a refinement type stands for its base. The design's own example multiplies by a `Weight` where a `Lanes<int>` is asked for.]
 
 === Matching <kernels-matching>
 

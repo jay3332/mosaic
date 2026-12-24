@@ -70,7 +70,7 @@ export component App {
       }
       Section(title: "Look") {
         Card {
-          RadioGroup(label: "Appearance", options: Appearance.all, name: a => a.title, value: bind draft.appearance)
+          RadioGroup(label: "Appearance", options: Appearance.cases, name: a => a.title, value: bind draft.appearance)
           Divider()
           Slider(label: "Text size", low: 12.0, high: 24.0, value: bind draft.text_size, name: v => "${v.round()} px")
           Text("The quick brown fox jumps over the lazy dog", font: font.body.with(size: 1px * draft.text_size, line: 1.5px * draft.text_size))

@@ -28,8 +28,6 @@ const b: int = a - 1
 
 #limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
 
-#open[The design says that constants are evaluated while compiling and that one that would stop is an error. It doesn't say what happens with one that takes very long or needs foreign code. These two are the exceptions above.]
-
 == Order of evaluation <expressions-order>
 
 $sigma$ is the state: the value of each variable, and everything outside of the program.

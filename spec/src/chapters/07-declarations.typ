@@ -63,8 +63,6 @@ Versions that aren't compatible are different packages, which can be used side b
 #error-rule("package.changed")[The files of a version don't have the hash in `mosaic.lock`.]
 #error-rule("package.cycle")[A package depends on itself, directly or through others.]
 
-#open[The design has the form of the file, the meaning of `version` and the choice of the newest one. The forms of tags, that `0.1` and `0.2` are compatible, and the three errors are chosen here.]
-
 == Imports <declarations-imports>
 
 `import a.b.c` makes the module `a.b.c` known under its last name, `c`; its items are `c.item`.
@@ -93,8 +91,6 @@ So a new version of a dependency or of the library never changes which module an
 The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
 In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
 
-#open[In the design, `json` is a standard module that is imported, but the example programs use `json.decode` and `JsonError` without an import.]
-
 == Exports <declarations-exports>
 
 An item with `export` can be used by other modules; without it, only its own module knows it. All fields, cases and members of an exported type are visible with it, and all properties and events of an exported component.
@@ -104,8 +100,6 @@ Tests, explorations, imports and the `app` can't be exported.
 #error-rule("export.private_type")[An exported declaration names a type, trait or service that isn't exported, in a place where its users see it: the type of a field, a payload, a property, an event, a parameter, a result, a constant or a member; a bound; or `needs`.]
 
 For a package that is built as a library, #sec("interop-exporting") says what its exports become.
-
-#open[The design doesn't say what happens if an exported function returns a type that isn't exported. It is an error here, because its users couldn't write the type down.]
 
 === Members from an extend <declarations-extend>
 
