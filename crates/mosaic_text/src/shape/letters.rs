@@ -135,7 +135,7 @@ impl Letters {
         for n in 0..features.get(0)? {
             let at = 2 + n * 6;
             let name = features.0.get(at..at + 4)?;
-            if FEATURES.chunks_exact(4).any(|f| f == name) {
+            if FEATURES.as_chunks::<4>().0.iter().any(|f| f == name) {
                 let feature = features.follow(at + 4)?;
                 let count = feature.get(2)?;
                 steps += count;
