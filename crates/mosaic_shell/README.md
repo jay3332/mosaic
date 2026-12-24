@@ -89,7 +89,9 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 
 | | |
 | --- | --- |
-| X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens, or in GNOME or KDE. |
+| X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens. |
+| GNOME 46 to 51 | Its real shell without a display: exact pictures at scales 1, 1.25, 1.5 and 2, mouse, keys and fingers, our title bar, a window that is dragged to a display with another scale. Only in 46 and by hand: light and dark, contrast, less motion, a file dialog, ibus, an X11 program. |
+| KDE's KWin 5.27, 6.5 and 6.6 | The same without a display, with KWin's title bar. Only in 5.27 and by hand: light and dark, a file dialog, fcitx5. Never with Plasma's panel, and never in KWin 6.7 or later. |
 | Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
 | macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
 | iOS 26 simulators, an iPhone and an iPad | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on real ones. |
@@ -111,7 +113,8 @@ lines list the environment variables that make it run by itself, and its keys.
 - **Everywhere**: a real display with 120 Hz or more, because the second one of the Mac says that it has 120 and shows 60, and the emulator of Android
   gets to 70; a computer that sleeps and wakes, displays that are plugged in and out, dragging files in, and listening to the screen reader: the tests
   only read what it would.
-- **Linux**: GNOME and KDE, touch and pens, more than one display, fractional scales on X11 that change while a window moves between displays, kdialog.
+- **Linux**: GNOME and KDE with a graphics card and real displays, KWin 6.8, touch and pens of real devices, fractional scales on X11 that change
+  while a window moves between displays, kdialog.
 - **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
 - **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
 - **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with several windows, a mouse and
@@ -124,6 +127,12 @@ lines list the environment variables that make it run by itself, and its keys.
 desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
 permission to control the computer (System Settings, Privacy & Security, Accessibility) and to record the screen, or most tests are skipped. With
 `MOSAIC_SCREEN=folder` they leave pictures there.
+
+The tests of GNOME and KDE run the real `gnome-shell` and `kwin_wayland`, each with its own message buses, settings and folders, and without systemd.
+`MOSAIC_GNOME_SHELL=/path/to/gnome-shell` and `MOSAIC_KWIN=/path/to/kwin_wayland` name other versions. `KEEP=1` leaves their folders in `/tmp`, with what
+each program said in a file `.log`. `tests/support/desk.py` plays the user and takes the pictures. KWin 6 can't take any without a graphics device, so
+KWin 6.4 to 6.7 run as a window in sway, and others say `skipped`. Desktops from NixOS also need its Mesa: `LIBGL_DRIVERS_PATH`,
+`GBM_BACKENDS_PATH` and `__EGL_VENDOR_LIBRARY_FILENAMES` have to point to it.
 
 Phones need a simulator or emulator, and what builds apps for them. These build the probe as an app, play its user (`tests/phones/ios` with XCUITest,
 `tests/phones/android` with UiAutomation), and leave pictures and logs in the folder:
@@ -140,8 +149,11 @@ On Debian or Ubuntu everything is there after
 
 ```sh
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
-    dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n
+    dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
+    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 kwin-wayland kwin-wayland-backend-virtual breeze
 ```
+
+The last line is for GNOME and KDE.
 
 In Wine, with an X server of its own:
 
