@@ -1,0 +1,50 @@
+import { LineEdit, ListView, Palette } from "std-widgets.slint";
+
+export struct Row {
+    id: int,
+    label: string,
+}
+
+export component Rows inherits Window {
+    in property <[Row]> rows;
+    in property <int> total;
+    callback find(string);
+
+    title: @tr("Rows");
+    preferred-width: 800px;
+    preferred-height: 600px;
+
+    VerticalLayout {
+        VerticalLayout {
+            height: 96px;
+            padding: 16px;
+            spacing: 8px;
+
+            LineEdit {
+                placeholder-text: @tr("Filter");
+                edited(text) => {
+                    root.find(text);
+                    list.content-y = 0;
+                }
+            }
+            Text { text: @tr("{} of {}", root.rows.length, root.total); }
+        }
+        list := ListView {
+            for row in root.rows: HorizontalLayout {
+                height: 32px;
+                padding-left: 16px;
+
+                Text {
+                    width: 64px;
+                    text: row.id;
+                    color: Palette.foreground.with-alpha(60%);
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: row.label;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
