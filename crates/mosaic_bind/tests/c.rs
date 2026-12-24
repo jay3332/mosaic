@@ -222,5 +222,19 @@ fn warnings() {
             "nothing defines `NDEBUG` when the program is compiled\n  Write a header of your own that defines it and then includes this one, and take that."
         ]
     );
+    let bound = bind("./broken/needs.h").unwrap();
+    let shown: Vec<String> = bound.warnings.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        shown,
+        [
+            "nothing declares `FILE`, which `./broken/needs.h` needs\n  Write a header of your own that first includes what declares it and then this one, and take that."
+        ]
+    );
+    assert!(
+        bound.text.contains("func needs_nothing(")
+            && bound.text.contains("nothing declares: `needs_print`\n"),
+        "{}",
+        bound.text
+    );
     assert!(Path::new(&path("c/shapes.h")).is_file());
 }

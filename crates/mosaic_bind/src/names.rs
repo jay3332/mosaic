@@ -299,6 +299,11 @@ pub fn module(library: &str) -> String {
         None => path,
     };
     let name = snake(&clean(name)).to_lowercase();
+    // A name with `_` in front can't be imported, and one with a digit isn't a name.
+    let name = match name.trim_start_matches('_') {
+        rest if rest.starts_with(char::is_numeric) => format!("lib{rest}"),
+        rest => rest.to_owned(),
+    };
     if is_usable(&name) {
         name
     } else {
@@ -424,6 +429,8 @@ mod tests {
             ("chart.js/auto", "chart_js_auto"),
             ("@tanstack/virtual-core", "virtual_core"),
             ("import", "import_"),
+            ("_config.h", "config"),
+            ("3ds.h", "lib3ds"),
         ] {
             assert_eq!(module(library), name);
         }

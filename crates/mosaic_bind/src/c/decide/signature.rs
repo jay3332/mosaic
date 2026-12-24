@@ -372,7 +372,8 @@ impl<'h> Decide<'h> {
         {
             return refused(TWO_COUNTS);
         }
-        if known.func.sig.params.len() == 1 && self.only_frees(known) {
+        let is_record = matches!(bare.kind, Kind::Record(_));
+        if known.func.sig.params.len() == 1 && !is_record && self.only_frees(known) {
             return refused("frees memory that Mosaic has no name for");
         }
         let words = parts(&known.names[i]);

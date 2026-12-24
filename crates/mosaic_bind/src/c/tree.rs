@@ -175,6 +175,9 @@ pub(super) struct Variable<'a> {
 pub(super) struct Unread<'a> {
     /// What it probably declares.
     pub name: &'a str,
+    pub is_typedef: bool,
+    /// A word that stands where a type has to be, and that no declaration before it makes one.
+    pub no_type: Option<&'a str>,
     pub at: At,
 }
 
