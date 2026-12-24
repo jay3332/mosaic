@@ -1,6 +1,6 @@
 # Packages from Git
-Status: working
-Updated: 2026-12-24 20:23 UTC
+Status: ready
+Updated: 2026-12-24 20:37 UTC
 Paths: the new crate `crates/mosaic_package`, `crates/mosaic_check/src/package`, and `Cargo.toml` of the workspace and the checker
 
 On [the third machine](machine-3.md).
@@ -17,6 +17,7 @@ On [the third machine](machine-3.md).
 Linux with x86-64, 4 cores, other work running at the same time.
 
 - `cargo test -p mosaic_package`: 49 passed, in about 6 s. With real repositories in folders: hidden files, links, submodules, names that mean something else on Windows, names that differ only in case, SHA-256 repositories, tags on something else than a commit, damaged notes and files, twelve at once, a process killed at 40 moments from its start to its end, a server that never ends, hooks and filters in the settings of the user, `ssh` that wants to ask.
+- The same tests in the checks of GitHub for `6a961c0`: 49 passed on Linux with x86-64 and arm64 and on macOS, 46 on Windows, where three need what only Unix has: a link to `mosaic.toml`, and scripts in place of `git`'s helpers and of `ssh`.
 - 3,000 changes of `mosaic.toml` in every mixture of the ways to write three dependencies: the result says what was wanted, and every comment about something else is still there.
 - Breaking five rules on purpose (hooks, the lock, the stamp, the spelling of names, `file://` from the network) made exactly the test for each fail.
 - `cargo run --release -p mosaic_package --example idle <folder>`: 0.343 ms at best, 0.365 ms in the middle, for a program with five packages of 100 files each. `mosaic_check::load` of the same program, which also reads the modules: 17.9 ms before, 2.1 ms now.
