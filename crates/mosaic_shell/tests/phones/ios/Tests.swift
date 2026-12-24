@@ -201,6 +201,15 @@ final class Tests: XCTestCase {
         app.keyboards.keys["delete"].tap()
         until("a letter is gone") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"hello\"" }
         shows("above the keyboard")
+        // The caret is the program's, so the system mustn't draw one that blinks.
+        for _ in 0..<12 {
+            if let difference = difference() {
+                picture("caret")
+                XCTFail("above the keyboard: \(difference)")
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
     }
 
     func testTurning() {

@@ -19,6 +19,7 @@ use crate::event::{
 };
 use crate::field::Field;
 use crate::geometry::{Insets, Metrics, Point};
+use crate::key::NamedKey;
 use crate::reactor::{self, Item};
 
 // The order and the types have to be those of the activity: `tests/android.rs` compares them.
@@ -421,7 +422,18 @@ fn key(
     let Some(key) = read_key(&raw) else {
         return Ok(false);
     };
-    if down {
+    let is_modifier = matches!(
+        key.named,
+        NamedKey::Shift
+            | NamedKey::Control
+            | NamedKey::Alt
+            | NamedKey::AltGraph
+            | NamedKey::Meta
+            | NamedKey::CapsLock
+    );
+    if down && !is_modifier {
+        // The input method doesn't want it, so what was being composed stays as it is, and the key comes after it.
+        window.text.finish(|event| window.event(Event::Ime(event)));
         window.text.typed();
     }
     window.set_modifiers(key.modifiers);

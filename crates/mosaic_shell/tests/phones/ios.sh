@@ -52,6 +52,10 @@ xcrun simctl install "$phone" "$app"
 SIMCTL_CHILD_PROBE_SECONDS=2 SIMCTL_CHILD_PROBE_SAVE=$out/drawn.png xcrun simctl launch --console-pty "$phone" org.mosaic.Probe | tee "$out/alone.log"
 grep -q '^saved ' "$out/alone.log"
 
+cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
+TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
+  > "$out/xcodebuild.txt" 2>&1 || failed=1
+grep -E "^Test |^the probe|error:|frames per second|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Switch|Other)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
 # The user changes the settings meanwhile.
 settings=$out/settings.log
 rm -f "$settings"
@@ -75,8 +79,4 @@ xcrun simctl ui "$phone" increase_contrast disabled
 xcrun simctl ui "$phone" appearance light
 xcrun simctl terminate "$phone" org.mosaic.Probe
 
-cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
-TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \
-  > "$out/xcodebuild.txt" 2>&1 || failed=1
-grep -E "^Test |^the probe|error:|frames per second|^\\*\\*|^(start|event|frame|notice|text|open|appearance) |^ +(Button|Application|Window|CheckBox|TextField|Other)" "$out/xcodebuild.txt" || tail -60 "$out/xcodebuild.txt"
 [ -z "${failed:-}" ]

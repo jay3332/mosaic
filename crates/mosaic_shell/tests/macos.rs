@@ -264,14 +264,16 @@ fn keys_accents_and_repetition() {
     probe.wait_for(&["Key", "pressed: false", "KeyA"]);
     mac::with(SHIFT, code('b'));
     probe.wait_for(&["Modifiers", "shift: true"]);
+    probe.wait_for(&["Key", "pressed: true, named: Shift", "ShiftLeft"]);
     probe.wait_for(&["text \"aB\""]);
+    probe.wait_for(&["Key", "pressed: false, named: Shift", "ShiftLeft"]);
     // An accent, and the letter for it.
     mac::with(OPTION, code('e'));
     mac::tap(code('e'));
     probe.wait_for(&["text \"aBé\""]);
     const ARROW_LEFT: u16 = 123;
     mac::tap(ARROW_LEFT);
-    probe.wait_for(&["Key", "named: ArrowLeft"]);
+    probe.wait_for(&["Key", "named: Left"]);
     // Shortcuts come as keys, with their release.
     mac::with(COMMAND, code('c'));
     probe.wait_for(&[
@@ -284,6 +286,57 @@ fn keys_accents_and_repetition() {
     until("the text is on the clipboard", || {
         output(Command::new("pbpaste").env("LC_CTYPE", "UTF-8")) == "copied aBé"
     });
+}
+
+/// Types Japanese with the input method of macOS.
+#[test]
+fn an_input_method_composes() {
+    let _alone = alone();
+    let Some(mut probe) = used(&[("PROBE_TEXT", "1")]) else {
+        return;
+    };
+    let method = "com.apple.inputmethod.Kotoeri.RomajiTyping";
+    let Some(_source) = mac::InputSource::new(&[method, &format!("{method}.Japanese")]) else {
+        return;
+    };
+    // It is another program, and has to start.
+    std::thread::sleep(Duration::from_secs(3));
+    probe.forget();
+    for key in "nihonn".chars() {
+        mac::tap(code(key));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let look = |name: &str| {
+        if let Some(image) = screenshot(&Folder::new("mac-input")) {
+            image.keep(name);
+        }
+    };
+    if probe
+        .wait(&["Preedit", "にほん"], Duration::from_secs(10))
+        .is_none()
+    {
+        look("nothing");
+        panic!("no composition: {:#?}", probe.lines());
+    }
+    // Twice, so that it shows what else there is.
+    mac::tap(code(' '));
+    probe.wait_for(&["Preedit", "日本"]);
+    mac::tap(code(' '));
+    std::thread::sleep(Duration::from_secs(1));
+    look("candidates");
+    mac::tap(code('\r'));
+    let line = probe.wait_for(&["Commit"]);
+    let text = line.split('"').nth(1).unwrap().to_owned();
+    assert!(!text.is_empty(), "{line}");
+    probe.wait_for(&[&format!("text \"{text}\"")]);
+    // The keys belonged to it: no letter came as text, and the return key didn't, either.
+    let lines = probe.lines();
+    let leaked: Vec<_> = lines
+        .iter()
+        .filter(|l| l.contains("Key(") && l.contains("pressed: true"))
+        .filter(|l| !l.contains("text: \"\"") || l.contains("named: Enter"))
+        .collect();
+    assert!(leaked.is_empty(), "{leaked:#?}");
 }
 
 #[test]
@@ -347,23 +400,31 @@ fn windows_change_their_state() {
     let Some(mut probe) = used(&[]) else { return };
     let scale = scale(&probe);
     let normal = Place(LEFT * scale, TOP * scale, 480 * scale, 320 * scale);
-    for (key, name) in [('f', "fullscreen: true"), ('m', "maximized: true")] {
-        probe.forget();
-        mac::with(COMMAND, code(key));
-        probe.wait_for(&["State", name]);
+    let look = |name: &str| {
         std::thread::sleep(Duration::from_secs(2));
         if let Some(image) = screenshot(&Folder::new("mac-state")) {
-            image.keep(&name.replace(": true", ""));
+            image.keep(name);
         }
-        mac::with(COMMAND, code(key));
-        probe.wait_for(&["State", &name.replace("true", "false")]);
-        probe.wait_for(&["frame 1 480x320", "scale"]);
-        until_shown(normal, scale);
-    }
-    // Minimized, it draws nothing.
-    let window = &mac::Element::program(probe.child.id()).list("AXWindows")[0];
-    assert!(window.set_flag("AXMinimized", true));
+    };
+    mac::with(COMMAND, code('f'));
+    probe.wait_for(&["State", "fullscreen: true"]);
+    look("fullscreen");
+    mac::with(COMMAND, code('f'));
+    probe.wait_for(&["State", "fullscreen: false"]);
+    until_shown(normal, scale);
+    // The title bar does this, and the window can grow from there.
+    mac::double_click(X + 200.0, Y - 12.0);
+    probe.wait_for(&["State", "maximized: true"]);
+    look("maximized");
+    // The menu bar is above it now.
+    let (place, _) = mac::Element::program(probe.child.id()).list("AXWindows")[0].place();
+    mac::double_click(place.x + 200.0, place.y + 12.0);
+    probe.wait_for(&["State", "maximized: false"]);
+    until_shown(normal, scale);
+    // The menu has a shortcut for this.
+    mac::with(COMMAND, code('m'));
     probe.wait_for(&["State", "hidden: true"]);
+    let window = &mac::Element::program(probe.child.id()).list("AXWindows")[0];
     assert!(window.set_flag("AXMinimized", false));
     probe.wait_for(&["State", "hidden: false"]);
     until_shown(normal, scale);
@@ -380,9 +441,10 @@ fn covered_windows_draw_nothing() {
         return;
     };
     probe.wait_for(&["frame 2 "]);
-    // The one in front fills the screen. Where it has the same place as the other one, its round corners let something of that be seen.
-    mac::with(COMMAND, code('m'));
-    probe.wait_for(&["event 2 State", "maximized: true"]);
+    // The one in front becomes larger. In the same place its round corners let something of the other one be seen.
+    let windows = mac::Element::program(probe.child.id()).list("AXWindows");
+    let front = windows.iter().find(|w| w.text("AXTitle") == "Probe 2");
+    assert!(front.unwrap().set_place(X - 80.0, Y - 80.0, 700.0, 500.0));
     probe.read = 0;
     probe.wait_for(&["event 1 State", "hidden: true"]);
     std::thread::sleep(Duration::from_millis(500));

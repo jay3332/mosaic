@@ -41,6 +41,7 @@ unsafe extern "C" {
     fn AXUIElementSetAttributeValue(element: Ref, name: Ref, value: Ref) -> i32;
     fn AXUIElementPerformAction(element: Ref, name: Ref) -> i32;
     fn AXValueGetValue(value: Ref, kind: u32, out: *mut c_void) -> u8;
+    fn AXValueCreate(kind: u32, value: *const c_void) -> Ref;
     fn CFRelease(object: Ref);
     fn CFRetain(object: Ref) -> Ref;
 }
@@ -90,6 +91,13 @@ pub fn press(button: u32, x: f64, y: f64) {
 
 pub fn release(button: u32, x: f64, y: f64) {
     mouse([2, 4, 26][button as usize], x, y, button, 1);
+}
+
+pub fn double_click(x: f64, y: f64) {
+    for clicks in [1, 2] {
+        mouse(1, x, y, LEFT, clicks);
+        mouse(2, x, y, LEFT, clicks);
+    }
 }
 
 /// With the left button held.
@@ -190,7 +198,7 @@ impl Element {
         let error = unsafe {
             AXUIElementCopyAttributeValue(self.0, pointer(&*name(attribute)), &raw mut value)
         };
-        (error == 0 && !value.is_null()).then_some(Self(value))
+        (error == 0 && !value.is_null()).then(|| Self(value))
     }
 
     /// The elements in this attribute, `AXChildren` or `AXWindows`.
@@ -227,6 +235,19 @@ impl Element {
             place
         };
         (read("AXPosition", 1), read("AXSize", 2))
+    }
+
+    /// Moves and resizes a window, with its title bar.
+    pub fn set_place(&self, x: f64, y: f64, width: f64, height: f64) -> bool {
+        let set = |attribute, kind, x, y| {
+            let place = Place { x, y };
+            // SAFETY: a valid element, name and value. The value is ours, and freed again.
+            unsafe {
+                let value = Self(AXValueCreate(kind, (&raw const place).cast()));
+                AXUIElementSetAttributeValue(self.0, pointer(&*name(attribute)), value.0) == 0
+            }
+        };
+        set("AXPosition", 1, x, y) && set("AXSize", 2, width, height)
     }
 
     pub fn act(&self, action: &str) -> bool {
@@ -404,4 +425,42 @@ impl Display {
 /// Runs a line of AppleScript.
 pub fn script(line: &str) -> String {
     super::output(Command::new("osascript").args(["-e", line]))
+}
+
+/// Another keyboard or input method. The one of before comes back with the end.
+pub struct InputSource(String);
+
+impl InputSource {
+    fn select(ids: &[&str]) -> Result<String, String> {
+        let program = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/input_source.swift"
+        );
+        let result = Command::new("swift").arg(program).args(ids).output();
+        let result = result.map_err(|e| format!("swift: {e}"))?;
+        let said = String::from_utf8_lossy(&result.stdout).into_owned();
+        if !result.status.success() {
+            return Err(said + &String::from_utf8_lossy(&result.stderr));
+        }
+        Ok(said.lines().next().unwrap_or_default().to_owned())
+    }
+
+    /// The last of them, for which the others are needed. Says so when a test is skipped.
+    pub fn new(ids: &[&str]) -> Option<Self> {
+        match Self::select(ids) {
+            Ok(before) => Some(Self(before)),
+            Err(error) => {
+                eprintln!("skipped: {error}");
+                None
+            }
+        }
+    }
+}
+
+impl Drop for InputSource {
+    fn drop(&mut self) {
+        if let Err(error) = Self::select(&[&self.0]) {
+            eprintln!("{} doesn't come back: {error}", self.0);
+        }
+    }
 }

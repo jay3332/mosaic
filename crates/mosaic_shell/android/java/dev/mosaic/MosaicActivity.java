@@ -139,7 +139,8 @@ public class MosaicActivity extends Activity
         Window window = getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         window.setStatusBarColor(0);
-        window.setNavigationBarColor(0);
+        // Before Android 8 the buttons for going back are always white, so they need something dark behind them.
+        window.setNavigationBarColor(Build.VERSION.SDK_INT < 26 ? 0x66000000 : 0);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         // The surface covers everything.
         window.setBackgroundDrawable(null);

@@ -74,6 +74,13 @@ pub(super) fn modifier_key(event: &NSEvent) -> Option<Key> {
         return Some(key);
     }
     let side = SIDES.iter().find(|s| s.0 == key.physical)?;
-    key.pressed = flags.0 & side.1 != 0;
+    // Events of programs, such as one for remote control, may only have the bit for both.
+    let (both, all) = match key.physical {
+        Physical::ShiftLeft | Physical::ShiftRight => (0x2 | 0x4, key.modifiers.shift),
+        Physical::MetaLeft | Physical::MetaRight => (0x8 | 0x10, key.modifiers.meta),
+        Physical::AltLeft | Physical::AltRight => (0x20 | 0x40, key.modifiers.alt),
+        _ => (0x1 | 0x2000, key.modifiers.control),
+    };
+    key.pressed = flags.0 & side.1 != 0 || (all && flags.0 & both == 0);
     Some(key)
 }
