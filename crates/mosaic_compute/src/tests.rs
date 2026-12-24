@@ -1,0 +1,457 @@
+//! Everything around a card, with one that is only made up: it computes at once, and can be told to be lost or to refuse at any call.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use crate::card::{Answer, Buffer, Card, Program, Run, Slots, Ticket, Trouble};
+use crate::{Arg, Column, Compute, Data, Error, Kernel, Place, Shader};
+
+/// What happens to the card, from outside.
+#[derive(Default)]
+struct Fate {
+    /// Calls that can fail, so far.
+    calls: Cell<u32>,
+    /// The call at which everything is lost, and the one that is refused.
+    lost_at: Cell<Option<u32>>,
+    refused_at: Cell<Option<u32>>,
+    /// How often an answer isn't ready.
+    slow: Cell<u32>,
+    connected: Cell<u32>,
+    /// Memory and work that nobody has given back.
+    buffers: Cell<i32>,
+    work: Cell<i32>,
+    runs: Cell<u32>,
+    written: Cell<usize>,
+    read: Cell<usize>,
+}
+
+struct Fake {
+    fate: Rc<Fate>,
+    lost: bool,
+    buffers: Slots<Vec<u32>>,
+    work: Slots<(u32, Work)>,
+}
+
+enum Work {
+    Done(Answer),
+    Read(Buffer),
+}
+
+impl Fake {
+    fn call(&mut self) -> Result<(), Trouble> {
+        let calls = self.fate.calls.get() + 1;
+        self.fate.calls.set(calls);
+        self.lost |= self.fate.lost_at.get() == Some(calls);
+        if self.lost {
+            return Err(Trouble::Lost("lost".into()));
+        }
+        if self.fate.refused_at.get() == Some(calls) {
+            return Err(Trouble::Refused("refused".into()));
+        }
+        Ok(())
+    }
+
+    fn start(&mut self, work: Work) -> Ticket {
+        self.fate.work.set(self.fate.work.get() + 1);
+        Ticket(self.work.add((self.fate.slow.get(), work)))
+    }
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        // All of it is gone with the card.
+        self.fate.buffers.set(0);
+        self.fate.work.set(0);
+    }
+}
+
+impl Card for Fake {
+    fn name(&self) -> &str {
+        "made up"
+    }
+    fn latency(&self) -> f64 {
+        1000.0
+    }
+    fn step(&self) -> usize {
+        64
+    }
+    fn program(&mut self, _: &Shader) -> Result<Program, Trouble> {
+        self.call()?;
+        Ok(Program(std::num::NonZeroU32::MIN))
+    }
+    fn buffer(&mut self, words: usize, items: usize) -> Result<Buffer, Trouble> {
+        self.call()?;
+        self.fate.buffers.set(self.fate.buffers.get() + 1);
+        Ok(Buffer(self.buffers.add(vec![0xdead_beef; words * items])))
+    }
+    fn write(&mut self, buffer: Buffer, words: &[u32]) {
+        self.fate.written.set(self.fate.written.get() + words.len());
+        self.buffers.get(buffer.0).unwrap().copy_from_slice(words);
+    }
+    fn free(&mut self, buffer: Buffer) {
+        self.fate.buffers.set(self.fate.buffers.get() - 1);
+        self.buffers.take(buffer.0).unwrap();
+    }
+    fn run(&mut self, run: &Run) -> Result<Ticket, Trouble> {
+        self.call()?;
+        self.fate.runs.set(self.fate.runs.get() + 1);
+        assert_eq!(run.numbers.len() % 4, 0);
+        let first = run.numbers[0] as usize;
+        assert_eq!(first % 64, 0);
+        let x = self.buffers.get(run.lists[0].0).unwrap().clone();
+        let out = self.buffers.get(run.out.0).unwrap();
+        let mut answer = Answer {
+            time: Some(run.count() as f64),
+            ..Answer::default()
+        };
+        for i in first..first + run.count() {
+            match step(x[i], run.numbers[4]) {
+                Some(y) => out[i] = y,
+                None => {
+                    answer.stopped = Some(i);
+                    answer.words = vec![99];
+                    break;
+                }
+            }
+        }
+        Ok(self.start(Work::Done(answer)))
+    }
+    fn read(&mut self, buffer: Buffer) -> Result<Ticket, Trouble> {
+        self.call()?;
+        Ok(self.start(Work::Read(buffer)))
+    }
+    fn answer(&mut self, ticket: Ticket, wait: bool) -> Result<Option<Answer>, Trouble> {
+        self.call()?;
+        let (slow, _) = self.work.get(ticket.0).unwrap();
+        if *slow > 0 && !wait {
+            *slow -= 1;
+            return Ok(None);
+        }
+        self.fate.work.set(self.fate.work.get() - 1);
+        Ok(Some(match self.work.take(ticket.0).unwrap().1 {
+            Work::Done(answer) => answer,
+            Work::Read(buffer) => {
+                let words = self.buffers.get(buffer.0).unwrap().clone();
+                self.fate.read.set(self.fate.read.get() + words.len());
+                Answer {
+                    words,
+                    ..Answer::default()
+                }
+            }
+        }))
+    }
+    fn forget(&mut self, ticket: Ticket) {
+        self.fate.work.set(self.fate.work.get() - 1);
+        self.work.take(ticket.0).unwrap();
+    }
+}
+
+/// What the kernel does. It stops when it is given its second argument.
+fn step(x: u32, stop: u32) -> Option<u32> {
+    (x != stop).then(|| x.wrapping_mul(3).rotate_left(5) ^ 0x55)
+}
+
+fn kernel() -> Rc<Kernel> {
+    let shader = Shader {
+        metal: "metal".into(),
+        compute: "compute".into(),
+        wgsl: "wgsl".into(),
+        pixels: "pixels".into(),
+        result: 1,
+        lists: vec![1].into(),
+        exact: true,
+    };
+    Kernel::new(shader, |items, columns, out| {
+        let &[Column::Each(x), Column::Same(&[stop])] = columns else {
+            panic!("other arguments");
+        };
+        for (i, out) in items.zip(out) {
+            *out = step(x[i], stop).ok_or((i, 7))?;
+        }
+        Ok(())
+    })
+}
+
+fn compute(fate: &Rc<Fate>) -> Compute {
+    let fate = fate.clone();
+    Compute::with(Box::new(move || {
+        fate.connected.set(fate.connected.get() + 1);
+        Ok(Box::new(Fake {
+            fate: fate.clone(),
+            lost: false,
+            buffers: Slots::default(),
+            work: Slots::default(),
+        }))
+    }))
+}
+
+const NEVER: u32 = 0xffff_0000;
+
+fn inputs() -> Vec<u32> {
+    (0..1000).collect()
+}
+
+/// Runs the kernel several times after each other, by waiting or by asking again and again.
+fn chain(
+    compute: &mut Compute,
+    kernel: &Rc<Kernel>,
+    stops: &[u32],
+    wait: bool,
+) -> Result<Vec<u32>, Error> {
+    let mut data = compute.list(1, inputs());
+    for stop in stops {
+        let args = vec![Arg::Each(data), Arg::Same(Rc::new([*stop]))];
+        let mut job = compute.over(kernel, args)?;
+        data = if wait {
+            compute.wait(job)?
+        } else {
+            (0..100_000)
+                .find_map(|_| compute.poll(&mut job).transpose())
+                .expect("it ends")?
+        };
+    }
+    let words = if wait {
+        compute.read(&data)?
+    } else {
+        (0..100_000)
+            .find_map(|_| compute.poll_read(&data).transpose())
+            .expect("it arrives")?
+    };
+    Ok(words.to_vec())
+}
+
+fn expected(times: usize) -> Vec<u32> {
+    let mut all = inputs();
+    for _ in 0..times {
+        all.iter_mut().for_each(|x| *x = step(*x, NEVER).unwrap());
+    }
+    all
+}
+
+#[test]
+fn data_stays_on_the_card() {
+    let fate = Rc::new(Fate::default());
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Card));
+    let result = chain(&mut compute, &kernel(), &[NEVER; 5], true);
+    assert_eq!(result, Ok(expected(5)));
+    // There once, and back once.
+    assert_eq!((fate.written.get(), fate.read.get()), (1000, 1000));
+    compute.clean();
+    assert_eq!((fate.buffers.get(), fate.work.get()), (0, 0));
+    assert_eq!(fate.connected.get(), 1);
+}
+
+/// Whatever happens and whenever, the result is the same.
+#[test]
+fn a_card_can_be_lost_or_refuse_at_any_call() {
+    let kernel = kernel();
+    for wait in [true, false] {
+        for slow in [0, 2] {
+            // How many calls there are.
+            let fate = Rc::new(Fate::default());
+            fate.slow.set(slow);
+            let mut whole = compute(&fate);
+            whole.only(Some(Place::Card));
+            assert_eq!(
+                chain(&mut whole, &kernel, &[NEVER; 4], wait),
+                Ok(expected(4))
+            );
+            let calls = fate.calls.get();
+            assert!(calls > 12);
+            for at in 1..=calls {
+                for lost in [true, false] {
+                    let fate = Rc::new(Fate::default());
+                    fate.slow.set(slow);
+                    let place = if lost {
+                        &fate.lost_at
+                    } else {
+                        &fate.refused_at
+                    };
+                    place.set(Some(at));
+                    let mut compute = compute(&fate);
+                    compute.only(Some(Place::Card));
+                    let result = chain(&mut compute, &kernel, &[NEVER; 4], wait);
+                    assert_eq!(result, Ok(expected(4)), "{lost} at {at}");
+                    assert_eq!(compute.reports().len(), 1, "{lost} at {at}");
+                    compute.clean();
+                    assert_eq!((fate.buffers.get(), fate.work.get()), (0, 0));
+                }
+            }
+        }
+    }
+}
+
+/// The third kernel stops for an item, and the card is lost at any call. Still the first item that stops is found.
+#[test]
+fn stops_are_the_same_after_a_loss() {
+    let kernel = kernel();
+    let there = expected(2);
+    let stops = [NEVER, NEVER, there[777]];
+    let at = there.iter().position(|x| *x == there[777]).unwrap();
+    let expected = Err(Error::Stopped {
+        at,
+        code: 7,
+        place: Place::Processor,
+    });
+    for lost_at in 0..40 {
+        let fate = Rc::new(Fate::default());
+        fate.lost_at.set(Some(lost_at));
+        let mut compute = compute(&fate);
+        compute.only(Some(Place::Card));
+        assert_eq!(chain(&mut compute, &kernel, &stops, true), expected);
+        compute.clean();
+        assert_eq!((fate.buffers.get(), fate.work.get()), (0, 0), "{lost_at}");
+    }
+}
+
+#[test]
+fn a_card_that_is_always_lost_is_given_up() {
+    let fate = Rc::new(Fate::default());
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Card));
+    let kernel = kernel();
+    for _ in 0..10 {
+        fate.lost_at.set(Some(fate.calls.get() + 3));
+        assert_eq!(
+            chain(&mut compute, &kernel, &[NEVER], true),
+            Ok(expected(1))
+        );
+    }
+    assert_eq!(fate.connected.get(), 3);
+}
+
+/// A long row of kernels doesn't keep everything since its beginning, nor does it run all of it again after a loss.
+#[test]
+fn long_rows_are_brought_here_sometimes() {
+    let fate = Rc::new(Fate::default());
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Card));
+    let kernel = kernel();
+    let run = |compute: &mut Compute, data: Data| {
+        let args = vec![Arg::Each(data), Arg::Same(Rc::new([NEVER]))];
+        let job = compute.over(&kernel, args).unwrap();
+        compute.wait(job).unwrap()
+    };
+    let mut data = compute.list(1, inputs());
+    for _ in 0..1000 {
+        data = run(&mut compute, data);
+        assert!(data.node().state.borrow().depth < 32);
+        assert!(fate.buffers.get() < 6, "{}", fate.buffers.get());
+    }
+    assert_eq!(fate.read.get(), 1000 / 32 * 1000);
+    let runs = fate.runs.get();
+    compute.lose();
+    assert_eq!(compute.read(&data).unwrap()[..], expected(1000));
+    // There are at least two pieces for each kernel.
+    assert!(
+        fate.runs.get() - runs < 32 * 8,
+        "{}",
+        fate.runs.get() - runs
+    );
+}
+
+#[test]
+fn a_job_can_be_dropped_at_any_time() {
+    let kernel = kernel();
+    for polls in 0..12 {
+        let fate = Rc::new(Fate::default());
+        fate.slow.set(3);
+        let mut compute = compute(&fate);
+        compute.only(Some(Place::Card));
+        let list = compute.list(1, inputs());
+        let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+        let mut job = compute.over(&kernel, args).unwrap();
+        for _ in 0..polls {
+            compute.poll(&mut job).unwrap();
+        }
+        drop(job);
+        compute.clean();
+        assert_eq!((fate.buffers.get(), fate.work.get()), (0, 0), "{polls}");
+    }
+}
+
+#[test]
+fn empty_and_uneven_lists() {
+    let fate = Rc::new(Fate::default());
+    let mut compute = compute(&fate);
+    let kernel = kernel();
+    let none = compute.list(1, Vec::new());
+    let args = vec![Arg::Each(none.clone()), Arg::Same(Rc::new([0]))];
+    let job = compute.over(&kernel, args).unwrap();
+    let result = compute.wait(job).unwrap();
+    assert!(result.is_empty() && compute.read(&result).unwrap().is_empty());
+    let other = compute.list(1, vec![1, 2]);
+    let args = vec![Arg::Each(none), Arg::Each(other)];
+    assert_eq!(compute.over(&kernel, args).err(), Some(Error::Counts(0, 2)));
+    assert_eq!(fate.connected.get(), 0);
+}
+
+/// Kernels with floating-point numbers need permission.
+#[test]
+fn only_exact_kernels_go_to_the_card_by_themselves() {
+    let runs_there = |exact: bool, nearly: bool| {
+        let shader = Shader {
+            exact,
+            ..kernel().shader.clone()
+        };
+        let reference = |_: std::ops::Range<usize>, _: &[Column], _: &mut [u32]| Ok(());
+        let kernel = if nearly {
+            Kernel::nearly(shader, reference)
+        } else {
+            Kernel::new(shader, reference)
+        };
+        let fate = Rc::new(Fate::default());
+        let mut compute = compute(&fate);
+        compute.only(Some(Place::Card));
+        chain(&mut compute, &kernel, &[NEVER], true).unwrap();
+        fate.runs.get() > 0
+    };
+    assert!(runs_there(true, false) && runs_there(false, true) && !runs_there(false, false));
+}
+
+/// Without being told where, a kernel begins on the processor, and goes to the card once that is known to be faster. What was learned can be
+/// remembered.
+#[test]
+fn the_faster_place_is_found_and_remembered() {
+    let slow = |shader: Shader| {
+        Kernel::new(shader, |items, columns, out| {
+            let &[Column::Each(x), Column::Same(&[stop])] = columns else {
+                panic!("other arguments");
+            };
+            for (i, out) in items.zip(out) {
+                // Two microseconds for each item.
+                let before = crate::clock();
+                while crate::clock() - before < 2000.0 {}
+                *out = step(x[i], stop).ok_or((i, 7))?;
+            }
+            Ok(())
+        })
+    };
+    let kernel = slow(kernel().shader.clone());
+    let fate = Rc::new(Fate::default());
+    let mut first = compute(&fate);
+    first.threads(1);
+    assert_eq!(chain(&mut first, &kernel, &[NEVER], true), Ok(expected(1)));
+    let runs = fate.runs.get();
+    assert!(runs > 0);
+    let cost = first.costs.get(kernel.key);
+    assert!(cost.one > 1900.0 && cost.card == 1.0, "{cost:?}");
+    // Now it goes there from the beginning.
+    let memory = first.memory();
+    let again = Rc::new(Fate::default());
+    let mut second = compute(&again);
+    second.threads(1);
+    second.remember(&memory);
+    assert_eq!(second.memory(), memory);
+    let list = second.list(1, inputs());
+    let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+    let mut job = second.over(&kernel, args).unwrap();
+    second.poll(&mut job).unwrap();
+    assert!(again.runs.get() > 0);
+    // Not with another card.
+    let mut third = compute(&again);
+    third.remember(&memory.replace("made up", "another"));
+    assert_eq!(third.card_name().as_deref(), Some("made up"));
+    assert_eq!(third.costs, crate::costs::Costs::default());
+}

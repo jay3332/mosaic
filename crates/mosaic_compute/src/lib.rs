@@ -37,6 +37,8 @@ mod job;
 #[cfg(target_vendor = "apple")]
 mod metal;
 mod processor;
+#[cfg(test)]
+mod tests;
 
 use std::borrow::Cow;
 use std::fmt;
