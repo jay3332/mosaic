@@ -276,16 +276,26 @@ impl Paragraph {
                 least = least.max(tabs.unwrap_or(s.width));
             } else if s.tabs
                 || !self.starts_glyphs(block, start)
-                || s.width + self.size_in(block, start..s.end) > least
+                || s.width + self.spare(block, start..s.end) > least
             {
-                // On a line of its own it may be shaped differently. The difference is less than an em, so most don't
-                // have to be tried.
+                // On a line of its own it may be shaped differently, but most are too narrow for that to matter.
                 let tail = if hyphen { Tail::Hyphen } else { Tail::None };
                 let (fragments, extra) = (self.fragments.len(), self.extra.len());
                 least = least.max(self.place(db, block, start, s.ink, s.end, tail));
                 self.undo(fragments, extra);
             }
             start = s.end;
+        }
+    }
+
+    /// More than some characters can get wider or narrower on a line of their own: an em for a letter that looks
+    /// different or a hyphen, and one for signs at both ends that are half as wide next to others.
+    fn spare(&self, block: usize, range: Range<u32>) -> f32 {
+        let size = self.size_in(block, range);
+        if self.shaped(block).signs.is_empty() {
+            size
+        } else {
+            size * 2.0
         }
     }
 
@@ -496,9 +506,8 @@ impl Paragraph {
 
         // What is broken may be shaped differently, so check. That can also make the first segment fit.
         let end = self.shaped(block).segments[first].end;
-        let close = |p: &Self| {
-            too_wide < limit + p.size_in(block, from..end) || !p.starts_glyphs(block, end)
-        };
+        let close =
+            |p: &Self| too_wide < limit + p.spare(block, from..end) || !p.starts_glyphs(block, end);
         let mut n = match fits {
             Some(n) => n,
             None if close(self) => first,
