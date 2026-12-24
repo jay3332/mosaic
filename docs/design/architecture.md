@@ -23,13 +23,15 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_abi` | Node kinds, properties, events, encodings. `no_std` | nothing |
 | `mosaic_syntax` | Lexer, parser, tree, formatter | base |
 | `mosaic_ir` | IR, `mono`, `opt`, printer, validator | base, abi |
-| `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir, solver |
+| `mosaic_package` | Packages from folders and repositories, versions, `mosaic.lock`, changes of `mosaic.toml` | base, syntax |
+| `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir, package, solver |
 | `mosaic_solver` | Linear arithmetic decision procedure with models | nothing |
 | `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | syntax (tokens, for fixes), ir, layout, interp, solver |
 | `mosaic_layout` | The layout model | abi |
 | `mosaic_text` | Fonts, shaping, line breaking, paragraphs, editing geometry | small font crates |
 | `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
 | `mosaic_gpu` | The same painter on graphics cards | paint |
+| `mosaic_shader` | Functions as GLSL, WGSL, Metal, HLSL and CUDA, and which can't be | base, ir |
 | `mosaic_image` | Image decoding | small decoders |
 | `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
 | `mosaic_interp` | Runs IR on a scene | ir, scene |

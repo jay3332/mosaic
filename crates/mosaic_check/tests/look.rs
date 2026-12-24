@@ -1,0 +1,235 @@
+//! What editors ask while a program is written: `look`.
+
+use std::sync::atomic::AtomicBool;
+
+use mosaic_base::{FileId, Span};
+use mosaic_check::{Choice, ChoiceKind, Look, Looked, Origin, Project, check, look};
+use mosaic_ir::print;
+
+/// A package with these files.
+fn package(files: &[(&str, &str)]) -> Project {
+    let mut project = Project::new();
+    let main = project.add_package("main", "");
+    for (path, text) in files {
+        project.add_file(main, path, *text);
+    }
+    project
+}
+
+/// Looks at the name between guillemets. It is a name of its own, or nothing.
+fn at(text: &str) -> Looked {
+    let start = text.find('«').expect("a place");
+    let end = text.find('»').expect("a place") - '«'.len_utf8();
+    let project = Project::single("a.mos", &text.replace(['«', '»'], ""));
+    let file = project.find("a.mos").expect("it was added");
+    let looked = look(
+        &project,
+        &Look {
+            files: Some(&[file]),
+            at: Some(Span::new(file, start as u32, end as u32)),
+            stop: None,
+        },
+    );
+    looked.expect("nobody stops it")
+}
+
+/// The first of the choices that aren't from the library, as `name kind type`.
+fn own(looked: &Looked) -> Vec<String> {
+    let all = looked.here.choices.iter();
+    let all = all.filter(|choice| choice.origin != Origin::Library);
+    all.map(|choice| show(looked, choice)).collect()
+}
+
+fn show(looked: &Looked, choice: &Choice) -> String {
+    let kind = format!("{:?}", choice.kind).to_lowercase();
+    match choice.ty {
+        Some(ty) => format!("{} {kind} {}", choice.name, print::ty(&looked.checked.program, ty)),
+        None => format!("{} {kind}", choice.name),
+    }
+}
+
+fn wanted(looked: &Looked) -> Option<String> {
+    let ty = looked.here.wanted?;
+    Some(print::ty(&looked.checked.program, ty))
+}
+
+#[test]
+fn values() {
+    let looked = at("const most = 3\nfunc g() -> string = \"\"\n\
+                     func f(count: int) -> float {\n  let half = count / 2\n  return «x»\n}");
+    assert_eq!(wanted(&looked).as_deref(), Some("float"));
+    let found = own(&looked);
+    // The nearest first, then the module by name.
+    assert!(found[0].starts_with("half variable "), "{found:?}");
+    assert_eq!(
+        found[1..],
+        ["count variable int", "f func float", "g func string", "most const int"]
+    );
+    let library = looked.here.choices.iter().find(|c| c.name == "min");
+    assert_eq!(library.map(|c| c.kind), Some(ChoiceKind::Func));
+    assert!(looked.here.call.is_none());
+}
+
+#[test]
+fn members() {
+    let text = "struct Song { title: string  parts: List<int> = []\n  computed size: int = parts.count\n  \
+                func louder(by: float) -> Song = self }\nfunc f(song: Song?) {\n  let a = song?.«x»\n}";
+    let found = own(&at(text));
+    for one in ["title field string", "parts field List<int>", "size computed int", "louder func Song"] {
+        assert!(found.iter().any(|found| found == one), "no {one} in {found:?}");
+    }
+    let looked = at("func f(all: List<string>) -> int = all.«x»");
+    let found: Vec<&Choice> = looked.here.choices.iter().collect();
+    assert!(found.iter().all(|c| c.origin == Origin::Member));
+    let first = found.iter().find(|c| c.name == "first").expect("a list has it");
+    assert_eq!(show(&looked, first), "first computed string?");
+}
+
+#[test]
+fn ready_values() {
+    let text = "enum Size { case small  case large(by: int)\n  static const usual: Size = .small }\n\
+                func f() -> Size = «x»";
+    let looked = at(text);
+    let names: Vec<String> = looked.here.implied.iter().map(|c| c.name.to_string()).collect();
+    for name in ["small", "large", "usual"] {
+        assert!(names.iter().any(|own| own == name), "no {name} in {names:?}");
+    }
+    let large = looked.here.implied.iter().find(|c| c.name == "large");
+    assert_eq!(large.map(|c| c.kind), Some(ChoiceKind::Case { payload: true }));
+    // After the dot, only those.
+    let looked = at("enum Size { case small  case large(by: int) }\nfunc f() -> Size = .«x»");
+    assert_eq!(wanted(&looked).as_deref(), Some("Size"));
+    assert!(looked.here.choices.iter().all(|c| c.origin == Origin::Member));
+    let looked = at("component A { Row(gap: «x») { } }");
+    assert_eq!(wanted(&looked).as_deref(), Some("px"));
+    let has = |group: &str, name: &str| {
+        looked.here.tokens.iter().any(|(own, token)| *own == group && token.name == name)
+    };
+    assert!(has("space", "md") && !has("color", "accent"));
+}
+
+#[test]
+fn calls() {
+    let text = "func area(width: int, height: int = 1) -> int = width * height\n\
+                func f() -> int = area(height: 2, «x»)";
+    let looked = at(text);
+    let call = looked.here.call.expect("there is one around it");
+    let params: Vec<_> = call
+        .params
+        .iter()
+        .map(|p| (p.name.to_string(), p.is_optional, p.is_given))
+        .collect();
+    assert_eq!(params[1], ("height".into(), true, true));
+    assert_eq!((params[0].0.as_str(), params[0].1), ("width", false));
+    let text = "component Card {\n  property title: string\n  event open?()\n  Text(title)\n}\n\
+                component Main { Card(title: \"a\", «x») }";
+    let looked = at(text);
+    let call = looked.here.call.as_ref().expect("there is one around it");
+    let names = |all: &[mosaic_check::Parameter]| -> Vec<String> {
+        all.iter().map(|p| p.name.to_string()).collect()
+    };
+    assert_eq!(names(&call.params[..call.own_params]), ["title"]);
+    assert_eq!(names(&call.events[..call.own_events]), ["open"]);
+    let every = names(&call.params[call.own_params..]);
+    assert!(every.contains(&"padding".to_owned()), "{every:?}");
+}
+
+#[test]
+fn types_and_items() {
+    let found = own(&at("struct Song { a: int }\nfunc f<T>(song: «x») {}"));
+    assert_eq!(found[0], "T type T");
+    assert!(found.iter().any(|one| one.starts_with("Song type")), "{found:?}");
+    assert!(!found.iter().any(|one| one.starts_with("f ")), "{found:?}");
+    let project = package(&[
+        ("a.mos", "import b\nfunc f() { b.xx }"),
+        ("b.mos", "export func one() {}\nfunc two() {}"),
+    ]);
+    let file = project.find("a.mos").expect("it was added");
+    let at = Some(Span::new(file, 22, 24));
+    let looked = look(&project, &Look { files: Some(&[file]), at, stop: None });
+    assert_eq!(own(&looked.expect("nobody stops it")), ["one func void"]);
+}
+
+/// The definitions, references and types of one file, without numbers that depend on what else was checked.
+fn known(project: &Project, looked: &mosaic_check::Checked, file: FileId) -> Vec<String> {
+    let index = &looked.index;
+    let place = |span: Span| format!("{}:{}..{}", project.sources().file(span.file).path, span.start, span.end);
+    let mut out = Vec::new();
+    for (span, id) in index.references.iter().filter(|(span, _)| span.file == file) {
+        let to = &index.definitions[*id];
+        out.push(format!("{} is {:?} {} at {}", place(*span), to.kind, to.name, place(to.span)));
+    }
+    for (span, ty) in index.types.iter().filter(|(span, _)| span.file == file) {
+        out.push(format!("{} has {}", place(*span), print::ty(&looked.program, *ty)));
+    }
+    for (span, id) in index.arguments.iter().filter(|(span, _)| span.file == file) {
+        out.push(format!("{} for {}", place(*span), index.definitions[*id].name));
+    }
+    let problems = looked.diagnostics.iter().filter(|d| d.span.file == file);
+    // Whether something is used can only be said by those who have seen everything.
+    let problems = problems.filter(|d| !d.code.ends_with(".unused"));
+    out.extend(problems.map(|d| format!("{} {} {}", place(d.span), d.code, d.message)));
+    out
+}
+
+/// Looking at one file says the same about it as checking everything.
+#[test]
+fn one_file_is_like_all_files() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .expect("the examples")
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.extension().is_some_and(|e| e == "mos"))
+        .collect();
+    files.sort();
+    let texts: Vec<(String, String)> = files
+        .iter()
+        .map(|path| {
+            let name = path.file_name().expect("a name").to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(path).expect("an example"))
+        })
+        .collect();
+    let texts: Vec<(&str, &str)> = texts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let project = package(&texts);
+    let whole = check(&project);
+    let mut count = 0;
+    for file in project.files() {
+        let one = look(&project, &Look { files: Some(&[file]), at: None, stop: None });
+        let one = known(&project, &one.expect("nobody stops it").checked, file);
+        let expected = known(&project, &whole, file);
+        let path = &project.sources().file(file).path;
+        for (one, expected) in one.iter().zip(&expected) {
+            assert_eq!(one, expected, "{path}");
+        }
+        assert_eq!(one.len(), expected.len(), "{path}");
+        count += one.len();
+    }
+    assert!(count > 20_000, "only {count}");
+}
+
+#[test]
+fn stops_when_nobody_waits() {
+    let stop = AtomicBool::new(true);
+    let project = Project::single("a.mos", "func f() {}");
+    assert!(look(&project, &Look { stop: Some(&stop), ..Look::default() }).is_none());
+}
+
+#[test]
+fn how_files_are_imported() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main");
+    let charts = project.add_package("charts", "charts");
+    project.add_dependency(main, "graphs", charts);
+    let own = project.add_file(main, "main.mos", "");
+    let row = project.add_file(main, "cards/row.mos", "");
+    let axis = project.add_file(charts, "axis.mos", "");
+    let itself = project.add_file(charts, "graphs.mos", "");
+    let path = |file, from| project.import_path(file, from);
+    assert_eq!(path(row, own).as_deref(), Some("cards.row"));
+    assert_eq!(path(axis, own).as_deref(), Some("graphs.axis"));
+    assert_eq!(path(itself, own).as_deref(), Some("graphs"));
+    assert_eq!(path(own, axis), None);
+    let mut files = project.files();
+    let library = files.find(|file| project.is_std(*file)).expect("a library");
+    assert_eq!(path(library, own), None);
+}

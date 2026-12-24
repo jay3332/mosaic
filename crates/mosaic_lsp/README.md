@@ -1,0 +1,69 @@
+# mosaic_lsp
+
+The language server of Mosaic, which editors start with `mosaic lsp`. What it can do is described in
+[`docs/design/tools.md`](../../docs/design/tools.md), and how to set up an editor in [`editors/README.md`](../../editors/README.md).
+
+```rust
+// Serves the editor that has started this program, over standard input and output.
+let ended_well = mosaic_lsp::run()?;
+```
+
+`serve(input, output)` does the same with any other pair of streams, which is what the tests use. The program calls it on a thread with a
+large stack, because syntax trees can be deep.
+
+## Parts
+
+| Module | Has |
+|---|---|
+| `server`, `transport`, `protocol` | Messages, requests that are canceled or out of date, when a package is checked |
+| `requests` | Which function answers which request |
+| `question` | What such a function gets: the document, the package as it is now, the parameters |
+| `packages`, `documents`, `library`, `uri` | Open packages and documents, files of the standard library, addresses |
+| `analysis` | What checking has found out, and the thread that checks whole packages |
+| `diagnostics` | Problems, and only those that the editor doesn't know yet |
+| `completion` | `place`: what can stand at the cursor, from the tokens around it. `values`: names that the checker knows. `words`: words of the language. `imports`: other modules. `entry`: one line of the list |
+| `hover`, `signature`, `hints`, `tokens` | What helps with reading |
+| `declared`, `pictures`, `theme` | Signatures and documentation, squares of colors and pictures of icons, the colors of tokens |
+| `definition`, `references`, `highlight`, `rename`, `symbols`, `fuzzy` | From names to places |
+| `actions` | Fixes, imports, types, containers around views |
+| `folding`, `selection`, `formatting`, `colors` | What only needs the syntax |
+| `walk` | Every node of a syntax tree |
+
+## How it works
+
+**What is checked when.** Checking a package takes longer the larger it is, and somebody who types waits for the next answer only. So there
+are two kinds of checks, both made by `mosaic_check::look`:
+
+- A request about a document checks the code of that document and nothing else. Of other files it needs what can be seen from outside,
+  and the checker finds that out only for names that are used. The result is kept until something changes.
+- 25 ms after the last change, the whole package is checked on another thread. This gives the diagnostics of all files. A check that is out
+  of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
+
+References and renaming need every file with the name in it, and check just those if the whole package isn't checked yet.
+
+**Broken code.** Parser and checker go on after mistakes, so nearly everything works in code that is half written. Completion puts a name that
+nobody else has in the place of the cursor, checks the document with it, and the checker tells what else could stand there: `Here`, with the
+expected type, all names, and the call around it.
+
+**Order of completion.** Every entry has a rank: members, then variables, the component or type around, the module, the library, other
+modules. What has the expected type comes much earlier. Arguments that a call needs come before those that it can do without. Entries that
+start with the typed letters come before those that only contain them. The comment of `List::rank` in `completion/values.rs` and the tests
+in `tests/session/completion.rs` say what has to be first.
+
+**The standard library** is a part of the program. Editors that can ask the server for texts (`workspace/textDocumentContent`) get it under
+`mosaic-std:`. For the others it is written into the cache folder, as files that can only be read.
+
+**One thread answers** all requests in the order in which they came. Another one reads, so that a request can be canceled while it is worked
+on. Positions count UTF-16, as every client knows them.
+
+## What isn't there yet
+
+`mosaic/preview` is answered with "no such method" until there is something to show a component with. The extension for Visual Studio Code has a
+message for that.
+
+## Tests
+
+`cargo test -p mosaic_lsp` runs the tests in the modules and whole sessions of an editor in `tests/session`. `random.rs` makes random edits and
+compares the answers with those of a server that has just started; `MOSAIC_ROUNDS=2000` makes more of them. `speed.rs` measures answers in a
+package with 1,000 files: `cargo test --release -p mosaic_lsp --test session speed -- --nocapture`. The real process is tested in
+`mosaic_cli/tests/program/lsp.rs`, and together with the parts of the extension in `editors/vscode/test/server.test.mjs`.

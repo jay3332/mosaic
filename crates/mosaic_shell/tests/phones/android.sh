@@ -3,7 +3,8 @@
 #
 #   crates/mosaic_shell/tests/phones/android.sh out [aarch64|x86_64]     # writes out/*.png and out/*.log
 #
-# Needs $ANDROID_HOME with build tools, a platform and an NDK, and a JDK.
+# Needs $ANDROID_HOME with build tools, a platform and an NDK, and a JDK. Ends with 75 when the device doesn't answer anymore, which emulators do at
+# times. That says nothing about the program.
 set -euo pipefail
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
 arch=${2:-x86_64}
@@ -91,16 +92,23 @@ package hello crates/mosaic_shell/android/java
 echo "Android $arch, all of the package: $(stat -c %s "$work/hello.apk") bytes, the Java in it $(stat -c %s "$work/hello/classes.dex")" | tee -a "$out/hello.log"
 
 export PATH=$ANDROID_HOME/platform-tools:$PATH
+adb() { timeout 120 adb "$@"; }
 adb install -r "$work/probe.apk"
 adb install -r "$work/tests.apk"
 adb logcat -G 16M || true
 adb shell rm -rf /data/local/tmp/mosaic
 adb shell mkdir -p /data/local/tmp/mosaic
 finish() {
+  local status=$?
+  if ! adb shell true; then
+    echo "the device doesn't answer anymore"
+    exit 75
+  fi
   adb logcat -d > "$out/system.txt" || true
   adb logcat -d -v raw -s Tests:I > "$out/tests.log" || true
   adb pull /data/local/tmp/mosaic/. "$out" > /dev/null || true
   grep -E "AndroidRuntime|DEBUG|mosaic  *:" "$out/system.txt" | tail -60 > "$out/crashes.log" || true
+  exit $status
 }
 trap finish EXIT
 hidden=
@@ -124,5 +132,5 @@ adb shell dumpsys meminfo $hello | grep -E "^ *(Native Heap|Dalvik Heap|Graphics
 adb shell am force-stop $hello
 
 echo "the display: $(adb shell dumpsys display | grep -oE '(fps|refreshRate|vsyncRate)[ =][0-9.]+' | sort | uniq -c | tr -s ' \n' ' ')"
-timeout 900 adb shell am instrument -w $hidden org.mosaic.probe.test/.Tests | tee "$out/results.log"
+timeout 600 adb shell am instrument -w $hidden org.mosaic.probe.test/.Tests | tee "$out/results.log"
 grep -q "^all tests passed" "$out/results.log"

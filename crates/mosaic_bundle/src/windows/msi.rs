@@ -1,5 +1,6 @@
 //! Installers for Windows: a database of tables in a compound file, with the files in a cabinet.
 
+use super::sign::sign;
 use super::{arch, cab, cfb, finished};
 use crate::hash::{guid, sha256};
 use crate::icon::{Icon, ico};
@@ -21,10 +22,10 @@ pub(crate) fn msi(
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for program in programs {
-        let mut files = vec![(
-            format!("{}.exe", app.command),
-            finished(app, program, icon.as_ref())?,
-        )];
+        let name = format!("{}.exe", app.command);
+        let data = finished(app, program, icon.as_ref())?;
+        let data = sign(data, &name, &app.name, options)?;
+        let mut files = vec![(name, data)];
         for (name, data) in app.read_files()? {
             if name.eq_ignore_ascii_case(&files[0].0) {
                 return Err(Error::invalid(
@@ -51,6 +52,7 @@ pub(crate) fn msi(
         )
         .ok_or_else(|| Error::invalid("files", "are too large for an installer"))?;
         let name = format!("{}-{}-{}.msi", app.command, app.version, arch(program.arch));
+        let data = sign(data, &name, &app.name, options)?;
         let parts = files.iter().map(|(name, data)| crate::Part {
             name: name.clone(),
             size: data.len() as u64,
