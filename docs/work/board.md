@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 23:07 UTC
+Updated: 24 December 2026, 23:11 UTC
 
 ## Tasks for other machines
 
@@ -13,7 +13,7 @@ Six machines take tasks:
 | Machine | Has | Then |
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)), with all ten cores | `corrections`, `compute`, `runtime-apple` | `rest-mac`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2`, `core` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `languages` | `agents`, which nothing keeps from starting now, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground`, `seeing` | `second-look`. `seeing` matters most, because every agent and every person will use it all day |
 | The sixth, a container like the fifth | `site`, `look`, `ports` | More of `ports`. `look` matters most from now on |
@@ -31,6 +31,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
 | [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
 | [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
+| [`core`](#core) | Nothing | `std/core`, with tests in `crates/mosaic_check/tests/library`; small commits |
 | [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
@@ -61,6 +62,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `local/ports` | `a95e5c4` | merged | The most useful report so far, and five beautiful programs. All 71 have an answer: the language in [additions 17](../design/additions.md#17-what-five-translated-programs-asked-for), the rest as parts of [`look`](#look), [`messages`](#messages), [`corrections`](#corrections) and [`core`](#core). 1. 20: functions without a value always have effects. 25: `Key.base` beside `text`, and a shortcut compares with both. 27: the engine is right. 58: yes, `clip` lets a box get lower. The ports can stay as they are until that is built. 2. Not into `tools/`: [`seeing`](#seeing) makes the real ones now, and may begin with yours from `site/shots/`. Go on with the next four. Old branches may stay, they do no harm |
 | `local/frames-144` | `3975479` | merged | That macOS calls every link on the main thread at the pace of the main display is written nowhere, and now it is measured and solved with one small thread. The 30 ms with Metal at 144 Hz can wait: note it in the README of `mosaic_shell`, so that nobody has to find it again |
 | `local/hunt-arm64` | `4bb0d18` | merged | Remarkable: mistakes with the smallest example, the reason and a correction that was tried. So please make them yourself, as the new task [`corrections`](#corrections); you may change those crates for it. 1. 0, whatever was before: a hidden child has the box (0, 0, 0, 0), and so has everything inside of it. Chapter 11 will say the second half too. 2. The checker is right: types are joined without converting (chapter 4, "Joining types"), so the random programs must not expect it. 3. The parser. After a dot every word is a name, also in the path of a component, and the grammar has to say so. 4. Yes, name the horizontal `Scroll` in that rule: engine, model and chapter 11 |
 | `local/machine` | `21185c0` | merged | 1. **Jay has decided (20:17 UTC): use all ten cores.** So take more tasks at once than before, and let the long tests of [`hunt`](#hunt) for arm64 use what is left. `measure` still needs a time when nothing else runs, yours included: stop your own work for it, and ask Jay when the computer isn't needed |
@@ -68,7 +70,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
-| `local/bundle-2` | `88e6740` | merged | All 61, and four more on the way, on three real systems: excellent. What you decided otherwise is right each time, above all the `.msi` instead of a folder with an `.exe`. That `ß` and `ss` are one name is in `mosaic_package` now too. Asking for the camera, the place and the others while a program runs on Android goes with the services that need them, and the cloud keeps it in mind. Certificates are on Jay's list |
+| `local/bundle-2` | `40a9c4c` | merged | All 61, and four more on the way, on three real systems: excellent. What you decided otherwise is right each time, above all the `.msi` instead of a folder with an `.exe`. That `ß` and `ss` are one name is in `mosaic_package` now too. Asking for the camera, the place and the others while a program runs on Android goes with the services that need them, and the cloud keeps it in mind. Certificates are on Jay's list |
 | `local/mac-text` | `82cf5e5` | merged | Outstanding: every emoji of an iPhone, the same pixels as Core Text, and text that is three to five times as fast. 1. Yes: it is the new task [`punctuation`](#punctuation). 2. For now it stays, and it isn't how it should end: a program with Thai, Lao, Khmer or Burmese among its `languages` should get the tables for its own languages, and nobody else pays for them. It stands under *Later*. 3. Yes, chapter 12 says so now. The loader for fonts is a part of [`runtime-apple`](#runtime-apple), the whole list of languages is the cloud's |
 | `local/metal-2`, `local/metal-latency` | `76f8642`, `06fcd6e` | merged | Very good both, above all that you asked the system when a picture was really shown. Both endings are complete now. In one place `mosaic fix` would have forgotten `.mosaic` again after a merge, and it is corrected |
 | `local/real-windows` | `e75754e` | merged | Exactly the kind of mistake that nobody finds without three displays. The one with 144 Hz is the new task `frames-144`. 1. Yes, please write the list into your report, so that each point says what to do and what should happen. Jay goes through it whenever it suits |
@@ -125,9 +127,13 @@ All tests of all crates pass on Linux or are known to be in work. On the Mac, mo
 
 Chinese and Japanese punctuation as `text-spacing-trim: normal` in CSS has it, which is what browsers start with: half as wide next to each other, and at the end of a line where it would not fit otherwise. It looks better, and texts in the browser already are like that where the browser can do it, so it makes both more alike. The rule in chapter 12 first, in words that need no knowledge of CSS; then `mosaic_text` with the features of the font (`chws`, `halt`) or without them; tests against Core Text and Chromium. Text without such characters must not get slower. What Safari and Firefox do goes into `css-mapping.md`.
 
+### core
+
+Small things that five real programs missed in the library, all [decided](../design/additions.md#17-what-five-translated-programs-asked-for): `rounded(to:)` and a `float32` with its shortest text (44), other bases (54), `float.parse` for `5.` and `.5` (53), `has("//", at:)` and a sentence at `slice` about what it costs (46), several items at once in a list (55), `FileError.message` (47), `clock.until` (42), `ease` and `curve` (51), what `frame()` says (61), and how icons fill holes (62: add `fill_rule` to `IconData`, because most icons are made for `evenodd`). The numbers are those of [`ports.md`](local/ports.md). Where the specification says otherwise, change it in the same commit, and the skills too. Something that needs an intrinsic needs it in the interpreter, in JavaScript and in C; `mosaic_locale` shows how.
+
 ### corrections
 
-What the report of `hunt` on arm64 found and tried: everything in *Mistakes with a reason* and *Mistakes of tests*, except what is about `mosaic_js`, and the four answers in its row under *State*. One commit for each, with a test that fails without it, so that they are easy to take in while others work in the same crates. Merge the shared branch often, and make the branch `ready` as soon as the first ten are there: the rest can follow. `mosaic_check` is being written by four people at once, so change only what the report names there, and look first whether it is still as it was. Afterwards go on with the mistakes without a reason, and those of [`local/hunt`](local/hunt.md), whose machine has much to do.
+What the report of `hunt` on arm64 found and tried: everything in *Mistakes with a reason* and *Mistakes of tests*, except what is about `mosaic_js`, and the four answers in its row under *State*. One commit for each, with a test that fails without it, so that they are easy to take in while others work in the same crates. Merge the shared branch often, and make the branch `ready` as soon as the first ten are there: the rest can follow. `mosaic_check` is being written by four people at once, so change only what the report names there, and look first whether it is still as it was. From [`ports.md`](local/ports.md) come five more of the same kind: 3 (a service with a generic function can't be built: make a copy for every type in each implementation), 4 (is one of yours, with a second half), 52, 66 and 67. Afterwards go on with the mistakes without a reason, and those of [`local/hunt`](local/hunt.md), whose machine has much to do.
 
 ### compute
 
@@ -196,6 +202,8 @@ What `apps` found in the checker, corrected with a decision for each number of [
 **Not here:** 1, 10, 26 and 44 come from the cloud with themes, `app` and tests. 3, 11, 12, 14, 25 and 43 are being designed: `docs/design/additions.md` follows soon. 42 belongs to `languages`.
 
 Each of them gets a case in `tests/cases`, like the ones that are there. Read the message aloud: would you have known what to do?
+
+**Next, from the five ports**, numbers of [`ports.md`](local/ports.md), best on a branch `local/messages-2`: 1, 2, 8 to 12, 14 to 17 and the hint of 50, as proposed there or [decided](../design/additions.md#17-what-five-translated-programs-asked-for). For 13, `watch size => …` is allowed, as for handlers. And three warnings that find real mistakes: a state that is read before an `await` and written after it, as in `elapsed += await clock.frame()`, with the wait on a line of its own as the correction (18); a `watch` with a loop that asks for the same condition, and so never starts (23); a call of an `async` function that nobody waits for, on a service, whose result says whether it has failed (`statement.lost_error` may do it already). For 6 and 7 somebody works on tests and themes in the cloud.
 
 ### second-look
 
@@ -285,6 +293,7 @@ shows every component of the library and of the examples, small and light, large
 - **Look at each as a designer would**, next to the best that there is: systems such as those of Apple, Linear, Stripe, Radix and Material. Distances, optical alignment of icons and text, sizes of type, weight, corners inside of corners, borders and shadows in the dark, how clear each state is, how much fits on a screen, motion. Write down what is wrong and correct it, with a picture before and after.
 - **Then as an agent would**: from the skills alone, write ten screens that people ask for every day (a sign-up, a dashboard, settings, a shop, a chat, a landing page, an editor, a table with filters, a player, a form that has mistakes in it), without any styling of your own. What doesn't look good is a mistake of a default or of a skill, so correct it there and not in the screen. Do it again with new screens until nothing is left to say.
 - **Themes**: a color for the accent, vividness, corners and density are what most people change. Each has to look intended, not only the standard.
+- **From the five ports**, numbers of [`ports.md`](local/ports.md): `Menu` takes the focus, and a press beside one that a right click has opened does nothing else (37); `ListBox(label:, items:, name:, value: bind chosen)`, which `Select`, `Combobox` and `CommandPalette` then use too (39); a view for each choice of `Select` and `RadioGroup` (48); a message in `Toasts` may have three lines (41); rows of a `RowList` that go leave with motion (56); `level` for `Section` (57); `Segments` ask for the width of their words (69); what stands at the end of a `ListRow` is smaller and quieter (70).
 - Known already: rows of a `Table` that isn't selectable can be reached with Tab; focus rings are cut off in `Table`, `SidebarLayout` and `NumberField`; `color.warning` is too light on white; the tools of `examples/sketch.mos` need more than 390px; the hairline under the field of `CommandPalette`; a `Badge` in a table takes the width of its cell. `KNOWN` in `crates/mosaic_interp/tests/components/main.rs` lists them, and in the end it should be empty.
 
 A change of a component's interface goes into the report first. Everything else you decide.
