@@ -198,6 +198,19 @@ fn a_hash_is_of_what_is_there() {
     );
 }
 
+/// Whoever finds another address with the same digits could put other files there. That takes 2^48 tries for 12 digits,
+/// which is an afternoon for a graphics card.
+#[test]
+fn folders_of_repositories_never_meet() {
+    let folder = Folder::new("meet");
+    folder.write("charts/a.txt", "");
+    folder.commit("charts", &["1.0.0"]);
+    let files = folder.get("charts", "1").unwrap();
+    let name = files.folder.parent().unwrap().file_name().unwrap();
+    let digits = name.to_str().unwrap().strip_prefix("charts-").unwrap();
+    assert!(digits.len() >= 32, "{digits}");
+}
+
 #[test]
 fn hidden_files_links_and_repositories_are_left_out() {
     let folder = Folder::new("left-out");

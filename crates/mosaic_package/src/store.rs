@@ -1,11 +1,11 @@
 //! The folder where the files of versions are kept, shared by all projects of a user.
 //!
 //! ```text
-//! packages/charts-1f0c2b9a4d11/2.1.0-9b1d6c3a5e7f/…       the files of a commit
-//! packages/charts-1f0c2b9a4d11/2.1.0-9b1d6c3a5e7f.commit  its name, the hash of the files, and where they are
-//! packages/charts-1f0c2b9a4d11/2.1.0                      the commit that the tag named
-//! packages/charts-1f0c2b9a4d11/lock                       held by who writes there
-//! work/                                                   what isn't finished
+//! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f/…       the files of a commit
+//! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.commit  its name, the hash of the files, and where they are
+//! packages/charts-1f0c…/2.1.0                      the commit that the tag named
+//! packages/charts-1f0c…/lock                       held by who writes there
+//! work/                                            what isn't finished
 //! ```
 //!
 //! **Stopped at any moment.** Files are written in `work`, and their folder is moved to its place as a whole. Only then the
@@ -493,13 +493,14 @@ pub fn same_repository(url: &str) -> String {
     }
 }
 
-/// The last part of an address, for people, and a hash of all of it.
+/// The last part of an address, for people, and a hash of all of it. The hash is so long that nobody finds another address
+/// with the same one: whoever did could put files into the place of a repository that others trust.
 fn folder_name(url: &str) -> String {
     let url = same_repository(url);
     let name = url.rsplit(['/', ':']).next().unwrap_or_default();
     let is_plain = |c: &char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-    let name: String = name.chars().filter(is_plain).take(40).collect();
-    format!("{name}-{}", &sha256::hex(url.as_bytes())[..12])
+    let name: String = name.chars().filter(is_plain).take(20).collect();
+    format!("{name}-{}", &sha256::hex(url.as_bytes())[..32])
 }
 
 fn checkout_name(version: Version, commit: &str) -> String {

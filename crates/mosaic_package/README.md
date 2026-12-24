@@ -21,7 +21,7 @@ resolver.remove(folder, &["charts"], &mut sources)?;
 
 ```
 ~/.cache/mosaic/                 or the folder that the system has for this, or `$MOSAIC_CACHE`
-  packages/charts-1f0c2b9a4d11/  a repository: the end of its address, and a hash of all of it
+  packages/charts-1f0c…/         a repository: the end of its address, and 32 digits of a hash of all of it
     2.1.0                        the commit that the tag named
     2.1.0-9b1d6c3a5e7f/          the files of a commit
     2.1.0-9b1d6c3a5e7f.commit    a note: the commit, the hash, the folder, and a stamp
