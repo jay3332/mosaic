@@ -103,29 +103,6 @@ fn say(line: &str) {
     // Nobody may be listening.
     let _ = writeln!(out, "{line}");
     let _ = out.flush();
-    keep(line);
-}
-
-/// To the log of the system: `adb logcat -s Probe`.
-#[cfg(target_os = "android")]
-fn say(line: &str) {
-    use std::ffi::{CStr, CString, c_char, c_int};
-    #[link(name = "log")]
-    unsafe extern "C" {
-        fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
-    }
-    const INFO: c_int = 4;
-    let tag: &CStr = c"Probe";
-    if let Ok(line) = CString::new(line) {
-        // SAFETY: two texts that end with a zero.
-        unsafe { __android_log_write(INFO, tag.as_ptr(), line.as_ptr()) };
-    }
-    // That log loses lines when much is said at the same time.
-    keep(line);
-}
-
-fn keep(line: &str) {
-    use std::io::Write as _;
     if let Some(path) = variable("PROBE_LOG") {
         let file = std::fs::File::options()
             .append(true)
@@ -133,6 +110,26 @@ fn keep(line: &str) {
             .open(path);
         let _ = file.and_then(|mut f| writeln!(f, "{line}"));
     }
+}
+
+/// To the log of the system: `adb logcat -s Probe`. The function of the system for this drops lines while the log is busy, and doesn't say so.
+/// This waits instead, because tests read them.
+#[cfg(target_os = "android")]
+fn say(line: &str) {
+    use std::os::unix::net::UnixDatagram;
+    use std::time::SystemTime;
+    const MAIN: u8 = 0;
+    const INFO: u8 = 4;
+    let now = SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
+    // The log, two bytes for the number of the thread, the time, the priority, the tag and the text.
+    let mut message = vec![MAIN, 0, 0];
+    message.extend((now.as_secs() as u32).to_le_bytes());
+    message.extend(now.subsec_nanos().to_le_bytes());
+    message.push(INFO);
+    message.extend(b"Probe\0");
+    message.extend(line.as_bytes());
+    message.push(0);
+    let _ = UnixDatagram::unbound().and_then(|s| s.send_to(&message, "/dev/socket/logdw"));
 }
 
 /// The color at a place: a gradient with a checked pattern, exact so that tests can compare it.
