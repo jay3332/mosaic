@@ -170,11 +170,12 @@ export class Compiler {
   /**
    * @param {object} [options]
    * @param {string | URL} [options.address] Where the module is: next to the page, if nothing is said.
+   * @param {(bytes: number) => void} [options.progress] Hears again and again how much of the module is there, counted without compression.
    * @param {number} [options.longest] Milliseconds that a question may take. After that the thread is stopped, and another one started.
    * @param {() => Worker} [options.worker] Makes the thread, for tests.
    */
-  constructor({ address = new URL('../mosaic.wasm', import.meta.url), longest = 10_000, worker = () => new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'mosaic' }) } = {}) {
-    this.#options = { address: String(address), longest, worker };
+  constructor({ address = new URL('../mosaic.wasm', import.meta.url), progress, longest = 10_000, worker = () => new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'mosaic' }) } = {}) {
+    this.#options = { address: String(address), progress, longest, worker };
     this.#open();
     this.ready = this.#ask({ do: 'version' });
     this.ready.then(({ interface: number }) => {
@@ -314,8 +315,9 @@ export class Compiler {
     return asked;
   }
 
-  /** @param {{ module?: WebAssembly.Module, failure?: string, id?: number, answer?: any, stopped?: string }} data */
-  #hear({ module, failure, id, answer, stopped }) {
+  /** @param {{ bytes?: number, module?: WebAssembly.Module, failure?: string, id?: number, answer?: any, stopped?: string }} data */
+  #hear({ bytes, module, failure, id, answer, stopped }) {
+    if (bytes !== undefined) return this.#options.progress?.(bytes);
     if (failure !== undefined) return this.#fail(new CompilerError('start', failure));
     if (module) {
       this.#module = module;

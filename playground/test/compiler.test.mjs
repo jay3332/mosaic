@@ -67,6 +67,18 @@ test('what takes too long is ended', async () => {
   assert.equal(threads.length, 2);
 });
 
+test('says how much of the module is there', async () => {
+  const heard = [], { compiler } = begin({ progress: bytes => heard.push(bytes) });
+  await compiler.ready;
+  assert.equal(heard.at(-1), module.length);
+  assert.ok(heard.every((bytes, i) => i === 0 || bytes > heard[i - 1]));
+});
+
+test('a server that does not know what the module is', async () => {
+  const { compiler } = begin({ address: address.replace('application/wasm', 'text/plain') });
+  assert.equal((await compiler.ready).interface, 1);
+});
+
 test('what cannot start says so', async () => {
   const { compiler } = begin({ address: 'data:application/wasm;base64,AAAA' });
   const waiting = compiler.check(main(''));

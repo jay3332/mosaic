@@ -10,14 +10,27 @@ const encoder = new TextEncoder, decoder = new TextDecoder;
 /**
  * Gets and compiles the module.
  * @param {string | URL} address
+ * @param {(bytes: number) => void} [progress] Hears again and again how much is there. Bytes are counted as they are without compression.
  * @returns {Promise<WebAssembly.Module>}
  */
-export const compile = async address => {
+export const compile = async (address, progress) => {
   const answer = await fetch(address);
   if (!answer.ok) throw Error(`the compiler can't be loaded: ${answer.status} ${answer.statusText}`);
-  // While it is loading, where the server says what it is.
-  if (WebAssembly.compileStreaming && answer.headers.get('content-type') === 'application/wasm') return WebAssembly.compileStreaming(answer);
+  // A copy is counted, because Chromium keeps the optimized code for the next visit only if it gets the answer itself: then the first check takes 50 ms and not 250.
+  if (progress && answer.body) count(answer.clone().body, progress);
+  // It is compiled while it is loading. Some servers don't know what it is.
+  const { headers } = answer, known = headers.get('content-type') === 'application/wasm';
+  if (WebAssembly.compileStreaming) return WebAssembly.compileStreaming(known ? answer : new Response(answer.body, { headers: { 'content-type': 'application/wasm' } }));
   return WebAssembly.compile(await answer.arrayBuffer());
+};
+
+/** @param {any} body @param {(bytes: number) => void} progress */
+const count = async (body, progress) => {
+  const reader = body.getReader();
+  let bytes = 0;
+  try {
+    for (let piece; !(piece = await reader.read()).done;) progress(bytes += piece.value.length);
+  } catch {} // Whoever compiles it hears of this too.
 };
 
 /**

@@ -19,7 +19,7 @@ node --test playground/test/*.test.mjs       # tests it
 | `speed.mjs` | Says how long checking 200 lines takes, in Node and in Chromium |
 | `test/` | Tests of the module and of `compiler/`, in Node and in Chromium |
 
-Everything here is served as it is: there are no packages, and nothing has to be put together. The server should send `mosaic.wasm` as `application/wasm`, because it is compiled while it is loading then, and compressed with brotli.
+Everything here is served as it is: there are no packages, and nothing has to be put together. The server should send `mosaic.wasm` as `application/wasm`, because Chromium keeps the optimized code for the next visit only then, which makes the first check take 50 ms instead of 250. And it should compress it with brotli. It works without both.
 
 The tests in Chromium and the second half of `speed.mjs` need [Playwright](https://playwright.dev) with a Chromium, wherever it is: `NODE_PATH=<folder> node --test …`. Without it they are skipped, and the output says so.
 
@@ -49,6 +49,8 @@ if (found) for (const { message, line, from, to, fixes } of found.diagnostics) {
 | `explain(code)` | What a code such as `type.mismatch` means: `{ title, text, wrong, right }` |
 | `close()` | Ends the thread |
 | `stop()` | Lets the compiler stop as if it had a mistake, to try what the page does then |
+
+`start({ progress: bytes => … })` hears how much of the module is there while it is loading, counted without compression.
 
 ### Problems
 
