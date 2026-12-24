@@ -414,16 +414,25 @@ fn keep(
 
 /// Moves a folder to its place and gives its name there, which isn't always the one that is wanted: there can be folders
 /// from before, without a note or with files that somebody has changed.
-fn move_to(new: &Path, place: &Path, wanted: &str) -> Get<String> {
-    let mut name = wanted.to_owned();
-    let mut count = 1;
-    while fs::symlink_metadata(place.join(&name)).is_ok() {
-        count += 1;
-        name = format!("{wanted}-{count}");
+pub(crate) fn move_to(new: &Path, place: &Path, wanted: &str) -> Get<String> {
+    let names = (2..=1000).map(|count| format!("{wanted}-{count}"));
+    let mut problem = Problem::Cache(place.to_owned(), format!("it is full of `{wanted}`"));
+    for name in std::iter::once(wanted.to_owned()).chain(names) {
+        let folder = place.join(&name);
+        let is_taken = || fs::symlink_metadata(&folder).is_ok();
+        if is_taken() {
+            continue;
+        }
+        match patiently(|| fs::rename(new, &folder)) {
+            Ok(()) => return Ok(name),
+            Err(error) => problem = Problem::cache(&folder, &error),
+        }
+        // Without a lock, somebody else can have come first.
+        if !is_taken() {
+            break;
+        }
     }
-    let folder = place.join(&name);
-    patiently(|| fs::rename(new, &folder)).map_err(|error| Problem::cache(&folder, &error))?;
-    Ok(name)
+    Err(problem)
 }
 
 /// Removes folders that no note names, once nobody can be reading from them any more, and notes that weren't finished.

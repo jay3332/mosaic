@@ -1,11 +1,13 @@
 //! What time, other programs and other people do to the cache.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Barrier;
 use std::time::{Duration, SystemTime};
+use std::{fs, thread};
 
 use super::stores::Folder;
 use crate::Files;
+use crate::store::move_to;
 
 impl Folder {
     /// Puts a repository with a version there, and gets it.
@@ -66,4 +68,37 @@ fn a_folder_stays_for_a_day_after_its_time() {
     let third = folder.get("charts", "1").unwrap();
     assert_eq!(folders(&first.folder), [&*second.folder, &*third.folder]);
     assert!(!mark.exists());
+}
+
+/// Where files can't be locked, others can take a name in the moment between looking and moving.
+#[test]
+fn names_that_others_take() {
+    let folder = Folder::new("taken");
+    fs::create_dir(folder.at("place")).unwrap();
+    for number in 0..200 {
+        folder.write(&format!("new/{number}/a"), "");
+    }
+    let start_line = Barrier::new(10);
+    let names: Vec<Vec<_>> = thread::scope(|scope| {
+        let start = |thread: usize| {
+            let (folder, start_line) = (&folder, &start_line);
+            let move_one = move |number: usize| {
+                start_line.wait();
+                let new = folder.at(&format!("new/{}", number * 10 + thread));
+                move_to(&new, &folder.at("place"), "1.0.0")
+            };
+            scope.spawn(move || (0..20).map(move_one).collect())
+        };
+        let threads: Vec<_> = (0..10).map(start).collect();
+        threads.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    let mut names: Vec<String> = names.concat().into_iter().map(Result::unwrap).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 200);
+    assert!(
+        names
+            .iter()
+            .all(|name| folder.at("place").join(name).join("a").exists())
+    );
 }
