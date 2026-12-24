@@ -76,7 +76,7 @@ ${table(['', ...kinds.flatMap(kind => ['first', 'complete', 'processor'].map(wha
 
     parts.push(`## Memory, in MB
 
-Of all processes of the program. ${mac ? '' : 'The columns "own" leave out files that are mapped into memory, such as code, which the system can throw away.'}
+Of all processes of the program.${mac ? '' : ' The columns "own" leave out files that are mapped into memory, such as code, which the system can throw away.'}
 
 ${table(['', ...kinds.map(kind => `${titles[kind]}, idle`), ...rows ? ['Rows, after scrolling'] : [], ...mac || !rows ? [] : ['Rows, idle, own', 'Rows, after scrolling, own'], 'Processes'], lines([
     ...kinds.map(kind => [kind, one => megabytes(one.idle.memory)]), ...rows ? [inRows(one => megabytes(one.scroll.memory))] : [],
