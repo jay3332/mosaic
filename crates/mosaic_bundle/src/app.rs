@@ -518,10 +518,11 @@ impl App {
 
     fn check_files(&self) -> Result<(), Error> {
         // What some systems take for the same: they don't tell apart upper and lower case, or two ways to write an accent.
-        // Each letter for itself, because at the end of a word a sigma would become another one.
+        // By way of the large letters, because `ß` and `ss` are one name on a Mac, and a sigma has two small forms.
         let key = |path: &str| -> String {
             let path = decompose(path);
-            path.chars().flat_map(char::to_lowercase).collect()
+            let large = path.chars().flat_map(char::to_uppercase);
+            large.flat_map(char::to_lowercase).collect()
         };
         // What packages have at the place where the first part of a path is.
         let program = self.command.to_lowercase();
@@ -774,6 +775,8 @@ mod tests {
             ["Data/a/x", "data/a"],
             ["ΟΔΟΣ.txt", "οδοσ.txt"],
             ["ΟΔΟΣ", "οδοσ"],
+            ["οδος", "οδοσ"],
+            ["ß.txt", "SS.txt"],
             ["Data/x.txt", "data/y.txt"],
             ["a/b/x", "a/B/y"],
         ] {
