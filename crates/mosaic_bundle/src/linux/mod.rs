@@ -13,9 +13,14 @@ use crate::{App, Arch, Error, Options, Package, Program};
 use needs::Needs;
 use std::path::Path;
 
-/// What the shell of Mosaic loads when it runs, if it is there. A desktop has these.
+/// What Mosaic loads when a program with a window runs, if it is there: for windows, for painting with a graphics card, for the network and for
+/// messages. And letters, without which all text is boxes. A desktop has these, but not every small installation.
 const LOADED: &str = "libwayland-client0, libwayland-cursor0, libxkbcommon0, libx11-6, libx11-xcb1, libxcb1, libxcb-present0, libxcursor1, \
-                      libxext6, libxi6, xdg-desktop-portal";
+                      libxext6, libxi6, libegl1, libgles2, libwayland-egl1, libdbus-1-3, \
+                      libcurl4t64 | libcurl4 | libcurl3t64-gnutls | libcurl3-gnutls, fonts-dejavu-core | fonts-noto-core, xdg-desktop-portal";
+
+/// Without one of these there is no window.
+const WINDOWS: &str = "libx11-6 | libwayland-client0";
 
 /// The name of the package. The command could be the name of one of Debian's own, which `apt` would then replace, or be replaced by.
 fn package(app: &App) -> String {
@@ -157,7 +162,10 @@ pub(crate) fn deb(
         let parts = tree.parts();
         let size: u64 = parts.iter().map(|p| p.size).sum();
         let mut control = Tree::default();
-        let depends = needs.depends(app)?;
+        let mut depends = needs.depends(app)?;
+        if !app.has_console && !depends.iter().any(|d| d == WINDOWS) {
+            depends.push(WINDOWS.to_owned());
+        }
         control.file("control", control_file(app, &name, arch, &depends, size));
 
         let mut data = b"!<arch>\n".to_vec();
@@ -335,6 +343,39 @@ mod tests {
         assert!(text.contains("\nMimeType=application/x-todo;x-scheme-handler/todo;\n"));
         let types = mime_types(&app).unwrap();
         assert!(types.contains("List &amp; more") && types.contains("*.todo"));
+    }
+
+    #[test]
+    fn what_is_loaded_later_is_named_too() {
+        let program = Program {
+            path: "program".into(),
+            system: crate::System::Linux,
+            arch: Arch::X86_64,
+            oldest: None,
+            data: Sample::default().file(),
+        };
+        let folder = crate::tool::Folder::new().unwrap();
+        for has_console in [false, true] {
+            let app = App {
+                email: "a@example.com".into(),
+                has_console,
+                ..App::new("Time", "com.example.time", "1")
+            };
+            let made = deb(&app, &[&program], &Options::default(), folder.path()).unwrap();
+            let made = std::fs::read(&made[0].path).unwrap();
+            // After the first member, and the heads of the second and of gzip.
+            let control = miniz_oxide::inflate::decompress_to_vec(&made[8 + 64 + 60 + 10..]);
+            let control = control.unwrap_or_else(|e| e.output);
+            let control = String::from_utf8_lossy(&control);
+            for field in [
+                "\nDepends: libx11-6 | libwayland-client0\n",
+                "\nRecommends: ",
+                " fonts-dejavu-core | ",
+                " libcurl4t64 | ",
+            ] {
+                assert_eq!(control.contains(field), !has_console, "{field}");
+            }
+        }
     }
 
     #[test]
