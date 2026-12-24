@@ -8,9 +8,10 @@ Paths: `crates/mosaic_rt`, `mosaic.h` and the examples of `crates/mosaic_c/runti
 - A text that is sent without `Content-Type` is `text/plain;charset=UTF-8`, on each system and in the interpreter. It is in one place now, for all systems, so it also ends that Android called such a text a form. Browsers did it already.
 
 ## How it was tested
-- New: the corner of `hello.c` has `color.surface`, light and dark; the server of the test says which type came; the interpreter's request has it. The first two fail without the change.
+- New: the corner of `hello.c` has `color.surface`, light and dark; the server of the test says which type came; the interpreter's request has it. The first fails without the change, which was tried. The second fails without it on Linux, but not on macOS, where `runtime-apple` had done it already.
 - `cargo test -p mosaic_rt --features test-host`: all pass on macOS. Clippy for macOS, Windows and Linux.
 - `mosaic_c` and `mosaic_interp`: the same four tests fail as on the shared branch at `50199bd`, on this Mac: `commands_are_asked_what_they_are`, `only_what_changed_is_compiled_and_linked`, `kernels_of_the_examples` and `text` of `library.rs`.
+- `make check` in `spec`: appendix C is out of date, as on the shared branch. `build.py --check` doesn't find Typst here, on either, so the document was compiled with `typst compile`, without errors. The other checks pass.
 - Looked at `todo.c`, light and dark.
 
 Not tested: a view with `shared` that moves with `motion.settle`, because no example in C has one; Android, which only gets the header from the common code.
