@@ -444,7 +444,7 @@ impl Judge {
                             |((expected, found), kind)| {
                                 let off = self.off(*expected, *found, kind, case.alike);
                                 worst = worst.max(off);
-                                off <= self.limit(*expected, kind, case)
+                                off == 0.0 || off <= self.limit(*expected, kind, case)
                             },
                         )
                 }
