@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use mosaic_paint::IRect;
 use objc2::encode::{Encoding, RefEncode};
@@ -37,10 +38,44 @@ unsafe extern "C" {
     fn CGColorSpaceRelease(space: *mut ColorSpace);
 }
 
+/// If it takes longer to get a picture, all of them were in use.
+const WAITED: Duration = Duration::from_millis(2);
+
+/// How long the next frame that is left out has to be after the last one.
+const RARELY: Duration = Duration::from_millis(500);
+
+/// Whether painting is so far ahead of the display that it has to wait.
+#[derive(Default)]
+struct Pace {
+    /// The last picture took a while to get.
+    waited: Cell<bool>,
+    /// When a frame was left out for that.
+    paused: Cell<Option<Instant>>,
+}
+
+impl Pace {
+    /// Whether to leave this frame out.
+    ///
+    /// Once all pictures are in use, each frame would find them in use: with every picture of the display, one is freed and
+    /// one is painted. The thread would do nothing but wait, everything would be seen a picture later than it could be, and
+    /// what others send to the main queue wouldn't run for seconds. Leaving out one frame makes room for good. If it
+    /// doesn't, painting is too slow, and waiting is right.
+    fn pauses(&self) -> bool {
+        let pauses = self.waited.take() && self.paused.get().is_none_or(|p| p.elapsed() > RARELY);
+        if pauses {
+            self.paused.set(Some(Instant::now()));
+        }
+        pauses
+    }
+}
+
+/// A layer that is painted.
+type Target = (Retained<CAMetalLayer>, Rc<Pace>);
+
 /// Where the device finds the window that is painted.
 #[derive(Default)]
 pub(crate) struct Screen {
-    layer: RefCell<Option<Retained<CAMetalLayer>>>,
+    layer: RefCell<Option<Target>>,
     /// Whether its size changes with this frame.
     resizing: Cell<bool>,
     /// Whether there was no picture for this frame, because all of them are still in use.
@@ -54,9 +89,18 @@ impl Screen {
             // Once is long enough.
             return None;
         }
-        let layer = self.layer.borrow();
-        // SAFETY: a valid layer.
-        let next = autoreleasepool(|_| unsafe { layer.as_ref()?.nextDrawable() });
+        let target = self.layer.borrow();
+        let next = target.as_ref().and_then(|(layer, pace)| {
+            // The size of a window has to change now.
+            if !self.resizing.get() && pace.pauses() {
+                return None;
+            }
+            let start = Instant::now();
+            // SAFETY: a valid layer.
+            let next = autoreleasepool(|_| unsafe { layer.nextDrawable() });
+            pace.waited.set(start.elapsed() > WAITED);
+            next
+        });
         self.missed.set(next.is_none());
         next
     }
@@ -78,6 +122,7 @@ pub(crate) struct Surface {
     /// An `NSView` or `UIView`, which may only be used as long as the window exists.
     view: NonNull<AnyObject>,
     layer: Retained<CAMetalLayer>,
+    pace: Rc<Pace>,
     /// In pixels.
     size: (u32, u32),
     /// Pixels per point.
@@ -172,6 +217,7 @@ impl Context {
         let mut surface = Surface {
             view,
             layer,
+            pace: Rc::default(),
             size: (0, 0),
             scale: 1.0,
             screen: self.screen.clone(),
@@ -184,7 +230,7 @@ impl Context {
     pub fn enter(&self, surface: Option<&Surface>) -> bool {
         self.screen
             .layer
-            .replace(surface.map(|surface| surface.layer.clone()));
+            .replace(surface.map(|surface| (surface.layer.clone(), surface.pace.clone())));
         self.screen
             .resizing
             .set(surface.is_some_and(|surface| surface.resized.get()));
@@ -265,5 +311,25 @@ impl Surface {
 impl Drop for Surface {
     fn drop(&mut self) {
         self.layer.removeFromSuperlayer();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_frame_is_left_out_after_waiting() {
+        let pace = Pace::default();
+        assert!(!pace.pauses());
+        pace.waited.set(true);
+        assert!(pace.pauses());
+        assert!(!pace.pauses());
+        // It didn't help, so painting is too slow. Half of the frames would be missing if this went on.
+        pace.waited.set(true);
+        assert!(!pace.pauses());
+        pace.paused.set(Instant::now().checked_sub(2 * RARELY));
+        pace.waited.set(true);
+        assert!(pace.pauses());
     }
 }

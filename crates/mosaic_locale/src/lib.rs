@@ -1,0 +1,28 @@
+//! Numbers, dates, plural and lists as people write them in their language.
+//!
+//! A program has a [table](Locale::new) for each of its languages, with the parts that it uses. [`data`] makes them from
+//! Unicode's CLDR while the program is built. The same table gives the same text on every system, and `web/locale.js` reads it
+//! in browsers. The README describes its form.
+//!
+//! Numbers come in as decimal text, such as `-1234.5`: the caller has it already, and there is no doubt about rounding.
+
+#![forbid(unsafe_code)]
+
+mod choose;
+mod date;
+mod number;
+mod plural;
+mod region;
+mod table;
+mod words;
+
+#[cfg(feature = "data")]
+pub mod data;
+
+pub use choose::{Choice, choose};
+pub use date::{Date, DateStyle, Time};
+pub use number::{fixed, shorten};
+pub use plural::Form;
+pub use region::Weekday;
+pub use table::Locale;
+pub use words::{Join, TimeUnit, Width};

@@ -6,8 +6,8 @@ This chapter says how a program is made of packages and modules, what they share
 
 == Packages and modules <declarations-modules>
 
-A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos`.
-Each `.mos` file is a module (#sec("lexical")). A package that is a single file has only this module, and no dependencies.
+A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos` or `.mosaic`.
+Each file whose name ends like this is a module (#sec("lexical")). A package that is a single file has only this module, and no dependencies.
 
 `mosaic.toml` is a TOML file:
 
@@ -25,9 +25,9 @@ An implementation can have more keys, and must reject the ones that it doesn't k
 
 #error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, has one that isn't known, or has a value of the wrong form.]
 
-The path of a module is its place below the source root, with `.` between the names and without `.mos`: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
+The path of a module is its place below the source root, with `.` between the names and without the ending: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
 
-#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case.]
+#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case, or only in their endings.]
 
 The program is the package that is built, its dependencies, their dependencies, and the standard library. All modules in it are checked, whether something imports them or not.
 
@@ -73,7 +73,7 @@ Anybody can publish a package. So that a version is the same everywhere and can'
 
 - Paths are Unicode. No part of one contains a control character or one of `\` `:` `*` `?` `"` `<` `>` `|`, or ends with a dot or a space.
 - No part is the name of a device, in upper or lower case, with or without an ending: `con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, and `com` or `lpt` with one digit, which may be one of `¹²³`.
-- No two paths of files, or of folders with files, differ only in upper and lower case, or only in how Unicode writes a letter with an accent: as one character or as several.
+- No two paths of files, or of folders with files, differ only in upper and lower case, or only in how Unicode writes a letter with an accent: as one character or as several. `ß` and `ss` count as the same, because both are `SS` in upper case, and so do all others of which that is true, except for the Turkish `ı` and `i`.
 - A `path` in its `mosaic.toml` stays inside of the repository. The same holds for the packages that such paths lead to.
 - If its own address doesn't start with `file://`, neither do those of its dependencies.
 

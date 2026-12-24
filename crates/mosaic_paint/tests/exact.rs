@@ -827,7 +827,7 @@ fn blurred_backdrops() {
         let own = area_of(&m, &shape);
         let mut right: Vec<f64> = before.iter().map(|v| v / 255.0).collect();
         if !bounds.is_empty() {
-            for channel in right.chunks_exact_mut(W * H) {
+            for channel in right.as_chunks_mut::<{ W * H }>().0 {
                 let mut part = Vec::new();
                 for y in bounds.top..bounds.bottom {
                     let row = &channel[y as usize * W..][..W];

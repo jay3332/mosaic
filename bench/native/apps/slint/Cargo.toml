@@ -1,0 +1,16 @@
+[package]
+name = "mosaic-bench-slint"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+slint = "=1.19.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

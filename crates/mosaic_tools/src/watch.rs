@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use mosaic_base::source::is_code_at;
+
 /// The shortest pause between two looks.
 const PAUSE: Duration = Duration::from_millis(60);
 
@@ -50,11 +52,9 @@ impl Watcher {
         }
     }
 
-    /// For the sources of a program: `.mos` files, `mosaic.toml`, and whatever is named itself.
+    /// For the sources of a program: files with code, `mosaic.toml`, and whatever is named itself.
     pub fn for_sources(places: Vec<PathBuf>) -> Self {
-        Self::new(places, |path| {
-            path.extension().is_some_and(|extension| extension == "mos")
-        })
+        Self::new(places, is_code_at)
     }
 
     /// Looks at other files from now on. What has changed in those that were there before is still noticed.
@@ -231,12 +231,12 @@ mod tests {
         // The same text again.
         folder.write("src/a.mos", "two");
         assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
-        folder.write("src/new/c.mos", "");
+        folder.write("src/new/c.mosaic", "");
         folder.write("mosaic.toml", "y");
         fs::remove_file(folder.join("src/deep/b.mos")).unwrap();
         assert_eq!(
             names(&folder, &watcher.changes()),
-            ["mosaic.toml", "src/deep/b.mos", "src/new/c.mos"]
+            ["mosaic.toml", "src/deep/b.mos", "src/new/c.mosaic"]
         );
         // As some editors do it: write another file and give it the name.
         folder.write("src/.a.tmp", "xxx");

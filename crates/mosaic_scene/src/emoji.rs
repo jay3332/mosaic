@@ -65,16 +65,13 @@ fn limited(r: PxRect) -> IRect {
 
 /// A picture from the font, scaled to the size of the text.
 fn picture(bitmap: &GlyphBitmap<'_>, renderer: &mut Renderer) -> Option<(Image, IRect)> {
-    let pixmap = match bitmap.pixels {
+    let mut pixmap = match bitmap.pixels {
         #[cfg(feature = "picture-emoji")]
         BitmapPixels::Png(data) => mosaic_paint::png::decode(data).ok()?,
         #[cfg(not(feature = "picture-emoji"))]
         BitmapPixels::Png(_) => return None,
-        BitmapPixels::Bgra {
-            width,
-            height,
-            data,
-        } => {
+        other => {
+            let (width, height, data) = other.bgra()?;
             let (pixels, _) = data.as_chunks::<4>();
             let pixels = pixels
                 .iter()
@@ -83,6 +80,11 @@ fn picture(bitmap: &GlyphBitmap<'_>, renderer: &mut Renderer) -> Option<(Image, 
             Pixmap::from_pixels(width, height, pixels)?
         }
     };
+    if bitmap.mirrored {
+        let width = pixmap.width() as usize;
+        let rows = pixmap.pixels_mut().chunks_mut(width);
+        rows.for_each(<[u32]>::reverse);
+    }
     let whole = PxRect::new(bitmap.x, bitmap.y, bitmap.width, bitmap.height);
     let area = limited(whole);
     if area.is_empty() {
@@ -499,9 +501,28 @@ mod tests {
             y: -2.0,
             width: 2.0,
             height: 2.0,
+            mirrored: false,
         };
         let (image, area) = picture(&bitmap, &mut Renderer::new()).unwrap();
         assert_eq!(area, IRect::new(1, -2, 2, 2));
         assert_eq!(image.pixmap().pixels(), [0xff0a_141e; 4]);
+
+        // Two pixels, as they are and exchanged.
+        let two = |mirrored| {
+            let bitmap = GlyphBitmap {
+                pixels: BitmapPixels::Bgra {
+                    width: 2,
+                    height: 1,
+                    data: &[10, 20, 30, 255, 40, 50, 60, 255],
+                },
+                height: 1.0,
+                mirrored,
+                ..bitmap
+            };
+            let (image, _) = picture(&bitmap, &mut Renderer::new()).unwrap();
+            image.pixmap().pixels().to_vec()
+        };
+        assert_eq!(two(false), [0xff0a_141e, 0xff28_323c]);
+        assert_eq!(two(true), [0xff28_323c, 0xff0a_141e]);
     }
 }

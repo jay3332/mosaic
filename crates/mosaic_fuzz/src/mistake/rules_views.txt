@@ -81,6 +81,8 @@ component Charlie { consume alpha; "$alpha" }
 component Bravo { provide alpha = ‹2¦"b"› { Charlie() } }
 === watch.type
 component Alpha { state a = 1; state f: List<() -> int> = [() => 1]; watch «‹a¦f›» { print("a") }; "$a ${f.count}" }
+=== watch.stops_itself warning
+component Alpha { consume clock; state a = 1; state b = 1; watch a { «‹b¦a› += 1»; await clock.sleep(1s) }; "$a $b" }
 === component.semantics
 component Alpha { semantics(label: "a"); ‹¦semantics(label: "b"); ›"alpha" }
 === component.semantics
@@ -147,6 +149,12 @@ Row(gap: ‹raw ¦›3px) { "alpha" }
 Box(background: ‹color.surface¦#336699›) { "alpha" }
 === style.literal warning
 template Alpha for Row { set gap = ‹space.md¦3px› }
+=== layout.function
+draw «Alpha»(a: float) { func ‹paint¦painting›(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, 1px * a, #ff0000) } }
+component Bravo { Alpha(a: 1.0) }
+=== layout.function
+layout Alpha(a: px) { func «arrange»(all: Children, room: ‹Limits¦Size›) -> Size = Size(a, room.width) }
+component Bravo { Alpha(a: space.md) { "a" } }
 === layout.cyclic
 component Alpha { Row(‹width: .fill¦gap: space.md›) { "${«self.width»}" } }
 === layout.cyclic

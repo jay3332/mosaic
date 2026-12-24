@@ -1,0 +1,16 @@
+[package]
+name = "mosaic-bench-iced"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+iced = "=0.14.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

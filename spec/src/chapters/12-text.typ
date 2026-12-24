@@ -32,8 +32,8 @@ Names are compared without regard to case.
 
 + A font that comes with the program is used before one that is installed.
 + If there is no family with the name, `system` is used.
-+ In the family, the closest slant, width and weight are chosen as in CSS Fonts, level 4, section 5.2. A font with an axis for the weight is set to exactly the `weight`.
-+ A character that the font doesn't have is shown in another font that has it. The choice depends on the character, on the language of the system, and on `weight` and `italic`. If no font has it, a box is shown. An emoji is shown in color if there is a font for it.
++ In the family, the closest slant, width and weight are chosen as in CSS Fonts, level 4, section 5.2. A font with an axis for the weight is set to exactly the `weight`. Only the fonts that belong to a system are set to the closest weight that has a name there, if other programs on that system do so.
++ A character that the font doesn't have is shown in another font that has it. The choice depends on the character, on the family, on the languages of the user in their order, on `weight` and `italic`, and on the fonts used just before. If no font has it, a box is shown. An emoji is shown in color if there is a font for it.
 
 #error-rule("asset.font", severity: "warning")[`family` in a theme is a constant that is neither one of the four names nor the family of a font that comes with the program, and the fidelity isn't `.native`.]
 

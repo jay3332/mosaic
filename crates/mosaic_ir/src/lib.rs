@@ -29,6 +29,7 @@ pub mod const_intrinsics;
 pub mod effects;
 pub mod expr;
 pub mod intrinsics;
+pub mod locale;
 pub mod math;
 pub mod mono;
 pub mod opt;
@@ -132,6 +133,9 @@ pub struct Program {
     pub app: Option<App>,
     /// Types and functions the compiler or a runtime needs by name.
     pub lang: Lang,
+    /// The languages that the program speaks, as tags such as `de-AT`. The first one is its own, the one that it is written in. None means
+    /// [`locale::DEFAULT_LANGUAGE`].
+    pub languages: Vec<Symbol>,
 }
 
 /// Well-known declarations of the standard library, by name: `Result`, `Load`, `Font`, `Pointer`, …
