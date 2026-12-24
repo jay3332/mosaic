@@ -88,6 +88,8 @@ final class Tests: XCTestCase {
 
     // The screen.
 
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     /// Keeps a picture for people to look at.
     private func picture(_ name: String) {
         Self.pictures += 1
@@ -133,8 +135,10 @@ final class Tests: XCTestCase {
         let (left, top) = (inset("left"), inset("top"))
         let (right, bottom) = (width - inset("right"), height - max(inset("bottom"), inset("keyboard")))
         var (wrong, most, first) = (0, 0, "")
+        // Since version 26, iPads draw something in the lower right corner that the user can hold to change the size of the window.
+        let grip = isPad ? Int(40 * scale) : 0
         for y in top..<bottom {
-            for x in left..<right {
+            for x in left..<(y > height - grip ? min(right, width - grip) : right) {
                 let wanted = [x * 255 / width, y * 255 / height, (x / 16 + y / 16) % 2 == 0 ? 200 : 120]
                 for (i, w) in wanted.enumerated() {
                     let off = abs(Int(pixels[(y * width + x) * 4 + i]) - w)
@@ -198,9 +202,14 @@ final class Tests: XCTestCase {
         picture("typed")
         // The system would like to highlight the word that it may correct, but doesn't know where it is.
         if let difference = difference() { XCTFail("while typing: \(difference)") }
-        app.keyboards.keys["space"].tap()
+        // Not all keyboards have names for the keys without letters.
+        func press(_ name: String, _ text: String) {
+            let key = app.keyboards.keys[name]
+            if key.exists { key.tap() } else { app.typeText(text) }
+        }
+        press("space", " ")
         until("the text is there") { lines().contains { $0.lowercased().hasPrefix("text \"hello ") } }
-        app.keyboards.keys["delete"].tap()
+        press("delete", XCUIKeyboardKey.delete.rawValue)
         until("a letter is gone") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"hello\"" }
         shows("above the keyboard")
         // The caret is the program's, so the system mustn't draw one that blinks.
@@ -236,6 +245,8 @@ final class Tests: XCTestCase {
         press("Save", "save")
         waitFor("notice Dialog", "probe.png")
         for name in ["Open", "Cancel"] {
+            // It gets the keys until it has disappeared, which takes a moment.
+            Thread.sleep(forTimeInterval: 2)
             app.typeKey("o", modifierFlags: .command)
             waitFor("dialog RequestId")
             if name == "Open" {
@@ -331,6 +342,24 @@ final class Tests: XCTestCase {
         // VoiceOver does this with two taps.
         app.descendants(matching: .any)["Check me"].tap()
         waitFor("Pointer", "phase: Down")
+    }
+
+    /// The last one, because the system keeps the size.
+    func testWindow() throws {
+        try XCTSkipUnless(isPad, "only iPads have windows")
+        start()
+        let (width, height) = (app.frame.width, app.frame.height)
+        at(width - 6, height - 6).press(forDuration: 0.5, thenDragTo: at(width - 300, height - 400))
+        waitFor("Resized")
+        Thread.sleep(forTimeInterval: 2)
+        picture("smaller")
+        XCTAssertLessThan(app.frame.width, width - 100)
+        XCTAssertEqual(number("width", in: metrics()), app.frame.width, accuracy: 1)
+        XCTAssertEqual(number("height", in: metrics()), app.frame.height, accuracy: 1)
+        at(100, 300).tap()
+        let line = waitFor("Pointer", "phase: Down")
+        XCTAssertEqual(number("x", in: line), 100, accuracy: 1)
+        XCTAssertEqual(number("y", in: line), 300, accuracy: 1)
     }
 
     func testAnimation() {
