@@ -120,7 +120,11 @@ impl Checker<'_> {
             }
             Owner::Service(of) => {
                 if let Some(at) = place(&self.program.services[of].methods) {
-                    let all = self.program.comps.iter().filter_map(|c| c.implements.as_ref());
+                    let all = self
+                        .program
+                        .comps
+                        .iter()
+                        .filter_map(|c| c.implements.as_ref());
                     let all = all.filter(|i| i.service == of);
                     behind.extend(all.filter_map(|i| i.methods.get(at)));
                 }
