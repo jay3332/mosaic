@@ -70,6 +70,13 @@ impl Program {
             _ => return Err(wrong("isn't a program that I know")),
         }
         .ok_or_else(|| wrong("is a kind of program or library that can't be packed"))?;
+        // Static programs can have neither mark, and libraries for Android have this one.
+        if (system, arch) == (System::Linux, Arch::Arm)
+            && u32_at(&data, 36).is_some_and(|flags| flags & 0x200 != 0)
+        {
+            let why = "is for ARM without hardware floating point. Packages for Linux are for `armhf`, which has it";
+            return Err(wrong(why));
+        }
         Ok(Program {
             path: path.to_owned(),
             system,
@@ -222,11 +229,12 @@ impl<'a> Elf<'a> {
             return None;
         }
         let is_64 = data[4] == 2;
-        let arch = match u16_at(data, 18)? {
-            3 => Some(Arch::X86),
-            40 => Some(Arch::Arm),
-            62 => Some(Arch::X86_64),
-            183 => Some(Arch::Arm64),
+        // Processors with 64 bits can also have programs with 32, which need a system that is made for them.
+        let arch = match (u16_at(data, 18)?, is_64) {
+            (3, false) => Some(Arch::X86),
+            (40, false) => Some(Arch::Arm),
+            (62, true) => Some(Arch::X86_64),
+            (183, true) => Some(Arch::Arm64),
             _ => None,
         };
         let word = |at64: usize, at32: usize| match is_64 {

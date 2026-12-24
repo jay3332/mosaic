@@ -380,6 +380,35 @@ fn damaged_programs_are_errors() {
 }
 
 #[test]
+fn processors_with_two_kinds_of_programs() {
+    let folder = Folder::new("processors");
+    let read = |data: &[u8]| Program::read(&folder.file("program", data));
+    let arm = |is_android: bool, flags: u32| {
+        let mut data = vec![0; 0x200];
+        put(&mut data, 0, b"\x7fELF\x01\x01\x01");
+        put(&mut data, 16, &[if is_android { 3 } else { 2 }, 0, 40, 0]);
+        words(&mut data, 28, &[52, 0, flags]);
+        put(&mut data, 42, &[32, 0, is_android.into(), 0]);
+        words(&mut data, 52, &[4, 0x100, 0x100, 0, 20, 0, 0, 4]);
+        put(&mut data, 0x100, b"\x08\0\0\0\x04\0\0\0\x01\0\0\0Android\0");
+        data
+    };
+    for flags in [0x0500_0400, 0x0500_0002] {
+        let program = read(&arm(false, flags)).unwrap();
+        assert_eq!((program.system, program.arch), (System::Linux, Arch::Arm));
+    }
+    let soft = 0x0500_0200;
+    let error = read(&arm(false, soft)).unwrap_err().to_string();
+    assert!(error.contains("armhf"), "{error}");
+    let program = read(&arm(true, soft)).unwrap();
+    assert_eq!((program.system, program.arch), (System::Android, Arch::Arm));
+    // x86-64 with short addresses.
+    let mut data = arm(false, 0);
+    data[18] = 62;
+    assert!(matches!(read(&data), Err(Error::Program { .. })));
+}
+
+#[test]
 fn signatures_of_others_are_not_lost_silently() {
     let folder = Folder::new("signed-before");
     let app = App {
