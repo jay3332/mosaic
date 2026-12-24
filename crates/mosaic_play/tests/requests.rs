@@ -312,6 +312,36 @@ fn compiling() {
 }
 
 #[test]
+fn a_function_that_runs() {
+    let mut play = Play::new();
+    let text = "func twice(n: int) -> int = n * 2\nfunc main() { print(\"it is ${twice(21)}\") }\nfunc other() { print(\"</script>\") }\nasync func later() { }\n";
+    let mut compile = |more| about(&mut play, "compile", &[("main.mos", text)], more);
+    if !cfg!(feature = "web") {
+        assert!(string(&compile(Json::Null), "reason").contains("isn't finished"));
+        return;
+    }
+    for dev in [true, false] {
+        let answer = compile(obj! { "dev" => dev });
+        assert_eq!(string(&answer, "run"), "main", "{answer}");
+        assert!(string(&answer, "js").contains("it is "), "{answer}");
+        // The page has it as a text, and nothing that would end the script.
+        assert!(string(&answer, "page").contains("const { main: run }"));
+        let answer = compile(obj! { "dev" => dev, "run" => "other" });
+        assert!(!string(&answer, "js").contains("it is "), "{answer}");
+        assert_eq!(string(&answer, "page").matches("</script").count(), 1);
+    }
+    for (name, reason) in [
+        ("twice", "without parameters"),
+        ("later", "`async`"),
+        ("nobody", "no such function"),
+    ] {
+        let answer = compile(obj! { "run" => name });
+        assert!(string(&answer, "reason").contains(reason), "{answer}");
+        assert!(string(&answer, "missing.0.what").contains(name));
+    }
+}
+
+#[test]
 fn several_files_that_come_and_go() {
     let mut play = Play::new();
     let row = ("cards/row.mos", "export const size = 1\n");

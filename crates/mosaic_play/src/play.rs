@@ -87,7 +87,7 @@ impl Play {
             "format" => self.format(text("file")?),
             "outline" => self.outline(text("file")?),
             "explain" => explain::explain(text("code")?.unwrap_or_default()).map(|e| e.json()),
-            "compile" => Ok(self.compile(flag("dev")?)),
+            "compile" => Ok(self.compile(flag("dev")?, text("run")?)),
             _ => panic!("somebody asked for it"),
         }
     }

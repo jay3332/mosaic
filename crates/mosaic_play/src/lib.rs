@@ -27,7 +27,7 @@
 //! | `format` | `file`: only this one | `changed`. For files with syntax errors, which stay as they are, `errors`, `warnings` and `diagnostics` |
 //! | `outline` | `file`: only this one | `name`, `files`, each with `declarations` |
 //! | `explain` | `code`: `type.mismatch` | `code`, `severity`, `title`, `text`, `wrong`, `right` |
-//! | `compile` | `dev`: readable code | `html`, `css`, `js`, `page`, `packages`, `sizes`, or why not: `diagnostics`, or `reason` |
+//! | `compile` | `dev`: readable code. `run`: a function without parameters that the page calls; for a program without an `app` it is `main`, if nothing is said | `html`, `css`, `js`, `page`, `packages`, `run`, `sizes`, or why not: `diagnostics`, or `reason` and `missing` |
 //! | `stop` | | Nothing, as it stops the module like a mistake in the compiler. That is how a page can try what it does then |
 //!
 //! `ok` says whether the program is all right, as in `mosaic check --json`. A request that can't be answered gives

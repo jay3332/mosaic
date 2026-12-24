@@ -98,6 +98,7 @@ const INTERFACE = 1;
  * @property {string} js An ES module.
  * @property {string} page All three as one document that needs nothing else, for `srcdoc`.
  * @property {string[]} packages What the script imports from others.
+ * @property {string | null} run The function that the page calls, if it isn't an app. What it prints goes to `console.log`.
  * @property {{ html: number, css: number, js: number }} sizes In bytes.
  */
 /**
@@ -206,11 +207,12 @@ export class Compiler {
   /**
    * The page that a program becomes, what is wrong with it, or why it can't be made yet. `undefined` if there is a newer question, as with `check`.
    * @param {Files} files
-   * @param {{ dev?: boolean }} [options] `dev`: code for people to read.
+   * @param {{ dev?: boolean, run?: string }} [options] `dev`: code for people to read. `run`: a function without parameters that the page
+   *   calls. For a program without an `app` it is `main`, if nothing is said.
    * @returns {Promise<Page | Problems | NotYet | undefined>}
    */
-  compile(files, { dev } = {}) {
-    return this.#ask({ do: 'compile', files: list(files), dev }, 'compile');
+  compile(files, { dev, run } = {}) {
+    return this.#ask({ do: 'compile', files: list(files), dev, run }, 'compile');
   }
 
   /**
