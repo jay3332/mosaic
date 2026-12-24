@@ -1,0 +1,279 @@
+//! A file on the screen: the lines, the two lines at the bottom, and everything that needs a service.
+
+import flatjson.{FlatJson}
+import look.{background, cell_height, cell_width, text_color, weight}
+import pages.{HelpPage, TextPage}
+import screen.{ShownLine, Status}
+import session.{Effect, Message, Prompt, Session, most_input}
+
+/// What stands in front of the file until a key is pressed.
+enum Page {
+  case help
+  case text(string)
+}
+
+/// What went wrong with a file, in the words that the system has for it.
+export func reason(e: FileError) -> string = match e {
+  case not_found => "No such file or directory"
+  case denied => "Permission denied"
+  case failed(message) => message
+}
+
+export component JsonView {
+  property file: string
+  property json: FlatJson
+  consume clipboard
+  consume files
+  consume focus
+  consume window
+
+  state session = Session.open(json)
+  state prompt: Prompt? = none
+  /// What has been typed into the prompt.
+  state typed = ""
+  state page: Page? = none
+  /// What the wheel has moved without coming to the next line.
+  state turned = 0px
+
+  /// True when the key was for the program.
+  func pressed(k: Key) -> bool {
+    let effect = session.press(k) else { return true }
+    if effect == .unknown { return false }
+    perform(effect)
+    return true
+  }
+
+  async func perform(effect: Effect) {
+    match effect {
+      case ask(question) {
+        typed = ""
+        prompt = question
+      }
+      case show(text) => page = .text(text)
+      case help => page = .help
+      case copy(text, name) {
+        clipboard.write_text(text)
+        session.message = Message("Copied $name to clipboard")
+      }
+      case save(name, overwrites) => await save(name, overwrites)
+      case quit => window.close()
+      case unknown {}
+    }
+  }
+
+  async func save(name: string, overwrites: bool) {
+    if !overwrites {
+      match await files.read_bytes(name) {
+        case ok {
+          session.message = Message("$name already exists (add ! to overwrite)", .error)
+          return
+        }
+        case error(.not_found) {}
+        case error(e) {
+          session.message = Message("Error opening file for writing: ${reason(e)}", .error)
+          return
+        }
+      }
+    }
+    session.message = match await files.write(name, session.json.whole_pretty_printed()) {
+      case ok => Message("$name written")
+      case error(e) => Message("Error writing file: ${reason(e)}", .error)
+    }
+  }
+
+  func close_prompt() {
+    prompt = none
+    focus.to("lines")
+  }
+
+  async func answer(question: Prompt) {
+    close_prompt()
+    match question {
+      case search(direction, times) => session.start_search(typed, direction, times)
+      case command {
+        if let effect = session.run_command(typed) { await perform(effect) }
+      }
+    }
+  }
+
+  func turn(wheel: Wheel) {
+    turned += wheel.delta.y
+    let lines = (turned / cell_height).truncate()
+    turned -= cell_height * lines
+    if lines > 0 { session.point(.scroll_down(lines)) }
+    if lines < 0 { session.point(.scroll_up(-lines)) }
+  }
+
+  func measured(size: Size) {
+    session.resize(max((size.width / cell_width).floor(), 1), max((size.height / cell_height).floor(), 1))
+  }
+
+  if let page = page {
+    match page {
+      case help => HelpPage(on close => self.page = none)
+      case text(text) => TextPage(text: text, on close => self.page = none)
+    }
+  } else {
+    Column(
+      width: .fill,
+      height: .fill,
+      font: font.code,
+      color: color.text,
+      background: color.surface,
+      // A click below the lines takes the focus away, and then no key would do anything.
+      on pointer_down => if prompt == none { focus.to("lines") },
+    ) {
+      Column(fill: true, pad_x: space.edge) {
+        Column(
+          id: "lines",
+          role: .tree,
+          label: "JSON of $file",
+          fill: true,
+          clip: true,
+          focusable: true,
+          autofocus: true,
+          focus_ring: .clear,
+          on key(k) => pressed(k),
+          on pointer_down(p) {
+            if p.button != .primary { return }
+            if prompt != none { close_prompt() }
+            session.point(.click(line: (p.position.y / cell_height).floor()))
+          },
+          on wheel(w) => turn(w),
+          on resize(size) => measured(size),
+        ) {
+          // Without this height, the lines would push the last two ones out of a window that gets lower. `min_height: 0px` around
+          // them doesn't help.
+          Column(height: 0px, width: .fill) {
+            for (i, line) in session.lines().enumerated() key line.row ?? -i { LineView(line: line) }
+          }
+        }
+      }
+      StatusLine(status: session.status(file))
+      Row(height: cell_height, pad_x: space.edge) {
+        if let question = prompt {
+          Text(question.sign)
+          TextInput(
+            label: if question is .command { "Command" } else { "Search" },
+            value: bind typed,
+            autofocus: true,
+            focus_ring: .clear,
+            fill: true,
+            on submit => await answer(question),
+            on key(k) {
+              let is_control = (text: string) => k.modifiers.control && k.text == text
+              let leaves = k.is(.escape) || is_control("c") || is_control("d") && typed.is_empty
+              if leaves { close_prompt() }
+              return leaves
+            },
+          )
+        } else {
+          LastLine(
+            message: session.message,
+            search: session.shown_search,
+            tracker: session.tracker,
+            input: session.input,
+            fill: true,
+            on help => page = .help,
+          )
+        }
+      }
+    }
+  }
+}
+
+/// Spaces at the end of a `Text` have no width. No-break spaces have one, and nothing goes to a next line at them.
+func kept(text: string) -> string = text.replace(" ", with: "\u{A0}")
+
+/// One line. It is looked at again only when something in it changes.
+component LineView {
+  property line: ShownLine
+
+  Row(
+    height: cell_height,
+    role: .tree_item,
+    label: line.printed.content.text,
+    level: line.level,
+    selected: line.is_focused,
+    expanded: match line.is_open {
+      case true => .on
+      case false => .off
+      case none => .unset
+    },
+    hidden: line.row == none,
+    background: if line.is_focused { color.accent_soft } else { .clear },
+    when hovered && !line.is_focused && line.row != none { set background = color.hover },
+  ) {
+    if line.row == none {
+      Text("~", color: color.text_muted)
+    } else {
+      for piece in line.printed.margin.pieces.concat(line.printed.content.pieces) {
+        Text(
+          kept(piece.text),
+          hidden: true,
+          color: text_color(piece.look),
+          background: background(piece.look),
+          font: weight(piece.look),
+        )
+      }
+      if line.printed.is_cut {
+        Spacer()
+        Text(
+          ">",
+          color: if line.is_focused { color.text } else { color.text_muted },
+          font: if line.is_focused { font.code.bold } else { font.code },
+        )
+      }
+    }
+  }
+}
+
+/// The path to the focused value, and the name of the file.
+component StatusLine {
+  property status: Status
+  Row(height: cell_height, pad_x: space.edge, background: color.bar, color: color.on_bar, role: .status) {
+    Text(kept(status.base), background: color.bar_start)
+    Text(status.path, live: .polite, overflow: .clip, fill: true)
+    Text(status.file)
+  }
+}
+
+/// A message, or the search, or how to get help. What was typed for the next command stands at the end.
+component LastLine {
+  property message: Message?
+  property search: string?
+  property tracker: string
+  property input: string
+  event help()
+
+  computed input_width = cell_width * (most_input + 1)
+
+  Row {
+    if let message = message {
+      Text(
+        message.text,
+        color: match message.tone {
+          case info => color.text
+          case warning => color.text_boolean
+          case error => color.text_danger
+        },
+        live: .polite,
+        overflow: .clip,
+        fill: true,
+      )
+    } else if let search = search {
+      Text(search, overflow: .clip, fill: true)
+      Text(tracker, live: .polite, pad_x: cell_width)
+      Text(input, width: input_width)
+    } else {
+      Text(":", fill: true)
+      if input.is_empty {
+        Button(use Quiet, height: cell_height, pad_x: 0px, font: font.code, on click => help()) {
+          "F1 for help"
+        }
+      } else {
+        Text(input, width: input_width)
+      }
+    }
+  }
+}

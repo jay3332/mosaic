@@ -1,0 +1,95 @@
+//! What is shown in front of the file: the help, or one value alone.
+
+import help.{HelpEntry, help}
+import look.{cell_height, cell_width}
+
+/// Keys that scroll. All others close a page.
+func scrolls(k: Key) -> bool = match k.named {
+  case up | down | page_up | page_down | home | end | space => true
+  case _ => k.command
+}
+
+component Page {
+  property title: string
+  property children: View
+  event close()
+
+  Column(
+    width: .fill,
+    height: .fill,
+    font: font.code,
+    color: color.text,
+    background: color.surface,
+    on key(k) {
+      if scrolls(k) { return false }
+      close()
+      return true
+    },
+  ) {
+    // Keys scroll what has the focus or is around it, and nothing further in.
+    Scroll(fill: true, focusable: true, autofocus: true, focus_ring: .clear) { children }
+    Row(
+      height: cell_height,
+      pad_x: space.edge,
+      background: color.bar,
+      color: color.on_bar,
+      gap: cell_width,
+      cursor: .pointer,
+      on click => close(),
+    ) {
+      Text(title, fill: true, overflow: .clip)
+      Text("Press any key to continue.")
+    }
+  }
+}
+
+/// A value alone. A part of it can be selected and copied.
+export component TextPage {
+  property text: string
+  event close()
+
+  Page(title: "Value", on close => close()) { Text(text, selectable: true, pad_x: space.edge) }
+}
+
+export component HelpPage {
+  event close()
+
+  /// Keys and texts are side by side if there is enough room.
+  computed is_wide = self.width >= 560px
+
+  Page(title: "Help", on close => close()) {
+    Column(pad: cell_height, gap: cell_height * 2, max_width: 800px) {
+      for section in help {
+        Column(gap: cell_height) {
+          Text(section.title, font: font.code.bold, role: .heading, level: 1)
+          for text in section.intro { Text(text) }
+          if !section.entries.is_empty {
+            Column {
+              for entry in section.entries { Entry(entry: entry, is_wide: is_wide) }
+            }
+          }
+          for text in section.notes { Text(text) }
+        }
+      }
+    }
+  }
+}
+
+component Entry {
+  property entry: HelpEntry
+  property is_wide: bool
+
+  computed keys = if entry.takes_number { "${entry.keys}  *" } else { entry.keys }
+
+  if is_wide {
+    Row(align: .start, gap: cell_width * 2) {
+      Text(keys, color: color.text_key, width: cell_width * 24)
+      Text(entry.text, fill: true)
+    }
+  } else {
+    Column(pad_bottom: cell_height) {
+      Text(keys, color: color.text_key)
+      Text(entry.text)
+    }
+  }
+}
