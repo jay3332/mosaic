@@ -67,9 +67,9 @@ jobs:
         shell: bash
         run: |
           $(command -v python3 || command -v python) -m venv "$RUNNER_TEMP/python"
-          python=$(ls "$RUNNER_TEMP"/python/bin/python "$RUNNER_TEMP"/python/Scripts/python.exe 2> /dev/null | head -1)
-          "$python" -m pip -q install pillow
-          "$python" crates/mosaic_shell/tools/show.py screen
+          PATH="$RUNNER_TEMP/python/bin:$RUNNER_TEMP/python/Scripts:$PATH"
+          python -m pip -q install pillow
+          python crates/mosaic_shell/tools/show.py screen
       - if: always()
         uses: actions/upload-artifact@v4
         with:

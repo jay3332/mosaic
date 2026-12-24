@@ -59,9 +59,22 @@ fn pictures_are_the_right_way_up_and_waiting_costs_nothing() {
 #[test]
 fn an_idle_window_in_detail() {
     let _alone = alone();
-    for round in 0..2 {
-        let probe = probe(&[("PROBE_SECONDS", "30")]);
+    for (round, variables) in [
+        &[("PROBE_SECONDS", "30")][..],
+        &[("PROBE_SECONDS", "30")],
+        &[("PROBE_SECONDS", "30"), ("PROBE_EXTERNAL", "1")],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let probe = probe(variables);
         let id = probe.child.id();
+        if round == 0 {
+            std::thread::sleep(Duration::from_millis(1500));
+            let id = id.to_string();
+            eprintln!("{}", output(Command::new("sample").args([&id, "3", "1"])));
+            continue;
+        }
         let mut last = work(id);
         for second in 0..12 {
             std::thread::sleep(Duration::from_secs(1));
@@ -73,11 +86,6 @@ fn an_idle_window_in_detail() {
                 now.2
             );
             last = now;
-        }
-        if round == 0 {
-            let id = id.to_string();
-            eprintln!("{}", output(Command::new("sample").args([&id, "5", "1"])));
-            eprintln!("{}", output(Command::new("vmmap").args(["-summary", &id])));
         }
     }
 }

@@ -638,6 +638,13 @@ fn the_user_moves_the_window_while_it_draws() {
     }
 }
 
+/// Keeps a picture of all of the screen.
+fn screen(name: &str) {
+    // SAFETY: a plain query.
+    let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    screenshot(0, 0, width, height).keep(name);
+}
+
 #[test]
 fn files_are_chosen_in_dialogs() {
     let _alone = alone();
@@ -675,8 +682,12 @@ fn files_are_chosen_in_dialogs() {
         dialog(&d);
         with(VK_CONTROL, VK_A);
         type_text(&typed);
+        screen("typed");
         press(VK_RETURN);
-        let line = d.probe.wait_for(&["notice Dialog"]);
+        let Some(line) = d.probe.wait(&["notice Dialog"], Duration::from_secs(10)) else {
+            screen("waits");
+            panic!("{typed} wasn't chosen");
+        };
         let mut chosen = chosen(&line);
         chosen.sort_by_key(|file| there.iter().position(|t| t == file));
         assert_eq!(chosen, there[..count], "{line}");
