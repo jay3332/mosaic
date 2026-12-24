@@ -4,6 +4,8 @@
 mod linux;
 mod memory;
 mod nothing;
+#[cfg(windows)]
+mod windows;
 
 pub use memory::Memory;
 
@@ -53,7 +55,13 @@ impl Output {
             Self::System => {
                 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
                 let device = linux::open(name, &fill);
-                #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
+                #[cfg(windows)]
+                let device = windows::open(name, &fill);
+                #[cfg(any(
+                    target_vendor = "apple",
+                    target_os = "android",
+                    not(any(unix, windows))
+                ))]
                 let device: Option<Box<dyn Device>> = None;
                 match device {
                     Some(device) => (device, IsReal::Yes),
