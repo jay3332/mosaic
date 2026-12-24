@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, Span, Symbol};
 use mosaic_syntax::ast::{
     Const, Func, FuncBody, Import, Item, ItemKind, Member, MemberKind, Module, Param, ThemeEntry,
@@ -24,7 +25,7 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
     let mut extending = Vec::new();
     for file in project.files() {
         let entry = &project.files[FileIx(file.0)];
-        let path = entry.path.strip_suffix(".mos").unwrap_or(&entry.path);
+        let path = without_ending(&entry.path).unwrap_or(&entry.path);
         finder.paths.insert((entry.package, path), file);
         if project.is_std(file) {
             finder.found.insert(file);

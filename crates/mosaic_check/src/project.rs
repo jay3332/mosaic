@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use mosaic_base::{FileId, IndexVec, SourceMap, define_index};
 use mosaic_base::source::without_ending;
+use mosaic_base::{FileId, IndexVec, SourceMap, define_index};
 use mosaic_syntax::Parsed;
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
@@ -196,7 +196,7 @@ impl Project {
     /// under the name `charts`. `None` if it can't be imported there, and for the standard library, which needs no import.
     pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
         let (to, from) = (&self.files[FileIx(file.0)], &self.files[FileIx(from.0)]);
-        let path = to.path.strip_suffix(".mos").unwrap_or(&to.path);
+        let path = without_ending(&to.path).unwrap_or(&to.path);
         let path = path.replace('/', ".");
         if to.package == from.package {
             return Some(path);
