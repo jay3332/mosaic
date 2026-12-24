@@ -180,7 +180,8 @@ impl<'a> File<'a> {
         match self.form(dependencies) {
             Form::Inline => {
                 let inside = range(dependencies.value.span);
-                let end = inside.start + self.text[inside].trim_end_matches('}').trim_end().len();
+                let inner = &self.text[inside.start..inside.end - 1];
+                let end = inside.start + inner.trim_end().len();
                 let comma = if table.entries.is_empty() { " " } else { ", " };
                 replaced(self.text, end..end, &format!("{comma}{name} = {value}"))
             }

@@ -112,6 +112,12 @@ fn next_to_others() {
         &new,
         "dependencies = { a = { path = \"a\" }, m = { path = \"../m\" } }\n",
     );
+    assert_set(
+        "dependencies = {a = {path = \"a\"}}\n",
+        "m",
+        &new,
+        "dependencies = {a = {path = \"a\"}, m = { path = \"../m\" }}\n",
+    );
 }
 
 #[test]
