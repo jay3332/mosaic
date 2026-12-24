@@ -156,14 +156,15 @@ async function rest(program) {
 }
 
 const idle = run => running(run, 'idle', async program => {
-  // Until scroll bars have faded away.
-  await wait(5);
+  // Until scroll bars have faded away, and GTK's caret has stopped, which is in the first field from the start.
+  await wait(12);
   const { processes, ...result } = await rest(program);
   result.processes = processes.length;
   if (!mac && !run.libraries) run.libraries = systemLibraries(processes, folder(run.toolkit, run.program));
   if (run.program === 'rows' && !run.hasProbe) {
-    // The caret blinks from here on.
+    // The caret blinks from here on. In GTK, that is after a key, not after a click.
     await program.send({ do: 'click', x: 300, y: 33 });
+    for (const name of ['a', 'BackSpace']) await program.send({ do: 'key', name });
     const { cpu, wakeups } = await rest(program);
     result.caret = { cpu, wakeups };
   }
