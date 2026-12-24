@@ -3,7 +3,7 @@
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 
-use super::files::is_module_name;
+use super::names::{is_module_name, is_package_name, snake_case};
 use super::toml::{self, CODE, Entry, Table, Value, quote};
 use super::version::Version;
 
@@ -537,50 +537,26 @@ impl Reader {
     }
 }
 
-/// Lower-case letters, digits and `_`, starting with a letter.
-fn is_package_name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_lowercase())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
-/// `MyApp` and `my-app` as `my_app`.
-pub(super) fn snake_case(name: &str) -> String {
-    let mut result = String::new();
-    let mut after_lower = false;
-    for c in name.chars() {
-        if c.is_alphanumeric() {
-            if c.is_uppercase() && after_lower {
-                result.push('_');
-            }
-            after_lower = !c.is_uppercase();
-            result.extend(c.to_lowercase());
-        } else {
-            if !result.is_empty() && !result.ends_with('_') {
-                result.push('_');
-            }
-            after_lower = false;
-        }
-    }
-    result.trim_end_matches('_').to_owned()
-}
-
 /// On any system, so that a package works the same everywhere.
 fn is_absolute(path: &str) -> bool {
     path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':')
 }
 
 /// Whether `git` can get something from there without running a program that the address names.
-fn is_address(url: &str) -> bool {
+pub(crate) fn is_address(url: &str) -> bool {
     let schemes = ["https://", "http://", "ssh://", "git://", "file://"];
-    let known = schemes
-        .iter()
-        .any(|scheme| url.len() > scheme.len() && url.starts_with(scheme));
+    // A name such as `-oProxyCommand=…` would be an option for `ssh`.
+    let is_plain = |host: &str| !host.starts_with('-') && !host.contains("@-");
+    let known = schemes.iter().any(|scheme| {
+        let rest = url.strip_prefix(scheme);
+        rest.is_some_and(|rest| {
+            !rest.is_empty() && is_plain(rest.split('/').next().unwrap_or_default())
+        })
+    });
     // `user@host:path`
     let short = url.split_once(':').is_some_and(|(host, path)| {
         host.contains('@')
-            && !host.starts_with('-')
+            && is_plain(host)
             && !host.contains('/')
             && !path.starts_with(':')
             && !path.is_empty()

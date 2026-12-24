@@ -23,7 +23,8 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_abi` | Node kinds, properties, events, encodings. `no_std` | nothing |
 | `mosaic_syntax` | Lexer, parser, tree, formatter | base |
 | `mosaic_ir` | IR, `mono`, `opt`, printer, validator | base, abi |
-| `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir, solver |
+| `mosaic_package` | Packages from folders and repositories, versions, `mosaic.lock`, changes of `mosaic.toml` | base, syntax |
+| `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir, package, solver |
 | `mosaic_solver` | Linear arithmetic decision procedure with models | nothing |
 | `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | syntax (tokens, for fixes), ir, layout, interp, solver |
 | `mosaic_layout` | The layout model | abi |

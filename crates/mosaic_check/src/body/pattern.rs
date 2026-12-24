@@ -254,6 +254,10 @@ impl<'a> Body<'_, 'a> {
             return (Pattern::Any, PatKind::Any);
         }
         let is_case_place = names.is_case_place(top);
+        // Elsewhere a case has its dot.
+        if is_case_place {
+            self.cases_here(name.span, ty);
+        }
         let found = self.enum_case(ty, name.name);
         if let Some((id, case)) = found {
             // Nothing could use a name there, so it is meant as the case.
@@ -651,6 +655,7 @@ impl<'a> Body<'_, 'a> {
         ty: TyId,
         names: &mut Names,
     ) -> (Pattern, PatKind) {
+        self.cases_here(name.span, ty);
         let shown = self.show(ty);
         let Ty::Enum(id, type_args) = self.c.kind(ty).clone() else {
             let mut diagnostic = Diagnostic::error(

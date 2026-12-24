@@ -224,6 +224,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
+        self.values_here(name.span);
         match self.find(name.name) {
             None => {
                 self.unknown(name);
@@ -369,6 +370,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
+        self.tokens_here(name.span, group);
         let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
             // The member that the group hides may be meant.
             self.c.unknown_token(group, name);

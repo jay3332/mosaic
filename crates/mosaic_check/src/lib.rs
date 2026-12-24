@@ -19,8 +19,10 @@ mod hash;
 mod index;
 mod lang;
 mod lost;
+mod look;
 mod members;
 mod names;
+mod needed;
 pub mod package;
 pub mod patterns;
 mod project;
@@ -36,5 +38,6 @@ mod types;
 
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
+pub use look::{Called, Choice, ChoiceKind, Here, Look, Looked, Origin, Parameter, look};
 pub use package::load;
 pub use project::{PackageId, Project};

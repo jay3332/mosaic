@@ -51,6 +51,21 @@ pub fn declaration(project: &Project, name: Span) -> Option<Declaration> {
     })
 }
 
+/// The value of a parameter, property or field that is left out.
+pub fn default_of(project: &Project, name: Span) -> Option<Span> {
+    let module = &project.parsed(name.file).module;
+    if let ItemKind::Struct(it) = &item_at(&module.items, name.start)?.kind
+        && let Some(field) = it.fields.iter().find(|field| field.name.span == name)
+    {
+        return field.default.as_ref().map(|value| value.span);
+    }
+    let path = path_to(module, name)?;
+    path.iter().rev().find_map(|node| match node {
+        Node::Param(param) => Some(param.default.as_ref()?.span),
+        _ => None,
+    })
+}
+
 /// The item around a position.
 pub fn item_at(items: &[Item], offset: u32) -> Option<&Item> {
     let after = items.partition_point(|item| item.span.start <= offset);

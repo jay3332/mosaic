@@ -200,6 +200,7 @@ impl<'a> Body<'_, 'a> {
             );
             self.given_twice(Symbol::new("children"), brace, *first);
         }
+        self.view_here(&call.sig, &call.every, given, &names, &events);
         call
     }
 
