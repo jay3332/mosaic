@@ -4,7 +4,7 @@
 //! the diffuse part doesn't get. Reflection from one facet to the next is counted too, so that rough metal isn't too dark:
 //! Fdez-Agüera, "A Multiple-Scattering Microfacet Model for Real-Time Image-Based Lighting", 2019.
 
-use std::f32::consts::{FRAC_1_PI, PI};
+use std::f32::consts::FRAC_1_PI;
 use std::sync::OnceLock;
 
 use crate::environment::{TABLE_SIZE, falling, reflected};
@@ -300,16 +300,16 @@ impl Shader {
         // How much of the half of all directions its radius takes.
         let mut size = lamp.kind[3];
         if lamp.kind[0] == POINT {
-            l = l - s.at;
+            l -= s.at;
             let d2 = l.dot(l).max(1e-8);
             // Goes down to nothing at the distance that it reaches, as glTF recommends.
             let far = d2 * lamp.at[3];
             let window = (1.0 - far * far).clamp(0.0, 1.0);
-            l = l * (1.0 / d2.sqrt());
+            l *= 1.0 / d2.sqrt();
             let cone = (l.dot(-xyz(lamp.to)) * lamp.light[3] + lamp.to[3]).clamp(0.0, 1.0);
             size /= d2.sqrt();
             // Within the light itself it isn't brighter than at its surface.
-            light = light * (window * cone * cone / d2.max(lamp.kind[3] * lamp.kind[3]));
+            light *= window * cone * cone / d2.max(lamp.kind[3] * lamp.kind[3]);
         }
         if light == Vec3::ZERO {
             return Shine::default();
@@ -428,6 +428,7 @@ pub(crate) fn pixel(light: Shine, glow: Vec3, opacity: f32, plain: bool) -> [f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f32::consts::PI;
     use std::f64::consts::PI as PI64;
 
     use crate::environment::Environment;

@@ -767,7 +767,7 @@ pub fn exp2(x: f32) -> f32 {
     let f = x - whole;
     // Within half a unit in the last place of a series for e^(f ln 2), for |f| <= 0.5.
     let p = 1.0
-        + f * (0.693_147_2
+        + f * (std::f32::consts::LN_2
             + f * (0.240_226_5
                 + f * (0.055_504_11
                     + f * (0.009_618_129 + f * (0.001_333_356 + f * 0.000_154_035)))));

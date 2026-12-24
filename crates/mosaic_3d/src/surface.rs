@@ -90,8 +90,8 @@ impl Spot {
             .map_or([1.0; 4], |t| self.sample(t));
         let of = |i: usize| m.color[i] * self.own.color[i];
         // In a texture without opacity there is something else.
-        let opacity = if m.cover == Cover::Whole {
-            1.0
+        let opacity = if m.textures.color_has_occlusion {
+            of(3)
         } else {
             of(3) * texture[3]
         };
@@ -143,7 +143,7 @@ impl Spot {
             let relief = m.textures.relief.as_ref().map(|t| self.sample(t));
             let open = match (&m.textures.glow, &m.textures.color) {
                 (Some(_), _) => glow_texture[3],
-                (None, Some(_)) if m.cover == Cover::Whole => color_texture[3],
+                (None, Some(_)) if m.textures.color_has_occlusion => color_texture[3],
                 _ => 1.0,
             };
             let surface = self.surface(m, frame, base, relief, 1.0 + (open - 1.0) * m.occlusion);

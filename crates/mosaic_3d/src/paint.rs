@@ -267,7 +267,9 @@ fn casts(draw: &Draw, index: u32, shares: [f32; 3], x: i32, y: i32) -> bool {
     let m = draw.material;
     let mut opacity =
         m.color[3] * draw.color[3] * mix(&|v| f32::from(v.color[3])) / f32::from(Vertex::FULL);
-    if let Some(laid) = &m.textures.color {
+    if let Some(laid) = &m.textures.color
+        && !m.textures.color_has_occlusion
+    {
         let uv = std::array::from_fn(|i| mix(&|v| v.uv[i]));
         opacity *= laid.texture.sample(laid.place(uv), 1.0)[3];
     }
@@ -697,7 +699,7 @@ mod tests {
                 let (Some(hit), Some(lit)) = (hit, lit) else {
                     continue;
                 };
-                let s = shadows.light(&lamp, hit.at - frame.origin, hit.normal, 0.5);
+                let s = shadows.light(&lamp, hit.at - camera.place.at, hit.normal, 0.5);
                 counted += 1;
                 wrong += usize::from((s > 0.5) != *lit);
             }

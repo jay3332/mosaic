@@ -250,12 +250,12 @@ impl Texture {
             height: size.1,
             pixels,
         }];
-        while !look.sharp {
-            let from = &levels[levels.len() - 1];
-            if from.width == 1 && from.height == 1 {
-                break;
+        if !look.sharp {
+            while let Some(from) = levels.last()
+                && (from.width, from.height) != (1, 1)
+            {
+                levels.push(from.half(look.repeat, meaning));
             }
-            levels.push(from.half(look.repeat, meaning));
         }
         Arc::new(Self {
             id: new_id(),
@@ -423,8 +423,6 @@ pub struct Textures {
     pub relief: Option<Laid>,
     /// Light and occlusion.
     pub glow: Option<Laid>,
-    /// Whether there were normals. Otherwise the surface is as smooth as the mesh.
-    pub(crate) uneven: bool,
     /// Whether occlusion is in the place of opacity.
     pub(crate) color_has_occlusion: bool,
 }
@@ -537,7 +535,6 @@ impl Textures {
             color: color(pictures.color, with_color, look)?.map(Laid::new),
             relief: relief(pictures.normal, pictures.rough_metal, look)?.map(Laid::new),
             glow: glow(pictures.glow, with_glow, look)?.map(Laid::new),
-            uneven: pictures.normal.is_some(),
             color_has_occlusion,
         })
     }

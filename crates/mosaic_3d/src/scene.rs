@@ -63,6 +63,9 @@ pub(crate) struct Pose {
     pub bounds: Bounds,
 }
 
+/// One of many copies: where it is, and what the color is multiplied with.
+type Stamp = (Matrix, [f32; 4]);
+
 /// One mesh to paint.
 #[derive(Clone)]
 pub(crate) struct Item {
@@ -76,7 +79,7 @@ pub(crate) struct Item {
     /// In the world, around all copies.
     pub bounds: Bounds,
     /// If there are many of it: where, and what the color is multiplied with.
-    pub stamps: Option<Arc<[(Matrix, [f32; 4])]>>,
+    pub stamps: Option<Arc<[Stamp]>>,
     /// Whether these always show their front to the viewer.
     pub facing: bool,
 }

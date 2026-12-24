@@ -7,8 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["gpu"]
+# Painting with graphics cards.
+gpu = ["dep:mosaic_gpu"]
+
 [dependencies]
 mosaic_paint.workspace = true
+mosaic_gpu = { path = "../mosaic_gpu", optional = true }
 
 [dev-dependencies]
 mosaic_image.workspace = true

@@ -4,6 +4,8 @@
 mod environment;
 mod error;
 mod frame;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod hit;
 mod light;
 mod material;
@@ -21,6 +23,8 @@ mod view;
 
 pub use environment::{Environment, Panorama};
 pub use error::Error;
+#[cfg(feature = "gpu")]
+pub use gpu::{GpuPainter, Stats};
 pub use hit::Ray;
 pub use light::{Light, Shape};
 pub use material::{Cover, Material};

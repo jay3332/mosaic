@@ -77,8 +77,6 @@ impl Shadow {
 pub(crate) struct Frame<'a> {
     pub view: View,
     pub to_screen: Projection,
-    /// Where the origin of all positions is.
-    pub origin: Vec3,
     /// 0 if rays are parallel, and 1 otherwise, together with the direction in which the viewer looks.
     pub ahead: [f32; 4],
     /// What covers everything behind it.
@@ -258,7 +256,6 @@ impl<'a> Frame<'a> {
         Self {
             view,
             to_screen,
-            origin,
             ahead: ahead.with(if wide { 1.0 } else { 0.0 }),
             solid,
             clear,
@@ -700,7 +697,7 @@ mod tests {
                 let Some(hit) = scene_hit(&scene, &ray) else {
                     continue;
                 };
-                let p = hit - frame.origin;
+                let p = hit - view.camera.place.at;
                 for lamp in &frame.lamps {
                     let first = lamp.kind[1] as usize;
                     let own = &frame.shadows[first..first + lamp.kind[2] as usize];
