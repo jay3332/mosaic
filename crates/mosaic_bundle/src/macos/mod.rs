@@ -66,15 +66,12 @@ pub(crate) fn dmg(
 fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<Tree, Error> {
     let icon = Icon::new(app)?;
     let mut tree = Tree::default();
-    // The oldest system on which all of the programs run.
-    let oldest = programs.iter().filter_map(|p| p.oldest).max();
     let mut info = common_info(app);
     if icon.is_some() {
         info.set("CFBundleIconFile", "AppIcon");
     }
-    if let Some((major, minor)) = oldest {
-        info.set("LSMinimumSystemVersion", format!("{major}.{minor}"));
-    }
+    let (major, minor) = oldest(programs.iter().copied(), (11, 0));
+    info.set("LSMinimumSystemVersion", format!("{major}.{minor}"));
     let category = app.category.names().0;
     info.set(
         "LSApplicationCategoryType",
@@ -115,6 +112,12 @@ fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<T
     tree.file("Contents/PkgInfo", "APPL????");
     tree.file("Contents/_CodeSignature/CodeResources", resources);
     Ok(tree)
+}
+
+/// The oldest system on which all of these programs run, and also the shell of Mosaic, whose README names the version. A program can say an
+/// older one, because linkers have their own that they take when they aren't told any.
+fn oldest<'a>(programs: impl Iterator<Item = &'a Program>, shell: (u32, u32)) -> (u32, u32) {
+    programs.filter_map(|p| p.oldest).fold(shell, Ord::max)
 }
 
 /// What the property lists of macOS and iOS have in common.

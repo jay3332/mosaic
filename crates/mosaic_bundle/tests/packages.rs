@@ -41,6 +41,10 @@ fn words(data: &mut [u8], at: usize, words: &[u32]) {
 
 /// The header of a program for Apple's systems with two segments and the version of the system that it wants.
 fn mach_o(processor: u32, platform: u32) -> Vec<u8> {
+    mach_o_since(processor, platform, (13, 0))
+}
+
+fn mach_o_since(processor: u32, platform: u32, (major, minor): (u32, u32)) -> Vec<u8> {
     let mut data = vec![7; 0x1100];
     data[..0x400].fill(0);
     words(
@@ -56,7 +60,11 @@ fn mach_o(processor: u32, platform: u32) -> Vec<u8> {
         put(&mut data, at + 8, name);
         words(&mut data, at + 24, &[start, 1, 0x1000, 0, start, 0, size]);
     }
-    words(&mut data, 176, &[0x32, 24, platform, 13 << 16, 26 << 16]);
+    words(
+        &mut data,
+        176,
+        &[0x32, 24, platform, major << 16 | minor << 8, 26 << 16],
+    );
     data
 }
 
@@ -205,6 +213,44 @@ fn every_kind_can_be_made_on_every_system() {
             assert!(has(b"Parts are by others."), "{kind:?}");
         }
     }
+}
+
+#[test]
+fn packages_for_apple_say_the_oldest_system() {
+    let folder = Folder::new("oldest");
+    let app = App {
+        icon: None,
+        ..app(&folder)
+    };
+    let options = options(&folder);
+    let says = |kind, programs: &[(u32, u32, (u32, u32))], text: &str| {
+        let read = |(i, (processor, platform, version)): (usize, &(u32, u32, _))| {
+            let data = mach_o_since(0x0100_0000 | processor, *platform, *version);
+            Program::read(&folder.file(&format!("program-{i}"), &data)).unwrap()
+        };
+        let programs: Vec<Program> = programs.iter().enumerate().map(read).collect();
+        let made = bundle(&app, &programs, kind, &options, &folder.0).unwrap();
+        let files = read_all(&made[0].path);
+        let has = files
+            .iter()
+            .any(|(_, data)| contains(data, text.as_bytes()));
+        assert!(has, "{text}");
+    };
+    let (intel, apple) = (7, 12);
+    let mac = |programs: &[_], version| {
+        let text = format!("<key>LSMinimumSystemVersion</key>\n\t<string>{version}<");
+        says(Kind::MacApp, programs, &text);
+    };
+    mac(&[(intel, 1, (10, 12))], "11.0");
+    mac(&[(intel, 1, (10, 12)), (apple, 1, (11, 0))], "11.0");
+    mac(&[(intel, 1, (12, 3)), (apple, 1, (11, 0))], "12.3");
+    let phone = |programs: &[_], version| {
+        let text = format!("IPHONEOS_DEPLOYMENT_TARGET = {version};");
+        says(Kind::IosProject, programs, &text);
+    };
+    phone(&[(apple, 2, (10, 0))], "14.0");
+    phone(&[(apple, 2, (15, 0)), (apple, 7, (16, 0))], "15.0");
+    phone(&[(apple, 7, (16, 0))], "16.0");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! A project for Xcode around a finished program. Only Xcode can sign for iPhones and give apps to the store, so it makes the `.ipa`.
 
-use super::{common_info, sign};
+use super::{common_info, oldest, sign};
 use crate::icon::Icon;
 use crate::tree::{Tree, clear};
 use crate::xml::{Dict, Plist};
@@ -26,8 +26,11 @@ pub(crate) fn ios_project(
             platforms.push(platform);
         }
     }
-    let oldest = programs.iter().filter_map(|p| p.oldest).max();
-    let (major, minor) = oldest.unwrap_or((14, 0));
+    // The project has one version for both, and that of the simulators doesn't count when there is a program for devices.
+    let has_device = programs.iter().any(|p| p.system == System::Ios);
+    let these = programs.iter().copied();
+    let these = these.filter(|p| !has_device || p.system == System::Ios);
+    let oldest = oldest(these, (14, 0));
 
     let icon = Icon::new(app)?;
     if let Some(icon) = &icon {
@@ -59,7 +62,7 @@ pub(crate) fn ios_project(
     let name = app.file_name();
     tree.file(
         format!("{name}.xcodeproj/project.pbxproj"),
-        project(app, &platforms, (major, minor), icon.is_some()),
+        project(app, &platforms, oldest, icon.is_some()),
     );
 
     let path = out.join(format!("{name}-ios"));
