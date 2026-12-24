@@ -1,0 +1,16 @@
+name: mosaic_bench_flutter
+description: A counter, a to-do list, and 10,000 rows with a filter.
+publish_to: none
+version: 0.0.0
+
+environment:
+  sdk: ^3.14.4
+  flutter: 3.50.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: 1.1.0
+
+flutter:
+  uses-material-design: true

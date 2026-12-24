@@ -47,25 +47,20 @@ async function buildOne(kit, program, copy) {
 }
 
 export async function build(chosenKits = kits, chosen = Object.keys(programs)) {
-  for (const kit of chosenKits) await rm(`${native}${kit}/build`, { recursive: true, force: true });
   await mkdir(tools, { recursive: true });
   await Promise.all([
     run('clang', ['-O2', '-fobjc-arc', '-Wall', '-Werror', '-Wno-deprecated-declarations', '-Wno-arc-retain-cycles', '-target', target, '-c', `${shared}probe.m`, '-o', `${tools}probe.o`]),
-    run('clang', ['-O2', '-Wall', '-Werror', `${shared}usage.c`, '-o', `${tools}usage`]),
+    run('clang', ['-O2', '-Wall', '-Werror', `${native}../probe/usage.c`, '-o', `${tools}usage`]),
   ]);
   const jobs = chosenKits.flatMap(kit => chosen.flatMap(program => ['plain', 'measured'].map(copy => [kit, program, copy])));
+  for (const job of jobs) await rm(bundle(...job), { recursive: true, force: true });
   await Promise.all([1, 2, 3].map(async () => {
     for (let job; (job = jobs.shift());) await buildOne(...job);
   }));
 }
 
 /** Memory and processor time of a process and everything that it started. */
-export async function usage(pid) {
-  const { stdout } = await run('ps', ['-axo', 'pid=,ppid=']);
-  const all = stdout.trim().split('\n').map(line => line.trim().split(/\s+/).map(Number)), pids = [pid];
-  for (const parent of pids) pids.push(...all.filter(([, of]) => of === parent).map(([child]) => child));
-  return JSON.parse((await run(`${tools}usage`, pids.map(String))).stdout);
-}
+export const usage = async pid => JSON.parse((await run(`${tools}usage`, [String(pid)])).stdout);
 
 /** Starts the measured copy. `next()` waits for its next line. */
 export function start(kit, program, mode, { seconds = 30, env = {} } = {}) {

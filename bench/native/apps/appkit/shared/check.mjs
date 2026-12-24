@@ -2,7 +2,7 @@
 // compares what they say after each one with what they should. `node check.mjs [--pictures folder] [kit or program ...]`
 import { mkdir } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { steps as webSteps } from '../../../web/programs.mjs';
+import { steps as webSteps } from '../../../../web/programs.mjs';
 import { build, kits, programs, start } from './programs.mjs';
 
 const args = process.argv.slice(2);
@@ -89,7 +89,7 @@ const keys = { Enter: { text: '\r', code: 36 }, Escape: { text: '\x1b', code: 53
 
 async function check(kit, program) {
   // A new copy each time, because it counts.
-  const { build: makeRows } = await import(`../../../web/shared/data.js?${kit}`);
+  const { build: makeRows } = await import(`../../../../web/shared/data.js?${kit}`);
   const model = models[program](makeRows), app = start(kit, program, 'steps', { seconds: 100 });
   let elements = [], failed = false;
   const send = async step => {
