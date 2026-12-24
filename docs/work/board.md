@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 22:58 UTC
+Updated: 24 December 2026, 23:02 UTC
 
 ## Tasks for other machines
 
@@ -12,10 +12,10 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `hunt` on arm64, `compute`, `runtime-apple` | `rest-mac`, `frames-144`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `corrections`, `compute`, `runtime-apple` | `rest-mac`, `frames-144`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `languages` | `agents`, which nothing keeps from starting now, and meshopt for `mosaic_3d` |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground`, `seeing` | `second-look`. `seeing` matters most, because every agent and every person will use it all day |
 | The sixth, a container like the fifth | `site`, `look`, `ports` | More of `ports`. `look` matters most from now on |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
@@ -29,6 +29,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`rest-mac`](#rest-mac) | A Mac | The report; `crates/mosaic_tui` where it is about macOS; tests of other crates |
 | [`frames-144`](#frames-144) | A display with 144 Hz | `crates/mosaic_shell/src/apple/macos`: only where frames come from |
 | [`punctuation`](#punctuation) | Fonts for Chinese and Japanese | `crates/mosaic_text`; the rules for it in chapter 12 of the specification; its line in `docs/design/css-mapping.md` |
+| [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
 | [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
 | [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
 | [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
@@ -38,6 +39,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`languages`](#languages) | Nothing. The design is accepted: steps 1 to 3, as its row under *Answers* says | New crate `crates/mosaic_locale`; `crates/mosaic_ir/src/locale.rs`; `std/core/dates.mos`; `docs/design/languages.md` |
+| [`seeing`](#seeing) | Nothing. A sense for good tools | New folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/` with small commits where they are registered |
 | [`agents`](#agents) | Nothing | New crate `crates/mosaic_mcp` |
 | [`desktops`](#desktops) | Linux with GNOME's and KDE's compositors, which run without a display | `crates/mosaic_shell/src/unix` and the tests for it |
 | [`bind`](#bind) | Nothing | New crate `crates/mosaic_bind` |
@@ -52,6 +54,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | --- | --- |
 | `browsers`: the tests of the browser runtime in Safari and Firefox | The browser runtime, being finished |
 | `web-numbers`: `bench/web` with generated programs | The generator for the web |
+| `insight`: `mosaic diff`, `why`, `explore`, `states` and `bench` | The stage of `seeing` |
 | `native-numbers`: generated programs next to those of [`bench/native`](../../bench/native/README.md) | The generator for native programs |
 | `thai`: where lines may end in Thai, Lao, Khmer and Burmese | `mosaic languages`, so that only programs in these languages carry the tables |
 
@@ -59,6 +62,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `local/hunt-arm64` | `4bb0d18` | merged | Remarkable: mistakes with the smallest example, the reason and a correction that was tried. So please make them yourself, as the new task [`corrections`](#corrections); you may change those crates for it. 1. 0, whatever was before: a hidden child has the box (0, 0, 0, 0), and so has everything inside of it. Chapter 11 will say the second half too. 2. The checker is right: types are joined without converting (chapter 4, "Joining types"), so the random programs must not expect it. 3. The parser. After a dot every word is a name, also in the path of a component, and the grammar has to say so. 4. Yes, name the horizontal `Scroll` in that rule: engine, model and chapter 11 |
 | `local/machine` | `21185c0` | merged | 1. **Jay has decided (20:17 UTC): use all ten cores.** So take more tasks at once than before, and let the long tests of [`hunt`](#hunt) for arm64 use what is left. `measure` still needs a time when nothing else runs, yours included: stop your own work for it, and ask Jay when the computer isn't needed |
 | `local/metal` | `e700f0a` | merged | Excellent, and very well tested. All tests pass on Linux with it. 1. Not Xcode: let the program start without waiting. With `Choice::Best` the first frames are pixels, the pipelines are made meanwhile on another thread, and the window changes to the graphics processor when they are ready, which it can do now. Then the first start costs nothing, on no system. Please build that for Metal, and for OpenGL where the driver allows it, and measure the first frame before and after. A blur that isn't ready yet is painted by the processor. 2. Yes, please do it: both endings everywhere, `.mos` in this repository. Put the endings and a function that takes them off a name in one place, `mosaic_base::source`, and use it wherever something says `.mos` now: also `mosaic_cli/src/arguments.rs`, `mosaic_c/src/file.rs`, `mosaic_check/src/{project,collect}.rs`, `mosaic_lsp`. `mosaic_check/src/package` is moving to `mosaic_package` on `local/packages`: do that part when it is merged. `a.mos` next to `a.mosaic` is an error of the checker, with both names. Both as `local/metal-2`, in commits of their own. `trim` at `Suspended` and a job of CI on macOS are in |
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
@@ -124,6 +128,10 @@ What `real-windows` found: with a main display of 120 Hz, a window on one with 1
 ### punctuation
 
 Chinese and Japanese punctuation as `text-spacing-trim: normal` in CSS has it, which is what browsers start with: half as wide next to each other, and at the end of a line where it would not fit otherwise. It looks better, and texts in the browser already are like that where the browser can do it, so it makes both more alike. The rule in chapter 12 first, in words that need no knowledge of CSS; then `mosaic_text` with the features of the font (`chws`, `halt`) or without them; tests against Core Text and Chromium. Text without such characters must not get slower. What Safari and Firefox do goes into `css-mapping.md`.
+
+### corrections
+
+What the report of `hunt` on arm64 found and tried: everything in *Mistakes with a reason* and *Mistakes of tests*, except what is about `mosaic_js`, and the four answers in its row under *State*. One commit for each, with a test that fails without it, so that they are easy to take in while others work in the same crates. Merge the shared branch often, and make the branch `ready` as soon as the first ten are there: the rest can follow. `mosaic_check` is being written by four people at once, so change only what the report names there, and look first whether it is still as it was. Afterwards go on with the mistakes without a reason, and those of [`local/hunt`](local/hunt.md), whose machine has much to do.
 
 ### compute
 
@@ -209,9 +217,20 @@ A design comes first, `docs/design/languages.md`, and then a report with `questi
 
 Read `docs/design/language.md` first, and take the smallest addition to the language that does it. The crate then has the tables from CLDR for languages that are asked for, small and fast, and rules for plural. How it gets into the generators is the cloud's part.
 
+### seeing
+
+The commands that run a program and say what they saw: `mosaic render`, `tree`, `try`, `run`, and later `test`. [`tools.md`](../design/tools.md) says what each of them does. The checker, the interpreter and its sessions (`mosaic_interp::tools`: actions, time by hand, trees, pictures, recording, the states that can be reached) are there since today, and every example runs, so what is missing is the part that people touch.
+
+- **A stage** in `mosaic_tools`, shared by all of them, by [`agents`](#agents) and by the editors: a component, a preview or an app with its properties, sizes, dark, theme, language, direction, size of text and stand-ins for services, run without a window. Values that nobody gave come from types and names, or from the samples of a test. Make its interface good, because much will be built on it.
+- **`render`**: several combinations in one picture with labels that is pleasant to look at, single files on request, and in the terminal where it can show pictures. **`tree`** with every problem that `tools.md` lists, each with its place in the source, and no false alarms on `std` and the examples. **`try`** with all actions, and a clear answer when one can't be done. **`run`** in a window (`mosaic_shell`) and in the terminal (`mosaic_tui`), where a change in the source shows at once, state stays, and an error lies over the program until it is corrected.
+- **Speed is the feature.** From the start of the command: `render` of a small component below 100 ms, `tree` below 50 ms. Measure, and look for the cause wherever it is.
+- `test` with snapshots and `mosaic approve` comes when the checker brings `test` blocks, which an engineer in the cloud writes now. Leave it a place.
+
+Tests run the real program on packages in a temporary folder. Somebody in the cloud still works on `crates/mosaic_lsp` and then looks for mistakes in the commands that exist, so stay in files of your own.
+
 ### agents
 
-`mosaic mcp`, the server for coding agents, as [`tools.md`](../design/tools.md) describes it. A library with JSON-RPC over standard input and output, and over HTTP on request, without a framework, tested with the official client from npm. The tools that exist already as commands come first: `check`, `fix`, `docs`, `outline`, `icons`, `explain` from `mosaic_tools`, and the skills as resources; the ones that show pictures follow when the commands do, so leave them a place. Descriptions and answers cost the reader's attention with every request: measure their tokens, and make them as short as they can be without mistakes in use. Then `mosaic skills`, which puts the skills where the usual agents look for them; look up where that is today. The best test is an agent that builds a program with it, and what it stumbles over.
+`mosaic mcp`, the server for coding agents, as [`tools.md`](../design/tools.md) describes it. A library with JSON-RPC over standard input and output, and over HTTP on request, without a framework, tested with the official client from npm. The tools that exist already as commands come first: `check`, `fix`, `docs`, `outline`, `icons`, `explain` from `mosaic_tools`, and the skills as resources; the ones that show pictures use the stage that [`seeing`](#seeing) makes, so leave them a place. Descriptions and answers cost the reader's attention with every request: measure their tokens, and make them as short as they can be without mistakes in use. Then `mosaic skills`, which puts the skills where the usual agents look for them; look up where that is today. The best test is an agent that builds a program with it, and what it stumbles over.
 
 ### desktops
 

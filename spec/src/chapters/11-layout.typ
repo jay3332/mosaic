@@ -480,7 +480,7 @@ After a layout, `self.width` and `self.height` are set for each component that u
 )
 
 In the children, weights and percentages give no size: the natural width and the own height are used instead. `align_self` has no effect either.
-A child that isn't placed is _hidden_: it has the box $(0, 0, 0, 0)$, isn't painted, can't be hit or have the focus, and isn't in the accessibility tree. It keeps its state.
+A child that isn't placed is _hidden_: it and everything inside it have the box $(0, 0, 0, 0)$, and it isn't painted, can't be hit or have the focus, and isn't in the accessibility tree. It keeps its state.
 A width or height that `arrange` gives is limited like every length (#sec("layout-extents")). A place that is NaN counts as 0, and none is further away than $10^9$.
 
 The function is run in three cases:
