@@ -38,7 +38,7 @@ export const make = () => {
   /** @param {string} name @param {string} from @param {string} text */
   const write = (name, from, text) => writeFileSync(join(made, name), `// Made by page.mjs out of ${from}. Change that, not this.\n${text}`);
 
-  write('grammar.js', 'editors/prism/mosaic.js', `const Prism = { languages: {} };\n${read('editors/prism/mosaic.js')}export default Prism.languages.mosaic;\n`);
+  write('grammar.js', 'editors/prism/mosaic.js', `// @ts-nocheck\n/** @type {any} */\nconst Prism = { languages: {} };\n${read('editors/prism/mosaic.js')}export default Prism.languages.mosaic;\n`);
 
   const all = read('std/icons/lucide.mos');
   write('icons.js', 'std/icons/lucide.mos', `/*\n${read('std/icons/LICENSE').trim()}\n*/\n/** @type {Record<string, string>} */\nexport const icons = {\n${icons.map(name => {

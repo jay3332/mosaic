@@ -9,7 +9,7 @@ import { dropProgram, getItem, getProgram, getPrograms, keepProgram, newId, setI
 import { Preview, wasStuck } from './preview.js';
 import { ProblemList, summary } from './problems.js';
 import { ProgramMenu } from './programs.js';
-import { showCode, showFormatted, showOutline } from './result.js';
+import { showFormatted, showOutline, showOutput } from './result.js';
 import { makeSplit } from './split.js';
 
 /** @typedef {import('../compiler/index.js').Problem} Problem */
@@ -428,7 +428,7 @@ const editor = new Editor(get('editor'), {
 
 // ---- The right side
 
-const panes = ['preview', 'outline', 'formatted', 'html', 'css', 'js'];
+const panes = ['preview', 'outline', 'formatted', 'output'];
 /** The one on the right, and the only one on a phone if it isn't the program. */
 let pane = panes.includes(getItem('pane') ?? '') ? /** @type {string} */ (getItem('pane')) : web ? 'preview' : 'outline';
 let isProgram = true;
@@ -485,8 +485,8 @@ isNarrow.addEventListener('change', () => {
   openList(isNarrow.matches ? false : getItem('list') !== 'closed');
   refresh();
 });
-for (const name of ['html', 'css', 'js']) get(`tab-${name}`).hidden = !web;
-if (!web && ['html', 'css', 'js'].includes(pane)) pane = 'outline';
+get('tab-output').hidden = !web;
+if (!web && pane === 'output') pane = 'outline';
 
 const preview = new Preview({
   go: (line, column) => {
@@ -526,7 +526,7 @@ const refresh = async () => {
     if (!answer) return;
     if (answer.ok) made = /** @type {import('../compiler/index.js').Page} */ (answer);
     if (name === 'preview') showProgram(answer);
-    else if (made) showCode(element, /** @type {any} */ ({ html: 'HTML', css: 'CSS', js: 'JavaScript' })[name], /** @type {any} */ (made)[name], /** @type {any} */ (made.sizes)[name]);
+    else if (made) showOutput(element, made);
     else element.replaceChildren(make('p.quietly', {}, 'reason' in answer ? sentence(answer) : 'The code is here when the program has no errors.'));
   }
   shown.set(name, text);
@@ -544,8 +544,8 @@ const showProgram = answer => {
     if (preview.isRunning && preview.page === page) preview.state('');
     // Somebody else's program isn't ours to start: it could be a loop that never ends, and in some browsers the page would stop with it, before anybody could
     // read what it is. It could also look like something that it isn't.
-    else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain });
-    else if (isCareful) preview.explain('The page stopped the last time that a program ran. If it was this one, look for a loop that never ends.', { name: 'Run', do: runAgain });
+    else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain }, true);
+    else if (isCareful) preview.explain('The page stopped the last time that a program ran. If it was this one, look for a loop that never ends.', { name: 'Run', do: runAgain }, true);
     else run(page);
   } else if ('reason' in answer) preview.explain(sentence(answer), undefined, true);
   else if (preview.isRunning) preview.state('As it was before the errors');

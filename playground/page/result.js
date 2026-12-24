@@ -1,6 +1,7 @@
 // What is known about a program: the outline, the formatted text, and what the generator makes. Each is only asked for while somebody looks at it.
 import { colorLines } from './colors.js';
-import { count, make, size, withCode } from './dom.js';
+import { count, make, segments, size, withCode } from './dom.js';
+import { getItem, setItem } from './keep.js';
 
 /** @typedef {import('../compiler/index.js').Outline} Outline */
 
@@ -77,13 +78,23 @@ const newLines = ({ text, changes }) => {
   return lines;
 };
 
-/** What the generator made. @param {Element} pane @param {string} name @param {string} text @param {number} bytes */
-export const showCode = async (pane, name, text, bytes) => {
+/** What a browser gets. */
+const languages = /** @type {const} */ ([{ value: 'html', name: 'HTML' }, { value: 'css', name: 'CSS' }, { value: 'js', name: 'JavaScript' }]);
+
+/** What the generator made. @param {Element} pane @param {import('../compiler/index.js').Page} page */
+export const showOutput = async (pane, page) => {
+  const kept = getItem('output'), { value, name } = languages.find(({ value }) => value === kept) ?? languages[2], text = page[value], bytes = page.sizes[value];
+  const words = make('span.state', {}, text ? size(bytes) : `The program needs no ${name}`);
+  const isFocused = !!pane.querySelector('input:focus'), isSame = pane.querySelector('input:checked')?.getAttribute('value') === value, at = isSame ? pane.querySelector('.scroll')?.scrollTop ?? 0 : 0;
   pane.className = 'pane framed';
-  const words = make('span', {}, text ? size(bytes) : `The program needs no ${name}`);
-  const scroll = pane.querySelector('.scroll'), at = scroll?.scrollTop ?? 0;
-  pane.replaceChildren(make('div.head', {}, words), make('div.scroll', { tabIndex: 0, role: 'group', 'aria-label': name }, text ? listing(text, undefined, true) : undefined));
+  pane.replaceChildren(
+    make('div.head', {}, words, make('div.tools', {}, segments('Language', [...languages], value, to => {
+      setItem('output', to);
+      showOutput(pane, page);
+    }))),
+    make('div.scroll', { tabIndex: 0, role: 'group', 'aria-label': name }, text ? listing(text, undefined, true) : undefined));
   /** @type {Element} */ (pane.querySelector('.scroll')).scrollTop = at;
+  if (isFocused) /** @type {HTMLElement} */ (pane.querySelector('input:checked')).focus();
   if (text && globalThis.CompressionStream) {
     const packed = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
     words.textContent = `${size(bytes)}, ${size(packed.byteLength)} with gzip`;

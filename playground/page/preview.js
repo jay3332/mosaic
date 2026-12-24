@@ -1,6 +1,6 @@
 // The program while it runs. It is in a frame that can't reach the page: `stage.html` says how. All that comes from it is only words, and is looked at
 // before it is used.
-import { get, icon, make, say, withCode } from './dom.js';
+import { get, icon, make, say, segments, withCode } from './dom.js';
 import { getItem, names, newId, setItem } from './keep.js';
 
 /** Without an answer for so long, a program that is asked every second is called stuck. */
@@ -10,7 +10,7 @@ const MOST_LINES = 200;
 /** Where the runtime says a place in the program. */
 const PLACE = /\bmain\.mos:(\d+)(?::(\d+))?/;
 
-const widths = [{ name: 'Full', value: '' }, { name: '768', value: '768' }, { name: '390', value: '390' }];
+const widths = [{ name: 'Full', value: '' }, { name: '768', value: '768', label: '768 pixels' }, { name: '390', value: '390', label: '390 pixels' }];
 
 export class Preview {
   #pane = get('preview');
@@ -43,8 +43,7 @@ export class Preview {
         make('button.small', { id: 'run', title: 'Ctrl Enter', onclick: () => this.asks.again() }, icon('rotate_cw'), 'Run again'),
         this.words,
         make('div.tools', {}, this.size,
-          make('div.segments', { role: 'radiogroup', 'aria-label': 'Width' }, widths.map(({ name, value }) => make('label', {},
-            make('input', { type: 'radio', name: 'width', value, checked: value === width, 'aria-label': value ? `${value} pixels` : 'Full', onchange: () => this.#setWidth(value) }), name))))),
+          segments('Width', widths, width, value => this.#setWidth(value)))),
       this.stage,
       make('div.console', {}, make('div.head', {}, this.toggle, make('div.tools', {}, make('button.quiet.small', { onclick: () => this.#clear() }, 'Clear'))), this.log));
     this.#setWidth(width);

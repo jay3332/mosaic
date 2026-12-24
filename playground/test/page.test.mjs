@@ -434,9 +434,11 @@ test('programs run in their frame, and say things', options, async () => {
 
 test('what the generator makes, with its size', options, async () => {
   const page = await visit({ web: true });
-  await page.click('#tab-css');
-  await page.waitForFunction(() => /kB with gzip/.test(document.querySelector('#css .head')?.textContent ?? ''));
-  assert.match(await page.textContent('#css .listing'), /box-sizing/);
+  await page.click('#tab-output');
+  await page.waitForFunction(() => /kB with gzip/.test(document.querySelector('#output .head')?.textContent ?? ''));
+  assert.match(await page.textContent('#output .listing'), /const stop = /);
+  await page.check('#output input[value=css]');
+  await page.waitForFunction(() => /box-sizing/.test(document.querySelector('#output .listing')?.textContent ?? ''));
   await page.done();
 });
 
@@ -569,10 +571,10 @@ test("somebody else's program waits for a press", options, async () => {
 test('without a generator the preview says so, and the rest works', options, async () => {
   const page = await visit();
   await page.click('#tab-preview');
-  await page.waitForFunction(() => (document.querySelector('.over')?.textContent ?? '').length > 20);
+  await page.waitForFunction(() => /^Programs/.test(document.querySelector('.over')?.textContent ?? ''));
   assert.match(await page.textContent('.over'), /^Programs can't run here yet, because the part of the compiler that makes web pages isn't finished\.$/);
   assert.ok(await page.isHidden('#run'));
-  assert.ok(await page.isHidden('#tab-html'));
+  assert.ok(await page.isHidden('#tab-output'));
   await page.done();
 });
 
@@ -673,7 +675,10 @@ test('names, roles and contrast', options, async () => {
 });
 
 test('twice as large letters, and no movement', options, async () => {
-  const page = await visit({ reducedMotion: 'reduce', viewport: { width: 1280, height: 800 }, before: async page => page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.documentElement.style.fontSize = '32px')) });
+  // The setting of the browser, which rules for the width follow too.
+  const page = await visit({ reducedMotion: 'reduce', before: async (page, context) => (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } }) });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize), '32px');
+  await page.click('#problems-toggle');
   await paste(page, wrong);
   await wait(page, '2 errors, 1 warning');
   // Nothing that has words cuts them off, but where three dots say so.

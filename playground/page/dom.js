@@ -4,7 +4,7 @@ import { icons } from '../made/icons.js';
 /** @param {string} id @returns {any} */
 export const get = id => document.getElementById(id);
 
-/** @typedef {string | number | Node | false | null | undefined | Child[]} Child */
+/** @typedef {string | number | Node | false | null | undefined | any[]} Child */
 
 /**
  * Makes an element: `make('button.small', { onclick: … }, 'Fix')`. Names with `-` and `role` are attributes, and the rest are properties.
@@ -59,6 +59,13 @@ export const setIcon = (button, name) => {
   svg.dataset.icon = name;
   draw(svg);
 };
+
+/**
+ * A choice of one of a few.
+ * @param {string} name @param {{ name: string, value: string, label?: string }[]} options @param {string} now @param {(value: string) => void} choose
+ */
+export const segments = (name, options, now, choose) => make('div.segments', { role: 'radiogroup', 'aria-label': name }, options.map(({ name: words, value, label }) => make('label', {},
+  make('input', { type: 'radio', name, value, checked: value === now, 'aria-label': label ?? words, onchange: () => choose(value) }), words)));
 
 /** Messages of the compiler have code between `` ` ``. @param {string} text @returns {Child[]} */
 export const withCode = text => text.split(/`([^`]+)`/).map((part, i) => i % 2 ? make('code', {}, part) : part);
