@@ -105,7 +105,7 @@ const INTERFACE = 1;
  * @typedef {object} NotYet
  * @property {false} ok
  * @property {string} reason
- * @property {(Place & { what: string })[]} missing
+ * @property {(Partial<Place> & { what: string })[]} missing What is about the whole program has no place.
  */
 /**
  * What the module is.
@@ -140,19 +140,28 @@ export class CompilerError extends Error {
   }
 }
 
-/** Starts the compiler. There is one for a page. */
+/**
+ * Starts the compiler. There is one for a page.
+ * @param {ConstructorParameters<typeof Compiler>[0]} [options]
+ */
 export const start = options => new Compiler(options);
 
+/** @typedef {{ question: object, kind?: string, done: (answer?: any) => void, failed: (error: CompilerError) => void }} Asked */
+
 export class Compiler {
-  /** @type {{ question: object, kind?: string, done: Function, failed: Function }[]} Not asked yet. */
+  /** Not asked yet. @type {Asked[]} */
   #waiting = [];
-  /** The one that is being answered. */
+  /** The one that is being answered. @type {Asked | undefined} */
   #asked;
+  /** @type {Worker | undefined} */
   #worker;
+  /** @type {WebAssembly.Module | undefined} */
   #module;
   #isReady = false;
+  /** Why nothing works any more. @type {CompilerError | undefined} */
   #failure;
   #count = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   #clock;
   #options;
   /** What the module is, once it is there. Rejects if it can't be loaded. @type {Promise<Version>} */
@@ -252,7 +261,11 @@ export class Compiler {
     this.#fail(new CompilerError('closed', 'the compiler was closed'));
   }
 
-  /** @returns {Promise<any>} */
+  /**
+   * @param {object} question
+   * @param {string} [kind] Of those of a kind, only the last one counts.
+   * @returns {Promise<any>}
+   */
   #ask(question, kind) {
     if (this.#failure) return Promise.reject(this.#failure);
     return new Promise((done, failed) => {
@@ -284,14 +297,14 @@ export class Compiler {
 
   #next() {
     if (this.#asked || !this.#isReady || !this.#waiting.length) return;
-    this.#asked = this.#waiting.shift();
+    const asked = this.#asked = this.#waiting.shift();
     const { longest } = this.#options;
     this.#clock = setTimeout(() => {
-      this.#worker.terminate();
-      this.#answered().failed(new CompilerError('time', `the compiler took longer than ${longest / 1000} s`));
+      this.#worker?.terminate();
+      this.#answered()?.failed(new CompilerError('time', `the compiler took longer than ${longest / 1000} s`));
       this.#open();
     }, longest);
-    this.#worker.postMessage({ id: ++this.#count, question: this.#asked.question });
+    this.#worker?.postMessage({ id: ++this.#count, question: asked?.question });
   }
 
   #answered() {
@@ -301,13 +314,15 @@ export class Compiler {
     return asked;
   }
 
+  /** @param {{ module?: WebAssembly.Module, failure?: string, id?: number, answer?: any, stopped?: string }} data */
   #hear({ module, failure, id, answer, stopped }) {
     if (failure !== undefined) return this.#fail(new CompilerError('start', failure));
     if (module) {
       this.#module = module;
       this.#isReady = true;
     } else if (id === this.#count && this.#asked) {
-      const { done, failed } = this.#answered();
+      const { done, failed } = this.#asked;
+      this.#answered();
       if (stopped !== undefined) failed(new CompilerError('stopped', stopped));
       else if (answer.error !== undefined) failed(new CompilerError('question', answer.error, answer.hints));
       else done(answer);
@@ -315,14 +330,15 @@ export class Compiler {
     this.#next();
   }
 
-  /** For good. */
+  /** For good. @param {CompilerError} error */
   #fail(error) {
     if (this.#failure) return;
     this.#failure = error;
-    this.#worker.terminate();
-    if (this.#asked) this.#answered().failed(error);
+    this.#worker?.terminate();
+    this.#answered()?.failed(error);
     for (const { failed } of this.#waiting.splice(0)) failed(error);
   }
 }
 
+/** @param {Files} files */
 const list = files => Object.entries(files).map(([path, text]) => ({ path, text }));

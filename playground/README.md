@@ -107,6 +107,7 @@ The generator for the web isn't finished, and until it is, every program without
 { ok: false, reason: '…', missing: [{ what, file, line, column, from, to }] }    // this can't be made yet
 ```
 
+- `missing` can be empty, and what is about the whole program has no place, only `what`.
 - `html` is what is in the `<body>` before the script runs, `css` the style sheet, and `js` an ES module. They are for showing.
 - `page` is all of it in one document, for the `srcdoc` of a frame with `sandbox="allow-scripts"`.
 - `packages` are the names and addresses that the script imports, which a page would have to get from somewhere.

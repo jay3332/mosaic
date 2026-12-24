@@ -25,9 +25,14 @@ export const compile = async address => {
  * @param {WebAssembly.Module} module
  */
 export const open = module => {
-  const { memory, request, call, answer_length, stopped, stopped_length } = new WebAssembly.Instance(module).exports;
+  /** @type {any} */
+  const exports = new WebAssembly.Instance(module).exports;
+  const { memory, request, call, answer_length, stopped, stopped_length } = exports;
+  /** @param {number} at @param {number} length */
   const text = (at, length) => decoder.decode(new Uint8Array(memory.buffer, at >>> 0, length));
+  /** @type {string | undefined} */
   let broken;
+  /** @param {any} error */
   const reason = error => {
     let said = '';
     try {
@@ -53,8 +58,8 @@ export const open = module => {
         const at = call();
         return JSON.parse(text(at, answer_length()));
       } catch (error) {
-        broken = reason(error);
-        throw new Stopped(broken, { cause: error });
+        const why = broken = reason(error);
+        throw new Stopped(why, { cause: error });
       }
     },
     /** Bytes of memory that it has. They never become fewer. */

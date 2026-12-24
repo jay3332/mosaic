@@ -7,27 +7,31 @@ import { Stopped, compile, open } from './module.js';
 /** More than this is what it takes to be called a waste. A new instance begins with 40 MB. */
 const MOST_MEMORY = 512 << 20;
 
-let module, compiler;
+/** @type {WebAssembly.Module | undefined} */
+let module;
+/** @type {ReturnType<typeof open> | undefined} */
+let compiler;
 
 self.onmessage = async ({ data }) => {
   if (!module) {
     try {
-      module = data.module ?? await compile(data.address);
-      compiler = open(module);
+      const compiled = module = data.module ?? await compile(data.address);
+      compiler = open(compiled);
       self.postMessage({ module });
-    } catch (error) {
+    } catch (/** @type {any} */ error) {
       self.postMessage({ failure: error.message });
     }
     return;
   }
   const { id, question } = data;
   try {
+    // A new one is as good as the old one: everything that it has to know comes with each question.
+    compiler ??= open(module);
     self.postMessage({ id, answer: compiler.ask(question) });
+    if (compiler.memory > MOST_MEMORY) compiler = undefined;
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
     self.postMessage({ id, stopped: error.message });
     compiler = undefined;
   }
-  // Everything that it has to know comes with each question.
-  if (!compiler || compiler.memory > MOST_MEMORY) compiler = open(module);
 };
